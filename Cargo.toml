@@ -133,7 +133,7 @@ aho-corasick = "1"
 ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
 getrandom = "0.4"
 rustix = { version = "1", features = ["fs", "process"] }
-rusqlite = { version = "0.41", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 toml = "1.2"
 toml_edit = "0.25"
 uuid = { version = "1", features = ["v7", "serde"] }
