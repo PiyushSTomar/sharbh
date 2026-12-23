@@ -131,7 +131,7 @@ ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
 rustix = { version = "1", features = ["fs", "process"] }
 rusqlite = { version = "0.41", features = ["bundled"] }
 toml = "0.8"
-toml_edit = "0.22"
+toml_edit = "0.25"
 uuid = { version = "1", features = ["v7", "serde"] }
 
 serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
