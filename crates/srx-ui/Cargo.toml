@@ -43,7 +43,7 @@ gpui_platform = { version = "=0.3.0", default-features = false, features = ["fon
 [dev-dependencies]
 srx-font = { path = "../srx-font" }
 harfrust = "0.12"
-skrifa = "0.44"
+skrifa = "0.50"
 proptest.workspace = true
 
 [lints]
