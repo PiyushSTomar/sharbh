@@ -2532,6 +2532,7 @@ pub fn dispatch_submitted_line(
                     app.pending_device_approvals
                 ));
             }
+            SlashCommandResult::ZedCmd(_) | SlashCommandResult::DeltaCmd(_) => {}
             SlashCommandResult::ScheduleCmd(arg) =>
             {
                 #[cfg(unix)]

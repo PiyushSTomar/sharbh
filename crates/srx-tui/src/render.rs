@@ -149,6 +149,11 @@ fn build_header_line<'a>(
     if include_usage && !app.threads.is_empty() {
         badge_spans.push(Span::raw(format!("Threads: {}", app.threads.len())));
     }
+    if include_usage
+        && (!app.zed_delta.ops.is_empty() || !app.zed_delta.ignored_unsafe_keys.is_empty())
+    {
+        badge_spans.push(Span::raw(app.zed_delta.header_badge()));
+    }
     if app.has_pending_approval() {
         badge_spans.push(Span::styled(
             "[APPROVAL PENDING (Alt+A)]",

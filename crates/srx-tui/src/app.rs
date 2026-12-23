@@ -249,6 +249,8 @@ pub enum SlashCommandResult {
     PushCmd(String),
     PrDraftCmd(String),
     ConnectCmd(String),
+    ZedCmd(String),
+    DeltaCmd(String),
 }
 
 /// Six canonical `srx-tui` panes.
@@ -848,6 +850,7 @@ pub struct TuiApp {
     pub editor: crate::editor::TuiEditorState,
     pub esc_timeout_ms: u64,
     pub kkp_enabled: bool,
+    pub zed_delta: crate::zed::TuiZedDeltaState,
     secrets: LinearSecretMatcher,
 }
 
@@ -923,6 +926,7 @@ impl TuiApp {
             editor: crate::editor::TuiEditorState::new_scratch(),
             esc_timeout_ms: crate::editor::DEFAULT_ESC_TIMEOUT_MS,
             kkp_enabled: false,
+            zed_delta: crate::zed::TuiZedDeltaState::default(),
             secrets: LinearSecretMatcher::new(),
         }
     }
@@ -1535,6 +1539,22 @@ impl TuiApp {
             "/push" => SlashCommandResult::PushCmd(rest.to_owned()),
             "/pr" => SlashCommandResult::PrDraftCmd(rest.to_owned()),
             "/connect" => SlashCommandResult::ConnectCmd(rest.to_owned()),
+            "/zed" => {
+                let msg = match self.zed_delta.run_zed_command(rest, false) {
+                    Ok(line) => line,
+                    Err(err) => format!("[zed] error: {err}"),
+                };
+                self.push_chat_line(&msg);
+                SlashCommandResult::ZedCmd(msg)
+            }
+            "/delta" => {
+                let msg = match self.zed_delta.run_delta_command(rest, false) {
+                    Ok(line) => line,
+                    Err(err) => format!("[delta] error: {err}"),
+                };
+                self.push_chat_line(&msg);
+                SlashCommandResult::DeltaCmd(msg)
+            }
             "/clear" | "/new" => {
                 self.chat_lines.clear();
                 self.push_chat_line("[session] Started fresh conversation.");

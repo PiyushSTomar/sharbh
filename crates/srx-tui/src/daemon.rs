@@ -238,6 +238,23 @@ impl DaemonBridge {
         serde_json::from_slice(&raw).map_err(|e| e.to_string())
     }
 
+    /// Fetches a Zed Delta provenance snapshot from `srxd` (`CMD_DELTA_SNAPSHOT`).
+    #[cfg(unix)]
+    pub fn fetch_delta_snapshot(&self) -> Result<srx_proto::DeltaSnapshotResp, String> {
+        let sock = self.state_dir.join("client.sock");
+        let mut client =
+            LocalRpcClient::connect(&sock, SocketPlane::Client).map_err(|e| e.to_string())?;
+        let raw = client
+            .call_raw(srx_proto::CMD_DELTA_SNAPSHOT, Vec::new())
+            .map_err(|e| e.to_string())?;
+        serde_json::from_slice(&raw).map_err(|e| e.to_string())
+    }
+
+    #[cfg(not(unix))]
+    pub fn fetch_delta_snapshot(&self) -> Result<srx_proto::DeltaSnapshotResp, String> {
+        Err("UDS daemon bridge is only available on Unix".to_owned())
+    }
+
     #[cfg(not(unix))]
     pub fn list_chat_sessions(&self) -> Result<Vec<srx_proto::ChatSessionRecord>, String> {
         Err("UDS daemon bridge is only available on Unix".to_owned())

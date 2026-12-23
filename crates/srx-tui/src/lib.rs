@@ -13,6 +13,7 @@ pub mod report;
 pub mod runtime;
 pub mod theme;
 pub mod workspace;
+pub mod zed;
 
 pub use opencode::{
     BtwOverlay, MultilineComposer, PickerItem, PickerKind, PickerModal, QuestionDialog,
@@ -53,4 +54,8 @@ pub use theme::{
 pub use workspace::{
     DEFAULT_TUI_VIEW_LINES, MAX_TUI_FILE_BYTES, MAX_TUI_SEARCH_MATCHES, TuiFileExcerpt,
     TuiSearchHit, is_sensitive_path, read_tui_file_window, search_tui_workspace,
+};
+pub use zed::{
+    MAX_TUI_DELTA_COMMENTS, MAX_TUI_DELTA_OPS, MAX_TUI_DELTA_WORKTREES, TuiDeltaComment,
+    TuiDeltaOp, TuiDeltaWorktree, TuiZedDeltaState,
 };

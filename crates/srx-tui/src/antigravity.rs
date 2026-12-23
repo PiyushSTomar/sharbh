@@ -96,6 +96,14 @@ pub const SLASH_COMMAND_CATALOG: &[SlashCommandSpec] = &[
         summary: "Create or list Multi-Agent Thread Hub threads",
     },
     SlashCommandSpec {
+        command: "/zed",
+        summary: "Import .zed configs, toggle styles, and gate tasks/debug",
+    },
+    SlashCommandSpec {
+        command: "/delta",
+        summary: "Inspect DeltaLog ops, worktrees, blame, comments, and shares",
+    },
+    SlashCommandSpec {
         command: "/teamwork",
         summary: "Coordinate parallel subagents in worktrees",
     },

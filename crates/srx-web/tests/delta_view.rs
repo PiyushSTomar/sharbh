@@ -44,7 +44,7 @@ fn web_delta_route_is_read_only_strict_csp_and_loads_passive_zed_settings()
     let addr = server.local_addr();
     let srv = Arc::clone(&server);
     let handle = thread::spawn(move || {
-        for _ in 0..2 {
+        for _ in 0..4 {
             let _ = srv.serve_once();
         }
     });
@@ -57,6 +57,8 @@ fn web_delta_route_is_read_only_strict_csp_and_loads_passive_zed_settings()
     assert!(get_text.contains("Delta Thread"));
     assert!(get_text.contains("agent.always_allow_tool_actions"));
     assert!(get_text.contains("Zero delta.dev / zed.dev cloud"));
+    assert!(get_text.contains("Recent Causal Operations"));
+    assert!(get_text.contains("Open Review Comments"));
     assert!(!get_text.contains("<script"));
 
     let (post_status, _) = send_http(
@@ -66,6 +68,20 @@ fn web_delta_route_is_read_only_strict_csp_and_loads_passive_zed_settings()
         ),
     )?;
     assert_eq!(post_status, 405);
+
+    let (api_get_status, _) = send_http(
+        addr,
+        &format!("GET /api/v1/daemon/delta HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n"),
+    )?;
+    assert_eq!(api_get_status, 401);
+
+    let (api_fork_status, _) = send_http(
+        addr,
+        &format!(
+            "POST /api/v1/daemon/delta/fork HTTP/1.1\r\nHost: {addr}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
+        ),
+    )?;
+    assert_eq!(api_fork_status, 401);
 
     let _ = handle.join();
     let _ = fs::remove_dir_all(&root);

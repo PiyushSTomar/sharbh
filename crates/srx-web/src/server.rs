@@ -5,13 +5,14 @@ use crate::daemon::{
     apply_daemon_learn, approve_daemon_pair, approve_daemon_plugin, archive_daemon_thread,
     auth_daemon_provider, browser_daemon_act, browser_daemon_add_to_chat, browser_daemon_logs,
     browser_daemon_navigate, browser_daemon_open, browser_daemon_snapshot, call_daemon_mcp_tool,
-    cancel_daemon_chat_inbox, commit_daemon_worktree, compact_daemon_chat,
+    cancel_daemon_chat_inbox, comment_daemon_delta, commit_daemon_worktree, compact_daemon_chat,
     create_daemon_chat_session, create_daemon_pair, create_daemon_run, create_daemon_schedule,
     create_daemon_thread, create_daemon_thread_checkpoint, create_daemon_worktree,
     decide_daemon_approval, delete_daemon_chat, delete_daemon_schedule, disable_daemon_plugin,
     dispatch_daemon_mesh_intent, dispatch_daemon_work, draft_daemon_learn,
     draft_daemon_worktree_pr, enable_daemon_plugin, explain_daemon_plugin, export_daemon_chat,
-    fetch_daemon_usage, fetch_daemon_worktree_diff, fork_daemon_session, get_daemon_chat_session,
+    fetch_daemon_delta_snapshot, fetch_daemon_usage, fetch_daemon_worktree_diff,
+    fork_daemon_delta_worktree, fork_daemon_session, get_daemon_chat_session,
     get_daemon_plan_item, get_daemon_settings, grant_daemon_mcp_tool, handoff_daemon_thread,
     import_daemon_chat, interrupt_daemon_chat, kill_daemon_session, kill_daemon_subagent,
     list_daemon_chat_sessions, list_daemon_customizations, list_daemon_diff_comments,
@@ -23,13 +24,13 @@ use crate::daemon::{
     query_daemon_mcp_status, query_daemon_mesh_banner, query_daemon_snapshot,
     query_daemon_swarm_events, read_daemon_session, remove_daemon_plugin, remove_daemon_worktree,
     resolve_daemon_gate, revert_daemon_chat, revert_daemon_thread_checkpoint,
-    revoke_daemon_mcp_tool, revoke_daemon_pair, revoke_daemon_plugin, run_daemon_mcp_probe,
-    run_daemon_relay_probe, run_daemon_schedule_now, run_daemon_verify_self_test,
-    sanitize_terminal_output, search_daemon_marketplace, send_daemon_chat_prompt,
-    spawn_daemon_session, spawn_daemon_subagent, start_daemon_loop, stream_daemon_swarm_events,
-    switch_daemon_thread_model, sync_daemon_pins, toggle_daemon_schedule, update_daemon_run,
-    update_daemon_settings, update_daemon_worktree_card, validate_mesh_intent,
-    voice_daemon_session, write_daemon_session,
+    revoke_daemon_mcp_tool, revoke_daemon_pair, revoke_daemon_plugin, rewind_daemon_delta,
+    run_daemon_mcp_probe, run_daemon_relay_probe, run_daemon_schedule_now,
+    run_daemon_verify_self_test, sanitize_terminal_output, search_daemon_marketplace,
+    send_daemon_chat_prompt, share_daemon_delta, spawn_daemon_session, spawn_daemon_subagent,
+    start_daemon_loop, stream_daemon_swarm_events, switch_daemon_thread_model, sync_daemon_pins,
+    toggle_daemon_schedule, update_daemon_run, update_daemon_settings, update_daemon_worktree_card,
+    validate_mesh_intent, voice_daemon_session, write_daemon_session,
 };
 use crate::error::WebError;
 use crate::market::{
@@ -1400,7 +1401,39 @@ fn dispatch(
                 stripped_unsafe_keys: Vec::new(),
                 thread_id: "thread-main".to_owned(),
                 active_worktree: "vwt-main".to_owned(),
+                daemon_connected: false,
+                worktree_count: 1,
+                op_count: 0,
+                recent_ops: Vec::new(),
+                open_comments: Vec::new(),
             };
+            if let Some(sd) = cfg.state_dir.as_deref()
+                && let Ok(snap) = fetch_daemon_delta_snapshot(sd)
+            {
+                summary.daemon_connected = true;
+                summary.active_worktree = snap.active_worktree_id;
+                summary.worktree_count = snap.worktrees.len();
+                summary.op_count = snap.ops.len();
+                summary.recent_ops = snap
+                    .ops
+                    .iter()
+                    .rev()
+                    .take(10)
+                    .map(|o| {
+                        format!(
+                            "#{} {} {}:{}..{} {}",
+                            o.op_id, o.author_label, o.file_path, o.line_start, o.line_end, o.summary
+                        )
+                    })
+                    .collect();
+                summary.open_comments = snap
+                    .comments
+                    .iter()
+                    .filter(|c| !c.resolved)
+                    .take(10)
+                    .map(|c| format!("{}:{} ({}): {}", c.file_path, c.line_1based, c.author, c.body))
+                    .collect();
+            }
             if let Some(root) = cfg.workspace_dir.as_deref() {
                 let settings_path = root.join(".zed").join("settings.json");
                 if let Ok(meta) = fs::symlink_metadata(&settings_path)
@@ -6451,6 +6484,167 @@ fn dispatch(
                     .as_deref()
                     .ok_or_else(|| WebError::BadRequest("No --state-dir configured.".to_owned()))?;
                 draft_daemon_worktree_pr(sd, &body)
+            }) {
+                Ok(resp) => HttpResponse::json(200, json!(resp)),
+                Err(err) => HttpResponse::err_json(&err),
+            }
+        }
+        ("GET", "/api/v1/daemon/delta") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            if auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+                .is_none()
+            {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            }
+            match &cfg.state_dir {
+                Some(sd) => match fetch_daemon_delta_snapshot(sd) {
+                    Ok(snap) => HttpResponse::json(200, json!(snap)),
+                    Err(err) => HttpResponse::err_json(&err),
+                },
+                None => HttpResponse::err_json(&WebError::BadRequest(
+                    "No --state-dir configured.".to_owned(),
+                )),
+            }
+        }
+        ("POST", "/api/v1/daemon/delta/fork") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role != "Operator" {
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "Only Operator sessions can fork Delta worktrees.".to_owned(),
+                ));
+            }
+            let parsed: Result<srx_proto::DeltaForkReq, WebError> = serde_json::from_slice(&req.body)
+                .map_err(|e| WebError::BadRequest(format!("Invalid delta fork JSON: {e}")));
+            match parsed.and_then(|body| {
+                let sd = cfg
+                    .state_dir
+                    .as_deref()
+                    .ok_or_else(|| WebError::BadRequest("No --state-dir configured.".to_owned()))?;
+                fork_daemon_delta_worktree(sd, &body)
+            }) {
+                Ok(wt) => HttpResponse::json(200, json!(wt)),
+                Err(err) => HttpResponse::err_json(&err),
+            }
+        }
+        ("POST", "/api/v1/daemon/delta/comment") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role != "Operator" {
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "Only Operator sessions can mutate Delta comments.".to_owned(),
+                ));
+            }
+            let parsed: Result<srx_proto::DeltaCommentReq, WebError> =
+                serde_json::from_slice(&req.body)
+                    .map_err(|e| WebError::BadRequest(format!("Invalid delta comment JSON: {e}")));
+            match parsed.and_then(|body| {
+                let sd = cfg
+                    .state_dir
+                    .as_deref()
+                    .ok_or_else(|| WebError::BadRequest("No --state-dir configured.".to_owned()))?;
+                comment_daemon_delta(sd, &body)
+            }) {
+                Ok(c) => HttpResponse::json(200, json!(c)),
+                Err(err) => HttpResponse::err_json(&err),
+            }
+        }
+        ("POST", "/api/v1/daemon/delta/rewind") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role != "Operator" {
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "Only Operator sessions can rewind Delta worktrees.".to_owned(),
+                ));
+            }
+            let parsed: Result<srx_proto::DeltaRewindReq, WebError> =
+                serde_json::from_slice(&req.body)
+                    .map_err(|e| WebError::BadRequest(format!("Invalid delta rewind JSON: {e}")));
+            match parsed.and_then(|body| {
+                let sd = cfg
+                    .state_dir
+                    .as_deref()
+                    .ok_or_else(|| WebError::BadRequest("No --state-dir configured.".to_owned()))?;
+                rewind_daemon_delta(sd, &body)
+            }) {
+                Ok(wt) => HttpResponse::json(200, json!(wt)),
+                Err(err) => HttpResponse::err_json(&err),
+            }
+        }
+        ("POST", "/api/v1/daemon/delta/share") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role != "Operator" {
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "Only Operator sessions can share Delta threads.".to_owned(),
+                ));
+            }
+            let parsed: Result<srx_proto::DeltaShareReq, WebError> =
+                serde_json::from_slice(&req.body)
+                    .map_err(|e| WebError::BadRequest(format!("Invalid delta share JSON: {e}")));
+            match parsed.and_then(|body| {
+                let sd = cfg
+                    .state_dir
+                    .as_deref()
+                    .ok_or_else(|| WebError::BadRequest("No --state-dir configured.".to_owned()))?;
+                share_daemon_delta(sd, &body)
             }) {
                 Ok(resp) => HttpResponse::json(200, json!(resp)),
                 Err(err) => HttpResponse::err_json(&err),

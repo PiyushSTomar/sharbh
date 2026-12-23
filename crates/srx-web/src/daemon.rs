@@ -2472,6 +2472,64 @@ mod unix {
         call_json(&mut client, CMD_THREAD_CREATE, &body)
     }
 
+    pub fn delta_snapshot(state_dir: &Path) -> Result<srx_proto::DeltaSnapshotResp, WebError> {
+        let mut client = connect(state_dir)?;
+        let mut snap: srx_proto::DeltaSnapshotResp =
+            call_json(&mut client, srx_proto::CMD_DELTA_SNAPSHOT, &[])?;
+        snap.active_worktree_id = sanitize_inline_label(&snap.active_worktree_id, MAX_ID_BYTES);
+        for op in &mut snap.ops {
+            op.summary = sanitize_inline_label(&op.summary, super::MAX_NOTE_BYTES);
+            op.author_label = sanitize_inline_label(&op.author_label, 64);
+            op.file_path = sanitize_inline_label(&op.file_path, super::MAX_CWD_BYTES);
+        }
+        for c in &mut snap.comments {
+            c.body = sanitize_inline_label(&c.body, super::MAX_NOTE_BYTES);
+            c.author = sanitize_inline_label(&c.author, 64);
+            c.file_path = sanitize_inline_label(&c.file_path, super::MAX_CWD_BYTES);
+        }
+        Ok(snap)
+    }
+
+    pub fn delta_fork(
+        state_dir: &Path,
+        req: &srx_proto::DeltaForkReq,
+    ) -> Result<srx_proto::DeltaWorktreeDto, WebError> {
+        let mut client = connect(state_dir)?;
+        let body = serde_json::to_vec(req)
+            .map_err(|e| WebError::BadRequest(format!("Invalid delta fork payload: {e}")))?;
+        call_json(&mut client, srx_proto::CMD_DELTA_WORKTREE_FORK, &body)
+    }
+
+    pub fn delta_comment(
+        state_dir: &Path,
+        req: &srx_proto::DeltaCommentReq,
+    ) -> Result<srx_proto::DeltaCommentDto, WebError> {
+        let mut client = connect(state_dir)?;
+        let body = serde_json::to_vec(req)
+            .map_err(|e| WebError::BadRequest(format!("Invalid delta comment payload: {e}")))?;
+        call_json(&mut client, srx_proto::CMD_DELTA_COMMENT, &body)
+    }
+
+    pub fn delta_rewind(
+        state_dir: &Path,
+        req: &srx_proto::DeltaRewindReq,
+    ) -> Result<srx_proto::DeltaWorktreeDto, WebError> {
+        let mut client = connect(state_dir)?;
+        let body = serde_json::to_vec(req)
+            .map_err(|e| WebError::BadRequest(format!("Invalid delta rewind payload: {e}")))?;
+        call_json(&mut client, srx_proto::CMD_DELTA_REWIND, &body)
+    }
+
+    pub fn delta_share(
+        state_dir: &Path,
+        req: &srx_proto::DeltaShareReq,
+    ) -> Result<srx_proto::DeltaShareResp, WebError> {
+        let mut client = connect(state_dir)?;
+        let body = serde_json::to_vec(req)
+            .map_err(|e| WebError::BadRequest(format!("Invalid delta share payload: {e}")))?;
+        call_json(&mut client, srx_proto::CMD_DELTA_SHARE, &body)
+    }
+
     pub fn switch_thread_model(
         state_dir: &Path,
         req: &ThreadSwitchModelReq,
@@ -2796,6 +2854,90 @@ pub fn list_daemon_threads(state_dir: &Path) -> Result<Vec<ThreadRecord>, WebErr
     #[cfg(not(unix))]
     {
         let _ = state_dir;
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+pub fn fetch_daemon_delta_snapshot(
+    state_dir: &Path,
+) -> Result<srx_proto::DeltaSnapshotResp, WebError> {
+    #[cfg(unix)]
+    {
+        unix::delta_snapshot(state_dir)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = state_dir;
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+pub fn fork_daemon_delta_worktree(
+    state_dir: &Path,
+    req: &srx_proto::DeltaForkReq,
+) -> Result<srx_proto::DeltaWorktreeDto, WebError> {
+    #[cfg(unix)]
+    {
+        unix::delta_fork(state_dir, req)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, req);
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+pub fn comment_daemon_delta(
+    state_dir: &Path,
+    req: &srx_proto::DeltaCommentReq,
+) -> Result<srx_proto::DeltaCommentDto, WebError> {
+    #[cfg(unix)]
+    {
+        unix::delta_comment(state_dir, req)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, req);
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+pub fn rewind_daemon_delta(
+    state_dir: &Path,
+    req: &srx_proto::DeltaRewindReq,
+) -> Result<srx_proto::DeltaWorktreeDto, WebError> {
+    #[cfg(unix)]
+    {
+        unix::delta_rewind(state_dir, req)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, req);
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+pub fn share_daemon_delta(
+    state_dir: &Path,
+    req: &srx_proto::DeltaShareReq,
+) -> Result<srx_proto::DeltaShareResp, WebError> {
+    #[cfg(unix)]
+    {
+        unix::delta_share(state_dir, req)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, req);
         Err(WebError::Forbidden(
             "Local Unix IPC unavailable on this target.".to_owned(),
         ))

@@ -4720,6 +4720,11 @@ pub struct DeltaWebSummary {
     pub stripped_unsafe_keys: Vec<String>,
     pub thread_id: String,
     pub active_worktree: String,
+    pub daemon_connected: bool,
+    pub worktree_count: usize,
+    pub op_count: usize,
+    pub recent_ops: Vec<String>,
+    pub open_comments: Vec<String>,
 }
 
 /// Renders the strictly read-only zero-JS `/delta` thread and Zed workspace view.
@@ -4743,6 +4748,34 @@ pub fn render_delta_thread_page(egress: EgressTier, summary: &DeltaWebSummary) -
     } else {
         "<span class=\"badge badge-info\">Default Zed settings active</span>"
     };
+    let daemon_badge = if summary.daemon_connected {
+        format!(
+            "<span class=\"badge badge-ok\">srxd connected ({} worktrees, {} ops)</span>",
+            summary.worktree_count, summary.op_count
+        )
+    } else {
+        "<span class=\"badge badge-info\">Offline snapshot (no live srxd)</span>".to_owned()
+    };
+    let ops_html = if summary.recent_ops.is_empty() {
+        "<p class=\"muted\">No causal operations recorded yet.</p>".to_owned()
+    } else {
+        let items: Vec<String> = summary
+            .recent_ops
+            .iter()
+            .map(|o| format!("<li><code>{}</code></li>", html_escape(o)))
+            .collect();
+        format!("<ul>{}</ul>", items.join(""))
+    };
+    let comments_html = if summary.open_comments.is_empty() {
+        "<p class=\"muted\">No open review comments.</p>".to_owned()
+    } else {
+        let items: Vec<String> = summary
+            .open_comments
+            .iter()
+            .map(|c| format!("<li>{}</li>", html_escape(c)))
+            .collect();
+        format!("<ul>{}</ul>", items.join(""))
+    };
     let body = format!(
         "<header class=\"topbar\"><strong>Sharbh Delta Thread</strong> \
 <span class=\"badge\">Read-Only</span> \
@@ -4750,7 +4783,7 @@ pub fn render_delta_thread_page(egress: EgressTier, summary: &DeltaWebSummary) -
 <nav><a href=\"/\">Workspace</a> &middot; <a href=\"/marketplace\">Marketplace</a></nav></header>\n\
 <section class=\"card\">\n\
 <h1>{} — Delta Thread &amp; Zed Workspace View</h1>\n\
-<p>{settings_badge}</p>\n\
+<p>{settings_badge} {daemon_badge}</p>\n\
 <dl class=\"kv\">\
 <dt>thread_id</dt><dd><code>{}</code></dd>\
 <dt>active_worktree</dt><dd><code>{}</code></dd>\
@@ -4761,6 +4794,10 @@ pub fn render_delta_thread_page(egress: EgressTier, summary: &DeltaWebSummary) -
 <dt>relative_line_numbers</dt><dd>{}</dd>\
 </dl>\n\
 {stripped_html}\n\
+<h2>Recent Causal Operations</h2>\n\
+{ops_html}\n\
+<h2>Open Review Comments</h2>\n\
+{comments_html}\n\
 <p>Read-only over paired <code>srxd</code>. Mutations are rejected on <code>/delta</code>.</p>\n\
 </section>\n",
         html_escape(&summary.workspace_name),
