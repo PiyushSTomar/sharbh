@@ -103,11 +103,21 @@ pub const CMD_EDITOR_OPEN: u16 = 0x00B0;
 pub const CMD_EDITOR_WAIT_EVENT: u16 = 0x00B1;
 pub const CMD_EDITOR_AUDIT_SAVE: u16 = 0x00B2;
 
-// Enterprise OrgMdm quorum overlay, freeze, and rotation opcodes (0x00B3..=0x00B6; 0x00B7..=0x00CF free).
+// Enterprise OrgMdm quorum overlay, freeze, and rotation opcodes (0x00B3..=0x00B6; 0x00B7 and 0x00C0..=0x00CF free).
 pub const CMD_ORG_MDM_RELOAD: u16 = 0x00B3;
 pub const CMD_ORG_FREEZE: u16 = 0x00B4;
 pub const CMD_ORG_FREEZE_CLEAR: u16 = 0x00B5;
 pub const CMD_ORG_QUORUM_ROTATE: u16 = 0x00B6;
+
+// Clean-room Zed Delta provenance, virtual worktrees, Agent Blame, comments, and sharing (0x00B8..=0x00BF).
+pub const CMD_DELTA_SNAPSHOT: u16 = 0x00B8;
+pub const CMD_DELTA_RECORD_OP: u16 = 0x00B9;
+pub const CMD_DELTA_WORKTREE_FORK: u16 = 0x00BA;
+pub const CMD_DELTA_WORKTREE_SWITCH: u16 = 0x00BB;
+pub const CMD_DELTA_REWIND: u16 = 0x00BC;
+pub const CMD_DELTA_BLAME: u16 = 0x00BD;
+pub const CMD_DELTA_COMMENT: u16 = 0x00BE;
+pub const CMD_DELTA_SHARE: u16 = 0x00BF;
 
 /// Maximum concurrent active wait handles brokered by `srxd` (disjoint from `MAX_CONCURRENT_CONNS`).
 pub const MAX_ACTIVE_WAIT_FDS: usize = 64;
@@ -2671,4 +2681,276 @@ pub struct OrgFreezeStatusResp {
     pub not_after_ns: Option<i64>,
     pub remaining_wall_ns: Option<u64>,
     pub grace_mode: String,
+}
+
+#[cfg(test)]
+mod delta_rpc_tests {
+    use super::*;
+    use alloc::string::ToString;
+    use alloc::vec;
+
+    #[test]
+    fn delta_rpc_dtos_roundtrip_and_reject_unknown_fields() {
+        let req = DeltaRecordOpReq {
+            parent_op_ids: vec![1],
+            thread_id: "thread-main".to_string(),
+            turn_id: 2,
+            worktree_id: "vwt-main".to_string(),
+            author_kind: "agent".to_string(),
+            author_label: "local-default".to_string(),
+            acp_source: Some("srx".to_string()),
+            change_id_hex: "0".repeat(32),
+            diff_bytes_b64: String::new(),
+            prompt_text: "refactor parser".to_string(),
+            file_path: "src/main.rs".to_string(),
+            line_start: 1,
+            line_end: 5,
+            line_delta: 2,
+            summary: "Refactor parser".to_string(),
+            timestamp_ns: 42,
+        };
+        #[cfg(feature = "std")]
+        {
+            let json = match serde_json::to_string(&req) {
+                Ok(s) => s,
+                Err(err) => panic!("encode DeltaRecordOpReq: {err}"),
+            };
+            let dec: DeltaRecordOpReq = match serde_json::from_str(&json) {
+                Ok(v) => v,
+                Err(err) => panic!("decode DeltaRecordOpReq: {err}"),
+            };
+            assert_eq!(dec, req);
+            let bad = r#"{"thread_id":"t","relay_url":"https://relay.example.org","extra":1}"#;
+            assert!(serde_json::from_str::<DeltaShareReq>(bad).is_err());
+        }
+        let snap = DeltaSnapshotResp {
+            active_worktree_id: "vwt-main".to_string(),
+            ops: vec![DeltaOpDto {
+                op_id: 1,
+                parent_op_ids: Vec::new(),
+                thread_id: "thread-main".to_string(),
+                turn_id: 1,
+                worktree_id: "vwt-main".to_string(),
+                author_kind: "agent".to_string(),
+                author_label: "local-default".to_string(),
+                acp_source: None,
+                change_id_hex: "0".repeat(32),
+                patch_hash_hex: "a".repeat(64),
+                prompt_digest_hex: "b".repeat(64),
+                file_path: "src/lib.rs".to_string(),
+                line_start: 1,
+                line_end: 3,
+                line_delta: 1,
+                summary: "Initial op".to_string(),
+                timestamp_ns: 1,
+            }],
+            worktrees: vec![DeltaWorktreeDto {
+                id: "vwt-main".to_string(),
+                name: "main".to_string(),
+                base_op_id: 0,
+                head_op_id: 1,
+                parent_worktree_id: None,
+                thread_id: "thread-main".to_string(),
+                active_files: vec!["src/lib.rs".to_string()],
+                materialized_git_branch: None,
+            }],
+            comments: vec![DeltaCommentDto {
+                id: 1,
+                thread_id: "thread-main".to_string(),
+                file_path: "src/lib.rs".to_string(),
+                line_1based: 2,
+                op_id: 1,
+                author: "reviewer".to_string(),
+                body: "Check bounds".to_string(),
+                resolved: false,
+            }],
+        };
+        let bytes = match postcard::to_allocvec(&snap) {
+            Ok(b) => b,
+            Err(err) => panic!("postcard encode DeltaSnapshotResp: {err}"),
+        };
+        let back: DeltaSnapshotResp = match postcard::from_bytes(&bytes) {
+            Ok(v) => v,
+            Err(err) => panic!("postcard decode DeltaSnapshotResp: {err}"),
+        };
+        assert_eq!(back, snap);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Clean-room Zed Delta provenance & collaboration RPC DTOs (0x00B8..=0x00BF)
+// ---------------------------------------------------------------------------
+
+/// Serialized immutable causal provenance operation returned by `CMD_DELTA_SNAPSHOT`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeltaOpDto {
+    pub op_id: u64,
+    pub parent_op_ids: Vec<u64>,
+    pub thread_id: String,
+    pub turn_id: u64,
+    pub worktree_id: String,
+    pub author_kind: String,
+    pub author_label: String,
+    pub acp_source: Option<String>,
+    pub change_id_hex: String,
+    pub patch_hash_hex: String,
+    pub prompt_digest_hex: String,
+    pub file_path: String,
+    pub line_start: usize,
+    pub line_end: usize,
+    pub line_delta: isize,
+    pub summary: String,
+    pub timestamp_ns: u64,
+}
+
+/// Lightweight virtual worktree snapshot returned by `CMD_DELTA_SNAPSHOT`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeltaWorktreeDto {
+    pub id: String,
+    pub name: String,
+    pub base_op_id: u64,
+    pub head_op_id: u64,
+    pub parent_worktree_id: Option<String>,
+    pub thread_id: String,
+    pub active_files: Vec<String>,
+    pub materialized_git_branch: Option<String>,
+}
+
+/// Line-anchored review comment returned by `CMD_DELTA_SNAPSHOT`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeltaCommentDto {
+    pub id: u64,
+    pub thread_id: String,
+    pub file_path: String,
+    pub line_1based: usize,
+    pub op_id: u64,
+    pub author: String,
+    pub body: String,
+    pub resolved: bool,
+}
+
+/// Response payload for `CMD_DELTA_SNAPSHOT` (`0x00B8`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeltaSnapshotResp {
+    pub active_worktree_id: String,
+    pub ops: Vec<DeltaOpDto>,
+    pub worktrees: Vec<DeltaWorktreeDto>,
+    pub comments: Vec<DeltaCommentDto>,
+}
+
+/// Request payload for `CMD_DELTA_RECORD_OP` (`0x00B9`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeltaRecordOpReq {
+    #[serde(default)]
+    pub parent_op_ids: Vec<u64>,
+    pub thread_id: String,
+    pub turn_id: u64,
+    pub worktree_id: String,
+    pub author_kind: String,
+    pub author_label: String,
+    #[serde(default)]
+    pub acp_source: Option<String>,
+    pub change_id_hex: String,
+    #[serde(default)]
+    pub diff_bytes_b64: String,
+    #[serde(default)]
+    pub prompt_text: String,
+    pub file_path: String,
+    pub line_start: usize,
+    pub line_end: usize,
+    pub line_delta: isize,
+    pub summary: String,
+    pub timestamp_ns: u64,
+}
+
+/// Response payload for `CMD_DELTA_RECORD_OP` (`0x00B9`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeltaRecordOpResp {
+    pub op_id: u64,
+    pub patch_hash_hex: String,
+    pub prompt_digest_hex: String,
+    pub summary: String,
+}
+
+/// Request payload for `CMD_DELTA_WORKTREE_FORK` (`0x00BA`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeltaForkReq {
+    pub name: String,
+    pub from_op_id: u64,
+    pub thread_id: String,
+}
+
+/// Request payload for `CMD_DELTA_WORKTREE_SWITCH` (`0x00BB`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeltaSwitchReq {
+    pub worktree_id: String,
+}
+
+/// Request payload for `CMD_DELTA_REWIND` (`0x00BC`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeltaRewindReq {
+    pub worktree_id: String,
+    pub target_op_id: u64,
+}
+
+/// Request payload for `CMD_DELTA_BLAME` (`0x00BD`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeltaBlameReq {
+    pub file_path: String,
+    pub line_1based: usize,
+}
+
+/// Response payload for `CMD_DELTA_BLAME` (`0x00BD`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeltaBlameResp {
+    pub op: Option<DeltaOpDto>,
+}
+
+/// Request payload for `CMD_DELTA_COMMENT` (`0x00BE`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeltaCommentReq {
+    pub action: String,
+    #[serde(default)]
+    pub comment_id: Option<u64>,
+    #[serde(default)]
+    pub thread_id: String,
+    #[serde(default)]
+    pub file_path: String,
+    #[serde(default)]
+    pub line_1based: usize,
+    #[serde(default)]
+    pub op_id: u64,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub resolved: bool,
+}
+
+/// Request payload for `CMD_DELTA_SHARE` (`0x00BF`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeltaShareReq {
+    pub thread_id: String,
+    pub relay_url: String,
+}
+
+/// Response payload for `CMD_DELTA_SHARE` (`0x00BF`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeltaShareResp {
+    pub link: String,
 }

@@ -5,6 +5,7 @@
 
 pub mod antigravity;
 pub mod blob;
+pub mod delta;
 pub mod market;
 pub mod mcp_diag;
 pub mod mesh;
@@ -80,7 +81,9 @@ pub use srx_proto::{
     CMD_CHAT_INTERRUPT, CMD_CHAT_PROMPT, CMD_CHAT_REVERT, CMD_CHAT_SESSION_CREATE,
     CMD_CHAT_SESSION_DELETE, CMD_CHAT_SESSION_EXPORT, CMD_CHAT_SESSION_GET,
     CMD_CHAT_SESSION_IMPORT, CMD_CHAT_SESSION_LIST, CMD_CHAT_SESSION_MOVE, CMD_CONFIG_SHOW,
-    CMD_CUSTOMIZATION_LIST, CMD_DIAG_BUNDLE, CMD_DIFF_COMMENT_ADD, CMD_DIFF_COMMENT_LIST,
+    CMD_CUSTOMIZATION_LIST, CMD_DELTA_BLAME, CMD_DELTA_COMMENT, CMD_DELTA_RECORD_OP,
+    CMD_DELTA_REWIND, CMD_DELTA_SHARE, CMD_DELTA_SNAPSHOT, CMD_DELTA_WORKTREE_FORK,
+    CMD_DELTA_WORKTREE_SWITCH, CMD_DIAG_BUNDLE, CMD_DIFF_COMMENT_ADD, CMD_DIFF_COMMENT_LIST,
     CMD_DOCTOR, CMD_EDITOR_AUDIT_SAVE, CMD_EDITOR_OPEN, CMD_EDITOR_WAIT_EVENT, CMD_GATE_CREATE,
     CMD_GATE_LIST, CMD_GATE_RESOLVE, CMD_HOOK_STATUS, CMD_INDEX_STATUS, CMD_LEARN_APPLY,
     CMD_LEARN_DRAFT, CMD_MACHINE_LIST, CMD_MACHINE_MANAGE, CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND,
@@ -833,6 +836,7 @@ pub struct DaemonRuntime {
     proximity: Mutex<proximity::ProximitySupervisor>,
     mesh_sup: Mutex<mesh::MeshSupervisor>,
     pub(crate) ag_settings: Mutex<srx_proto::AntigravitySettingsDto>,
+    pub(crate) delta_state: Mutex<delta::DeltaDaemonState>,
     wait_broker: Mutex<WaitHandleBroker>,
     org_quorum_roots: Mutex<BTreeMap<String, OrgQuorumTrustRoot>>,
     org_overlays: Mutex<BTreeMap<String, String>>,
@@ -1162,6 +1166,9 @@ impl DaemonRuntime {
         let org_quorum_roots = load_org_quorum_roots(&config.state_dir)?;
         Ok(Self {
             config,
+            delta_state: Mutex::new(delta::DeltaDaemonState::new(
+                uuid::Uuid::now_v7().as_bytes(),
+            )),
             axes,
             client_sock,
             worker_sock,
@@ -2044,6 +2051,87 @@ impl DaemonRuntime {
                 encode_json(&rec)
             }
             CMD_THREAD_LIST => encode_json(&self.orch.thread_list()?),
+            CMD_DELTA_SNAPSHOT => {
+                let st = self
+                    .delta_state
+                    .lock()
+                    .map_err(|_| DaemonError::Io("delta state lock poisoned".to_owned()))?;
+                encode_json(&st.snapshot())
+            }
+            CMD_DELTA_BLAME => {
+                let req: srx_proto::DeltaBlameReq = decode_json(&env.body_bytes)?;
+                let st = self
+                    .delta_state
+                    .lock()
+                    .map_err(|_| DaemonError::Io("delta state lock poisoned".to_owned()))?;
+                encode_json(&st.blame(&req)?)
+            }
+            CMD_DELTA_RECORD_OP => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_DELTA_RECORD_OP));
+                }
+                let req: srx_proto::DeltaRecordOpReq = decode_json(&env.body_bytes)?;
+                let mut st = self
+                    .delta_state
+                    .lock()
+                    .map_err(|_| DaemonError::Io("delta state lock poisoned".to_owned()))?;
+                encode_json(&st.record_op(&req)?)
+            }
+            CMD_DELTA_WORKTREE_FORK => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_DELTA_WORKTREE_FORK));
+                }
+                let req: srx_proto::DeltaForkReq = decode_json(&env.body_bytes)?;
+                let mut st = self
+                    .delta_state
+                    .lock()
+                    .map_err(|_| DaemonError::Io("delta state lock poisoned".to_owned()))?;
+                encode_json(&st.fork_worktree(&req)?)
+            }
+            CMD_DELTA_WORKTREE_SWITCH => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_DELTA_WORKTREE_SWITCH));
+                }
+                let req: srx_proto::DeltaSwitchReq = decode_json(&env.body_bytes)?;
+                let mut st = self
+                    .delta_state
+                    .lock()
+                    .map_err(|_| DaemonError::Io("delta state lock poisoned".to_owned()))?;
+                encode_json(&st.switch_worktree(&req)?)
+            }
+            CMD_DELTA_REWIND => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_DELTA_REWIND));
+                }
+                let req: srx_proto::DeltaRewindReq = decode_json(&env.body_bytes)?;
+                let mut st = self
+                    .delta_state
+                    .lock()
+                    .map_err(|_| DaemonError::Io("delta state lock poisoned".to_owned()))?;
+                encode_json(&st.rewind(&req)?)
+            }
+            CMD_DELTA_COMMENT => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_DELTA_COMMENT));
+                }
+                let req: srx_proto::DeltaCommentReq = decode_json(&env.body_bytes)?;
+                let mut st = self
+                    .delta_state
+                    .lock()
+                    .map_err(|_| DaemonError::Io("delta state lock poisoned".to_owned()))?;
+                encode_json(&st.comment(&req)?)
+            }
+            CMD_DELTA_SHARE => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_DELTA_SHARE));
+                }
+                let req: srx_proto::DeltaShareReq = decode_json(&env.body_bytes)?;
+                let st = self
+                    .delta_state
+                    .lock()
+                    .map_err(|_| DaemonError::Io("delta state lock poisoned".to_owned()))?;
+                encode_json(&st.share(&req)?)
+            }
             CMD_THREAD_SWITCH_MODEL => {
                 if plane == SocketPlane::Worker {
                     return Err(DaemonError::UnauthorizedPlane(CMD_THREAD_SWITCH_MODEL));
