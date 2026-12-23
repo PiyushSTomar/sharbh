@@ -46,6 +46,7 @@ Sharbh holds pre-code architecture specifications at version `0.0.1`. Read the d
 * **Auto-detected Morphing UI (`F0`–`F4`):** [design/morph.md](./design/morph.md)
 * **Trinity verbal identity kit (`brand/VOICE.md`):** [design/voice.md](./design/voice.md)
 * **T3 Code full parity:** [design/t3code.md](./design/t3code.md)
+* **Zed Editor and Zed Delta full parity:** [design/zed.md](./design/zed.md)
 * **"Attack vs. Contain" live showcase:** [design/showcase.md](./design/showcase.md)
 * **Containment receipt replay RFC (Phase 2):** [design/replay.md](./design/replay.md)
 * **Containment demo and proof funnel RFC (Phases 3-6):** [design/demo.md](./design/demo.md)

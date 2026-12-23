@@ -4612,3 +4612,48 @@ fn home_migrate_and_readme_surface_capabilities_and_block_stale_drift() {
         );
     }
 }
+
+#[test]
+fn website_emits_zed_migration_hub_and_design_guide_zero_js() {
+    let root = repo_root();
+    let out = temp_dir("zed-migrate-hub");
+    build_site(&BuildOptions {
+        target: SiteTarget::Website,
+        repo: root,
+        out: out.clone(),
+        origin: "https://sharbh.dev".to_owned(),
+        base_path: "/".to_owned(),
+        mode: BuildMode::Slim,
+        release_manifest: None,
+        bench_receipt: None,
+        attack_proof: None,
+        arcade_dir: None,
+        island_dir: None,
+        pitch_media_dir: None,
+        fonts_dir: None,
+    })
+    .unwrap_or_else(|e| panic!("website build failed: {e}"));
+
+    for rel in [
+        "zed/index.html",
+        "migrate/zed/index.html",
+        "docs/guides/zed/index.html",
+    ] {
+        let html =
+            fs::read_to_string(out.join(rel)).unwrap_or_else(|e| panic!("read {rel} failed: {e}"));
+        assert!(
+            !html.to_ascii_lowercase().contains("<script"),
+            "{rel} must contain zero <script>"
+        );
+        assert!(
+            !html.to_ascii_lowercase().contains("style=\""),
+            "{rel} must contain zero inline styles"
+        );
+    }
+    let llms = fs::read_to_string(out.join("llms.txt"))
+        .unwrap_or_else(|e| panic!("read llms.txt failed: {e}"));
+    assert!(llms.contains("/zed/"));
+    assert!(llms.contains("/migrate/zed/"));
+
+    let _ = fs::remove_dir_all(&out);
+}

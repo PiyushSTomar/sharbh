@@ -60,6 +60,7 @@ This directory contains Sharbh architecture and technical design documents. Exte
 | [identity.md](./identity.md) | Minimal `v0.2.0` `SrxId`, 3-role key custody, causal DAG `IdLog`, `SRX-RK1-` Recovery Kit, 2 vaults (**Appearance & Wallboard** with detached non-TV sigs + **Workspace**), `O(N)` `ChaCha20-Poly1305`, `srx-identity.db`, `inv-16a..inv-16d`, `FF-217..=FF-222`, and `v0.3.0`/`v0.4.0` follow-on ADR triggers (proposed `adr/0024-identity.md`). |
 | [sublime.md](./sublime.md) | Full `v0.1.0` Sublime Text parity (`FF-175`–`FF-178`) across six native surfaces (`Desktop`, `TUI`, `Web`, `Mobile`, `CLI`, `--kiosk-tv`) and standalone `srx-site` inside `38` `v0.1.0` (`44` runtime total) crates. |
 | [t3code.md](./t3code.md) | Full `v0.1.0` T3 Code parity (`FF-187`–`FF-194`) across Views, Workflows, UI, UX, DX, Settings, and `srx-site` website inside the frozen `38` `v0.1.0` (`44` total) crates. |
+| [zed.md](./zed.md) | Full `v0.1.0` Zed Editor and Zed Delta parity (`FF-155`–`FF-166`, `FF-204`–`FF-207`) across `srx-kit`, `srx-vcs`, `srxd` (`0x00B8`–`0x00BF`), GPUI, TUI, Web, Mobile, CLI, and `srx-site`. |
 
 ## Related Directories
 

@@ -105,6 +105,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * [design/morph.md](./design/morph.md) — Core auto-detected Morphing UI (`F0`–`F4`), uncapped VRR refresh, and dual `UiCore`/`UiGlamour` leases.\n\
              * [design/voice.md](./design/voice.md) — Trinity verbal identity kit (`brand/VOICE.md`), locked taglines, phonetics, and `Apache-2.0` copy rules.\n\
              * [design/t3code.md](./design/t3code.md) — `0.1.0` T3 Code full parity specification.\n\
+             * [design/zed.md](./design/zed.md) — `0.1.0` Zed Editor and Zed Delta full parity specification.\n\
              * [design/showcase.md](./design/showcase.md) — \"Attack vs. Contain\" live showcase (`sharbh.dev/contain/` and `srx demo`).\n\
              * [design/replay.md](./design/replay.md) — Phase 2 RFC for `srx demo --card` proof cards and isolated `/contain/replay/` DSSE receipt verification.\n\
              * [design/demo.md](./design/demo.md) — Phases 3-6 RFC for hero containment teaser, 2026 threat permalinks, live `srx demo`, Replay tamper demo, and offline HTML reports.\n\
@@ -184,6 +185,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * **Auto-detected Morphing UI (`F0`–`F4`):** [design/morph.md](./design/morph.md)\n\
              * **Trinity verbal identity kit (`brand/VOICE.md`):** [design/voice.md](./design/voice.md)\n\
              * **T3 Code full parity:** [design/t3code.md](./design/t3code.md)\n\
+             * **Zed Editor and Zed Delta full parity:** [design/zed.md](./design/zed.md)\n\
              * **\"Attack vs. Contain\" live showcase:** [design/showcase.md](./design/showcase.md)\n\
              * **Containment receipt replay RFC (Phase 2):** [design/replay.md](./design/replay.md)\n\
              * **Containment demo and proof funnel RFC (Phases 3-6):** [design/demo.md](./design/demo.md)\n\

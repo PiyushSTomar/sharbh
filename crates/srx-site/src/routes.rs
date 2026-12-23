@@ -1735,6 +1735,7 @@ pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
         "morph" => Some("Guide &middot; Morphing UI"),
         "voice" => Some("Guide &middot; Verbal Identity"),
         "t3code" => Some("Guide &middot; T3 Code Parity"),
+        "zed" => Some("Guide &middot; Zed & Delta Parity"),
         "showcase" => Some("Guide &middot; Live Showcase"),
         "replay" => Some("Guide &middot; Receipt Replay RFC"),
         "demo" => Some("Guide &middot; Demo Funnel RFC"),
@@ -1904,6 +1905,8 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
         ("/config/", "Settings & DX Reference"),
         ("/migrate/opencode/", "OpenCode Migration Guide"),
         ("/migrate/t3code/", "T3 Code Migration Guide"),
+        ("/zed/", "Zed & Zed Delta Parity"),
+        ("/migrate/zed/", "Zed & Zed Delta Migration Guide"),
         ("/migrate/orca/", "ORCA Migration Guide"),
         ("/migrate/vscode/", "VS Code & RSCode Migration Guide"),
         ("/migrate/sublime/", "Sublime Text Migration Guide"),
@@ -3260,7 +3263,7 @@ fn build_website(
 <article class=\"card\"><h3>Biometric Mobile Approvals &amp; Voice Gate</h3><p>Approve Tier-3 actions with P-256 hardware assertions. Destructive voice phrases always pause for confirmation.</p></article>\n\
 <article class=\"card\"><h3>Multi-Agent Thread Hub (T3 Code Parity)</h3><p>Run <code>srx up --yes</code>, swap providers mid-thread, steer or queue prompts, save guarded turn checkpoints, hand off with secret scrubbing, and draft offline PRs across Desktop, TUI, Web, iOS, and Android.</p></article>\n\
 </div>\n\
-<p><a class=\"btn\" href=\"{}\">Native IDE Parity {}</a> <a class=\"btn\" href=\"{}\">Antigravity Parity {}</a> <a class=\"btn\" href=\"{}\">Customizations {}</a> <a class=\"btn\" href=\"{}\">ORCA Migration {}</a> <a class=\"btn\" href=\"{}\">VS Code &amp; RSCode Migration {}</a> <a class=\"btn\" href=\"{}\">OpenCode Migration {}</a> <a class=\"btn\" href=\"{}\">T3 Code Migration {}</a> <a class=\"btn\" href=\"{}\">Downloads {}</a></p>\n",
+<p><a class=\"btn\" href=\"{}\">Native IDE Parity {}</a> <a class=\"btn\" href=\"{}\">Antigravity Parity {}</a> <a class=\"btn\" href=\"{}\">Customizations {}</a> <a class=\"btn\" href=\"{}\">ORCA Migration {}</a> <a class=\"btn\" href=\"{}\">VS Code &amp; RSCode Migration {}</a> <a class=\"btn\" href=\"{}\">OpenCode Migration {}</a> <a class=\"btn\" href=\"{}\">T3 Code Migration {}</a> <a class=\"btn\" href=\"{}\">Zed &amp; Delta Migration {}</a> <a class=\"btn\" href=\"{}\">Downloads {}</a></p>\n",
         resolver.href("/ide/"),
         icon("arrow-right"),
         resolver.href("/antigravity/"),
@@ -3274,6 +3277,8 @@ fn build_website(
         resolver.href("/migrate/opencode/"),
         icon("arrow-right"),
         resolver.href("/migrate/t3code/"),
+        icon("arrow-right"),
+        resolver.href("/migrate/zed/"),
         icon("arrow-right"),
         resolver.href("/downloads/"),
         icon("arrow-right"),
@@ -4113,6 +4118,38 @@ fn build_website(
         "Zed & Delta Parity",
         "Clean-room Zed Editor and Zed Delta parity across views, workflows, settings, CLI DX, and provenance.",
         &zed_body,
+    );
+    let migrate_zed_body = format!(
+        "<h1>Migrate from Zed Editor &amp; Zed Delta</h1>\n\
+<p class=\"lead\">Keep your modal workflows, <code>.zed/</code> configs, and sub-commit agent provenance while moving to pure Rust under <code>Apache-2.0</code> with zero proprietary cloud lock-in.</p>\n\
+<div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Area</th><th>Zed &amp; Zed Delta</th><th>Sharbh Pure Rust (Checkpoint 0H)</th></tr></thead><tbody>\
+<tr><td>Configs &amp; Styles</td><td><code>settings.json</code>, <code>keymap.json</code>, <code>debug.json</code>, <code>snippets.json</code></td><td>Passive JSONC importers with tighten-only merge and unsafe-key stripping</td></tr>\
+<tr><td>Provenance</td><td>Closed <code>DeltaDB</code> + <code>AGPL-3.0</code> <code>delta-claude</code></td><td>Clean-room <code>DeltaLog</code> + <code>srxd</code> RPCs (<code>0x00B8..=0x00BF</code>) + keyed BLAKE3 prompt digests</td></tr>\
+<tr><td>Collaboration</td><td><code>delta.dev</code> / <code>zed.dev</code> cloud links</td><td>Self-hosted <code>srx://thread/&lt;id&gt;?relay=&lt;url&gt;</code> (proprietary clouds refused)</td></tr>\
+<tr><td>CLI DX</td><td><code>zed [path:line:col]</code>, <code>--diff</code>, <code>--wait</code></td><td><code>srx [path:line:col]</code>, <code>srx zed import</code>, <code>srx delta audit</code>, <code>srx delta share</code></td></tr>\
+<tr><td>Surfaces</td><td>Desktop GUI, CLI</td><td>GPUI Desktop, Ratatui SSH TUI (<code>/zed</code>, <code>/delta</code>), zero-JS Web (<code>/delta</code>), Mobile, TV kiosk</td></tr>\
+</tbody></table></div>\n\
+<h2>Quick Migration Checklist</h2>\n\
+<ol class=\"prose\">\
+<li>Import and audit configs passively: <code>srx zed import . --json</code> and <code>srx delta audit . --json</code></li>\
+<li>Inspect live provenance in TUI or Web: run <code>/delta status</code> or visit <code>/delta</code></li>\
+<li>Share self-hosted threads safely: <code>srx delta share thread-1 --relay https://relay.example.org</code></li>\
+</ol>\n\
+<p><a class=\"btn\" href=\"{}\">Zed &amp; Delta Hub {}</a> <a class=\"btn\" href=\"{}\">Zed Parity Guide {}</a> <a class=\"btn\" href=\"{}\">Workflows {}</a> <a class=\"btn\" href=\"{}\">Downloads {}</a></p>\n",
+        resolver.href("/zed/"),
+        icon("arrow-right"),
+        resolver.href("/docs/guides/zed/"),
+        icon("arrow-right"),
+        resolver.href("/workflows/"),
+        icon("arrow-right"),
+        resolver.href("/downloads/"),
+        icon("arrow-right"),
+    );
+    insert(
+        "/migrate/zed/",
+        "Zed & Delta Migration",
+        "Side-by-side parity, fail-closed .zed/ import, live DeltaLog RPCs, and self-hosted migration guide from Zed and Zed Delta to Sharbh.",
+        &migrate_zed_body,
     );
 
     static_files.insert("llms.txt".to_owned(), build_llms_txt(data, &p, resolver));
@@ -5721,6 +5758,8 @@ fn render_zed_delta_page(resolver: &UrlResolver, p: &DocPrefix, mode: BuildMode)
     let downloads_href = html_escape(&resolver.href("/downloads/"));
     let bench_href = html_escape(&resolver.href("/benchmarks/"));
     let freeze_href = html_escape(&resolver.href(&format!("{}/freeze/", p.features)));
+    let migrate_zed_href = html_escape(&resolver.href("/migrate/zed/"));
+    let zed_guide_href = html_escape(&resolver.href("/docs/guides/zed/"));
     format!(
         "<h1>Zed &amp; Zed Delta Parity</h1>\n\
 <p class=\"prose\">Sharbh delivers clean-room <code>MIT</code>/<code>Apache-2.0</code> parity for both <strong>Zed Editor</strong> and <strong>Zed Delta</strong> (<code>DeltaDB</code>) with zero <code>GPL-3.0</code>/<code>AGPL-3.0</code> linkage and zero proprietary cloud dependency.</p>\n\
@@ -5749,7 +5788,7 @@ fn render_zed_delta_page(resolver: &UrlResolver, p: &DocPrefix, mode: BuildMode)
 <p class=\"prose\">Links use <code>srx://thread/</code> with your self-hosted relay. Proprietary <code>delta.dev</code>, <code>zed.dev</code>, and <code>zed.industries</code> endpoints are refused.</p>\n\
 </details>\n\
 <h2>References</h2>\n\
-<p><a class=\"btn\" href=\"{tools_href}\">Tool Explorer</a> <a class=\"btn\" href=\"{freeze_href}\">Feature Freeze (FF-155..FF-166, FF-204..FF-207)</a> {dossier_links} <a class=\"btn\" href=\"{matrix_href}\">Matrix</a> <a class=\"btn\" href=\"{bench_href}\">Benchmarks</a> <a class=\"btn\" href=\"{downloads_href}\">Downloads</a></p>\n"
+<p><a class=\"btn\" href=\"{tools_href}\">Tool Explorer</a> <a class=\"btn\" href=\"{freeze_href}\">Feature Freeze (FF-155..FF-166, FF-204..FF-207)</a> {dossier_links} <a class=\"btn\" href=\"{migrate_zed_href}\">Migration Guide</a> <a class=\"btn\" href=\"{zed_guide_href}\">Design Guide</a> <a class=\"btn\" href=\"{matrix_href}\">Matrix</a> <a class=\"btn\" href=\"{bench_href}\">Benchmarks</a> <a class=\"btn\" href=\"{downloads_href}\">Downloads</a></p>\n"
     )
 }
 
