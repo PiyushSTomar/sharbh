@@ -2551,6 +2551,24 @@ impl SharbhDesktopView {
         Ok(active)
     }
 
+    /// Hydrates `self.zed_delta` from a live `srxd` daemon snapshot when connected (`CMD_DELTA_SNAPSHOT`).
+    pub fn sync_delta_from_daemon(&mut self) -> Result<usize, SurfaceError> {
+        #[cfg(unix)]
+        {
+            let Some(sd) = self.shell.daemon_state_dir() else {
+                return Ok(self.zed_delta.ops().len());
+            };
+            let client = crate::daemon::DesktopDaemonClient::new(sd);
+            let snap = client.delta_snapshot()?;
+            self.zed_delta.apply_daemon_snapshot(&snap);
+            Ok(snap.ops.len())
+        }
+        #[cfg(not(unix))]
+        {
+            Ok(self.zed_delta.ops().len())
+        }
+    }
+
     /// Returns filtered `(label, shortcut_or_hint, icon_name)` rows for the `Cmd+K` palette.
     pub fn filtered_palette_entries(&self) -> Vec<(String, String, &'static str)> {
         let (prefix, rest) = srx_kit::parse_quick_access_query(&self.palette_query);
@@ -4007,6 +4025,21 @@ impl SharbhDesktopView {
             }
             "delta: fork worktree" => {
                 let id = self.zed_delta.fork_virtual_worktree("branch-alt", kiosk)?;
+                #[cfg(unix)]
+                if let Some(sd) = self.shell.daemon_state_dir() {
+                    let from_op_id = self
+                        .zed_delta
+                        .worktrees()
+                        .get(&id)
+                        .map_or(0, |wt| wt.base_op_id);
+                    let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_fork_worktree(
+                        &srx_proto::DeltaForkReq {
+                            name: "branch-alt".to_owned(),
+                            from_op_id,
+                            thread_id: self.zed_delta.active_thread_id.clone(),
+                        },
+                    );
+                }
                 self.status_message = format!("Forked virtual worktree {id}.");
             }
             "delta: inspect blame" => {
@@ -4052,12 +4085,41 @@ impl SharbhDesktopView {
                     "Review note anchored to active line",
                     kiosk,
                 )?;
+                #[cfg(unix)]
+                if let Some(sd) = self.shell.daemon_state_dir() {
+                    let op_id = self
+                        .zed_delta
+                        .agent_blame_at(&rel, ln)
+                        .map_or(0, |op| op.op_id);
+                    let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_comment(
+                        &srx_proto::DeltaCommentReq {
+                            action: "add".to_owned(),
+                            comment_id: None,
+                            thread_id: self.zed_delta.active_thread_id.clone(),
+                            file_path: rel.clone(),
+                            line_1based: ln,
+                            op_id,
+                            author: "local-peer".to_owned(),
+                            body: "Review note anchored to active line".to_owned(),
+                            resolved: false,
+                        },
+                    );
+                }
                 self.status_message = format!("Added review comment #{cid} at {rel}:{ln}.");
             }
             "delta: share thread link" => {
                 let link = self
                     .zed_delta
                     .build_share_link("https://relay.local.sharbh", kiosk)?;
+                #[cfg(unix)]
+                if let Some(sd) = self.shell.daemon_state_dir() {
+                    let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_share(
+                        &srx_proto::DeltaShareReq {
+                            thread_id: self.zed_delta.active_thread_id.clone(),
+                            relay_url: "https://relay.local.sharbh".to_owned(),
+                        },
+                    );
+                }
                 self.status_message = format!("Shared self-hosted thread: {link}");
             }
             "delta: toggle preview" => {

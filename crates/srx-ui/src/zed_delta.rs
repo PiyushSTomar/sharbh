@@ -690,6 +690,85 @@ impl ZedDeltaWorkbench {
         Ok(chosen)
     }
 
+    /// Hydrates UI provenance, virtual worktrees, and anchored comments from a live `srxd`
+    /// [`srx_proto::DeltaSnapshotResp`], preserving `K-INV-15` purity.
+    pub fn apply_daemon_snapshot(&mut self, snap: &srx_proto::DeltaSnapshotResp) {
+        self.active_worktree_id = scrub_text(&snap.active_worktree_id, 128);
+        self.worktrees.clear();
+        for wt in snap.worktrees.iter().take(MAX_UI_VIRTUAL_WORKTREES) {
+            self.worktrees.insert(
+                wt.id.clone(),
+                UiVirtualWorktree {
+                    id: scrub_text(&wt.id, 128),
+                    name: scrub_text(&wt.name, 64),
+                    base_op_id: wt.base_op_id,
+                    head_op_id: wt.head_op_id,
+                    thread_id: scrub_text(&wt.thread_id, 128),
+                },
+            );
+        }
+        if self.worktrees.is_empty() {
+            self.worktrees.insert(
+                "vwt-main".to_owned(),
+                UiVirtualWorktree {
+                    id: "vwt-main".to_owned(),
+                    name: "main".to_owned(),
+                    base_op_id: 0,
+                    head_op_id: 0,
+                    thread_id: "thread-main".to_owned(),
+                },
+            );
+        }
+        if !self.worktrees.contains_key(&self.active_worktree_id)
+            && let Some(first) = self.worktrees.keys().next().cloned()
+        {
+            self.active_worktree_id = first;
+        }
+        self.ops.clear();
+        let mut max_op = 0u64;
+        for op in snap.ops.iter().rev().take(MAX_UI_DELTA_OPS).rev() {
+            max_op = max_op.max(op.op_id);
+            let author = if op.author_kind.eq_ignore_ascii_case("human") {
+                UiDeltaAuthor::Human(scrub_text(&op.author_label, 64))
+            } else {
+                UiDeltaAuthor::Agent {
+                    model: scrub_text(&op.author_label, 64),
+                    profile: "write".to_owned(),
+                    acp_source: op.acp_source.as_deref().map(|s| scrub_text(s, 64)),
+                }
+            };
+            self.ops.push_back(UiDeltaOp {
+                op_id: op.op_id,
+                parent_op_id: op.parent_op_ids.first().copied(),
+                thread_id: scrub_text(&op.thread_id, 128),
+                turn_id: op.turn_id,
+                worktree_id: scrub_text(&op.worktree_id, 128),
+                author,
+                change_id_hex: scrub_text(&op.change_id_hex, 64),
+                file_path: scrub_text(&op.file_path, 512),
+                line_start: op.line_start,
+                line_end: op.line_end,
+                summary: scrub_text(&op.summary, 256),
+            });
+        }
+        self.next_op_id = max_op.saturating_add(1);
+        self.comments.clear();
+        let mut max_comment = 0u64;
+        for c in snap.comments.iter().take(MAX_UI_ANCHORED_COMMENTS) {
+            max_comment = max_comment.max(c.id);
+            self.comments.push(UiAnchoredComment {
+                id: c.id,
+                thread_id: scrub_text(&c.thread_id, 128),
+                file_path: scrub_text(&c.file_path, 512),
+                line_1based: c.line_1based,
+                author: scrub_text(&c.author, 64),
+                body: scrub_text(&c.body, 256),
+                resolved: c.resolved,
+            });
+        }
+        self.next_comment_id = max_comment.saturating_add(1);
+    }
+
     /// Returns a deterministic hex color for multiplayer peer cursor slot `peer_index`.
     pub fn player_color_hex(&self, peer_index: usize) -> &str {
         if let Some(players) = self

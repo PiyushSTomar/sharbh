@@ -127,6 +127,56 @@ fn zed_delta_workbench_loads_configs_gates_tasks_and_tracks_provenance() -> Resu
         Err(SurfaceError::TvKioskReadOnly)
     );
 
+    // Hydrate from live srxd DeltaSnapshotResp (scrubbing BiDi & secrets).
+    wb.apply_daemon_snapshot(&srx_proto::DeltaSnapshotResp {
+        active_worktree_id: "vwt-remote".to_owned(),
+        worktrees: vec![srx_proto::DeltaWorktreeDto {
+            id: "vwt-remote".to_owned(),
+            name: "remote".to_owned(),
+            base_op_id: 0,
+            head_op_id: 5,
+            parent_worktree_id: None,
+            thread_id: "thread-r".to_owned(),
+            active_files: vec!["src/main.rs".to_owned()],
+            materialized_git_branch: None,
+        }],
+        ops: vec![srx_proto::DeltaOpDto {
+            op_id: 5,
+            parent_op_ids: Vec::new(),
+            thread_id: "thread-r".to_owned(),
+            turn_id: 1,
+            worktree_id: "vwt-remote".to_owned(),
+            author_kind: "agent".to_owned(),
+            author_label: "local".to_owned(),
+            acp_source: Some("srx".to_owned()),
+            change_id_hex: "0".repeat(32),
+            patch_hash_hex: "a".repeat(64),
+            prompt_digest_hex: "b".repeat(64),
+            file_path: "src/main.rs".to_owned(),
+            line_start: 1,
+            line_end: 10,
+            line_delta: 2,
+            summary: "Hydrated\u{202E} sk-hideme".to_owned(),
+            timestamp_ns: 99,
+        }],
+        comments: vec![srx_proto::DeltaCommentDto {
+            id: 9,
+            thread_id: "thread-r".to_owned(),
+            file_path: "src/main.rs".to_owned(),
+            line_1based: 3,
+            op_id: 5,
+            author: "peer".to_owned(),
+            body: "Verified note".to_owned(),
+            resolved: false,
+        }],
+    });
+    assert_eq!(wb.active_worktree_id, "vwt-remote");
+    assert_eq!(wb.ops().len(), 1);
+    assert!(!wb.ops()[0].summary.contains("sk-hideme"));
+    assert!(!wb.ops()[0].summary.contains('\u{202E}'));
+    assert_eq!(wb.comments().len(), 1);
+    assert_eq!(wb.comments()[0].id, 9);
+
     let _ = fs::remove_dir_all(&root);
     Ok(())
 }

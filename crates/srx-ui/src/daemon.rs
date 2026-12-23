@@ -1763,6 +1763,90 @@ impl DesktopDaemonClient {
         call_json(&mut client, srx_proto::CMD_AUTH_PROVIDER, req)
     }
 
+    /// Fetches a full Zed Delta provenance snapshot from `srxd` (`CMD_DELTA_SNAPSHOT`).
+    #[cfg(unix)]
+    pub fn delta_snapshot(&self) -> Result<srx_proto::DeltaSnapshotResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_empty(&mut client, srx_proto::CMD_DELTA_SNAPSHOT)
+    }
+
+    #[cfg(not(unix))]
+    pub fn delta_snapshot(&self) -> Result<srx_proto::DeltaSnapshotResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Forks a virtual worktree inside `srxd` (`CMD_DELTA_WORKTREE_FORK`).
+    #[cfg(unix)]
+    pub fn delta_fork_worktree(
+        &self,
+        req: &srx_proto::DeltaForkReq,
+    ) -> Result<srx_proto::DeltaWorktreeDto, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_DELTA_WORKTREE_FORK, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn delta_fork_worktree(
+        &self,
+        _req: &srx_proto::DeltaForkReq,
+    ) -> Result<srx_proto::DeltaWorktreeDto, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Switches the active virtual worktree inside `srxd` (`CMD_DELTA_WORKTREE_SWITCH`).
+    #[cfg(unix)]
+    pub fn delta_switch_worktree(
+        &self,
+        req: &srx_proto::DeltaSwitchReq,
+    ) -> Result<srx_proto::DeltaWorktreeDto, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_DELTA_WORKTREE_SWITCH, req)
+    }
+
+    /// Rewinds a virtual worktree head pointer immutably inside `srxd` (`CMD_DELTA_REWIND`).
+    #[cfg(unix)]
+    pub fn delta_rewind(
+        &self,
+        req: &srx_proto::DeltaRewindReq,
+    ) -> Result<srx_proto::DeltaWorktreeDto, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_DELTA_REWIND, req)
+    }
+
+    /// Queries line-level Agent Blame inside `srxd` (`CMD_DELTA_BLAME`).
+    #[cfg(unix)]
+    pub fn delta_blame(
+        &self,
+        req: &srx_proto::DeltaBlameReq,
+    ) -> Result<srx_proto::DeltaBlameResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_DELTA_BLAME, req)
+    }
+
+    /// Adds or resolves an anchored review comment inside `srxd` (`CMD_DELTA_COMMENT`).
+    #[cfg(unix)]
+    pub fn delta_comment(
+        &self,
+        req: &srx_proto::DeltaCommentReq,
+    ) -> Result<srx_proto::DeltaCommentDto, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_DELTA_COMMENT, req)
+    }
+
+    /// Validates and generates a self-hosted thread link inside `srxd` (`CMD_DELTA_SHARE`).
+    #[cfg(unix)]
+    pub fn delta_share(
+        &self,
+        req: &srx_proto::DeltaShareReq,
+    ) -> Result<srx_proto::DeltaShareResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_DELTA_SHARE, req)
+    }
+
     #[cfg(not(unix))]
     pub fn auth_provider(
         &self,
