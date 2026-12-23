@@ -8,6 +8,7 @@ use std::fs;
 use std::path::Path;
 
 pub const SITE_CSS: &str = include_str!("../assets/tokens.css");
+pub const HOME_CSS: &str = include_str!("../assets/home.css");
 pub const ARCADE_CSS: &str = include_str!("../assets/arcade.css");
 pub const PITCH_CSS: &str = include_str!("../assets/pitch.css");
 /// Hard raw byte ceiling per Cloudflare Pages pitch media file (`8 MiB`).
@@ -164,6 +165,7 @@ pub fn write_theme_and_assets(
     fs::write(assets_dir.join("site.css"), core_css)?;
     fs::write(assets_dir.join("studio.css"), studio_css)?;
     if target == SiteTarget::Website {
+        fs::write(assets_dir.join("home.css"), HOME_CSS)?;
         fs::write(assets_dir.join("pitch.css"), PITCH_CSS)?;
         let pitch_src = repo_root.join("pitch/assets");
         if pitch_src.is_dir() {
@@ -312,7 +314,12 @@ pub fn prune_unreferenced_brand_assets(out_dir: &Path) -> Result<(), SiteError> 
 
     let mut scan_files = Vec::new();
     collect_html_files(out_dir, &mut scan_files)?;
-    for css_name in ["assets/site.css", "assets/studio.css", "assets/arcade.css"] {
+    for css_name in [
+        "assets/site.css",
+        "assets/home.css",
+        "assets/studio.css",
+        "assets/arcade.css",
+    ] {
         let css_path = out_dir.join(css_name);
         if css_path.is_file() {
             scan_files.push(css_path);
@@ -733,6 +740,52 @@ fn is_content_addressed_media_name(name: &str) -> bool {
     !rest.is_empty() && hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+/// Exact frameless `S1 — S-Enclave` vector mark (`24×24` navbar lockup, dual-polarity CSS fill).
+pub fn brand_mark_svg(cls: &str, size: u32) -> String {
+    format!(
+        "<svg class=\"{cls}\" viewBox=\"0 0 256 256\" width=\"{size}\" height=\"{size}\" aria-hidden=\"true\">\
+<path class=\"s1-jaw\" d=\"M66 32 H196 L218 54 L198 74 L185 61 H78 L61 78 V116 L87 142 L67 162 L32 127 V66 Z\"/>\
+<path class=\"s1-jaw\" d=\"M190 224 H60 L38 202 L58 182 L71 195 H178 L195 178 V140 L169 114 L189 94 L224 129 V190 Z\"/>\
+<path class=\"s1-core\" d=\"M128 104 L152 128 L128 152 L104 128 Z\"/>\
+</svg>"
+    )
+}
+
+/// Exact `61×24` integer-snapped `Sharbh` vector wordmark (`currentColor`, inline only).
+pub fn brand_wordmark_svg() -> &'static str {
+    r#"<svg class="brand-wordmark" viewBox="0 0 61 24" width="61" height="24" fill="currentColor" aria-hidden="true"><path d="M 5.1 4.75 C 7.75 4.75 9.7 6.2 9.8 8.55 H 7.75 C 7.65 7.2 6.6 6.55 5.05 6.55 C 3.4 6.55 2.45 7.35 2.45 8.55 C 2.45 9.55 3.2 10.26 5.45 10.8 C 8.45 11.52 10.2 12.75 10.2 15.05 C 10.2 17.65 8.15 19.25 5.15 19.25 C 2.1 19.25 0.1 17.65 0 15.05 H 2.05 C 2.15 16.6 3.35 17.45 5.15 17.45 C 7 17.45 8.15 16.55 8.15 15.15 C 8.15 14.05 7.25 13.3 4.75 12.7 C 1.75 11.98 0.35 10.75 0.35 8.65 C 0.35 6.25 2.3 4.75 5.1 4.75 Z"/><path d="M 12 5 H 14 V 10.15 C 14.75 9.25 15.9 8.75 17.4 8.75 C 19.6 8.75 21 10.1 21 12.65 V 19 H 19 V 12.85 C 19 11.35 18.15 10.55 16.85 10.55 C 15.35 10.55 14 11.85 14 13.75 V 19 H 12 Z"/><path d="M 27.65 8.75 C 30.4 8.75 32 10.05 32 12.45 V 19 H 30 V 18.05 C 29.15 18.85 27.95 19.25 26.5 19.25 C 24.3 19.25 22.8 17.95 22.8 16.15 C 22.8 14.35 25 13.25 27.5 13.05 L 30 12.85 V 12.35 C 30 11.1 29.1 10.45 27.6 10.45 C 26.25 10.45 25.45 11 25.25 11.95 H 23.25 C 23.5 9.95 25.15 8.75 27.65 8.75 Z M 30 14.35 L 27.5 14.55 C 26 14.67 24.8 15.15 24.8 16.1 C 24.8 17 25.65 17.55 26.9 17.55 C 28.55 17.55 30 16.5 30 14.95 Z" fill-rule="evenodd"/><path d="M 34 9 H 36 V 10.25 C 36.7 9.25 37.75 8.75 39.15 8.75 H 39.6 V 10.6 H 38.9 C 37.3 10.6 36 11.95 36 13.95 V 19 H 34 Z"/><path d="M 41 5 H 43 V 10.1 C 43.75 9.2 44.95 8.75 46.45 8.75 C 48.85 8.75 50.2 10.8 50.2 14 C 50.2 17.2 48.85 19.25 46.45 19.25 C 44.95 19.25 43.75 18.8 43 17.9 V 19 H 41 Z M 45.95 10.55 C 44.3 10.55 43 12 43 14 C 43 16 44.3 17.45 45.95 17.45 C 47.35 17.45 48.15 16.15 48.15 14 C 48.15 11.85 47.35 10.55 45.95 10.55 Z" fill-rule="evenodd"/><path d="M 52 5 H 54 V 10.15 C 54.75 9.25 55.9 8.75 57.4 8.75 C 59.6 8.75 61 10.1 61 12.65 V 19 H 59 V 12.85 C 59 11.35 58.15 10.55 56.85 10.55 C 55.35 10.55 54 11.85 54 13.75 V 19 H 52 Z"/></svg>"#
+}
+
+/// Inner SVG path markup from the shared clean-room `Apache-2.0` vector IR.
+pub fn icon_paths(name: &str) -> &'static str {
+    use crate::ir::{IconStyle, OpticalSize, render_svg_inner};
+    use crate::ui_icons::lookup_ui_icon;
+    use std::collections::HashMap;
+    use std::sync::OnceLock;
+
+    static CACHE: OnceLock<HashMap<&'static str, String>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| {
+        let mut map = HashMap::new();
+        for &id in &[
+            "check",
+            "shield",
+            "lock",
+            "layers",
+            "book-open",
+            "chevron-right",
+        ] {
+            if let Some(spec) = lookup_ui_icon(id) {
+                map.insert(
+                    id,
+                    render_svg_inner(spec.vector, OpticalSize::Size24, IconStyle::Outline),
+                );
+            }
+        }
+        map
+    });
+    cache.get(name).map_or("", String::as_str)
+}
+
 /// Sharbh clean-room `Apache-2.0` inline SVG icons rendered from the shared packed `0.25 px` vector IR.
 pub fn icon(name: &str) -> &'static str {
     use crate::ir::{IconStyle, OpticalSize, render_svg_inner};
@@ -820,4 +873,7 @@ pub const ICON_NAMES: &[&str] = &[
     "git-branch",
     "zap",
     "sparkles",
+    "pause",
+    "play",
+    "chevron-right",
 ];

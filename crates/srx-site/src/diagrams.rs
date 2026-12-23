@@ -851,6 +851,736 @@ pub fn render_trishula_rings_svg() -> &'static str {
 </svg>"#
 }
 
+/// Shared integer 2:1 dimetric projection helper.
+/// Requires `(a + b)` even so every projected coordinate lands on exact integers.
+fn iso_pt(ox: i32, oy: i32, a: i32, b: i32, z: i32) -> (i32, i32) {
+    debug_assert!((a + b).rem_euclid(2) == 0, "iso_pt requires even a+b");
+    (ox + (a - b), oy + (a + b).div_euclid(2) - z)
+}
+
+fn iso_quad(ox: i32, oy: i32, pts: [(i32, i32, i32); 4], cls: &str) -> String {
+    let mut d = String::new();
+    for (idx, (a, b, z)) in pts.into_iter().enumerate() {
+        let (x, y) = iso_pt(ox, oy, a, b, z);
+        if idx > 0 {
+            d.push(' ');
+        }
+        d.push_str(&format!("{x},{y}"));
+    }
+    format!("<polygon class=\"{cls}\" points=\"{d}\"/>")
+}
+
+#[allow(clippy::too_many_arguments)]
+fn iso_box(
+    ox: i32,
+    oy: i32,
+    a0: i32,
+    b0: i32,
+    z0: i32,
+    da: i32,
+    db: i32,
+    dz: i32,
+    top_cls: &str,
+    left_cls: &str,
+    right_cls: &str,
+) -> String {
+    let a1 = a0 + da;
+    let b1 = b0 + db;
+    let z1 = z0 + dz;
+    let right = iso_quad(
+        ox,
+        oy,
+        [(a1, b0, z0), (a1, b1, z0), (a1, b1, z1), (a1, b0, z1)],
+        right_cls,
+    );
+    let left = iso_quad(
+        ox,
+        oy,
+        [(a0, b1, z0), (a1, b1, z0), (a1, b1, z1), (a0, b1, z1)],
+        left_cls,
+    );
+    let top = iso_quad(
+        ox,
+        oy,
+        [(a0, b0, z1), (a1, b0, z1), (a1, b1, z1), (a0, b1, z1)],
+        top_cls,
+    );
+    format!("{right}{left}{top}")
+}
+
+#[allow(clippy::too_many_arguments)]
+fn iso_pad(ox: i32, oy: i32, a0: i32, b0: i32, z: i32, da: i32, db: i32, cls: &str) -> String {
+    let a1 = a0 + da;
+    let b1 = b0 + db;
+    iso_quad(
+        ox,
+        oy,
+        [(a0, b0, z), (a1, b0, z), (a1, b1, z), (a0, b1, z)],
+        cls,
+    )
+}
+
+fn iso_arrow(x0: i32, y0: i32, x1: i32, y1: i32, line_cls: &str, head_cls: &str) -> String {
+    let dx = (x1 - x0) as f64;
+    let dy = (y1 - y0) as f64;
+    let len = (dx * dx + dy * dy).sqrt().max(1.0);
+    let ux = dx / len;
+    let uy = dy / len;
+    let bx = x1 as f64 - ux * 8.0;
+    let by = y1 as f64 - uy * 8.0;
+    let px = -uy * 4.0;
+    let py = ux * 4.0;
+    let p1x = (bx + px).round() as i32;
+    let p1y = (by + py).round() as i32;
+    let p2x = (bx - px).round() as i32;
+    let p2y = (by - py).round() as i32;
+    format!(
+        "<line class=\"{line_cls}\" x1=\"{x0}\" y1=\"{y0}\" x2=\"{}\" y2=\"{}\"/>\
+<polygon class=\"{head_cls}\" points=\"{x1},{y1} {p1x},{p1y} {p2x},{p2y}\"/>",
+        bx.round() as i32,
+        by.round() as i32
+    )
+}
+
+/// SC-01 Hero 4-plane isometric runtime stack (`252×202`, zero `<text>`).
+pub fn render_hero_stack_svg() -> String {
+    let p1 = iso_box(
+        126,
+        128,
+        0,
+        0,
+        0,
+        58,
+        58,
+        12,
+        "iso-top",
+        "iso-left",
+        "iso-right",
+    );
+    let p2 = iso_box(
+        126,
+        128,
+        0,
+        0,
+        30,
+        58,
+        58,
+        12,
+        "iso-top",
+        "iso-left",
+        "iso-right",
+    );
+    let p3 = iso_box(
+        126,
+        128,
+        0,
+        0,
+        60,
+        58,
+        58,
+        14,
+        "iso-accent-top hstack-p3",
+        "iso-accent-left hstack-p3",
+        "iso-accent-right hstack-p3",
+    );
+    let p4 = iso_box(
+        126,
+        128,
+        0,
+        0,
+        92,
+        58,
+        58,
+        12,
+        "iso-hi-top",
+        "iso-left",
+        "iso-right",
+    );
+    let core = iso_pad(126, 128, 22, 22, 75, 14, 14, "iso-core-pad");
+    let leads = "<g class=\"hstack-leads\">\
+<path class=\"hg-wire\" d=\"M0 59 H68\"/>\
+<path class=\"hg-wire\" d=\"M0 90 H68\"/>\
+<path class=\"hg-wire\" d=\"M0 121 H68\"/>\
+<path class=\"hg-wire\" d=\"M0 151 H68\"/>\
+<path class=\"hg-wire\" d=\"M184 59 H252\"/>\
+<path class=\"hg-wire\" d=\"M184 90 H252\"/>\
+<path class=\"hg-wire--danger\" d=\"M184 121 H252\"/>\
+<path class=\"hg-wire\" d=\"M184 151 H252\"/>\
+<path class=\"hg-march hg-march-info\" d=\"M0 59 H68\"/>\
+<path class=\"hg-march hg-march-accent hg-d1\" d=\"M0 90 H68\"/>\
+<path class=\"hg-march hg-march-accent hg-d2\" d=\"M0 121 H68\"/>\
+<path class=\"hg-march hg-march-ok hg-d1\" d=\"M0 151 H68\"/>\
+<path class=\"hg-march hg-march-ok\" d=\"M184 59 H252\"/>\
+<path class=\"hg-march hg-march-info hg-d1\" d=\"M184 90 H252\"/>\
+<path class=\"hg-march hg-march-danger hg-d2\" d=\"M184 121 H252\"/>\
+<path class=\"hg-march hg-march-ok hg-d2\" d=\"M184 151 H252\"/>\
+</g>";
+    let pins = "<g class=\"hstack-leads\">\
+<circle class=\"hg-node\" cx=\"68\" cy=\"59\" r=\"3.2\"/>\
+<circle class=\"hg-node hg-node--accent\" cx=\"68\" cy=\"90\" r=\"3.2\"/>\
+<circle class=\"hg-node\" cx=\"68\" cy=\"121\" r=\"3.2\"/>\
+<circle class=\"hg-node\" cx=\"68\" cy=\"151\" r=\"3.2\"/>\
+<circle class=\"hg-node\" cx=\"184\" cy=\"59\" r=\"3.2\"/>\
+<circle class=\"hg-node\" cx=\"184\" cy=\"90\" r=\"3.2\"/>\
+<circle class=\"hg-node hg-node--danger\" cx=\"184\" cy=\"121\" r=\"3.2\"/>\
+<circle class=\"hg-node\" cx=\"184\" cy=\"151\" r=\"3.2\"/>\
+</g>";
+    format!(
+        "<svg class=\"hstack-svg\" viewBox=\"0 0 252 202\" width=\"252\" height=\"202\" aria-hidden=\"true\">\
+{leads}{p1}{p2}{p3}{core}{p4}{pins}\
+</svg>"
+    )
+}
+
+/// SC-01 Hero left gutter connectors (`64×202`, zero `<text>`).
+pub fn render_hero_gutter_left_svg() -> &'static str {
+    r#"<svg class="hg-svg" viewBox="0 0 64 202" width="64" height="202" preserveAspectRatio="none" aria-hidden="true">
+<path class="hg-wire" d="M0 22 C32 22, 32 59, 64 59"/>
+<path class="hg-wire" d="M0 75 C32 75, 32 90, 64 90"/>
+<path class="hg-wire" d="M0 128 C32 128, 32 121, 64 121"/>
+<path class="hg-wire" d="M0 181 C32 181, 32 151, 64 151"/>
+<path class="hg-march hg-march-info" d="M0 22 C32 22, 32 59, 64 59"/>
+<path class="hg-march hg-march-accent hg-d1" d="M0 75 C32 75, 32 90, 64 90"/>
+<path class="hg-march hg-march-accent hg-d2" d="M0 128 C32 128, 32 121, 64 121"/>
+<path class="hg-march hg-march-ok hg-d1" d="M0 181 C32 181, 32 151, 64 151"/>
+</svg>"#
+}
+
+/// SC-01 Hero right gutter connectors (`64×202`, zero `<text>`).
+pub fn render_hero_gutter_right_svg() -> &'static str {
+    r#"<svg class="hg-svg" viewBox="0 0 64 202" width="64" height="202" preserveAspectRatio="none" aria-hidden="true">
+<path class="hg-wire" d="M0 59 C32 59, 32 22, 64 22"/>
+<path class="hg-wire" d="M0 90 C32 90, 32 75, 64 75"/>
+<path class="hg-wire--danger" d="M0 121 C16 121, 18 128, 32 128"/>
+<path class="hg-wire--blocked" d="M38 128 H64"/>
+<path class="hg-wire" d="M0 151 C32 151, 32 181, 64 181"/>
+<path class="hg-march hg-march-ok" d="M0 59 C32 59, 32 22, 64 22"/>
+<path class="hg-march hg-march-info hg-d1" d="M0 90 C32 90, 32 75, 64 75"/>
+<path class="hg-march hg-march-danger hg-d2" d="M0 121 C16 121, 18 128, 32 128"/>
+<path class="hg-march hg-march-ok hg-d2" d="M0 151 C32 151, 32 181, 64 181"/>
+<line class="hg-deny-bar" x1="32" y1="116" x2="32" y2="140"/>
+<circle class="hg-deny-dot" cx="32" cy="128" r="4"/>
+</svg>"#
+}
+
+/// SC-03 How-It-Works depth-split isometric step artwork (`240×176`, zero `<text>`).
+pub fn render_hw_step_svg(step: usize) -> String {
+    let body = match step {
+        1 => {
+            let base = iso_pad(120, 44, 0, 0, 0, 56, 56, "hw-base-pad");
+            let src = iso_box(
+                120,
+                44,
+                4,
+                20,
+                2,
+                16,
+                16,
+                16,
+                "iso-accent-top",
+                "iso-accent-left",
+                "iso-accent-right",
+            );
+            let l1 = iso_box(
+                120,
+                44,
+                36,
+                4,
+                2,
+                16,
+                16,
+                12,
+                "iso-top",
+                "iso-left",
+                "iso-right",
+            );
+            let l2 = iso_box(
+                120,
+                44,
+                36,
+                22,
+                2,
+                16,
+                16,
+                16,
+                "iso-hi-top",
+                "iso-left",
+                "iso-right",
+            );
+            let l3 = iso_box(
+                120,
+                44,
+                36,
+                40,
+                2,
+                16,
+                16,
+                10,
+                "iso-top",
+                "iso-left",
+                "iso-right",
+            );
+            let (sx, sy) = iso_pt(120, 44, 20, 28, 18);
+            let (a1x, a1y) = iso_pt(120, 44, 36, 12, 14);
+            let (a2x, a2y) = iso_pt(120, 44, 36, 30, 18);
+            let (a3x, a3y) = iso_pt(120, 44, 36, 48, 12);
+            format!(
+                "{base}<g class=\"hw-lift hw-lift-1\">{src}</g>\
+{}{}{}\
+<g class=\"hw-lift hw-lift-1\">{l1}{l2}{l3}</g>",
+                iso_arrow(sx, sy, a1x, a1y, "hw-wire", "hw-head"),
+                iso_arrow(sx, sy, a2x, a2y, "hw-wire hw-wire-accent", "hw-head-accent"),
+                iso_arrow(sx, sy, a3x, a3y, "hw-wire", "hw-head"),
+            )
+        }
+        2 => {
+            let outer = iso_pad(120, 48, 0, 0, 0, 56, 56, "hw-fence-pad");
+            let mid = iso_pad(120, 48, 10, 10, 8, 36, 36, "hw-base-pad");
+            let core = iso_box(
+                120,
+                48,
+                18,
+                18,
+                12,
+                20,
+                20,
+                22,
+                "iso-hi-top",
+                "iso-left",
+                "iso-right",
+            );
+            let lock = iso_pad(120, 48, 24, 24, 35, 8, 8, "iso-core-pad");
+            format!("{outer}{mid}<g class=\"hw-lift hw-lift-2\">{core}{lock}</g>")
+        }
+        3 => {
+            let track = iso_pad(120, 52, 0, 0, 0, 56, 56, "hw-base-pad");
+            let ok_tok = iso_box(
+                120,
+                52,
+                38,
+                10,
+                4,
+                12,
+                12,
+                12,
+                "iso-ok-top",
+                "iso-ok-left",
+                "iso-ok-right",
+            );
+            let gate = iso_box(
+                120,
+                52,
+                26,
+                2,
+                2,
+                6,
+                52,
+                34,
+                "iso-accent-top",
+                "iso-accent-left",
+                "iso-accent-right",
+            );
+            let deny_tok = iso_box(
+                120,
+                52,
+                8,
+                32,
+                4,
+                12,
+                12,
+                12,
+                "iso-danger-top",
+                "iso-danger-left",
+                "iso-danger-right",
+            );
+            format!("{track}{ok_tok}<g class=\"hw-lift hw-lift-3\">{gate}</g>{deny_tok}")
+        }
+        _ => {
+            let base = iso_pad(120, 58, 0, 0, 0, 56, 56, "hw-base-pad");
+            let c0 = iso_box(
+                120,
+                58,
+                6,
+                20,
+                2,
+                12,
+                16,
+                16,
+                "iso-top",
+                "iso-left",
+                "iso-right",
+            );
+            let c1 = iso_box(
+                120,
+                58,
+                22,
+                20,
+                2,
+                12,
+                16,
+                22,
+                "iso-ok-top",
+                "iso-ok-left",
+                "iso-ok-right",
+            );
+            let c2 = iso_box(
+                120,
+                58,
+                38,
+                20,
+                2,
+                12,
+                16,
+                28,
+                "iso-hi-top",
+                "iso-left",
+                "iso-right",
+            );
+            let (p2x, p2y) = iso_pt(120, 58, 44, 28, 34);
+            let (p1x, p1y) = iso_pt(120, 58, 28, 28, 28);
+            let arc = format!(
+                "<path class=\"hw-undo-arc\" d=\"M{p2x} {p2y} C{p2x} 16, {p1x} 16, {p1x} {p1y}\"/>\
+<polygon class=\"hw-head-info\" points=\"{p1x},{} {},{} {},{}\"/>",
+                p1y + 4,
+                p1x - 4,
+                p1y - 4,
+                p1x + 4,
+                p1y - 4,
+            );
+            format!("{base}{c0}<g class=\"hw-lift hw-lift-4\">{c1}</g>{c2}{arc}")
+        }
+    };
+    format!(
+        "<svg class=\"hw-svg\" viewBox=\"0 0 240 176\" width=\"240\" height=\"176\" aria-hidden=\"true\">{body}</svg>"
+    )
+}
+
+/// SC-05 Architecture low-opacity isometric watermark (`120×96`, zero `<text>`).
+pub fn render_arch_watermark_svg(kind: usize) -> String {
+    let body = match kind {
+        0 => iso_box(
+            60, 28, 12, 12, 0, 32, 32, 12, "wm-top", "wm-left", "wm-right",
+        ),
+        1 => {
+            let a = iso_box(
+                60, 28, 6, 12, 0, 20, 28, 14, "wm-top", "wm-left", "wm-right",
+            );
+            let b = iso_box(
+                60, 28, 30, 12, 0, 20, 28, 14, "wm-top", "wm-left", "wm-right",
+            );
+            format!("{a}{b}")
+        }
+        2 => iso_box(
+            60, 30, 18, 18, 0, 20, 20, 26, "wm-top", "wm-left", "wm-right",
+        ),
+        _ => {
+            let p1 = iso_pad(60, 26, 6, 6, 0, 44, 44, "wm-top");
+            let p2 = iso_pad(60, 26, 14, 14, 16, 28, 28, "wm-top");
+            format!("{p1}{p2}")
+        }
+    };
+    format!(
+        "<svg class=\"arch-wm\" viewBox=\"0 0 120 96\" width=\"120\" height=\"96\" aria-hidden=\"true\">{body}</svg>"
+    )
+}
+
+/// SC-05 Architecture desktop dual-lane SVG bus (`76×320`, zero `<text>`).
+/// Left lane `x=22` is the runtime stack spine; right lane `x=54` is the assurance trunk.
+pub fn render_arch_bus_svg(row: usize) -> &'static str {
+    match row {
+        1 => {
+            r#"<svg class="arch-bus" viewBox="0 0 76 320" width="76" height="160" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+<path class="arch-wire" d="M0 160 H22"/>
+<path class="arch-wire" d="M22 160 V320"/>
+<path class="arch-wire" d="M22 160 H54"/>
+<path class="arch-wire" d="M54 160 H76"/>
+<path class="arch-wire" d="M54 160 V320"/>
+<path class="arch-m arch-sp-r1" d="M0 160 H22 V320"/>
+<path class="arch-m arch-r1-ver" d="M22 160 H76"/>
+<path class="arch-m arch-r1-tr" d="M54 160 V320"/>
+<circle class="arch-pin arch-pin-sp" cx="22" cy="160" r="3"/>
+<circle class="arch-pin arch-pin-tr" cx="54" cy="160" r="3"/>
+</svg>"#
+        }
+        2 => {
+            r#"<svg class="arch-bus" viewBox="0 0 76 320" width="76" height="160" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+<path class="arch-wire" d="M22 0 V160"/>
+<path class="arch-wire" d="M0 160 H22"/>
+<path class="arch-wire" d="M22 160 V320"/>
+<path class="arch-wire" d="M22 160 H54"/>
+<path class="arch-wire" d="M54 160 H76"/>
+<path class="arch-wire" d="M54 0 V160"/>
+<path class="arch-wire" d="M54 160 V320"/>
+<path class="arch-m arch-sp-r2u" d="M22 0 V160"/>
+<path class="arch-m arch-sp-r2tap" d="M0 160 H22"/>
+<path class="arch-m arch-sp-r2d" d="M22 160 V320"/>
+<path class="arch-m arch-r2-br" d="M22 160 H54"/>
+<path class="arch-m arch-r2-cmp" d="M54 160 H76"/>
+<path class="arch-m arch-r2-tru" d="M54 0 V160"/>
+<path class="arch-m arch-r2-trd" d="M54 160 V320"/>
+<g class="arch-stop"><line class="hg-deny-bar" x1="12" y1="174" x2="32" y2="174"/><circle class="hg-deny-dot" cx="22" cy="174" r="3.5"/></g>
+<circle class="arch-pin arch-pin-p3" cx="22" cy="160" r="3"/>
+<circle class="arch-pin arch-pin-tr" cx="54" cy="160" r="3"/>
+</svg>"#
+        }
+        3 => {
+            r#"<svg class="arch-bus" viewBox="0 0 76 320" width="76" height="160" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+<path class="arch-wire" d="M22 0 V320"/>
+<path class="arch-wire" d="M0 160 H22"/>
+<path class="arch-wire" d="M22 160 H54"/>
+<path class="arch-wire" d="M54 0 V160"/>
+<path class="arch-wire" d="M54 160 H76"/>
+<path class="arch-m arch-sp-r3" d="M22 0 V320"/>
+<path class="arch-m arch-sp-r3tap" d="M0 160 H22"/>
+<path class="arch-m arch-r3-tru" d="M54 0 V160"/>
+<path class="arch-m arch-r3-br" d="M22 160 H54"/>
+<path class="arch-m arch-r3-aud" d="M54 160 H76"/>
+<circle class="arch-pin arch-pin-p2" cx="22" cy="160" r="3"/>
+<circle class="arch-pin arch-pin-aud" cx="54" cy="160" r="3"/>
+</svg>"#
+        }
+        _ => {
+            r#"<svg class="arch-bus" viewBox="0 0 76 320" width="76" height="160" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+<path class="arch-wire" d="M22 0 V160 H0"/>
+<path class="arch-m arch-sp-r4" d="M22 0 V160 H0"/>
+<line class="arch-seal" x1="64" y1="146" x2="64" y2="174"/>
+<line class="arch-seal" x1="68" y1="150" x2="68" y2="170"/>
+<circle class="arch-pin arch-pin-p1" cx="22" cy="160" r="3"/>
+</svg>"#
+        }
+    }
+}
+
+/// SC-05 Architecture compact mobile connector (`120×14`, zero `<text>`).
+pub fn render_arch_mobile_bus_svg(row: usize) -> &'static str {
+    match row {
+        1 => {
+            r#"<svg class="arch-m-bus" viewBox="0 0 120 14" width="120" height="14" aria-hidden="true"><path class="arch-wire" d="M8 7 H112"/><path class="arch-m arch-r1-ver" d="M8 7 H112"/></svg>"#
+        }
+        2 => {
+            r#"<svg class="arch-m-bus" viewBox="0 0 120 14" width="120" height="14" aria-hidden="true"><path class="arch-wire" d="M8 7 H112"/><path class="arch-m arch-r2-cmp" d="M8 7 H112"/><g class="arch-stop"><line class="hg-deny-bar" x1="60" y1="2" x2="60" y2="12"/><circle class="hg-deny-dot" cx="60" cy="7" r="2.8"/></g></svg>"#
+        }
+        3 => {
+            r#"<svg class="arch-m-bus" viewBox="0 0 120 14" width="120" height="14" aria-hidden="true"><path class="arch-wire" d="M8 7 H112"/><path class="arch-m arch-r3-aud" d="M8 7 H112"/></svg>"#
+        }
+        _ => {
+            r#"<svg class="arch-m-bus" viewBox="0 0 120 14" width="120" height="14" aria-hidden="true"><line class="arch-seal" x1="56" y1="2" x2="56" y2="12"/><line class="arch-seal" x1="64" y1="2" x2="64" y2="12"/></svg>"#
+        }
+    }
+}
+
+/// SC-04 Compare 5-station flow schematic (`1000×48`, zero `<text>`).
+pub fn render_compare_flow_svg(with_sharbh: bool) -> &'static str {
+    if with_sharbh {
+        r#"<svg class="cmp-flow" viewBox="0 0 1000 48" width="1000" height="48" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+<path class="cmp-rail" vector-effect="non-scaling-stroke" d="M24 6 H976"/>
+<path class="cmp-rail" vector-effect="non-scaling-stroke" d="M24 42 H976"/>
+<path class="cmp-gate" vector-effect="non-scaling-stroke" d="M94 14 V34"/>
+<path class="cmp-gate" vector-effect="non-scaling-stroke" d="M297 14 V34"/>
+<path class="cmp-gate" vector-effect="non-scaling-stroke" d="M500 14 V34"/>
+<path class="cmp-gate" vector-effect="non-scaling-stroke" d="M703 14 V34"/>
+<path class="cmp-gate" vector-effect="non-scaling-stroke" d="M906 14 V34"/>
+<path class="cmp-wire" vector-effect="non-scaling-stroke" d="M94 24 H906"/>
+<path class="cmp-bus-ok" vector-effect="non-scaling-stroke" d="M94 24 H906"/>
+<path class="cmp-stop" vector-effect="non-scaling-stroke" d="M500 24 V39"/>
+<path class="cmp-stop" vector-effect="non-scaling-stroke" d="M490 39 H510"/>
+<path class="cmp-undo" vector-effect="non-scaling-stroke" d="M703 24 V12 H906 V24"/>
+<circle class="hg-node" cx="94" cy="24" r="3.5"/>
+<circle class="hg-node" cx="297" cy="24" r="3.5"/>
+<circle class="hg-node" cx="500" cy="24" r="3.5"/>
+<circle class="hg-node" cx="703" cy="24" r="3.5"/>
+<circle class="hg-node" cx="906" cy="24" r="3.5"/>
+</svg>"#
+    } else {
+        r#"<svg class="cmp-flow" viewBox="0 0 1000 48" width="1000" height="48" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+<path class="cmp-wire-leak" vector-effect="non-scaling-stroke" d="M94 24 H906"/>
+<path class="cmp-wire-leak" vector-effect="non-scaling-stroke" d="M297 24 V0"/>
+<path class="cmp-wire-leak" vector-effect="non-scaling-stroke" d="M500 24 V48"/>
+<path class="cmp-wire-leak" vector-effect="non-scaling-stroke" d="M703 24 V0"/>
+<path class="cmp-wire-leak" vector-effect="non-scaling-stroke" d="M906 24 V48"/>
+<path class="cmp-bus-leak" vector-effect="non-scaling-stroke" d="M94 24 H906"/>
+<path class="cmp-bus-leak" vector-effect="non-scaling-stroke" d="M297 24 V0"/>
+<path class="cmp-bus-leak" vector-effect="non-scaling-stroke" d="M500 24 V48"/>
+<path class="cmp-bus-leak" vector-effect="non-scaling-stroke" d="M703 24 V0"/>
+<path class="cmp-bus-leak" vector-effect="non-scaling-stroke" d="M906 24 V48"/>
+<circle class="hg-node hg-node--danger" cx="94" cy="24" r="4"/>
+<circle class="hg-node hg-node--danger" cx="297" cy="24" r="4"/>
+<circle class="hg-node hg-node--danger" cx="500" cy="24" r="4"/>
+<circle class="hg-node hg-node--danger" cx="703" cy="24" r="4"/>
+<circle class="hg-node hg-node--danger" cx="906" cy="24" r="4"/>
+</svg>"#
+    }
+}
+
+/// SC-06 Budgets in-flow static 11-strand Cobalt + Rust wave (`1280×96`, zero `<text>`).
+pub fn render_budgets_wave_svg() -> String {
+    let mut paths = String::new();
+    for i in 0..11 {
+        let y = 16 + i * 7;
+        let amp = 14 + (i % 4) * 4;
+        let cls = if i == 4 || i == 7 {
+            "silk-strand silk-strand--rust"
+        } else {
+            "silk-strand silk-strand--cobalt"
+        };
+        paths.push_str(&format!(
+            "<path class=\"{cls}\" d=\"M0 {y} C320 {}, 640 {}, 960 {}, 1280 {y}\"/>",
+            y - amp,
+            y + amp,
+            y - amp / 2
+        ));
+    }
+    format!(
+        "<svg class=\"silk silk--wave\" viewBox=\"0 0 1280 96\" width=\"1280\" height=\"96\" preserveAspectRatio=\"none\" aria-hidden=\"true\">{paths}</svg>"
+    )
+}
+
+/// SC-07 Audit card single-path ribbon header (`400×112`, zero `<text>`).
+pub fn render_audit_card_silk_svg(variant: &str) -> String {
+    let path = match variant {
+        "info" => "M0 78 C110 20, 260 98, 400 34",
+        "ok" => "M0 64 C130 98, 270 16, 400 58",
+        _ => "M0 84 C120 34, 240 28, 400 72",
+    };
+    let cls = match variant {
+        "info" => "silk-ribbon silk-ribbon--info",
+        "ok" => "silk-ribbon silk-ribbon--ok",
+        _ => "silk-ribbon silk-ribbon--accent",
+    };
+    format!(
+        "<svg class=\"silk silk--card\" viewBox=\"0 0 400 112\" width=\"400\" height=\"112\" preserveAspectRatio=\"none\" aria-hidden=\"true\"><path class=\"{cls}\" d=\"{path}\"/></svg>"
+    )
+}
+
+/// SC-10 Trinity repository seam bridge (`48×48`, zero `<text>`).
+/// Left seam (`true`) is an optional trait adapter; right seam (`false`) is a static neutral air-gap.
+pub fn render_trinity_seam_svg(optional_adapter: bool) -> &'static str {
+    if optional_adapter {
+        r#"<svg class="trin-seam-svg" viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">
+<path class="trin-wire" d="M4 24 H34"/>
+<path class="trin-march" d="M4 24 H34"/>
+<path class="trin-wall" d="M34 12 H40 V36 H34"/>
+<circle class="hg-node" cx="34" cy="24" r="3"/>
+</svg>"#
+    } else {
+        r#"<svg class="trin-seam-svg" viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">
+<line class="trin-wall" x1="18" y1="10" x2="18" y2="38"/>
+<line class="trin-wall" x1="30" y1="10" x2="30" y2="38"/>
+</svg>"#
+    }
+}
+
+/// SC-10 Trinity shared-baseline isometric solids (`120×84`, zero `<text>`).
+pub fn render_trinity_solid_svg(pillar: usize) -> String {
+    let pad = iso_pad(60, 32, 0, 0, 0, 44, 44, "trin-pad");
+    let solid = match pillar {
+        0 => {
+            let b = iso_box(
+                60,
+                32,
+                6,
+                6,
+                2,
+                32,
+                32,
+                8,
+                "iso-info-top",
+                "iso-info-left",
+                "iso-info-right",
+            );
+            let w1 = iso_box(
+                60,
+                32,
+                8,
+                8,
+                12,
+                16,
+                24,
+                6,
+                "iso-hi-top",
+                "iso-left",
+                "iso-right",
+            );
+            let w2 = iso_box(
+                60,
+                32,
+                26,
+                12,
+                12,
+                12,
+                18,
+                10,
+                "iso-info-top",
+                "iso-info-left",
+                "iso-info-right",
+            );
+            format!("{b}<g class=\"trin-lift\">{w1}{w2}</g>")
+        }
+        1 => {
+            let base = iso_box(
+                60,
+                32,
+                6,
+                6,
+                2,
+                32,
+                32,
+                18,
+                "iso-hi-top",
+                "iso-left",
+                "iso-right",
+            );
+            let cap = iso_pad(60, 32, 16, 16, 21, 12, 12, "iso-core-pad trin-glow");
+            format!("{base}{cap}")
+        }
+        _ => {
+            let a = iso_box(
+                60,
+                32,
+                6,
+                6,
+                2,
+                14,
+                14,
+                22,
+                "iso-ok-top",
+                "iso-ok-left",
+                "iso-ok-right",
+            );
+            let b = iso_box(
+                60,
+                32,
+                24,
+                6,
+                2,
+                14,
+                14,
+                14,
+                "iso-top",
+                "iso-left",
+                "iso-right",
+            );
+            let c = iso_box(
+                60,
+                32,
+                14,
+                24,
+                2,
+                16,
+                14,
+                10,
+                "iso-accent-top",
+                "iso-accent-left",
+                "iso-accent-right",
+            );
+            format!("{a}{b}{c}")
+        }
+    };
+    format!(
+        "<svg class=\"trin-svg\" viewBox=\"0 0 120 84\" width=\"120\" height=\"84\" aria-hidden=\"true\">{pad}{solid}</svg>"
+    )
+}
+
 /// Reactive inline SVG commit DAG for CAS Time-Travel `/undo` Console.
 pub fn render_cas_dag_svg() -> &'static str {
     r#"<svg class="dag-svg" viewBox="0 0 640 130" width="640" height="130" role="img" aria-label="CAS HolisticCheckpoint DAG timeline">
@@ -868,7 +1598,76 @@ pub fn render_cas_dag_svg() -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::render_ipc_topology_svg;
+    use super::{
+        iso_pt, render_arch_bus_svg, render_arch_mobile_bus_svg, render_arch_watermark_svg,
+        render_audit_card_silk_svg, render_budgets_wave_svg, render_compare_flow_svg,
+        render_hero_gutter_left_svg, render_hero_gutter_right_svg, render_hero_stack_svg,
+        render_hw_step_svg, render_ipc_topology_svg, render_trinity_seam_svg,
+        render_trinity_solid_svg,
+    };
+
+    #[test]
+    fn v4_homepage_svgs_are_text_free_and_csp_clean() {
+        let hero_stack = render_hero_stack_svg();
+        let hw1 = render_hw_step_svg(1);
+        let hw2 = render_hw_step_svg(2);
+        let hw3 = render_hw_step_svg(3);
+        let hw4 = render_hw_step_svg(4);
+        let wm0 = render_arch_watermark_svg(0);
+        let wm1 = render_arch_watermark_svg(1);
+        let wm2 = render_arch_watermark_svg(2);
+        let wm3 = render_arch_watermark_svg(3);
+        let wave = render_budgets_wave_svg();
+        let silk_a = render_audit_card_silk_svg("accent");
+        let silk_i = render_audit_card_silk_svg("info");
+        let silk_o = render_audit_card_silk_svg("ok");
+        let tr0 = render_trinity_solid_svg(0);
+        let tr1 = render_trinity_solid_svg(1);
+        let tr2 = render_trinity_solid_svg(2);
+
+        for (name, svg) in [
+            ("hero_stack", hero_stack.as_str()),
+            ("hero_gutter_l", render_hero_gutter_left_svg()),
+            ("hero_gutter_r", render_hero_gutter_right_svg()),
+            ("hw1", hw1.as_str()),
+            ("hw2", hw2.as_str()),
+            ("hw3", hw3.as_str()),
+            ("hw4", hw4.as_str()),
+            ("wm0", wm0.as_str()),
+            ("wm1", wm1.as_str()),
+            ("wm2", wm2.as_str()),
+            ("wm3", wm3.as_str()),
+            ("wave", wave.as_str()),
+            ("silk_a", silk_a.as_str()),
+            ("silk_i", silk_i.as_str()),
+            ("silk_o", silk_o.as_str()),
+            ("tr0", tr0.as_str()),
+            ("tr1", tr1.as_str()),
+            ("tr2", tr2.as_str()),
+            ("arch_bus_1", render_arch_bus_svg(1)),
+            ("arch_bus_2", render_arch_bus_svg(2)),
+            ("arch_bus_3", render_arch_bus_svg(3)),
+            ("arch_bus_4", render_arch_bus_svg(4)),
+            ("arch_mbus_1", render_arch_mobile_bus_svg(1)),
+            ("arch_mbus_2", render_arch_mobile_bus_svg(2)),
+            ("arch_mbus_3", render_arch_mobile_bus_svg(3)),
+            ("arch_mbus_4", render_arch_mobile_bus_svg(4)),
+            ("cmp_with", render_compare_flow_svg(true)),
+            ("cmp_without", render_compare_flow_svg(false)),
+            ("trin_seam_opt", render_trinity_seam_svg(true)),
+            ("trin_seam_gap", render_trinity_seam_svg(false)),
+        ] {
+            assert!(!svg.contains("<text"), "{name} must be text-free");
+            assert!(!svg.contains("<defs"), "{name} defs");
+            assert!(!svg.contains("<pattern"), "{name} pattern");
+            assert!(!svg.contains("<marker"), "{name} marker");
+            assert!(!svg.contains("style="), "{name} style");
+            assert!(!svg.contains("id="), "{name} id");
+            assert!(!svg.contains('#'), "{name} raw hex");
+        }
+        assert_eq!(iso_pt(100, 50, 10, 10, 0), (100, 60));
+        assert_eq!(iso_pt(100, 50, 20, 0, 10), (120, 50));
+    }
 
     #[test]
     fn ipc_topology_text_fits_inside_node_rects() {

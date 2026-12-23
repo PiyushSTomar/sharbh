@@ -328,7 +328,7 @@ fn both_targets_render_full_docs_games_and_obsidian_theme() {
     assert!(web_home.contains("for=\"theme-obsidian\""));
     assert!(web_home.contains("theme-obsidian"));
     assert!(!web_home.contains("theme-parchment"));
-    assert!(web_home.contains("ade-pane-1"));
+    assert!(web_home.contains("hstack-svg"));
     assert!(web_home.contains("ACT-1 PRODUCT"));
     assert!(web_home.contains("SHARBH LABS"));
     assert!(!web_home.contains("GUI TOOLKIT &middot; pn"));
@@ -472,32 +472,111 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
 
     let web_home = fs::read_to_string(web_out.join("index.html"))
         .unwrap_or_else(|e| panic!("read web home failed: {e}"));
+    let home_css = fs::read_to_string(web_out.join("assets/home.css"))
+        .unwrap_or_else(|e| panic!("read home.css failed: {e}"));
+    {
+        use flate2::Compression;
+        use flate2::write::GzEncoder;
+        use std::io::Write;
+        let mut enc_s = GzEncoder::new(Vec::new(), Compression::default());
+        enc_s
+            .write_all(css.as_bytes())
+            .unwrap_or_else(|e| panic!("site.css gzip write failed: {e}"));
+        let gz_s = enc_s
+            .finish()
+            .unwrap_or_else(|e| panic!("site.css gzip finish failed: {e}"));
+        assert!(
+            gz_s.len() <= 22_528,
+            "site.css gzip {} B exceeded 22,528 B cap",
+            gz_s.len()
+        );
+        let mut enc_h = GzEncoder::new(Vec::new(), Compression::default());
+        enc_h
+            .write_all(home_css.as_bytes())
+            .unwrap_or_else(|e| panic!("home.css gzip write failed: {e}"));
+        let gz_h = enc_h
+            .finish()
+            .unwrap_or_else(|e| panic!("home.css gzip finish failed: {e}"));
+        assert!(
+            gz_h.len() <= 8_192,
+            "home.css gzip {} B exceeded 8,192 B cap",
+            gz_h.len()
+        );
+    }
+    assert!(
+        !home_css.contains("light-dark("),
+        "home.css must not use light-dark()"
+    );
+    assert!(
+        !home_css.contains("backdrop-filter"),
+        "home.css must not use backdrop-filter"
+    );
+    {
+        let bytes = home_css.as_bytes();
+        for i in 0..bytes.len() {
+            if bytes[i] == b'#' {
+                let tail = &home_css[i + 1..];
+                let hex_run = tail.bytes().take_while(|b| b.is_ascii_hexdigit()).count();
+                if (hex_run == 3 || hex_run == 6 || hex_run == 8)
+                    && tail
+                        .as_bytes()
+                        .get(hex_run)
+                        .is_some_and(|b| matches!(b, b';' | b' ' | b',' | b')' | b'\n'))
+                {
+                    panic!(
+                        "home.css must not contain raw hex color near '{}'",
+                        &tail[..hex_run]
+                    );
+                }
+            }
+        }
+    }
     for needle in [
         "surface-flagship",
-        "apple-hero",
-        "stack-sticky",
-        "forge-beam",
+        "home.css?v=",
+        "hstack-svg",
+        "brand-wordmark",
+        "id=\"motion-pause\"",
         "micro-pg",
-        "stack-stage",
-        "topo-svg",
-        "Workspace Verify",
-        "v0.1.0 CI Exit Budgets",
-        "Built Today vs. Spec",
-        "trinity-90-10",
+        "id=\"compare\"",
+        "id=\"cmp-with\"",
+        "id=\"cmp-without\"",
+        "cmp-flow",
+        "id=\"architecture\"",
+        "id=\"arch-all\" checked",
+        "id=\"arch-allow\"",
+        "id=\"arch-block\"",
+        "id=\"arch-undo\"",
+        "arch-bus",
+        "arch-m-bus",
+        "arch-caps",
+        "pathLength=\"208\"",
+        "id=\"trinity\"",
+        "trin-seam",
+        "Optional trait seam",
+        "Zero Track A link",
+        "trin-dl",
         "Access-Gated",
+        "Apache-2.0",
         "https://prangri.dev/",
         "https://shulni.dev/",
         "Sharbh Trinity",
-        "hero-mark",
         "hero-badge",
-        "6</span><span class=\"rail-lbl\">Native Surfaces",
+        "6 native surfaces",
         "srx-sandbox",
-        "audit-rows",
-        "stack-pills",
         "&lt;15 MiB",
     ] {
         assert!(web_home.contains(needle), "web home missing '{needle}'");
     }
+    let trinity_slice = web_home
+        .split_once("id=\"trinity\"")
+        .and_then(|(_, rest)| rest.split_once("id=\"verify-faq\""))
+        .map(|(t, _)| t)
+        .unwrap_or_else(|| panic!("missing #trinity..#verify-faq slice"));
+    assert!(
+        !trinity_slice.contains("hg-deny"),
+        "#trinity must not use red hg-deny markers"
+    );
     assert!(
         !web_home.contains("href=\"https://app.sharbh.dev/\""),
         "web home must not link to Access-Gated app.sharbh.dev before v0.3.0"
@@ -527,6 +606,21 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
         .split_once("<main")
         .map(|(_, m)| m)
         .unwrap_or(&web_home);
+    {
+        let mut svg_scan = web_main;
+        while let Some(s) = svg_scan.find("<svg") {
+            let rest = &svg_scan[s..];
+            let Some(e) = rest.find("</svg>") else {
+                panic!("unclosed svg");
+            };
+            let block = &rest[..e];
+            assert!(
+                !block.contains("<text"),
+                "homepage <svg> must contain zero <text>: {block}"
+            );
+            svg_scan = &rest[e + 6..];
+        }
+    }
     for absent in [
         "id=\"quick-jump\"",
         "id=\"theme-drawer\"",
@@ -587,6 +681,10 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
     let web_brand = fs::read_to_string(web_out.join("brand/index.html"))
         .unwrap_or_else(|e| panic!("read web brand failed: {e}"));
     assert!(web_brand.contains("studio.css?v="));
+    assert!(
+        !web_brand.contains("home.css"),
+        "brand page must not load homepage-only home.css"
+    );
     for needle in [
         "id=\"fam-sharbh\" checked",
         "id=\"fam-shulni\"",
@@ -663,6 +761,10 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
     assert!(gh_home.contains("emblem.jpg"));
     assert!(gh_home.contains("hero.jpg"));
     assert!(!gh_home.contains("studio.css"));
+    assert!(
+        !gh_home.contains("home.css"),
+        "gh-pages home must not load website homepage-only home.css"
+    );
 
     // Assert zero nested <svg> tags across generated HTML.
     let mut tree = Vec::new();

@@ -142,6 +142,7 @@ pub fn verify_site(
     // Fail on duplicate @keyframes declarations in emitted CSS.
     for css_name in [
         "assets/site.css",
+        "assets/home.css",
         "assets/studio.css",
         "assets/pitch.css",
         "assets/arcade.css",

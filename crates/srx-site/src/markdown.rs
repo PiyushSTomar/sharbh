@@ -592,9 +592,12 @@ pub fn brand_asset_dimensions(file: &str) -> (u32, u32) {
         "topology-dark.svg" | "topology-light.svg" => (880, 410),
         "typography-dark.svg" | "typography-light.svg" => (880, 410),
         "budgets-dark.svg" | "budgets-light.svg" => (880, 356),
-        "terminal-dark.svg" | "terminal-light.svg" => (880, 360),
+        "terminal-dark.svg" | "terminal-light.svg" => (880, 410),
+        "hero-dark.svg" | "hero-light.svg" => (960, 340),
+        "security-dark.svg" | "security-light.svg" => (880, 260),
         "mark.svg" | "mono.svg" | "prangri-mark.svg" | "prangri-mono.svg" | "shulni-mark.svg"
         | "shulni-mono.svg" => (256, 256),
+        "wordmark.svg" => (61, 24),
         _ => (1280, 720),
     }
 }
