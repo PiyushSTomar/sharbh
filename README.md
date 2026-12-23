@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./brand/assets/mark.svg" width="84" height="84" alt="Sharbh minimalist geometric mark: Trishula, crescent moon, emerald left wing blades, and cosmic sapphire right wing blades" />
+  <img src="./brand/assets/mark.svg" width="84" height="84" alt="Sharbh S-Enclave mark: two octagonal titanium S-jaws lock around a central forged-rust diamond kernel" />
 </p>
 
 <h1 align="center">Sharbh</h1>
@@ -13,28 +13,34 @@
 <!-- srx:sync:end:narrative_hero -->
 
 <p align="center">
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-0F766E?style=flat-square" alt="License: Apache-2.0" /></a>
-  <a href="./Cargo.toml"><img src="https://img.shields.io/badge/Rust-Edition_2024_%C2%B7_1.92.0+-0F1115?style=flat-square&logo=rust&logoColor=white" alt="Rust Edition 2024, MSRV 1.92.0+" /></a>
-  <a href="./specs/README.md"><img src="https://img.shields.io/badge/Workspace-44_Crates_%C2%B7_6_Surfaces-1E293B?style=flat-square" alt="44 crates across 6 native surfaces" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-EA580C?style=flat-square" alt="License: Apache-2.0" /></a>
+  <a href="./Cargo.toml"><img src="https://img.shields.io/badge/Rust-Edition_2024_%C2%B7_1.92.0+-0D1117?style=flat-square&logo=rust&logoColor=white" alt="Rust Edition 2024, MSRV 1.92.0+" /></a>
+  <a href="./specs/README.md"><img src="https://img.shields.io/badge/Workspace-44_Crates_%C2%B7_6_Surfaces-161D29?style=flat-square" alt="44 crates across 6 native surfaces" /></a>
+  <a href="https://sharbh.dev/"><img src="https://img.shields.io/badge/Docs_Portal-0_B_JS_%C2%B7_0_B_WASM-16A34A?style=flat-square" alt="Static portal with 0 B JS and 0 B WASM" /></a>
   <a href="https://github.com/SharbhDev/sharbh/actions/workflows/ci.yml"><img src="https://github.com/SharbhDev/sharbh/actions/workflows/ci.yml/badge.svg" alt="CI status" /></a>
   <a href="https://github.com/SharbhDev/sharbh/actions/workflows/docs.yml"><img src="https://github.com/SharbhDev/sharbh/actions/workflows/docs.yml/badge.svg" alt="Docs check status" /></a>
 </p>
 
 <p align="center">
   <a href="https://sharbh.dev/"><strong>Website</strong></a> &nbsp;·&nbsp;
+  <a href="#choose-your-path">Quickstart</a> &nbsp;·&nbsp;
   <a href="#see-it-in-action">Preview</a> &nbsp;·&nbsp;
-  <a href="#problem-statement">Problem</a> &nbsp;·&nbsp;
+  <a href="#problem-statement">Budgets</a> &nbsp;·&nbsp;
   <a href="#six-native-surfaces">Surfaces</a> &nbsp;·&nbsp;
   <a href="#architecture">Architecture</a> &nbsp;·&nbsp;
   <a href="#security-model">Security</a> &nbsp;·&nbsp;
-  <a href="#verify-locally">Verify Locally</a> &nbsp;·&nbsp;
+  <a href="#why-the-name-sharbh">Story</a> &nbsp;·&nbsp;
   <a href="#roadmap">Roadmap</a>
 </p>
 
 <p align="center">
-  <img src="./brand/assets/demo.gif" alt="Animated Sharbh demo showing live workspace validation (VERSION 0.0.1) and planned v0.1.0 srx doctor, Cedar firewall, srx-oracle holdout checks, and /context rollback workflow" width="100%" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./brand/assets/hero-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="./brand/assets/hero-light.svg" />
+    <img alt="Sharbh S-Enclave 4-plane local architecture: six native surfaces connect through srxd and fail-closed Cedar policy to isolated lanes, holdout checks, blocked egress, and atomic CAS undo" src="./brand/assets/hero-dark.svg" width="100%" />
+  </picture>
 </p>
-<p align="center"><sub>Live workspace verification (<code>VERSION 0.0.1</code>) and planned <code>v0.1.0</code> runtime workflow</sub></p>
+<p align="center"><sub>S1 — S-Enclave 4-plane runtime architecture (<code>VERSION 0.0.1</code> active scaffold · <code>v0.1.0</code> target design)</sub></p>
 
 > **In one line:** One local-first pure-Rust runtime to run, isolate, and verify code agents across six native surfaces with zero Docker and zero leaked secrets.
 
@@ -48,6 +54,15 @@
 > [!NOTE]
 > **Release status (`VERSION 0.0.1`):** This repository holds architecture specs, 15 core principles, 20 accepted ADRs, and a release roadmap. **Available today:** the [Cross-ADE feature matrix](./features/matrix.md), the [664-tool audit](./dossiers/README.md), [226 papers](./research/README.md), and [10 crate specs](./specs/README.md). **Next milestone (`v0.1.0`):** a 3-OS Desktop, TUI, Mobile/Relay, Verify/Index, and full pure-Rust RSCode IDE ADE (`38` crates; `9` CLI binaries, `16` desktop binaries, `srx-mobile`, and `srx-relay`).
 <!-- srx:sync:end:readme_status -->
+
+## Choose Your Path
+
+Start directly from the track that fits your role:
+
+| Explore Live (`0 B JS`) | Verify Locally (`v0.0.1`) | Read Specs & Architecture |
+| :--- | :--- | :--- |
+| Browse [sharbh.dev](https://sharbh.dev/) and test zero-JS drills in the browser. | Clone the repo and run pure-Rust `cargo xtask` checks right now. | Inspect trait contracts, IPC frames, Cedar rules, and 20 ADRs. |
+| [Token Lab](https://sharbh.dev/learn/play/tokens/) · [Lattice Drill](https://sharbh.dev/learn/play/lattice/) · [Undo DAG](https://sharbh.dev/learn/play/undo/) · [CEDAR: BREACH](https://sharbh.dev/learn/play/cedar/) | `cargo xtask docs check` · `cargo xtask validate` | [specs/README.md](./specs/README.md) · [design/architecture.md](./design/architecture.md) |
 
 ---
 
@@ -65,17 +80,30 @@ Inspect sandbox status with `srx doctor`, check hidden holdouts with `srx-oracle
 
 <p align="center"><sub>Planned <code>v0.1.0</code> workflow preview — active scaffold (<code>VERSION 0.0.1</code>). Web workspace (<code>app.sharbh.dev</code>) is <code>v0.3.0</code> staged — Access-Gated.</sub></p>
 
+<details>
+<summary><strong>Watch 3-scene animated walkthrough (live <code>v0.0.1</code> check → <code>v0.1.0</code> Cedar &amp; <code>/undo</code>)</strong></summary>
+
+<p align="center">
+  <img src="./brand/assets/demo.gif" alt="Animated three-scene Sharbh terminal walkthrough: live cargo xtask verification (664 dossiers, 44 crates, 226 papers, 20 ADRs), srx doctor Cedar firewall check, and srx-oracle holdout plus CAS /undo flow" width="100%" />
+</p>
+
+Interactive zero-JS browser drills: [Token overhead simulator](https://sharbh.dev/learn/play/tokens/) · [Cedar policy lattice](https://sharbh.dev/learn/play/lattice/) · [CAS `/undo` commit DAG](https://sharbh.dev/learn/play/undo/) · [CEDAR: BREACH containment arcade](https://sharbh.dev/learn/play/cedar/).
+
+</details>
+
 ---
 
 ## Problem Statement
 
 Current code-agent environments introduce five structural failures for local developers and security-sensitive teams:
 
-1. **Heavy Electron shells:** Chromium and Node runtimes consume `741–2,397 MiB` of idle RAM across multiple processes before a user opens a workspace.
-2. **Large idle prompt overhead:** Tools send `19.5K–120K+` background tokens on every turn and lose exact audit trails after lossy compaction.
-3. **Secret leakage to child processes:** Raw API keys and SSH sockets sit inside untrusted agent environments with no scoped host proxy.
-4. **Unverified agent edits:** Agents read test files, ignore failures, and overwrite workspaces without hidden holdout checks, policy proofs, or instant rollback.
-5. **External runtime lock-in:** Many tools require Docker, cloud accounts, or proprietary relays before a first local run.
+| Failure Mode | Without Sharbh | With Sharbh (`v0.1.0` Target) |
+| :--- | :--- | :--- |
+| **Heavy Electron shells** | Chromium and Node consume `741–2,397 MiB` idle RAM before workspace open. | One resident `srxd` daemon (`<50 MB`) and native `gpui` desktop (`<= 180 MiB` PSS). |
+| **Large idle prompts** | Tools send `19.5K–120K+` background tokens and lose exact logs after compaction. | `<1k`-token base prompt with hash-backed `CAS` log spans. |
+| **Secret leakage** | Raw API keys and SSH sockets sit inside untrusted child environments. | Zero raw keys in child env; `ScopedReverseProxy` injects tokens on pinned routes. |
+| **Unverified edits** | Agents read tests, ignore failures, and overwrite files without rollback. | Isolated hidden holdouts (`srx-oracle`), 3 check lanes, and per-turn `CAS` `/undo`. |
+| **External lock-in** | Tools demand Docker, cloud accounts, or proprietary relays to start locally. | Zero Docker, local-first defaults (`AirgapLocal`), and `Apache-2.0` core. |
 
 <p align="center">
   <picture>
@@ -100,16 +128,16 @@ All Sharbh figures below are **CI exit budgets**, not released measurements:
 
 ## Six Native Surfaces
 
-Every surface connects to the same resident `srxd` kernel over authenticated IPC or encrypted relay.
+Every surface connects to the same resident `srxd` kernel over authenticated IPC or encrypted relay:
 
-| Surface | Stack | Release | Role |
-| :--- | :--- | :--- | :--- |
-| **Desktop** | `gpui` (Metal, Vulkan, DirectX) | `v0.1.0` | Multi-pane editor, diff review, terminal, and agent workspace. |
-| **Terminal** | `ratatui` over `srx-pty` | `v0.1.0` | Low-RSS client for local shells, tmux replacement, and SSH hosts. |
-| **Mobile & Tablet** | `libsrx_mobile` + `srx-relay` | `v0.1.0` | Encrypted iOS and Android companion approvals and session handoff. |
-| **CLI & Daemon** | `srx` + `srxd` | `v0.1.0` | Scriptable automation, policy checks, audit export, and headless CI. |
-| **Web** | `wasm32` DOM + Canvas2D PTY | `v0.3.0` | Thin browser client (`<= 2.0 MiB` gzip core; `app.sharbh.dev` — `v0.3.0` staged — Access-Gated). |
-| **TV Kiosk** | `srx-kit::tv` (10-foot read-only UI) | `v0.3.0` | D-pad wallboard (`<= 2 Hz` redraw) with phone step-up approvals. |
+| Surface | Stack | Transport | Release | Role |
+| :--- | :--- | :--- | :--- | :--- |
+| **Desktop** | `gpui` (Metal, Vulkan, DirectX) | Native SHM / UDS | `v0.1.0` | Multi-pane editor, diff review, terminal, and agent workspace. |
+| **Terminal** | `ratatui` over `srx-pty` | Local UDS / Pipe | `v0.1.0` | Low-RSS client for local shells, tmux replacement, and SSH hosts. |
+| **Mobile & Tablet** | `libsrx_mobile` + `srx-relay` | Blind E2EE QUIC | `v0.1.0` | Encrypted iOS and Android companion approvals and session handoff. |
+| **CLI & Daemon** | `srx` + `srxd` | Local UDS / Pipe | `v0.1.0` | Scriptable automation, policy checks, audit export, and headless CI. |
+| **Web** | `wasm32` DOM + Canvas2D PTY | Zero Trust Relay | `v0.3.0` | Thin browser client (`<= 2.0 MiB` gzip core; `app.sharbh.dev` — Access-Gated). |
+| **TV Kiosk** | `srx-kit::tv` (10-foot read-only UI) | Read-only LAN | `v0.3.0` | D-pad wallboard (`<= 2 Hz` redraw) with phone step-up approvals. |
 
 <details>
 <summary><strong>Planned <code>v0.1.0</code> CLI Preview and Core Capabilities</strong></summary>
@@ -139,8 +167,6 @@ Core `v0.1.0` scope and guardrails:
 * **Optional external CLI interop:** First-party `srx-agent` runs under native Cedar checks. Optional API-key CLIs run behind scoped proxy injection (`OsSandboxOnly`), and OAuth CLIs require explicit opt-in escrow. Full details live in [design/roadmap.md](./design/roadmap.md) and [specs/README.md](./specs/README.md).
 
 </details>
-
-* **Investor thesis (informational only):** [pitch/README.md](./pitch/README.md) · [sharbh.dev/investors/](https://sharbh.dev/investors/) (zero-JS thesis deck, pre-revenue and pre-incorporation at `0.0.1`).
 
 ---
 
@@ -190,6 +216,18 @@ flowchart TD
     Kernel -->|"AuditorView Barrier"| Oracle
     Kernel -->|"Lease-Bound RPC"| Workers
     Proxy -->|"Scoped Credentials"| Ext["LLM APIs, MCP, Interop Tools"]
+
+    classDef client fill:#0D1117,stroke:#38BDF8,color:#F8FAFC,stroke-width:1.5px
+    classDef kernel fill:#161D29,stroke:#EA580C,color:#F8FAFC,stroke-width:2px
+    classDef helper fill:#0D1117,stroke:#4ADE80,color:#F8FAFC,stroke-width:1.5px
+    classDef worker fill:#070A0F,stroke:#7E8C9E,color:#CBD5E1,stroke-width:1.2px
+    classDef ext fill:#161D29,stroke:#F59E0B,color:#FDE68A,stroke-width:1.4px
+
+    class Cli,Mob,Web client
+    class Core,Pol,Sup kernel
+    class Pty,Proxy,Oracle helper
+    class W1,W2,W3 worker
+    class Ext ext
 ```
 
 ### Sharbh Trinity and Two-Track Architecture
@@ -265,6 +303,14 @@ Each external library sits behind a first-party Sharbh trait in [adr/README.md](
 
 Three orthogonal axes compile into [Cedar](https://www.cedarpolicy.com/) as the single policy source:
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./brand/assets/security-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="./brand/assets/security-light.svg" />
+    <img alt="Sharbh containment flow showing untrusted agent lane entering fail-closed Cedar policy gate: pinned routes pass via ScopedReverseProxy while tainted shell or secret exfil stops at deny gate and logs to srx-audit.db" src="./brand/assets/security-dark.svg" width="100%" />
+  </picture>
+</p>
+
 | Axis | Levels | Hard Guard |
 | :--- | :--- | :--- |
 | **Autonomy** | `Manual` · `PairXp` · `SupervisedWave` · `DarkFactory` | `DarkFactory` plus `Tier 3` blocks without a signed override. |
@@ -328,20 +374,31 @@ Full exit gates and per-crate milestones live in [design/roadmap.md](./design/ro
 ## Why the Name Sharbh?
 
 <p align="center">
-  <img src="./brand/assets/hero.jpg" alt="Sharbh winged crest illustration in marbled emerald-green and cosmic sapphire-blue with centered silver crescent moon" width="100%" />
-</p>
-
-<p align="center">
-  <img src="./brand/assets/face.jpg" alt="Sharbh close-up portrait illustration in marbled emerald-green and cosmic sapphire-blue with centered silver crescent moon" width="360" />
+  <img src="./brand/assets/hero.jpg" alt="Sharbh architectural hardware hero render: matte-obsidian chassis with dual titanium corridors and central kernel bay" width="100%" />
 </p>
 
 In classical Indian iconography, **Sharabha** is an eight-armed winged guardian that calms unchecked force. **Sharbh** (`SHAHRB`) applies that discipline to autonomous code agents: fast parallel workers governed by one calm, immutable kernel.
 
+The **`S1 — S-Enclave`** mark encodes that story in pure geometry: two octagonal titanium **S-jaws** lock around one central **forged-rust diamond kernel**. Public web surfaces and this repository pair that flat vector mark (`mark.svg`, `mono.svg`, `wordmark.svg`) with anodized hardware plates.
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="./brand/assets/emblem.jpg" alt="Sharbh S-Enclave anodized CNC hardware plate with forged-rust diamond core" width="320" /><br />
+      <sub><strong>S1 — S-Enclave CNC Plate</strong> · Interlocking titanium jaws guard the core</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="./brand/assets/face.jpg" alt="Sharbh vertical macro hardware study: dark aluminum fins framing a precision titanium core slit" width="240" /><br />
+      <sub><strong>Thermal Core Study</strong> · Dual containment rails around the kernel slit</sub>
+    </td>
+  </tr>
+</table>
+
 <p align="center">
-  <img src="./brand/assets/trinity-banner.jpg" alt="Sharbh Trinity panoramic banner showing emerald-green winged Shulni on the viewer-left, marbled emerald-sapphire Sharbh at the center apex, and cosmic sapphire-blue winged Prangri on the viewer-right" width="100%" />
+  <img src="./brand/assets/trinity-banner.jpg" alt="Sharbh Trinity architectural banner showing Prangri in Storm Cobalt on the left behind StranglerSeam, Sharbh S-Enclave in Forged Rust at the center, and Shulni in Emerald on the right across a zero-link build air-gap" width="100%" />
 </p>
 
-The **Sharbh Trinity** pairs [**Sharbh**](https://sharbh.dev/) (`sr` / `srx`, center) with two wing repositories: [**Prangri**](https://prangri.dev/) ([GitHub](https://github.com/SharbhDev/prangri), `pn`, left wing), a Shulni-exclusive (`.sn`) UI toolkit per `ADR-0003`, and [**Shulni**](https://shulni.dev/) ([GitHub](https://github.com/SharbhDev/shulni), `sn` / `.sn`, right wing), a systems and UI language emitting strict ISO C11 and `WASI 0.3`. See [brand/ICONOGRAPHY.md](./brand/ICONOGRAPHY.md) for asset standards and [brand/social/README.md](./brand/social/README.md) for platform brand kits.
+The **Sharbh Trinity** pairs [**Sharbh**](https://sharbh.dev/) (`sr` / `srx`, center, Forged Rust) with two wing repositories: [**Prangri**](https://prangri.dev/) ([GitHub](https://github.com/SharbhDev/prangri), `pn`, left wing, Storm Cobalt), a Shulni-exclusive (`.sn`) UI toolkit per `ADR-0003`, and [**Shulni**](https://shulni.dev/) ([GitHub](https://github.com/SharbhDev/shulni), `sn` / `.sn`, right wing, Emerald), a systems and UI language emitting strict ISO C11 and `WASI 0.3`. See [brand/ICONOGRAPHY.md](./brand/ICONOGRAPHY.md) for asset standards and [brand/social/README.md](./brand/social/README.md) for platform brand kits.
 
 ---
 
@@ -414,3 +471,5 @@ Apache-2.0 License — Copyright 2026 Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.
 * **Follow releases:** Star or Watch this repository and track [Releases](https://github.com/SharbhDev/sharbh/releases).
 * **Contribute & security:** [CONTRIBUTING.md](./CONTRIBUTING.md) · [SECURITY.md](./SECURITY.md) · [CONDUCT.md](./CONDUCT.md) · [GOVERNANCE.md](./GOVERNANCE.md) · [MAINTAINERS.md](./MAINTAINERS.md) · [SUPPORT.md](./SUPPORT.md) · [CHANGELOG.md](./CHANGELOG.md).
 * **Writing standard:** All Sharbh documentation follows Simplified Technical English (`ASD-STE100 Issue 9`) with zero bundled copyrighted dictionary files.
+
+<p align="center"><sub><a href="#sharbh">Back to top</a></sub></p>
