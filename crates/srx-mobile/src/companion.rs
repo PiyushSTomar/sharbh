@@ -1971,6 +1971,275 @@ impl MobileThreadHubState {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Clean-room Zed Delta mobile companion hub (zero C-ABI changes)
+// ---------------------------------------------------------------------------
+
+/// Maximum causal provenance operations cached on mobile.
+pub const MAX_MOBILE_DELTA_OPS: usize = 64;
+/// Maximum virtual worktrees cached on mobile.
+pub const MAX_MOBILE_DELTA_WORKTREES: usize = 32;
+/// Maximum anchored review comments cached on mobile.
+pub const MAX_MOBILE_DELTA_COMMENTS: usize = 64;
+
+const MOBILE_FORBIDDEN_CLOUD_HOSTS: &[&str] = &["delta.dev", "zed.dev", "zed.industries"];
+
+/// Sanitized causal provenance op surfaced on phone/tablet companion views.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MobileDeltaOp {
+    pub op_id: u64,
+    pub worktree_id: String,
+    pub author_label: String,
+    pub file_path: String,
+    pub line_start: usize,
+    pub line_end: usize,
+    pub summary: String,
+}
+
+/// Sanitized virtual worktree summary surfaced on phone/tablet companion views.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MobileDeltaWorktree {
+    pub id: String,
+    pub name: String,
+    pub head_op_id: u64,
+    pub thread_id: String,
+}
+
+/// Sanitized line-anchored review comment or staged mobile draft.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MobileDeltaComment {
+    pub id: u64,
+    pub file_path: String,
+    pub line_1based: u32,
+    pub author: String,
+    pub body: String,
+    pub resolved: bool,
+}
+
+/// Companion Zed Delta state keeping the frozen 8-symbol `srx_mobile.h` C-ABI unchanged.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MobileDeltaHubState {
+    pub active_worktree_id: String,
+    pub ops: Vec<MobileDeltaOp>,
+    pub worktrees: Vec<MobileDeltaWorktree>,
+    pub comments: Vec<MobileDeltaComment>,
+    pub comment_drafts: Vec<MobileDeltaComment>,
+    next_draft_id: u64,
+}
+
+impl MobileDeltaHubState {
+    /// Syncs a sanitized [`srx_proto::DeltaSnapshotResp`] bounded to mobile caps.
+    pub fn sync_snapshot(&mut self, snap: &srx_proto::DeltaSnapshotResp) {
+        self.active_worktree_id = MobilePostureState::sanitize_lane_b_preview(&snap.active_worktree_id);
+        self.worktrees = snap
+            .worktrees
+            .iter()
+            .take(MAX_MOBILE_DELTA_WORKTREES)
+            .map(|wt| MobileDeltaWorktree {
+                id: MobilePostureState::sanitize_lane_b_preview(&wt.id),
+                name: MobilePostureState::sanitize_lane_b_preview(&wt.name),
+                head_op_id: wt.head_op_id,
+                thread_id: MobilePostureState::sanitize_lane_b_preview(&wt.thread_id),
+            })
+            .collect();
+        self.ops = snap
+            .ops
+            .iter()
+            .rev()
+            .take(MAX_MOBILE_DELTA_OPS)
+            .rev()
+            .map(|op| MobileDeltaOp {
+                op_id: op.op_id,
+                worktree_id: MobilePostureState::sanitize_lane_b_preview(&op.worktree_id),
+                author_label: MobilePostureState::sanitize_lane_b_preview(&op.author_label),
+                file_path: MobilePostureState::sanitize_lane_b_preview(&op.file_path),
+                line_start: op.line_start,
+                line_end: op.line_end,
+                summary: MobilePostureState::sanitize_lane_b_preview(&op.summary),
+            })
+            .collect();
+        self.comments = snap
+            .comments
+            .iter()
+            .take(MAX_MOBILE_DELTA_COMMENTS)
+            .map(|c| MobileDeltaComment {
+                id: c.id,
+                file_path: MobilePostureState::sanitize_lane_b_preview(&c.file_path),
+                line_1based: u32::try_from(c.line_1based).unwrap_or(u32::MAX),
+                author: MobilePostureState::sanitize_lane_b_preview(&c.author),
+                body: MobilePostureState::sanitize_lane_b_preview(&c.body),
+                resolved: c.resolved,
+            })
+            .collect();
+    }
+
+    /// Selects an active virtual worktree if present in the synced snapshot.
+    pub fn select_worktree(&mut self, id: &str) -> bool {
+        if self.worktrees.iter().any(|w| w.id == id) {
+            self.active_worktree_id = id.to_owned();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Stages an offline line-anchored review comment draft (refused on TV kiosks).
+    pub fn stage_comment_draft(
+        &mut self,
+        file: &str,
+        line: u32,
+        body: &str,
+        kiosk_tv: bool,
+    ) -> Result<usize, MobileError> {
+        if kiosk_tv {
+            return Err(MobileError::TvRemoteConfirmRejected);
+        }
+        if file.is_empty() || line == 0 || self.comment_drafts.len() >= MAX_MOBILE_DELTA_COMMENTS {
+            return Err(MobileError::Codec("invalid mobile Delta comment draft".to_owned()));
+        }
+        let clean_body = MobilePostureState::sanitize_lane_b_preview(body);
+        if clean_body.is_empty() {
+            return Err(MobileError::Codec("empty mobile Delta comment draft".to_owned()));
+        }
+        self.next_draft_id = self.next_draft_id.saturating_add(1);
+        self.comment_drafts.push(MobileDeltaComment {
+            id: self.next_draft_id,
+            file_path: MobilePostureState::sanitize_lane_b_preview(file),
+            line_1based: line,
+            author: "mobile".to_owned(),
+            body: clean_body,
+            resolved: false,
+        });
+        Ok(self.comment_drafts.len())
+    }
+
+    /// Validates a self-hosted `srx://thread/<id>?relay=<url>` link, refusing proprietary clouds.
+    pub fn validate_share_link(link: &str) -> Result<(String, String), MobileError> {
+        let is_bidi_char = |c: char| {
+            matches!(
+                c,
+                '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+            )
+        };
+        let trimmed = link.trim();
+        if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control() || is_bidi_char(c)) {
+            return Err(MobileError::Codec("invalid Delta share link".to_owned()));
+        }
+        let Some(rest) = trimmed.strip_prefix("srx://thread/") else {
+            return Err(MobileError::Codec(
+                "share link must use srx://thread/ scheme".to_owned(),
+            ));
+        };
+        let Some((thread_id, relay_url)) = rest.split_once("?relay=") else {
+            return Err(MobileError::Codec(
+                "share link missing ?relay= parameter".to_owned(),
+            ));
+        };
+        if thread_id.is_empty()
+            || thread_id.len() > 128
+            || !thread_id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        {
+            return Err(MobileError::Codec("invalid thread ID in share link".to_owned()));
+        }
+        let lower = relay_url.to_ascii_lowercase();
+        let authority = lower
+            .strip_prefix("https://")
+            .or_else(|| lower.strip_prefix("http://"))
+            .unwrap_or("")
+            .split('/')
+            .next()
+            .unwrap_or("")
+            .split(':')
+            .next()
+            .unwrap_or("");
+        if MOBILE_FORBIDDEN_CLOUD_HOSTS
+            .iter()
+            .any(|h| authority == *h || authority.ends_with(&format!(".{h}")))
+        {
+            return Err(MobileError::Codec(
+                "proprietary Zed/Delta Cloud relays are refused".to_owned(),
+            ));
+        }
+        if !(lower.starts_with("https://")
+            || lower.starts_with("http://127.0.0.1")
+            || lower.starts_with("http://localhost"))
+        {
+            return Err(MobileError::Codec(
+                "relay URL must use https:// or loopback http://".to_owned(),
+            ));
+        }
+        Ok((thread_id.to_owned(), relay_url.to_owned()))
+    }
+}
+
+#[cfg(test)]
+mod mobile_delta_tests {
+    use super::*;
+    use srx_proto::{DeltaCommentDto, DeltaOpDto, DeltaSnapshotResp, DeltaWorktreeDto};
+
+    #[test]
+    fn mobile_delta_hub_syncs_sanitizes_blocks_kiosk_and_refuses_clouds() {
+        let mut hub = MobileDeltaHubState::default();
+        hub.sync_snapshot(&DeltaSnapshotResp {
+            active_worktree_id: "vwt-1".to_owned(),
+            worktrees: vec![DeltaWorktreeDto {
+                id: "vwt-1".to_owned(),
+                name: "main".to_owned(),
+                base_op_id: 0,
+                head_op_id: 1,
+                parent_worktree_id: None,
+                thread_id: "thread-1".to_owned(),
+                active_files: vec!["src/lib.rs".to_owned()],
+                materialized_git_branch: None,
+            }],
+            ops: vec![DeltaOpDto {
+                op_id: 1,
+                parent_op_ids: Vec::new(),
+                thread_id: "thread-1".to_owned(),
+                turn_id: 1,
+                worktree_id: "vwt-1".to_owned(),
+                author_kind: "agent".to_owned(),
+                author_label: "local".to_owned(),
+                acp_source: Some("srx".to_owned()),
+                change_id_hex: "0".repeat(32),
+                patch_hash_hex: "a".repeat(64),
+                prompt_digest_hex: "b".repeat(64),
+                file_path: "src/lib.rs".to_owned(),
+                line_start: 1,
+                line_end: 4,
+                line_delta: 2,
+                summary: "Clean\u{202E} edit".to_owned(),
+                timestamp_ns: 10,
+            }],
+            comments: vec![DeltaCommentDto {
+                id: 7,
+                thread_id: "thread-1".to_owned(),
+                file_path: "src/lib.rs".to_owned(),
+                line_1based: 2,
+                op_id: 1,
+                author: "rev".to_owned(),
+                body: "Check\u{202E} edge".to_owned(),
+                resolved: false,
+            }],
+        });
+        assert!(hub.select_worktree("vwt-1"));
+        assert!(!hub.select_worktree("vwt-missing"));
+        assert!(!hub.ops[0].summary.contains('\u{202E}'));
+        assert!(!hub.comments[0].body.contains('\u{202E}'));
+        assert!(hub.stage_comment_draft("src/lib.rs", 3, "lgtm", true).is_err());
+        assert_eq!(hub.stage_comment_draft("src/lib.rs", 3, "lgtm", false).ok(), Some(1));
+        assert!(MobileDeltaHubState::validate_share_link("srx://thread/t1?relay=https://delta.dev/r").is_err());
+        assert!(MobileDeltaHubState::validate_share_link("srx://thread/t1?relay=https://api.zed.dev/r").is_err());
+        assert!(MobileDeltaHubState::validate_share_link("srx://thread/t1?relay=https://zed.industries/r").is_err());
+        assert_eq!(
+            MobileDeltaHubState::validate_share_link("srx://thread/t1?relay=https://relay.example.org").ok(),
+            Some(("t1".to_owned(), "https://relay.example.org".to_owned()))
+        );
+    }
+}
+
 #[cfg(test)]
 mod posture_tests {
     use super::*;

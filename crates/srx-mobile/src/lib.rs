@@ -11,14 +11,16 @@ pub mod x25519;
 
 pub use companion::{
     ANTIGRAVITY_MOBILE_WORKFLOWS, AntigravityMobileSettings, MAX_DRAFT_BODY_BYTES, MAX_DRAFT_KEYS,
-    MAX_ENCRYPTED_DRAFT_STORE_BYTES, MAX_MOBILE_DIFF_LINES_PER_SECTION, MAX_MOBILE_DIFF_SECTIONS,
+    MAX_ENCRYPTED_DRAFT_STORE_BYTES, MAX_MOBILE_DELTA_COMMENTS, MAX_MOBILE_DELTA_OPS,
+    MAX_MOBILE_DELTA_WORKTREES, MAX_MOBILE_DIFF_LINES_PER_SECTION, MAX_MOBILE_DIFF_SECTIONS,
     MAX_MOBILE_IDE_LABEL_BYTES, MAX_MOBILE_IDE_SUMMARY_BYTES, MAX_MOBILE_MARKET_QUERY_BYTES,
     MAX_MOBILE_MARKET_ROWS, MAX_MOBILE_PLAN_STEPS, MAX_MOBILE_THREADS, MAX_PINNED_SESSIONS,
     MAX_PREDICTIVE_CONFIRMED_BYTES, MAX_PREDICTIVE_SPECULATIVE_BYTES, MAX_SEEN_PUSH_BOXES,
     MAX_STYLUS_DOC_REF_BYTES, MAX_STYLUS_POINTS_PER_STROKE, MAX_STYLUS_STROKES,
     MAX_TOTAL_DRAFT_BYTES, MOBILE_DTN_MAX_ITEM_BYTES, MOBILE_DTN_MAX_ITEMS,
     MOBILE_DTN_MAX_TOTAL_BYTES, MobileAmbientUsageState, MobileAskQuestionCard, MobileBrowserGuard,
-    MobileCustomizationCard, MobileDiffSection, MobileDiffTriageState, MobileDtnSpoolItem,
+    MobileCustomizationCard, MobileDeltaComment, MobileDeltaHubState, MobileDeltaOp,
+    MobileDeltaWorktree, MobileDiffSection, MobileDiffTriageState, MobileDtnSpoolItem,
     MobileDtnSpoolQueue, MobileIdeSummary, MobileLearnDraftCard, MobileMarketplaceCatalog,
     MobileMorphState, MobilePlanChecklistState, MobilePlanStep, MobilePostureState,
     MobileScheduleCard, MobileSettingsProfile, MobileSubagentCard, MobileThreadHubState,
