@@ -1755,6 +1755,56 @@ impl KernelStore {
         Ok(MicroUsd(total.max(0) as u64))
     }
 
+    /// Releases an active `spend_reservations` leg without deleting historical records.
+    pub fn release_spend(&self, leg_id: &str, now_ns: i64) -> Result<(), KernelError> {
+        let conn = self.lock()?;
+        let updated = conn
+            .execute(
+                "UPDATE spend_reservations
+                 SET state = 'released', updated_ns = ?1
+                 WHERE leg_id = ?2 AND state = 'reserved'",
+                params![now_ns, leg_id],
+            )
+            .map_err(|e| KernelError::Storage(format!("release_spend failed: {e}")))?;
+        if updated == 0 {
+            return Err(KernelError::Storage(format!(
+                "spend reservation `{leg_id}` not found or already finalized"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Sums reserved or settled micro-USD attributed to `target_id`.
+    pub fn sum_target_spend_micro_usd(&self, target_id: &str) -> Result<MicroUsd, KernelError> {
+        let conn = self.lock()?;
+        let total: i64 = conn
+            .query_row(
+                "SELECT COALESCE(SUM(COALESCE(settled_micro_usd, reserved_micro_usd)), 0)
+                 FROM spend_reservations
+                 WHERE target_id = ?1 AND state IN ('reserved', 'settled')",
+                params![target_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| KernelError::Storage(format!("sum_target_spend failed: {e}")))?;
+        Ok(MicroUsd(total.max(0) as u64))
+    }
+
+    /// Releases expired `'reserved'` legs in `spend_reservations` without touching `'settled'` rows.
+    pub fn expire_stale_spend_reservations(&self, now_ns: i64) -> Result<u64, KernelError> {
+        let conn = self.lock()?;
+        let updated = conn
+            .execute(
+                "UPDATE spend_reservations
+                 SET state = 'released', updated_ns = ?1
+                 WHERE state = 'reserved' AND expires_ns <= ?1",
+                params![now_ns],
+            )
+            .map_err(|e| {
+                KernelError::Storage(format!("expire_stale_spend_reservations failed: {e}"))
+            })?;
+        Ok(updated as u64)
+    }
+
     /// Pins a CAS digest for an owner (for example `'hyperplan_run'`).
     pub fn pin_cas_owner(
         &self,

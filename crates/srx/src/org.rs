@@ -8,12 +8,13 @@ use sha2::{Digest, Sha256};
 use srx_policy::{
     MAX_ORG_MDM_V2_CEDAR_BYTES, OrgLeaseState, OrgQuorumTrustRoot, evaluate_org_lease,
     inspect_cedar_policies, sign_org_freeze_clear_v1, sign_org_freeze_v1, sign_org_mdm_v2,
-    sign_org_quorum_rotate_v1, validate_org_quorum_trust_root, verify_org_freeze_clear_v1,
-    verify_org_freeze_v1, verify_org_mdm_v2, verify_org_quorum_rotate_v1,
+    sign_org_quorum_rotate_v1, sign_spend_lease_v1, validate_org_quorum_trust_root,
+    verify_org_freeze_clear_v1, verify_org_freeze_v1, verify_org_mdm_v2,
+    verify_org_quorum_rotate_v1, verify_spend_lease_v1,
 };
 use srx_proto::{
     EmergencyFreezeFrameV1, OrgFreezeClearReq, OrgFreezeStatusResp, OrgMdmEnvelopeV2,
-    OrgQuorumRotateReq,
+    OrgQuorumRotateReq, SPEND_LEASE_V1_SCHEMA_VER, SpendLeaseV1,
 };
 use srx_store::{KernelStore, OrgPolicyStateRow};
 use srx_sys::{ConfinedDir, NativeFs};
@@ -44,6 +45,7 @@ pub enum OrgEnvelopeKind {
     Freeze,
     Thaw,
     Rotate,
+    Lease,
 }
 
 /// Subcommands under `srx org`.
@@ -234,6 +236,48 @@ pub enum OrgAction {
         /// Repeatable signer spec formatted as key_id=seed_path.
         #[arg(long = "key", required = true)]
         keys: Vec<String>,
+        /// Output JSON file path (mode 0600 on Unix).
+        #[arg(long)]
+        out: PathBuf,
+        /// Emit JSON status summary.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Create and sign a per-agent SpendLeaseV1 JSON file offline.
+    SignLease {
+        /// Optional canonical lowercase UUID lease ID (defaults to UUIDv7).
+        #[arg(long)]
+        lease_id: Option<String>,
+        /// Organization scope identifier.
+        #[arg(long)]
+        org_scope: String,
+        /// Active signer-set epoch.
+        #[arg(long)]
+        signer_set_epoch: u64,
+        /// Optional cost-center attribution identifier.
+        #[arg(long)]
+        cost_center: Option<String>,
+        /// Principal scope bound to this spend lease.
+        #[arg(long)]
+        principal_scope: String,
+        /// Total budget ceiling in micro-USD.
+        #[arg(long)]
+        budget_micro_usd: u64,
+        /// Optional per-request ceiling in micro-USD.
+        #[arg(long)]
+        max_request_micro_usd: Option<u64>,
+        /// Optional issued timestamp in nanoseconds (defaults to current wall time).
+        #[arg(long)]
+        issued_ns: Option<i64>,
+        /// Expiry timestamp in nanoseconds (TTL <= 7 days).
+        #[arg(long)]
+        expires_ns: i64,
+        /// Allow fallback to free local slots after a cap trip (never Verify).
+        #[arg(long)]
+        allow_local_fallback: bool,
+        /// Signer spec formatted as key_id=seed_path.
+        #[arg(long = "key")]
+        key: String,
         /// Output JSON file path (mode 0600 on Unix).
         #[arg(long)]
         out: PathBuf,
@@ -1111,6 +1155,62 @@ pub fn cmd_org(action: OrgAction) -> Result<(), String> {
                 json,
             )
         }
+        OrgAction::SignLease {
+            lease_id,
+            org_scope,
+            signer_set_epoch,
+            cost_center,
+            principal_scope,
+            budget_micro_usd,
+            max_request_micro_usd,
+            issued_ns,
+            expires_ns,
+            allow_local_fallback,
+            key,
+            out,
+            json,
+        } => {
+            let signers = parse_key_specs(&[key], 1)?;
+            let issued = issued_ns.unwrap_or_else(now_wall_ns);
+            let mut lease = SpendLeaseV1 {
+                schema_ver: SPEND_LEASE_V1_SCHEMA_VER,
+                lease_id: lease_id.unwrap_or_else(|| Uuid::now_v7().to_string()),
+                org_scope,
+                signer_set_epoch,
+                cost_center,
+                principal_scope,
+                budget_micro_usd,
+                max_request_micro_usd,
+                issued_ns: issued,
+                expires_ns,
+                allow_local_fallback,
+                signature: srx_proto::OrgKeySig {
+                    key_id: String::new(),
+                    signature_hex: String::new(),
+                },
+            };
+            lease.signature = sign_spend_lease_v1(&lease, &signers[0].0, &signers[0].1);
+            let mut self_keys = BTreeMap::new();
+            self_keys.insert(
+                signers[0].0.clone(),
+                signers[0].1.verifying_key().to_bytes(),
+            );
+            let self_root = OrgQuorumTrustRoot {
+                signer_set_epoch,
+                keys: self_keys,
+            };
+            verify_spend_lease_v1(&lease, &self_root, issued)
+                .map_err(|e| format!("invalid SpendLeaseV1 parameters: {e}"))?;
+            write_json_atomic_0600(&out, &lease)?;
+            print_sign_report(
+                &OrgSignReport {
+                    kind: "lease",
+                    out: out.display().to_string(),
+                    signatures: 1,
+                },
+                json,
+            )
+        }
         OrgAction::Verify {
             kind,
             file,
@@ -1199,6 +1299,26 @@ pub fn cmd_org(action: OrgAction) -> Result<(), String> {
                             policy_epoch: None,
                             immediate: Some(outcome.immediate),
                             effective_after_ns: Some(outcome.effective_after_ns),
+                        },
+                        json,
+                    )
+                }
+                OrgEnvelopeKind::Lease => {
+                    let lease: SpendLeaseV1 = read_envelope_json(&file, "SpendLeaseV1")?;
+                    let root = root_map
+                        .get(&lease.org_scope)
+                        .ok_or_else(|| format!("no pinned root for '{}'", lease.org_scope))?;
+                    verify_spend_lease_v1(&lease, root, eval_ns)
+                        .map_err(|e| format!("verify lease failed: {e}"))?;
+                    print_verify_report(
+                        &OrgVerifyReport {
+                            ok: true,
+                            kind: "lease",
+                            org_scope: lease.org_scope,
+                            signer_set_epoch: lease.signer_set_epoch,
+                            policy_epoch: None,
+                            immediate: None,
+                            effective_after_ns: None,
                         },
                         json,
                     )

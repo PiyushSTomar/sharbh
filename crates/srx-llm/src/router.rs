@@ -1,11 +1,13 @@
 //! Fallback ladder router, quota-aware failover, cost math, and cache-miss attribution (`FF-038`, `V-AGT-25`).
 
+use crate::lease::hex_lower_bytes;
 use crate::quota::system_now_ns;
 use crate::{
     AccountHandle, AirgapLlmGate, BillingClass, BlobDigest, CacheMissReason, CacheRetention,
     CancelToken, CredentialPool, EngineKind, GrammarValidator, LlmError, LlmRequest, LlmTransport,
     LlmUsage, MAX_RETRY_WALL_MS, ModelCatalog, ModelIntent, QuotaDecision, QuotaTracker,
-    RotationStrategy, RuntimeClass, StreamChunk, has_dynamic_aggregator_suffix, quota_key,
+    RotationStrategy, RuntimeClass, SpendLeaseLedger, StreamChunk,
+    estimate_max_request_cost_micros, has_dynamic_aggregator_suffix, quota_key,
 };
 use serde::{Deserialize, Serialize};
 use srx_proto::{EgressTier, HoldReason, MeshPrivateScope, StandardProfile};
@@ -390,6 +392,7 @@ pub struct LlmRouter {
     ladder: FallbackLadder,
     egress_tier: EgressTier,
     allow_paid_spillover: bool,
+    spend_lease: Option<Arc<SpendLeaseLedger>>,
     cache_ttl_ns: i64,
     now_ns_fn: Arc<dyn Fn() -> i64 + Send + Sync>,
     affinity: Mutex<BTreeMap<[u8; 16], SessionAffinity>>,
@@ -431,6 +434,7 @@ impl LlmRouter {
             ladder,
             egress_tier,
             allow_paid_spillover: false,
+            spend_lease: None,
             cache_ttl_ns: DEFAULT_TTL_EXPIRY_NS,
             now_ns_fn: Arc::new(system_now_ns),
             affinity: Mutex::new(BTreeMap::new()),
@@ -461,6 +465,17 @@ impl LlmRouter {
     pub fn with_allow_paid_spillover(mut self, allow: bool) -> Self {
         self.allow_paid_spillover = allow;
         self
+    }
+
+    /// Attaches a local anti-burst [`SpendLeaseLedger`] enforcing hard per-agent budgets.
+    pub fn with_spend_lease(mut self, ledger: Arc<SpendLeaseLedger>) -> Self {
+        self.spend_lease = Some(ledger);
+        self
+    }
+
+    /// Returns the attached [`SpendLeaseLedger`], if any.
+    pub fn spend_lease(&self) -> Option<&Arc<SpendLeaseLedger>> {
+        self.spend_lease.as_ref()
     }
 
     /// Returns the active [`EgressTier`].
@@ -675,8 +690,14 @@ impl LlmRouter {
         let mut wall_waited_ms: u64 = 0;
         let mut refreshed_accounts: HashSet<String> = HashSet::new();
         let mut quota_pack_exhausted = false;
+        let mut spend_cap_tripped = false;
 
         'candidates: for candidate in &candidates {
+            let is_free_local =
+                candidate.is_local && candidate.billing_class == BillingClass::LocalFree;
+            if spend_cap_tripped && !is_free_local {
+                continue;
+            }
             if attempts >= MAX_ROUTE_ATTEMPTS as u8 {
                 set_root_error(
                     &mut last_root_error,
@@ -741,7 +762,7 @@ impl LlmRouter {
 
             let mut tried_accounts: HashSet<String> = HashSet::new();
 
-            for _rot in 0..MAX_POOL_ROTATIONS_PER_CANDIDATE {
+            'rotations: for _rot in 0..MAX_POOL_ROTATIONS_PER_CANDIDATE {
                 if cancel.is_cancelled() {
                     return Err(LlmError::StreamCancelled);
                 }
@@ -800,6 +821,61 @@ impl LlmRouter {
 
                     let mut candidate_req = req.clone();
                     candidate_req.model_id = candidate.model_id.clone();
+                    let mut spend_guard = if let Some(ledger) = self.spend_lease.as_ref()
+                        && !is_free_local
+                    {
+                        let est_micros = match estimate_max_request_cost_micros(
+                            self.catalog.as_ref(),
+                            &candidate.provider,
+                            &candidate.model_id,
+                            candidate_req.messages_json.len(),
+                            candidate_req.max_output_tokens,
+                        ) {
+                            Ok(v) => v,
+                            Err(err) => {
+                                if req.intent == ModelIntent::Verify
+                                    || !ledger.allow_local_fallback()
+                                {
+                                    return Err(err);
+                                }
+                                set_root_error(&mut last_root_error, err);
+                                spend_cap_tripped = true;
+                                break 'rotations;
+                            }
+                        };
+                        let req_id_hex = hex_lower_bytes(&req.idempotency_key.0);
+                        let leg_id = format!(
+                            "{req_id_hex}:{}:{}",
+                            attempts.saturating_add(1),
+                            candidate.model_id
+                        );
+                        let target_id = format!("spend-lease:{}", ledger.lease().lease_id);
+                        match ledger.reserve(
+                            &leg_id,
+                            &req_id_hex,
+                            &target_id,
+                            est_micros,
+                            (self.now_ns_fn)(),
+                        ) {
+                            Ok(guard) => Some(guard),
+                            Err(
+                                err @ (LlmError::SpendLeaseExceeded { .. }
+                                | LlmError::SpendLeaseExpired { .. }),
+                            ) => {
+                                if req.intent == ModelIntent::Verify
+                                    || !ledger.allow_local_fallback()
+                                {
+                                    return Err(err);
+                                }
+                                set_root_error(&mut last_root_error, err);
+                                spend_cap_tripped = true;
+                                break 'rotations;
+                            }
+                            Err(other) => return Err(other),
+                        }
+                    } else {
+                        None
+                    };
                     attempts = attempts.saturating_add(1);
 
                     let call_result = if is_stream {
@@ -849,19 +925,11 @@ impl LlmRouter {
                     match call_result {
                         Ok(payload) => {
                             let mut usage = match &payload {
-                                RouteResult::Complete(text, u) => {
-                                    GrammarValidator::validate(&candidate_req.grammar, text)?;
-                                    u.clone()
-                                }
-                                RouteResult::Stream(chunks, u) => {
-                                    let combined = concat_monotonic_chunks(chunks)?;
-                                    GrammarValidator::validate(&candidate_req.grammar, &combined)?;
-                                    u.clone()
-                                }
+                                RouteResult::Complete(_, u) => u.clone(),
+                                RouteResult::Stream(_, u) => u.clone(),
                             };
-
-                            let _ = self.pool.report_status(&account, 200, None).await;
-                            if usage.estimated_usd_micros == 0 {
+                            let was_estimated = usage.estimated_usd_micros == 0;
+                            if was_estimated {
                                 usage.estimated_usd_micros = estimate_cost_micros_for_provider(
                                     self.catalog.as_ref(),
                                     &candidate.provider,
@@ -872,6 +940,24 @@ impl LlmRouter {
                                     usage.output_tokens,
                                 );
                             }
+                            if let Some(guard) = spend_guard.take() {
+                                guard.settle(
+                                    usage.estimated_usd_micros,
+                                    was_estimated,
+                                    (self.now_ns_fn)(),
+                                )?;
+                            }
+                            match &payload {
+                                RouteResult::Complete(text, _) => {
+                                    GrammarValidator::validate(&candidate_req.grammar, text)?;
+                                }
+                                RouteResult::Stream(chunks, _) => {
+                                    let combined = concat_monotonic_chunks(chunks)?;
+                                    GrammarValidator::validate(&candidate_req.grammar, &combined)?;
+                                }
+                            }
+
+                            let _ = self.pool.report_status(&account, 200, None).await;
                             self.record_cache_attribution(
                                 &req,
                                 &candidate.provider,

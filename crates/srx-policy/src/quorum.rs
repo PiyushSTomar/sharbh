@@ -5,6 +5,7 @@ use crate::{ParsedCedarPolicyMeta, inspect_cedar_policies};
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use srx_proto::{
     EmergencyFreezeFrameV1, OrgFreezeClearReq, OrgKeySig, OrgMdmEnvelopeV2, OrgQuorumRotateReq,
+    SPEND_LEASE_V1_SCHEMA_VER, SpendLeaseV1,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,6 +17,12 @@ pub const ORG_FREEZE_V1_DOMAIN: &[u8] = b"sharbh-org-freeze-v1\n";
 pub const ORG_FREEZE_CLEAR_V1_DOMAIN: &[u8] = b"sharbh-org-freeze-clear-v1\n";
 /// Domain-separation prefix for `OrgQuorumRotateReq` (`2-of-3` cool-down / `3-of-3` immediate).
 pub const ORG_QUORUM_V1_DOMAIN: &[u8] = b"sharbh-org-quorum-v1\n";
+/// Domain-separation prefix for `SpendLeaseV1` (signed per-agent spend lease, `CUJ 2`).
+pub const SPEND_LEASE_V1_DOMAIN: &[u8] = b"sharbh-spend-lease-v1\n";
+/// Maximum permitted TTL for a single [`SpendLeaseV1`] (`7 days`).
+pub const MAX_SPEND_LEASE_TTL_NS: i64 = 7 * 24 * 3600 * 1_000_000_000;
+/// Permitted clock-skew window for `SpendLeaseV1.issued_ns` (`60 s`).
+pub const SPEND_LEASE_CLOCK_SKEW_NS: i64 = 60_000_000_000;
 
 /// Maximum accepted byte length for `OrgMdmEnvelopeV2.cedar_payload` (`256 KiB`).
 pub const MAX_ORG_MDM_V2_CEDAR_BYTES: usize = 256 * 1024;
@@ -131,6 +138,20 @@ fn push_len_prefixed(out: &mut Vec<u8>, bytes: &[u8]) {
     out.extend_from_slice(bytes);
 }
 
+fn is_canonical_lowercase_uuid(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    if bytes.len() != 36 {
+        return false;
+    }
+    bytes.iter().enumerate().all(|(idx, &b)| {
+        if matches!(idx, 8 | 13 | 18 | 23) {
+            b == b'-'
+        } else {
+            b.is_ascii_digit() || (b'a'..=b'f').contains(&b)
+        }
+    })
+}
+
 fn hex_lower(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(bytes.len() * 2);
@@ -233,6 +254,36 @@ pub fn org_quorum_rotate_v1_signing_bytes(req: &OrgQuorumRotateReq) -> Vec<u8> {
     out
 }
 
+/// Canonical domain-separated signing bytes for [`SpendLeaseV1`].
+pub fn spend_lease_v1_signing_bytes(lease: &SpendLeaseV1) -> Vec<u8> {
+    let mut out = Vec::with_capacity(192);
+    out.extend_from_slice(SPEND_LEASE_V1_DOMAIN);
+    out.extend_from_slice(&lease.schema_ver.to_le_bytes());
+    push_len_prefixed(&mut out, lease.lease_id.as_bytes());
+    push_len_prefixed(&mut out, lease.org_scope.as_bytes());
+    out.extend_from_slice(&lease.signer_set_epoch.to_le_bytes());
+    match &lease.cost_center {
+        None => out.push(0u8),
+        Some(cc) => {
+            out.push(1u8);
+            push_len_prefixed(&mut out, cc.as_bytes());
+        }
+    }
+    push_len_prefixed(&mut out, lease.principal_scope.as_bytes());
+    out.extend_from_slice(&lease.budget_micro_usd.to_le_bytes());
+    match lease.max_request_micro_usd {
+        None => out.push(0u8),
+        Some(max_req) => {
+            out.push(1u8);
+            out.extend_from_slice(&max_req.to_le_bytes());
+        }
+    }
+    out.extend_from_slice(&lease.issued_ns.to_le_bytes());
+    out.extend_from_slice(&lease.expires_ns.to_le_bytes());
+    out.push(u8::from(lease.allow_local_fallback));
+    out
+}
+
 /// Signs [`OrgMdmEnvelopeV2`] canonical bytes with one Ed25519 key.
 pub fn sign_org_mdm_v2(env: &OrgMdmEnvelopeV2, key_id: &str, key: &SigningKey) -> OrgKeySig {
     let msg = org_mdm_v2_signing_bytes(env);
@@ -275,6 +326,15 @@ pub fn sign_org_quorum_rotate_v1(
     key: &SigningKey,
 ) -> OrgKeySig {
     let msg = org_quorum_rotate_v1_signing_bytes(req);
+    OrgKeySig {
+        key_id: key_id.to_owned(),
+        signature_hex: hex_lower(&key.sign(&msg).to_bytes()),
+    }
+}
+
+/// Signs [`SpendLeaseV1`] canonical bytes with one Ed25519 key.
+pub fn sign_spend_lease_v1(lease: &SpendLeaseV1, key_id: &str, key: &SigningKey) -> OrgKeySig {
+    let msg = spend_lease_v1_signing_bytes(lease);
     OrgKeySig {
         key_id: key_id.to_owned(),
         signature_hex: hex_lower(&key.sign(&msg).to_bytes()),
@@ -546,6 +606,88 @@ pub fn validate_org_quorum_trust_root(root: &OrgQuorumTrustRoot) -> Result<(), O
         parse_strong_verifying_key(bytes, "verifying_key").map_err(OrgQuorumError::InvalidField)?;
     }
     Ok(())
+}
+
+/// Verifies a signed [`SpendLeaseV1`] against a pinned [`OrgQuorumTrustRoot`] at `now_ns`.
+pub fn verify_spend_lease_v1(
+    lease: &SpendLeaseV1,
+    root: &OrgQuorumTrustRoot,
+    now_ns: i64,
+) -> Result<(), OrgQuorumError> {
+    validate_org_quorum_trust_root(root)?;
+    if lease.schema_ver != SPEND_LEASE_V1_SCHEMA_VER {
+        return Err(OrgQuorumError::InvalidField(format!(
+            "SpendLeaseV1 schema_ver must equal {SPEND_LEASE_V1_SCHEMA_VER}"
+        )));
+    }
+    if !is_canonical_lowercase_uuid(&lease.lease_id) {
+        return Err(OrgQuorumError::InvalidField(
+            "lease_id must be a canonical lowercase UUID".to_owned(),
+        ));
+    }
+    validate_safe_ident("org_scope", &lease.org_scope, false)?;
+    validate_safe_ident("principal_scope", &lease.principal_scope, false)?;
+    if let Some(cost_center) = &lease.cost_center {
+        validate_safe_ident("cost_center", cost_center, false)?;
+    }
+    if lease.signer_set_epoch < root.signer_set_epoch {
+        return Err(OrgQuorumError::Rollback(format!(
+            "signer_set_epoch {} < pinned {}",
+            lease.signer_set_epoch, root.signer_set_epoch
+        )));
+    }
+    if lease.signer_set_epoch > root.signer_set_epoch {
+        return Err(OrgQuorumError::InvalidField(format!(
+            "signer_set_epoch {} > pinned {}",
+            lease.signer_set_epoch, root.signer_set_epoch
+        )));
+    }
+    if lease.budget_micro_usd == 0 {
+        return Err(OrgQuorumError::InvalidField(
+            "budget_micro_usd must be greater than zero".to_owned(),
+        ));
+    }
+    if let Some(max_req) = lease.max_request_micro_usd
+        && (max_req == 0 || max_req > lease.budget_micro_usd)
+    {
+        return Err(OrgQuorumError::InvalidField(
+            "max_request_micro_usd must be in 1..=budget_micro_usd".to_owned(),
+        ));
+    }
+    if lease.issued_ns <= 0 {
+        return Err(OrgQuorumError::InvalidField(
+            "issued_ns must be positive".to_owned(),
+        ));
+    }
+    if lease.expires_ns <= lease.issued_ns {
+        return Err(OrgQuorumError::InvalidField(
+            "expires_ns must exceed issued_ns".to_owned(),
+        ));
+    }
+    if lease.expires_ns.saturating_sub(lease.issued_ns) > MAX_SPEND_LEASE_TTL_NS {
+        return Err(OrgQuorumError::InvalidField(format!(
+            "spend lease TTL exceeds {MAX_SPEND_LEASE_TTL_NS} ns"
+        )));
+    }
+    if now_ns <= 0 {
+        return Err(OrgQuorumError::InvalidField(
+            "now_ns must be positive".to_owned(),
+        ));
+    }
+    if now_ns > lease.expires_ns {
+        return Err(OrgQuorumError::InvalidField(format!(
+            "spend lease '{}' expired at {}",
+            lease.lease_id, lease.expires_ns
+        )));
+    }
+    if now_ns < lease.issued_ns.saturating_sub(SPEND_LEASE_CLOCK_SKEW_NS) {
+        return Err(OrgQuorumError::InvalidField(format!(
+            "spend lease '{}' is not valid yet (issued_ns={})",
+            lease.lease_id, lease.issued_ns
+        )));
+    }
+    let msg = spend_lease_v1_signing_bytes(lease);
+    verify_one_sig(&msg, &lease.signature, root)
 }
 
 /// Evaluates dual-anchor offline lease status with sticky freeze precedence (`SEAM-03`).
@@ -971,6 +1113,140 @@ permit (
                 keys: over,
             }),
             Err(OrgQuorumError::InvalidField(_))
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn spend_lease_v1_verifies_round_trip_and_rejects_invalid_cases() -> Result<(), OrgQuorumError>
+    {
+        let (keys, root) = test_keys_and_root();
+        let issued_ns = 1_700_000_000_000_000_000i64;
+        let expires_ns = issued_ns + 3_600 * 1_000_000_000;
+        let mut lease = SpendLeaseV1 {
+            schema_ver: SPEND_LEASE_V1_SCHEMA_VER,
+            lease_id: "01950000-0000-7000-8000-000000000001".to_owned(),
+            org_scope: "acme".to_owned(),
+            signer_set_epoch: 1,
+            cost_center: Some("eng-101".to_owned()),
+            principal_scope: "agent:coder".to_owned(),
+            budget_micro_usd: 5_000_000,
+            max_request_micro_usd: Some(500_000),
+            issued_ns,
+            expires_ns,
+            allow_local_fallback: true,
+            signature: OrgKeySig {
+                key_id: String::new(),
+                signature_hex: String::new(),
+            },
+        };
+        lease.signature = sign_spend_lease_v1(&lease, keys[0].0, &keys[0].1);
+
+        // Valid within window and within 60s skew before issued_ns.
+        verify_spend_lease_v1(&lease, &root, issued_ns + 1_000)?;
+        verify_spend_lease_v1(&lease, &root, issued_ns - SPEND_LEASE_CLOCK_SKEW_NS)?;
+
+        // Expired lease rejected.
+        assert!(matches!(
+            verify_spend_lease_v1(&lease, &root, expires_ns + 1),
+            Err(OrgQuorumError::InvalidField(_))
+        ));
+
+        // Future-dated past 60s skew rejected.
+        assert!(matches!(
+            verify_spend_lease_v1(&lease, &root, issued_ns - SPEND_LEASE_CLOCK_SKEW_NS - 1),
+            Err(OrgQuorumError::InvalidField(_))
+        ));
+
+        // TTL > 7 days rejected.
+        let mut long_ttl = lease.clone();
+        long_ttl.expires_ns = issued_ns + MAX_SPEND_LEASE_TTL_NS + 1;
+        long_ttl.signature = sign_spend_lease_v1(&long_ttl, keys[0].0, &keys[0].1);
+        assert!(matches!(
+            verify_spend_lease_v1(&long_ttl, &root, issued_ns + 1),
+            Err(OrgQuorumError::InvalidField(_))
+        ));
+
+        // Signer-set epoch rollback and future mismatch rejected.
+        let mut rollback = lease.clone();
+        rollback.signer_set_epoch = 0;
+        rollback.signature = sign_spend_lease_v1(&rollback, keys[0].0, &keys[0].1);
+        assert!(matches!(
+            verify_spend_lease_v1(&rollback, &root, issued_ns + 1),
+            Err(OrgQuorumError::Rollback(_))
+        ));
+
+        let mut future_epoch = lease.clone();
+        future_epoch.signer_set_epoch = 2;
+        future_epoch.signature = sign_spend_lease_v1(&future_epoch, keys[0].0, &keys[0].1);
+        assert!(matches!(
+            verify_spend_lease_v1(&future_epoch, &root, issued_ns + 1),
+            Err(OrgQuorumError::InvalidField(_))
+        ));
+
+        // Zero budget and max_request > budget rejected.
+        let mut zero_budget = lease.clone();
+        zero_budget.budget_micro_usd = 0;
+        zero_budget.max_request_micro_usd = None;
+        zero_budget.signature = sign_spend_lease_v1(&zero_budget, keys[0].0, &keys[0].1);
+        assert!(matches!(
+            verify_spend_lease_v1(&zero_budget, &root, issued_ns + 1),
+            Err(OrgQuorumError::InvalidField(_))
+        ));
+
+        let mut over_req = lease.clone();
+        over_req.max_request_micro_usd = Some(over_req.budget_micro_usd + 1);
+        over_req.signature = sign_spend_lease_v1(&over_req, keys[0].0, &keys[0].1);
+        assert!(matches!(
+            verify_spend_lease_v1(&over_req, &root, issued_ns + 1),
+            Err(OrgQuorumError::InvalidField(_))
+        ));
+
+        // Malformed UUID (uppercase) rejected.
+        let mut bad_uuid = lease.clone();
+        bad_uuid.lease_id = "01950000-0000-7000-8000-00000000000A".to_owned();
+        bad_uuid.signature = sign_spend_lease_v1(&bad_uuid, keys[0].0, &keys[0].1);
+        assert!(matches!(
+            verify_spend_lease_v1(&bad_uuid, &root, issued_ns + 1),
+            Err(OrgQuorumError::InvalidField(_))
+        ));
+
+        // Tampered budget or allow_local_fallback fails signature verification.
+        let mut tampered_budget = lease.clone();
+        tampered_budget.budget_micro_usd += 1;
+        assert!(matches!(
+            verify_spend_lease_v1(&tampered_budget, &root, issued_ns + 1),
+            Err(OrgQuorumError::InvalidSignature(_))
+        ));
+
+        let mut tampered_fallback = lease.clone();
+        tampered_fallback.allow_local_fallback = false;
+        assert!(matches!(
+            verify_spend_lease_v1(&tampered_fallback, &root, issued_ns + 1),
+            Err(OrgQuorumError::InvalidSignature(_))
+        ));
+
+        // Cross-domain signature reuse (freeze domain) fails closed.
+        let freeze_frame = EmergencyFreezeFrameV1 {
+            schema_ver: 1,
+            org_scope: lease.org_scope.clone(),
+            signer_set_epoch: lease.signer_set_epoch,
+            policy_epoch: 1,
+            selector_scope: "global".to_owned(),
+            selector_value: String::new(),
+            reason_code: 1,
+            issued_ns,
+            expires_ns,
+            signature: OrgKeySig {
+                key_id: String::new(),
+                signature_hex: String::new(),
+            },
+        };
+        let mut cross_domain = lease;
+        cross_domain.signature = sign_org_freeze_v1(&freeze_frame, keys[0].0, &keys[0].1);
+        assert!(matches!(
+            verify_spend_lease_v1(&cross_domain, &root, issued_ns + 1),
+            Err(OrgQuorumError::InvalidSignature(_))
         ));
         Ok(())
     }

@@ -18,6 +18,7 @@ pub mod http;
 pub mod ipc;
 #[cfg(feature = "local-infer")]
 pub mod kv;
+pub mod lease;
 pub mod pipeline;
 pub mod pool;
 pub mod probe;
@@ -74,6 +75,10 @@ pub use ipc::{
 };
 #[cfg(feature = "local-infer")]
 pub use kv::KvQuant;
+pub use lease::{
+    SpendLeaseLedger, SpendLeaseSnapshot, SpendReservationGuard, SpendReservationSink,
+    estimate_max_request_cost_micros,
+};
 pub use pipeline::{
     ACTIVATION_WIRE_HEADER_LEN, FINAL_LOGITS_HEADER_LEN, MAX_ACTIVATION_WIRE_BYTES,
     PipelineRejectReason, QuantizedActivationBlock, SRXT_HEADER_LEN, SRXT_MAGIC, SRXT_VERSION,

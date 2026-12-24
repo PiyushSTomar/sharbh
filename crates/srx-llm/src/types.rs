@@ -332,6 +332,20 @@ pub enum LlmError {
     NonLoopbackRejected { endpoint: String },
     #[error("no eligible model candidate for intent {intent:?}")]
     NoEligibleCandidate { intent: ModelIntent },
+    #[error("spend lease '{lease_id}' expired at {expires_ns}")]
+    SpendLeaseExpired { lease_id: String, expires_ns: i64 },
+    #[error(
+        "spend lease '{lease_id}' exceeded: requested {requested_micro_usd} micro-USD, remaining {remaining_micro_usd} micro-USD"
+    )]
+    SpendLeaseExceeded {
+        lease_id: String,
+        requested_micro_usd: u64,
+        remaining_micro_usd: u64,
+    },
+    #[error("pricing unavailable for model '{model_id}' under active spend lease")]
+    SpendLeasePricingUnknown { model_id: String },
+    #[error("spend lease store failure: {detail}")]
+    SpendLeaseStoreFailed { detail: String },
     #[error("transport failed: {detail}")]
     TransportFailed { detail: String },
 }

@@ -2646,6 +2646,129 @@ fn org_offline_sign_and_verify_round_trip_and_hardening() -> TestResult {
     let r3_json: Value = serde_json::from_slice(&r3_v.stdout)?;
     assert_eq!(r3_json["immediate"], true);
 
+    // 5. sign-lease + verify --kind lease round-trip, tamper, expiry, and >7d TTL rejection.
+    let lease_out = base.join("lease.json");
+    let issued_ns = 1_700_000_000_000_000_000i64;
+    let expires_ns = issued_ns + 3_600 * 1_000_000_000;
+    let issued_str = issued_ns.to_string();
+    let expires_str = expires_ns.to_string();
+    let over_ttl_str = (issued_ns + 8 * 24 * 3600 * 1_000_000_000).to_string();
+    let eval_ok_str = (issued_ns + 1_000).to_string();
+    let eval_exp_str = (expires_ns + 1).to_string();
+
+    let l_sign = srx_bin()
+        .args([
+            "org",
+            "sign-lease",
+            "--lease-id",
+            "01950000-0000-7000-8000-000000000001",
+            "--org-scope",
+            "acme",
+            "--signer-set-epoch",
+            "1",
+            "--cost-center",
+            "eng-101",
+            "--principal-scope",
+            "agent:coder",
+            "--budget-micro-usd",
+            "5000000",
+            "--max-request-micro-usd",
+            "500000",
+            "--issued-ns",
+            &issued_str,
+            "--expires-ns",
+            &expires_str,
+            "--allow-local-fallback",
+            "--key",
+            &k1_arg,
+            "--out",
+        ])
+        .arg(&lease_out)
+        .args(["--json"])
+        .output()?;
+    assert!(
+        l_sign.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&l_sign.stderr)
+    );
+    let l_sign_json: Value = serde_json::from_slice(&l_sign.stdout)?;
+    assert_eq!(l_sign_json["kind"], "lease");
+
+    let l_v = srx_bin()
+        .args(["org", "verify", "--kind", "lease", "--file"])
+        .arg(&lease_out)
+        .arg("--roots")
+        .arg(&roots_path)
+        .args(["--now-ns", &eval_ok_str, "--json"])
+        .output()?;
+    assert!(
+        l_v.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&l_v.stderr)
+    );
+    let l_v_json: Value = serde_json::from_slice(&l_v.stdout)?;
+    assert_eq!(l_v_json["ok"], true);
+    assert_eq!(l_v_json["kind"], "lease");
+    assert_eq!(l_v_json["signer_set_epoch"], 1);
+
+    // Tampered budget fails closed.
+    let mut bad_lease: Value = serde_json::from_slice(&std::fs::read(&lease_out)?)?;
+    bad_lease["budget_micro_usd"] = Value::from(9_999_999);
+    let bad_lease_path = base.join("lease-bad.json");
+    std::fs::write(&bad_lease_path, serde_json::to_vec(&bad_lease)?)?;
+    assert!(
+        !srx_bin()
+            .args(["org", "verify", "--kind", "lease", "--file"])
+            .arg(&bad_lease_path)
+            .arg("--roots")
+            .arg(&roots_path)
+            .args(["--now-ns", &eval_ok_str])
+            .output()?
+            .status
+            .success()
+    );
+
+    // Expired lease fails closed.
+    assert!(
+        !srx_bin()
+            .args(["org", "verify", "--kind", "lease", "--file"])
+            .arg(&lease_out)
+            .arg("--roots")
+            .arg(&roots_path)
+            .args(["--now-ns", &eval_exp_str])
+            .output()?
+            .status
+            .success()
+    );
+
+    // TTL > 7 days rejected at sign time.
+    assert!(
+        !srx_bin()
+            .args([
+                "org",
+                "sign-lease",
+                "--org-scope",
+                "acme",
+                "--signer-set-epoch",
+                "1",
+                "--principal-scope",
+                "agent:coder",
+                "--budget-micro-usd",
+                "1000",
+                "--issued-ns",
+                &issued_str,
+                "--expires-ns",
+                &over_ttl_str,
+                "--key",
+                &k1_arg,
+                "--out",
+            ])
+            .arg(base.join("lease-long.json"))
+            .output()?
+            .status
+            .success()
+    );
+
     let _ = std::fs::remove_dir_all(&base);
     Ok(())
 }

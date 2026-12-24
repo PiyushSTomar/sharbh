@@ -2730,6 +2730,30 @@ pub struct OrgQuorumRotateReq {
     pub signatures: Vec<OrgKeySig>,
 }
 
+/// Schema version for [`SpendLeaseV1`].
+pub const SPEND_LEASE_V1_SCHEMA_VER: u32 = 1;
+
+/// Signed per-agent spend lease DTO (`CUJ 2`, links to `FinOpsExtV1.spend_lease_id`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpendLeaseV1 {
+    pub schema_ver: u32,
+    pub lease_id: String,
+    pub org_scope: String,
+    pub signer_set_epoch: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_center: Option<String>,
+    pub principal_scope: String,
+    pub budget_micro_usd: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_request_micro_usd: Option<u64>,
+    pub issued_ns: i64,
+    pub expires_ns: i64,
+    #[serde(default)]
+    pub allow_local_fallback: bool,
+    pub signature: OrgKeySig,
+}
+
 /// Current sticky freeze and dual-anchor lease status response (`SEAM-03`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -116,3 +116,108 @@ fn v7_to_v8_migration_creates_backup_and_enforces_org_policy_invariants() -> Tes
     let _ = fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn spend_reservation_release_target_sum_and_stale_expiry() -> TestResult {
+    use srx_kernel::MicroUsd;
+
+    let dir = std::env::temp_dir().join(format!("srx-store-spend-lease-{}", Uuid::now_v7()));
+    fs::create_dir_all(&dir)?;
+    let db_path = dir.join("srx-kernel.db");
+    let store = KernelStore::open(&db_path)?;
+    let target = "spend-lease:01950000-0000-7000-8000-000000000001";
+
+    // Reserve -> sum_target_spend_micro_usd -> release_spend (row retained as 'released').
+    store.reserve_spend(
+        "leg-release",
+        "llm",
+        None,
+        None,
+        None,
+        "req-1",
+        target,
+        MicroUsd(500),
+        10_000,
+        1_000,
+    )?;
+    assert_eq!(store.sum_target_spend_micro_usd(target)?, MicroUsd(500));
+    store.release_spend("leg-release", 2_000)?;
+    assert_eq!(store.sum_target_spend_micro_usd(target)?, MicroUsd(0));
+    assert!(store.release_spend("leg-release", 3_000).is_err());
+
+    // Reserve -> settle_spend (sum reflects settled amount).
+    store.reserve_spend(
+        "leg-settle",
+        "llm",
+        None,
+        None,
+        None,
+        "req-2",
+        target,
+        MicroUsd(1_000),
+        2_000,
+        1_000,
+    )?;
+    store.settle_spend("leg-settle", MicroUsd(420), false, 1_500)?;
+    assert_eq!(store.sum_target_spend_micro_usd(target)?, MicroUsd(420));
+
+    // Expire stale reservations releases only expired 'reserved' legs, not 'settled' or live ones.
+    store.reserve_spend(
+        "leg-expired",
+        "llm",
+        None,
+        None,
+        None,
+        "req-3",
+        target,
+        MicroUsd(300),
+        5_000,
+        1_000,
+    )?;
+    store.reserve_spend(
+        "leg-live",
+        "llm",
+        None,
+        None,
+        None,
+        "req-4",
+        target,
+        MicroUsd(200),
+        20_000,
+        1_000,
+    )?;
+    assert_eq!(store.sum_target_spend_micro_usd(target)?, MicroUsd(920));
+    let expired_count = store.expire_stale_spend_reservations(6_000)?;
+    assert_eq!(expired_count, 1);
+    assert_eq!(store.sum_target_spend_micro_usd(target)?, MicroUsd(620));
+
+    drop(store);
+    let raw = Connection::open(&db_path)?;
+    let state_rel: String = raw.query_row(
+        "SELECT state FROM spend_reservations WHERE leg_id = 'leg-release'",
+        [],
+        |r| r.get(0),
+    )?;
+    let state_set: String = raw.query_row(
+        "SELECT state FROM spend_reservations WHERE leg_id = 'leg-settle'",
+        [],
+        |r| r.get(0),
+    )?;
+    let state_exp: String = raw.query_row(
+        "SELECT state FROM spend_reservations WHERE leg_id = 'leg-expired'",
+        [],
+        |r| r.get(0),
+    )?;
+    let state_live: String = raw.query_row(
+        "SELECT state FROM spend_reservations WHERE leg_id = 'leg-live'",
+        [],
+        |r| r.get(0),
+    )?;
+    assert_eq!(state_rel, "released");
+    assert_eq!(state_set, "settled");
+    assert_eq!(state_exp, "released");
+    assert_eq!(state_live, "reserved");
+
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
