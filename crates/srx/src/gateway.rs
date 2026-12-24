@@ -221,6 +221,16 @@ struct GatewayProbeSummary {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     quarantined_providers: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    active_connections: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    upstream_latency_ms_sum: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    upstream_latency_ms_count: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    upstream_pool_hits_total: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    upstream_pool_misses_total: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     metered_billed_micros_total: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pack_active_streams: Option<u64>,
@@ -688,6 +698,11 @@ where
         config_reloads_total: None,
         config_reloads_failed_total: None,
         quarantined_providers: Vec::new(),
+        active_connections: None,
+        upstream_latency_ms_sum: None,
+        upstream_latency_ms_count: None,
+        upstream_pool_hits_total: None,
+        upstream_pool_misses_total: None,
         metered_billed_micros_total: None,
         pack_active_streams: None,
     };
@@ -782,6 +797,27 @@ where
                     "srx_gateway_config_reloads_failed_total",
                 ) {
                     summary.config_reloads_failed_total = tok.parse::<u64>().ok();
+                } else if let Some(tok) =
+                    extract_prometheus_value_token(trimmed, "srx_gateway_active_connections")
+                {
+                    summary.active_connections = tok.parse::<u64>().ok();
+                } else if let Some(tok) =
+                    extract_prometheus_value_token(trimmed, "srx_gateway_upstream_latency_ms_sum")
+                {
+                    summary.upstream_latency_ms_sum = tok.parse::<u64>().ok();
+                } else if let Some(tok) =
+                    extract_prometheus_value_token(trimmed, "srx_gateway_upstream_latency_ms_count")
+                {
+                    summary.upstream_latency_ms_count = tok.parse::<u64>().ok();
+                } else if let Some(tok) =
+                    extract_prometheus_value_token(trimmed, "srx_gateway_upstream_pool_hits_total")
+                {
+                    summary.upstream_pool_hits_total = tok.parse::<u64>().ok();
+                } else if let Some(tok) = extract_prometheus_value_token(
+                    trimmed,
+                    "srx_gateway_upstream_pool_misses_total",
+                ) {
+                    summary.upstream_pool_misses_total = tok.parse::<u64>().ok();
                 } else if let Some(tok) = extract_prometheus_value_token(
                     trimmed,
                     "srx_gateway_metered_billed_micros_total",
@@ -1121,7 +1157,7 @@ pub fn cmd_gateway(action: GatewayAction) -> ExitCode {
                                 .map(|p| crate::audit::sanitize_terminal_text(p))
                                 .collect();
                             println!(
-                                "gateway probe all {}: origin={} ready={:?} degraded={:?} failovers={:?} passive_quarantines={:?} rate_limited={:?} model_denied={:?} reloads={:?}/{:?} quarantined_providers={:?}",
+                                "gateway probe all {}: origin={} ready={:?} degraded={:?} failovers={:?} passive_quarantines={:?} rate_limited={:?} model_denied={:?} reloads={:?}/{:?} pool_hits={:?}/{:?} active_conns={:?} quarantined_providers={:?}",
                                 if summary.ok { "ok" } else { "degraded" },
                                 crate::audit::sanitize_terminal_text(&summary.readyz.final_origin),
                                 summary.readyz.ready,
@@ -1132,6 +1168,9 @@ pub fn cmd_gateway(action: GatewayAction) -> ExitCode {
                                 summary.metrics.requests_model_denied_total,
                                 summary.metrics.config_reloads_total,
                                 summary.metrics.config_reloads_failed_total,
+                                summary.metrics.upstream_pool_hits_total,
+                                summary.metrics.upstream_pool_misses_total,
+                                summary.metrics.active_connections,
                                 q_provs
                             );
                         }
@@ -1654,7 +1693,7 @@ mod tests {
                     )
                 } else {
                     format!(
-                        "srx_gateway_requests_total 5\nsrx_gateway_upstream_failovers_total {failovers}\nsrx_gateway_passive_quarantines_total 1\nsrx_gateway_requests_rate_limited_total 3\nsrx_gateway_requests_model_denied_total 4\nsrx_gateway_config_reloads_total 2\nsrx_gateway_config_reloads_failed_total 1\nsrx_gateway_upstream_quarantined{{provider=\"primary\"}} 0\n"
+                        "srx_gateway_requests_total 5\nsrx_gateway_upstream_failovers_total {failovers}\nsrx_gateway_passive_quarantines_total 1\nsrx_gateway_requests_rate_limited_total 3\nsrx_gateway_requests_model_denied_total 4\nsrx_gateway_config_reloads_total 2\nsrx_gateway_config_reloads_failed_total 1\nsrx_gateway_active_connections 7\nsrx_gateway_upstream_latency_ms_sum 250\nsrx_gateway_upstream_latency_ms_count 5\nsrx_gateway_upstream_pool_hits_total 4\nsrx_gateway_upstream_pool_misses_total 1\nsrx_gateway_upstream_quarantined{{provider=\"primary\"}} 0\n"
                     )
                 };
                 std::fs::write(&spec.dest_path, body.as_bytes()).map_err(|e| e.to_string())?;
@@ -1698,6 +1737,11 @@ mod tests {
         assert_eq!(deg.metrics.requests_model_denied_total, Some(4));
         assert_eq!(deg.metrics.config_reloads_total, Some(2));
         assert_eq!(deg.metrics.config_reloads_failed_total, Some(1));
+        assert_eq!(deg.metrics.active_connections, Some(7));
+        assert_eq!(deg.metrics.upstream_latency_ms_sum, Some(250));
+        assert_eq!(deg.metrics.upstream_latency_ms_count, Some(5));
+        assert_eq!(deg.metrics.upstream_pool_hits_total, Some(4));
+        assert_eq!(deg.metrics.upstream_pool_misses_total, Some(1));
 
         assert!(
             run_gateway_probe_all_with("https://api.sharbh.dev", "airgap_local", false, |_, _| {
