@@ -881,14 +881,14 @@ pub fn write_route_og_cards(out_dir: &Path) -> Result<(), SiteError> {
             file: "investors.png",
             bar_title: "SHARBH // INVESTOR THESIS",
             badge: "0 B JS | APACHE-2.0",
-            title: "Sharbh Trinity Investor Brief",
+            title: "Sharbh Trika Investor Brief",
             subtitle: "Local-first pure-Rust runtime isolating code agents with Cedar policy and zero Docker.",
             accent: AMBER,
             stages: [
                 ("01 PROXY", "Cedar Gate", INFO),
                 ("02 SANDBOX", "0 Raw Keys", OK),
                 ("03 PROOF", "Signed DSSE", AMBER),
-                ("04 TRINITY", "90/10 Split", OK),
+                ("04 TRIKA", "90/10 Split", OK),
             ],
         },
     ];

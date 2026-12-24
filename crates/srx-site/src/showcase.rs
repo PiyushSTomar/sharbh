@@ -101,7 +101,7 @@ pub fn render_showcase_page(
 </div>\n\
 </section>\n\
 <section class=\"section\">\n\
-<h2>Trinity Portal Parity &amp; References</h2>\n\
+<h2>Trika Portal Parity &amp; References</h2>\n\
 <div class=\"btn-row\">\n\
 <a class=\"btn\" href=\"{morph_doc}\">Adaptive Fidelity Design</a>\n\
 <a class=\"btn\" href=\"{adr}\">ADR-0021</a>\n\

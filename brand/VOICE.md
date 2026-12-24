@@ -24,7 +24,7 @@
 * **Prerelease space:** `bio_x` plus a `24`-char `t.co` URL measures `117/160` at `v0.1.0-alpha.10`.
 * **Deferred channels:** `Instagram`, `Threads`, and `YouTube` wait until those accounts publish posts.
 
-## Cross-Trinity Summary (`90/10` Act 1 and Act 2)
+## Cross-Trika Summary (`90/10` Act 1 and Act 2)
 
 SharbhDev builds Sharbh as its main local-first Rust runtime for isolated code agents (Act 1, 90 percent focus). Two optional Act-2 Labs projects use Apache-2.0 behind public stop-loss gates. Shulni is a systems language with strict ISO C11 output. Prangri is a UI toolkit for Shulni (`.sn`) across desktop, web, TV, and ARM.
 

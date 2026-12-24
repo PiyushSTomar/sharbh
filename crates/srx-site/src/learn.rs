@@ -399,11 +399,11 @@ pub fn render_games_arcade(
     let base = games_base.trim_end_matches('/');
     format!(
         "<p class=\"breadcrumb\">{breadcrumb_prefix}Games</p>\n\
-<div class=\"eyebrow\">{} SHARBH TRINITY ARCADE &middot; SCOPED WEBGL2 + PURE-CSS FALLBACK</div>\n\
+<div class=\"eyebrow\">{} SHARBH TRIKA ARCADE &middot; SCOPED WEBGL2 + PURE-CSS FALLBACK</div>\n\
 <h1>Interactive Sharbh Simulators</h1>\n\
 <p class=\"lead\">Operate a live Cedar Firewall Console, 6-stage Token Compressor, 3-axis Trishula Control Deck, CAS <code>/undo</code> Time-Machine, Swarm Refinery, and Voice Guard across <strong>{total_rounds} rounds</strong>.</p>\n{}\
 <section class=\"trinity-arcades\">\n\
-<div class=\"section-head\"><div><div class=\"eyebrow\">SHARBH TRINITY 3D WEBGL2 ARCADES</div><h2>Play Across All Three Repositories</h2></div></div>\n\
+<div class=\"section-head\"><div><div class=\"eyebrow\">SHARBH TRIKA 3D WEBGL2 ARCADES</div><h2>Play Across All Three Repositories</h2></div></div>\n\
 <div class=\"grid grid-3\">\n\
 <a class=\"card-link\" href=\"{}\"><div><div class=\"eyebrow\">SHARBH ADE &middot; sr / srx</div><h3>6 Dedicated 3D Games</h3><p class=\"muted\">Play CEDAR: BREACH, UNDO: REWIND, TOKENS: CRUSH, LATTICE: TRISHULA, SWARM: REFINERY, and VOICE: GUARD inside one scoped WebGL2 engine.</p></div><span class=\"card-foot\">Launch CEDAR: BREACH {}</span></a>\n\
 <a class=\"card-link\" href=\"https://shulni.dev/learn/\" rel=\"noopener noreferrer\"><div><div class=\"eyebrow\">SHULNI COMPILER &middot; sn / .sn</div><h3>6 Shulni Compiler Games</h3><p class=\"muted\">Play EFFECT: BREAKER, ARENA: FLOOR, SECRET: OPAQUE, CAS: LEASE, C11: STRICT, and PQC: XWING across the Shulni arcade hub.</p></div><span class=\"card-foot\">shulni.dev/learn/ {}</span></a>\n\

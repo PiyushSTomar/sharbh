@@ -76,8 +76,8 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * [design/gtm.md](./design/gtm.md) — Master Go-to-Market (GTM) strategy, ICPs, PLG flywheel, and 16-track displacement playbook.\n\
              * [design/business.md](./design/business.md) — Business model, two-pillar commercial boundary, unit economics, and permanent Apache-2.0 pledge.\n\
              * [design/shop.md](./design/shop.md) — Community merchandise design for `sharbh.shop` (off-`eTLD+1` isolation, Checkpoint `0C` gate, and `ADR-0020` rules).\n\
-             * [design/enterprise.md](./design/enterprise.md) — Staged 5-horizon Trinity enterprise architecture, Regime 1/2 operating gates, and commercial SKU boundary.\n\
-             * [design/venture.md](./design/venture.md) — Trinity 90/10 priority, `M0`–`M4` proof gates, and angel-readiness controls.\n\
+             * [design/enterprise.md](./design/enterprise.md) — Staged 5-horizon Trika enterprise architecture, Regime 1/2 operating gates, and commercial SKU boundary.\n\
+             * [design/venture.md](./design/venture.md) — Trika 90/10 priority, `M0`–`M4` proof gates, and angel-readiness controls.\n\
              * [design/narrative.md](./design/narrative.md) — Canonical problem-led narrative, `brand/narrative.yaml` schema, and honesty gates.\n\
              * [design/platforms.md](./design/platforms.md) — Dedicated platforms (`hub.sharbh.dev`, `api.sharbh.dev`, `ADR-0014`), manifest trust, and aggregator interop.\n\
              * [design/marketplace.md](./design/marketplace.md) — Federated marketplace catalog, static discovery, and verified distribution.\n\
@@ -102,18 +102,18 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * [design/pilot.md](./design/pilot.md) — 15-minute offline CISO Design Partner pilot kit and `SOC 2` evidence crosswalk.\n\
              * [design/mesh.md](./design/mesh.md) — Decentralized distributed compute and inference mesh architecture.\n\
              * [design/identity.md](./design/identity.md) — P2P-first cryptographic identity (`SrxId`), zero-knowledge multi-surface vaults, and external OIDC/JWKS federation.\n\
-             * [design/pitch.md](./design/pitch.md) — Trinity pitch deck and `/investors/` structure.\n\
+             * [design/pitch.md](./design/pitch.md) — Trika pitch deck and `/investors/` structure.\n\
              * [design/sublime.md](./design/sublime.md) — `0.1.0` Sublime Text core editing parity specification.\n\
              * [design/morph.md](./design/morph.md) — Core auto-detected Morphing UI (`F0`–`F4`), uncapped VRR refresh, and dual `UiCore`/`UiGlamour` leases.\n\
-             * [design/voice.md](./design/voice.md) — Trinity verbal identity kit (`brand/VOICE.md`), locked taglines, phonetics, and `Apache-2.0` copy rules.\n\
+             * [design/voice.md](./design/voice.md) — Trika verbal identity kit (`brand/VOICE.md`), locked taglines, phonetics, and `Apache-2.0` copy rules.\n\
              * [design/t3code.md](./design/t3code.md) — `0.1.0` T3 Code full parity specification.\n\
              * [design/zed.md](./design/zed.md) — `0.1.0` Zed Editor and Zed Delta full parity specification.\n\
              * [design/showcase.md](./design/showcase.md) — \"Attack vs. Contain\" live showcase (`sharbh.dev/contain/` and `srx demo`).\n\
              * [design/replay.md](./design/replay.md) — Phase 2 RFC for `srx demo --card` proof cards and isolated `/contain/replay/` DSSE receipt verification.\n\
              * [design/demo.md](./design/demo.md) — Phases 3-6 RFC for hero containment teaser, 2026 threat permalinks, live `srx demo`, Replay tamper demo, and offline HTML reports.\n\
-             * [design/testing.md](./design/testing.md) — Trinity TDD and real-surface UI testing standard across `sharbh`, `prangri`, and `shulni`.\n\
+             * [design/testing.md](./design/testing.md) — Trika TDD and real-surface UI testing standard across `sharbh`, `prangri`, and `shulni`.\n\
              * [design/workflows.md](./design/workflows.md) — Parallel agentic development workflows and merge choreography.\n\
-             * [design/fix.md](./design/fix.md) — Lean unified `/fix` workflow and pure-Rust `srx-flow` issue and read-only PR pipeline across the Trinity.\n\
+             * [design/fix.md](./design/fix.md) — Lean unified `/fix` workflow and pure-Rust `srx-flow` issue and read-only PR pipeline across the Trika.\n\
              * [design/brand.md](./design/brand.md) — Dedicated design system specification backing `./brand/`.\n\
              * [design/font.md](./design/font.md) — Clean-room `Apache-2.0` Nerd Font suite specification (`crates/srx-font`, `ADR-0012`).\n\
              * [brand/DESIGN.md](./brand/DESIGN.md) — Visual design system, OKLCH themes, typography, and Safety Capsule rules.\n\
@@ -158,7 +158,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * **Go-to-Market (GTM) strategy:** [design/gtm.md](./design/gtm.md)\n\
              * **Business model and commercial boundary:** [design/business.md](./design/business.md)\n\
              * **Community merchandise store (`sharbh.shop`):** [design/shop.md](./design/shop.md)\n\
-             * **Trinity enterprise architecture:** [design/enterprise.md](./design/enterprise.md)\n\
+             * **Trika enterprise architecture:** [design/enterprise.md](./design/enterprise.md)\n\
              * **Venture readiness and proof gates:** [design/venture.md](./design/venture.md)\n\
              * **Unified narrative and messaging:** [design/narrative.md](./design/narrative.md)\n\
              * **Dedicated platforms (`Sharbh Hub` and `Sharbh Gateway`):** [design/platforms.md](./design/platforms.md)\n\
@@ -184,16 +184,16 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * **15-minute CISO pilot kit:** [design/pilot.md](./design/pilot.md)\n\
              * **Distributed compute and inference mesh:** [design/mesh.md](./design/mesh.md)\n\
              * **Cryptographic identity and zero-knowledge sync:** [design/identity.md](./design/identity.md)\n\
-             * **Trinity pitch deck specification:** [design/pitch.md](./design/pitch.md)\n\
+             * **Trika pitch deck specification:** [design/pitch.md](./design/pitch.md)\n\
              * **Sublime Text core editing parity:** [design/sublime.md](./design/sublime.md)\n\
              * **Auto-detected Morphing UI (`F0`–`F4`):** [design/morph.md](./design/morph.md)\n\
-             * **Trinity verbal identity kit (`brand/VOICE.md`):** [design/voice.md](./design/voice.md)\n\
+             * **Trika verbal identity kit (`brand/VOICE.md`):** [design/voice.md](./design/voice.md)\n\
              * **T3 Code full parity:** [design/t3code.md](./design/t3code.md)\n\
              * **Zed Editor and Zed Delta full parity:** [design/zed.md](./design/zed.md)\n\
              * **\"Attack vs. Contain\" live showcase:** [design/showcase.md](./design/showcase.md)\n\
              * **Containment receipt replay RFC (Phase 2):** [design/replay.md](./design/replay.md)\n\
              * **Containment demo and proof funnel RFC (Phases 3-6):** [design/demo.md](./design/demo.md)\n\
-             * **Trinity TDD and real-surface UI testing:** [design/testing.md](./design/testing.md)\n\
+             * **Trika TDD and real-surface UI testing:** [design/testing.md](./design/testing.md)\n\
              * **Parallel agentic workflows:** [design/workflows.md](./design/workflows.md)\n\
              * **Unified `/fix` workflow and issue/PR pipeline:** [design/fix.md](./design/fix.md)\n\
              * **Dedicated design system spec:** [design/brand.md](./design/brand.md)\n\
@@ -406,7 +406,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
                 None => format!(
                     "<p align=\"center\">\n\
                      \x20 <a href=\"https://sharbh.dev/investors/#walkthrough\">\n\
-                     \x20   <img alt=\"Sharbh Trinity narrated 1080p presentation walkthrough cover — click to play video and audio at sharbh.dev/investors/#walkthrough\" src=\"{media_base}/{poster}\" width=\"720\" />\n\
+                     \x20   <img alt=\"Sharbh Trika narrated 1080p presentation walkthrough cover — click to play video and audio at sharbh.dev/investors/#walkthrough\" src=\"{media_base}/{poster}\" width=\"720\" />\n\
                      \x20 </a>\n\
                      </p>",
                     poster = rel.poster_png,

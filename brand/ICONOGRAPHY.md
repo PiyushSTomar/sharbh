@@ -35,7 +35,7 @@ Sharbh derives its visual identity from **Sharabheshwara** (Sharabha), the mytho
 | **Lion-centaur lower body (`Ashtapada`)** | Full slightly sideways lion body with marbled emerald-green and cosmic sapphire-blue coat, `2` grounded hind legs, `6` raised weapon-bearing front lion legs, and one curved tufted tail. | Supernatural speed and grounded native execution across targets. |
 | **Sacred halo (`prabhamandala`)** | Blazing solar-eclipse hellfire halo behind `Sharbh` between twin erupting volcanoes. | Single calm, immutable kernel boundary. |
 
-### 1.1 Sharbh Trinity and Left/Right-Hand Path Iconography
+### 1.1 Sharbh Trika and Left/Right-Hand Path Iconography
 
 | Pillar & Wing | Tantric Path | Visual Identity & Vestment Rule | Engineering Mapping |
 | :--- | :--- | :--- | :--- |
@@ -52,12 +52,12 @@ Sharbh derives its visual identity from **Sharabheshwara** (Sharabha), the mytho
 * Equip every pillar with innovative, distinct arsenals across all `8` hands (and `Sharbh`'s `6` raised front lion legs): `Khatvanga`, `Urumi`, `Katar`, `Pata`, `Tomara`, `Bhindipala`, `Musala`, `Pinaka`, `Trishula`, `Parashu`, `Vajra`, `Ankusha`, `Pasha`, `Chakram`, `Khadga`, `Damaru`, and blazing `Kapala`.
 * Pass continuous limb-attachment QA: trace every arm from shoulder through elbow to wrist/hand (`8` arms) and every lion leg from chest or haunch through knee to paw (`8` legs on `Sharbh`), with zero detached forearms, crossing wrists, or floating weapons.
 
-> **Finalized artwork note:** All three harmonized Trinity heroes (`Sharbh v1`, `Shulni Fresh v6`, `Prangri Fresh v7`), harmonized `trinity-banner.jpg`, and three `3:4` hellfire face cards (`brand/assets/face.jpg`) are finalized. Pillar-specific visual assets and drafts live inside `./prangri/brand/` (`SharbhDev/prangri`) and `./shulni/brand/` (`SharbhDev/shulni`). Sharbh and shared Trinity drafts remain under `brand/drafts/`. Former `containment.jpg` is archived at `brand/drafts/containment_legacy.jpg`.
+> **Finalized artwork note:** All three harmonized Trika heroes (`Sharbh v1`, `Shulni Fresh v6`, `Prangri Fresh v7`), harmonized `trinity-banner.jpg`, and three `3:4` hellfire face cards (`brand/assets/face.jpg`) are finalized. Pillar-specific visual assets and drafts live inside `./prangri/brand/` (`SharbhDev/prangri`) and `./shulni/brand/` (`SharbhDev/shulni`). Sharbh and shared Trika drafts remain under `brand/drafts/`. Former `containment.jpg` is archived at `brand/drafts/containment_legacy.jpg`.
 
 ### Hard Prohibitions
 
 * Do not depict Sharabheshwara with fewer than eight hands or fewer than eight lion legs in full-body artwork.
-* Do not add animal mounts, lions, tigers, or chariots to `Prangri` or `Shulni` Trinity v2 hero artwork.
+* Do not add animal mounts, lions, tigers, or chariots to `Prangri` or `Shulni` Trika v2 hero artwork.
 * Do not add side cloth or hip-wrapping panels to `Prangri`, `Shulni`, or companion crimson front V-flaps; do not add skirts to `Sharbh` or his winged lion-minotaurs.
 * Do not depict Sharabheshwara with a bird head or a bird beak.
 * Do not place text, letters, logos, watermarks, or UI badges inside raster artwork.
@@ -89,7 +89,7 @@ Color tokens work in both dark-mode and light-mode shells. Contrast ratios meet 
 
 ## 3. Brand Asset Suite and Sizing Contract
 
-Store all `22` official Sharbh and shared Trinity assets in `brand/assets/`. Store Sharbh and Trinity iteration drafts in `brand/drafts/`. Store social media platform assets for X, YouTube, Instagram, Threads, and LinkedIn in `brand/social/` (see [brand/social/README.md](./social/README.md)). Store desktop, ultrawide, and mobile wallpapers in `brand/wallpapers/` (see [brand/wallpapers/README.md](./wallpapers/README.md)). Store print-flattened Register A vector masters (`mark-dark.svg`, `mark-light.svg`, `sticker-diecut.svg`) in `brand/print/` (see [brand/print/README.md](./print/README.md)). Pillar-specific assets and drafts reside in `prangri/brand/` (`SharbhDev/prangri`) and `shulni/brand/` (`SharbhDev/shulni`). Do not link external image hosts for core brand marks.
+Store all `22` official Sharbh and shared Trika assets in `brand/assets/`. Store Sharbh and Trika iteration drafts in `brand/drafts/`. Store social media platform assets for X, YouTube, Instagram, Threads, and LinkedIn in `brand/social/` (see [brand/social/README.md](./social/README.md)). Store desktop, ultrawide, and mobile wallpapers in `brand/wallpapers/` (see [brand/wallpapers/README.md](./wallpapers/README.md)). Store print-flattened Register A vector masters (`mark-dark.svg`, `mark-light.svg`, `sticker-diecut.svg`) in `brand/print/` (see [brand/print/README.md](./print/README.md)). Pillar-specific assets and drafts reside in `prangri/brand/` (`SharbhDev/prangri`) and `shulni/brand/` (`SharbhDev/shulni`). Do not link external image hosts for core brand marks.
 
 | Asset File | Format and Ratio | Register | Role | Sizing and Clear-Space Rule |
 | :--- | :--- | :--- | :--- | :--- |

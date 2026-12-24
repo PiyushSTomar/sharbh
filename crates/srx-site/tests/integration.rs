@@ -686,7 +686,7 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
         "Access-Gated",
         "https://prangri.dev/",
         "https://shulni.dev/",
-        "Sharbh Trinity",
+        "Sharbh Trika",
         "hero-mark",
         "hero-badge",
         "6</span><span class=\"rail-lbl\">Native Surfaces",
@@ -4746,6 +4746,27 @@ fn phase6_unified_funnel_bridge_preserves_isolation_and_links() {
         .unwrap_or_else(|e| panic!("read showcase: {e}"));
     let def_play = fs::read_to_string(def_out.join("learn/play/index.html"))
         .unwrap_or_else(|e| panic!("read play: {e}"));
+    let def_home =
+        fs::read_to_string(def_out.join("index.html")).unwrap_or_else(|e| panic!("read home: {e}"));
+    let def_brand = fs::read_to_string(def_out.join("brand/index.html"))
+        .unwrap_or_else(|e| panic!("read brand: {e}"));
+    let def_llms = fs::read_to_string(def_out.join("llms.txt"))
+        .unwrap_or_else(|e| panic!("read llms.txt: {e}"));
+    for (name, content) in [
+        ("index", &def_home),
+        ("brand", &def_brand),
+        ("showcase", &def_showcase),
+        ("play", &def_play),
+        ("llms.txt", &def_llms),
+    ] {
+        assert!(content.contains("Trika"), "{name} missing Trika branding");
+        assert!(
+            !content.contains("Sharbh Trinity"),
+            "{name} contains stale Sharbh Trinity label"
+        );
+    }
+    assert!(def_home.contains("Sharbh Trika"));
+    assert!(def_llms.contains("## Sharbh Trika Websites"));
     assert!(def_contain.contains("/showcase/"));
     assert!(def_contain.contains("/learn/play/"));
     assert!(def_contain.contains("srx demo --live --share-url --report"));

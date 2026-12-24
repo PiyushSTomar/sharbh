@@ -852,7 +852,7 @@ fn page_shell_with_meta(
 <li><a href=\"{footer_brand}\">Brand &amp; Tokens</a></li>\
 <li><a href=\"{footer_downloads}\">Downloads</a></li>\
 </ul></div>\
-<div class=\"footer-col\"><h4>Sharbh Trinity</h4><ul>\
+<div class=\"footer-col\"><h4>Sharbh Trika</h4><ul>\
 {footer_labs_li}\
 {footer_investors_li}\
 <li><a href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">Prangri (GUI)</a></li>\
@@ -1445,7 +1445,7 @@ fn render_sharbh_nx_sections(target: SiteTarget, resolver: &UrlResolver) -> Stri
 
     format!(
         "<section class=\"reveal-card nx-section\">\n\
-<div class=\"section-head\"><div><div class=\"eyebrow\">STANDARDIZED REQUEST LIFECYCLE</div><h2>Trace One Agent Action From Intent to /undo</h2><p class=\"muted\">Shared Trinity zero-JavaScript lifecycle stepper across sharbh.dev, prangri.dev, and shulni.dev.</p></div></div>\n\
+<div class=\"section-head\"><div><div class=\"eyebrow\">STANDARDIZED REQUEST LIFECYCLE</div><h2>Trace One Agent Action From Intent to /undo</h2><p class=\"muted\">Shared Trika zero-JavaScript lifecycle stepper across sharbh.dev, prangri.dev, and shulni.dev.</p></div></div>\n\
 {stepper}\n</section>\n\
 <section class=\"reveal-card nx-section\">\n\
 <div class=\"section-head\"><div><div class=\"eyebrow\">HEAD-TO-HEAD COMPARISON</div><h2>Uncontained Baseline vs. Sharbh Containment</h2><p class=\"muted\">Toggle Split, Baseline, or Sharbh Target to compare memory, policy, and runtime posture.</p></div></div>\n\
@@ -1968,7 +1968,7 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
         llms.push_str(&format!("- [{label}]({})\n", resolver.canonical(route)));
     }
     llms.push_str(
-        "\n## Sharbh Trinity Websites\n\
+        "\n## Sharbh Trika Websites\n\
 - [Sharbh (sharbh.dev)](https://sharbh.dev/)\n\
 - [Sharbh Hub (hub.sharbh.dev)](https://hub.sharbh.dev/)\n\
 - [Sharbh Marketplace (market.sharbh.dev)](https://market.sharbh.dev/)\n\
@@ -2267,8 +2267,8 @@ fn build_gh_pages(
 <a class=\"card-link\" href=\"{}\"><div><div class=\"icon-chip icon-chip--info\">{}</div><h3>Research ({} Papers)</h3><p>{} domain briefs plus pure-CSS filter and BibTeX export.</p></div><span class=\"card-foot\">Browse Research {}</span></a>\
 <a class=\"card-link\" href=\"{}\"><div><div class=\"icon-chip icon-chip--danger\">{}</div><h3>Interactive Games (4)</h3><p>Cedar Gatekeeper, Token Golf, Trishula Lattice, and CAS /undo.</p></div><span class=\"card-foot\">Launch Arcade {}</span></a>\
 </div>\n\
-<div class=\"section-head\"><div><div class=\"eyebrow\">SHARBH TRINITY ARTWORK</div><h2>Shulni, Sharbh, and Prangri</h2></div><a class=\"btn\" href=\"{}\">Iconography {}</a></div>\n\
-<div class=\"cinema-frame\"><img class=\"cinema-img\" src=\"{}\" alt=\"Sharbh Trinity banner showing Shulni, Sharbh, and Prangri\" width=\"1280\" height=\"720\" loading=\"lazy\"></div>\n\
+<div class=\"section-head\"><div><div class=\"eyebrow\">SHARBH TRIKA ARTWORK</div><h2>Shulni, Sharbh, and Prangri</h2></div><a class=\"btn\" href=\"{}\">Iconography {}</a></div>\n\
+<div class=\"cinema-frame\"><img class=\"cinema-img\" src=\"{}\" alt=\"Sharbh Trika banner showing Shulni, Sharbh, and Prangri\" width=\"1280\" height=\"720\" loading=\"lazy\"></div>\n\
 <div class=\"grid grid-3\">\
 <div class=\"gallery-card\"><img class=\"gallery-img--wide\" src=\"{}\" alt=\"Sharbh flagship hero artwork\" width=\"1344\" height=\"756\" loading=\"lazy\"><div class=\"gallery-label\"><span>Sharbh (sr / srx)</span><a href=\"{}\">hero.jpg</a></div></div>\
 <div class=\"gallery-card\"><img class=\"gallery-img--portrait\" src=\"{}\" alt=\"Sharbh dark-oil face card portrait\" width=\"864\" height=\"1152\" loading=\"lazy\"><div class=\"gallery-label\"><span>Face Card</span><a href=\"{}\">face.jpg</a></div></div>\
@@ -3024,7 +3024,7 @@ fn build_website(
 <div class=\"btn-row\">{}</div></div>\n\
 </section>\n\
 <section class=\"reveal-card\">\n\
-<div class=\"section-head\"><div><div class=\"eyebrow\">SHARBH TRINITY &middot; 10% SECONDARY SECTION</div><h2>{}</h2><p class=\"muted\">{}</p></div><a class=\"btn\" href=\"{}\">Brand &amp; Tokens {}</a></div>\n\
+<div class=\"section-head\"><div><div class=\"eyebrow\">SHARBH TRIKA &middot; 10% SECONDARY SECTION</div><h2>{}</h2><p class=\"muted\">{}</p></div><a class=\"btn\" href=\"{}\">Brand &amp; Tokens {}</a></div>\n\
 <div class=\"trinity-90-10 reveal-item\">\n{trinity_cards_html}</div>\n\
 </section>\n\
 <section id=\"verify-locally\" class=\"reveal-card\">\n
@@ -3331,7 +3331,7 @@ fn build_website(
 <h2>14 Settings Categories</h2>\n\
 <div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Category</th><th>Scope</th></tr></thead><tbody>\
 <tr><td><strong>General</strong></td><td>Locale, startup mode, and safe workspace defaults.</td></tr>\
-<tr><td><strong>Appearance</strong></td><td>11 Trinity families, 36 JSON themes, CVD-safe mode, and compact layout.</td></tr>\
+<tr><td><strong>Appearance</strong></td><td>11 Trika families, 36 JSON themes, CVD-safe mode, and compact layout.</td></tr>\
 <tr><td><strong>Providers</strong></td><td>42 offline providers with <code>keychain://</code> credential references.</td></tr>\
 <tr><td><strong>Models</strong></td><td>Favorites, recents, reasoning effort, and 20% compaction buffer.</td></tr>\
 <tr><td><strong>Agents</strong></td><td><code>Build</code>, <code>Plan</code>, <code>General</code>, and <code>Explore</code> modes.</td></tr>\
@@ -4044,7 +4044,7 @@ fn build_website(
 
     let labs_body = format!(
         "<h1>Sharbh Labs (Act-2 R&amp;D)</h1>\n\
-<p class=\"lead\">Sharbh follows a 90/10 Trinity boundary: Act-1 <code>Sharbh</code> owns primary delivery, while gated Act-2 submodules stay isolated behind strict stop-loss gates.</p>\n\
+<p class=\"lead\">Sharbh follows a 90/10 Trika boundary: Act-1 <code>Sharbh</code> owns primary delivery, while gated Act-2 submodules stay isolated behind strict stop-loss gates.</p>\n\
 <h2>Act-1 Permanent Pure-Rust Core (<code>Sharbh</code>)</h2>\n\
 <p class=\"prose\">The <code>44</code>-crate <code>SharbhDev/sharbh</code> workspace stays permanently in stable Rust (<code>ADR-0009</code>, <code>P-11</code>). Host security crates (<code>srxd</code>, <code>srx-kernel</code>, <code>srx-sandbox</code>, <code>srx-pty</code>, and <code>srx-mobile</code>) keep zero Cargo edges to Track B, enforced by the blocking CI <code>K-INV-15</code> check.</p>\n\
 <h2>Gated Act-2 Submodules</h2>\n\
@@ -4073,7 +4073,7 @@ fn build_website(
     insert(
         "/labs/",
         "Sharbh Labs (Act-2)",
-        "90/10 Trinity posture, permanent Track A Rust boundary, and Wave 0 stop-loss gates.",
+        "90/10 Trika posture, permanent Track A Rust boundary, and Wave 0 stop-loss gates.",
         &labs_body,
     );
 
@@ -4083,7 +4083,7 @@ fn build_website(
             &ctx,
             "/investors/",
             "Investors",
-            "Informational Sharbh Trinity thesis deck and 16:9 print view (0 B JS).",
+            "Informational Sharbh Trika thesis deck and 16:9 print view (0 B JS).",
             &investors_body,
             ShellMeta {
                 og_image: Some("og/investors.png"),
@@ -4096,7 +4096,7 @@ fn build_website(
     insert(
         "/brand/",
         "Brand Kit",
-        "Sharbh Precision Foundry tokens, 10-family Trinity studio, and visual asset gallery.",
+        "Sharbh Precision Foundry tokens, 10-family Trika studio, and visual asset gallery.",
         &brand_body,
     );
 
@@ -5214,7 +5214,7 @@ fn render_investors_page(
     out.push_str(&format!(
         "<section class=\"pitch-hero-band\" aria-label=\"Investor Thesis Overview\">\n\
 <div class=\"pitch-hero-copy\">\n\
-<div class=\"eyebrow\">SHARBH TRINITY &middot; INFORMATIONAL THESIS &middot; v{}</div>\n\
+<div class=\"eyebrow\">SHARBH TRIKA &middot; INFORMATIONAL THESIS &middot; v{}</div>\n\
 <h1 class=\"clip-title\"><span class=\"gradient-text\">One Local-First Rust Runtime to Isolate Code Agents</span></h1>\n\
 <p class=\"pitch-hero-lead\">Wrap existing coding agents behind a fail-closed Cedar policy proxy and OS sandbox first. Expand into a single pure-Rust workspace with zero Docker, zero vendor accounts, and zero leaked secrets.</p>\n\
 <div class=\"pitch-hero-pills\">\
@@ -5913,7 +5913,7 @@ fn render_investors_page(
                 open: true,
             },
             NxAccordionItem {
-                question: "Why do three repositories exist in the Sharbh Trinity?",
+                question: "Why do three repositories exist in the Sharbh Trika?",
                 answer: "Act-1 Sharbh holds 90 percent of focus in stable Rust with zero Cargo dependency edges into Track B. Shulni (.sn) and Prangri (pn UI) sit in isolated 10 percent Sharbh Labs submodules behind public ADR-0009 stop-loss gates.",
                 open: false,
             },
@@ -5944,7 +5944,7 @@ fn render_investors_page(
 
     let trinity_flow = render_flow(&NxFlow {
         id: "inv-trinity-flow",
-        aria_label: "Sharbh Trinity 90/10 isolation governance pipeline",
+        aria_label: "Sharbh Trika 90/10 isolation governance pipeline",
         nodes: &[
             NxFlowNode {
                 id: "inv-tf-1",
@@ -5979,8 +5979,8 @@ fn render_investors_page(
 
     out.push_str(&format!(
         "<section class=\"pitch-section nx-section\" aria-label=\"Live Policy Studio\">\n{island_cta}\n</section>\n\
-<section id=\"labs\" class=\"pitch-section\" aria-label=\"Sharbh Trinity Investor Briefs\">\n\
-<div class=\"section-head\"><div><div class=\"eyebrow\">SHARBH TRINITY &middot; CROSS-SITE BRIEFS</div><h2>Inspect All Three Investor Pages</h2></div></div>\n\
+<section id=\"labs\" class=\"pitch-section\" aria-label=\"Sharbh Trika Investor Briefs\">\n\
+<div class=\"section-head\"><div><div class=\"eyebrow\">SHARBH TRIKA &middot; CROSS-SITE BRIEFS</div><h2>Inspect All Three Investor Pages</h2></div></div>\n\
 {trinity_flow}\n\
 <div class=\"pitch-trinity-grid\">\n\
 <article class=\"card card--active\"><div class=\"eyebrow\">90% ACT-1 CORE</div><h3>Sharbh (sr / srx)</h3><p class=\"muted\">Local-first pure-Rust runtime, Cedar policy proxy, and enterprise containment wedge.</p><a class=\"btn btn-sm\" href=\"#vision\">Viewing Active Deck</a></article>\n\
@@ -6028,7 +6028,7 @@ fn render_zed_delta_page(resolver: &UrlResolver, p: &DocPrefix, mode: BuildMode)
 <div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Dimension</th><th>Zed (<code>v1.33.0</code>)</th><th>Zed Delta (<code>delta.dev</code>)</th><th>Sharbh (Clean-Room <code>Apache-2.0</code>/<code>MIT</code>)</th></tr></thead><tbody>\
 <tr><td><strong>Views</strong></td><td>GPUI editor, splits, docks, palette</td><td>Thread-first rooms, virtual worktrees</td><td>GPUI Classic &amp; Delta views, <code>srx-tui</code> SSH TUI, <code>srx-web /delta</code>, TV kiosk</td></tr>\
 <tr><td><strong>Workflows</strong></td><td>Tasks, DAP (<code>F4</code>), REPL, LSP, Git hunks</td><td>Live threads, Agent Blame, inline comments</td><td>Trust-gated tasks &amp; DAP, snippet expand, Inline Assistant, Edit Prediction, <code>DeltaLog</code></td></tr>\
-<tr><td><strong>UI &amp; Styles</strong></td><td><code>ThemeFamily</code>, <code>players</code>, relative line numbers</td><td>GPU thread feed, embedded preview tab</td><td>22 Trinity + HC themes, Git gutter bars, EOL Agent Blame, peer cursors, <code>Rel#</code></td></tr>\
+<tr><td><strong>UI &amp; Styles</strong></td><td><code>ThemeFamily</code>, <code>players</code>, relative line numbers</td><td>GPU thread feed, embedded preview tab</td><td>22 Trika + HC themes, Git gutter bars, EOL Agent Blame, peer cursors, <code>Rel#</code></td></tr>\
 <tr><td><strong>UX &amp; Settings</strong></td><td><code>settings.json</code>, <code>keymap.json</code>, <code>debug.json</code></td><td>BYOK &amp; hosted model routing</td><td>Passive JSONC importers, tighten-only merge, Settings UI modal, status bar pills</td></tr>\
 <tr><td><strong>CLI DX</strong></td><td><code>zed [path:line:col]</code>, <code>--diff</code>, <code>--wait</code></td><td><code>delta-claude</code> (<code>AGPL-3.0</code>)</td><td><code>srx [path:line:col]</code>, <code>srx zed import</code>, <code>srx delta audit</code>, <code>srx delta share</code></td></tr>\
 <tr><td><strong>Provenance</strong></td><td>Buffer CRDT history</td><td>Closed proprietary <code>DeltaDB</code></td><td><code>DeltaLog</code> keyed by <code>ChangeId</code>, <code>patch_hash</code>, keyed prompt digests</td></tr>\
@@ -6103,7 +6103,7 @@ AVATAR WAVE  MWmw HNhn  0123456789  a e f g k l r y  &lt;-&gt;  ::</pre></div>\n
 <div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Slice</th><th>Unicode Range</th><th>Delivery</th></tr></thead><tbody>\
 <tr><td><code>latin</code></td><td>ASCII, arrows, Box Drawing, Block Elements, coding ligatures</td><td>Content-hashed WOFF 1.0 (<code>immutable</code>)</td></tr>\
 <tr><td><code>scripts</code></td><td>Extended Latin, Sanskrit IAST, Greek, Math, Devanagari</td><td>Loaded on demand via <code>unicode-range</code></td></tr>\
-<tr><td><code>symbols</code></td><td>Trinity icons (<code>U+E900..=U+E936</code>), Powerline, Nerd Font icons</td><td>Loaded on demand via <code>unicode-range</code></td></tr>\
+<tr><td><code>symbols</code></td><td>Trika icons (<code>U+E900..=U+E936</code>), Powerline, Nerd Font icons</td><td>Loaded on demand via <code>unicode-range</code></td></tr>\
 </tbody></table></div>\n\
 <p class=\"muted\">Zero font binaries are committed to Git. Run <code>cargo xtask font web-subset --out-dir target/web-fonts</code> locally to rebuild all 13 deterministic slices.</p>\n",
     )
@@ -6209,13 +6209,13 @@ fn render_brand_page(
     ];
     let mut s = format!(
         "<div class=\"eyebrow\">{} DESIGN SYSTEM &amp; VISUAL GALLERY</div>\n\
-<h1>Brand Kit &amp; 10-Family Trinity Studio</h1>\n\
-<p class=\"lead\">Preview every Trinity theme family and the CVD-Safe overlay from <code>brand/tokens.toml</code> (10 symmetric families plus High Contrast, 22 themes, 44 states) strictly on this studio page.</p>\n\
+<h1>Brand Kit &amp; 10-Family Trika Studio</h1>\n\
+<p class=\"lead\">Preview every Trika theme family and the CVD-Safe overlay from <code>brand/tokens.toml</code> (10 symmetric families plus High Contrast, 22 themes, 44 states) strictly on this studio page.</p>\n\
 <div class=\"btn-row\"><a class=\"btn btn-primary\" href=\"{}\">Design System Spec {}</a><a class=\"btn\" href=\"{}\">Iconography Spec {}</a><a class=\"btn\" href=\"{}\">Icon System Spec {}</a><a class=\"btn\" href=\"{}\">Font Guide {}</a><a class=\"btn\" href=\"{}\">Voice Kit {}</a></div>\n\
 <input class=\"filter-input\" type=\"checkbox\" id=\"brand-preview-light\">\
 <label class=\"btn\" for=\"brand-preview-light\">Toggle Light / Dark Card Preview</label>\
 <div class=\"brand-preview-box\"><strong>Sharbh Preview Card</strong><p>Primary CTA contrast passes WCAG AA/AAA in both modes.</p><span class=\"preview-cta\">Explore Tools</span></div>\n\
-<h2>Live 10-Family Trinity Switcher</h2>\n\
+<h2>Live 10-Family Trika Switcher</h2>\n\
 <p class=\"muted\">Select any family card below to preview it live across this page, then toggle Light, Auto, or Dark in the header.</p>\n",
         icon("palette"),
         resolver.href(&format!("{}/design-system/", p.guides)),
@@ -6294,17 +6294,17 @@ fn render_brand_page(
 </tbody></table></div>\n\
 <div class=\"brand-preview-box font-specimen-sans\"><strong>Sharbh Nerd Font — Normal UI Sans</strong><p>Regular, <strong>Bold</strong>, and <em>Italic</em> proportional text with OpenType <code>GDEF</code> + <code>GPOS</code> (<code>kern</code> + <code>mark</code> + <code>mkmk</code>), per-glyph bytecode hinting, <code>1,210</code> / <code>1,229</code> glyphs, and <code>516</code> PUA icons.</p><p><code class=\"font-specimen-mono\">fn main() -&gt; Result&lt;(), Error&gt; {{ a != b &amp;&amp; c &gt;= d }}</code></p><p class=\"muted\">Devanagari <code>GSUB</code> <code>dev2</code>/<code>deva</code> (<code>akhn</code>, <code>rphf</code>, <code>blwf</code>, <code>half</code>, <code>vatu</code>, <code>cjct</code>, <code>pres</code>): शर्भ · धर्म · धर्में · स्वि · अग्नि · प्रत्यङ्गिरा</p></div>\n\
 <h2>Sharbh Clean-Room Apache-2.0 Icon System</h2>\n\
-<p class=\"muted\">First-party clean-room <code>Apache-2.0</code> icon system (<code>734</code> total icons: <code>55</code> Trinity <code>U+E900..=U+E936</code>, <code>158</code> ADE UI, <code>100</code> File/Folder, and <code>421</code> Nerd v3 in <code>14.8 KiB</code> zero-dependency <code>0.25 px</code> packed vector IR; zero third-party Lucide assets). Preview locally with <code>cargo xtask icons preview</code>.</p>\n\
+<p class=\"muted\">First-party clean-room <code>Apache-2.0</code> icon system (<code>734</code> total icons: <code>55</code> Trika <code>U+E900..=U+E936</code>, <code>158</code> ADE UI, <code>100</code> File/Folder, and <code>421</code> Nerd v3 in <code>14.8 KiB</code> zero-dependency <code>0.25 px</code> packed vector IR; zero third-party Lucide assets). Preview locally with <code>cargo xtask icons preview</code>.</p>\n\\
 <div class=\"grid-5\">\n",
         html_escape(&resolver.href("/fonts/")),
         icon("arrow-right"),
     ));
     let showcase_icons: &[(&str, &str)] = &[
-        ("sharbh-mark", "Trinity"),
-        ("sharbh-trishula", "Trinity"),
-        ("shulni-lang", "Trinity"),
-        ("prangri-gui", "Trinity"),
-        ("sharbh-checkpoint", "Trinity"),
+        ("sharbh-mark", "Trika"),
+        ("sharbh-trishula", "Trika"),
+        ("shulni-lang", "Trika"),
+        ("prangri-gui", "Trika"),
+        ("sharbh-checkpoint", "Trika"),
         ("git-branch", "ADE UI"),
         ("terminal", "ADE UI"),
         ("shield", "ADE UI"),
@@ -6334,7 +6334,7 @@ fn render_brand_page(
     let wide_gallery: &[(&str, &str, &str, bool, bool)] = &[
         (
             "trinity-banner.jpg",
-            "Trinity Panoramic Banner",
+            "Trika Panoramic Banner",
             "gallery-img--wide",
             true,
             false,
@@ -6362,7 +6362,7 @@ fn render_brand_page(
         ),
         (
             "social-banner.jpg",
-            "Trinity Social Card",
+            "Trika Social Card",
             "gallery-img--wide",
             false,
             false,
@@ -6599,8 +6599,8 @@ fn render_brand_page(
 <div class=\"press-item\"><span class=\"press-lbl\">Canonical Tagline</span><span class=\"press-val\">Run agents locally. Keep secrets contained.</span></div>\n\
 </div>\n\
 <h2 id=\"origin\">Why the Name Sharbh?</h2>\n\
-<div class=\"card prose\"><p>In classical Indian iconography, <strong>Sharabha</strong> (<em>Sharabheshwara</em>) is an eight-armed winged guardian that calms unchecked force. In the Sharbh Trinity, Sharbh governs parallel workers through one calm, fail-closed Rust kernel.</p>\
-<p class=\"muted\">Trinity brand kits: <a href=\"https://shulni.dev/brand/\" rel=\"noopener noreferrer\">shulni.dev/brand/</a> &middot; <a href=\"https://prangri.dev/brand/\" rel=\"noopener noreferrer\">prangri.dev/brand/</a>. Exploration drafts and social media packs are excluded from public site builds.</p></div>\n"
+<div class=\"card prose\"><p>In classical Indian iconography, <strong>Sharabha</strong> (<em>Sharabheshwara</em>) is an eight-armed winged guardian that calms unchecked force. In the Sharbh Trika, Sharbh governs parallel workers through one calm, fail-closed Rust kernel.</p>\
+<p class=\"muted\">Trika brand kits: <a href=\"https://shulni.dev/brand/\" rel=\"noopener noreferrer\">shulni.dev/brand/</a> &middot; <a href=\"https://prangri.dev/brand/\" rel=\"noopener noreferrer\">prangri.dev/brand/</a>. Exploration drafts and social media packs are excluded from public site builds.</p></div>\n"
     ));
     s
 }

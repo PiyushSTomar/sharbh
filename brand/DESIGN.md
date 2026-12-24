@@ -68,7 +68,7 @@ Do not use `Tier-1` or `Tier-2` for token layers. `Tier 1-3` names Sandbox Isola
 
 ---
 
-## 2. Sharbh Trinity (`Sharbh -> Prangri -> Shulni`) and Path Alignment
+## 2. Sharbh Trika (`Sharbh -> Prangri -> Shulni`) and Path Alignment
 
 The brand system unites three pillars derived from classical *Sharabheshwara* iconography:
 
