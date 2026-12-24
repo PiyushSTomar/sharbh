@@ -121,6 +121,37 @@ const MAX_SWARM_SUBS_PER_CONN: usize = 4;
 /// Upper bound on waiting for running sync handlers during shutdown.
 pub const SHUTDOWN_DRAIN_BUDGET: Duration = Duration::from_secs(5);
 
+/// Interval between two `/schedule` ticks.
+const SCHEDULE_TICK_PERIOD: Duration = Duration::from_secs(15);
+
+/// Runs one `/schedule` tick ([`DaemonRuntime::tick_due_schedules`]) on a blocking thread.
+///
+/// The tick holds the serial-lane permit, so it runs one at a time with the schedule RPCs and
+/// the other stateful handlers. The runtime thread only waits for the result, so it continues
+/// to accept connections and relay frames while the tick waits on store locks.
+///
+/// # Errors
+///
+/// Returns the tick error, or [`DaemonError::Io`] when the lanes are closed for shutdown or
+/// the tick panics.
+pub async fn run_schedule_tick(
+    runtime: &Arc<DaemonRuntime>,
+    now_ns: i64,
+) -> Result<usize, DaemonError> {
+    let permit = Arc::clone(runtime.rpc_lanes.semaphore(Lane::Serial))
+        .acquire_owned()
+        .await
+        .map_err(|_| DaemonError::Io("daemon is shutting down".to_owned()))?;
+    let tick_rt = Arc::clone(runtime);
+    // The permit lives in the closure so an aborted ticker cannot release the lane early.
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        tick_rt.tick_due_schedules(now_ns)
+    })
+    .await
+    .unwrap_or_else(|_| Err(DaemonError::Io("schedule tick panicked".to_owned())))
+}
+
 struct ConnSlotGuard(Arc<AtomicUsize>);
 
 impl Drop for ConnSlotGuard {
@@ -216,7 +247,8 @@ pub async fn serve_daemon(
     let tick_runtime = Arc::clone(&runtime);
     let tick_shutdown = Arc::clone(&shutdown_notify);
     let schedule_ticker = tokio::spawn(async move {
-        let mut ticker = tokio::time::interval(std::time::Duration::from_secs(15));
+        let mut ticker = tokio::time::interval(SCHEDULE_TICK_PERIOD);
+        // A tick that runs longer than the period skips the missed ticks; ticks do not overlap.
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         // Skip immediate initial tick at boot.
         ticker.tick().await;
@@ -225,7 +257,7 @@ pub async fn serve_daemon(
                 _ = tick_shutdown.notified() => break,
                 _ = ticker.tick() => {
                     let now_ns = srx_sys::OsClock::now_ns(&srx_sys::SystemClock);
-                    let _ = tick_runtime.tick_due_schedules(now_ns);
+                    let _ = run_schedule_tick(&tick_runtime, now_ns).await;
                 }
             }
         }

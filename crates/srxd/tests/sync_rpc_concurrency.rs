@@ -1,11 +1,12 @@
 #[cfg(unix)]
 mod unix_tests {
     use sha2::{Digest, Sha256};
+    use srx_proto::rpc_kind::CMD_LLM_RESET_QUARANTINE;
     use srx_proto::{
         CMD_MCP_PROBE, CMD_PING, CMD_SHUTDOWN, CMD_WORKTREE_CREATE, LocalRpcClient, McpProbeReq,
-        SocketPlane, WorktreeCreateReq,
+        ScheduleCreateReq, SocketPlane, WorktreeCreateReq,
     };
-    use srxd::server::{SHUTDOWN_DRAIN_BUDGET, serve_daemon};
+    use srxd::server::{SHUTDOWN_DRAIN_BUDGET, run_schedule_tick, serve_daemon};
     use srxd::{DaemonConfig, DaemonRuntime, DaemonStatus};
     use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
@@ -174,6 +175,77 @@ mod unix_tests {
         });
         assert_eq!(proto_major, 1);
         assert!(probe_pending, "probe finished before the ping answered");
+    }
+
+    #[tokio::test]
+    async fn slow_schedule_tick_does_not_block_new_connections() {
+        // Given: a due one-shot schedule and another connection that holds the kernel DB write lock.
+        let state_dir = temp_dir("tk");
+        let work_dir = temp_dir("tw");
+        let rt = start_in_process(&state_dir, &work_dir).await;
+        let created = rt
+            .handle_schedule_create(&ScheduleCreateReq {
+                repo_root: String::new(),
+                cron_expr: None,
+                one_shot_delay_secs: Some(1),
+                prompt_text: "tick".to_owned(),
+                autonomy_mode: None,
+                egress_tier: None,
+                enabled: true,
+            })
+            .unwrap_or_else(|e| panic!("schedule create: {e}"));
+        let due_ns = created.created_ns.saturating_add(2_000_000_000);
+        let lock_conn = rusqlite::Connection::open(state_dir.join("srx-kernel.db"))
+            .unwrap_or_else(|e| panic!("open kernel db: {e}"));
+        lock_conn
+            .execute_batch("BEGIN IMMEDIATE;")
+            .unwrap_or_else(|e| panic!("take write lock: {e}"));
+        let tick = tokio::spawn({
+            let rt = Arc::clone(&rt);
+            async move { run_schedule_tick(&rt, due_ns).await }
+        });
+
+        // When: a new client connects and sends a request that the runtime thread answers.
+        let client_sock = rt.client_sock.clone();
+        let probe = tokio::task::spawn_blocking(move || {
+            let (tx, rx) = mpsc::channel();
+            let probe_thread = std::thread::spawn(move || {
+                let answered = LocalRpcClient::connect(&client_sock, SocketPlane::Client)
+                    .map(|mut c| c.call_raw(CMD_LLM_RESET_QUARANTINE, Vec::new()))
+                    .is_ok();
+                let _ = tx.send(answered);
+            });
+            let outcome = rx.recv_timeout(PING_BOUND);
+            (probe_thread, outcome)
+        })
+        .await
+        .unwrap_or_else(|e| panic!("blocking join: {e}"));
+        let tick_pending = !tick.is_finished();
+        lock_conn
+            .execute_batch("COMMIT;")
+            .unwrap_or_else(|e| panic!("release write lock: {e}"));
+        drop(lock_conn);
+        let fired = tick.await.unwrap_or_else(|e| panic!("tick join: {e}"));
+        let (probe_thread, outcome) = probe;
+        let admin_sock = rt.admin_sock.clone();
+        tokio::task::spawn_blocking(move || {
+            let _ = probe_thread.join();
+            admin_shutdown(&admin_sock);
+        })
+        .await
+        .unwrap_or_else(|e| panic!("shutdown join: {e}"));
+        drop(rt);
+        let _ = std::fs::remove_dir_all(&state_dir);
+        let _ = std::fs::remove_dir_all(&work_dir);
+
+        // Then: the client is answered while the tick waits, and the tick fires after the lock goes.
+        assert_eq!(
+            outcome,
+            Ok(true),
+            "new connection stalled behind a slow schedule tick for over {PING_BOUND:?}"
+        );
+        assert!(tick_pending, "tick finished before the client was answered");
+        assert_eq!(fired.unwrap_or_else(|e| panic!("tick: {e}")), 1);
     }
 
     /// Kills the daemon and its hung child process even when an assertion fails.
