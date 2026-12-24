@@ -130,6 +130,8 @@ pub struct ContainLinks<'a> {
     pub diligence: &'a str,
     pub pilot: &'a str,
     pub replay: Option<&'a str>,
+    pub showcase: &'a str,
+    pub play: &'a str,
 }
 
 fn render_xray_and_card(
@@ -304,6 +306,16 @@ pub fn render_contain_index(
         ],
     });
 
+    let funnel_replay_btn = links
+        .replay
+        .map(|u| {
+            format!(
+                "<a class=\"btn btn-primary\" href=\"{}\">Offline Receipt Verifier</a> ",
+                html_escape(u)
+            )
+        })
+        .unwrap_or_default();
+
     format!(
         "<section class=\"contain-hero\">\n\
 <div class=\"eyebrow\"><span class=\"status-pill status-pill--info\">Simulated Policy Trace</span> &middot; 0 B JS &middot; 0 B WASM</div>\n\
@@ -314,8 +326,16 @@ pub fn render_contain_index(
 </section>\n\
 {cards}\
 {}\
-<p class=\"muted\">Looking for hardware display fidelity previews (<code>F0</code>&ndash;<code>F4</code>)? Read <a href=\"{}\">Adaptive Fidelity Design</a>. Audit your own repository offline with <code>srx scan --path .</code> and preview fail-closed agent confinement with <code>srx wrap --dry-run -- claude</code>. Looking for signed host containment proofs? Run <code>srx demo</code> (alias for <code>srx verify drill</code>) per <a href=\"{}\">Containment Proof Design</a>. Review the <a href=\"{}\">90-Second Diligence Brief</a> for governance and verification checks. Run the offline <a href=\"{}\">15-Minute Pilot Kit</a> for CISO evaluation.</p>\n",
+<section class=\"card\" aria-label=\"Continue the Proof Funnel\">\n\
+<div class=\"eyebrow\">PROOF &amp; INTERACTIVE FUNNEL</div>\n\
+<h2>Verify Locally, Inspect Fidelity, and Run Interactive Labs</h2>\n\
+<p class=\"muted\">Run <code>srx demo --live --share-url --report ./proof/report.html</code> on your machine for an offline HTML audit report, or continue across Sharbh surfaces below.</p>\n\
+<p class=\"btn-row\">{funnel_replay_btn}<a class=\"btn\" href=\"{}\">Morph Fidelity Showcase (F0-F4)</a> <a class=\"btn\" href=\"{}\">Interactive Arcade Labs</a></p>\n\
+</section>\n\
+<p class=\"muted\">Need hardware display fidelity specs (<code>F0</code>&ndash;<code>F4</code>)? Read <a href=\"{}\">Adaptive Fidelity Design</a>. Audit your repository offline with <code>srx scan --path .</code> and preview fail-closed agent confinement with <code>srx wrap --dry-run -- claude</code>. Generate signed host containment proofs with <code>srx demo</code> (alias for <code>srx verify drill</code>) per <a href=\"{}\">Containment Proof Design</a>. Review the <a href=\"{}\">90-Second Diligence Brief</a> or run the offline <a href=\"{}\">15-Minute Pilot Kit</a>.</p>\n",
         featured.unwrap_or_default(),
+        html_escape(links.showcase),
+        html_escape(links.play),
         html_escape(links.morph),
         html_escape(links.proof),
         html_escape(links.diligence),

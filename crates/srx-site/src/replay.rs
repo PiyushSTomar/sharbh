@@ -475,6 +475,8 @@ pub fn render_replay_page(
     href: &dyn Fn(&str) -> String,
     proof_href: &str,
     replay_rfc_href: &str,
+    showcase_href: &str,
+    play_href: &str,
     script_src: &str,
     script_sri: &str,
 ) -> String {
@@ -483,7 +485,7 @@ pub fn render_replay_page(
 <div class=\"eyebrow\"><span class=\"status-pill status-pill--info\">Local Browser Verifier</span> &middot; <code>connect-src 'none'</code> &middot; Zero Uploads</div>\n\
 <h1>Offline Receipt Verifier</h1>\n\
 <p class=\"lead\">Verify signed <code>audit.dsse.json</code> bundles and <code>sharbh.attack-proof/v1</code> receipts inside browser memory with <code>WebCrypto Ed25519</code> and <code>SHA-256</code>. Zero bytes leave this device.</p>\n\
-<p class=\"muted\"><a href=\"{}\">&larr; Back to Attack vs. Contain (0 B JS)</a> &middot; <a href=\"{}\">Containment Proof Design</a> &middot; <a href=\"{}\">Replay RFC</a></p>\n\
+<p class=\"muted\"><a href=\"{}\">&larr; Back to Attack vs. Contain (0 B JS)</a> &middot; <a href=\"{}\">Morph Fidelity Showcase (F0-F4)</a> &middot; <a href=\"{}\">Interactive Arcade Labs</a> &middot; <a href=\"{}\">Containment Proof Design</a> &middot; <a href=\"{}\">Replay RFC</a></p>\n\
 </section>\n\
 <section class=\"replay-panel\" aria-label=\"Offline DSSE verification form\">\n\
 <div class=\"replay-status-row\"><span>Status:</span> <span id=\"replay-status\" class=\"status-pill status-pill--info\">READY (NO FILES LOADED)</span></div>\n\
@@ -517,6 +519,8 @@ pub fn render_replay_page(
 <pre id=\"replay-sample-json\" hidden>{}</pre>\n\
 <script type=\"module\" src=\"{}\" integrity=\"{}\" crossorigin=\"anonymous\"></script>\n",
         html_escape(&href("/contain/")),
+        html_escape(showcase_href),
+        html_escape(play_href),
         html_escape(proof_href),
         html_escape(replay_rfc_href),
         html_escape(REPLAY_SAMPLE_FIXTURE_JSON),
@@ -567,6 +571,8 @@ mod tests {
             &|p| p.to_owned(),
             "/docs/guides/proof/",
             "/docs/guides/replay/",
+            "/showcase/",
+            "/learn/play/",
             "/assets/replay/verify.js",
             "sha256-test",
         );

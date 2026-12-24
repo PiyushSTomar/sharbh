@@ -589,22 +589,33 @@ pub fn render_play_hub(
     scenarios: &[GameScenario],
     href: &dyn Fn(&str) -> String,
     games_base: &str,
+    replay_href: Option<&str>,
 ) -> String {
     let prefix = format!(
         "<a href=\"{}\">Home</a> / <a href=\"{}\">Learn</a> / ",
         href("/"),
         href("/learn/")
     );
+    let replay_btn = replay_href
+        .map(|u| {
+            format!(
+                " <a class=\"btn\" href=\"{}\">Offline Receipt Verifier</a>",
+                html_escape(u)
+            )
+        })
+        .unwrap_or_default();
     let studio_callout = format!(
         "<section class=\"card\" aria-label=\"Live Policy Studio\">\n\
 <div class=\"eyebrow\">{} AIRLOCKED RUST-WASM STUDIO &middot; 0 HZ IDLE</div>\n\
 <h2>Cedar Policy &amp; Containment Studio</h2>\n\
 <p class=\"muted\">Test baseline invariants against principal, action, autonomy, sandbox tier, egress posture, and taint flags inside one SHA-256 SRI-pinned WASM island.</p>\n\
-<p class=\"btn-row\"><a class=\"btn btn-primary\" href=\"{}\">Launch Live Policy Studio {}</a></p>\n\
+<p class=\"btn-row\"><a class=\"btn btn-primary\" href=\"{}\">Launch Live Policy Studio {}</a> <a class=\"btn\" href=\"{}\">Attack vs. Contain</a>{replay_btn} <a class=\"btn\" href=\"{}\">Morph Fidelity Showcase (F0-F4)</a></p>\n\
 </section>\n",
         icon("shield"),
         href("/learn/studio/"),
         icon("arrow-right"),
+        href("/contain/"),
+        href("/showcase/"),
     );
     format!(
         "{}{studio_callout}",

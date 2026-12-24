@@ -4667,3 +4667,133 @@ fn website_emits_zed_migration_hub_and_design_guide_zero_js() {
 
     let _ = fs::remove_dir_all(&out);
 }
+
+#[test]
+fn phase6_unified_funnel_bridge_preserves_isolation_and_links() {
+    let root = repo_root();
+
+    // 1. Default website build: cross-links /contain/, /showcase/, /learn/play/ with zero /contain/replay/.
+    let def_out = temp_dir("phase6-web-default");
+    let def_m = build_site(&BuildOptions {
+        target: SiteTarget::Website,
+        repo: root.clone(),
+        out: def_out.clone(),
+        origin: "https://sharbh.dev".to_owned(),
+        base_path: "/".to_owned(),
+        mode: BuildMode::Slim,
+        release_manifest: None,
+        bench_receipt: None,
+        attack_proof: None,
+        arcade_dir: None,
+        island_dir: None,
+        pitch_media_dir: None,
+        fonts_dir: None,
+    })
+    .unwrap_or_else(|e| panic!("default website build failed: {e}"));
+    assert_eq!(def_m.js_file_count, 0);
+    assert_eq!(def_m.broken_link_count, 0);
+
+    let def_contain = fs::read_to_string(def_out.join("contain/index.html"))
+        .unwrap_or_else(|e| panic!("read contain: {e}"));
+    let def_showcase = fs::read_to_string(def_out.join("showcase/index.html"))
+        .unwrap_or_else(|e| panic!("read showcase: {e}"));
+    let def_play = fs::read_to_string(def_out.join("learn/play/index.html"))
+        .unwrap_or_else(|e| panic!("read play: {e}"));
+    assert!(def_contain.contains("/showcase/"));
+    assert!(def_contain.contains("/learn/play/"));
+    assert!(def_contain.contains("srx demo --live --share-url --report"));
+    assert!(def_showcase.contains("/contain/"));
+    assert!(def_showcase.contains("/learn/play/"));
+    assert!(def_play.contains("/contain/"));
+    assert!(def_play.contains("/showcase/"));
+    for (name, html) in [
+        ("contain", &def_contain),
+        ("showcase", &def_showcase),
+        ("play", &def_play),
+    ] {
+        assert!(
+            !html.contains("/contain/replay/"),
+            "default website {name} must not link /contain/replay/"
+        );
+    }
+    let _ = fs::remove_dir_all(&def_out);
+
+    // 2. Opt-in --enable-replay website build: all four funnel pages cross-link cleanly.
+    let rep_out = temp_dir("phase6-web-replay");
+    let rep_m = srx_site::build_site_with_replay(
+        &BuildOptions {
+            target: SiteTarget::Website,
+            repo: root.clone(),
+            out: rep_out.clone(),
+            origin: "https://sharbh.dev".to_owned(),
+            base_path: "/".to_owned(),
+            mode: BuildMode::Slim,
+            release_manifest: None,
+            bench_receipt: None,
+            attack_proof: None,
+            arcade_dir: None,
+            island_dir: None,
+            pitch_media_dir: None,
+            fonts_dir: None,
+        },
+        true,
+    )
+    .unwrap_or_else(|e| panic!("replay website build failed: {e}"));
+    assert_eq!(rep_m.js_file_count, 1);
+    assert_eq!(rep_m.broken_link_count, 0);
+
+    let rep_contain = fs::read_to_string(rep_out.join("contain/index.html"))
+        .unwrap_or_else(|e| panic!("read rep contain: {e}"));
+    let rep_replay = fs::read_to_string(rep_out.join("contain/replay/index.html"))
+        .unwrap_or_else(|e| panic!("read rep replay: {e}"));
+    let rep_showcase = fs::read_to_string(rep_out.join("showcase/index.html"))
+        .unwrap_or_else(|e| panic!("read rep showcase: {e}"));
+    let rep_play = fs::read_to_string(rep_out.join("learn/play/index.html"))
+        .unwrap_or_else(|e| panic!("read rep play: {e}"));
+    assert!(rep_contain.contains("/contain/replay/"));
+    assert!(rep_replay.contains("/contain/"));
+    assert!(rep_replay.contains("/showcase/"));
+    assert!(rep_replay.contains("/learn/play/"));
+    assert!(rep_showcase.contains("/contain/replay/"));
+    assert!(rep_play.contains("/contain/replay/"));
+    let _ = fs::remove_dir_all(&rep_out);
+
+    // 3. gh-pages build: uses /games/ instead of /learn/play/, zero JS/WASM, zero /contain/replay/.
+    let gh_out = temp_dir("phase6-gh");
+    let gh_m = srx_site::build_site_with_replay(
+        &BuildOptions {
+            target: SiteTarget::GhPages,
+            repo: root.clone(),
+            out: gh_out.clone(),
+            origin: "https://sharbhdev.github.io".to_owned(),
+            base_path: "/sharbh/".to_owned(),
+            mode: BuildMode::Slim,
+            release_manifest: None,
+            bench_receipt: None,
+            attack_proof: None,
+            arcade_dir: None,
+            island_dir: None,
+            pitch_media_dir: None,
+            fonts_dir: None,
+        },
+        true,
+    )
+    .unwrap_or_else(|e| panic!("gh-pages build failed: {e}"));
+    assert_eq!(gh_m.js_file_count, 0);
+    assert_eq!(gh_m.wasm_file_count, 0);
+    assert_eq!(gh_m.broken_link_count, 0);
+
+    let gh_contain = fs::read_to_string(gh_out.join("contain/index.html"))
+        .unwrap_or_else(|e| panic!("read gh contain: {e}"));
+    let gh_showcase = fs::read_to_string(gh_out.join("showcase/index.html"))
+        .unwrap_or_else(|e| panic!("read gh showcase: {e}"));
+    assert!(gh_contain.contains("/sharbh/showcase/"));
+    assert!(gh_contain.contains("/sharbh/games/"));
+    assert!(gh_showcase.contains("/sharbh/contain/"));
+    assert!(gh_showcase.contains("/sharbh/games/"));
+    assert!(!gh_contain.contains("/contain/replay/"));
+    assert!(!gh_showcase.contains("/contain/replay/"));
+    assert!(!gh_contain.contains("/learn/play/"));
+    assert!(!gh_showcase.contains("/learn/play/"));
+    let _ = fs::remove_dir_all(&gh_out);
+}

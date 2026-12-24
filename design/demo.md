@@ -3,7 +3,7 @@
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-24
 * **Version:** `0.0.1`
-* **Status:** In Progress (Phases 3-5 merged; Phase 6 queued)
+* **Status:** Implemented (Phases 3-6 merged)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Design Index](./README.md) | [Live Showcase](./showcase.md) | [Replay RFC](./replay.md) | [Proof Design](./proof.md) | [Morph Design](./morph.md) | [Portal Design](./portal.md) | [Arcade Design](./arcade.md) | [Concept Brief](./sharbh.md) | [Business Model](./business.md) | [Go-to-Market](./gtm.md) | [Security Research](../research/security.md) | [ADR-0019](../adr/0019-licensing.md) | [Workspace Rules](../AGENTS.md)
 
@@ -219,5 +219,5 @@ Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/
 
 ### Phase 6 — Offline HTML Audit Report (`--report`) and Funnel Bridge
 
-9. Add `--report <path.html>` in `crates/srx/src/drill.rs` and `crates/srx/src/drill_card.rs` (zero JS, zero external URLs, mode `0600`).
-10. Link `/contain/`, `/contain/replay/`, `/showcase/`, and `/learn/play/` cleanly across navigation footers and verify `srx-docgen`, `srx-site check`, and `demo_cli` tests.
+9. [x] Add `--report <path.html>` in `crates/srx/src/drill.rs` and `crates/srx/src/drill_card.rs` (zero JS, zero external URLs, mode `0600`).
+10. [x] Link `/contain/`, `/contain/replay/`, `/showcase/`, and `/learn/play/` cleanly across navigation footers and verify `srx-docgen`, `srx-site check`, and `demo_cli` tests.

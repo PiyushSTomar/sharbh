@@ -9,10 +9,23 @@ pub fn render_showcase_page(
     morph_doc_href: &str,
     adr_href: &str,
     surfaces_href: &str,
+    contain_href: &str,
+    replay_href: Option<&str>,
+    play_href: &str,
 ) -> String {
     let morph_doc = html_escape(morph_doc_href);
     let adr = html_escape(adr_href);
     let surfaces = html_escape(surfaces_href);
+    let contain = html_escape(contain_href);
+    let play = html_escape(play_href);
+    let replay_btn = replay_href
+        .map(|u| {
+            format!(
+                "<a class=\"btn\" href=\"{}\">Offline Receipt Verifier</a>\n",
+                html_escape(u)
+            )
+        })
+        .unwrap_or_default();
     format!(
         "<section class=\"section\">\n\
 <span class=\"status-pill status-pill--accent\">0 B JS &middot; 0 B WASM &middot; Layer A CSS</span>\n\
@@ -79,9 +92,18 @@ pub fn render_showcase_page(
 </tbody></table></div>\n\
 </section>\n\
 <section class=\"section\">\n\
+<h2>Containment &amp; Interactive Proof Funnel</h2>\n\
+<p class=\"muted\">Visual fidelity adapts across <code>F0</code>&ndash;<code>F4</code> while policy and sandbox invariants stay enforced. Test containment scenarios and interactive labs below.</p>\n\
+<div class=\"btn-row\">\n\
+<a class=\"btn btn-primary\" href=\"{contain}\">Attack vs. Contain</a>\n\
+{replay_btn}\
+<a class=\"btn\" href=\"{play}\">Interactive Arcade Labs</a>\n\
+</div>\n\
+</section>\n\
+<section class=\"section\">\n\
 <h2>Trinity Portal Parity &amp; References</h2>\n\
 <div class=\"btn-row\">\n\
-<a class=\"btn btn-primary\" href=\"{morph_doc}\">Adaptive Fidelity Design</a>\n\
+<a class=\"btn\" href=\"{morph_doc}\">Adaptive Fidelity Design</a>\n\
 <a class=\"btn\" href=\"{adr}\">ADR-0021</a>\n\
 <a class=\"btn\" href=\"{surfaces}\">Surfaces Spec</a>\n\
 </div>\n\

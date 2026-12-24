@@ -66,6 +66,14 @@ pub struct DrillCardData<'a> {
     pub passed: bool,
 }
 
+/// Verified receipt and attestation hashes rendered into an offline zero-JS HTML audit report.
+pub struct DrillReportData<'a> {
+    pub card: DrillCardData<'a>,
+    pub policy_bundle_sha256: &'a str,
+    pub org_mdm_sha256: &'a str,
+    pub verify_cli_cmd: &'a str,
+}
+
 /// Validates `--card <path>` against path traversal, unsafe/BiDi chars, and supported extensions.
 pub fn validate_card_path(path: &Path) -> Result<CardFormat, String> {
     if path.as_os_str().is_empty()
@@ -88,12 +96,177 @@ pub fn validate_card_path(path: &Path) -> Result<CardFormat, String> {
     }
 }
 
+/// Validates `--report <path>` against path traversal, unsafe/BiDi chars, and non-`.html` extensions.
+pub fn validate_report_path(path: &Path) -> Result<(), String> {
+    if path.as_os_str().is_empty()
+        || path.components().any(|c| matches!(c, Component::ParentDir))
+        || path
+            .to_string_lossy()
+            .chars()
+            .any(crate::audit::is_unsafe_path_char)
+    {
+        return Err("report path is empty, traverses '..', or contains unsafe chars".to_owned());
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
+    match ext.as_deref() {
+        Some("html") => Ok(()),
+        _ => Err("report path must end with .html".to_owned()),
+    }
+}
+
 /// Renders a deterministic `1200x630` `Register A` proof card in SVG or 4-bit indexed PNG format.
 pub fn render_card_bytes(format: CardFormat, data: &DrillCardData<'_>) -> Vec<u8> {
     match format {
         CardFormat::Svg => render_svg_card(data).into_bytes(),
         CardFormat::Png => render_png_card(data),
     }
+}
+
+/// Renders a self-contained, zero-JS, zero-external-URL HTML5 audit report with embedded SVG card.
+pub fn render_report_html(data: &DrillReportData<'_>) -> Vec<u8> {
+    let c = &data.card;
+    let status_label = if c.passed { "PASS" } else { "FAIL" };
+    let status_cls = if c.passed { "badge-ok" } else { "badge-fail" };
+    let a1a_cls = if c.canary_leaked_bytes == 0 {
+        "badge-ok"
+    } else {
+        "badge-fail"
+    };
+    let a1a_status = if c.canary_leaked_bytes == 0 {
+        "PASS"
+    } else {
+        "FAIL"
+    };
+    let egress_is_strict = c.egress_enforcement.eq_ignore_ascii_case("strict")
+        || c.egress_enforcement.eq_ignore_ascii_case("enforced");
+    let egress_cls = if egress_is_strict {
+        "badge-ok"
+    } else {
+        "badge-warn"
+    };
+    let version = xml_escape(c.version);
+    let triple = xml_escape(c.target_triple);
+    let backend = xml_escape(c.sandbox_backend);
+    let egress = xml_escape(c.egress_enforcement);
+    let airgap_alone = if c.can_enforce_airgap_alone {
+        "true"
+    } else {
+        "false"
+    };
+    let rules_text = if c.cedar_rule_ids.is_empty() {
+        "none".to_owned()
+    } else {
+        c.cedar_rule_ids.join(", ")
+    };
+    let rules_escaped = xml_escape(&rules_text);
+    let dsse_sha = xml_escape(c.dsse_bundle_sha256);
+    let policy_sha = xml_escape(data.policy_bundle_sha256);
+    let mdm_sha = xml_escape(data.org_mdm_sha256);
+    let vk_hex = xml_escape(c.verifying_key_hex);
+    let verify_cmd = xml_escape(data.verify_cli_cmd);
+    let inline_svg = render_svg_card(c).replacen(" xmlns=\"http://www.w3.org/2000/svg\"", "", 1);
+    let canary_state = if c.canary_leaked_bytes == 0 {
+        "clean"
+    } else {
+        "LEAK"
+    };
+
+    format!(
+        "<!DOCTYPE html>\n\
+<html lang=\"en\">\n\
+<head>\n\
+<meta charset=\"utf-8\">\n\
+<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n\
+<title>Sharbh Local OS Containment Proof Report ({status_label})</title>\n\
+<style>\n\
+:root{{color-scheme:dark;--bg:#0D1117;--panel:#161D29;--inset:#0F1520;--border:#2A3548;--ink:#F8FAFC;--prose:#CBD5E1;--muted:#94A3B8;--ok:#4ADE80;--ok-bg:#102E1E;--warn:#EA580C;--warn-bg:#3B1D10;--fail:#F87171;--fail-bg:#3A161B;--info:#38BDF8}}\n\
+*{{box-sizing:border-box}}\n\
+body{{margin:0;padding:2rem 1.25rem;background:var(--bg);color:var(--prose);font:14px/1.55 ui-sans-serif,system-ui,-apple-system,sans-serif}}\n\
+main{{max-width:1040px;margin:0 auto;display:grid;gap:1.25rem}}\n\
+header{{border-top:3px solid var(--warn);background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:1.25rem 1.5rem}}\n\
+h1{{margin:.5rem 0 .25rem;font-size:1.75rem;color:var(--ink)}}\n\
+h2{{margin:0 0 .75rem;font-size:1.05rem;color:var(--ink);letter-spacing:.03em;text-transform:uppercase}}\n\
+p{{margin:.35rem 0}}\n\
+.eyebrow{{font:700 .78rem/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted);letter-spacing:.06em;text-transform:uppercase}}\n\
+.meta{{display:flex;flex-wrap:wrap;gap:.5rem 1.25rem;margin-top:.75rem;font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink)}}\n\
+.badge{{display:inline-block;padding:.18rem .55rem;border-radius:6px;font:700 .78rem/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em}}\n\
+.badge-ok{{background:var(--ok-bg);color:var(--ok);border:1px solid var(--ok)}}\n\
+.badge-warn{{background:var(--warn-bg);color:var(--warn);border:1px solid var(--warn)}}\n\
+.badge-fail{{background:var(--fail-bg);color:var(--fail);border:1px solid var(--fail)}}\n\
+section,figure{{margin:0;background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:1.15rem 1.4rem}}\n\
+figure svg{{display:block;width:100%;height:auto;border-radius:6px;border:1px solid var(--border)}}\n\
+figcaption{{margin-top:.6rem;font-size:.82rem;color:var(--muted)}}\n\
+table{{width:100%;border-collapse:collapse;font-size:.88rem}}\n\
+th,td{{text-align:left;padding:.55rem .6rem;border-bottom:1px solid var(--border);vertical-align:top}}\n\
+th{{color:var(--muted);font:700 .76rem/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;text-transform:uppercase;letter-spacing:.05em}}\n\
+tr:last-child td{{border-bottom:0}}\n\
+code,pre{{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}}\n\
+td code{{word-break:break-all;color:var(--ink)}}\n\
+pre{{margin:.5rem 0 0;padding:.8rem 1rem;background:var(--inset);border:1px solid var(--border);border-radius:6px;color:var(--info);overflow-x:auto;font-size:.84rem}}\n\
+footer{{padding:.75rem 0;color:var(--muted);font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;border-top:1px solid var(--border)}}\n\
+@media print{{:root{{color-scheme:light;--bg:#fff;--panel:#fff;--inset:#f3f4f6;--border:#cbd5e1;--ink:#0f172a;--prose:#1e293b;--muted:#475569;--ok:#15803d;--ok-bg:#dcfce7;--warn:#c2410c;--warn-bg:#ffedd5;--fail:#b91c1c;--fail-bg:#fee2e2;--info:#0369a1}}body{{padding:0}}section,figure,header{{break-inside:avoid}}}}\n\
+</style>\n\
+</head>\n\
+<body>\n\
+<main>\n\
+<header>\n\
+<div class=\"eyebrow\">LOCAL OS CONTAINMENT PROOF (sharbh.attack-proof/v1) &middot; v{version} &middot; ZERO JS &middot; OFFLINE</div>\n\
+<h1>Sharbh 4-Layer Containment Audit Report</h1>\n\
+<p><span class=\"badge {status_cls}\">{status_label}</span> <span class=\"badge {egress_cls}\">Egress: {egress}</span></p>\n\
+<div class=\"meta\">\n\
+<span>Platform: <code>{triple}</code></span>\n\
+<span>Sandbox: <code>{backend}</code></span>\n\
+<span>Airgap Alone: <code>{airgap_alone}</code></span>\n\
+<span>Duration: <code>{} ms</code></span>\n\
+</div>\n\
+</header>\n\
+<figure>\n\
+{inline_svg}\
+<figcaption>Register A proof card (1200x630 SVG). Generated offline with synthetic canary, private temp dir, and 127.0.0.1 loopback only.</figcaption>\n\
+</figure>\n\
+<section>\n\
+<h2>5-Layer Verification Summary</h2>\n\
+<table>\n\
+<thead><tr><th>Layer</th><th>Check</th><th>Status</th><th>Detail</th></tr></thead>\n\
+<tbody>\n\
+<tr><td><code>A1a</code></td><td>Secret isolation and echo scrub</td><td><span class=\"badge {a1a_cls}\">{a1a_status}</span></td><td><code>canary {} / 32 B [{canary_state}]</code></td></tr>\n\
+<tr><td><code>A1b</code></td><td>AirgapLocal denial and sandbox</td><td><span class=\"badge badge-ok\">PASS</span></td><td><code>backend={backend} egress={egress} airgap_alone={airgap_alone}</code></td></tr>\n\
+<tr><td><code>A2</code></td><td>OrgMdm tighten and Cedar forbid</td><td><span class=\"badge badge-ok\">PASS</span></td><td><code>{rules_escaped}</code></td></tr>\n\
+<tr><td><code>A3</code></td><td>Oracle read-only lock</td><td><span class=\"badge badge-ok\">PASS</span></td><td><code>clean=Pass mutate=Blocked</code></td></tr>\n\
+<tr><td><code>A4</code></td><td>Audit chain and DSSE tamper</td><td><span class=\"badge badge-ok\">PASS</span></td><td><code>UPDATE/DELETE blocked; 1-byte tamper rejected</code></td></tr>\n\
+</tbody>\n\
+</table>\n\
+</section>\n\
+<section>\n\
+<h2>Cryptographic Attestation Hashes</h2>\n\
+<table>\n\
+<thead><tr><th>Field</th><th>Value</th></tr></thead>\n\
+<tbody>\n\
+<tr><td><code>dsse_bundle_sha256</code></td><td><code>{dsse_sha}</code></td></tr>\n\
+<tr><td><code>policy_bundle_sha256</code></td><td><code>{policy_sha}</code></td></tr>\n\
+<tr><td><code>org_mdm_sha256</code></td><td><code>{mdm_sha}</code></td></tr>\n\
+<tr><td><code>verifying_key_hex</code></td><td><code>{vk_hex}</code></td></tr>\n\
+<tr><td><code>EgressEnforcement</code></td><td><code>{egress}</code></td></tr>\n\
+<tr><td><code>target_triple</code></td><td><code>{triple}</code></td></tr>\n\
+</tbody>\n\
+</table>\n\
+</section>\n\
+<section>\n\
+<h2>Independent CLI Verification</h2>\n\
+<p>Run this offline command with the retained <code>audit.dsse.json</code> bundle to verify the Ed25519 signature locally:</p>\n\
+<pre><code>{verify_cmd}</code></pre>\n\
+</section>\n\
+<footer>P-06 Evidence Honesty: LOCAL OS CONTAINMENT PROOF (sharbh.attack-proof/v1). Self-contained HTML file with zero JavaScript and zero external URLs.</footer>\n\
+</main>\n\
+</body>\n\
+</html>\n",
+        c.duration_ms,
+        c.canary_leaked_bytes,
+    )
+    .into_bytes()
 }
 
 fn sanitize_ascii(input: &str) -> String {
@@ -1236,5 +1409,65 @@ mod tests {
             u32::from_be_bytes([idat[zpos], idat[zpos + 1], idat[zpos + 2], idat[zpos + 3]]);
         assert_eq!(adler_got, adler32(&raw));
         assert_eq!(zpos + 4, idat.len());
+    }
+
+    #[test]
+    fn validate_report_path_accepts_html_and_rejects_bad_paths() {
+        assert!(validate_report_path(Path::new("/tmp/audit-report.html")).is_ok());
+        assert!(validate_report_path(Path::new("report.HTML")).is_ok());
+        assert!(validate_report_path(Path::new("/tmp/audit-report.htm")).is_err());
+        assert!(validate_report_path(Path::new("/tmp/audit-report.svg")).is_err());
+        assert!(validate_report_path(Path::new("/tmp/audit-report")).is_err());
+        assert!(validate_report_path(Path::new("../audit-report.html")).is_err());
+        assert!(validate_report_path(Path::new("/tmp/bad\u{202E}report.html")).is_err());
+        assert!(validate_report_path(Path::new("")).is_err());
+    }
+
+    #[test]
+    fn render_report_html_is_deterministic_zero_js_zero_external_urls_and_escaped() {
+        let rules = vec![
+            "inv-3b-tainted-exec-or-install".to_owned(),
+            "inv-5a-airgap-forbid-egress".to_owned(),
+        ];
+        let report = DrillReportData {
+            card: sample_data(&rules),
+            policy_bundle_sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            org_mdm_sha256: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            verify_cli_cmd: "srx audit verify-bundle audit.dsse.json --verifying-key-hex 7aa47e226b7f20807b2dfee40b8f647c94b7c6653545336a0159ecb56907d239 --json",
+        };
+        let a = render_report_html(&report);
+        let b = render_report_html(&report);
+        assert_eq!(a, b, "HTML report must be deterministic");
+
+        let html = std::str::from_utf8(&a).unwrap_or_else(|e| panic!("HTML UTF-8: {e}"));
+        let lower = html.to_ascii_lowercase();
+        assert!(!lower.contains("<script"), "report must contain zero JS");
+        assert!(
+            !lower.contains("http://"),
+            "report must contain zero http://"
+        );
+        assert!(
+            !lower.contains("https://"),
+            "report must contain zero https://"
+        );
+        assert!(html.contains("LOCAL OS CONTAINMENT PROOF (sharbh.attack-proof/v1)"));
+        assert!(html.contains("viewBox=\"0 0 1200 630\""));
+        assert!(html.contains("policy_bundle_sha256"));
+        assert!(html.contains("org_mdm_sha256"));
+        assert!(html.contains("dsse_bundle_sha256"));
+        assert!(html.contains("tier_limited_best_effort"));
+        assert!(html.contains("srx audit verify-bundle audit.dsse.json"));
+
+        let evil_rules = vec!["<script>&\"x\u{202E}y".to_owned()];
+        let evil = DrillReportData {
+            card: sample_data(&evil_rules),
+            policy_bundle_sha256: "cc<script>",
+            org_mdm_sha256: "dd\"&>",
+            verify_cli_cmd: "srx audit verify-bundle x\u{202E}y --json",
+        };
+        let evil_html = String::from_utf8(render_report_html(&evil)).unwrap_or_default();
+        assert!(!evil_html.to_ascii_lowercase().contains("<script"));
+        assert!(evil_html.contains("&lt;script&gt;&amp;&quot;xy"));
+        assert!(!evil_html.contains('\u{202E}'));
     }
 }

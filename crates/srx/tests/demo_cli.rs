@@ -47,6 +47,7 @@ fn demo_help_matches_verify_drill_flags() {
         "--card",
         "--live",
         "--share-url",
+        "--report",
         "--json",
     ] {
         assert!(
@@ -115,6 +116,25 @@ fn demo_rejects_unsupported_card_extension_and_traversal() {
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(
             stderr.contains("card path"),
+            "unexpected stderr for {bad_path}: {stderr}"
+        );
+    }
+}
+
+#[test]
+fn demo_rejects_unsupported_report_extension_and_traversal() {
+    for bad_path in ["/tmp/report.htm", "/tmp/report.svg", "../report.html"] {
+        let out = Command::new(SRX_BIN)
+            .args(["demo", "--report", bad_path])
+            .output()
+            .unwrap_or_else(|e| panic!("spawn srx demo --report {bad_path} failed: {e}"));
+        assert!(
+            !out.status.success(),
+            "--report {bad_path} must be rejected"
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains("report path"),
             "unexpected stderr for {bad_path}: {stderr}"
         );
     }

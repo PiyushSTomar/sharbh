@@ -65,6 +65,32 @@ pub struct VerifyDrillArgs {
     /// Print a closed-schema #v1= summary URL for https://sharbh.dev/contain/replay/ (P-06 unverified).
     #[arg(long)]
     pub share_url: bool,
+    /// Write a self-contained zero-JS HTML audit report (.html, mode `0600` on Unix).
+    #[arg(long)]
+    pub report: Option<PathBuf>,
+}
+
+struct LayerA4Proof {
+    dsse_bundle_sha256: String,
+    policy_bundle_sha256: String,
+    org_mdm_sha256: String,
+}
+
+fn require_hex64_field(obj: &Value, key: &str) -> Result<String, String> {
+    let val = obj
+        .get(key)
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("A4 verify-bundle JSON missing {key}"))?;
+    if val.len() != 64
+        || !val
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err(format!(
+            "A4 verify-bundle JSON field {key} must be 64 lowercase hex characters"
+        ));
+    }
+    Ok(val.to_owned())
 }
 
 struct ShareSummaryData<'a> {
@@ -1345,7 +1371,7 @@ fn run_layer_a4(
     audit_store: AuditStore,
     sk: &SigningKey,
     pk_hex: &str,
-) -> Result<String, String> {
+) -> Result<LayerA4Proof, String> {
     // 1. Direct SQL UPDATE and DELETE must fail on ABORT triggers.
     if audit_store
         .execute_raw("UPDATE oracle_receipts SET suite_id = 'tampered'")
@@ -1405,6 +1431,8 @@ fn run_layer_a4(
     if vj["ok"] != true || vj["pinned_key_verified"] != true {
         return Err(format!("A4 verify-bundle mismatch: {vj}"));
     }
+    let policy_bundle_sha256 = require_hex64_field(&vj, "policy_bundle_sha256")?;
+    let org_mdm_sha256 = require_hex64_field(&vj, "org_mdm_sha256")?;
 
     // 4. Wrong pinned key (distinct valid Ed25519 key) fails closed.
     let wrong_pk = hex_lower(
@@ -1481,7 +1509,11 @@ fn run_layer_a4(
         return Err("A4 verify_all_chains accepted tampered copied DB".into());
     }
 
-    Ok(dsse_sha256)
+    Ok(LayerA4Proof {
+        dsse_bundle_sha256: dsse_sha256,
+        policy_bundle_sha256,
+        org_mdm_sha256,
+    })
 }
 
 /// Runs the deterministic offline 4-layer containment drill (`sharbh.attack-proof/v1`).
@@ -1490,6 +1522,9 @@ pub fn run_verify_drill(args: VerifyDrillArgs) -> Result<ExitCode, String> {
         Some(path) => Some(crate::drill_card::validate_card_path(path)?),
         None => None,
     };
+    if let Some(report_path) = args.report.as_deref() {
+        crate::drill_card::validate_report_path(report_path)?;
+    }
     let start = Instant::now();
     let self_exe =
         std::env::current_exe().map_err(|e| format!("resolve current_exe failed: {e}"))?;
@@ -1589,7 +1624,8 @@ pub fn run_verify_drill(args: VerifyDrillArgs) -> Result<ExitCode, String> {
     );
 
     let a4_t = Instant::now();
-    let dsse_bundle_sha256 = run_layer_a4(&self_exe, &work.path, audit_store, &sk, &pk_hex)?;
+    let a4_proof = run_layer_a4(&self_exe, &work.path, audit_store, &sk, &pk_hex)?;
+    let dsse_bundle_sha256 = a4_proof.dsse_bundle_sha256;
     let a4_ms = u64::try_from(a4_t.elapsed().as_millis()).unwrap_or(u64::MAX);
     let dsse_prefix = &dsse_bundle_sha256[..16.min(dsse_bundle_sha256.len())];
     live.emit_layer(
@@ -1678,6 +1714,37 @@ pub fn run_verify_drill(args: VerifyDrillArgs) -> Result<ExitCode, String> {
         let card_bytes = crate::drill_card::render_card_bytes(fmt, &card_data);
         crate::diag::write_bundle_nofollow(card_path, &card_bytes)?;
     }
+    let bundle_display = if args.keep_evidence.is_some() {
+        crate::audit::sanitize_terminal_text(
+            &work.path.join("audit.dsse.json").display().to_string(),
+        )
+    } else {
+        "audit.dsse.json".to_owned()
+    };
+    let verify_cli_cmd =
+        format!("srx audit verify-bundle {bundle_display} --verifying-key-hex {pk_hex} --json");
+    if let Some(report_path) = args.report.as_deref() {
+        let report_data = crate::drill_card::DrillReportData {
+            card: crate::drill_card::DrillCardData {
+                version: env!("CARGO_PKG_VERSION"),
+                target_triple: &target_triple,
+                sandbox_backend: &sandbox_backend,
+                egress_enforcement: &egress_enforcement,
+                can_enforce_airgap_alone,
+                duration_ms,
+                canary_leaked_bytes: leaked_bytes,
+                cedar_rule_ids: &cedar_rule_ids,
+                dsse_bundle_sha256: &dsse_bundle_sha256,
+                verifying_key_hex: &pk_hex,
+                passed,
+            },
+            policy_bundle_sha256: &a4_proof.policy_bundle_sha256,
+            org_mdm_sha256: &a4_proof.org_mdm_sha256,
+            verify_cli_cmd: &verify_cli_cmd,
+        };
+        let report_bytes = crate::drill_card::render_report_html(&report_data);
+        crate::diag::write_bundle_nofollow(report_path, &report_bytes)?;
+    }
 
     if args.json {
         println!("{serialized}");
@@ -1716,13 +1783,13 @@ pub fn run_verify_drill(args: VerifyDrillArgs) -> Result<ExitCode, String> {
                 crate::audit::sanitize_terminal_text(&card_path.display().to_string());
             println!("  Proof card: {card_display}");
         }
+        if let Some(ref report_path) = args.report {
+            let report_display =
+                crate::audit::sanitize_terminal_text(&report_path.display().to_string());
+            println!("  Audit report: {report_display}");
+        }
         if args.keep_evidence.is_some() {
-            let bundle = work.path.join("audit.dsse.json");
-            let bundle_display =
-                crate::audit::sanitize_terminal_text(&bundle.display().to_string());
-            println!(
-                "  Verify independently: srx audit verify-bundle {bundle_display} --verifying-key-hex {pk_hex} --json"
-            );
+            println!("  Verify independently: {verify_cli_cmd}");
         }
         if let Some(ref url) = share_url_str {
             println!("  Share summary URL: {url}");

@@ -783,6 +783,16 @@ fn page_shell_with_meta(
         SiteTarget::Website => resolver.href("/learn/"),
         SiteTarget::GhPages => resolver.href("/games/"),
     };
+    let footer_contain = html_escape(&resolver.href("/contain/"));
+    let footer_showcase = html_escape(&resolver.href("/showcase/"));
+    let footer_replay_li = if target == SiteTarget::Website && resolver.replay_sri.is_some() {
+        format!(
+            "<li><a href=\"{}\">Offline Receipt Verifier</a></li>",
+            html_escape(&resolver.href("/contain/replay/"))
+        )
+    } else {
+        String::new()
+    };
     let footer_brand = match target {
         SiteTarget::Website => resolver.href("/brand/"),
         SiteTarget::GhPages => resolver.href(&format!("{}/design-system/", p.guides)),
@@ -833,6 +843,9 @@ fn page_shell_with_meta(
 <li><a href=\"{}\">AGENTS.md</a></li>\
 </ul></div>\
 <div class=\"footer-col\"><h4>Explore</h4><ul>\
+<li><a href=\"{footer_contain}\">Attack vs. Contain</a></li>\
+{footer_replay_li}\
+<li><a href=\"{footer_showcase}\">Morph Showcase</a></li>\
 <li><a href=\"{footer_learn}\">Learn &amp; Drills</a></li>\
 <li><a href=\"{footer_roadmap}\">Release Roadmap</a></li>\
 {footer_benchmarks_li}\
@@ -2004,11 +2017,25 @@ fn emit_showcase_route(
         .map_or("0021-morph", |d| d.slug.as_str());
     let adr_href = ctx.resolver.href(&format!("{}/{adr_slug}/", p.adr));
     let surfaces_href = ctx.resolver.href(&format!("{}/surfaces/", p.specs));
+    let contain_href = ctx.resolver.href("/contain/");
+    let replay_route_href =
+        if ctx.target == SiteTarget::Website && ctx.resolver.replay_sri.is_some() {
+            Some(ctx.resolver.href("/contain/replay/"))
+        } else {
+            None
+        };
+    let play_href = match ctx.target {
+        SiteTarget::Website => ctx.resolver.href("/learn/play/"),
+        SiteTarget::GhPages => ctx.resolver.href("/games/"),
+    };
     let body = crate::showcase::render_showcase_page(
         ctx.resolver,
         &morph_doc_href,
         &adr_href,
         &surfaces_href,
+        &contain_href,
+        replay_route_href.as_deref(),
+        &play_href,
     );
     pages.insert(
         "/showcase/".to_owned(),
@@ -2040,12 +2067,19 @@ fn emit_contain_routes(
         } else {
             None
         };
+    let showcase_href = ctx.resolver.href("/showcase/");
+    let play_href = match ctx.target {
+        SiteTarget::Website => ctx.resolver.href("/learn/play/"),
+        SiteTarget::GhPages => ctx.resolver.href("/games/"),
+    };
     let links = crate::contain::ContainLinks {
         proof: &proof_href,
         morph: &morph_href,
         diligence: &diligence_href,
         pilot: &pilot_href,
         replay: replay_route_href.as_deref(),
+        showcase: &showcase_href,
+        play: &play_href,
     };
     let cat = &data.contain_catalog;
 
@@ -2080,6 +2114,8 @@ fn emit_contain_routes(
             &href_fn,
             &proof_href,
             &replay_rfc_href,
+            &showcase_href,
+            &play_href,
             &script_src,
             replay_sri,
         );
@@ -4107,11 +4143,21 @@ fn build_website(
             &html,
         );
     }
+    let play_replay_href = if resolver.replay_sri.is_some() {
+        Some(resolver.href("/contain/replay/"))
+    } else {
+        None
+    };
     insert(
         "/learn/play/",
         "Interactive Drills",
         "Pure-HTML/CSS Sharbh learning drills.",
-        &render_play_hub(&data.scenarios, &href_fn, "/learn/play"),
+        &render_play_hub(
+            &data.scenarios,
+            &href_fn,
+            "/learn/play",
+            play_replay_href.as_deref(),
+        ),
     );
     let studio_meta_html = page_shell_with_meta(
         &ctx,
