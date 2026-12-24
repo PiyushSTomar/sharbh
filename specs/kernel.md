@@ -1565,7 +1565,7 @@ Hash-chain computation rule (all seven append-only tables in `srx-audit.db`):
 This subsection records the enterprise storage contracts from [design/enterprise.md](../design/enterprise.md). Both `SEAM-03` (`KERNEL_V8_USER_VERSION = 8` `org_policy_state` in `crates/srx-store/src/ddl.rs` and `crates/srx-store/src/kernel_db.rs`) and `SEAM-04` (`FinOpsExtV1`) are implemented. `srx-audit.db` remains frozen at `7` tables (`14` triggers).
 
 * **`srx-audit.db` stays frozen:** Keep `srx-audit.db` at `7` append-only tables (`14` triggers). Do not add columns or tables for FinOps or enterprise leases.
-* **`srx-kernel.db` rollback-anchor rule (`SEAM-03`, `SEAM-04`):** `spend_reservations` stays non-rewindable across `HolisticCheckpoint` reverts. `KERNEL_V8_USER_VERSION = 8` adds one non-rewindable `STRICT` table `org_policy_state` (keyed by `org_scope`, `BEFORE DELETE` abort trigger `trg_org_policy_state_no_delete`).
+* **`srx-kernel.db` rollback-anchor rule (`SEAM-03`, `SEAM-04`):** `spend_reservations` stays non-rewindable across `HolisticCheckpoint` reverts (`KERNEL_V8_USER_VERSION = 8` unchanged). `KernelStore` exposes `reserve_spend`, `settle_spend`, `release_spend`, `sum_task_spend_micro_usd`, `sum_target_spend_micro_usd`, and `expire_stale_spend_reservations` to back `srx-llm::SpendLeaseLedger` without deleting historical rows. `KERNEL_V8_USER_VERSION = 8` adds one non-rewindable `STRICT` table `org_policy_state` (keyed by `org_scope`, `BEFORE DELETE` abort trigger `trg_org_policy_state_no_delete`).
 
 `org_policy_state` columns (`srx-kernel.db` `v8`, implemented in `crates/srx-store/src/ddl.rs`):
 
