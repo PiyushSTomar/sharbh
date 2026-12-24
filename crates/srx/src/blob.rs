@@ -19,14 +19,140 @@ use srx_proto::{
     SurfaceKind, TrustRank, rpc_kind,
 };
 use srx_sys::{CowClone, NativeCowClone, SysError};
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Maximum `.torrent` file size accepted by offline `srx blob inspect-torrent` (`10 MiB`).
 const MAX_INSPECT_TORRENT_BYTES: u64 = 10 * 1024 * 1024;
+/// Maximum cumulative source bytes hashed by offline `srx blob create-torrent` (`256 MiB`).
+const MAX_OFFLINE_CREATE_TORRENT_BYTES: u64 = 256 * 1024 * 1024;
+/// Maximum `--peer` hints accepted per CLI invocation.
+const MAX_CLI_PEER_HINTS: usize = 64;
+/// Maximum UTF-8 byte length accepted for an explicit CLI `--tracker` URL.
+const MAX_CLI_TRACKER_URL_BYTES: usize = 2_048;
+
+static NEXT_BLOB_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+fn is_unsafe_blob_char(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{061C}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{FEFF}'
+        )
+}
+
+fn validate_parent_not_symlink(parent: &Path, label: &str) -> Result<(), String> {
+    if parent != Path::new(".")
+        && let Ok(meta) = fs::symlink_metadata(parent)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_dir())
+    {
+        return Err(format!(
+            "{label} parent directory must be a non-symlink directory"
+        ));
+    }
+    Ok(())
+}
+
+fn open_regular_nofollow_checked(
+    path: &Path,
+    max_bytes: Option<u64>,
+    label: &str,
+) -> Result<(fs::File, fs::Metadata), String> {
+    if path.as_os_str().is_empty() || path.to_string_lossy().chars().any(is_unsafe_blob_char) {
+        return Err(format!(
+            "{label} path is empty or contains unsafe characters"
+        ));
+    }
+    let pre = fs::symlink_metadata(path).map_err(|e| format!("stat {label}: {e}"))?;
+    if pre.file_type().is_symlink() || !pre.file_type().is_file() {
+        return Err(format!("{label} must be a regular non-symlink file"));
+    }
+    if let Some(cap) = max_bytes
+        && pre.len() > cap
+    {
+        return Err(format!(
+            "{label} size {} exceeds {cap} byte limit",
+            pre.len()
+        ));
+    }
+    let mut opts = fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(crate::audit::unix_o_nofollow() | crate::audit::unix_o_nonblock());
+    }
+    let file = opts.open(path).map_err(|e| format!("open {label}: {e}"))?;
+    let post = file
+        .metadata()
+        .map_err(|e| format!("metadata {label}: {e}"))?;
+    if !post.file_type().is_file() {
+        return Err(format!("opened {label} is not a regular file"));
+    }
+    if let Some(cap) = max_bytes
+        && post.len() > cap
+    {
+        return Err(format!(
+            "{label} size {} exceeds {cap} byte limit",
+            post.len()
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if (pre.dev(), pre.ino()) != (post.dev(), post.ino()) {
+            return Err(format!("{label} changed between stat and open"));
+        }
+    }
+    Ok((file, post))
+}
+
+fn validate_cli_tracker_hint(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > MAX_CLI_TRACKER_URL_BYTES
+        || trimmed
+            .chars()
+            .any(|c| is_unsafe_blob_char(c) || c.is_whitespace())
+    {
+        return Err("invalid CLI tracker URL hint".to_owned());
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let rest = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+        .or_else(|| lower.strip_prefix("udp://"))
+        .ok_or_else(|| "tracker URL hint must use http://, https://, or udp://".to_owned())?;
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') {
+        return Err("tracker URL hint must have a valid authority without userinfo".to_owned());
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn validate_cli_peer_hints(peers: &[std::net::SocketAddr]) -> Result<(), String> {
+    if peers.len() > MAX_CLI_PEER_HINTS {
+        return Err(format!(
+            "peer hint count {} exceeds {MAX_CLI_PEER_HINTS} cap",
+            peers.len()
+        ));
+    }
+    for peer in peers {
+        if peer.port() == 0 || peer.ip().is_unspecified() {
+            return Err("peer hint must specify a non-unspecified IP and non-zero port".to_owned());
+        }
+    }
+    Ok(())
+}
 
 /// Artifact classification selector for `srx blob import --kind`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -260,8 +386,11 @@ pub fn write_pointer_toml_file(
     path: &Path,
     manifest: &BlobPointerManifest,
 ) -> Result<usize, String> {
-    if path.as_os_str().is_empty() || path.components().any(|c| matches!(c, Component::ParentDir)) {
-        return Err("pointer path must be non-empty and must not contain '..'".to_owned());
+    if path.as_os_str().is_empty()
+        || path.components().any(|c| matches!(c, Component::ParentDir))
+        || path.to_string_lossy().chars().any(is_unsafe_blob_char)
+    {
+        return Err("pointer path must be non-empty, safe, and must not contain '..'".to_owned());
     }
     if let Ok(meta) = fs::symlink_metadata(path)
         && (meta.file_type().is_symlink() || !meta.file_type().is_file())
@@ -274,14 +403,22 @@ pub fn write_pointer_toml_file(
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
+    validate_parent_not_symlink(parent, "pointer")?;
     fs::create_dir_all(parent).map_err(|e| format!("create pointer parent dir: {e}"))?;
+    validate_parent_not_symlink(parent, "pointer")?;
 
-    let tmp_name = format!(".srx-pointer-{}-{}", std::process::id(), now_ns());
+    let seq = NEXT_BLOB_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp_name = format!(".srx-pointer-{}-{}-{seq}", std::process::id(), now_ns());
     let tmp_path = parent.join(tmp_name);
     let write_res = (|| -> Result<usize, String> {
-        let mut f = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.custom_flags(crate::audit::unix_o_nofollow() | crate::audit::unix_o_nonblock());
+        }
+        let mut f = opts
             .open(&tmp_path)
             .map_err(|e| format!("create temp pointer file: {e}"))?;
         std::io::Write::write_all(&mut f, toml_text.as_bytes())
@@ -304,18 +441,8 @@ pub fn write_pointer_toml_file(
 }
 
 fn read_torrent_file_bounded(path: &Path) -> Result<Vec<u8>, String> {
-    let meta = fs::symlink_metadata(path).map_err(|e| format!("stat torrent file: {e}"))?;
-    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
-        return Err("torrent path must be a regular non-symlink file".to_owned());
-    }
-    if meta.len() > MAX_INSPECT_TORRENT_BYTES {
-        return Err(format!(
-            "torrent file size {} exceeds {} byte limit",
-            meta.len(),
-            MAX_INSPECT_TORRENT_BYTES
-        ));
-    }
-    let file = fs::File::open(path).map_err(|e| format!("open torrent file: {e}"))?;
+    let (file, _) =
+        open_regular_nofollow_checked(path, Some(MAX_INSPECT_TORRENT_BYTES), "torrent file")?;
     let mut raw = Vec::new();
     file.take(MAX_INSPECT_TORRENT_BYTES + 1)
         .read_to_end(&mut raw)
@@ -376,13 +503,21 @@ pub fn build_bt_fetch_request_from_torrent(
     seed_after: bool,
     to_model: bool,
 ) -> Result<BlobFetchRequest, String> {
+    validate_cli_peer_hints(peers)?;
+    let mut validated_trackers = Vec::with_capacity(trackers.len().min(MAX_TORRENT_TRACKER_HINTS));
+    for t in trackers {
+        validated_trackers.push(validate_cli_tracker_hint(t)?);
+    }
     let raw = read_torrent_file_bounded(torrent_path)?;
     let parsed = parse_bep52_torrent(&raw).map_err(|e| format!("invalid BEP 52 torrent: {e}"))?;
     let torrent_hints =
         extract_bep52_torrent_hints(&raw).map_err(|e| format!("invalid torrent hints: {e}"))?;
 
     let mut merged_trackers = Vec::new();
-    for t in trackers.iter().chain(torrent_hints.trackers.iter()) {
+    for t in validated_trackers
+        .iter()
+        .chain(torrent_hints.trackers.iter())
+    {
         if merged_trackers.len() >= MAX_TORRENT_TRACKER_HINTS {
             break;
         }
@@ -478,6 +613,11 @@ pub fn build_bt_fetch_request_from_magnet(
     seed_after: bool,
     to_model: bool,
 ) -> Result<BlobFetchRequest, String> {
+    validate_cli_peer_hints(peers)?;
+    let mut validated_trackers = Vec::with_capacity(trackers.len().min(MAX_TORRENT_TRACKER_HINTS));
+    for t in trackers {
+        validated_trackers.push(validate_cli_tracker_hint(t)?);
+    }
     let parsed = srx_collab::parse_magnet_v2_uri(magnet_uri)
         .map_err(|e| format!("invalid BEP 52 magnet URI: {e}"))?;
     if parsed.total_bytes == Some(0) {
@@ -492,7 +632,7 @@ pub fn build_bt_fetch_request_from_magnet(
             .map_err(|e| format!("invalid magnet display name: {e}"))?;
 
     let mut merged_trackers = Vec::new();
-    for t in trackers.iter().chain(parsed.trackers.iter()) {
+    for t in validated_trackers.iter().chain(parsed.trackers.iter()) {
         if merged_trackers.len() >= MAX_TORRENT_TRACKER_HINTS {
             break;
         }
@@ -631,8 +771,11 @@ fn cmp_bep52_segments(a: &str, b: &str) -> std::cmp::Ordering {
 }
 
 fn write_atomic_bytes_no_symlink(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    if path.as_os_str().is_empty() || path.components().any(|c| matches!(c, Component::ParentDir)) {
-        return Err("output path must be non-empty and must not contain '..'".to_owned());
+    if path.as_os_str().is_empty()
+        || path.components().any(|c| matches!(c, Component::ParentDir))
+        || path.to_string_lossy().chars().any(is_unsafe_blob_char)
+    {
+        return Err("output path must be non-empty, safe, and must not contain '..'".to_owned());
     }
     if let Ok(meta) = fs::symlink_metadata(path)
         && (meta.file_type().is_symlink() || !meta.file_type().is_file())
@@ -643,12 +786,24 @@ fn write_atomic_bytes_no_symlink(path: &Path, bytes: &[u8]) -> Result<(), String
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
+    validate_parent_not_symlink(parent, "output")?;
     fs::create_dir_all(parent).map_err(|e| format!("create output parent dir: {e}"))?;
-    let tmp_path = parent.join(format!(".srx-torrent-{}-{}", std::process::id(), now_ns()));
+    validate_parent_not_symlink(parent, "output")?;
+    let seq = NEXT_BLOB_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp_path = parent.join(format!(
+        ".srx-torrent-{}-{}-{seq}",
+        std::process::id(),
+        now_ns()
+    ));
     let write_res = (|| -> Result<(), String> {
-        let mut f = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.custom_flags(crate::audit::unix_o_nofollow() | crate::audit::unix_o_nonblock());
+        }
+        let mut f = opts
             .open(&tmp_path)
             .map_err(|e| format!("create temp torrent file: {e}"))?;
         std::io::Write::write_all(&mut f, bytes)
@@ -681,6 +836,13 @@ pub fn create_torrent_offline(
     trackers: &[String],
     webseeds: &[String],
 ) -> Result<TorrentInspectReport, String> {
+    if source.as_os_str().is_empty()
+        || source.to_string_lossy().chars().any(is_unsafe_blob_char)
+        || out.as_os_str().is_empty()
+        || out.to_string_lossy().chars().any(is_unsafe_blob_char)
+    {
+        return Err("source and output paths must be non-empty and safe".to_owned());
+    }
     let meta = fs::symlink_metadata(source).map_err(|e| format!("stat source: {e}"))?;
     if meta.file_type().is_symlink() {
         return Err("source path must not be a symlink".to_owned());
@@ -711,12 +873,20 @@ pub fn create_torrent_offline(
 
     let mut entries = Vec::with_capacity(targets.len());
     let mut piece_layers = std::collections::BTreeMap::new();
+    let mut total_read = 0u64;
     for (rel_path, path) in targets {
-        let fmeta = fs::symlink_metadata(&path).map_err(|e| format!("stat '{rel_path}': {e}"))?;
-        if fmeta.file_type().is_symlink() || !fmeta.file_type().is_file() {
-            return Err(format!("'{rel_path}' must be a regular non-symlink file"));
+        let remaining = MAX_OFFLINE_CREATE_TORRENT_BYTES.saturating_sub(total_read);
+        let (file, _) = open_regular_nofollow_checked(&path, Some(remaining), &rel_path)?;
+        let mut bytes = Vec::new();
+        file.take(remaining.saturating_add(1))
+            .read_to_end(&mut bytes)
+            .map_err(|e| format!("read '{rel_path}': {e}"))?;
+        if bytes.len() as u64 > remaining {
+            return Err(format!(
+                "source payload exceeds {MAX_OFFLINE_CREATE_TORRENT_BYTES} byte limit"
+            ));
         }
-        let bytes = fs::read(&path).map_err(|e| format!("read '{rel_path}': {e}"))?;
+        total_read = total_read.saturating_add(bytes.len() as u64);
         let (pieces_root, piece_hashes) = compute_bep52_file_piece_hashes(&bytes, piece_length)
             .map_err(|e| format!("hash '{rel_path}': {e}"))?;
         if let Some(root) = pieces_root
@@ -912,46 +1082,81 @@ pub fn checkout_cas_files_cow(
     if files.is_empty() {
         return Ok(0);
     }
-    let parent = dst_dir.parent().unwrap_or_else(|| Path::new("."));
+    if cas_dir.as_os_str().is_empty()
+        || cas_dir
+            .components()
+            .any(|c| matches!(c, Component::ParentDir))
+        || cas_dir.to_string_lossy().chars().any(is_unsafe_blob_char)
+        || dst_dir.as_os_str().is_empty()
+        || dst_dir
+            .components()
+            .any(|c| matches!(c, Component::ParentDir))
+        || dst_dir.to_string_lossy().chars().any(is_unsafe_blob_char)
+    {
+        return Err(SysError::PathTraversal(
+            "CAS and destination paths must be non-empty, safe, and must not contain '..'"
+                .to_owned(),
+        ));
+    }
+    let parent = dst_dir
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    validate_parent_not_symlink(parent, "checkout").map_err(SysError::PathTraversal)?;
+    fs::create_dir_all(parent).map_err(|e| SysError::Io(format!("create checkout parent: {e}")))?;
+    validate_parent_not_symlink(parent, "checkout").map_err(SysError::PathTraversal)?;
+    let seq = NEXT_BLOB_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let stage_name = format!(
-        ".srx-blob-checkout-{}",
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
+        ".srx-blob-checkout-{}-{}-{seq}",
+        std::process::id(),
+        now_ns()
     );
     let stage_dir = parent.join(stage_name);
-    if stage_dir.exists() {
-        fs::remove_dir_all(&stage_dir)
-            .map_err(|e| SysError::Io(format!("clear stale checkout stage: {e}")))?;
-    }
-    fs::create_dir_all(&stage_dir)
-        .map_err(|e| SysError::Io(format!("create checkout stage: {e}")))?;
+    fs::create_dir(&stage_dir).map_err(|e| SysError::Io(format!("create checkout stage: {e}")))?;
 
     let result = (|| -> Result<usize, SysError> {
+        let mut seen_rel = BTreeSet::new();
         for (rel_path, digest_hex) in files {
             let clean_rel = validate_torrent_rel_path(rel_path)
                 .map_err(|e| SysError::PathTraversal(e.to_string()))?;
-            if digest_hex.len() != 64 || !digest_hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            if !seen_rel.insert(clean_rel.clone()) {
+                return Err(SysError::PathTraversal(format!(
+                    "duplicate checkout relative path: {clean_rel}"
+                )));
+            }
+            if digest_hex.len() != 64
+                || !digest_hex
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            {
                 return Err(SysError::PathTraversal(
                     "CAS digest must be 64 lowercase hex chars".to_owned(),
                 ));
             }
             let src_file = cas_dir.join(digest_hex);
-            let meta = fs::symlink_metadata(&src_file)
-                .map_err(|e| SysError::Io(format!("stat CAS blob {digest_hex}: {e}")))?;
-            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
-                return Err(SysError::PathTraversal(
-                    "CAS blob must be a regular non-symlink file".to_owned(),
-                ));
-            }
+            let (mut src, _) = open_regular_nofollow_checked(&src_file, None, "CAS blob")
+                .map_err(SysError::PathTraversal)?;
             let staged_dest = stage_dir.join(&clean_rel);
             if let Some(p) = staged_dest.parent() {
                 fs::create_dir_all(p)
                     .map_err(|e| SysError::Io(format!("create stage subdir: {e}")))?;
             }
-            fs::copy(&src_file, &staged_dest)
+            let mut opts = fs::OpenOptions::new();
+            opts.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.custom_flags(
+                    crate::audit::unix_o_nofollow() | crate::audit::unix_o_nonblock(),
+                );
+            }
+            let mut dst = opts
+                .open(&staged_dest)
+                .map_err(|e| SysError::Io(format!("create staged blob {digest_hex}: {e}")))?;
+            std::io::copy(&mut src, &mut dst)
                 .map_err(|e| SysError::Io(format!("stage CAS blob {digest_hex}: {e}")))?;
+            dst.sync_all()
+                .map_err(|e| SysError::Io(format!("sync staged blob {digest_hex}: {e}")))?;
         }
         let stage_str = stage_dir
             .to_str()
@@ -1173,10 +1378,30 @@ pub fn cmd_blob(cmd: BlobCommand) -> ExitCode {
             } else {
                 let effective_hint =
                     if peer_addr_json.is_none() && (!peers.is_empty() || !trackers.is_empty()) {
+                        if let Err(e) = validate_cli_peer_hints(&peers) {
+                            eprintln!("error: {e}");
+                            return ExitCode::FAILURE;
+                        }
+                        let mut valid_trackers = Vec::new();
+                        for t in &trackers {
+                            match validate_cli_tracker_hint(t) {
+                                Ok(clean) => {
+                                    if valid_trackers.len() < MAX_TORRENT_TRACKER_HINTS
+                                        && !valid_trackers.contains(&clean)
+                                    {
+                                        valid_trackers.push(clean);
+                                    }
+                                }
+                                Err(e) => {
+                                    eprintln!("error: {e}");
+                                    return ExitCode::FAILURE;
+                                }
+                            }
+                        }
                         Some(
                             serde_json::json!({
                                 "peers": peers.iter().map(ToString::to_string).collect::<Vec<_>>(),
-                                "trackers": trackers,
+                                "trackers": valid_trackers,
                                 "seed_after": seed_after,
                             })
                             .to_string(),
@@ -1899,6 +2124,157 @@ mod tests {
                 )
                 .is_err()
             );
+        }
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn blob_cli_hardening_rejects_bad_hints_uppercase_digests_dups_and_symlink_parents() {
+        let root_hex = "ab".repeat(32);
+        let uri = format!("magnet:?xt=urn:btmh:1220{root_hex}&dn=weights.bin&xl=81920");
+
+        for bad_tracker in [
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+            "https://trk.example/ann\u{202E}",
+            "https://user:pass@trk.example/ann",
+        ] {
+            assert!(
+                build_bt_fetch_request_from_magnet(
+                    &uri,
+                    &[],
+                    &[bad_tracker.to_owned()],
+                    false,
+                    false
+                )
+                .is_err(),
+                "expected invalid tracker refusal for {bad_tracker:?}"
+            );
+        }
+
+        let unspec: std::net::SocketAddr = "0.0.0.0:6881"
+            .parse()
+            .unwrap_or_else(|e| panic!("parse: {e}"));
+        let zero_port: std::net::SocketAddr = "127.0.0.1:0"
+            .parse()
+            .unwrap_or_else(|e| panic!("parse: {e}"));
+        let ok_peer: std::net::SocketAddr = "93.184.216.34:6881"
+            .parse()
+            .unwrap_or_else(|e| panic!("parse: {e}"));
+        assert!(build_bt_fetch_request_from_magnet(&uri, &[unspec], &[], false, false).is_err());
+        assert!(build_bt_fetch_request_from_magnet(&uri, &[zero_port], &[], false, false).is_err());
+        assert!(
+            build_bt_fetch_request_from_magnet(&uri, &[ok_peer; 65], &[], false, false).is_err()
+        );
+
+        let root = std::env::temp_dir().join(format!(
+            "srx-blob-hard-test-{}-{}",
+            std::process::id(),
+            now_ns()
+        ));
+        let cas_dir = root.join("cas");
+        let dst_dir = root.join("out");
+        assert!(fs::create_dir_all(&cas_dir).is_ok());
+
+        let payload = b"hardening-test-payload";
+        let digest = blake3::hash(payload).to_hex().to_string();
+        assert!(fs::write(cas_dir.join(&digest), payload).is_ok());
+
+        // Uppercase digest rejected.
+        assert!(
+            checkout_cas_files_cow(
+                &cas_dir,
+                &[("a.bin".to_owned(), digest.to_ascii_uppercase())],
+                &dst_dir
+            )
+            .is_err()
+        );
+        // Duplicate relative path rejected.
+        assert!(
+            checkout_cas_files_cow(
+                &cas_dir,
+                &[
+                    ("a.bin".to_owned(), digest.clone()),
+                    ("a.bin".to_owned(), digest.clone()),
+                ],
+                &dst_dir
+            )
+            .is_err()
+        );
+        // Parent traversal in dst_dir rejected.
+        assert!(
+            checkout_cas_files_cow(
+                &cas_dir,
+                &[("a.bin".to_owned(), digest.clone())],
+                &root.join("sub/../escape")
+            )
+            .is_err()
+        );
+
+        // Build a minimal valid torrent for torrent-hint rejection check.
+        let src_file = root.join("sample.bin");
+        assert!(fs::write(&src_file, payload).is_ok());
+        let torrent_path = root.join("sample.torrent");
+        assert!(
+            create_torrent_offline(&src_file, &torrent_path, None, 16_384, true, &[], &[]).is_ok()
+        );
+        assert!(
+            build_bt_fetch_request_from_torrent(
+                &torrent_path,
+                &[],
+                &["file:///etc/passwd".to_owned()],
+                false,
+                false
+            )
+            .is_err()
+        );
+        assert!(
+            build_bt_fetch_request_from_torrent(&torrent_path, &[unspec], &[], false, false)
+                .is_err()
+        );
+
+        let manifest = BlobPointerManifest {
+            schema_version: BLOB_POINTER_SCHEMA_VERSION,
+            name: "sample".to_owned(),
+            private: true,
+            total_bytes: payload.len() as u64,
+            piece_length: 16_384,
+            file_count: 1,
+            artifact_kind: BlobArtifactKind::Dataset,
+            digests: BlobDigestSet {
+                btmh_sha256: digest.clone(),
+                iroh_blake3: digest.clone(),
+                btih_sha1: None,
+                file_sha256: None,
+            },
+            torrent_meta_blake3: None,
+            hints: BlobHints::default(),
+            sshsig: None,
+        };
+        assert!(write_pointer_toml_file(&root.join("bad\u{202E}.toml"), &manifest).is_err());
+
+        #[cfg(unix)]
+        {
+            let link_digest = "ff".repeat(32);
+            assert!(
+                std::os::unix::fs::symlink(cas_dir.join(&digest), cas_dir.join(&link_digest))
+                    .is_ok()
+            );
+            assert!(
+                checkout_cas_files_cow(
+                    &cas_dir,
+                    &[("a.bin".to_owned(), link_digest)],
+                    &root.join("out-sym")
+                )
+                .is_err()
+            );
+
+            let real_dir = root.join("real-dir");
+            assert!(fs::create_dir_all(&real_dir).is_ok());
+            let sym_dir = root.join("sym-dir");
+            assert!(std::os::unix::fs::symlink(&real_dir, &sym_dir).is_ok());
+            assert!(write_pointer_toml_file(&sym_dir.join("ptr.toml"), &manifest).is_err());
         }
 
         let _ = fs::remove_dir_all(&root);
