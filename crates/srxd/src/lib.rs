@@ -3062,12 +3062,26 @@ impl DaemonRuntime {
                 struct EnableMeshReq {
                     #[serde(default)]
                     enable_tensor: bool,
+                    #[serde(default)]
+                    tensor_sock: Option<String>,
                 }
-                let enable_tensor = if env.body_bytes.is_empty() {
-                    false
+                let req = if env.body_bytes.is_empty() {
+                    EnableMeshReq {
+                        enable_tensor: false,
+                        tensor_sock: None,
+                    }
                 } else {
-                    decode_json::<EnableMeshReq>(&env.body_bytes)?.enable_tensor
+                    decode_json::<EnableMeshReq>(&env.body_bytes)?
                 };
+                if req.tensor_sock.is_some() && !req.enable_tensor {
+                    return Err(DaemonError::BadRequest(
+                        "tensor_sock requires enable_tensor=true".to_owned(),
+                    ));
+                }
+                if let Some(ref raw) = req.tensor_sock {
+                    crate::mesh::validate_tensor_sock_path(Path::new(raw))
+                        .map_err(DaemonError::BadRequest)?;
+                }
                 let now_ns = SystemClock.now_ns();
                 let allowed_peers_hex: Vec<String> = self
                     .kernel_db
@@ -3107,7 +3121,8 @@ impl DaemonRuntime {
                         &self.worker_sock,
                         self.axes.egress,
                         &allowed_peers_hex,
-                        enable_tensor,
+                        req.enable_tensor,
+                        req.tensor_sock.as_deref().map(Path::new),
                     );
                 }
                 encode_json(&resp)

@@ -594,6 +594,7 @@ fn mesh_supervisor_hydrates_persisted_peer_trust_across_daemon_restart()
         EgressTier::AirgapLocal,
         &[],
         false,
+        None,
     );
     assert!(res.is_err());
     assert!(!sup.has_active_worker());
@@ -671,7 +672,7 @@ fn mesh_supervisor_blocks_local_origin_spoofed_hb_flag_injection_and_hardlinks()
     let fake_bin = root.join("srx-mesh");
     fs::write(&fake_bin, b"stub").map_err(|e| e.to_string())?;
 
-    // Flag injection and all-zero peer hex rejected by spawn_worker_if_present.
+    // Flag injection, all-zero peer hex, and tensor_sock without enable_tensor rejected.
     assert!(
         sup.spawn_worker_if_present(
             &fake_bin,
@@ -682,6 +683,7 @@ fn mesh_supervisor_blocks_local_origin_spoofed_hb_flag_injection_and_hardlinks()
             EgressTier::LanVpnMesh,
             &["--enable-tensor".to_owned()],
             false,
+            None,
         )
         .is_err()
     );
@@ -695,6 +697,21 @@ fn mesh_supervisor_blocks_local_origin_spoofed_hb_flag_injection_and_hardlinks()
             EgressTier::LanVpnMesh,
             &["00".repeat(32)],
             false,
+            None,
+        )
+        .is_err()
+    );
+    assert!(
+        sup.spawn_worker_if_present(
+            &fake_bin,
+            &store_dir,
+            &data_dir,
+            &staging,
+            &root.join("w.sock"),
+            EgressTier::LanVpnMesh,
+            &[],
+            false,
+            Some(&root.join("t.sock")),
         )
         .is_err()
     );
@@ -726,6 +743,7 @@ fn mesh_supervisor_blocks_local_origin_spoofed_hb_flag_injection_and_hardlinks()
                 EgressTier::LanVpnMesh,
                 &[],
                 false,
+                None,
             )
             .is_err()
         );
@@ -741,6 +759,24 @@ fn mesh_supervisor_blocks_local_origin_spoofed_hb_flag_injection_and_hardlinks()
                 EgressTier::LanVpnMesh,
                 &[],
                 false,
+                None,
+            )
+            .is_err()
+        );
+        let sym_tensor = root.join("sym-tensor.sock");
+        std::os::unix::fs::symlink(root.join("target.sock"), &sym_tensor)
+            .map_err(|e| e.to_string())?;
+        assert!(
+            sup.spawn_worker_if_present(
+                &fake_bin,
+                &store_dir,
+                &data_dir,
+                &staging,
+                &root.join("w.sock"),
+                EgressTier::LanVpnMesh,
+                &[],
+                true,
+                Some(&sym_tensor),
             )
             .is_err()
         );
@@ -808,12 +844,43 @@ fn mesh_worker_plane_bridges_capacity_probe_and_lease_gated_job_and_infer()
         .is_err()
     );
 
-    // 2. Enable mesh with optional enable_tensor payload.
+    // 2. Enable mesh validates optional tensor_sock against enable_tensor and symlinks.
+    let clean_tensor_sock = state_dir.join("tensor.sock");
+    assert!(
+        call(
+            SocketPlane::Client,
+            rpc_kind::CMD_MESH_ENABLE,
+            serde_json::to_vec(&serde_json::json!({
+                "enable_tensor": false,
+                "tensor_sock": clean_tensor_sock.to_string_lossy(),
+            }))?
+        )
+        .is_err()
+    );
+    #[cfg(unix)]
+    {
+        let sym_tensor_sock = state_dir.join("sym-tensor.sock");
+        std::os::unix::fs::symlink(&clean_tensor_sock, &sym_tensor_sock)?;
+        assert!(
+            call(
+                SocketPlane::Client,
+                rpc_kind::CMD_MESH_ENABLE,
+                serde_json::to_vec(&serde_json::json!({
+                    "enable_tensor": true,
+                    "tensor_sock": sym_tensor_sock.to_string_lossy(),
+                }))?
+            )
+            .is_err()
+        );
+    }
     assert_eq!(
         call(
             SocketPlane::Client,
             rpc_kind::CMD_MESH_ENABLE,
-            serde_json::to_vec(&serde_json::json!({ "enable_tensor": false }))?
+            serde_json::to_vec(&serde_json::json!({
+                "enable_tensor": true,
+                "tensor_sock": clean_tensor_sock.to_string_lossy(),
+            }))?
         )?["enabled"],
         true
     );
@@ -834,7 +901,11 @@ fn mesh_worker_plane_bridges_capacity_probe_and_lease_gated_job_and_infer()
         assert_eq!(probe_resp.free_ram_mib, 0);
     } else {
         assert_ne!(probe_resp.donor_profile, DonorProfile::Off);
-        assert!(probe_resp.free_ram_mib > 0);
+        if host_health.total_ram_mib.is_some() {
+            assert!(probe_resp.free_ram_mib > 0);
+        } else {
+            assert_eq!(probe_resp.free_ram_mib, 0);
+        }
     }
 
     // 4. Worker JobSubmit and StreamInfer fail without active lease_id.

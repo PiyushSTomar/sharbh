@@ -68,6 +68,15 @@ fn mesh_setup_json_and_help_surfaces_match_contract() -> Result<(), String> {
         .map_err(|e| format!("run srx mesh diag --help: {e}"))?;
     assert!(diag_help.status.success());
     assert!(String::from_utf8_lossy(&diag_help.stdout).contains("--allow-relay-bulk"));
+
+    let enable_help = Command::new(bin)
+        .args(["mesh", "enable", "--help"])
+        .output()
+        .map_err(|e| format!("run srx mesh enable --help: {e}"))?;
+    assert!(enable_help.status.success());
+    let enable_text = String::from_utf8_lossy(&enable_help.stdout);
+    assert!(enable_text.contains("--enable-tensor"));
+    assert!(enable_text.contains("--tensor-sock"));
     Ok(())
 }
 
@@ -96,6 +105,15 @@ fn invalid_mesh_pause_and_pair_flags_fail_closed() -> Result<(), String> {
     assert!(
         !bad_caps.status.success(),
         "invalid --capabilities must fail"
+    );
+
+    let bad_tensor = Command::new(bin)
+        .args(["mesh", "enable", "--tensor-sock", "/tmp/x.sock"])
+        .output()
+        .map_err(|e| format!("run enable without --enable-tensor: {e}"))?;
+    assert!(
+        !bad_tensor.status.success(),
+        "--tensor-sock without --enable-tensor must fail"
     );
     Ok(())
 }

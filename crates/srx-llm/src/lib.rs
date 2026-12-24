@@ -51,12 +51,12 @@ pub use gateway::{
     AmberBackpressureController, CanaryProbeSpec, check_pack_bulk_admission,
     evaluate_canary_response, parse_gateway_response_headers,
 };
-#[cfg(all(feature = "local-infer", unix))]
-pub use gqa::serve_stage_session_uds;
 #[cfg(feature = "local-infer")]
 pub use gqa::{
     ArchSpec, GqaModel, GqaStage, GqaStageSession, StageWireOutput, validate_stage_plan,
 };
+#[cfg(all(feature = "local-infer", unix))]
+pub use gqa::{bind_stage_session_uds, serve_stage_session_listener, serve_stage_session_uds};
 pub use guard::{
     AirgapLlmGate, DEFAULT_SOFT_UNLOAD_MS, GrammarValidator, ModelResidencyRequest,
     SPIKE_RESERVE_MIB, TWO_TIER_HYSTERESIS_MS, UNIFIED_16GB_MB, VramLeaseGuard,

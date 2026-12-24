@@ -32,6 +32,10 @@ pub enum MeshCommand {
     /// Enable compute mesh on the resident daemon (blocked under AirgapLocal).
     Enable {
         #[arg(long)]
+        enable_tensor: bool,
+        #[arg(long)]
+        tensor_sock: Option<PathBuf>,
+        #[arg(long)]
         state_dir: Option<PathBuf>,
         #[arg(long)]
         json: bool,
@@ -222,10 +226,25 @@ pub fn cmd_mesh(cmd: MeshCommand) -> Result<(), String> {
                 "Compute mesh setup (default off, 0 MiB idle RSS, <= 250 ms warm EditPredict TTFT):\n  private_scope: local-only\n  relay caps:    16 MiB/transfer, 256 MiB/UTC day\n  next:          srx pair create --trust personal --capabilities compute,infer\n  then:          srx mesh enable",
             )
         }
-        MeshCommand::Enable { state_dir, json } => {
+        MeshCommand::Enable {
+            enable_tensor,
+            tensor_sock,
+            state_dir,
+            json,
+        } => {
+            if tensor_sock.is_some() && !enable_tensor {
+                return Err("--tensor-sock requires --enable-tensor".to_owned());
+            }
             let dir = state_dir.unwrap_or_else(default_state_dir);
-            let resp: serde_json::Value =
-                rpc_call_empty(&dir, SocketPlane::Client, CMD_MESH_ENABLE)?;
+            let resp: serde_json::Value = if enable_tensor {
+                let payload = serde_json::json!({
+                    "enable_tensor": true,
+                    "tensor_sock": tensor_sock.as_ref().map(|p| p.to_string_lossy().into_owned()),
+                });
+                rpc_call(&dir, SocketPlane::Client, CMD_MESH_ENABLE, &payload)?
+            } else {
+                rpc_call_empty(&dir, SocketPlane::Client, CMD_MESH_ENABLE)?
+            };
             emit_json_or_text(&resp, json, "compute mesh enabled")
         }
         MeshCommand::Disable { state_dir, json } => {

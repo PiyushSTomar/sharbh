@@ -78,6 +78,21 @@ pub fn probe_donor_health() -> DonorHostHealth {
         (on_batt, psi_high)
     };
     #[cfg(target_os = "macos")]
+    let total_ram_mib = total_ram_mib.or_else(|| {
+        std::process::Command::new("sysctl")
+            .args(["-n", "hw.memsize"])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .and_then(|o| {
+                String::from_utf8_lossy(&o.stdout)
+                    .trim()
+                    .parse::<u64>()
+                    .ok()
+            })
+            .map(|b| b / (1024 * 1024))
+    });
+    #[cfg(target_os = "macos")]
     let (on_battery, memory_pressure_elevated) = {
         let on_batt = std::process::Command::new("pmset")
             .args(["-g", "batt"])
@@ -126,6 +141,20 @@ fn validate_clean_abs_or_rel_path(path: &Path, label: &str) -> Result<(), String
         || text.chars().any(is_invisible_or_control)
     {
         return Err(format!("invalid {label} path"));
+    }
+    Ok(())
+}
+
+/// Validates that an optional `--tensor-sock` path is clean and not a symlink.
+pub fn validate_tensor_sock_path(path: &Path) -> Result<(), String> {
+    validate_clean_abs_or_rel_path(path, "tensor_sock")?;
+    if let Ok(meta) = fs::symlink_metadata(path)
+        && meta.file_type().is_symlink()
+    {
+        return Err(format!(
+            "tensor_sock must not be a symlink: {}",
+            path.display()
+        ));
     }
     Ok(())
 }
@@ -546,16 +575,23 @@ impl MeshSupervisor {
         egress: EgressTier,
         allowed_peers_hex: &[String],
         enable_tensor: bool,
+        tensor_sock: Option<&Path>,
     ) -> Result<bool, String> {
         if egress == EgressTier::AirgapLocal {
             self.stop_worker();
             return Err("compute mesh blocked under AirgapLocal (Cedar inv-15a)".to_owned());
+        }
+        if tensor_sock.is_some() && !enable_tensor {
+            return Err("tensor_sock requires enable_tensor=true".to_owned());
         }
         validate_clean_abs_or_rel_path(bin_path, "bin_path")?;
         validate_clean_abs_or_rel_path(store_dir, "store_dir")?;
         validate_clean_abs_or_rel_path(data_dir, "data_dir")?;
         validate_clean_abs_or_rel_path(staging_dir, "staging_dir")?;
         validate_clean_abs_or_rel_path(worker_sock, "worker_sock")?;
+        if let Some(ts) = tensor_sock {
+            validate_tensor_sock_path(ts)?;
+        }
         if allowed_peers_hex.len() > MAX_ALLOWED_MESH_PEERS {
             return Err(format!(
                 "allowed_peers count {} exceeds cap {MAX_ALLOWED_MESH_PEERS}",
@@ -628,6 +664,9 @@ impl MeshSupervisor {
         }
         if enable_tensor {
             cmd.arg("--enable-tensor");
+            if let Some(ts) = tensor_sock {
+                cmd.args(["--tensor-sock"]).arg(ts);
+            }
         }
         cmd.stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())

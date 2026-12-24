@@ -38,6 +38,9 @@ fn print_help() {
         "  srx-llm serve --worker-sock <path> --weight-cache-quota-gib <n> --engine <interop|local-infer> --standard-profile <local-only|hybrid> --egress-tier <airgap-local|lan-vpn-mesh|internet-relay> [--kv-quant <f16|q8_0|q4_0>]"
     );
     println!(
+        "  srx-llm serve-stage --gguf <path> --stage-index <n> --stage-count <n> --start-layer <n> --end-layer <n> --tensor-sock <path> [--group-size <n>] [--device <cpu|metal>] [--max-ctx <n>]"
+    );
+    println!(
         "  srx-llm bench-pipe --model <path> [--worker-bin <path>] [--kv-quant <f16|q8_0|q4_0>]"
     );
     println!("  srx-llm --help");
@@ -3403,6 +3406,200 @@ mod serve_impl {
     }
 }
 
+#[cfg(all(feature = "local-infer", unix))]
+fn run_serve_stage(args: &[String]) -> Result<(), String> {
+    use candle_core::quantized::gguf_file;
+    use candle_core::{DType, Device};
+    use srx_llm::kv::KvSlot;
+    use srx_llm::{
+        GqaStage, GqaStageSession, bind_stage_session_uds, serve_stage_session_listener,
+    };
+    use srx_proto::PipelineStagePlan;
+    use std::fs;
+    use std::io::{BufReader, Write};
+    use std::path::Component;
+    use std::sync::atomic::AtomicBool;
+
+    let gguf_raw =
+        parse_flag_val(args, "--gguf")?.ok_or_else(|| "missing required --gguf".to_owned())?;
+    reject_cli_control(gguf_raw, "--gguf")?;
+    if gguf_raw.is_empty() {
+        return Err("--gguf must not be empty".to_owned());
+    }
+    let gguf_path = PathBuf::from(gguf_raw);
+    if gguf_path
+        .components()
+        .any(|c| matches!(c, Component::ParentDir))
+    {
+        return Err("--gguf must not contain parent traversal".to_owned());
+    }
+    let gguf_meta = fs::symlink_metadata(&gguf_path)
+        .map_err(|e| format!("stat --gguf {}: {e}", gguf_path.display()))?;
+    if gguf_meta.file_type().is_symlink() || !gguf_meta.file_type().is_file() {
+        return Err(format!(
+            "--gguf must be a regular non-symlink file: {}",
+            gguf_path.display()
+        ));
+    }
+
+    let parse_req_u16 = |flag: &str| -> Result<u16, String> {
+        let raw = parse_flag_val(args, flag)?.ok_or_else(|| format!("missing required {flag}"))?;
+        reject_cli_control(raw, flag)?;
+        raw.parse::<u16>()
+            .map_err(|_| format!("invalid {flag} '{raw}'"))
+    };
+    let stage_index = parse_req_u16("--stage-index")?;
+    let stage_count = parse_req_u16("--stage-count")?;
+    let start_layer = parse_req_u16("--start-layer")?;
+    let end_layer = parse_req_u16("--end-layer")?;
+    if stage_count == 0 {
+        return Err("--stage-count must be greater than zero".to_owned());
+    }
+    if stage_index >= stage_count {
+        return Err(format!(
+            "--stage-index {stage_index} must be less than --stage-count {stage_count}"
+        ));
+    }
+    if start_layer >= end_layer {
+        return Err(format!(
+            "--start-layer {start_layer} must be less than --end-layer {end_layer}"
+        ));
+    }
+
+    let sock_raw = parse_flag_val(args, "--tensor-sock")?
+        .ok_or_else(|| "missing required --tensor-sock".to_owned())?;
+    reject_cli_control(sock_raw, "--tensor-sock")?;
+    if sock_raw.is_empty() {
+        return Err("--tensor-sock must not be empty".to_owned());
+    }
+    let tensor_sock = PathBuf::from(sock_raw);
+    if tensor_sock
+        .components()
+        .any(|c| matches!(c, Component::ParentDir))
+    {
+        return Err("--tensor-sock must not contain parent traversal".to_owned());
+    }
+    if let Ok(meta) = fs::symlink_metadata(&tensor_sock)
+        && meta.file_type().is_symlink()
+    {
+        return Err(format!(
+            "--tensor-sock must not be a symlink: {}",
+            tensor_sock.display()
+        ));
+    }
+
+    let group_size: u16 = match parse_flag_val(args, "--group-size")? {
+        Some(raw) => {
+            reject_cli_control(raw, "--group-size")?;
+            let gs = raw
+                .parse::<u16>()
+                .map_err(|_| format!("invalid --group-size '{raw}'"))?;
+            if gs == 0 {
+                return Err("--group-size must be greater than zero".to_owned());
+            }
+            gs
+        }
+        None => 32,
+    };
+
+    let device_raw = parse_flag_val(args, "--device")?.unwrap_or("cpu");
+    reject_cli_control(device_raw, "--device")?;
+    let device = match device_raw.to_ascii_lowercase().as_str() {
+        "cpu" => Device::Cpu,
+        "metal" => {
+            #[cfg(feature = "local-infer-metal")]
+            {
+                Device::new_metal(0).map_err(|e| format!("open metal device: {e}"))?
+            }
+            #[cfg(not(feature = "local-infer-metal"))]
+            {
+                return Err("metal device requires feature local-infer-metal".to_owned());
+            }
+        }
+        other => {
+            return Err(format!(
+                "invalid --device '{other}': expected 'cpu' or 'metal'"
+            ));
+        }
+    };
+
+    let max_ctx: Option<usize> = match parse_flag_val(args, "--max-ctx")? {
+        Some(raw) => {
+            reject_cli_control(raw, "--max-ctx")?;
+            let ctx = raw
+                .parse::<usize>()
+                .map_err(|_| format!("invalid --max-ctx '{raw}'"))?;
+            if ctx == 0 {
+                return Err("--max-ctx must be greater than zero".to_owned());
+            }
+            Some(ctx)
+        }
+        None => None,
+    };
+
+    let file = fs::File::open(&gguf_path)
+        .map_err(|e| format!("open --gguf {}: {e}", gguf_path.display()))?;
+    let mut reader = BufReader::new(file);
+    let ct = gguf_file::Content::read(&mut reader)
+        .map_err(|e| format!("read gguf header {}: {e}", gguf_path.display()))?;
+    let arch = match ct.metadata.get("general.architecture") {
+        Some(gguf_file::Value::String(s)) if !s.is_empty() => s.clone(),
+        _ => return Err("missing or invalid general.architecture in gguf metadata".to_owned()),
+    };
+
+    let plan = PipelineStagePlan {
+        stage_index,
+        stage_count,
+        start_layer,
+        end_layer,
+        owns_embedding: stage_index == 0,
+        owns_lm_head: stage_index.saturating_add(1) == stage_count,
+    };
+    let stage = GqaStage::from_gguf_stage(&arch, &ct, &mut reader, plan, &device)
+        .map_err(|e| format!("load gguf stage {stage_index}: {e}"))?;
+    let eff_ctx = max_ctx
+        .unwrap_or_else(|| stage.spec().context_length.min(4_096))
+        .min(stage.spec().context_length)
+        .max(1);
+    let kv_dtype = if device.is_metal() {
+        DType::F16
+    } else {
+        DType::F32
+    };
+    let kv = KvSlot::new(
+        stage.local_layer_count(),
+        stage.spec().head_count_kv,
+        stage.spec().head_dim,
+        eff_ctx,
+        kv_dtype,
+        device.clone(),
+    );
+    let mut session = GqaStageSession::new(stage, kv, group_size)?;
+    let listener = bind_stage_session_uds(&tensor_sock)?;
+    println!(
+        "{}",
+        serde_json::json!({
+            "ready": true,
+            "arch": arch,
+            "stage_index": stage_index,
+            "stage_count": stage_count,
+            "start_layer": start_layer,
+            "end_layer": end_layer,
+            "tensor_sock": tensor_sock.to_string_lossy(),
+        })
+    );
+    std::io::stdout()
+        .flush()
+        .map_err(|e| format!("flush serve-stage ready line: {e}"))?;
+    let shutdown = AtomicBool::new(false);
+    serve_stage_session_listener(&mut session, listener, &tensor_sock, &shutdown)
+}
+
+#[cfg(not(all(feature = "local-infer", unix)))]
+fn run_serve_stage(_args: &[String]) -> Result<(), String> {
+    Err("serve-stage requires a Unix build with feature local-infer".to_owned())
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -3615,6 +3812,13 @@ async fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         }
+        "serve-stage" => match run_serve_stage(rest) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("error: {err}");
+                ExitCode::FAILURE
+            }
+        },
         other => {
             eprintln!("error: unknown command '{other}'");
             print_help();

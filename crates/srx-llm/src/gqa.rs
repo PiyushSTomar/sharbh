@@ -1124,19 +1124,15 @@ impl GqaStageSession {
     }
 }
 
-/// Serves one [`GqaStageSession`] over a private (`0o600`) local `SRXT` Unix domain socket.
+/// Validates and binds a private (`0o600`) non-blocking local `SRXT` Unix domain socket.
 #[cfg(unix)]
-pub fn serve_stage_session_uds(
-    session: &mut GqaStageSession,
+pub fn bind_stage_session_uds(
     sock_path: &std::path::Path,
-    shutdown: &std::sync::atomic::AtomicBool,
-) -> Result<(), String> {
+) -> Result<std::os::unix::net::UnixListener, String> {
     use std::fs;
     use std::io::ErrorKind;
     use std::os::unix::fs::PermissionsExt;
     use std::os::unix::net::UnixListener;
-    use std::sync::atomic::Ordering;
-    use std::time::Duration;
 
     if sock_path.as_os_str().is_empty()
         || sock_path
@@ -1163,6 +1159,21 @@ pub fn serve_stage_session_uds(
     listener
         .set_nonblocking(true)
         .map_err(|e| format!("set stage listener nonblocking: {e}"))?;
+    Ok(listener)
+}
+
+/// Serves one [`GqaStageSession`] on an already-bound local `SRXT` Unix listener.
+#[cfg(unix)]
+pub fn serve_stage_session_listener(
+    session: &mut GqaStageSession,
+    listener: std::os::unix::net::UnixListener,
+    sock_path: &std::path::Path,
+    shutdown: &std::sync::atomic::AtomicBool,
+) -> Result<(), String> {
+    use std::fs;
+    use std::io::ErrorKind;
+    use std::sync::atomic::Ordering;
+    use std::time::Duration;
 
     let io_timeout = Duration::from_secs(30);
     while !shutdown.load(Ordering::Acquire) {
@@ -1188,6 +1199,17 @@ pub fn serve_stage_session_uds(
 
     let _ = fs::remove_file(sock_path);
     Ok(())
+}
+
+/// Serves one [`GqaStageSession`] over a private (`0o600`) local `SRXT` Unix domain socket.
+#[cfg(unix)]
+pub fn serve_stage_session_uds(
+    session: &mut GqaStageSession,
+    sock_path: &std::path::Path,
+    shutdown: &std::sync::atomic::AtomicBool,
+) -> Result<(), String> {
+    let listener = bind_stage_session_uds(sock_path)?;
+    serve_stage_session_listener(session, listener, sock_path, shutdown)
 }
 
 fn load_gqa_layers<R: Read + Seek>(
