@@ -1746,12 +1746,14 @@ pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
         "sharbh" => Some("Guide &middot; Concept Brief"),
         "gtm" => Some("Guide &middot; GTM Strategy"),
         "business" => Some("Guide &middot; Business Model"),
+        "shop" => Some("Guide &middot; Community Shop"),
         "enterprise" => Some("Guide &middot; Enterprise Architecture"),
         "identity" => Some("Guide &middot; Identity &amp; Sync"),
         "benchmarks" => Some("Guide &middot; 4D ADE Benchmark"),
         "platforms" => Some("Guide &middot; Dedicated Platforms"),
         "marketplace" => Some("Guide &middot; Marketplace"),
         "plugins" => Some("Guide &middot; Plugin Ecosystem"),
+        "ptc" => Some("Guide &middot; Code Mode (PTC)"),
         "blobs" => Some("Guide &middot; Verified Blobs"),
         "inference" => Some("Guide &middot; Local Inference"),
         "venture" => Some("Guide &middot; Venture Readiness"),
@@ -6235,16 +6237,20 @@ fn render_brand_page(
     s.push_str("<div class=\"grid-5\">\n");
     for &(radio_id, slug, name, subtitle, _, _) in &THEME_FAMILIES[..THEME_FAMILIES.len() - 1] {
         s.push_str(&format!(
-            "<label class=\"card family-card\" for=\"{radio_id}\"><span class=\"family-card-head\"><span class=\"theme-dot theme-dot--{slug}\"></span><span>{name}</span></span><span class=\"family-card-sub\">{subtitle}</span></label>\n"
+            "<label class=\"card family-card\" for=\"{radio_id}\"><span class=\"family-card-head\"><span class=\"theme-dot theme-dot--{slug}\"></span><span>{}</span></span><span class=\"family-card-sub\">{}</span></label>\n",
+            html_escape(name),
+            html_escape(subtitle),
         ));
     }
     s.push_str("</div>\n");
     if let Some(&(hc_id, hc_slug, hc_name, hc_sub, _, _)) = THEME_FAMILIES.last() {
         s.push_str(&format!(
             "<div class=\"a11y-baseline-bar\">\
-<label class=\"family-card\" for=\"{hc_id}\"><span class=\"family-card-head\"><span class=\"theme-dot theme-dot--{hc_slug}\"></span><span>{hc_name}</span></span><span class=\"family-card-sub\">{hc_sub}</span></label>\
+<label class=\"family-card\" for=\"{hc_id}\"><span class=\"family-card-head\"><span class=\"theme-dot theme-dot--{hc_slug}\"></span><span>{}</span></span><span class=\"family-card-sub\">{}</span></label>\
 <label class=\"filter-pill\" for=\"cvd-safe\">Toggle CVD-Safe Overlay</label>\
-</div>\n"
+</div>\n",
+            html_escape(hc_name),
+            html_escape(hc_sub),
         ));
     }
     s.push_str(

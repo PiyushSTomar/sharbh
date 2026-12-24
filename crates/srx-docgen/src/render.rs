@@ -75,12 +75,14 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * [design/sharbh.md](./design/sharbh.md) — Concept brief and cross-track analysis.\n\
              * [design/gtm.md](./design/gtm.md) — Master Go-to-Market (GTM) strategy, ICPs, PLG flywheel, and 16-track displacement playbook.\n\
              * [design/business.md](./design/business.md) — Business model, two-pillar commercial boundary, unit economics, and permanent Apache-2.0 pledge.\n\
+             * [design/shop.md](./design/shop.md) — Community merchandise design for `sharbh.shop` (off-`eTLD+1` isolation, Checkpoint `0C` gate, and `ADR-0020` rules).\n\
              * [design/enterprise.md](./design/enterprise.md) — Staged 5-horizon Trinity enterprise architecture, Regime 1/2 operating gates, and commercial SKU boundary.\n\
              * [design/venture.md](./design/venture.md) — Trinity 90/10 priority, `M0`–`M4` proof gates, and angel-readiness controls.\n\
              * [design/narrative.md](./design/narrative.md) — Canonical problem-led narrative, `brand/narrative.yaml` schema, and honesty gates.\n\
              * [design/platforms.md](./design/platforms.md) — Dedicated platforms (`hub.sharbh.dev`, `api.sharbh.dev`, `ADR-0014`), manifest trust, and aggregator interop.\n\
              * [design/marketplace.md](./design/marketplace.md) — Federated marketplace catalog, static discovery, and verified distribution.\n\
              * [design/plugins.md](./design/plugins.md) — Unified plugin ecosystem (`ADR-0015`), `plugin.toml`, and `O(1)` `Cedar` templates.\n\
+             * [design/ptc.md](./design/ptc.md) — Pure-Rust read-only `srx-ptc` Code Mode (`v0.1.0` `0G`, `FF-039`), hybrid discovery, and VM taint tracking.\n\
              * [design/blobs.md](./design/blobs.md) — Content-verified blob and BitTorrent distribution (`srx-blob`, `ADR-0016`).\n\
              * [design/inference.md](./design/inference.md) — Local-first hybrid LLM inference (`ADR-0011`), `WeightCasStore`, and KV telemetry.\n\
              * [design/sovereignty.md](./design/sovereignty.md) — Hostile-takeover and copyright-claim defense across Sharbh, Shulni, and Prangri.\n\
@@ -155,12 +157,14 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * **Concept brief:** [design/sharbh.md](./design/sharbh.md)\n\
              * **Go-to-Market (GTM) strategy:** [design/gtm.md](./design/gtm.md)\n\
              * **Business model and commercial boundary:** [design/business.md](./design/business.md)\n\
+             * **Community merchandise store (`sharbh.shop`):** [design/shop.md](./design/shop.md)\n\
              * **Trinity enterprise architecture:** [design/enterprise.md](./design/enterprise.md)\n\
              * **Venture readiness and proof gates:** [design/venture.md](./design/venture.md)\n\
              * **Unified narrative and messaging:** [design/narrative.md](./design/narrative.md)\n\
              * **Dedicated platforms (`Sharbh Hub` and `Sharbh Gateway`):** [design/platforms.md](./design/platforms.md)\n\
              * **Federated marketplace:** [design/marketplace.md](./design/marketplace.md)\n\
              * **Unified plugin ecosystem (`ADR-0015`):** [design/plugins.md](./design/plugins.md)\n\
+             * **Programmatic Tool Calling (Code Mode):** [design/ptc.md](./design/ptc.md)\n\
              * **Content-verified blobs (`ADR-0016`):** [design/blobs.md](./design/blobs.md)\n\
              * **Local-first hybrid inference (`ADR-0011`):** [design/inference.md](./design/inference.md)\n\
              * **Sovereignty and clean-room defense:** [design/sovereignty.md](./design/sovereignty.md)\n\
