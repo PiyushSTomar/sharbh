@@ -129,6 +129,9 @@ pub enum BlobCommand {
         /// Idle timeout in seconds before auto-stop.
         #[arg(long, default_value_t = 300)]
         idle_timeout_s: u32,
+        /// Seed over public `BEP 52` BitTorrent v2 (`bt-public`) instead of `iroh-private`.
+        #[arg(long)]
+        public: bool,
         /// Override srxd state directory.
         #[arg(long)]
         state_dir: Option<PathBuf>,
@@ -420,6 +423,80 @@ pub fn build_bt_fetch_request_from_torrent(
 
     Ok(BlobFetchRequest {
         target: torrent_path.to_string_lossy().into_owned(),
+        to_model,
+        seed_after,
+        approval_receipt_id: None,
+        peer_addr_json: Some(peer_addr_json),
+        manifest: Some(manifest),
+    })
+}
+
+/// Builds an inline [`BlobFetchRequest`] from a `BEP 52` `magnet:?` v2 URI merged with explicit
+/// `--peer` and `--tracker` CLI hints.
+pub fn build_bt_fetch_request_from_magnet(
+    magnet_uri: &str,
+    peers: &[std::net::SocketAddr],
+    trackers: &[String],
+    seed_after: bool,
+    to_model: bool,
+) -> Result<BlobFetchRequest, String> {
+    let parsed = srx_collab::parse_magnet_v2_uri(magnet_uri)
+        .map_err(|e| format!("invalid BEP 52 magnet URI: {e}"))?;
+    let Some(total_bytes) = parsed.total_bytes.filter(|&n| n > 0) else {
+        return Err(
+            "BEP 52 bare magnet fetch requires &xl=<bytes> exact length parameter".to_owned(),
+        );
+    };
+    let clean_name =
+        validate_torrent_rel_path(parsed.display_name.as_deref().unwrap_or("magnet.bin"))
+            .map_err(|e| format!("invalid magnet display name: {e}"))?;
+
+    let mut merged_trackers = Vec::new();
+    for t in trackers.iter().chain(parsed.trackers.iter()) {
+        if merged_trackers.len() >= MAX_TORRENT_TRACKER_HINTS {
+            break;
+        }
+        if !merged_trackers.contains(t) {
+            merged_trackers.push(t.clone());
+        }
+    }
+
+    let manifest = BlobPointerManifest {
+        schema_version: BLOB_POINTER_SCHEMA_VERSION,
+        name: clean_name,
+        private: false,
+        total_bytes,
+        piece_length: srx_proto::MIN_BLOB_PIECE_LENGTH,
+        file_count: 1,
+        artifact_kind: if to_model {
+            BlobArtifactKind::ModelGguf
+        } else {
+            BlobArtifactKind::Dataset
+        },
+        digests: BlobDigestSet {
+            btmh_sha256: parsed.btmh_sha256.clone(),
+            iroh_blake3: parsed.btmh_sha256,
+            btih_sha1: parsed.btih_sha1,
+            file_sha256: None,
+        },
+        torrent_meta_blake3: None,
+        hints: BlobHints {
+            trackers: merged_trackers.clone(),
+            webseeds: parsed.webseeds,
+        },
+        sshsig: None,
+    };
+
+    let peer_addr_json = serde_json::json!({
+        "peers": peers.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        "trackers": merged_trackers,
+        "piece_hashes_hex": [],
+        "seed_after": seed_after,
+    })
+    .to_string();
+
+    Ok(BlobFetchRequest {
+        target: magnet_uri.to_owned(),
         to_model,
         seed_after,
         approval_receipt_id: None,
@@ -767,6 +844,18 @@ pub fn cmd_blob(cmd: BlobCommand) -> ExitCode {
                         return ExitCode::FAILURE;
                     }
                 }
+            } else if peer_addr_json.is_none()
+                && target.to_ascii_lowercase().starts_with("magnet:?")
+            {
+                match build_bt_fetch_request_from_magnet(
+                    &target, &peers, &trackers, seed_after, to_model,
+                ) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        eprintln!("error: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                }
             } else {
                 let effective_hint =
                     if peer_addr_json.is_none() && (!peers.is_empty() || !trackers.is_empty()) {
@@ -842,6 +931,7 @@ pub fn cmd_blob(cmd: BlobCommand) -> ExitCode {
             name,
             oneshot,
             idle_timeout_s,
+            public,
             state_dir,
             json,
         } => {
@@ -849,6 +939,7 @@ pub fn cmd_blob(cmd: BlobCommand) -> ExitCode {
                 name,
                 oneshot,
                 idle_timeout_s,
+                public,
             };
             let sdir = resolve_state_dir(state_dir);
             match crate::client::rpc_call_structured::<_, BlobSeedResponse>(
@@ -1033,11 +1124,23 @@ mod tests {
             "blob",
             "seed",
             "eval-set",
+            "--public",
             "--oneshot",
             "--idle-timeout-s",
             "60",
         ]);
         assert!(seed.is_ok());
+        assert!(
+            Cli::try_parse_from([
+                "srx",
+                "blob",
+                "fetch",
+                &format!("magnet:?xt=urn:btmh:1220{}&xl=16384", "ab".repeat(32)),
+                "--peer",
+                "127.0.0.1:6881",
+            ])
+            .is_ok()
+        );
 
         assert!(Cli::try_parse_from(["srx", "blob", "status"]).is_ok());
         assert!(Cli::try_parse_from(["srx", "blob", "stop", "eval-set"]).is_ok());
@@ -1302,5 +1405,52 @@ mod tests {
         }
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn build_bt_fetch_request_from_magnet_validates_xl_and_merges_trackers() {
+        let root_hex = "ab".repeat(32);
+        let uri = format!(
+            "magnet:?xt=urn:btmh:1220{root_hex}&dn=weights.bin&xl=81920&tr=http%3A%2F%2Ftrk1.example%2Fann"
+        );
+        let peer: std::net::SocketAddr = "93.184.216.34:6881"
+            .parse()
+            .unwrap_or_else(|e| panic!("parse peer: {e}"));
+        let req = match build_bt_fetch_request_from_magnet(
+            &uri,
+            &[peer],
+            &[
+                "http://trk0.example/ann".to_owned(),
+                "http://trk1.example/ann".to_owned(),
+            ],
+            false,
+            false,
+        ) {
+            Ok(r) => r,
+            Err(e) => panic!("build_bt_fetch_request_from_magnet failed: {e}"),
+        };
+        let manifest = req.manifest.unwrap_or_else(|| panic!("missing manifest"));
+        assert_eq!(manifest.name, "weights.bin");
+        assert!(!manifest.private);
+        assert_eq!(manifest.total_bytes, 81_920);
+        assert_eq!(manifest.digests.btmh_sha256, root_hex);
+        assert_eq!(
+            manifest.hints.trackers,
+            vec!["http://trk0.example/ann", "http://trk1.example/ann"]
+        );
+        let hint_val: serde_json::Value =
+            serde_json::from_str(&req.peer_addr_json.unwrap_or_default())
+                .unwrap_or_else(|e| panic!("json: {e}"));
+        assert_eq!(hint_val["peers"][0], "93.184.216.34:6881");
+        assert_eq!(
+            hint_val["piece_hashes_hex"].as_array().map(Vec::len),
+            Some(0)
+        );
+
+        let missing_xl = format!("magnet:?xt=urn:btmh:1220{root_hex}&dn=weights.bin");
+        assert!(build_bt_fetch_request_from_magnet(&missing_xl, &[], &[], false, false).is_err());
+
+        let v1_only = format!("magnet:?xt=urn:btih:{}&xl=16384", "cd".repeat(20));
+        assert!(build_bt_fetch_request_from_magnet(&v1_only, &[], &[], false, false).is_err());
     }
 }

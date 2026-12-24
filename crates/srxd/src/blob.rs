@@ -12,7 +12,7 @@ use srx_collab::bencode::{
 };
 use srx_collab::{
     BlobManifestFileRow, CollabDb, blob_manifest_signing_jcs, compute_bep52_merkle_root,
-    parse_blob_pointer_toml, sanitize_url_for_audit,
+    parse_blob_pointer_toml, parse_magnet_v2_uri, sanitize_url_for_audit,
 };
 use srx_kernel::{AuditCategory, AuditLedger, AuditOutboxEntry, BlobConfig, OutboxSeq, to_jcs};
 use srx_policy::{CedarPolicyEngine, PolicyContext, PolicyRequest, PolicyVerdict};
@@ -1247,7 +1247,15 @@ impl BlobRuntime {
         }
 
         let b3 = *blake3::hash(&bytes).as_bytes();
-        let merkle = compute_bep52_merkle_root(&bytes, MIN_BLOB_PIECE_LENGTH as usize);
+        let merkle = if bytes.is_empty() {
+            compute_bep52_merkle_root(&bytes, MIN_BLOB_PIECE_LENGTH as usize)
+        } else {
+            let (root_opt, _) = compute_bep52_file_piece_hashes(&bytes, MIN_BLOB_PIECE_LENGTH)
+                .map_err(|e| format!("compute_bep52_file_piece_hashes: {e}"))?;
+            root_opt.unwrap_or_else(|| {
+                compute_bep52_merkle_root(&bytes, MIN_BLOB_PIECE_LENGTH as usize)
+            })
+        };
         let sha_hex = hex_lower(&Sha256::digest(&bytes));
         let b3_hex = hex_lower(&b3);
         let merkle_hex = hex_lower(&merkle);
@@ -1549,7 +1557,17 @@ impl BlobRuntime {
                 "seeding denied under EgressTier::AirgapLocal".to_owned(),
             ));
         }
-        if self.is_quarantined(WORKER_ID_BLOB_IROH_BYTES, now_ns) {
+        let (mode, worker_id) = if req.public {
+            if egress_tier != EgressTier::InternetRelay {
+                return Err(BlobError::PolicyDenied(
+                    "public swarm seeding requires EgressTier::InternetRelay".to_owned(),
+                ));
+            }
+            (BlobWorkerMode::BtPublic, WORKER_ID_BLOB_BT_BYTES)
+        } else {
+            (BlobWorkerMode::IrohPrivate, WORKER_ID_BLOB_IROH_BYTES)
+        };
+        if self.is_quarantined(worker_id, now_ns) {
             return Err(BlobError::WorkerQuarantined);
         }
 
@@ -1610,7 +1628,7 @@ impl BlobRuntime {
         ensure_non_symlink_dir(&staging_dir, "seed staging dir")?;
 
         let plan = build_worker_jail_plan(
-            BlobWorkerMode::IrohPrivate,
+            mode,
             &bin_path,
             &cas_root,
             &staging_dir,
@@ -1652,7 +1670,7 @@ impl BlobRuntime {
         ) {
             let _ = terminate_process_group(&mut handle, Duration::from_millis(250));
             let _ = fs::remove_dir_all(&staging_dir);
-            let _ = self.record_worker_crash(WORKER_ID_BLOB_IROH_BYTES, now_ns);
+            let _ = self.record_worker_crash(worker_id, now_ns);
             return Err(BlobError::Io(e));
         }
 
@@ -1667,9 +1685,16 @@ impl BlobRuntime {
                 )));
             }
             Ok(None) => {
-                let _ = terminate_process_group(&mut handle, Duration::from_millis(250));
+                let exit_code = handle.wait().ok();
+                if mode == BlobWorkerMode::BtPublic && exit_code == Some(3) {
+                    let _ = fs::remove_dir_all(&staging_dir);
+                    return Err(BlobError::V2WirePeersUnsupported);
+                }
+                if exit_code.is_none() {
+                    let _ = terminate_process_group(&mut handle, Duration::from_millis(250));
+                }
                 let _ = fs::remove_dir_all(&staging_dir);
-                let _ = self.record_worker_crash(WORKER_ID_BLOB_IROH_BYTES, now_ns);
+                let _ = self.record_worker_crash(worker_id, now_ns);
                 return Err(BlobError::Io(
                     "srx-blob exited before seed reply".to_owned(),
                 ));
@@ -1677,7 +1702,7 @@ impl BlobRuntime {
             Err(e) => {
                 let _ = terminate_process_group(&mut handle, Duration::from_millis(250));
                 let _ = fs::remove_dir_all(&staging_dir);
-                let _ = self.record_worker_crash(WORKER_ID_BLOB_IROH_BYTES, now_ns);
+                let _ = self.record_worker_crash(worker_id, now_ns);
                 return Err(BlobError::Io(e));
             }
         };
@@ -1766,6 +1791,61 @@ impl BlobRuntime {
                 }
             };
             expected_bep52_files = Some(parsed.files);
+            m
+        } else if req.target.to_ascii_lowercase().starts_with("magnet:?") {
+            let parsed = parse_magnet_v2_uri(&req.target)
+                .map_err(|e| BlobError::InvalidPath(e.to_string()))?;
+            let Some(xl) = parsed.total_bytes.filter(|&n| n > 0) else {
+                return Err(BlobError::InvalidPath(
+                    "BEP 52 magnet fetch requires positive xl length".to_owned(),
+                ));
+            };
+            let root_bytes = decode_hex_32(&parsed.btmh_sha256)?;
+            let clean_name =
+                validate_torrent_rel_path(parsed.display_name.as_deref().unwrap_or("magnet.bin"))
+                    .map_err(|e| BlobError::InvalidPath(e.to_string()))?;
+            let m = if let Some(inline) = req.manifest.clone() {
+                if inline.digests.btmh_sha256 != parsed.btmh_sha256
+                    || inline.total_bytes != xl
+                    || inline.file_count != 1
+                    || inline.private
+                    || inline.name != clean_name
+                {
+                    return Err(BlobError::PointerEquivocation);
+                }
+                inline
+            } else {
+                BlobPointerManifest {
+                    schema_version: BLOB_POINTER_SCHEMA_VERSION,
+                    name: clean_name.clone(),
+                    private: false,
+                    total_bytes: xl,
+                    piece_length: MIN_BLOB_PIECE_LENGTH,
+                    file_count: 1,
+                    artifact_kind: if req.to_model {
+                        BlobArtifactKind::ModelGguf
+                    } else {
+                        BlobArtifactKind::Dataset
+                    },
+                    digests: BlobDigestSet {
+                        btmh_sha256: parsed.btmh_sha256.clone(),
+                        iroh_blake3: parsed.btmh_sha256.clone(),
+                        btih_sha1: parsed.btih_sha1,
+                        file_sha256: None,
+                    },
+                    torrent_meta_blake3: None,
+                    hints: BlobHints {
+                        trackers: parsed.trackers,
+                        webseeds: parsed.webseeds,
+                    },
+                    sshsig: None,
+                }
+            };
+            expected_bep52_files = Some(vec![Bep52FileEntry {
+                rel_path: clean_name,
+                byte_len: xl,
+                pieces_root: Some(root_bytes),
+            }]);
             m
         } else if let Some(m) = req.manifest.clone() {
             m

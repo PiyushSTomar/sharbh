@@ -854,6 +854,7 @@ fn live_srxd_spawns_srx_blob_seed_and_fetch_with_trace_ctx_and_promotion() {
             name: manifest.digests.btmh_sha256.clone(),
             oneshot: false,
             idle_timeout_s: 60,
+            public: false,
         },
         EgressTier::LanVpnMesh,
         &ext_bytes,
@@ -1497,6 +1498,178 @@ fn live_srxd_fetches_multi_file_bep52_torrent_and_verifies_every_file_root_on_di
                 .unwrap_or(0);
             assert_eq!(mode, 0o400);
         }
+    }
+    let audit_guard = audit_db.lock().unwrap_or_else(|_| panic!("audit lock"));
+    let events = audit_guard
+        .recent_events(10, Some(AuditCategory::BlobTransfer))
+        .unwrap_or_else(|e| panic!("recent_events: {e}"));
+    assert_eq!(events.len(), 1);
+    assert_eq!(audit_guard.verify_chain(1, None), Ok(1));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn live_srxd_public_bt_seed_and_magnet_v2_fetch_round_trip() {
+    let dir = unique_temp_dir("live-public-seed-magnet");
+    let seed_dir = dir.join("seed");
+    let fetch_dir = dir.join("fetch");
+    assert!(fs::create_dir_all(&seed_dir).is_ok());
+    assert!(fs::create_dir_all(&fetch_dir).is_ok());
+    let cfg = BlobConfig {
+        enabled: true,
+        ..BlobConfig::default()
+    };
+    let rt_seed = match BlobRuntime::open(seed_dir.clone(), cfg.clone()) {
+        Ok(r) => r,
+        Err(e) => panic!("rt_seed open: {e:?}"),
+    };
+    let rt_fetch = match BlobRuntime::open(fetch_dir.clone(), cfg) {
+        Ok(r) => r,
+        Err(e) => panic!("rt_fetch open: {e:?}"),
+    };
+    let audit_db = Mutex::new(
+        AuditStore::open(&fetch_dir.join("srx-audit.db"), BreakerConfig::default())
+            .unwrap_or_else(|e| panic!("AuditStore: {e}")),
+    );
+
+    // 5-piece (80 KiB) non-power-of-two payload exercises exact BEP 52 Merkle alignment.
+    let payload: Vec<u8> = (0..(MIN_BLOB_PIECE_LENGTH as usize * 5))
+        .map(|i| ((i * 7 + 19) % 251) as u8)
+        .collect();
+    let src_path = dir.join("weights.bin");
+    assert!(fs::write(&src_path, &payload).is_ok());
+
+    let imported = match rt_seed.import_local_artifact(&BlobImportRequest {
+        source_path: src_path.to_string_lossy().into_owned(),
+        name: "weights.bin".to_owned(),
+        private: false,
+        artifact_kind: BlobArtifactKind::Dataset,
+        sign_sshsig: false,
+    }) {
+        Ok(m) => m,
+        Err(e) => panic!("import_local_artifact: {e}"),
+    };
+
+    // Public seeding must fail closed outside InternetRelay.
+    let denied = rt_seed.seed_via_worker(
+        &BlobSeedRequest {
+            name: imported.digests.btmh_sha256.clone(),
+            oneshot: false,
+            idle_timeout_s: 30,
+            public: true,
+        },
+        EgressTier::LanVpnMesh,
+        &[],
+        1_000,
+        false,
+    );
+    assert!(matches!(denied, Err(BlobError::PolicyDenied(_))));
+
+    // Start live confined bt-public seeder.
+    let seed_resp = match rt_seed.seed_via_worker(
+        &BlobSeedRequest {
+            name: imported.digests.btmh_sha256.clone(),
+            oneshot: false,
+            idle_timeout_s: 30,
+            public: true,
+        },
+        EgressTier::InternetRelay,
+        &[],
+        1_000,
+        false,
+    ) {
+        Ok(r) => r,
+        Err(e) => panic!("public seed_via_worker: {e:?}"),
+    };
+    let ep_val: serde_json::Value =
+        serde_json::from_str(&seed_resp.endpoint_addr_json).unwrap_or_else(|e| panic!("ep: {e}"));
+    let peer_str = ep_val["peers"][0]
+        .as_str()
+        .unwrap_or_else(|| panic!("missing peer addr"))
+        .to_owned();
+
+    let magnet_uri = format!(
+        "magnet:?xt=urn:btmh:1220{}&dn=weights.bin&xl={}",
+        imported.digests.btmh_sha256,
+        payload.len()
+    );
+
+    // Mismatched inline manifest with magnet target must be rejected with PointerEquivocation.
+    let bad_manifest = BlobPointerManifest {
+        schema_version: BLOB_POINTER_SCHEMA_VERSION,
+        name: "weights.bin".to_owned(),
+        private: false,
+        total_bytes: payload.len() as u64,
+        piece_length: MIN_BLOB_PIECE_LENGTH,
+        file_count: 1,
+        artifact_kind: BlobArtifactKind::Dataset,
+        digests: BlobDigestSet {
+            btmh_sha256: "de".repeat(32),
+            iroh_blake3: "aa".repeat(32),
+            btih_sha1: None,
+            file_sha256: None,
+        },
+        torrent_meta_blake3: None,
+        hints: BlobHints::default(),
+        sshsig: None,
+    };
+    let bad_res = rt_fetch.fetch_via_worker(
+        &BlobFetchRequest {
+            target: magnet_uri.clone(),
+            to_model: false,
+            seed_after: false,
+            approval_receipt_id: None,
+            peer_addr_json: Some("{}".to_owned()),
+            manifest: Some(bad_manifest),
+        },
+        EgressTier::InternetRelay,
+        &audit_db,
+        &[],
+        1_500,
+        false,
+    );
+    assert!(matches!(bad_res, Err(BlobError::PointerEquivocation)));
+
+    // Fetch bare magnet via confined bt-public worker (HashRequest + payload + exit-before-verify).
+    let hint_json = serde_json::json!({
+        "peers": [peer_str],
+        "trackers": [],
+        "piece_hashes_hex": [],
+        "seed_after": false,
+        "allow_loopback_for_tests": true
+    })
+    .to_string();
+    let fetch_resp = match rt_fetch.fetch_via_worker(
+        &BlobFetchRequest {
+            target: magnet_uri,
+            to_model: false,
+            seed_after: false,
+            approval_receipt_id: None,
+            peer_addr_json: Some(hint_json),
+            manifest: None,
+        },
+        EgressTier::InternetRelay,
+        &audit_db,
+        &[],
+        2_000,
+        false,
+    ) {
+        Ok(r) => r,
+        Err(e) => panic!("magnet fetch_via_worker: {e:?}"),
+    };
+
+    assert!(rt_seed.soft_unload_seeder(&imported.digests.btmh_sha256, 2_000, &[]));
+    assert_eq!(fetch_resp.files.len(), 1);
+    let cas_file = Path::new(&fetch_resp.cas_dir).join(&fetch_resp.files[0].cas_digest);
+    assert_eq!(fs::read(&cas_file).ok(), Some(payload));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&cas_file)
+            .map(|m| m.permissions().mode() & 0o777)
+            .unwrap_or(0);
+        assert_eq!(mode, 0o400);
     }
     let audit_guard = audit_db.lock().unwrap_or_else(|_| panic!("audit lock"));
     let events = audit_guard

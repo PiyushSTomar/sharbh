@@ -197,6 +197,8 @@ pub struct BlobSeedRequest {
     pub name: String,
     pub oneshot: bool,
     pub idle_timeout_s: u32,
+    #[serde(default)]
+    pub public: bool,
 }
 
 /// Response DTO for `CMD_BLOB_SEED` (`ClientPlane` and `WorkerPipe`).
