@@ -4,13 +4,15 @@ use crate::CollabError;
 use iroh::address_lookup::memory::MemoryLookup;
 use iroh::endpoint::{Connection, presets};
 use iroh::protocol::{ProtocolHandler, Router};
-use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMap, RelayMode};
+use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMap, RelayMode, SecretKey};
 use iroh_blobs::store::fs::FsStore;
 use iroh_blobs::{ALPN, BlobsProtocol, Hash};
 use srx_proto::{EgressTier, MESH_ALPN, TENSOR_ALPN};
 use srx_sandbox_sys::{apply_nocache_hint, flush_and_drop_page_cache};
 use std::fs::{self, OpenOptions};
+use std::io::{Read, Write};
 use std::path::{Component, Path};
+use zeroize::Zeroizing;
 
 fn validate_clean_path(path: &Path, label: &str) -> Result<(), CollabError> {
     if path.as_os_str().is_empty()
@@ -60,6 +62,59 @@ pub fn relay_mode_for_egress(
     }
 }
 
+/// Loads or creates a persistent `0o600` Ed25519 mesh node secret key in `store_dir`.
+pub fn load_or_create_mesh_secret_key(store_dir: &Path) -> Result<SecretKey, CollabError> {
+    validate_clean_path(store_dir, "store_dir")?;
+    ensure_non_symlink_dir(store_dir, "iroh store_dir")?;
+    let key_path = store_dir.join("mesh_node.key");
+    match fs::symlink_metadata(&key_path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                return Err(CollabError::Io(
+                    "mesh_node.key must be a regular non-symlink file".to_owned(),
+                ));
+            }
+            if meta.len() != 32 {
+                return Err(CollabError::Io(format!(
+                    "mesh_node.key has invalid length {} (expected 32)",
+                    meta.len()
+                )));
+            }
+            let mut f = fs::File::open(&key_path)
+                .map_err(|e| CollabError::Io(format!("open mesh_node.key: {e}")))?;
+            let mut raw = Zeroizing::new([0u8; 32]);
+            f.read_exact(raw.as_mut())
+                .map_err(|e| CollabError::Io(format!("read mesh_node.key: {e}")))?;
+            if *raw == [0u8; 32] {
+                return Err(CollabError::Io(
+                    "mesh_node.key must not be all zeros".to_owned(),
+                ));
+            }
+            Ok(SecretKey::from_bytes(&raw))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let key = SecretKey::generate();
+            let raw = Zeroizing::new(key.to_bytes());
+            let mut opts = OpenOptions::new();
+            opts.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.mode(0o600);
+            }
+            let mut f = opts
+                .open(&key_path)
+                .map_err(|err| CollabError::Io(format!("create mesh_node.key: {err}")))?;
+            f.write_all(raw.as_ref())
+                .map_err(|err| CollabError::Io(format!("write mesh_node.key: {err}")))?;
+            f.sync_all()
+                .map_err(|err| CollabError::Io(format!("sync mesh_node.key: {err}")))?;
+            Ok(key)
+        }
+        Err(e) => Err(CollabError::Io(format!("stat mesh_node.key: {e}"))),
+    }
+}
+
 /// Single host `iroh` endpoint and `FsStore` wrapper for `blob-iroh` private swarms.
 pub struct IrohBlobNode {
     endpoint: Endpoint,
@@ -106,11 +161,13 @@ impl IrohBlobNode {
     {
         validate_clean_path(store_dir, "store_dir")?;
         ensure_non_symlink_dir(store_dir, "iroh store_dir")?;
+        let secret_key = load_or_create_mesh_secret_key(store_dir)?;
         let store = FsStore::load(store_dir)
             .await
             .map_err(|e| CollabError::Storage(format!("load iroh FsStore: {e}")))?;
         let mem_lookup = MemoryLookup::new();
         let endpoint = Endpoint::builder(presets::Minimal)
+            .secret_key(secret_key)
             .address_lookup(mem_lookup.clone())
             .relay_mode(relay_mode)
             .bind()
@@ -143,11 +200,13 @@ impl IrohBlobNode {
     {
         validate_clean_path(store_dir, "store_dir")?;
         ensure_non_symlink_dir(store_dir, "iroh store_dir")?;
+        let secret_key = load_or_create_mesh_secret_key(store_dir)?;
         let store = FsStore::load(store_dir)
             .await
             .map_err(|e| CollabError::Storage(format!("load iroh FsStore: {e}")))?;
         let mem_lookup = MemoryLookup::new();
         let endpoint = Endpoint::builder(presets::Minimal)
+            .secret_key(secret_key)
             .address_lookup(mem_lookup.clone())
             .relay_mode(relay_mode)
             .bind()

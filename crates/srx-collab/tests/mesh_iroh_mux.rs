@@ -1593,4 +1593,282 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         Ok(())
     }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn tensor_proxy_uds_bridges_local_srxt_to_remote_iroh_quic_stage_worker()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use srx_collab::compute::{
+            StageWorkerBridgeTensorFrameHandler, TensorFrame, TensorFrameKind,
+            TensorProtocolHandler, bind_tensor_proxy_uds, decode_tensor_frame, encode_tensor_frame,
+            serve_tensor_proxy_listener,
+        };
+        use srx_collab::iroh::load_or_create_mesh_secret_key;
+        use srx_proto::PipelineStagePlan;
+        use std::io::{Read, Write};
+        use std::os::unix::net::{UnixListener, UnixStream};
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let root = unique_temp_dir("tproxy")?;
+        let donor_dir = root.join("donor");
+        let coord_dir = root.join("coord");
+
+        // Persistent node key round-trip & symlink rejection.
+        let k1 = load_or_create_mesh_secret_key(&donor_dir)?;
+        let k2 = load_or_create_mesh_secret_key(&donor_dir)?;
+        assert_eq!(k1.public(), k2.public());
+        let sym_key_dir = root.join("sym-store");
+        fs::create_dir_all(&sym_key_dir)?;
+        std::os::unix::fs::symlink(
+            donor_dir.join("mesh_node.key"),
+            sym_key_dir.join("mesh_node.key"),
+        )?;
+        assert!(load_or_create_mesh_secret_key(&sym_key_dir).is_err());
+
+        // srx-mesh --print-endpoint-id matches persistent key.
+        let bin_path = env!("CARGO_BIN_EXE_srx-mesh");
+        let id_out = Command::new(bin_path)
+            .args(["--print-endpoint-id", "--store-dir"])
+            .arg(&donor_dir)
+            .output()?;
+        assert!(id_out.status.success());
+        let id_json: serde_json::Value = serde_json::from_slice(&id_out.stdout)?;
+        assert_eq!(
+            id_json["endpoint_id"].as_str(),
+            Some(k1.public().to_string().as_str())
+        );
+
+        // Short /tmp dir for macOS 104-byte SUN_LEN.
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos() % 1_000_000_000);
+        let sock_dir =
+            std::path::PathBuf::from(format!("/tmp/srx-tp-{}-{nanos}", std::process::id()));
+        fs::create_dir_all(&sock_dir)?;
+        let stage_sock = sock_dir.join("stage.sock");
+        let proxy_sock = sock_dir.join("proxy.sock");
+
+        let listener = UnixListener::bind(&stage_sock)?;
+        let stop_stage = Arc::new(AtomicBool::new(false));
+        let stop_stage_srv = Arc::clone(&stop_stage);
+        let stage_thread = std::thread::spawn(move || {
+            let mut hdr = [0u8; 12];
+            while !stop_stage_srv.load(Ordering::Acquire) {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    break;
+                };
+                if stop_stage_srv.load(Ordering::Acquire) {
+                    break;
+                }
+                if stream.read_exact(&mut hdr).is_err() {
+                    continue;
+                }
+                let len = u32::from_be_bytes([hdr[8], hdr[9], hdr[10], hdr[11]]) as usize;
+                let mut payload = vec![0u8; len];
+                if stream.read_exact(&mut payload).is_err() {
+                    continue;
+                }
+                let kind = hdr[5];
+                let resp = if kind == TensorFrameKind::StageInit as u8 {
+                    TensorFrame {
+                        kind: TensorFrameKind::StageInit,
+                        flags: 1,
+                        payload,
+                    }
+                } else {
+                    TensorFrame {
+                        kind: TensorFrameKind::FinalLogits,
+                        flags: 1,
+                        payload: vec![0u8; 24],
+                    }
+                };
+                if let Ok(wire) = encode_tensor_frame(&resp) {
+                    let _ = stream.write_all(&wire);
+                    let _ = stream.flush();
+                }
+            }
+        });
+
+        let coord_key = load_or_create_mesh_secret_key(&coord_dir)?;
+        let mut donor_allow = BTreeSet::new();
+        donor_allow.insert(*coord_key.public().as_bytes());
+        let donor_mesh = MeshProtocolHandler::new(
+            Arc::new(MeshLeaseTracker::new()),
+            Some(donor_allow.clone()),
+            Arc::new(DefaultMeshFrameHandler),
+        );
+        let donor_tensor = TensorProtocolHandler::new(
+            donor_allow,
+            Arc::new(StageWorkerBridgeTensorFrameHandler::new(stage_sock.clone())),
+        );
+        let donor = IrohBlobNode::start_with_mesh_and_tensor(
+            &donor_dir,
+            donor_mesh,
+            donor_tensor,
+            RelayMode::Disabled,
+        )
+        .await?;
+
+        let mut coord_allow = BTreeSet::new();
+        coord_allow.insert(*donor.endpoint_id().as_bytes());
+        let coord_mesh = MeshProtocolHandler::new(
+            Arc::new(MeshLeaseTracker::new()),
+            Some(coord_allow.clone()),
+            Arc::new(DefaultMeshFrameHandler),
+        );
+        let coord_tensor = TensorProtocolHandler::new(
+            coord_allow,
+            Arc::new(StageWorkerBridgeTensorFrameHandler::new(stage_sock.clone())),
+        );
+        let coord = Arc::new(
+            IrohBlobNode::start_with_mesh_and_tensor(
+                &coord_dir,
+                coord_mesh,
+                coord_tensor,
+                RelayMode::Disabled,
+            )
+            .await?,
+        );
+
+        let proxy_listener = bind_tensor_proxy_uds(&proxy_sock)?;
+        let proxy_shutdown = Arc::new(AtomicBool::new(false));
+        let proxy_task = tokio::spawn(serve_tensor_proxy_listener(
+            proxy_listener,
+            proxy_sock.clone(),
+            Arc::clone(&coord),
+            donor.endpoint_addr(),
+            Arc::clone(&proxy_shutdown),
+        ));
+
+        let plan = PipelineStagePlan {
+            stage_index: 1,
+            stage_count: 2,
+            start_layer: 1,
+            end_layer: 2,
+            owns_embedding: false,
+            owns_lm_head: true,
+        };
+        let mut act = Vec::with_capacity(96);
+        act.extend_from_slice(&2u32.to_le_bytes());
+        act.extend_from_slice(&32u32.to_le_bytes());
+        act.extend_from_slice(&16u16.to_le_bytes());
+        act.extend_from_slice(&0u16.to_le_bytes());
+        act.extend_from_slice(&4u32.to_le_bytes());
+        for _ in 0..4 {
+            act.extend_from_slice(&0.25f32.to_le_bytes());
+        }
+        act.resize(96, 3u8);
+
+        let proxy_sock_c = proxy_sock.clone();
+        let plan_json = serde_json::to_vec(&plan)?;
+        let (init_resp, act_resp) = tokio::task::spawn_blocking(move || -> Result<_, String> {
+            let call = |frame: &TensorFrame| -> Result<TensorFrame, String> {
+                let mut stream = UnixStream::connect(&proxy_sock_c).map_err(|e| e.to_string())?;
+                let wire = encode_tensor_frame(frame).map_err(|e| e.to_string())?;
+                stream.write_all(&wire).map_err(|e| e.to_string())?;
+                stream.flush().map_err(|e| e.to_string())?;
+                let mut hdr = [0u8; 12];
+                stream.read_exact(&mut hdr).map_err(|e| e.to_string())?;
+                let len = u32::from_be_bytes([hdr[8], hdr[9], hdr[10], hdr[11]]) as usize;
+                let mut full = Vec::with_capacity(12 + len);
+                full.extend_from_slice(&hdr);
+                let mut body = vec![0u8; len];
+                stream.read_exact(&mut body).map_err(|e| e.to_string())?;
+                full.extend_from_slice(&body);
+                decode_tensor_frame(&full).map_err(|e| e.to_string())
+            };
+            let init = call(&TensorFrame {
+                kind: TensorFrameKind::StageInit,
+                flags: 0,
+                payload: plan_json,
+            })?;
+            let act_r = call(&TensorFrame {
+                kind: TensorFrameKind::ActivationChunk,
+                flags: 0,
+                payload: act,
+            })?;
+            Ok((init, act_r))
+        })
+        .await??;
+
+        assert_eq!(init_resp.kind, TensorFrameKind::StageInit);
+        assert_eq!(init_resp.flags, 1);
+        assert_eq!(
+            serde_json::from_slice::<PipelineStagePlan>(&init_resp.payload)?,
+            plan
+        );
+        assert_eq!(act_resp.kind, TensorFrameKind::FinalLogits);
+        assert_eq!(act_resp.flags, 1);
+        assert_eq!(act_resp.payload.len(), 24);
+
+        // CLI fail-closed checks for proxy flags.
+        let addr_file = root.join("donor_addr.json");
+        fs::write(&addr_file, serde_json::to_vec(&donor.endpoint_addr())?)?;
+        let missing_pair = Command::new(bin_path)
+            .args([
+                "--store-dir",
+                &coord_dir.to_string_lossy(),
+                "--data-dir",
+                &root.join("d").to_string_lossy(),
+                "--staging-dir",
+                &root.join("g").to_string_lossy(),
+                "--egress",
+                "lan-vpn-mesh",
+                "--enable-tensor",
+                "--tensor-proxy-sock",
+                &proxy_sock.to_string_lossy(),
+            ])
+            .output()?;
+        assert!(!missing_pair.status.success());
+
+        let missing_tensor_flag = Command::new(bin_path)
+            .args([
+                "--store-dir",
+                &coord_dir.to_string_lossy(),
+                "--data-dir",
+                &root.join("d").to_string_lossy(),
+                "--staging-dir",
+                &root.join("g").to_string_lossy(),
+                "--egress",
+                "lan-vpn-mesh",
+                "--tensor-proxy-sock",
+                &proxy_sock.to_string_lossy(),
+                "--tensor-peer-addr-file",
+                &addr_file.to_string_lossy(),
+            ])
+            .output()?;
+        assert!(!missing_tensor_flag.status.success());
+
+        let unallowed_peer = Command::new(bin_path)
+            .args([
+                "--store-dir",
+                &coord_dir.to_string_lossy(),
+                "--data-dir",
+                &root.join("d").to_string_lossy(),
+                "--staging-dir",
+                &root.join("g").to_string_lossy(),
+                "--egress",
+                "lan-vpn-mesh",
+                "--enable-tensor",
+                "--tensor-proxy-sock",
+                &sock_dir.join("proxy2.sock").to_string_lossy(),
+                "--tensor-peer-addr-file",
+                &addr_file.to_string_lossy(),
+            ])
+            .output()?;
+        assert!(!unallowed_peer.status.success());
+
+        proxy_shutdown.store(true, Ordering::Release);
+        let _ = proxy_task.await;
+        stop_stage.store(true, Ordering::Release);
+        let _ = UnixStream::connect(&stage_sock);
+        let _ = stage_thread.join();
+        if let Ok(owned) = Arc::try_unwrap(coord) {
+            let _ = owned.shutdown().await;
+        }
+        let _ = donor.shutdown().await;
+        let _ = fs::remove_dir_all(&sock_dir);
+        let _ = fs::remove_dir_all(&root);
+        Ok(())
+    }
 }

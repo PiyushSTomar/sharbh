@@ -1937,3 +1937,434 @@ fn serve_stage_cli_binary_executes_live_qwen3moe_stage_and_matches_full_model()
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[cfg(all(feature = "local-infer", unix))]
+fn build_synthetic_qwen3moe_two_layer_gguf() -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    use candle_core::quantized::{GgmlDType, QTensor, gguf_file};
+    use candle_core::{Device, Tensor};
+    use std::io::Cursor;
+
+    const VOCAB: usize = 32;
+    const HEAD_DIM: usize = 32;
+    const HEADS: usize = 2;
+    const HEADS_KV: usize = 2;
+    const Q_DIM: usize = HEADS * HEAD_DIM;
+    const KV_DIM: usize = HEADS_KV * HEAD_DIM;
+    const HIDDEN: usize = 64;
+    const INTER: usize = 64;
+    const EXPERTS: usize = 4;
+    const TOP_K: usize = 2;
+    const LAYERS: usize = 2;
+    const CONTEXT: usize = 64;
+
+    let det_q8 = |rows: usize, cols: usize, seed: f32| -> Result<QTensor, candle_core::Error> {
+        let data: Vec<f32> = (0..(rows * cols))
+            .map(|i| (((i as f32) * 0.17 + seed).sin()) * 0.05)
+            .collect();
+        let t = Tensor::from_vec(data, (rows, cols), &Device::Cpu)?;
+        QTensor::quantize(&t, GgmlDType::Q8_0)
+    };
+    let det_q8_3d =
+        |exps: usize, rows: usize, cols: usize, seed: f32| -> Result<QTensor, candle_core::Error> {
+            let data: Vec<f32> = (0..(exps * rows * cols))
+                .map(|i| (((i as f32) * 0.13 + seed).sin()) * 0.04)
+                .collect();
+            let t = Tensor::from_vec(data, (exps, rows, cols), &Device::Cpu)?;
+            QTensor::quantize(&t, GgmlDType::Q8_0)
+        };
+    let norm_f32 = |len: usize, seed: f32| -> Result<QTensor, candle_core::Error> {
+        let data: Vec<f32> = (0..len)
+            .map(|i| 1.0 + (((i as f32) * 0.11 + seed).cos()) * 0.05)
+            .collect();
+        let t = Tensor::from_vec(data, len, &Device::Cpu)?;
+        QTensor::quantize(&t, GgmlDType::F32)
+    };
+
+    let metadata: Vec<(&str, gguf_file::Value)> = vec![
+        (
+            "general.architecture",
+            gguf_file::Value::String("qwen3moe".to_owned()),
+        ),
+        ("qwen3moe.block_count", gguf_file::Value::U32(LAYERS as u32)),
+        (
+            "qwen3moe.embedding_length",
+            gguf_file::Value::U32(HIDDEN as u32),
+        ),
+        (
+            "qwen3moe.attention.head_count",
+            gguf_file::Value::U32(HEADS as u32),
+        ),
+        (
+            "qwen3moe.attention.head_count_kv",
+            gguf_file::Value::U32(HEADS_KV as u32),
+        ),
+        (
+            "qwen3moe.attention.key_length",
+            gguf_file::Value::U32(HEAD_DIM as u32),
+        ),
+        (
+            "qwen3moe.context_length",
+            gguf_file::Value::U32(CONTEXT as u32),
+        ),
+        (
+            "qwen3moe.attention.layer_norm_rms_epsilon",
+            gguf_file::Value::F32(1e-5),
+        ),
+        ("qwen3moe.rope.freq_base", gguf_file::Value::F32(10_000.0)),
+        (
+            "qwen3moe.expert_count",
+            gguf_file::Value::U32(EXPERTS as u32),
+        ),
+        (
+            "qwen3moe.expert_used_count",
+            gguf_file::Value::U32(TOP_K as u32),
+        ),
+    ];
+    let metadata_refs: Vec<(&str, &gguf_file::Value)> =
+        metadata.iter().map(|(k, v)| (*k, v)).collect();
+
+    let mut owned_tensors: Vec<(String, QTensor)> = vec![
+        ("token_embd.weight".to_owned(), det_q8(VOCAB, HIDDEN, 0.2)?),
+        ("output_norm.weight".to_owned(), norm_f32(HIDDEN, 0.3)?),
+        ("output.weight".to_owned(), det_q8(VOCAB, HIDDEN, 0.25)?),
+    ];
+    for layer in 0..LAYERS {
+        let s = (layer as f32) * 2.1;
+        let p = format!("blk.{layer}");
+        owned_tensors.push((format!("{p}.attn_norm.weight"), norm_f32(HIDDEN, 0.4 + s)?));
+        owned_tensors.push((format!("{p}.ffn_norm.weight"), norm_f32(HIDDEN, 0.5 + s)?));
+        owned_tensors.push((
+            format!("{p}.attn_q_norm.weight"),
+            norm_f32(HEAD_DIM, 0.6 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.attn_k_norm.weight"),
+            norm_f32(HEAD_DIM, 0.7 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.attn_q.weight"),
+            det_q8(Q_DIM, HIDDEN, 0.8 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.attn_k.weight"),
+            det_q8(KV_DIM, HIDDEN, 0.9 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.attn_v.weight"),
+            det_q8(KV_DIM, HIDDEN, 1.0 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.attn_output.weight"),
+            det_q8(HIDDEN, Q_DIM, 1.1 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.ffn_gate_inp.weight"),
+            det_q8(EXPERTS, HIDDEN, 1.2 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.ffn_gate_exps.weight"),
+            det_q8_3d(EXPERTS, INTER, HIDDEN, 1.3 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.ffn_up_exps.weight"),
+            det_q8_3d(EXPERTS, INTER, HIDDEN, 1.4 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.ffn_down_exps.weight"),
+            det_q8_3d(EXPERTS, HIDDEN, INTER, 1.5 + s)?,
+        ));
+    }
+    let tensor_refs: Vec<(&str, &QTensor)> = owned_tensors
+        .iter()
+        .map(|(name, t)| (name.as_str(), t))
+        .collect();
+    let mut gguf_writer = Cursor::new(Vec::new());
+    gguf_file::write(&mut gguf_writer, &metadata_refs, &tensor_refs)?;
+    Ok(gguf_writer.into_inner())
+}
+
+#[cfg(all(feature = "local-infer", unix))]
+#[test]
+fn pipe_run_cli_binary_executes_two_stage_qwen3moe_and_verifies_full_model()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Child, Command, Stdio};
+
+    struct ChildGuard(Option<Child>);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            if let Some(mut child) = self.0.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+
+    let gguf_bytes = build_synthetic_qwen3moe_two_layer_gguf()?;
+    let dir = std::path::PathBuf::from(format!(
+        "/tmp/srx-pr-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos() % 1_000_000_000)
+    ));
+    std::fs::create_dir_all(&dir)?;
+    let gguf_path = dir.join("model.gguf");
+    let sock_path = dir.join("s1.sock");
+    std::fs::write(&gguf_path, &gguf_bytes)?;
+
+    let bin = env!("CARGO_BIN_EXE_srx-llm");
+    let mut child = Command::new(bin)
+        .args(["serve-stage", "--gguf"])
+        .arg(&gguf_path)
+        .args([
+            "--stage-index",
+            "1",
+            "--stage-count",
+            "2",
+            "--start-layer",
+            "1",
+            "--end-layer",
+            "2",
+            "--tensor-sock",
+        ])
+        .arg(&sock_path)
+        .args(["--group-size", "16", "--device", "cpu", "--max-ctx", "64"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let stdout = child.stdout.take().ok_or("missing stage stdout")?;
+    let _guard = ChildGuard(Some(child));
+
+    let mut ready_line = String::new();
+    BufReader::new(stdout).read_line(&mut ready_line)?;
+    let ready: serde_json::Value = serde_json::from_str(ready_line.trim())?;
+    assert_eq!(ready["ready"], true);
+
+    let out = Command::new(bin)
+        .args(["pipe-run", "--gguf"])
+        .arg(&gguf_path)
+        .arg("--stage-spec")
+        .arg(format!("1:2:{}", sock_path.display()))
+        .args([
+            "--tokens",
+            "1,2,3",
+            "--steps",
+            "3",
+            "--group-size",
+            "16",
+            "--device",
+            "cpu",
+            "--max-ctx",
+            "64",
+            "--verify-full",
+            "--json",
+        ])
+        .output()?;
+    if !out.status.success() {
+        return Err(format!(
+            "pipe-run failed: stdout={} stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        )
+        .into());
+    }
+    let val: serde_json::Value = serde_json::from_slice(&out.stdout)?;
+    assert_eq!(val["verified_full_match"], true);
+    assert_eq!(val["generated_tokens"].as_array().map(Vec::len), Some(4));
+
+    drop(_guard);
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+#[cfg(all(feature = "local-infer", unix))]
+#[test]
+#[ignore]
+fn mesh_quic_pipeline_soak() -> Result<(), Box<dyn std::error::Error>> {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Child, Command, Stdio};
+
+    struct ChildGuard(Option<Child>);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            if let Some(mut child) = self.0.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+
+    let mesh_bin = std::env::var("SRX_MESH_BIN")
+        .map_err(|_| "SRX_MESH_BIN must point to built srx-mesh binary")?;
+    let llm_bin = env!("CARGO_BIN_EXE_srx-llm");
+
+    let gguf_bytes = build_synthetic_qwen3moe_two_layer_gguf()?;
+    let dir = std::path::PathBuf::from(format!(
+        "/tmp/srx-sk-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos() % 1_000_000_000)
+    ));
+    let donor_store = dir.join("ds");
+    let donor_data = dir.join("dd");
+    let donor_stage = dir.join("dg");
+    let coord_store = dir.join("cs");
+    let coord_data = dir.join("cd");
+    let coord_stage = dir.join("cg");
+    std::fs::create_dir_all(&dir)?;
+    let gguf_path = dir.join("model.gguf");
+    let stage1_sock = dir.join("s1.sock");
+    let proxy1_sock = dir.join("p1.sock");
+    let donor_addr_path = dir.join("donor_addr.json");
+    std::fs::write(&gguf_path, &gguf_bytes)?;
+
+    let print_id = |store: &std::path::Path| -> Result<String, Box<dyn std::error::Error>> {
+        let out = Command::new(&mesh_bin)
+            .args(["--print-endpoint-id", "--store-dir"])
+            .arg(store)
+            .output()?;
+        if !out.status.success() {
+            return Err(format!(
+                "srx-mesh --print-endpoint-id failed: {}",
+                String::from_utf8_lossy(&out.stderr)
+            )
+            .into());
+        }
+        let val: serde_json::Value = serde_json::from_slice(&out.stdout)?;
+        let id = val["endpoint_id"]
+            .as_str()
+            .ok_or("missing endpoint_id")?
+            .to_owned();
+        Ok(id)
+    };
+    let donor_id = print_id(&donor_store)?;
+    let coord_id = print_id(&coord_store)?;
+
+    let mut stage1_proc = Command::new(llm_bin)
+        .args(["serve-stage", "--gguf"])
+        .arg(&gguf_path)
+        .args([
+            "--stage-index",
+            "1",
+            "--stage-count",
+            "2",
+            "--start-layer",
+            "1",
+            "--end-layer",
+            "2",
+            "--tensor-sock",
+        ])
+        .arg(&stage1_sock)
+        .args(["--group-size", "16", "--device", "cpu", "--max-ctx", "64"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let s1_out = stage1_proc.stdout.take().ok_or("missing stage1 stdout")?;
+    let _g_stage1 = ChildGuard(Some(stage1_proc));
+    let mut s1_line = String::new();
+    BufReader::new(s1_out).read_line(&mut s1_line)?;
+    let s1_ready: serde_json::Value = serde_json::from_str(s1_line.trim())?;
+    assert_eq!(s1_ready["ready"], true);
+
+    let mut donor_proc = Command::new(&mesh_bin)
+        .args(["--store-dir"])
+        .arg(&donor_store)
+        .args(["--data-dir"])
+        .arg(&donor_data)
+        .args(["--staging-dir"])
+        .arg(&donor_stage)
+        .args([
+            "--egress",
+            "lan-vpn-mesh",
+            "--enable-tensor",
+            "--tensor-sock",
+        ])
+        .arg(&stage1_sock)
+        .args(["--allow-peer", &coord_id])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let d_out = donor_proc.stdout.take().ok_or("missing donor stdout")?;
+    let _g_donor = ChildGuard(Some(donor_proc));
+    let mut d_line = String::new();
+    BufReader::new(d_out).read_line(&mut d_line)?;
+    let d_ready: serde_json::Value = serde_json::from_str(d_line.trim())?;
+    std::fs::write(
+        &donor_addr_path,
+        serde_json::to_vec(&d_ready["endpoint_addr"])?,
+    )?;
+
+    let mut coord_proc = Command::new(&mesh_bin)
+        .args(["--store-dir"])
+        .arg(&coord_store)
+        .args(["--data-dir"])
+        .arg(&coord_data)
+        .args(["--staging-dir"])
+        .arg(&coord_stage)
+        .args([
+            "--egress",
+            "lan-vpn-mesh",
+            "--enable-tensor",
+            "--tensor-proxy-sock",
+        ])
+        .arg(&proxy1_sock)
+        .args(["--tensor-peer-addr-file"])
+        .arg(&donor_addr_path)
+        .args(["--allow-peer", &donor_id])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let c_out = coord_proc.stdout.take().ok_or("missing coord stdout")?;
+    let _g_coord = ChildGuard(Some(coord_proc));
+    let mut c_line = String::new();
+    BufReader::new(c_out).read_line(&mut c_line)?;
+    let c_ready: serde_json::Value = serde_json::from_str(c_line.trim())?;
+    assert!(c_ready["tensor_proxy_sock"].is_string());
+
+    let out = Command::new(llm_bin)
+        .args(["pipe-run", "--gguf"])
+        .arg(&gguf_path)
+        .arg("--stage-spec")
+        .arg(format!("1:2:{}", proxy1_sock.display()))
+        .args([
+            "--tokens",
+            "1,2,3",
+            "--steps",
+            "4",
+            "--group-size",
+            "16",
+            "--device",
+            "cpu",
+            "--max-ctx",
+            "64",
+            "--verify-full",
+            "--json",
+        ])
+        .output()?;
+    if !out.status.success() {
+        return Err(format!(
+            "soak pipe-run failed: stdout={} stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        )
+        .into());
+    }
+    let val: serde_json::Value = serde_json::from_slice(&out.stdout)?;
+    assert_eq!(val["verified_full_match"], true);
+    assert_eq!(val["generated_tokens"].as_array().map(Vec::len), Some(5));
+    println!(
+        "{}",
+        serde_json::json!({
+            "soak_pass": true,
+            "result": val,
+        })
+    );
+
+    drop(_g_coord);
+    drop(_g_donor);
+    drop(_g_stage1);
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

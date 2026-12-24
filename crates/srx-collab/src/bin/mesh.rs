@@ -36,6 +36,9 @@ struct MeshCli {
     staging_dir: PathBuf,
     worker_sock: Option<PathBuf>,
     tensor_sock: Option<PathBuf>,
+    tensor_proxy_sock: Option<PathBuf>,
+    tensor_peer_addr_file: Option<PathBuf>,
+    print_endpoint_id: bool,
     egress: EgressTier,
     relay_url: Option<String>,
     allow_relay_bulk: bool,
@@ -126,7 +129,7 @@ fn print_help() {
     println!();
     println!("USAGE:");
     println!(
-        "  srx-mesh --store-dir <path> --data-dir <path> --staging-dir <path> [--worker-sock <path>] [--tensor-sock <path>] [--egress <airgap-local|lan-vpn-mesh|internet-relay>] [--relay-url <url>] [--allow-relay-bulk] [--allow-peer <64-hex>]... [--enable-tensor] [--idle-timeout-s <secs>]"
+        "  srx-mesh --store-dir <path> --data-dir <path> --staging-dir <path> [--worker-sock <path>] [--tensor-sock <path>] [--tensor-proxy-sock <path> --tensor-peer-addr-file <path>] [--print-endpoint-id] [--egress <airgap-local|lan-vpn-mesh|internet-relay>] [--relay-url <url>] [--allow-relay-bulk] [--allow-peer <64-hex>]... [--enable-tensor] [--idle-timeout-s <secs>]"
     );
     println!("  srx-mesh --help");
     println!("  srx-mesh --version");
@@ -160,6 +163,9 @@ fn parse_args() -> Result<Option<MeshCli>, String> {
     let mut staging_dir: Option<PathBuf> = None;
     let mut worker_sock: Option<PathBuf> = None;
     let mut tensor_sock: Option<PathBuf> = None;
+    let mut tensor_proxy_sock: Option<PathBuf> = None;
+    let mut tensor_peer_addr_file: Option<PathBuf> = None;
+    let mut print_endpoint_id = false;
     let mut egress: Option<EgressTier> = None;
     let mut relay_url: Option<String> = None;
     let mut allow_relay_bulk = false;
@@ -209,6 +215,30 @@ fn parse_args() -> Result<Option<MeshCli>, String> {
                 let v = args.get(i + 1).ok_or("missing value for --tensor-sock")?;
                 tensor_sock = Some(validate_clean_dir(v, "--tensor-sock")?);
                 i += 2;
+            }
+            "--tensor-proxy-sock" => {
+                if tensor_proxy_sock.is_some() {
+                    return Err("duplicate --tensor-proxy-sock flag".to_owned());
+                }
+                let v = args
+                    .get(i + 1)
+                    .ok_or("missing value for --tensor-proxy-sock")?;
+                tensor_proxy_sock = Some(validate_clean_dir(v, "--tensor-proxy-sock")?);
+                i += 2;
+            }
+            "--tensor-peer-addr-file" => {
+                if tensor_peer_addr_file.is_some() {
+                    return Err("duplicate --tensor-peer-addr-file flag".to_owned());
+                }
+                let v = args
+                    .get(i + 1)
+                    .ok_or("missing value for --tensor-peer-addr-file")?;
+                tensor_peer_addr_file = Some(validate_clean_dir(v, "--tensor-peer-addr-file")?);
+                i += 2;
+            }
+            "--print-endpoint-id" => {
+                print_endpoint_id = true;
+                i += 1;
             }
             "--egress" => {
                 if egress.is_some() {
@@ -268,11 +298,38 @@ fn parse_args() -> Result<Option<MeshCli>, String> {
     }
 
     let egress = egress.unwrap_or(EgressTier::AirgapLocal);
+    if print_endpoint_id {
+        let store_dir = store_dir.ok_or("missing required --store-dir for --print-endpoint-id")?;
+        return Ok(Some(MeshCli {
+            store_dir,
+            data_dir: data_dir.unwrap_or_default(),
+            staging_dir: staging_dir.unwrap_or_default(),
+            worker_sock,
+            tensor_sock,
+            tensor_proxy_sock,
+            tensor_peer_addr_file,
+            print_endpoint_id,
+            egress,
+            relay_url,
+            allow_relay_bulk,
+            allowed_peers,
+            enable_tensor,
+            idle_timeout_s,
+        }));
+    }
     if relay_url.is_some() && egress != EgressTier::InternetRelay {
         return Err("--relay-url is only valid with --egress internet-relay".to_owned());
     }
     if tensor_sock.is_some() && !enable_tensor {
         return Err("--tensor-sock requires --enable-tensor".to_owned());
+    }
+    if tensor_proxy_sock.is_some() != tensor_peer_addr_file.is_some() {
+        return Err(
+            "--tensor-proxy-sock and --tensor-peer-addr-file must be provided together".to_owned(),
+        );
+    }
+    if tensor_proxy_sock.is_some() && !enable_tensor {
+        return Err("--tensor-proxy-sock requires --enable-tensor".to_owned());
     }
 
     if egress == EgressTier::AirgapLocal {
@@ -282,6 +339,9 @@ fn parse_args() -> Result<Option<MeshCli>, String> {
             staging_dir: staging_dir.unwrap_or_default(),
             worker_sock,
             tensor_sock,
+            tensor_proxy_sock,
+            tensor_peer_addr_file,
+            print_endpoint_id,
             egress,
             relay_url,
             allow_relay_bulk,
@@ -300,6 +360,9 @@ fn parse_args() -> Result<Option<MeshCli>, String> {
         staging_dir,
         worker_sock,
         tensor_sock,
+        tensor_proxy_sock,
+        tensor_peer_addr_file,
+        print_endpoint_id,
         egress,
         relay_url,
         allow_relay_bulk,
@@ -319,6 +382,21 @@ async fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+
+    if cli.print_endpoint_id {
+        match srx_collab::iroh::load_or_create_mesh_secret_key(&cli.store_dir) {
+            Ok(key) => {
+                let id = key.public().to_string();
+                println!("{{\"endpoint_id\":\"{id}\"}}");
+                let _ = std::io::Write::flush(&mut std::io::stdout());
+                return ExitCode::SUCCESS;
+            }
+            Err(err) => {
+                eprintln!("ERROR: {err}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
 
     if cli.egress == EgressTier::AirgapLocal {
         println!("{{\"status\":\"stopped\",\"reason\":\"airgap-local\",\"iroh_rss_mib\":0}}");
@@ -349,6 +427,53 @@ async fn main() -> ExitCode {
         eprintln!("ERROR: --tensor-sock must not be a symlink");
         return ExitCode::from(2);
     }
+    if let Some(ref sock) = cli.tensor_proxy_sock
+        && let Ok(meta) = fs::symlink_metadata(sock)
+        && meta.file_type().is_symlink()
+    {
+        eprintln!("ERROR: --tensor-proxy-sock must not be a symlink");
+        return ExitCode::from(2);
+    }
+    let tensor_peer_addr: Option<iroh::EndpointAddr> = match cli.tensor_peer_addr_file {
+        Some(ref path) => {
+            const MAX_PEER_ADDR_BYTES: u64 = 65_536;
+            let meta = match fs::symlink_metadata(path) {
+                Ok(m) => m,
+                Err(e) => {
+                    eprintln!("ERROR: stat --tensor-peer-addr-file: {e}");
+                    return ExitCode::from(2);
+                }
+            };
+            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                eprintln!("ERROR: --tensor-peer-addr-file must be a regular non-symlink file");
+                return ExitCode::from(2);
+            }
+            if meta.len() > MAX_PEER_ADDR_BYTES {
+                eprintln!("ERROR: --tensor-peer-addr-file exceeds {MAX_PEER_ADDR_BYTES} bytes");
+                return ExitCode::from(2);
+            }
+            let raw = match fs::read(path) {
+                Ok(b) => b,
+                Err(e) => {
+                    eprintln!("ERROR: read --tensor-peer-addr-file: {e}");
+                    return ExitCode::from(2);
+                }
+            };
+            let addr: iroh::EndpointAddr = match serde_json::from_slice(&raw) {
+                Ok(a) => a,
+                Err(e) => {
+                    eprintln!("ERROR: parse --tensor-peer-addr-file: {e}");
+                    return ExitCode::from(2);
+                }
+            };
+            if !cli.allowed_peers.contains(addr.id.as_bytes()) {
+                eprintln!("ERROR: --tensor-peer-addr-file peer is not in --allow-peer allowlist");
+                return ExitCode::from(2);
+            }
+            Some(addr)
+        }
+        None => None,
+    };
 
     let relay_ledger =
         (cli.egress == EgressTier::InternetRelay).then(|| RelayUsageLedger::new(&cli.data_dir));
@@ -420,6 +545,35 @@ async fn main() -> ExitCode {
         }
     };
 
+    let node = Arc::new(node);
+    let proxy_shutdown = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    #[cfg(unix)]
+    let proxy_task = match (cli.tensor_proxy_sock, tensor_peer_addr) {
+        (Some(proxy_sock), Some(peer_addr)) => {
+            let listener = match srx_collab::compute::bind_tensor_proxy_uds(&proxy_sock) {
+                Ok(l) => l,
+                Err(err) => {
+                    eprintln!("ERROR: {err}");
+                    if let Ok(owned) = Arc::try_unwrap(node) {
+                        let _ = owned.shutdown().await;
+                    }
+                    return ExitCode::FAILURE;
+                }
+            };
+            let label = proxy_sock.to_string_lossy().into_owned();
+            let node_c = Arc::clone(&node);
+            let sd_c = Arc::clone(&proxy_shutdown);
+            let task = tokio::spawn(async move {
+                let _ = srx_collab::compute::serve_tensor_proxy_listener(
+                    listener, proxy_sock, node_c, peer_addr, sd_c,
+                )
+                .await;
+            });
+            Some((label, task))
+        }
+        _ => None,
+    };
+
     let alpn = String::from_utf8_lossy(MESH_ALPN);
     let allowed_count = cli.allowed_peers.len();
     let mut ready = serde_json::json!({
@@ -436,11 +590,30 @@ async fn main() -> ExitCode {
             serde_json::Value::String(String::from_utf8_lossy(TENSOR_ALPN).into_owned()),
         );
     }
+    #[cfg(unix)]
+    if let Some((ref label, _)) = proxy_task
+        && let Some(obj) = ready.as_object_mut()
+    {
+        obj.insert(
+            "tensor_proxy_sock".to_owned(),
+            serde_json::Value::String(label.clone()),
+        );
+    }
     match serde_json::to_string(&ready) {
-        Ok(line) => println!("{line}"),
+        Ok(line) => {
+            println!("{line}");
+            let _ = std::io::Write::flush(&mut std::io::stdout());
+        }
         Err(err) => {
             eprintln!("ERROR: serialize readiness JSON: {err}");
-            let _ = node.shutdown().await;
+            proxy_shutdown.store(true, std::sync::atomic::Ordering::Release);
+            #[cfg(unix)]
+            if let Some((_, task)) = proxy_task {
+                let _ = tokio::time::timeout(Duration::from_millis(500), task).await;
+            }
+            if let Ok(owned) = Arc::try_unwrap(node) {
+                let _ = owned.shutdown().await;
+            }
             return ExitCode::FAILURE;
         }
     }
@@ -463,7 +636,14 @@ async fn main() -> ExitCode {
         let _ = tokio::signal::ctrl_c().await;
     }
 
+    proxy_shutdown.store(true, std::sync::atomic::Ordering::Release);
+    #[cfg(unix)]
+    if let Some((_, task)) = proxy_task {
+        let _ = tokio::time::timeout(Duration::from_millis(500), task).await;
+    }
     reaper.abort();
-    let _ = node.shutdown().await;
+    if let Ok(owned) = Arc::try_unwrap(node) {
+        let _ = owned.shutdown().await;
+    }
     ExitCode::SUCCESS
 }

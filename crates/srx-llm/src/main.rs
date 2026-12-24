@@ -41,6 +41,9 @@ fn print_help() {
         "  srx-llm serve-stage --gguf <path> --stage-index <n> --stage-count <n> --start-layer <n> --end-layer <n> --tensor-sock <path> [--group-size <n>] [--device <cpu|metal>] [--max-ctx <n>]"
     );
     println!(
+        "  srx-llm pipe-run --gguf <path> --stage-spec <start:end:sock>... --tokens <t0,t1,...> [--steps <n>] [--group-size <n>] [--device <cpu|metal>] [--max-ctx <n>] [--verify-full] [--json]"
+    );
+    println!(
         "  srx-llm bench-pipe --model <path> [--worker-bin <path>] [--kv-quant <f16|q8_0|q4_0>]"
     );
     println!("  srx-llm --help");
@@ -3600,6 +3603,453 @@ fn run_serve_stage(_args: &[String]) -> Result<(), String> {
     Err("serve-stage requires a Unix build with feature local-infer".to_owned())
 }
 
+#[cfg(all(feature = "local-infer", unix))]
+fn run_pipe_run(args: &[String]) -> Result<(), String> {
+    use candle_core::quantized::gguf_file;
+    use candle_core::{DType, Device};
+    use srx_llm::kv::KvSlot;
+    use srx_llm::{
+        ArchSpec, GqaModel, GqaStage, GqaStageSession, SrxtFrame, SrxtFrameKind,
+        decode_final_logits_wire, read_srxt_frame, write_srxt_frame,
+    };
+    use srx_proto::PipelineStagePlan;
+    use std::fs;
+    use std::io::BufReader;
+    use std::os::unix::net::UnixStream;
+    use std::path::{Component, Path};
+    use std::time::{Duration, Instant};
+
+    const MAX_REMOTE_STAGES: usize = 16;
+    const MAX_PROMPT_TOKENS: usize = 4_096;
+    const MAX_DECODE_STEPS: usize = 256;
+
+    let gguf_raw =
+        parse_flag_val(args, "--gguf")?.ok_or_else(|| "missing required --gguf".to_owned())?;
+    reject_cli_control(gguf_raw, "--gguf")?;
+    if gguf_raw.is_empty() {
+        return Err("--gguf must not be empty".to_owned());
+    }
+    let gguf_path = PathBuf::from(gguf_raw);
+    if gguf_path
+        .components()
+        .any(|c| matches!(c, Component::ParentDir))
+    {
+        return Err("--gguf must not contain parent traversal".to_owned());
+    }
+    let gguf_meta = fs::symlink_metadata(&gguf_path)
+        .map_err(|e| format!("stat --gguf {}: {e}", gguf_path.display()))?;
+    if gguf_meta.file_type().is_symlink() || !gguf_meta.file_type().is_file() {
+        return Err(format!(
+            "--gguf must be a regular non-symlink file: {}",
+            gguf_path.display()
+        ));
+    }
+
+    let mut stage_specs: Vec<(u16, u16, PathBuf)> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        let raw_spec = if args[i] == "--stage-spec" {
+            let v = args
+                .get(i + 1)
+                .ok_or_else(|| "missing value for --stage-spec".to_owned())?;
+            i += 2;
+            Some(v.as_str())
+        } else if let Some(v) = args[i].strip_prefix("--stage-spec=") {
+            i += 1;
+            Some(v)
+        } else {
+            i += 1;
+            None
+        };
+        if let Some(raw) = raw_spec {
+            reject_cli_control(raw, "--stage-spec")?;
+            let mut parts = raw.splitn(3, ':');
+            let start_s = parts
+                .next()
+                .ok_or_else(|| format!("invalid --stage-spec '{raw}'"))?;
+            let end_s = parts
+                .next()
+                .ok_or_else(|| format!("invalid --stage-spec '{raw}'"))?;
+            let sock_s = parts
+                .next()
+                .ok_or_else(|| format!("invalid --stage-spec '{raw}'"))?;
+            let start: u16 = start_s
+                .parse()
+                .map_err(|_| format!("invalid stage start layer '{start_s}'"))?;
+            let end: u16 = end_s
+                .parse()
+                .map_err(|_| format!("invalid stage end layer '{end_s}'"))?;
+            if start >= end {
+                return Err(format!(
+                    "--stage-spec start {start} must be less than end {end}"
+                ));
+            }
+            if sock_s.is_empty() {
+                return Err("--stage-spec socket path must not be empty".to_owned());
+            }
+            let sock = PathBuf::from(sock_s);
+            if sock.components().any(|c| matches!(c, Component::ParentDir)) {
+                return Err("--stage-spec socket must not contain parent traversal".to_owned());
+            }
+            if let Ok(meta) = fs::symlink_metadata(&sock)
+                && meta.file_type().is_symlink()
+            {
+                return Err(format!(
+                    "--stage-spec socket must not be a symlink: {}",
+                    sock.display()
+                ));
+            }
+            stage_specs.push((start, end, sock));
+            if stage_specs.len() > MAX_REMOTE_STAGES {
+                return Err(format!(
+                    "--stage-spec count exceeds cap {MAX_REMOTE_STAGES}"
+                ));
+            }
+        }
+    }
+    if stage_specs.is_empty() {
+        return Err("at least one --stage-spec <start:end:sock> is required".to_owned());
+    }
+
+    let tokens_raw =
+        parse_flag_val(args, "--tokens")?.ok_or_else(|| "missing required --tokens".to_owned())?;
+    reject_cli_control(tokens_raw, "--tokens")?;
+    let mut prompt_tokens: Vec<u32> = Vec::new();
+    for tok in tokens_raw.split(',') {
+        let t = tok.trim();
+        if t.is_empty() {
+            continue;
+        }
+        let id: u32 = t
+            .parse()
+            .map_err(|_| format!("invalid token id '{t}' in --tokens"))?;
+        prompt_tokens.push(id);
+        if prompt_tokens.len() > MAX_PROMPT_TOKENS {
+            return Err(format!("--tokens length exceeds cap {MAX_PROMPT_TOKENS}"));
+        }
+    }
+    if prompt_tokens.is_empty() {
+        return Err("--tokens must contain at least one token id".to_owned());
+    }
+
+    let steps: usize = match parse_flag_val(args, "--steps")? {
+        Some(raw) => {
+            reject_cli_control(raw, "--steps")?;
+            let n: usize = raw
+                .parse()
+                .map_err(|_| format!("invalid --steps '{raw}'"))?;
+            if n > MAX_DECODE_STEPS {
+                return Err(format!("--steps exceeds cap {MAX_DECODE_STEPS}"));
+            }
+            n
+        }
+        None => 1,
+    };
+    let group_size: u16 = match parse_flag_val(args, "--group-size")? {
+        Some(raw) => {
+            reject_cli_control(raw, "--group-size")?;
+            let gs: u16 = raw
+                .parse()
+                .map_err(|_| format!("invalid --group-size '{raw}'"))?;
+            if gs == 0 {
+                return Err("--group-size must be greater than zero".to_owned());
+            }
+            gs
+        }
+        None => 32,
+    };
+    let device_raw = parse_flag_val(args, "--device")?.unwrap_or("cpu");
+    reject_cli_control(device_raw, "--device")?;
+    let device = match device_raw.to_ascii_lowercase().as_str() {
+        "cpu" => Device::Cpu,
+        "metal" => {
+            #[cfg(feature = "local-infer-metal")]
+            {
+                Device::new_metal(0).map_err(|e| format!("open metal device: {e}"))?
+            }
+            #[cfg(not(feature = "local-infer-metal"))]
+            {
+                return Err("metal device requires feature local-infer-metal".to_owned());
+            }
+        }
+        other => {
+            return Err(format!(
+                "invalid --device '{other}': expected 'cpu' or 'metal'"
+            ));
+        }
+    };
+    let max_ctx: Option<usize> = match parse_flag_val(args, "--max-ctx")? {
+        Some(raw) => {
+            reject_cli_control(raw, "--max-ctx")?;
+            let ctx: usize = raw
+                .parse()
+                .map_err(|_| format!("invalid --max-ctx '{raw}'"))?;
+            if ctx == 0 {
+                return Err("--max-ctx must be greater than zero".to_owned());
+            }
+            Some(ctx)
+        }
+        None => None,
+    };
+    let verify_full = args.iter().any(|a| a == "--verify-full");
+    let as_json = args.iter().any(|a| a == "--json");
+
+    let file = fs::File::open(&gguf_path)
+        .map_err(|e| format!("open --gguf {}: {e}", gguf_path.display()))?;
+    let mut reader = BufReader::new(file);
+    let ct = gguf_file::Content::read(&mut reader)
+        .map_err(|e| format!("read gguf header {}: {e}", gguf_path.display()))?;
+    let arch = match ct.metadata.get("general.architecture") {
+        Some(gguf_file::Value::String(s)) if !s.is_empty() => s.clone(),
+        _ => return Err("missing or invalid general.architecture in gguf metadata".to_owned()),
+    };
+    let spec = ArchSpec::from_gguf(&arch, &ct).map_err(|e| format!("parse arch spec: {e}"))?;
+
+    let stage_count = u16::try_from(stage_specs.len() + 1)
+        .map_err(|_| "stage count exceeds u16::MAX".to_owned())?;
+    let stage0_end = stage_specs[0].0;
+    if stage0_end == 0 {
+        return Err("stage 0 must own at least 1 layer".to_owned());
+    }
+    let stage0_plan = PipelineStagePlan {
+        stage_index: 0,
+        stage_count,
+        start_layer: 0,
+        end_layer: stage0_end,
+        owns_embedding: true,
+        owns_lm_head: false,
+    };
+    let mut remote_plans: Vec<(PipelineStagePlan, PathBuf)> = Vec::with_capacity(stage_specs.len());
+    let mut prev_end = stage0_end;
+    for (idx, (start, end, sock)) in stage_specs.into_iter().enumerate() {
+        if start != prev_end {
+            return Err(format!(
+                "non-contiguous stage boundary: expected start_layer {prev_end}, got {start}"
+            ));
+        }
+        let stage_index =
+            u16::try_from(idx + 1).map_err(|_| "stage index exceeds u16::MAX".to_owned())?;
+        remote_plans.push((
+            PipelineStagePlan {
+                stage_index,
+                stage_count,
+                start_layer: start,
+                end_layer: end,
+                owns_embedding: false,
+                owns_lm_head: stage_index.saturating_add(1) == stage_count,
+            },
+            sock,
+        ));
+        prev_end = end;
+    }
+    if usize::from(prev_end) != spec.block_count {
+        return Err(format!(
+            "stage topology ends at layer {prev_end}, model has {} layers",
+            spec.block_count
+        ));
+    }
+
+    let stage0 = GqaStage::from_gguf_stage(&arch, &ct, &mut reader, stage0_plan, &device)
+        .map_err(|e| format!("load gguf stage 0: {e}"))?;
+    let eff_ctx = max_ctx
+        .unwrap_or_else(|| spec.context_length.min(4_096))
+        .min(spec.context_length)
+        .max(1);
+    let kv_dtype = if device.is_metal() {
+        DType::F16
+    } else {
+        DType::F32
+    };
+    let kv0 = KvSlot::new(
+        stage0.local_layer_count(),
+        spec.head_count_kv,
+        spec.head_dim,
+        eff_ctx,
+        kv_dtype,
+        device.clone(),
+    );
+    let mut s0 = GqaStageSession::new(stage0, kv0, group_size)?;
+
+    let io_timeout = Duration::from_secs(30);
+    let call_stage = |sock: &Path, frame: &SrxtFrame| -> Result<SrxtFrame, String> {
+        let mut stream = UnixStream::connect(sock)
+            .map_err(|e| format!("connect stage socket {}: {e}", sock.display()))?;
+        let _ = stream.set_read_timeout(Some(io_timeout));
+        let _ = stream.set_write_timeout(Some(io_timeout));
+        write_srxt_frame(&mut stream, frame)?;
+        read_srxt_frame(&mut stream)
+    };
+    let argmax = |xs: &[f32]| -> Result<u32, String> {
+        let (idx, _) = xs
+            .iter()
+            .copied()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .ok_or_else(|| "empty logits".to_owned())?;
+        u32::try_from(idx).map_err(|_| "argmax index exceeds u32::MAX".to_owned())
+    };
+    let run_remote_chain = |first_wire: Vec<u8>| -> Result<Vec<f32>, String> {
+        let mut wire = first_wire;
+        for (idx, (plan, sock)) in remote_plans.iter().enumerate() {
+            let resp = call_stage(
+                sock,
+                &SrxtFrame {
+                    kind: SrxtFrameKind::ActivationChunk,
+                    flags: 0,
+                    payload: wire,
+                },
+            )?;
+            let is_last = idx + 1 == remote_plans.len();
+            if is_last {
+                if resp.kind != SrxtFrameKind::FinalLogits {
+                    return Err(format!(
+                        "final stage {} returned unexpected frame {:?}",
+                        plan.stage_index, resp.kind
+                    ));
+                }
+                let (st_idx, logits) = decode_final_logits_wire(&resp.payload)?;
+                if st_idx != plan.stage_index {
+                    return Err(format!(
+                        "final logits stage mismatch: expected {}, got {st_idx}",
+                        plan.stage_index
+                    ));
+                }
+                return Ok(logits);
+            }
+            if resp.kind != SrxtFrameKind::ActivationChunk {
+                return Err(format!(
+                    "intermediate stage {} returned unexpected frame {:?}",
+                    plan.stage_index, resp.kind
+                ));
+            }
+            wire = resp.payload;
+        }
+        Err("remote stage chain is empty".to_owned())
+    };
+
+    for (plan, sock) in &remote_plans {
+        let payload =
+            serde_json::to_vec(plan).map_err(|e| format!("encode StageInit plan: {e}"))?;
+        let resp = call_stage(
+            sock,
+            &SrxtFrame {
+                kind: SrxtFrameKind::StageInit,
+                flags: 0,
+                payload,
+            },
+        )?;
+        if resp.kind != SrxtFrameKind::StageInit || resp.flags != 1 {
+            return Err(format!(
+                "stage {} rejected StageInit: {:?}",
+                plan.stage_index, resp.kind
+            ));
+        }
+        let echoed: PipelineStagePlan = serde_json::from_slice(&resp.payload)
+            .map_err(|e| format!("decode StageInit echo: {e}"))?;
+        if echoed != *plan {
+            return Err(format!(
+                "stage {} echoed mismatched StageInit plan",
+                plan.stage_index
+            ));
+        }
+    }
+
+    let mut generated_tokens: Vec<u32> = Vec::with_capacity(steps + 1);
+    let pre_start = Instant::now();
+    let w0_pre = s0.step_entry_tokens_to_wire(&prompt_tokens, 0)?;
+    let pre_logits = run_remote_chain(w0_pre)?;
+    let mut last_tok = argmax(&pre_logits)?;
+    let prefill_ms = pre_start.elapsed().as_secs_f64() * 1_000.0;
+    generated_tokens.push(last_tok);
+
+    let dec_start = Instant::now();
+    for step in 0..steps {
+        let pos = prompt_tokens.len() + step;
+        let w0 = s0.step_entry_tokens_to_wire(&[last_tok], pos)?;
+        let logits = run_remote_chain(w0)?;
+        last_tok = argmax(&logits)?;
+        generated_tokens.push(last_tok);
+    }
+    let total_decode_ms = dec_start.elapsed().as_secs_f64() * 1_000.0;
+    let decode_tps = if total_decode_ms > 0.0 && steps > 0 {
+        (steps as f64) / (total_decode_ms / 1_000.0)
+    } else {
+        0.0
+    };
+
+    let mut verified_full_match: Option<bool> = None;
+    if verify_full {
+        let full_file =
+            fs::File::open(&gguf_path).map_err(|e| format!("reopen --gguf for verify: {e}"))?;
+        let mut full_reader = BufReader::new(full_file);
+        let full_ct = gguf_file::Content::read(&mut full_reader)
+            .map_err(|e| format!("reread gguf for verify: {e}"))?;
+        let full = GqaModel::from_gguf(&arch, &full_ct, &mut full_reader, &device)
+            .map_err(|e| format!("load full model for verify: {e}"))?;
+        let mut kv_full = KvSlot::new(
+            spec.block_count,
+            spec.head_count_kv,
+            spec.head_dim,
+            eff_ctx,
+            kv_dtype,
+            device,
+        );
+        let full_pre = full
+            .forward_last_logits(&mut kv_full, &prompt_tokens, 0)
+            .and_then(|t| t.to_vec1::<f32>())
+            .map_err(|e| format!("full prefill verify: {e}"))?;
+        let expected_pre = argmax(&full_pre)?;
+        if expected_pre != generated_tokens[0] {
+            return Err(format!(
+                "prefill argmax mismatch: pipeline={}, full={expected_pre}",
+                generated_tokens[0]
+            ));
+        }
+        for step in 0..steps {
+            let pos = prompt_tokens.len() + step;
+            let full_step = full
+                .forward_last_logits(&mut kv_full, &[generated_tokens[step]], pos)
+                .and_then(|t| t.to_vec1::<f32>())
+                .map_err(|e| format!("full decode verify step {step}: {e}"))?;
+            let expected_tok = argmax(&full_step)?;
+            if expected_tok != generated_tokens[step + 1] {
+                return Err(format!(
+                    "decode step {step} argmax mismatch: pipeline={}, full={expected_tok}",
+                    generated_tokens[step + 1]
+                ));
+            }
+        }
+        verified_full_match = Some(true);
+    }
+
+    if as_json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "arch": arch,
+                "stage_count": stage_count,
+                "prompt_len": prompt_tokens.len(),
+                "decode_steps": steps,
+                "generated_tokens": generated_tokens,
+                "prefill_ms": prefill_ms,
+                "decode_ms": total_decode_ms,
+                "decode_tps": decode_tps,
+                "verified_full_match": verified_full_match,
+            })
+        );
+    } else {
+        println!(
+            "pipe-run arch={arch} stages={stage_count} tokens={generated_tokens:?} prefill_ms={prefill_ms:.2} decode_ms={total_decode_ms:.2} decode_tps={decode_tps:.2} verified={verified_full_match:?}"
+        );
+    }
+    Ok(())
+}
+
+#[cfg(not(all(feature = "local-infer", unix)))]
+fn run_pipe_run(_args: &[String]) -> Result<(), String> {
+    Err("pipe-run requires a Unix build with feature local-infer".to_owned())
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -3813,6 +4263,13 @@ async fn main() -> ExitCode {
             }
         }
         "serve-stage" => match run_serve_stage(rest) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("error: {err}");
+                ExitCode::FAILURE
+            }
+        },
+        "pipe-run" => match run_pipe_run(rest) {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
                 eprintln!("error: {err}");

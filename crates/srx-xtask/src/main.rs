@@ -480,12 +480,65 @@ fn run_mesh(repo_root: &std::path::Path, args: &[String]) -> Result<(), String> 
             ],
             "mesh_bench",
         ),
+        "soak" => {
+            run_cargo_step(
+                repo_root,
+                &[
+                    "build",
+                    "-p",
+                    "srx-collab",
+                    "--features",
+                    "compute-mesh",
+                    "--bin",
+                    "srx-mesh",
+                ],
+                "build srx-mesh",
+            )?;
+            run_cargo_step(
+                repo_root,
+                &[
+                    "build",
+                    "-p",
+                    "srx-llm",
+                    "--features",
+                    "local-infer",
+                    "--bin",
+                    "srx-llm",
+                ],
+                "build srx-llm",
+            )?;
+            let mesh_bin = repo_root.join("target/debug/srx-mesh");
+            let status = std::process::Command::new("cargo")
+                .current_dir(repo_root)
+                .env("SRX_MESH_BIN", mesh_bin)
+                .args([
+                    "test",
+                    "-p",
+                    "srx-llm",
+                    "--features",
+                    "local-infer",
+                    "--test",
+                    "mesh_pipeline",
+                    "mesh_quic_pipeline_soak",
+                    "--",
+                    "--ignored",
+                    "--nocapture",
+                ])
+                .status()
+                .map_err(|e| format!("Failed to run mesh_quic_pipeline_soak: {e}"))?;
+            if !status.success() {
+                return Err(format!(
+                    "mesh_quic_pipeline_soak exited with status {status}."
+                ));
+            }
+            Ok(())
+        }
         "-h" | "--help" | "help" => {
-            println!("Usage: cargo xtask mesh <deny|bench>");
+            println!("Usage: cargo xtask mesh <deny|bench|soak>");
             Ok(())
         }
         other => Err(format!(
-            "Unknown mesh subcommand '{other}'. Use deny|bench."
+            "Unknown mesh subcommand '{other}'. Use deny|bench|soak."
         )),
     }
 }

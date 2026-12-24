@@ -1918,6 +1918,201 @@ pub async fn send_tensor_activation(
     }
 }
 
+/// Validates and binds a private (`0o600`) local `SRXT` UDS proxy socket.
+#[cfg(unix)]
+pub fn bind_tensor_proxy_uds(sock_path: &Path) -> Result<tokio::net::UnixListener, CollabError> {
+    use std::io::ErrorKind;
+    use std::os::unix::fs::PermissionsExt;
+
+    if sock_path.as_os_str().is_empty()
+        || sock_path
+            .components()
+            .any(|c| matches!(c, Component::ParentDir))
+        || sock_path
+            .to_string_lossy()
+            .chars()
+            .any(|c| c.is_control() || crate::is_invisible_format(c))
+    {
+        return Err(CollabError::Io(
+            "invalid tensor proxy socket path".to_owned(),
+        ));
+    }
+    match fs::symlink_metadata(sock_path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() {
+                return Err(CollabError::Io(
+                    "tensor proxy socket path must not be a symlink".to_owned(),
+                ));
+            }
+            let _ = fs::remove_file(sock_path);
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => {}
+        Err(e) => {
+            return Err(CollabError::Io(format!(
+                "stat tensor proxy socket {}: {e}",
+                sock_path.display()
+            )));
+        }
+    }
+    let listener = tokio::net::UnixListener::bind(sock_path).map_err(|e| {
+        CollabError::Io(format!(
+            "bind tensor proxy socket {}: {e}",
+            sock_path.display()
+        ))
+    })?;
+    fs::set_permissions(sock_path, fs::Permissions::from_mode(0o600))
+        .map_err(|e| CollabError::Io(format!("chmod 0600 tensor proxy socket: {e}")))?;
+    Ok(listener)
+}
+
+#[cfg(unix)]
+async fn read_srxt_uds_frame_async(
+    stream: &mut tokio::net::UnixStream,
+) -> Result<TensorFrame, CollabError> {
+    use tokio::io::AsyncReadExt;
+
+    let mut header = [0u8; TENSOR_HEADER_LEN];
+    stream
+        .read_exact(&mut header)
+        .await
+        .map_err(|e| CollabError::Transport(format!("read proxy SRXT header: {e}")))?;
+    let (kind, flags, payload_len) = decode_tensor_header(&header)?;
+    let mut payload = Vec::with_capacity(payload_len.min(64 * 1024));
+    let mut remaining = payload_len;
+    let mut chunk = [0u8; 64 * 1024];
+    while remaining > 0 {
+        let want = remaining.min(chunk.len());
+        stream
+            .read_exact(&mut chunk[..want])
+            .await
+            .map_err(|e| CollabError::Transport(format!("read proxy SRXT payload: {e}")))?;
+        payload.extend_from_slice(&chunk[..want]);
+        remaining -= want;
+    }
+    Ok(TensorFrame {
+        kind,
+        flags,
+        payload,
+    })
+}
+
+#[cfg(unix)]
+async fn write_srxt_uds_frame_async(
+    stream: &mut tokio::net::UnixStream,
+    frame: &TensorFrame,
+) -> Result<(), CollabError> {
+    use tokio::io::AsyncWriteExt;
+
+    let bytes = encode_tensor_frame(frame)?;
+    stream
+        .write_all(&bytes)
+        .await
+        .map_err(|e| CollabError::Transport(format!("write proxy SRXT frame: {e}")))?;
+    stream
+        .flush()
+        .await
+        .map_err(|e| CollabError::Transport(format!("flush proxy SRXT frame: {e}")))
+}
+
+#[cfg(unix)]
+async fn forward_proxy_frame_over_quic(
+    node: &crate::iroh::IrohBlobNode,
+    peer_addr: &iroh::EndpointAddr,
+    cached_conn: &mut Option<Connection>,
+    req: &TensorFrame,
+) -> Result<TensorFrame, CollabError> {
+    let (mut send, mut recv) = match cached_conn {
+        Some(conn) => match conn.open_bi().await {
+            Ok(pair) => pair,
+            Err(_) => {
+                let fresh = node.connect_tensor(peer_addr.clone()).await?;
+                let pair = fresh
+                    .open_bi()
+                    .await
+                    .map_err(|e| CollabError::Transport(format!("open tensor stream: {e}")))?;
+                *cached_conn = Some(fresh);
+                pair
+            }
+        },
+        None => {
+            let fresh = node.connect_tensor(peer_addr.clone()).await?;
+            let pair = fresh
+                .open_bi()
+                .await
+                .map_err(|e| CollabError::Transport(format!("open tensor stream: {e}")))?;
+            *cached_conn = Some(fresh);
+            pair
+        }
+    };
+    write_tensor_frame(&mut send, req).await?;
+    let _ = send.finish();
+    read_tensor_frame(&mut recv).await
+}
+
+/// Proxies local synchronous `SRXT` UDS requests onto an authenticated `sharbh/tensor/1` QUIC peer.
+#[cfg(unix)]
+pub async fn serve_tensor_proxy_listener(
+    listener: tokio::net::UnixListener,
+    sock_path: PathBuf,
+    node: Arc<crate::iroh::IrohBlobNode>,
+    peer_addr: iroh::EndpointAddr,
+    shutdown: Arc<std::sync::atomic::AtomicBool>,
+) -> Result<(), CollabError> {
+    use std::sync::atomic::Ordering;
+    use std::time::Duration;
+
+    const MAX_STAGE_INIT_BYTES: usize = 4_096;
+    let io_timeout = Duration::from_secs(30);
+    let mut cached_conn: Option<Connection> = None;
+
+    while !shutdown.load(Ordering::Acquire) {
+        let accept = tokio::time::timeout(Duration::from_millis(50), listener.accept()).await;
+        let Ok(Ok((mut stream, _))) = accept else {
+            continue;
+        };
+        if shutdown.load(Ordering::Acquire) {
+            break;
+        }
+        let req =
+            match tokio::time::timeout(io_timeout, read_srxt_uds_frame_async(&mut stream)).await {
+                Ok(Ok(frame)) => frame,
+                _ => continue,
+            };
+        let valid = match req.kind {
+            TensorFrameKind::StageInit => {
+                req.payload.len() <= MAX_STAGE_INIT_BYTES
+                    && serde_json::from_slice::<PipelineStagePlan>(&req.payload).is_ok()
+            }
+            TensorFrameKind::ActivationChunk => {
+                validate_tensor_activation_payload(&req.payload).is_ok()
+            }
+            TensorFrameKind::Abort => true,
+            TensorFrameKind::FinalLogits => false,
+        };
+        let resp = if !valid {
+            tensor_abort("PolicyDenied")
+        } else {
+            match tokio::time::timeout(
+                io_timeout,
+                forward_proxy_frame_over_quic(&node, &peer_addr, &mut cached_conn, &req),
+            )
+            .await
+            {
+                Ok(Ok(frame)) => frame,
+                _ => {
+                    cached_conn = None;
+                    tensor_abort("TransportUnavailable")
+                }
+            }
+        };
+        let _ =
+            tokio::time::timeout(io_timeout, write_srxt_uds_frame_async(&mut stream, &resp)).await;
+    }
+
+    let _ = fs::remove_file(&sock_path);
+    Ok(())
+}
+
 /// `iroh::protocol::ProtocolHandler` serving `sharbh/tensor/1` strictly to paired peers.
 #[derive(Debug, Clone)]
 pub struct TensorProtocolHandler {
