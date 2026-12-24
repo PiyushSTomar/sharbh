@@ -192,12 +192,18 @@ fn t3code_parity_website_routes_and_schema_stay_zero_js() {
     assert_eq!(manifest.js_file_count, 0);
     assert_eq!(manifest.broken_link_count, 0);
 
+    let t3_page = fs::read_to_string(out.join("t3code/index.html"))
+        .unwrap_or_else(|e| panic!("read t3code/index.html: {e}"));
+    assert!(t3_page.contains("T3 Code Multi-Surface Control-Plane Parity"));
+    assert!(!t3_page.to_ascii_lowercase().contains("<script"));
+
     let mig = fs::read_to_string(out.join("migrate/t3code/index.html"))
         .unwrap_or_else(|e| panic!("read migrate/t3code/index.html: {e}"));
     assert!(!mig.to_ascii_lowercase().contains("<script"));
     assert!(mig.contains("srx import-t3"));
     assert!(mig.contains("3773"));
     assert!(mig.contains("AirgapLocal"));
+    assert!(mig.contains("/t3code/"));
 
     let schema = fs::read_to_string(out.join("schema/t3code.json"))
         .unwrap_or_else(|e| panic!("read schema/t3code.json: {e}"));

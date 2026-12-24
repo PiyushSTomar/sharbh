@@ -12,15 +12,15 @@ use crate::daemon::{
     dispatch_daemon_mesh_intent, dispatch_daemon_work, draft_daemon_learn,
     draft_daemon_worktree_pr, enable_daemon_plugin, explain_daemon_plugin, export_daemon_chat,
     fetch_daemon_delta_snapshot, fetch_daemon_usage, fetch_daemon_worktree_diff,
-    fork_daemon_delta_worktree, fork_daemon_session, get_daemon_chat_session,
-    get_daemon_plan_item, get_daemon_settings, grant_daemon_mcp_tool, handoff_daemon_thread,
-    import_daemon_chat, interrupt_daemon_chat, kill_daemon_session, kill_daemon_subagent,
-    list_daemon_chat_sessions, list_daemon_customizations, list_daemon_diff_comments,
-    list_daemon_gates, list_daemon_machines, list_daemon_marketplace_shards, list_daemon_pairs,
-    list_daemon_plan_items, list_daemon_plugin_slots, list_daemon_plugins, list_daemon_schedules,
-    list_daemon_subagents, list_daemon_thread_checkpoints, list_daemon_thread_queue,
-    list_daemon_threads, manage_daemon_machine, message_daemon_subagent, move_daemon_chat,
-    mutate_daemon_plan, push_daemon_thread_queue, push_daemon_worktree, query_daemon_mcp_grants,
+    fork_daemon_delta_worktree, fork_daemon_session, get_daemon_chat_session, get_daemon_plan_item,
+    get_daemon_settings, grant_daemon_mcp_tool, handoff_daemon_thread, import_daemon_chat,
+    interrupt_daemon_chat, kill_daemon_session, kill_daemon_subagent, list_daemon_chat_sessions,
+    list_daemon_customizations, list_daemon_diff_comments, list_daemon_gates, list_daemon_machines,
+    list_daemon_marketplace_shards, list_daemon_pairs, list_daemon_plan_items,
+    list_daemon_plugin_slots, list_daemon_plugins, list_daemon_schedules, list_daemon_subagents,
+    list_daemon_thread_checkpoints, list_daemon_thread_queue, list_daemon_threads,
+    manage_daemon_machine, message_daemon_subagent, move_daemon_chat, mutate_daemon_plan,
+    push_daemon_thread_queue, push_daemon_worktree, query_daemon_mcp_grants,
     query_daemon_mcp_status, query_daemon_mesh_banner, query_daemon_snapshot,
     query_daemon_swarm_events, read_daemon_session, remove_daemon_plugin, remove_daemon_worktree,
     resolve_daemon_gate, revert_daemon_chat, revert_daemon_thread_checkpoint,
@@ -1422,7 +1422,12 @@ fn dispatch(
                     .map(|o| {
                         format!(
                             "#{} {} {}:{}..{} {}",
-                            o.op_id, o.author_label, o.file_path, o.line_start, o.line_end, o.summary
+                            o.op_id,
+                            o.author_label,
+                            o.file_path,
+                            o.line_start,
+                            o.line_end,
+                            o.summary
                         )
                     })
                     .collect();
@@ -1431,7 +1436,12 @@ fn dispatch(
                     .iter()
                     .filter(|c| !c.resolved)
                     .take(10)
-                    .map(|c| format!("{}:{} ({}): {}", c.file_path, c.line_1based, c.author, c.body))
+                    .map(|c| {
+                        format!(
+                            "{}:{} ({}): {}",
+                            c.file_path, c.line_1based, c.author, c.body
+                        )
+                    })
                     .collect();
             }
             if let Some(root) = cfg.workspace_dir.as_deref() {
@@ -6535,8 +6545,9 @@ fn dispatch(
                     "Only Operator sessions can fork Delta worktrees.".to_owned(),
                 ));
             }
-            let parsed: Result<srx_proto::DeltaForkReq, WebError> = serde_json::from_slice(&req.body)
-                .map_err(|e| WebError::BadRequest(format!("Invalid delta fork JSON: {e}")));
+            let parsed: Result<srx_proto::DeltaForkReq, WebError> =
+                serde_json::from_slice(&req.body)
+                    .map_err(|e| WebError::BadRequest(format!("Invalid delta fork JSON: {e}")));
             match parsed.and_then(|body| {
                 let sd = cfg
                     .state_dir
@@ -10258,6 +10269,12 @@ fn dispatch(
                                 .get("default_pr_base_branch")
                                 .filter(|s| !s.is_empty())
                                 .cloned(),
+                            control_plane_port: form
+                                .get("control_plane_port")
+                                .and_then(|v| v.trim().parse::<u16>().ok()),
+                            control_plane_port_offset: form
+                                .get("control_plane_port_offset")
+                                .and_then(|v| v.trim().parse::<u16>().ok()),
                             t3_untrusted_hooks_blocked: parse_opt_bool(
                                 "t3_untrusted_hooks_blocked",
                             ),

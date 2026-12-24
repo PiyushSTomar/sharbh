@@ -2727,9 +2727,17 @@ impl SharbhDesktopView {
             ("OpenCode: Next DX Tip", "DX", "alert"),
             ("OpenCode: New Chat Session", "Session", "chat"),
             ("OpenCode: Fork Active Session", "Session", "chat"),
-            ("OpenCode: Compact Session (20% Buffer)", "Session", "layers"),
+            (
+                "OpenCode: Compact Session (20% Buffer)",
+                "Session",
+                "layers",
+            ),
             ("OpenCode: Interrupt Active Turn", "Session", "alert"),
-            ("OpenCode: Export Sanitized Snapshot", "Session", "arrow-right"),
+            (
+                "OpenCode: Export Sanitized Snapshot",
+                "Session",
+                "arrow-right",
+            ),
             ("OpenCode: Move Session to Repo", "Session", "arrow-right"),
             ("OpenCode: Archive Active Session", "Session", "alert"),
             ("OpenCode: Generate Mobile Pair QR", "Pairing", "shield"),
@@ -2745,6 +2753,7 @@ impl SharbhDesktopView {
             ("Thread Hub: Save Turn Checkpoint", "T3", "layers"),
             ("Thread Hub: Revert Latest Checkpoint", "T3", "undo"),
             ("Thread Hub: Handoff to Next Provider", "T3", "arrow-right"),
+            ("Thread Hub: Archive Active Thread", "T3", "trash"),
             ("Worktree: Commit Staged Changes", "Git", "check"),
             ("Worktree: Push Branch (Policy-Gated)", "Git", "arrow-right"),
             ("Worktree: Draft Pull Request", "Git", "diff"),
@@ -3319,6 +3328,10 @@ impl SharbhDesktopView {
             "Thread Hub: Handoff to Next Provider" => {
                 let next = self.next_t3_provider().to_owned();
                 let res = self.handoff_active_thread(next).map(|_| ());
+                self.apply_action_status(res);
+            }
+            "Thread Hub: Archive Active Thread" => {
+                let res = self.archive_active_thread().map(|_| ());
                 self.apply_action_status(res);
             }
             "Worktree: Commit Staged Changes" => {
@@ -5420,6 +5433,32 @@ impl SharbhDesktopView {
             t.model = "default".to_owned();
         }
         self.status_message = format!("Handed off thread {tid} to {target_provider}.");
+        Ok(self.status_message.clone())
+    }
+
+    /// Archives the active Thread Hub thread (`CMD_THREAD_ARCHIVE`).
+    pub fn archive_active_thread(&mut self) -> Result<String, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some(tid) = self.ag.active_thread_id.clone() else {
+            return Err(SurfaceError::Platform(
+                "no active thread selected".to_owned(),
+            ));
+        };
+        if self.shell.live_state().connected {
+            let _ = self
+                .shell
+                .dispatch_live_action(DesktopLiveAction::ArchiveThread(
+                    srx_proto::ThreadArchiveReq {
+                        thread_id: tid.clone(),
+                    },
+                ))?;
+            self.refresh_daemon();
+        } else if let Some(t) = self.ag.threads.iter_mut().find(|t| t.id == tid) {
+            t.status = srx_proto::ThreadStatus::Archived;
+        }
+        self.status_message = format!("Archived thread {tid}.");
         Ok(self.status_message.clone())
     }
 
@@ -9732,6 +9771,25 @@ impl SharbhDesktopView {
                                     cx.notify();
                                 }))
                                 .child("Handoff"),
+                        )
+                        .child(
+                            div()
+                                .id("sess-thr-archive")
+                                .px_2()
+                                .py_1()
+                                .rounded_sm()
+                                .bg(rgba8_to_gpui(chrome.bg_recessed))
+                                .border_1()
+                                .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                .text_xs()
+                                .text_color(rgba8_to_gpui(chrome.fg_muted))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let res = this.archive_active_thread().map(|_| ());
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                                .child("Archive"),
                         )
                         .child(
                             div()
@@ -15136,6 +15194,11 @@ diff --git a/src/net.rs b/src/net.rs
             thr_hits
                 .iter()
                 .any(|(l, _, _)| l == "Thread Hub: Handoff to Next Provider")
+        );
+        assert!(
+            thr_hits
+                .iter()
+                .any(|(l, _, _)| l == "Thread Hub: Archive Active Thread")
         );
         view.palette_query = "worktree".to_owned();
         let wt_hits = view.filtered_palette_entries();

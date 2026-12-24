@@ -343,12 +343,13 @@ fn t3code_web_operator_html_forms_round_trip_live_srxd() {
         "/workspace/daemon/settings",
         &[("Content-Type", "application/x-www-form-urlencoded")],
         &format!(
-            "session_token={tok_enc}&default_thread_provider=codex&default_thread_env_mode=local&default_prompt_delivery=queue&default_pr_base_branch=develop"
+            "session_token={tok_enc}&default_thread_provider=codex&default_thread_env_mode=local&default_prompt_delivery=queue&default_pr_base_branch=develop&control_plane_port_offset=10"
         ),
     );
     let _ = h.join();
     assert_eq!(st, 200);
     assert!(body.contains("alert-ok"), "settings save failed: {body}");
+    assert!(body.contains("Control-Plane: 127.0.0.1:3783"));
     assert!(body.contains("Default Provider: codex"));
     assert!(body.contains("Default Env: local"));
     assert!(body.contains("Prompt Mode: queue"));

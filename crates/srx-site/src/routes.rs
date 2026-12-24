@@ -1945,6 +1945,7 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
         ("/learn/studio/", "Cedar Policy Live Studio (WASM)"),
         ("/config/", "Settings & DX Reference"),
         ("/migrate/opencode/", "OpenCode Migration Guide"),
+        ("/t3code/", "T3 Code Full-Surface Parity"),
         ("/migrate/t3code/", "T3 Code Migration Guide"),
         ("/zed/", "Zed & Zed Delta Parity"),
         ("/migrate/zed/", "Zed & Zed Delta Migration Guide"),
@@ -3401,6 +3402,33 @@ fn build_website(
         &migrate_body,
     );
 
+    let t3code_body = format!(
+        "<h1>T3 Code Multi-Surface Control-Plane Parity</h1>\n\
+<p class=\"lead\">Sharbh delivers full T3 Code parity (<code>v0.1.0</code> Checkpoint <code>0J</code>, <code>FF-187</code>–<code>FF-194</code>) in clean-room <code>Apache-2.0</code> pure Rust across Desktop, Web, Mobile, TUI, CLI, and 10-Foot TV.</p>\n\
+<div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Dimension</th><th>Desktop (GPUI)</th><th>Web (0 B JS SSR)</th><th>Mobile (iOS / Android)</th><th>TUI / CLI / TV</th></tr></thead><tbody>\
+<tr><td><strong>Views</strong></td><td>Thread Hub, Checkpoints, Queue, Diffs, BYO Quota strip</td><td>Thread Hub, Checkpoints, Queue, BYO Quota strip</td><td>Provider-filtered Thread Hub, Checkpoints, Queue, Quota</td><td><code>/checkpoints</code>, <code>/queue</code>, read-only <code>/tv</code> wallboard</td></tr>\
+<tr><td><strong>Workflows</strong></td><td>Create, Swap, Steer/Queue, Handoff, Checkpoint, Revert, Archive, Commit/Push/PR</td><td>Operator HTML POST forms for all thread &amp; worktree actions</td><td>Create, Swap, Steer/Queue, Handoff, Checkpoint, Revert, Archive, Commit/Push/PR</td><td><code>srx thread</code>, <code>/thread send</code>, <code>/handoff</code>, <code>/push</code>, <code>/pr</code></td></tr>\
+<tr><td><strong>Lifecycle DX</strong></td><td><code>Cmd+K</code> Thread Hub &amp; Worktree commands</td><td>Loopback-bound control plane on <code>127.0.0.1:3773</code></td><td>LAN / opt-in <code>srx-relay</code> pairing</td><td><code>srx up</code>, <code>serve</code>, <code>status</code>, <code>connect --qr</code>, <code>import-t3</code></td></tr>\
+<tr><td><strong>10/10 Settings</strong></td><td>Interactive chips persisted to <code>srxd</code></td><td>All 10 keys editable via zero-JS form (incl. port &amp; offset)</td><td>All 10 keys synced with tighten-only clamping</td><td><code>srx settings set</code> &amp; <code>/settings set</code></td></tr>\
+<tr><td><strong>Security</strong></td><td>Fail-closed sandbox, <code>AirgapLocal</code> Push guard</td><td>RBAC <code>401</code>/<code>403</code>, zero browser storage, <code>0 B JS</code></td><td>Pending device approval, TV kiosk read-only guard</td><td>Trust-gated <code>t3.json</code> hooks &amp; <code>CMD_PAIR_APPROVE</code></td></tr>\
+</tbody></table></div>\n\
+<p><a class=\"btn\" href=\"{}\">Migrate from T3 Code {}</a> <a class=\"btn\" href=\"{}\">T3 Code Guide {}</a> <a class=\"btn\" href=\"{}\">JSON Schema {}</a> <a class=\"btn\" href=\"{}\">Downloads {}</a></p>\n",
+        resolver.href("/migrate/t3code/"),
+        icon("arrow-right"),
+        resolver.href("/docs/guides/t3code/"),
+        icon("arrow-right"),
+        resolver.href("/schema/t3code.json"),
+        icon("arrow-right"),
+        resolver.href("/downloads/"),
+        icon("arrow-right"),
+    );
+    insert(
+        "/t3code/",
+        "T3 Code Parity",
+        "Complete pure-Rust T3 Code parity matrix across Desktop, Web, Mobile, TUI, CLI, and 10-Foot TV.",
+        &t3code_body,
+    );
+
     let migrate_t3_body = format!(
         "<h1>Migrate from T3 Code (t3.codes)</h1>\n\
 <p class=\"lead\">Keep your multi-agent Thread Hub workflows while moving from Electron and Node.js to pure Rust under <code>Apache-2.0</code>.</p>\n\
@@ -3419,7 +3447,9 @@ fn build_website(
 <li>Inspect health, threads, and hints: <code>srx status</code></li>\
 <li>Issue a pairing card and approve explicitly: <code>srx connect --qr</code> then <code>srx pair approve &lt;device_id&gt;</code></li>\
 </ol>\n\
-<p><a class=\"btn\" href=\"{}\">T3 Code Guide {}</a> <a class=\"btn\" href=\"{}\">Workflows {}</a> <a class=\"btn\" href=\"{}\">Settings &amp; Schema {}</a> <a class=\"btn\" href=\"{}\">Downloads {}</a></p>\n",
+<p><a class=\"btn\" href=\"{}\">T3 Code Parity {}</a> <a class=\"btn\" href=\"{}\">T3 Code Guide {}</a> <a class=\"btn\" href=\"{}\">Workflows {}</a> <a class=\"btn\" href=\"{}\">Settings &amp; Schema {}</a> <a class=\"btn\" href=\"{}\">Downloads {}</a></p>\n",
+        resolver.href("/t3code/"),
+        icon("arrow-right"),
         resolver.href("/docs/guides/t3code/"),
         icon("arrow-right"),
         resolver.href("/workflows/"),

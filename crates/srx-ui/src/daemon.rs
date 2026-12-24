@@ -31,7 +31,7 @@ use srx_proto::{
     CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SESSION_KILL,
     CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_RESIZE, CMD_SESSION_SPAWN, CMD_SESSION_WRITE,
     CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST,
-    CMD_SUBAGENT_MESSAGE, CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST,
+    CMD_SUBAGENT_MESSAGE, CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_THREAD_ARCHIVE,
     CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_REVERT, CMD_THREAD_CREATE,
     CMD_THREAD_HANDOFF, CMD_THREAD_LIST, CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL,
     CMD_USAGE_SUMMARY, CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS, CMD_WORKTREE_APPLY_PATCH,
@@ -816,6 +816,7 @@ pub enum DesktopLiveAction {
     SwitchThreadModel(srx_proto::ThreadSwitchModelReq),
     QueueThreadPrompt(srx_proto::ThreadQueuePushReq),
     HandoffThread(srx_proto::ThreadHandoffReq),
+    ArchiveThread(srx_proto::ThreadArchiveReq),
     CreateCheckpoint(srx_proto::ThreadCheckpointCreateReq),
     RevertCheckpoint(srx_proto::ThreadCheckpointRevertReq),
     CommitWorktree(srx_proto::WorktreeCommitReq),
@@ -899,6 +900,7 @@ impl DesktopLiveAction {
             | Self::SwitchThreadModel(_)
             | Self::QueueThreadPrompt(_)
             | Self::HandoffThread(_)
+            | Self::ArchiveThread(_)
             | Self::CreateCheckpoint(_)
             | Self::RevertCheckpoint(_)
             | Self::CommitWorktree(_)
@@ -1461,6 +1463,11 @@ impl DesktopDaemonClient {
             DesktopLiveAction::HandoffThread(req) => Ok(DesktopLiveResult::ThreadHandoff(
                 call_json(&mut client, CMD_THREAD_HANDOFF, &req)?,
             )),
+            DesktopLiveAction::ArchiveThread(req) => Ok(DesktopLiveResult::Thread(call_json(
+                &mut client,
+                CMD_THREAD_ARCHIVE,
+                &req,
+            )?)),
             DesktopLiveAction::CreateCheckpoint(req) => Ok(DesktopLiveResult::ThreadCheckpoint(
                 call_json(&mut client, CMD_THREAD_CHECKPOINT_CREATE, &req)?,
             )),

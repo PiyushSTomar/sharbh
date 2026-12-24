@@ -3479,6 +3479,8 @@ fn render_thread_hub_html(
 <select name=\"default_thread_env_mode\"><option value=\"worktree\"{}>worktree</option><option value=\"local\"{}>local</option></select>\
 <select name=\"default_prompt_delivery\"><option value=\"steer\"{}>steer</option><option value=\"queue\"{}>queue</option></select>\
 <input type=\"text\" name=\"default_pr_base_branch\" value=\"{}\" placeholder=\"base branch\">\
+<input type=\"number\" name=\"control_plane_port\" min=\"1\" max=\"65535\" value=\"{}\" placeholder=\"port\">\
+<input type=\"number\" name=\"control_plane_port_offset\" min=\"0\" max=\"1000\" value=\"{}\" placeholder=\"offset\">\
 <select name=\"auto_checkpoint_per_turn\"><option value=\"true\"{}>auto-ckpt: on</option><option value=\"false\"{}>auto-ckpt: off</option></select>\
 <select name=\"t3_untrusted_hooks_blocked\"><option value=\"true\"{}>hooks: blocked</option><option value=\"false\"{}>hooks: warn</option></select>\
 <select name=\"require_approval_for_new_devices\"><option value=\"true\"{}>device approval: req</option><option value=\"false\"{}>device approval: opt</option></select>\
@@ -3489,6 +3491,8 @@ fn render_thread_hub_html(
             sel(&live_settings.default_prompt_delivery, "steer"),
             sel(&live_settings.default_prompt_delivery, "queue"),
             html_escape(&live_settings.default_pr_base_branch),
+            live_settings.control_plane_port,
+            live_settings.control_plane_port_offset,
             sel_bool(live_settings.auto_checkpoint_per_turn, true),
             sel_bool(live_settings.auto_checkpoint_per_turn, false),
             sel_bool(live_settings.t3_untrusted_hooks_blocked, true),

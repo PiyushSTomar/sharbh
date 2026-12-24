@@ -906,6 +906,118 @@ pub fn render_settings(
                                             "Off"
                                         }
                                     )),
+                            )
+                            .child(
+                                div()
+                                    .id("set-t3-pr-base")
+                                    .px_3()
+                                    .py_1()
+                                    .rounded_md()
+                                    .bg(rgba8(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8(border))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if !this.shell.is_kiosk_tv() {
+                                            let next = match this
+                                                .ag
+                                                .settings_model
+                                                .default_pr_base_branch
+                                                .as_str()
+                                            {
+                                                "main" => "develop",
+                                                "develop" => "release",
+                                                _ => "main",
+                                            };
+                                            this.ag.settings_model.default_pr_base_branch =
+                                                next.to_owned();
+                                            this.status_message =
+                                                format!("Default PR base branch: {next}");
+                                            this.persist_settings_to_daemon();
+                                            cx.notify();
+                                        }
+                                    }))
+                                    .child(format!(
+                                        "PR Base: {}",
+                                        view.ag.settings_model.default_pr_base_branch
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .id("set-t3-port-offset")
+                                    .px_3()
+                                    .py_1()
+                                    .rounded_md()
+                                    .bg(rgba8(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8(border))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if !this.shell.is_kiosk_tv() {
+                                            let next = match this
+                                                .ag
+                                                .settings_model
+                                                .control_plane_port_offset
+                                            {
+                                                0 => 10,
+                                                10 => 100,
+                                                _ => 0,
+                                            };
+                                            this.ag.settings_model.control_plane_port_offset = next;
+                                            let eff = this
+                                                .ag
+                                                .settings_model
+                                                .control_plane_port
+                                                .saturating_add(next);
+                                            this.status_message =
+                                                format!("Control-plane port: 127.0.0.1:{eff}");
+                                            this.persist_settings_to_daemon();
+                                            cx.notify();
+                                        }
+                                    }))
+                                    .child(format!(
+                                        "Port: {}",
+                                        view.ag.settings_model.control_plane_port.saturating_add(
+                                            view.ag.settings_model.control_plane_port_offset
+                                        )
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .id("set-t3-device-approval")
+                                    .px_3()
+                                    .py_1()
+                                    .rounded_md()
+                                    .bg(rgba8(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8(border))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if !this.shell.is_kiosk_tv() {
+                                            this.ag
+                                                .settings_model
+                                                .require_approval_for_new_devices = !this
+                                                .ag
+                                                .settings_model
+                                                .require_approval_for_new_devices;
+                                            this.persist_settings_to_daemon();
+                                            cx.notify();
+                                        }
+                                    }))
+                                    .child(format!(
+                                        "Device Approval: {}",
+                                        if view.ag.settings_model.require_approval_for_new_devices {
+                                            "Required (Fail-Closed)"
+                                        } else {
+                                            "Optional"
+                                        }
+                                    )),
                             ),
                     )
                     .child(
