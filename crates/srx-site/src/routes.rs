@@ -392,7 +392,14 @@ fn page_shell_compact_with_meta(
         mobile_links.push_str(&format!("<a href=\"{url}\"{current}>{label}</a>"));
     }
     if target == SiteTarget::Website {
-        // Keep app.sharbh.dev unlinked until v0.3.0 Access-Gated launch.
+        nav_links.push_str(
+            "<a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">Market</a>",
+        );
+        mobile_links.push_str(
+            "<a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">Market</a>\
+<a href=\"https://hub.sharbh.dev/\" rel=\"noopener noreferrer\">Sharbh Hub</a>\
+<a href=\"https://app.sharbh.dev/\" rel=\"noopener noreferrer\">Sharbh App</a>",
+        );
     } else {
         nav_links.push_str(
             "<a href=\"https://sharbh.dev/investors/\" rel=\"noopener noreferrer\">Investors</a>",
@@ -630,7 +637,16 @@ fn page_shell_with_meta(
         nav_links.push_str(&format!("<a href=\"{url}\"{current}>{label}</a>"));
         mobile_links.push_str(&format!("<a href=\"{url}\"{current}>{label}</a>"));
     }
-    if target == SiteTarget::GhPages {
+    if target == SiteTarget::Website {
+        nav_links.push_str(
+            "<a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">Market</a>",
+        );
+        mobile_links.push_str(
+            "<a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">Market</a>\
+<a href=\"https://hub.sharbh.dev/\" rel=\"noopener noreferrer\">Sharbh Hub</a>\
+<a href=\"https://app.sharbh.dev/\" rel=\"noopener noreferrer\">Sharbh App</a>",
+        );
+    } else {
         nav_links.push_str(
             "<a href=\"https://sharbh.dev/investors/\" rel=\"noopener noreferrer\">Investors</a>",
         );
@@ -1922,7 +1938,21 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
     ] {
         llms.push_str(&format!("- [{label}]({})\n", resolver.canonical(route)));
     }
-    llms.push_str("\n## Sharbh Trinity Websites\n- [Sharbh (sharbh.dev)](https://sharbh.dev/)\n- [Prangri (prangri.dev)](https://prangri.dev/)\n- [Shulni (shulni.dev)](https://shulni.dev/)\n");
+    llms.push_str(
+        "\n## Sharbh Trinity Websites\n\
+- [Sharbh (sharbh.dev)](https://sharbh.dev/)\n\
+- [Sharbh Hub (hub.sharbh.dev)](https://hub.sharbh.dev/)\n\
+- [Sharbh Marketplace (market.sharbh.dev)](https://market.sharbh.dev/)\n\
+- [Sharbh App (app.sharbh.dev)](https://app.sharbh.dev/)\n\
+- [Shulni (shulni.dev)](https://shulni.dev/)\n\
+- [Shulni Hub (hub.shulni.dev)](https://hub.shulni.dev/)\n\
+- [Shulni Marketplace (market.shulni.dev)](https://market.shulni.dev/)\n\
+- [Shulni App (app.shulni.dev)](https://app.shulni.dev/)\n\
+- [Prangri (prangri.dev)](https://prangri.dev/)\n\
+- [Prangri Hub (hub.prangri.dev)](https://hub.prangri.dev/)\n\
+- [Prangri Marketplace (market.prangri.dev)](https://market.prangri.dev/)\n\
+- [Prangri App (app.prangri.dev)](https://app.prangri.dev/)\n",
+    );
     llms
 }
 

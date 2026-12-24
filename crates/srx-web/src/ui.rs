@@ -526,6 +526,19 @@ textarea { min-height: 112px; resize: vertical; }
 .kv { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 0.36rem 0.75rem; font-size: 0.83rem; }
 .kv dt { color: var(--muted); font-family: var(--font-mono); }
 .kv dd { margin: 0; color: var(--ink); font-family: var(--font-mono); word-break: break-all; }
+.nav-primary { display: inline-flex; align-items: center; gap: 0.2rem; flex-wrap: wrap; }
+.nav-primary a { padding: 0.28rem 0.62rem; border-radius: 8px; text-decoration: none; color: var(--prose); font-size: 0.8rem; font-weight: 560; white-space: nowrap; transition: background-color 140ms ease, color 140ms ease; }
+.nav-primary a:hover { background: var(--elev); color: var(--ink); }
+.cvd-toggle { display: inline-flex; align-items: center; gap: 0.25rem; height: 30px; padding: 0 0.56rem; border-radius: 999px; border: 1px solid var(--border); background: var(--elev); color: var(--muted); font-size: 0.72rem; font-weight: 650; cursor: pointer; white-space: nowrap; }
+:root:has(#cvd-safe:checked) .cvd-toggle { border-color: var(--border-hi); color: var(--ink); }
+.site-footer { border-top: 1px solid var(--border); background: var(--panel); margin-top: 2rem; }
+.footer-cols { max-width: 1440px; margin: 0 auto; padding: 1.8rem 20px 1.2rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 1.4rem; }
+.footer-col h4 { margin: 0 0 0.55rem; font-family: var(--font-mono); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--accent-hi); }
+.footer-col ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.36rem; }
+.footer-col a { color: var(--muted); text-decoration: none; font-size: 0.82rem; }
+.footer-col a:hover { color: var(--ink); text-decoration: underline; }
+.footer-bottom { border-top: 1px solid var(--border); padding: 0.9rem 20px; }
+.footer-inner { max-width: 1440px; margin: 0 auto; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.6rem; font-size: 0.78rem; color: var(--muted); }
 .footer { border-top: 1px solid var(--border); padding: 1.2rem 20px; text-align: center; font-size: 0.8rem; color: var(--muted); }
 "#;
 
@@ -1172,6 +1185,9 @@ fn page_shell_with_mesh_posture(
 <head>\n\
 <meta charset=\"utf-8\">\n\
 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
+<meta name=\"color-scheme\" content=\"dark light\">\n\
+<meta name=\"theme-color\" media=\"(prefers-color-scheme: dark)\" content=\"#0D1117\">\n\
+<meta name=\"theme-color\" media=\"(prefers-color-scheme: light)\" content=\"#FFFFFF\">\n\
 <title>{} — Sharbh Web</title>\n\
 <link rel=\"stylesheet\" href=\"/assets/app.css\">\n\
 </head>\n\
@@ -1192,10 +1208,15 @@ fn page_shell_with_mesh_posture(
 {fams}\n\
 <header class=\"site-header\"><div class=\"header-inner\">\n\
 <a class=\"brand\" href=\"/\"><span class=\"brand-mark\">{brand_icon}</span>SHARBH WEB <span class=\"badge badge-ok\">COOP/COEP</span>{}</a>\n\
+<nav class=\"nav-primary\" aria-label=\"Primary\">\
+<a href=\"https://sharbh.dev/\" rel=\"noopener noreferrer\">Website</a>\
+<a href=\"https://hub.sharbh.dev/\" rel=\"noopener noreferrer\">Hub</a>\
+<a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">Market</a>\
+<a href=\"/marketplace\">{market_icon}Marketplace</a>\
+<a href=\"/?mode=tv\">{tv_icon}TV</a>\
+</nav>\n\
 <div class=\"pills\">\
-<a class=\"badge\" href=\"/marketplace\">{market_icon}Marketplace</a>\
-<a class=\"badge\" href=\"/?mode=tv\">{tv_icon}TV Wallboard</a>\
-<button class=\"badge morph-trigger\" type=\"button\" popovertarget=\"srx-morph-pop\" aria-label=\"Morph visual fidelity\">FX</button>\
+<button class=\"badge morph-trigger\" type=\"button\" popovertarget=\"srx-morph-pop\" aria-label=\"Morph visual fidelity\">FX</button>\\
 <div id=\"srx-morph-pop\" class=\"morph-pop\" popover=\"auto\" role=\"group\" aria-label=\"Morph visual fidelity\">\
 <div class=\"morph-pop-hd\"><span>Morph Fidelity</span><span>0 B JS</span></div>\
 <div class=\"morph-seg\">\
@@ -1213,10 +1234,16 @@ fn page_shell_with_mesh_posture(
 <label class=\"mode-opt\" for=\"mode-auto\">Auto</label>\
 <label class=\"mode-opt\" for=\"mode-night\">Night</label>\
 </div>\
+<label class=\"cvd-toggle\" for=\"cvd-safe\" title=\"Colorblind-safe palette\">CVD</label>\
 </div>\n\
 </div></header>\n\
 <main class=\"wrap\" data-srx-render-fallback=\"canvas2d-dom\">{body}</main>\n\
-<footer class=\"footer\">Origin-isolated workspace (app.sharbh.dev / loopback srx web serve) &middot; 0 Cookies &middot; 0 Web Storage &middot; 0 B JS</footer>\n\
+<footer class=\"site-footer\"><div class=\"footer-cols\">\
+<div class=\"footer-col\"><h4>Sharbh</h4><ul><li><a href=\"https://sharbh.dev/\" rel=\"noopener noreferrer\">sharbh.dev</a></li><li><a href=\"https://sharbh.dev/investors/\" rel=\"noopener noreferrer\">Investors</a></li><li><a href=\"https://hub.sharbh.dev/\" rel=\"noopener noreferrer\">hub.sharbh.dev</a></li><li><a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">market.sharbh.dev</a></li><li><a href=\"https://app.sharbh.dev/\" rel=\"noopener noreferrer\">app.sharbh.dev</a></li></ul></div>\
+<div class=\"footer-col\"><h4>Shulni</h4><ul><li><a href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">shulni.dev</a></li><li><a href=\"https://shulni.dev/investors/\" rel=\"noopener noreferrer\">Investors</a></li><li><a href=\"https://hub.shulni.dev/\" rel=\"noopener noreferrer\">hub.shulni.dev</a></li><li><a href=\"https://market.shulni.dev/\" rel=\"noopener noreferrer\">market.shulni.dev</a></li><li><a href=\"https://app.shulni.dev/\" rel=\"noopener noreferrer\">app.shulni.dev</a></li></ul></div>\
+<div class=\"footer-col\"><h4>Prangri</h4><ul><li><a href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">prangri.dev</a></li><li><a href=\"https://prangri.dev/investors/\" rel=\"noopener noreferrer\">Investors</a></li><li><a href=\"https://hub.prangri.dev/\" rel=\"noopener noreferrer\">hub.prangri.dev</a></li><li><a href=\"https://market.prangri.dev/\" rel=\"noopener noreferrer\">market.prangri.dev</a></li><li><a href=\"https://app.prangri.dev/\" rel=\"noopener noreferrer\">app.prangri.dev</a></li></ul></div>\
+<div class=\"footer-col\"><h4>Workspace</h4><ul><li><a href=\"/marketplace\">Local Marketplace</a></li><li><a href=\"/?mode=tv\">TV Wallboard</a></li><li><a href=\"https://github.com/SharbhDev/sharbh\" rel=\"noopener noreferrer\">GitHub Source</a></li></ul></div>\
+</div><div class=\"footer-bottom\"><div class=\"footer-inner\"><span>Origin-isolated workspace (app.sharbh.dev / loopback srx web serve) &middot; Apache-2.0 License</span><span>0 Cookies &middot; 0 Web Storage &middot; 0 B JS</span></div></div></footer>\n\
 </body>\n\
 </html>\n",
         html_escape(title),

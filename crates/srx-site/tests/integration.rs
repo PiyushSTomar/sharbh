@@ -4504,8 +4504,8 @@ fn home_migrate_and_readme_surface_capabilities_and_block_stale_drift() {
         && let Some((nav_body, _)) = nav_rest.split_once("</nav>")
     {
         assert!(
-            !nav_body.contains("market.sharbh.dev"),
-            "top nav leaked unlaunched market.sharbh.dev"
+            nav_body.contains("https://market.sharbh.dev/"),
+            "top nav missing live market.sharbh.dev link"
         );
     }
 
@@ -4536,10 +4536,20 @@ fn home_migrate_and_readme_surface_capabilities_and_block_stale_drift() {
     assert!(llms.contains("https://sharbh.dev/"));
     assert!(llms.contains("https://prangri.dev/"));
     assert!(llms.contains("https://shulni.dev/"));
-    for leaked in ["hub.shulni.dev", "market.sharbh.dev", "app.prangri.dev"] {
+    for live in [
+        "https://hub.sharbh.dev/",
+        "https://market.sharbh.dev/",
+        "https://app.sharbh.dev/",
+        "https://hub.shulni.dev/",
+        "https://market.shulni.dev/",
+        "https://app.shulni.dev/",
+        "https://hub.prangri.dev/",
+        "https://market.prangri.dev/",
+        "https://app.prangri.dev/",
+    ] {
         assert!(
-            !llms.contains(leaked),
-            "llms.txt leaked unlaunched subdomain '{leaked}'"
+            llms.contains(live),
+            "llms.txt missing live Trinity origin '{live}'"
         );
     }
     let _ = fs::remove_dir_all(&web_out);
