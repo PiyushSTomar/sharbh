@@ -1254,3 +1254,256 @@ fn export_torrent_emits_spec_accurate_bep52_pieces_root_and_piece_layers() {
     });
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn live_srxd_fetches_multi_file_bep52_torrent_and_verifies_every_file_root_on_disk() {
+    use srx_collab::bencode::{
+        Bep52FileEntry, compute_bep52_file_piece_hashes, encode_bep52_torrent_v2,
+        parse_bep52_torrent,
+    };
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    let dir = unique_temp_dir("live-multi-file-torrent");
+    let cfg = BlobConfig {
+        enabled: true,
+        ..BlobConfig::default()
+    };
+    let rt = match BlobRuntime::open(dir.clone(), cfg) {
+        Ok(r) => r,
+        Err(e) => panic!("BlobRuntime::open: {e:?}"),
+    };
+    let audit_db = Mutex::new(
+        AuditStore::open(&dir.join("srx-audit.db"), BreakerConfig::default())
+            .unwrap_or_else(|e| panic!("AuditStore: {e}")),
+    );
+
+    let piece_len = MIN_BLOB_PIECE_LENGTH;
+    let f0: Vec<u8> = (0..(piece_len as usize * 2))
+        .map(|i| ((i * 3 + 5) % 251) as u8)
+        .collect();
+    let f2: Vec<u8> = (0..(piece_len as usize))
+        .map(|i| ((i * 9 + 1) % 241) as u8)
+        .collect();
+    let (r0_opt, h0) =
+        compute_bep52_file_piece_hashes(&f0, piece_len).unwrap_or_else(|e| panic!("h0: {e}"));
+    let (r2_opt, h2) =
+        compute_bep52_file_piece_hashes(&f2, piece_len).unwrap_or_else(|e| panic!("h2: {e}"));
+    let r0 = r0_opt.unwrap_or_else(|| panic!("r0 missing"));
+    let r2 = r2_opt.unwrap_or_else(|| panic!("r2 missing"));
+
+    let mut layers = BTreeMap::new();
+    layers.insert(r0, h0.clone());
+    layers.insert(r2, h2.clone());
+    let torrent_bytes = encode_bep52_torrent_v2(
+        "bundle",
+        false,
+        piece_len,
+        &[
+            Bep52FileEntry {
+                rel_path: "a/part1.bin".to_owned(),
+                byte_len: f0.len() as u64,
+                pieces_root: Some(r0),
+            },
+            Bep52FileEntry {
+                rel_path: "a/empty.txt".to_owned(),
+                byte_len: 0,
+                pieces_root: None,
+            },
+            Bep52FileEntry {
+                rel_path: "b/part2.bin".to_owned(),
+                byte_len: f2.len() as u64,
+                pieces_root: Some(r2),
+            },
+        ],
+        &layers,
+    )
+    .unwrap_or_else(|e| panic!("encode torrent: {e}"));
+    let parsed = parse_bep52_torrent(&torrent_bytes).unwrap_or_else(|e| panic!("parse: {e}"));
+    let info_hash_v2 = parsed.btmh_sha256;
+    let torrent_path = dir.join("bundle.torrent");
+    assert!(fs::write(&torrent_path, &torrent_bytes).is_ok());
+
+    let to_hex = |b: &[u8]| -> String {
+        let mut s = String::with_capacity(b.len() * 2);
+        for byte in b {
+            use std::fmt::Write;
+            let _ = write!(&mut s, "{byte:02x}");
+        }
+        s
+    };
+
+    // First verify mismatched inline manifest is rejected with PointerEquivocation.
+    let bad_manifest = BlobPointerManifest {
+        schema_version: BLOB_POINTER_SCHEMA_VERSION,
+        name: "bundle".to_owned(),
+        private: false,
+        total_bytes: parsed.total_bytes,
+        piece_length: piece_len,
+        file_count: 3,
+        artifact_kind: BlobArtifactKind::Dataset,
+        digests: BlobDigestSet {
+            btmh_sha256: "de".repeat(32),
+            iroh_blake3: "aa".repeat(32),
+            btih_sha1: None,
+            file_sha256: None,
+        },
+        torrent_meta_blake3: None,
+        hints: BlobHints::default(),
+        sshsig: None,
+    };
+    let bad_res = rt.fetch_via_worker(
+        &BlobFetchRequest {
+            target: torrent_path.to_string_lossy().into_owned(),
+            to_model: false,
+            seed_after: false,
+            approval_receipt_id: None,
+            peer_addr_json: Some("{}".to_owned()),
+            manifest: Some(bad_manifest),
+        },
+        EgressTier::InternetRelay,
+        &audit_db,
+        &[],
+        1_000,
+        false,
+    );
+    assert!(matches!(bad_res, Err(BlobError::PointerEquivocation)));
+
+    // Spawn mock BEP 52 peer serving aligned pieces 0, 1 (f0) and 2 (f2).
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| panic!("bind peer: {e}"));
+    let peer_addr = listener
+        .local_addr()
+        .unwrap_or_else(|e| panic!("addr: {e}"));
+    let f0_clone = f0.clone();
+    let f2_clone = f2.clone();
+    let peer_thread = std::thread::spawn(move || {
+        for _ in 0..2 {
+            let Ok((mut sock, _)) = listener.accept() else {
+                return;
+            };
+            let _ = sock.set_read_timeout(Some(Duration::from_secs(3)));
+            let mut hs = [0u8; 68];
+            if sock.read_exact(&mut hs).is_err() {
+                return;
+            }
+            let mut reply = [0u8; 68];
+            reply[0] = 19;
+            reply[1..20].copy_from_slice(b"BitTorrent protocol");
+            reply[27] = 0x10;
+            reply[28..48].copy_from_slice(&info_hash_v2[..20]);
+            reply[48..68].copy_from_slice(b"-PEER01-012345678901");
+            if sock.write_all(&reply).is_err() {
+                return;
+            }
+            loop {
+                let mut lb = [0u8; 4];
+                if sock.read_exact(&mut lb).is_err() {
+                    break;
+                }
+                let len = u32::from_be_bytes(lb) as usize;
+                if len == 0 {
+                    continue;
+                }
+                let mut body = vec![0u8; len];
+                if sock.read_exact(&mut body).is_err() {
+                    break;
+                }
+                match body[0] {
+                    2 => {
+                        let _ = sock.write_all(&1u32.to_be_bytes());
+                        let _ = sock.write_all(&[1u8]);
+                    }
+                    6 if body.len() == 13 => {
+                        let idx = u32::from_be_bytes([body[1], body[2], body[3], body[4]]);
+                        let begin = u32::from_be_bytes([body[5], body[6], body[7], body[8]]);
+                        let rlen =
+                            u32::from_be_bytes([body[9], body[10], body[11], body[12]]) as usize;
+                        let block = if idx < 2 {
+                            let off = idx as usize * piece_len as usize + begin as usize;
+                            &f0_clone[off..off + rlen]
+                        } else {
+                            let off = (idx - 2) as usize * piece_len as usize + begin as usize;
+                            &f2_clone[off..off + rlen]
+                        };
+                        let mlen = (9 + block.len()) as u32;
+                        let _ = sock.write_all(&mlen.to_be_bytes());
+                        let _ = sock.write_all(&[7u8]);
+                        let _ = sock.write_all(&idx.to_be_bytes());
+                        let _ = sock.write_all(&begin.to_be_bytes());
+                        let _ = sock.write_all(block);
+                    }
+                    _ => {}
+                }
+            }
+        }
+    });
+
+    let peer_hint_json = serde_json::json!({
+        "peers": [peer_addr.to_string()],
+        "trackers": [],
+        "files": [
+            {
+                "rel_path": "a/empty.txt",
+                "byte_len": 0
+            },
+            {
+                "rel_path": "a/part1.bin",
+                "byte_len": f0.len(),
+                "pieces_root_hex": to_hex(&r0),
+                "piece_hashes_hex": h0.iter().map(|h| to_hex(h)).collect::<Vec<_>>()
+            },
+            {
+                "rel_path": "b/part2.bin",
+                "byte_len": f2.len(),
+                "pieces_root_hex": to_hex(&r2),
+                "piece_hashes_hex": h2.iter().map(|h| to_hex(h)).collect::<Vec<_>>()
+            }
+        ],
+        "seed_after": false,
+        "allow_loopback_for_tests": true
+    })
+    .to_string();
+
+    let resp = match rt.fetch_via_worker(
+        &BlobFetchRequest {
+            target: torrent_path.to_string_lossy().into_owned(),
+            to_model: false,
+            seed_after: false,
+            approval_receipt_id: None,
+            peer_addr_json: Some(peer_hint_json),
+            manifest: None,
+        },
+        EgressTier::InternetRelay,
+        &audit_db,
+        &[],
+        2_000,
+        false,
+    ) {
+        Ok(r) => r,
+        Err(e) => panic!("multi-file torrent fetch_via_worker: {e:?}"),
+    };
+    let _ = peer_thread.join();
+
+    assert_eq!(resp.files.len(), 3);
+    let expected_payloads = [Vec::new(), f0, f2];
+    for (cf, exp_bytes) in resp.files.iter().zip(expected_payloads.iter()) {
+        let cas_file = Path::new(&resp.cas_dir).join(&cf.cas_digest);
+        assert_eq!(fs::read(&cas_file).ok(), Some(exp_bytes.clone()));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&cas_file)
+                .map(|m| m.permissions().mode() & 0o777)
+                .unwrap_or(0);
+            assert_eq!(mode, 0o400);
+        }
+    }
+    let audit_guard = audit_db.lock().unwrap_or_else(|_| panic!("audit lock"));
+    let events = audit_guard
+        .recent_events(10, Some(AuditCategory::BlobTransfer))
+        .unwrap_or_else(|e| panic!("recent_events: {e}"));
+    assert_eq!(events.len(), 1);
+    assert_eq!(audit_guard.verify_chain(1, None), Ok(1));
+
+    let _ = fs::remove_dir_all(&dir);
+}

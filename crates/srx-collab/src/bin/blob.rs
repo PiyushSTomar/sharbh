@@ -528,9 +528,141 @@ async fn run_bt_worker_pipe_loop(staging_dir: &Path) -> Result<(), String> {
     let Some(env) = env else {
         return Ok(());
     };
+    if env.kind == CMD_BLOB_WORKER_SOFT_UNLOAD {
+        let progress = BlobWorkerProgress {
+            transfer_id: [0u8; 16],
+            state: BlobStageState::Stopped,
+            bytes_done: 0,
+            total_bytes: 0,
+            peers: 0,
+        };
+        let body = serde_json::to_vec(&progress).map_err(|e| format!("encode progress: {e}"))?;
+        return emit_frame(
+            &mut next_tx_seq,
+            FrameFlags::empty(),
+            CMD_BLOB_WORKER_PROGRESS,
+            &env.ext_bytes,
+            body,
+        );
+    }
+    if env.kind == CMD_BLOB_WORKER_SEED {
+        let req: BlobWorkerSeedRequest = serde_json::from_slice(&env.body_bytes)
+            .map_err(|e| format!("decode BlobWorkerSeedRequest: {e}"))?;
+        let info_hash_v2 = decode_hex_32(&req.root_digest)?;
+        let cas_path = PathBuf::from(&req.cas_file_path);
+        let raw_name = cas_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("blob.bin");
+        let rel_path = srx_collab::bencode::validate_torrent_rel_path(raw_name)
+            .unwrap_or_else(|_| "blob.bin".to_owned());
+        let seed_file = srx_collab::bt::BtSeedFile::from_local_file(
+            rel_path,
+            cas_path,
+            srx_proto::MIN_BLOB_PIECE_LENGTH,
+        )
+        .map_err(|e| format!("prepare bt seed file: {e}"))?;
+        let pieces_root_hex = seed_file.pieces_root.map(|r| hex_lower(&r));
+        let server = std::sync::Arc::new(
+            srx_collab::bt::BtSeedServer::new(
+                info_hash_v2,
+                srx_proto::MIN_BLOB_PIECE_LENGTH,
+                vec![seed_file],
+            )
+            .map_err(|e| format!("init bt seed server: {e}"))?,
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .map_err(|e| format!("bind bt seed listener: {e}"))?;
+        let local_addr = listener
+            .local_addr()
+            .map_err(|e| format!("bt seed local_addr: {e}"))?;
+        let endpoint_addr_json = serde_json::json!({
+            "peers": [local_addr.to_string()],
+            "info_hash_v2": req.root_digest,
+            "pieces_root": pieces_root_hex,
+        })
+        .to_string();
+        let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+        let max_peers = if req.oneshot { 1 } else { 64 };
+        let mut serve_handle = tokio::spawn({
+            let s = std::sync::Arc::clone(&server);
+            async move {
+                s.serve_listener(
+                    listener,
+                    srx_collab::bt::BtSeedConfig {
+                        max_peers,
+                        ..srx_collab::bt::BtSeedConfig::default()
+                    },
+                    shutdown_rx,
+                )
+                .await
+            }
+        });
+        let resp = BlobSeedResponse {
+            root_digest: req.root_digest,
+            iroh_blake3: req.iroh_blake3,
+            pid: std::process::id(),
+            endpoint_addr_json,
+            trace_ctx_hex: extract_trace_ctx_hex(&env.ext_bytes),
+            stats: None,
+        };
+        let resp_body = serde_json::to_vec(&resp).map_err(|e| format!("encode seed resp: {e}"))?;
+        emit_frame(
+            &mut next_tx_seq,
+            FrameFlags::RESPONSE,
+            CMD_BLOB_WORKER_SEED,
+            &env.ext_bytes,
+            resp_body,
+        )?;
+
+        let mut stdin_task = tokio::task::spawn_blocking(move || {
+            let mut stdin = io::stdin().lock();
+            read_worker_frame(&mut stdin, &mut rx_tracker)
+        });
+        let idle = Duration::from_secs(u64::from(req.idle_timeout_s.min(300)));
+        let mut unload_ext: Option<Vec<u8>> = None;
+        let mut serve_done = false;
+        tokio::select! {
+            stdin_res = &mut stdin_task => {
+                if let Ok(Ok(Some(unload_env))) = stdin_res
+                    && unload_env.kind == CMD_BLOB_WORKER_SOFT_UNLOAD
+                {
+                    unload_ext = Some(unload_env.ext_bytes);
+                }
+            }
+            _ = tokio::time::sleep(idle) => {}
+            _ = &mut serve_handle => {
+                serve_done = true;
+            }
+        }
+        let _ = shutdown_tx.send(true);
+        if !serve_done {
+            let _ = tokio::time::timeout(Duration::from_secs(2), &mut serve_handle).await;
+        }
+        if let Some(ext) = unload_ext {
+            let progress = BlobWorkerProgress {
+                transfer_id: [0u8; 16],
+                state: BlobStageState::Stopped,
+                bytes_done: 0,
+                total_bytes: 0,
+                peers: 0,
+            };
+            let body =
+                serde_json::to_vec(&progress).map_err(|e| format!("encode progress: {e}"))?;
+            emit_frame(
+                &mut next_tx_seq,
+                FrameFlags::empty(),
+                CMD_BLOB_WORKER_PROGRESS,
+                &ext,
+                body,
+            )?;
+        }
+        return Ok(());
+    }
     if env.kind != CMD_BLOB_WORKER_FETCH {
         return Err(format!(
-            "bt-public mode currently supports CMD_BLOB_WORKER_FETCH only (got {:#06x})",
+            "bt-public mode supports FETCH, SEED, and SOFT_UNLOAD only (got {:#06x})",
             env.kind
         ));
     }

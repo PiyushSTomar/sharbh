@@ -6,8 +6,9 @@
 
 use sha2::{Digest, Sha256};
 use srx_collab::bencode::{
-    Bep52FileEntry, compute_bep52_file_piece_hashes, encode_bep52_torrent_v2, parse_bep52_torrent,
-    validate_torrent_rel_path,
+    Bep52FileEntry, ParsedBep52Torrent, compute_bep52_file_piece_hashes,
+    compute_bep52_merkle_root_from_pieces, compute_bep52_piece_hash, encode_bep52_torrent_v2,
+    parse_bep52_torrent, validate_torrent_rel_path,
 };
 use srx_collab::{
     BlobManifestFileRow, CollabDb, blob_manifest_signing_jcs, compute_bep52_merkle_root,
@@ -51,6 +52,38 @@ const MAX_ACTIVE_SEEDERS: usize = 64;
 const MAX_TRACKED_WORKERS: usize = 64;
 const MAX_AUDIT_TRACKER_HOSTS: usize = 32;
 const MAX_SINGLE_FILE_MERKLE_MEM_BYTES: usize = 64 * 1024 * 1024;
+const MAX_TORRENT_META_BYTES: u64 = 10 * 1024 * 1024;
+
+fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
+    a.iter()
+        .zip(b.iter())
+        .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+        == 0
+}
+
+fn parse_local_torrent_for_fetch(path: &Path) -> Result<(ParsedBep52Torrent, [u8; 32]), BlobError> {
+    validate_clean_path(path, "torrent file")?;
+    let (file, fmeta) = open_read_nofollow_nonblock(path, "torrent file")?;
+    if fmeta.len() > MAX_TORRENT_META_BYTES {
+        return Err(BlobError::QuotaExceeded {
+            requested_bytes: fmeta.len(),
+            cap_bytes: MAX_TORRENT_META_BYTES,
+        });
+    }
+    let mut raw = Vec::with_capacity(usize::try_from(fmeta.len()).unwrap_or(0).min(1024 * 1024));
+    file.take(MAX_TORRENT_META_BYTES.saturating_add(1))
+        .read_to_end(&mut raw)
+        .map_err(|e| BlobError::Io(format!("read torrent file: {e}")))?;
+    if raw.len() as u64 > MAX_TORRENT_META_BYTES {
+        return Err(BlobError::QuotaExceeded {
+            requested_bytes: raw.len() as u64,
+            cap_bytes: MAX_TORRENT_META_BYTES,
+        });
+    }
+    let parsed = parse_bep52_torrent(&raw).map_err(|e| BlobError::InvalidPath(e.to_string()))?;
+    let meta_b3 = *blake3::hash(&raw).as_bytes();
+    Ok((parsed, meta_b3))
+}
 
 #[cfg(any(
     target_os = "macos",
@@ -827,6 +860,17 @@ impl BlobRuntime {
         audit: &AuditStore,
         now_ns: i64,
     ) -> Result<Vec<PathBuf>, BlobError> {
+        self.promote_staged_blob_with_bep52_files(worker, report, None, audit, now_ns)
+    }
+
+    fn promote_staged_blob_with_bep52_files(
+        &self,
+        worker: Option<&mut ChildProcessHandle>,
+        report: &StagedBlobReport,
+        expected_bep52_files: Option<&[Bep52FileEntry]>,
+        audit: &AuditStore,
+        now_ns: i64,
+    ) -> Result<Vec<PathBuf>, BlobError> {
         if let Some(handle) = worker
             && handle
                 .try_wait()
@@ -844,6 +888,11 @@ impl BlobRuntime {
             )));
         }
         if report.manifest.file_count as usize != report.files.len() {
+            return Err(BlobError::PointerEquivocation);
+        }
+        if let Some(expected_files) = expected_bep52_files
+            && report.files.len() != expected_files.len()
+        {
             return Err(BlobError::PointerEquivocation);
         }
         if !is_valid_piece_length(report.manifest.piece_length) {
@@ -919,6 +968,24 @@ impl BlobRuntime {
                     "duplicate or case-colliding staged rel_path".to_owned(),
                 ));
             }
+            let expected_entry = match expected_bep52_files {
+                Some(expected_files) => {
+                    let Some(exp) = expected_files.get(sf.file_idx as usize) else {
+                        for v in &verified {
+                            let _ = fs::remove_file(&v.slot_path);
+                        }
+                        return Err(BlobError::PointerEquivocation);
+                    };
+                    if clean_rel != exp.rel_path || sf.byte_len != exp.byte_len {
+                        for v in &verified {
+                            let _ = fs::remove_file(&v.slot_path);
+                        }
+                        return Err(BlobError::PointerEquivocation);
+                    }
+                    Some(exp)
+                }
+                None => None,
+            };
             let slot_path = match self.verify_confined_staging_slot(Path::new(&sf.staging_slot)) {
                 Ok(p) => p,
                 Err(e) => {
@@ -947,10 +1014,17 @@ impl BlobRuntime {
             }
             let _ = apply_nocache_hint(&f);
 
+            let piece_len = report.manifest.piece_length as usize;
             let mut file_b3 = blake3::Hasher::new();
             let mut buf = [0u8; VERIFY_BUF_BYTES];
             let mut file_bytes = 0u64;
-            let mut raw_single = if single_file {
+            let mut piece_acc: Vec<u8> = if expected_entry.is_some() {
+                Vec::with_capacity(piece_len.min(1024 * 1024))
+            } else {
+                Vec::new()
+            };
+            let mut file_piece_hashes: Vec<[u8; 32]> = Vec::new();
+            let mut raw_single = if single_file && expected_entry.is_none() {
                 Vec::with_capacity(
                     usize::try_from(sf.byte_len)
                         .unwrap_or(0)
@@ -985,9 +1059,27 @@ impl BlobRuntime {
                     file_b3.update(&buf[..n]);
                     whole_b3.update(&buf[..n]);
                     whole_sha.update(&buf[..n]);
-                    if single_file && raw_single.len() + n <= MAX_SINGLE_FILE_MERKLE_MEM_BYTES {
+                    if expected_entry.is_some() {
+                        let mut cursor = &buf[..n];
+                        while !cursor.is_empty() {
+                            let need = piece_len - piece_acc.len();
+                            let take = need.min(cursor.len());
+                            piece_acc.extend_from_slice(&cursor[..take]);
+                            cursor = &cursor[take..];
+                            if piece_acc.len() == piece_len {
+                                file_piece_hashes.push(compute_bep52_piece_hash(&piece_acc));
+                                piece_acc.clear();
+                            }
+                        }
+                    } else if single_file
+                        && raw_single.len() + n <= MAX_SINGLE_FILE_MERKLE_MEM_BYTES
+                    {
                         raw_single.extend_from_slice(&buf[..n]);
                     }
+                }
+                if expected_entry.is_some() && !piece_acc.is_empty() {
+                    file_piece_hashes.push(compute_bep52_piece_hash(&piece_acc));
+                    piece_acc.clear();
                 }
                 Ok(())
             })();
@@ -1011,17 +1103,30 @@ impl BlobRuntime {
 
             let file_digest = *file_b3.finalize().as_bytes();
             let digest_hex = hex_lower(&file_digest);
-            if single_file {
+            if let Some(exp) = expected_entry {
+                let root_ok = if file_bytes == 0 {
+                    exp.pieces_root.is_none() && file_piece_hashes.is_empty()
+                } else if let Some(exp_root) = exp.pieces_root {
+                    let actual_root = compute_bep52_merkle_root_from_pieces(&file_piece_hashes);
+                    ct_eq_32(&actual_root, &exp_root)
+                } else {
+                    false
+                };
+                if !root_ok {
+                    let _ = fs::remove_file(&slot_path);
+                    for v in &verified {
+                        let _ = fs::remove_file(&v.slot_path);
+                    }
+                    return Err(BlobError::PointerEquivocation);
+                }
+            } else if single_file {
                 if digest_hex != report.manifest.digests.iroh_blake3 {
                     let _ = fs::remove_file(&slot_path);
                     return Err(BlobError::PointerEquivocation);
                 }
                 if (raw_single.len() as u64 == file_bytes) || file_bytes == 0 {
-                    let actual_merkle = compute_bep52_merkle_root(
-                        &raw_single,
-                        report.manifest.piece_length as usize,
-                    );
-                    if actual_merkle != manifest_root_bytes {
+                    let actual_merkle = compute_bep52_merkle_root(&raw_single, piece_len);
+                    if !ct_eq_32(&actual_merkle, &manifest_root_bytes) {
                         let _ = fs::remove_file(&slot_path);
                         return Err(BlobError::PointerEquivocation);
                     }
@@ -1049,10 +1154,9 @@ impl BlobRuntime {
             .file_sha256
             .as_deref()
             .is_some_and(|expected_sha| agg_sha != expected_sha);
-        if total_bytes != report.manifest.total_bytes
-            || agg_b3 != report.manifest.digests.iroh_blake3
-            || sha_mismatch
-        {
+        let b3_mismatch =
+            expected_bep52_files.is_none() && agg_b3 != report.manifest.digests.iroh_blake3;
+        if total_bytes != report.manifest.total_bytes || b3_mismatch || sha_mismatch {
             for v in &verified {
                 let _ = fs::remove_file(&v.slot_path);
             }
@@ -1619,7 +1723,51 @@ impl BlobRuntime {
             ));
         }
 
-        let manifest = if let Some(m) = req.manifest.clone() {
+        let mut expected_bep52_files: Option<Vec<Bep52FileEntry>> = None;
+        let manifest = if req.target.ends_with(".torrent") {
+            let (parsed, meta_b3) = parse_local_torrent_for_fetch(Path::new(&req.target))?;
+            let parsed_root_hex = hex_lower(&parsed.btmh_sha256);
+            let meta_b3_hex = hex_lower(&meta_b3);
+            let m = if let Some(inline) = req.manifest.clone() {
+                if inline.digests.btmh_sha256 != parsed_root_hex
+                    || inline.total_bytes != parsed.total_bytes
+                    || inline.piece_length != parsed.piece_length
+                    || inline.file_count as usize != parsed.files.len()
+                    || inline.private != parsed.private
+                {
+                    return Err(BlobError::PointerEquivocation);
+                }
+                inline
+            } else {
+                let file_count = u32::try_from(parsed.files.len()).map_err(|_| {
+                    BlobError::InvalidPath("torrent file count overflow".to_owned())
+                })?;
+                BlobPointerManifest {
+                    schema_version: BLOB_POINTER_SCHEMA_VERSION,
+                    name: parsed.name,
+                    private: parsed.private,
+                    total_bytes: parsed.total_bytes,
+                    piece_length: parsed.piece_length,
+                    file_count,
+                    artifact_kind: if req.to_model {
+                        BlobArtifactKind::ModelGguf
+                    } else {
+                        BlobArtifactKind::Dataset
+                    },
+                    digests: BlobDigestSet {
+                        btmh_sha256: parsed_root_hex,
+                        iroh_blake3: meta_b3_hex.clone(),
+                        btih_sha1: parsed.btih_sha1.map(|h| hex_lower(&h)),
+                        file_sha256: None,
+                    },
+                    torrent_meta_blake3: Some(meta_b3_hex),
+                    hints: BlobHints::default(),
+                    sshsig: None,
+                }
+            };
+            expected_bep52_files = Some(parsed.files);
+            m
+        } else if let Some(m) = req.manifest.clone() {
             m
         } else if req.target.ends_with(".toml") {
             let path = Path::new(&req.target);
@@ -1814,7 +1962,7 @@ impl BlobRuntime {
                 || report.manifest.file_count != manifest.file_count
                 || report.manifest.name != manifest.name
             {
-                let _ = self.record_worker_crash(WORKER_ID_BLOB_IROH_BYTES, now_ns);
+                let _ = self.record_worker_crash(worker_id, now_ns);
                 return Err(BlobError::PointerEquivocation);
             }
 
@@ -1839,8 +1987,13 @@ impl BlobRuntime {
                 });
             }
 
-            let promoted =
-                self.promote_staged_blob(Some(&mut handle), &report, &audit_guard, now_ns)?;
+            let promoted = self.promote_staged_blob_with_bep52_files(
+                Some(&mut handle),
+                &report,
+                expected_bep52_files.as_deref(),
+                &audit_guard,
+                now_ns,
+            )?;
             drop(audit_guard);
             let files: Vec<BlobCheckoutFile> = report
                 .files

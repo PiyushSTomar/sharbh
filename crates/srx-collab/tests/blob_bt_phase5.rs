@@ -2293,3 +2293,272 @@ fn extract_bep52_torrent_hints_parses_bep12_bep19_and_filters_unsafe_urls() {
     );
     assert_eq!(hints.webseeds, vec!["https://cdn1.example/file".to_owned()]);
 }
+
+#[cfg(feature = "blob-iroh")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn worker_bt_public_seed_and_fetch_round_trip_with_soft_unload() {
+    use srx_proto::rpc_kind::{
+        CMD_BLOB_WORKER_FETCH, CMD_BLOB_WORKER_PROGRESS, CMD_BLOB_WORKER_SEED,
+        CMD_BLOB_WORKER_SOFT_UNLOAD,
+    };
+    use srx_proto::{
+        BLOB_POINTER_SCHEMA_VERSION, BlobArtifactKind, BlobDigestSet, BlobHints,
+        BlobPointerManifest, BlobSeedResponse, BlobStageState, BlobWorkerFetchRequest,
+        BlobWorkerProgress, BlobWorkerSeedRequest, EXT_TAG_TRACE_CTX, ExtTlvEntry,
+        FRAME_HEADER_LEN, FrameFlags, ProtoVersion, RpcEnvelope, SoftUnloadRequest,
+        StagedBlobReport, StreamSeqTracker, decode_ext_tlv, decode_worker_frame,
+        decode_worker_frame_header, encode_ext_tlv, encode_worker_frame,
+    };
+    use std::io::{ErrorKind, Read, Write};
+    use std::process::{Command, Stdio};
+
+    let dir = unique_temp_dir("worker-seed-fetch-e2e");
+    let cas_dir = dir.join("cas");
+    let seed_stage = dir.join("seed-stage");
+    let fetch_stage = dir.join("fetch-stage");
+    fs::create_dir_all(&cas_dir).unwrap_or_else(|e| panic!("mkdir cas: {e}"));
+    fs::create_dir_all(&seed_stage).unwrap_or_else(|e| panic!("mkdir seed-stage: {e}"));
+    fs::create_dir_all(&fetch_stage).unwrap_or_else(|e| panic!("mkdir fetch-stage: {e}"));
+
+    let piece_len = BEP52_BLOCK_BYTES as u32;
+    let payload: Vec<u8> = (0..(BEP52_BLOCK_BYTES * 3))
+        .map(|i| ((i * 7 + 3) % 251) as u8)
+        .collect();
+    let (root_opt, _hashes) =
+        compute_bep52_file_piece_hashes(&payload, piece_len).unwrap_or_else(|e| panic!("{e}"));
+    let root = root_opt.unwrap_or_else(|| panic!("missing root"));
+    let b3_hex = blake3::hash(&payload).to_hex().to_string();
+    let cas_file = cas_dir.join(&b3_hex);
+    fs::write(&cas_file, &payload).unwrap_or_else(|e| panic!("write cas file: {e}"));
+
+    let to_hex = |b: &[u8]| -> String {
+        let mut s = String::with_capacity(b.len() * 2);
+        for byte in b {
+            use std::fmt::Write;
+            let _ = write!(&mut s, "{byte:02x}");
+        }
+        s
+    };
+    let root_hex = to_hex(&root);
+    let trace_val = [0x91u8; 24];
+    let ext_bytes = encode_ext_tlv(&[ExtTlvEntry {
+        tag: EXT_TAG_TRACE_CTX,
+        flags: 0,
+        value: trace_val.to_vec(),
+    }])
+    .unwrap_or_else(|e| panic!("encode_ext_tlv: {e}"));
+
+    let read_one_frame = |stdout: &mut std::process::ChildStdout,
+                          seq: &mut StreamSeqTracker|
+     -> Option<RpcEnvelope> {
+        let mut hdr_buf = [0u8; FRAME_HEADER_LEN];
+        let mut filled = 0usize;
+        while filled < FRAME_HEADER_LEN {
+            match stdout.read(&mut hdr_buf[filled..]) {
+                Ok(0) if filled == 0 => return None,
+                Ok(0) => panic!("truncated frame header"),
+                Ok(n) => filled += n,
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) => panic!("read frame header: {e}"),
+            }
+        }
+        let hdr = decode_worker_frame_header(&hdr_buf).unwrap_or_else(|e| panic!("hdr: {e}"));
+        let mut fbuf = vec![0u8; FRAME_HEADER_LEN + hdr.payload_len as usize];
+        fbuf[..FRAME_HEADER_LEN].copy_from_slice(&hdr_buf);
+        stdout
+            .read_exact(&mut fbuf[FRAME_HEADER_LEN..])
+            .unwrap_or_else(|e| panic!("read frame body: {e}"));
+        let (_h, env) = decode_worker_frame(&fbuf, seq).unwrap_or_else(|e| panic!("dec: {e}"));
+        Some(env)
+    };
+
+    let bin = env!("CARGO_BIN_EXE_srx-blob");
+    let mut seeder = Command::new(bin)
+        .args([
+            "--mode",
+            "bt-public",
+            "--staging-dir",
+            &seed_stage.to_string_lossy(),
+            "--cas-dir",
+            &cas_dir.to_string_lossy(),
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|e| panic!("spawn seeder: {e}"));
+    let mut s_in = seeder.stdin.take().unwrap_or_else(|| panic!("s_in"));
+    let mut s_out = seeder.stdout.take().unwrap_or_else(|| panic!("s_out"));
+    let mut s_seq = StreamSeqTracker::new();
+
+    let seed_req = BlobWorkerSeedRequest {
+        root_digest: root_hex.clone(),
+        iroh_blake3: b3_hex.clone(),
+        cas_file_path: cas_file.to_string_lossy().into_owned(),
+        oneshot: false,
+        idle_timeout_s: 30,
+    };
+    let s_wire = encode_worker_frame(
+        FrameFlags::empty(),
+        0,
+        &RpcEnvelope {
+            proto_version: ProtoVersion::CURRENT,
+            kind: CMD_BLOB_WORKER_SEED,
+            ext_bytes: ext_bytes.clone(),
+            body_bytes: serde_json::to_vec(&seed_req).unwrap_or_else(|e| panic!("enc seed: {e}")),
+        },
+    )
+    .unwrap_or_else(|e| panic!("enc seed wire: {e}"));
+    s_in.write_all(&s_wire)
+        .and_then(|()| s_in.flush())
+        .unwrap_or_else(|e| panic!("write seed req: {e}"));
+
+    let s_resp_env =
+        read_one_frame(&mut s_out, &mut s_seq).unwrap_or_else(|| panic!("missing seed response"));
+    assert_eq!(s_resp_env.kind, CMD_BLOB_WORKER_SEED);
+    let s_tlv = decode_ext_tlv(&s_resp_env.ext_bytes, &[EXT_TAG_TRACE_CTX])
+        .unwrap_or_else(|e| panic!("s_tlv: {e}"));
+    assert!(
+        s_tlv
+            .iter()
+            .any(|e| e.tag == EXT_TAG_TRACE_CTX && e.value == trace_val)
+    );
+    let s_resp: BlobSeedResponse =
+        serde_json::from_slice(&s_resp_env.body_bytes).unwrap_or_else(|e| panic!("dec seed: {e}"));
+    let ep_val: serde_json::Value =
+        serde_json::from_str(&s_resp.endpoint_addr_json).unwrap_or_else(|e| panic!("ep: {e}"));
+    let peer_str = ep_val["peers"][0]
+        .as_str()
+        .unwrap_or_else(|| panic!("missing seeder peer"))
+        .to_owned();
+
+    // Spawn second srx-blob fetcher using bare-magnet HashRequest (empty piece_hashes_hex).
+    let mut fetcher = Command::new(bin)
+        .args([
+            "--mode",
+            "bt-public",
+            "--staging-dir",
+            &fetch_stage.to_string_lossy(),
+            "--cas-dir",
+            &cas_dir.to_string_lossy(),
+        ])
+        .env("SRX_BLOB_BT_ALLOW_LOOPBACK", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|e| panic!("spawn fetcher: {e}"));
+    let mut f_in = fetcher.stdin.take().unwrap_or_else(|| panic!("f_in"));
+    let mut f_out = fetcher.stdout.take().unwrap_or_else(|| panic!("f_out"));
+    let mut f_seq = StreamSeqTracker::new();
+
+    let manifest = BlobPointerManifest {
+        schema_version: BLOB_POINTER_SCHEMA_VERSION,
+        name: "seed-fetch.bin".to_owned(),
+        private: false,
+        total_bytes: payload.len() as u64,
+        piece_length: piece_len,
+        file_count: 1,
+        artifact_kind: BlobArtifactKind::Dataset,
+        digests: BlobDigestSet {
+            btmh_sha256: root_hex,
+            iroh_blake3: b3_hex,
+            btih_sha1: None,
+            file_sha256: None,
+        },
+        torrent_meta_blake3: None,
+        hints: BlobHints::default(),
+        sshsig: None,
+    };
+    let fetch_req = BlobWorkerFetchRequest {
+        transfer_id: [0x88u8; 16],
+        manifest,
+        peer_addr_json: serde_json::json!({
+            "peers": [peer_str],
+            "trackers": [],
+            "piece_hashes_hex": [],
+            "seed_after": false,
+            "allow_loopback_for_tests": true
+        })
+        .to_string(),
+        staging_dir: fetch_stage.to_string_lossy().into_owned(),
+        rel_path: "seed-fetch.bin".to_owned(),
+    };
+    let f_wire = encode_worker_frame(
+        FrameFlags::empty(),
+        0,
+        &RpcEnvelope {
+            proto_version: ProtoVersion::CURRENT,
+            kind: CMD_BLOB_WORKER_FETCH,
+            ext_bytes: Vec::new(),
+            body_bytes: serde_json::to_vec(&fetch_req).unwrap_or_else(|e| panic!("enc f: {e}")),
+        },
+    )
+    .unwrap_or_else(|e| panic!("enc f wire: {e}"));
+    f_in.write_all(&f_wire)
+        .and_then(|()| f_in.flush())
+        .unwrap_or_else(|e| panic!("write fetch req: {e}"));
+    drop(f_in);
+
+    let mut saw_staged = false;
+    let mut final_report: Option<StagedBlobReport> = None;
+    while let Some(f_env) = read_one_frame(&mut f_out, &mut f_seq) {
+        match f_env.kind {
+            CMD_BLOB_WORKER_PROGRESS => {
+                let p: BlobWorkerProgress = serde_json::from_slice(&f_env.body_bytes)
+                    .unwrap_or_else(|e| panic!("dec progress: {e}"));
+                if p.state == BlobStageState::Staged {
+                    saw_staged = true;
+                }
+            }
+            CMD_BLOB_WORKER_FETCH => {
+                final_report = Some(
+                    serde_json::from_slice(&f_env.body_bytes)
+                        .unwrap_or_else(|e| panic!("dec report: {e}")),
+                );
+            }
+            other => panic!("unexpected fetcher frame {other:#06x}"),
+        }
+    }
+    let f_status = fetcher
+        .wait()
+        .unwrap_or_else(|e| panic!("wait fetcher: {e}"));
+    assert!(f_status.success());
+    assert!(saw_staged);
+    let report = final_report.unwrap_or_else(|| panic!("missing fetch report"));
+    assert_eq!(fs::read(&report.files[0].staging_slot).ok(), Some(payload));
+
+    // Soft-unload seeder cleanly.
+    let u_wire = encode_worker_frame(
+        FrameFlags::empty(),
+        1,
+        &RpcEnvelope {
+            proto_version: ProtoVersion::CURRENT,
+            kind: CMD_BLOB_WORKER_SOFT_UNLOAD,
+            ext_bytes: ext_bytes.clone(),
+            body_bytes: serde_json::to_vec(&SoftUnloadRequest { deadline_ms: 2_000 })
+                .unwrap_or_else(|e| panic!("enc unload: {e}")),
+        },
+    )
+    .unwrap_or_else(|e| panic!("enc unload wire: {e}"));
+    s_in.write_all(&u_wire)
+        .and_then(|()| s_in.flush())
+        .unwrap_or_else(|e| panic!("write unload: {e}"));
+    drop(s_in);
+
+    let stop_env =
+        read_one_frame(&mut s_out, &mut s_seq).unwrap_or_else(|| panic!("missing stopped frame"));
+    assert_eq!(stop_env.kind, CMD_BLOB_WORKER_PROGRESS);
+    let stop_tlv = decode_ext_tlv(&stop_env.ext_bytes, &[EXT_TAG_TRACE_CTX])
+        .unwrap_or_else(|e| panic!("stop_tlv: {e}"));
+    assert!(
+        stop_tlv
+            .iter()
+            .any(|e| e.tag == EXT_TAG_TRACE_CTX && e.value == trace_val)
+    );
+    let stop_prog: BlobWorkerProgress =
+        serde_json::from_slice(&stop_env.body_bytes).unwrap_or_else(|e| panic!("stop: {e}"));
+    assert_eq!(stop_prog.state, BlobStageState::Stopped);
+    let s_status = seeder.wait().unwrap_or_else(|e| panic!("wait seeder: {e}"));
+    assert!(s_status.success());
+
+    let _ = fs::remove_dir_all(&dir);
+}
