@@ -348,6 +348,18 @@ sources:
     last_checked_ref: null
     last_release_tag: v0.17.0
     last_polled_at: 2026-12-20
+  - slug: alertmanager
+    name: Alertmanager
+    track: "Section 9. Observability, Tracing, Profiling & Benchmark Tooling"
+    verdict: Interop
+    license: "Open-source, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/alertmanager/README.md
+    local_checkout: null
+    upstream_repo: prometheus/alertmanager
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: amp
     name: Amp (Amp Frontier Corporation)
     track: Section 4. Terminal & Headless Coding Agents & Model-Vendor CLIs
@@ -669,6 +681,18 @@ sources:
     local_checkout: null
     upstream_repo: authelia/authelia
     poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: authentik
+    name: Authentik
+    track: "Section 6. Security, Vulnerability & Code-Review Agentic Harnesses"
+    verdict: Disqualified
+    license: "Split: MIT core / CC-BY-SA-4.0 (website/) / Proprietary authentik/enterprise/LICENSE (EE)"
+    dossier_path: dossiers/authentik/README.md
+    local_checkout: null
+    upstream_repo: goauthentik/authentik
+    poll_tier: none
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -1460,6 +1484,18 @@ sources:
     dossier_path: dossiers/cloudflare-os/README.md
     local_checkout: null
     upstream_repo: cloudflare/cloudflare-os
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: cloudflared
+    name: cloudflared
+    track: "Section 16B. Cloud-Native Container, Orchestration & Infrastructure Targets"
+    verdict: Interop
+    license: "Open-source, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/cloudflared/README.md
+    local_checkout: null
+    upstream_repo: cloudflare/cloudflared
     poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
@@ -5268,6 +5304,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: nginx
+    name: NGINX
+    track: "Section 16B. Cloud-Native Container, Orchestration & Infrastructure Targets"
+    verdict: Interop
+    license: "Open-source, BSD-2-Clause (LICENSE)"
+    dossier_path: dossiers/nginx/README.md
+    local_checkout: null
+    upstream_repo: nginx/nginx
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: nightmail
     name: Nightmail
     track: "Section 16A. Collaboration, Native VCS/Git 3.0, Indexing & Open Protocols"
@@ -5817,6 +5865,18 @@ sources:
     local_checkout: null
     upstream_repo: open-telemetry/semantic-conventions
     poll_tier: tier3-foundation
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: opentelemetry-operator
+    name: OpenTelemetry Operator
+    track: "Section 9. Observability, Tracing, Profiling & Benchmark Tooling"
+    verdict: Interop
+    license: "Open-source, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/opentelemetry-operator/README.md
+    local_checkout: null
+    upstream_repo: open-telemetry/opentelemetry-operator
+    poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -6408,6 +6468,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: rabbitmq
+    name: RabbitMQ
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source copyleft, MPL-2.0 (LICENSE, LICENSE-MPL-RabbitMQ; OCF files Apache-2.0, external server only)"
+    dossier_path: dossiers/rabbitmq/README.md
+    local_checkout: null
+    upstream_repo: rabbitmq/rabbitmq-server
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: radicle
     name: Radicle and Collaborative Objects (radicle-cob)
     track: "Section 16A. Collaboration, Native VCS/Git 3.0, Indexing & Open Protocols"
@@ -6708,6 +6780,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: rustfs
+    name: RustFS
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/rustfs/README.md
+    local_checkout: null
+    upstream_repo: rustfs/rustfs
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: rustsec-cargo-audit
     name: RustSec and cargo-audit (rustsec/rustsec)
     track: "Section 6. Security, Vulnerability & Code-Review Agentic Harnesses"
@@ -6933,6 +7017,18 @@ sources:
     local_checkout: null
     upstream_repo: k2-fsa/sherpa-onnx
     poll_tier: tier3-foundation
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: signoz
+    name: SigNoz
+    track: "Section 9. Observability, Tracing, Profiling & Benchmark Tooling"
+    verdict: Disqualified
+    license: "Split: MIT core / Proprietary ee/LICENSE (ee/, cmd/enterprise/)"
+    dossier_path: dossiers/signoz/README.md
+    local_checkout: null
+    upstream_repo: SigNoz/signoz
+    poll_tier: none
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -18785,6 +18881,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 74dd42f56e98214a
+  - id: FEAT-ALERTMANAGER-001
+    kind: feature
+    source_slug: alertmanager
+    source_name: Alertmanager
+    verdict: Interop
+    domain: Verification and Oracle
+    title: "Alert routing pipeline (dispatch/, inhibit/, notify/)"
+    summary: "Deduplicates, groups, inhibits, and dispatches alerts from Prometheus, Thanos, and Cortex."
+    origin: dossier
+    origin_ref: dossiers/alertmanager/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 010807c4204ccf36
+  - id: FEAT-ALERTMANAGER-002
+    kind: feature
+    source_slug: alertmanager
+    source_name: Alertmanager
+    verdict: Interop
+    domain: Verification and Oracle
+    title: "Silences and time intervals (silence/, timeinterval/)"
+    summary: Suppresses alerts declaratively during maintenance windows with amtool or API calls.
+    origin: dossier
+    origin_ref: dossiers/alertmanager/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1e3d027b319a7373
+  - id: FEAT-ALERTMANAGER-003
+    kind: feature
+    source_slug: alertmanager
+    source_name: Alertmanager
+    verdict: Interop
+    domain: Verification and Oracle
+    title: "Notification log and HA mesh (nflog/, cluster/)"
+    summary: Gossips firing and notification state so HA clusters avoid duplicate paging.
+    origin: dossier
+    origin_ref: dossiers/alertmanager/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bf4d7db3125b4fba
+  - id: FEAT-ALERTMANAGER-004
+    kind: feature
+    source_slug: alertmanager
+    source_name: Alertmanager
+    verdict: Interop
+    domain: Verification and Oracle
+    title: "Typed API and validation (api/, proto/, go.mod)"
+    summary: "Adds connectrpc.com/connect (v1.21.1), connectrpc.com/grpchealth (v1.5.0), and buf.build/go/protovalidate (v1.4.1)."
+    origin: dossier
+    origin_ref: dossiers/alertmanager/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e9b2f173cec32c5e
+  - id: FEAT-ALERTMANAGER-005
+    kind: feature
+    source_slug: alertmanager
+    source_name: Alertmanager
+    verdict: Interop
+    domain: Verification and Oracle
+    title: Memory limit awareness (automemlimit)
+    summary: Pulls KimMachineGun/automemlimit (v0.7.5) for container-friendly Go GC limits.
+    origin: dossier
+    origin_ref: dossiers/alertmanager/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c99fbe04b7c9c05e
+  - id: FEAT-ALERTMANAGER-006
+    kind: feature
+    source_slug: alertmanager
+    source_name: Alertmanager
+    verdict: Interop
+    domain: Verification and Oracle
+    title: "Receiver integrations (notify/, kafka/)"
+    summary: "Supports AWS SNS (aws-sdk-go-v2/service/sns), Kafka, Slack, PagerDuty, email, and generic webhooks."
+    origin: dossier
+    origin_ref: dossiers/alertmanager/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 32e7ed3eaeae31f9
+  - id: FEAT-ALERTMANAGER-007
+    kind: feature
+    source_slug: alertmanager
+    source_name: Alertmanager
+    verdict: Interop
+    domain: Verification and Oracle
+    title: "HTTP keepalive alignment (v0.35.1, #5744)"
+    summary: Raises idle timeout from 90s to 6m to prevent failed alert POSTs after Prometheus 5m keepalives.
+    origin: dossier
+    origin_ref: dossiers/alertmanager/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1bee0684082526ac
+  - id: FEAT-ALERTMANAGER-008
+    kind: feature
+    source_slug: alertmanager
+    source_name: Alertmanager
+    verdict: Interop
+    domain: Verification and Oracle
+    title: "Event recording and tracing (eventrecorder/, tracing/)"
+    summary: Emits structured telemetry spans and lifecycle records for alert pipelines.
+    origin: dossier
+    origin_ref: dossiers/alertmanager/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a23162cabae2bc6e
+  - id: FEAT-ALERTMANAGER-009
+    kind: feature
+    source_slug: alertmanager
+    source_name: Alertmanager
+    verdict: Interop
+    domain: Verification and Oracle
+    title: "API v2 CORS flaw (GHSA-w5g2-x24w-p3fq, 2026-10-29)"
+    summary: "High-severity advisory reports Alertmanager API v2 allows cross-origin reads, alert creation, and silence creation."
+    origin: dossier
+    origin_ref: dossiers/alertmanager/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ffff0b6a54a23d52
+  - id: FEAT-ALERTMANAGER-010
+    kind: feature
+    source_slug: alertmanager
+    source_name: Alertmanager
+    verdict: Interop
+    domain: Verification and Oracle
+    title: Stored XSS fix (GHSA-v86x-5fm3-5p7j / CVE-2023-40577)
+    summary: High-severity 2023 advisory patched stored XSS via /api/v1/alerts.
+    origin: dossier
+    origin_ref: dossiers/alertmanager/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4a15eaf8928ffbf4
+  - id: FEAT-ALERTMANAGER-011
+    kind: feature
+    source_slug: alertmanager
+    source_name: Alertmanager
+    verdict: Interop
+    domain: Verification and Oracle
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh keeps local alerts self-contained inside srx-telemetry and srx-verify, treating external Alertmanager instances strictly as optional Apache-2.0 Interop targets behind aut..."
+    origin: dossier
+    origin_ref: dossiers/alertmanager/README.md#L49
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: de026b8724330454
+  - id: FEAT-ALERTMANAGER-012
+    kind: feature
+    source_slug: alertmanager
+    source_name: Alertmanager
+    verdict: Interop
+    domain: Verification and Oracle
+    title: "Leads CNCF Apache-2.0 alert grouping, inhibition, and HA deduplication (8,766 stars, v0..."
+    summary: "Leads CNCF Apache-2.0 alert grouping, inhibition, and HA deduplication (8,766 stars, v0.35.1)."
+    origin: dossier
+    origin_ref: dossiers/alertmanager/README.md#L196
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 288a0f9bac9d710e
   - id: FEAT-AMP-001
     kind: feature
     source_slug: amp
@@ -27785,6 +28121,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 09705803337d685b
+  - id: FEAT-AUTHENTIK-001
+    kind: feature
+    source_slug: authentik
+    source_name: Authentik
+    verdict: Disqualified
+    domain: Security and Sandboxing
+    title: "Multi-language IAM platform (authentik/, cmd/, web/)"
+    summary: "Combines Python/Django core, Go outposts/proxies, TypeScript UI, and Rust helper crates (.cargo/, serde_json bump #28560)."
+    origin: dossier
+    origin_ref: dossiers/authentik/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 421541c75f7faa64
+  - id: FEAT-AUTHENTIK-002
+    kind: feature
+    source_slug: authentik
+    source_name: Authentik
+    verdict: Disqualified
+    domain: Security and Sandboxing
+    title: Flow/stage execution engine (flows/)
+    summary: "Chains authentication, enrollment, consent, MFA, and policy bindings dynamically."
+    origin: dossier
+    origin_ref: dossiers/authentik/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7aa1ee81bcb969f9
+  - id: FEAT-AUTHENTIK-003
+    kind: feature
+    source_slug: authentik
+    source_name: Authentik
+    verdict: Disqualified
+    domain: Security and Sandboxing
+    title: Split proprietary EE boundary (authentik/enterprise/LICENSE)
+    summary: Production use of authentik/enterprise/ requires a paid seat subscription and assigns modification rights back to Authentik Security Inc.
+    origin: dossier
+    origin_ref: dossiers/authentik/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9743fa47099fc4bc
+  - id: FEAT-AUTHENTIK-004
+    kind: feature
+    source_slug: authentik
+    source_name: Authentik
+    verdict: Disqualified
+    domain: Security and Sandboxing
+    title: "Critical flow-stage skip (GHSA-jw8g-8f5p-9pwm, 2026-11-25)"
+    summary: Critical advisory reports flow stages were skipped on errors during policy execution (fail-open auth bypass).
+    origin: dossier
+    origin_ref: dossiers/authentik/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b104a2c718f96452
+  - id: FEAT-AUTHENTIK-005
+    kind: feature
+    source_slug: authentik
+    source_name: Authentik
+    verdict: Disqualified
+    domain: Security and Sandboxing
+    title: "Critical request smuggling (GHSA-hp5v-fgcf-jhrh, 2026-11-25)"
+    summary: Critical advisory reports HTTP request smuggling via forwarded hop-by-hop headers.
+    origin: dossier
+    origin_ref: dossiers/authentik/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 31fe09d24c9f20c0
+  - id: FEAT-AUTHENTIK-006
+    kind: feature
+    source_slug: authentik
+    source_name: Authentik
+    verdict: Disqualified
+    domain: Security and Sandboxing
+    title: "Outpost command execution (GHSA-9r9v-255q-7ffr, 2026-11-25)"
+    summary: High-severity advisory reports command execution via Kubernetes outpost integrations.
+    origin: dossier
+    origin_ref: dossiers/authentik/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0efd3e504e244277
+  - id: FEAT-AUTHENTIK-007
+    kind: feature
+    source_slug: authentik
+    source_name: Authentik
+    verdict: Disqualified
+    domain: Security and Sandboxing
+    title: "SMS MFA override (GHSA-g9hc-mm35-wh9v, 2026-11-25)"
+    summary: High-severity advisory allows recipient override inside the SMS authenticator.
+    origin: dossier
+    origin_ref: dossiers/authentik/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3c32d58771af1b46
+  - id: FEAT-AUTHENTIK-008
+    kind: feature
+    source_slug: authentik
+    source_name: Authentik
+    verdict: Disqualified
+    domain: Security and Sandboxing
+    title: "SAML DoS and decompression (GHSA-pcqx-8jx6-68x4, CVE-2026-94613)"
+    summary: High-severity advisories cover unbounded SAML decompression (2026-11-25) and malformed SAML DoS (2026-09-09).
+    origin: dossier
+    origin_ref: dossiers/authentik/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cd2b6a58bd1e33bb
+  - id: FEAT-AUTHENTIK-009
+    kind: feature
+    source_slug: authentik
+    source_name: Authentik
+    verdict: Disqualified
+    domain: Security and Sandboxing
+    title: "Admin/event XSS flaws (GHSA-pvq8-8pj6-m4r4, GHSA-p8h5-jjx3-27hf)"
+    summary: High-severity 2026-11-25 advisories covering XSS via notification links and sent emails in the event log.
+    origin: dossier
+    origin_ref: dossiers/authentik/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3d74b97f8b3c9ba1
+  - id: FEAT-AUTHENTIK-010
+    kind: feature
+    source_slug: authentik
+    source_name: Authentik
+    verdict: Disqualified
+    domain: Security and Sandboxing
+    title: LDAP outpost hardening (2026.11.1)
+    summary: Caches only successful binds in SessionBinder (#28821) and compares TLS server names by value (#28686).
+    origin: dossier
+    origin_ref: dossiers/authentik/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4e62ed96fc38c7fc
+  - id: FEAT-AUTHENTIK-011
+    kind: feature
+    source_slug: authentik
+    source_name: Authentik
+    verdict: Disqualified
+    domain: Security and Sandboxing
+    title: Why Sharbh disqualifies it
+    summary: "Sharbh excludes Authentik due to its split proprietary EE license (authentik/enterprise/LICENSE) and CC-BY-SA-4.0 mixed tree (ADR-0008), routing self-hosted OIDC/MFA Interop to ..."
+    origin: dossier
+    origin_ref: dossiers/authentik/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0977acd07d9a8c0e
+  - id: FEAT-AUTHENTIK-012
+    kind: feature
+    source_slug: authentik
+    source_name: Authentik
+    verdict: Disqualified
+    domain: Security and Sandboxing
+    title: "Offers rich visual IAM flows and blueprints (26,766 stars, version/2026.11.1) across Py..."
+    summary: "Offers rich visual IAM flows and blueprints (26,766 stars, version/2026.11.1) across Python, Go, TypeScript, and Rust."
+    origin: dossier
+    origin_ref: dossiers/authentik/README.md#L199
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1058ddaeb886aca9
   - id: FEAT-AUTO-CODE-ROVER-001
     kind: feature
     source_slug: auto-code-rover
@@ -49865,6 +50441,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: d27eefb379bbcca8
+  - id: FEAT-CLOUDFLARED-001
+    kind: feature
+    source_slug: cloudflared
+    source_name: cloudflared
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Outbound-only tunnel daemon (connection/, quic/)"
+    summary: "Establishes persistent outbound QUIC/HTTP2 connections from private hosts to Cloudflare's edge with zero inbound firewall ports."
+    origin: dossier
+    origin_ref: dossiers/cloudflared/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6d77bb3ceefd4182
+  - id: FEAT-CLOUDFLARED-002
+    kind: feature
+    source_slug: cloudflared
+    source_name: cloudflared
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Edge discovery and failover (edgediscovery/, orchestration/)"
+    summary: Selects healthy edge PoPs and manages tunnel reconnects with cloudflare/backoff.
+    origin: dossier
+    origin_ref: dossiers/cloudflared/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c6108f6d5b6479c8
+  - id: FEAT-CLOUDFLARED-003
+    kind: feature
+    source_slug: cloudflared
+    source_name: cloudflared
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Ingress rule routing (ingress/, validation/)"
+    summary: "Maps public hostnames and paths onto local HTTP, TCP, SSH (sshgen/), SOCKS (socks/), and WebSocket (websocket/) services."
+    origin: dossier
+    origin_ref: dossiers/cloudflared/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3e93044cf7e44401
+  - id: FEAT-CLOUDFLARED-004
+    kind: feature
+    source_slug: cloudflared
+    source_name: cloudflared
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: OIDC and JOSE auth hooks (go.mod)
+    summary: "Pulls coreos/go-oidc/v3 (v3.17.0), go-jose/v4 (v4.1.6), and sentry-go (v0.43.0) on go 1.27.5."
+    origin: dossier
+    origin_ref: dossiers/cloudflared/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c473fdf4f61fc6b3
+  - id: FEAT-CLOUDFLARED-005
+    kind: feature
+    source_slug: cloudflared
+    source_name: cloudflared
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Datagram and packet proxying (datagramsession/, packet/)"
+    summary: Uses google/gopacket (v1.1.19) for UDP/ICMP and private-network routing.
+    origin: dossier
+    origin_ref: dossiers/cloudflared/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 72bb3586a5257fe9
+  - id: FEAT-CLOUDFLARED-006
+    kind: feature
+    source_slug: cloudflared
+    source_name: cloudflared
+    verdict: Interop
+    domain: Token Optimization
+    title: "Signed token and credential storage (credentials/, token/)"
+    summary: Authenticates connector sessions via scoped tunnel tokens or JSON credential files.
+    origin: dossier
+    origin_ref: dossiers/cloudflared/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 01f277170ededabb
+  - id: FEAT-CLOUDFLARED-007
+    kind: feature
+    source_slug: cloudflared
+    source_name: cloudflared
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Observability and diagnostics (diagnostic/, metrics/, management/)"
+    summary: "Exposes Prometheus metrics, tracing hooks, and local diagnostic bundles."
+    origin: dossier
+    origin_ref: dossiers/cloudflared/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7ad88ff2ff41b2b1
+  - id: FEAT-CLOUDFLARED-008
+    kind: feature
+    source_slug: cloudflared
+    source_name: cloudflared
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Historical installer LPE (GHSA-7mjv-x3jf-545x / CVE-2023-1314)
+    summary: High-severity 2023 flaw affected installer privilege escalation; fixed upstream.
+    origin: dossier
+    origin_ref: dossiers/cloudflared/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 02c9661f0787c9bf
+  - id: FEAT-CLOUDFLARED-009
+    kind: feature
+    source_slug: cloudflared
+    source_name: cloudflared
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Historical local LPE (GHSA-hgwp-4vp4-qmm2 / CVE-2020-24356)
+    summary: Medium-severity 2020 local privilege escalation; fixed upstream.
+    origin: dossier
+    origin_ref: dossiers/cloudflared/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 38fa661d3c04f0f4
+  - id: FEAT-CLOUDFLARED-010
+    kind: feature
+    source_slug: cloudflared
+    source_name: cloudflared
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: FIPS packaging (2026.12.2)
+    summary: Ships cloudflared-fips-linux-amd64 with published SHA256 verification checksums.
+    origin: dossier
+    origin_ref: dossiers/cloudflared/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 793d4441ef0bbad8
+  - id: FEAT-CLOUDFLARED-011
+    kind: feature
+    source_slug: cloudflared
+    source_name: cloudflared
+    verdict: Interop
+    domain: Collaboration and CRDT
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh uses pure-Rust iroh QUIC P2P for first-party remote access (srx-relay, srx-net, ADR-0008), treating cloudflared strictly as an optional external Apache-2.0 Interop connec..."
+    origin: dossier
+    origin_ref: dossiers/cloudflared/README.md#L49
+    sharbh_owner: srx-collab
+    sharbh_spec: features/collaboration.md
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 02aa271ffb4f176e
+  - id: FEAT-CLOUDFLARED-012
+    kind: feature
+    source_slug: cloudflared
+    source_name: cloudflared
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Offers a polished, FIPS-ready Apache-2.0 tunnel daemon (17,085 stars, 2026.12.2) elimin..."
+    summary: "Offers a polished, FIPS-ready Apache-2.0 tunnel daemon (17,085 stars, 2026.12.2) eliminating inbound firewall rules."
+    origin: dossier
+    origin_ref: dossiers/cloudflared/README.md#L196
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fa2dc41b045ed818
   - id: FEAT-CLOUDNATIVE-PG-001
     kind: feature
     source_slug: cloudnative-pg
@@ -151985,6 +152801,226 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 25781f3873b13bba
+  - id: FEAT-NGINX-001
+    kind: feature
+    source_slug: nginx
+    source_name: NGINX
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Event-driven C worker loop (src/)
+    summary: "Multiplexes high-concurrency HTTP, HTTP/2, HTTP/3 (QUIC), TLS, and TCP/UDP stream sockets across worker processes."
+    origin: dossier
+    origin_ref: dossiers/nginx/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4a9e800994e5b5ca
+  - id: FEAT-NGINX-002
+    kind: feature
+    source_slug: nginx
+    source_name: NGINX
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Six memory-safety fixes (release-1.31.11)
+    summary: "Patches CVE-2026-137663 (request-body discard UAF), CVE-2026-141128 (TLS 1.3 keepalive segfault), CVE-2026-141132 (underscores_in_headers overflow), CVE-2026-141133 ($document_r..."
+    origin: dossier
+    origin_ref: dossiers/nginx/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a9d0f78702ca4c3d
+  - id: FEAT-NGINX-003
+    kind: feature
+    source_slug: nginx
+    source_name: NGINX
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: DNS resolver hardening (release-1.31.11)
+    summary: Adds name-length limits (#1858) and avoids signed overflow assembling DNS response values (#1680).
+    origin: dossier
+    origin_ref: dossiers/nginx/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e4259bbf4fbeed86
+  - id: FEAT-NGINX-004
+    kind: feature
+    source_slug: nginx
+    source_name: NGINX
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: HTTP/2 window validation (#2033)
+    summary: Fixes INITIAL_WINDOW_SIZE handling when delta exceeds bounds.
+    origin: dossier
+    origin_ref: dossiers/nginx/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 49ad199999d695f6
+  - id: FEAT-NGINX-005
+    kind: feature
+    source_slug: nginx
+    source_name: NGINX
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: QUIC handshake and path safety (release-1.31.11)
+    summary: "Disables QUIC connection reuse during SSL handshake (c8cc6db), shares zero-length client CIDs (#1950), and avoids retired/backup path misuse (#1634, #1882)."
+    origin: dossier
+    origin_ref: dossiers/nginx/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 521f3d0b6d79aa26
+  - id: FEAT-NGINX-006
+    kind: feature
+    source_slug: nginx
+    source_name: NGINX
+    verdict: Interop
+    domain: Terminal and Multiplexer
+    title: Buffer and string boundary fixes
+    summary: "Validates send-chain buffer sizes (#2032), fixes ngx_test_full_name() empty-string read (#1837), and fixes copying null-byte names (6e3fa7d)."
+    origin: dossier
+    origin_ref: dossiers/nginx/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1504f12a0bca30ae
+  - id: FEAT-NGINX-007
+    kind: feature
+    source_slug: nginx
+    source_name: NGINX
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Subrequest body fix (0cc54fb)
+    summary: Avoids discarding request bodies unexpectedly inside subrequests.
+    origin: dossier
+    origin_ref: dossiers/nginx/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 71712f216ea53dfc
+  - id: FEAT-NGINX-008
+    kind: feature
+    source_slug: nginx
+    source_name: NGINX
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Upstream proxy foundation
+    summary: Underlies OpenResty gateways including Kong and Apache APISIX.
+    origin: dossier
+    origin_ref: dossiers/nginx/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d21d015fb6feec2f
+  - id: FEAT-NGINX-009
+    kind: feature
+    source_slug: nginx
+    source_name: NGINX
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Zero GitHub GHSAs
+    summary: Tracks security advisories exclusively through nginx.org/en/security_advisories.html and CHANGES.
+    origin: dossier
+    origin_ref: dossiers/nginx/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3b0bc729353e4c38
+  - id: FEAT-NGINX-010
+    kind: feature
+    source_slug: nginx
+    source_name: NGINX
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh validates nginx.conf security posture and release-1.31.11+ floors read-only inside srx-verify (srx-policy, srxd, ADR-0008), keeping memory-unsafe C proxies strictly outsi..."
+    origin: dossier
+    origin_ref: dossiers/nginx/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1dcb80e8d9b050b3
+  - id: FEAT-NGINX-011
+    kind: feature
+    source_slug: nginx
+    source_name: NGINX
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Sets the universal BSD-2-Clause reverse-proxy standard (34,622 stars, 1.31.11) with tin..."
+    summary: "Sets the universal BSD-2-Clause reverse-proxy standard (34,622 stars, 1.31.11) with tiny runtime footprint and HTTP/3 support."
+    origin: dossier
+    origin_ref: dossiers/nginx/README.md#L198
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0d7bc085315405a3
   - id: FEAT-NIGHTMAIL-001
     kind: feature
     source_slug: nightmail
@@ -168425,6 +169461,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: a47db6a4d93f8163
+  - id: FEAT-OPENTELEMETRY-OPERATOR-001
+    kind: feature
+    source_slug: opentelemetry-operator
+    source_name: OpenTelemetry Operator
+    verdict: Interop
+    domain: Verification and Oracle
+    title: "Collector lifecycle CRDs (apis/, internal/, pkg/)"
+    summary: "Manages OpenTelemetryCollector, Instrumentation, and OpAMPBridge deployments across Kubernetes clusters."
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-operator/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 806127f9ce20219e
+  - id: FEAT-OPENTELEMETRY-OPERATOR-002
+    kind: feature
+    source_slug: opentelemetry-operator
+    source_name: OpenTelemetry Operator
+    verdict: Interop
+    domain: Verification and Oracle
+    title: Auto-instrumentation injection (autoinstrumentation/)
+    summary: "Injects language agents for Java (v2.34.0), .NET (v1.20.0), Node.js (v0.83.1), Python (v0.66b3), Ruby (v0.1.0), Go (v0.24.0), PHP (1.5.0), Apache Httpd, and Nginx."
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-operator/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 030c645865670264
+  - id: FEAT-OPENTELEMETRY-OPERATOR-003
+    kind: feature
+    source_slug: opentelemetry-operator
+    source_name: OpenTelemetry Operator
+    verdict: Interop
+    domain: Verification and Oracle
+    title: "OpAMP Bridge TLS fix (v0.165.0, #6006)"
+    summary: Preserves TLS settings for connections made by the standalone OpAMP Bridge.
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-operator/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1239aa07a4ca6791
+  - id: FEAT-OPENTELEMETRY-OPERATOR-004
+    kind: feature
+    source_slug: opentelemetry-operator
+    source_name: OpenTelemetry Operator
+    verdict: Interop
+    domain: Verification and Oracle
+    title: "Collector port-name race fix (v0.165.0, #5989, #5808)"
+    summary: Eliminates concurrent mutation of shared receiver port defaults and emits safe port-<number> names for invalid Kubernetes component names.
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-operator/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c051065de4fd1bb4
+  - id: FEAT-OPENTELEMETRY-OPERATOR-005
+    kind: feature
+    source_slug: opentelemetry-operator
+    source_name: OpenTelemetry Operator
+    verdict: Interop
+    domain: Verification and Oracle
+    title: "Mount-preservation fix (v0.165.0, #2846)"
+    summary: Leaves non-config mounts whose path merely contains Nginx/Httpd config directories as substrings on the application container.
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-operator/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c6f41e3de36820b9
+  - id: FEAT-OPENTELEMETRY-OPERATOR-006
+    kind: feature
+    source_slug: opentelemetry-operator
+    source_name: OpenTelemetry Operator
+    verdict: Interop
+    domain: Verification and Oracle
+    title: TargetAllocator hardening (v0.165.0)
+    summary: Applies --annotations-filter (#5996) and adds a default PodDisruptionBudget for per-node allocation (#5974).
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-operator/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 355ecb106805d8fb
+  - id: FEAT-OPENTELEMETRY-OPERATOR-007
+    kind: feature
+    source_slug: opentelemetry-operator
+    source_name: OpenTelemetry Operator
+    verdict: Interop
+    domain: Verification and Oracle
+    title: Dependency graph (go.mod)
+    summary: "Pulls cert-manager (v1.21.3), gin (v1.12.0), and buraksezer/consistent (v1.1.0) on go 1.26.3."
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-operator/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a28993504ba02120
+  - id: FEAT-OPENTELEMETRY-OPERATOR-008
+    kind: feature
+    source_slug: opentelemetry-operator
+    source_name: OpenTelemetry Operator
+    verdict: Interop
+    domain: Token Optimization
+    title: Local file-read advisory (GHSA-cxh2-4639-vmc5 / CVE-2026-47701)
+    summary: High-severity 2026-06-10 flaw lets TargetAllocator ServiceMonitor bearerTokenFile read arbitrary local files.
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-operator/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 502a058c684e07bb
+  - id: FEAT-OPENTELEMETRY-OPERATOR-009
+    kind: feature
+    source_slug: opentelemetry-operator
+    source_name: OpenTelemetry Operator
+    verdict: Interop
+    domain: Verification and Oracle
+    title: "ClusterRole escalation (GHSA-p4gc-7pgp-f452, 2026-10-12)"
+    summary: High-severity flaw lets k8s_cluster receiver auto-generated ClusterRole escalate a namespace user to cluster-wide read.
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-operator/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f926339e012ca930
+  - id: FEAT-OPENTELEMETRY-OPERATOR-010
+    kind: feature
+    source_slug: opentelemetry-operator
+    source_name: OpenTelemetry Operator
+    verdict: Interop
+    domain: Verification and Oracle
+    title: "Webhook defense bypass (GHSA-m2j3-hx6v-pcqh, 2026-11-30)"
+    summary: "Medium-severity flaw drops DenyFSAccessThroughSMs during CRD conversion, re-enabling CVE-2026-47701."
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-operator/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 18c415f5eb5eb24c
+  - id: FEAT-OPENTELEMETRY-OPERATOR-011
+    kind: feature
+    source_slug: opentelemetry-operator
+    source_name: OpenTelemetry Operator
+    verdict: Interop
+    domain: Verification and Oracle
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh checks OpenTelemetryCollector CRDs, DenyFSAccessThroughSMs, and auto-generated RBAC read-only inside srx-verify (srx-policy, srxd, ADR-0008), keeping Go operators outside..."
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-operator/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 60d94a6c33842ed3
+  - id: FEAT-OPENTELEMETRY-OPERATOR-012
+    kind: feature
+    source_slug: opentelemetry-operator
+    source_name: OpenTelemetry Operator
+    verdict: Interop
+    domain: Verification and Oracle
+    title: Automates OpenTelemetryCollector fleets and 9-language auto-instrumentation under Apach...
+    summary: "Automates OpenTelemetryCollector fleets and 9-language auto-instrumentation under Apache-2.0 (v0.165.0, 1,800 stars)."
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-operator/README.md#L196
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5217002bc4604a85
   - id: FEAT-OPENTOFU-001
     kind: feature
     source_slug: opentofu
@@ -185045,6 +186321,246 @@ items:
     approved_at: 2026-12-20
     decision_note: "Approved clean-room MIT pure-Rust concept from Disqualified dossier; zero code, prompt, or schema reuse."
     fingerprint: dd7656e604ce7e07
+  - id: FEAT-RABBITMQ-001
+    kind: feature
+    source_slug: rabbitmq
+    source_name: RabbitMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Multi-protocol Erlang/OTP broker (deps/)
+    summary: "Runs AMQP 0-9-1, AMQP 1.0, MQTT, STOMP, and Streams on Erlang/OTP 27.0+ lightweight processes."
+    origin: dossier
+    origin_ref: dossiers/rabbitmq/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b3ae371fa180b10b
+  - id: FEAT-RABBITMQ-002
+    kind: feature
+    source_slug: rabbitmq
+    source_name: RabbitMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Quorum queues and Raft replication
+    summary: Replicates durable queues using Raft state machines for high availability and linearizable safety.
+    origin: dossier
+    origin_ref: dossiers/rabbitmq/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0d76472e67d1f7fc
+  - id: FEAT-RABBITMQ-003
+    kind: feature
+    source_slug: rabbitmq
+    source_name: RabbitMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Mixed-version quorum fix (v4.4.2, #18328)"
+    summary: Stops new quorum queues from starting unsupported Raft machine versions or picking unelectable leaders during rolling upgrades.
+    origin: dossier
+    origin_ref: dossiers/rabbitmq/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 14c14b0cfb2d7c14
+  - id: FEAT-RABBITMQ-004
+    kind: feature
+    source_slug: rabbitmq
+    source_name: RabbitMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Auto-delete exchange recovery fix (v4.4.2, #18393, #18409)"
+    summary: Removes orphaned auto-delete exchange metadata during vhost recovery on node boot.
+    origin: dossier
+    origin_ref: dossiers/rabbitmq/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 164d2d69d20f5762
+  - id: FEAT-RABBITMQ-005
+    kind: feature
+    source_slug: rabbitmq
+    source_name: RabbitMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Built-in management HTTP API
+    summary: "Exposes REST administration, publish, and Prometheus metrics endpoints via tier-1 plugins."
+    origin: dossier
+    origin_ref: dossiers/rabbitmq/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 70521225ab73acc9
+  - id: FEAT-RABBITMQ-006
+    kind: feature
+    source_slug: rabbitmq
+    source_name: RabbitMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "LDAP negated-restriction flaw (GHSA-v767-q3pr-7ccx, 2026-12-16)"
+    summary: Medium-severity advisory reports LDAP query errors can grant access when a restriction is negated (fail-open bug).
+    origin: dossier
+    origin_ref: dossiers/rabbitmq/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 91f21b1fcfe7d7f6
+  - id: FEAT-RABBITMQ-007
+    kind: feature
+    source_slug: rabbitmq
+    source_name: RabbitMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "HTTP API short-string crash (GHSA-gp2g-v9wg-cxqx, 2026-12-16)"
+    summary: Medium-severity advisory reports HTTP API publish accepts >255-byte short-string properties that disconnect AMQP 0-9-1 consumers.
+    origin: dossier
+    origin_ref: dossiers/rabbitmq/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 26b73a729d807b6d
+  - id: FEAT-RABBITMQ-008
+    kind: feature
+    source_slug: rabbitmq
+    source_name: RabbitMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "MQTT retained-message leak (GHSA-5hxc-xjfv-3864, 2026-12-16)"
+    summary: Low-severity advisory reports MQTT retained messages survive vhost deletion and reappear in recreated vhosts.
+    origin: dossier
+    origin_ref: dossiers/rabbitmq/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b81b0e6fb7fd23db
+  - id: FEAT-RABBITMQ-009
+    kind: feature
+    source_slug: rabbitmq
+    source_name: RabbitMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Format-string and partition crash advisories (2026-12-16)
+    summary: Covers stream redeclaration log format string (GHSA-f56v-99rr-97cx) and non-integer x-stream-partition-order lookup crash (GHSA-rg7m-hxq6-3xmr).
+    origin: dossier
+    origin_ref: dossiers/rabbitmq/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e7f1fb3fddc1a240
+  - id: FEAT-RABBITMQ-010
+    kind: feature
+    source_slug: rabbitmq
+    source_name: RabbitMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: MPL-2.0 file-level copyleft
+    summary: "Excluded from linking inside Sharbh's Apache-2.0 core; allowed strictly as an out-of-process wire-protocol Interop target."
+    origin: dossier
+    origin_ref: dossiers/rabbitmq/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 86866c320610c448
+  - id: FEAT-RABBITMQ-011
+    kind: feature
+    source_slug: rabbitmq
+    source_name: RabbitMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh communicates with external RabbitMQ brokers strictly over standard wire protocols (AMQP/MQTT) when teams already run them, keeping Erlang/OTP and MPL-2.0 code outside Sha..."
+    origin: dossier
+    origin_ref: dossiers/rabbitmq/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7ea6ada08a55e11b
+  - id: FEAT-RABBITMQ-012
+    kind: feature
+    source_slug: rabbitmq
+    source_name: RabbitMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Leads multi-protocol enterprise message brokering (14,025 stars, v4.4.2) across AMQP 0-..."
+    summary: "Leads multi-protocol enterprise message brokering (14,025 stars, v4.4.2) across AMQP 0-9-1/1.0, MQTT, STOMP, and Streams."
+    origin: dossier
+    origin_ref: dossiers/rabbitmq/README.md#L198
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 674b101b2d5c6097
   - id: FEAT-RADICLE-001
     kind: feature
     source_slug: radicle
@@ -193505,6 +195021,246 @@ items:
     approved_at: 2026-12-20
     decision_note: Approved first-party pure-Rust capability from Supersede dossier.
     fingerprint: d6f14db0746ac184
+  - id: FEAT-RUSTFS-001
+    kind: feature
+    source_slug: rustfs
+    source_name: RustFS
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Pure-Rust S3-compatible object store (rustfs/, crates/ecstore)"
+    summary: "Targets direct migration and coexistence with MinIO (AGPL-3.0, archived) and Ceph RGW under Apache-2.0."
+    origin: dossier
+    origin_ref: dossiers/rustfs/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a81e25e30d48af8a
+  - id: FEAT-RUSTFS-002
+    kind: feature
+    source_slug: rustfs
+    source_name: RustFS
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Modular crate workspace (Cargo.toml)
+    summary: "Organizes crates/audit, crates/cgroup-resources, crates/checksums, crates/config, crates/connect, crates/credentials, crates/crypto, crates/data-usage, crates/ecstore, and crate..."
+    origin: dossier
+    origin_ref: dossiers/rustfs/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2042462463aa68f2
+  - id: FEAT-RUSTFS-003
+    kind: feature
+    source_slug: rustfs
+    source_name: RustFS
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Optional GPU/RDMA acceleration
+    summary: Adds crates/cuobject (cuobject-sys) and crates/nixl for optional S3-over-RDMA staging.
+    origin: dossier
+    origin_ref: dossiers/rustfs/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9cc508ccaf77863c
+  - id: FEAT-RUSTFS-004
+    kind: feature
+    source_slug: rustfs
+    source_name: RustFS
+    verdict: Interop
+    domain: Database and Telemetry
+    title: s3s decoupling and gateway adapters (1.1.0)
+    summary: "Lands s3s decoupling (#9276), IAM CredentialProvider/PolicySource (#9284), host/request-id adapters (#9289), and refusal auditing (#9298)."
+    origin: dossier
+    origin_ref: dossiers/rustfs/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 307a3ab30e397974
+  - id: FEAT-RUSTFS-005
+    kind: feature
+    source_slug: rustfs
+    source_name: RustFS
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Syscall and SIMD performance work (1.1.0)
+    summary: "Cuts syscalls in PUT, DELETE, and multipart copy (#9247, #9264) and adds SIMD checksum equivalence tests (#9217)."
+    origin: dossier
+    origin_ref: dossiers/rustfs/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9e7c2d0e0201aafe
+  - id: FEAT-RUSTFS-006
+    kind: feature
+    source_slug: rustfs
+    source_name: RustFS
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "IAM deny-override flaw (GHSA-5w3q-7xwp-p66h, 2026-12-21)"
+    summary: High-severity advisory reports explicit IAM denies could be overridden by S3 bucket policy grants.
+    origin: dossier
+    origin_ref: dossiers/rustfs/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e84315a18acebb4e
+  - id: FEAT-RUSTFS-007
+    kind: feature
+    source_slug: rustfs
+    source_name: RustFS
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Swift bulk write flaw (GHSA-j5h3-x9gm-6wg3, 2026-12-21)"
+    summary: High-severity advisory reports Swift bulk operations did not consistently enforce container write access.
+    origin: dossier
+    origin_ref: dossiers/rustfs/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a6a74663dfcc55c3
+  - id: FEAT-RUSTFS-008
+    kind: feature
+    source_slug: rustfs
+    source_name: RustFS
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Quota, tier, and legal-hold flaws (2026-12-21)"
+    summary: "Medium advisories cover staged multipart uploads exceeding quota (GHSA-f2x7-m8gh-p9q7), storage tier bucket names redirecting outbound requests (GHSA-552w-rwrw-7vcg), and incomp..."
+    origin: dossier
+    origin_ref: dossiers/rustfs/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3bdd9356eebef03e
+  - id: FEAT-RUSTFS-009
+    kind: feature
+    source_slug: rustfs
+    source_name: RustFS
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Policy-variable and credential flaws (2026-12-21)
+    summary: "Medium advisories cover policy variables widening resource matches (GHSA-8j3r-vh3g-cf53), table credentials persisting across identity changes (GHSA-6q2w-qq72-9qxc), and delete ..."
+    origin: dossier
+    origin_ref: dossiers/rustfs/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: efaea255ffbb78d5
+  - id: FEAT-RUSTFS-010
+    kind: feature
+    source_slug: rustfs
+    source_name: RustFS
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Measured 1.1.0 release notes trade-offs
+    summary: "Release body documents 4-node throughput regressions vs. 1.0.7 (-2.23% 4 KiB GET, -6.61% 4 MiB GET, peak RAM 185.72 MiB -> 307.93 MiB) and 16-node bulk-delete timeouts."
+    origin: dossier
+    origin_ref: dossiers/rustfs/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ce07463b4cbec4a6
+  - id: FEAT-RUSTFS-011
+    kind: feature
+    source_slug: rustfs
+    source_name: RustFS
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh uses RustFS strictly as an optional external Apache-2.0 S3-compatible storage target (strong successor to archived AGPL-3.0 MinIO) without embedding multi-node erasure da...
+    origin: dossier
+    origin_ref: dossiers/rustfs/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 11b38039b0cf9a34
+  - id: FEAT-RUSTFS-012
+    kind: feature
+    source_slug: rustfs
+    source_name: RustFS
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Offers a breakout pure-Rust Apache-2.0 S3 alternative (37,516 stars, 1.1.0) to archived..."
+    summary: "Offers a breakout pure-Rust Apache-2.0 S3 alternative (37,516 stars, 1.1.0) to archived AGPL-3.0 MinIO with honest benchmark disclosure."
+    origin: dossier
+    origin_ref: dossiers/rustfs/README.md#L203
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e712f046bebe1594
   - id: FEAT-RUSTSEC-CARGO-AUDIT-001
     kind: feature
     source_slug: rustsec-cargo-audit
@@ -200785,6 +202541,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 30a2f860df4db54c
+  - id: FEAT-SIGNOZ-001
+    kind: feature
+    source_slug: signoz
+    source_name: SigNoz
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: "OpenTelemetry-native LMT platform (pkg/, frontend/)"
+    summary: "Stores logs, metrics, and traces unified inside ClickHouse behind Go query services and a TypeScript UI."
+    origin: dossier
+    origin_ref: dossiers/signoz/README.md#L39
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 86fbd19fc6781ba5
+  - id: FEAT-SIGNOZ-002
+    kind: feature
+    source_slug: signoz
+    source_name: SigNoz
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: Split proprietary EE boundary (ee/LICENSE)
+    summary: Production use of ee/ and cmd/enterprise/ requires a commercial subscription assigning modification rights back to SigNoz Inc.
+    origin: dossier
+    origin_ref: dossiers/signoz/README.md#L40
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 428f2c35e229d913
+  - id: FEAT-SIGNOZ-003
+    kind: feature
+    source_slug: signoz
+    source_name: SigNoz
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: SigNoz MCP integration
+    summary: Exposes observability querying to coding agents alongside commercial SigNoz Cloud AI workflows.
+    origin: dossier
+    origin_ref: dossiers/signoz/README.md#L41
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 13efd0cf48d64de3
+  - id: FEAT-SIGNOZ-004
+    kind: feature
+    source_slug: signoz
+    source_name: SigNoz
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: "Auth redirect validation (v0.157.2, #14064)"
+    summary: Adds authtypes validation for auth client redirect URIs.
+    origin: dossier
+    origin_ref: dossiers/signoz/README.md#L42
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 45c7e74d1e3847aa
+  - id: FEAT-SIGNOZ-005
+    kind: feature
+    source_slug: signoz
+    source_name: SigNoz
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: "Log pipeline migration fix (v0.157.2, #14165)"
+    summary: Preserves telemetry selectors during sqlmigration upgrades.
+    origin: dossier
+    origin_ref: dossiers/signoz/README.md#L43
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 12eed10c428309e4
+  - id: FEAT-SIGNOZ-006
+    kind: feature
+    source_slug: signoz
+    source_name: SigNoz
+    verdict: Disqualified
+    domain: Security and Sandboxing
+    title: "Critical SSRF advisory (GHSA-6h9w-5w6x-28w4 / CVE-2026-155144, 2026-12-17)"
+    summary: Critical authenticated server-side request forgery via SigNoz notification channels.
+    origin: dossier
+    origin_ref: dossiers/signoz/README.md#L44
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 096011093a9dd412
+  - id: FEAT-SIGNOZ-007
+    kind: feature
+    source_slug: signoz
+    source_name: SigNoz
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: Five ClickHouse SQLi advisories (2026-09–2026-12)
+    summary: "High-severity injections hit v3/v4 query-range/autocomplete (CVE-2026-155143), Kafka messaging-queues (CVE-2026-154484), v1 rule-history (CVE-2026-57955), v5 querier field keys ..."
+    origin: dossier
+    origin_ref: dossiers/signoz/README.md#L45
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e3e7276ac1a8ab75
+  - id: FEAT-SIGNOZ-008
+    kind: feature
+    source_slug: signoz
+    source_name: SigNoz
+    verdict: Disqualified
+    domain: Terminal and Multiplexer
+    title: "Pre-auth JWT forgery (GHSA-c26w-g4j8-39m2 / CVE-2026-97055, 2026-09-23)"
+    summary: High-severity advisory reports pre-auth session token forgery via an empty default JWT signing secret.
+    origin: dossier
+    origin_ref: dossiers/signoz/README.md#L46
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f4a3beea80e44e10
+  - id: FEAT-SIGNOZ-009
+    kind: feature
+    source_slug: signoz
+    source_name: SigNoz
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: "Session expiration flaw (GHSA-xrgp-3fq4-xg83 / CVE-2026-97056, 2026-09-23)"
+    summary: Medium-severity advisory reports insufficient session expiration after password reset or user deletion.
+    origin: dossier
+    origin_ref: dossiers/signoz/README.md#L47
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 51d6c5e1c45d9e59
+  - id: FEAT-SIGNOZ-010
+    kind: feature
+    source_slug: signoz
+    source_name: SigNoz
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: Clean-room boundary
+    summary: "Zero SigNoz code, ee/ directories, grammars, or schemas enter Sharbh."
+    origin: dossier
+    origin_ref: dossiers/signoz/README.md#L48
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c48a88022e3c5a1d
+  - id: FEAT-SIGNOZ-011
+    kind: feature
+    source_slug: signoz
+    source_name: SigNoz
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: Why Sharbh disqualifies it
+    summary: "Sharbh excludes SigNoz due to its split proprietary EE license (ee/LICENSE) (ADR-0008), routing open OTLP observability Interop to pure Apache-2.0 OpenTelemetry Collector, Jaege..."
+    origin: dossier
+    origin_ref: dossiers/signoz/README.md#L49
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8f4cb8203647f699
+  - id: FEAT-SIGNOZ-012
+    kind: feature
+    source_slug: signoz
+    source_name: SigNoz
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: "Unifies OpenTelemetry logs, metrics, traces, and MCP querying (32,896 stars, v0.157.2) ..."
+    summary: "Unifies OpenTelemetry logs, metrics, traces, and MCP querying (32,896 stars, v0.157.2) over ClickHouse."
+    origin: dossier
+    origin_ref: dossiers/signoz/README.md#L201
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7ef45260c49643ac
   - id: FEAT-SIGSTORE-001
     kind: feature
     source_slug: sigstore
@@ -248305,6 +250301,106 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: f94d390342904103
+  - id: PAIN-ALERTMANAGER-001
+    kind: pain-point
+    source_slug: alertmanager
+    source_name: Alertmanager
+    verdict: Interop
+    domain: Verification and Oracle
+    title: Focused alerting router vs. missing native authz
+    summary: "Alertmanager handles grouping, inhibition, and HA deduplication superbly, yet ships minimal built-in authentication and relies on perimeter proxies."
+    origin: dossier
+    origin_ref: dossiers/alertmanager/README.md#L103
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7238e0561376138f
+  - id: PAIN-ALERTMANAGER-002
+    kind: pain-point
+    source_slug: alertmanager
+    source_name: Alertmanager
+    verdict: Interop
+    domain: Verification and Oracle
+    title: External alerting target
+    summary: Sharbh never embeds Alertmanager inside srxd.
+    origin: dossier
+    origin_ref: dossiers/alertmanager/README.md#L104
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c0e14c4e9f577c5d
+  - id: PAIN-ALERTMANAGER-003
+    kind: pain-point
+    source_slug: alertmanager
+    source_name: Alertmanager
+    verdict: Interop
+    domain: Verification and Oracle
+    title: Exposing cross-origin read/write alert and silence endpoints without mandatory auth (GH...
+    summary: Exposing cross-origin read/write alert and silence endpoints without mandatory auth (GHSA-w5g2-x24w-p3fq).
+    origin: dossier
+    origin_ref: dossiers/alertmanager/README.md#L206
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 67cff9d2f2befa93
+  - id: PAIN-ALERTMANAGER-004
+    kind: pain-point
+    source_slug: alertmanager
+    source_name: Alertmanager
+    verdict: Interop
+    domain: Verification and Oracle
+    title: Setting server idle timeouts shorter than upstream client keepalives (#5744).
+    summary: Setting server idle timeouts shorter than upstream client keepalives (#5744).
+    origin: dossier
+    origin_ref: dossiers/alertmanager/README.md#L207
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c783a93be6c40ee5
+  - id: PAIN-ALERTMANAGER-005
+    kind: pain-point
+    source_slug: alertmanager
+    source_name: Alertmanager
+    verdict: Interop
+    domain: Verification and Oracle
+    title: Shipping mutation APIs without built-in role-based authorization.
+    summary: Shipping mutation APIs without built-in role-based authorization.
+    origin: dossier
+    origin_ref: dossiers/alertmanager/README.md#L208
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4b34da5879acc360
   - id: PAIN-AMP-001
     kind: pain-point
     source_slug: amp
@@ -253285,6 +255381,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 27edbd349242acf1
+  - id: PAIN-AUTHENTIK-001
+    kind: pain-point
+    source_slug: authentik
+    source_name: Authentik
+    verdict: Disqualified
+    domain: Security and Sandboxing
+    title: Rich visual flow builder vs. split EE & multi-runtime weight
+    summary: "Authentik offers polished SSO flows and blueprints, yet mixes MIT, CC-BY-SA-4.0, and proprietary EE code across Python, Go, TypeScript, and Rust — disqualifying it from Sharbh."
+    origin: dossier
+    origin_ref: dossiers/authentik/README.md#L106
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a858486d66fa36f0
+  - id: PAIN-AUTHENTIK-002
+    kind: pain-point
+    source_slug: authentik
+    source_name: Authentik
+    verdict: Disqualified
+    domain: Security and Sandboxing
+    title: Cleaner Apache-2.0 peers
+    summary: "Authelia (29,999 stars) and Keycloak (38,642 stars) stay pure Apache-2.0."
+    origin: dossier
+    origin_ref: dossiers/authentik/README.md#L107
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8326c1239debe784
+  - id: PAIN-AUTHENTIK-003
+    kind: pain-point
+    source_slug: authentik
+    source_name: Authentik
+    verdict: Disqualified
+    domain: Security and Sandboxing
+    title: Skipping authentication flow stages when a policy evaluation throws an error (GHSA-jw8g...
+    summary: Skipping authentication flow stages when a policy evaluation throws an error (GHSA-jw8g-8f5p-9pwm).
+    origin: dossier
+    origin_ref: dossiers/authentik/README.md#L209
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 760b87412c32c2a7
+  - id: PAIN-AUTHENTIK-004
+    kind: pain-point
+    source_slug: authentik
+    source_name: Authentik
+    verdict: Disqualified
+    domain: Security and Sandboxing
+    title: Mixing proprietary per-seat Enterprise directories directly inside an OSS repository tree.
+    summary: Mixing proprietary per-seat Enterprise directories directly inside an OSS repository tree.
+    origin: dossier
+    origin_ref: dossiers/authentik/README.md#L210
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7742f9e1ecf7253e
+  - id: PAIN-AUTHENTIK-005
+    kind: pain-point
+    source_slug: authentik
+    source_name: Authentik
+    verdict: Disqualified
+    domain: Security and Sandboxing
+    title: Decompressing untrusted SAML payloads without strict byte limits (GHSA-pcqx-8jx6-68x4).
+    summary: Decompressing untrusted SAML payloads without strict byte limits (GHSA-pcqx-8jx6-68x4).
+    origin: dossier
+    origin_ref: dossiers/authentik/README.md#L211
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1cea8ba5e94ab57a
   - id: PAIN-AUTO-CODE-ROVER-001
     kind: pain-point
     source_slug: auto-code-rover
@@ -266545,6 +268741,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: c1fb1974a2252d52
+  - id: PAIN-CLOUDFLARED-001
+    kind: pain-point
+    source_slug: cloudflared
+    source_name: cloudflared
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Zero inbound ports vs. third-party edge termination
+    summary: "cloudflared eliminates NAT/port-forwarding pain cleanly, yet terminates TLS and routing through Cloudflare's commercial edge rather than direct peer-to-peer encryption."
+    origin: dossier
+    origin_ref: dossiers/cloudflared/README.md#L103
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: eccb29859c94c58f
+  - id: PAIN-CLOUDFLARED-002
+    kind: pain-point
+    source_slug: cloudflared
+    source_name: cloudflared
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: P2P primary runtime
+    summary: Sharbh keeps direct iroh QUIC P2P as primary remote transport inside srx-relay.
+    origin: dossier
+    origin_ref: dossiers/cloudflared/README.md#L104
+    sharbh_owner: srx-relay
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a0b14ab47cb09acf
+  - id: PAIN-CLOUDFLARED-003
+    kind: pain-point
+    source_slug: cloudflared
+    source_name: cloudflared
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Requiring a third-party commercial edge to terminate TLS for remote developer sessions.
+    summary: Requiring a third-party commercial edge to terminate TLS for remote developer sessions.
+    origin: dossier
+    origin_ref: dossiers/cloudflared/README.md#L206
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f803294485d6372b
+  - id: PAIN-CLOUDFLARED-004
+    kind: pain-point
+    source_slug: cloudflared
+    source_name: cloudflared
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Exposing local dev servers via ephemeral unauthenticated quick tunnels.
+    summary: Exposing local dev servers via ephemeral unauthenticated quick tunnels.
+    origin: dossier
+    origin_ref: dossiers/cloudflared/README.md#L207
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c144e61c74fd297f
+  - id: PAIN-CLOUDFLARED-005
+    kind: pain-point
+    source_slug: cloudflared
+    source_name: cloudflared
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Shipping GitHub release tags with checksums only and no readable changelog.
+    summary: Shipping GitHub release tags with checksums only and no readable changelog.
+    origin: dossier
+    origin_ref: dossiers/cloudflared/README.md#L208
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d88412a50c08bda8
   - id: PAIN-CLOUDNATIVE-PG-001
     kind: pain-point
     source_slug: cloudnative-pg
@@ -322965,6 +325261,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 669f9325c0d8744e
+  - id: PAIN-NGINX-001
+    kind: pain-point
+    source_slug: nginx
+    source_name: NGINX
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Battle-tested speed vs. C memory unsafety
+    summary: "NGINX remains the ubiquitous BSD-2-Clause web proxy, yet manual C memory management drives a steady stream of UAF, overflow, and disclosure CVEs."
+    origin: dossier
+    origin_ref: dossiers/nginx/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1f4cb0a9650ff914
+  - id: PAIN-NGINX-002
+    kind: pain-point
+    source_slug: nginx
+    source_name: NGINX
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Memory-safe core
+    summary: Sharbh builds local transport strictly in pure Rust (rustls/quinn) and never links NGINX C code.
+    origin: dossier
+    origin_ref: dossiers/nginx/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 90778c0cfdd753d9
+  - id: PAIN-NGINX-003
+    kind: pain-point
+    source_slug: nginx
+    source_name: NGINX
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Manual C pointer/buffer management causing recurring UAFs and heap overflows (release-1...
+    summary: Manual C pointer/buffer management causing recurring UAFs and heap overflows (release-1.31.11).
+    origin: dossier
+    origin_ref: dossiers/nginx/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1fd5461e5eb5fdb9
+  - id: PAIN-NGINX-004
+    kind: pain-point
+    source_slug: nginx
+    source_name: NGINX
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Publishing security advisories outside standard machine-readable GitHub GHSA feeds.
+    summary: Publishing security advisories outside standard machine-readable GitHub GHSA feeds.
+    origin: dossier
+    origin_ref: dossiers/nginx/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fd53a7612616915e
+  - id: PAIN-NGINX-005
+    kind: pain-point
+    source_slug: nginx
+    source_name: NGINX
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Relying on brittle string/location normalization in front of auth backends.
+    summary: Relying on brittle string/location normalization in front of auth backends.
+    origin: dossier
+    origin_ref: dossiers/nginx/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f73ad018ec64f46e
   - id: PAIN-NIGHTMAIL-001
     kind: pain-point
     source_slug: nightmail
@@ -332365,6 +334761,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 6518ff8cd8e420f0
+  - id: PAIN-OPENTELEMETRY-OPERATOR-001
+    kind: pain-point
+    source_slug: opentelemetry-operator
+    source_name: OpenTelemetry Operator
+    verdict: Interop
+    domain: Verification and Oracle
+    title: Zero-touch Kubernetes observability vs. webhook/RBAC blast radius
+    summary: "Auto-instrumentation and auto-generated RBAC save developer boilerplate, yet created three 2026 escalation/file-read advisories."
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-operator/README.md#L103
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 216149828948e0e4
+  - id: PAIN-OPENTELEMETRY-OPERATOR-002
+    kind: pain-point
+    source_slug: opentelemetry-operator
+    source_name: OpenTelemetry Operator
+    verdict: Interop
+    domain: Verification and Oracle
+    title: External cluster operator
+    summary: Sharbh emits OTLP natively and never embeds Go operators inside srxd.
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-operator/README.md#L104
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1c72a3edbb63ab8b
+  - id: PAIN-OPENTELEMETRY-OPERATOR-003
+    kind: pain-point
+    source_slug: opentelemetry-operator
+    source_name: OpenTelemetry Operator
+    verdict: Interop
+    domain: Verification and Oracle
+    title: Silently dropping a CVE-mitigation flag during schema/CRD conversion (GHSA-m2j3-hx6v-pc...
+    summary: Silently dropping a CVE-mitigation flag during schema/CRD conversion (GHSA-m2j3-hx6v-pcqh).
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-operator/README.md#L206
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 31f9f5b2ea71c250
+  - id: PAIN-OPENTELEMETRY-OPERATOR-004
+    kind: pain-point
+    source_slug: opentelemetry-operator
+    source_name: OpenTelemetry Operator
+    verdict: Interop
+    domain: Verification and Oracle
+    title: Auto-generating cluster-wide read ClusterRole bindings for namespace-scoped users (GHSA...
+    summary: Auto-generating cluster-wide read ClusterRole bindings for namespace-scoped users (GHSA-p4gc-7pgp-f452).
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-operator/README.md#L207
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 879e139e7460ad8d
+  - id: PAIN-OPENTELEMETRY-OPERATOR-005
+    kind: pain-point
+    source_slug: opentelemetry-operator
+    source_name: OpenTelemetry Operator
+    verdict: Interop
+    domain: Token Optimization
+    title: Allowing untrusted config fields (bearerTokenFile) to read arbitrary local files (CVE-2...
+    summary: Allowing untrusted config fields (bearerTokenFile) to read arbitrary local files (CVE-2026-47701).
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-operator/README.md#L208
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 19eedddf6c067c2d
   - id: PAIN-OPENTOFU-001
     kind: pain-point
     source_slug: opentofu
@@ -342185,6 +344681,106 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 409242eae27cc62e
+  - id: PAIN-RABBITMQ-001
+    kind: pain-point
+    source_slug: rabbitmq
+    source_name: RabbitMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Rich multi-protocol routing vs. BEAM & MPL-2.0 boundary
+    summary: "RabbitMQ excels at complex exchange routing (AMQP, MQTT, STOMP, Streams), yet requires Erlang/OTP 27.0+ and carries MPL-2.0 copyleft outside Sharbh's Apache-2.0 allowlist."
+    origin: dossier
+    origin_ref: dossiers/rabbitmq/README.md#L105
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6b0499f02ae5561e
+  - id: PAIN-RABBITMQ-002
+    kind: pain-point
+    source_slug: rabbitmq
+    source_name: RabbitMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Strict wire-protocol Interop
+    summary: Sharbh never links or embeds RabbitMQ components inside srxd.
+    origin: dossier
+    origin_ref: dossiers/rabbitmq/README.md#L106
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d587d3de1cc5b867
+  - id: PAIN-RABBITMQ-003
+    kind: pain-point
+    source_slug: rabbitmq
+    source_name: RabbitMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Failing open on authorization lookup errors when restrictions are negated (GHSA-v767-q3...
+    summary: Failing open on authorization lookup errors when restrictions are negated (GHSA-v767-q3pr-7ccx).
+    origin: dossier
+    origin_ref: dossiers/rabbitmq/README.md#L208
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6db5f5c79c51dd85
+  - id: PAIN-RABBITMQ-004
+    kind: pain-point
+    source_slug: rabbitmq
+    source_name: RabbitMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Allowing HTTP APIs to accept protocol-breaking payloads that disconnect AMQP clients (G...
+    summary: Allowing HTTP APIs to accept protocol-breaking payloads that disconnect AMQP clients (GHSA-gp2g-v9wg-cxqx).
+    origin: dossier
+    origin_ref: dossiers/rabbitmq/README.md#L209
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dca5bf9b6b238a68
+  - id: PAIN-RABBITMQ-005
+    kind: pain-point
+    source_slug: rabbitmq
+    source_name: RabbitMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Retaining deleted-tenant state across recreated namespaces (GHSA-5hxc-xjfv-3864).
+    summary: Retaining deleted-tenant state across recreated namespaces (GHSA-5hxc-xjfv-3864).
+    origin: dossier
+    origin_ref: dossiers/rabbitmq/README.md#L210
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a405387e6068ab67
   - id: PAIN-RADICLE-001
     kind: pain-point
     source_slug: radicle
@@ -346605,6 +349201,106 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 57af855756205d5c
+  - id: PAIN-RUSTFS-001
+    kind: pain-point
+    source_slug: rustfs
+    source_name: RustFS
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Pure-Rust Apache-2.0 MinIO successor vs. young-engine hardening
+    summary: "RustFS fills the huge void left by archived AGPL-3.0 MinIO with transparent benchmarks and Apache-2.0, yet its 1.1.x line still works through IAM policy, S3 compatibility, and m..."
+    origin: dossier
+    origin_ref: dossiers/rustfs/README.md#L110
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4c4a23cffc4d7326
+  - id: PAIN-RUSTFS-002
+    kind: pain-point
+    source_slug: rustfs
+    source_name: RustFS
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External storage target
+    summary: Sharbh never embeds object-storage servers inside srxd.
+    origin: dossier
+    origin_ref: dossiers/rustfs/README.md#L111
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 10144f69f7749a28
+  - id: PAIN-RUSTFS-003
+    kind: pain-point
+    source_slug: rustfs
+    source_name: RustFS
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Letting resource-policy grants override explicit identity denies (GHSA-5w3q-7xwp-p66h).
+    summary: Letting resource-policy grants override explicit identity denies (GHSA-5w3q-7xwp-p66h).
+    origin: dossier
+    origin_ref: dossiers/rustfs/README.md#L213
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e338310891d80abe
+  - id: PAIN-RUSTFS-004
+    kind: pain-point
+    source_slug: rustfs
+    source_name: RustFS
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Allowing staged multipart uploads to bypass quota checks (GHSA-f2x7-m8gh-p9q7).
+    summary: Allowing staged multipart uploads to bypass quota checks (GHSA-f2x7-m8gh-p9q7).
+    origin: dossier
+    origin_ref: dossiers/rustfs/README.md#L214
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0ea61e9fb0fb6e9b
+  - id: PAIN-RUSTFS-005
+    kind: pain-point
+    source_slug: rustfs
+    source_name: RustFS
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Letting incomplete updates silently clear existing security holds (GHSA-273p-cwvc-x8f8).
+    summary: Letting incomplete updates silently clear existing security holds (GHSA-273p-cwvc-x8f8).
+    origin: dossier
+    origin_ref: dossiers/rustfs/README.md#L215
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 043fcc2a152210c4
   - id: PAIN-RUSTSEC-CARGO-AUDIT-001
     kind: pain-point
     source_slug: rustsec-cargo-audit
@@ -350325,6 +353021,106 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 75ee2842e55c1c43
+  - id: PAIN-SIGNOZ-001
+    kind: pain-point
+    source_slug: signoz
+    source_name: SigNoz
+    verdict: Disqualified
+    domain: Security and Sandboxing
+    title: All-in-one OTel UI vs. split EE & SQLi surface
+    summary: "SigNoz unifies traces, metrics, and logs over ClickHouse, yet mixes proprietary ee/ code inside its repo and suffered repeated SQLi/SSRF/JWT flaws in 2026."
+    origin: dossier
+    origin_ref: dossiers/signoz/README.md#L108
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e6d5b9200c02bf19
+  - id: PAIN-SIGNOZ-002
+    kind: pain-point
+    source_slug: signoz
+    source_name: SigNoz
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: Open-protocol Interop
+    summary: Sharbh emits standard OTLP and avoids coupling to proprietary-EE dashboards.
+    origin: dossier
+    origin_ref: dossiers/signoz/README.md#L109
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: df6b45ae67f2f25f
+  - id: PAIN-SIGNOZ-003
+    kind: pain-point
+    source_slug: signoz
+    source_name: SigNoz
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: "Mixing proprietary Enterprise directories (ee/, cmd/enterprise/) inside an OSS repository."
+    summary: "Mixing proprietary Enterprise directories (ee/, cmd/enterprise/) inside an OSS repository."
+    origin: dossier
+    origin_ref: dossiers/signoz/README.md#L211
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1c5ae7d9b9f46446
+  - id: PAIN-SIGNOZ-004
+    kind: pain-point
+    source_slug: signoz
+    source_name: SigNoz
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: Interpolating untrusted query field names directly into ClickHouse SQL (five 2026 CVEs).
+    summary: Interpolating untrusted query field names directly into ClickHouse SQL (five 2026 CVEs).
+    origin: dossier
+    origin_ref: dossiers/signoz/README.md#L212
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 02bb8144bc1890af
+  - id: PAIN-SIGNOZ-005
+    kind: pain-point
+    source_slug: signoz
+    source_name: SigNoz
+    verdict: Disqualified
+    domain: Terminal and Multiplexer
+    title: Allowing startup with an empty default JWT signing secret (CVE-2026-97055).
+    summary: Allowing startup with an empty default JWT signing secret (CVE-2026-97055).
+    origin: dossier
+    origin_ref: dossiers/signoz/README.md#L213
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d11af2737a52799d
   - id: PAIN-SIGSTORE-001
     kind: pain-point
     source_slug: sigstore

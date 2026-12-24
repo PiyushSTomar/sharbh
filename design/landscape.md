@@ -368,6 +368,7 @@
 | **OAuth2 Proxy** (`oauth2-proxy`) | Open-source, **MIT** | Go (`1.26.10`) OIDC proxy | Reverse-proxy auth shim; `v7.15.6` patched 18 CVEs (`v7.15.6`, `15,521` stars). | **Interop** | Optional edge shim at `v7.15.6+`; enforce `srx-auth` and `Cedar` locally (see [oauth2-proxy](../dossiers/oauth2-proxy/README.md)). |
 | **Authelia** (`authelia`) | Open-source, **Apache-2.0** | Go (`1.27.5`) + React portal | OpenID Certified SSO/MFA portal (`v4.39.28`, `29,999` stars). | **Interop** | Optional external OIDC/PKCE issuer at `v4.39.28+`; enforce `Cedar` locally (see [authelia](../dossiers/authelia/README.md)). |
 | **Trivy Operator** (`trivy-operator`) | Open-source, **Apache-2.0** | Go (`go 1.27.4`) K8s operator | Emits Trivy `0.77.0` report CRDs (`v0.37.0`, `2,059` stars). | **Interop** | Read-only CRD/SARIF feed into `srx-verify`; cap etcd reports (see [trivy-operator](../dossiers/trivy-operator/README.md)). |
+| **Authentik** (`authentik`) | Split: **`MIT`** core / **`CC-BY-SA-4.0`** / **Proprietary** EE | Python `3.14.11` / Go / TS / Rust | Self-hosted IAM with flow engine (`version/2026.11.1`, `26,766` stars). | **Disqualified** | Excluded by proprietary `authentik/enterprise/LICENSE`; target `Keycloak` or `Dex` (see [authentik](../dossiers/authentik/README.md)). |
 
 ---
 
@@ -585,6 +586,9 @@
 | **Cortex** (`cortex`) | Open-source, **Apache-2.0** | Go (`1.27.3`) PromQL TSDB | Multi-tenant Prometheus + Parquet + OCI (`v1.22.0`, `5,887` stars). | **Interop** | Permissive external metrics backend over `AGPL-3.0` Mimir (see [cortex](../dossiers/cortex/README.md)). |
 | **Grafana Mimir** (`mimir`) | Strong network copyleft, **`AGPL-3.0`** | Go (`go 1.27.3`) PromQL TSDB | Multi-tenant Prometheus TSDB (`mimir-3.2.7`, `5,320` stars). | **Disqualified** | Excluded by `AGPL-3.0` copyleft; route to `Apache-2.0` `Cortex` or `Thanos` (see [mimir](../dossiers/mimir/README.md)). |
 | **Grafana Pyroscope** (`pyroscope`) | Strong network copyleft, **`AGPL-3.0`** | Go (`1.27.5`) + TS `ui/` | Continuous profiling flamegraph platform (`v2.5.1`, `11,773` stars). | **Disqualified** | Excluded by `AGPL-3.0` copyleft; emit open `pprof`/`OTLP` profiles (see [pyroscope](../dossiers/pyroscope/README.md)). |
+| **Alertmanager** (`alertmanager`) | Open-source, **Apache-2.0** | Go (`go 1.26.0`) + Connect-RPC | Alert deduplication, silencing, and routing (`v0.35.1`, `8,766` stars). | **Interop** | Read-only alert/silence feed over TLS; align `6m` idle timeout (see [alertmanager](../dossiers/alertmanager/README.md)). |
+| **OpenTelemetry Operator** (`opentelemetry-operator`) | Open-source, **Apache-2.0** | Go (`go 1.26.3`) K8s operator | Manages OTel Collector and auto-instrumentation (`v0.165.0`, `1,800` stars). | **Interop** | External OTLP collector deployment target; track webhook advisories (see [opentelemetry-operator](../dossiers/opentelemetry-operator/README.md)). |
+| **SigNoz** (`signoz`) | Split: **`MIT`** core / **Proprietary** `ee/LICENSE` | Go / TS + ClickHouse + MCP | OTel-native logs, metrics, and traces (`v0.157.2`, `32,896` stars). | **Disqualified** | Excluded by proprietary `ee/LICENSE`; use open OTLP exporters (see [signoz](../dossiers/signoz/README.md)). |
 
 ---
 
@@ -627,6 +631,8 @@
 | **TiDB** (`tidb`) | Open-source, **Apache-2.0** | Go (`go 1.27.3`) + Arrow | Distributed MySQL HTAP + vector SQL (`v8.5.8`, `40,887` stars). | **Interop** | Read-only SQL `Interop` at `v8.5.8+`; keep clusters out of `srxd` (see [tidb](../dossiers/tidb/README.md)). |
 | **MinIO** (`minio`) | Strong network copyleft, **`AGPL-3.0`** *(archived)* | Go (`go 1.24.8`) S3 store | Archived read-only with 7 unpatched 2026 CVEs (`61,268` stars). | **Disqualified** | Excluded by `AGPL-3.0` + archival + unpatched High CVEs; use `Rook` Ceph RGW (see [minio](../dossiers/minio/README.md)). |
 | **Redpanda** (`redpanda`) | Source-available, **`BSL-1.1`** + `RCL` *(archived)* | C++ / Seastar + Bazel | Kafka-API broker; final GitHub release `v26.2.2` (`12,662` stars). | **Disqualified** | Excluded by `BSL-1.1`/`RCL` + archival; route Kafka to `Strimzi` or `NATS` (see [redpanda](../dossiers/redpanda/README.md)). |
+| **RustFS** (`rustfs`) | Open-source, **Apache-2.0** | Rust workspace (`ecstore`, `s3s`) | S3-compatible object store with optional RDMA (`1.1.0`, `37,516` stars). | **Interop** | External S3 endpoint replacement for MinIO; track `2026-12-21` GHSAs (see [rustfs](../dossiers/rustfs/README.md)). |
+| **RabbitMQ** (`rabbitmq`) | Open-source copyleft, **`MPL-2.0`** *(external)* | Erlang/OTP `27.0+` | Multi-protocol broker with Raft quorum queues (`v4.4.2`, `14,025` stars). | **Interop** | External network broker only; zero linked `MPL-2.0` code (see [rabbitmq](../dossiers/rabbitmq/README.md)). |
 
 ---
 
@@ -892,6 +898,8 @@
 | **ExternalDNS** (`external-dns`) | Open-source, **Apache-2.0** | Go (`go 1.27.5`) K8s controller | Syncs K8s routes/CRDs to external DNS (`v0.24.0`, `9,193` stars). | **Interop** | Read-only CRD audit preferring `upsert-only` and `--domain-filter` (see [external-dns](../dossiers/external-dns/README.md)). |
 | **MetalLB** (`metallb`) | Open-source, **Apache-2.0** | Go (`1.26.11`) + `frr-k8s v0.0.27` | Bare-metal K8s L2/BGP `LoadBalancer` (`v0.16.2`, `8,446` stars). | **Interop** | Read-only CRD audit at `v0.16.2+`; flag `insecureSkipVerify` (see [metallb](../dossiers/metallb/README.md)). |
 | **Apache APISIX** (`apisix`) | Open-source, **Apache-2.0** | Lua / OpenResty `1.31.8.1` + Runtime `1.4.3` | ASF API/AI gateway with `$ENC$v1$` config (`3.21.0`, `17,469` stars). | **Interop** | Read-only config/role audit at `3.21.0+`; keep OpenResty out of `srxd` (see [apisix](../dossiers/apisix/README.md)). |
+| **NGINX** (`nginx`) | Open-source, **BSD-2-Clause** | C event-driven proxy (`src/`) | HTTP/2, HTTP/3 (QUIC), TLS, and stream proxy (`release-1.31.11`, `34,622` stars). | **Interop** | External ingress config target; avoid C proxy inside `srxd` (see [nginx](../dossiers/nginx/README.md)). |
+| **cloudflared** (`cloudflared`) | Open-source, **Apache-2.0** | Go (`go 1.27.5`) connector daemon | Outbound QUIC/HTTP2 tunnel daemon (`2026.12.2`, `17,085` stars). | **Interop** | Optional outbound ingress connector; keep quick tunnels disabled (see [cloudflared](../dossiers/cloudflared/README.md)). |
 
 ---
 

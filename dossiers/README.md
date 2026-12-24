@@ -404,6 +404,7 @@
 | OAuth2 Proxy | [oauth2-proxy](./oauth2-proxy/README.md) | Open-source, **MIT** | **Interop** |
 | Authelia | [authelia](./authelia/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Trivy Operator | [trivy-operator](./trivy-operator/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Authentik | [authentik](./authentik/README.md) | Split: **`MIT`** core / **`CC-BY-SA-4.0`** / **Proprietary** `authentik/enterprise/LICENSE` | **Disqualified** |
 | Syft / Grype | [syft-grype](./syft-grype/README.md) | **`Apache-2.0`** *(separate Grype DB terms)* | **Interop** |
 | Gitleaks | [gitleaks](./gitleaks/README.md) | **`MIT`** *(v2+ Action commercial; `p/gitleaks` excluded)* | **Interop** |
 | Checkov | [checkov](./checkov/README.md) | **`Apache-2.0`** | **Interop** |
@@ -628,6 +629,9 @@
 | Cortex | [cortex](./cortex/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Grafana Mimir | [mimir](./mimir/README.md) | Strong network copyleft, **`AGPL-3.0`** | **Disqualified** |
 | Grafana Pyroscope | [pyroscope](./pyroscope/README.md) | Strong network copyleft, **`AGPL-3.0`** | **Disqualified** |
+| Alertmanager | [alertmanager](./alertmanager/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| OpenTelemetry Operator | [opentelemetry-operator](./opentelemetry-operator/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| SigNoz | [signoz](./signoz/README.md) | Split: **`MIT`** core / **Proprietary** `ee/LICENSE` | **Disqualified** |
 | Hugging Face (Hub and Inference Providers) | [huggingface](./huggingface/README.md) | **Proprietary** hosted platform *(model weights carry individual upstream licenses)* | **Interop** |
 | OpenCode Zen / Go | [opencode-zen](./opencode-zen/README.md) | **Proprietary** commercial SaaS model gateway *(separate from `MIT` OpenCode CLI/ADE)* | **Interop** |
 
@@ -670,6 +674,8 @@
 | TiDB | [tidb](./tidb/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | MinIO | [minio](./minio/README.md) | Strong network copyleft, **`AGPL-3.0`** *(archived read-only)* | **Disqualified** |
 | Redpanda | [redpanda](./redpanda/README.md) | Source-available, **`BSL-1.1`** + `RCL` *(archived read-only)* | **Disqualified** |
+| RustFS | [rustfs](./rustfs/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| RabbitMQ | [rabbitmq](./rabbitmq/README.md) | Open-source copyleft, **`MPL-2.0`** *(external server only)* | **Interop** |
 
 ### 11. Design-to-Code, Frontend, Mobile & Game-Engine Surfaces (Domain C)
 
@@ -921,3 +927,5 @@
 | ExternalDNS | [external-dns](./external-dns/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | MetalLB | [metallb](./metallb/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Apache APISIX | [apisix](./apisix/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| NGINX | [nginx](./nginx/README.md) | Open-source, **BSD-2-Clause** | **Interop** |
+| cloudflared | [cloudflared](./cloudflared/README.md) | Open-source, **Apache-2.0** | **Interop** |

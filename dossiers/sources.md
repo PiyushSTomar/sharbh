@@ -188,6 +188,7 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `clems4ever/authelia` | [authelia](./authelia/README.md) | Transferred to `authelia/authelia` (verified 2026-12-24) |
 | `pyroscope-io/pyroscope` | [pyroscope](./pyroscope/README.md) | Transferred to `grafana/pyroscope` (verified 2026-12-24) |
 | `vectorizedio/redpanda` | [redpanda](./redpanda/README.md) | Renamed to `redpanda-data/redpanda` (verified 2026-12-24) |
+| `BeryJu/authentik` | [authentik](./authentik/README.md) | Transferred to `goauthentik/authentik` (verified 2026-12-24) |
 
 ---
 
