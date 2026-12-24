@@ -14,8 +14,8 @@ use srx_kernel::{
     to_jcs,
 };
 use srx_proto::{
-    CapacityProbeReq, DonorProfile, EgressTier, HoldReason, MeshHopTrailer, MeshPeerTrustUpdateReq,
-    PressureLevel, TryReserveReq, TryReserveResp,
+    CapacityProbeReq, CapacityProbeResp, DonorProfile, EgressTier, HoldReason, MeshHopTrailer,
+    MeshPeerTrustUpdateReq, PressureLevel, TryReserveReq, TryReserveResp,
 };
 use srx_remote::{FederatedDispatchRouter, MeshRetryTracker, PeerRateLimiter};
 use srx_store::{AuditStore, KernelStore};
@@ -697,6 +697,83 @@ impl MeshSupervisor {
             })
             .collect();
         serde_json::json!({ "peers": peers })
+    }
+
+    /// Returns whether `lease_id` is an active reserved guest lease tracked by this supervisor.
+    pub fn has_active_lease(&self, lease_id: [u8; 16]) -> bool {
+        lease_id != [0u8; 16] && self.heartbeats.contains_key(&lease_id)
+    }
+
+    /// Answers an inbound worker-plane `CapacityProbe` with live donor headroom and cooldown state.
+    pub fn answer_capacity_probe(
+        &mut self,
+        egress: EgressTier,
+        req: &CapacityProbeReq,
+        now_mono: Instant,
+        now_ns: i64,
+    ) -> Result<CapacityProbeResp, String> {
+        if egress == EgressTier::AirgapLocal {
+            self.on_egress_change(egress, now_ns, None);
+            return Err("compute mesh blocked under AirgapLocal (Cedar inv-15a)".to_owned());
+        }
+        if !self.enabled {
+            return Err("compute mesh is disabled".to_owned());
+        }
+        let now_ms = u64::try_from(now_ns.max(0) / 1_000_000).unwrap_or(0);
+        self.rate_limiter
+            .check_probe("worker-inbound-probe", now_ms)
+            .map_err(|e| format!("probe rate limit exceeded: {e}"))?;
+        if self.is_paused(now_mono) || self.is_in_cooldown(now_mono, now_ns) {
+            return Ok(CapacityProbeResp {
+                probe_id: req.probe_id,
+                free_ram_mib: 0,
+                free_vram_mib: 0,
+                gpu_backend: "none".to_owned(),
+                donor_profile: DonorProfile::Off,
+                pressure_level: PressureLevel::Nominal,
+                cooldown_remaining_ms: self.cooldown_remaining_ms(now_mono, now_ns),
+                prefix_warm: false,
+            });
+        }
+        let health = probe_donor_health();
+        let pressure_level = if health.memory_pressure_elevated {
+            PressureLevel::Elevated
+        } else {
+            PressureLevel::Nominal
+        };
+        let (free_ram_mib, free_vram_mib, gpu_backend, donor_profile) = if health
+            .memory_pressure_elevated
+            || (self.donor_profile == DonorProfile::Opportunistic
+                && health.on_battery == Some(true))
+        {
+            (0, 0, "none", DonorProfile::Off)
+        } else {
+            let free_ram = health
+                .total_ram_mib
+                .map(|t| u32::try_from(t / 2).unwrap_or(u32::MAX))
+                .unwrap_or(0);
+            let free_vram = if cfg!(target_os = "macos") {
+                free_ram / 2
+            } else {
+                0
+            };
+            let backend = if cfg!(target_os = "macos") {
+                "metal"
+            } else {
+                "cpu"
+            };
+            (free_ram, free_vram, backend, self.donor_profile)
+        };
+        Ok(CapacityProbeResp {
+            probe_id: req.probe_id,
+            free_ram_mib,
+            free_vram_mib,
+            gpu_backend: gpu_backend.to_owned(),
+            donor_profile,
+            pressure_level,
+            cooldown_remaining_ms: 0,
+            prefix_warm: false,
+        })
     }
 
     /// Selects up to `16` peers for `CMD_MESH_PROBE_PEERS` (`0x0B07`).

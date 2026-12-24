@@ -792,6 +792,56 @@ impl DaemonBridgeMeshFrameHandler {
     }
 }
 
+#[cfg(unix)]
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct WorkerJobSubmitWire {
+    job_id: String,
+    lease_id: [u8; 16],
+}
+
+#[cfg(unix)]
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct WorkerInferStreamWire {
+    request_id: String,
+    lease_id: [u8; 16],
+}
+
+#[cfg(unix)]
+fn is_valid_dispatch_id(raw: &str) -> bool {
+    !raw.is_empty() && raw.len() <= 128 && !raw.chars().any(char::is_control)
+}
+
+#[cfg(unix)]
+fn deny_capacity_probe(probe_id: [u8; 16]) -> MeshFrame {
+    let resp = CapacityProbeResp {
+        probe_id,
+        free_ram_mib: 0,
+        free_vram_mib: 0,
+        gpu_backend: "none".to_owned(),
+        donor_profile: DonorProfile::Off,
+        pressure_level: PressureLevel::Nominal,
+        cooldown_remaining_ms: 0,
+        prefix_warm: false,
+    };
+    MeshFrame {
+        kind: MeshFrameKind::CapacityProbe,
+        flags: 0,
+        payload: serde_json::to_vec(&resp).unwrap_or_default(),
+    }
+}
+
+#[cfg(unix)]
+fn abort_hold(reason: &str) -> MeshFrame {
+    let payload = serde_json::json!({ "hold": reason });
+    MeshFrame {
+        kind: MeshFrameKind::TrailerOrAbort,
+        flags: 1,
+        payload: serde_json::to_vec(&payload).unwrap_or_default(),
+    }
+}
+
 impl MeshFrameHandler for DaemonBridgeMeshFrameHandler {
     fn handle_frame(
         &self,
@@ -955,11 +1005,142 @@ impl MeshFrameHandler for DaemonBridgeMeshFrameHandler {
                         payload: Vec::new(),
                     }
                 }
-                MeshFrameKind::CapacityProbe
-                | MeshFrameKind::SpecDraftVerify
-                | MeshFrameKind::JobSubmit
-                | MeshFrameKind::InferStream
-                | MeshFrameKind::TrailerOrAbort => {
+                MeshFrameKind::CapacityProbe => {
+                    if frame.payload.len() > 4096 {
+                        return deny_capacity_probe([0u8; 16]);
+                    }
+                    let Ok(req) = serde_json::from_slice::<CapacityProbeReq>(&frame.payload) else {
+                        return deny_capacity_probe([0u8; 16]);
+                    };
+                    let Ok(encoded) = serde_json::to_vec(&req) else {
+                        return deny_capacity_probe(req.probe_id);
+                    };
+                    match self
+                        .forward_worker_rpc(srx_proto::rpc_kind::CMD_MESH_PROBE_PEERS, encoded)
+                    {
+                        Ok(resp_bytes) if resp_bytes.len() <= MAX_MESH_CONTROL_BYTES => {
+                            let Ok(resp) = serde_json::from_slice::<CapacityProbeResp>(&resp_bytes)
+                            else {
+                                return deny_capacity_probe(req.probe_id);
+                            };
+                            if resp.probe_id != req.probe_id {
+                                return deny_capacity_probe(req.probe_id);
+                            }
+                            let payload = serde_json::to_vec(&resp).unwrap_or_default();
+                            if let Some(ref ledger) = self.relay_ledger
+                                && ledger
+                                    .check_and_record(
+                                        payload.len() as u64,
+                                        &current_utc_day(),
+                                        self.allow_relay_bulk,
+                                    )
+                                    .is_err()
+                            {
+                                return abort_hold("RelayCapExceeded");
+                            }
+                            MeshFrame {
+                                kind: MeshFrameKind::CapacityProbe,
+                                flags: 1,
+                                payload,
+                            }
+                        }
+                        _ => deny_capacity_probe(req.probe_id),
+                    }
+                }
+                MeshFrameKind::JobSubmit => {
+                    let Ok(req) = serde_json::from_slice::<WorkerJobSubmitWire>(&frame.payload)
+                    else {
+                        return abort_hold("PolicyDenied");
+                    };
+                    if !is_valid_dispatch_id(&req.job_id)
+                        || req.lease_id == [0u8; 16]
+                        || !leases.is_owned_by(remote_peer, req.lease_id)
+                    {
+                        return abort_hold("PolicyDenied");
+                    }
+                    let Ok(encoded) = serde_json::to_vec(&req) else {
+                        return abort_hold("PolicyDenied");
+                    };
+                    match self.forward_worker_rpc(srx_proto::rpc_kind::CMD_MESH_SUBMIT_JOB, encoded)
+                    {
+                        Ok(resp_bytes) if resp_bytes.len() <= MAX_MESH_CONTROL_BYTES => {
+                            let Ok(val) = serde_json::from_slice::<serde_json::Value>(&resp_bytes)
+                            else {
+                                return abort_hold("PolicyDenied");
+                            };
+                            if val.get("accepted").and_then(serde_json::Value::as_bool)
+                                != Some(true)
+                            {
+                                return abort_hold("PolicyDenied");
+                            }
+                            if let Some(ref ledger) = self.relay_ledger
+                                && ledger
+                                    .check_and_record(
+                                        resp_bytes.len() as u64,
+                                        &current_utc_day(),
+                                        self.allow_relay_bulk,
+                                    )
+                                    .is_err()
+                            {
+                                return abort_hold("RelayCapExceeded");
+                            }
+                            MeshFrame {
+                                kind: MeshFrameKind::JobSubmit,
+                                flags: 1,
+                                payload: resp_bytes,
+                            }
+                        }
+                        _ => abort_hold("PolicyDenied"),
+                    }
+                }
+                MeshFrameKind::InferStream => {
+                    let Ok(req) = serde_json::from_slice::<WorkerInferStreamWire>(&frame.payload)
+                    else {
+                        return abort_hold("PolicyDenied");
+                    };
+                    if !is_valid_dispatch_id(&req.request_id)
+                        || req.lease_id == [0u8; 16]
+                        || !leases.is_owned_by(remote_peer, req.lease_id)
+                    {
+                        return abort_hold("PolicyDenied");
+                    }
+                    let Ok(encoded) = serde_json::to_vec(&req) else {
+                        return abort_hold("PolicyDenied");
+                    };
+                    match self
+                        .forward_worker_rpc(srx_proto::rpc_kind::CMD_MESH_STREAM_INFER, encoded)
+                    {
+                        Ok(resp_bytes) if resp_bytes.len() <= MAX_MESH_CONTROL_BYTES => {
+                            let Ok(val) = serde_json::from_slice::<serde_json::Value>(&resp_bytes)
+                            else {
+                                return abort_hold("PolicyDenied");
+                            };
+                            if val.get("accepted").and_then(serde_json::Value::as_bool)
+                                != Some(true)
+                            {
+                                return abort_hold("PolicyDenied");
+                            }
+                            if let Some(ref ledger) = self.relay_ledger
+                                && ledger
+                                    .check_and_record(
+                                        resp_bytes.len() as u64,
+                                        &current_utc_day(),
+                                        self.allow_relay_bulk,
+                                    )
+                                    .is_err()
+                            {
+                                return abort_hold("RelayCapExceeded");
+                            }
+                            MeshFrame {
+                                kind: MeshFrameKind::InferStream,
+                                flags: 1,
+                                payload: resp_bytes,
+                            }
+                        }
+                        _ => abort_hold("PolicyDenied"),
+                    }
+                }
+                MeshFrameKind::SpecDraftVerify | MeshFrameKind::TrailerOrAbort => {
                     DefaultMeshFrameHandler.handle_frame(remote_peer, frame, leases)
                 }
             }
@@ -1439,7 +1620,9 @@ impl TensorFrameHandler for DefaultTensorFrameHandler {
 pub const TENSOR_ACTIVATION_HEADER_LEN: usize = 16;
 
 /// Validates a `sharbh/tensor/1` `ActivationChunk` binary payload header and finite positive scales.
-pub fn validate_tensor_activation_payload(payload: &[u8]) -> Result<ActivationQuantHeader, CollabError> {
+pub fn validate_tensor_activation_payload(
+    payload: &[u8],
+) -> Result<ActivationQuantHeader, CollabError> {
     if payload.len() < TENSOR_ACTIVATION_HEADER_LEN {
         return Err(CollabError::Transport(
             "truncated tensor activation header".to_owned(),
@@ -1465,7 +1648,11 @@ pub fn validate_tensor_activation_payload(payload: &[u8]) -> Result<ActivationQu
     }
     let expected_elems = usize::try_from(seq_len)
         .ok()
-        .and_then(|s| usize::try_from(hidden_dim).ok().and_then(|h| s.checked_mul(h)))
+        .and_then(|s| {
+            usize::try_from(hidden_dim)
+                .ok()
+                .and_then(|h| s.checked_mul(h))
+        })
         .ok_or_else(|| CollabError::Transport("tensor activation shape overflow".to_owned()))?;
     let expected_groups = expected_elems.div_ceil(gs);
     if usize::try_from(scales_count).ok() != Some(expected_groups) {
@@ -1515,18 +1702,20 @@ impl TensorFrameHandler for PipelineTensorFrameHandler {
     fn handle_frame(&self, peer_id: [u8; 32], frame: TensorFrame) -> TensorFrame {
         match frame.kind {
             TensorFrameKind::StageInit => DefaultTensorFrameHandler.handle_frame(peer_id, frame),
-            TensorFrameKind::ActivationChunk => match validate_tensor_activation_payload(&frame.payload) {
-                Ok(hdr) => TensorFrame {
-                    kind: TensorFrameKind::ActivationChunk,
-                    flags: 1,
-                    payload: hdr.stage_index.to_be_bytes().to_vec(),
-                },
-                Err(_) => TensorFrame {
-                    kind: TensorFrameKind::Abort,
-                    flags: 1,
-                    payload: br#"{"hold":"PolicyDenied"}"#.to_vec(),
-                },
-            },
+            TensorFrameKind::ActivationChunk => {
+                match validate_tensor_activation_payload(&frame.payload) {
+                    Ok(hdr) => TensorFrame {
+                        kind: TensorFrameKind::ActivationChunk,
+                        flags: 1,
+                        payload: hdr.stage_index.to_be_bytes().to_vec(),
+                    },
+                    Err(_) => TensorFrame {
+                        kind: TensorFrameKind::Abort,
+                        flags: 1,
+                        payload: br#"{"hold":"PolicyDenied"}"#.to_vec(),
+                    },
+                }
+            }
             TensorFrameKind::FinalLogits | TensorFrameKind::Abort => TensorFrame {
                 kind: TensorFrameKind::Abort,
                 flags: 1,

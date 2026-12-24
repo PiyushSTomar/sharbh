@@ -17,8 +17,9 @@ mod tests {
     };
     use srx_collab::iroh::{IrohBlobNode, relay_mode_for_egress};
     use srx_proto::{
-        CapacityProbeReq, CapacityProbeResp, EgressTier, LeaseOrigin, MESH_FRAME_MAGIC,
-        MESH_FRAME_VERSION, MeshFrameKind, TryReserveReq, TryReserveResp,
+        CapacityProbeReq, CapacityProbeResp, DonorProfile, EgressTier, LeaseOrigin,
+        MESH_FRAME_MAGIC, MESH_FRAME_VERSION, MeshFrameKind, PressureLevel, TryReserveReq,
+        TryReserveResp,
     };
     use std::collections::BTreeSet;
     use std::fs;
@@ -1081,6 +1082,332 @@ mod tests {
             assert_eq!(resp.kind, TensorFrameKind::Abort);
             assert!(String::from_utf8_lossy(&resp.payload).contains("PolicyDenied"));
         }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn daemon_bridge_handler_forwards_capacity_probe_and_enforces_peer_lease_on_job_and_infer()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use srx_collab::compute::DaemonBridgeMeshFrameHandler;
+        use srx_proto::{
+            FrameFlags, KIND_CLIENT_HELLO, KIND_SERVER_HELLO, ProtoVersion, RpcEnvelope,
+            SocketPlane, StreamSeqTracker, read_wire_frame, rpc_kind, write_wire_frame,
+        };
+        use std::os::unix::net::UnixListener;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+        let root = unique_temp_dir("bridge-uds-full")?;
+        let donor_dir = root.join("donor");
+        let peer_a_dir = root.join("peer-a");
+        let peer_b_dir = root.join("peer-b");
+        let short_nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.subsec_nanos())
+            .unwrap_or(0);
+        let sock_dir =
+            std::path::PathBuf::from(format!("/tmp/srx-mb2-{}-{short_nanos}", std::process::id()));
+        fs::create_dir_all(&sock_dir)?;
+        let worker_sock = sock_dir.join("w.sock");
+
+        let listener = UnixListener::bind(&worker_sock)?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_bg = Arc::clone(&stop);
+        let probe_hits = Arc::new(AtomicUsize::new(0));
+        let job_hits = Arc::new(AtomicUsize::new(0));
+        let infer_hits = Arc::new(AtomicUsize::new(0));
+        let p_bg = Arc::clone(&probe_hits);
+        let j_bg = Arc::clone(&job_hits);
+        let i_bg = Arc::clone(&infer_hits);
+
+        let server = std::thread::spawn(move || {
+            for incoming in listener.incoming() {
+                if stop_bg.load(Ordering::Acquire) {
+                    break;
+                }
+                let Ok(mut stream) = incoming else {
+                    break;
+                };
+                let mut rx = StreamSeqTracker::new();
+                let Ok((_, hello)) = read_wire_frame(&mut stream, true, &mut rx) else {
+                    continue;
+                };
+                if hello.kind != KIND_CLIENT_HELLO {
+                    continue;
+                }
+                let mut sh_bytes = Vec::with_capacity(36);
+                sh_bytes.extend_from_slice(&[1u8, 0u8]);
+                sh_bytes.extend_from_slice(&[9u8; 32]);
+                sh_bytes.extend_from_slice(&[0u8, 0u8]);
+                let sh = RpcEnvelope {
+                    proto_version: ProtoVersion::CURRENT,
+                    kind: KIND_SERVER_HELLO,
+                    body_bytes: sh_bytes,
+                    ext_bytes: Vec::new(),
+                };
+                if write_wire_frame(
+                    &mut stream,
+                    SocketPlane::Worker,
+                    FrameFlags::empty(),
+                    0,
+                    &sh,
+                    true,
+                )
+                .is_err()
+                {
+                    continue;
+                }
+                if read_wire_frame(&mut stream, true, &mut rx).is_err() {
+                    continue;
+                }
+                let Ok((_, req)) = read_wire_frame(&mut stream, false, &mut rx) else {
+                    continue;
+                };
+                let body = match req.kind {
+                    rpc_kind::CMD_MESH_PROBE_PEERS => {
+                        let parsed: CapacityProbeReq = match serde_json::from_slice(&req.body_bytes)
+                        {
+                            Ok(v) => v,
+                            Err(_) => continue,
+                        };
+                        p_bg.fetch_add(1, Ordering::AcqRel);
+                        serde_json::to_vec(&CapacityProbeResp {
+                            probe_id: parsed.probe_id,
+                            free_ram_mib: 8192,
+                            free_vram_mib: 4096,
+                            gpu_backend: "metal".to_owned(),
+                            donor_profile: DonorProfile::Opportunistic,
+                            pressure_level: PressureLevel::Nominal,
+                            cooldown_remaining_ms: 0,
+                            prefix_warm: false,
+                        })
+                        .unwrap_or_default()
+                    }
+                    rpc_kind::CMD_MESH_TRY_RESERVE => {
+                        let parsed: TryReserveReq = match serde_json::from_slice(&req.body_bytes) {
+                            Ok(v) => v,
+                            Err(_) => continue,
+                        };
+                        serde_json::to_vec(&TryReserveResp {
+                            lease_id: parsed.lease_id,
+                            granted: true,
+                            hold_reason: None,
+                            cooldown_remaining_ms: 0,
+                        })
+                        .unwrap_or_default()
+                    }
+                    rpc_kind::CMD_MESH_SUBMIT_JOB => {
+                        j_bg.fetch_add(1, Ordering::AcqRel);
+                        br#"{"accepted":true,"id":"job-1","peer_short_id":"aaaa"}"#.to_vec()
+                    }
+                    rpc_kind::CMD_MESH_STREAM_INFER => {
+                        i_bg.fetch_add(1, Ordering::AcqRel);
+                        br#"{"accepted":true,"id":"req-1","peer_short_id":"aaaa"}"#.to_vec()
+                    }
+                    rpc_kind::CMD_MESH_CANCEL_LEASE => br#"{"cancelled":true}"#.to_vec(),
+                    _ => br#"{}"#.to_vec(),
+                };
+                let resp = RpcEnvelope {
+                    proto_version: ProtoVersion::CURRENT,
+                    kind: req.kind,
+                    body_bytes: body,
+                    ext_bytes: Vec::new(),
+                };
+                let _ = write_wire_frame(
+                    &mut stream,
+                    SocketPlane::Worker,
+                    FrameFlags::empty(),
+                    1,
+                    &resp,
+                    false,
+                );
+            }
+        });
+
+        let peer_a = IrohBlobNode::start(&peer_a_dir).await?;
+        let peer_b = IrohBlobNode::start(&peer_b_dir).await?;
+        let mut allow = BTreeSet::new();
+        allow.insert(*peer_a.endpoint_id().as_bytes());
+        allow.insert(*peer_b.endpoint_id().as_bytes());
+        let leases = Arc::new(MeshLeaseTracker::new());
+        let bridge = DaemonBridgeMeshFrameHandler::new(worker_sock.clone(), None, false);
+        let handler = MeshProtocolHandler::new(leases.clone(), Some(allow), Arc::new(bridge));
+        let donor = IrohBlobNode::start_with_mesh(&donor_dir, handler, RelayMode::Disabled).await?;
+
+        let conn_a = peer_a.connect_mesh(donor.endpoint_addr()).await?;
+        let conn_b = peer_b.connect_mesh(donor.endpoint_addr()).await?;
+
+        // 1. CapacityProbe forwarded to CMD_MESH_PROBE_PEERS.
+        let probe_id = [0x33u8; 16];
+        let probe = CapacityProbeReq {
+            probe_id,
+            want_compute: true,
+            want_infer: true,
+            model_id: None,
+            prefix_hash: None,
+        };
+        let (mut s, mut r) = conn_a.open_bi().await?;
+        write_mesh_frame(
+            &mut s,
+            &MeshFrame {
+                kind: MeshFrameKind::CapacityProbe,
+                flags: 0,
+                payload: serde_json::to_vec(&probe)?,
+            },
+        )
+        .await?;
+        let _ = s.finish();
+        let probe_frame = read_mesh_frame(&mut r).await?;
+        assert_eq!(probe_frame.kind, MeshFrameKind::CapacityProbe);
+        assert_eq!(probe_frame.flags, 1);
+        let probe_resp: CapacityProbeResp = serde_json::from_slice(&probe_frame.payload)?;
+        assert_eq!(probe_resp.probe_id, probe_id);
+        assert_eq!(probe_resp.free_ram_mib, 8192);
+        assert_eq!(probe_hits.load(Ordering::Acquire), 1);
+
+        // 2. JobSubmit and InferStream with unreserved lease_id fail closed before UDS.
+        let lease_id = [0x99u8; 16];
+        let job_payload = serde_json::to_vec(&serde_json::json!({
+            "job_id": "job-1",
+            "lease_id": lease_id,
+        }))?;
+        let infer_payload = serde_json::to_vec(&serde_json::json!({
+            "request_id": "req-1",
+            "lease_id": lease_id,
+        }))?;
+        for (kind, payload) in [
+            (MeshFrameKind::JobSubmit, &job_payload),
+            (MeshFrameKind::InferStream, &infer_payload),
+        ] {
+            let (mut s, mut r) = conn_a.open_bi().await?;
+            write_mesh_frame(
+                &mut s,
+                &MeshFrame {
+                    kind,
+                    flags: 0,
+                    payload: payload.clone(),
+                },
+            )
+            .await?;
+            let _ = s.finish();
+            let resp = read_mesh_frame(&mut r).await?;
+            assert_eq!(resp.kind, MeshFrameKind::TrailerOrAbort);
+            assert!(String::from_utf8_lossy(&resp.payload).contains("PolicyDenied"));
+        }
+        assert_eq!(job_hits.load(Ordering::Acquire), 0);
+        assert_eq!(infer_hits.load(Ordering::Acquire), 0);
+
+        // 3. Reserve lease for peer_a, then JobSubmit and InferStream succeed.
+        let reserve_req = TryReserveReq {
+            lease_id,
+            peer_device_id: [0xAAu8; 16],
+            origin: LeaseOrigin::PersonalMesh,
+            cpu_rss_bytes: 4096,
+            gpu_vram_bytes: 0,
+            ttl_ms: 15_000,
+            model_id: None,
+        };
+        let (mut s, mut r) = conn_a.open_bi().await?;
+        write_mesh_frame(
+            &mut s,
+            &MeshFrame {
+                kind: MeshFrameKind::TryReserve,
+                flags: 0,
+                payload: serde_json::to_vec(&reserve_req)?,
+            },
+        )
+        .await?;
+        let _ = s.finish();
+        let reserve_frame = read_mesh_frame(&mut r).await?;
+        let reserve_resp: TryReserveResp = serde_json::from_slice(&reserve_frame.payload)?;
+        assert!(reserve_resp.granted);
+
+        for (kind, payload) in [
+            (MeshFrameKind::JobSubmit, &job_payload),
+            (MeshFrameKind::InferStream, &infer_payload),
+        ] {
+            let (mut s, mut r) = conn_a.open_bi().await?;
+            write_mesh_frame(
+                &mut s,
+                &MeshFrame {
+                    kind,
+                    flags: 0,
+                    payload: payload.clone(),
+                },
+            )
+            .await?;
+            let _ = s.finish();
+            let resp = read_mesh_frame(&mut r).await?;
+            assert_eq!(resp.kind, kind);
+            assert_eq!(resp.flags, 1);
+            let parsed: serde_json::Value = serde_json::from_slice(&resp.payload)?;
+            assert_eq!(parsed["accepted"], true);
+        }
+        assert_eq!(job_hits.load(Ordering::Acquire), 1);
+        assert_eq!(infer_hits.load(Ordering::Acquire), 1);
+
+        // 4. peer_b cannot hijack peer_a's lease_id for JobSubmit or InferStream.
+        for (kind, payload) in [
+            (MeshFrameKind::JobSubmit, &job_payload),
+            (MeshFrameKind::InferStream, &infer_payload),
+        ] {
+            let (mut s, mut r) = conn_b.open_bi().await?;
+            write_mesh_frame(
+                &mut s,
+                &MeshFrame {
+                    kind,
+                    flags: 0,
+                    payload: payload.clone(),
+                },
+            )
+            .await?;
+            let _ = s.finish();
+            let resp = read_mesh_frame(&mut r).await?;
+            assert_eq!(resp.kind, MeshFrameKind::TrailerOrAbort);
+            assert!(String::from_utf8_lossy(&resp.payload).contains("PolicyDenied"));
+        }
+        assert_eq!(job_hits.load(Ordering::Acquire), 1);
+        assert_eq!(infer_hits.load(Ordering::Acquire), 1);
+
+        // 5. Cancel lease, then peer_a JobSubmit fails closed with zero extra UDS hits.
+        let (mut s, mut r) = conn_a.open_bi().await?;
+        write_mesh_frame(
+            &mut s,
+            &MeshFrame {
+                kind: MeshFrameKind::Cancel,
+                flags: 0,
+                payload: lease_id.to_vec(),
+            },
+        )
+        .await?;
+        let _ = s.finish();
+        let cancel_resp = read_mesh_frame(&mut r).await?;
+        assert_eq!(cancel_resp.flags, 1);
+
+        let (mut s, mut r) = conn_a.open_bi().await?;
+        write_mesh_frame(
+            &mut s,
+            &MeshFrame {
+                kind: MeshFrameKind::JobSubmit,
+                flags: 0,
+                payload: job_payload,
+            },
+        )
+        .await?;
+        let _ = s.finish();
+        let after_cancel = read_mesh_frame(&mut r).await?;
+        assert_eq!(after_cancel.kind, MeshFrameKind::TrailerOrAbort);
+        assert!(String::from_utf8_lossy(&after_cancel.payload).contains("PolicyDenied"));
+        assert_eq!(job_hits.load(Ordering::Acquire), 1);
+
+        stop.store(true, Ordering::Release);
+        let _ = std::os::unix::net::UnixStream::connect(&worker_sock);
+        let _ = server.join();
+        let _ = peer_a.shutdown().await;
+        let _ = peer_b.shutdown().await;
+        let _ = donor.shutdown().await;
+        let _ = fs::remove_dir_all(&sock_dir);
+        let _ = fs::remove_dir_all(&root);
         Ok(())
     }
 }

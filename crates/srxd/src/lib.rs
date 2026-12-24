@@ -1827,6 +1827,17 @@ impl DaemonRuntime {
                 if plane == SocketPlane::Worker {
                     return Err(DaemonError::UnauthorizedPlane(rpc_kind::CMD_MESH_ENABLE));
                 }
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct EnableMeshReq {
+                    #[serde(default)]
+                    enable_tensor: bool,
+                }
+                let enable_tensor = if env.body_bytes.is_empty() {
+                    false
+                } else {
+                    decode_json::<EnableMeshReq>(&env.body_bytes)?.enable_tensor
+                };
                 let now_ns = SystemClock.now_ns();
                 let allowed_peers_hex: Vec<String> = self
                     .kernel_db
@@ -1866,7 +1877,7 @@ impl DaemonRuntime {
                         &self.worker_sock,
                         self.axes.egress,
                         &allowed_peers_hex,
-                        false,
+                        enable_tensor,
                     );
                 }
                 encode_json(&resp)
@@ -1959,12 +1970,19 @@ impl DaemonRuntime {
                 encode_json(&resp)
             }
             rpc_kind::CMD_MESH_PROBE_PEERS => {
-                if plane == SocketPlane::Worker {
-                    return Err(DaemonError::UnauthorizedPlane(
-                        rpc_kind::CMD_MESH_PROBE_PEERS,
-                    ));
-                }
                 let req: srx_proto::CapacityProbeReq = decode_json(&env.body_bytes)?;
+                if plane == SocketPlane::Worker {
+                    let now_mono = Instant::now();
+                    let now_ns = SystemClock.now_ns();
+                    let mut msup = self
+                        .mesh_sup
+                        .lock()
+                        .map_err(|_| DaemonError::Io("mesh_sup lock poisoned".to_owned()))?;
+                    let resp = msup
+                        .answer_capacity_probe(self.axes.egress, &req, now_mono, now_ns)
+                        .map_err(DaemonError::BadRequest)?;
+                    return encode_json(&resp);
+                }
                 let now_ms = u64::try_from(SystemClock.now_ns().max(0) / 1_000_000).unwrap_or(0);
                 let mut msup = self
                     .mesh_sup
@@ -2021,14 +2039,12 @@ impl DaemonRuntime {
                 encode_json(&resp)
             }
             rpc_kind::CMD_MESH_SUBMIT_JOB => {
-                if plane == SocketPlane::Worker {
-                    return Err(DaemonError::UnauthorizedPlane(
-                        rpc_kind::CMD_MESH_SUBMIT_JOB,
-                    ));
-                }
                 #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
                 struct SubmitJobReq {
                     job_id: String,
+                    #[serde(default)]
+                    lease_id: Option<[u8; 16]>,
                 }
                 let req: SubmitJobReq = decode_json(&env.body_bytes)?;
                 let now_mono = Instant::now();
@@ -2037,6 +2053,18 @@ impl DaemonRuntime {
                     .mesh_sup
                     .lock()
                     .map_err(|_| DaemonError::Io("mesh_sup lock poisoned".to_owned()))?;
+                if plane == SocketPlane::Worker {
+                    let Some(lease_id) = req.lease_id else {
+                        return Err(DaemonError::BadRequest(
+                            "worker job submit requires active lease_id".to_owned(),
+                        ));
+                    };
+                    if !msup.has_active_lease(lease_id) {
+                        return Err(DaemonError::BadRequest(
+                            "worker job submit requires active lease_id".to_owned(),
+                        ));
+                    }
+                }
                 let audit = self
                     .audit_db
                     .lock()
@@ -2053,14 +2081,12 @@ impl DaemonRuntime {
                 encode_json(&resp)
             }
             rpc_kind::CMD_MESH_STREAM_INFER => {
-                if plane == SocketPlane::Worker {
-                    return Err(DaemonError::UnauthorizedPlane(
-                        rpc_kind::CMD_MESH_STREAM_INFER,
-                    ));
-                }
                 #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
                 struct StreamInferReq {
                     request_id: String,
+                    #[serde(default)]
+                    lease_id: Option<[u8; 16]>,
                 }
                 let req: StreamInferReq = decode_json(&env.body_bytes)?;
                 let now_mono = Instant::now();
@@ -2069,6 +2095,18 @@ impl DaemonRuntime {
                     .mesh_sup
                     .lock()
                     .map_err(|_| DaemonError::Io("mesh_sup lock poisoned".to_owned()))?;
+                if plane == SocketPlane::Worker {
+                    let Some(lease_id) = req.lease_id else {
+                        return Err(DaemonError::BadRequest(
+                            "worker stream infer requires active lease_id".to_owned(),
+                        ));
+                    };
+                    if !msup.has_active_lease(lease_id) {
+                        return Err(DaemonError::BadRequest(
+                            "worker stream infer requires active lease_id".to_owned(),
+                        ));
+                    }
+                }
                 let audit = self
                     .audit_db
                     .lock()

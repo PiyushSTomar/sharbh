@@ -759,3 +759,234 @@ fn mesh_supervisor_blocks_local_origin_spoofed_hb_flag_injection_and_hardlinks()
     let _ = fs::remove_dir_all(&root);
     Ok(())
 }
+
+#[test]
+fn mesh_worker_plane_bridges_capacity_probe_and_lease_gated_job_and_infer()
+-> Result<(), Box<dyn std::error::Error>> {
+    use srx_kernel::LeaseOrigin;
+    use srx_proto::{CapacityProbeReq, CapacityProbeResp, DonorProfile, TryReserveReq};
+
+    let state_dir = std::env::temp_dir().join(format!(
+        "srxd-mesh-worker-bridge-{}-{}",
+        std::process::id(),
+        uuid::Uuid::now_v7()
+    ));
+    let ws = state_dir.join("ws");
+    std::fs::create_dir_all(&ws)?;
+    let cfg = srxd::DaemonConfig::zero_config(state_dir.clone(), ws);
+    let mut rt = DaemonRuntime::open(cfg)?;
+    rt.axes.egress = EgressTier::LanVpnMesh;
+
+    let call = |plane: SocketPlane, kind: u16, body: Vec<u8>| -> Result<serde_json::Value, _> {
+        let env = RpcEnvelope {
+            proto_version: DAEMON_PROTO_VERSION,
+            kind,
+            body_bytes: body,
+            ext_bytes: Vec::new(),
+        };
+        let (bytes, _) = rt.handle_rpc(plane, &env)?;
+        serde_json::from_slice::<serde_json::Value>(&bytes)
+            .map_err(|e| srxd::DaemonError::Io(e.to_string()))
+    };
+
+    let probe = CapacityProbeReq {
+        probe_id: [0x51u8; 16],
+        want_compute: true,
+        want_infer: true,
+        model_id: None,
+        prefix_hash: None,
+    };
+    let probe_body = serde_json::to_vec(&probe)?;
+
+    // 1. Disabled mesh rejects worker CapacityProbe.
+    assert!(
+        call(
+            SocketPlane::Worker,
+            rpc_kind::CMD_MESH_PROBE_PEERS,
+            probe_body.clone()
+        )
+        .is_err()
+    );
+
+    // 2. Enable mesh with optional enable_tensor payload.
+    assert_eq!(
+        call(
+            SocketPlane::Client,
+            rpc_kind::CMD_MESH_ENABLE,
+            serde_json::to_vec(&serde_json::json!({ "enable_tensor": false }))?
+        )?["enabled"],
+        true
+    );
+
+    // 3. Worker CapacityProbe returns live CapacityProbeResp respecting battery/pressure posture.
+    let probe_env = RpcEnvelope {
+        proto_version: DAEMON_PROTO_VERSION,
+        kind: rpc_kind::CMD_MESH_PROBE_PEERS,
+        body_bytes: probe_body.clone(),
+        ext_bytes: Vec::new(),
+    };
+    let (probe_bytes, _) = rt.handle_rpc(SocketPlane::Worker, &probe_env)?;
+    let probe_resp: CapacityProbeResp = serde_json::from_slice(&probe_bytes)?;
+    assert_eq!(probe_resp.probe_id, probe.probe_id);
+    let host_health = srxd::mesh::probe_donor_health();
+    if host_health.memory_pressure_elevated || host_health.on_battery == Some(true) {
+        assert_eq!(probe_resp.donor_profile, DonorProfile::Off);
+        assert_eq!(probe_resp.free_ram_mib, 0);
+    } else {
+        assert_ne!(probe_resp.donor_profile, DonorProfile::Off);
+        assert!(probe_resp.free_ram_mib > 0);
+    }
+
+    // 4. Worker JobSubmit and StreamInfer fail without active lease_id.
+    let lease_id = [0x62u8; 16];
+    assert!(
+        call(
+            SocketPlane::Worker,
+            rpc_kind::CMD_MESH_SUBMIT_JOB,
+            serde_json::to_vec(&serde_json::json!({ "job_id": "wb-job-1" }))?
+        )
+        .is_err()
+    );
+    assert!(
+        call(
+            SocketPlane::Worker,
+            rpc_kind::CMD_MESH_SUBMIT_JOB,
+            serde_json::to_vec(&serde_json::json!({ "job_id": "wb-job-1", "lease_id": lease_id }))?
+        )
+        .is_err()
+    );
+    assert!(
+        call(
+            SocketPlane::Worker,
+            rpc_kind::CMD_MESH_STREAM_INFER,
+            serde_json::to_vec(&serde_json::json!({ "request_id": "wb-req-1" }))?
+        )
+        .is_err()
+    );
+    assert!(
+        call(
+            SocketPlane::Worker,
+            rpc_kind::CMD_MESH_STREAM_INFER,
+            serde_json::to_vec(
+                &serde_json::json!({ "request_id": "wb-req-1", "lease_id": lease_id })
+            )?
+        )
+        .is_err()
+    );
+
+    // 5. Reserve lease on worker plane, then JobSubmit and StreamInfer succeed and record hops.
+    let reserve = TryReserveReq {
+        lease_id,
+        peer_device_id: [0x73u8; 16],
+        origin: LeaseOrigin::PersonalMesh,
+        cpu_rss_bytes: 1024,
+        gpu_vram_bytes: 0,
+        ttl_ms: 15_000,
+        model_id: None,
+    };
+    assert_eq!(
+        call(
+            SocketPlane::Worker,
+            rpc_kind::CMD_MESH_TRY_RESERVE,
+            serde_json::to_vec(&reserve)?
+        )?["granted"],
+        true
+    );
+    assert_eq!(
+        call(
+            SocketPlane::Worker,
+            rpc_kind::CMD_MESH_SUBMIT_JOB,
+            serde_json::to_vec(&serde_json::json!({ "job_id": "wb-job-1", "lease_id": lease_id }))?
+        )?["accepted"],
+        true
+    );
+    assert_eq!(
+        call(
+            SocketPlane::Worker,
+            rpc_kind::CMD_MESH_STREAM_INFER,
+            serde_json::to_vec(
+                &serde_json::json!({ "request_id": "wb-req-1", "lease_id": lease_id })
+            )?
+        )?["accepted"],
+        true
+    );
+    assert_eq!(
+        call(
+            SocketPlane::Client,
+            rpc_kind::CMD_MESH_EXPLAIN,
+            serde_json::to_vec(&serde_json::json!({ "job_id": "wb-job-1" }))?
+        )?["hops"]
+            .as_array()
+            .map(Vec::len),
+        Some(1)
+    );
+    assert_eq!(
+        call(
+            SocketPlane::Client,
+            rpc_kind::CMD_MESH_EXPLAIN,
+            serde_json::to_vec(&serde_json::json!({ "job_id": "wb-req-1" }))?
+        )?["hops"]
+            .as_array()
+            .map(Vec::len),
+        Some(1)
+    );
+
+    // 6. Pause donor -> worker CapacityProbe reports 0 MiB and DonorProfile::Off.
+    assert!(
+        call(
+            SocketPlane::Client,
+            rpc_kind::CMD_MESH_PAUSE,
+            serde_json::to_vec(&serde_json::json!({ "duration_secs": 60 }))?
+        )
+        .is_ok()
+    );
+    let (paused_bytes, _) = rt.handle_rpc(SocketPlane::Worker, &probe_env)?;
+    let paused_resp: CapacityProbeResp = serde_json::from_slice(&paused_bytes)?;
+    assert_eq!(paused_resp.free_ram_mib, 0);
+    assert_eq!(paused_resp.donor_profile, DonorProfile::Off);
+
+    // 7. Cancel lease -> subsequent worker JobSubmit and StreamInfer fail closed.
+    assert_eq!(
+        call(
+            SocketPlane::Worker,
+            rpc_kind::CMD_MESH_CANCEL_LEASE,
+            serde_json::to_vec(&serde_json::json!({ "lease_id": lease_id }))?
+        )?["cancelled"],
+        true
+    );
+    assert!(
+        call(
+            SocketPlane::Worker,
+            rpc_kind::CMD_MESH_SUBMIT_JOB,
+            serde_json::to_vec(&serde_json::json!({ "job_id": "wb-job-2", "lease_id": lease_id }))?
+        )
+        .is_err()
+    );
+    assert!(
+        call(
+            SocketPlane::Worker,
+            rpc_kind::CMD_MESH_STREAM_INFER,
+            serde_json::to_vec(
+                &serde_json::json!({ "request_id": "wb-req-2", "lease_id": lease_id })
+            )?
+        )
+        .is_err()
+    );
+
+    // 8. CMD_MESH_LIST_PEERS remains strictly Client-only.
+    let list_env = RpcEnvelope {
+        proto_version: DAEMON_PROTO_VERSION,
+        kind: rpc_kind::CMD_MESH_LIST_PEERS,
+        body_bytes: Vec::new(),
+        ext_bytes: Vec::new(),
+    };
+    assert!(matches!(
+        rt.handle_rpc(SocketPlane::Worker, &list_env),
+        Err(srxd::DaemonError::UnauthorizedPlane(
+            rpc_kind::CMD_MESH_LIST_PEERS
+        ))
+    ));
+
+    let _ = std::fs::remove_dir_all(&state_dir);
+    Ok(())
+}
