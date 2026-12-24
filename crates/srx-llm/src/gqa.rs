@@ -11,7 +11,7 @@
 
 use crate::kv::{
     KvArena, KvQuant, KvSlot, SLOT_EDIT_MAX_TOKENS, SLOT_FG_MAX_CAP_TOKENS,
-    compute_slot1_max_tokens_with_quant, parse_kv_quant_env,
+    compute_slot1_max_tokens_for_model, parse_kv_quant_env,
 };
 use candle_core::quantized::{QMatMul, QTensor, gguf_file};
 use candle_core::{DType, Device, Module, Tensor};
@@ -240,14 +240,14 @@ impl DenseFfn {
 #[derive(Debug)]
 struct SharedExpertFfn {
     ffn: DenseFfn,
-    gate_inp: Option<QMatMul>,
+    gate_inp: Option<Tensor>,
 }
 
 impl SharedExpertFfn {
     fn forward(&self, x: &Tensor) -> candle_core::Result<Tensor> {
         let out = self.ffn.forward(x)?;
         if let Some(ref gate_inp) = self.gate_inp {
-            let g = candle_nn::ops::sigmoid(&gate_inp.forward(x)?.to_dtype(DType::F32)?)?;
+            let g = candle_nn::ops::sigmoid(&x.matmul(gate_inp)?)?;
             out.broadcast_mul(&g)
         } else {
             Ok(out)
@@ -496,7 +496,7 @@ impl GqaModel {
         let slot0_max = SLOT_EDIT_MAX_TOKENS
             .min(self.spec.context_length)
             .min(self.max_rope_len);
-        let slot1_max = compute_slot1_max_tokens_with_quant(
+        let slot1_max = compute_slot1_max_tokens_for_model(
             self.spec.block_count,
             self.spec.head_count_kv,
             self.spec.head_dim,
@@ -505,6 +505,7 @@ impl GqaModel {
             weight_bytes,
             budget_bytes,
             self.spec.context_length.min(self.max_rope_len),
+            self.spec.expert_count > 1,
         );
         KvArena::new_with_quant(
             self.spec.block_count,
@@ -839,7 +840,7 @@ impl GqaStage {
         let slot0_max = SLOT_EDIT_MAX_TOKENS
             .min(self.spec.context_length)
             .min(self.max_rope_len);
-        let slot1_max = compute_slot1_max_tokens_with_quant(
+        let slot1_max = compute_slot1_max_tokens_for_model(
             n_layers,
             self.spec.head_count_kv,
             self.spec.head_dim,
@@ -848,6 +849,7 @@ impl GqaStage {
             weight_bytes,
             budget_bytes,
             self.spec.context_length.min(self.max_rope_len),
+            self.spec.expert_count > 1,
         );
         KvArena::new_with_quant(
             n_layers,
@@ -1344,11 +1346,13 @@ fn load_gqa_layers<R: Read + Seek>(
                 )?)?;
                 let gate_inp_name = format!("{pfx}.ffn_gate_inp_shexp.weight");
                 let gate_inp = if ct.tensor_infos.contains_key(&gate_inp_name) {
-                    Some(QMatMul::from_qtensor(ct.tensor(
+                    Some(load_shared_expert_gate(
+                        ct,
                         reader,
                         &gate_inp_name,
+                        spec.embedding_length,
                         device,
-                    )?)?)
+                    )?)
                 } else {
                     None
                 };
@@ -1764,6 +1768,26 @@ fn meta_u32_req(ct: &gguf_file::Content, key: &str) -> candle_core::Result<u32> 
         .ok_or_else(|| candle_core::Error::Msg(format!("cannot find {key} in metadata")))
 }
 
+fn load_shared_expert_gate<R: Read + Seek>(
+    ct: &gguf_file::Content,
+    reader: &mut R,
+    name: &str,
+    hidden_dim: usize,
+    device: &Device,
+) -> candle_core::Result<Tensor> {
+    let t = ct
+        .tensor(reader, name, device)?
+        .dequantize(device)?
+        .to_dtype(DType::F32)?;
+    match t.dims() {
+        [d] if *d == hidden_dim => t.reshape((hidden_dim, 1)),
+        [1, d] if *d == hidden_dim => t.reshape((hidden_dim, 1)),
+        dims => candle_core::bail!(
+            "invalid shared expert gate {name} shape {dims:?} (expected [{hidden_dim}] or [1, {hidden_dim}])"
+        ),
+    }
+}
+
 fn load_stacked_expert_qmatmuls<R: Read + Seek>(
     ct: &gguf_file::Content,
     reader: &mut R,
@@ -1781,10 +1805,16 @@ fn load_stacked_expert_qmatmuls<R: Read + Seek>(
             "invalid stacked MoE tensor {name} shape {dims:?} (expected [{expected_experts}, >0, >0])"
         );
     }
+    let block_size = info.ggml_dtype.block_size();
+    if block_size == 0 || !dims[2].is_multiple_of(block_size) {
+        candle_core::bail!(
+            "MoE tensor {name} inner dim {} not divisible by block size {block_size}",
+            dims[2]
+        );
+    }
     let expert_elems = dims[1]
         .checked_mul(dims[2])
         .ok_or_else(|| candle_core::Error::Msg(format!("MoE tensor {name} shape overflow")))?;
-    let block_size = info.ggml_dtype.block_size();
     if !expert_elems.is_multiple_of(block_size) {
         candle_core::bail!(
             "MoE tensor {name} expert elements {expert_elems} not divisible by block size {block_size}"

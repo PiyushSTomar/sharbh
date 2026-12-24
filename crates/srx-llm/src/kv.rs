@@ -34,6 +34,7 @@ pub const MAX_KV_SLOT_BYTES: u64 = 16 * 1024 * 1024 * 1024;
 
 const INITIAL_SLOT_CAPACITY: usize = 512;
 const OVERHEAD_RESERVE_BYTES: u64 = 256 * 1024 * 1024;
+const MOE_OVERHEAD_RESERVE_BYTES: u64 = 512 * 1024 * 1024;
 const MIN_SLOT_TOKENS: usize = 512;
 
 /// KV-cache element quantization mode for the native GQA arena.
@@ -206,6 +207,32 @@ pub fn compute_slot1_max_tokens_with_quant(
     budget_bytes: u64,
     model_context_length: usize,
 ) -> usize {
+    compute_slot1_max_tokens_for_model(
+        n_layers,
+        n_kv_head,
+        head_dim,
+        kv_dtype,
+        quant,
+        weight_bytes,
+        budget_bytes,
+        model_context_length,
+        false,
+    )
+}
+
+/// Computes a memory-bounded `Slot 1` maximum token count for dense (`256 MiB`) or MoE (`512 MiB`) models.
+#[allow(clippy::too_many_arguments)]
+pub fn compute_slot1_max_tokens_for_model(
+    n_layers: usize,
+    n_kv_head: usize,
+    head_dim: usize,
+    kv_dtype: DType,
+    quant: KvQuant,
+    weight_bytes: u64,
+    budget_bytes: u64,
+    model_context_length: usize,
+    is_moe: bool,
+) -> usize {
     let model_ctx = model_context_length.max(1);
     let hard_cap = model_ctx.min(SLOT_FG_MAX_CAP_TOKENS);
     let min_tokens = MIN_SLOT_TOKENS.min(hard_cap);
@@ -218,10 +245,15 @@ pub fn compute_slot1_max_tokens_with_quant(
         return SLOT_FG_DEFAULT_MAX_TOKENS.min(hard_cap);
     }
 
+    let overhead = if is_moe {
+        MOE_OVERHEAD_RESERVE_BYTES
+    } else {
+        OVERHEAD_RESERVE_BYTES
+    };
     let slot0_tokens = SLOT_EDIT_MAX_TOKENS.min(model_ctx) as u64;
     let slot0_bytes = slot0_tokens.saturating_mul(bytes_per_tok);
     let reserved = weight_bytes
-        .saturating_add(OVERHEAD_RESERVE_BYTES)
+        .saturating_add(overhead)
         .saturating_add(slot0_bytes);
     let remaining = budget_bytes.saturating_sub(reserved);
     let fit_tokens = usize::try_from(remaining / bytes_per_tok).unwrap_or(hard_cap);
@@ -894,6 +926,46 @@ mod tests {
 
         arena.clear_all();
         assert_eq!(arena.stats().kv_cache_bytes, 0);
+    }
+
+    #[test]
+    fn compute_slot1_moe_reserves_512_mib_overhead() {
+        let budget = (4_500u64) * 1024 * 1024;
+        let weights = (2_450u64) * 1024 * 1024;
+        let dense = super::compute_slot1_max_tokens_for_model(
+            36,
+            8,
+            128,
+            DType::F16,
+            super::KvQuant::Uncompressed,
+            weights,
+            budget,
+            32_768,
+            false,
+        );
+        let moe = super::compute_slot1_max_tokens_for_model(
+            36,
+            8,
+            128,
+            DType::F16,
+            super::KvQuant::Uncompressed,
+            weights,
+            budget,
+            32_768,
+            true,
+        );
+        let bytes_per_tok =
+            super::bytes_per_token(36, 8, 128, DType::F16, super::KvQuant::Uncompressed)
+                .unwrap_or_else(|| panic!("bytes_per_token overflow"));
+        let expected_delta = ((super::MOE_OVERHEAD_RESERVE_BYTES - super::OVERHEAD_RESERVE_BYTES)
+            / bytes_per_tok) as usize;
+        assert!(moe < dense, "expected moe ({moe}) < dense ({dense})");
+        assert!(
+            dense - moe >= expected_delta && dense - moe <= expected_delta + 1,
+            "expected delta in [{expected_delta}, {}], got {}",
+            expected_delta + 1,
+            dense - moe
+        );
     }
 
     #[test]

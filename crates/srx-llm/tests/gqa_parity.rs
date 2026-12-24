@@ -1429,3 +1429,208 @@ fn native_generate_stream_stops_cleanly_at_slot_context_cap_preserving_kv() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn gqa_qwen2moe_1d_shared_expert_gate_and_stacked_block_guard() {
+    use srx_llm::gqa::GqaModel;
+    use srx_llm::kv::KvSlot;
+    use std::io::Cursor;
+
+    const VOCAB: usize = 32;
+    const HEAD_DIM: usize = 32;
+    const HEADS: usize = 2;
+    const HEADS_KV: usize = 1;
+    const Q_DIM: usize = HEADS * HEAD_DIM;
+    const KV_DIM: usize = HEADS_KV * HEAD_DIM;
+    const HIDDEN: usize = 32;
+    const INTER: usize = 32;
+    const EXPERTS: usize = 2;
+    const TOP_K: usize = 1;
+    const CONTEXT: usize = 32;
+
+    let det_q8_3d = |d0: usize, d1: usize, d2: usize, seed: f32| -> QTensor {
+        let len = d0 * d1 * d2;
+        let data: Vec<f32> = (0..len)
+            .map(|i| (((i as f32) * 0.17 + seed).sin()) * 0.05)
+            .collect();
+        let t = Tensor::from_vec(data, (d0, d1, d2), &Device::Cpu)
+            .unwrap_or_else(|e| panic!("det_q8_3d tensor: {e}"));
+        QTensor::quantize(&t, GgmlDType::Q8_0).unwrap_or_else(|e| panic!("quantize 3d Q8_0: {e}"))
+    };
+
+    let build_gguf = |gate_2d: bool| -> Vec<u8> {
+        let metadata: Vec<(&str, gguf_file::Value)> = vec![
+            (
+                "general.architecture",
+                gguf_file::Value::String("qwen2moe".to_owned()),
+            ),
+            ("qwen2moe.block_count", gguf_file::Value::U32(1)),
+            (
+                "qwen2moe.embedding_length",
+                gguf_file::Value::U32(HIDDEN as u32),
+            ),
+            (
+                "qwen2moe.attention.head_count",
+                gguf_file::Value::U32(HEADS as u32),
+            ),
+            (
+                "qwen2moe.attention.head_count_kv",
+                gguf_file::Value::U32(HEADS_KV as u32),
+            ),
+            (
+                "qwen2moe.attention.key_length",
+                gguf_file::Value::U32(HEAD_DIM as u32),
+            ),
+            (
+                "qwen2moe.context_length",
+                gguf_file::Value::U32(CONTEXT as u32),
+            ),
+            (
+                "qwen2moe.attention.layer_norm_rms_epsilon",
+                gguf_file::Value::F32(1e-5),
+            ),
+            ("qwen2moe.rope.freq_base", gguf_file::Value::F32(10_000.0)),
+            (
+                "qwen2moe.expert_count",
+                gguf_file::Value::U32(EXPERTS as u32),
+            ),
+            (
+                "qwen2moe.expert_used_count",
+                gguf_file::Value::U32(TOP_K as u32),
+            ),
+        ];
+        let metadata_refs: Vec<(&str, &gguf_file::Value)> =
+            metadata.iter().map(|(k, v)| (*k, v)).collect();
+
+        let gate_vals: Vec<f32> = (0..HIDDEN)
+            .map(|i| (((i as f32) * 0.29 + 0.7).sin()) * 0.1)
+            .collect();
+        let gate_tensor = if gate_2d {
+            Tensor::from_vec(gate_vals, (1, HIDDEN), &Device::Cpu)
+        } else {
+            Tensor::from_vec(gate_vals, HIDDEN, &Device::Cpu)
+        }
+        .unwrap_or_else(|e| panic!("shared gate tensor: {e}"));
+        let gate_q = QTensor::quantize(&gate_tensor, GgmlDType::F32)
+            .unwrap_or_else(|e| panic!("shared gate quantize: {e}"));
+
+        let owned_tensors: Vec<(&str, QTensor)> = vec![
+            ("token_embd.weight", det_q8(VOCAB, HIDDEN, 0.1)),
+            ("output_norm.weight", norm_f32(HIDDEN, 0.2)),
+            ("output.weight", det_q8(VOCAB, HIDDEN, 0.3)),
+            ("blk.0.attn_norm.weight", norm_f32(HIDDEN, 0.4)),
+            ("blk.0.ffn_norm.weight", norm_f32(HIDDEN, 0.5)),
+            ("blk.0.attn_q.weight", det_q8(Q_DIM, HIDDEN, 0.6)),
+            ("blk.0.attn_k.weight", det_q8(KV_DIM, HIDDEN, 0.7)),
+            ("blk.0.attn_v.weight", det_q8(KV_DIM, HIDDEN, 0.8)),
+            ("blk.0.attn_output.weight", det_q8(HIDDEN, Q_DIM, 0.9)),
+            ("blk.0.ffn_gate_inp.weight", det_q8(EXPERTS, HIDDEN, 1.0)),
+            (
+                "blk.0.ffn_gate_exps.weight",
+                det_q8_3d(EXPERTS, INTER, HIDDEN, 1.1),
+            ),
+            (
+                "blk.0.ffn_up_exps.weight",
+                det_q8_3d(EXPERTS, INTER, HIDDEN, 1.2),
+            ),
+            (
+                "blk.0.ffn_down_exps.weight",
+                det_q8_3d(EXPERTS, HIDDEN, INTER, 1.3),
+            ),
+            ("blk.0.ffn_gate_shexp.weight", det_q8(INTER, HIDDEN, 2.0)),
+            ("blk.0.ffn_up_shexp.weight", det_q8(INTER, HIDDEN, 2.1)),
+            ("blk.0.ffn_down_shexp.weight", det_q8(HIDDEN, INTER, 2.2)),
+            ("blk.0.ffn_gate_inp_shexp.weight", gate_q),
+        ];
+        let tensor_refs: Vec<(&str, &QTensor)> =
+            owned_tensors.iter().map(|(name, t)| (*name, t)).collect();
+        let mut writer = Cursor::new(Vec::new());
+        gguf_file::write(&mut writer, &metadata_refs, &tensor_refs)
+            .unwrap_or_else(|e| panic!("write qwen2moe gguf: {e}"));
+        writer.into_inner()
+    };
+
+    #[cfg(feature = "local-infer-metal")]
+    let device = Device::new_metal(0).unwrap_or(Device::Cpu);
+    #[cfg(not(feature = "local-infer-metal"))]
+    let device = Device::Cpu;
+    let kv_dtype = if device.is_metal() {
+        DType::F16
+    } else {
+        DType::F32
+    };
+
+    let bytes_1d = build_gguf(false);
+    let bytes_2d = build_gguf(true);
+
+    let mut c1 = Cursor::new(bytes_1d.as_slice());
+    let ct1 = gguf_file::Content::read(&mut c1).unwrap_or_else(|e| panic!("read 1d gguf: {e}"));
+    let model_1d = GqaModel::from_gguf("qwen2moe", &ct1, &mut c1, &device)
+        .unwrap_or_else(|e| panic!("load 1d qwen2moe: {e}"));
+
+    let mut c2 = Cursor::new(bytes_2d.as_slice());
+    let ct2 = gguf_file::Content::read(&mut c2).unwrap_or_else(|e| panic!("read 2d gguf: {e}"));
+    let model_2d = GqaModel::from_gguf("qwen2moe", &ct2, &mut c2, &device)
+        .unwrap_or_else(|e| panic!("load 2d qwen2moe: {e}"));
+
+    let mut kv_1d = KvSlot::new(1, HEADS_KV, HEAD_DIM, CONTEXT, kv_dtype, device.clone());
+    let mut kv_2d = KvSlot::new(1, HEADS_KV, HEAD_DIM, CONTEXT, kv_dtype, device.clone());
+
+    let p1 = model_1d
+        .forward_last_logits(&mut kv_1d, &[2, 3, 4], 0)
+        .and_then(|t| t.to_vec1::<f32>())
+        .unwrap_or_else(|e| panic!("prefill 1d: {e}"));
+    let p2 = model_2d
+        .forward_last_logits(&mut kv_2d, &[2, 3, 4], 0)
+        .and_then(|t| t.to_vec1::<f32>())
+        .unwrap_or_else(|e| panic!("prefill 2d: {e}"));
+    let p_diff = max_abs_diff(&p1, &p2);
+    assert!(
+        p_diff < 1e-4,
+        "1D vs 2D shared-expert gate prefill drift: {p_diff}"
+    );
+
+    let d1 = model_1d
+        .forward_last_logits(&mut kv_1d, &[5], 3)
+        .and_then(|t| t.to_vec1::<f32>())
+        .unwrap_or_else(|e| panic!("decode 1d: {e}"));
+    let d2 = model_2d
+        .forward_last_logits(&mut kv_2d, &[5], 3)
+        .and_then(|t| t.to_vec1::<f32>())
+        .unwrap_or_else(|e| panic!("decode 2d: {e}"));
+    let d_diff = max_abs_diff(&d1, &d2);
+    assert!(
+        d_diff < 1e-4,
+        "1D vs 2D shared-expert gate decode drift: {d_diff}"
+    );
+
+    // Patch blk.0.ffn_gate_exps.weight dims from [2, 32, 32] to [2, 64, 16] so total
+    // elements (1024) stay divisible by Q8_0 block_size (32) while inner dim (16) does not.
+    let mut bad_bytes = bytes_1d;
+    let needle_name = b"blk.0.ffn_gate_exps.weight";
+    let mut pattern = Vec::with_capacity(8 + needle_name.len() + 4 + 24);
+    pattern.extend_from_slice(&(needle_name.len() as u64).to_le_bytes());
+    pattern.extend_from_slice(needle_name);
+    pattern.extend_from_slice(&3u32.to_le_bytes());
+    pattern.extend_from_slice(&32u64.to_le_bytes());
+    pattern.extend_from_slice(&32u64.to_le_bytes());
+    pattern.extend_from_slice(&2u64.to_le_bytes());
+    let pos = bad_bytes
+        .windows(pattern.len())
+        .position(|w| w == pattern.as_slice())
+        .unwrap_or_else(|| panic!("tensor info header for blk.0.ffn_gate_exps.weight not found"));
+    let ne_off = pos + 8 + needle_name.len() + 4;
+    bad_bytes[ne_off..ne_off + 8].copy_from_slice(&16u64.to_le_bytes());
+    bad_bytes[ne_off + 8..ne_off + 16].copy_from_slice(&64u64.to_le_bytes());
+
+    let mut c_bad = Cursor::new(bad_bytes.as_slice());
+    let ct_bad = gguf_file::Content::read(&mut c_bad)
+        .unwrap_or_else(|e| panic!("read patched gguf header: {e}"));
+    let Err(err) = GqaModel::from_gguf("qwen2moe", &ct_bad, &mut c_bad, &device) else {
+        panic!("non-block-aligned stacked MoE inner dim must fail");
+    };
+    assert!(
+        err.to_string().contains("not divisible by block size"),
+        "unexpected error: {err}"
+    );
+}
