@@ -89,11 +89,16 @@ Color tokens work in both dark-mode and light-mode shells. Contrast ratios meet 
 
 ## 3. Brand Asset Suite and Sizing Contract
 
-Store all `17` official Sharbh and shared Trinity assets in `brand/assets/`. Store Sharbh and Trinity iteration drafts in `brand/drafts/`. Store social media platform assets for X, YouTube, Instagram, Threads, and LinkedIn in `brand/social/` (see [brand/social/README.md](./social/README.md)). Store desktop, ultrawide, and mobile wallpapers in `brand/wallpapers/` (see [brand/wallpapers/README.md](./wallpapers/README.md)). Store print-flattened Register A vector masters (`mark-dark.svg`, `mark-light.svg`, `sticker-diecut.svg`) in `brand/print/` (see [brand/print/README.md](./print/README.md)). Pillar-specific assets and drafts reside in `prangri/brand/` (`SharbhDev/prangri`) and `shulni/brand/` (`SharbhDev/shulni`). Do not link external image hosts for core brand marks.
+Store all `22` official Sharbh and shared Trinity assets in `brand/assets/`. Store Sharbh and Trinity iteration drafts in `brand/drafts/`. Store social media platform assets for X, YouTube, Instagram, Threads, and LinkedIn in `brand/social/` (see [brand/social/README.md](./social/README.md)). Store desktop, ultrawide, and mobile wallpapers in `brand/wallpapers/` (see [brand/wallpapers/README.md](./wallpapers/README.md)). Store print-flattened Register A vector masters (`mark-dark.svg`, `mark-light.svg`, `sticker-diecut.svg`) in `brand/print/` (see [brand/print/README.md](./print/README.md)). Pillar-specific assets and drafts reside in `prangri/brand/` (`SharbhDev/prangri`) and `shulni/brand/` (`SharbhDev/shulni`). Do not link external image hosts for core brand marks.
 
 | Asset File | Format and Ratio | Register | Role | Sizing and Clear-Space Rule |
 | :--- | :--- | :--- | :--- | :--- |
 | `./assets/hero.jpg` | JPEG, `16:9` | `Register B` | `Sharbh` hero banner (marbled emerald/sapphire `8×8` winged lion-centaur amid twin volcanoes). | Full container width (`100%`). Dark frame only. |
+| `./assets/foundry-hero.jpg` | JPEG, `16:9` | `Register A` | Precision foundry 3D obsidian-glass and machined-metal render (no text or figures). | Full container width (`100%`). Dark frame preferred. |
+| `./assets/lockup-dark.svg` | SVG, `520×128` | `Register A` | Horizontal `Sharbh` wordmark lockup for dark backgrounds. | Keep `20%` clear-space margin. Do not stretch or recolor. |
+| `./assets/lockup-light.svg` | SVG, `520×128` | `Register A` | Horizontal `Sharbh` wordmark lockup for light backgrounds. | Keep `20%` clear-space margin. Do not stretch or recolor. |
+| `./assets/trinity-lockup-dark.svg` | SVG, `960×220` | `Register A` | Converging Trinity lockup (`Shulni · Sharbh · Prangri`) for dark backgrounds. | Keep `20%` clear-space margin. Do not crop any wing. |
+| `./assets/trinity-lockup-light.svg` | SVG, `960×220` | `Register A` | Converging Trinity lockup (`Shulni · Sharbh · Prangri`) for light backgrounds. | Keep `20%` clear-space margin. Do not crop any wing. |
 | `./assets/face.jpg` | JPEG, `3:4` | `Register B` | `Sharbh` dark-oil close-up face card portrait. | Centered portrait card (`864×1152`). Dark frame only. |
 | `./assets/trinity-banner.jpg` | JPEG, `16:9` | `Register B` | Converging hellfire Trinity banner (`Shulni · Sharbh · Prangri`). | Full container width (`100%`). Dark frame only. |
 | `./assets/social-banner.jpg` | JPEG, `16:9` | `Register A` | Minimalist triad icon social and OpenGraph banner. | Social card width (`1200×630` safe crop). |

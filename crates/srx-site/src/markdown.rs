@@ -584,8 +584,10 @@ pub fn brand_asset_dimensions(file: &str) -> (u32, u32) {
     let file = file.strip_prefix("brand/").unwrap_or(file);
     match file {
         "face.jpg" => (864, 1152),
-        "trinity-banner.jpg" | "social-banner.jpg" | "hero.jpg" | "prangri-hero.jpg"
-        | "shulni-hero.jpg" => (1344, 756),
+        "trinity-banner.jpg" | "social-banner.jpg" | "hero.jpg" | "foundry-hero.jpg"
+        | "prangri-hero.jpg" | "shulni-hero.jpg" => (1344, 756),
+        "lockup-dark.svg" | "lockup-light.svg" => (520, 128),
+        "trinity-lockup-dark.svg" | "trinity-lockup-light.svg" => (960, 220),
         "social-preview.png" => (1280, 640),
         "demo.gif" => (1280, 720),
         "emblem.jpg" | "icon.jpg" | "prangri-emblem.jpg" | "prangri-icon.jpg"
