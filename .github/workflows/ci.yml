@@ -353,6 +353,8 @@ jobs:
           cargo test -p srx-ui --features gpui-native
           cargo build -p srx-ui --features gpui-native
           cargo xtask gui linked-libs target/debug/srx-ui
+          cargo clippy -p srx-ui --features gpui-headless --all-targets -- -D warnings
+          cargo test -p srx-ui --features gpui-headless --test gpui_headless_e2e
 
       - name: Check core principles prose errors with srx-lint
         if: matrix.os == 'ubuntu-latest'
