@@ -4007,6 +4007,7 @@ pub fn render_opencode_hub_live(
             format!(
                 "<form class=\"file-form\" method=\"post\" action=\"/workspace/daemon/pins/sync\"><input type=\"hidden\" name=\"session_token\" value=\"{tok}\"><input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\"><input type=\"hidden\" name=\"session_id\" value=\"{sid_esc}\"><input type=\"hidden\" name=\"action\" value=\"toggle\"><button class=\"btn\" type=\"submit\">{pin_lbl}</button></form>\
 <form class=\"file-form\" method=\"post\" action=\"/workspace/daemon/chat/revert\"><input type=\"hidden\" name=\"session_token\" value=\"{tok}\"><input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\"><input type=\"hidden\" name=\"session_id\" value=\"{sid_esc}\"><input type=\"hidden\" name=\"phase\" value=\"undo\"><button class=\"btn\" type=\"submit\">Undo</button></form>\
+<form class=\"file-form\" method=\"post\" action=\"/workspace/daemon/chat/revert\"><input type=\"hidden\" name=\"session_token\" value=\"{tok}\"><input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\"><input type=\"hidden\" name=\"session_id\" value=\"{sid_esc}\"><input type=\"hidden\" name=\"phase\" value=\"redo\"><button class=\"btn\" type=\"submit\">Redo</button></form>\
 <form class=\"file-form\" method=\"post\" action=\"/workspace/daemon/chat/compact\"><input type=\"hidden\" name=\"session_token\" value=\"{tok}\"><input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\"><input type=\"hidden\" name=\"session_id\" value=\"{sid_esc}\"><button class=\"btn\" type=\"submit\">Compact</button></form>\
 <form class=\"file-form\" method=\"post\" action=\"/workspace/daemon/chat/interrupt\"><input type=\"hidden\" name=\"session_token\" value=\"{tok}\"><input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\"><input type=\"hidden\" name=\"session_id\" value=\"{sid_esc}\"><button class=\"btn\" type=\"submit\">Interrupt</button></form>\
 <form class=\"file-form\" method=\"post\" action=\"/workspace/daemon/chat/export\"><input type=\"hidden\" name=\"session_token\" value=\"{tok}\"><input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\"><input type=\"hidden\" name=\"session_id\" value=\"{sid_esc}\"><button class=\"btn\" type=\"submit\">Export</button></form>\
@@ -4016,10 +4017,22 @@ pub fn render_opencode_hub_live(
         } else {
             String::new()
         };
+        let parent_html = s
+            .parent_session_id
+            .as_deref()
+            .filter(|p| !p.is_empty())
+            .map(|p| {
+                format!(
+                    " &middot; forked from <code>{}</code>",
+                    html_escape(&p[..p.len().min(8)])
+                )
+            })
+            .unwrap_or_default();
         sessions_html.push_str(&format!(
-            "<div class=\"plan-row\"><span class=\"plan-meta\"><span class=\"plan-key\">{}</span><span class=\"plan-title\"><code>{sid_esc}</code> ({})</span></span><div class=\"btn-row\">{open_btn}{op_btns}</div></div>",
+            "<div class=\"plan-row\"><span class=\"plan-meta\"><span class=\"plan-key\">{}</span><span class=\"plan-title\"><code>{sid_esc}</code> ({} &middot; {}){parent_html}</span></span><div class=\"btn-row\">{open_btn}{op_btns}</div></div>",
             html_escape(&s.agent_mode),
             html_escape(&s.egress_tier),
+            html_escape(&s.repo_id),
         ));
     }
 
@@ -4030,8 +4043,9 @@ pub fn render_opencode_hub_live(
             if !q.is_empty() && !node.content.to_ascii_lowercase().contains(&q) {
                 continue;
             }
+            let taint_tag = if node.tainted { " [tainted]" } else { "" };
             items.push_str(&format!(
-                "<div class=\"plan-row\"><span class=\"plan-meta\"><span class=\"plan-key\">{}</span><span class=\"plan-title\">{}</span></span></div>",
+                "<div class=\"plan-row\"><span class=\"plan-meta\"><span class=\"plan-key\">{}{taint_tag}</span><span class=\"plan-title\">{}</span></span></div>",
                 html_escape(&node.role),
                 html_escape(&node.content),
             ));

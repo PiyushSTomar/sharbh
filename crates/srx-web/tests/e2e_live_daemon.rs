@@ -3448,6 +3448,38 @@ done\n",
             .map_or(0, Vec::len);
         assert_eq!(after_nodes, before_nodes);
 
+        // Verify reversible Undo -> Redo round-trip via live HTTP API (Wave 10).
+        let h = spawn_one_shot(Arc::clone(&server));
+        let undo_resp = send_http(
+            addr,
+            "POST",
+            "/api/v1/daemon/chat/revert",
+            &[("Authorization", &op_bearer)],
+            &json!({ "session_id": sid, "phase": 3 }).to_string(),
+        );
+        let _ = h.join();
+        assert_eq!(undo_resp.status, 200, "{}", undo_resp.body);
+        let h = spawn_one_shot(Arc::clone(&server));
+        let redo_resp = send_http(
+            addr,
+            "POST",
+            "/api/v1/daemon/chat/revert",
+            &[("Authorization", &op_bearer)],
+            &json!({ "session_id": sid, "phase": 4 }).to_string(),
+        );
+        let _ = h.join();
+        assert_eq!(redo_resp.status, 200, "{}", redo_resp.body);
+        assert!(
+            redo_resp.body.contains("\"status\":\"redone\""),
+            "{}",
+            redo_resp.body
+        );
+        assert!(
+            redo_resp.body.contains("\"affected_turns\":1"),
+            "{}",
+            redo_resp.body
+        );
+
         // Compact, revert, pins, diffs, machines.
         for (method, path, body) in [
             ("GET", "/api/v1/daemon/chat/sessions", String::new()),
@@ -3555,6 +3587,7 @@ done\n",
         assert!(op_page.body.contains("opencode-zen"));
         assert!(op_page.body.contains("opencode-go"));
         assert!(op_page.body.contains("gateway"));
+        assert!(op_page.body.contains("value=\"redo\""));
         assert!(!op_page.body.contains("localStorage"));
         assert!(!op_page.body.contains("IndexedDB"));
         assert!(!op_page.body.contains("serviceWorker"));
@@ -3860,6 +3893,11 @@ done\n",
         assert_eq!(fork_ok.status, 200, "{}", fork_ok.body);
         assert!(
             fork_ok.body.contains("Forked chat session"),
+            "{}",
+            fork_ok.body
+        );
+        assert!(
+            fork_ok.body.contains("forked from <code>"),
             "{}",
             fork_ok.body
         );
