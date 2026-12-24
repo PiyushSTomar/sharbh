@@ -3616,6 +3616,20 @@ fn contain_replay_opt_in_csp_sri_and_zero_js_isolation() {
     assert!(replay_html.contains("integrity=\"sha256-"));
     assert!(replay_html.contains("crossorigin=\"anonymous\""));
     assert!(replay_html.contains("UNVERIFIED SHARED SUMMARY"));
+    assert!(replay_html.contains("id=\"replay-sample-json\" hidden"));
+    assert!(replay_html.contains("Load Sample Signed Bundle"));
+    assert!(replay_html.contains("Tamper 1 Byte"));
+    for cid in [
+        "replay-card-a1a",
+        "replay-card-a1b",
+        "replay-card-a2",
+        "replay-card-a3",
+        "replay-card-a4",
+        "replay-card-key",
+        "replay-card-canary",
+    ] {
+        assert!(replay_html.contains(cid), "replay html missing {cid}");
+    }
 
     let headers = fs::read_to_string(rep_out.join("_headers"))
         .unwrap_or_else(|e| panic!("read replay _headers: {e}"));

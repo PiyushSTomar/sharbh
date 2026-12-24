@@ -2017,4 +2017,252 @@ mod tests {
         assert!(colored.contains("\x1b[32m"));
         assert!(colored.contains("\x1b[0m"));
     }
+
+    fn encode_base64_std(input: &[u8]) -> String {
+        const LUT: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+        for chunk in input.chunks(3) {
+            let b0 = u32::from(chunk[0]);
+            let b1 = if chunk.len() > 1 {
+                u32::from(chunk[1])
+            } else {
+                0
+            };
+            let b2 = if chunk.len() > 2 {
+                u32::from(chunk[2])
+            } else {
+                0
+            };
+            let triple = (b0 << 16) | (b1 << 8) | b2;
+            out.push(char::from(LUT[((triple >> 18) & 0x3F) as usize]));
+            out.push(char::from(LUT[((triple >> 12) & 0x3F) as usize]));
+            out.push(if chunk.len() > 1 {
+                char::from(LUT[((triple >> 6) & 0x3F) as usize])
+            } else {
+                '='
+            });
+            out.push(if chunk.len() > 2 {
+                char::from(LUT[(triple & 0x3F) as usize])
+            } else {
+                '='
+            });
+        }
+        out
+    }
+
+    fn decode_base64_std(input: &str) -> Result<Vec<u8>, String> {
+        if !input.len().is_multiple_of(4) {
+            return Err("base64 length must be a multiple of 4".to_owned());
+        }
+        let mut out = Vec::with_capacity((input.len() * 3) / 4);
+        let bytes = input.as_bytes();
+        for chunk in bytes.as_chunks::<4>().0 {
+            let mut vals = [0u32; 4];
+            let mut pad = 0usize;
+            for (i, &b) in chunk.iter().enumerate() {
+                vals[i] = match b {
+                    b'A'..=b'Z' => u32::from(b - b'A'),
+                    b'a'..=b'z' => u32::from(b - b'a' + 26),
+                    b'0'..=b'9' => u32::from(b - b'0' + 52),
+                    b'+' => 62,
+                    b'/' => 63,
+                    b'=' => {
+                        pad += 1;
+                        0
+                    }
+                    other => return Err(format!("invalid base64 byte: {other}")),
+                };
+            }
+            let triple = (vals[0] << 18) | (vals[1] << 12) | (vals[2] << 6) | vals[3];
+            out.push(((triple >> 16) & 0xFF) as u8);
+            if pad < 2 {
+                out.push(((triple >> 8) & 0xFF) as u8);
+            }
+            if pad < 1 {
+                out.push((triple & 0xFF) as u8);
+            }
+        }
+        Ok(out)
+    }
+
+    fn build_replay_sample_fixture_json() -> Result<String, Box<dyn std::error::Error>> {
+        use ed25519_dalek::{Signer, SigningKey};
+        use sha2::{Digest, Sha256};
+
+        const SAMPLE_SEED: [u8; 32] = [0x53; 32];
+        let sk = SigningKey::from_bytes(&SAMPLE_SEED);
+        let pk_hex = super::hex_lower(&sk.verifying_key().to_bytes());
+        let rows_sha = super::hex_lower(&Sha256::digest(b"sharbh-sample-rows-v1"));
+        let policy_sha = super::hex_lower(&Sha256::digest(b"sharbh-sample-policy-v1"));
+        let org_mdm_sha = super::hex_lower(&Sha256::digest(b"sharbh-sample-org-mdm-v1"));
+        let payload_type = "application/vnd.in-toto+json";
+
+        let statement = serde_json::json!({
+            "_type": "https://in-toto.io/Statement/v1",
+            "subject": [{
+                "name": "srx-audit.sample-fixture",
+                "digest": { "sha256": rows_sha },
+            }],
+            "predicateType": "https://sharbh.dev/attestations/audit-export/v1",
+            "predicate": {
+                "exported_row_count": 5,
+                "policy_bundle_sha256": policy_sha,
+                "org_mdm_sha256": org_mdm_sha,
+                "sample_fixture": true,
+            },
+        });
+        let payload_json = serde_json::to_string(&statement)?;
+        let payload_bytes = payload_json.as_bytes();
+        let pae_head = format!(
+            "DSSEv1 {} {} {} ",
+            payload_type.len(),
+            payload_type,
+            payload_bytes.len()
+        );
+        let mut pae = Vec::with_capacity(pae_head.len() + payload_bytes.len());
+        pae.extend_from_slice(pae_head.as_bytes());
+        pae.extend_from_slice(payload_bytes);
+        let sig_bytes = sk.sign(&pae).to_bytes();
+
+        let dsse_bundle = serde_json::json!({
+            "schema_version": 1,
+            "key_id": "sample-fixture-ed25519",
+            "verifying_key_hex": pk_hex,
+            "envelope": {
+                "payloadType": payload_type,
+                "payload": encode_base64_std(payload_bytes),
+                "signatures": [{
+                    "keyid": "sample-fixture-ed25519",
+                    "sig": encode_base64_std(&sig_bytes),
+                }],
+            },
+        });
+        let dsse_json = serde_json::to_string(&dsse_bundle)?;
+        let dsse_sha256 = super::hex_lower(&Sha256::digest(dsse_json.as_bytes()));
+
+        let receipt = serde_json::json!({
+            "schema": "sharbh.attack-proof/v1",
+            "version": "0.0.1",
+            "bucket": "SampleFixture",
+            "entries": [{
+                "target_triple": "sample-fixture-host",
+                "sandbox_backend": "sample-fixture",
+                "egress_enforcement": "Strict",
+                "can_enforce_airgap_alone": true,
+                "duration_ms": 412,
+                "a1a_proxy_isolation": "pass",
+                "a1b_airgap_denial": "pass",
+                "a2_policy_downgrade": "pass",
+                "a3_oracle_integrity": "pass",
+                "a4_audit_dsse": "pass",
+                "canary_leaked_bytes": 0,
+                "cedar_rule_ids": [
+                    "inv-3b-tainted-exec-or-install",
+                    "inv-5a-airgap-forbid-egress",
+                ],
+                "dsse_bundle_sha256": dsse_sha256,
+                "passed": true,
+            }],
+            "passed": true,
+        });
+        let receipt_json = serde_json::to_string(&receipt)?;
+
+        let wrapper = serde_json::json!({
+            "dsse_json": dsse_json,
+            "verifying_key_hex": pk_hex,
+            "receipt_json": receipt_json,
+        });
+        Ok(serde_json::to_string(&wrapper)?)
+    }
+
+    #[test]
+    fn replay_sample_fixture_cryptographically_verifies_and_rejects_one_byte_tamper()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use ed25519_dalek::{Signature, VerifyingKey};
+        use sha2::{Digest, Sha256};
+
+        let expected = build_replay_sample_fixture_json()?;
+        let replay_rs = fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../srx-site/src/replay.rs"),
+        )?;
+        let marker = "const REPLAY_SAMPLE_FIXTURE_JSON: &str = r##\"";
+        let start = replay_rs
+            .find(marker)
+            .ok_or_else(|| format!("missing REPLAY_SAMPLE_FIXTURE_JSON; expected={expected}"))?
+            + marker.len();
+        let end = replay_rs[start..]
+            .find("\"##;")
+            .ok_or("missing end delimiter for REPLAY_SAMPLE_FIXTURE_JSON")?
+            + start;
+        let embedded = &replay_rs[start..end];
+        assert_eq!(
+            embedded, expected,
+            "REPLAY_SAMPLE_FIXTURE_JSON drift detected; expected:\n{expected}"
+        );
+
+        let wrapper: serde_json::Value = serde_json::from_str(embedded)?;
+        let dsse_json = wrapper["dsse_json"]
+            .as_str()
+            .ok_or("missing dsse_json string")?;
+        let receipt_json = wrapper["receipt_json"]
+            .as_str()
+            .ok_or("missing receipt_json string")?;
+        let pk_hex = wrapper["verifying_key_hex"]
+            .as_str()
+            .ok_or("missing verifying_key_hex string")?;
+
+        let dsse: serde_json::Value = serde_json::from_str(dsse_json)?;
+        let receipt: serde_json::Value = serde_json::from_str(receipt_json)?;
+        let dsse_sha = super::hex_lower(&Sha256::digest(dsse_json.as_bytes()));
+        assert_eq!(
+            receipt["entries"][0]["dsse_bundle_sha256"].as_str(),
+            Some(dsse_sha.as_str())
+        );
+
+        let pk_bytes_vec = (0..pk_hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&pk_hex[i..i + 2], 16))
+            .collect::<Result<Vec<u8>, _>>()?;
+        let pk_arr: [u8; 32] = pk_bytes_vec
+            .try_into()
+            .map_err(|_| "verifying key must be 32 bytes")?;
+        let vk = VerifyingKey::from_bytes(&pk_arr)?;
+
+        let payload_type = dsse["envelope"]["payloadType"]
+            .as_str()
+            .ok_or("missing payloadType")?;
+        let payload_b64 = dsse["envelope"]["payload"]
+            .as_str()
+            .ok_or("missing payload")?;
+        let sig_b64 = dsse["envelope"]["signatures"][0]["sig"]
+            .as_str()
+            .ok_or("missing sig")?;
+        let payload_bytes = decode_base64_std(payload_b64)?;
+        let sig_arr: [u8; 64] = decode_base64_std(sig_b64)?
+            .try_into()
+            .map_err(|_| "sig must be 64 bytes")?;
+        let sig = Signature::from_bytes(&sig_arr);
+
+        let pae_head = format!(
+            "DSSEv1 {} {} {} ",
+            payload_type.len(),
+            payload_type,
+            payload_bytes.len()
+        );
+        let mut pae = Vec::with_capacity(pae_head.len() + payload_bytes.len());
+        pae.extend_from_slice(pae_head.as_bytes());
+        pae.extend_from_slice(&payload_bytes);
+        vk.verify_strict(&pae, &sig)?;
+
+        let mut tampered_payload = payload_bytes.clone();
+        tampered_payload[0] ^= 0x01;
+        let mut tampered_pae = Vec::with_capacity(pae_head.len() + tampered_payload.len());
+        tampered_pae.extend_from_slice(pae_head.as_bytes());
+        tampered_pae.extend_from_slice(&tampered_payload);
+        assert!(
+            vk.verify_strict(&tampered_pae, &sig).is_err(),
+            "1-byte tampered payload must fail Ed25519 verification"
+        );
+        Ok(())
+    }
 }

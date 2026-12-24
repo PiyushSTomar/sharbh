@@ -3,7 +3,7 @@
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-24
 * **Version:** `0.0.1`
-* **Status:** In Progress (Phases 3-4 merged; Phases 5-6 queued)
+* **Status:** In Progress (Phases 3-5 merged; Phase 6 queued)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Design Index](./README.md) | [Live Showcase](./showcase.md) | [Replay RFC](./replay.md) | [Proof Design](./proof.md) | [Morph Design](./morph.md) | [Portal Design](./portal.md) | [Arcade Design](./arcade.md) | [Concept Brief](./sharbh.md) | [Business Model](./business.md) | [Go-to-Market](./gtm.md) | [Security Research](../research/security.md) | [ADR-0019](../adr/0019-licensing.md) | [Workspace Rules](../AGENTS.md)
 
@@ -214,8 +214,8 @@ Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/
 
 ### Phase 5 — Replay Studio v2 (Visual Cards + 1-Byte Tamper Test)
 
-7. Update `crates/srx-site/src/replay.rs` and `crates/srx-site/assets/tokens.css` with visual layer cards, `<pre id="replay-sample-json" hidden>`, **Load Sample Signed Bundle**, and **Tamper 1 Byte**.
-8. Verify: `cargo clippy --manifest-path crates/srx-site/Cargo.toml --all-targets -- -D warnings`, `cargo test --manifest-path crates/srx-site/Cargo.toml`, and `srx-site check --verify-target website --enable-replay`.
+7. [x] Update `crates/srx-site/src/replay.rs` and `crates/srx-site/assets/tokens.css` with visual layer cards, `<pre id="replay-sample-json" hidden>`, **Load Sample Signed Bundle**, and **Tamper 1 Byte**.
+8. [x] Verify: `cargo clippy --manifest-path crates/srx-site/Cargo.toml --all-targets -- -D warnings`, `cargo test --manifest-path crates/srx-site/Cargo.toml`, and `srx-site check --verify-target website --enable-replay`.
 
 ### Phase 6 — Offline HTML Audit Report (`--report`) and Funnel Bridge
 
