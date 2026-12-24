@@ -1,0 +1,2360 @@
+    use super::*;
+    use srx_icons::theme::spec_for;
+
+    #[test]
+    fn all_themes_convert_to_valid_gpui_rgba() {
+        for theme_id in ThemeId::ALL {
+            for cvd_safe in [false, true] {
+                let chrome = spec_for(theme_id, cvd_safe).chrome();
+                for token in [
+                    chrome.bg_canvas,
+                    chrome.bg_recessed,
+                    chrome.bg_elevated,
+                    chrome.fg_primary,
+                    chrome.accent_primary,
+                    chrome.status_pass,
+                    chrome.status_warn,
+                    chrome.status_fail,
+                ] {
+                    let color = rgba8_to_gpui(token);
+                    assert!((0.0..=1.0).contains(&color.r));
+                    assert!((0.0..=1.0).contains(&color.g));
+                    assert!((0.0..=1.0).contains(&color.b));
+                    assert!((0.0..=1.0).contains(&color.a));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn desktop_view_cycles_themes_tabs_and_blocks_kiosk_mutations() {
+        let mut view = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+        assert!(!view.shell.is_cvd_safe());
+        assert!(view.toggle_cvd_safe());
+        assert!(view.shell.is_cvd_safe());
+        let first_theme = view.cycle_theme();
+        assert_ne!(first_theme, ThemeId::SharbhDark);
+        assert!(view.shell.is_cvd_safe());
+        assert!(!view.toggle_cvd_safe());
+        assert!(!view.shell.is_cvd_safe());
+
+        // TV kiosk mode blocks workspace morphing.
+        assert_eq!(view.toggle_workspace_mode(), WorkspaceMode::ThreadFirst);
+        let mut desktop = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+        assert_eq!(desktop.toggle_workspace_mode(), WorkspaceMode::IdeFull);
+        assert_eq!(desktop.toggle_workspace_mode(), WorkspaceMode::ThreadFirst);
+
+        view.select_tab(DesktopTab::Proposals);
+        assert_eq!(view.active_tab, DesktopTab::Proposals);
+        assert_eq!(
+            view.apply_active_proposal(),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+        view.discard_active_proposal();
+        assert!(view.shell.proposal_review.is_none());
+
+        view.select_tab(DesktopTab::Approvals);
+        assert_eq!(view.active_tab, DesktopTab::Approvals);
+
+        assert_eq!(
+            view.create_quick_worktree(),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+        assert_eq!(
+            view.spawn_shell_session(),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+        assert_eq!(
+            view.decide_approval("appr-1".to_owned(), true),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+        assert_eq!(
+            view.resolve_gate("g-1".to_owned(), "approve".to_owned()),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+        assert_eq!(
+            view.create_pair_ticket(),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+        assert_eq!(
+            view.revoke_pair("dev-1".to_owned()),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+        assert_eq!(
+            view.send_session_input("ls\n".to_owned()),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+        assert_eq!(
+            view.kill_selected_session(),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+    }
+
+    #[test]
+    fn bounded_utf8_scrollback_trims_cleanly_on_char_boundary() {
+        let mut buf = String::new();
+        append_bounded_utf8(&mut buf, "abc你好世界🚀end", 12);
+        assert!(buf.len() <= 12);
+        assert!(buf.ends_with("end"));
+        // Zero cap clears buffer cleanly.
+        append_bounded_utf8(&mut buf, "more", 0);
+        assert!(buf.is_empty());
+    }
+
+    #[test]
+    fn unified_diff_parser_and_diff_review_preserve_human_edits_and_undo() {
+        let sample = "\
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1,2 +1,3 @@
+ fn a() {}
++fn b() {}
+diff --git a/src/main.rs b/src/main.rs
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -1,2 +1,2 @@
+-println!(\"old\");
++println!(\"new\");
+";
+        let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+        let parsed = view.load_unified_diff(sample);
+        assert_eq!(parsed, 2);
+        assert_eq!(view.shell.diff_review.hunks[0].path, "src/lib.rs");
+        assert_eq!(view.shell.diff_review.hunks[1].path, "src/main.rs");
+
+        // Mark a manual human edit hunk that Reject All must protect (INV-SURF-17).
+        view.shell.diff_review.hunks.push(ReviewHunkEntry {
+            path: "src/human.rs".to_owned(),
+            text: "@@ -1 +1 @@\n+let keep = true;".to_owned(),
+            is_human_edit: true,
+            change_id: ChangeId([7u8; 16]),
+        });
+        assert_eq!(
+            view.toggle_diff_scope(),
+            DiffScopeMode::CumulativeUnreviewed
+        );
+        assert!(view.reject_all_agent_hunks().is_ok());
+        assert_eq!(view.shell.diff_review.hunks.len(), 1);
+        assert_eq!(view.shell.diff_review.hunks[0].path, "src/human.rs");
+        assert!(view.shell.diff_review.active_toast.is_some());
+
+        assert!(view.undo_reject_all().is_ok());
+        assert_eq!(view.shell.diff_review.hunks.len(), 3);
+        assert!(view.accept_selected_hunk().is_ok());
+        assert_eq!(view.shell.diff_review.hunks.len(), 2);
+
+        // TV kiosk mode rejects accept, reject-all, and undo mutations.
+        let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+        kiosk.load_unified_diff(sample);
+        assert_eq!(
+            kiosk.accept_selected_hunk(),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+        assert_eq!(
+            kiosk.reject_all_agent_hunks(),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+        assert_eq!(kiosk.undo_reject_all(), Err(SurfaceError::TvKioskReadOnly));
+    }
+
+    #[test]
+    fn diff_tokens_convert_across_all_22_themes() {
+        for theme_id in ThemeId::ALL {
+            for cvd_safe in [false, true] {
+                let diff = spec_for(theme_id, cvd_safe).diff();
+                for token in [
+                    diff.add_bg,
+                    diff.add_fg,
+                    diff.del_bg,
+                    diff.del_fg,
+                    diff.hunk_bg,
+                    diff.hunk_fg,
+                ] {
+                    let color = rgba8_to_gpui(token);
+                    assert!((0.0..=1.0).contains(&color.r));
+                    assert!((0.0..=1.0).contains(&color.g));
+                    assert!((0.0..=1.0).contains(&color.b));
+                    assert!((0.0..=1.0).contains(&color.a));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn desktop_view_report_redacts_paths_blocks_secrets_and_kiosk() {
+        let mut desktop = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+        desktop.select_tab(DesktopTab::Report);
+        assert_eq!(desktop.active_tab, DesktopTab::Report);
+
+        let validation = desktop
+            .draft_sanitized_report(
+                "Crash in /Users/dev/repo".to_owned(),
+                "Path /Users/dev/repo and home /Users/dev".to_owned(),
+                "/Users/dev/repo",
+                "/Users/dev",
+            )
+            .unwrap_or_else(|e| panic!("report draft failed: {e}"));
+        let draft = desktop
+            .active_report_draft
+            .as_ref()
+            .unwrap_or_else(|| panic!("expected stored draft"));
+        assert_eq!(draft.title, "Crash in <REPO>");
+        assert_eq!(draft.rendered_body, "Path <REPO> and home <HOME>");
+        assert_eq!(validation.body_sha256, draft.body_sha256());
+
+        let canary_err = desktop.draft_sanitized_report(
+            "Leak test".to_owned(),
+            "token=ghp_1234567890abcdef1234567890abcdef1234".to_owned(),
+            "/Users/dev/repo",
+            "/Users/dev",
+        );
+        assert_eq!(canary_err, Err(SurfaceError::SecretBlocked));
+
+        desktop.clear_report_draft();
+        assert!(desktop.active_report_draft.is_none());
+        assert!(desktop.active_report_validation.is_none());
+
+        let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+        assert_eq!(
+            kiosk.draft_sanitized_report(
+                "Blocked".to_owned(),
+                "Should deny on kiosk".to_owned(),
+                "/Users/dev/repo",
+                "/Users/dev",
+            ),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+
+        let dir = std::env::temp_dir().join(format!("srx-gpui-srxcap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let report = desktop
+            .export_srxcap_snapshot(&dir)
+            .unwrap_or_else(|e| panic!("export srxcap failed: {e}"));
+        assert!(report.bytes_written > 0);
+        assert!(dir.join("desktop.srxcap").is_file());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn desktop_view_workspace_explorer_editor_preview_and_kiosk() {
+        let dir = std::env::temp_dir().join(format!("srx-gpui-ws-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap_or_else(|e| panic!("mkdir src: {e}"));
+        std::fs::write(dir.join("src/lib.rs"), "pub fn hi() {}\n")
+            .unwrap_or_else(|e| panic!("write lib.rs: {e}"));
+        std::fs::write(dir.join("README.md"), "# Title\nHello\n")
+            .unwrap_or_else(|e| panic!("write README.md: {e}"));
+        std::fs::write(dir.join("doc.pdf"), b"%PDF-2.0\n")
+            .unwrap_or_else(|e| panic!("write doc.pdf: {e}"));
+
+        let mut view = SharbhDesktopView::with_workspace(
+            None,
+            Some(dir.clone()),
+            false,
+            ThemeId::SharbhDark,
+            false,
+        );
+        assert_eq!(view.workspace.files.len(), 3);
+        view.set_quick_open_query("lib".to_owned());
+        assert_eq!(
+            view.workspace.quick_open_results(5)[0].0.rel_path,
+            "src/lib.rs"
+        );
+
+        view.open_workspace_file("src/lib.rs")
+            .unwrap_or_else(|e| panic!("open lib.rs: {e}"));
+        assert_eq!(view.active_tab, DesktopTab::Editor);
+        assert_eq!(view.search_active_document("hi"), 1);
+        view.append_editor_note("// note")
+            .unwrap_or_else(|e| panic!("append note: {e}"));
+        let saved = view
+            .save_active_document()
+            .unwrap_or_else(|e| panic!("save: {e}"));
+        assert!(saved > 0);
+        assert!(
+            std::fs::read_to_string(dir.join("src/lib.rs"))
+                .unwrap_or_default()
+                .contains("// note")
+        );
+
+        view.open_workspace_file("README.md")
+            .unwrap_or_else(|e| panic!("open README.md: {e}"));
+        assert_eq!(view.active_tab, DesktopTab::Editor);
+        view.open_active_in_preview()
+            .unwrap_or_else(|e| panic!("preview README.md: {e}"));
+        assert_eq!(view.active_tab, DesktopTab::Preview);
+
+        view.open_workspace_file("doc.pdf")
+            .unwrap_or_else(|e| panic!("open doc.pdf: {e}"));
+        assert_eq!(view.active_tab, DesktopTab::Preview);
+
+        let mut kiosk = SharbhDesktopView::with_workspace(
+            None,
+            Some(dir.clone()),
+            true,
+            ThemeId::SharbhDark,
+            false,
+        );
+        kiosk
+            .open_workspace_file("src/lib.rs")
+            .unwrap_or_else(|e| panic!("kiosk open: {e}"));
+        assert_eq!(
+            kiosk.append_editor_note("// blocked"),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+        assert_eq!(
+            kiosk.save_active_document(),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+        assert_eq!(
+            kiosk.revert_active_document(),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn desktop_view_interactive_keyboard_input_editor_quick_open_sessions_and_kiosk() {
+        let dir = std::env::temp_dir().join(format!("srx-gpui-kbd-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap_or_else(|e| panic!("mkdir src: {e}"));
+        std::fs::write(dir.join("src/app.rs"), "fn alpha() {}\nfn beta() {}\n")
+            .unwrap_or_else(|e| panic!("write app.rs: {e}"));
+
+        let mut view = SharbhDesktopView::with_workspace(
+            None,
+            Some(dir.clone()),
+            false,
+            ThemeId::SharbhDark,
+            false,
+        );
+
+        // Cmd/Ctrl+P activates Jump Anywhere quick-open, typing filters, Enter opens top match.
+        assert!(view.handle_key_input("p", Some("p"), true, false));
+        assert_eq!(view.active_tab, DesktopTab::Editor);
+        assert_eq!(view.active_input, InputTarget::QuickOpen);
+        for ch in ["a", "p", "p"] {
+            assert!(view.handle_key_input(ch, Some(ch), false, false));
+        }
+        assert_eq!(view.workspace.quick_open_query, "app");
+        assert!(view.handle_key_input("enter", None, false, false));
+        assert_eq!(view.active_input, InputTarget::None);
+        assert_eq!(
+            view.workspace
+                .active_doc
+                .as_ref()
+                .map(|d| d.rel_path.as_str()),
+            Some("src/app.rs")
+        );
+
+        // Select line 0, edit interactively, move down with arrow, save via Ctrl+S.
+        view.select_editor_line(0)
+            .unwrap_or_else(|e| panic!("select line 0: {e}"));
+        assert_eq!(view.active_input, InputTarget::EditorLine);
+        assert!(view.handle_key_input("k", Some("k"), true, false)); // clear buffer
+        assert_eq!(view.editor_line_buf, "");
+        for (k, c) in [("f", "f"), ("n", "n"), ("space", " "), ("x", "x")] {
+            assert!(view.handle_key_input(k, Some(c), false, false));
+        }
+        assert!(view.handle_key_input("backspace", None, false, false));
+        assert!(view.handle_key_input("y", Some("y"), false, false));
+        assert!(view.handle_key_input("enter", None, false, false));
+        assert!(view.handle_key_input("s", Some("s"), true, false));
+        assert!(
+            std::fs::read_to_string(dir.join("src/app.rs"))
+                .unwrap_or_default()
+                .starts_with("fn y\n")
+        );
+        assert!(view.handle_key_input("down", None, false, false));
+        assert_eq!(
+            view.workspace.active_doc.as_ref().map(|d| d.cursor_line),
+            Some(1)
+        );
+        assert!(view.handle_key_input("escape", None, false, false));
+        assert_eq!(view.active_input, InputTarget::None);
+
+        // Session command input captures typing and clears on Escape.
+        view.focus_input(InputTarget::SessionCommand)
+            .unwrap_or_else(|e| panic!("focus session cmd: {e}"));
+        assert!(view.handle_key_input("l", Some("l"), false, false));
+        assert!(view.handle_key_input("s", Some("s"), false, false));
+        assert_eq!(view.session_input_buf, "ls");
+        assert!(view.handle_key_input("backspace", None, false, false));
+        assert_eq!(view.session_input_buf, "l");
+        assert!(view.handle_key_input("escape", None, false, false));
+
+        // TV kiosk blocks mutating input focus and key handling.
+        let mut kiosk = SharbhDesktopView::with_workspace(
+            None,
+            Some(dir.clone()),
+            true,
+            ThemeId::SharbhDark,
+            false,
+        );
+        assert_eq!(
+            kiosk.focus_input(InputTarget::EditorLine),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+        assert_eq!(
+            kiosk.focus_input(InputTarget::SessionCommand),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+        assert_eq!(
+            kiosk.submit_session_command(),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+        assert!(kiosk.focus_input(InputTarget::QuickOpen).is_ok());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn desktop_view_workspace_search_and_editor_find_shortcuts() {
+        let dir = std::env::temp_dir().join(format!("srx-gpui-ws-search-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap_or_else(|e| panic!("mkdir src: {e}"));
+        std::fs::write(
+            dir.join("src/main.rs"),
+            "fn main() {\n    let target = \"Needle\";\n    let _ = target;\n}\n",
+        )
+        .unwrap_or_else(|e| panic!("write main.rs: {e}"));
+        std::fs::write(dir.join("src/util.rs"), "pub fn needle() -> usize { 1 }\n")
+            .unwrap_or_else(|e| panic!("write util.rs: {e}"));
+
+        let mut view = SharbhDesktopView::with_workspace(
+            None,
+            Some(dir.clone()),
+            false,
+            ThemeId::SharbhDark,
+            false,
+        );
+
+        // Cmd/Ctrl+Shift+F activates WorkspaceSearch and Enter runs FsWorkspaceSource search.
+        assert!(view.handle_key_input_with_modifiers("f", Some("f"), true, false, true));
+        assert_eq!(view.active_tab, DesktopTab::Editor);
+        assert_eq!(view.active_input, InputTarget::WorkspaceSearch);
+        for ch in ["n", "e", "e", "d", "l", "e"] {
+            assert!(view.handle_key_input_with_modifiers(ch, Some(ch), false, false, false));
+        }
+        assert!(view.handle_key_input_with_modifiers("enter", None, false, false, false));
+        assert_eq!(view.workspace.workspace_search_matches.len(), 2);
+
+        // Toggling case sensitivity narrows results to exact-case match only.
+        assert!(view.toggle_workspace_search_case());
+        assert_eq!(view.workspace.workspace_search_matches.len(), 1);
+        assert_eq!(
+            view.workspace.workspace_search_matches[0].rel_path,
+            "src/util.rs"
+        );
+        assert!(!view.toggle_workspace_search_case());
+
+        // Clicking a hit opens the file and selects the matching line (0-based cursor).
+        let main_idx = view
+            .workspace
+            .workspace_search_matches
+            .iter()
+            .position(|m| m.rel_path == "src/main.rs")
+            .unwrap_or_else(|| panic!("expected src/main.rs hit"));
+        view.open_workspace_search_hit(main_idx)
+            .unwrap_or_else(|e| panic!("open hit: {e}"));
+        assert_eq!(
+            view.workspace
+                .active_doc
+                .as_ref()
+                .map(|d| (d.rel_path.as_str(), d.cursor_line)),
+            Some(("src/main.rs", 1))
+        );
+
+        // Cmd/Ctrl+F activates EditorFind and cycles through matches on repeated Enter.
+        assert!(view.handle_key_input_with_modifiers("f", Some("f"), true, false, false));
+        assert_eq!(view.active_input, InputTarget::EditorFind);
+        for ch in ["t", "a", "r", "g", "e", "t"] {
+            assert!(view.handle_key_input_with_modifiers(ch, Some(ch), false, false, false));
+        }
+        assert!(view.handle_key_input_with_modifiers("enter", None, false, false, false));
+        assert_eq!(
+            view.workspace.active_doc.as_ref().map(|d| d.cursor_line),
+            Some(1)
+        );
+        assert!(view.handle_key_input_with_modifiers("enter", None, false, false, false));
+        assert_eq!(
+            view.workspace.active_doc.as_ref().map(|d| d.cursor_line),
+            Some(2)
+        );
+
+        // TV kiosk permits read-only WorkspaceSearch and EditorFind focus.
+        let mut kiosk = SharbhDesktopView::with_workspace(
+            None,
+            Some(dir.clone()),
+            true,
+            ThemeId::SharbhDark,
+            false,
+        );
+        assert!(kiosk.focus_input(InputTarget::WorkspaceSearch).is_ok());
+        assert!(kiosk.focus_input(InputTarget::EditorFind).is_ok());
+        assert!(kiosk.handle_key_input_with_modifiers("f", Some("f"), true, false, true));
+        assert_eq!(kiosk.active_input, InputTarget::WorkspaceSearch);
+        kiosk.workspace.workspace_search_query = "needle".to_owned();
+        assert_eq!(kiosk.run_workspace_search(), Ok(2));
+        kiosk
+            .open_workspace_search_hit(main_idx)
+            .unwrap_or_else(|e| panic!("kiosk open hit: {e}"));
+        assert_eq!(kiosk.active_input, InputTarget::None);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn desktop_view_cycles_font_profiles_with_safe_fallback() {
+        let mut view = SharbhDesktopView::with_workspace_and_fonts(
+            None,
+            None,
+            false,
+            ThemeId::SharbhDark,
+            false,
+            Some("sharbh-nf"),
+            &[],
+        );
+        assert_eq!(
+            view.shell.font_profile().requested,
+            DesktopFontProfile::SharbhNf
+        );
+        assert_eq!(
+            view.shell.font_profile().effective,
+            DesktopFontProfile::SystemNative
+        );
+        assert!(view.status_message.contains("fallback:"));
+
+        assert_eq!(
+            view.cycle_font_profile(&[]),
+            DesktopFontProfile::SystemNative
+        );
+        assert_eq!(
+            view.shell.font_profile().requested,
+            DesktopFontProfile::SharbhNfMono
+        );
+        assert_eq!(
+            view.cycle_font_profile(&[]),
+            DesktopFontProfile::SystemNative
+        );
+        assert_eq!(
+            view.shell.font_profile().requested,
+            DesktopFontProfile::SharbhGo
+        );
+        assert_eq!(
+            view.cycle_font_profile(&[]),
+            DesktopFontProfile::SystemNative
+        );
+        assert_eq!(
+            view.shell.font_profile().requested,
+            DesktopFontProfile::SystemNative
+        );
+        assert!(view.status_message.contains("Font: system-native"));
+    }
+
+    #[test]
+    fn desktop_view_live_terminal_drawer_shortcuts_and_kiosk_guard() {
+        let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+        assert!(view.terminal_drawer_open);
+        assert!(!view.sidebar_collapsed);
+
+        // Cmd/Ctrl+B toggles the sidebar cleanly.
+        assert!(view.handle_key_input_with_modifiers("b", Some("b"), true, false, false));
+        assert!(view.sidebar_collapsed);
+        assert!(view.handle_key_input_with_modifiers("b", Some("b"), true, false, false));
+        assert!(!view.sidebar_collapsed);
+
+        // Ctrl+` focuses TerminalLive when open & unfocused; Cmd+` / Ctrl+Shift+` hides it.
+        assert!(view.handle_key_input_with_modifiers("`", Some("`"), true, false, false));
+        assert_eq!(view.active_input, InputTarget::TerminalLive);
+        assert!(view.terminal_drawer_open);
+        assert!(view.handle_key_input_with_modifiers("`", Some("`"), false, true, false));
+        assert!(!view.terminal_drawer_open);
+        assert_eq!(view.active_input, InputTarget::None);
+        assert!(view.handle_key_input_with_modifiers("j", Some("j"), true, false, false));
+        assert!(view.terminal_drawer_open);
+        assert_eq!(view.active_input, InputTarget::TerminalLive);
+
+        // Stream polling stays fast (50 ms) while drawer is open with a selected session.
+        view.streaming_enabled = true;
+        view.selected_session = Some("s-1".to_owned());
+        view.active_tab = DesktopTab::Editor;
+        assert_eq!(view.stream_interval_ms(), None);
+
+        // TV kiosk blocks TerminalLive focus and drawer mutations.
+        let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+        assert!(!kiosk.terminal_drawer_open);
+        assert_eq!(
+            kiosk.focus_input(InputTarget::TerminalLive),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+        kiosk.bootstrap_interactive_window();
+        assert!(!kiosk.terminal_drawer_open);
+    }
+
+    #[test]
+    fn desktop_workbench_palette_settings_splits_and_raw_ctrl_pty() {
+        let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+        assert_eq!(view.center_split, CenterSplitMode::SideBySide);
+        assert!(!view.inspector_open);
+
+        // Cmd+K opens palette, filters entries, and Escape restores prior focus.
+        view.active_input = InputTarget::TerminalLive;
+        assert!(view.handle_key_input_with_modifiers("k", Some("k"), false, true, false));
+        assert!(view.palette_open);
+        assert!(view.handle_key_input_with_modifiers("d", Some("d"), false, false, false));
+        assert!(view.handle_key_input_with_modifiers("i", Some("i"), false, false, false));
+        assert!(
+            view.filtered_palette_entries()
+                .iter()
+                .any(|(lbl, _, _)| lbl.contains("Diff"))
+        );
+        assert!(view.handle_key_input_with_modifiers("escape", None, false, false, false));
+        assert!(!view.palette_open);
+        assert_eq!(view.active_input, InputTarget::TerminalLive);
+
+        // Inside TerminalLive, unshifted Ctrl+K and Ctrl+P do NOT hijack palette or quick-open.
+        assert!(view.handle_key_input_with_modifiers("k", Some("k"), true, false, false));
+        assert!(!view.palette_open);
+        assert!(view.handle_key_input_with_modifiers("p", Some("p"), true, false, false));
+        assert_eq!(view.active_input, InputTarget::TerminalLive);
+
+        // Cmd+\ cycles center split modes cleanly.
+        assert!(view.handle_key_input_with_modifiers("\\", Some("\\"), false, true, false));
+        assert_eq!(view.center_split, CenterSplitMode::Stacked);
+        assert_eq!(view.cycle_center_split(), CenterSplitMode::TerminalOnly);
+        assert_eq!(view.cycle_center_split(), CenterSplitMode::CodeOnly);
+        assert_eq!(view.cycle_center_split(), CenterSplitMode::SideBySide);
+
+        // Cmd+, opens Settings and Escape closes it.
+        assert!(view.handle_key_input_with_modifiers(",", Some(","), false, true, false));
+        assert!(view.settings_open);
+        assert!(view.handle_key_input_with_modifiers("escape", None, false, false, false));
+        assert!(!view.settings_open);
+
+        // TV kiosk blocks resize_selected_session and paste_into_terminal.
+        let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+        assert_eq!(
+            kiosk.resize_selected_session(100, 40),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+        assert_eq!(
+            kiosk.paste_into_terminal("echo hi"),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+    }
+
+    #[test]
+    fn desktop_view_antigravity_chat_inline_cmd_and_tab_shortcuts() {
+        let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+        assert!(view.focus_input(InputTarget::ChatComposer).is_ok());
+        for ch in "/plan refactor router".chars() {
+            let s = ch.to_string();
+            assert!(view.handle_key_input_with_modifiers(&s, Some(&s), false, false, false));
+        }
+        assert!(view.handle_key_input_with_modifiers("enter", None, false, false, false));
+        assert_eq!(view.ag.chat_composer.active_mode, srx_kit::ChatMode::Plan);
+
+        let before_chat = view.ag.chat_messages.len();
+        view.ag.chat_composer.input = "/btw check ttl".to_owned();
+        assert!(view.handle_key_input_with_modifiers("enter", None, false, false, false));
+        assert_eq!(view.ag.chat_messages.len(), before_chat);
+        assert!(view.ag.btw_drawer_open);
+        assert_eq!(view.ag.btw_drawer.len(), 1);
+
+        let tmp = std::env::temp_dir().join(format!("srx-ui-ag-ide-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        assert!(std::fs::create_dir_all(tmp.join("src")).is_ok());
+        assert!(std::fs::write(tmp.join("src/lib.rs"), "pub fn greet() {}\n").is_ok());
+        view.workspace = WorkspaceWorkbenchState::new(Some(tmp.clone()));
+        assert!(view.open_workspace_file("src/lib.rs").is_ok());
+        assert!(view.ag.code_lenses.iter().any(|l| l.symbol_name == "greet"));
+
+        let rev = match view.workspace.active_doc.as_ref() {
+            Some(doc) => doc.buffer.rev(),
+            None => panic!("active doc missing"),
+        };
+        view.ag
+            .ide_completion
+            .propose_inline(srx_proto::ByteOffset(16), 0, "/*a*/ /*b*/", rev);
+        assert!(view.handle_key_input_with_modifiers("right", None, true, false, false));
+        assert!(
+            view.workspace
+                .active_doc
+                .as_ref()
+                .is_some_and(|doc| doc.dirty)
+        );
+        assert!(view.handle_key_input_with_modifiers("escape", None, false, false, false));
+        assert!(!view.ag.ide_completion.is_active());
+
+        assert!(view.handle_key_input_with_modifiers("i", Some("i"), false, true, false));
+        assert_eq!(view.active_input, InputTarget::InlineCommand);
+        for ch in "add docs".chars() {
+            let s = ch.to_string();
+            assert!(view.handle_key_input_with_modifiers(&s, Some(&s), false, false, false));
+        }
+        assert!(view.handle_key_input_with_modifiers("enter", None, false, false, false));
+        assert_eq!(
+            view.ag.inline_command.as_ref().map(|ic| ic.status),
+            Some(srx_editor::InlineCommandStatus::Previewing)
+        );
+        view.ide_accept_inline_command();
+        assert!(view.ag.inline_command.is_none());
+        assert!(view.ag.last_inline_checkpoint.is_some());
+        view.ide_undo_inline_command();
+        assert!(view.ag.last_inline_checkpoint.is_none());
+
+        view.ag.inline_diff = Some(srx_editor::InlineDiffOverlay::from_texts(
+            "pub fn greet() {}\n",
+            "pub fn greet_all() {}\n",
+        ));
+        if let Some(ref mut ov) = view.ag.inline_diff {
+            let _ = ov.accept_hunk(0);
+        }
+        view.ide_apply_inline_diff();
+        assert!(view.ag.inline_diff.is_none());
+
+        assert!(view.focus_input(InputTarget::ChatComposer).is_ok());
+        view.ag.chat_composer.input = "/pl".to_owned();
+        assert!(view.handle_key_input_with_modifiers("tab", None, false, false, false));
+        assert_eq!(view.ag.chat_composer.input, "/plan ");
+
+        let _ = std::fs::remove_dir_all(&tmp);
+
+        let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+        assert_eq!(
+            kiosk.focus_input(InputTarget::ChatComposer),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+        assert_eq!(
+            kiosk.focus_input(InputTarget::InlineCommand),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+        assert_eq!(
+            kiosk.focus_input(InputTarget::SchedulePrompt),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+    }
+
+    #[test]
+    fn workbench_layout_persists_resizes_and_hides_legacy_aux_by_default() {
+        use crate::gpui::splits::ResizeHandle;
+
+        let dir = std::env::temp_dir().join(format!("srx-ui-layout-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(std::fs::create_dir_all(&dir).is_ok());
+
+        let mut view = SharbhDesktopView::new(Some(dir.clone()), false, ThemeId::SharbhDark, false);
+        assert!(!view.ag.aux_pane_open);
+        assert_eq!(view.rail_width_px, DEFAULT_RAIL_WIDTH_PX);
+        assert_eq!(view.inspector_width_px, DEFAULT_INSPECTOR_WIDTH_PX);
+        assert_eq!(view.split_ratio, DEFAULT_SPLIT_RATIO);
+
+        view.begin_resize(ResizeHandle::Rail, point(px(248.0), px(100.0)));
+        assert!(view.update_resize(point(px(900.0), px(100.0))));
+        assert_eq!(view.rail_width_px, MAX_RAIL_WIDTH_PX);
+        assert!(view.finish_resize());
+
+        view.begin_resize(ResizeHandle::Inspector, point(px(1000.0), px(100.0)));
+        assert!(view.update_resize(point(px(900.0), px(100.0))));
+        assert_eq!(
+            view.inspector_width_px,
+            (DEFAULT_INSPECTOR_WIDTH_PX + 100.0).min(MAX_INSPECTOR_WIDTH_PX)
+        );
+        assert!(view.finish_resize());
+
+        view.center_stage_size_px = (1000.0, 600.0);
+        view.begin_resize(ResizeHandle::CenterSplit, point(px(500.0), px(100.0)));
+        assert!(view.update_resize(point(px(650.0), px(100.0))));
+        assert!((view.split_ratio - 0.65).abs() < 0.001);
+        assert!(view.finish_resize());
+
+        view.cycle_center_split();
+        view.toggle_inspector(Some(InspectorTab::Diff));
+
+        let reloaded = SharbhDesktopView::new(Some(dir.clone()), false, ThemeId::SharbhDark, false);
+        assert_eq!(reloaded.rail_width_px, MAX_RAIL_WIDTH_PX);
+        assert_eq!(
+            reloaded.inspector_width_px,
+            (DEFAULT_INSPECTOR_WIDTH_PX + 100.0).min(MAX_INSPECTOR_WIDTH_PX)
+        );
+        assert!((reloaded.split_ratio - 0.65).abs() < 0.001);
+        assert_eq!(reloaded.center_split, CenterSplitMode::Stacked);
+        assert!(reloaded.inspector_open);
+        assert_eq!(reloaded.inspector_tab, InspectorTab::Diff);
+
+        // Reset restores defaults and persists them.
+        let mut reset_view = reloaded;
+        reset_view.reset_resize(ResizeHandle::Rail);
+        assert_eq!(reset_view.rail_width_px, DEFAULT_RAIL_WIDTH_PX);
+        let after_reset =
+            SharbhDesktopView::new(Some(dir.clone()), false, ThemeId::SharbhDark, false);
+        assert_eq!(after_reset.rail_width_px, DEFAULT_RAIL_WIDTH_PX);
+
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // Kiosk TV must never persist workbench-layout.v1.json.
+        let kdir = std::env::temp_dir().join(format!("srx-ui-layout-kiosk-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&kdir);
+        assert!(std::fs::create_dir_all(&kdir).is_ok());
+        let mut kiosk =
+            SharbhDesktopView::new(Some(kdir.clone()), true, ThemeId::SharbhDark, false);
+        kiosk.toggle_inspector(Some(InspectorTab::Plan));
+        kiosk.persist_workbench_layout();
+        assert!(!kdir.join(WORKBENCH_LAYOUT_FILENAME).exists());
+        let _ = std::fs::remove_dir_all(&kdir);
+    }
+
+    #[test]
+    fn hunk_change_id_is_stable_when_earlier_hunk_removed() {
+        let two_hunks = "\
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1,2 +1,2 @@
+-old_one
++new_one
+@@ -10,2 +10,2 @@
+-old_two
++new_two
+";
+        let only_second = "\
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -10,2 +10,2 @@
+-old_two
++new_two
+";
+        let parsed_two = parse_unified_diff_hunks(two_hunks);
+        let parsed_one = parse_unified_diff_hunks(only_second);
+        assert_eq!(parsed_two.len(), 2);
+        assert_eq!(parsed_one.len(), 1);
+        assert_eq!(parsed_two[1].change_id, parsed_one[0].change_id);
+    }
+
+    #[test]
+    fn thread_cards_provenance_and_fork_preserve_history_and_block_kiosk() {
+        let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+        view.ag.chat_composer.input = "Add retry backoff".to_owned();
+        let _ = view.ag.submit_chat_composer();
+        let Some((prompt_turn, prompt_title)) = view.ag.latest_prompt_turn() else {
+            panic!("prompt card must exist");
+        };
+        assert!(prompt_title.contains("Add retry backoff"));
+
+        let diff = "\
+diff --git a/src/net.rs b/src/net.rs
+--- a/src/net.rs
++++ b/src/net.rs
+@@ -1,1 +1,1 @@
+-let retries = 0;
++let retries = 3;
+";
+        assert_eq!(view.load_unified_diff(diff), 1);
+        let cid = view.shell.diff_review.hunks[0].change_id;
+        assert_eq!(
+            view.ag.provenance_for(&cid).map(|p| p.turn_id),
+            Some(prompt_turn)
+        );
+        view.set_workspace_mode(WorkspaceMode::IdeFull);
+        assert_eq!(view.jump_to_change_provenance(cid), Some(prompt_turn));
+        assert_eq!(view.shell.layout.mode, WorkspaceMode::ThreadFirst);
+        assert_eq!(view.ag.selected_turn_id, Some(prompt_turn));
+
+        let Ok(fork) = view.fork_thread_at_card(prompt_turn, false) else {
+            panic!("fork should succeed");
+        };
+        assert_eq!(fork.source_turn_id, prompt_turn);
+        assert!(view.ag.thread_cards.last().is_some_and(|c| {
+            c.kind == srx_kit::ThreadCardKind::Handoff && c.forked_from_turn == Some(prompt_turn)
+        }));
+
+        let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+        assert_eq!(
+            kiosk.fork_thread_at_card(1, false),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+    }
+
+    #[test]
+    fn workspace_morph_50_cycles_preserves_workbench_state() {
+        let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+        view.open_tabs = vec!["Cargo.toml".to_owned(), "src/lib.rs".to_owned()];
+        view.selected_worktree = Some("wt-1".to_owned());
+        view.selected_session = Some("sess-1".to_owned());
+        view.toggle_dir_collapsed("crates");
+        let card_count = view.ag.thread_cards.len();
+
+        for _ in 0..50 {
+            let _ = view.toggle_workspace_mode();
+        }
+        assert_eq!(view.shell.layout.mode, WorkspaceMode::ThreadFirst);
+        assert_eq!(view.open_tabs.len(), 2);
+        assert_eq!(view.selected_worktree.as_deref(), Some("wt-1"));
+        assert_eq!(view.selected_session.as_deref(), Some("sess-1"));
+        assert!(view.collapsed_dirs.contains("crates"));
+        assert_eq!(view.ag.thread_cards.len(), card_count);
+    }
+
+    #[test]
+    fn approval_capsule_blocks_escape_with_hint_and_minimizes_on_alt_a() {
+        let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+        view.active_input = InputTarget::TerminalLive;
+
+        assert!(view.handle_key_input_full("a", Some("a"), false, false, false, true));
+        assert!(view.approval_capsule_open);
+        assert!(view.shell.overlays.contains(OverlayKind::ApprovalCard));
+        assert!(!view.approval_esc_hint_visible);
+
+        // Esc MUST stay blocked and surface the ASD-STE100 micro-hint.
+        assert!(view.handle_key_input_full("escape", None, false, false, false, false));
+        assert!(view.approval_capsule_open);
+        assert!(view.approval_esc_hint_visible);
+        assert_eq!(
+            view.status_message,
+            crate::gpui::capsule::APPROVAL_ESC_MICRO_HINT
+        );
+
+        // Alt+A minimizes back to the beacon and restores prior terminal focus.
+        assert!(view.handle_key_input_full("a", Some("a"), false, false, false, true));
+        assert!(!view.approval_capsule_open);
+        assert!(!view.shell.overlays.contains(OverlayKind::ApprovalCard));
+        assert_eq!(view.active_input, InputTarget::TerminalLive);
+    }
+
+    #[test]
+    fn settings_modal_search_filters_entries_and_restores_focus_on_escape() {
+        let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+        view.active_input = InputTarget::ChatComposer;
+        view.open_settings();
+        assert!(view.settings_open);
+        assert!(view.shell.overlays.contains(OverlayKind::Modal));
+        assert_eq!(view.active_input, InputTarget::SettingsSearch);
+
+        for ch in "sandbox".chars() {
+            let s = ch.to_string();
+            assert!(view.handle_key_input_full(&s, Some(&s), false, false, false, false));
+        }
+        assert_eq!(view.ag.settings_search, "sandbox");
+        assert_eq!(view.ag.filtered_settings().len(), 1);
+
+        assert!(view.handle_key_input_full("backspace", None, false, false, false, false));
+        assert_eq!(view.ag.settings_search, "sandbo");
+
+        assert!(view.handle_key_input_full("escape", None, false, false, false, false));
+        assert!(!view.settings_open);
+        assert!(!view.shell.overlays.contains(OverlayKind::Modal));
+        assert_eq!(view.active_input, InputTarget::ChatComposer);
+    }
+
+    #[test]
+    fn gpui_view_uses_gpui_surface_backend_and_flushes_part_render_guard() {
+        let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+        let summary = match view.shell.smoke_summary() {
+            Ok(s) => s,
+            Err(err) => panic!("smoke_summary failed: {err}"),
+        };
+        assert_eq!(summary.backend, "gpui-native");
+        assert_eq!(summary.tick_hz_idle, 0);
+
+        view.mark_region_dirty(PartRegion::MainStage);
+        view.mark_region_dirty(PartRegion::StatusBar);
+        let report = match view.flush_render_parts() {
+            Ok(r) => r,
+            Err(err) => panic!("flush_render_parts failed: {err}"),
+        };
+        assert!(report.was_painted(PartRegion::MainStage));
+        assert!(report.was_painted(PartRegion::StatusBar));
+        assert_eq!(report.painted_count, 2);
+
+        let second = match view.flush_render_parts() {
+            Ok(r) => r,
+            Err(err) => panic!("second flush_render_parts failed: {err}"),
+        };
+        assert_eq!(second.painted_count, 0);
+    }
+
+    #[test]
+    fn adaptive_frame_pacer_halts_dormant_0hz_and_caps_kiosk_2hz() {
+        let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+        assert_eq!(view.active_pacing_tier(), PacingTier::Dormant0Hz);
+        assert_eq!(view.stream_interval_ms(), None);
+
+        view.streaming_enabled = true;
+        view.set_window_dormant(true);
+        assert_eq!(view.active_pacing_tier(), PacingTier::Dormant0Hz);
+        assert_eq!(view.stream_interval_ms(), None);
+
+        let kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+        assert_eq!(kiosk.shell.tick_hz(true), crate::backend::TV_KIOSK_TICK_HZ);
+        assert_eq!(kiosk.active_pacing_tier(), PacingTier::Dormant0Hz);
+        assert_eq!(kiosk.stream_interval_ms(), None);
+    }
+
+    #[test]
+    fn palette_routes_settings_sections_capsule_and_workspace_modes() {
+        use crate::gpui::tokens::DensityProfile;
+
+        let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+        let initial_tab = view.active_tab;
+        let run_palette = |v: &mut SharbhDesktopView, query: &str| {
+            v.palette_query = query.to_owned();
+            let entries = v.filtered_palette_entries();
+            let Some(idx) = entries.iter().position(|(label, _, _)| label == query) else {
+                panic!("missing palette entry: {query}");
+            };
+            v.execute_palette_index(idx);
+        };
+
+        run_palette(&mut view, "Open Pairing Console");
+        assert!(view.settings_open);
+        assert_eq!(view.settings_section, SettingsSection::Pairing);
+        assert_eq!(view.active_tab, initial_tab);
+        view.close_overlays();
+
+        run_palette(&mut view, "Open Diagnostics & Report");
+        assert!(view.settings_open);
+        assert_eq!(view.settings_section, SettingsSection::Diagnostics);
+        assert_eq!(view.active_tab, initial_tab);
+        view.close_overlays();
+
+        run_palette(&mut view, "Open Report Composer");
+        assert!(view.settings_open);
+        assert_eq!(view.settings_section, SettingsSection::Report);
+        assert_eq!(view.active_tab, initial_tab);
+        view.close_overlays();
+
+        run_palette(&mut view, "Switch to IdeFull Mode");
+        assert_eq!(view.shell.layout.mode, WorkspaceMode::IdeFull);
+        assert_eq!(
+            DensityProfile::for_mode(view.shell.layout.mode),
+            DensityProfile::Compact
+        );
+
+        run_palette(&mut view, "Switch to ThreadFirst Mode");
+        assert_eq!(view.shell.layout.mode, WorkspaceMode::ThreadFirst);
+        assert_eq!(
+            DensityProfile::for_mode(view.shell.layout.mode),
+            DensityProfile::Spacious
+        );
+
+        run_palette(&mut view, "Toggle Approval Capsule");
+        assert!(view.approval_capsule_open);
+        assert!(view.shell.overlays.contains(OverlayKind::ApprovalCard));
+    }
+
+    #[test]
+    fn zed_live_palette_actions_mutate_agent_dap_repl_remote_and_collab_controllers() {
+        use crate::zed_ai::AgentProfileKind;
+        use crate::zed_collab::UiPeerPresence;
+
+        let unique = format!(
+            "srx-zed-gpui-live-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        );
+        let dir = std::env::temp_dir().join(unique);
+        if let Err(err) = std::fs::create_dir_all(&dir) {
+            panic!("failed to create temp workspace dir: {err}");
+        }
+        let sample = dir.join("main.rs");
+        if let Err(err) = std::fs::write(&sample, "fn main() {}\n") {
+            let _ = std::fs::remove_dir_all(&dir);
+            panic!("failed to write sample file: {err}");
+        }
+
+        let mut view = SharbhDesktopView::with_workspace(
+            None,
+            Some(dir.clone()),
+            false,
+            ThemeId::SharbhDark,
+            false,
+        );
+        if let Err(err) = view.open_workspace_file("main.rs") {
+            let _ = std::fs::remove_dir_all(&dir);
+            panic!("open_workspace_file failed: {err}");
+        }
+
+        // Agent profile cycles Write -> Ask -> Minimal -> Write.
+        assert_eq!(view.zed_agent.profile, AgentProfileKind::Write);
+        assert!(view.execute_palette_action("agent: cycle profile").is_ok());
+        assert_eq!(view.zed_agent.profile, AgentProfileKind::Ask);
+        assert!(view.execute_palette_action("agent: cycle profile").is_ok());
+        assert_eq!(view.zed_agent.profile, AgentProfileKind::Minimal);
+        assert!(view.execute_palette_action("agent: cycle profile").is_ok());
+        assert_eq!(view.zed_agent.profile, AgentProfileKind::Write);
+
+        // Breakpoint toggles create(enabled) -> disabled -> enabled.
+        assert!(
+            view.execute_palette_action("debug: toggle breakpoint")
+                .is_ok()
+        );
+        assert_eq!(view.zed_dap.breakpoints().len(), 1);
+        assert!(view.zed_dap.breakpoints()[0].enabled);
+        assert!(
+            view.execute_palette_action("debug: toggle breakpoint")
+                .is_ok()
+        );
+        assert!(!view.zed_dap.breakpoints()[0].enabled);
+        assert!(
+            view.execute_palette_action("debug: toggle breakpoint")
+                .is_ok()
+        );
+        assert!(view.zed_dap.breakpoints()[0].enabled);
+
+        // DAP step over updates active/paused/last_action.
+        assert!(view.execute_palette_action("debug: step over").is_ok());
+        assert!(view.zed_dap.active);
+        assert!(view.zed_dap.paused);
+        assert_eq!(view.zed_dap.last_action, Some(DapStepAction::StepOver));
+
+        // REPL enforces workspace trust gate before queuing cells.
+        assert!(view.execute_palette_action("repl: run cell").is_err());
+        assert!(view.zed_repl.grant_trust("maintainer", false).is_ok());
+        assert!(view.execute_palette_action("repl: run cell").is_ok());
+        assert_eq!(view.zed_repl.cells().len(), 1);
+
+        // Edit prediction accepts onto the active buffer and marks it dirty.
+        let Some(rev) = view.workspace.active_doc.as_ref().map(|d| d.buffer.rev()) else {
+            let _ = std::fs::remove_dir_all(&dir);
+            panic!("active_doc missing");
+        };
+        let _ = view
+            .zed_prediction
+            .propose(rev, "main.rs", 0, "// header\n", "test");
+        assert!(
+            view.execute_palette_action("prediction: accept full")
+                .is_ok()
+        );
+        let Some(doc) = view.workspace.active_doc.as_ref() else {
+            let _ = std::fs::remove_dir_all(&dir);
+            panic!("active_doc missing after prediction accept");
+        };
+        assert!(doc.dirty);
+        let first_line = doc.buffer.line_utf8(0).unwrap_or_default();
+        assert!(first_line.starts_with("// header"));
+
+        // Collab follow toggles on, auto-unfollows on local edit, and mute toggles.
+        assert!(
+            view.zed_collab
+                .upsert_peer_presence(UiPeerPresence {
+                    peer_id: "peer-1".to_owned(),
+                    display_name: "Peer One".to_owned(),
+                    doc_path: "main.rs".to_owned(),
+                    line: 1,
+                    col: 0,
+                    muted: false,
+                    deafened: false,
+                })
+                .is_ok()
+        );
+        assert!(view.execute_palette_action("collab: toggle follow").is_ok());
+        assert_eq!(view.zed_collab.following_peer.as_deref(), Some("peer-1"));
+        view.editor_line_buf = "// edited".to_owned();
+        assert!(view.commit_editor_line().is_ok());
+        assert!(view.zed_collab.following_peer.is_none());
+        assert!(view.execute_palette_action("collab: toggle mute").is_ok());
+        assert!(view.zed_collab.local_muted);
+
+        // Remote list opens Agents inspector tab and reports session counts.
+        assert!(view.execute_palette_action("remote: list").is_ok());
+        assert!(view.inspector_open);
+        assert_eq!(view.inspector_tab, InspectorTab::Agents);
+        assert!(view.status_message.contains("Remote sessions:"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn zed_live_palette_actions_enforce_tv_kiosk_read_only() {
+        let mut view = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+        for action in [
+            "agent: cycle profile",
+            "prediction: accept full",
+            "debug: step over",
+            "debug: toggle breakpoint",
+            "repl: run cell",
+            "collab: toggle mute",
+        ] {
+            let res = view.execute_palette_action(action);
+            assert_eq!(
+                res,
+                Err(SurfaceError::TvKioskReadOnly),
+                "expected TvKioskReadOnly for {action}"
+            );
+        }
+    }
+
+    #[test]
+    fn palette_resize_commands_provide_drag_free_pane_sizing() {
+        let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+        let run_palette = |v: &mut SharbhDesktopView, query: &str| {
+            v.palette_query = query.to_owned();
+            let entries = v.filtered_palette_entries();
+            let Some(idx) = entries.iter().position(|(label, _, _)| label == query) else {
+                panic!("missing palette entry: {query}");
+            };
+            v.execute_palette_index(idx);
+        };
+
+        let init_rail = view.rail_width_px;
+        let init_insp = view.inspector_width_px;
+
+        run_palette(&mut view, "Workspace: Grow Left Rail");
+        assert_eq!(
+            view.rail_width_px,
+            (init_rail + 32.0).min(MAX_RAIL_WIDTH_PX)
+        );
+        run_palette(&mut view, "Workspace: Shrink Left Rail");
+        assert_eq!(view.rail_width_px, init_rail);
+
+        run_palette(&mut view, "Workspace: Grow Right Inspector");
+        assert_eq!(
+            view.inspector_width_px,
+            (init_insp + 32.0).min(MAX_INSPECTOR_WIDTH_PX)
+        );
+        run_palette(&mut view, "Workspace: Shrink Right Inspector");
+        assert_eq!(view.inspector_width_px, init_insp);
+
+        for _ in 0..20 {
+            run_palette(&mut view, "Workspace: Grow Left Rail");
+        }
+        assert_eq!(view.rail_width_px, MAX_RAIL_WIDTH_PX);
+
+        run_palette(&mut view, "Workspace: Reset All Pane Splits");
+        assert_eq!(view.rail_width_px, DEFAULT_RAIL_WIDTH_PX);
+        assert_eq!(view.inspector_width_px, DEFAULT_INSPECTOR_WIDTH_PX);
+        assert_eq!(view.split_ratio, DEFAULT_SPLIT_RATIO);
+    }
+
+    #[test]
+    fn diff_risk_ordering_and_boilerplate_fold_toggle() {
+        let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+        assert!(!view.show_boilerplate_hunks);
+        assert!(view.toggle_boilerplate_hunks());
+        assert!(!view.toggle_boilerplate_hunks());
+
+        view.shell.diff_review.hunks = vec![
+            srx_kit::ReviewHunkEntry {
+                path: "Cargo.lock".to_owned(),
+                text: "+1".to_owned(),
+                is_human_edit: false,
+                change_id: srx_proto::ChangeId([1u8; 16]),
+            },
+            srx_kit::ReviewHunkEntry {
+                path: "src/main.rs".to_owned(),
+                text: "+2".to_owned(),
+                is_human_edit: false,
+                change_id: srx_proto::ChangeId([2u8; 16]),
+            },
+            srx_kit::ReviewHunkEntry {
+                path: "policies/auth.cedar".to_owned(),
+                text: "+permit(principal);".to_owned(),
+                is_human_edit: false,
+                change_id: srx_proto::ChangeId([3u8; 16]),
+            },
+        ];
+        let ordered = view.shell.diff_review.prioritized_hunk_indices();
+        assert_eq!(
+            ordered,
+            vec![
+                (2, srx_kit::DiffHunkRisk::High),
+                (1, srx_kit::DiffHunkRisk::Normal),
+                (0, srx_kit::DiffHunkRisk::Boilerplate),
+            ]
+        );
+    }
+
+    #[test]
+    fn rscode_gpui_inspector_tabs_layout_roundtrip_and_quick_access() {
+        let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+        for (tab, expected) in [
+            (InspectorTab::Debug, "debug"),
+            (InspectorTab::Tests, "tests"),
+            (InspectorTab::Notebooks, "notebooks"),
+            (InspectorTab::Plugins, "plugins"),
+        ] {
+            view.toggle_inspector(Some(tab));
+            let snap = view.workbench_layout_snapshot();
+            assert_eq!(snap.inspector_tab, expected);
+        }
+
+        // QuickAccessPrefix filtering across `>`, `debug `, `ext `, `view `, `term `.
+        view.palette_query = "debug ".to_owned();
+        let dbg_items = view.filtered_palette_entries();
+        assert!(!dbg_items.is_empty());
+        assert!(dbg_items.iter().all(|(l, h, _)| {
+            l.to_ascii_lowercase().contains("debug") || h.to_ascii_lowercase().contains("debug")
+        }));
+
+        view.palette_query = "ext ".to_owned();
+        let ext_items = view.filtered_palette_entries();
+        assert!(
+            ext_items
+                .iter()
+                .any(|(l, _, _)| l == "Open WASI Plugins Panel")
+        );
+
+        view.palette_query = "view zen".to_owned();
+        let zen_items = view.filtered_palette_entries();
+        assert!(
+            zen_items
+                .iter()
+                .any(|(l, _, _)| l == "View: Toggle Zen Mode")
+        );
+
+        view.palette_query = ">split".to_owned();
+        let cmd_items = view.filtered_palette_entries();
+        assert!(cmd_items.iter().all(|(_, h, _)| h != "Open File"));
+        assert!(
+            cmd_items
+                .iter()
+                .any(|(l, _, _)| l == "Editor: Split Group Vertical")
+        );
+    }
+
+    #[test]
+    fn rscode_gpui_zen_mode_file_sync_pin_and_subsystem_actions() {
+        let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+        view.sidebar_collapsed = false;
+        view.inspector_open = true;
+        view.terminal_drawer_open = true;
+
+        assert!(
+            view.toggle_zen_mode()
+                .unwrap_or_else(|e| panic!("enter zen: {e}"))
+        );
+        assert!(view.sidebar_collapsed);
+        assert!(!view.inspector_open);
+        assert!(!view.terminal_drawer_open);
+        assert!(view.shell.ide().zen_mode.active);
+
+        assert!(
+            !view
+                .toggle_zen_mode()
+                .unwrap_or_else(|e| panic!("exit zen: {e}"))
+        );
+        assert!(!view.sidebar_collapsed);
+        assert!(view.inspector_open);
+        assert!(view.terminal_drawer_open);
+        assert!(!view.shell.ide().zen_mode.active);
+
+        let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+        assert!(matches!(
+            kiosk.toggle_zen_mode(),
+            Err(SurfaceError::TvKioskReadOnly)
+        ));
+
+        // Open a temporary workspace file and confirm IDE buffer sync + tab pinning.
+        let tmp = std::env::temp_dir().join(format!("srx-rscode-gpui-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        std::fs::write(tmp.join("demo.rs"), "pub fn demo() -> i32 { 42 }\n")
+            .unwrap_or_else(|e| panic!("write: {e}"));
+        view.workspace = WorkspaceWorkbenchState::new(Some(tmp.clone()));
+        let _ = view.workspace.rescan();
+        view.open_workspace_file("demo.rs")
+            .unwrap_or_else(|e| panic!("open_workspace_file: {e}"));
+        assert!(view.shell.ide().buffers.contains_key("demo.rs"));
+        view.shell
+            .dispatch_ide_action(crate::ide::IdeAction::TogglePinActiveTab)
+            .unwrap_or_else(|e| panic!("pin tab: {e}"));
+        assert!(view.shell.ide().grid.active_tab().is_some_and(|t| t.pinned));
+        let _ = std::fs::remove_dir_all(&tmp);
+
+        // Subsystem actions update Debug, Tests, and Plugins panels.
+        view.execute_palette_action("debug: toggle breakpoint")
+            .unwrap_or_else(|e| panic!("bp: {e}"));
+        assert_eq!(view.shell.subsystems().debug.breakpoints.len(), 1);
+
+        view.shell
+            .dispatch_subsystem_action(crate::subsystems::SubsystemAction::TestToggleWatch)
+            .unwrap_or_else(|e| panic!("watch: {e}"));
+        assert!(view.shell.subsystems().tests.continuous_watch);
+
+        view.shell
+            .subsystems_mut()
+            .plugins
+            .register(crate::subsystems::PluginListEntry {
+                plugin_id: "signed.test".to_owned(),
+                display_name: "Signed Test".to_owned(),
+                version: "0.1.0".to_owned(),
+                signature_verified: true,
+                installed: false,
+                enabled: false,
+                capabilities: vec!["read_scoped".to_owned()],
+                max_fuel: 50_000,
+                max_memory_bytes: 65_536,
+            })
+            .unwrap_or_else(|e| panic!("register plugin: {e}"));
+        view.shell
+            .dispatch_subsystem_action(crate::subsystems::SubsystemAction::PluginInstall {
+                plugin_id: "signed.test".to_owned(),
+            })
+            .unwrap_or_else(|e| panic!("install plugin: {e}"));
+        assert!(view.shell.subsystems().plugins.visible_plugins()[0].installed);
+    }
+
+    #[test]
+    fn proposal_checklist_toggle_select_all_and_clear_updates_status() {
+        let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+        let id = srx_proto::PlanItemId([1u8; 16]);
+        let batch = srx_proto::PlanProposalBatch {
+            entries: vec![
+                srx_proto::PlanProposalEntry {
+                    expected_blake3: None,
+                    op: srx_proto::PlanOp::CreateTask {
+                        id,
+                        key: "t-1".to_owned(),
+                        kind: srx_proto::PlanKind::Task,
+                        title: "First".to_owned(),
+                        priority: None,
+                        epic: None,
+                        depends_on: Vec::new(),
+                        labels: Vec::new(),
+                        body_cas: None,
+                    },
+                },
+                srx_proto::PlanProposalEntry {
+                    expected_blake3: None,
+                    op: srx_proto::PlanOp::PatchBody {
+                        id,
+                        body_diff: "+ok".to_owned(),
+                    },
+                },
+            ],
+            tainted_sources: Vec::new(),
+            bundle_blake3: srx_proto::ContentDigest([0u8; 32]),
+        };
+        view.shell.open_proposal_review(batch, None);
+        assert!(!view.toggle_proposal_entry(1));
+        assert_eq!(view.status_message, "Proposal selection: 1/2.");
+        view.clear_all_proposal_entries();
+        assert_eq!(view.status_message, "Proposal selection: 0/2.");
+        view.select_all_proposal_entries();
+        assert_eq!(view.status_message, "Proposal selection: 2/2.");
+        view.discard_active_proposal();
+        assert!(view.shell.proposal_review.is_none());
+    }
+
+    #[test]
+    fn dock_secondary_tab_routes_legacy_views_to_inspector_and_settings_overlay() {
+        let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+
+        for (tab, expected_insp) in [
+            (DesktopTab::Diff, InspectorTab::Diff),
+            (DesktopTab::Approvals, InspectorTab::Approvals),
+            (DesktopTab::Proposals, InspectorTab::Plan),
+            (DesktopTab::Roadmap, InspectorTab::Plan),
+        ] {
+            view.inspector_open = false;
+            view.select_tab(tab);
+            assert!(view.dock_secondary_tab_to_workbench(tab));
+            assert!(view.inspector_open);
+            assert_eq!(view.inspector_tab, expected_insp);
+            assert_eq!(view.active_tab, DesktopTab::Editor);
+        }
+
+        for (tab, expected_section) in [
+            (DesktopTab::Settings, SettingsSection::Appearance),
+            (DesktopTab::Pairing, SettingsSection::Pairing),
+            (DesktopTab::Report, SettingsSection::Report),
+        ] {
+            view.settings_open = false;
+            view.select_tab(tab);
+            assert!(view.dock_secondary_tab_to_workbench(tab));
+            assert!(view.settings_open);
+            assert_eq!(view.settings_section, expected_section);
+            assert_eq!(view.active_tab, DesktopTab::Editor);
+        }
+
+        for tab in [DesktopTab::Board, DesktopTab::Browser] {
+            view.select_tab(tab);
+            assert!(!view.dock_secondary_tab_to_workbench(tab));
+            assert_eq!(view.active_tab, tab);
+        }
+    }
+
+    #[test]
+    fn palette_marketplace_entry_opens_plugins_inspector_offline() {
+        let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+        view.open_palette();
+        view.palette_query = "marketplace".to_owned();
+        let entries = view.filtered_palette_entries();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].0, "Marketplace: Browse Verified Hub Catalog");
+
+        view.inspector_open = false;
+        view.inspector_tab = InspectorTab::Approvals;
+        view.execute_palette_index(0);
+        assert!(view.inspector_open);
+        assert_eq!(view.inspector_tab, InspectorTab::Plugins);
+        assert!(view.status_message.starts_with("Marketplace:"));
+    }
+
+    #[test]
+    fn t3code_palette_entries_and_offline_actions_work() {
+        let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+        view.palette_query = "thread".to_owned();
+        let thr_hits = view.filtered_palette_entries();
+        assert!(
+            thr_hits
+                .iter()
+                .any(|(l, _, _)| l == "Thread Hub: New Thread")
+        );
+        assert!(
+            thr_hits
+                .iter()
+                .any(|(l, _, _)| l == "Thread Hub: Cycle Provider / Model")
+        );
+        assert!(
+            thr_hits
+                .iter()
+                .any(|(l, _, _)| l == "Thread Hub: Save Turn Checkpoint")
+        );
+        assert!(
+            thr_hits
+                .iter()
+                .any(|(l, _, _)| l == "Thread Hub: Revert Latest Checkpoint")
+        );
+        assert!(
+            thr_hits
+                .iter()
+                .any(|(l, _, _)| l == "Thread Hub: Handoff to Next Provider")
+        );
+        assert!(
+            thr_hits
+                .iter()
+                .any(|(l, _, _)| l == "Thread Hub: Archive Active Thread")
+        );
+        view.palette_query = "worktree".to_owned();
+        let wt_hits = view.filtered_palette_entries();
+        assert!(
+            wt_hits
+                .iter()
+                .any(|(l, _, _)| l == "Worktree: Commit Staged Changes")
+        );
+        assert!(
+            wt_hits
+                .iter()
+                .any(|(l, _, _)| l == "Worktree: Push Branch (Policy-Gated)")
+        );
+        assert!(
+            wt_hits
+                .iter()
+                .any(|(l, _, _)| l == "Worktree: Draft Pull Request")
+        );
+        assert!(view.push_selected_worktree("origin".to_owned()).is_err());
+        assert!(view.status_message.contains("AirgapLocal"));
+        view.palette_query = "approve".to_owned();
+        assert!(
+            view.filtered_palette_entries()
+                .iter()
+                .any(|(l, _, _)| l == "Pairing: Approve Pending Device")
+        );
+
+        view.create_t3_thread("Demo".to_owned(), "claude".to_owned(), "default".to_owned())
+            .unwrap_or_else(|e| panic!("create thread: {e}"));
+        assert_eq!(view.ag.threads.len(), 1);
+        view.cycle_active_thread_provider()
+            .unwrap_or_else(|e| panic!("swap provider: {e}"));
+        assert_eq!(view.ag.threads[0].provider, "codex");
+        view.checkpoint_active_thread("t1".to_owned())
+            .unwrap_or_else(|e| panic!("checkpoint: {e}"));
+        assert_eq!(view.ag.thread_checkpoints.len(), 1);
+        assert_eq!(view.ag.thread_provider_filter, "all");
+        view.revert_latest_thread_checkpoint()
+            .unwrap_or_else(|e| panic!("revert: {e}"));
+        assert!(view.status_message.contains("Reverted thread"));
+        view.archive_active_thread()
+            .unwrap_or_else(|e| panic!("archive: {e}"));
+        assert_eq!(view.ag.threads[0].status, srx_proto::ThreadStatus::Archived);
+        assert!(!view.ag.settings_model.search_settings("3773").is_empty());
+        assert!(!view.ag.settings_model.search_settings("t3.json").is_empty());
+        assert!(!view.ag.settings_model.search_settings("steer").is_empty());
+    }
+
+    #[test]
+    fn live_plugin_slots_and_settings_sections_work() {
+        let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+        view.open_palette();
+        view.palette_query = "Open Plugin Settings".to_owned();
+        let entries = view.filtered_palette_entries();
+        let idx = entries
+            .iter()
+            .position(|(label, _, _)| label == "Open Plugin Settings");
+        assert!(idx.is_some());
+        if let Some(i) = idx {
+            view.execute_palette_index(i);
+        }
+        assert_eq!(view.settings_section, SettingsSection::Plugins);
+
+        view.open_palette();
+        view.palette_query = "Open Keybindings & DX".to_owned();
+        let entries = view.filtered_palette_entries();
+        let idx = entries
+            .iter()
+            .position(|(label, _, _)| label == "Open Keybindings & DX");
+        assert!(idx.is_some());
+        if let Some(i) = idx {
+            view.execute_palette_index(i);
+        }
+        assert_eq!(view.settings_section, SettingsSection::Keybindings);
+
+        let valid = srx_proto::UiSlotTree {
+            schema_version: 1,
+            plugin_id: "acme/lint".to_owned(),
+            slot_id: "status".to_owned(),
+            title: "Lint Status".to_owned(),
+            nodes: vec![srx_proto::UiSlotNode::Text("clean".to_owned())],
+        };
+        let bad_ver = srx_proto::UiSlotTree {
+            schema_version: 99,
+            ..valid.clone()
+        };
+        let bad_id = srx_proto::UiSlotTree {
+            plugin_id: String::new(),
+            ..valid.clone()
+        };
+        let slots = [valid, bad_ver, bad_id];
+        let filtered = crate::gpui::plugins::validated_plugin_slots(&slots);
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].plugin_id, "acme/lint");
+    }
+
+    #[test]
+    fn rscode_desktop_ux_bottom_tabs_chrome_toggles_preview_and_trust() {
+        let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+        for (action, expected_tab, expected_slug) in [
+            ("panel: problems", BottomDrawerTab::Problems, "problems"),
+            ("panel: output", BottomDrawerTab::Output, "output"),
+            (
+                "panel: debug console",
+                BottomDrawerTab::DebugConsole,
+                "debug_console",
+            ),
+            ("panel: tasks", BottomDrawerTab::Tasks, "tasks"),
+            ("panel: processes", BottomDrawerTab::Processes, "processes"),
+            ("panel: terminal", BottomDrawerTab::Terminal, "terminal"),
+        ] {
+            view.execute_palette_action(action)
+                .unwrap_or_else(|e| panic!("{action}: {e}"));
+            assert_eq!(view.bottom_drawer_tab, expected_tab);
+            assert!(view.terminal_drawer_open);
+            assert_eq!(
+                view.workbench_layout_snapshot().bottom_drawer_tab,
+                expected_slug
+            );
+        }
+
+        assert!(view.minimap_visible);
+        assert!(view.breadcrumbs_visible);
+        assert!(view.sticky_scroll_visible);
+        assert!(!view.outline_visible);
+        assert!(view.execute_palette_action("view: toggle minimap").is_ok());
+        assert!(!view.minimap_visible);
+        assert!(
+            view.execute_palette_action("view: toggle breadcrumbs")
+                .is_ok()
+        );
+        assert!(!view.breadcrumbs_visible);
+        assert!(
+            view.execute_palette_action("view: toggle sticky scroll")
+                .is_ok()
+        );
+        assert!(!view.sticky_scroll_visible);
+        assert!(view.execute_palette_action("view: toggle outline").is_ok());
+        assert!(view.outline_visible);
+        assert!(
+            view.execute_palette_action("view: toggle multi-file diff")
+                .is_ok()
+        );
+        assert!(view.multi_diff_visible);
+
+        // Preview mode switcher + Workspace Trust + Profiles + Output redaction + Tasks + Processes.
+        view.execute_palette_action("preview: visual pdf")
+            .unwrap_or_else(|e| panic!("pdf preview: {e}"));
+        assert_eq!(
+            view.preview_mode,
+            crate::subsystems::PreviewSurfaceMode::Pdf
+        );
+        assert!(!view.shell.subsystems().workspace_trust.trusted);
+        view.shell
+            .dispatch_subsystem_action(crate::subsystems::SubsystemAction::TaskRegister(
+                crate::subsystems::UiTaskEntry {
+                    label: "build".to_owned(),
+                    group: "build".to_owned(),
+                    depends_on: Vec::new(),
+                    source: ".srx/tasks.toml".to_owned(),
+                    auto_run_denied: false,
+                },
+            ))
+            .unwrap_or_else(|e| panic!("register task: {e}"));
+        assert!(view.shell.subsystems().tasks.can_run("build").is_err());
+        view.execute_palette_action("workspace: toggle trust")
+            .unwrap_or_else(|e| panic!("toggle trust: {e}"));
+        assert!(view.shell.subsystems().workspace_trust.trusted);
+        assert!(view.shell.subsystems().tasks.can_run("build").is_ok());
+        view.execute_palette_action("profile: cycle")
+            .unwrap_or_else(|e| panic!("profile cycle: {e}"));
+        assert_eq!(
+            view.shell.subsystems().workspace_trust.active_profile,
+            "Minimal"
+        );
+        view.shell
+            .dispatch_subsystem_action(crate::subsystems::SubsystemAction::OutputAppend {
+                channel: "LSP".to_owned(),
+                level: crate::subsystems::OutputLogLevel::Warn,
+                message: "token=sk-1234567890abcdef1234567890abcdef\u{202E}".to_owned(),
+            })
+            .unwrap_or_else(|e| panic!("output append: {e}"));
+        let out_lines = view
+            .shell
+            .subsystems()
+            .output
+            .channels
+            .get("LSP")
+            .cloned()
+            .unwrap_or_default();
+        assert_eq!(out_lines.len(), 1);
+        assert!(!out_lines[0].text.contains('\u{202E}'));
+
+        let mut procs = crate::subsystems::ProcessExplorerPanelState::default();
+        procs
+            .upsert(crate::subsystems::UiProcessEntry {
+                pid: 42,
+                name: "srxd".to_owned(),
+                kind: "daemon".to_owned(),
+                protected_daemon: true,
+                rss_kib: 18_432,
+            })
+            .unwrap_or_else(|e| panic!("upsert daemon: {e}"));
+        assert!(procs.terminate(42).is_err());
+
+        // TV kiosk blocks mutating trust/profile/preview actions while allowing read-only diff toggle.
+        let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+        for action in [
+            "workspace: toggle trust",
+            "profile: cycle",
+            "preview: simple browser",
+        ] {
+            assert_eq!(
+                kiosk.execute_palette_action(action),
+                Err(SurfaceError::TvKioskReadOnly),
+                "expected TvKioskReadOnly for {action}"
+            );
+        }
+        assert!(
+            kiosk
+                .execute_palette_action("view: toggle multi-file diff")
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn zed_delta_workflows_styles_configs_and_kiosk_guards() {
+        use srx_kit::{ZedBaseKeymap, ZedLayoutStyle, ZedThemeMode};
+
+        let unique = format!(
+            "srx-zed-delta-gpui-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        );
+        let dir = std::env::temp_dir().join(unique);
+        let zed_dir = dir.join(".zed");
+        if let Err(err) = std::fs::create_dir_all(&zed_dir) {
+            panic!("mkdir failed: {err}");
+        }
+        let sample = dir.join("app.rs");
+        if let Err(err) = std::fs::write(
+            &sample,
+            "// vim: set ts=2 et:\nfn alpha() {}\nfn beta() {}\n",
+        ) {
+            let _ = std::fs::remove_dir_all(&dir);
+            panic!("write sample failed: {err}");
+        }
+        let _ = std::fs::write(
+            zed_dir.join("snippets.json"),
+            r#"{ "Note": { "prefix": "note", "body": "// NOTE: ${1:msg}$0" } }"#,
+        );
+        let _ = std::fs::write(
+            zed_dir.join("tasks.json"),
+            r#"[{ "label": "build", "command": "cargo", "args": ["build"] }]"#,
+        );
+        let _ = std::fs::write(
+            zed_dir.join("debug.json"),
+            r#"[{ "label": "dbg", "adapter": "CodeLLDB" }]"#,
+        );
+
+        let mut view = SharbhDesktopView::with_workspace(
+            None,
+            Some(dir.clone()),
+            false,
+            ThemeId::SharbhDark,
+            false,
+        );
+        if let Err(err) = view.open_workspace_file("app.rs") {
+            let _ = std::fs::remove_dir_all(&dir);
+            panic!("open_workspace_file failed: {err}");
+        }
+        // Passive modeline parsed on open.
+        assert_eq!(
+            view.workspace
+                .active_doc
+                .as_ref()
+                .and_then(|d| d.modeline.as_ref())
+                .and_then(|m| m.tab_size),
+            Some(2)
+        );
+
+        // Quick-open prefixes (:line, @symbol, >cmd).
+        view.palette_query = ":3".to_owned();
+        let line_hits = view.filtered_palette_entries();
+        assert_eq!(line_hits.len(), 1);
+        assert_eq!(line_hits[0].1, "Goto Line");
+        view.execute_palette_index(0);
+        assert_eq!(
+            view.workspace.active_doc.as_ref().map(|d| d.cursor_line),
+            Some(2)
+        );
+
+        view.palette_query = "@alpha".to_owned();
+        let sym_hits = view.filtered_palette_entries();
+        assert!(!sym_hits.is_empty());
+        assert_eq!(sym_hits[0].1, "Goto Symbol");
+
+        view.palette_query = ">Delta: Fork".to_owned();
+        let cmd_hits = view.filtered_palette_entries();
+        assert!(
+            cmd_hits
+                .iter()
+                .any(|(l, _, _)| l.contains("Fork Virtual Worktree"))
+        );
+
+        // Style/layout/keymap/theme-mode actions.
+        assert!(
+            view.execute_palette_action("zed: toggle relative line numbers")
+                .is_ok()
+        );
+        assert!(view.zed_delta.settings.relative_line_numbers);
+        assert!(
+            view.execute_palette_action("zed: toggle inline blame")
+                .is_ok()
+        );
+        assert!(view.zed_delta.show_agent_blame);
+        assert!(
+            view.execute_palette_action("zed: toggle layout style")
+                .is_ok()
+        );
+        assert_eq!(
+            view.zed_delta.settings.layout_style,
+            ZedLayoutStyle::AgenticDelta
+        );
+        assert!(
+            view.execute_palette_action("zed: cycle base keymap")
+                .is_ok()
+        );
+        assert_eq!(
+            view.zed_delta.settings.base_keymap,
+            ZedBaseKeymap::JetBrains
+        );
+        assert!(view.execute_palette_action("zed: cycle theme mode").is_ok());
+        assert_eq!(view.zed_delta.settings.theme.mode, ZedThemeMode::Dark);
+
+        // Trust-gated task spawn/rerun and debug start.
+        assert!(view.execute_palette_action("task: spawn").is_err());
+        assert!(view.execute_palette_action("debugger: start").is_err());
+        assert!(view.zed_delta.grant_workspace_trust(false).is_ok());
+        assert!(view.execute_palette_action("task: spawn").is_ok());
+        assert!(view.execute_palette_action("task: rerun").is_ok());
+        assert!(view.execute_palette_action("debugger: start").is_ok());
+        assert!(view.zed_dap.active);
+
+        // Snippet expansion + Inline Assistant + partial Edit Prediction accept.
+        assert!(
+            view.execute_palette_action("editor: insert snippet")
+                .is_ok()
+        );
+        let Some(rev) = view.workspace.active_doc.as_ref().map(|d| d.buffer.rev()) else {
+            let _ = std::fs::remove_dir_all(&dir);
+            panic!("missing doc");
+        };
+        let _ = view
+            .zed_prediction
+            .propose(rev, "app.rs", 0, "pub fn hi() {}\n", "test");
+        assert!(
+            view.execute_palette_action("prediction: accept next word")
+                .is_ok()
+        );
+        assert!(view.zed_prediction.active().is_some());
+
+        let Some(rev2) = view.workspace.active_doc.as_ref().map(|d| d.buffer.rev()) else {
+            let _ = std::fs::remove_dir_all(&dir);
+            panic!("missing doc");
+        };
+        assert!(
+            view.zed_inline
+                .start("comment", rev2, 0, 0, "// AI\n", false)
+                .is_ok()
+        );
+        assert!(
+            view.execute_palette_action("editor: inline assistant accept")
+                .is_ok()
+        );
+        assert!(view.zed_inline.draft().is_none());
+
+        // Delta comment + blame + virtual worktree fork + self-hosted share link.
+        assert!(view.execute_palette_action("delta: add comment").is_ok());
+        assert_eq!(view.zed_delta.comments().len(), 1);
+        assert!(view.execute_palette_action("delta: inspect blame").is_ok());
+        assert!(view.execute_palette_action("delta: fork worktree").is_ok());
+        assert!(view.zed_delta.worktrees().len() >= 2);
+        assert!(
+            view.execute_palette_action("delta: share thread link")
+                .is_ok()
+        );
+        assert!(view.status_message.contains("srx://thread/"));
+
+        // TV kiosk blocks all mutating Zed/Delta actions.
+        let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+        for action in [
+            "zed: toggle relative line numbers",
+            "zed: cycle base keymap",
+            "task: spawn",
+            "debugger: start",
+            "editor: insert snippet",
+            "editor: inline assistant accept",
+            "prediction: accept next word",
+            "delta: fork worktree",
+            "delta: switch worktree",
+            "delta: rewind worktree",
+            "delta: add comment",
+            "delta: share thread link",
+            "delta: toggle preview",
+        ] {
+            assert_eq!(
+                kiosk.execute_palette_action(action),
+                Err(SurfaceError::TvKioskReadOnly),
+                "expected TvKioskReadOnly for {action}"
+            );
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn morph_popover_steps_levels_cycles_backdrop_and_restores_focus() {
+        let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+        view.active_input = InputTarget::ChatComposer;
+
+        view.open_morph_popover();
+        assert!(view.morph_popover_open);
+        assert!(view.shell.overlays.contains(OverlayKind::MorphPopover));
+        assert_eq!(view.active_input, InputTarget::None);
+
+        // Step right: Auto -> F0, left: F0 -> Auto, direct key "2" -> F2, "a" -> Auto, "b" -> Vibrancy.
+        assert!(view.handle_key_input_full("right", None, false, false, false, false));
+        assert!(!view.shell.morph_slider.auto);
+        assert_eq!(
+            view.shell.morph_slider.preferred_profile,
+            Some(srx_proto::FidelityProfile::Terminal)
+        );
+        assert!(view.handle_key_input_full("left", None, false, false, false, false));
+        assert!(view.shell.morph_slider.auto);
+        assert!(view.handle_key_input_full("2", Some("2"), false, false, false, false));
+        assert_eq!(
+            view.shell.morph_slider.preferred_profile,
+            Some(srx_proto::FidelityProfile::Flat)
+        );
+        assert!(view.handle_key_input_full("a", Some("a"), false, false, false, false));
+        assert!(view.shell.morph_slider.auto);
+        assert!(view.handle_key_input_full("b", Some("b"), false, false, false, false));
+        assert_eq!(
+            view.shell.host_snapshot.backdrop_mode,
+            srx_kit::BackdropMode::Vibrancy
+        );
+
+        // Escape closes popover and restores prior focus.
+        assert!(view.handle_key_input_full("escape", None, false, false, false, false));
+        assert!(!view.morph_popover_open);
+        assert!(!view.shell.overlays.contains(OverlayKind::MorphPopover));
+        assert_eq!(view.active_input, InputTarget::ChatComposer);
+
+        // TV kiosk blocks opening MorphPopover and backdrop mutation.
+        let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+        kiosk.open_morph_popover();
+        assert!(!kiosk.morph_popover_open);
+        assert!(!kiosk.shell.overlays.contains(OverlayKind::MorphPopover));
+        assert_eq!(
+            kiosk
+                .shell
+                .set_backdrop_mode(srx_kit::BackdropMode::Opaque, 0),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+    }
+
+    #[test]
+    fn morph_slider_and_backdrop_changes_persist_to_surface_config_path() {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-ui-surface-persist-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let cfg_path = dir.join("config.toml");
+
+        let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+        view.set_surface_config_path(Some(cfg_path.clone()));
+        view.apply_morph_slider_change(false, 40, Some(srx_proto::FidelityProfile::Flat));
+        view.apply_backdrop_mode_change(srx_kit::BackdropMode::Opaque);
+
+        let text = std::fs::read_to_string(&cfg_path).unwrap_or_else(|e| panic!("read cfg: {e}"));
+        let parsed = srx_kit::read_user_global_surface_config_from_text(&text);
+        assert_eq!(
+            parsed.profile,
+            Some(srx_kit::SurfaceProfilePref::Fixed(
+                srx_proto::FidelityProfile::Flat
+            ))
+        );
+        assert_eq!(parsed.level_pct, Some(40));
+        assert_eq!(parsed.backdrop_mode, Some(srx_kit::BackdropMode::Opaque));
+
+        // TV kiosk refuses mutation and does not overwrite config.toml.
+        let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+        kiosk.set_surface_config_path(Some(cfg_path.clone()));
+        kiosk.apply_morph_slider_change(false, 100, Some(srx_proto::FidelityProfile::Full));
+        kiosk.apply_backdrop_mode_change(srx_kit::BackdropMode::Vibrancy);
+        let after_kiosk =
+            std::fs::read_to_string(&cfg_path).unwrap_or_else(|e| panic!("read kiosk cfg: {e}"));
+        assert_eq!(after_kiosk, text);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn approval_capsule_preempts_morph_popover_and_palette_opens_it() {
+        let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+        view.open_palette();
+        let idx = view
+            .filtered_palette_entries()
+            .iter()
+            .position(|(label, _, _)| *label == "Set Morph Level")
+            .unwrap_or_else(|| panic!("Set Morph Level palette entry"));
+        view.execute_palette_index(idx);
+        assert!(view.morph_popover_open);
+        assert!(view.shell.overlays.contains(OverlayKind::MorphPopover));
+
+        view.open_approval_capsule();
+        assert!(view.approval_capsule_open);
+        assert!(!view.morph_popover_open);
+        assert!(!view.shell.overlays.contains(OverlayKind::MorphPopover));
+        assert!(view.shell.overlays.contains(OverlayKind::ApprovalCard));
+
+        assert!(view.handle_key_input_full("escape", None, false, false, false, false));
+        assert!(view.approval_capsule_open);
+    }
+
+    #[test]
+    fn rscode_settings_scope_keybindings_locale_and_vscode_import() {
+        let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+        assert_eq!(view.settings_scope, srx_kit::SettingScope::UserGlobal);
+        view.set_settings_scope(srx_kit::SettingScope::Workspace);
+        assert!(
+            view.set_ide_setting_bool("security.workspace.trust.enabled", false)
+                .is_err()
+        );
+        view.set_ide_setting_bool("editor.minimap.enabled", false)
+            .unwrap_or_else(|e| panic!("set minimap: {e}"));
+        assert!(!view.minimap_visible);
+        assert!(view.toggle_settings_modified_only());
+        assert!(view.toggle_settings_raw_view());
+
+        view.shell
+            .ide_mut()
+            .keybindings_editor
+            .set_override("custom.action", "Cmd+K", None);
+        assert!(
+            view.shell
+                .ide()
+                .keybindings_editor
+                .detect_conflicts("Cmd+K", None)
+                .len()
+                >= 2
+        );
+        assert!(
+            view.shell
+                .ide_mut()
+                .keybindings_editor
+                .reset_override("custom.action")
+        );
+
+        view.set_ui_locale("de-DE")
+            .unwrap_or_else(|e| panic!("locale: {e}"));
+        assert_eq!(view.shell.ide().i18n.active_locale().as_str(), "de-DE");
+
+        let tmp = std::env::temp_dir().join(format!("srx-vscode-imp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(".vscode")).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        std::fs::write(
+            tmp.join(".vscode").join("settings.json"),
+            "// comment\n{ \"editor.minimap.enabled\": false, \"editor.stickyScroll.enabled\": false, \"telemetry.enableTelemetry\": true }\n",
+        )
+        .unwrap_or_else(|e| panic!("write settings: {e}"));
+        std::fs::write(
+            tmp.join(".vscode").join("keybindings.json"),
+            "[{ \"key\": \"ctrl+alt+p\", \"command\": \"editor.action.formatDocument\" }]\n",
+        )
+        .unwrap_or_else(|e| panic!("write keybindings: {e}"));
+        std::fs::write(
+            tmp.join(".vscode").join("tasks.json"),
+            "{ \"tasks\": [] }\n",
+        )
+        .unwrap_or_else(|e| panic!("write tasks: {e}"));
+        view.workspace = WorkspaceWorkbenchState::new(Some(tmp.clone()));
+        let summary = view
+            .run_passive_vscode_import()
+            .unwrap_or_else(|e| panic!("import: {e}"));
+        let _ = std::fs::remove_dir_all(&tmp);
+        assert_eq!(summary.settings_imported, 2);
+        assert_eq!(
+            summary.blocked_security_keys,
+            vec!["telemetry.enableTelemetry"]
+        );
+        assert_eq!(summary.keybindings_imported, 1);
+        assert_eq!(summary.tasks_detected, 1);
+        assert!(!view.sticky_scroll_visible);
+
+        let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+        assert_eq!(
+            kiosk.set_ide_setting_bool("editor.minimap.enabled", false),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+        assert_eq!(
+            kiosk.set_ui_locale("fr-FR"),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+        assert_eq!(
+            kiosk.run_passive_vscode_import(),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+    }
+
+    #[test]
+    fn native_window_background_latches_opaque_above_144hz_and_for_hc_or_kiosk() {
+        assert_eq!(
+            resolve_native_window_background(
+                srx_kit::BackdropMode::Auto,
+                144_000,
+                None,
+                false,
+                ThemeId::SharbhDark,
+                true,
+            ),
+            WindowBackgroundAppearance::Blurred
+        );
+        assert_eq!(
+            resolve_native_window_background(
+                srx_kit::BackdropMode::Auto,
+                240_000,
+                None,
+                false,
+                ThemeId::SharbhDark,
+                true,
+            ),
+            WindowBackgroundAppearance::Opaque
+        );
+        assert_eq!(
+            resolve_native_window_background(
+                srx_kit::BackdropMode::Opaque,
+                120_000,
+                None,
+                false,
+                ThemeId::SharbhDark,
+                true,
+            ),
+            WindowBackgroundAppearance::Opaque
+        );
+        for (kiosk, theme) in [
+            (true, ThemeId::SharbhDark),
+            (false, ThemeId::HcDark),
+            (false, ThemeId::ShunyaDark),
+        ] {
+            assert_eq!(
+                resolve_native_window_background(
+                    srx_kit::BackdropMode::Vibrancy,
+                    120_000,
+                    None,
+                    kiosk,
+                    theme,
+                    true,
+                ),
+                WindowBackgroundAppearance::Opaque
+            );
+        }
+    }
+
+    #[test]
+    fn active_pacing_tier_uses_live_host_display_refresh_mhz() {
+        let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+        view.shell.update_display_refresh_mhz(360_000, 100);
+        let live = crate::daemon::DesktopLiveState {
+            connected: true,
+            ..Default::default()
+        };
+        view.shell.set_live_state_for_test(live);
+        view.streaming_enabled = true;
+        view.active_tab = DesktopTab::Sessions;
+        view.selected_session = Some("s-1".to_owned());
+        assert_eq!(
+            view.active_pacing_tier(),
+            PacingTier::InteractiveNative {
+                refresh_mhz: 360_000
+            }
+        );
+    }
+
+    #[test]
+    fn rscode_interactive_merge_lsp_previews_layouts_and_drawer_controls() {
+        let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+
+        // Centered layout + named layout save.
+        view.execute_palette_action("view: toggle centered layout")
+            .unwrap_or_else(|e| panic!("centered: {e}"));
+        assert!(view.centered_layout_enabled);
+        view.execute_palette_action("layout: save current")
+            .unwrap_or_else(|e| panic!("save layout: {e}"));
+
+        // LSP popup dismiss.
+        view.shell.ide_mut().lsp_overlay.hover_card = Some("fn main()".to_owned());
+        view.execute_palette_action("lsp: dismiss popups")
+            .unwrap_or_else(|e| panic!("dismiss: {e}"));
+        assert!(view.shell.ide().lsp_overlay.hover_card.is_none());
+
+        // Preview controls (PDF page/zoom, Markdown sync toggle).
+        view.shell.subsystems_mut().pdf_viewer.open("spec.pdf", 5);
+        view.execute_palette_action("preview: pdf next page")
+            .unwrap_or_else(|e| panic!("pdf next: {e}"));
+        assert_eq!(view.shell.subsystems().pdf_viewer.current_page, 2);
+        view.execute_palette_action("preview: pdf prev page")
+            .unwrap_or_else(|e| panic!("pdf prev: {e}"));
+        assert_eq!(view.shell.subsystems().pdf_viewer.current_page, 1);
+        view.execute_palette_action("preview: pdf zoom in")
+            .unwrap_or_else(|e| panic!("zoom in: {e}"));
+        assert_eq!(view.shell.subsystems().pdf_viewer.zoom_pct, 125);
+        view.execute_palette_action("preview: pdf zoom out")
+            .unwrap_or_else(|e| panic!("zoom out: {e}"));
+        assert_eq!(view.shell.subsystems().pdf_viewer.zoom_pct, 100);
+        view.execute_palette_action("preview: toggle markdown sync")
+            .unwrap_or_else(|e| panic!("md sync: {e}"));
+        assert!(view.shell.subsystems().markdown_sync.enabled);
+
+        // 3-way merge conflict resolution on active document.
+        let tmp = std::env::temp_dir().join(format!("srx-rscode-merge-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        std::fs::write(tmp.join("conflict.rs"), "let x = 1;\n")
+            .unwrap_or_else(|e| panic!("write: {e}"));
+        view.workspace = WorkspaceWorkbenchState::new(Some(tmp.clone()));
+        let _ = view.workspace.rescan();
+        view.open_workspace_file("conflict.rs")
+            .unwrap_or_else(|e| panic!("open: {e}"));
+        let _ = std::fs::remove_dir_all(&tmp);
+        if let Some(buf) = view.shell.ide_mut().buffers.get_mut("conflict.rs") {
+            buf.open_three_way_merge("base\n", "ours\n", "theirs\n");
+            assert_eq!(
+                buf.merge_doc.as_ref().map_or(0, |m| m.unresolved_count()),
+                1
+            );
+        }
+        view.execute_palette_action("editor: resolve conflict ours")
+            .unwrap_or_else(|e| panic!("resolve ours: {e}"));
+        assert_eq!(
+            view.shell
+                .ide()
+                .buffers
+                .get("conflict.rs")
+                .and_then(|b| b.merge_doc.as_ref())
+                .map_or(1, |m| m.unresolved_count()),
+            0
+        );
+
+        // Bottom drawer task trust gate + process explorer protection.
+        view.shell
+            .dispatch_subsystem_action(crate::subsystems::SubsystemAction::TaskRegister(
+                crate::subsystems::UiTaskEntry {
+                    label: "test".to_owned(),
+                    group: "test".to_owned(),
+                    depends_on: Vec::new(),
+                    source: ".srx/tasks.toml".to_owned(),
+                    auto_run_denied: false,
+                },
+            ))
+            .unwrap_or_else(|e| panic!("task reg: {e}"));
+        assert!(view.check_or_run_ui_task("test").is_err());
+        view.execute_palette_action("workspace: toggle trust")
+            .unwrap_or_else(|e| panic!("trust: {e}"));
+        assert!(view.check_or_run_ui_task("test").is_ok());
+
+        let _ = view
+            .shell
+            .subsystems_mut()
+            .processes
+            .upsert(crate::subsystems::UiProcessEntry {
+                pid: 100,
+                name: "srxd".to_owned(),
+                kind: "daemon".to_owned(),
+                protected_daemon: true,
+                rss_kib: 10_000,
+            });
+        let _ = view
+            .shell
+            .subsystems_mut()
+            .processes
+            .upsert(crate::subsystems::UiProcessEntry {
+                pid: 200,
+                name: "worker".to_owned(),
+                kind: "lsp".to_owned(),
+                protected_daemon: false,
+                rss_kib: 4_000,
+            });
+        assert!(view.terminate_ui_process(100).is_err());
+        assert!(view.terminate_ui_process(200).is_ok());
+
+        // TV kiosk denies mutating actions and allows read-only PDF navigation.
+        let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+        for act in [
+            "view: toggle centered layout",
+            "layout: save current",
+            "editor: resolve conflict ours",
+            "preview: media next",
+            "preview: toggle markdown sync",
+        ] {
+            assert_eq!(
+                kiosk.execute_palette_action(act),
+                Err(SurfaceError::TvKioskReadOnly),
+                "expected TvKioskReadOnly for {act}"
+            );
+        }
+        assert_eq!(
+            kiosk.check_or_run_ui_task("test"),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+        assert_eq!(
+            kiosk.terminate_ui_process(200),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+        assert!(
+            kiosk
+                .execute_palette_action("preview: pdf next page")
+                .is_ok()
+        );
+    }
