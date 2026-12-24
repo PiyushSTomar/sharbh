@@ -166,5 +166,225 @@ fn delta_daemon_state_records_scrubs_forks_rewinds_blames_comments_and_refuses_c
         Ok(r) => r,
         Err(e) => panic!("share failed: {e}"),
     };
-    assert_eq!(ok.link, "srx://thread/thread-exp?relay=https://relay.example.org");
+    assert_eq!(
+        ok.link,
+        "srx://thread/thread-exp?relay=https://relay.example.org"
+    );
+}
+
+#[test]
+fn delta_daemon_state_rejects_relay_bypasses_parent_flood_and_redacts_bearer_credentials() {
+    let mut state = DeltaDaemonState::new(b"test-seed-hardening");
+
+    // 1. Relay URL and thread_id bypasses are rejected.
+    for bypass in [
+        "https://ok@delta.dev/relay",
+        "https://delta.dev./relay",
+        "https://api.zed.dev./relay",
+        "https://delta.dev?x=1",
+        "https://delta.dev#x",
+        "http://localhost.evil.com/relay",
+        "http://127.0.0.1.nip.io/relay",
+        "https://relay.example.org&inject=1",
+        "https:///empty",
+    ] {
+        assert!(
+            state
+                .share(&DeltaShareReq {
+                    thread_id: "thread-main".to_owned(),
+                    relay_url: bypass.to_owned(),
+                })
+                .is_err(),
+            "expected bypass refusal for {bypass}"
+        );
+    }
+    assert!(
+        state
+            .share(&DeltaShareReq {
+                thread_id: "..".to_owned(),
+                relay_url: "https://relay.example.org".to_owned(),
+            })
+            .is_err()
+    );
+    assert!(
+        state
+            .share(&DeltaShareReq {
+                thread_id: "thread-main".to_owned(),
+                relay_url: "http://[::1]:8080/relay".to_owned(),
+            })
+            .is_ok()
+    );
+    assert!(
+        state
+            .share(&DeltaShareReq {
+                thread_id: "thread-main".to_owned(),
+                relay_url: "https://relay.example.org:8443/v1".to_owned(),
+            })
+            .is_ok()
+    );
+
+    // 2. Invalid file paths, parent_op_ids, and oversized prompt_text are rejected.
+    for bad_path in [
+        "./src/main.rs",
+        "src//main.rs",
+        "C:foo",
+        "src/\u{200B}main.rs",
+    ] {
+        assert!(
+            state
+                .record_op(&DeltaRecordOpReq {
+                    parent_op_ids: Vec::new(),
+                    thread_id: "thread-main".to_owned(),
+                    turn_id: 1,
+                    worktree_id: "vwt-main".to_owned(),
+                    author_kind: "agent".to_owned(),
+                    author_label: "local".to_owned(),
+                    acp_source: None,
+                    change_id_hex: "0".repeat(32),
+                    diff_bytes_b64: String::new(),
+                    prompt_text: String::new(),
+                    file_path: bad_path.to_owned(),
+                    line_start: 1,
+                    line_end: 1,
+                    line_delta: 0,
+                    summary: "bad".to_owned(),
+                    timestamp_ns: 1,
+                })
+                .is_err(),
+            "expected bad path refusal for {bad_path:?}"
+        );
+    }
+    assert!(
+        state
+            .record_op(&DeltaRecordOpReq {
+                parent_op_ids: (1..=65).collect(),
+                thread_id: "thread-main".to_owned(),
+                turn_id: 1,
+                worktree_id: "vwt-main".to_owned(),
+                author_kind: "agent".to_owned(),
+                author_label: "local".to_owned(),
+                acp_source: None,
+                change_id_hex: "0".repeat(32),
+                diff_bytes_b64: String::new(),
+                prompt_text: String::new(),
+                file_path: "src/lib.rs".to_owned(),
+                line_start: 1,
+                line_end: 1,
+                line_delta: 0,
+                summary: "too many parents".to_owned(),
+                timestamp_ns: 1,
+            })
+            .is_err()
+    );
+    assert!(
+        state
+            .record_op(&DeltaRecordOpReq {
+                parent_op_ids: vec![99],
+                thread_id: "thread-main".to_owned(),
+                turn_id: 1,
+                worktree_id: "vwt-main".to_owned(),
+                author_kind: "agent".to_owned(),
+                author_label: "local".to_owned(),
+                acp_source: None,
+                change_id_hex: "0".repeat(32),
+                diff_bytes_b64: String::new(),
+                prompt_text: String::new(),
+                file_path: "src/lib.rs".to_owned(),
+                line_start: 1,
+                line_end: 1,
+                line_delta: 0,
+                summary: "unknown parent".to_owned(),
+                timestamp_ns: 1,
+            })
+            .is_err()
+    );
+    assert!(
+        state
+            .record_op(&DeltaRecordOpReq {
+                parent_op_ids: Vec::new(),
+                thread_id: "thread-main".to_owned(),
+                turn_id: 1,
+                worktree_id: "vwt-main".to_owned(),
+                author_kind: "agent".to_owned(),
+                author_label: "local".to_owned(),
+                acp_source: None,
+                change_id_hex: "0".repeat(32),
+                diff_bytes_b64: String::new(),
+                prompt_text: "x".repeat(srxd::delta::MAX_DAEMON_DELTA_DIFF_BYTES + 1),
+                file_path: "src/lib.rs".to_owned(),
+                line_start: 1,
+                line_end: 1,
+                line_delta: 0,
+                summary: "oversized prompt".to_owned(),
+                timestamp_ns: 1,
+            })
+            .is_err()
+    );
+
+    // 3. Bearer credential and key=value secret redaction.
+    let op1 = match state.record_op(&DeltaRecordOpReq {
+        parent_op_ids: Vec::new(),
+        thread_id: "thread-main".to_owned(),
+        turn_id: 1,
+        worktree_id: "vwt-main".to_owned(),
+        author_kind: "agent".to_owned(),
+        author_label: "local".to_owned(),
+        acp_source: None,
+        change_id_hex: "0".repeat(32),
+        diff_bytes_b64: String::new(),
+        prompt_text: String::new(),
+        file_path: "src/lib.rs".to_owned(),
+        line_start: 1,
+        line_end: 2,
+        line_delta: 0,
+        summary: "Authorization: Bearer super-secret-jwt token=sk-secret999".to_owned(),
+        timestamp_ns: 2,
+    }) {
+        Ok(r) => r,
+        Err(e) => panic!("record_op failed: {e}"),
+    };
+    assert!(!op1.summary.contains("super-secret-jwt"));
+    assert!(!op1.summary.contains("sk-secret999"));
+    assert!(op1.summary.contains("[REDACTED]"));
+
+    // Duplicate parent rejected.
+    assert!(
+        state
+            .record_op(&DeltaRecordOpReq {
+                parent_op_ids: vec![op1.op_id, op1.op_id],
+                thread_id: "thread-main".to_owned(),
+                turn_id: 2,
+                worktree_id: "vwt-main".to_owned(),
+                author_kind: "agent".to_owned(),
+                author_label: "local".to_owned(),
+                acp_source: None,
+                change_id_hex: "1".repeat(32),
+                diff_bytes_b64: String::new(),
+                prompt_text: String::new(),
+                file_path: "src/lib.rs".to_owned(),
+                line_start: 1,
+                line_end: 2,
+                line_delta: 0,
+                summary: "dup parent".to_owned(),
+                timestamp_ns: 3,
+            })
+            .is_err()
+    );
+
+    // 4. Empty/control-only comment body rejected.
+    assert!(
+        state
+            .comment(&DeltaCommentReq {
+                action: "add".to_owned(),
+                comment_id: None,
+                thread_id: "thread-main".to_owned(),
+                file_path: "src/lib.rs".to_owned(),
+                line_1based: 1,
+                op_id: op1.op_id,
+                author: "rev".to_owned(),
+                body: "\u{200B}\u{202E}\n\t ".to_owned(),
+                resolved: false,
+            })
+            .is_err()
+    );
 }

@@ -21,28 +21,36 @@ pub const MAX_DAEMON_DELTA_COMMENTS: usize = 4_096;
 pub const MAX_DAEMON_DELTA_TEXT_BYTES: usize = 512;
 /// Maximum raw diff payload bytes hashed by `CMD_DELTA_RECORD_OP`.
 pub const MAX_DAEMON_DELTA_DIFF_BYTES: usize = 1_048_576;
+/// Maximum parent operation IDs accepted per causal operation.
+pub const MAX_DAEMON_DELTA_PARENT_OPS: usize = 64;
+/// Maximum distinct active files tracked per virtual worktree.
+pub const MAX_DAEMON_DELTA_ACTIVE_FILES: usize = 4_096;
+const MAX_DAEMON_DELTA_CHANGE_ID_BYTES: usize = 256;
 
 const FORBIDDEN_CLOUD_HOSTS: &[&str] = &["delta.dev", "zed.dev", "zed.industries"];
 
-fn is_bidi_override(ch: char) -> bool {
+fn is_bidi_or_invisible(ch: char) -> bool {
     matches!(
         ch,
         '\u{061C}'
-            | '\u{200E}'
-            | '\u{200F}'
+            | '\u{200B}'..='\u{200F}'
             | '\u{202A}'..='\u{202E}'
-            | '\u{2066}'..='\u{2069}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{FEFF}'
     )
 }
 
 fn validate_clean_id(id: &str, label: &str) -> Result<(), DaemonError> {
     if id.is_empty()
         || id.len() > 128
+        || id == "."
+        || id == ".."
+        || id.contains("..")
         || !id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
     {
-        return Err(DaemonError::BadRequest(format!("invalid {label}: {id}")));
+        return Err(DaemonError::BadRequest(format!("invalid {label}")));
     }
     Ok(())
 }
@@ -51,21 +59,87 @@ fn validate_rel_path(path: &str) -> Result<(), DaemonError> {
     if path.is_empty()
         || path.len() > 1_024
         || path.starts_with('/')
+        || path.ends_with('/')
         || path.contains('\\')
-        || path.split('/').any(|s| s == "..")
-        || path.chars().any(|c| c.is_control() || is_bidi_override(c))
+        || path.contains(':')
+        || path
+            .split('/')
+            .any(|s| s.is_empty() || s == "." || s == "..")
+        || path
+            .chars()
+            .any(|c| c.is_control() || is_bidi_or_invisible(c))
     {
-        return Err(DaemonError::BadRequest(format!(
-            "invalid Delta file path: {path}"
-        )));
+        return Err(DaemonError::BadRequest(
+            "invalid Delta file path".to_owned(),
+        ));
     }
     Ok(())
+}
+
+fn trim_token_punct(tok: &str) -> &str {
+    tok.trim_matches(|c: char| {
+        matches!(
+            c,
+            '"' | '\'' | '(' | ')' | '[' | ']' | '{' | '}' | ',' | ';' | '<' | '>'
+        )
+    })
+}
+
+fn matches_secret_prefix(candidate: &str) -> bool {
+    const CASE_SENSITIVE_PREFIXES: &[&str] = &[
+        "sk-",
+        "ghp_",
+        "gho_",
+        "ghu_",
+        "ghs_",
+        "ghr_",
+        "github_pat_",
+        "glpat-",
+        "xoxb-",
+        "xoxp-",
+        "xoxa-",
+        "AKIA",
+        "ASIA",
+        "AIza",
+    ];
+    if CASE_SENSITIVE_PREFIXES
+        .iter()
+        .any(|p| candidate.starts_with(p))
+    {
+        return true;
+    }
+    let lower = candidate.to_ascii_lowercase();
+    lower.starts_with("bearer")
+}
+
+fn is_secret_token(raw_tok: &str) -> bool {
+    let trimmed = trim_token_punct(raw_tok);
+    if matches_secret_prefix(trimmed) {
+        return true;
+    }
+    if let Some((_, rhs)) = trimmed.split_once('=')
+        && matches_secret_prefix(trim_token_punct(rhs))
+    {
+        return true;
+    }
+    if let Some((_, rhs)) = trimmed.split_once(':')
+        && matches_secret_prefix(trim_token_punct(rhs))
+    {
+        return true;
+    }
+    false
+}
+
+fn is_bearer_label(raw_tok: &str) -> bool {
+    trim_token_punct(raw_tok)
+        .trim_end_matches(':')
+        .eq_ignore_ascii_case("bearer")
 }
 
 fn scrub_text(raw: &str, max_bytes: usize) -> String {
     let mut cleaned = String::with_capacity(raw.len().min(max_bytes));
     for ch in raw.chars() {
-        if is_bidi_override(ch) || ch.is_control() {
+        if is_bidi_or_invisible(ch) || ch.is_control() {
             continue;
         }
         if cleaned.len().saturating_add(ch.len_utf8()) > max_bytes {
@@ -74,13 +148,17 @@ fn scrub_text(raw: &str, max_bytes: usize) -> String {
         cleaned.push(ch);
     }
     let mut out = Vec::new();
+    let mut redact_next = false;
     for tok in cleaned.split_whitespace() {
-        let lower = tok.to_ascii_lowercase();
-        if tok.starts_with("sk-")
-            || tok.starts_with("ghp_")
-            || tok.starts_with("AKIA")
-            || lower.starts_with("bearer")
-        {
+        if redact_next {
+            out.push("[REDACTED]");
+            redact_next = false;
+            continue;
+        }
+        if is_bearer_label(tok) {
+            out.push("[REDACTED]");
+            redact_next = true;
+        } else if is_secret_token(tok) {
             out.push("[REDACTED]");
         } else {
             out.push(tok);
@@ -99,43 +177,109 @@ fn hex_encode(bytes: &[u8]) -> String {
     out
 }
 
+fn parse_relay_host(authority: &str) -> Result<&str, DaemonError> {
+    if authority.is_empty() {
+        return Err(DaemonError::BadRequest("invalid relay URL".to_owned()));
+    }
+    let host = if let Some(rest) = authority.strip_prefix('[') {
+        let Some((inner, after)) = rest.split_once(']') else {
+            return Err(DaemonError::BadRequest("invalid relay URL".to_owned()));
+        };
+        if inner.parse::<std::net::Ipv6Addr>().is_err() {
+            return Err(DaemonError::BadRequest("invalid relay URL".to_owned()));
+        }
+        if !after.is_empty() {
+            let Some(port_s) = after.strip_prefix(':') else {
+                return Err(DaemonError::BadRequest("invalid relay URL".to_owned()));
+            };
+            let port: u16 = port_s
+                .parse()
+                .map_err(|_| DaemonError::BadRequest("invalid relay URL".to_owned()))?;
+            if port == 0 {
+                return Err(DaemonError::BadRequest("invalid relay URL".to_owned()));
+            }
+        }
+        inner
+    } else {
+        if authority.contains('[') || authority.contains(']') {
+            return Err(DaemonError::BadRequest("invalid relay URL".to_owned()));
+        }
+        let host = if let Some((h, port_s)) = authority.split_once(':') {
+            if port_s.contains(':') {
+                return Err(DaemonError::BadRequest("invalid relay URL".to_owned()));
+            }
+            let port: u16 = port_s
+                .parse()
+                .map_err(|_| DaemonError::BadRequest("invalid relay URL".to_owned()))?;
+            if port == 0 {
+                return Err(DaemonError::BadRequest("invalid relay URL".to_owned()));
+            }
+            h
+        } else {
+            authority
+        };
+        if host.is_empty()
+            || host.starts_with('.')
+            || host.contains("..")
+            || !host
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'))
+        {
+            return Err(DaemonError::BadRequest("invalid relay URL".to_owned()));
+        }
+        host
+    };
+    Ok(host)
+}
+
 fn validate_self_hosted_link(thread_id: &str, relay_url: &str) -> Result<String, DaemonError> {
     validate_clean_id(thread_id, "thread_id")?;
     let trimmed = relay_url.trim();
     if trimmed.is_empty()
         || trimmed.len() > 512
-        || trimmed
-            .chars()
-            .any(|c| c.is_control() || is_bidi_override(c))
+        || trimmed.chars().any(|c| {
+            c.is_control()
+                || is_bidi_or_invisible(c)
+                || c.is_whitespace()
+                || matches!(c, '@' | '\\' | '?' | '#' | '&')
+        })
     {
         return Err(DaemonError::BadRequest("invalid relay URL".to_owned()));
     }
     let lower = trimmed.to_ascii_lowercase();
-    let authority = lower
-        .strip_prefix("https://")
-        .or_else(|| lower.strip_prefix("http://"))
-        .unwrap_or("")
-        .split('/')
-        .next()
-        .unwrap_or("")
-        .split(':')
-        .next()
-        .unwrap_or("");
+    let (is_https, rest) = if let Some(r) = lower.strip_prefix("https://") {
+        (true, r)
+    } else if let Some(r) = lower.strip_prefix("http://") {
+        (false, r)
+    } else {
+        return Err(DaemonError::BadRequest(
+            "relay URL must use https:// or loopback http://".to_owned(),
+        ));
+    };
+    let authority = rest.split('/').next().unwrap_or("");
+    let host = parse_relay_host(authority)?;
+    let host_norm = host.trim_end_matches('.');
+    if host_norm.is_empty() {
+        return Err(DaemonError::BadRequest("invalid relay URL".to_owned()));
+    }
     if FORBIDDEN_CLOUD_HOSTS
         .iter()
-        .any(|h| authority == *h || authority.ends_with(&format!(".{h}")))
+        .any(|h| host_norm == *h || host_norm.ends_with(&format!(".{h}")))
     {
         return Err(DaemonError::BadRequest(
             "proprietary Zed/Delta Cloud endpoints are refused".to_owned(),
         ));
     }
-    let scheme_ok = lower.starts_with("https://")
-        || lower.starts_with("http://127.0.0.1")
-        || lower.starts_with("http://localhost");
-    if !scheme_ok {
-        return Err(DaemonError::BadRequest(
-            "relay URL must use https:// or loopback http://".to_owned(),
-        ));
+    if !is_https {
+        let is_loopback = host_norm == "localhost"
+            || host_norm
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback());
+        if !is_loopback {
+            return Err(DaemonError::BadRequest(
+                "relay URL must use https:// or loopback http://".to_owned(),
+            ));
+        }
     }
     Ok(format!("srx://thread/{thread_id}?relay={trimmed}"))
 }
@@ -215,7 +359,11 @@ impl DeltaDaemonState {
         DeltaSnapshotResp {
             active_worktree_id: self.active_worktree_id.clone(),
             ops: self.ops.clone(),
-            worktrees: self.worktrees.values().map(DaemonWorktree::to_dto).collect(),
+            worktrees: self
+                .worktrees
+                .values()
+                .map(DaemonWorktree::to_dto)
+                .collect(),
             comments: self.comments.clone(),
         }
     }
@@ -240,10 +388,40 @@ impl DeltaDaemonState {
                 "diff payload exceeds 1 MiB cap".to_owned(),
             ));
         }
-        if !self.worktrees.contains_key(&req.worktree_id) {
+        if req.prompt_text.len() > MAX_DAEMON_DELTA_DIFF_BYTES {
+            return Err(DaemonError::BadRequest(
+                "prompt payload exceeds 1 MiB cap".to_owned(),
+            ));
+        }
+        if req.change_id_hex.len() > MAX_DAEMON_DELTA_CHANGE_ID_BYTES {
+            return Err(DaemonError::BadRequest(
+                "change_id exceeds 256 byte cap".to_owned(),
+            ));
+        }
+        if req.parent_op_ids.len() > MAX_DAEMON_DELTA_PARENT_OPS {
+            return Err(DaemonError::BadRequest(format!(
+                "parent_op_ids exceeds {MAX_DAEMON_DELTA_PARENT_OPS} entry cap"
+            )));
+        }
+        let mut seen_parents = BTreeSet::new();
+        for &pid in &req.parent_op_ids {
+            if pid == 0 || !seen_parents.insert(pid) || !self.ops.iter().any(|o| o.op_id == pid) {
+                return Err(DaemonError::BadRequest(format!(
+                    "invalid or unknown parent op_id: {pid}"
+                )));
+            }
+        }
+        let Some(wt) = self.worktrees.get(&req.worktree_id) else {
             return Err(DaemonError::BadRequest(format!(
                 "unknown virtual worktree: {}",
                 req.worktree_id
+            )));
+        };
+        if !wt.active_files.contains(&req.file_path)
+            && wt.active_files.len() >= MAX_DAEMON_DELTA_ACTIVE_FILES
+        {
+            return Err(DaemonError::BadRequest(format!(
+                "virtual worktree reached {MAX_DAEMON_DELTA_ACTIVE_FILES} active file cap"
             )));
         }
         let op_id = self.next_op_id;
@@ -348,6 +526,7 @@ impl DeltaDaemonState {
         &mut self,
         req: &DeltaSwitchReq,
     ) -> Result<DeltaWorktreeDto, DaemonError> {
+        validate_clean_id(&req.worktree_id, "worktree_id")?;
         let Some(wt) = self.worktrees.get(&req.worktree_id) else {
             return Err(DaemonError::BadRequest(format!(
                 "unknown virtual worktree: {}",
@@ -360,6 +539,7 @@ impl DeltaDaemonState {
 
     /// Rewinds a virtual worktree head pointer while preserving immutable ops (`CMD_DELTA_REWIND`).
     pub fn rewind(&mut self, req: &DeltaRewindReq) -> Result<DeltaWorktreeDto, DaemonError> {
+        validate_clean_id(&req.worktree_id, "worktree_id")?;
         if req.target_op_id != 0 && !self.ops.iter().any(|o| o.op_id == req.target_op_id) {
             return Err(DaemonError::BadRequest(format!(
                 "unknown rewind target op_id: {}",
@@ -389,7 +569,8 @@ impl DeltaDaemonState {
             .iter()
             .rev()
             .find(|o| {
-                o.file_path == req.file_path && (o.line_start..=o.line_end).contains(&req.line_1based)
+                o.file_path == req.file_path
+                    && (o.line_start..=o.line_end).contains(&req.line_1based)
             })
             .cloned();
         Ok(DeltaBlameResp { op })
@@ -411,6 +592,10 @@ impl DeltaDaemonState {
                         "comment line must be >= 1".to_owned(),
                     ));
                 }
+                let body = scrub_text(&req.body, MAX_DAEMON_DELTA_TEXT_BYTES);
+                if body.is_empty() {
+                    return Err(DaemonError::BadRequest("comment body is empty".to_owned()));
+                }
                 let id = self.next_comment_id;
                 self.next_comment_id = self.next_comment_id.saturating_add(1);
                 let dto = DeltaCommentDto {
@@ -420,7 +605,7 @@ impl DeltaDaemonState {
                     line_1based: req.line_1based,
                     op_id: req.op_id,
                     author: scrub_text(&req.author, 64),
-                    body: scrub_text(&req.body, MAX_DAEMON_DELTA_TEXT_BYTES),
+                    body,
                     resolved: false,
                 };
                 self.comments.push(dto.clone());
@@ -433,9 +618,7 @@ impl DeltaDaemonState {
                     ));
                 };
                 let Some(c) = self.comments.iter_mut().find(|c| c.id == id) else {
-                    return Err(DaemonError::BadRequest(format!(
-                        "comment not found: {id}"
-                    )));
+                    return Err(DaemonError::BadRequest(format!("comment not found: {id}")));
                 };
                 c.resolved = req.resolved;
                 Ok(c.clone())
