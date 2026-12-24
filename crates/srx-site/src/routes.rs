@@ -3878,15 +3878,20 @@ fn build_website(
         &labs_body,
     );
 
-    if let Some(deck) = data.pitch_deck.as_ref() {
+    let investors_meta_html = data.pitch_deck.as_ref().map(|deck| {
         let investors_body = render_investors_page(deck, data, resolver, git_sha);
-        insert(
+        page_shell_with_meta(
+            &ctx,
             "/investors/",
             "Investors",
             "Informational Sharbh Trinity thesis deck and 16:9 print view (0 B JS).",
             &investors_body,
-        );
-    }
+            ShellMeta {
+                og_image: Some("og/investors.png"),
+                ..ShellMeta::default()
+            },
+        )
+    });
 
     let brand_body = render_brand_page(resolver, &p, ctx.target, &data.wallpapers);
     insert(
@@ -4002,6 +4007,9 @@ fn build_website(
     pages.insert("/docs/".to_owned(), docs_meta_html);
     pages.insert("/tools/".to_owned(), tools_meta_html);
     pages.insert("/learn/studio/".to_owned(), studio_meta_html);
+    if let Some(html) = investors_meta_html {
+        pages.insert("/investors/".to_owned(), html);
+    }
 
     emit_doc_section(
         &ctx,
@@ -4871,9 +4879,10 @@ fn render_investors_page(
     git_sha: &str,
 ) -> String {
     use crate::nx::{
-        NxAccordionItem, NxBadge, NxBentoCard, NxCompare, NxCompareRow, NxGauge, NxIslandCta,
-        NxPopover, NxStep, NxStepper, NxTone, render_accordion, render_bento, render_compare,
-        render_gauges, render_island_cta, render_popover, render_stepper,
+        NxAccordionItem, NxBadge, NxBentoCard, NxCompare, NxCompareRow, NxFlow, NxFlowNode,
+        NxGauge, NxIslandCta, NxPopover, NxStep, NxStepper, NxTone, render_accordion, render_bento,
+        render_compare, render_flow, render_gauges, render_island_cta, render_popover,
+        render_stepper,
     };
 
     let arrow = icon("arrow-right");
@@ -5214,10 +5223,45 @@ fn render_investors_page(
         },
     ]);
 
+    let arch_flow = render_flow(&NxFlow {
+        id: "inv-arch-flow",
+        aria_label: "Sharbh containment architecture pipeline",
+        nodes: &[
+            NxFlowNode {
+                id: "inv-af-1",
+                eyebrow: "01 Agent Call",
+                title: "Wrap Existing CLIs",
+                sub: "Claude · Codex · MCP",
+                tone: NxTone::Info,
+            },
+            NxFlowNode {
+                id: "inv-af-2",
+                eyebrow: "02 Cedar Gate",
+                title: "Fail-Closed Policy",
+                sub: "Default-Deny Rules",
+                tone: NxTone::Warn,
+            },
+            NxFlowNode {
+                id: "inv-af-3",
+                eyebrow: "03 OS Sandbox",
+                title: "Zero Raw Secrets",
+                sub: "Landlock · Seatbelt",
+                tone: NxTone::Ok,
+            },
+            NxFlowNode {
+                id: "inv-af-4",
+                eyebrow: "04 Audit Proof",
+                title: "Signed Evidence",
+                sub: "in-toto DSSE",
+                tone: NxTone::Accent,
+            },
+        ],
+    });
+
     out.push_str(&format!(
         "<section id=\"benchmarks-compare\" class=\"pitch-section nx-section\" aria-label=\"Target Runtime Economics\">\n\
 <div class=\"section-head\"><div><div class=\"eyebrow\">TARGET ECONOMICS &amp; ARCHITECTURE</div><h2>Electron + Docker Baseline vs. Sharbh Target Budget</h2><p class=\"muted\">Toggle Split, Baseline, or Target to inspect pre-release memory, isolation, and latency budgets. Signed measurements publish at <a href=\"{}\">/benchmarks/</a>.</p></div></div>\n\
-{compare}\n{gauges}\n</section>\n",
+{arch_flow}\n{compare}\n{gauges}\n</section>\n",
         html_escape(&benchmarks_href),
     ));
 
@@ -5248,19 +5292,20 @@ fn render_investors_page(
             )
         };
         let tier_label = format_epistemic_label(&slide.epistemic_tier);
+        let slide_id_esc = html_escape(&slide.id);
         out.push_str(&format!(
-            "<section id=\"{}\" class=\"pitch-slide pitch-layout-{} pitch-slide--{}\">\n\
+            "<section id=\"{slide_id_esc}\" class=\"pitch-slide pitch-layout-{} pitch-slide--{}\">\n\
 <div class=\"pitch-hero\">\n\
-<div class=\"pitch-slide-meta\"><span>Slide {:02} / {:02}</span></div>\n\
+<div class=\"pitch-slide-meta\"><span>Slide {:02} / {:02}</span><a class=\"pitch-slide-anchor\" href=\"#{slide_id_esc}\" aria-label=\"Permalink to slide {:02}\">#{slide_id_esc}</a></div>\n\
 <h2>{}</h2>\n\
 <p class=\"pitch-lead\">{}</p>\n\
 {visual_img_html}\n\
 <ul class=\"pitch-bullets\">",
-            html_escape(&slide.id),
             html_escape(&slide.layout),
             html_escape(&slide.epistemic_tier),
             idx + 1,
             total,
+            idx + 1,
             html_escape(&slide.title),
             html_escape(&slide.lead),
         ));
@@ -5445,10 +5490,46 @@ fn render_investors_page(
     let pilot_href_esc = html_escape(&pilot_href);
     let faq_href_esc = html_escape(&faq_href);
 
+    let trinity_flow = render_flow(&NxFlow {
+        id: "inv-trinity-flow",
+        aria_label: "Sharbh Trinity 90/10 isolation governance pipeline",
+        nodes: &[
+            NxFlowNode {
+                id: "inv-tf-1",
+                eyebrow: "01 90% Core",
+                title: "Sharbh ADE",
+                sub: "Permanent Rust",
+                tone: NxTone::Ok,
+            },
+            NxFlowNode {
+                id: "inv-tf-2",
+                eyebrow: "02 CI Wall",
+                title: "K-INV-15 Guard",
+                sub: "0 Track-B Edges",
+                tone: NxTone::Info,
+            },
+            NxFlowNode {
+                id: "inv-tf-3",
+                eyebrow: "03 10% Labs",
+                title: "Shulni & Prangri",
+                sub: "Edge & Embedded",
+                tone: NxTone::Accent,
+            },
+            NxFlowNode {
+                id: "inv-tf-4",
+                eyebrow: "04 Stop-Loss",
+                title: "ADR-0009 Gates",
+                sub: "Tri-State Proof",
+                tone: NxTone::Warn,
+            },
+        ],
+    });
+
     out.push_str(&format!(
         "<section class=\"pitch-section nx-section\" aria-label=\"Live Policy Studio\">\n{island_cta}\n</section>\n\
 <section id=\"labs\" class=\"pitch-section\" aria-label=\"Sharbh Trinity Investor Briefs\">\n\
 <div class=\"section-head\"><div><div class=\"eyebrow\">SHARBH TRINITY &middot; CROSS-SITE BRIEFS</div><h2>Inspect All Three Investor Pages</h2></div></div>\n\
+{trinity_flow}\n\
 <div class=\"pitch-trinity-grid\">\n\
 <article class=\"card card--active\"><div class=\"eyebrow\">90% ACT-1 CORE</div><h3>Sharbh (sr / srx)</h3><p class=\"muted\">Local-first pure-Rust runtime, Cedar policy proxy, and enterprise containment wedge.</p><a class=\"btn btn-sm\" href=\"#vision\">Viewing Active Deck</a></article>\n\
 <article class=\"card\"><div class=\"eyebrow\">10% ACT-2 LABS</div><h3>Shulni (.sn)</h3><p class=\"muted\">Explicit-effect systems language emitting strict ISO C11 and WASI 0.3 for constrained boards and local AI.</p><a class=\"btn btn-sm\" href=\"https://shulni.dev/investors/\" rel=\"noopener noreferrer\">Open Shulni Brief {arrow}</a></article>\n\

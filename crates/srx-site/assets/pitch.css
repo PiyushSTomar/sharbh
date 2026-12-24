@@ -323,11 +323,29 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: 0.65rem;
   font-size: 0.8rem;
   letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--srx-muted, #94A3B8);
+}
+
+.pitch-slide-anchor {
+  padding: 0.16rem 0.48rem;
+  border: 1px solid var(--srx-border, #64748B);
+  border-radius: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.74rem;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--srx-prose, #CBD5E1);
+  text-decoration: none;
+}
+
+.pitch-slide-anchor:hover {
+  border-color: var(--srx-accent, #EA580C);
+  color: var(--srx-ink, #F8FAFC);
 }
 
 .pitch-hero h2 {
@@ -596,7 +614,8 @@ img.pitch-visual.svg-light {
     margin: 0;
   }
 
-  .pitch-diligence {
+  .pitch-diligence,
+  .pitch-slide-anchor {
     display: none;
   }
 }

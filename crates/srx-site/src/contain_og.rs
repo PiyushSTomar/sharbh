@@ -871,6 +871,20 @@ pub fn write_route_og_cards(out_dir: &Path) -> Result<(), SiteError> {
                 ("RESEARCH", "Verified", OK),
             ],
         },
+        RouteOgCard {
+            file: "investors.png",
+            bar_title: "SHARBH // INVESTOR THESIS",
+            badge: "0 B JS | APACHE-2.0",
+            title: "Sharbh Trinity Investor Brief",
+            subtitle: "Local-first pure-Rust runtime isolating code agents with Cedar policy and zero Docker.",
+            accent: AMBER,
+            stages: [
+                ("01 PROXY", "Cedar Gate", INFO),
+                ("02 SANDBOX", "0 Raw Keys", OK),
+                ("03 PROOF", "Signed DSSE", AMBER),
+                ("04 TRINITY", "90/10 Split", OK),
+            ],
+        },
     ];
     for card in cards {
         let png = render_route_og_png(
@@ -1011,7 +1025,7 @@ mod tests {
         let _ = fs::remove_dir_all(&out2);
         write_route_og_cards(&out2)
             .unwrap_or_else(|e| panic!("write_route_og_cards 2 failed: {e}"));
-        for name in ["studio.png", "tools.png", "docs.png"] {
+        for name in ["studio.png", "tools.png", "docs.png", "investors.png"] {
             let a = fs::read(out.join("assets/og").join(name))
                 .unwrap_or_else(|e| panic!("read {name}: {e}"));
             let b = fs::read(out2.join("assets/og").join(name))

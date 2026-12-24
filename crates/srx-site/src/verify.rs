@@ -542,7 +542,7 @@ const PNG_MAGIC: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 fn verify_route_og_cards(out_dir: &Path, target: SiteTarget) -> Result<(), SiteError> {
     let og_dir = out_dir.join("assets/og");
     if target == SiteTarget::Website {
-        for name in ["studio.png", "tools.png", "docs.png"] {
+        for name in ["studio.png", "tools.png", "docs.png", "investors.png"] {
             let p = og_dir.join(name);
             if !p.is_file() {
                 return Err(SiteError::InvalidManifest(format!(
