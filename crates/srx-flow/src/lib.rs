@@ -4,6 +4,7 @@ pub mod guard;
 pub mod issue;
 pub mod json;
 pub mod lock;
+pub mod pr;
 pub mod queue;
 pub mod report;
 pub mod worktree;

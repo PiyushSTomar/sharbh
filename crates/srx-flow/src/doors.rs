@@ -560,14 +560,25 @@ fn render_all(sources: &[DoorSource]) -> BTreeMap<String, String> {
     out
 }
 
+fn detect_rule_profile(repo: &Path) -> &'static str {
+    for profile in ["sharbh", "prangri", "shulni"] {
+        if repo.join(format!(".agents/rules/{profile}.md")).is_file() {
+            return profile;
+        }
+    }
+    "sharbh"
+}
+
 fn render_rules(repo: &Path) -> Result<BTreeMap<String, String>, String> {
     let mut out = BTreeMap::new();
-    let rule_path = repo.join(CANONICAL_RULE_PATH);
+    let profile = detect_rule_profile(repo);
+    let rule_rel = format!(".agents/rules/{profile}.md");
+    let rule_path = repo.join(&rule_rel);
     match fs::symlink_metadata(&rule_path) {
         Ok(meta) => {
             if meta.file_type().is_symlink() || !meta.file_type().is_file() {
                 return Err(format!(
-                    "{CANONICAL_RULE_PATH}: rule file must be a regular non-symlink file."
+                    "{rule_rel}: rule file must be a regular non-symlink file."
                 ));
             }
         }
@@ -577,20 +588,18 @@ fn render_rules(repo: &Path) -> Result<BTreeMap<String, String>, String> {
     let raw = crate::lock::read_regular_utf8_capped(&rule_path, MAX_AGENT_RULE_BYTES)?;
     let normalized = raw.replace("\r\n", "\n");
     if normalized.trim().is_empty() {
-        return Err(format!("{CANONICAL_RULE_PATH}: rule file cannot be empty."));
+        return Err(format!("{rule_rel}: rule file cannot be empty."));
     }
     for token in FORBIDDEN_RUNTIME_TOKENS {
         if normalized.contains(token) {
-            return Err(format!(
-                "{CANONICAL_RULE_PATH}: forbidden runtime token '{token}'."
-            ));
+            return Err(format!("{rule_rel}: forbidden runtime token '{token}'."));
         }
     }
     out.insert("AGENTS.md".to_owned(), normalized.clone());
     out.insert("GEMINI.md".to_owned(), normalized.clone());
-    out.insert(".claude/rules/sharbh.md".to_owned(), normalized.clone());
+    out.insert(format!(".claude/rules/{profile}.md"), normalized.clone());
     out.insert(
-        ".cursor/rules/sharbh.mdc".to_owned(),
+        format!(".cursor/rules/{profile}.mdc"),
         format!("{CURSOR_RULE_HEADER}{normalized}"),
     );
     Ok(out)

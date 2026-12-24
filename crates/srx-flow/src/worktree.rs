@@ -56,7 +56,7 @@ pub fn resolve_worktree_root(repo: &Path) -> Result<PathBuf, String> {
     Ok(candidate)
 }
 
-fn is_bidi_override(c: char) -> bool {
+pub(crate) fn is_bidi_override(c: char) -> bool {
     matches!(
         c,
         '\u{202A}'..='\u{202E}'
@@ -165,8 +165,59 @@ pub fn validate_worktree_root(root: &Path) -> Result<(), String> {
     }
 }
 
+fn sanitize_prefix(raw: &str) -> String {
+    let mut out = String::new();
+    for c in raw.chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c.to_ascii_lowercase());
+        } else if (c == '-' || c == '_') && !out.ends_with('-') && !out.is_empty() {
+            out.push('-');
+        }
+    }
+    let trimmed = out.trim_matches('-').to_owned();
+    if trimmed.is_empty() || trimmed == "repo" {
+        "sharbh".to_owned()
+    } else {
+        trimmed
+    }
+}
+
+/// Derive a safe lowercase worktree prefix from `origin` remote repo name or primary checkout basename.
+pub fn repo_prefix_for(repo: &Path) -> String {
+    if let Ok(url) = git_output(repo, &["remote", "get-url", "origin"])
+        && let Ok(slug) = crate::issue::parse_github_remote(&url)
+        && let Some((_, name)) = slug.split_once('/')
+    {
+        return sanitize_prefix(name);
+    }
+    if let Ok(primary) = primary_worktree_path(repo)
+        && let Some(name) = primary.file_name().and_then(|n| n.to_str())
+    {
+        return sanitize_prefix(name);
+    }
+    "sharbh".to_owned()
+}
+
+pub fn worktree_path_for_prefix(root: &Path, prefix: &str, slug: &str) -> PathBuf {
+    root.join(format!("{prefix}-{slug}"))
+}
+
 pub fn worktree_path_for(root: &Path, slug: &str) -> PathBuf {
-    root.join(format!("sharbh-{slug}"))
+    worktree_path_for_prefix(root, "sharbh", slug)
+}
+
+/// Resolve the worktree path for `repo`, checking legacy `sharbh-<slug>` when looking up an existing worktree.
+pub fn worktree_path_for_repo(repo: &Path, root: &Path, slug: &str) -> PathBuf {
+    let prefix = repo_prefix_for(repo);
+    let candidate = worktree_path_for_prefix(root, &prefix, slug);
+    if candidate.exists() {
+        return candidate;
+    }
+    let legacy = worktree_path_for_prefix(root, "sharbh", slug);
+    if legacy.exists() {
+        return legacy;
+    }
+    candidate
 }
 
 pub fn common_git_dir(repo: &Path) -> Result<PathBuf, String> {
@@ -205,7 +256,8 @@ pub fn start_worktree(
     validate_meta_value(&owner_val, "owner")?;
     let root = resolve_worktree_root(repo)?;
     fs::create_dir_all(&root).map_err(|e| format!("failed to create {}: {e}", root.display()))?;
-    let dst = worktree_path_for(&root, slug);
+    let prefix = repo_prefix_for(repo);
+    let dst = worktree_path_for_prefix(&root, &prefix, slug);
     if dst.exists() {
         return Err(format!("worktree already exists: {}", dst.display()));
     }
@@ -307,7 +359,7 @@ pub fn cleanup_worktree(
 ) -> Result<Option<String>, String> {
     validate_slug(slug)?;
     let root = resolve_worktree_root(repo)?;
-    let dst = worktree_path_for(&root, slug);
+    let dst = worktree_path_for_repo(repo, &root, slug);
     if !dst.exists() {
         return Err(format!("worktree not found: {}", dst.display()));
     }

@@ -14,15 +14,31 @@ pub const FEATURE_SCHEMA: &str = "sharbh.feature/v1";
 pub const MAX_INPUT_BYTES: usize = 1_048_576;
 pub const MAX_TITLE_CHARS: usize = 200;
 pub const MAX_BODY_CHARS: usize = 65_536;
+pub const MAX_BODY_BYTES: usize = 65_536;
 
-const ALLOWED_SURFACES: &[&str] = &["cli", "tui", "gui", "web", "mobile", "tablet", "tv", "docs"];
-const ALLOWED_SYMPTOMS: &[&str] = &[
+pub const ALLOWED_SURFACES: &[&str] =
+    &["cli", "tui", "gui", "web", "mobile", "tablet", "tv", "docs"];
+pub const PRANGRI_SURFACES: &[&str] = &["desktop", "web", "mobile", "tablet", "tv", "sbc", "docs"];
+pub const SHULNI_SURFACES: &[&str] = &["compiler", "stdlib", "wasm32", "c11-abi", "xtask", "docs"];
+pub const ALLOWED_SYMPTOMS: &[&str] = &[
     "crash",
     "wrong-result",
     "regression",
     "doc-or-spec-defect",
     "security-policy",
 ];
+
+/// Return allowed surface tokens for a Trinity repository profile.
+pub fn allowed_surfaces_for_profile(profile: &str) -> Result<&'static [&'static str], String> {
+    match profile {
+        "sharbh" => Ok(ALLOWED_SURFACES),
+        "prangri" => Ok(PRANGRI_SURFACES),
+        "shulni" => Ok(SHULNI_SURFACES),
+        other => Err(format!(
+            "invalid --profile '{other}'. Allowed: sharbh, prangri, shulni."
+        )),
+    }
+}
 const ALLOWED_RELEASES: &[&str] = &["v0.1.0", "v0.2.0", "v0.3.0", "v0.4.0"];
 
 const ALLOWED_EMAIL_EXACT: &[&str] = &["sarvex.jatasra@gmail.com"];
@@ -222,8 +238,10 @@ fn has_bounded_prefix(text: &str, prefix: &str, allow_prev_hyphen: bool) -> bool
 pub fn scan_secret_residue(text: &str) -> Vec<String> {
     let mut hits = Vec::new();
 
-    if text.contains("-----BEGIN ") && text.contains("PRIVATE KEY-----") {
-        hits.push("PEM private key block detected".to_owned());
+    if text.contains("-----BEGIN ")
+        && (text.contains("PRIVATE KEY-----") || text.contains("PRIVATE KEY BLOCK-----"))
+    {
+        hits.push("PEM or PGP private key block detected".to_owned());
     }
 
     // AWS access key IDs (AKIA / ASIA + 16 uppercase alnum).
@@ -250,6 +268,10 @@ pub fn scan_secret_residue(text: &str) -> Vec<String> {
         ("ghs_", "GitHub server-to-server token", false),
         ("ghr_", "GitHub refresh token", false),
         ("github_pat_", "GitHub fine-grained token", false),
+        ("glpat-", "GitLab personal access token", false),
+        ("npm_", "npm access token", false),
+        ("hf_", "Hugging Face token", false),
+        ("AIza", "Google API key", false),
         ("sk-ant-", "Anthropic API key", false),
         ("sk-proj-", "OpenAI project API key", false),
         ("sk-live-", "Live secret key", false),
@@ -259,6 +281,7 @@ pub fn scan_secret_residue(text: &str) -> Vec<String> {
         ("xoxp-", "Slack user token", false),
         ("xoxa-", "Slack app token", false),
         ("xoxs-", "Slack legacy token", false),
+        ("xoxe-", "Slack configuration token", false),
         ("SRX-PQC-SK1:", "Sharbh PQC private key", true),
         ("SRX-PQC-WRAP1:", "Sharbh PQC wrapped key", true),
     ] {
@@ -700,7 +723,7 @@ pub fn validate_report(repo: &Path, raw_json: &str) -> Result<ValidatedReport, S
                 md.push_str(&format!("```text\n{diagnostics}\n```\n\n"));
             }
             md.push_str("<!-- sharbh-report:v1 kind=bug -->\n");
-            ("bug".to_owned(), full_title, vec!["bug".to_owned()], md)
+            ("bug".to_owned(), full_title, Vec::new(), md)
         }
         FEATURE_SCHEMA => {
             let problem = require_non_empty_field(&root, "problem", repo, &mut redactions)?;
@@ -751,12 +774,7 @@ pub fn validate_report(repo: &Path, raw_json: &str) -> Result<ValidatedReport, S
             md.push_str("\n### License and Security Impact\n\n");
             md.push_str(&format!("{license_impact}\n\n"));
             md.push_str("<!-- sharbh-report:v1 kind=feature -->\n");
-            (
-                "feature".to_owned(),
-                full_title,
-                vec!["enhancement".to_owned()],
-                md,
-            )
+            ("feature".to_owned(), full_title, Vec::new(), md)
         }
         other => {
             return Err(format!(
@@ -765,9 +783,9 @@ pub fn validate_report(repo: &Path, raw_json: &str) -> Result<ValidatedReport, S
         }
     };
 
-    if body.chars().count() > MAX_BODY_CHARS {
+    if body.len() > MAX_BODY_BYTES {
         return Err(format!(
-            "rendered report body exceeds {MAX_BODY_CHARS} characters."
+            "rendered report body exceeds {MAX_BODY_BYTES} bytes."
         ));
     }
 
@@ -953,6 +971,11 @@ pub fn file_report(
     }
     drop(f);
 
+    let issue_type = if report.kind == "bug" {
+        "Bug"
+    } else {
+        "Feature"
+    };
     let mut args = vec![
         "issue".to_owned(),
         "create".to_owned(),
@@ -962,6 +985,8 @@ pub fn file_report(
         report.title.clone(),
         "--body-file".to_owned(),
         body_file.to_string_lossy().into_owned(),
+        "--type".to_owned(),
+        issue_type.to_owned(),
     ];
     for label in &report.labels {
         if let Err(e) = crate::issue::validate_gh_label(label) {
@@ -979,8 +1004,10 @@ pub fn file_report(
         format!("failed to run 'gh' CLI: {e}. Install gh or pass --offline-out <dir>.")
     })?;
     if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-        return Err(format!("gh issue create failed for {target}: {err}"));
+        let err = crate::guard::redact_secrets(String::from_utf8_lossy(&out.stderr).trim());
+        return Err(format!(
+            "gh issue create failed for {target}: {err}. Ensure gh >= 2.65.0 supports --type {issue_type}."
+        ));
     }
     let url = String::from_utf8_lossy(&out.stdout).trim().to_owned();
     Ok(format!(

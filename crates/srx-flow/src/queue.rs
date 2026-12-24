@@ -2,7 +2,8 @@ use crate::fragment::fold_changelog_fragments;
 use crate::guard::{escape_json_str, redact_secrets};
 use crate::lock::{FlowLock, now_epoch_secs};
 use crate::worktree::{
-    common_git_dir, git_output, git_run, resolve_worktree_root, validate_slug, worktree_path_for,
+    common_git_dir, git_output, git_run, repo_prefix_for, resolve_worktree_root, validate_slug,
+    worktree_path_for_repo,
 };
 use std::env;
 use std::fmt;
@@ -15,6 +16,10 @@ pub const QUEUE_FILE_NAME: &str = "queue.tsv";
 pub const EVENTS_FILE_NAME: &str = "events.jsonl";
 pub const VERIFIED_REF: &str = "refs/refinery/staging/verified";
 pub const STAGE_WORKTREE_NAME: &str = "sharbh-refinery-stage";
+
+pub fn stage_worktree_name_for(repo: &Path) -> String {
+    format!("{}-refinery-stage", repo_prefix_for(repo))
+}
 pub const REFINERY_TARGET_DIR_NAME: &str = ".srx-target-refinery";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -460,7 +465,7 @@ pub fn emit_event(
 pub fn enqueue(repo: &Path, slug: &str, target_branch: &str) -> Result<QueueRow, String> {
     validate_slug(slug)?;
     let root = resolve_worktree_root(repo)?;
-    let wt_path = worktree_path_for(&root, slug);
+    let wt_path = worktree_path_for_repo(repo, &root, slug);
     if !wt_path.exists() {
         return Err(format!("worktree not found: {}", wt_path.display()));
     }
@@ -733,7 +738,7 @@ pub fn step_queue(
         .trim()
         .to_owned();
     let wt_root = resolve_worktree_root(repo)?;
-    let stage_path = wt_root.join(STAGE_WORKTREE_NAME);
+    let stage_path = wt_root.join(stage_worktree_name_for(repo));
 
     let outcome = bisect_batch(&claimed, max_bisect_depth, &mut |subset| {
         eval_subset(repo, &stage_path, &base_oid, subset, verify_cmd)

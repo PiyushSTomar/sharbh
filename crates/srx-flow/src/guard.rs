@@ -22,43 +22,107 @@ const IDENTITY_OVERRIDE_CONFIG_KEYS: &[&str] = &[
     "include.path",
 ];
 
+const SECRET_PREFIXES: &[(&str, &str)] = &[
+    ("Bearer ", "Bearer [REDACTED]"),
+    ("SRX-PQC-WRAP1:", "SRX-PQC-WRAP1:[REDACTED]"),
+    ("SRX-PQC-SK1:", "SRX-PQC-SK1:[REDACTED]"),
+    ("github_pat_", "github_pat_[REDACTED]"),
+    ("glpat-", "glpat-[REDACTED]"),
+    ("sk-proj-", "sk-proj-[REDACTED]"),
+    ("sk-ant-", "sk-ant-[REDACTED]"),
+    ("sk-live-", "sk-live-[REDACTED]"),
+    ("sk_live_", "sk_live_[REDACTED]"),
+    ("rk_live_", "rk_live_[REDACTED]"),
+    ("ghp_", "ghp_[REDACTED]"),
+    ("gho_", "gho_[REDACTED]"),
+    ("ghs_", "ghs_[REDACTED]"),
+    ("ghu_", "ghu_[REDACTED]"),
+    ("ghr_", "ghr_[REDACTED]"),
+    ("npm_", "npm_[REDACTED]"),
+    ("hf_", "hf_[REDACTED]"),
+    ("AIza", "AIza[REDACTED]"),
+    ("xoxb-", "xoxb-[REDACTED]"),
+    ("xoxp-", "xoxp-[REDACTED]"),
+    ("xoxa-", "xoxa-[REDACTED]"),
+    ("xoxs-", "xoxs-[REDACTED]"),
+    ("xoxe-", "xoxe-[REDACTED]"),
+    ("AKIA", "AKIA[REDACTED]"),
+    ("ASIA", "ASIA[REDACTED]"),
+    ("sk-", "sk-[REDACTED]"),
+];
+
+fn find_private_key_header_end(after_begin: &str) -> Option<usize> {
+    for marker in ["PRIVATE KEY-----", "PRIVATE KEY BLOCK-----"] {
+        if let Some(pos) = after_begin.find(marker) {
+            return Some(pos + marker.len());
+        }
+    }
+    None
+}
+
+/// Detect high-confidence private key blocks and API token prefixes without email/variable PII false positives.
+pub fn scan_credentials(input: &str) -> Vec<String> {
+    let mut hits = Vec::new();
+    let mut cursor = input;
+    while let Some(begin) = cursor.find("-----BEGIN ") {
+        let after_begin = &cursor[begin..];
+        if let Some(head_end) = find_private_key_header_end(after_begin) {
+            hits.push("Private key block detected".to_owned());
+            cursor = &after_begin[head_end..];
+            continue;
+        }
+        cursor = &after_begin["-----BEGIN ".len()..];
+    }
+
+    let bytes = input.as_bytes();
+    let mut i = 0usize;
+    while i < input.len() {
+        let rest = &input[i..];
+        let at_boundary = i == 0
+            || !matches!(
+                bytes[i - 1],
+                b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'-'
+            );
+        if at_boundary {
+            for &(prefix, _) in SECRET_PREFIXES {
+                if let Some(after) = rest.strip_prefix(prefix) {
+                    let body_len = after
+                        .char_indices()
+                        .take_while(|&(_, c)| {
+                            !c.is_whitespace()
+                                && !matches!(c, '"' | '\'' | ',' | ';' | ')' | ']' | '}' | '&')
+                        })
+                        .map(|(idx, c)| idx + c.len_utf8())
+                        .last()
+                        .unwrap_or(0);
+                    if body_len > 0 {
+                        hits.push(format!("Credential prefix '{prefix}' detected"));
+                        i += prefix.len() + body_len;
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some(ch) = rest.chars().next() {
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    hits.sort();
+    hits.dedup();
+    hits
+}
+
 /// Redact common API tokens, private keys, and credentials per K-INV-12.
 pub fn redact_secrets(input: &str) -> String {
-    const PREFIXES: &[(&str, &str)] = &[
-        ("Bearer ", "Bearer [REDACTED]"),
-        ("SRX-PQC-WRAP1:", "SRX-PQC-WRAP1:[REDACTED]"),
-        ("SRX-PQC-SK1:", "SRX-PQC-SK1:[REDACTED]"),
-        ("github_pat_", "github_pat_[REDACTED]"),
-        ("glpat-", "glpat-[REDACTED]"),
-        ("sk-proj-", "sk-proj-[REDACTED]"),
-        ("sk-ant-", "sk-ant-[REDACTED]"),
-        ("sk_live_", "sk_live_[REDACTED]"),
-        ("rk_live_", "rk_live_[REDACTED]"),
-        ("ghp_", "ghp_[REDACTED]"),
-        ("gho_", "gho_[REDACTED]"),
-        ("ghs_", "ghs_[REDACTED]"),
-        ("ghu_", "ghu_[REDACTED]"),
-        ("ghr_", "ghr_[REDACTED]"),
-        ("npm_", "npm_[REDACTED]"),
-        ("hf_", "hf_[REDACTED]"),
-        ("AIza", "AIza[REDACTED]"),
-        ("xoxb-", "xoxb-[REDACTED]"),
-        ("xoxp-", "xoxp-[REDACTED]"),
-        ("xoxa-", "xoxa-[REDACTED]"),
-        ("xoxs-", "xoxs-[REDACTED]"),
-        ("xoxe-", "xoxe-[REDACTED]"),
-        ("AKIA", "AKIA[REDACTED]"),
-        ("ASIA", "ASIA[REDACTED]"),
-        ("sk-", "sk-[REDACTED]"),
-    ];
-
     let mut pem_scrubbed = String::with_capacity(input.len());
     let mut cursor = input;
     while let Some(begin) = cursor.find("-----BEGIN ") {
         pem_scrubbed.push_str(&cursor[..begin]);
         let after_begin = &cursor[begin..];
-        if let Some(end_head) = after_begin.find("PRIVATE KEY-----") {
-            let body = &after_begin[end_head + "PRIVATE KEY-----".len()..];
+        if let Some(head_end) = find_private_key_header_end(after_begin) {
+            let body = &after_begin[head_end..];
             if let Some(end_marker) = body.find("-----END ")
                 && let Some(end_tail) = body[end_marker..].find("-----")
                 && let Some(final_dash) = body[end_marker + end_tail + 5..].find("-----")
@@ -89,7 +153,7 @@ pub fn redact_secrets(input: &str) -> String {
             );
         let mut matched = false;
         if at_boundary {
-            for &(prefix, replacement) in PREFIXES {
+            for &(prefix, replacement) in SECRET_PREFIXES {
                 if let Some(after) = rest.strip_prefix(prefix) {
                     let body_len = after
                         .char_indices()
@@ -479,11 +543,34 @@ pub fn is_prebuilt_fresh(bin_path: &Path, crate_dir: &Path) -> bool {
     !(src_dir.is_dir() && any_rs_newer_than(&src_dir, bin_mtime))
 }
 
+/// Parse `gh version X.Y.Z ...` into `(major, minor, patch)`.
+pub fn parse_gh_semver(version_line: &str) -> Option<(u64, u64, u64)> {
+    let token = version_line
+        .split_whitespace()
+        .find(|t| t.as_bytes().first().is_some_and(|b| b.is_ascii_digit()))?;
+    let mut parts = token.trim_start_matches('v').split('.');
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = parts.next()?.parse::<u64>().ok()?;
+    let patch_raw = parts.next().unwrap_or("0");
+    let patch_digits: String = patch_raw
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    let patch = patch_digits.parse::<u64>().ok()?;
+    Some((major, minor, patch))
+}
+
 pub fn run_doctor(repo: &Path) -> String {
+    run_doctor_checked(repo).0
+}
+
+pub fn run_doctor_checked(repo: &Path) -> (String, bool) {
     let mut lines = Vec::new();
+    let mut ok = true;
     let ts = now_epoch_secs();
     lines.push(format!("srx-flow doctor (epoch={ts})"));
 
+    let mut gh_available = false;
     for tool in ["git", "cargo", "sccache", "gh"] {
         let status = Command::new(tool)
             .arg("--version")
@@ -498,17 +585,123 @@ pub fn run_doctor(repo: &Path) -> String {
                     .to_owned()
             });
         match status {
+            Some(ver) if tool == "gh" => match parse_gh_semver(&ver) {
+                Some(v) if v >= (2, 65, 0) => {
+                    gh_available = true;
+                    lines.push(format!("  [ok] gh: {ver}"));
+                }
+                Some(v) => {
+                    ok = false;
+                    lines.push(format!(
+                        "  [error] gh: {}.{}.{} < required 2.65.0 ({ver})",
+                        v.0, v.1, v.2
+                    ));
+                }
+                None => {
+                    gh_available = true;
+                    lines.push(format!("  [warn] gh: could not parse semver from '{ver}'"));
+                }
+            },
             Some(ver) => lines.push(format!("  [ok] {tool}: {ver}")),
             None if tool == "sccache" => {
                 lines.push("  [info] sccache: not installed (optional Interop cache)".to_owned());
             }
             None if tool == "gh" => {
                 lines.push(
-                    "  [info] gh: not installed (optional for GitHub issue/report filing)"
-                        .to_owned(),
+                    "  [warn] gh: not installed (required for GitHub issue/PR commands)".to_owned(),
                 );
             }
-            None => lines.push(format!("  [missing] {tool}: not found on PATH")),
+            None => {
+                ok = false;
+                lines.push(format!("  [missing] {tool}: not found on PATH"));
+            }
+        }
+    }
+
+    if gh_available {
+        let auth_ok = Command::new("gh")
+            .args(["auth", "status"])
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if !auth_ok {
+            lines.push("  [warn] gh auth: unauthenticated or offline (AirgapLocal)".to_owned());
+        } else if let Ok(target) = crate::issue::resolve_target_repo(repo, None) {
+            match Command::new("gh")
+                .args([
+                    "label", "list", "--repo", &target, "--json", "name", "--limit", "100",
+                ])
+                .output()
+            {
+                Ok(out) if out.status.success() => {
+                    let raw = String::from_utf8_lossy(&out.stdout);
+                    if let Ok(crate::json::JsonValue::Array(arr)) = crate::json::parse_json(&raw) {
+                        let names: Vec<String> = arr
+                            .iter()
+                            .filter_map(|v| v.get_str("name").map(str::to_owned))
+                            .collect();
+                        for req in crate::issue::WORKFLOW_LABELS {
+                            if !names.iter().any(|n| n == req) {
+                                ok = false;
+                                lines.push(format!(
+                                    "  [error] label '{req}' missing in {target} (run Phase 0 setup)"
+                                ));
+                            }
+                        }
+                        if names.iter().any(|n| n.eq_ignore_ascii_case("under-review")) {
+                            ok = false;
+                            lines.push(format!(
+                                "  [error] banned label 'under-review' exists in {target}"
+                            ));
+                        } else if crate::issue::WORKFLOW_LABELS
+                            .iter()
+                            .all(|req| names.iter().any(|n| n == req))
+                        {
+                            lines.push(format!("  [ok] labels: workflow labels clean in {target}"));
+                        }
+                    }
+                }
+                _ => {
+                    lines.push(format!(
+                        "  [warn] labels: could not query {target} (offline/AirgapLocal)"
+                    ));
+                }
+            }
+            if let Some((owner, _)) = target.split_once('/') {
+                let ep = format!("/orgs/{owner}/issue-types");
+                match Command::new("gh").args(["api", &ep]).output() {
+                    Ok(out) if out.status.success() => {
+                        let raw = String::from_utf8_lossy(&out.stdout);
+                        if let Ok(crate::json::JsonValue::Array(arr)) =
+                            crate::json::parse_json(&raw)
+                        {
+                            let types: Vec<String> = arr
+                                .iter()
+                                .filter_map(|v| v.get_str("name").map(str::to_owned))
+                                .collect();
+                            for req in ["Bug", "Feature"] {
+                                if !types.iter().any(|t| t == req) {
+                                    ok = false;
+                                    lines.push(format!(
+                                        "  [error] org issue-type '{req}' missing in {owner}"
+                                    ));
+                                }
+                            }
+                            if types.iter().any(|t| t == "Bug")
+                                && types.iter().any(|t| t == "Feature")
+                            {
+                                lines.push(format!(
+                                    "  [ok] issue-types: Bug and Feature active in {owner}"
+                                ));
+                            }
+                        }
+                    }
+                    _ => {
+                        lines.push(format!(
+                            "  [warn] issue-types: could not query {owner} (offline/AirgapLocal)"
+                        ));
+                    }
+                }
+            }
         }
     }
 
@@ -554,7 +747,10 @@ pub fn run_doctor(repo: &Path) -> String {
 
     match crate::worktree::resolve_worktree_root(repo) {
         Ok(root) => lines.push(format!("  [ok] worktree_root={}", root.display())),
-        Err(e) => lines.push(format!("  [error] worktree_root: {e}")),
+        Err(e) => {
+            ok = false;
+            lines.push(format!("  [error] worktree_root: {e}"));
+        }
     }
 
     if let Ok(common) = crate::worktree::common_git_dir(repo) {
@@ -576,7 +772,7 @@ pub fn run_doctor(repo: &Path) -> String {
         }
     }
 
-    lines.join("\n")
+    (lines.join("\n"), ok)
 }
 
 fn find_worktree_meta_ancestor(path: &Path) -> Option<PathBuf> {

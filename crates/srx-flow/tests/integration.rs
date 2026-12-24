@@ -1073,7 +1073,7 @@ fn report_prepare_validate_secret_scan_and_offline_file() -> TestResult {
     let feat = validate_report(&fix.repo, feat_json)?;
     assert_eq!(feat.kind, "feature");
     assert!(feat.title.starts_with("[feature]:"));
-    assert_eq!(feat.labels, vec!["enhancement".to_owned()]);
+    assert!(feat.labels.is_empty());
     Ok(())
 }
 
@@ -1187,6 +1187,214 @@ fn canonical_doors_and_skills_enforce_apache2_core_license() -> TestResult {
         assert!(
             text.contains("Apache-2.0"),
             "expected Apache-2.0 core license in {rel}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn rfc3339_parsing_and_claim_age_edge_cases() -> TestResult {
+    use srx_flow::lock::{age_since_rfc3339_secs, parse_rfc3339_epoch_secs};
+
+    let epoch_2000 = parse_rfc3339_epoch_secs("2000-02-29T00:00:00Z")?;
+    assert_eq!(epoch_2000, 951_782_400);
+    let epoch_2024 = parse_rfc3339_epoch_secs("2024-02-29T12:30:45Z")?;
+    assert_eq!(
+        parse_rfc3339_epoch_secs("2024-02-29T18:00:45.999+05:30")?,
+        epoch_2024
+    );
+    assert_eq!(
+        parse_rfc3339_epoch_secs("2024-02-29T07:00:45-05:30")?,
+        epoch_2024
+    );
+    assert!(parse_rfc3339_epoch_secs("2025-02-29T00:00:00Z").is_err());
+    assert!(parse_rfc3339_epoch_secs("2100-02-29T00:00:00Z").is_err());
+
+    assert_eq!(
+        age_since_rfc3339_secs("2024-02-29T12:30:45Z", epoch_2024 + 3600)?,
+        3600
+    );
+    assert_eq!(
+        age_since_rfc3339_secs("2024-02-29T12:30:45Z", epoch_2024 - 10)?,
+        0
+    );
+    Ok(())
+}
+
+#[test]
+fn guard_secret_redaction_scan_credentials_and_gh_semver() {
+    use srx_flow::guard::{parse_gh_semver, scan_credentials};
+
+    let pgp = "before\n-----BEGIN PGP PRIVATE KEY BLOCK-----\nabc\n-----END PGP PRIVATE KEY BLOCK-----\nsk-live-1234567890";
+    let redacted = redact_secrets(pgp);
+    assert!(redacted.contains("[REDACTED PRIVATE KEY]"));
+    assert!(redacted.contains("sk-live-[REDACTED]"));
+    assert!(!redacted.contains("1234567890"));
+
+    assert!(!scan_credentials(pgp).is_empty());
+    assert!(scan_credentials("Signed-off-by: Alice <alice@company.internal>").is_empty());
+    assert!(scan_credentials("let token = x;").is_empty());
+
+    assert_eq!(
+        parse_gh_semver("gh version 2.65.0 (2025-01-01)"),
+        Some((2, 65, 0))
+    );
+    assert_eq!(parse_gh_semver("gh version 2.108.0-rc1"), Some((2, 108, 0)));
+    assert_eq!(parse_gh_semver("invalid"), None);
+}
+
+#[test]
+fn worktree_repo_prefix_uses_origin_then_basename() -> TestResult {
+    use srx_flow::worktree::repo_prefix_for;
+
+    let fix = TempGitFixture::new("prefix")?;
+    assert_eq!(repo_prefix_for(&fix.repo), "sharbh");
+    fix.git(&[
+        "remote",
+        "add",
+        "origin",
+        "https://github.com/SharbhDev/prangri.git",
+    ])?;
+    assert_eq!(repo_prefix_for(&fix.repo), "prangri");
+    fix.git(&[
+        "remote",
+        "set-url",
+        "origin",
+        "git@github.com:SharbhDev/shulni.git",
+    ])?;
+    assert_eq!(repo_prefix_for(&fix.repo), "shulni");
+    Ok(())
+}
+
+#[test]
+fn issue_intake_validation_and_banned_label() -> TestResult {
+    use srx_flow::issue::{validate_gh_label, validate_intake_json};
+
+    assert!(validate_gh_label("under-review").is_err());
+    assert!(validate_gh_label("UNDER-REVIEW").is_err());
+    assert!(validate_gh_label("claimed").is_ok());
+
+    let valid_bug = r####"{
+      "number": 42,
+      "issueType": {"name": "Bug"},
+      "labels": {"nodes": []},
+      "body": "### Surface\ncli\n\n### Symptom Kind\nwrong-result\n\n### Operating System and Version\nmacos-aarch64\n\n### Steps to Reproduce\n1. Run srx.\n\n### Expected Behavior\nExit 0.\n\n### Actual Behavior\nExit 1.\n"
+    }"####;
+    let r = validate_intake_json(valid_bug, "sharbh")?;
+    assert!(r.valid, "unexpected errors: {:?}", r.errors);
+    assert!(!r.security_redirect);
+
+    let legacy_bug = r####"{
+      "number": 43,
+      "issueType": {"name": "Bug"},
+      "labels": {"nodes": [{"name": "under-review"}]},
+      "body": "### Surface\nCLI / TUI\n\n### Expected vs Actual Behavior\nExpected ok got err\n"
+    }"####;
+    let rl = validate_intake_json(legacy_bug, "sharbh")?;
+    assert!(!rl.valid);
+    assert!(rl.errors.iter().any(|e| e.code == "BANNED_LABEL"));
+
+    let sec_bug = r####"{
+      "number": 44,
+      "issueType": {"name": "Bug"},
+      "labels": {"nodes": []},
+      "body": "### Surface\ncli\n\n### Symptom Kind\nsecurity-policy\n\n### Operating System and Version\nlinux\n\n### Steps to Reproduce\n1. Exploit sandbox.\n\n### Expected Behavior\nBlocked.\n\n### Actual Behavior\nRemote code execution CVE-2026-0001.\n"
+    }"####;
+    let rs = validate_intake_json(sec_bug, "sharbh")?;
+    assert!(!rs.valid);
+    assert!(rs.security_redirect);
+
+    let valid_feat = r####"{
+      "number": 45,
+      "issueType": {"name": "Feature"},
+      "labels": {"nodes": []},
+      "body": "### Surface\ncli\n\n### Problem Statement\nNeed intake validation.\n\n### Pure-Rust Proposal\nAdd static validator.\n\n### License and Security Impact\nZero new crates (Apache-2.0).\n\n### Acceptance Criteria\n- Returns exit 0 on valid input.\n"
+    }"####;
+    let rf = validate_intake_json(valid_feat, "sharbh")?;
+    assert!(rf.valid, "unexpected errors: {:?}", rf.errors);
+    Ok(())
+}
+
+#[test]
+fn pr_dco_and_full_diff_scan_invariants() -> TestResult {
+    use srx_flow::pr::{MAX_PR_DIFF_BYTES, scan_pr_diff, validate_dco_commit_message};
+
+    let ok =
+        validate_dco_commit_message("feat: x\n\nSigned-off-by: Alice Dev <alice@example.com>")?;
+    assert_eq!(ok.len(), 1);
+    assert!(validate_dco_commit_message("feat: x\n\nNo trailer").is_err());
+    assert!(
+        validate_dco_commit_message(
+            "feat: x\n\nSigned-off-by: Alice <alice@example.com>\nSigned-off-by: Broken"
+        )
+        .is_err()
+    );
+    assert!(
+        validate_dco_commit_message(
+            "feat: x\n# ------------------------ >8 ------------------------\nSigned-off-by: Broken"
+        )
+        .is_err()
+    );
+    assert!(
+        validate_dco_commit_message("feat: x\n\nSigned-off-by: Alice\u{202E} <alice@example.com>")
+            .is_err()
+    );
+
+    let mut big_diff = String::from(
+        "+++ b/.github/helper.py\n+print('hi')\n+++ b/scripts/bad.sh\n+echo hi\n+++ b/src/lib.rs\n+pub fn x() {}\n",
+    );
+    big_diff.push_str(&format!("+{}\n", "a".repeat(MAX_PR_DIFF_BYTES + 256)));
+    big_diff.push_str("+let leaked = \"ghp_supersecrettokenvalue123456\";\n");
+    big_diff.push_str("+let bidi = \"\u{202E}rev\";\n");
+
+    let scan = scan_pr_diff(&big_diff, MAX_PR_DIFF_BYTES)?;
+    assert!(scan.diff_truncated);
+    assert!(scan.emitted_diff.len() <= MAX_PR_DIFF_BYTES);
+    assert!(
+        !scan.secret_hits.is_empty(),
+        "must catch secret past slice cap"
+    );
+    assert_eq!(scan.bidi_hits, 1);
+    assert!(scan.script_hits.iter().any(|s| s == ".github/helper.py"));
+    assert!(scan.script_hits.iter().any(|s| s == "scripts/bad.sh"));
+    Ok(())
+}
+
+#[test]
+fn doors_render_multi_repo_profile_rules() -> TestResult {
+    for profile in ["prangri", "shulni"] {
+        let fix = TempGitFixture::new(&format!("doors-{profile}"))?;
+        fix.git(&[
+            "remote",
+            "add",
+            "origin",
+            &format!("https://github.com/SharbhDev/{profile}.git"),
+        ])?;
+        let src_dir = fix.repo.join(DOOR_SOURCES_DIR);
+        fs::create_dir_all(&src_dir)?;
+        let rules_path = fix.repo.join(format!(".agents/rules/{profile}.md"));
+        fs::create_dir_all(rules_path.parent().ok_or("no rule parent")?)?;
+        fs::write(&rules_path, format!("# {profile} Rules\n"))?;
+        fs::write(
+            fix.repo.join(CANONICAL_HOOKS_PATH),
+            "flow:\n  PreToolUse:\n    - matcher: \"run_command\"\n      hooks:\n        - type: command\n          command: \"srx-flow hook-guard --runtime antigravity\"\n",
+        )?;
+        fs::write(
+            src_dir.join("fix.md"),
+            "---\ndescription: Run fix.\nmanual: true\n---\n\nFix $ARGUMENTS.\n",
+        )?;
+
+        let _ = render_doors(&fix.repo, false)?;
+        assert!(check_doors(&fix.repo)?.is_empty());
+        assert!(
+            fix.repo
+                .join(format!(".claude/rules/{profile}.md"))
+                .is_file()
+        );
+        assert!(
+            fix.repo
+                .join(format!(".cursor/rules/{profile}.mdc"))
+                .is_file()
         );
     }
     Ok(())

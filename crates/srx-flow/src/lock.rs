@@ -264,3 +264,112 @@ pub fn now_epoch_secs() -> u64 {
         .map(|d| d.as_secs())
         .unwrap_or(0)
 }
+
+fn is_leap_year(year: i64) -> bool {
+    (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
+}
+
+fn days_in_month(year: i64, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if is_leap_year(year) => 29,
+        2 => 28,
+        _ => 0,
+    }
+}
+
+/// Convert civil Gregorian date (Y-M-D) to days since Unix epoch (1970-01-01).
+fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let m = month as i64;
+    let d = day as i64;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// Parse an RFC-3339 timestamp (`YYYY-MM-DDTHH:MM:SS[.frac](Z|±HH:MM)`) into Unix epoch seconds.
+pub fn parse_rfc3339_epoch_secs(ts: &str) -> Result<u64, String> {
+    let s = ts.trim();
+    let bytes = s.as_bytes();
+    if bytes.len() < 20
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || (bytes[10] != b'T' && bytes[10] != b't' && bytes[10] != b' ')
+        || bytes[13] != b':'
+        || bytes[16] != b':'
+    {
+        return Err(format!("invalid RFC-3339 timestamp '{ts}'"));
+    }
+    let parse_u = |slice: &str, label: &str| -> Result<u32, String> {
+        if !slice.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(format!("invalid {label} in RFC-3339 timestamp '{ts}'"));
+        }
+        slice
+            .parse::<u32>()
+            .map_err(|_| format!("invalid {label} in RFC-3339 timestamp '{ts}'"))
+    };
+    let year = parse_u(&s[0..4], "year")? as i64;
+    let month = parse_u(&s[5..7], "month")?;
+    let day = parse_u(&s[8..10], "day")?;
+    let hour = parse_u(&s[11..13], "hour")?;
+    let minute = parse_u(&s[14..16], "minute")?;
+    let second = parse_u(&s[17..19], "second")?;
+
+    if !(1..=12).contains(&month)
+        || day == 0
+        || day > days_in_month(year, month)
+        || hour > 23
+        || minute > 59
+        || second > 59
+    {
+        return Err(format!("out-of-range RFC-3339 timestamp '{ts}'"));
+    }
+
+    let mut rest = &s[19..];
+    if let Some(after_dot) = rest.strip_prefix('.') {
+        let frac_len = after_dot.bytes().take_while(|b| b.is_ascii_digit()).count();
+        if frac_len == 0 {
+            return Err(format!("invalid fractional seconds in '{ts}'"));
+        }
+        rest = &after_dot[frac_len..];
+    }
+
+    let offset_secs: i64 = if rest == "Z" || rest == "z" {
+        0
+    } else if rest.len() == 6
+        && (rest.starts_with('+') || rest.starts_with('-'))
+        && rest.as_bytes()[3] == b':'
+    {
+        let sign = if rest.starts_with('+') { 1i64 } else { -1i64 };
+        let oh = parse_u(&rest[1..3], "offset hour")?;
+        let om = parse_u(&rest[4..6], "offset minute")?;
+        if oh > 23 || om > 59 {
+            return Err(format!("out-of-range timezone offset in '{ts}'"));
+        }
+        sign * ((oh as i64) * 3600 + (om as i64) * 60)
+    } else {
+        return Err(format!(
+            "invalid timezone offset in RFC-3339 timestamp '{ts}'"
+        ));
+    };
+
+    let days = days_from_civil(year, month, day);
+    let secs = days
+        .saturating_mul(86_400)
+        .saturating_add((hour as i64) * 3600 + (minute as i64) * 60 + (second as i64))
+        .saturating_sub(offset_secs);
+    if secs < 0 {
+        return Err(format!("RFC-3339 timestamp precedes Unix epoch: '{ts}'"));
+    }
+    Ok(secs as u64)
+}
+
+/// Elapsed seconds since an RFC-3339 timestamp; future timestamps saturate to `0`.
+pub fn age_since_rfc3339_secs(ts: &str, now_epoch: u64) -> Result<u64, String> {
+    let parsed = parse_rfc3339_epoch_secs(ts)?;
+    Ok(now_epoch.saturating_sub(parsed))
+}
