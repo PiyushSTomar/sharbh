@@ -401,6 +401,20 @@ jobs:
             isl_hdrs=$(curl -sSI "${base}/assets/islands/${isl}")
             echo "$isl_hdrs" | grep -qi "immutable"
           done
+          for og_rel in "og/studio.png" "og/tools.png" "og/docs.png"; do
+            og_code="000"
+            for og_try in 1 2 3 4 5 6; do
+              og_code=$(curl -sS -o /dev/null -w "%{http_code}" "${base}/assets/${og_rel}")
+              echo "${base}/assets/${og_rel} -> HTTP ${og_code} (attempt ${og_try})"
+              if [ "$og_code" -eq 200 ]; then
+                break
+              fi
+              sleep 5
+            done
+            test "$og_code" -eq 200
+            og_hdrs=$(curl -sSI "${base}/assets/${og_rel}")
+            echo "$og_hdrs" | grep -qi "content-type: image/png"
+          done
           contain_hdrs=$(curl -sSI "${base}/contain/")
           echo "$contain_hdrs" | grep -qi "script-src 'none'"
           replay_hdrs=$(curl -sSI "${base}/contain/replay/")

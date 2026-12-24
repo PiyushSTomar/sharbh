@@ -455,6 +455,11 @@ fn page_shell_compact_with_meta(
         icon("eye"),
     );
     let theme_meta = theme_color_meta(data);
+    let og_image_url = html_escape(&format!(
+        "{}{}",
+        resolver.origin,
+        resolver.asset(meta.og_image.unwrap_or("brand/social-banner.jpg"))
+    ));
     format!(
         "<!doctype html>\n<html lang=\"en\">\n<head>\n\
 <meta charset=\"utf-8\">\n\
@@ -467,10 +472,11 @@ fn page_shell_compact_with_meta(
 <meta property=\"og:description\" content=\"{}\">\n\
 <meta property=\"og:url\" content=\"{}\">\n\
 <meta property=\"og:type\" content=\"article\">\n\
-<meta property=\"og:image\" content=\"{}\">\n\
+<meta property=\"og:image\" content=\"{og_image_url}\">\n\
 <meta property=\"og:image:width\" content=\"1200\">\n\
 <meta property=\"og:image:height\" content=\"630\">\n\
 <meta name=\"twitter:card\" content=\"summary_large_image\">\n\
+<meta name=\"twitter:image\" content=\"{og_image_url}\">\n\
 <link rel=\"icon\" type=\"image/svg+xml\" href=\"{}\">\n\
 <link rel=\"stylesheet\" href=\"{}\">\n\
 </head>\n<body class=\"{body_cls}\">\n\
@@ -523,11 +529,6 @@ fn page_shell_compact_with_meta(
         html_escape(meta.og_title.unwrap_or(&page_title)),
         html_escape(meta.og_description.unwrap_or(description)),
         html_escape(&canonical),
-        html_escape(&format!(
-            "{}{}",
-            resolver.origin,
-            resolver.asset(meta.og_image.unwrap_or("brand/social-banner.jpg"))
-        )),
         html_escape(&resolver.asset("brand/mark.svg")),
         html_escape(&resolver.asset("site.css")),
         html_escape(&resolver.href("/")),
@@ -875,6 +876,11 @@ fn page_shell_with_meta(
     );
 
     let theme_meta = theme_color_meta(data);
+    let og_image_url = html_escape(&format!(
+        "{}{}",
+        resolver.origin,
+        resolver.asset(meta.og_image.unwrap_or("brand/social-banner.jpg"))
+    ));
     format!(
         "<!doctype html>\n\
 <html lang=\"en\">\n\
@@ -888,10 +894,11 @@ fn page_shell_with_meta(
 <meta property=\"og:description\" content=\"{}\">\n\
 <meta property=\"og:url\" content=\"{}\">\n\
 <meta property=\"og:type\" content=\"website\">\n\
-<meta property=\"og:image\" content=\"{}\">\n\
+<meta property=\"og:image\" content=\"{og_image_url}\">\n\
 <meta property=\"og:image:width\" content=\"1200\">\n\
 <meta property=\"og:image:height\" content=\"630\">\n\
 <meta name=\"twitter:card\" content=\"summary_large_image\">\n\
+<meta name=\"twitter:image\" content=\"{og_image_url}\">\n\
 <link rel=\"icon\" type=\"image/svg+xml\" href=\"{}\">\n\
 <link rel=\"stylesheet\" href=\"{}\">\n\
 {studio_css_link}{pitch_css_link}{arcade_css_link}</head>\n\
@@ -947,11 +954,6 @@ fn page_shell_with_meta(
         html_escape(meta.og_title.unwrap_or(&page_title)),
         html_escape(meta.og_description.unwrap_or(description)),
         html_escape(&canonical),
-        html_escape(&format!(
-            "{}{}",
-            resolver.origin,
-            resolver.asset(meta.og_image.unwrap_or("brand/social-banner.jpg"))
-        )),
         html_escape(&resolver.asset("brand/mark.svg")),
         html_escape(&resolver.asset("site.css")),
         html_escape(&resolver.href("/")),
