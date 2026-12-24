@@ -1134,3 +1134,154 @@ fn bundle_frontier_optical_qr_unsigned_and_live_g17_5_signed() -> Result<(), Str
     let _ = fs::remove_dir_all(&base);
     Ok(())
 }
+
+#[test]
+fn bundle_export_change_flag_validates_id_scans_secrets_and_exports_git_commit()
+-> Result<(), String> {
+    let base = temp_dir("export-change");
+    let state = base.join("state");
+    let repo = base.join("repo");
+    fs::create_dir_all(&repo).map_err(|e| e.to_string())?;
+
+    // Missing both --input and --change must fail closed.
+    let missing = Command::new(SRX_BIN)
+        .args(["bundle", "export", "--out"])
+        .arg(base.join("depot_missing"))
+        .arg("--state-dir")
+        .arg(&state)
+        .output()
+        .map_err(|e| e.to_string())?;
+    assert!(!missing.status.success());
+
+    // Unsafe --change identifiers must fail closed.
+    for bad in ["--exec=pwn", "../escape", "a/b", ""] {
+        let out = Command::new(SRX_BIN)
+            .args(["bundle", "export", "--change", bad, "--repo"])
+            .arg(&repo)
+            .arg("--out")
+            .arg(base.join("depot_bad"))
+            .arg("--state-dir")
+            .arg(&state)
+            .output()
+            .map_err(|e| e.to_string())?;
+        assert!(
+            !out.status.success(),
+            "expected failure for --change `{bad}`"
+        );
+    }
+
+    // Initialize a minimal local repo with one clean commit.
+    for args in [
+        vec!["init"],
+        vec!["config", "user.name", "Sharbh Test"],
+        vec!["config", "user.email", "test@example.invalid"],
+        vec!["config", "commit.gpgsign", "false"],
+    ] {
+        let st = Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args(&args)
+            .status()
+            .map_err(|e| format!("git {args:?}: {e}"))?;
+        assert!(st.success(), "git {args:?} failed");
+    }
+    fs::write(repo.join("hello.txt"), "clean offline change\n").map_err(|e| e.to_string())?;
+    assert!(
+        Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args(["add", "hello.txt"])
+            .status()
+            .map_err(|e| e.to_string())?
+            .success()
+    );
+    assert!(
+        Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args(["commit", "-m", "clean change"])
+            .status()
+            .map_err(|e| e.to_string())?
+            .success()
+    );
+
+    // Secret-bearing commit must fail closed via StreamingSecretScrubber.
+    fs::write(
+        repo.join("secret.txt"),
+        "token=ghp_abcdef1234567890abcdef1234567890\n",
+    )
+    .map_err(|e| e.to_string())?;
+    assert!(
+        Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args(["add", "secret.txt"])
+            .status()
+            .map_err(|e| e.to_string())?
+            .success()
+    );
+    assert!(
+        Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args(["commit", "-m", "secret change"])
+            .status()
+            .map_err(|e| e.to_string())?
+            .success()
+    );
+    let sec_exp = Command::new(SRX_BIN)
+        .args(["bundle", "export", "--change", "HEAD", "--repo"])
+        .arg(&repo)
+        .arg("--out")
+        .arg(base.join("depot_secret"))
+        .arg("--state-dir")
+        .arg(&state)
+        .output()
+        .map_err(|e| e.to_string())?;
+    assert!(!sec_exp.status.success());
+
+    // When G17.5 archive is linked, clean commit exports cleanly via --change.
+    if srx_sandbox_sys::pqc::is_pqc_archive_linked() {
+        let sk_path = base.join("sk.bin");
+        let seed = [0x6Au8; srx_sandbox_sys::pqc::PQC_COMPSIG_KEYGEN_SEED_BYTES];
+        let (_vk, sk) = srx_sandbox_sys::pqc::compsig_keypair(&seed)
+            .map_err(|e| format!("compsig_keypair failed: {e}"))?;
+        fs::write(&sk_path, sk).map_err(|e| e.to_string())?;
+
+        assert!(
+            Command::new("git")
+                .arg("-C")
+                .arg(&repo)
+                .args(["branch", "chg-clean", "HEAD~1"])
+                .status()
+                .map_err(|e| e.to_string())?
+                .success()
+        );
+        let depot = base.join("depot_clean");
+        let ok_exp = Command::new(SRX_BIN)
+            .args(["bundle", "export", "--change", "chg-clean", "--repo"])
+            .arg(&repo)
+            .arg("--out")
+            .arg(&depot)
+            .arg("--signing-key")
+            .arg(&sk_path)
+            .arg("--state-dir")
+            .arg(&state)
+            .arg("--json")
+            .output()
+            .map_err(|e| e.to_string())?;
+        assert!(
+            ok_exp.status.success(),
+            "clean --change export failed: {}",
+            String::from_utf8_lossy(&ok_exp.stderr)
+        );
+        let json: serde_json::Value =
+            serde_json::from_slice(&ok_exp.stdout).map_err(|e| e.to_string())?;
+        assert_eq!(json["bundle_id"], "change-chg-clean");
+        assert_eq!(json["scan_class"], "Clean");
+        assert!(depot.join("manifest.toml").is_file());
+    }
+
+    let _ = fs::remove_dir_all(&base);
+    Ok(())
+}

@@ -32,7 +32,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Component, Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{Command, ExitCode};
 use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
@@ -67,12 +67,18 @@ pub enum BundleCommand {
         /// Destination `.srx-depot/` directory on target media.
         #[arg(long)]
         out: PathBuf,
-        /// Input file path to pack (repeatable).
-        #[arg(long = "input", required = true)]
+        /// Input file path to pack (repeatable; optional when `--change` is supplied).
+        #[arg(long = "input")]
         inputs: Vec<PathBuf>,
+        /// Git commit, branch, or change ID to export via hardened local git.
+        #[arg(long)]
+        change: Option<String>,
+        /// Source Git repository path for `--change` (defaults to current directory).
+        #[arg(long)]
+        repo: Option<PathBuf>,
         /// Artifact kind for packed inputs (`text`, `diff`, `loro`, `plan`, `sn`, `crate`, `model`, `shulni`, `git`).
-        #[arg(long, default_value = "text")]
-        kind: String,
+        #[arg(long)]
+        kind: Option<String>,
         /// SPDX license identifier recorded in `manifest.toml`.
         #[arg(long, default_value = "Apache-2.0")]
         license: String,
@@ -1711,6 +1717,130 @@ fn print_output<T: serde::Serialize>(val: &T, json: bool, text: String) -> ExitC
     }
 }
 
+/// Validates an offline `--change` identifier against option injection and path traversal.
+pub fn validate_change_id(change_id: &str) -> Result<(), String> {
+    if change_id.is_empty() || change_id.len() > 64 {
+        return Err("change id length must be within 1..=64 ASCII bytes".to_owned());
+    }
+    if change_id.starts_with('-') {
+        return Err("change id must not start with '-'".to_owned());
+    }
+    if change_id.contains("..") {
+        return Err("change id must not contain '..'".to_owned());
+    }
+    if !change_id
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    {
+        return Err("change id must contain only ASCII [A-Za-z0-9._-]".to_owned());
+    }
+    Ok(())
+}
+
+struct StagingCleanupGuard(PathBuf);
+
+impl Drop for StagingCleanupGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn hardened_git_cmd(repo_dir: &Path) -> Command {
+    let mut cmd = Command::new("git");
+    cmd.env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_ATTR_NOSYSTEM", "1")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .arg("-C")
+        .arg(repo_dir)
+        .args([
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "core.attributesFile=/dev/null",
+            "-c",
+            "protocol.allow=never",
+            "-c",
+            "core.fsmonitor=false",
+        ]);
+    cmd
+}
+
+fn stage_change_export(
+    change_id: &str,
+    repo_dir: &Path,
+    kind: &str,
+    state_dir: &Path,
+) -> Result<(PathBuf, StagingCleanupGuard), String> {
+    validate_change_id(change_id)?;
+    validate_clean_path(repo_dir, "repo")?;
+    let repo_meta = fs::symlink_metadata(repo_dir)
+        .map_err(|e| format!("stat repo `{}`: {e}", repo_dir.display()))?;
+    if repo_meta.file_type().is_symlink() || !repo_meta.file_type().is_dir() {
+        return Err(format!(
+            "repo is not a regular directory: {}",
+            repo_dir.display()
+        ));
+    }
+
+    let staging_parent = state_dir.join("staging");
+    let _ = ensure_regular_dir(&staging_parent, true, "staging")?;
+    let staging_dir = staging_parent.join(format!(
+        "change-{}-{}",
+        std::process::id(),
+        Uuid::now_v7().simple()
+    ));
+    let _ = ensure_regular_dir(&staging_dir, true, "change staging dir")?;
+    let guard = StagingCleanupGuard(staging_dir.clone());
+
+    let staged_file = if kind == "git" {
+        let file_name = format!("change-{change_id}.bundle");
+        let path = staging_dir.join(&file_name);
+        let output = hardened_git_cmd(repo_dir)
+            .args(["bundle", "create"])
+            .arg(&path)
+            .arg(change_id)
+            .output()
+            .map_err(|e| format!("run hardened git bundle create: {e}"))?;
+        if !output.status.success() {
+            let err = strip_terminal_hazards(&String::from_utf8_lossy(&output.stderr));
+            return Err(format!(
+                "git bundle create failed for `{change_id}`: {}",
+                err.trim()
+            ));
+        }
+        let meta = fs::symlink_metadata(&path)
+            .map_err(|e| format!("stat staged bundle `{file_name}`: {e}"))?;
+        if !meta.file_type().is_file() || meta.len() == 0 {
+            return Err(format!("git bundle create produced empty `{file_name}`"));
+        }
+        path
+    } else {
+        let file_name = format!("change-{change_id}.patch");
+        let path = staging_dir.join(&file_name);
+        let output = hardened_git_cmd(repo_dir)
+            .args(["show", "--binary", "--patch", change_id, "--"])
+            .output()
+            .map_err(|e| format!("run hardened git show: {e}"))?;
+        if !output.status.success() {
+            let err = strip_terminal_hazards(&String::from_utf8_lossy(&output.stderr));
+            return Err(format!("git show failed for `{change_id}`: {}", err.trim()));
+        }
+        if output.stdout.is_empty() {
+            return Err(format!("git show produced empty patch for `{change_id}`"));
+        }
+        let mut out_file = srx_sys::open_new_private_file(&path, &file_name)
+            .map_err(|e| format!("create staged patch `{file_name}`: {e}"))?;
+        out_file
+            .write_all(&output.stdout)
+            .and_then(|()| out_file.sync_all())
+            .map_err(|e| format!("write staged patch `{file_name}`: {e}"))?;
+        path
+    };
+
+    Ok((staged_file, guard))
+}
+
 /// Dispatches `srx bundle` subcommands.
 pub fn cmd_bundle(cmd: BundleCommand) -> ExitCode {
     let now = now_ns();
@@ -1718,6 +1848,8 @@ pub fn cmd_bundle(cmd: BundleCommand) -> ExitCode {
         BundleCommand::Export {
             out,
             inputs,
+            change,
+            repo,
             kind,
             license,
             crl_epoch,
@@ -1730,7 +1862,34 @@ pub fn cmd_bundle(cmd: BundleCommand) -> ExitCode {
             state_dir,
             json,
         } => {
+            if inputs.is_empty() && change.is_none() {
+                eprintln!("error: supply at least one --input or --change <id>");
+                return ExitCode::FAILURE;
+            }
             let state = state_dir.unwrap_or_else(crate::default_state_dir);
+            let effective_kind =
+                kind.as_deref()
+                    .unwrap_or(if change.is_some() { "diff" } else { "text" });
+            let mut effective_inputs = inputs;
+            let mut default_bundle_id = bundle_id;
+            let _staging_guard = if let Some(ref cid) = change {
+                let repo_dir = repo.as_deref().unwrap_or_else(|| Path::new("."));
+                match stage_change_export(cid, repo_dir, effective_kind, &state) {
+                    Ok((staged_path, guard)) => {
+                        effective_inputs.push(staged_path);
+                        if default_bundle_id.is_none() {
+                            default_bundle_id = Some(format!("change-{cid}"));
+                        }
+                        Some(guard)
+                    }
+                    Err(e) => {
+                        eprintln!("error: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                }
+            } else {
+                None
+            };
             let signer = match signing_key {
                 Some(path) => match PqcCompsigSigner::from_file(&path) {
                     Ok(s) => s,
@@ -1743,8 +1902,8 @@ pub fn cmd_bundle(cmd: BundleCommand) -> ExitCode {
             };
             match run_bundle_export_with_signer(
                 &ExportRequest {
-                    inputs: &inputs,
-                    kind: &kind,
+                    inputs: &effective_inputs,
+                    kind: effective_kind,
                     license_spdx: &license,
                     out_dir: &out,
                     state_dir: &state,
@@ -1752,7 +1911,7 @@ pub fn cmd_bundle(cmd: BundleCommand) -> ExitCode {
                     tainted,
                     org_mdm_override,
                     receipt_path: receipt.as_deref(),
-                    bundle_id: bundle_id.as_deref(),
+                    bundle_id: default_bundle_id.as_deref(),
                     max_slice_bytes,
                     now_ns: now,
                 },
