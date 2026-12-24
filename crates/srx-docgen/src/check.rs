@@ -1183,6 +1183,9 @@ pub fn is_header_required(rel: &str) -> bool {
         return true;
     }
     let parts: Vec<&str> = rel.split('/').collect();
+    if parts.len() == 3 && parts[0] == "brand" && parts[2] == "README.md" {
+        return true;
+    }
     parts.len() == 2 && HEADER_DIRS.contains(&parts[0]) && parts[1].ends_with(".md")
 }
 

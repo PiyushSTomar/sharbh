@@ -1,7 +1,7 @@
 # Sharbh Print Vector Pack
 
 * **Author:** Sarvex Jatasra
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Active
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [Trademark Policy](../../TRADEMARKS.md) | [Iconography](../ICONOGRAPHY.md) | [Verbal Identity Kit](../VOICE.md)

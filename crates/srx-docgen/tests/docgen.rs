@@ -1555,3 +1555,54 @@ fn public_root_docs_and_narrative_match_current_version() {
         );
     }
 }
+
+#[test]
+fn nested_brand_readmes_are_header_checked_and_synced() {
+    for rel in [
+        "brand/fonts/README.md",
+        "brand/print/README.md",
+        "brand/social/README.md",
+        "brand/wallpapers/README.md",
+    ] {
+        assert!(
+            srx_docgen::check::is_header_required(rel),
+            "expected is_header_required({rel}) to be true"
+        );
+    }
+
+    let dir = temp_repo("brand-nested-readme");
+    seed_minimal_repo(&dir);
+    let _ = sync_repo(&dir);
+    fs::create_dir_all(dir.join("brand/social")).ok();
+    fs::write(
+        dir.join("brand/social/README.md"),
+        "# Social\n\n* **Author:** Test\n* **Version:** `0.0.0`\n* **Status:** Active\n* **Standard:** ASD-STE100 Issue 9\n",
+    )
+    .ok();
+
+    let (_facts, before) = check_all(&dir).unwrap_or_else(|e| panic!("check failed: {e}"));
+    assert!(
+        before
+            .iter()
+            .any(|v| v.code == "HEADER_STALE" && v.file == "brand/social/README.md"),
+        "expected HEADER_STALE for brand/social/README.md: {before:?}"
+    );
+
+    let (_facts, modified) = sync_repo(&dir).unwrap_or_else(|e| panic!("sync failed: {e}"));
+    assert!(
+        modified.iter().any(|p| p == "brand/social/README.md"),
+        "expected sync_repo to update brand/social/README.md: {modified:?}"
+    );
+    let synced = fs::read_to_string(dir.join("brand/social/README.md")).unwrap_or_default();
+    assert!(synced.contains("* **Version:** `0.0.1`"));
+
+    let (_facts, after) = check_all(&dir).unwrap_or_else(|e| panic!("check2 failed: {e}"));
+    assert!(
+        !after
+            .iter()
+            .any(|v| v.code == "HEADER_STALE" && v.file == "brand/social/README.md"),
+        "unexpected HEADER_STALE after sync: {after:?}"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
