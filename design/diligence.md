@@ -3,7 +3,7 @@
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
 * **Status:** Active (M0 Buyer Discovery and Technical Diligence)
-* **Date:** 2026-12-23
+* **Date:** 2026-12-24
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Venture Readiness](./venture.md) | [Business Model](./business.md) | [Containment Proof](./proof.md) | [Enterprise FAQ](./faq.md) | [Pilot Kit](./pilot.md) | [Pitch Deck](./pitch.md) | [GTM Strategy](./gtm.md) | [Dedicated Platforms](./platforms.md) | [Release Roadmap](./roadmap.md) | [Web Platform](./portal.md) | [Sovereignty Defense](./sovereignty.md) | [ADR-0009](../adr/0009-shulini.md) | [ADR-0010](../adr/0010-pqc.md) | [ADR-0014](../adr/0014-platforms.md) | [ADR-0019](../adr/0019-licensing.md) | [ADR-0020](../adr/0020-commercial.md) | [Workspace Rules](../AGENTS.md)
 
@@ -33,7 +33,7 @@ flowchart LR
 
 ## 90-Second Technical Angel Diligence Checklist
 
-Run these seven checks against `SharbhDev/sharbh` to verify governance, isolation, and release discipline directly from code (an optional zero-JS informational thesis page also sits at `sharbh.dev/investors/` per [pitch.md](./pitch.md)).
+Run these eight checks against `SharbhDev/sharbh` to verify governance, isolation, and release discipline directly from code (an optional zero-JS informational thesis page also sits at `sharbh.dev/investors/` per [pitch.md](./pitch.md)).
 
 | Check | Command or Artifact | Pass Criterion | Primary Source |
 | :--- | :--- | :--- | :--- |
@@ -41,6 +41,7 @@ Run these seven checks against `SharbhDev/sharbh` to verify governance, isolatio
 | **90/10 Trinity and `K-INV-15` Wall** | `cargo tree` loop in [.github/workflows/ci.yml](../.github/workflows/ci.yml) | Zero Cargo edges run from all `44` Track A crates to `srx-sn`, `sn-base`, `sn-sys`, `pn-sbc`, or `srx-pqc-sys`. Track A stays Rust permanently. | [ADR-0009](../adr/0009-shulini.md) |
 | **Reproducible `M1` Proof Pipeline** | `cargo xtask bench hooks --skip-build --bin-dir <dist> --json --out <path>` and `ssh-keygen -Y verify` | `hello_tax_tokens < 1000`, `verify_self_test == "pass"`, and valid `SHA256SUMS.sig`. Output renders at `sharbh.dev/benchmarks/` and `sharbh.dev/labs/`. | [portal.md](./portal.md) |
 | **Offline 4-Layer Containment Proof** | `srx verify drill --keep-evidence ./proof` and `srx audit verify-bundle ./proof/audit.dsse.json --verifying-key-hex <pk>` | `passed == true`, `canary_leaked_bytes == 0`, honest OS `egress_enforcement` tier, and `pinned_key_verified == true`. Simulated traces run on [Attack vs. Contain](https://sharbh.dev/contain/). | [proof.md](./proof.md) |
+| **Offline FinOps ROI & `V-INV-21` PR Provenance** | `srx audit pr-receipt`, `srx verify pr-receipt --require-pass`, `srx audit roi --cost-center <id>`, `srx audit verify-bundle`, and `cargo test -p srx --test enterprise_cli` | `16/16` tests pass; strict metadata allowlist emits zero prompts or paths; `SEAM-04` `srx_finops_v1` ROI bundles verify offline with `telemetry_sent == false`. | [pilot.md](./pilot.md), [enterprise.md](./enterprise.md) |
 | **Wave 0 Stop-Loss Honesty (`M4`)** | `cargo xtask sn probe`, `cargo xtask sn bench`, and [m4-track-b.yml](../.github/workflows/m4-track-b.yml) | Reports tri-state status (`Measured`, `Blocked_MissingPrereq`, or `Failed`). Quarterly `M4` runner uses `--require-hardware` and `--require-models`. | [venture.md](./venture.md) |
 | **Hygiene and Epistemic Citations** | `cargo xtask docs check && cargo xtask research check && cargo xtask validate` | Zero drift across `44` crates, `23` ADRs, `15` principles, and `10` specs. All catalog papers stay cited. | [research/README.md](../research/README.md) |
 | **Commercial Pillar 1 and Bus Factor** | [business.md](./business.md) and [venture.md](./venture.md) | Separate private `SharbhDev/sharbh-enterprise` provides **Self-Hosted / Customer-VPC Deployment**. Contracts include source escrow. Revenue triggers a second-maintainer hire at three annual contracts. | [business.md](./business.md), [ADR-0020](../adr/0020-commercial.md) |
@@ -130,6 +131,7 @@ Use these direct answers when angels or CISOs challenge the Sharbh Trinity.
 | **Where are measured runtime benchmarks?** | Release `0.0.1` tracks `hello_tax_tokens` and `srx-verify --self-test` via `cargo xtask bench hooks`. Full `ADEMark` and desktop RSS numbers stay `Unmeasured` until `M1` and `M2` emit signed receipts. | [portal.md](./portal.md), [release.yml](../.github/workflows/release.yml) |
 | **Do you hold FIPS 140-3 today?** | No. Sharbh does not claim Year-1 NIST CMVP FIPS 140-3 or `FedRAMP`. Year-2+ FIPS builds depend on a funded customer purchase order (`OQ-B2`). | [business.md](./business.md) |
 | **Why not run a hosted SaaS proxy?** | Regulated buyers reject sending source code or bearer keys to a vendor cloud. **Self-Hosted / Customer-VPC Deployment** keeps code, secrets, and audit logs inside customer infrastructure. | [business.md](./business.md), [ADR-0014](../adr/0014-platforms.md) |
+| **How do buyers prove ROI without vendor telemetry?** | Run `srx audit roi` locally against `srx-audit.db` (`SEAM-04` `srx_finops_v1` + `--cost-center`) and verify signed receipts offline via `srx audit verify-bundle`. Sharbh sends zero telemetry and charges `0%` `BYOK` markup. | [business.md](./business.md), [pilot.md](./pilot.md) |
 
 ---
 
