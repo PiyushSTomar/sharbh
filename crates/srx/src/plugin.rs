@@ -1484,6 +1484,20 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                 return Ok(());
             }
             let store = open_kernel_store(Some(target_state_dir.clone()))?;
+            if let Some(ref hub) = staged_hub {
+                store
+                    .sync_verified_hub_tap(
+                        &hub.tap_id,
+                        &hub.trust_root_sha256,
+                        &hub.verified_snapshot.root,
+                        &hub.verified_snapshot.timestamp,
+                        &hub.verified_snapshot.snapshot,
+                        &hub.verified_snapshot.revocation,
+                        "operator",
+                        now_ns,
+                    )
+                    .map_err(|e| e.to_string())?;
+            }
             if store
                 .is_plugin_revoked(
                     &parsed.manifest.id,
@@ -1537,10 +1551,16 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                 if staged_hub.is_some()
                     && let Some(obj) = payload.as_object_mut()
                 {
+                    let crl_state = store
+                        .evaluate_plugin_crl_state(effective_tap_id.as_deref(), now_ns)
+                        .unwrap_or(PluginCrlState::UnboundLocal);
+                    let crl_state_val = serde_json::to_value(crl_state)
+                        .unwrap_or_else(|_| serde_json::Value::String("UnboundLocal".to_owned()));
                     obj.insert(
                         "source_uri".to_owned(),
                         serde_json::Value::String(effective_source_uri),
                     );
+                    obj.insert("crl_state".to_owned(), crl_state_val);
                     if let Some(t) = effective_tap_id {
                         obj.insert("tap_id".to_owned(), serde_json::Value::String(t));
                     }
@@ -3142,6 +3162,8 @@ struct StagedHubBundle {
     tap_id: String,
     source_uri: String,
     signer_key_pin: String,
+    trust_root_sha256: String,
+    verified_snapshot: srx_policy::hub::VerifiedHubSnapshot,
 }
 
 impl Drop for StagedHubBundle {
@@ -3200,7 +3222,10 @@ fn hub_bundle_layout(class: &HubArtifactClass, short: &str) -> Result<(String, S
         }
         HubArtifactClass::CedarPolicyPack => {
             let rel = format!("policies/{short}.cedar");
-            Ok((rel.clone(), format!("rules = [\"{rel}\"]\n")))
+            Ok((
+                rel.clone(),
+                format!("[ext]\ncedar_policy_pack = \"{rel}\"\n"),
+            ))
         }
         HubArtifactClass::EvalSmokeSuite => {
             let rel = format!("evals/{short}.json");
@@ -3426,12 +3451,25 @@ fn stage_hub_coordinate_bundle(
         return cleanup(format!("write synthesized plugin.toml failed: {e}"));
     }
 
+    let root_bytes = match opts.root {
+        Some(root_path) => match crate::hub::read_regular_bounded(root_path, 256 * 1024, "root") {
+            Ok(b) => b,
+            Err(e) => return cleanup(e),
+        },
+        None => crate::hub::DEFAULT_TRINITY_TUF_ROOT_JSON
+            .as_bytes()
+            .to_vec(),
+    };
+    let trust_root_sha256 = format!("sha256:{}", sha256_hex(&root_bytes));
+
     Ok(StagedHubBundle {
         staging_root,
         bundle_dir,
         tap_id: coord.tap.clone(),
         source_uri: mirror.url.clone(),
         signer_key_pin: format!("tuf-root:v{}", verified.root.version),
+        trust_root_sha256,
+        verified_snapshot: verified,
     })
 }
 
