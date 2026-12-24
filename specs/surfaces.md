@@ -6,7 +6,7 @@
 * **Status:** Normative (Pre-Code Freeze)
 * **Standard:** ASD-STE100 Issue 9
 * **Toolchain:** Rust Edition `2024`, Cargo resolver `3`, stable `1.100.x`, rolling MSRV `1.92.0+`
-* **License:** `MIT` (allowlisted Cargo dependencies only)
+* **License:** `Apache-2.0` (allowlisted Cargo dependencies only)
 * **Owned Crates:** `srx`, `srx-tui`, `srx-ui`, `srx-kit`, `srx-drive`, `srx-editor`, `srx-web`, `srx-mobile`, `srx-webview`, `srx-design`, `srx-computer`, `srx-icons` (Tablet and TV shells reuse `srx-kit::breakpoints`, `srx-kit::tv`, unified `srx-mobile`, `srx-ui --kiosk-tv`, and `srx-web?mode=tv`)
 * **Frozen ADRs:** [ADR-0001: GPU UI Framework](../adr/0001-ui.md), [ADR-0002: CRDT Engine](../adr/0002-crdt.md), [ADR-0004: Text Buffer Line](../adr/0004-buffer.md), [ADR-0005: VT Parser Backend](../adr/0005-vt.md), [ADR-0007: PTC and Extension Boundary](../adr/0007-sandbox.md), [ADR Index](../adr/README.md)
 * **Cross-References:** [Surfaces Feature Spec](../features/surfaces.md) | [Plan Spec](../features/plan.md) | [Editor Feature Spec](../features/editor.md) | [Sensible Defaults](../features/defaults.md) | [Frontier Capabilities](../features/frontier.md) | [Security Spec](../features/security.md) | [Feature Matrix](../features/matrix.md) | [Iconography Spec](../brand/ICONOGRAPHY.md) | [Editor Research Brief](../research/editor.md) | [AccessKit Dossier](../dossiers/accesskit/README.md) | [RSCode Dossier](../dossiers/rscode/README.md) | [Zed Dossier](../dossiers/zed/README.md) | [Sublime Text Dossier](../dossiers/sublime-text/README.md) | [Neovim Dossier](../dossiers/neovim/README.md) | [LazyVim Dossier](../dossiers/lazyvim/README.md) | [Doom Emacs Dossier](../dossiers/doom-emacs/README.md) | [OpenCode Mobile Dossier](../dossiers/opencode-mobile/README.md) | [Canario Dossier](../dossiers/canario/README.md) | [OpenChamber Dossier](../dossiers/openchamber/README.md) | [OpenDesign Dossier](../dossiers/opendesign/README.md) | [DESIGN.md Dossier](../dossiers/design-md/README.md) | [ADEMark Dossier](../dossiers/ademark/README.md) | [MCP Dossier](../dossiers/mcp/README.md) | [Storybook MCP Dossier](../dossiers/storybook-mcp/README.md) | [Cedar Policy Dossier](../dossiers/cedar-policy/README.md) | [iroh Dossier](../dossiers/iroh/README.md) | [Packaging Scripts](../scripts/README.md) | [Workspace Rules](../AGENTS.md)
@@ -25,7 +25,7 @@ Every surface client attaches to one immutable `srxd` daemon through the framed 
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `srx` | Binary | `clap` (`MIT OR Apache-2.0`), `srx-tui` | macOS, Linux, Windows | `<30 MB` RSS | Unified terminal binary: interactive `Ratatui` TUI on TTY; scriptable CLI, JSON, and `SARIF` on subcommands or pipes. |
 | `srx-tui` | Library | `ratatui 0.30.x` (`MIT`), `srx-editor` (`default-features = false`, zero C `tree-sitter`) | macOS, Linux, Windows (SSH / ConPTY) | `<30 MB` RSS | Interactive TUI library linked by `srx`: PTY attach, `>= 100`-col editor split, `50 ms` ESC, KKP, Tab isolation, DAG view, and structured-text `MCP Apps` fallback. |
-| `srx-ui` | Binary + lib | `gpui` (`Apache-2.0`, patched `gpui_platform_apple`, built-in `AccessKit`) | macOS (Metal), Windows (DirectX / `WARP`), Linux (Vulkan / `lavapipe`) | `<= 180 MiB` PSS (`<= 250 MiB` `VmRSS` @ `1440p`; `+60 MiB` `4K`; `<= 320 MiB` active PSS); `< 100 ms` cold start via `detect_host_probes_fast()` | `v0.1.0` 3-OS Desktop GA (`38` crates incl. RSCode `0G`, Zed `0H`, and Sublime `FF-175`–`178`): interactive code canvas, split-pane tabs, Command Palette, morphing `ThreadFirst <-> IdeFull`, native `tui_fallback` `MCP Apps`, previews, direct SHM GPU PTY. |
+| `srx-ui` | Binary + lib | `gpui` (`Apache-2.0`, patched `gpui_platform_apple`, built-in `AccessKit`) | macOS (Metal), Windows (DirectX / `WARP`), Linux (Vulkan / `lavapipe`) | `<= 180 MiB` PSS (`<= 250 MiB` `VmRSS` @ `1440p`; `+60 MiB` `4K`; `<= 320 MiB` active PSS); `< 100 ms` cold start via `detect_host_probes_fast()` | `v0.1.0` 3-OS Desktop GA (`44` workspace crates incl. RSCode `0G`, Zed `0H`, and Sublime `FF-175`–`178`): interactive code canvas, split-pane tabs, Command Palette, morphing `ThreadFirst <-> IdeFull`, native `tui_fallback` `MCP Apps`, previews, direct SHM GPU PTY. |
 | `srx-kit` | Library | `srx-proto`, `srx-icons`, optional `srx-editor` (`editor` feature, `#![forbid(unsafe_code)]`, zero `gpui`) | Native, `wasm32` | `<2 MB` overhead | Headless view-models, split-pane tree, Command Palette, `RenderGuard`/`KeybindingResolver`/`ContextKeyExpr`, `LayoutTree`, `breakpoints`, `tv`, `.srxcap`, `hotexit`, and passive `sublime` importers. |
 | `srx-drive` | Binary (dev/CI) | `srx-proto`, `srx-kit`, ported `rscode/pixeldiff` (`#![forbid(unsafe_code)]`) | CI / dev hosts | Not shipped | Ephemeral `0600` UDS / Named Pipe harness (`0x0E00..0x0EFF`), never TCP/WebSocket. |
 | `srx-editor` | Library | `ropey 1.6.x` (`MIT`), ported `rscode/diff`, native `tree-sitter` `TokenStore`, optional `syntect` (`MIT`) | Desktop, Tablet, Web, TUI | `<5 MB` core overhead | `TextBuffer`, `MultiBuffer`, undo/redo, branching `UndoTree`, folding, snippets, modelines, typed offsets, UAX #29 graphemes, full CUA/Vim/Helix engine, `Goto Anything` (zero `wasmtime`, zero `onig`). |
@@ -403,21 +403,21 @@ pub const MAX_SEQLOCK_RETRIES: u32 = 4;
 /// Zero-dependency metadata sink in `srx-kit` (default `v0.1.0` impl writes `.srxcap`;
 /// pins startup record outside the rotating ring, rate-limits bursts at `1/s`, runs pre-write `K-INV-12` scrub,
 /// and exports via `srx doctor`). `v0.4.0` `srx-telemetry` attaches downstream.
-pub trait UiTelemetrySink {
-    fn record(&self, event: UiTelemetryEvent);
+pub trait UiTelemetrySink: Send + Sync {
+    fn record(&mut self, event: UiTelemetryEvent);
 }
 
-/// Non-PII UI theme and font telemetry event (`font_profile` uses enum slug or `"custom"`, never raw OS font names).
+/// Metadata-only UI telemetry event stored in `.srxcap`.
+/// Theme and font metadata payloads in `detail` emit only built-in enum slugs or `"custom"`
+/// (`theme_id`, `theme_source`, `cvd_safe`, `tokens_schema_sha256`, `font_profile`,
+/// `font_fallback_reason`, `safety_capsule_lock_enforced`, `rejected_repo_style_keys`),
+/// scrubbed by `K-INV-12` and never recording raw OS font names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiTelemetryEvent {
-    pub theme_id: String,
-    pub theme_source: String,
-    pub cvd_safe: bool,
-    pub tokens_schema_sha256: String,
-    pub font_profile: String,
-    pub font_fallback_reason: Option<String>,
-    pub safety_capsule_lock_enforced: bool,
-    pub rejected_repo_style_keys: Vec<String>, // K-INV-12 scrubbed
+    pub timestamp_sec: u64,
+    pub category: String,
+    pub detail: String,
+    pub pinned_startup: bool,
 }
 
 /// Zero-`taffy` logical TV grid; spanning-tile tie-break selects lowest `row`, then lowest `col`.
@@ -1338,26 +1338,26 @@ pub trait ComputerControl: Send + Sync {
 | `SRX-WEB-E04` | `InnerE2eeHandshakeFailed` | `Noise IK/XX` handshake or `SAS` confirmation fails. | Close stream, drop ephemeral keys, and prompt new pairing ticket. |
 | `SRX-WEB-E05` | `CameraAccessAborted` | Camera permission is denied or stream initialization fails. | Stop all `MediaStreamTrack` handles and show manual paste input. |
 
-### 6.1 Offline Air-Gap Transfer CLI and `Prangri` Seam (`ADR-0017`, `FF-195`–`FF-199`)
+### 6.9 Offline Air-Gap Transfer CLI and `Prangri` Seam (`ADR-0017`, `FF-195`–`FF-199`)
 
 * **`srx doctor --airgap`:** Composes with `--sarif`, `--json`, and `--advisory`. Reports `HostRadioAdvisory` and enforces exit precedence `13 > 10 > 12 > 11 > 0` (never prints ambient proxy values).
 * **`srx bundle` and `srx depot sync`:** Exposes `export`, `inspect`, `import`, `promote`, and `discard` plus `srx depot sync` (feature-gated `srx-sys/depot` and `srx-sandbox-sys/pqc-compsig` inside `srx` only). Two-pass `srx bundle verify` is omitted to prevent BadUSB TOCTOU.
 * **Lane B terminal sanitization:** `strip_terminal_hazards` strips ANSI CSI/OSC escapes, BiDi override characters, invisible format characters, and unsafe ASCII control bytes before Lane B display or promotion.
 * **`Prangri` offline parity:** Air-gap status views cross `StranglerSeam` (`srx-kit` `ViewModel`/`UiIntent`, `G16` additive decoders). Both `gpui` and `srx-sbc` render offline with zero network calls, zero web fonts, and zero `depot` or `CoreBluetooth` linkage.
 
-### 6.2 Orthogonal Proximity Mesh CLI and `Prangri` Wall (`ADR-0018`, `FF-200`–`FF-202`)
+### 6.10 Orthogonal Proximity Mesh CLI and `Prangri` Wall (`ADR-0018`, `FF-200`–`FF-202`)
 
 * **`srx proximity` CLI:** Exposes `enable`, `disable`, `status`, `pair`, and `enqueue` without linking `proximity-ble`, `bao-tree`, `zbus`, `CoreBluetooth`, or `libdbus-sys` into `srx` or `srxd`.
 * **Disclosures and fallback:** Emits plain-English `0x2A00` hostname and OS controller-power notices. Rejects payloads above `256 KiB` with `srx bundle export --change <id>`. Enforces `--confirm-large` for `64–256 KiB`.
 * **`Prangri` zero-BLE wall:** `srx-sbc` and `srx-gui` never link BLE or D-Bus libraries. Radio badge (`BLE:ACTIVE`) and TTL state cross `StranglerSeam` (`srx-kit` `ViewModel`/`UiIntent`) with zero macOS TCC prompts.
 
-### 6.3 Offline Containment Proof CLI (`FF-203`, [proof.md](../design/proof.md))
+### 6.11 Offline Containment Proof CLI (`FF-203`, [proof.md](../design/proof.md))
 
 * **`srx verify drill`:** Runs the offline 4-layer containment proof (`A1a`–`A4`) with zero daemon, loopback-only sockets, and synthetic canary fixtures. Accepts `--bin-dir`, `--out`, `--keep-evidence`, and `--json`, and emits `sharbh.attack-proof/v1` JSON.
 * **Hidden `srx __drill-probe`:** Provides `a1-exfil` (loopback-only TCP connect), `a3-clean`, and `a3-mutate` (requires `// sharbh-drill-fixture-v1\n` file header and refuses symlinks).
 * **Shipped CLI archive (`V01_CLI_BINS = 9`):** Promotes `srx-oracle` into `V01_CLI_BINS` and `PASS3_CLI_CRATES` so downloaded CLI archives run `srx verify drill` out-of-process with zero Rust toolchain.
 
-### 6.4 Adaptive Fidelity (`F0`–`F4`, `FF-213`–`FF-216`, [morph.md](../design/morph.md))
+### 6.12 Adaptive Fidelity (`F0`–`F4`, `FF-213`–`FF-216`, [morph.md](../design/morph.md))
 
 * **Core policy (`srx-kit::morph`):** Pure-data integer policy engine clamps `FidelityProfile` inside host `TierRange` with `MorphSliderState`, `BackdropMode::{Auto, Vibrancy, Opaque}`, and `EffectIntent`.
 * **Display-native pacing:** `PacingTier::InteractiveNative { refresh_mhz }` and macOS `CAFrameRateRange` pace active frames without a `120 Hz` cap and stop at `Dormant0Hz` when idle.
