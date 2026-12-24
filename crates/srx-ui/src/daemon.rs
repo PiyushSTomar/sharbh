@@ -1000,15 +1000,33 @@ pub enum DesktopLiveResult {
 }
 
 /// Synchronous zero-`tokio` IPC client connecting `DesktopShell` to `srxd`.
-#[derive(Clone, Debug)]
+///
+/// Reuses one persistent Unix domain socket per client instance (with single
+/// reconnect retry on transport disconnect) so consecutive RPCs avoid repeated
+/// 3-frame handshakes.
+#[derive(Clone)]
 pub struct DesktopDaemonClient {
     state_dir: PathBuf,
+    #[cfg(unix)]
+    conn: std::sync::Arc<std::sync::Mutex<Option<LocalRpcClient>>>,
+}
+
+impl std::fmt::Debug for DesktopDaemonClient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DesktopDaemonClient")
+            .field("state_dir", &self.state_dir)
+            .finish()
+    }
 }
 
 impl DesktopDaemonClient {
     /// Creates a client bound to `state_dir`.
     pub fn new(state_dir: PathBuf) -> Self {
-        Self { state_dir }
+        Self {
+            state_dir,
+            #[cfg(unix)]
+            conn: std::sync::Arc::new(std::sync::Mutex::new(None)),
+        }
     }
 
     /// Returns the daemon state directory path.
@@ -1016,85 +1034,85 @@ impl DesktopDaemonClient {
         &self.state_dir
     }
 
+    /// Spawns a zero-`tokio` background worker thread executing [`DesktopLiveAction`] off the UI thread.
+    pub fn spawn_worker(&self) -> DaemonWorker {
+        let (req_tx, req_rx) = std::sync::mpsc::channel::<(u64, DesktopLiveAction)>();
+        let (resp_tx, resp_rx) =
+            std::sync::mpsc::channel::<(u64, Result<DesktopLiveResult, SurfaceError>)>();
+        let client = self.clone();
+        let handle = std::thread::Builder::new()
+            .name("srx-ui-ipc".to_owned())
+            .spawn(move || {
+                while let Ok((req_id, action)) = req_rx.recv() {
+                    let res = client.execute(action);
+                    if resp_tx.send((req_id, res)).is_err() {
+                        break;
+                    }
+                }
+            })
+            .ok();
+        DaemonWorker {
+            req_tx: Some(req_tx),
+            resp_rx,
+            handle,
+        }
+    }
+
+    /// Spawns a dedicated background push subscriber for `CMD_UI_PRESSURE_SUBSCRIBE` (`0x0329`).
+    pub fn spawn_ui_pressure_subscriber(&self) -> UiPressureSubscriber {
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop_bg = std::sync::Arc::clone(&stop);
+        let (tx, rx) = std::sync::mpsc::channel::<srx_proto::UiPressurePush>();
+        #[cfg(unix)]
+        let handle = {
+            let client = self.clone();
+            std::thread::Builder::new()
+                .name("srx-ui-pressure".to_owned())
+                .spawn(move || {
+                    let Ok(mut conn) = client.connect() else {
+                        return;
+                    };
+                    if conn
+                        .call_raw(rpc_kind::CMD_UI_PRESSURE_SUBSCRIBE, Vec::new())
+                        .is_err()
+                    {
+                        return;
+                    }
+                    if conn
+                        .set_read_timeout(Some(std::time::Duration::from_millis(100)))
+                        .is_err()
+                    {
+                        return;
+                    }
+                    while !stop_bg.load(std::sync::atomic::Ordering::Relaxed) {
+                        match conn.try_recv_push() {
+                            Ok(Some((_hdr, env))) if env.kind == rpc_kind::CMD_UI_PRESSURE_PUSH => {
+                                if let Ok(ev) = serde_json::from_slice::<srx_proto::UiPressurePush>(
+                                    &env.body_bytes,
+                                ) && tx.send(ev).is_err()
+                                {
+                                    break;
+                                }
+                            }
+                            Ok(Some(_)) | Ok(None) => continue,
+                            Err(_) => break,
+                        }
+                    }
+                })
+                .ok()
+        };
+        #[cfg(not(unix))]
+        let handle: Option<std::thread::JoinHandle<()>> = {
+            let _ = (&stop_bg, &tx);
+            None
+        };
+        UiPressureSubscriber { stop, rx, handle }
+    }
+
     /// Pulls a complete live snapshot from `client.sock`.
     #[cfg(unix)]
     pub fn refresh(&self) -> Result<DesktopLiveState, SurfaceError> {
-        let mut client = self.connect()?;
-        let ping_bytes = client
-            .call_raw(CMD_PING, Vec::new())
-            .map_err(|e| SurfaceError::Platform(format!("srxd ping failed: {e}")))?;
-        let egress_tier = serde_json::from_slice::<PingEgressWire>(&ping_bytes)
-            .ok()
-            .and_then(|p| p.egress_tier);
-        let daemon_proto = client.negotiated;
-        let worktrees: Vec<WorktreeRecord> = call_empty(&mut client, CMD_WORKTREE_LIST)?;
-        let runs: Vec<RunRecord> = call_empty(&mut client, CMD_RUN_LIST)?;
-        let sessions: Vec<LiveSessionInfo> = call_empty(&mut client, CMD_SESSION_LIST)?;
-        let approvals: Vec<PendingApprovalRecord> = call_empty(&mut client, CMD_APPROVAL_LIST)?;
-        let paired_devices: Vec<PairedDeviceRecord> = call_empty(&mut client, CMD_PAIR_LIST)?;
-        let mut gates: Vec<GateRecord> = Vec::new();
-        for run in runs.iter().take(MAX_GATE_RUNS_PER_REFRESH) {
-            if gates.len() >= MAX_GATES_PER_REFRESH {
-                break;
-            }
-            let req = GateListReq {
-                run_id: run.id.clone(),
-            };
-            match call_json::<_, Vec<GateRecord>>(&mut client, CMD_GATE_LIST, &req) {
-                Ok(run_gates) => {
-                    let remaining = MAX_GATES_PER_REFRESH.saturating_sub(gates.len());
-                    gates.extend(run_gates.into_iter().take(remaining));
-                }
-                Err(_) => break,
-            }
-        }
-        let pending_approval_count = approvals.iter().filter(|a| a.status == "pending").count();
-        let open_gate_count = gates
-            .iter()
-            .filter(|g| g.status == GateStatus::Open)
-            .count();
-        let threads: Vec<srx_proto::ThreadRecord> =
-            call_empty(&mut client, CMD_THREAD_LIST).unwrap_or_default();
-        let proximity_view = match client.call_raw(rpc_kind::CMD_PROXIMITY_STATUS, Vec::new()) {
-            Ok(bytes) => serde_json::from_slice::<ProximityStatusWire>(&bytes)
-                .map(|wire| proximity_wire_to_view(&wire, egress_tier))
-                .unwrap_or_else(|_| srx_kit::ProximitySurfaceView::disabled()),
-            Err(_) => srx_kit::ProximitySurfaceView::disabled(),
-        };
-        let mesh_banner = fetch_mesh_banner(&mut client, egress_tier);
-        let identity_view = fetch_identity_status(&mut client, egress_tier);
-        let (plugins_safe_mode, plugins) = client
-            .call_raw(rpc_kind::PLUGIN_LIST, Vec::new())
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<srx_proto::PluginListResp>(&bytes).ok())
-            .map_or((false, Vec::new()), |resp| (resp.safe_mode, resp.plugins));
-        let plugin_slots = client
-            .call_raw(rpc_kind::PLUGIN_UI_SLOT_LIST, Vec::new())
-            .ok()
-            .and_then(|bytes| {
-                serde_json::from_slice::<srx_proto::PluginUiSlotListResp>(&bytes).ok()
-            })
-            .map_or_else(Vec::new, |resp| resp.slots);
-        Ok(DesktopLiveState {
-            connected: true,
-            daemon_proto,
-            worktrees,
-            runs,
-            sessions,
-            approvals,
-            gates,
-            paired_devices,
-            threads,
-            pending_approval_count,
-            open_gate_count,
-            egress_tier,
-            proximity_view,
-            mesh_banner,
-            identity_view,
-            plugins_safe_mode,
-            plugins,
-            plugin_slots,
-        })
+        self.with_persistent_client(refresh_on_client)
     }
 
     #[cfg(not(unix))]
@@ -1154,404 +1172,12 @@ impl DesktopDaemonClient {
         if matches!(action, DesktopLiveAction::Refresh) {
             return Ok(DesktopLiveResult::Snapshot(Box::new(self.refresh()?)));
         }
-        let mut client = self.connect()?;
-        match action {
-            DesktopLiveAction::Refresh => {
-                Ok(DesktopLiveResult::Snapshot(Box::new(self.refresh()?)))
-            }
-            DesktopLiveAction::CreateWorktree(req) => Ok(DesktopLiveResult::Worktree(call_json(
-                &mut client,
-                CMD_WORKTREE_CREATE,
-                &req,
-            )?)),
-            DesktopLiveAction::UpdateWorktreeCard(req) => Ok(DesktopLiveResult::Worktree(
-                call_json(&mut client, CMD_WORKTREE_UPDATE_CARD, &req)?,
-            )),
-            DesktopLiveAction::RemoveWorktree(req) => {
-                call_ack(&mut client, CMD_WORKTREE_REMOVE, &req)?;
-                Ok(DesktopLiveResult::Ack)
-            }
-            DesktopLiveAction::WorktreeDiff(req) => Ok(DesktopLiveResult::WorktreeDiff(call_json(
-                &mut client,
-                CMD_WORKTREE_DIFF,
-                &req,
-            )?)),
-            DesktopLiveAction::WorktreeApplyPatch(req) => {
-                Ok(DesktopLiveResult::WorktreePatchApplied(call_json(
-                    &mut client,
-                    CMD_WORKTREE_APPLY_PATCH,
-                    &req,
-                )?))
-            }
-            DesktopLiveAction::CreateRun(req) => Ok(DesktopLiveResult::Run(call_json(
-                &mut client,
-                CMD_RUN_CREATE,
-                &req,
-            )?)),
-            DesktopLiveAction::UpdateRun(req) => Ok(DesktopLiveResult::Run(call_json(
-                &mut client,
-                CMD_RUN_UPDATE,
-                &req,
-            )?)),
-            DesktopLiveAction::CreateTask(req) => Ok(DesktopLiveResult::Task(call_json(
-                &mut client,
-                CMD_TASK_CREATE,
-                &req,
-            )?)),
-            DesktopLiveAction::ListTasks(req) => Ok(DesktopLiveResult::Tasks(call_json(
-                &mut client,
-                CMD_TASK_LIST,
-                &req,
-            )?)),
-            DesktopLiveAction::ListGates(req) => Ok(DesktopLiveResult::Gates(call_json(
-                &mut client,
-                CMD_GATE_LIST,
-                &req,
-            )?)),
-            DesktopLiveAction::CreateGate(req) => Ok(DesktopLiveResult::GateCreated(call_json(
-                &mut client,
-                CMD_GATE_CREATE,
-                &req,
-            )?)),
-            DesktopLiveAction::ResolveGate(req) => Ok(DesktopLiveResult::Gate(call_json(
-                &mut client,
-                CMD_GATE_RESOLVE,
-                &req,
-            )?)),
-            DesktopLiveAction::SpawnSession(req) => Ok(DesktopLiveResult::Session(call_json(
-                &mut client,
-                CMD_SESSION_SPAWN,
-                &req,
-            )?)),
-            DesktopLiveAction::WriteSession(req) => {
-                call_ack(&mut client, CMD_SESSION_WRITE, &req)?;
-                Ok(DesktopLiveResult::Ack)
-            }
-            DesktopLiveAction::ReadSession(req) => Ok(DesktopLiveResult::SessionOutput(call_json(
-                &mut client,
-                CMD_SESSION_READ,
-                &req,
-            )?)),
-            DesktopLiveAction::ResizeSession(req) => {
-                call_ack(&mut client, CMD_SESSION_RESIZE, &req)?;
-                Ok(DesktopLiveResult::Ack)
-            }
-            DesktopLiveAction::KillSession(req) => {
-                call_ack(&mut client, CMD_SESSION_KILL, &req)?;
-                Ok(DesktopLiveResult::Ack)
-            }
-            DesktopLiveAction::DecideApproval(req) => Ok(DesktopLiveResult::Approval(call_json(
-                &mut client,
-                CMD_APPROVAL_DECIDE,
-                &req,
-            )?)),
-            DesktopLiveAction::CreatePair(req) => Ok(DesktopLiveResult::Pair(call_json(
-                &mut client,
-                CMD_PAIR_CREATE,
-                &req,
-            )?)),
-            DesktopLiveAction::RevokePair(req) => {
-                call_ack(&mut client, CMD_PAIR_REVOKE, &req)?;
-                Ok(DesktopLiveResult::Ack)
-            }
-            DesktopLiveAction::ProposePlan(req) => Ok(DesktopLiveResult::PlanProposal(call_json(
-                &mut client,
-                rpc_kind::PLAN_PROPOSE,
-                &req,
-            )?)),
-            DesktopLiveAction::ApplyPlanProposal(req) => {
-                Ok(DesktopLiveResult::PlanProposalApplied(call_json(
-                    &mut client,
-                    rpc_kind::PLAN_PROPOSE_APPLY,
-                    &req,
-                )?))
-            }
-            DesktopLiveAction::PlanList => Ok(DesktopLiveResult::PlanList(call_empty(
-                &mut client,
-                rpc_kind::PLAN_LIST,
-            )?)),
-            DesktopLiveAction::PlanGet(req) => Ok(DesktopLiveResult::PlanDetail(call_json(
-                &mut client,
-                rpc_kind::PLAN_GET,
-                &req,
-            )?)),
-            DesktopLiveAction::PlanMutate(op) => Ok(DesktopLiveResult::PlanMutated(call_json(
-                &mut client,
-                rpc_kind::PLAN_MUTATE,
-                &op,
-            )?)),
-            DesktopLiveAction::QueryMap(req) => Ok(DesktopLiveResult::Map(call_json(
-                &mut client,
-                rpc_kind::INDEX_RANGE_START,
-                &req,
-            )?)),
-            DesktopLiveAction::PlanGraph => {
-                let bytes = client
-                    .call_raw(CMD_PLAN_GRAPH, Vec::new())
-                    .map_err(|e| SurfaceError::Platform(e.to_string()))?;
-                let markdown = String::from_utf8(bytes).map_err(|e| {
-                    SurfaceError::Platform(format!("invalid plan graph UTF-8: {e}"))
-                })?;
-                Ok(DesktopLiveResult::PlanGraph(markdown))
-            }
-            DesktopLiveAction::DispatchWork(req) => Ok(DesktopLiveResult::WorkDispatched(
-                call_json(&mut client, rpc_kind::SWARM_WORK_DISPATCH, &req)?,
-            )),
-            DesktopLiveAction::StartLoop(req) => Ok(DesktopLiveResult::LoopStarted(call_json(
-                &mut client,
-                rpc_kind::SWARM_LOOP_START,
-                &req,
-            )?)),
-            DesktopLiveAction::SubscribeSwarmEvents(req) => {
-                let body =
-                    serde_json::to_vec(&req).map_err(|e| SurfaceError::Platform(e.to_string()))?;
-                let _ack = client
-                    .call_raw(rpc_kind::SWARM_EVENT_SUBSCRIBE, body)
-                    .map_err(|e| SurfaceError::Platform(e.to_string()))?;
-                client
-                    .set_read_timeout(Some(std::time::Duration::from_millis(150)))
-                    .map_err(|e| SurfaceError::Platform(e.to_string()))?;
-                let limit = if req.max_events == 0 {
-                    64usize
-                } else {
-                    req.max_events as usize
-                };
-                let mut events = Vec::new();
-                while events.len() < limit {
-                    match client.try_recv_push() {
-                        Ok(Some((_hdr, env))) if env.kind == rpc_kind::SWARM_EVENT_PUSH => {
-                            let ev: SwarmPushEvent = serde_json::from_slice(&env.body_bytes)
-                                .map_err(|e| SurfaceError::Platform(e.to_string()))?;
-                            events.push(ev);
-                            if events.len() == 1 {
-                                let _ = client
-                                    .set_read_timeout(Some(std::time::Duration::from_millis(30)));
-                            }
-                        }
-                        Ok(Some(_)) => continue,
-                        Ok(None) => break,
-                        Err(_) if !events.is_empty() => break,
-                        Err(e) => return Err(SurfaceError::Platform(e.to_string())),
-                    }
-                }
-                Ok(DesktopLiveResult::SwarmEvents(events))
-            }
-            DesktopLiveAction::IndexStatus => Ok(DesktopLiveResult::IndexStatus(call_empty(
-                &mut client,
-                CMD_INDEX_STATUS,
-            )?)),
-            DesktopLiveAction::VerifyStatus => Ok(DesktopLiveResult::VerifyStatus(call_empty(
-                &mut client,
-                CMD_VERIFY_STATUS,
-            )?)),
-            DesktopLiveAction::VerifySelfTest => Ok(DesktopLiveResult::VerifySelfTest(call_empty(
-                &mut client,
-                CMD_VERIFY_SELF_TEST,
-            )?)),
-            DesktopLiveAction::RelayStatus => Ok(DesktopLiveResult::RelayStatus(call_empty(
-                &mut client,
-                CMD_RELAY_STATUS,
-            )?)),
-            DesktopLiveAction::RelayProbe => Ok(DesktopLiveResult::RelayProbe(call_empty(
-                &mut client,
-                CMD_RELAY_PROBE,
-            )?)),
-            DesktopLiveAction::McpStatus => Ok(DesktopLiveResult::McpStatus(call_empty(
-                &mut client,
-                CMD_MCP_STATUS,
-            )?)),
-            DesktopLiveAction::McpProbe(req) => Ok(DesktopLiveResult::McpProbe(call_json(
-                &mut client,
-                CMD_MCP_PROBE,
-                &req,
-            )?)),
-            DesktopLiveAction::McpGrantsList(req) => Ok(DesktopLiveResult::McpGrantsList(
-                call_json(&mut client, CMD_MCP_GRANTS_LIST, &req)?,
-            )),
-            DesktopLiveAction::McpGrant(req) => Ok(DesktopLiveResult::McpGrant(call_json(
-                &mut client,
-                CMD_MCP_GRANT,
-                &req,
-            )?)),
-            DesktopLiveAction::McpRevoke(req) => Ok(DesktopLiveResult::McpRevoke(call_json(
-                &mut client,
-                CMD_MCP_REVOKE,
-                &req,
-            )?)),
-            DesktopLiveAction::McpCall(req) => Ok(DesktopLiveResult::McpCall(call_json(
-                &mut client,
-                CMD_MCP_CALL,
-                &req,
-            )?)),
-            DesktopLiveAction::UsageSummary => Ok(DesktopLiveResult::UsageSummary(call_empty(
-                &mut client,
-                CMD_USAGE_SUMMARY,
-            )?)),
-            DesktopLiveAction::ScheduleList => Ok(DesktopLiveResult::Schedules(call_empty(
-                &mut client,
-                CMD_SCHEDULE_LIST,
-            )?)),
-            DesktopLiveAction::ScheduleCreate(req) => Ok(DesktopLiveResult::Schedule(call_json(
-                &mut client,
-                CMD_SCHEDULE_CREATE,
-                &req,
-            )?)),
-            DesktopLiveAction::ScheduleDelete(req) => {
-                let val: serde_json::Value = call_json(&mut client, CMD_SCHEDULE_DELETE, &req)?;
-                let deleted = val
-                    .get("deleted")
-                    .and_then(serde_json::Value::as_bool)
-                    .unwrap_or(false);
-                Ok(DesktopLiveResult::ScheduleDeleted(deleted))
-            }
-            DesktopLiveAction::ScheduleToggle(req) => Ok(DesktopLiveResult::Schedule(call_json(
-                &mut client,
-                CMD_SCHEDULE_TOGGLE,
-                &req,
-            )?)),
-            DesktopLiveAction::ScheduleRunNow(req) => Ok(DesktopLiveResult::Schedule(call_json(
-                &mut client,
-                CMD_SCHEDULE_RUN_NOW,
-                &req,
-            )?)),
-            DesktopLiveAction::CustomizationList => Ok(DesktopLiveResult::Customizations(
-                call_empty(&mut client, CMD_CUSTOMIZATION_LIST)?,
-            )),
-            DesktopLiveAction::SessionFork(req) => Ok(DesktopLiveResult::SessionForked(call_json(
-                &mut client,
-                CMD_SESSION_FORK,
-                &req,
-            )?)),
-            DesktopLiveAction::BrowserOpen(req) => Ok(DesktopLiveResult::BrowserJson(call_json(
-                &mut client,
-                CMD_BROWSER_OPEN,
-                &req,
-            )?)),
-            DesktopLiveAction::BrowserNavigate(req) => Ok(DesktopLiveResult::BrowserJson(
-                call_json(&mut client, CMD_BROWSER_NAVIGATE, &req)?,
-            )),
-            DesktopLiveAction::BrowserSnapshot(req) => Ok(DesktopLiveResult::BrowserSnapshot(
-                call_json(&mut client, CMD_BROWSER_SNAPSHOT, &req)?,
-            )),
-            DesktopLiveAction::BrowserAct(req) => Ok(DesktopLiveResult::BrowserJson(call_json(
-                &mut client,
-                CMD_BROWSER_ACT,
-                &req,
-            )?)),
-            DesktopLiveAction::BrowserAddToChat(req) => Ok(DesktopLiveResult::BrowserSelection(
-                call_json(&mut client, CMD_BROWSER_ADD_TO_CHAT, &req)?,
-            )),
-            DesktopLiveAction::BrowserLogs(req) => Ok(DesktopLiveResult::BrowserLogs(call_json(
-                &mut client,
-                CMD_BROWSER_LOGS,
-                &req,
-            )?)),
-            DesktopLiveAction::SubagentList => Ok(DesktopLiveResult::Subagents(call_empty(
-                &mut client,
-                CMD_SUBAGENT_LIST,
-            )?)),
-            DesktopLiveAction::SubagentSpawn(req) => Ok(DesktopLiveResult::Subagent(call_json(
-                &mut client,
-                CMD_SUBAGENT_SPAWN,
-                &req,
-            )?)),
-            DesktopLiveAction::SubagentMessage(req) => Ok(DesktopLiveResult::SubagentMessaged(
-                call_json(&mut client, CMD_SUBAGENT_MESSAGE, &req)?,
-            )),
-            DesktopLiveAction::SubagentKill(req) => Ok(DesktopLiveResult::SubagentKilled(
-                call_json(&mut client, CMD_SUBAGENT_KILL, &req)?,
-            )),
-            DesktopLiveAction::LearnDraft(req) => Ok(DesktopLiveResult::LearnDrafted(call_json(
-                &mut client,
-                CMD_LEARN_DRAFT,
-                &req,
-            )?)),
-            DesktopLiveAction::LearnApply(req) => Ok(DesktopLiveResult::LearnApplied(call_json(
-                &mut client,
-                CMD_LEARN_APPLY,
-                &req,
-            )?)),
-            DesktopLiveAction::CreateThread(req) => Ok(DesktopLiveResult::Thread(call_json(
-                &mut client,
-                CMD_THREAD_CREATE,
-                &req,
-            )?)),
-            DesktopLiveAction::SwitchThreadModel(req) => Ok(DesktopLiveResult::Thread(call_json(
-                &mut client,
-                CMD_THREAD_SWITCH_MODEL,
-                &req,
-            )?)),
-            DesktopLiveAction::QueueThreadPrompt(req) => Ok(DesktopLiveResult::ThreadQueueItem(
-                call_json(&mut client, CMD_THREAD_QUEUE_PUSH, &req)?,
-            )),
-            DesktopLiveAction::HandoffThread(req) => Ok(DesktopLiveResult::ThreadHandoff(
-                call_json(&mut client, CMD_THREAD_HANDOFF, &req)?,
-            )),
-            DesktopLiveAction::ArchiveThread(req) => Ok(DesktopLiveResult::Thread(call_json(
-                &mut client,
-                CMD_THREAD_ARCHIVE,
-                &req,
-            )?)),
-            DesktopLiveAction::CreateCheckpoint(req) => Ok(DesktopLiveResult::ThreadCheckpoint(
-                call_json(&mut client, CMD_THREAD_CHECKPOINT_CREATE, &req)?,
-            )),
-            DesktopLiveAction::RevertCheckpoint(req) => Ok(DesktopLiveResult::ThreadReverted(
-                call_json(&mut client, CMD_THREAD_CHECKPOINT_REVERT, &req)?,
-            )),
-            DesktopLiveAction::CommitWorktree(req) => Ok(DesktopLiveResult::WorktreeCommitted(
-                call_json(&mut client, CMD_WORKTREE_COMMIT, &req)?,
-            )),
-            DesktopLiveAction::PushWorktree(req) => Ok(DesktopLiveResult::WorktreePushed(
-                call_json(&mut client, CMD_WORKTREE_PUSH, &req)?,
-            )),
-            DesktopLiveAction::DraftWorktreePr(req) => Ok(DesktopLiveResult::WorktreePrDraft(
-                call_json(&mut client, CMD_WORKTREE_PR_DRAFT, &req)?,
-            )),
-            DesktopLiveAction::ApprovePairDevice(req) => Ok(DesktopLiveResult::Pair(call_json(
-                &mut client,
-                CMD_PAIR_APPROVE,
-                &req,
-            )?)),
-            DesktopLiveAction::SettingsGet => Ok(DesktopLiveResult::Settings(call_empty(
-                &mut client,
-                CMD_SETTINGS_GET,
-            )?)),
-            DesktopLiveAction::SettingsUpdate(req) => Ok(DesktopLiveResult::Settings(call_json(
-                &mut client,
-                CMD_SETTINGS_UPDATE,
-                &req,
-            )?)),
-            DesktopLiveAction::MeshIntent(intent) => {
-                match intent {
-                    srx_kit::MeshUiIntent::EnableMesh => {
-                        let _: serde_json::Value =
-                            call_empty(&mut client, rpc_kind::CMD_MESH_ENABLE)?;
-                    }
-                    srx_kit::MeshUiIntent::PauseDonor { duration_secs } => {
-                        let _: serde_json::Value = call_json(
-                            &mut client,
-                            rpc_kind::CMD_MESH_PAUSE,
-                            &serde_json::json!({ "duration_secs": duration_secs }),
-                        )?;
-                    }
-                    srx_kit::MeshUiIntent::CancelHold => {
-                        let _: serde_json::Value =
-                            call_empty(&mut client, rpc_kind::CMD_MESH_EVICT)?;
-                    }
-                    srx_kit::MeshUiIntent::RetryOnMesh
-                    | srx_kit::MeshUiIntent::RunLocalFallback => {}
-                }
-                let ping_bytes = client.call_raw(CMD_PING, Vec::new()).ok();
-                let egress_tier = ping_bytes
-                    .as_deref()
-                    .and_then(|b| serde_json::from_slice::<PingEgressWire>(b).ok())
-                    .and_then(|p| p.egress_tier);
-                Ok(DesktopLiveResult::MeshBanner(fetch_mesh_banner(
-                    &mut client,
-                    egress_tier,
-                )))
-            }
+        // Push subscriptions must use a dedicated socket so frames never interleave with RPC replies.
+        if let DesktopLiveAction::SubscribeSwarmEvents(req) = action {
+            let mut client = self.connect()?;
+            return subscribe_swarm_events_on_client(&mut client, &req);
         }
+        self.with_persistent_client(|client| execute_on_client(client, &action))
     }
 
     #[cfg(not(unix))]
@@ -1562,11 +1188,615 @@ impl DesktopDaemonClient {
     }
 
     #[cfg(unix)]
+    fn with_persistent_client<T, F>(&self, mut op: F) -> Result<T, SurfaceError>
+    where
+        F: FnMut(&mut LocalRpcClient) -> Result<T, SurfaceError>,
+    {
+        let mut guard = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let had_cached = guard.is_some();
+        let mut client = match guard.take() {
+            Some(c) => c,
+            None => self.connect()?,
+        };
+        match op(&mut client) {
+            Ok(val) => {
+                *guard = Some(client);
+                Ok(val)
+            }
+            Err(err) if is_transport_disconnect(&err) => {
+                drop(client);
+                if had_cached {
+                    let mut fresh = self.connect()?;
+                    match op(&mut fresh) {
+                        Ok(val) => {
+                            *guard = Some(fresh);
+                            Ok(val)
+                        }
+                        Err(retry_err) => {
+                            if !is_transport_disconnect(&retry_err) {
+                                *guard = Some(fresh);
+                            }
+                            Err(retry_err)
+                        }
+                    }
+                } else {
+                    Err(err)
+                }
+            }
+            Err(err) => {
+                *guard = Some(client);
+                Err(err)
+            }
+        }
+    }
+
+    #[cfg(unix)]
     fn connect(&self) -> Result<LocalRpcClient, SurfaceError> {
         let sock = self.state_dir.join("client.sock");
         LocalRpcClient::connect(&sock, SocketPlane::Client).map_err(|e| {
             SurfaceError::Platform(format!("cannot connect to srxd at {}: {e}", sock.display()))
         })
+    }
+}
+
+/// Non-blocking zero-`tokio` background worker for `DesktopLiveAction` calls.
+pub struct DaemonWorker {
+    req_tx: Option<std::sync::mpsc::Sender<(u64, DesktopLiveAction)>>,
+    resp_rx: std::sync::mpsc::Receiver<(u64, Result<DesktopLiveResult, SurfaceError>)>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl DaemonWorker {
+    /// Queues one action for execution on the background IPC thread.
+    pub fn submit(&self, req_id: u64, action: DesktopLiveAction) -> Result<(), SurfaceError> {
+        let Some(tx) = self.req_tx.as_ref() else {
+            return Err(SurfaceError::Platform("daemon worker stopped".to_owned()));
+        };
+        tx.send((req_id, action))
+            .map_err(|_| SurfaceError::Platform("daemon worker disconnected".to_owned()))
+    }
+
+    /// Pops one completed response without blocking the UI thread.
+    pub fn try_recv(&self) -> Option<(u64, Result<DesktopLiveResult, SurfaceError>)> {
+        self.resp_rx.try_recv().ok()
+    }
+}
+
+impl Drop for DaemonWorker {
+    fn drop(&mut self) {
+        self.req_tx.take();
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+/// Background push listener for `CMD_UI_PRESSURE_PUSH` (`0x032A`) frames.
+pub struct UiPressureSubscriber {
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    rx: std::sync::mpsc::Receiver<srx_proto::UiPressurePush>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl UiPressureSubscriber {
+    /// Pops one received pressure push frame without blocking the UI thread.
+    pub fn try_recv(&self) -> Option<srx_proto::UiPressurePush> {
+        self.rx.try_recv().ok()
+    }
+}
+
+impl Drop for UiPressureSubscriber {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+#[cfg(unix)]
+fn is_transport_disconnect(err: &SurfaceError) -> bool {
+    let SurfaceError::Platform(msg) = err else {
+        return false;
+    };
+    let lower = msg.to_ascii_lowercase();
+    lower.contains("broken pipe")
+        || lower.contains("unexpected end of file")
+        || lower.contains("connection reset")
+        || lower.contains("not connected")
+        || lower.contains("response kind mismatch")
+        || lower.contains("response plane mismatch")
+        || lower.contains("sequence")
+        || lower.contains("eof")
+}
+
+#[cfg(unix)]
+fn refresh_on_client(client: &mut LocalRpcClient) -> Result<DesktopLiveState, SurfaceError> {
+    let ping_bytes = client
+        .call_raw(CMD_PING, Vec::new())
+        .map_err(|e| SurfaceError::Platform(format!("srxd ping failed: {e}")))?;
+    let egress_tier = serde_json::from_slice::<PingEgressWire>(&ping_bytes)
+        .ok()
+        .and_then(|p| p.egress_tier);
+    let daemon_proto = client.negotiated;
+    let worktrees: Vec<WorktreeRecord> = call_empty(client, CMD_WORKTREE_LIST)?;
+    let runs: Vec<RunRecord> = call_empty(client, CMD_RUN_LIST)?;
+    let sessions: Vec<LiveSessionInfo> = call_empty(client, CMD_SESSION_LIST)?;
+    let approvals: Vec<PendingApprovalRecord> = call_empty(client, CMD_APPROVAL_LIST)?;
+    let paired_devices: Vec<PairedDeviceRecord> = call_empty(client, CMD_PAIR_LIST)?;
+    let mut gates: Vec<GateRecord> = Vec::new();
+    for run in runs.iter().take(MAX_GATE_RUNS_PER_REFRESH) {
+        if gates.len() >= MAX_GATES_PER_REFRESH {
+            break;
+        }
+        let req = GateListReq {
+            run_id: run.id.clone(),
+        };
+        match call_json::<_, Vec<GateRecord>>(client, CMD_GATE_LIST, &req) {
+            Ok(run_gates) => {
+                let remaining = MAX_GATES_PER_REFRESH.saturating_sub(gates.len());
+                gates.extend(run_gates.into_iter().take(remaining));
+            }
+            Err(_) => break,
+        }
+    }
+    let pending_approval_count = approvals.iter().filter(|a| a.status == "pending").count();
+    let open_gate_count = gates
+        .iter()
+        .filter(|g| g.status == GateStatus::Open)
+        .count();
+    let threads: Vec<srx_proto::ThreadRecord> =
+        call_empty(client, CMD_THREAD_LIST).unwrap_or_default();
+    let proximity_view = match client.call_raw(rpc_kind::CMD_PROXIMITY_STATUS, Vec::new()) {
+        Ok(bytes) => serde_json::from_slice::<ProximityStatusWire>(&bytes)
+            .map(|wire| proximity_wire_to_view(&wire, egress_tier))
+            .unwrap_or_else(|_| srx_kit::ProximitySurfaceView::disabled()),
+        Err(_) => srx_kit::ProximitySurfaceView::disabled(),
+    };
+    let mesh_banner = fetch_mesh_banner(client, egress_tier);
+    let identity_view = fetch_identity_status(client, egress_tier);
+    let (plugins_safe_mode, plugins) = client
+        .call_raw(rpc_kind::PLUGIN_LIST, Vec::new())
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<srx_proto::PluginListResp>(&bytes).ok())
+        .map_or((false, Vec::new()), |resp| (resp.safe_mode, resp.plugins));
+    let plugin_slots = client
+        .call_raw(rpc_kind::PLUGIN_UI_SLOT_LIST, Vec::new())
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<srx_proto::PluginUiSlotListResp>(&bytes).ok())
+        .map_or_else(Vec::new, |resp| resp.slots);
+    Ok(DesktopLiveState {
+        connected: true,
+        daemon_proto,
+        worktrees,
+        runs,
+        sessions,
+        approvals,
+        gates,
+        paired_devices,
+        threads,
+        pending_approval_count,
+        open_gate_count,
+        egress_tier,
+        proximity_view,
+        mesh_banner,
+        identity_view,
+        plugins_safe_mode,
+        plugins,
+        plugin_slots,
+    })
+}
+
+#[cfg(unix)]
+fn subscribe_swarm_events_on_client(
+    client: &mut LocalRpcClient,
+    req: &SwarmEventSubscribeRequest,
+) -> Result<DesktopLiveResult, SurfaceError> {
+    let body = serde_json::to_vec(req).map_err(|e| SurfaceError::Platform(e.to_string()))?;
+    let _ack = client
+        .call_raw(rpc_kind::SWARM_EVENT_SUBSCRIBE, body)
+        .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+    client
+        .set_read_timeout(Some(std::time::Duration::from_millis(150)))
+        .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+    let limit = if req.max_events == 0 {
+        64usize
+    } else {
+        req.max_events as usize
+    };
+    let mut events = Vec::new();
+    while events.len() < limit {
+        match client.try_recv_push() {
+            Ok(Some((_hdr, env))) if env.kind == rpc_kind::SWARM_EVENT_PUSH => {
+                let ev: SwarmPushEvent = serde_json::from_slice(&env.body_bytes)
+                    .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+                events.push(ev);
+                if events.len() == 1 {
+                    let _ = client.set_read_timeout(Some(std::time::Duration::from_millis(30)));
+                }
+            }
+            Ok(Some(_)) => continue,
+            Ok(None) => break,
+            Err(_) if !events.is_empty() => break,
+            Err(e) => return Err(SurfaceError::Platform(e.to_string())),
+        }
+    }
+    Ok(DesktopLiveResult::SwarmEvents(events))
+}
+
+#[cfg(unix)]
+fn execute_on_client(
+    client: &mut LocalRpcClient,
+    action: &DesktopLiveAction,
+) -> Result<DesktopLiveResult, SurfaceError> {
+    match action {
+        DesktopLiveAction::Refresh => {
+            refresh_on_client(client).map(|s| DesktopLiveResult::Snapshot(Box::new(s)))
+        }
+        DesktopLiveAction::SubscribeSwarmEvents(req) => {
+            subscribe_swarm_events_on_client(client, req)
+        }
+        DesktopLiveAction::CreateWorktree(req) => Ok(DesktopLiveResult::Worktree(call_json(
+            client,
+            CMD_WORKTREE_CREATE,
+            &req,
+        )?)),
+        DesktopLiveAction::UpdateWorktreeCard(req) => Ok(DesktopLiveResult::Worktree(call_json(
+            client,
+            CMD_WORKTREE_UPDATE_CARD,
+            &req,
+        )?)),
+        DesktopLiveAction::RemoveWorktree(req) => {
+            call_ack(client, CMD_WORKTREE_REMOVE, &req)?;
+            Ok(DesktopLiveResult::Ack)
+        }
+        DesktopLiveAction::WorktreeDiff(req) => Ok(DesktopLiveResult::WorktreeDiff(call_json(
+            client,
+            CMD_WORKTREE_DIFF,
+            &req,
+        )?)),
+        DesktopLiveAction::WorktreeApplyPatch(req) => Ok(DesktopLiveResult::WorktreePatchApplied(
+            call_json(client, CMD_WORKTREE_APPLY_PATCH, &req)?,
+        )),
+        DesktopLiveAction::CreateRun(req) => Ok(DesktopLiveResult::Run(call_json(
+            client,
+            CMD_RUN_CREATE,
+            &req,
+        )?)),
+        DesktopLiveAction::UpdateRun(req) => Ok(DesktopLiveResult::Run(call_json(
+            client,
+            CMD_RUN_UPDATE,
+            &req,
+        )?)),
+        DesktopLiveAction::CreateTask(req) => Ok(DesktopLiveResult::Task(call_json(
+            client,
+            CMD_TASK_CREATE,
+            &req,
+        )?)),
+        DesktopLiveAction::ListTasks(req) => Ok(DesktopLiveResult::Tasks(call_json(
+            client,
+            CMD_TASK_LIST,
+            &req,
+        )?)),
+        DesktopLiveAction::ListGates(req) => Ok(DesktopLiveResult::Gates(call_json(
+            client,
+            CMD_GATE_LIST,
+            &req,
+        )?)),
+        DesktopLiveAction::CreateGate(req) => Ok(DesktopLiveResult::GateCreated(call_json(
+            client,
+            CMD_GATE_CREATE,
+            &req,
+        )?)),
+        DesktopLiveAction::ResolveGate(req) => Ok(DesktopLiveResult::Gate(call_json(
+            client,
+            CMD_GATE_RESOLVE,
+            &req,
+        )?)),
+        DesktopLiveAction::SpawnSession(req) => Ok(DesktopLiveResult::Session(call_json(
+            client,
+            CMD_SESSION_SPAWN,
+            &req,
+        )?)),
+        DesktopLiveAction::WriteSession(req) => {
+            call_ack(client, CMD_SESSION_WRITE, &req)?;
+            Ok(DesktopLiveResult::Ack)
+        }
+        DesktopLiveAction::ReadSession(req) => Ok(DesktopLiveResult::SessionOutput(call_json(
+            client,
+            CMD_SESSION_READ,
+            &req,
+        )?)),
+        DesktopLiveAction::ResizeSession(req) => {
+            call_ack(client, CMD_SESSION_RESIZE, &req)?;
+            Ok(DesktopLiveResult::Ack)
+        }
+        DesktopLiveAction::KillSession(req) => {
+            call_ack(client, CMD_SESSION_KILL, &req)?;
+            Ok(DesktopLiveResult::Ack)
+        }
+        DesktopLiveAction::DecideApproval(req) => Ok(DesktopLiveResult::Approval(call_json(
+            client,
+            CMD_APPROVAL_DECIDE,
+            &req,
+        )?)),
+        DesktopLiveAction::CreatePair(req) => Ok(DesktopLiveResult::Pair(call_json(
+            client,
+            CMD_PAIR_CREATE,
+            &req,
+        )?)),
+        DesktopLiveAction::RevokePair(req) => {
+            call_ack(client, CMD_PAIR_REVOKE, &req)?;
+            Ok(DesktopLiveResult::Ack)
+        }
+        DesktopLiveAction::ProposePlan(req) => Ok(DesktopLiveResult::PlanProposal(call_json(
+            client,
+            rpc_kind::PLAN_PROPOSE,
+            &req,
+        )?)),
+        DesktopLiveAction::ApplyPlanProposal(req) => Ok(DesktopLiveResult::PlanProposalApplied(
+            call_json(client, rpc_kind::PLAN_PROPOSE_APPLY, &req)?,
+        )),
+        DesktopLiveAction::PlanList => Ok(DesktopLiveResult::PlanList(call_empty(
+            client,
+            rpc_kind::PLAN_LIST,
+        )?)),
+        DesktopLiveAction::PlanGet(req) => Ok(DesktopLiveResult::PlanDetail(call_json(
+            client,
+            rpc_kind::PLAN_GET,
+            &req,
+        )?)),
+        DesktopLiveAction::PlanMutate(op) => Ok(DesktopLiveResult::PlanMutated(call_json(
+            client,
+            rpc_kind::PLAN_MUTATE,
+            &op,
+        )?)),
+        DesktopLiveAction::QueryMap(req) => Ok(DesktopLiveResult::Map(call_json(
+            client,
+            rpc_kind::INDEX_RANGE_START,
+            &req,
+        )?)),
+        DesktopLiveAction::PlanGraph => {
+            let bytes = client
+                .call_raw(CMD_PLAN_GRAPH, Vec::new())
+                .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+            let markdown = String::from_utf8(bytes)
+                .map_err(|e| SurfaceError::Platform(format!("invalid plan graph UTF-8: {e}")))?;
+            Ok(DesktopLiveResult::PlanGraph(markdown))
+        }
+        DesktopLiveAction::DispatchWork(req) => Ok(DesktopLiveResult::WorkDispatched(call_json(
+            client,
+            rpc_kind::SWARM_WORK_DISPATCH,
+            &req,
+        )?)),
+        DesktopLiveAction::StartLoop(req) => Ok(DesktopLiveResult::LoopStarted(call_json(
+            client,
+            rpc_kind::SWARM_LOOP_START,
+            &req,
+        )?)),
+        DesktopLiveAction::IndexStatus => Ok(DesktopLiveResult::IndexStatus(call_empty(
+            client,
+            CMD_INDEX_STATUS,
+        )?)),
+        DesktopLiveAction::VerifyStatus => Ok(DesktopLiveResult::VerifyStatus(call_empty(
+            client,
+            CMD_VERIFY_STATUS,
+        )?)),
+        DesktopLiveAction::VerifySelfTest => Ok(DesktopLiveResult::VerifySelfTest(call_empty(
+            client,
+            CMD_VERIFY_SELF_TEST,
+        )?)),
+        DesktopLiveAction::RelayStatus => Ok(DesktopLiveResult::RelayStatus(call_empty(
+            client,
+            CMD_RELAY_STATUS,
+        )?)),
+        DesktopLiveAction::RelayProbe => Ok(DesktopLiveResult::RelayProbe(call_empty(
+            client,
+            CMD_RELAY_PROBE,
+        )?)),
+        DesktopLiveAction::McpStatus => Ok(DesktopLiveResult::McpStatus(call_empty(
+            client,
+            CMD_MCP_STATUS,
+        )?)),
+        DesktopLiveAction::McpProbe(req) => Ok(DesktopLiveResult::McpProbe(call_json(
+            client,
+            CMD_MCP_PROBE,
+            &req,
+        )?)),
+        DesktopLiveAction::McpGrantsList(req) => Ok(DesktopLiveResult::McpGrantsList(call_json(
+            client,
+            CMD_MCP_GRANTS_LIST,
+            &req,
+        )?)),
+        DesktopLiveAction::McpGrant(req) => Ok(DesktopLiveResult::McpGrant(call_json(
+            client,
+            CMD_MCP_GRANT,
+            &req,
+        )?)),
+        DesktopLiveAction::McpRevoke(req) => Ok(DesktopLiveResult::McpRevoke(call_json(
+            client,
+            CMD_MCP_REVOKE,
+            &req,
+        )?)),
+        DesktopLiveAction::McpCall(req) => Ok(DesktopLiveResult::McpCall(call_json(
+            client,
+            CMD_MCP_CALL,
+            &req,
+        )?)),
+        DesktopLiveAction::UsageSummary => Ok(DesktopLiveResult::UsageSummary(call_empty(
+            client,
+            CMD_USAGE_SUMMARY,
+        )?)),
+        DesktopLiveAction::ScheduleList => Ok(DesktopLiveResult::Schedules(call_empty(
+            client,
+            CMD_SCHEDULE_LIST,
+        )?)),
+        DesktopLiveAction::ScheduleCreate(req) => Ok(DesktopLiveResult::Schedule(call_json(
+            client,
+            CMD_SCHEDULE_CREATE,
+            &req,
+        )?)),
+        DesktopLiveAction::ScheduleDelete(req) => {
+            let val: serde_json::Value = call_json(client, CMD_SCHEDULE_DELETE, &req)?;
+            let deleted = val
+                .get("deleted")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false);
+            Ok(DesktopLiveResult::ScheduleDeleted(deleted))
+        }
+        DesktopLiveAction::ScheduleToggle(req) => Ok(DesktopLiveResult::Schedule(call_json(
+            client,
+            CMD_SCHEDULE_TOGGLE,
+            &req,
+        )?)),
+        DesktopLiveAction::ScheduleRunNow(req) => Ok(DesktopLiveResult::Schedule(call_json(
+            client,
+            CMD_SCHEDULE_RUN_NOW,
+            &req,
+        )?)),
+        DesktopLiveAction::CustomizationList => Ok(DesktopLiveResult::Customizations(call_empty(
+            client,
+            CMD_CUSTOMIZATION_LIST,
+        )?)),
+        DesktopLiveAction::SessionFork(req) => Ok(DesktopLiveResult::SessionForked(call_json(
+            client,
+            CMD_SESSION_FORK,
+            &req,
+        )?)),
+        DesktopLiveAction::BrowserOpen(req) => Ok(DesktopLiveResult::BrowserJson(call_json(
+            client,
+            CMD_BROWSER_OPEN,
+            &req,
+        )?)),
+        DesktopLiveAction::BrowserNavigate(req) => Ok(DesktopLiveResult::BrowserJson(call_json(
+            client,
+            CMD_BROWSER_NAVIGATE,
+            &req,
+        )?)),
+        DesktopLiveAction::BrowserSnapshot(req) => Ok(DesktopLiveResult::BrowserSnapshot(
+            call_json(client, CMD_BROWSER_SNAPSHOT, &req)?,
+        )),
+        DesktopLiveAction::BrowserAct(req) => Ok(DesktopLiveResult::BrowserJson(call_json(
+            client,
+            CMD_BROWSER_ACT,
+            &req,
+        )?)),
+        DesktopLiveAction::BrowserAddToChat(req) => Ok(DesktopLiveResult::BrowserSelection(
+            call_json(client, CMD_BROWSER_ADD_TO_CHAT, &req)?,
+        )),
+        DesktopLiveAction::BrowserLogs(req) => Ok(DesktopLiveResult::BrowserLogs(call_json(
+            client,
+            CMD_BROWSER_LOGS,
+            &req,
+        )?)),
+        DesktopLiveAction::SubagentList => Ok(DesktopLiveResult::Subagents(call_empty(
+            client,
+            CMD_SUBAGENT_LIST,
+        )?)),
+        DesktopLiveAction::SubagentSpawn(req) => Ok(DesktopLiveResult::Subagent(call_json(
+            client,
+            CMD_SUBAGENT_SPAWN,
+            &req,
+        )?)),
+        DesktopLiveAction::SubagentMessage(req) => Ok(DesktopLiveResult::SubagentMessaged(
+            call_json(client, CMD_SUBAGENT_MESSAGE, &req)?,
+        )),
+        DesktopLiveAction::SubagentKill(req) => Ok(DesktopLiveResult::SubagentKilled(call_json(
+            client,
+            CMD_SUBAGENT_KILL,
+            &req,
+        )?)),
+        DesktopLiveAction::LearnDraft(req) => Ok(DesktopLiveResult::LearnDrafted(call_json(
+            client,
+            CMD_LEARN_DRAFT,
+            &req,
+        )?)),
+        DesktopLiveAction::LearnApply(req) => Ok(DesktopLiveResult::LearnApplied(call_json(
+            client,
+            CMD_LEARN_APPLY,
+            &req,
+        )?)),
+        DesktopLiveAction::CreateThread(req) => Ok(DesktopLiveResult::Thread(call_json(
+            client,
+            CMD_THREAD_CREATE,
+            &req,
+        )?)),
+        DesktopLiveAction::SwitchThreadModel(req) => Ok(DesktopLiveResult::Thread(call_json(
+            client,
+            CMD_THREAD_SWITCH_MODEL,
+            &req,
+        )?)),
+        DesktopLiveAction::QueueThreadPrompt(req) => Ok(DesktopLiveResult::ThreadQueueItem(
+            call_json(client, CMD_THREAD_QUEUE_PUSH, &req)?,
+        )),
+        DesktopLiveAction::HandoffThread(req) => Ok(DesktopLiveResult::ThreadHandoff(call_json(
+            client,
+            CMD_THREAD_HANDOFF,
+            &req,
+        )?)),
+        DesktopLiveAction::ArchiveThread(req) => Ok(DesktopLiveResult::Thread(call_json(
+            client,
+            CMD_THREAD_ARCHIVE,
+            &req,
+        )?)),
+        DesktopLiveAction::CreateCheckpoint(req) => Ok(DesktopLiveResult::ThreadCheckpoint(
+            call_json(client, CMD_THREAD_CHECKPOINT_CREATE, &req)?,
+        )),
+        DesktopLiveAction::RevertCheckpoint(req) => Ok(DesktopLiveResult::ThreadReverted(
+            call_json(client, CMD_THREAD_CHECKPOINT_REVERT, &req)?,
+        )),
+        DesktopLiveAction::CommitWorktree(req) => Ok(DesktopLiveResult::WorktreeCommitted(
+            call_json(client, CMD_WORKTREE_COMMIT, &req)?,
+        )),
+        DesktopLiveAction::PushWorktree(req) => Ok(DesktopLiveResult::WorktreePushed(call_json(
+            client,
+            CMD_WORKTREE_PUSH,
+            &req,
+        )?)),
+        DesktopLiveAction::DraftWorktreePr(req) => Ok(DesktopLiveResult::WorktreePrDraft(
+            call_json(client, CMD_WORKTREE_PR_DRAFT, &req)?,
+        )),
+        DesktopLiveAction::ApprovePairDevice(req) => Ok(DesktopLiveResult::Pair(call_json(
+            client,
+            CMD_PAIR_APPROVE,
+            &req,
+        )?)),
+        DesktopLiveAction::SettingsGet => Ok(DesktopLiveResult::Settings(call_empty(
+            client,
+            CMD_SETTINGS_GET,
+        )?)),
+        DesktopLiveAction::SettingsUpdate(req) => Ok(DesktopLiveResult::Settings(call_json(
+            client,
+            CMD_SETTINGS_UPDATE,
+            &req,
+        )?)),
+        DesktopLiveAction::MeshIntent(intent) => {
+            match intent {
+                srx_kit::MeshUiIntent::EnableMesh => {
+                    let _: serde_json::Value = call_empty(client, rpc_kind::CMD_MESH_ENABLE)?;
+                }
+                srx_kit::MeshUiIntent::PauseDonor { duration_secs } => {
+                    let _: serde_json::Value = call_json(
+                        client,
+                        rpc_kind::CMD_MESH_PAUSE,
+                        &serde_json::json!({ "duration_secs": duration_secs }),
+                    )?;
+                }
+                srx_kit::MeshUiIntent::CancelHold => {
+                    let _: serde_json::Value = call_empty(client, rpc_kind::CMD_MESH_EVICT)?;
+                }
+                srx_kit::MeshUiIntent::RetryOnMesh | srx_kit::MeshUiIntent::RunLocalFallback => {}
+            }
+            let ping_bytes = client.call_raw(CMD_PING, Vec::new()).ok();
+            let egress_tier = ping_bytes
+                .as_deref()
+                .and_then(|b| serde_json::from_slice::<PingEgressWire>(b).ok())
+                .and_then(|p| p.egress_tier);
+            Ok(DesktopLiveResult::MeshBanner(fetch_mesh_banner(
+                client,
+                egress_tier,
+            )))
+        }
     }
 }
 
@@ -2248,5 +2478,45 @@ fn sanitize_market_search_resp(resp: &mut srx_proto::MarketSearchResp) {
     }
     for s in &mut resp.shards {
         sanitize_market_shard_dto(s);
+    }
+}
+
+#[cfg(test)]
+mod ipc_worker_tests {
+    use super::*;
+
+    #[test]
+    fn daemon_worker_fails_closed_offline_and_pressure_subscriber_drops_cleanly() {
+        let missing = std::env::temp_dir().join(format!(
+            "srx-ui-offline-ipc-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        let client = DesktopDaemonClient::new(missing);
+        let worker = client.spawn_worker();
+        assert!(worker.submit(7, DesktopLiveAction::Refresh).is_ok());
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let got = loop {
+            if let Some(msg) = worker.try_recv() {
+                break Some(msg);
+            }
+            if std::time::Instant::now() >= deadline {
+                break None;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        let Some((id, res)) = got else {
+            panic!("daemon worker did not return offline failure");
+        };
+        assert_eq!(id, 7);
+        assert!(res.is_err());
+        drop(worker);
+
+        let sub = client.spawn_ui_pressure_subscriber();
+        assert!(sub.try_recv().is_none());
+        drop(sub);
     }
 }

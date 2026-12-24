@@ -147,11 +147,25 @@ fn utf8_prefix(s: &str, max_bytes: usize) -> &str {
 }
 
 /// Polls a live `srxd` daemon's `client.sock` and projects worktrees, sessions, and approvals.
-#[derive(Debug, Clone)]
+///
+/// Reuses one persistent Unix domain socket per bridge instance (with single
+/// reconnect retry on transport disconnect) for request/response RPCs. Push
+/// subscriptions (`subscribe_swarm_events`) stay on a dedicated socket.
+#[derive(Clone)]
 pub struct DaemonBridge {
     state_dir: PathBuf,
     #[cfg(unix)]
     last_pending_approvals: Option<usize>,
+    #[cfg(unix)]
+    conn: std::sync::Arc<std::sync::Mutex<Option<LocalRpcClient>>>,
+}
+
+impl std::fmt::Debug for DaemonBridge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DaemonBridge")
+            .field("state_dir", &self.state_dir)
+            .finish()
+    }
 }
 
 impl DaemonBridge {
@@ -161,6 +175,85 @@ impl DaemonBridge {
             state_dir,
             #[cfg(unix)]
             last_pending_approvals: None,
+            #[cfg(unix)]
+            conn: std::sync::Arc::new(std::sync::Mutex::new(None)),
+        }
+    }
+
+    #[cfg(unix)]
+    fn is_disconnect_msg(msg: &str) -> bool {
+        let lower = msg.to_ascii_lowercase();
+        lower.contains("broken pipe")
+            || lower.contains("unexpected end of file")
+            || lower.contains("connection reset")
+            || lower.contains("not connected")
+            || lower.contains("response kind mismatch")
+            || lower.contains("response plane mismatch")
+            || lower.contains("sequence")
+            || lower.contains("eof")
+    }
+
+    #[cfg(unix)]
+    fn connect_fresh(&self) -> Result<LocalRpcClient, String> {
+        let sock = self.state_dir.join("client.sock");
+        LocalRpcClient::connect(&sock, SocketPlane::Client)
+            .map_err(|e| format!("cannot connect to srxd at {}: {e}", sock.display()))
+    }
+
+    #[cfg(unix)]
+    fn with_client<T, F>(&self, mut op: F) -> Result<T, String>
+    where
+        F: FnMut(&mut LocalRpcClient) -> Result<T, String>,
+    {
+        let mut guard = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let had_cached = guard.is_some();
+        let mut client = match guard.take() {
+            Some(c) => c,
+            None => self.connect_fresh()?,
+        };
+        match op(&mut client) {
+            Ok(val) => {
+                *guard = Some(client);
+                Ok(val)
+            }
+            Err(err) if Self::is_disconnect_msg(&err) => {
+                drop(client);
+                if had_cached {
+                    let mut fresh = self.connect_fresh()?;
+                    match op(&mut fresh) {
+                        Ok(val) => {
+                            *guard = Some(fresh);
+                            Ok(val)
+                        }
+                        Err(retry_err) => {
+                            if !Self::is_disconnect_msg(&retry_err) {
+                                *guard = Some(fresh);
+                            }
+                            Err(retry_err)
+                        }
+                    }
+                } else {
+                    Err(err)
+                }
+            }
+            Err(err) => {
+                *guard = Some(client);
+                Err(err)
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    fn take_or_connect(&self) -> Option<LocalRpcClient> {
+        let mut guard = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        guard.take().or_else(|| self.connect_fresh().ok())
+    }
+
+    #[cfg(unix)]
+    fn restore_client(&self, client: LocalRpcClient) {
+        let mut guard = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.is_none() {
+            *guard = Some(client);
         }
     }
 
@@ -177,44 +270,43 @@ impl DaemonBridge {
         delivery: srx_proto::InboxDeliveryMode,
         btw: bool,
     ) -> Result<srx_proto::ChatPromptResp, String> {
-        let sock = self.state_dir.join("client.sock");
-        let mut client =
-            LocalRpcClient::connect(&sock, SocketPlane::Client).map_err(|e| e.to_string())?;
-        let sessions_raw = client
-            .call_raw(srx_proto::CMD_CHAT_SESSION_LIST, Vec::new())
-            .map_err(|e| e.to_string())?;
-        let sessions: Vec<srx_proto::ChatSessionRecord> =
-            serde_json::from_slice(&sessions_raw).map_err(|e| e.to_string())?;
-        let session_id = if let Some(first) = sessions.first() {
-            first.session_id.clone()
-        } else {
-            let create_raw = client
+        self.with_client(|client| {
+            let sessions_raw = client
+                .call_raw(srx_proto::CMD_CHAT_SESSION_LIST, Vec::new())
+                .map_err(|e| e.to_string())?;
+            let sessions: Vec<srx_proto::ChatSessionRecord> =
+                serde_json::from_slice(&sessions_raw).map_err(|e| e.to_string())?;
+            let session_id = if let Some(first) = sessions.first() {
+                first.session_id.clone()
+            } else {
+                let create_raw = client
+                    .call_raw(
+                        srx_proto::CMD_CHAT_SESSION_CREATE,
+                        serde_json::to_vec(&srx_proto::ChatSessionCreateReq::default())
+                            .map_err(|e| e.to_string())?,
+                    )
+                    .map_err(|e| e.to_string())?;
+                let created: srx_proto::ChatSessionRecord =
+                    serde_json::from_slice(&create_raw).map_err(|e| e.to_string())?;
+                created.session_id
+            };
+            let req = srx_proto::ChatPromptReq {
+                session_id,
+                prompt: prompt.to_owned(),
+                delivery,
+                agent_mode: "Build".to_owned(),
+                model_id: None,
+                attachments: Vec::new(),
+                btw,
+            };
+            let raw = client
                 .call_raw(
-                    srx_proto::CMD_CHAT_SESSION_CREATE,
-                    serde_json::to_vec(&srx_proto::ChatSessionCreateReq::default())
-                        .map_err(|e| e.to_string())?,
+                    srx_proto::CMD_CHAT_PROMPT,
+                    serde_json::to_vec(&req).map_err(|e| e.to_string())?,
                 )
                 .map_err(|e| e.to_string())?;
-            let created: srx_proto::ChatSessionRecord =
-                serde_json::from_slice(&create_raw).map_err(|e| e.to_string())?;
-            created.session_id
-        };
-        let req = srx_proto::ChatPromptReq {
-            session_id,
-            prompt: prompt.to_owned(),
-            delivery,
-            agent_mode: "Build".to_owned(),
-            model_id: None,
-            attachments: Vec::new(),
-            btw,
-        };
-        let raw = client
-            .call_raw(
-                srx_proto::CMD_CHAT_PROMPT,
-                serde_json::to_vec(&req).map_err(|e| e.to_string())?,
-            )
-            .map_err(|e| e.to_string())?;
-        serde_json::from_slice(&raw).map_err(|e| e.to_string())
+            serde_json::from_slice(&raw).map_err(|e| e.to_string())
+        })
     }
 
     #[cfg(not(unix))]
@@ -239,9 +331,6 @@ impl DaemonBridge {
         &self,
         include_archived: bool,
     ) -> Result<Vec<srx_proto::ChatSessionRecord>, String> {
-        let sock = self.state_dir.join("client.sock");
-        let mut client =
-            LocalRpcClient::connect(&sock, SocketPlane::Client).map_err(|e| e.to_string())?;
         let payload = if include_archived {
             serde_json::to_vec(&srx_proto::ChatSessionListReq {
                 include_archived: true,
@@ -250,10 +339,12 @@ impl DaemonBridge {
         } else {
             Vec::new()
         };
-        let raw = client
-            .call_raw(srx_proto::CMD_CHAT_SESSION_LIST, payload)
-            .map_err(|e| e.to_string())?;
-        serde_json::from_slice(&raw).map_err(|e| e.to_string())
+        self.with_client(|client| {
+            let raw = client
+                .call_raw(srx_proto::CMD_CHAT_SESSION_LIST, payload.clone())
+                .map_err(|e| e.to_string())?;
+            serde_json::from_slice(&raw).map_err(|e| e.to_string())
+        })
     }
 
     /// Fetches a Zed Delta provenance snapshot from `srxd` (`CMD_DELTA_SNAPSHOT`).
@@ -487,14 +578,7 @@ impl DaemonBridge {
         &self,
         req: &srx_proto::ChatSessionCreateReq,
     ) -> Result<srx_proto::ChatSessionRecord, String> {
-        let sock = self.state_dir.join("client.sock");
-        let mut client =
-            LocalRpcClient::connect(&sock, SocketPlane::Client).map_err(|e| e.to_string())?;
-        let payload = serde_json::to_vec(req).map_err(|e| e.to_string())?;
-        let raw = client
-            .call_raw(srx_proto::CMD_CHAT_SESSION_CREATE, payload)
-            .map_err(|e| e.to_string())?;
-        serde_json::from_slice(&raw).map_err(|e| e.to_string())
+        self.call_json(srx_proto::CMD_CHAT_SESSION_CREATE, req)
     }
 
     #[cfg(not(unix))]
@@ -922,10 +1006,19 @@ impl DaemonBridge {
     /// Pulls live worktree, session, and approval state into `app` if `srxd` is reachable.
     #[cfg(unix)]
     pub fn sync_into(&mut self, app: &mut TuiApp) -> bool {
-        let sock = self.state_dir.join("client.sock");
-        let Ok(mut client) = LocalRpcClient::connect(&sock, SocketPlane::Client) else {
+        let Some(mut client) = self.take_or_connect() else {
             return false;
         };
+        if client.call_raw(srx_proto::CMD_PING, Vec::new()).is_err() {
+            drop(client);
+            let Ok(mut fresh) = self.connect_fresh() else {
+                return false;
+            };
+            if fresh.call_raw(srx_proto::CMD_PING, Vec::new()).is_err() {
+                return false;
+            }
+            client = fresh;
+        }
 
         let mut lines = Vec::new();
         if let Ok(bytes) = client.call_raw(CMD_WORKTREE_LIST, Vec::new())
@@ -1079,6 +1172,7 @@ impl DaemonBridge {
                 s.require_approval_for_new_devices;
             app.settings_model.show_byo_quota_telemetry = s.show_byo_quota_telemetry;
         }
+        self.restore_client(client);
         true
     }
 
@@ -1303,13 +1397,7 @@ impl DaemonBridge {
     /// Sends `rpc_kind::PLAN_LIST` (`0x0130`) to `srxd`'s `client.sock`.
     #[cfg(unix)]
     pub fn list_plan_items(&self) -> Result<PlanListResponse, String> {
-        let sock = self.state_dir.join("client.sock");
-        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
-            .map_err(|e| format!("cannot connect to srxd at {}: {e}", sock.display()))?;
-        let raw = client
-            .call_raw(rpc_kind::PLAN_LIST, Vec::new())
-            .map_err(|e| e.to_string())?;
-        serde_json::from_slice(&raw).map_err(|e| format!("invalid srxd response JSON: {e}"))
+        self.call_json_empty(rpc_kind::PLAN_LIST)
     }
 
     #[cfg(not(unix))]
@@ -1331,13 +1419,12 @@ impl DaemonBridge {
     /// Fetches the live Mermaid `plan/` graph via `CMD_PLAN_GRAPH` (`0x0014`).
     #[cfg(unix)]
     pub fn plan_graph(&self) -> Result<String, String> {
-        let sock = self.state_dir.join("client.sock");
-        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
-            .map_err(|e| format!("cannot connect to srxd at {}: {e}", sock.display()))?;
-        let raw = client
-            .call_raw(CMD_PLAN_GRAPH, Vec::new())
-            .map_err(|e| e.to_string())?;
-        String::from_utf8(raw).map_err(|e| format!("invalid plan graph UTF-8: {e}"))
+        self.with_client(|client| {
+            let raw = client
+                .call_raw(CMD_PLAN_GRAPH, Vec::new())
+                .map_err(|e| e.to_string())?;
+            String::from_utf8(raw).map_err(|e| format!("invalid plan graph UTF-8: {e}"))
+        })
     }
 
     #[cfg(unix)]
@@ -1345,13 +1432,12 @@ impl DaemonBridge {
         &self,
         kind: u16,
     ) -> Result<Resp, String> {
-        let sock = self.state_dir.join("client.sock");
-        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
-            .map_err(|e| format!("cannot connect to srxd at {}: {e}", sock.display()))?;
-        let raw = client
-            .call_raw(kind, Vec::new())
-            .map_err(|e| e.to_string())?;
-        serde_json::from_slice(&raw).map_err(|e| format!("invalid srxd response JSON: {e}"))
+        self.with_client(|client| {
+            let raw = client
+                .call_raw(kind, Vec::new())
+                .map_err(|e| e.to_string())?;
+            serde_json::from_slice(&raw).map_err(|e| format!("invalid srxd response JSON: {e}"))
+        })
     }
 
     #[cfg(unix)]
@@ -2721,13 +2807,7 @@ impl DaemonBridge {
         &self,
         kind: u16,
     ) -> Result<Resp, String> {
-        let sock = self.state_dir.join("client.sock");
-        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
-            .map_err(|e| format!("cannot connect to srxd at {}: {e}", sock.display()))?;
-        let raw = client
-            .call_raw(kind, Vec::new())
-            .map_err(|e| e.to_string())?;
-        serde_json::from_slice(&raw).map_err(|e| format!("invalid srxd response JSON: {e}"))
+        self.call_json_empty(kind)
     }
 
     #[cfg(unix)]
@@ -2736,22 +2816,24 @@ impl DaemonBridge {
         kind: u16,
         req: &Req,
     ) -> Result<Resp, String> {
-        let sock = self.state_dir.join("client.sock");
-        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
-            .map_err(|e| format!("cannot connect to srxd at {}: {e}", sock.display()))?;
         let body = serde_json::to_vec(req).map_err(|e| e.to_string())?;
-        let raw = client.call_raw(kind, body).map_err(|e| e.to_string())?;
-        serde_json::from_slice(&raw).map_err(|e| format!("invalid srxd response JSON: {e}"))
+        self.with_client(|client| {
+            let raw = client
+                .call_raw(kind, body.clone())
+                .map_err(|e| e.to_string())?;
+            serde_json::from_slice(&raw).map_err(|e| format!("invalid srxd response JSON: {e}"))
+        })
     }
 
     #[cfg(unix)]
     fn call_raw_ack<Req: serde::Serialize>(&self, kind: u16, req: &Req) -> Result<(), String> {
-        let sock = self.state_dir.join("client.sock");
-        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
-            .map_err(|e| format!("cannot connect to srxd at {}: {e}", sock.display()))?;
         let body = serde_json::to_vec(req).map_err(|e| e.to_string())?;
-        let _ = client.call_raw(kind, body).map_err(|e| e.to_string())?;
-        Ok(())
+        self.with_client(|client| {
+            let _ = client
+                .call_raw(kind, body.clone())
+                .map_err(|e| e.to_string())?;
+            Ok(())
+        })
     }
 }
 

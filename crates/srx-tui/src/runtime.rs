@@ -450,6 +450,10 @@ pub fn handle_key_event(
                 let _ = app.editor.insert_tab();
                 return TuiLoopAction::Continue;
             }
+            (KeyCode::BackTab, _) => {
+                app.active_pane = app.active_pane.next();
+                return TuiLoopAction::Continue;
+            }
             (KeyCode::Backspace, KeyModifiers::NONE) => {
                 let _ = app.editor.backspace();
                 return TuiLoopAction::Continue;
@@ -3415,7 +3419,13 @@ pub fn run_interactive(opts: &TuiRunOptions) -> io::Result<()> {
             terminal.draw(|f| render_app(f, &app))?;
             dirty = false;
         }
-        if event::poll(Duration::from_millis(250))? {
+        let wait_event = if bridge.is_some() {
+            let remaining = Duration::from_secs(2).saturating_sub(last_sync.elapsed());
+            event::poll(remaining)?
+        } else {
+            true
+        };
+        if wait_event {
             match event::read()? {
                 Event::Key(key) => {
                     dirty = true;
@@ -3494,5 +3504,15 @@ mod sublime_runtime_tests {
         // Tab stays inside Editor and inserts literal '\t' instead of cycling pane.
         assert_eq!(app.active_pane, crate::app::TuiPane::Editor);
         assert_eq!(app.editor.text(), "\t");
+
+        // Shift+Tab (BackTab) exits Editor focus to the next pane.
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT),
+            &ctx,
+            None,
+            None,
+        );
+        assert_ne!(app.active_pane, crate::app::TuiPane::Editor);
     }
 }

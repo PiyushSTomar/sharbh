@@ -177,10 +177,19 @@ fn tui_daemon_bridge_syncs_egress_and_proximity_badges_live()
     std::fs::create_dir_all(&dir)?;
     let sock = dir.join("client.sock");
     let listener = UnixListener::bind(&sock)?;
+    listener.set_nonblocking(true)?;
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stop_srv = std::sync::Arc::clone(&stop);
 
     let server = std::thread::spawn(move || {
-        for stream in listener.incoming().take(2).flatten() {
-            let mut s = stream;
+        let mut accepted = 0usize;
+        while accepted < 2 && !stop_srv.load(std::sync::atomic::Ordering::Relaxed) {
+            let Ok((mut s, _)) = listener.accept() else {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                continue;
+            };
+            accepted += 1;
+            let _ = s.set_nonblocking(false);
             let mut rx = StreamSeqTracker::new();
             let Ok((_h, hello)) = read_wire_frame(&mut s, true, &mut rx) else {
                 continue;
@@ -262,6 +271,7 @@ fn tui_daemon_bridge_syncs_egress_and_proximity_badges_live()
     assert_eq!(prox.ttl_remaining_secs, 900);
 
     drop(bridge);
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
     let _ = server.join();
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
