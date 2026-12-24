@@ -40,7 +40,15 @@ fn demo_help_matches_verify_drill_flags() {
     let demo_help = String::from_utf8_lossy(&demo_out.stdout);
     let drill_help = String::from_utf8_lossy(&drill_out.stdout);
 
-    for flag in ["--bin-dir", "--out", "--keep-evidence", "--card", "--json"] {
+    for flag in [
+        "--bin-dir",
+        "--out",
+        "--keep-evidence",
+        "--card",
+        "--live",
+        "--share-url",
+        "--json",
+    ] {
         assert!(
             demo_help.contains(flag),
             "demo --help missing {flag}:\n{demo_help}"

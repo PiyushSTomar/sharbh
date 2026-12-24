@@ -5754,6 +5754,8 @@ mod cli_docs_parity_tests {
             &["srx", "wrap", "--", "cargo", "test"],
             &["srx", "audit", "roi"],
             &["srx", "demo", "--json"],
+            &["srx", "demo", "--live", "--share-url"],
+            &["srx", "verify", "drill", "--live", "--share-url"],
             &["srx", "sessions", "fork", "s-1"],
             &["srx", "sessions", "interrupt", "s-1"],
             &["srx", "sessions", "cancel-inbox", "s-1", "1"],

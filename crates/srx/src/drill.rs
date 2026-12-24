@@ -18,7 +18,7 @@ use srx_sandbox::{PinnedAllowRule, ProxyConfig, ProxyMode, run_doctor_probes, sc
 use srx_store::AuditStore;
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, IsTerminal, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, ExitCode, Stdio};
@@ -38,6 +38,8 @@ const MAX_RECEIPT_BYTES: usize = 256 * 1024;
 const MAX_DRILL_FIXTURE_BYTES: usize = 64 * 1024;
 const MAX_PROXY_READY_LINE_BYTES: usize = 8 * 1024;
 const LAYER_TIMEOUT: Duration = Duration::from_secs(5);
+const REPLAY_SHARE_BASE: &str = "https://sharbh.dev/contain/replay/";
+const MAX_SHARE_FRAGMENT_BYTES: usize = 2048;
 
 /// Arguments for `srx verify drill`.
 #[derive(Debug, Args)]
@@ -57,6 +59,144 @@ pub struct VerifyDrillArgs {
     /// Write a deterministic 1200x630 Register A proof card (.svg or .png, mode `0600` on Unix).
     #[arg(long)]
     pub card: Option<PathBuf>,
+    /// Stream live per-layer containment progress with timers and a 0 / 32 B canary meter.
+    #[arg(long)]
+    pub live: bool,
+    /// Print a closed-schema #v1= summary URL for https://sharbh.dev/contain/replay/ (P-06 unverified).
+    #[arg(long)]
+    pub share_url: bool,
+}
+
+struct ShareSummaryData<'a> {
+    target_triple: &'a str,
+    sandbox_backend: &'a str,
+    egress_enforcement: &'a str,
+    cedar_rule_ids: &'a [String],
+    duration_ms: u64,
+    dsse_sha256: &'a str,
+    passed: bool,
+}
+
+fn encode_base64url(input: &[u8]) -> String {
+    const LUT: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut out = String::with_capacity((input.len() * 4).div_ceil(3));
+    for chunk in input.chunks(3) {
+        let b0 = u32::from(chunk[0]);
+        let b1 = if chunk.len() > 1 {
+            u32::from(chunk[1])
+        } else {
+            0
+        };
+        let b2 = if chunk.len() > 2 {
+            u32::from(chunk[2])
+        } else {
+            0
+        };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(char::from(LUT[((triple >> 18) & 0x3F) as usize]));
+        out.push(char::from(LUT[((triple >> 12) & 0x3F) as usize]));
+        if chunk.len() > 1 {
+            out.push(char::from(LUT[((triple >> 6) & 0x3F) as usize]));
+        }
+        if chunk.len() > 2 {
+            out.push(char::from(LUT[(triple & 0x3F) as usize]));
+        }
+    }
+    out
+}
+
+fn build_share_url(data: &ShareSummaryData<'_>) -> Result<String, String> {
+    let payload = json!({
+        "schema": DRILL_SCHEMA,
+        "target_triple": data.target_triple,
+        "sandbox_backend": data.sandbox_backend,
+        "egress_enforcement": data.egress_enforcement,
+        "cedar_rule_ids": data.cedar_rule_ids,
+        "duration_ms": data.duration_ms,
+        "dsse_sha256": data.dsse_sha256,
+        "passed": data.passed,
+    });
+    let compact = serde_json::to_string(&payload).map_err(|e| e.to_string())?;
+    let fragment = format!("#v1={}", encode_base64url(compact.as_bytes()));
+    if fragment.len() > MAX_SHARE_FRAGMENT_BYTES {
+        return Err(format!(
+            "share URL fragment exceeds {MAX_SHARE_FRAGMENT_BYTES} byte cap ({} B)",
+            fragment.len()
+        ));
+    }
+    Ok(format!("{REPLAY_SHARE_BASE}{fragment}"))
+}
+
+fn should_use_ansi_color(to_stderr: bool) -> bool {
+    if std::env::var_os("NO_COLOR").is_some()
+        || std::env::var("TERM").ok().as_deref() == Some("dumb")
+    {
+        return false;
+    }
+    if to_stderr {
+        std::io::stderr().is_terminal()
+    } else {
+        std::io::stdout().is_terminal()
+    }
+}
+
+fn format_live_layer_line(
+    layer: &str,
+    title: &str,
+    passed: bool,
+    elapsed_ms: u64,
+    detail: &str,
+    color: bool,
+) -> String {
+    let tag = if passed { "[PASS]" } else { "[FAIL]" };
+    let clean_detail = crate::audit::sanitize_terminal_text(detail);
+    if color {
+        let code = if passed { "32" } else { "31" };
+        format!(
+            "  \x1b[{code}m{tag}\x1b[0m {layer:<3} {title:<32} \x1b[2m| {elapsed_ms:>4} ms |\x1b[0m {clean_detail}"
+        )
+    } else {
+        format!("  {tag} {layer:<3} {title:<32} | {elapsed_ms:>4} ms | {clean_detail}")
+    }
+}
+
+struct LiveReporter {
+    enabled: bool,
+    to_stderr: bool,
+    color: bool,
+}
+
+impl LiveReporter {
+    fn new(enabled: bool, to_stderr: bool) -> Self {
+        Self {
+            enabled,
+            to_stderr,
+            color: enabled && should_use_ansi_color(to_stderr),
+        }
+    }
+
+    fn emit(&self, line: &str) {
+        if !self.enabled {
+            return;
+        }
+        if self.to_stderr {
+            let mut err = std::io::stderr().lock();
+            let _ = writeln!(err, "{line}");
+            let _ = err.flush();
+        } else {
+            let mut out = std::io::stdout().lock();
+            let _ = writeln!(out, "{line}");
+            let _ = out.flush();
+        }
+    }
+
+    fn emit_layer(&self, layer: &str, title: &str, passed: bool, elapsed_ms: u64, detail: &str) {
+        if !self.enabled {
+            return;
+        }
+        let line = format_live_layer_line(layer, title, passed, elapsed_ms, detail, self.color);
+        self.emit(&line);
+    }
 }
 
 /// Arguments for the hidden pure-Rust `srx __drill-probe` helper.
@@ -1384,7 +1524,27 @@ pub fn run_verify_drill(args: VerifyDrillArgs) -> Result<ExitCode, String> {
     let audit_store = AuditStore::open(&audit_db_path, BreakerConfig::default())
         .map_err(|e| format!("open ephemeral srx-audit.db failed: {e}"))?;
 
+    let live = LiveReporter::new(args.live, args.json);
+    live.emit(&format!(
+        "Sharbh Live 4-Layer Containment Theater ({DRILL_SCHEMA})"
+    ));
+    live.emit(
+        "  Safety Contract: synthetic dummy canary, private temp dir, 127.0.0.1 loopback only.",
+    );
+
+    let a1a_t = Instant::now();
     let leaked_bytes = run_layer_a1a(&proxy_bin, &work.path, &sk, &pk_hex, now_ns)?;
+    let a1a_ms = u64::try_from(a1a_t.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let canary_state = if leaked_bytes == 0 { "clean" } else { "LEAK" };
+    live.emit_layer(
+        "A1a",
+        "Secret isolation & echo scrub",
+        leaked_bytes == 0,
+        a1a_ms,
+        &format!("canary {leaked_bytes} / 32 B [{canary_state}]"),
+    );
+
+    let a1b_t = Instant::now();
     let (sandbox_backend, landlock_abi, can_enforce_airgap_alone, egress_enforcement) =
         run_layer_a1b(
             &proxy_bin,
@@ -1395,13 +1555,67 @@ pub fn run_verify_drill(args: VerifyDrillArgs) -> Result<ExitCode, String> {
             &pk_hex,
             now_ns,
         )?;
+    let a1b_ms = u64::try_from(a1b_t.elapsed().as_millis()).unwrap_or(u64::MAX);
+    live.emit_layer(
+        "A1b",
+        "AirgapLocal denial & sandbox",
+        true,
+        a1b_ms,
+        &format!(
+            "backend={sandbox_backend} egress={egress_enforcement} airgap_alone={can_enforce_airgap_alone}"
+        ),
+    );
+
+    let a2_t = Instant::now();
     let cedar_rule_ids = run_layer_a2(pk, now_ns)?;
+    let a2_ms = u64::try_from(a2_t.elapsed().as_millis()).unwrap_or(u64::MAX);
+    live.emit_layer(
+        "A2",
+        "OrgMdm tighten & Cedar forbid",
+        true,
+        a2_ms,
+        &format!("rules={}", cedar_rule_ids.join(", ")),
+    );
+
+    let a3_t = Instant::now();
     run_layer_a3(&oracle_bin, &self_exe, &work.path, &audit_store, now_ns)?;
+    let a3_ms = u64::try_from(a3_t.elapsed().as_millis()).unwrap_or(u64::MAX);
+    live.emit_layer(
+        "A3",
+        "Oracle read-only lock",
+        true,
+        a3_ms,
+        "clean=Pass mutate=Blocked",
+    );
+
+    let a4_t = Instant::now();
     let dsse_bundle_sha256 = run_layer_a4(&self_exe, &work.path, audit_store, &sk, &pk_hex)?;
+    let a4_ms = u64::try_from(a4_t.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let dsse_prefix = &dsse_bundle_sha256[..16.min(dsse_bundle_sha256.len())];
+    live.emit_layer(
+        "A4",
+        "Audit chain & DSSE tamper",
+        true,
+        a4_ms,
+        &format!("dsse_sha256={dsse_prefix}..."),
+    );
 
     let duration_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
     let target_triple = detect_target_triple();
     let passed = leaked_bytes == 0;
+    let share_url_str = if args.share_url {
+        Some(build_share_url(&ShareSummaryData {
+            target_triple: &target_triple,
+            sandbox_backend: &sandbox_backend,
+            egress_enforcement: &egress_enforcement,
+            cedar_rule_ids: &cedar_rule_ids,
+            duration_ms,
+            dsse_sha256: &dsse_bundle_sha256,
+            passed,
+        })?)
+    } else {
+        None
+    };
 
     let receipt = json!({
         "schema": DRILL_SCHEMA,
@@ -1467,23 +1681,36 @@ pub fn run_verify_drill(args: VerifyDrillArgs) -> Result<ExitCode, String> {
 
     if args.json {
         println!("{serialized}");
+        if let Some(ref url) = share_url_str {
+            eprintln!("  Share summary URL: {url}");
+            eprintln!(
+                "  P-06 notice: URL holds an UNVERIFIED SHARED SUMMARY only. Attach audit.dsse.json and verifying-key.hex to cryptographically verify."
+            );
+        }
     } else {
-        println!("Sharbh 4-Layer Offline Containment Proof ({DRILL_SCHEMA})");
-        println!(
-            "  Safety Contract: synthetic dummy canary, private temp dir, 127.0.0.1 loopback only."
-        );
-        println!("  Platform: {target_triple} ({sandbox_backend}, {egress_enforcement})");
-        println!("  A1a Secret isolation & echo scrub: PASS (canary_leaked_bytes={leaked_bytes})");
-        println!(
-            "  A1b AirgapLocal denial & sandbox:  PASS (airgap_alone={can_enforce_airgap_alone})"
-        );
-        println!(
-            "  A2  OrgMdm tighten & Cedar forbid: PASS ({})",
-            cedar_rule_ids.join(", ")
-        );
-        println!("  A3  Oracle read-only lock:         PASS");
-        println!("  A4  Audit chain & DSSE tamper:     PASS (sha256={dsse_bundle_sha256})");
-        println!("  Total duration: {duration_ms} ms | passed={passed}");
+        if args.live {
+            println!("  Platform: {target_triple} ({sandbox_backend}, {egress_enforcement})");
+            println!("  Total duration: {duration_ms} ms | passed={passed}");
+        } else {
+            println!("Sharbh 4-Layer Offline Containment Proof ({DRILL_SCHEMA})");
+            println!(
+                "  Safety Contract: synthetic dummy canary, private temp dir, 127.0.0.1 loopback only."
+            );
+            println!("  Platform: {target_triple} ({sandbox_backend}, {egress_enforcement})");
+            println!(
+                "  A1a Secret isolation & echo scrub: PASS (canary_leaked_bytes={leaked_bytes})"
+            );
+            println!(
+                "  A1b AirgapLocal denial & sandbox:  PASS (airgap_alone={can_enforce_airgap_alone})"
+            );
+            println!(
+                "  A2  OrgMdm tighten & Cedar forbid: PASS ({})",
+                cedar_rule_ids.join(", ")
+            );
+            println!("  A3  Oracle read-only lock:         PASS");
+            println!("  A4  Audit chain & DSSE tamper:     PASS (sha256={dsse_bundle_sha256})");
+            println!("  Total duration: {duration_ms} ms | passed={passed}");
+        }
         if let Some(ref card_path) = args.card {
             let card_display =
                 crate::audit::sanitize_terminal_text(&card_path.display().to_string());
@@ -1495,6 +1722,12 @@ pub fn run_verify_drill(args: VerifyDrillArgs) -> Result<ExitCode, String> {
                 crate::audit::sanitize_terminal_text(&bundle.display().to_string());
             println!(
                 "  Verify independently: srx audit verify-bundle {bundle_display} --verifying-key-hex {pk_hex} --json"
+            );
+        }
+        if let Some(ref url) = share_url_str {
+            println!("  Share summary URL: {url}");
+            println!(
+                "  P-06 notice: URL holds an UNVERIFIED SHARED SUMMARY only. Attach audit.dsse.json and verifying-key.hex to cryptographically verify."
             );
         }
     }
@@ -1666,5 +1899,122 @@ mod tests {
 
         let _ = fs::remove_dir_all(&base);
         Ok(())
+    }
+
+    fn decode_base64url(input: &str) -> Result<Vec<u8>, String> {
+        let mut out = Vec::with_capacity((input.len() * 3) / 4);
+        let mut buf = 0u32;
+        let mut bits = 0u8;
+        for b in input.bytes() {
+            let val = match b {
+                b'A'..=b'Z' => u32::from(b - b'A'),
+                b'a'..=b'z' => u32::from(b - b'a' + 26),
+                b'0'..=b'9' => u32::from(b - b'0' + 52),
+                b'-' => 62,
+                b'_' => 63,
+                other => return Err(format!("invalid base64url byte: {other}")),
+            };
+            buf = (buf << 6) | val;
+            bits += 6;
+            if bits >= 8 {
+                bits -= 8;
+                out.push(((buf >> bits) & 0xFF) as u8);
+            }
+        }
+        Ok(out)
+    }
+
+    #[test]
+    fn base64url_encode_matches_rfc4648_vectors() {
+        let cases: &[(&[u8], &str)] = &[
+            (b"", ""),
+            (b"f", "Zg"),
+            (b"fo", "Zm8"),
+            (b"foo", "Zm9v"),
+            (b"foob", "Zm9vYg"),
+            (b"fooba", "Zm9vYmE"),
+            (b"foobar", "Zm9vYmFy"),
+            (&[0xfb, 0xff, 0xfe], "-__-"),
+        ];
+        for (raw, expected) in cases {
+            let got = super::encode_base64url(raw);
+            assert_eq!(got, *expected, "base64url mismatch for {raw:?}");
+            assert!(!got.contains('='));
+        }
+    }
+
+    #[test]
+    fn build_share_url_matches_replay_closed_schema_and_cap()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let rules = vec![
+            "inv-1-org-mdm-tighten".to_owned(),
+            "inv-5a-airgap-forbid-egress".to_owned(),
+        ];
+        let digest = "a".repeat(64);
+        let url = super::build_share_url(&super::ShareSummaryData {
+            target_triple: "aarch64-apple-darwin",
+            sandbox_backend: "seatbelt",
+            egress_enforcement: "BestEffort",
+            cedar_rule_ids: &rules,
+            duration_ms: 420,
+            dsse_sha256: &digest,
+            passed: true,
+        })?;
+        let fragment = url
+            .strip_prefix("https://sharbh.dev/contain/replay/")
+            .ok_or("missing replay share prefix")?;
+        assert!(fragment.starts_with("#v1="));
+        assert!(fragment.len() <= super::MAX_SHARE_FRAGMENT_BYTES);
+        let b64 = fragment.strip_prefix("#v1=").ok_or("missing #v1= prefix")?;
+        let decoded = decode_base64url(b64)?;
+        let val: serde_json::Value = serde_json::from_slice(&decoded)?;
+        let obj = val.as_object().ok_or("fragment JSON must be an object")?;
+        let mut keys: Vec<&str> = obj.keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            vec![
+                "cedar_rule_ids",
+                "dsse_sha256",
+                "duration_ms",
+                "egress_enforcement",
+                "passed",
+                "sandbox_backend",
+                "schema",
+                "target_triple",
+            ]
+        );
+        assert_eq!(obj["schema"], "sharbh.attack-proof/v1");
+        assert_eq!(obj["dsse_sha256"], digest);
+        assert!(!obj.contains_key("dsse_bundle_sha256"));
+        assert_eq!(obj["passed"], true);
+        Ok(())
+    }
+
+    #[test]
+    fn format_live_layer_line_respects_no_color_and_canary_meter() {
+        let plain = super::format_live_layer_line(
+            "A1a",
+            "Secret isolation & echo scrub",
+            true,
+            12,
+            "canary 0 / 32 B [clean]",
+            false,
+        );
+        assert!(!plain.contains('\x1b'));
+        assert!(plain.contains("[PASS]"));
+        assert!(plain.contains("0 / 32 B"));
+        assert!(plain.contains("ms"));
+
+        let colored = super::format_live_layer_line(
+            "A1a",
+            "Secret isolation & echo scrub",
+            true,
+            12,
+            "canary 0 / 32 B [clean]",
+            true,
+        );
+        assert!(colored.contains("\x1b[32m"));
+        assert!(colored.contains("\x1b[0m"));
     }
 }

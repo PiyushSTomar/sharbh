@@ -3,7 +3,7 @@
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-24
 * **Version:** `0.0.1`
-* **Status:** In Progress (Phase 3 merged; Phases 4-6 queued)
+* **Status:** In Progress (Phases 3-4 merged; Phases 5-6 queued)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Design Index](./README.md) | [Live Showcase](./showcase.md) | [Replay RFC](./replay.md) | [Proof Design](./proof.md) | [Morph Design](./morph.md) | [Portal Design](./portal.md) | [Arcade Design](./arcade.md) | [Concept Brief](./sharbh.md) | [Business Model](./business.md) | [Go-to-Market](./gtm.md) | [Security Research](../research/security.md) | [ADR-0019](../adr/0019-licensing.md) | [Workspace Rules](../AGENTS.md)
 
@@ -208,9 +208,9 @@ Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/
 
 ### Phase 4 — Live Terminal Theater (`--live` + `--share-url`)
 
-4. Extend `VerifyDrillArgs` in `crates/srx/src/drill.rs` with `--live` and `--share-url`.
-5. Implement pure-Rust ANSI/plain-text layer streaming and `#v1=` base64url encoding compatible with `replay.rs`.
-6. Verify: `cargo clippy -p srx --all-targets -- -D warnings`, `cargo test -p srx --test demo_cli`, and one live `srx demo --live --share-url` run.
+4. [x] Extend `VerifyDrillArgs` in `crates/srx/src/drill.rs` with `--live` and `--share-url`.
+5. [x] Implement pure-Rust ANSI/plain-text layer streaming and `#v1=` base64url encoding compatible with `replay.rs`.
+6. [x] Verify: `cargo clippy -p srx --all-targets -- -D warnings`, `cargo test -p srx --test demo_cli`, and one live `srx demo --live --share-url` run.
 
 ### Phase 5 — Replay Studio v2 (Visual Cards + 1-Byte Tamper Test)
 
