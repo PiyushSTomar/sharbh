@@ -104,9 +104,11 @@ class GatewayAndThemeTest {
         assertEquals(listOf("s1", "s3", "s2"), dev.sharbh.app.net.movePinUp(pins, "s3"))
         assertEquals(listOf("s2", "s1", "s3"), dev.sharbh.app.net.movePinDown(pins, "s1"))
         val session = dev.sharbh.app.net.ChatSessionRecord.fromJson(
-            JSONObject("""{"session_id":"c1","agent_mode":"Plan","egress_tier":"AirgapLocal","archived":false}"""),
+            JSONObject("""{"session_id":"c1","repo_id":"repo-alpha","parent_session_id":"p123456789abcdef","agent_mode":"Plan","egress_tier":"AirgapLocal","archived":false}"""),
         )
         assertEquals("c1", session.sessionId)
+        assertEquals("repo-alpha", session.repoId)
+        assertEquals("p123456789abcdef", session.parentSessionId)
         assertEquals("Plan", session.agentMode)
         val settings = dev.sharbh.app.net.MobileSettingsState()
         assertEquals(20, settings.compactionBufferPct)
@@ -134,12 +136,18 @@ class GatewayAndThemeTest {
 
         val detail = dev.sharbh.app.net.ChatSessionDetailResp.fromJson(
             JSONObject(
-                """{"session":{"session_id":"c1","agent_mode":"Build","egress_tier":"AirgapLocal","archived":false},"nodes":[{"node_id":"n1","role":"user","content":"hello"}]}""",
+                """{"session":{"session_id":"c1","repo_id":"repo-alpha","parent_session_id":null,"agent_mode":"Build","egress_tier":"AirgapLocal","archived":false},"nodes":[{"node_id":"n1","role":"user","content":"hello"}],"inbox":[{"inbox_id":7,"session_id":"c1","mode":"queue","payload_json":"{\"prompt\":\"queued\"}","consumed":false}]}""",
             ),
         )
         assertEquals("c1", detail.session.sessionId)
+        assertEquals("repo-alpha", detail.session.repoId)
+        assertNull(detail.session.parentSessionId)
         assertEquals(1, detail.nodes.size)
         assertEquals("hello", detail.nodes[0].content)
+        assertEquals(1, detail.inbox.size)
+        assertEquals(7L, detail.inbox[0].inboxId)
+        assertEquals("queue", detail.inbox[0].mode)
+        assertFalse(detail.inbox[0].consumed)
     }
 
     @Test

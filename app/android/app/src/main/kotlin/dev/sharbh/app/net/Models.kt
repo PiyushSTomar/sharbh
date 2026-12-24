@@ -671,6 +671,8 @@ data class McpCallResp(
 
 data class ChatSessionRecord(
     val sessionId: String,
+    val repoId: String = "",
+    val parentSessionId: String? = null,
     val agentMode: String,
     val egressTier: String,
     val archived: Boolean = false,
@@ -678,6 +680,8 @@ data class ChatSessionRecord(
     companion object {
         fun fromJson(json: JSONObject): ChatSessionRecord = ChatSessionRecord(
             sessionId = json.optString("session_id"),
+            repoId = json.optString("repo_id", ""),
+            parentSessionId = if (json.isNull("parent_session_id")) null else json.optString("parent_session_id").ifEmpty { null },
             agentMode = json.optString("agent_mode", "Build"),
             egressTier = json.optString("egress_tier", "AirgapLocal"),
             archived = json.optBoolean("archived", false),

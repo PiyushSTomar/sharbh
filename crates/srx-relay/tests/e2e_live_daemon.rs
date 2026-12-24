@@ -1332,6 +1332,20 @@ done\n",
             "{rv_head} {rv_body}"
         );
 
+        let (rd_head, rd_body) = http_post(
+            port,
+            "/api/v1/chat/revert",
+            root_token,
+            &json!({ "session_id": sid, "phase": srx_proto::RevertPhaseDto::Redo }).to_string(),
+        )
+        .await;
+        assert!(
+            rd_head.starts_with("HTTP/1.1 200 OK"),
+            "{rd_head} {rd_body}"
+        );
+        assert!(rd_body.contains("\"status\":\"redone\""), "{rd_body}");
+        assert!(rd_body.contains("\"affected_turns\":1"), "{rd_body}");
+
         let (in_head, in_body) = http_post(
             port,
             "/api/v1/chat/interrupt",

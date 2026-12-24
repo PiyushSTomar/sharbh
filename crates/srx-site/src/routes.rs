@@ -3257,8 +3257,8 @@ fn build_website(
 <tr><td><strong>Models</strong></td><td>Favorites, recents, reasoning effort, and 20% compaction buffer.</td></tr>\
 <tr><td><strong>Agents</strong></td><td><code>Build</code>, <code>Plan</code>, <code>General</code>, and <code>Explore</code> modes.</td></tr>\
 <tr><td><strong>Permissions</strong></td><td>Ordered <code>allow</code> / <code>ask</code> / <code>deny</code> rules plus Cedar hierarchy.</td></tr>\
-<tr><td><strong>Timeline</strong></td><td>Two-phase revert, thinking blocks, and tool metadata visibility.</td></tr>\
-<tr><td><strong>Shortcuts</strong></td><td><code>Mod+Enter</code> send, CUA/Vim/Helix keymaps, and 16 slash commands.</td></tr>\
+<tr><td><strong>Timeline</strong></td><td>Reversible two-phase revert with undo/redo stack, thinking blocks, and tool metadata visibility.</td></tr>\
+<tr><td><strong>Shortcuts</strong></td><td><code>Mod+Enter</code> send, CUA/Vim/Helix keymaps, and full slash command tab-completion.</td></tr>\
 <tr><td><strong>Servers</strong></td><td>Local <code>srxd</code> plus SSH, WSL, and Iroh remote machines.</td></tr>\
 <tr><td><strong>Worktrees</strong></td><td>2 MiB shadow-Git snapshot cap and Git 3.0 ChangeId provenance.</td></tr>\
 <tr><td><strong>MCP</strong></td><td>StreamableHTTP and stdio MCP servers plus WASI 0.3 plugin slots.</td></tr>\
@@ -3309,8 +3309,9 @@ fn build_website(
 <li>Preview JSONC configs and custom agents safely: <code>srx import-opencode</code> (dry-run by default; add <code>--apply</code> to write <code>.srx/opencode-import.yaml</code>).</li>\
 <li>Register provider credentials via OS keyring refs: <code>srx auth login openai --keyring-ref keychain://openai/default</code>.</li>\
 <li>Verify cross-surface parity commands: <code>srx pins list</code>, <code>srx diff-comments list</code>, <code>srx voice check &quot;status&quot;</code>, <code>srx settings catalog</code>, <code>srx sessions fork</code>, <code>srx sessions interrupt</code>, and <code>srx sessions cancel-inbox</code>.</li>\
-<li>Use TUI session controls: <code>/fork</code>, <code>/stats</code>, <code>/move</code>, <code>/delete</code>, <code>/import</code>, <code>/cancel-inbox</code>, and live <code>/diff-comments</code>.</li>\
-<li>Manage multi-host mobile profiles and register OS-keychain references (<code>keychain://...</code>) across Desktop, Web, iOS, and Android.</li>\
+<li>Use TUI session controls with full tab-completion: <code>/fork</code>, <code>/stats</code>, <code>/move</code>, <code>/delete</code>, <code>/import</code>, <code>/cancel-inbox</code>, <code>/stage-revert</code>, <code>/clear-revert</code>, <code>/commit-revert</code>, <code>/undo</code>, <code>/redo</code>, and live <code>/diff-comments</code>.</li>\
+<li>Use Desktop session search, timeline find, inline diff-comment resolve/reopen toggles, and live mobile Pair QR generation.</li>\
+<li>Manage multi-host mobile profiles, inspect fork lineage, filter by repository, and switch or log out OS-keychain references (<code>keychain://...</code>) across Desktop, Web, iOS, and Android.</li>\
 </ol>\n\
 <p><a class=\"btn\" href=\"{}\">Enterprise Security {}</a> <a class=\"btn\" href=\"{}\">Model Catalog {}</a></p>\n",
         resolver.href("/enterprise/"),

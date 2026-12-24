@@ -995,7 +995,11 @@ struct ChatScreen: View {
                             } label: {
                                 VStack(alignment: .leading) {
                                     Text(chat.sessionId).font(.caption.monospaced()).lineLimit(1)
-                                    Text("\(chat.agentMode) · \(chat.egressTier)").font(.caption2).foregroundStyle(.secondary)
+                                    if let parent = chat.parentSessionId, !parent.isEmpty {
+                                        Text("\(chat.agentMode) · \(chat.egressTier) · forked from \(parent.prefix(8))").font(.caption2).foregroundStyle(.secondary)
+                                    } else {
+                                        Text("\(chat.agentMode) · \(chat.egressTier)").font(.caption2).foregroundStyle(.secondary)
+                                    }
                                 }
                             }
                             Spacer()

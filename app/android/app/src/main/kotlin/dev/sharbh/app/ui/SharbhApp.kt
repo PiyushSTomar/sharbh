@@ -1622,6 +1622,7 @@ private fun ChatScreen(
         val sq = sessionQuery.trim().lowercase()
         val filteredSessions = if (sq.isEmpty()) sessions else sessions.filter {
             it.sessionId.lowercase().contains(sq) ||
+                it.repoId.lowercase().contains(sq) ||
                 it.agentMode.lowercase().contains(sq) ||
                 it.egressTier.lowercase().contains(sq)
         }
@@ -1637,7 +1638,13 @@ private fun ChatScreen(
                 ) {
                     Column {
                         Text(chat.sessionId, fontFamily = FontFamily.Monospace)
-                        Text("${chat.agentMode} · ${chat.egressTier}", style = MaterialTheme.typography.bodySmall)
+                        val parentPrefix = chat.parentSessionId?.takeIf { it.isNotEmpty() }?.take(8)
+                        val meta = if (parentPrefix != null) {
+                            "${chat.agentMode} · ${chat.egressTier} · forked from $parentPrefix"
+                        } else {
+                            "${chat.agentMode} · ${chat.egressTier}"
+                        }
+                        Text(meta, style = MaterialTheme.typography.bodySmall)
                     }
                     if (!client.tvKiosk) {
                         OutlinedButton(onClick = {
