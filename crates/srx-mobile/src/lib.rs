@@ -20,10 +20,10 @@ pub use companion::{
     MOBILE_DTN_MAX_TOTAL_BYTES, MobileAmbientUsageState, MobileAskQuestionCard, MobileBrowserGuard,
     MobileCustomizationCard, MobileDiffSection, MobileDiffTriageState, MobileDtnSpoolItem,
     MobileDtnSpoolQueue, MobileIdeSummary, MobileLearnDraftCard, MobileMarketplaceCatalog,
-    MobilePlanChecklistState, MobilePlanStep, MobilePostureState, MobileScheduleCard,
-    MobileSettingsProfile, MobileSubagentCard, MobileThreadHubState, MobileThreadSummary,
-    OfflineDraft, OfflineDraftQueue, PinOrderState, PredictiveTerminalState, PushBoxDecryptor,
-    StylusQueue, TvFocusController,
+    MobileMorphState, MobilePlanChecklistState, MobilePlanStep, MobilePostureState,
+    MobileScheduleCard, MobileSettingsProfile, MobileSubagentCard, MobileThreadHubState,
+    MobileThreadSummary, OfflineDraft, OfflineDraftQueue, PinOrderState, PredictiveTerminalState,
+    PushBoxDecryptor, StylusQueue, TvFocusController,
 };
 pub use ffi::{
     MAX_MOBILE_SESSIONS, SRX_MOBILE_ERR_DECODE, SRX_MOBILE_ERR_INTERNAL,

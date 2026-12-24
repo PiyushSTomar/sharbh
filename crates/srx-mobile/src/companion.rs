@@ -3,7 +3,7 @@
 use crate::x25519::DeviceX25519Key;
 use crate::{
     DpadDirection, EncryptedPushBox, MAX_PUSH_BOX_BYTES, MobileError, PushEventKind, StylusStroke,
-    TvSafeArea,
+    SurfaceKind, TvSafeArea,
 };
 use ed25519_dalek::{Signature, VerifyingKey};
 use ring::aead::{Aad, CHACHA20_POLY1305, LessSafeKey, Nonce, UnboundKey};
@@ -11,7 +11,10 @@ use ring::hkdf::{HKDF_SHA256, KeyType, Salt};
 use ring::rand::{SecureRandom, SystemRandom};
 use sha2::{Digest, Sha256};
 use srx_kit::{
-    AirgapSurfaceView, MeshBannerState, ProximitySurfaceView, sanitize_lane_b_display,
+    AirgapSurfaceView, DEFAULT_REFRESH_MHZ, EffectIntent, FidelityProfile, GpuAdapterKind,
+    HostCapabilitySnapshot, MeshBannerState, MorphPolicyEngine, MorphSliderState, PowerSource,
+    ProbeHealth, ProbeHealthMap, ProximitySurfaceView, RemoteKind, ThermalLevel, TierRange,
+    sanitize_lane_b_display,
 };
 use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
 use srx_proto::{
@@ -2067,8 +2070,9 @@ mod posture_tests {
         assert_eq!(posture.mesh_badge_label(), None);
 
         // Legacy JSON without "mesh" field decodes cleanly via #[serde(default)].
-        let mut legacy_val: serde_json::Value = serde_json::from_slice(&posture.to_json_bytes()?)
-            .map_err(|e| MobileError::Codec(format!("parse posture json: {e}")))?;
+        let mut legacy_val: serde_json::Value =
+            serde_json::from_slice(&posture.to_json_bytes()?)
+                .map_err(|e| MobileError::Codec(format!("parse posture json: {e}")))?;
         if let Some(obj) = legacy_val.as_object_mut() {
             obj.remove("mesh");
         }
@@ -2969,5 +2973,169 @@ mod antigravity_companion_tests {
         assert_eq!(s.preset, "strict");
         assert_eq!(s.non_workspace_file_access, "deny");
         assert_eq!(ANTIGRAVITY_MOBILE_WORKFLOWS.len(), 12);
+    }
+}
+
+/// Pure-Rust adaptive fidelity controller for phone, tablet, and TV companion surfaces.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MobileMorphState {
+    pub surface_kind: SurfaceKind,
+    pub morph_engine: MorphPolicyEngine,
+    pub morph_slider: MorphSliderState,
+    pub host_snapshot: HostCapabilitySnapshot,
+    last_effect_intent: EffectIntent,
+}
+
+impl MobileMorphState {
+    /// Creates a new companion morph state bounded for `surface_kind`.
+    pub fn new(surface_kind: SurfaceKind) -> Self {
+        let is_tv = surface_kind == SurfaceKind::TvKiosk;
+        let tier_range = TierRange::new(
+            FidelityProfile::Flat,
+            if is_tv {
+                FidelityProfile::Flat
+            } else {
+                FidelityProfile::Full
+            },
+        );
+        let mut morph_engine = MorphPolicyEngine::new(tier_range);
+        let host_snapshot = HostCapabilitySnapshot {
+            display_refresh_mhz: DEFAULT_REFRESH_MHZ,
+            gpu_kind: GpuAdapterKind::Unified,
+            supports_verified_backdrop_blur: !is_tv,
+            available_ram_bytes: Some(4 * 1024 * 1024 * 1024),
+            power_source: if is_tv {
+                PowerSource::Ac
+            } else {
+                PowerSource::Battery
+            },
+            thermal_state: ThermalLevel::Nominal,
+            remote_session: RemoteKind::Local,
+            true_black_oled: is_tv,
+            health: ProbeHealthMap::all_live(),
+            ..HostCapabilitySnapshot::default()
+        };
+        let mut morph_slider = MorphSliderState::default();
+        let last_effect_intent = morph_engine.evaluate(&host_snapshot, &morph_slider, &[], 0);
+        morph_slider.active_profile = last_effect_intent.profile;
+        Self {
+            surface_kind,
+            morph_engine,
+            morph_slider,
+            host_snapshot,
+            last_effect_intent,
+        }
+    }
+
+    /// Returns the most recently evaluated adaptive fidelity [`EffectIntent`].
+    pub const fn active_intent(&self) -> EffectIntent {
+        self.last_effect_intent
+    }
+
+    /// Re-evaluates adaptive fidelity policy with monotonic timestamp `now_ms`.
+    pub fn evaluate(&mut self, now_ms: u64) -> EffectIntent {
+        let intent =
+            self.morph_engine
+                .evaluate(&self.host_snapshot, &self.morph_slider, &[], now_ms);
+        self.morph_slider.active_profile = intent.profile;
+        self.last_effect_intent = intent;
+        intent
+    }
+
+    /// Updates the Morph Level Slider, rejecting mutations on read-only TV kiosks.
+    pub fn set_morph_slider(
+        &mut self,
+        auto: bool,
+        level_pct: u8,
+        preferred_profile: Option<FidelityProfile>,
+        now_ms: u64,
+    ) -> Result<EffectIntent, MobileError> {
+        if self.surface_kind == SurfaceKind::TvKiosk {
+            return Err(MobileError::TvRemoteConfirmRejected);
+        }
+        self.morph_slider.auto = auto;
+        self.morph_slider.level_pct = level_pct.min(100);
+        self.morph_slider.preferred_profile = if auto { None } else { preferred_profile };
+        self.morph_engine.reset_backoff();
+        Ok(self.evaluate(now_ms))
+    }
+
+    /// Updates reported refresh rate, power, thermal, and RAM telemetry and re-evaluates policy.
+    pub fn update_device_telemetry(
+        &mut self,
+        refresh_mhz: u32,
+        power: PowerSource,
+        thermal: ThermalLevel,
+        available_ram_bytes: Option<u64>,
+        now_ms: u64,
+    ) -> EffectIntent {
+        self.host_snapshot.display_refresh_mhz = if refresh_mhz == 0 {
+            DEFAULT_REFRESH_MHZ
+        } else {
+            refresh_mhz
+        };
+        self.host_snapshot.power_source = power;
+        self.host_snapshot.thermal_state = thermal;
+        self.host_snapshot.available_ram_bytes = available_ram_bytes;
+        self.host_snapshot.health.display = ProbeHealth::Live;
+        self.host_snapshot.health.power = ProbeHealth::Live;
+        self.host_snapshot.health.thermal = ProbeHealth::Live;
+        self.host_snapshot.health.memory = ProbeHealth::Live;
+        self.evaluate(now_ms)
+    }
+
+    /// Records one active rendered frame duration in microseconds and re-evaluates policy.
+    pub fn record_frame_time_us(&mut self, frame_us: u64, now_ms: u64) -> EffectIntent {
+        self.morph_engine.record_frame_time_us(frame_us, now_ms);
+        self.evaluate(now_ms)
+    }
+}
+
+#[cfg(test)]
+mod morph_tests {
+    use super::*;
+
+    #[test]
+    fn mobile_morph_state_enforces_battery_thermal_and_tv_readonly() {
+        let mut phone = MobileMorphState::new(SurfaceKind::Mobile);
+        assert!((phone.active_intent().profile as u8) <= (FidelityProfile::Balanced as u8));
+
+        // On AC with 120 Hz, Nominal thermal, and 6 GiB RAM, stability promotes to Full.
+        let _ = phone.update_device_telemetry(
+            120_000,
+            PowerSource::Ac,
+            ThermalLevel::Nominal,
+            Some(6 * 1024 * 1024 * 1024),
+            0,
+        );
+        let promoted = phone.evaluate(6_000);
+        assert_eq!(promoted.profile, FidelityProfile::Full);
+
+        // Sustained slow frames demote below Full.
+        let mut now_ms = 6_250u64;
+        while now_ms <= 11_250 {
+            let _ = phone.record_frame_time_us(30_000, now_ms);
+            now_ms += 250;
+        }
+        assert!((phone.active_intent().profile as u8) < (FidelityProfile::Full as u8));
+
+        // ThermalLevel::Serious drops immediately to Flat.
+        let thermal = phone.update_device_telemetry(
+            120_000,
+            PowerSource::Ac,
+            ThermalLevel::Serious,
+            Some(6 * 1024 * 1024 * 1024),
+            12_000,
+        );
+        assert_eq!(thermal.profile, FidelityProfile::Flat);
+
+        // TV kiosk stays Flat with true_black_oled and rejects slider mutation.
+        let mut tv = MobileMorphState::new(SurfaceKind::TvKiosk);
+        assert_eq!(tv.active_intent().profile, FidelityProfile::Flat);
+        assert!(tv.host_snapshot.true_black_oled);
+        assert!(matches!(
+            tv.set_morph_slider(false, 100, Some(FidelityProfile::Full), 100),
+            Err(MobileError::TvRemoteConfirmRejected)
+        ));
     }
 }
