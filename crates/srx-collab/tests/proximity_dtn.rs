@@ -1494,3 +1494,108 @@ fn dtn_spool_persists_atomically_0600_prunes_expired_and_rejects_symlinks()
     let _ = std::fs::remove_dir_all(&base);
     Ok(())
 }
+
+#[test]
+fn bluez_os_leaf_l2cap_caps_and_three_hop_prioritized_exchange()
+-> Result<(), Box<dyn std::error::Error>> {
+    use srx_collab::bluez::BluezProfileConfig;
+    use srx_collab::dtn::{
+        DTN_MAX_HOPS, DtnSpoolBundle, PROXIMITY_L2CAP_MAX_BYTES, PROXIMITY_L2CAP_PSM_MIN,
+        ProximityDtnSpool, ProximityTransportMode, compute_dtn_bundle_id,
+        exchange_dtn_spools_prioritized, negotiate_proximity_transport, pad_proximity_envelope,
+        sign_delivery_tombstone,
+    };
+    use srx_collab::os_leaf::OsProximityLeafAdapter;
+    use srx_sandbox_sys::proximity::FailClosedOsProximityLeaf;
+
+    // 1. BlueZ partial L2CAP config fails closed.
+    let partial = BluezProfileConfig {
+        l2cap_psm: Some(PROXIMITY_L2CAP_PSM_MIN),
+        l2cap_mtu: None,
+        ..BluezProfileConfig::default()
+    };
+    assert!(partial.to_l2cap_caps().is_err());
+
+    // Dual-L2CAP BlueZ peers negotiate L2CAP CoC up to 1 MiB.
+    let bluez_a = BluezProfileConfig {
+        l2cap_psm: Some(PROXIMITY_L2CAP_PSM_MIN),
+        l2cap_mtu: Some(2_048),
+        ..BluezProfileConfig::default()
+    }
+    .to_l2cap_caps()?;
+    let bluez_b = BluezProfileConfig {
+        l2cap_psm: Some(0x0082),
+        l2cap_mtu: Some(1_024),
+        ..BluezProfileConfig::default()
+    }
+    .to_l2cap_caps()?;
+    let fast = negotiate_proximity_transport(&bluez_a, &bluez_b)?;
+    assert_eq!(fast.mode, ProximityTransportMode::L2capCoc);
+    assert_eq!(fast.effective_mtu, 1_024);
+    assert_eq!(fast.max_payload_bytes, PROXIMITY_L2CAP_MAX_BYTES);
+
+    // BlueZ L2CAP + OS-leaf GATT peer automatically falls back to GATT <= 256 KiB.
+    let leaf_adapter = OsProximityLeafAdapter::new(FailClosedOsProximityLeaf);
+    let fallback = negotiate_proximity_transport(&bluez_a, &leaf_adapter.l2cap_caps())?;
+    assert_eq!(fallback.mode, ProximityTransportMode::Gatt);
+    assert_eq!(fallback.max_payload_bytes, PROXIMITY_HARD_MAX_BYTES);
+
+    // 2. Three-hop exchange (A -> Carrier B -> C) with max_bundles=1 delivers Control first.
+    let now_ns = 3_000_000_000_000i64;
+    let bulk_wire = pad_proximity_envelope(&vec![0xCCu8; 8_192])?;
+    let ctrl_wire = pad_proximity_envelope(b"ctrl-first")?;
+    let bulk_id = compute_dtn_bundle_id(&bulk_wire);
+    let ctrl_id = compute_dtn_bundle_id(&ctrl_wire);
+
+    let mut peer_a = ProximityDtnSpool::new();
+    let mut carrier_b = ProximityDtnSpool::new();
+    let mut peer_c = ProximityDtnSpool::new();
+
+    assert!(peer_a.insert(
+        DtnSpoolBundle {
+            bundle_id: bulk_id,
+            hop_count: 0,
+            max_hops: DTN_MAX_HOPS,
+            expires_ns: now_ns + 60_000_000_000,
+            local_origin: true,
+            padded_wire: bulk_wire,
+        },
+        now_ns
+    )?);
+    assert!(peer_a.insert(
+        DtnSpoolBundle {
+            bundle_id: ctrl_id,
+            hop_count: 0,
+            max_hops: DTN_MAX_HOPS,
+            expires_ns: now_ns + 60_000_000_000,
+            local_origin: true,
+            padded_wire: ctrl_wire,
+        },
+        now_ns
+    )?);
+
+    assert_eq!(
+        exchange_dtn_spools_prioritized(&peer_a, &mut carrier_b, now_ns, 1)?,
+        1
+    );
+    assert!(carrier_b.has_seen(&ctrl_id));
+    assert!(!carrier_b.has_seen(&bulk_id));
+    assert_eq!(
+        exchange_dtn_spools_prioritized(&peer_a, &mut carrier_b, now_ns, 1)?,
+        1
+    );
+    assert!(carrier_b.has_seen(&bulk_id));
+
+    // Tombstone ctrl_id on peer_c so carrier_b skips ctrl_id and delivers bulk_id.
+    let sk = SigningKey::from_bytes(&[0x66u8; 32]);
+    peer_c.register_tombstone_key(ctrl_id, sk.verifying_key().to_bytes());
+    let tomb = sign_delivery_tombstone(ctrl_id, now_ns + 100, &sk);
+    assert!(peer_c.apply_tombstone(&tomb)?);
+    assert_eq!(
+        exchange_dtn_spools_prioritized(&carrier_b, &mut peer_c, now_ns + 200, 2)?,
+        1
+    );
+    assert!(peer_c.has_seen(&bulk_id));
+    assert!(peer_c.is_tombstoned(&ctrl_id));
+    Ok(())
+}

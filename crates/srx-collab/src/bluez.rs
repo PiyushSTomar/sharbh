@@ -5,7 +5,11 @@
 //! Zero `libdbus-sys`, zero `btleplug`, zero `bluer`, zero `AF_BLUETOOTH`.
 
 use crate::CollabError;
-use crate::dtn::{BleAttFragment, PROXIMITY_MAX_LEAF_BYTES, PROXIMITY_MAX_LEAVES, RadioAdapter};
+use crate::dtn::{
+    BleAttFragment, L2capPeerCaps, PROXIMITY_HARD_MAX_BYTES, PROXIMITY_L2CAP_MAX_BYTES,
+    PROXIMITY_L2CAP_MAX_MTU, PROXIMITY_L2CAP_MIN_MTU, PROXIMITY_L2CAP_PSM_MAX,
+    PROXIMITY_L2CAP_PSM_MIN, PROXIMITY_MAX_LEAF_BYTES, PROXIMITY_MAX_LEAVES, RadioAdapter,
+};
 use srx_sandbox_sys::proximity::{PROXIMITY_GATT_ATT_MAX_BYTES, PROXIMITY_SERVICE_UUID};
 #[cfg(unix)]
 use std::io::{ErrorKind, Read, Write};
@@ -39,6 +43,8 @@ pub struct BluezProfileConfig {
     pub require_authorization: bool,
     pub auto_connect: bool,
     pub max_att_bytes: usize,
+    pub l2cap_psm: Option<u16>,
+    pub l2cap_mtu: Option<u16>,
 }
 
 impl Default for BluezProfileConfig {
@@ -51,6 +57,8 @@ impl Default for BluezProfileConfig {
             require_authorization: true,
             auto_connect: false,
             max_att_bytes: PROXIMITY_GATT_ATT_MAX_BYTES,
+            l2cap_psm: None,
+            l2cap_mtu: None,
         }
     }
 }
@@ -104,7 +112,47 @@ impl BluezProfileConfig {
                 self.max_att_bytes
             )));
         }
+        match (self.l2cap_psm, self.l2cap_mtu) {
+            (None, None) => {}
+            (Some(psm), Some(mtu)) => {
+                if !(PROXIMITY_L2CAP_PSM_MIN..=PROXIMITY_L2CAP_PSM_MAX).contains(&psm) {
+                    return Err(CollabError::Transport(format!(
+                        "BlueZ l2cap_psm 0x{psm:04x} outside 0x{PROXIMITY_L2CAP_PSM_MIN:04x}..=0x{PROXIMITY_L2CAP_PSM_MAX:04x}"
+                    )));
+                }
+                if !(PROXIMITY_L2CAP_MIN_MTU..=PROXIMITY_L2CAP_MAX_MTU).contains(&mtu) {
+                    return Err(CollabError::Transport(format!(
+                        "BlueZ l2cap_mtu {mtu} outside {PROXIMITY_L2CAP_MIN_MTU}..={PROXIMITY_L2CAP_MAX_MTU}"
+                    )));
+                }
+            }
+            _ => {
+                return Err(CollabError::Transport(
+                    "BlueZ l2cap_psm and l2cap_mtu must both be set together".to_owned(),
+                ));
+            }
+        }
         Ok(())
+    }
+
+    /// Derives validated [`L2capPeerCaps`] for `negotiate_proximity_transport`.
+    pub fn to_l2cap_caps(&self) -> Result<L2capPeerCaps, CollabError> {
+        self.validate()?;
+        if let (Some(psm), Some(mtu)) = (self.l2cap_psm, self.l2cap_mtu) {
+            Ok(L2capPeerCaps {
+                supports_l2cap_coc: true,
+                psm,
+                mtu,
+                max_payload_bytes: PROXIMITY_L2CAP_MAX_BYTES,
+            })
+        } else {
+            Ok(L2capPeerCaps {
+                supports_l2cap_coc: false,
+                psm: 0,
+                mtu: self.max_att_bytes as u16,
+                max_payload_bytes: PROXIMITY_HARD_MAX_BYTES,
+            })
+        }
     }
 }
 

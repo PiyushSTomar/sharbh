@@ -1959,6 +1959,34 @@ pub fn classify_bundle_priority(bundle: &DtnSpoolBundle) -> DtnPriorityPool {
     }
 }
 
+/// Transfers up to `max_bundles` missing bundles from `sender` to `receiver`,
+/// preempting `Control` (`<= 4 KiB`) ahead of `Bulk` and skipping tombstoned IDs.
+pub fn exchange_dtn_spools_prioritized(
+    sender: &ProximityDtnSpool,
+    receiver: &mut ProximityDtnSpool,
+    now_ns: i64,
+    max_bundles: usize,
+) -> Result<usize, CollabError> {
+    if max_bundles == 0 {
+        return Ok(0);
+    }
+    let peer_have = receiver.have_summary(now_ns);
+    let missing = sender.missing_for_peer_prioritized(&peer_have, now_ns);
+    let mut transferred = 0usize;
+    for bundle in missing {
+        if transferred >= max_bundles {
+            break;
+        }
+        if receiver.is_tombstoned(&bundle.bundle_id) {
+            continue;
+        }
+        if receiver.insert(bundle, now_ns)? {
+            transferred += 1;
+        }
+    }
+    Ok(transferred)
+}
+
 /// Framed pure-Rust zero-dep compression-before-seal (`mode = 0x01` RLE or `0x00` raw).
 pub fn compress_dtn_payload(plain: &[u8]) -> Result<Vec<u8>, CollabError> {
     if plain.is_empty() || plain.len() > PROXIMITY_HARD_MAX_BYTES {

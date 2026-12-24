@@ -4,7 +4,10 @@
 //! for macOS `CoreBluetooth` and Windows WinRT GATT foreground sessions (`ADR-0018`).
 
 use crate::CollabError;
-use crate::dtn::{BleAttFragment, PROXIMITY_MAX_LEAF_BYTES, PROXIMITY_MAX_LEAVES, RadioAdapter};
+use crate::dtn::{
+    BleAttFragment, L2capPeerCaps, PROXIMITY_HARD_MAX_BYTES, PROXIMITY_MAX_ATT_PAYLOAD_BYTES,
+    PROXIMITY_MAX_LEAF_BYTES, PROXIMITY_MAX_LEAVES, RadioAdapter,
+};
 use srx_sandbox_sys::proximity::{OsProximityLeaf, PROXIMITY_GATT_ATT_MAX_BYTES};
 
 /// Fixed fragment header length (`leaf_index: u16` LE + `offset: u16` LE) carried inside ATT frames.
@@ -27,6 +30,16 @@ impl<L: OsProximityLeaf> OsProximityLeafAdapter<L> {
     /// Borrows the underlying [`OsProximityLeaf`].
     pub fn inner(&self) -> &L {
         &self.leaf
+    }
+
+    /// Returns conservative GATT-only [`L2capPeerCaps`] for Windows WinRT / OS-leaf peers.
+    pub const fn l2cap_caps(&self) -> L2capPeerCaps {
+        L2capPeerCaps {
+            supports_l2cap_coc: false,
+            psm: 0,
+            mtu: PROXIMITY_MAX_ATT_PAYLOAD_BYTES as u16,
+            max_payload_bytes: PROXIMITY_HARD_MAX_BYTES,
+        }
     }
 }
 
