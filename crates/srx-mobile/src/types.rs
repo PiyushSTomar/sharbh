@@ -4,11 +4,16 @@ use serde::{Deserialize, Serialize};
 use srx_proto::IdempotencyKey;
 use thiserror::Error;
 
+pub use srx_kit::{
+    MeshBannerState, MeshPeerBadge, MeshUiIntent, PluginApprovalBuckets, PluginApprovalPrompt,
+    PluginApprovalSurfacePlan,
+};
 pub use srx_proto::{
     ApprovalCard, ApprovalDecision, ApprovalReceipt, EncryptedPushBox, HardwareSig,
     MAX_PLUGIN_PUSH_PAYLOAD_BYTES, MAX_PUSH_BOX_BYTES, PairingTicket, PeerRole, PluginApproveReq,
-    PluginPushApprovalCard, ProtoVersion, PushEventKind, SurfaceKind, TransferManifest,
-    decode_plugin_push_payload, encode_plugin_push_payload,
+    PluginPushApprovalCard, PluginSummaryDto, ProtoVersion, PushEventKind, SurfaceKind,
+    TransferManifest, UiSlotNode, UiSlotTree, decode_plugin_push_payload,
+    encode_plugin_push_payload,
 };
 
 /// Frozen C-ABI version integer returned by `srx_abi_version()`.
@@ -168,6 +173,26 @@ pub struct MobileMarketplacePage {
     pub shard_ids: Vec<String>,
 }
 
+/// Sanitized validated plugin UI slot projection for phone, tablet, and TV hosts.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MobilePluginSlotView {
+    pub plugin_id: String,
+    pub slot_id: String,
+    pub title: String,
+    pub lines: Vec<String>,
+}
+
+/// Read-only plugin inventory and validated UI slot snapshot over the mobile C-ABI.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MobilePluginSnapshot {
+    pub safe_mode: bool,
+    pub plugins: Vec<PluginSummaryDto>,
+    pub slots: Vec<MobilePluginSlotView>,
+    pub rejected_slot_count: u32,
+}
+
 /// Coarse request envelope decoded by `srx_mobile_send_frame`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -228,6 +253,22 @@ pub enum MobileRequest {
     EditorFrame {
         frame: crate::frames::EditorFrameRequest,
     },
+    SyncPluginState {
+        safe_mode: bool,
+        plugins: Vec<PluginSummaryDto>,
+        slots: Vec<UiSlotTree>,
+    },
+    GetPluginState,
+    PlanPluginApproval {
+        prompt: PluginApprovalPrompt,
+        surface: SurfaceKind,
+        voice_origin: bool,
+    },
+    ApplyMeshBanner {
+        banner: MeshBannerState,
+        egress_tier: srx_proto::EgressTier,
+    },
+    GetMeshBanner,
 }
 
 /// Coarse response envelope returned by `srx_mobile_send_frame`.
@@ -278,6 +319,23 @@ pub enum MobileResponse {
     EditorFrameReply {
         response: crate::frames::EditorFrameResponse,
         viewport: Option<crate::frames::EditorViewportDiff>,
+    },
+    PluginStateUpdated {
+        plugin_count: usize,
+        valid_slot_count: usize,
+        rejected_slot_count: u32,
+        safe_mode: bool,
+    },
+    PluginState {
+        snapshot: MobilePluginSnapshot,
+    },
+    PluginApprovalPlanned {
+        plan: PluginApprovalSurfacePlan,
+    },
+    MeshBannerUpdated {
+        banner: MeshBannerState,
+        badge_label: Option<String>,
+        is_alert: bool,
     },
 }
 

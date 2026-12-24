@@ -2,8 +2,9 @@
 
 use crate::x25519::DeviceX25519Key;
 use crate::{
-    DpadDirection, EncryptedPushBox, MAX_PUSH_BOX_BYTES, MobileError, PushEventKind, StylusStroke,
-    SurfaceKind, TvSafeArea,
+    DpadDirection, EncryptedPushBox, MAX_PUSH_BOX_BYTES, MobileError, MobilePluginSlotView,
+    MobilePluginSnapshot, PluginApprovalPrompt, PluginApprovalSurfacePlan, PluginSummaryDto,
+    PushEventKind, StylusStroke, SurfaceKind, TvSafeArea, UiSlotTree,
 };
 use ed25519_dalek::{Signature, VerifyingKey};
 use ring::aead::{Aad, CHACHA20_POLY1305, LessSafeKey, Nonce, UnboundKey};
@@ -47,6 +48,14 @@ pub const MAX_STYLUS_STROKES: usize = 4_096;
 pub const MAX_STYLUS_POINTS_PER_STROKE: usize = 4_096;
 /// Maximum byte length accepted for a [`StylusStroke::doc_ref`].
 pub const MAX_STYLUS_DOC_REF_BYTES: usize = 256;
+/// Maximum plugin summaries retained inside [`MobilePluginState`].
+pub const MAX_MOBILE_PLUGINS: usize = 64;
+/// Maximum validated plugin UI slots retained inside [`MobilePluginState`].
+pub const MAX_MOBILE_PLUGIN_SLOTS: usize = 32;
+/// Maximum sanitized plain-text lines retained per [`MobilePluginSlotView`].
+pub const MAX_MOBILE_SLOT_LINES: usize = 32;
+/// Maximum compute-mesh peer badges retained inside [`MobilePostureState`].
+pub const MAX_MOBILE_MESH_PEERS: usize = 32;
 
 const DRAFT_STORE_MAGIC: &[u8; 4] = b"SRXD";
 const DRAFT_STORE_VERSION: u8 = 1;
@@ -1535,7 +1544,7 @@ impl MobileSettingsProfile {
     }
 }
 
-/// Fail-closed air-gap and proximity posture state mirrored onto mobile, tablet, and TV clients.
+/// Fail-closed air-gap, proximity, and compute-mesh posture state for mobile, tablet, and TV.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct MobilePostureState {
@@ -1557,13 +1566,13 @@ impl Default for MobilePostureState {
 
 impl MobilePostureState {
     fn sanitize_mesh_banner(mut banner: MeshBannerState) -> MeshBannerState {
+        banner.peers.truncate(MAX_MOBILE_MESH_PEERS);
         for peer in &mut banner.peers {
             peer.peer_short_id = sanitize_lane_b_display(&peer.peer_short_id);
             peer.active_device = peer.active_device.as_deref().map(sanitize_lane_b_display);
         }
         banner
     }
-
     /// Updates air-gap posture and forces proximity and mesh disabled while `AirgapLocal` is active.
     pub fn apply_airgap(&mut self, view: AirgapSurfaceView) {
         self.airgap = view;
@@ -1791,6 +1800,101 @@ impl MobileDtnSpoolQueue {
         self.total_bytes = 0;
         self.seen_ids.clear();
         self.items.drain(..).collect()
+    }
+}
+
+/// Bounded, sanitized plugin inventory and fail-closed `UiSlotTree` state for mobile hosts.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MobilePluginState {
+    safe_mode: bool,
+    plugins: Vec<PluginSummaryDto>,
+    slots: Vec<MobilePluginSlotView>,
+    rejected_slot_count: u32,
+}
+
+impl MobilePluginState {
+    fn scrub_text(raw: &str) -> String {
+        let cleaned = sanitize_lane_b_display(raw);
+        LinearSecretMatcher::new().redact(&cleaned).0
+    }
+
+    /// Replaces the mirrored plugin summary list and validated `UiSlotTree` views.
+    pub fn sync(
+        &mut self,
+        safe_mode: bool,
+        mut plugins: Vec<PluginSummaryDto>,
+        slots: Vec<UiSlotTree>,
+    ) -> (usize, usize, u32) {
+        plugins.truncate(MAX_MOBILE_PLUGINS);
+        for p in &mut plugins {
+            p.plugin_id = Self::scrub_text(&p.plugin_id);
+            p.scope = Self::scrub_text(&p.scope);
+            p.license_spdx = Self::scrub_text(&p.license_spdx);
+            p.source_uri = Self::scrub_text(&p.source_uri);
+        }
+
+        let mut accepted = Vec::new();
+        let mut rejected_slot_count: u32 = 0;
+        for tree in slots {
+            if accepted.len() >= MAX_MOBILE_PLUGIN_SLOTS {
+                rejected_slot_count = rejected_slot_count.saturating_add(1);
+                continue;
+            }
+            match srx_kit::render_ui_slot_tree_plain(&tree) {
+                Ok(raw_lines) => {
+                    let lines = raw_lines
+                        .into_iter()
+                        .take(MAX_MOBILE_SLOT_LINES)
+                        .map(|line| Self::scrub_text(&line))
+                        .collect();
+                    accepted.push(MobilePluginSlotView {
+                        plugin_id: Self::scrub_text(&tree.plugin_id),
+                        slot_id: Self::scrub_text(&tree.slot_id),
+                        title: Self::scrub_text(&tree.title),
+                        lines,
+                    });
+                }
+                Err(_) => {
+                    rejected_slot_count = rejected_slot_count.saturating_add(1);
+                }
+            }
+        }
+
+        self.safe_mode = safe_mode;
+        self.plugins = plugins;
+        self.slots = accepted;
+        self.rejected_slot_count = rejected_slot_count;
+        (
+            self.plugins.len(),
+            self.slots.len(),
+            self.rejected_slot_count,
+        )
+    }
+
+    /// Returns a cloned snapshot of the sanitized plugin inventory and validated slots.
+    pub fn snapshot(&self) -> MobilePluginSnapshot {
+        MobilePluginSnapshot {
+            safe_mode: self.safe_mode,
+            plugins: self.plugins.clone(),
+            slots: self.slots.clone(),
+            rejected_slot_count: self.rejected_slot_count,
+        }
+    }
+
+    /// Builds a surface-specific approval plan enforcing biometric and TV-kiosk invariants.
+    pub fn plan_approval(
+        prompt: &PluginApprovalPrompt,
+        surface: SurfaceKind,
+        voice_origin: bool,
+    ) -> Result<PluginApprovalSurfacePlan, MobileError> {
+        if prompt.plugin_id.trim().is_empty() || prompt.bundle_cas_digest.trim().is_empty() {
+            return Err(MobileError::BlastRadiusMissing);
+        }
+        Ok(srx_kit::plan_plugin_approval_for_surface(
+            prompt,
+            surface,
+            voice_origin,
+        ))
     }
 }
 

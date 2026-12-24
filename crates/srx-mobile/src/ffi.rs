@@ -55,6 +55,8 @@ struct MobileSession {
     push_decryptor: crate::PushBoxDecryptor,
     marketplace: crate::MobileMarketplaceCatalog,
     editor_frames: crate::frames::MobileEditorFrameState,
+    plugins: crate::MobilePluginState,
+    posture: crate::MobilePostureState,
     events: VecDeque<MobileEvent>,
     last_error: Option<String>,
     lifecycle: LifecyclePhase,
@@ -76,6 +78,8 @@ impl MobileSession {
             push_decryptor: crate::PushBoxDecryptor::new(),
             marketplace: crate::MobileMarketplaceCatalog::default(),
             editor_frames: crate::frames::MobileEditorFrameState::new(),
+            plugins: crate::MobilePluginState::default(),
+            posture: crate::MobilePostureState::default(),
             events: VecDeque::new(),
             last_error: None,
             lifecycle: LifecyclePhase::Foreground,
@@ -425,6 +429,52 @@ pub unsafe extern "C" fn srx_mobile_send_frame(
                         })
                 }
             }
+            MobileRequest::SyncPluginState {
+                safe_mode,
+                plugins,
+                slots,
+            } => {
+                let (plugin_count, valid_slot_count, rejected_slot_count) =
+                    session.plugins.sync(safe_mode, plugins, slots);
+                Ok(MobileResponse::PluginStateUpdated {
+                    plugin_count,
+                    valid_slot_count,
+                    rejected_slot_count,
+                    safe_mode,
+                })
+            }
+            MobileRequest::GetPluginState => Ok(MobileResponse::PluginState {
+                snapshot: session.plugins.snapshot(),
+            }),
+            MobileRequest::PlanPluginApproval {
+                prompt,
+                surface,
+                voice_origin,
+            } => crate::MobilePluginState::plan_approval(&prompt, surface, voice_origin)
+                .map(|plan| MobileResponse::PluginApprovalPlanned { plan }),
+            MobileRequest::ApplyMeshBanner {
+                banner,
+                egress_tier,
+            } => {
+                session
+                    .posture
+                    .apply_airgap(crate::AirgapSurfaceView::from_posture(
+                        egress_tier,
+                        srx_proto::HostRadioAdvisory::Partial,
+                    ));
+                session.posture.apply_mesh(banner);
+                let stored = session.posture.mesh.clone();
+                Ok(MobileResponse::MeshBannerUpdated {
+                    badge_label: session.posture.mesh_badge_label(),
+                    is_alert: stored.is_alert(),
+                    banner: stored,
+                })
+            }
+            MobileRequest::GetMeshBanner => Ok(MobileResponse::MeshBannerUpdated {
+                badge_label: session.posture.mesh_badge_label(),
+                is_alert: session.posture.mesh.is_alert(),
+                banner: session.posture.mesh.clone(),
+            }),
         };
 
         match resp_res {
@@ -1340,6 +1390,281 @@ mod tests {
             },
         );
         assert_eq!(suspended_res, Err(SRX_MOBILE_ERR_INTERNAL));
+        assert_eq!(srx_mobile_destroy(handle), SRX_MOBILE_OK);
+        Ok(())
+    }
+
+    fn send_roundtrip(handle: u64, req: &MobileRequest) -> Result<MobileResponse, String> {
+        let frame = postcard::to_allocvec(req).map_err(|e| format!("encode req: {e}"))?;
+        let mut out_ptr: *mut u8 = ptr::null_mut();
+        let mut out_len: usize = 0;
+        // SAFETY: `frame` is valid for `frame.len()` bytes and output pointers are valid and distinct.
+        #[allow(unsafe_code)]
+        let rc = unsafe {
+            srx_mobile_send_frame(
+                handle,
+                frame.as_ptr(),
+                frame.len(),
+                &mut out_ptr,
+                &mut out_len,
+            )
+        };
+        if rc != SRX_MOBILE_OK {
+            return Err(format!("srx_mobile_send_frame failed with rc={rc}"));
+        }
+        // SAFETY: Non-null output buffer was returned by `srx_mobile_send_frame` and is freed below.
+        #[allow(unsafe_code)]
+        let resp: MobileResponse = unsafe {
+            let slice = std::slice::from_raw_parts(out_ptr, out_len);
+            let parsed = postcard::from_bytes(slice).map_err(|e| format!("decode resp: {e}"));
+            srx_mobile_free_buf(out_ptr, out_len);
+            parsed?
+        };
+        Ok(resp)
+    }
+
+    #[test]
+    fn ffi_plugin_slots_validate_sanitize_and_plan_approvals() -> Result<(), String> {
+        use srx_proto::{
+            PluginCrlState, PluginLifecycleState, PluginSummaryDto, TrustRank, UiSlotNode,
+            UiSlotTree,
+        };
+
+        let handle = srx_mobile_create();
+        if handle == 0 {
+            return Err("srx_mobile_create returned 0".to_owned());
+        }
+
+        let plugins = vec![PluginSummaryDto {
+            plugin_id: "acme.status".to_owned(),
+            bundle_cas_digest: "ab".repeat(32),
+            scope: "workspace".to_owned(),
+            state: PluginLifecycleState::Active,
+            trust_rank: TrustRank::VerifiedArtifact,
+            license_spdx: "Apache-2.0".to_owned(),
+            source_uri: "hub/acme/status@1.0.0".to_owned(),
+            tap_id: Some("hub".to_owned()),
+            crl_state: PluginCrlState::UnboundLocal,
+        }];
+        let valid_slot = UiSlotTree {
+            schema_version: 1,
+            plugin_id: "acme.status".to_owned(),
+            slot_id: "panel.main".to_owned(),
+            title: "Status Panel".to_owned(),
+            nodes: vec![
+                UiSlotNode::Heading("Build Health".to_owned()),
+                UiSlotNode::Text("All checks green".to_owned()),
+            ],
+        };
+        let bad_slot = UiSlotTree {
+            schema_version: 99,
+            plugin_id: "acme.bad".to_owned(),
+            slot_id: "panel.bad".to_owned(),
+            title: "Invalid Schema".to_owned(),
+            nodes: vec![UiSlotNode::Text("Drop me".to_owned())],
+        };
+
+        let updated = send_roundtrip(
+            handle,
+            &MobileRequest::SyncPluginState {
+                safe_mode: true,
+                plugins,
+                slots: vec![valid_slot, bad_slot],
+            },
+        )?;
+        assert_eq!(
+            updated,
+            MobileResponse::PluginStateUpdated {
+                plugin_count: 1,
+                valid_slot_count: 1,
+                rejected_slot_count: 1,
+                safe_mode: true,
+            }
+        );
+
+        let MobileResponse::PluginState { snapshot } =
+            send_roundtrip(handle, &MobileRequest::GetPluginState)?
+        else {
+            return Err("expected PluginState response".to_owned());
+        };
+        assert!(snapshot.safe_mode);
+        assert_eq!(snapshot.plugins.len(), 1);
+        assert_eq!(snapshot.slots.len(), 1);
+        assert_eq!(snapshot.rejected_slot_count, 1);
+        assert!(
+            snapshot.slots[0]
+                .lines
+                .iter()
+                .any(|l| l.contains("All checks green"))
+        );
+
+        let prompt = crate::PluginApprovalPrompt {
+            plugin_id: "acme.status".to_owned(),
+            bundle_cas_digest: "ab".repeat(32),
+            license_spdx: "Apache-2.0".to_owned(),
+            trust_rank: TrustRank::VerifiedArtifact,
+            crl_state: PluginCrlState::UnboundLocal,
+            publisher_age_summary: "180d".to_owned(),
+            buckets: crate::PluginApprovalBuckets::default(),
+        };
+        let MobileResponse::PluginApprovalPlanned { plan: mobile_plan } = send_roundtrip(
+            handle,
+            &MobileRequest::PlanPluginApproval {
+                prompt: prompt.clone(),
+                surface: crate::SurfaceKind::Mobile,
+                voice_origin: true,
+            },
+        )?
+        else {
+            return Err("expected PluginApprovalPlanned for mobile".to_owned());
+        };
+        assert!(mobile_plan.can_approve);
+        assert!(mobile_plan.requires_biometric);
+        assert!(mobile_plan.requires_non_voice_confirm);
+
+        let MobileResponse::PluginApprovalPlanned { plan: tv_plan } = send_roundtrip(
+            handle,
+            &MobileRequest::PlanPluginApproval {
+                prompt: prompt.clone(),
+                surface: crate::SurfaceKind::TvKiosk,
+                voice_origin: false,
+            },
+        )?
+        else {
+            return Err("expected PluginApprovalPlanned for TV".to_owned());
+        };
+        assert!(!tv_plan.can_approve);
+        assert!(tv_plan.read_only_tv_chip.is_some());
+
+        let mut empty_prompt = prompt;
+        empty_prompt.plugin_id = "  ".to_owned();
+        let bad_res = send_roundtrip(
+            handle,
+            &MobileRequest::PlanPluginApproval {
+                prompt: empty_prompt,
+                surface: crate::SurfaceKind::Mobile,
+                voice_origin: false,
+            },
+        );
+        assert!(bad_res.is_err());
+
+        assert_eq!(srx_mobile_destroy(handle), SRX_MOBILE_OK);
+        Ok(())
+    }
+
+    #[test]
+    fn ffi_mesh_banner_tracks_alerts_and_enforces_airgap_override() -> Result<(), String> {
+        use srx_proto::{EgressTier, HoldReason, MeshTrustTier};
+
+        let handle = srx_mobile_create();
+        if handle == 0 {
+            return Err("srx_mobile_create returned 0".to_owned());
+        }
+
+        let active = crate::MeshBannerState {
+            enabled: true,
+            paused_until_ns: None,
+            hold_reason: None,
+            peers: vec![crate::MeshPeerBadge {
+                peer_short_id: "peer\x07\u{202E}01".to_owned(),
+                trust_tier: MeshTrustTier::PersonalFleet,
+                online: true,
+                active_device: Some("gpu\x1b[31m0".to_owned()),
+            }],
+        };
+
+        let MobileResponse::MeshBannerUpdated {
+            banner,
+            badge_label,
+            is_alert,
+        } = send_roundtrip(
+            handle,
+            &MobileRequest::ApplyMeshBanner {
+                banner: active.clone(),
+                egress_tier: EgressTier::LanVpnMesh,
+            },
+        )?
+        else {
+            return Err("expected MeshBannerUpdated for active".to_owned());
+        };
+        assert_eq!(badge_label.as_deref(), Some("MESH:1P"));
+        assert!(!is_alert);
+        assert_eq!(banner.peers[0].peer_short_id, "peer01");
+        assert_eq!(banner.peers[0].active_device.as_deref(), Some("gpu0"));
+
+        let paused = crate::MeshBannerState {
+            paused_until_ns: Some(42),
+            ..active.clone()
+        };
+        let MobileResponse::MeshBannerUpdated {
+            badge_label,
+            is_alert,
+            ..
+        } = send_roundtrip(
+            handle,
+            &MobileRequest::ApplyMeshBanner {
+                banner: paused,
+                egress_tier: EgressTier::LanVpnMesh,
+            },
+        )?
+        else {
+            return Err("expected MeshBannerUpdated for paused".to_owned());
+        };
+        assert_eq!(badge_label.as_deref(), Some("MESH:PAUSED"));
+        assert!(is_alert);
+
+        let held = crate::MeshBannerState {
+            hold_reason: Some(HoldReason::DonorPreempted),
+            ..active.clone()
+        };
+        let MobileResponse::MeshBannerUpdated {
+            badge_label,
+            is_alert,
+            ..
+        } = send_roundtrip(
+            handle,
+            &MobileRequest::ApplyMeshBanner {
+                banner: held,
+                egress_tier: EgressTier::LanVpnMesh,
+            },
+        )?
+        else {
+            return Err("expected MeshBannerUpdated for held".to_owned());
+        };
+        assert_eq!(badge_label.as_deref(), Some("MESH:HOLD:DonorPreempted"));
+        assert!(is_alert);
+
+        let MobileResponse::MeshBannerUpdated {
+            banner,
+            badge_label,
+            is_alert,
+        } = send_roundtrip(
+            handle,
+            &MobileRequest::ApplyMeshBanner {
+                banner: active,
+                egress_tier: EgressTier::AirgapLocal,
+            },
+        )?
+        else {
+            return Err("expected MeshBannerUpdated for airgap".to_owned());
+        };
+        assert!(!banner.enabled);
+        assert!(banner.peers.is_empty());
+        assert_eq!(badge_label, None);
+        assert!(!is_alert);
+
+        let MobileResponse::MeshBannerUpdated {
+            banner: fetched,
+            badge_label: fetched_badge,
+            is_alert: fetched_alert,
+        } = send_roundtrip(handle, &MobileRequest::GetMeshBanner)?
+        else {
+            return Err("expected MeshBannerUpdated for get".to_owned());
+        };
+        assert!(!fetched.enabled);
+        assert!(fetched.peers.is_empty());
+        assert_eq!(fetched_badge, None);
+        assert!(!fetched_alert);
 
         assert_eq!(srx_mobile_destroy(handle), SRX_MOBILE_OK);
         Ok(())
