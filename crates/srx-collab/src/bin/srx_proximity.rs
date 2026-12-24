@@ -5,10 +5,10 @@
 
 use ed25519_dalek::SigningKey;
 use srx_collab::dtn::{
-    LeafChunkSize, MockFaultRadioAdapter, PROXIMITY_DEFAULT_TTL_SECS, PROXIMITY_MAX_TTL_SECS,
-    ProximityAuditRollup, ProximityDtnSpool, ProximitySackReceiver, ProximityX25519Key,
-    RadioAdapter, SessionTtlGuard, build_chunked_transfer, fragment_leaf, open_proximity_mailbox,
-    seal_proximity_mailbox,
+    DtnSpoolTelemetry, LeafChunkSize, MockFaultRadioAdapter, PROXIMITY_DEFAULT_TTL_SECS,
+    PROXIMITY_MAX_TTL_SECS, ProximityAuditRollup, ProximityDtnSpool, ProximitySackReceiver,
+    ProximityTransportMode, ProximityX25519Key, RadioAdapter, SessionTtlGuard,
+    build_chunked_transfer, fragment_leaf, open_proximity_mailbox, seal_proximity_mailbox,
 };
 use srx_collab::{CollabSurfaceKind, MailboxEntry, PeerIdentity, PeerRegistry, WanFrame};
 use std::path::{Component, Path};
@@ -71,6 +71,7 @@ fn run_worker_sync_round(
     worker_sock: &str,
     session_id: &str,
     rollup: &ProximityAuditRollup,
+    spool_telemetry: Option<DtnSpoolTelemetry>,
 ) -> Result<serde_json::Value, String> {
     #[cfg(unix)]
     {
@@ -149,6 +150,7 @@ fn run_worker_sync_round(
             .and_then(|()| stream.flush())
             .map_err(|e| format!("write Ready: {e}"))?;
 
+        let tel = spool_telemetry.unwrap_or_default();
         let payload = serde_json::json!({
             "session_id": session_id,
             "frames_sent": rollup.chunks_verified,
@@ -156,6 +158,11 @@ fn run_worker_sync_round(
             "bytes_synced": rollup.bytes_synced,
             "leaves_verified": rollup.chunks_verified,
             "peer_errors": rollup.dropped_invalid_packets.saturating_add(rollup.handshake_rejects).saturating_add(rollup.size_limit_rejects).saturating_add(rollup.chunks_corrupted),
+            "transport_mode": ProximityTransportMode::Gatt.as_wire_str(),
+            "spool_queued": tel.queued_bundles,
+            "spool_control": tel.control_bundles,
+            "spool_bulk": tel.bulk_bundles,
+            "spool_tombstones": tel.tombstones,
         });
         let body = serde_json::to_vec(&payload).map_err(|e| e.to_string())?;
         let env = srx_proto::RpcEnvelope {
@@ -198,7 +205,7 @@ fn run_worker_sync_round(
     }
     #[cfg(not(unix))]
     {
-        let _ = (worker_sock, session_id, rollup);
+        let _ = (worker_sock, session_id, rollup, spool_telemetry);
         Err("worker socket sync requires unix domain sockets".to_owned())
     }
 }
@@ -291,7 +298,7 @@ fn run_mock_round_rollup(ttl_secs: u64) -> Result<(SessionTtlGuard, ProximityAud
     Ok((guard, rollup))
 }
 
-fn roundtrip_spool_dir(spool_dir: Option<&str>) -> Result<Option<usize>, String> {
+fn roundtrip_spool_dir(spool_dir: Option<&str>) -> Result<Option<DtnSpoolTelemetry>, String> {
     let Some(raw) = spool_dir else {
         return Ok(None);
     };
@@ -299,21 +306,25 @@ fn roundtrip_spool_dir(spool_dir: Option<&str>) -> Result<Option<usize>, String>
     let now_ns = now_wall_ns();
     let spool = ProximityDtnSpool::load_from_dir(path, now_ns).map_err(|e| e.to_string())?;
     let _ = spool.save_to_dir(path).map_err(|e| e.to_string())?;
-    Ok(Some(spool.len()))
+    Ok(Some(spool.telemetry()))
 }
 
 fn run_self_test(ttl_secs: u64, spool_dir: Option<&str>, json: bool) -> Result<(), String> {
     let (_guard, rollup) = run_mock_round_rollup(ttl_secs)?;
-    let spool_entries = roundtrip_spool_dir(spool_dir)?;
+    let spool_telemetry = roundtrip_spool_dir(spool_dir)?;
     if json {
         let mut report = serde_json::json!({
             "status": "ok",
             "adapter": "mock",
+            "transport_mode": ProximityTransportMode::Gatt.as_wire_str(),
             "disclosure": DISCLOSURE,
             "rollup": rollup,
         });
-        if let Some(count) = spool_entries {
-            report["spool_entries"] = serde_json::json!(count);
+        if let Some(tel) = spool_telemetry {
+            report["spool_entries"] = serde_json::json!(tel.queued_bundles);
+            report["spool_control"] = serde_json::json!(tel.control_bundles);
+            report["spool_bulk"] = serde_json::json!(tel.bulk_bundles);
+            report["spool_tombstones"] = serde_json::json!(tel.tombstones);
         }
         let text = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
         println!("{text}");
@@ -668,17 +679,17 @@ fn main() -> ExitCode {
             }
         };
         if sync_once {
-            let spool_entries = match roundtrip_spool_dir(spool_dir.as_deref()) {
+            let spool_telemetry = match roundtrip_spool_dir(spool_dir.as_deref()) {
                 Ok(v) => v,
                 Err(e) => {
                     eprintln!("error: {}", sanitize_for_stderr(&e));
                     return ExitCode::FAILURE;
                 }
             };
-            return match run_worker_sync_round(sock, sid, &rollup) {
+            return match run_worker_sync_round(sock, sid, &rollup, spool_telemetry) {
                 Ok(mut resp) => {
-                    if let Some(count) = spool_entries {
-                        resp["spool_entries"] = serde_json::json!(count);
+                    if let Some(tel) = spool_telemetry {
+                        resp["spool_entries"] = serde_json::json!(tel.queued_bundles);
                     }
                     if json {
                         if let Ok(text) = serde_json::to_string_pretty(&resp) {
@@ -699,7 +710,7 @@ fn main() -> ExitCode {
             if guard.is_expired(Instant::now(), now_wall_ns()) {
                 return ExitCode::SUCCESS;
             }
-            match run_worker_sync_round(sock, sid, &rollup) {
+            match run_worker_sync_round(sock, sid, &rollup, None) {
                 Ok(resp) if resp["should_stop"] == serde_json::Value::Bool(true) => {
                     return ExitCode::SUCCESS;
                 }

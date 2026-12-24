@@ -218,6 +218,11 @@ fn proximity_rpc_enforces_airgap_plane_gates_payload_caps_and_audit()
         bytes_synced: 2_500,
         leaves_verified: 3,
         peer_errors: 0,
+        transport_mode: Some("l2cap_coc".to_owned()),
+        spool_queued: 1,
+        spool_control: 2,
+        spool_bulk: 1,
+        spool_tombstones: 4,
     };
     let worker_body = serde_json::to_vec(&worker_req)?;
     assert!(matches!(
@@ -243,6 +248,17 @@ fn proximity_rpc_enforces_airgap_plane_gates_payload_caps_and_audit()
     assert!(sync_ok.accepted);
     assert!(!sync_ok.should_stop);
     assert!(sync_ok.remaining_ttl_secs > 0);
+
+    let (st_after_sync, _) = lan_rt.handle_rpc(
+        SocketPlane::Client,
+        &rpc_env(rpc_kind::CMD_PROXIMITY_STATUS, Vec::new()),
+    )?;
+    let st_dto: ProximityStatusDto = serde_json::from_slice(&st_after_sync)?;
+    assert_eq!(st_dto.transport_mode.as_deref(), Some("l2cap_coc"));
+    assert_eq!(st_dto.spool_queued, 3);
+    assert_eq!(st_dto.spool_control, 2);
+    assert_eq!(st_dto.spool_bulk, 1);
+    assert_eq!(st_dto.spool_tombstones, 4);
 
     let (sync_mismatch_bytes, _) = lan_rt.handle_rpc(
         SocketPlane::Worker,
@@ -423,6 +439,11 @@ fn proximity_supervisor_hardening_ttl_paths_queue_caps_sync_and_audit()
             bytes_synced: 10,
             leaves_verified: 1,
             peer_errors: 0,
+            transport_mode: None,
+            spool_queued: 0,
+            spool_control: 0,
+            spool_bulk: 0,
+            spool_tombstones: 0,
         },
         start,
         wall0,
@@ -439,6 +460,11 @@ fn proximity_supervisor_hardening_ttl_paths_queue_caps_sync_and_audit()
             bytes_synced: 10,
             leaves_verified: 1,
             peer_errors: 0,
+            transport_mode: None,
+            spool_queued: 0,
+            spool_control: 0,
+            spool_bulk: 0,
+            spool_tombstones: 0,
         },
         start,
         0,
@@ -660,10 +686,13 @@ fn live_multiprocess_srxd_cli_and_srx_proximity_worker_e2e()
         String::from_utf8_lossy(&enq_out.stderr)
     );
 
+    let worker_spool = lan_dir.join("worker_spool");
     let worker_out = Command::new(&prox_bin)
         .args(["--adapter", "mock", "--worker-sock"])
         .arg(&lan_worker_sock)
-        .args(["--session-id", &session_id, "--sync-once", "--json"])
+        .args(["--session-id", &session_id, "--spool-dir"])
+        .arg(&worker_spool)
+        .args(["--sync-once", "--json"])
         .output()?;
     assert!(
         worker_out.status.success(),
@@ -679,6 +708,8 @@ fn live_multiprocess_srxd_cli_and_srx_proximity_worker_e2e()
     assert!(status_out.status.success());
     let status_json: serde_json::Value = serde_json::from_slice(&status_out.stdout)?;
     assert_eq!(status_json["active"], true);
+    assert_eq!(status_json["transport_mode"], "gatt");
+    assert_eq!(status_json["spool_queued"], 0);
 
     // Verify srx-audit.db stays frozen at user_version = 1 and records worker_sync_rollup.
     let audit = AuditStore::open(&lan_dir.join("srx-audit.db"), BreakerConfig::default())?;

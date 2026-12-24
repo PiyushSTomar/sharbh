@@ -210,6 +210,16 @@ pub struct ProximityWorkerSyncReq {
     pub bytes_synced: u64,
     pub leaves_verified: u64,
     pub peer_errors: u64,
+    #[serde(default)]
+    pub transport_mode: Option<String>,
+    #[serde(default)]
+    pub spool_queued: u32,
+    #[serde(default)]
+    pub spool_control: u32,
+    #[serde(default)]
+    pub spool_bulk: u32,
+    #[serde(default)]
+    pub spool_tombstones: u32,
 }
 
 /// Supervisor response returned to `srx-proximity` over `CMD_PROXIMITY_WORKER_SYNC` (`0x0A0E`).
@@ -249,6 +259,16 @@ pub struct ProximityStatusDto {
     pub remaining_ttl_secs: u64,
     pub queued_payloads: usize,
     pub queued_bytes: u64,
+    #[serde(default)]
+    pub transport_mode: Option<String>,
+    #[serde(default)]
+    pub spool_queued: u32,
+    #[serde(default)]
+    pub spool_control: u32,
+    #[serde(default)]
+    pub spool_bulk: u32,
+    #[serde(default)]
+    pub spool_tombstones: u32,
     pub badge: Option<String>,
     pub disclosure: String,
 }
@@ -260,6 +280,11 @@ struct ActiveProximitySession {
     ttl_secs: u64,
     queued_payloads: usize,
     queued_bytes: u64,
+    transport_mode: String,
+    spool_queued: u32,
+    spool_control: u32,
+    spool_bulk: u32,
+    spool_tombstones: u32,
     worker: Option<ChildProcessHandle>,
 }
 
@@ -365,6 +390,11 @@ impl ProximitySupervisor {
             ttl_secs,
             queued_payloads: 0,
             queued_bytes: 0,
+            transport_mode: "gatt".to_owned(),
+            spool_queued: 0,
+            spool_control: 0,
+            spool_bulk: 0,
+            spool_tombstones: 0,
             worker: None,
         });
 
@@ -458,6 +488,11 @@ impl ProximitySupervisor {
             remaining_ttl_secs: 0,
             queued_payloads: 0,
             queued_bytes: 0,
+            transport_mode: None,
+            spool_queued: 0,
+            spool_control: 0,
+            spool_bulk: 0,
+            spool_tombstones: 0,
             badge: None,
             disclosure: PROXIMITY_DISCLOSURE.to_owned(),
         }
@@ -618,7 +653,7 @@ impl ProximitySupervisor {
     ) -> ProximityWorkerSyncResp {
         let _ = self.on_egress_tier_change(egress_tier, now_wall_ns, audit);
         let _ = self.poll_ttl(now_mono, now_wall_ns, audit);
-        let Some(sess) = self.active.as_ref() else {
+        let Some(sess) = self.active.as_mut() else {
             return ProximityWorkerSyncResp {
                 accepted: false,
                 remaining_ttl_secs: 0,
@@ -648,6 +683,17 @@ impl ProximitySupervisor {
                 should_stop: true,
             };
         }
+        if let Some(mode) = req.transport_mode.as_deref()
+            && matches!(mode, "gatt" | "l2cap_coc")
+        {
+            sess.transport_mode = mode.to_owned();
+        }
+        sess.spool_control = req.spool_control;
+        sess.spool_bulk = req.spool_bulk;
+        sess.spool_queued = req
+            .spool_queued
+            .max(req.spool_control.saturating_add(req.spool_bulk));
+        sess.spool_tombstones = req.spool_tombstones;
         let session_id = sess.session_id.clone();
         let ttl_secs = sess.ttl_secs;
         emit_rollup_audit(
@@ -681,6 +727,11 @@ impl ProximitySupervisor {
                     remaining_ttl_secs: rem,
                     queued_payloads: sess.queued_payloads,
                     queued_bytes: sess.queued_bytes,
+                    transport_mode: (rem > 0).then(|| sess.transport_mode.clone()),
+                    spool_queued: if rem > 0 { sess.spool_queued } else { 0 },
+                    spool_control: if rem > 0 { sess.spool_control } else { 0 },
+                    spool_bulk: if rem > 0 { sess.spool_bulk } else { 0 },
+                    spool_tombstones: if rem > 0 { sess.spool_tombstones } else { 0 },
                     badge: (rem > 0).then(|| "BLE:ACTIVE".to_owned()),
                     disclosure: PROXIMITY_DISCLOSURE.to_owned(),
                 }
@@ -692,6 +743,11 @@ impl ProximitySupervisor {
                 remaining_ttl_secs: 0,
                 queued_payloads: 0,
                 queued_bytes: 0,
+                transport_mode: None,
+                spool_queued: 0,
+                spool_control: 0,
+                spool_bulk: 0,
+                spool_tombstones: 0,
                 badge: None,
                 disclosure: PROXIMITY_DISCLOSURE.to_owned(),
             },

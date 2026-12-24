@@ -142,6 +142,11 @@ struct StatusView {
     paired_peers: usize,
     queued_payloads: usize,
     queued_bytes: u64,
+    transport_mode: Option<String>,
+    spool_queued: u32,
+    spool_control: u32,
+    spool_bulk: u32,
+    spool_tombstones: u32,
     badge: Option<String>,
     disclosure: String,
 }
@@ -349,6 +354,11 @@ fn make_view(state: &PersistedProximityState, now: i64) -> StatusView {
         paired_peers: state.paired_peers.len(),
         queued_payloads: state.queued_items.len(),
         queued_bytes,
+        transport_mode: active.then(|| "gatt".to_owned()),
+        spool_queued: 0,
+        spool_control: 0,
+        spool_bulk: 0,
+        spool_tombstones: 0,
         badge: active.then(|| "BLE:ACTIVE".to_owned()),
         disclosure: PROXIMITY_DISCLOSURE.to_owned(),
     }
@@ -396,6 +406,16 @@ struct DaemonStatusDto {
     remaining_ttl_secs: u64,
     queued_payloads: usize,
     queued_bytes: u64,
+    #[serde(default)]
+    transport_mode: Option<String>,
+    #[serde(default)]
+    spool_queued: u32,
+    #[serde(default)]
+    spool_control: u32,
+    #[serde(default)]
+    spool_bulk: u32,
+    #[serde(default)]
+    spool_tombstones: u32,
     badge: Option<String>,
     disclosure: String,
 }
@@ -422,6 +442,11 @@ impl From<DaemonStatusDto> for StatusView {
             paired_peers: 0,
             queued_payloads: dto.queued_payloads,
             queued_bytes: dto.queued_bytes,
+            transport_mode: dto.transport_mode,
+            spool_queued: dto.spool_queued,
+            spool_control: dto.spool_control,
+            spool_bulk: dto.spool_bulk,
+            spool_tombstones: dto.spool_tombstones,
             badge: dto.badge,
             disclosure: dto.disclosure,
         }
@@ -775,6 +800,11 @@ pub fn cmd_proximity(cmd: ProximityCommand) -> ExitCode {
                             paired_peers: usize::from(resp.paired),
                             queued_payloads: 0,
                             queued_bytes: 0,
+                            transport_mode: resp.paired.then(|| "gatt".to_owned()),
+                            spool_queued: 0,
+                            spool_control: 0,
+                            spool_bulk: 0,
+                            spool_tombstones: 0,
                             badge: resp.paired.then(|| "BLE:ACTIVE".to_owned()),
                             disclosure: resp.disclosure,
                         },

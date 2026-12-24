@@ -1448,6 +1448,12 @@ fn dtn_spool_persists_atomically_0600_prunes_expired_and_rejects_symlinks()
         now_ns + 5_000
     )?);
 
+    let reloaded_tel = reloaded.telemetry();
+    assert_eq!(reloaded_tel.queued_bundles, 1);
+    assert_eq!(reloaded_tel.control_bundles, 1);
+    assert_eq!(reloaded_tel.bulk_bundles, 0);
+    assert_eq!(reloaded_tel.tombstones, 1);
+
     // Reject symlinked spool file and symlinked spool directory on Unix.
     #[cfg(unix)]
     {

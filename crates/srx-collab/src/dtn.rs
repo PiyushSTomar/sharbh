@@ -64,6 +64,25 @@ pub enum ProximityTransportMode {
     L2capCoc,
 }
 
+impl ProximityTransportMode {
+    /// Returns the canonical wire string used by `CMD_PROXIMITY_WORKER_SYNC`.
+    pub const fn as_wire_str(self) -> &'static str {
+        match self {
+            Self::Gatt => "gatt",
+            Self::L2capCoc => "l2cap_coc",
+        }
+    }
+}
+
+/// Privacy-safe counter snapshot of queued DTN carrier bundles and tombstones.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DtnSpoolTelemetry {
+    pub queued_bundles: u32,
+    pub control_bundles: u32,
+    pub bulk_bundles: u32,
+    pub tombstones: u32,
+}
+
 /// Advertised L2CAP CoC capabilities for one proximity peer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct L2capPeerCaps {
@@ -1432,6 +1451,24 @@ impl ProximityDtnSpool {
     /// Returns total padded wire bytes currently retained.
     pub fn total_bytes(&self) -> usize {
         self.total_bytes
+    }
+
+    /// Returns a privacy-safe counter snapshot partitioned into `Control`, `Bulk`, and tombstones.
+    pub fn telemetry(&self) -> DtnSpoolTelemetry {
+        let mut control_bundles = 0u32;
+        let mut bulk_bundles = 0u32;
+        for entry in &self.entries {
+            match classify_bundle_priority(entry) {
+                DtnPriorityPool::Control => control_bundles = control_bundles.saturating_add(1),
+                DtnPriorityPool::Bulk => bulk_bundles = bulk_bundles.saturating_add(1),
+            }
+        }
+        DtnSpoolTelemetry {
+            queued_bundles: u32::try_from(self.entries.len()).unwrap_or(u32::MAX),
+            control_bundles,
+            bulk_bundles,
+            tombstones: u32::try_from(self.tombstoned_ids.len()).unwrap_or(u32::MAX),
+        }
     }
 
     /// Evicts expired bundles (`expires_ns <= now_ns`) and returns how many were dropped.
