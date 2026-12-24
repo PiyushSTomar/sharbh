@@ -575,3 +575,62 @@ fn market_rpc_serves_verified_snapshot_and_committed_display_shard()
     let _ = fs::remove_dir_all(&workspace);
     Ok(())
 }
+
+#[test]
+fn market_rpc_resolves_per_tap_cache_and_rejects_symlinks() -> Result<(), Box<dyn std::error::Error>>
+{
+    let state_dir = temp_dir("per-tap");
+    let workspace = temp_dir("per-tap-ws");
+    let rt = DaemonRuntime::open(DaemonConfig::zero_config(
+        state_dir.clone(),
+        workspace.clone(),
+    ))?;
+
+    // Write valid hub cache at <state_dir>/hub, then copy into <state_dir>/hub/taps/shulni.
+    write_signed_cache(&state_dir, now_secs() + 3600, false)?;
+    let hub_dir = state_dir.join("hub");
+    let shulni_dir = hub_dir.join("taps").join("shulni");
+    fs::create_dir_all(&shulni_dir)?;
+    fs::copy(
+        hub_dir.join("snapshot.json"),
+        shulni_dir.join("snapshot.json"),
+    )?;
+    fs::copy(hub_dir.join("root.json"), shulni_dir.join("root.json"))?;
+
+    let req = MarketSearchReq {
+        query: "lint".to_owned(),
+        tap: Some("shulni".to_owned()),
+        ..MarketSearchReq::default()
+    };
+    let (bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &make_env(rpc_kind::MARKET_SEARCH, &req)?,
+    )?;
+    let resp: MarketSearchResp = serde_json::from_slice(&bytes)?;
+    assert_eq!(resp.tap, "shulni");
+    assert!(
+        resp.rows
+            .iter()
+            .any(|r| r.coordinate.starts_with("shulni/skills/"))
+    );
+
+    // Replace root.json with a symlink -> Policy error (fail closed).
+    #[cfg(unix)]
+    {
+        let root_path = shulni_dir.join("root.json");
+        let backup = shulni_dir.join("root.real.json");
+        fs::rename(&root_path, &backup)?;
+        std::os::unix::fs::symlink(&backup, &root_path)?;
+        assert!(matches!(
+            rt.handle_rpc(
+                SocketPlane::Client,
+                &make_env(rpc_kind::MARKET_SEARCH, &req)?
+            ),
+            Err(DaemonError::Policy(_))
+        ));
+    }
+
+    let _ = fs::remove_dir_all(&state_dir);
+    let _ = fs::remove_dir_all(&workspace);
+    Ok(())
+}

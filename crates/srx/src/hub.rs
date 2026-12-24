@@ -33,33 +33,11 @@ const MAX_WEBSEED_PIECES: usize = 1_048_576;
 
 /// Compiled-in live Trinity Ed25519 TUF root v1 (`hub.sharbh.dev`, `hub.shulni.dev`, `hub.prangri.dev`).
 /// Contains public keys only; never store private signing seeds in source control.
-pub const DEFAULT_TRINITY_TUF_ROOT_JSON: &str = r#"{
-  "schema_version": 1,
-  "version": 1,
-  "expires_utc_secs": 2000000000,
-  "keys": {
-    "evals-1": "6e6cd9c813a791c7e6599806206ec0b0910c10e00c8954a12e49e09efe3d840a",
-    "policies-1": "d6967c732d9739b2a9738a50cf8b14b7e3e9b42a5c6f350ac98678655e0d609e",
-    "root-1": "55288825970f3d37bd5d0d2d52dc0509b6e2e86ff1260c2a34a5bfe965acce00",
-    "skills-1": "19d27d0cd146a1a663a98a4cd05637aa473bbfc77a316b5baa6cbdbe7afd9d0d",
-    "themes-1": "a053efe5ad7382aef1650c1228e0ec3ae655dfc04a7a3581cae89938c1946d34"
-  },
-  "root": { "threshold": 1, "key_ids": ["root-1"] },
-  "timestamp": { "threshold": 1, "key_ids": ["root-1"] },
-  "snapshot": { "threshold": 1, "key_ids": ["root-1"] },
-  "revocation": { "threshold": 1, "key_ids": ["root-1"] },
-  "targets": {
-    "skill": { "threshold": 1, "key_ids": ["skills-1"] },
-    "cedar_policy_pack": { "threshold": 1, "key_ids": ["policies-1"] },
-    "theme": { "threshold": 1, "key_ids": ["themes-1"] },
-    "eval_smoke_suite": { "threshold": 1, "key_ids": ["evals-1"] }
-  }
-}"#;
+pub use srx_policy::hub::DEFAULT_TRINITY_TUF_ROOT_JSON;
 
 /// Parses the compiled-in live Trinity Ed25519 TUF root metadata.
 pub fn default_trinity_tuf_root() -> Result<TufRootMetadata, String> {
-    serde_json::from_str(DEFAULT_TRINITY_TUF_ROOT_JSON)
-        .map_err(|e| format!("invalid compiled-in Trinity TUF root JSON: {e}"))
+    srx_policy::hub::default_trinity_tuf_root().map_err(|e| e.to_string())
 }
 
 fn load_or_default_root(root_path: Option<&Path>) -> Result<TufRootMetadata, String> {
@@ -171,9 +149,12 @@ pub struct HubSyncArgs {
     /// Path to the pinned TufRootMetadata JSON file (defaults to compiled-in Trinity root-1).
     #[arg(long)]
     pub root: Option<PathBuf>,
-    /// Destination path for the verified snapshot (0400).
+    /// Destination path for the verified snapshot (0400; defaults to <state_dir>/hub/snapshot.json or taps/<brand>/snapshot.json).
     #[arg(long)]
-    pub dest: PathBuf,
+    pub dest: Option<PathBuf>,
+    /// Override Sharbh state directory used for default --dest cache path.
+    #[arg(long)]
+    pub state_dir: Option<PathBuf>,
     /// Optional path to persist monotonic TufClientState for rollback defense.
     #[arg(long)]
     pub state: Option<PathBuf>,
@@ -1105,6 +1086,76 @@ fn write_client_state_atomic(path: &Path, state: &TufClientState) -> Result<(), 
     let bytes =
         serde_json::to_vec_pretty(state).map_err(|e| format!("serialize client state: {e}"))?;
     write_bytes_atomic_mode(path, &bytes, 0o600, MAX_STATE_BYTES, "client state")
+}
+
+pub(crate) fn cached_hub_snapshot_path(state_dir: &Path, tap: &str) -> PathBuf {
+    if tap == HUB_DEFAULT_TAP_ID {
+        state_dir.join("hub").join("snapshot.json")
+    } else {
+        state_dir
+            .join("hub")
+            .join("taps")
+            .join(tap)
+            .join("snapshot.json")
+    }
+}
+
+fn ensure_private_dir_nosymlink(dir: &Path, label: &str) -> Result<(), String> {
+    match std::fs::symlink_metadata(dir) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                return Err(format!("{label} must be a real non-symlink directory"));
+            }
+            Ok(())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::create_dir(dir).map_err(|err| format!("create {label}: {err}"))?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+                    .map_err(|err| format!("chmod {label}: {err}"))?;
+            }
+            Ok(())
+        }
+        Err(e) => Err(format!("stat {label}: {e}")),
+    }
+}
+
+pub(crate) fn ensure_hub_cache_dir(state_dir: &Path, tap: &str) -> Result<PathBuf, String> {
+    if !is_valid_tap_id(tap) {
+        return Err(format!("invalid tap id '{tap}'"));
+    }
+    if !state_dir.exists() {
+        std::fs::create_dir_all(state_dir).map_err(|e| format!("create state directory: {e}"))?;
+    }
+    let hub_dir = state_dir.join("hub");
+    ensure_private_dir_nosymlink(&hub_dir, "hub cache directory")?;
+    if tap == HUB_DEFAULT_TAP_ID {
+        return Ok(hub_dir);
+    }
+    let taps_dir = hub_dir.join("taps");
+    ensure_private_dir_nosymlink(&taps_dir, "hub taps directory")?;
+    let tap_dir = taps_dir.join(tap);
+    ensure_private_dir_nosymlink(&tap_dir, "hub tap directory")?;
+    Ok(tap_dir)
+}
+
+pub(crate) fn persist_verified_hub_snapshot(
+    state_dir: &Path,
+    tap: &str,
+    snap_bytes: &[u8],
+) -> Result<PathBuf, String> {
+    let dir = ensure_hub_cache_dir(state_dir, tap)?;
+    let dest = dir.join("snapshot.json");
+    write_bytes_atomic_mode(
+        &dest,
+        snap_bytes,
+        0o400,
+        HUB_MAX_SNAPSHOT_BYTES,
+        "cached hub snapshot",
+    )?;
+    Ok(dest)
 }
 
 pub(crate) fn parse_hub_egress_tier(
@@ -2095,12 +2146,33 @@ pub fn cmd_hub(action: HubAction) -> ExitCode {
                 }
                 return ExitCode::SUCCESS;
             }
-            let Some(snap_path) = snapshot.as_deref() else {
-                eprintln!("error: --snapshot is required unless --via-daemon is set");
-                return ExitCode::FAILURE;
+            let cached_path = match snapshot.as_deref() {
+                Some(p) => p.to_path_buf(),
+                None => {
+                    let sd = state_dir.unwrap_or_else(crate::default_state_dir);
+                    let candidate = cached_hub_snapshot_path(&sd, &tap);
+                    match std::fs::symlink_metadata(&candidate) {
+                        Ok(meta)
+                            if !meta.file_type().is_symlink() && meta.file_type().is_file() =>
+                        {
+                            candidate
+                        }
+                        _ => {
+                            let hint_brand = match tap.as_str() {
+                                "hub" => "sharbh",
+                                other => other,
+                            };
+                            eprintln!(
+                                "error: no cached snapshot for tap '{tap}' at {}; pass --snapshot, --via-daemon, or run `srx hub sync --brand {hint_brand} --egress-tier internet_relay`",
+                                crate::audit::sanitize_terminal_text(&candidate.to_string_lossy())
+                            );
+                            return ExitCode::FAILURE;
+                        }
+                    }
+                }
             };
             let verified = match verify_from_files_opt(
-                snap_path,
+                &cached_path,
                 root.as_deref(),
                 None,
                 now_utc,
@@ -2210,6 +2282,7 @@ pub fn cmd_hub(action: HubAction) -> ExitCode {
                 brand,
                 root,
                 dest,
+                state_dir,
                 state,
                 egress_tier,
                 allow_lan_rfc1918,
@@ -2225,6 +2298,29 @@ pub fn cmd_hub(action: HubAction) -> ExitCode {
                 Err(err) => {
                     eprintln!("error: {err}");
                     return ExitCode::FAILURE;
+                }
+            };
+            let dest = match dest {
+                Some(p) => p,
+                None => {
+                    let tap = match brand.as_deref() {
+                        Some(raw) => match TrinityHubBrand::parse(raw) {
+                            Ok(b) => b.default_tap_id(),
+                            Err(err) => {
+                                eprintln!("error: {err}");
+                                return ExitCode::FAILURE;
+                            }
+                        },
+                        None => HUB_DEFAULT_TAP_ID,
+                    };
+                    let sd = state_dir.unwrap_or_else(crate::default_state_dir);
+                    match ensure_hub_cache_dir(&sd, tap) {
+                        Ok(dir) => dir.join("snapshot.json"),
+                        Err(err) => {
+                            eprintln!("error: {err}");
+                            return ExitCode::FAILURE;
+                        }
+                    }
                 }
             };
             let params = SyncParams {
@@ -2874,7 +2970,7 @@ mod tests {
                 brand: None,
                 shard: None,
                 include_tombstone: false,
-                state_dir: None,
+                state_dir: Some(tmp.join("empty-state")),
                 via_daemon: false,
                 limit: 10,
                 now_utc: None,
@@ -2882,6 +2978,61 @@ mod tests {
                 json: false,
             }))),
             ExitCode::FAILURE
+        );
+        // Zero-flag cached lookup works for both default tap ("hub") and per-tap brand ("shulni").
+        let cache_state = tmp.join("cached-state");
+        let raw_snap =
+            std::fs::read(tmp.join("snap.json")).unwrap_or_else(|e| panic!("read snap: {e}"));
+        let hub_cached = persist_verified_hub_snapshot(&cache_state, "hub", &raw_snap)
+            .unwrap_or_else(|e| panic!("persist hub cache: {e}"));
+        assert_eq!(hub_cached, cache_state.join("hub").join("snapshot.json"));
+        let shulni_cached = persist_verified_hub_snapshot(&cache_state, "shulni", &raw_snap)
+            .unwrap_or_else(|e| panic!("persist shulni cache: {e}"));
+        assert_eq!(
+            shulni_cached,
+            cache_state
+                .join("hub")
+                .join("taps")
+                .join("shulni")
+                .join("snapshot.json")
+        );
+        assert_eq!(
+            cmd_hub(HubAction::Search(Box::new(HubSearchArgs {
+                snapshot: None,
+                root: Some(tmp.join("root.json")),
+                query: "lint".to_owned(),
+                class: None,
+                tap: None,
+                brand: None,
+                shard: None,
+                include_tombstone: false,
+                state_dir: Some(cache_state.clone()),
+                via_daemon: false,
+                limit: 10,
+                now_utc: Some(1_900_000_000),
+                allow_wasi_plugins: false,
+                json: true,
+            }))),
+            ExitCode::SUCCESS
+        );
+        assert_eq!(
+            cmd_hub(HubAction::Search(Box::new(HubSearchArgs {
+                snapshot: None,
+                root: Some(tmp.join("root.json")),
+                query: "lint".to_owned(),
+                class: None,
+                tap: None,
+                brand: Some("shulni".to_owned()),
+                shard: None,
+                include_tombstone: false,
+                state_dir: Some(cache_state),
+                via_daemon: false,
+                limit: 10,
+                now_utc: Some(1_900_000_000),
+                allow_wasi_plugins: false,
+                json: true,
+            }))),
+            ExitCode::SUCCESS
         );
         let missing_dir = tmp.join("no-srxd-here");
         assert_eq!(

@@ -3331,7 +3331,7 @@ fn stage_hub_coordinate_bundle(
             {
                 return cleanup(format!("fetch Hub snapshot failed: {e}"));
             }
-            match crate::hub::verify_from_files_opt(
+            let verified = match crate::hub::verify_from_files_opt(
                 &snap_path,
                 opts.root,
                 None,
@@ -3340,7 +3340,21 @@ fn stage_hub_coordinate_bundle(
             ) {
                 Ok(v) => v,
                 Err(e) => return cleanup(format!("hub snapshot rejected: {e}")),
+            };
+            let snap_bytes = match crate::hub::read_regular_bounded(
+                &snap_path,
+                HUB_MAX_SNAPSHOT_BYTES,
+                "snapshot",
+            ) {
+                Ok(b) => b,
+                Err(e) => return cleanup(format!("read verified Hub snapshot failed: {e}")),
+            };
+            if let Err(e) =
+                crate::hub::persist_verified_hub_snapshot(state_dir, &coord.tap, &snap_bytes)
+            {
+                return cleanup(format!("cache verified Hub snapshot failed: {e}"));
             }
+            verified
         }
     };
 

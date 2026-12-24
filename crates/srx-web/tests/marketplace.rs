@@ -790,3 +790,44 @@ fn marketplace_missing_cache_renders_200_empty_state_while_tamper_fails_closed()
     let _ = handle.join();
     let _ = fs::remove_dir_all(&state_dir);
 }
+
+#[test]
+fn marketplace_api_resolves_per_tap_snapshot_cache() {
+    let state_dir = temp_dir("per-tap-web");
+    write_signed_cache(&state_dir, now_secs() + 3600, false);
+    let hub_dir = state_dir.join("hub");
+    let shulni_dir = hub_dir.join("taps").join("shulni");
+    fs::create_dir_all(&shulni_dir).unwrap_or_else(|e| panic!("mkdir shulni: {e}"));
+    fs::copy(
+        hub_dir.join("snapshot.json"),
+        shulni_dir.join("snapshot.json"),
+    )
+    .unwrap_or_else(|e| panic!("copy snap: {e}"));
+    fs::copy(hub_dir.join("root.json"), shulni_dir.join("root.json"))
+        .unwrap_or_else(|e| panic!("copy root: {e}"));
+
+    let (addr, handle) = spawn_server(state_dir.clone(), 3);
+    let token = pair_bearer_token(addr);
+    let (status, _, body) = send_http(
+        addr,
+        &format!(
+            "GET /api/v1/marketplace/search?tap=shulni&q=lint HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n"
+        ),
+    );
+    assert_eq!(status, 200, "body={body}");
+    let json: serde_json::Value =
+        serde_json::from_str(&body).unwrap_or_else(|e| panic!("parse json: {e}"));
+    assert_eq!(json["tap"], "shulni");
+    let rows = json["rows"]
+        .as_array()
+        .unwrap_or_else(|| panic!("rows array"));
+    assert!(rows.iter().any(|r| {
+        r["coordinate"]
+            .as_str()
+            .unwrap_or("")
+            .starts_with("shulni/")
+    }));
+
+    let _ = handle.join();
+    let _ = fs::remove_dir_all(&state_dir);
+}

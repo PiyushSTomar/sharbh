@@ -23,6 +23,40 @@ use subtle::ConstantTimeEq;
 use thiserror::Error;
 use zeroize::Zeroize;
 
+/// Compiled-in live Trinity Ed25519 TUF root v1 (`hub.sharbh.dev`, `hub.shulni.dev`, `hub.prangri.dev`).
+/// Contains public keys only; never store private signing seeds in source control.
+pub const DEFAULT_TRINITY_TUF_ROOT_JSON: &str = r#"{
+  "schema_version": 1,
+  "version": 1,
+  "expires_utc_secs": 2000000000,
+  "keys": {
+    "evals-1": "6e6cd9c813a791c7e6599806206ec0b0910c10e00c8954a12e49e09efe3d840a",
+    "policies-1": "d6967c732d9739b2a9738a50cf8b14b7e3e9b42a5c6f350ac98678655e0d609e",
+    "root-1": "55288825970f3d37bd5d0d2d52dc0509b6e2e86ff1260c2a34a5bfe965acce00",
+    "skills-1": "19d27d0cd146a1a663a98a4cd05637aa473bbfc77a316b5baa6cbdbe7afd9d0d",
+    "themes-1": "a053efe5ad7382aef1650c1228e0ec3ae655dfc04a7a3581cae89938c1946d34"
+  },
+  "root": { "threshold": 1, "key_ids": ["root-1"] },
+  "timestamp": { "threshold": 1, "key_ids": ["root-1"] },
+  "snapshot": { "threshold": 1, "key_ids": ["root-1"] },
+  "revocation": { "threshold": 1, "key_ids": ["root-1"] },
+  "targets": {
+    "skill": { "threshold": 1, "key_ids": ["skills-1"] },
+    "cedar_policy_pack": { "threshold": 1, "key_ids": ["policies-1"] },
+    "theme": { "threshold": 1, "key_ids": ["themes-1"] },
+    "eval_smoke_suite": { "threshold": 1, "key_ids": ["evals-1"] }
+  }
+}"#;
+
+/// Parses the compiled-in live Trinity Ed25519 TUF root metadata.
+pub fn default_trinity_tuf_root() -> Result<TufRootMetadata, HubTrustError> {
+    serde_json::from_str(DEFAULT_TRINITY_TUF_ROOT_JSON).map_err(|e| {
+        HubTrustError::InvalidEncoding {
+            detail: format!("invalid compiled-in Trinity TUF root JSON: {e}"),
+        }
+    })
+}
+
 const MAX_DSSE_SIGNATURES: usize = 32;
 const MAX_TUF_METADATA_BYTES: usize = 1024 * 1024;
 const MAX_MIRROR_URL_BYTES: usize = 2048;
@@ -2043,5 +2077,22 @@ mod dsse_seed_tests {
             sha256_hex_lower_reader(&mut multi_chunk.as_slice(), (multi_chunk.len() - 1) as u64)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn default_trinity_tuf_root_parses_with_expected_delegations() {
+        let root = default_trinity_tuf_root()
+            .unwrap_or_else(|e| panic!("default_trinity_tuf_root failed: {e}"));
+        assert_eq!(root.version, 1);
+        assert_eq!(root.root.threshold, 1);
+        assert!(root.keys.contains_key("root-1"));
+        assert_eq!(root.targets.len(), 4);
+        assert!(root.targets.contains_key(&HubArtifactClass::Theme));
+        assert!(root.targets.contains_key(&HubArtifactClass::Skill));
+        assert!(
+            root.targets
+                .contains_key(&HubArtifactClass::CedarPolicyPack)
+        );
+        assert!(root.targets.contains_key(&HubArtifactClass::EvalSmokeSuite));
     }
 }

@@ -8,7 +8,8 @@ use crate::error::WebError;
 use crate::workspace::{is_bidi_override, open_regular_nofollow};
 use serde::Serialize;
 use srx_policy::hub::{
-    HubVerifyOptions, VerifiedHubSnapshot, validate_display_shard, verify_static_hub_snapshot,
+    HubVerifyOptions, VerifiedHubSnapshot, default_trinity_tuf_root, validate_display_shard,
+    verify_static_hub_snapshot,
 };
 use srx_proto::{
     HUB_DEFAULT_TAP_ID, HUB_MAX_DISPLAY_SHARD_ROWS, HUB_MAX_SNAPSHOT_BYTES, HubDisplayShard,
@@ -17,7 +18,7 @@ use srx_proto::{
 };
 use std::fs;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Maximum UTF-8 byte length accepted for a marketplace search query.
 pub const MAX_MARKET_QUERY_BYTES: usize = 256;
@@ -31,6 +32,8 @@ pub const MAX_MARKET_ROOT_BYTES: usize = 1024 * 1024;
 pub const MAX_MARKET_SHARD_JSON_BYTES: usize = 512 * 1024;
 /// Subdirectory under `--state-dir` holding cached verified Hub files.
 pub const HUB_CACHE_SUBDIR: &str = "hub";
+/// Subdirectory under `<state_dir>/hub` holding per-tap cached verified Hub snapshots.
+pub const HUB_TAPS_SUBDIR: &str = "taps";
 /// Subdirectory under `<state_dir>/hub` holding cached display shard JSON files.
 pub const HUB_SHARDS_SUBDIR: &str = "shards";
 
@@ -434,30 +437,107 @@ pub fn filter_verified_display_shard(
     })
 }
 
-/// Loads and cryptographically verifies `<state_dir>/hub/{root,snapshot}.json` offline.
-pub fn load_verified_hub_snapshot_from_state_dir(
+fn resolve_root_for_cache(cache_dir: &Path, hub_dir: &Path) -> Result<TufRootMetadata, WebError> {
+    let mut candidates = Vec::with_capacity(2);
+    if cache_dir != hub_dir {
+        candidates.push(cache_dir.join("root.json"));
+    }
+    candidates.push(hub_dir.join("root.json"));
+
+    for candidate in candidates {
+        match fs::symlink_metadata(&candidate) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => {
+                return Err(WebError::Forbidden(format!(
+                    "Cannot stat cached hub root.json: {e}"
+                )));
+            }
+            Ok(_) => {
+                let root_bytes =
+                    read_confined_regular_bounded(&candidate, MAX_MARKET_ROOT_BYTES, "root")?;
+                return serde_json::from_slice(&root_bytes).map_err(|e| {
+                    WebError::Forbidden(format!("Invalid cached hub root.json: {e}"))
+                });
+            }
+        }
+    }
+
+    default_trinity_tuf_root()
+        .map_err(|e| WebError::Forbidden(format!("Invalid compiled-in Trinity TUF root: {e}")))
+}
+
+/// Loads and cryptographically verifies a cached Hub snapshot for the requested tap offline.
+///
+/// Resolves `<state_dir>/hub/taps/<tap>/snapshot.json` when `tap != "hub"` and present;
+/// otherwise falls back to `<state_dir>/hub/snapshot.json`. Falls back to the compiled-in
+/// live Trinity TUF root strictly when `root.json` is absent.
+pub fn load_verified_hub_snapshot_for_tap(
     state_dir: &Path,
+    tap: &str,
     now_utc_secs: i64,
-) -> Result<VerifiedHubSnapshot, WebError> {
+) -> Result<(VerifiedHubSnapshot, PathBuf), WebError> {
     let hub_dir = state_dir.join(HUB_CACHE_SUBDIR);
     ensure_real_dir(&hub_dir, "hub cache directory")?;
-    let root_bytes =
-        read_confined_regular_bounded(&hub_dir.join("root.json"), MAX_MARKET_ROOT_BYTES, "root")?;
+    let mut cache_dir = hub_dir.clone();
+    if tap != HUB_DEFAULT_TAP_ID {
+        let taps_dir = hub_dir.join(HUB_TAPS_SUBDIR);
+        match fs::symlink_metadata(&taps_dir) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(WebError::Forbidden(format!(
+                    "Cannot stat hub taps directory: {e}"
+                )));
+            }
+            Ok(_) => {
+                ensure_real_dir(&taps_dir, "hub taps directory")?;
+                let tap_dir = taps_dir.join(tap);
+                match fs::symlink_metadata(&tap_dir) {
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => {
+                        return Err(WebError::Forbidden(format!(
+                            "Cannot stat hub tap directory: {e}"
+                        )));
+                    }
+                    Ok(_) => {
+                        ensure_real_dir(&tap_dir, "hub tap directory")?;
+                        let tap_snap = tap_dir.join("snapshot.json");
+                        match fs::symlink_metadata(&tap_snap) {
+                            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                            Err(e) => {
+                                return Err(WebError::Forbidden(format!(
+                                    "Cannot stat hub tap snapshot: {e}"
+                                )));
+                            }
+                            Ok(_) => cache_dir = tap_dir,
+                        }
+                    }
+                }
+            }
+        }
+    }
     let snap_bytes = read_confined_regular_bounded(
-        &hub_dir.join("snapshot.json"),
+        &cache_dir.join("snapshot.json"),
         HUB_MAX_SNAPSHOT_BYTES,
         "snapshot",
     )?;
-    let root: TufRootMetadata = serde_json::from_slice(&root_bytes)
-        .map_err(|e| WebError::Forbidden(format!("Invalid cached hub root.json: {e}")))?;
-    verify_static_hub_snapshot(
+    let root = resolve_root_for_cache(&cache_dir, &hub_dir)?;
+    let verified = verify_static_hub_snapshot(
         &snap_bytes,
         &root,
         &TufClientState::default(),
         now_utc_secs,
         HubVerifyOptions::default(),
     )
-    .map_err(|e| WebError::Forbidden(format!("Hub snapshot verification failed: {e}")))
+    .map_err(|e| WebError::Forbidden(format!("Hub snapshot verification failed: {e}")))?;
+    Ok((verified, cache_dir))
+}
+
+/// Loads and cryptographically verifies `<state_dir>/hub/{root,snapshot}.json` offline.
+pub fn load_verified_hub_snapshot_from_state_dir(
+    state_dir: &Path,
+    now_utc_secs: i64,
+) -> Result<VerifiedHubSnapshot, WebError> {
+    load_verified_hub_snapshot_for_tap(state_dir, HUB_DEFAULT_TAP_ID, now_utc_secs).map(|(v, _)| v)
 }
 
 /// Browses either the verified cached snapshot or one digest-committed display shard offline.
@@ -467,7 +547,8 @@ pub fn browse_state_dir_marketplace(
     shard_id: Option<&str>,
     now_utc_secs: i64,
 ) -> Result<MarketCatalogPage, WebError> {
-    let verified = load_verified_hub_snapshot_from_state_dir(state_dir, now_utc_secs)?;
+    let (verified, cache_dir) =
+        load_verified_hub_snapshot_for_tap(state_dir, &q.tap, now_utc_secs)?;
     let Some(raw_id) = shard_id else {
         return search_verified_snapshot(&verified, q);
     };
@@ -482,7 +563,7 @@ pub fn browse_state_dir_marketplace(
             "Display shard is not committed in verified snapshot.".to_owned(),
         ));
     };
-    let shards_dir = state_dir.join(HUB_CACHE_SUBDIR).join(HUB_SHARDS_SUBDIR);
+    let shards_dir = cache_dir.join(HUB_SHARDS_SUBDIR);
     ensure_real_dir(&shards_dir, "display shards directory")?;
     let shard_path = shards_dir.join(format!("{raw_id}.json"));
     let shard_bytes =
