@@ -1025,6 +1025,7 @@ CREATE TABLE diff_annotations (
     line_blake3_prefix BLOB NOT NULL CHECK (length(line_blake3_prefix) = 8),
     trust_rank INTEGER NOT NULL CHECK (trust_rank BETWEEN 0 AND 4),
     body TEXT NOT NULL,
+    resolved INTEGER NOT NULL DEFAULT 0 CHECK (resolved IN (0, 1)),
     created_ns INTEGER NOT NULL
 ) STRICT;
 

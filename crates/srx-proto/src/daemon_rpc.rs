@@ -1319,6 +1319,8 @@ pub const CMD_AUTH_PROVIDER: u16 = 0x0094;
 pub const CMD_MACHINE_LIST: u16 = 0x0095;
 /// Adds, updates, or removes a remote SSH/WSL machine (`CMD_MACHINE_MANAGE`).
 pub const CMD_MACHINE_MANAGE: u16 = 0x0096;
+/// Marks a hash-anchored diff review comment resolved or reopened (`CMD_DIFF_COMMENT_RESOLVE`).
+pub const CMD_DIFF_COMMENT_RESOLVE: u16 = 0x0097;
 
 /// Delivery mode for `session_inbox` prompt admission (`FF-022`).
 #[derive(
@@ -1650,6 +1652,25 @@ pub struct DiffCommentRecord {
     pub author: String,
     pub body: String,
     pub created_ns: i64,
+    #[serde(default)]
+    pub resolved: bool,
+}
+
+/// Request payload for `CMD_DIFF_COMMENT_RESOLVE` (`0x0097`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DiffCommentResolveReq {
+    pub annotation_id: String,
+    pub resolved: bool,
+}
+
+/// Response payload for `CMD_DIFF_COMMENT_RESOLVE` (`0x0097`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DiffCommentResolveResp {
+    pub annotation_id: String,
+    pub resolved: bool,
+    pub updated: bool,
 }
 
 /// Request payload for `CMD_PAIR_EXCHANGE` (`0x008F`).

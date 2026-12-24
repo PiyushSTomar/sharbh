@@ -1091,6 +1091,11 @@ impl KernelStore {
                 }
             }
         }
+        // Idempotent additive column upgrade for pre-existing `diff_annotations` tables.
+        let _ = conn.execute(
+            "ALTER TABLE diff_annotations ADD COLUMN resolved INTEGER NOT NULL DEFAULT 0 CHECK (resolved IN (0, 1))",
+            [],
+        );
         if !is_memory && let Some(path) = db_path {
             chmod_sidecars_0600_nofollow(path)?;
         }
@@ -5177,6 +5182,7 @@ pub struct DiffAnnotationRow {
     pub line_blake3_prefix: [u8; 8],
     pub trust_rank: u8,
     pub body: String,
+    pub resolved: bool,
     pub created_ns: i64,
 }
 
@@ -5793,8 +5799,8 @@ impl KernelStore {
         conn.execute(
             "INSERT INTO diff_annotations (
                 annotation_id, file_path, base_oid, line_start, line_end,
-                line_blake3_prefix, trust_rank, body, created_ns
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                line_blake3_prefix, trust_rank, body, resolved, created_ns
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 row.annotation_id.as_slice(),
                 row.file_path,
@@ -5804,11 +5810,28 @@ impl KernelStore {
                 row.line_blake3_prefix.as_slice(),
                 i64::from(row.trust_rank.min(4)),
                 row.body,
+                i64::from(row.resolved),
                 row.created_ns,
             ],
         )
         .map_err(|e| KernelError::Storage(format!("insert_diff_annotation: {e}")))?;
         Ok(())
+    }
+
+    /// Updates the persisted `resolved` flag on a hash-anchored diff annotation.
+    pub fn set_diff_annotation_resolved(
+        &self,
+        annotation_id: [u8; 16],
+        resolved: bool,
+    ) -> Result<bool, KernelError> {
+        let conn = self.lock()?;
+        let changed = conn
+            .execute(
+                "UPDATE diff_annotations SET resolved = ?1 WHERE annotation_id = ?2",
+                params![i64::from(resolved), annotation_id.as_slice()],
+            )
+            .map_err(|e| KernelError::Storage(format!("set_diff_annotation_resolved: {e}")))?;
+        Ok(changed > 0)
     }
 
     /// Lists hash-anchored diff annotations, optionally filtered by `file_path`.
@@ -5821,13 +5844,13 @@ impl KernelStore {
         let sql = match file_path {
             Some(_) => {
                 "SELECT annotation_id, file_path, base_oid, line_start, line_end,
-                        line_blake3_prefix, trust_rank, body, created_ns
+                        line_blake3_prefix, trust_rank, body, resolved, created_ns
                  FROM diff_annotations WHERE file_path = ?1
                  ORDER BY line_start ASC, created_ns ASC"
             }
             None => {
                 "SELECT annotation_id, file_path, base_oid, line_start, line_end,
-                        line_blake3_prefix, trust_rank, body, created_ns
+                        line_blake3_prefix, trust_rank, body, resolved, created_ns
                  FROM diff_annotations
                  ORDER BY created_ns DESC LIMIT 200"
             }
@@ -5845,7 +5868,8 @@ impl KernelStore {
                 r.get::<_, Vec<u8>>(5)?,
                 r.get::<_, i64>(6)?,
                 r.get::<_, String>(7)?,
-                r.get::<_, i64>(8)?,
+                r.get::<_, i64>(8)? != 0,
+                r.get::<_, i64>(9)?,
             ))
         };
         let rows = match file_path {
@@ -5854,7 +5878,7 @@ impl KernelStore {
         }
         .map_err(|e| KernelError::Storage(format!("query list_diff_annotations: {e}")))?;
         for item in rows {
-            let (aid, fp, oid, ls, le, prefix, rank, body, created_ns) =
+            let (aid, fp, oid, ls, le, prefix, rank, body, resolved, created_ns) =
                 item.map_err(|e| KernelError::Storage(format!("row list_diff_annotations: {e}")))?;
             out.push(DiffAnnotationRow {
                 annotation_id: bytes_to_arr16(&aid)?,
@@ -5865,6 +5889,7 @@ impl KernelStore {
                 line_blake3_prefix: bytes_to_arr8(&prefix)?,
                 trust_rank: u8::try_from(rank.clamp(0, 4)).unwrap_or(0),
                 body,
+                resolved,
                 created_ns,
             });
         }
@@ -6145,10 +6170,15 @@ mod local_automation_tests {
             line_blake3_prefix: [0x33; 8],
             trust_rank: 3,
             body: "Check bounds here.".to_owned(),
+            resolved: false,
             created_ns: 240,
         };
         store.insert_diff_annotation(&ann)?;
         assert_eq!(store.list_diff_annotations(Some("src/lib.rs"))?.len(), 1);
+        assert!(store.set_diff_annotation_resolved(ann.annotation_id, true)?);
+        assert!(store.list_diff_annotations(Some("src/lib.rs"))?[0].resolved);
+        assert!(store.set_diff_annotation_resolved(ann.annotation_id, false)?);
+        assert!(!store.list_diff_annotations(Some("src/lib.rs"))?[0].resolved);
 
         // Reject plaintext secret in diff annotation body or account label.
         let mut bad_ann = ann.clone();

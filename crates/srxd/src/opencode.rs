@@ -14,9 +14,9 @@ use srx_proto::{
     ChatInboxItemDto, ChatNodeRecord, ChatPromptReq, ChatPromptResp, ChatRevertReq, ChatRevertResp,
     ChatSessionCreateReq, ChatSessionDetailResp, ChatSessionExportResp, ChatSessionIdReq,
     ChatSessionMoveReq, ChatSessionRecord, DiffCommentAddReq, DiffCommentListReq,
-    DiffCommentRecord, InboxDeliveryMode, MachineManageReq, MachineRecord, PairExchangeReq,
-    PairExchangeResp, PinSyncAction, PinSyncReq, PinSyncResp, PushClearReq, PushRegisterReq,
-    RevertPhaseDto, VoiceSessionReq, VoiceSessionResp,
+    DiffCommentRecord, DiffCommentResolveReq, DiffCommentResolveResp, InboxDeliveryMode,
+    MachineManageReq, MachineRecord, PairExchangeReq, PairExchangeResp, PinSyncAction, PinSyncReq,
+    PinSyncResp, PushClearReq, PushRegisterReq, RevertPhaseDto, VoiceSessionReq, VoiceSessionResp,
 };
 use srx_store::{DiffAnnotationRow, SessionNodeRow, SessionRow};
 use srx_sys::{OsClock, SystemClock};
@@ -1276,6 +1276,7 @@ impl DaemonRuntime {
             line_blake3_prefix: prefix,
             trust_rank: 3,
             body: body.clone(),
+            resolved: false,
             created_ns: now_ns,
         };
         let db = self
@@ -1295,6 +1296,7 @@ impl DaemonRuntime {
             author: req.author.clone(),
             body,
             created_ns: now_ns,
+            resolved: false,
         })
     }
 
@@ -1323,8 +1325,40 @@ impl DaemonRuntime {
                 author: "reviewer".to_owned(),
                 body: r.body,
                 created_ns: r.created_ns,
+                resolved: r.resolved,
             })
             .collect())
+    }
+
+    /// Marks a hash-anchored diff comment resolved or reopened (`CMD_DIFF_COMMENT_RESOLVE`).
+    pub fn handle_diff_comment_resolve(
+        &self,
+        req: &DiffCommentResolveReq,
+    ) -> Result<DiffCommentResolveResp, DaemonError> {
+        let aid = parse_uuid16(&req.annotation_id, "annotation_id")?;
+        let updated = {
+            let db = self
+                .kernel_db
+                .lock()
+                .map_err(|_| DaemonError::Store("kernel_db lock poisoned".to_owned()))?;
+            db.set_diff_annotation_resolved(aid, req.resolved)
+                .map_err(|e| DaemonError::Store(e.to_string()))?
+        };
+        self.append_oc_audit(
+            "srxd:diff",
+            "diff_comment_resolve",
+            &serde_json::json!({
+                "annotation_id": req.annotation_id,
+                "resolved": req.resolved,
+                "updated": updated,
+            })
+            .to_string(),
+        );
+        Ok(DiffCommentResolveResp {
+            annotation_id: req.annotation_id.clone(),
+            resolved: req.resolved,
+            updated,
+        })
     }
 
     /// Exchanges a single-use pairing ticket for a revocable device session token (`CMD_PAIR_EXCHANGE`).
@@ -1930,6 +1964,19 @@ mod tests {
             body: "Add check here".to_owned(),
         })?;
         assert_eq!(c.line_start, 10);
+        assert!(!c.resolved);
+        let res_ok = rt.handle_diff_comment_resolve(&DiffCommentResolveReq {
+            annotation_id: c.annotation_id.clone(),
+            resolved: true,
+        })?;
+        assert!(res_ok.resolved && res_ok.updated);
+        assert!(rt.handle_diff_comment_list(&DiffCommentListReq::default())?[0].resolved);
+        let reopen_ok = rt.handle_diff_comment_resolve(&DiffCommentResolveReq {
+            annotation_id: c.annotation_id.clone(),
+            resolved: false,
+        })?;
+        assert!(!reopen_ok.resolved && reopen_ok.updated);
+        assert!(!rt.handle_diff_comment_list(&DiffCommentListReq::default())?[0].resolved);
 
         // Auth rejects raw keys, allows keychain ref
         assert!(
