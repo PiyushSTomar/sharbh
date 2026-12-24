@@ -11,6 +11,8 @@ public final class SharbhStore: ObservableObject {
 
     @Published public var themeId: SrxThemeId = .sharbhDark
     @Published public var cvdSafe: Bool = false
+    @Published public var morphMode: SrxMorphSliderMode = .auto
+    @Published public var morphTelemetry: SrxMorphTelemetry
     @Published public var daemonConnected: Bool = false
     @Published public var selectedDiffWorktreeId: String?
     @Published public var lastErrorMessage: String?
@@ -77,7 +79,29 @@ public final class SharbhStore: ObservableObject {
     ) {
         self.bridge = bridge
         self.keychain = keychain
+        self.morphTelemetry = SrxMorphTelemetry.currentHost(tvKiosk: tvKiosk)
         self.client = GatewayClient(baseUrl: baseUrl, token: token, tvKiosk: tvKiosk)
+    }
+
+    public var activeMorphIntent: SrxMorphEffectIntent {
+        SrxMorphPolicy.evaluate(mode: morphMode, telemetry: morphTelemetry)
+    }
+
+    public func setMorphMode(_ next: SrxMorphSliderMode) {
+        if client.tvKiosk {
+            return
+        }
+        morphMode = next
+    }
+
+    public func updateMorphTelemetry(refreshHz: Int? = nil, reduceMotion: Bool? = nil) {
+        let nextRefresh = refreshHz ?? morphTelemetry.refreshHz
+        let nextReduceMotion = reduceMotion ?? morphTelemetry.reduceMotion
+        morphTelemetry = SrxMorphTelemetry.currentHost(
+            refreshHz: nextRefresh,
+            reduceMotion: nextReduceMotion,
+            tvKiosk: client.tvKiosk
+        )
     }
 
     deinit {

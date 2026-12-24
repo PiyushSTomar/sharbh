@@ -745,4 +745,51 @@ final class SrxMobileKitTests: XCTestCase {
             }
         }
     }
+
+    @MainActor
+    func testMorphPolicyAutoDetectionVrrThermalAndTvKioskLock() {
+        let highRefresh = SrxMorphTelemetry(refreshHz: 240, thermal: .nominal)
+        let autoHigh = SrxMorphPolicy.evaluate(mode: .auto, telemetry: highRefresh)
+        XCTAssertEqual(autoHigh.profile, .f4)
+        XCTAssertEqual(autoHigh.targetRefreshHz, 240)
+        XCTAssertTrue(autoHigh.glassBlurEnabled)
+        XCTAssertTrue(autoHigh.specularGlowEnabled)
+        XCTAssertTrue(autoHigh.zone0OpaqueLocked)
+
+        let auto60 = SrxMorphPolicy.evaluate(mode: .auto, telemetry: SrxMorphTelemetry(refreshHz: 60))
+        XCTAssertEqual(auto60.profile, .f3)
+        XCTAssertEqual(auto60.targetRefreshHz, 60)
+
+        let lowPower = SrxMorphTelemetry(refreshHz: 144, lowPowerMode: true)
+        let clampedLowPower = SrxMorphPolicy.evaluate(mode: .fixed(.f4), telemetry: lowPower)
+        XCTAssertEqual(clampedLowPower.profile, .f2)
+        XCTAssertFalse(clampedLowPower.glassBlurEnabled)
+        XCTAssertLessThanOrEqual(clampedLowPower.targetRefreshHz, 60)
+
+        let serious = SrxMorphTelemetry(refreshHz: 240, thermal: .serious)
+        let clampedSerious = SrxMorphPolicy.evaluate(mode: .fixed(.f4), telemetry: serious)
+        XCTAssertEqual(clampedSerious.profile, .f2)
+
+        let critical = SrxMorphTelemetry(refreshHz: 240, thermal: .critical)
+        let clampedCritical = SrxMorphPolicy.evaluate(mode: .fixed(.f4), telemetry: critical)
+        XCTAssertLessThanOrEqual(clampedCritical.targetRefreshHz, 30)
+
+        let reduced = SrxMorphTelemetry(refreshHz: 240, reduceMotion: true)
+        let reducedIntent = SrxMorphPolicy.evaluate(mode: .auto, telemetry: reduced)
+        XCTAssertFalse(reducedIntent.animationsEnabled)
+        XCTAssertFalse(reducedIntent.specularGlowEnabled)
+        XCTAssertTrue(reducedIntent.zone0OpaqueLocked)
+
+        let kioskStore = SharbhStore(tvKiosk: true)
+        XCTAssertEqual(kioskStore.activeMorphIntent.profile, .f2)
+        kioskStore.setMorphMode(.fixed(.f4))
+        XCTAssertEqual(kioskStore.morphMode, .auto)
+        XCTAssertEqual(kioskStore.activeMorphIntent.profile, .f2)
+
+        let store = SharbhStore(tvKiosk: false)
+        store.morphTelemetry = SrxMorphTelemetry(refreshHz: 240)
+        store.setMorphMode(.fixed(.f0))
+        XCTAssertEqual(store.morphMode, .fixed(.f0))
+        XCTAssertEqual(store.activeMorphIntent.profile, .f0)
+    }
 }

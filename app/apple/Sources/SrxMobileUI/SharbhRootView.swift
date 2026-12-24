@@ -56,6 +56,7 @@ public extension Color {
 public struct SharbhRootView: View {
     @ObservedObject private var store: SharbhStore
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedTab: SharbhTab = .board
 
     public init(store: SharbhStore) {
@@ -113,7 +114,11 @@ public struct SharbhRootView: View {
                 break
             }
         }
+        .onChange(of: reduceMotion) { _, next in
+            store.updateMorphTelemetry(reduceMotion: next)
+        }
         .task {
+            store.updateMorphTelemetry(reduceMotion: reduceMotion)
             await store.refresh()
             store.startSse()
         }

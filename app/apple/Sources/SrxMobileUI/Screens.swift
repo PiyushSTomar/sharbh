@@ -1308,6 +1308,23 @@ struct SettingsScreen: View {
                         Text("Unified").tag("unified")
                         Text("Split").tag("split")
                     }
+                    if !store.client.tvKiosk {
+                        let intent = store.activeMorphIntent
+                        Picker(
+                            "Morph Level",
+                            selection: Binding(
+                                get: { store.morphMode },
+                                set: { store.setMorphMode($0) }
+                            )
+                        ) {
+                            ForEach(SrxMorphSliderMode.allSteps) { step in
+                                Text(step.label).tag(step)
+                            }
+                        }
+                        Text("Active: \(intent.profile.displayName) · \(intent.targetRefreshHz) Hz · Glass \(intent.glassBlurEnabled ? "On" : "Off") · Zone-0 Opaque")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                 }
 
                 Section("Models & Compaction (\(store.providerCatalog.count) Providers)") {
