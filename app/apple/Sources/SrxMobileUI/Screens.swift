@@ -947,6 +947,7 @@ struct ChatScreen: View {
     @State private var sessionSearch = ""
     @State private var newAgentMode = "Build"
     @State private var threadProviderFilter = "all"
+    @State private var importSnapshotJson = ""
 
     private let agentModes = ["Build", "Plan", "General", "Explore"]
 
@@ -1118,7 +1119,9 @@ struct ChatScreen: View {
                             }
                             ForEach(nodes) { node in
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(node.role.uppercased()).font(.caption2.bold()).foregroundStyle(.secondary)
+                                    Text(node.tainted ? "\(node.role.uppercased()) [TAINTED]" : node.role.uppercased())
+                                        .font(.caption2.bold())
+                                        .foregroundStyle(node.tainted ? Color.orange : Color.secondary)
                                     Text(node.content).font(.caption)
                                 }
                             }
@@ -1237,6 +1240,17 @@ struct ChatScreen: View {
                                 Button("Archive", role: .destructive) { Task { await store.archiveChat(sessionId: activeId) } }
                             }
                             .buttonStyle(.bordered)
+                            HStack {
+                                TextField("Import Snapshot JSON", text: $importSnapshotJson)
+                                    .font(.caption.monospaced())
+                                Button("Import") {
+                                    let raw = importSnapshotJson.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    guard !raw.isEmpty else { return }
+                                    importSnapshotJson = ""
+                                    Task { await store.importChat(snapshotJson: raw) }
+                                }
+                                .buttonStyle(.bordered)
+                            }
                             if let summary = store.lastExportSummary, !summary.isEmpty {
                                 Text(summary)
                                     .font(.caption2.monospaced())
@@ -1501,7 +1515,7 @@ struct SettingsScreen: View {
                 }
 
                 Section("Shortcuts & Diagnostics") {
-                    Text("16 Slash Commands: /new /compact /undo /redo /btw /models /agent /themes /sessions /pins /review /machines /pair /voice /settings /export")
+                    Text("Slash Commands: /new /compact /undo /redo /stage-revert /clear-revert /commit-revert /btw /models /agent /themes /sessions /find /fork /move /delete /import /export /cancel-inbox /interrupt /pins /review /diff-comments /machines /pair /auth /stats /voice /settings")
                         .font(.caption2.monospaced())
                     Text("Diagnostics: privacy-safe local replay · automated tests enabled")
                         .font(.caption)

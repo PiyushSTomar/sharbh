@@ -693,12 +693,14 @@ data class ChatNodeRecord(
     val nodeId: String,
     val role: String,
     val content: String,
+    val tainted: Boolean = false,
 ) {
     companion object {
         fun fromJson(json: JSONObject): ChatNodeRecord = ChatNodeRecord(
             nodeId = json.optString("node_id"),
             role = json.optString("role", "assistant"),
             content = json.optString("content", ""),
+            tainted = json.optBoolean("tainted", false),
         )
     }
 }

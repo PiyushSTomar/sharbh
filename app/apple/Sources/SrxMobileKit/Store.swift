@@ -315,6 +315,24 @@ public final class SharbhStore: ObservableObject {
         }
     }
 
+    public func importChat(snapshotJson: String) async {
+        guard let data = snapshotJson.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else {
+            lastErrorMessage = "Invalid snapshot JSON."
+            return
+        }
+        do {
+            let imported = try await client.importChatSession(snapshot: obj)
+            selectedChatSessionId = imported.sessionId
+            await openChatSession(sessionId: imported.sessionId)
+            await refresh()
+            lastExportSummary = "Imported \(imported.sessionId) (tainted)"
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
     public func archiveChat(sessionId: String) async {
         do {
             try await client.deleteChatSession(sessionId: sessionId)

@@ -144,6 +144,11 @@ class GatewayAndThemeTest {
         assertNull(detail.session.parentSessionId)
         assertEquals(1, detail.nodes.size)
         assertEquals("hello", detail.nodes[0].content)
+        assertFalse(detail.nodes[0].tainted)
+        val taintedNode = dev.sharbh.app.net.ChatNodeRecord.fromJson(
+            JSONObject("""{"node_id":"n2","role":"user","content":"imported","tainted":true}"""),
+        )
+        assertTrue(taintedNode.tainted)
         assertEquals(1, detail.inbox.size)
         assertEquals(7L, detail.inbox[0].inboxId)
         assertEquals("queue", detail.inbox[0].mode)

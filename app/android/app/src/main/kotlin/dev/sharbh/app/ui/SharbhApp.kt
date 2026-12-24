@@ -1566,6 +1566,9 @@ private fun ChatScreen(
     }
 
     var sessionQuery by remember { mutableStateOf("") }
+    var selectedAgentMode by remember { mutableStateOf(settings.defaultAgentMode) }
+    var importSnapshotJson by remember { mutableStateOf("") }
+    val agentModes = listOf("Build", "Plan", "General", "Explore")
     LazyColumn(modifier = modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             OutlinedTextField(
@@ -1584,18 +1587,24 @@ private fun ChatScreen(
             ) {
                 Text("Chat (${sessions.size}) · Pins (${pinnedIds.size})", style = MaterialTheme.typography.titleLarge)
                 if (!client.tvKiosk) {
-                    Button(onClick = {
-                        Thread {
-                            val res = runCatching { client.createChatSession(settings.defaultAgentMode) }
-                            mainHandler.post {
-                                res.onSuccess {
-                                    activeSessionId = it.sessionId
-                                    status = "Created ${it.sessionId}"
-                                    refreshChat()
-                                }.onFailure { status = it.message ?: "Create failed" }
-                            }
-                        }.start()
-                    }) { Text("New Session") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(onClick = {
+                            val idx = agentModes.indexOf(selectedAgentMode).coerceAtLeast(0)
+                            selectedAgentMode = agentModes[(idx + 1) % agentModes.size]
+                        }) { Text(selectedAgentMode) }
+                        Button(onClick = {
+                            Thread {
+                                val res = runCatching { client.createChatSession(selectedAgentMode) }
+                                mainHandler.post {
+                                    res.onSuccess {
+                                        activeSessionId = it.sessionId
+                                        status = "Created ${it.sessionId} ($selectedAgentMode)"
+                                        refreshChat()
+                                    }.onFailure { status = it.message ?: "Create failed" }
+                                }
+                            }.start()
+                        }) { Text("New Session") }
+                    }
                 }
             }
         }
@@ -1829,7 +1838,8 @@ private fun ChatScreen(
                             q.isEmpty() || it.content.lowercase().contains(q)
                         }
                         nodes.forEach { n ->
-                            Text("[${n.role}] ${n.content}", style = MaterialTheme.typography.bodySmall)
+                            val taintTag = if (n.tainted) " [tainted]" else ""
+                            Text("[${n.role}$taintTag] ${n.content}", style = MaterialTheme.typography.bodySmall)
                         }
                         if (!client.tvKiosk) {
                             activeDetail?.inbox.orEmpty().filter { !it.consumed }.forEach { pending ->
@@ -2066,6 +2076,38 @@ private fun ChatScreen(
                                     }
                                 }.start()
                             }) { Text("Archive") }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            OutlinedTextField(
+                                value = importSnapshotJson,
+                                onValueChange = { importSnapshotJson = it },
+                                label = { Text("Import Snapshot JSON") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            OutlinedButton(onClick = {
+                                val raw = importSnapshotJson.trim()
+                                if (raw.isEmpty()) return@OutlinedButton
+                                importSnapshotJson = ""
+                                Thread {
+                                    val res = runCatching { client.importChatSession(raw) }
+                                    mainHandler.post {
+                                        res.onSuccess { obj ->
+                                            val importedId = obj.optString("session_id")
+                                            if (importedId.isNotEmpty()) {
+                                                activeSessionId = importedId
+                                                loadDetail(importedId)
+                                            }
+                                            status = "Imported snapshot (tainted)."
+                                            refreshChat()
+                                        }.onFailure { status = it.message ?: "Import failed" }
+                                    }
+                                }.start()
+                            }) { Text("Import") }
                         }
                     }
                 }
