@@ -1591,7 +1591,7 @@ mod gpui_views {
                         .text_color(rgba8_to_gpui(chrome.accent_on_primary))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.status_message = this.ag.submit_chat_composer();
+                            this.submit_chat_composer_live();
                             cx.notify();
                         }))
                         .child("Send"),
@@ -1638,6 +1638,24 @@ mod gpui_views {
                                         cx.notify();
                                     }))
                                     .child(format!("Delivery: {:?}", self.oc.delivery_mode)),
+                            )
+                            .child(
+                                div()
+                                    .id("btn-oc-agent-mode")
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_sm()
+                                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                    .text_xs()
+                                    .text_color(rgba8_to_gpui(chrome.fg_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.oc_cycle_agent_mode();
+                                        cx.notify();
+                                    }))
+                                    .child(format!("Agent: {}", self.oc.agent_mode)),
                             )
                             .child(
                                 div()
@@ -2180,7 +2198,20 @@ mod gpui_views {
                                                 this.oc_select_session(sid_sel.clone());
                                                 cx.notify();
                                             }))
-                                            .child(format!("{short_id} ({})", s.agent_mode)),
+                                            .child({
+                                                let parent_suffix = s
+                                                    .parent_session_id
+                                                    .as_deref()
+                                                    .filter(|p| !p.is_empty())
+                                                    .map(|p| {
+                                                        format!(" <- {}", &p[..p.len().min(8)])
+                                                    })
+                                                    .unwrap_or_default();
+                                                format!(
+                                                    "{short_id} ({}{parent_suffix})",
+                                                    s.agent_mode
+                                                )
+                                            }),
                                     )
                                     .child(
                                         div()
@@ -2204,11 +2235,17 @@ mod gpui_views {
                             if node.role == "reasoning" && !self.oc.show_thinking {
                                 continue;
                             }
+                            let taint_tag = if node.tainted { " [tainted]" } else { "" };
+                            let node_color = if node.tainted {
+                                chrome.status_warn
+                            } else {
+                                chrome.fg_secondary
+                            };
                             node_list = node_list.child(
                                 div()
                                     .text_xs()
-                                    .text_color(rgba8_to_gpui(chrome.fg_secondary))
-                                    .child(format!("[{}] {}", node.role, node.content)),
+                                    .text_color(rgba8_to_gpui(node_color))
+                                    .child(format!("[{}{taint_tag}] {}", node.role, node.content)),
                             );
                         }
                         el.child(node_list)

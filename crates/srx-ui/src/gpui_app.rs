@@ -1378,6 +1378,40 @@ impl SharbhDesktopView {
         }
     }
 
+    pub(crate) fn oc_cycle_agent_mode(&mut self) {
+        self.oc.agent_mode = match self.oc.agent_mode.as_str() {
+            "Build" => "Plan".to_owned(),
+            "Plan" => "General".to_owned(),
+            "General" => "Explore".to_owned(),
+            _ => "Build".to_owned(),
+        };
+        self.status_message = format!("OpenCode agent mode: {}.", self.oc.agent_mode);
+    }
+
+    pub(crate) fn submit_chat_composer_live(&mut self) {
+        let raw = self.ag.chat_composer.input.trim().to_owned();
+        let local_status = self.ag.submit_chat_composer();
+        if self.shell.daemon_state_dir().is_some() && !raw.is_empty() {
+            if let Some(q) = raw.strip_prefix("/btw ").map(str::trim)
+                && !q.is_empty()
+            {
+                if self.oc.active_session_id.is_none() {
+                    self.oc_create_session();
+                }
+                self.oc_send_prompt(q.to_owned(), true);
+                return;
+            }
+            if !raw.starts_with('/') {
+                if self.oc.active_session_id.is_none() {
+                    self.oc_create_session();
+                }
+                self.oc_send_prompt(raw, false);
+                return;
+            }
+        }
+        self.status_message = local_status;
+    }
+
     pub(crate) fn oc_send_prompt(&mut self, prompt: String, btw: bool) {
         #[cfg(unix)]
         if let (Some(sd), Some(sid)) = (
@@ -2723,6 +2757,7 @@ impl SharbhDesktopView {
             ("OpenCode: Toggle Diff Unified / Split", "Diff", "diff"),
             ("OpenCode: Toggle Thinking Blocks", "Timeline", "eye"),
             ("OpenCode: Cycle Reasoning Effort", "Model", "cpu"),
+            ("OpenCode: Cycle Agent Mode", "Agent", "cpu"),
             ("OpenCode: Stage / Clear Revert", "Revert", "undo"),
             ("OpenCode: Next DX Tip", "DX", "alert"),
             ("OpenCode: New Chat Session", "Session", "chat"),
@@ -3235,6 +3270,9 @@ impl SharbhDesktopView {
                     "Reasoning effort: {}.",
                     self.oc.settings.reasoning_effort.label()
                 );
+            }
+            "OpenCode: Cycle Agent Mode" => {
+                self.oc_cycle_agent_mode();
             }
             "OpenCode: Stage / Clear Revert" => {
                 self.oc.revert_staged = !self.oc.revert_staged;
@@ -7350,7 +7388,7 @@ impl SharbhDesktopView {
                     InputTarget::EditorLine => self.commit_editor_line(),
                     InputTarget::SessionCommand => self.submit_session_command(),
                     InputTarget::ChatComposer => {
-                        self.status_message = self.ag.submit_chat_composer();
+                        self.submit_chat_composer_live();
                         return true;
                     }
                     InputTarget::InlineCommand => {

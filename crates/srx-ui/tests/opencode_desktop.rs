@@ -311,6 +311,7 @@ mod unix_ui_opencode_tests {
         // Project into OpenCodeDeskState and verify full UX/settings parity helpers.
         let mut desk = OpenCodeDeskState {
             sessions: client.list_chat_sessions().unwrap_or_default(),
+            nodes: parent_detail.nodes,
             pinned_ids: pins.pinned_ids,
             diff_comments: comments,
             machines: added,
@@ -320,6 +321,17 @@ mod unix_ui_opencode_tests {
         assert_eq!(desk.auth_accounts.len(), 1);
         desk.update_viewport_width(640);
         assert_eq!(desk.sessions.len(), 1);
+        assert!(!desk.filtered_nodes().is_empty());
+        desk.timeline_find = "hello desktop".to_owned();
+        assert_eq!(desk.filtered_nodes().len(), 1);
+        desk.timeline_find = "no-such-timeline-wave10".to_owned();
+        assert!(desk.filtered_nodes().is_empty());
+        desk.timeline_find.clear();
+        assert!(
+            imported_detail.nodes.iter().all(|n| n.tainted),
+            "imported nodes projected into desktop must remain tainted"
+        );
+        assert_eq!(forked.parent_session_id.as_deref(), Some(sid.as_str()));
         assert_eq!(desk.pinned_ids.len(), 1);
         assert_eq!(desk.diff_comments.len(), 1);
         assert_eq!(desk.machines.len(), 1);
