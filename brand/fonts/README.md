@@ -1,7 +1,7 @@
 # Sharbh Fonts Guide (`brand/fonts/`)
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
-* **Date:** 2026-12-21
+* **Date:** 2026-12-24
 * **Version:** `0.0.1`
 * **Status:** Active Guide
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
@@ -40,6 +40,12 @@ cargo xtask font install
 # Generate offline HTML specimen page (dist/fonts/specimen.html)
 cargo xtask font specimen
 
+# Build all 13 deterministic SFNT webfont slices and web-manifest.toml into target/web-fonts/
+cargo xtask font web-subset --out-dir target/web-fonts
+
+# Verify both gh-pages and sharbh.dev with content-hashed WOFF 1.0 webfonts and /fonts/ live specimen
+cargo xtask site check --verify-target gh-pages --verify-target website --mode full --fonts-dir target/web-fonts
+
 # Patch a permissive base TTF (for example BSD-3-Clause Go or Go Mono) into Normal + Mono pairs
 cargo xtask font patch --input /path/to/Go-Mono.ttf --out-dir dist/fonts/patched --strict-license
 
@@ -74,3 +80,11 @@ mode = "nerd-font"              # enables U+E900..=U+E936 Sharbh PUA glyphs
 * **macOS:** `~/Library/Fonts/Sharbh/`
 * **Linux:** `$XDG_DATA_HOME/fonts/sharbh/` (or `~/.local/share/fonts/sharbh/`)
 * **Windows:** `%LOCALAPPDATA%\Microsoft\Windows\Fonts\`
+
+## 5. Website Webfont Delivery (WOFF 1.0)
+
+`srx-site` encodes the `13` SFNT slices from `target/web-fonts/` into content-hashed WOFF 1.0 files (`font/woff`) through existing `flate2`. Total webfont weight stays near `316 KiB`, well below the `1.5 MiB` budget enforced by `verify.rs`.
+
+* Route `/fonts/` serves a zero-JS live specimen with family, weight, italic, size, and ligature controls.
+* Both `sharbh.dev` and `gh-pages` enforce `font-src 'self'` and immutable `/assets/fonts/*` cache headers.
+* `.github/workflows/pages.yml` and `.github/workflows/website.yml` rebuild webfonts automatically when `crates/srx-font/**`, `crates/srx-icons/**`, or `brand/**` change.

@@ -1,7 +1,7 @@
 # Sharbh Clean-Room Apache-2.0 Nerd Font Suite (`crates/srx-font`)
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
-* **Date:** 2026-12-21
+* **Date:** 2026-12-24
 * **Version:** `0.0.1`
 * **Status:** Active Specification
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
@@ -76,6 +76,16 @@ flowchart LR
 | `MONO_ADVANCE` | `1200` | Exact column width for all strict `Mono` cells. |
 | `NORMAL_ICON_ADVANCE` | `1800` | `1.5x` cell width for high-legibility `Normal` icons. |
 
+### 3.1 Parametric Bezier Engine and `TypefaceMaster`
+
+`crates/srx-font` builds clean closed contours instead of separate stroked polyline quads. This engine reduces `SharbhMonoNerdFont-Regular.ttf` to about `244 KiB`.
+
+* **Continuous Bezier contours (`crates/srx-font/src/outline.rs`):** Quadratic and cubic Bezier builders emit closed contours with correct winding. Continuous ribbon strokes replace fragmented quad caps.
+* **Neo-grotesque `TypefaceMaster` (`crates/srx-font/src/latin.rs`):** One parameter struct drives Regular, Bold, Italic, BoldItalic, Proportional, and Mono masters. Native `1200`-UPEM widths prevent horizontal compression on `M`, `W`, `m`, and `w`. Flat stems, flat bars, and `±22 UPEM` overshoot pair with `SCVTCI` `cvt ` cut-in rules.
+* **Cursive italics and coding ligatures (`crates/srx-font/src/latin.rs`, `ligatures.rs`):** Italic masters draw cursive lowercase forms for `a`, `e`, `f`, `g`, `k`, `l`, `r`, and `y`. The `&&` ligature uses paired ampersands to keep operator meaning clear.
+* **Box Drawing, Powerline, and PUA harmony (`crates/srx-font/src/latin.rs`, `nerd.rs`, `svg.rs`):** Double-line corners use clean miters. Rounded corners use Bezier quarter-arcs. Unhinted seam glyphs include sub-cell bleed to prevent hairlines. All `516` PUA icons use balanced stroke weights on the optical text midline.
+* **Anchor-composed scripts and Devanagari polish (`crates/srx-font/src/scripts.rs`, `devanagari.rs`, `variants.rs`):** Extended Latin glyphs compose base outlines with diacritic anchors. Devanagari `ि`, `ी`, and `deva_matra_i_wide` arches attach directly to `y = 1220`. Mono spacing matras and all `16` half-forms span the full `1200`-UPEM Shirorekha bar. Shared `DEVA_MKMK_MARK2_ANCHORS` constants separate `केँ`, `में`, `हैं`, `कर्मं`, and `धर्में` marks.
+
 ---
 
 ## 4. OpenType `GSUB` Ligatures (`Rust` and `Shulni .sn`)
@@ -132,6 +142,15 @@ All 14 binaries emit TrueType hinting tables (`gasp` v1, `cvt ` with 12 entries 
 * **Cross-OS desktop packagers:** `crates/srx-xtask/src/package/` stages all 14 `Apache-2.0` `.ttf` files plus `MANIFEST.toml` into macOS `Contents/Resources/Fonts/` (`ATSApplicationFontsPath`), Linux `usr/share/fonts/sharbh/`, and Windows `fonts\` (`scripts/sharbh.wxs` `SharbhFontFiles`). `srx-web`, `srx-cli`, `srx-mobile`, and `srx-relay` stay at `0 B`.
 * **Standalone font release archive:** `cargo xtask package --target fonts` (and `cargo xtask release dist` unless `--skip-fonts` is set) builds `sharbh-fonts-v<VERSION>.tar.gz` (plus `.zip` when `zip` is available) with all 14 `Apache-2.0` `.ttf` files, `MANIFEST.toml`, `specimen.html`, `LICENSE`, `NOTICE`, and `README.md`. `release assemble` records it in `SHA256SUMS`, `release-manifest.yaml`, `release-v<VERSION>.json`, and `manifests/homebrew/Casks/font-sharbh-nerd-font.rb`.
 * **End-to-end `BSD-3-Clause` `Go` / `Go Mono` patcher (`patch-go`):** `cargo xtask font patch-go --input-dir <dir> --out-dir <dir> [--emit-pairs]` patches `Go-Regular.ttf`, `Go-Bold.ttf`, `Go-Mono.ttf`, and `Go-Mono-Bold.ttf` with strict license checks, emits a `VER-SURF-64`-compatible `MANIFEST.toml`, preserves `BSD-3-Clause` attribution and `post.italicAngle`, and optionally writes all 8 paired outputs.
+
+## 5.2 Pure-Rust Webfont Pipeline and Automatic Website Deployment
+
+Both `sharbh.dev` and `gh-pages` serve self-hosted webfonts without third-party dependencies or tracked font binaries.
+
+* **SFNT web subsets (`srx-font web-subset`):** Run `cargo xtask font web-subset --out-dir target/web-fonts` to emit `13` deterministic SFNT slices and `web-manifest.toml`. Slices split into `latin`, `scripts`, and `symbols` for `unicode-range` loading.
+* **WOFF 1.0 encoder (`crates/srx-site/src/webfont.rs`):** `srx-site` compresses each slice into content-hashed WOFF 1.0 (`font/woff`) through existing `flate2`. This step adds zero Cargo dependencies. The Regular Mono `latin` slice weighs about `16.3 KiB`. All `13` slices total about `316 KiB` under the `1.5 MiB` budget enforced by `verify.rs`.
+* **CSP, caching, and zero-JS specimen (`crates/srx-site`):** Both sites set `font-src 'self'` and serve `/assets/fonts/*` with immutable cache headers. `verify.rs` validates CSS `url(...)` targets, WOFF magic bytes, and total byte budgets. Route `/fonts/` serves a zero-JS live specimen, and `/brand/` shows updated typography previews.
+* **Automatic CI rebuilds:** `.github/workflows/pages.yml` and `.github/workflows/website.yml` watch `crates/srx-font/**`, `crates/srx-icons/**`, and `brand/**`. Each workflow runs `web-subset` before `site build` and `site check --fonts-dir`. Git and `srx-web` keep `0 B` of font binaries.
 
 ---
 
