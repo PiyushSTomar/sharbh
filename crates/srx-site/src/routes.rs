@@ -22,7 +22,7 @@ use std::path::Path;
 const GH_PAGES_CSP: &str = "default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'";
 const WEBSITE_HEADERS_BASE: &str = "/*\n  Content-Security-Policy: default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n  X-Frame-Options: DENY\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n\n/investors/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; media-src 'self'; connect-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/assets/*\n  Cache-Control: public, max-age=300, must-revalidate\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/pitch/media/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n  Access-Control-Allow-Origin: *\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/build-manifest.json\n  Cache-Control: no-cache, must-revalidate\n";
 const WEBSITE_HEADERS_ARCADE: &str = "/*\n  Content-Security-Policy: default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n  X-Frame-Options: DENY\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n\n/investors/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; media-src 'self'; connect-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/cedar/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/undo/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/tokens/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/lattice/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/swarm/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/voice/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/assets/*\n  Cache-Control: public, max-age=300, must-revalidate\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/pitch/media/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n  Access-Control-Allow-Origin: *\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/build-manifest.json\n  Cache-Control: no-cache, must-revalidate\n";
-const WEBSITE_REDIRECTS: &str = "/audit/* /tools/:splat 301\n/games /learn/play/ 301\n/games/* /learn/play/:splat 301\n/docs/features/matrix/ /matrix/ 301\n/docs/features/matrix /matrix/ 301\n/docs/guides/roadmap/ /roadmap/ 301\n/docs/guides/roadmap /roadmap/ 301\n/rscode /ide/ 301\n/rscode/ /ide/ 301\n";
+const WEBSITE_REDIRECTS: &str = "/audit/* /tools/:splat 301\n/download /downloads/ 301\n/games /learn/play/ 301\n/games/* /learn/play/:splat 301\n/docs/features/matrix/ /matrix/ 301\n/docs/features/matrix /matrix/ 301\n/docs/guides/roadmap/ /roadmap/ 301\n/docs/guides/roadmap /roadmap/ 301\n/rscode /ide/ 301\n/rscode/ /ide/ 301\n";
 
 const WEBSITE_HEADERS_REPLAY_BLOCK: &str = "\n/contain/replay/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; font-src 'self'; connect-src 'none'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n";
 const WEBSITE_HEADERS_ISLAND_BLOCK: &str = "\n/learn/studio/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n";
@@ -1661,6 +1661,8 @@ fn render_docs_hub(
 <a class=\"btn\" href=\"{}\">Migrate from OpenCode</a>\
 <a class=\"btn\" href=\"{}\">Migrate from T3 Code</a>\
 <a class=\"btn\" href=\"{}\">Native IDE &amp; RSCode</a>\
+<a class=\"btn\" href=\"{}\">Native Editor</a>\
+<a class=\"btn\" href=\"{}\">Migrate from Sublime</a>\
 <a class=\"btn\" href=\"{}\">Enterprise Security</a>\
 </div></section>\n",
             resolver.href("/models/"),
@@ -1669,6 +1671,8 @@ fn render_docs_hub(
             resolver.href("/migrate/opencode/"),
             resolver.href("/migrate/t3code/"),
             resolver.href("/ide/"),
+            resolver.href("/editor/"),
+            resolver.href("/migrate/sublime/"),
             resolver.href("/enterprise/"),
         ));
     }
@@ -1880,6 +1884,8 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
         ("/migrate/t3code/", "T3 Code Migration Guide"),
         ("/migrate/orca/", "ORCA Migration Guide"),
         ("/migrate/vscode/", "VS Code & RSCode Migration Guide"),
+        ("/migrate/sublime/", "Sublime Text Migration Guide"),
+        ("/editor/", "Native Editor Parity"),
         ("/ide/", "Native IDE & RSCode Parity"),
         ("/antigravity/", "Antigravity Full-Surface Parity"),
         ("/migrate/antigravity/", "Antigravity Migration Guide"),
@@ -3512,6 +3518,20 @@ fn build_website(
         &render_ide_parity_body(resolver, SiteTarget::Website, &p),
     );
 
+    insert(
+        "/editor/",
+        "Native Editor Parity",
+        "Sublime-grade pure-Rust editor parity across desktop, SSH TUI, web, mobile, CLI, and TV kiosk.",
+        &crate::pages::render_editor_page(resolver),
+    );
+
+    insert(
+        "/migrate/sublime/",
+        "Migrate from Sublime Text",
+        "Passive keymap, project, and macro migration from Sublime Text to pure-Rust Sharbh.",
+        &crate::pages::render_migrate_sublime_page(resolver),
+    );
+
     let enterprise_body = format!(
         "<h1>Enterprise Security &amp; Governance</h1>\n\
 <p class=\"lead\">Enforce fail-closed rules across every agent, tool, MCP server, and companion device.</p>\n\
@@ -3653,10 +3673,14 @@ fn build_website(
 <div class=\"code-frame cli-card\"><div class=\"code-head\"><span class=\"code-lang\">shell</span><span class=\"cli-hint\">Click command to select</span></div>\
 <pre><code><span class=\"cli-line\"><span class=\"cli-cmd\">sha256sum -c SHA256SUMS</span></span>\n\
 <span class=\"cli-line\"><span class=\"cli-cmd\">ssh-keygen -Y verify -f .srx/allowed_signers -I sarvex@sharbh -n file -s SHA256SUMS.sig &lt; SHA256SUMS</span></span></code></pre></div>\n\
-<p><a class=\"btn\" href=\"{}\">View Release Roadmap {}</a></p>\n",
+<p><a class=\"btn\" href=\"{}\">View Release Roadmap {}</a> <a class=\"btn\" href=\"{}\">Native Editor {}</a> <a class=\"btn\" href=\"{}\">Migrate from Sublime {}</a></p>\n",
                 html_escape(&data.facts.version),
                 data.workspace_crate_count,
                 resolver.href("/roadmap/"),
+                icon("arrow-right"),
+                resolver.href("/editor/"),
+                icon("arrow-right"),
+                resolver.href("/migrate/sublime/"),
                 icon("arrow-right")
             )
         }
@@ -3876,9 +3900,28 @@ fn build_website(
             )
         }
     };
+    let editor_budget_status = if data.bench_receipt.is_some() {
+        "<span class=\"status-pill status-pill--info\">Receipt attached</span>"
+    } else {
+        "<span class=\"status-pill status-pill--warn\">Unmeasured</span>"
+    };
+    let editor_budget_section = format!(
+        "<h2>Sublime-Grade Editor &amp; Surface Budgets</h2>\n\
+<p class=\"prose\">Surface numbers stay <code>Unmeasured</code> until a signed <code>--bench-receipt</code> artifact publishes for the release tag.</p>\n\
+<div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Gate</th><th>Metric</th><th>Target Threshold</th><th>Status</th></tr></thead><tbody>\
+<tr><td><code>VER-SURF-69</code></td><td><code>Goto Anything</code> (100,000 files)</td><td><code>&lt; 150 ms</code></td><td>{editor_budget_status}</td></tr>\
+<tr><td><code>VER-SURF-70</code></td><td>Large-file pager LRU (120 MiB file)</td><td><code>&lt;= 8 MiB</code></td><td>{editor_budget_status}</td></tr>\
+<tr><td><code>VER-SURF-71</code></td><td>Desktop cold start / warm open</td><td><code>&lt; 100 ms</code> / <code>&lt; 30 ms</code></td><td>{editor_budget_status}</td></tr>\
+<tr><td><code>VER-SURF-76</code></td><td>SSH TUI RSS / Escape timeout</td><td><code>&lt; 30 MiB</code> / <code>50 ms</code></td><td>{editor_budget_status}</td></tr>\
+<tr><td><code>VER-SURF-77</code></td><td>Web WASM core gzip / total gzip</td><td><code>&lt;= 2.0 MiB</code> / <code>&lt; 8.0 MiB</code></td><td>{editor_budget_status}</td></tr>\
+<tr><td><code>VER-SURF-78</code></td><td>Mobile C-ABI / offline draft cap</td><td><code>8 symbols</code> / <code>64 KiB</code></td><td>{editor_budget_status}</td></tr>\
+</tbody></table></div>\n"
+    );
     let benchmarks_body = format!(
-        "<h1>Benchmarks</h1>\n<p><a class=\"btn\" href=\"{}\">Native IDE &amp; RSCode Parity {}</a></p>\n{attack_proof_section}{bench_hooks_section}",
+        "<h1>Benchmarks</h1>\n<p><a class=\"btn\" href=\"{}\">Native IDE &amp; RSCode Parity {}</a> <a class=\"btn\" href=\"{}\">Native Editor {}</a></p>\n{attack_proof_section}{bench_hooks_section}{editor_budget_section}",
         resolver.href("/ide/"),
+        icon("arrow-right"),
+        resolver.href("/editor/"),
         icon("arrow-right"),
     );
     insert(

@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "kind": "single_choice",
+  "game": "editor",
+  "title": "Sublime-Grade Native Editor Parity",
+  "subtitle": "Master multi-cursor editing, compound Goto Anything, large-file paging, secret-free hot-exit, and passive Sublime import.",
+  "personas": ["intern", "developer"],
+  "spec_ref": "features/editor.md",
+  "rounds": [
+    {
+      "id": "editor-01",
+      "prompt": "You need to rename three occurrences of a variable across one buffer without invoking an external LSP server.",
+      "choices": [
+        "Copy the file to an external script",
+        "Use native multi-cursor selection inside EditorSession",
+        "Disable undo history before editing"
+      ],
+      "answer_index": 1,
+      "explanation": "EditorSession tracks sorted non-overlapping selections so multi-cursor edits apply atomically in one undo group."
+    },
+    {
+      "id": "editor-02",
+      "prompt": "Which compound query jumps directly to a file, symbol, line number, and search term in Goto Anything?",
+      "choices": [
+        "file@symbol:line#term",
+        "file??symbol//line",
+        "goto --unsafe-eval file"
+      ],
+      "answer_index": 0,
+      "explanation": "Compound Goto Anything parses path, @symbol, :line, and #term segments against the bounded WorkspaceIndex."
+    },
+    {
+      "id": "editor-03",
+      "prompt": "You open a 120 MiB production log file in the desktop editor. How does Sharbh keep memory bounded?",
+      "choices": [
+        "Map the full file with unsafe memory maps",
+        "Open read-only LargeFileMode with an 8 MiB LRU PagedReader",
+        "Refuse all files above 64 KiB on desktop"
+      ],
+      "answer_index": 1,
+      "explanation": "PagedReader reads bounded windows without unsafe memory maps and warns cleanly if the file truncates externally."
+    },
+    {
+      "id": "editor-04",
+      "prompt": "The desktop editor terminates unexpectedly while one buffer contains an API token. What does hot-exit persist?",
+      "choices": [
+        "Every dirty buffer including tokens in plaintext",
+        "Only dirty buffers that pass LinearSecretMatcher scanning",
+        "A remote cloud backup without consent"
+      ],
+      "answer_index": 1,
+      "explanation": "Hot-exit scans file-backed dirty buffers and omits secret-bearing entries so credentials never land on disk."
+    },
+    {
+      "id": "editor-05",
+      "prompt": "You import an existing .sublime-project and .sublime-keymap with srx import sublime. What happens to build systems and Python plugins?",
+      "choices": [
+        "They run automatically inside an embedded Python runtime",
+        "They are rejected passively and never executed",
+        "They overwrite SafetyCapsuleLock chords silently"
+      ],
+      "answer_index": 1,
+      "explanation": "Sharbh excludes embedded Python and .sublime-build execution while preserving fail-closed SafetyCapsuleLock bindings."
+    },
+    {
+      "id": "editor-06",
+      "prompt": "You set EDITOR='srx edit -w' for git commit in a linked worktree. How does Sharbh signal completion to the CLI?",
+      "choices": [
+        "Hold an RPC slot open indefinitely inside srxd",
+        "Close the passed OS wait pipe handle when the buffer closes",
+        "Poll the filesystem every 10 ms over TCP"
+      ],
+      "answer_index": 1,
+      "explanation": "The passed OS wait pipe wakes srx edit -w immediately on close or GUI crash without holding daemon RPC slots."
+    }
+  ]
+}

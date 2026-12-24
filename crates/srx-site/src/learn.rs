@@ -290,6 +290,7 @@ fn game_meta(game: &str) -> (&'static str, &'static str, &'static str, &'static 
             "shield-alert",
             "icon-chip icon-chip--info",
         ),
+        "editor" => ("EDITOR PARITY", "COMMAND", "terminal", "icon-chip"),
         _ => ("INTERACTIVE DRILL", "ROUND", "gamepad-2", "icon-chip"),
     }
 }

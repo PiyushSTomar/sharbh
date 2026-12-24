@@ -4330,3 +4330,102 @@ fn wave3_webfonts_woff1_csp_and_live_specimen_verify_cleanly() {
     }
     let _ = fs::remove_dir_all(&fonts_dir);
 }
+
+#[test]
+fn sublime_editor_routes_redirect_and_drill_verify_cleanly() {
+    let root = repo_root();
+    let web_out = temp_dir("sublime-editor-website");
+    let gh_out = temp_dir("sublime-editor-gh-pages");
+
+    build_site(&BuildOptions {
+        target: SiteTarget::Website,
+        repo: root.clone(),
+        out: web_out.clone(),
+        origin: "https://sharbh.dev".to_owned(),
+        base_path: "/".to_owned(),
+        mode: BuildMode::Slim,
+        release_manifest: None,
+        bench_receipt: None,
+        attack_proof: None,
+        arcade_dir: None,
+        island_dir: None,
+        pitch_media_dir: None,
+        fonts_dir: None,
+    })
+    .unwrap_or_else(|e| panic!("website build: {e}"));
+
+    srx_site::verify::verify_site(
+        &root,
+        &web_out,
+        SiteTarget::Website,
+        BuildMode::Slim,
+        "/",
+        false,
+    )
+    .unwrap_or_else(|e| panic!("website verify: {e}"));
+
+    let editor_html = fs::read_to_string(web_out.join("editor/index.html"))
+        .unwrap_or_else(|e| panic!("read editor/index.html: {e}"));
+    assert!(editor_html.contains("https://app.sharbh.dev/editor"));
+    assert!(!editor_html.to_ascii_lowercase().contains("<script"));
+    assert!(!editor_html.contains("style=\""));
+
+    let migrate_html = fs::read_to_string(web_out.join("migrate/sublime/index.html"))
+        .unwrap_or_else(|e| panic!("read migrate/sublime/index.html: {e}"));
+    assert!(migrate_html.contains("srx import sublime"));
+    assert!(!migrate_html.to_ascii_lowercase().contains("<script"));
+
+    let drill_html = fs::read_to_string(web_out.join("learn/play/editor/index.html"))
+        .unwrap_or_else(|e| panic!("read learn/play/editor/index.html: {e}"));
+    assert!(drill_html.contains("0 B JS"));
+    assert!(!drill_html.to_ascii_lowercase().contains("<script"));
+
+    let redirects = fs::read_to_string(web_out.join("_redirects"))
+        .unwrap_or_else(|e| panic!("read _redirects: {e}"));
+    assert!(redirects.contains("/download /downloads/ 301"));
+
+    let bench_html = fs::read_to_string(web_out.join("benchmarks/index.html"))
+        .unwrap_or_else(|e| panic!("read benchmarks/index.html: {e}"));
+    assert!(bench_html.contains("Unmeasured"));
+    assert!(bench_html.contains("VER-SURF-69"));
+
+    build_site(&BuildOptions {
+        target: SiteTarget::GhPages,
+        repo: root.clone(),
+        out: gh_out.clone(),
+        origin: "https://sharbhdev.github.io".to_owned(),
+        base_path: "/sharbh/".to_owned(),
+        mode: BuildMode::Slim,
+        release_manifest: None,
+        bench_receipt: None,
+        attack_proof: None,
+        arcade_dir: None,
+        island_dir: None,
+        pitch_media_dir: None,
+        fonts_dir: None,
+    })
+    .unwrap_or_else(|e| panic!("gh-pages build: {e}"));
+
+    srx_site::verify::verify_site(
+        &root,
+        &gh_out,
+        SiteTarget::GhPages,
+        BuildMode::Slim,
+        "/sharbh/",
+        false,
+    )
+    .unwrap_or_else(|e| panic!("gh-pages verify: {e}"));
+
+    let gh_editor = fs::read_to_string(gh_out.join("features/editor/index.html"))
+        .unwrap_or_else(|e| panic!("read gh-pages features/editor/index.html: {e}"));
+    assert!(!gh_editor.to_ascii_lowercase().contains("<script"));
+
+    let gh_drill = fs::read_to_string(gh_out.join("games/editor/index.html"))
+        .unwrap_or_else(|e| panic!("read gh-pages games/editor/index.html: {e}"));
+    assert!(gh_drill.contains("0 B JS"));
+    assert!(gh_drill.contains("0 B WASM"));
+    assert!(!gh_drill.to_ascii_lowercase().contains("<script"));
+
+    let _ = fs::remove_dir_all(&web_out);
+    let _ = fs::remove_dir_all(&gh_out);
+}

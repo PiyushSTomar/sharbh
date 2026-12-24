@@ -862,7 +862,9 @@ fn load_pitch_release(root: &Path) -> Result<Option<PitchReleaseManifest>, SiteE
 
 fn load_scenarios(root: &Path) -> Result<Vec<GameScenario>, SiteError> {
     let mut out = Vec::new();
-    for slug in ["cedar", "tokens", "lattice", "undo", "swarm", "voice"] {
+    for slug in [
+        "cedar", "tokens", "lattice", "undo", "swarm", "voice", "editor",
+    ] {
         let rel = format!("crates/srx-site/scenarios/{slug}.json");
         let path = root.join(&rel);
         if !path.is_file() {
