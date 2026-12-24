@@ -2100,3 +2100,120 @@ fn audit_roi_aggregates_seam04_finops_buckets_cost_centers_and_filter() -> TestR
     let _ = std::fs::remove_dir_all(&base);
     Ok(())
 }
+
+#[test]
+fn org_advisory_import_status_and_symlink_fail_closed() -> TestResult {
+    use sha2::{Digest, Sha256};
+    use srx_store::{KernelStore, OrgPolicyStateRow};
+
+    let base = std::env::temp_dir().join(format!("srx-org-cli-{}", Uuid::now_v7()));
+    let state_dir = base.join("state");
+    std::fs::create_dir_all(&state_dir)?;
+
+    // 1. Fresh state_dir reports empty org_policy_state cleanly.
+    let empty_out = srx_bin()
+        .args(["org", "status", "--state-dir"])
+        .arg(&state_dir)
+        .arg("--json")
+        .output()?;
+    assert!(
+        empty_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&empty_out.stderr)
+    );
+    let empty_json: Value = serde_json::from_slice(&empty_out.stdout)?;
+    assert_eq!(empty_json["states"].as_array().map(Vec::len), Some(0));
+
+    // 2. Seed a frozen org_policy_state row and confirm status reports frozen.
+    {
+        let store = KernelStore::open(&state_dir.join("srx-kernel.db"))?;
+        store.upsert_org_policy_state(&OrgPolicyStateRow {
+            org_scope: "acme".to_owned(),
+            signer_set_epoch: 2,
+            policy_epoch: 7,
+            not_after_ns: i64::MAX / 4,
+            max_wall_ns: 86_400_000_000_000,
+            elapsed_wall_ns: 1_000,
+            freeze_active: true,
+            freeze_epoch: 7,
+            updated_ns: 100,
+        })?;
+    }
+    let status_out = srx_bin()
+        .args(["org", "status", "--state-dir"])
+        .arg(&state_dir)
+        .args(["--org-scope", "acme", "--json"])
+        .output()?;
+    assert!(
+        status_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&status_out.stderr)
+    );
+    let status_json: Value = serde_json::from_slice(&status_out.stdout)?;
+    assert_eq!(status_json["states"][0]["org_scope"], "acme");
+    assert_eq!(status_json["states"][0]["freeze_active"], true);
+    assert_eq!(status_json["states"][0]["grace_mode"], "frozen");
+
+    // 3. srx org advisory-import streams into advisory-cas (0400 on Unix) and swaps srx-advisory.db.
+    let src = base.join("incoming-advisory.db");
+    let payload = b"synthetic-advisory-db-content-for-cli-test";
+    std::fs::write(&src, payload)?;
+    let expected_sha = hex_lower(&Sha256::digest(payload));
+
+    let import_out = srx_bin()
+        .args(["org", "advisory-import", "--file"])
+        .arg(&src)
+        .args(["--state-dir"])
+        .arg(&state_dir)
+        .arg("--json")
+        .output()?;
+    assert!(
+        import_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&import_out.stderr)
+    );
+    let import_json: Value = serde_json::from_slice(&import_out.stdout)?;
+    assert_eq!(import_json["sha256"], expected_sha);
+    assert_eq!(import_json["bytes"], payload.len() as u64);
+
+    let cas_file = state_dir
+        .join("advisory-cas")
+        .join(format!("{expected_sha}.db"));
+    assert!(cas_file.is_file());
+    assert_eq!(std::fs::read(&cas_file)?, payload);
+    assert_eq!(std::fs::read(state_dir.join("srx-advisory.db"))?, payload);
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&cas_file)?.permissions().mode() & 0o777;
+        assert_eq!(mode, 0o400);
+
+        // Symlink input rejected for both advisory-import and reload before RPC.
+        let link = base.join("link.json");
+        std::os::unix::fs::symlink(&src, &link)?;
+        assert!(
+            !srx_bin()
+                .args(["org", "advisory-import", "--file"])
+                .arg(&link)
+                .args(["--state-dir"])
+                .arg(&state_dir)
+                .output()?
+                .status
+                .success()
+        );
+        assert!(
+            !srx_bin()
+                .args(["org", "reload", "--file"])
+                .arg(&link)
+                .args(["--state-dir"])
+                .arg(&state_dir)
+                .output()?
+                .status
+                .success()
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&base);
+    Ok(())
+}

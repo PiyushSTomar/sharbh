@@ -48,6 +48,20 @@ fn v7_to_v8_migration_creates_backup_and_enforces_org_policy_invariants() -> Tes
     store.upsert_org_policy_state(&row)?;
     assert_eq!(store.get_org_policy_state("acme")?, Some(row.clone()));
 
+    let row_alpha = OrgPolicyStateRow {
+        org_scope: "alpha".to_owned(),
+        ..row.clone()
+    };
+    let row_zeta = OrgPolicyStateRow {
+        org_scope: "zeta".to_owned(),
+        ..row.clone()
+    };
+    store.upsert_org_policy_state(&row_zeta)?;
+    store.upsert_org_policy_state(&row_alpha)?;
+    let listed = store.list_org_policy_states()?;
+    let scopes: Vec<&str> = listed.iter().map(|r| r.org_scope.as_str()).collect();
+    assert_eq!(scopes, vec!["acme", "alpha", "zeta"]);
+
     // Rollback of policy_epoch and signer_set_epoch must fail closed.
     let rollback_policy = OrgPolicyStateRow {
         policy_epoch: 4,

@@ -529,6 +529,25 @@ pub fn verify_org_quorum_rotate_v1(
     })
 }
 
+/// Validates an [`OrgQuorumTrustRoot`] against size, identifier, and Ed25519 key-strength rules.
+pub fn validate_org_quorum_trust_root(root: &OrgQuorumTrustRoot) -> Result<(), OrgQuorumError> {
+    if root.keys.is_empty() {
+        return Err(OrgQuorumError::InvalidField(
+            "trust root keys must not be empty".to_owned(),
+        ));
+    }
+    if root.keys.len() > MAX_QUORUM_SIGNATURES {
+        return Err(OrgQuorumError::InvalidField(format!(
+            "trust root keys exceed {MAX_QUORUM_SIGNATURES} entries"
+        )));
+    }
+    for (key_id, bytes) in &root.keys {
+        validate_safe_ident("key_id", key_id, false)?;
+        parse_strong_verifying_key(bytes, "verifying_key").map_err(OrgQuorumError::InvalidField)?;
+    }
+    Ok(())
+}
+
 /// Evaluates dual-anchor offline lease status with sticky freeze precedence (`SEAM-03`).
 pub fn evaluate_org_lease(
     state: &OrgLeaseState,
@@ -891,6 +910,67 @@ permit (
         assert!(matches!(
             verify_org_freeze_v1(&freeze, &root, 1),
             Err(OrgQuorumError::InvalidSignature(_))
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn validate_org_quorum_trust_root_rejects_empty_zero_weak_and_bad_ids()
+    -> Result<(), OrgQuorumError> {
+        let (_, mut root) = test_keys_and_root();
+        validate_org_quorum_trust_root(&root)?;
+
+        // Empty map fails closed.
+        let empty = OrgQuorumTrustRoot {
+            signer_set_epoch: 1,
+            keys: BTreeMap::new(),
+        };
+        assert!(matches!(
+            validate_org_quorum_trust_root(&empty),
+            Err(OrgQuorumError::InvalidField(_))
+        ));
+
+        // All-zero key rejected.
+        let mut zero_root = root.clone();
+        zero_root.keys.insert("z".to_owned(), [0u8; 32]);
+        assert!(matches!(
+            validate_org_quorum_trust_root(&zero_root),
+            Err(OrgQuorumError::InvalidField(_))
+        ));
+
+        // Small-order weak Ed25519 identity point rejected.
+        let mut small_order = [0u8; 32];
+        small_order[0] = 1;
+        let mut weak_root = root.clone();
+        weak_root.keys.insert("w".to_owned(), small_order);
+        assert!(matches!(
+            validate_org_quorum_trust_root(&weak_root),
+            Err(OrgQuorumError::InvalidField(_))
+        ));
+
+        // Invalid key_id with whitespace rejected.
+        let valid_bytes = root
+            .keys
+            .get("k1")
+            .copied()
+            .ok_or_else(|| OrgQuorumError::InvalidField("missing k1".to_owned()))?;
+        root.keys.insert(" bad".to_owned(), valid_bytes);
+        assert!(matches!(
+            validate_org_quorum_trust_root(&root),
+            Err(OrgQuorumError::InvalidField(_))
+        ));
+
+        // Overflow beyond MAX_QUORUM_SIGNATURES rejected.
+        let mut over = BTreeMap::new();
+        for idx in 0..=MAX_QUORUM_SIGNATURES {
+            over.insert(format!("k{idx}"), valid_bytes);
+        }
+        assert!(matches!(
+            validate_org_quorum_trust_root(&OrgQuorumTrustRoot {
+                signer_set_epoch: 1,
+                keys: over,
+            }),
+            Err(OrgQuorumError::InvalidField(_))
         ));
         Ok(())
     }

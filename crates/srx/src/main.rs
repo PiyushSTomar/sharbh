@@ -22,6 +22,7 @@ mod mesh;
 mod open_cli;
 mod opencode_cli;
 mod orca_cli;
+mod org;
 mod plugin;
 mod proximity;
 mod report;
@@ -510,6 +511,11 @@ enum OpsCommands {
     Diag {
         #[command(subcommand)]
         action: Box<diag::DiagAction>,
+    },
+    /// Manage quorum policy overlays, freezes, status, and advisory CAS imports.
+    Org {
+        #[command(subcommand)]
+        action: Box<org::OrgAction>,
     },
     /// Run local 16 GiB inference verification benchmark inside the repository.
     Bench {
@@ -1916,6 +1922,10 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             }
             OpsCommands::Diag { action } => {
                 diag::cmd_diag(*action)?;
+                Ok(ExitCode::SUCCESS)
+            }
+            OpsCommands::Org { action } => {
+                org::cmd_org(*action)?;
                 Ok(ExitCode::SUCCESS)
             }
             OpsCommands::Bench {

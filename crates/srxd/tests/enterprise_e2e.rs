@@ -907,23 +907,25 @@ permit (
         ))?;
         rt.register_org_quorum_root("acme", root)?;
 
-        // Worker plane rejected on all 4 opcodes.
+        // Worker and Client planes rejected on all 4 opcodes (Admin-only wall).
         let empty = |kind: u16| RpcEnvelope {
             proto_version: DAEMON_PROTO_VERSION,
             kind,
             body_bytes: b"{}".to_vec(),
             ext_bytes: Vec::new(),
         };
-        for opcode in [
-            CMD_ORG_MDM_RELOAD,
-            CMD_ORG_FREEZE,
-            CMD_ORG_FREEZE_CLEAR,
-            CMD_ORG_QUORUM_ROTATE,
-        ] {
-            assert!(matches!(
-                rt.handle_rpc(SocketPlane::Worker, &empty(opcode)),
-                Err(DaemonError::UnauthorizedPlane(code)) if code == opcode
-            ));
+        for plane in [SocketPlane::Worker, SocketPlane::Client] {
+            for opcode in [
+                CMD_ORG_MDM_RELOAD,
+                CMD_ORG_FREEZE,
+                CMD_ORG_FREEZE_CLEAR,
+                CMD_ORG_QUORUM_ROTATE,
+            ] {
+                assert!(matches!(
+                    rt.handle_rpc(plane, &empty(opcode)),
+                    Err(DaemonError::UnauthorizedPlane(code)) if code == opcode
+                ));
+            }
         }
 
         let future_ns = i64::MAX / 4;
@@ -1062,6 +1064,68 @@ permit (
         assert!(!persisted.freeze_active);
         drop(store);
 
+        // Reopen daemon: rotated trust root {k1, k2, k4} at epoch 2 loads automatically.
+        let rt2 = DaemonRuntime::open(DaemonConfig::zero_config(
+            state_dir.clone(),
+            work_dir.clone(),
+        ))?;
+        let mut stale_reload = OrgMdmEnvelopeV2 {
+            schema_ver: 2,
+            org_scope: "acme".to_owned(),
+            signer_set_epoch: 2,
+            policy_epoch: 9,
+            not_after_ns: future_ns,
+            max_wall_ns: 86_400_000_000_000,
+            cedar_payload: FORBID_CEDAR.to_owned(),
+            signatures: Vec::new(),
+        };
+        stale_reload.signatures = vec![
+            sign_org_mdm_v2(&stale_reload, "k1", &k1),
+            sign_org_mdm_v2(&stale_reload, "k3", &k3),
+        ];
+        assert!(
+            rt2.handle_rpc(
+                SocketPlane::Admin,
+                &env_json(CMD_ORG_MDM_RELOAD, &stale_reload)?
+            )
+            .is_err(),
+            "revoked key k3 must be rejected after daemon reopen"
+        );
+
+        let mut rotated_reload = stale_reload;
+        rotated_reload.signatures = vec![
+            sign_org_mdm_v2(&rotated_reload, "k1", &k1),
+            sign_org_mdm_v2(&rotated_reload, "k4", &k4),
+        ];
+        let (r3_bytes, _) = rt2.handle_rpc(
+            SocketPlane::Admin,
+            &env_json(CMD_ORG_MDM_RELOAD, &rotated_reload)?,
+        )?;
+        let r3_status: OrgFreezeStatusResp = serde_json::from_slice(&r3_bytes)?;
+        assert_eq!(r3_status.signer_set_epoch, 2);
+        assert_eq!(r3_status.active_policy_epoch, 9);
+        drop(rt2);
+
+        let _ = fs::remove_dir_all(&base);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn org_quorum_roots_symlink_fails_closed_on_open() -> TestResult {
+        let base = make_temp_dir("symlink-roots")?;
+        let state_dir = base.join("state");
+        let work_dir = base.join("work");
+        fs::create_dir_all(&state_dir)?;
+        fs::create_dir_all(&work_dir)?;
+        let target = base.join("outside.json");
+        fs::write(&target, br#"{"schema_ver":1,"roots":{}}"#)?;
+        std::os::unix::fs::symlink(&target, state_dir.join("org-quorum-roots.json"))?;
+
+        assert!(
+            DaemonRuntime::open(DaemonConfig::zero_config(state_dir, work_dir)).is_err(),
+            "symlinked org-quorum-roots.json must fail closed"
+        );
         let _ = fs::remove_dir_all(&base);
         Ok(())
     }

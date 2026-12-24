@@ -7752,6 +7752,48 @@ impl KernelStore {
         .map_err(|e| KernelError::Storage(format!("get_org_policy_state: {e}")))
     }
 
+    /// Lists all persisted `org_policy_state` rows ordered by `org_scope ASC`.
+    pub fn list_org_policy_states(&self) -> Result<Vec<OrgPolicyStateRow>, KernelError> {
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT org_scope, signer_set_epoch, policy_epoch, not_after_ns, max_wall_ns,
+                        elapsed_wall_ns, freeze_active, freeze_epoch, updated_ns
+                 FROM org_policy_state ORDER BY org_scope ASC",
+            )
+            .map_err(|e| KernelError::Storage(format!("prepare list_org_policy_states: {e}")))?;
+        let rows = stmt
+            .query_map([], |row| {
+                let signer_set_epoch: i64 = row.get(1)?;
+                let policy_epoch: i64 = row.get(2)?;
+                let not_after_ns: i64 = row.get(3)?;
+                let max_wall_ns: i64 = row.get(4)?;
+                let elapsed_wall_ns: i64 = row.get(5)?;
+                let freeze_active: i64 = row.get(6)?;
+                let freeze_epoch: i64 = row.get(7)?;
+                let updated_ns: i64 = row.get(8)?;
+                Ok(OrgPolicyStateRow {
+                    org_scope: row.get(0)?,
+                    signer_set_epoch: signer_set_epoch.max(0) as u64,
+                    policy_epoch: policy_epoch.max(0) as u64,
+                    not_after_ns,
+                    max_wall_ns: max_wall_ns.max(0) as u64,
+                    elapsed_wall_ns: elapsed_wall_ns.max(0) as u64,
+                    freeze_active: freeze_active != 0,
+                    freeze_epoch: freeze_epoch.max(0) as u64,
+                    updated_ns,
+                })
+            })
+            .map_err(|e| KernelError::Storage(format!("query list_org_policy_states: {e}")))?;
+        let mut out = Vec::new();
+        for item in rows {
+            out.push(
+                item.map_err(|e| KernelError::Storage(format!("row list_org_policy_states: {e}")))?,
+            );
+        }
+        Ok(out)
+    }
+
     /// Upserts `org_policy_state` enforcing monotonic epochs and sticky freeze precedence.
     pub fn upsert_org_policy_state(&self, row: &OrgPolicyStateRow) -> Result<(), KernelError> {
         validate_id_128("org_scope", &row.org_scope)?;

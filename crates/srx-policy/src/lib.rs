@@ -78,8 +78,9 @@ pub use quorum::{
     OrgQuorumRotationOutcome, OrgQuorumTrustRoot, evaluate_org_lease,
     org_freeze_clear_v1_signing_bytes, org_freeze_v1_signing_bytes, org_mdm_v2_signing_bytes,
     org_quorum_rotate_v1_signing_bytes, sign_org_freeze_clear_v1, sign_org_freeze_v1,
-    sign_org_mdm_v2, sign_org_quorum_rotate_v1, verify_org_freeze_clear_v1, verify_org_freeze_v1,
-    verify_org_mdm_v2, verify_org_quorum_rotate_v1,
+    sign_org_mdm_v2, sign_org_quorum_rotate_v1, validate_org_quorum_trust_root,
+    verify_org_freeze_clear_v1, verify_org_freeze_v1, verify_org_mdm_v2,
+    verify_org_quorum_rotate_v1,
 };
 pub use report::{ReportPolicyError, authorize_report_submission, validate_report_draft};
 pub use secrets::{LinearSecretMatcher, PolicySecretBytes, ScrubStatus, SecretMatcher};

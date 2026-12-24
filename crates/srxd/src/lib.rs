@@ -42,10 +42,10 @@ use srx_kernel::{
 };
 use srx_policy::{
     CEDAR_BASELINE_POLICIES_SRC, CEDAR_SCHEMA_SRC, CedarPolicyEngine, LinearSecretMatcher,
-    OrgLeaseState, OrgQuorumTrustRoot, PolicyDecision, PolicyEngine, PolicyRequest, PolicyVerdict,
-    ScrubStatus, SecretMatcher, evaluate_org_lease, sha256_hex_lower, sha256_hex_lower_reader,
-    verify_org_freeze_clear_v1, verify_org_freeze_v1, verify_org_mdm_v2,
-    verify_org_quorum_rotate_v1,
+    MAX_ORG_SCOPE_BYTES, OrgLeaseState, OrgQuorumTrustRoot, PolicyDecision, PolicyEngine,
+    PolicyRequest, PolicyVerdict, ScrubStatus, SecretMatcher, evaluate_org_lease, sha256_hex_lower,
+    sha256_hex_lower_reader, validate_org_quorum_trust_root, verify_org_freeze_clear_v1,
+    verify_org_freeze_v1, verify_org_mdm_v2, verify_org_quorum_rotate_v1,
 };
 use srx_proto::rpc_kind::{
     CMD_AUDIT_ENVELOPE, CMD_LEASE_RELEASE, CMD_LEASE_REQUEST, CMD_LEASE_STATUS, CMD_LLM_POOL_SYNC,
@@ -145,6 +145,239 @@ impl DaemonConfig {
             no_plugins: false,
         }
     }
+}
+
+/// Maximum accepted byte length for `state_dir/org-quorum-roots.json` (`64 KiB`).
+const MAX_ORG_QUORUM_ROOTS_BYTES: u64 = 64 * 1024;
+/// Maximum number of `org_scope` entries stored in `org-quorum-roots.json`.
+const MAX_ORG_QUORUM_ROOTS_ENTRIES: usize = 64;
+const ORG_QUORUM_ROOTS_FILE: &str = "org-quorum-roots.json";
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OrgQuorumRootsFile {
+    schema_ver: u32,
+    roots: BTreeMap<String, OrgQuorumRootDisk>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OrgQuorumRootDisk {
+    signer_set_epoch: u64,
+    keys: BTreeMap<String, String>,
+}
+
+fn validate_org_scope(scope: &str) -> Result<(), DaemonError> {
+    if scope.is_empty() || scope.len() > MAX_ORG_SCOPE_BYTES || scope != scope.trim() {
+        return Err(DaemonError::BadRequest(format!(
+            "org_scope must be 1..={MAX_ORG_SCOPE_BYTES} bytes without outer whitespace"
+        )));
+    }
+    if scope.chars().any(|c| {
+        c.is_control()
+            || is_bidi_override(c)
+            || matches!(
+                c,
+                '\u{00AD}'
+                    | '\u{034F}'
+                    | '\u{200B}'..='\u{200D}'
+                    | '\u{2060}'..='\u{2065}'
+                    | '\u{206A}'..='\u{206F}'
+                    | '\u{FEFF}'
+                    | '\u{E0000}'..='\u{E007F}'
+            )
+    }) {
+        return Err(DaemonError::BadRequest(
+            "org_scope contains control or invisible format characters".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+fn hex_lower_bytes(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
+}
+
+fn decode_hex_lower_32(raw: &str) -> Result<[u8; 32], DaemonError> {
+    if raw.len() != 64 {
+        return Err(DaemonError::Config(
+            "org-quorum-roots key must be 64 lowercase hex characters".to_owned(),
+        ));
+    }
+    let src = raw.as_bytes();
+    let mut out = [0u8; 32];
+    for (idx, slot) in out.iter_mut().enumerate() {
+        let hi = match src[idx * 2] {
+            b'0'..=b'9' => src[idx * 2] - b'0',
+            b'a'..=b'f' => src[idx * 2] - b'a' + 10,
+            _ => {
+                return Err(DaemonError::Config(
+                    "org-quorum-roots key must use lowercase hex digits".to_owned(),
+                ));
+            }
+        };
+        let lo = match src[idx * 2 + 1] {
+            b'0'..=b'9' => src[idx * 2 + 1] - b'0',
+            b'a'..=b'f' => src[idx * 2 + 1] - b'a' + 10,
+            _ => {
+                return Err(DaemonError::Config(
+                    "org-quorum-roots key must use lowercase hex digits".to_owned(),
+                ));
+            }
+        };
+        *slot = (hi << 4) | lo;
+    }
+    Ok(out)
+}
+
+fn load_org_quorum_roots(
+    state_dir: &Path,
+) -> Result<BTreeMap<String, OrgQuorumTrustRoot>, DaemonError> {
+    use std::io::Read;
+
+    let path = state_dir.join(ORG_QUORUM_ROOTS_FILE);
+    let meta = match std::fs::symlink_metadata(&path) {
+        Ok(m) => m,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(err) => return Err(DaemonError::Io(err.to_string())),
+    };
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Err(DaemonError::Io(
+            "org-quorum-roots.json must be a regular non-symlink file".to_owned(),
+        ));
+    }
+    if meta.len() > MAX_ORG_QUORUM_ROOTS_BYTES {
+        return Err(DaemonError::Config(format!(
+            "org-quorum-roots.json exceeds {MAX_ORG_QUORUM_ROOTS_BYTES} byte limit"
+        )));
+    }
+    let confined = ConfinedDir::open(state_dir).map_err(|e| DaemonError::Io(e.to_string()))?;
+    let file = NativeFs
+        .open_read_nofollow_under(&confined, ORG_QUORUM_ROOTS_FILE)
+        .map_err(|e| DaemonError::Io(e.to_string()))?;
+    let mut raw = Vec::new();
+    file.take(MAX_ORG_QUORUM_ROOTS_BYTES + 1)
+        .read_to_end(&mut raw)
+        .map_err(|e| DaemonError::Io(e.to_string()))?;
+    if raw.len() as u64 > MAX_ORG_QUORUM_ROOTS_BYTES {
+        return Err(DaemonError::Config(format!(
+            "org-quorum-roots.json exceeds {MAX_ORG_QUORUM_ROOTS_BYTES} byte limit"
+        )));
+    }
+
+    let disk: OrgQuorumRootsFile =
+        serde_json::from_slice(&raw).map_err(|e| DaemonError::Config(e.to_string()))?;
+    if disk.schema_ver != 1 {
+        return Err(DaemonError::Config(format!(
+            "unsupported org-quorum-roots schema_ver {}",
+            disk.schema_ver
+        )));
+    }
+    if disk.roots.len() > MAX_ORG_QUORUM_ROOTS_ENTRIES {
+        return Err(DaemonError::Config(format!(
+            "org-quorum-roots.json exceeds {MAX_ORG_QUORUM_ROOTS_ENTRIES} entries"
+        )));
+    }
+
+    let mut out = BTreeMap::new();
+    for (scope, entry) in disk.roots {
+        validate_org_scope(&scope)?;
+        let mut keys = BTreeMap::new();
+        for (key_id, hex_key) in entry.keys {
+            keys.insert(key_id, decode_hex_lower_32(&hex_key)?);
+        }
+        let root = OrgQuorumTrustRoot {
+            signer_set_epoch: entry.signer_set_epoch,
+            keys,
+        };
+        validate_org_quorum_trust_root(&root).map_err(|e| DaemonError::Policy(e.to_string()))?;
+        out.insert(scope, root);
+    }
+    Ok(out)
+}
+
+fn persist_org_quorum_roots(
+    state_dir: &Path,
+    roots: &BTreeMap<String, OrgQuorumTrustRoot>,
+) -> Result<(), DaemonError> {
+    use std::io::Write;
+
+    if roots.len() > MAX_ORG_QUORUM_ROOTS_ENTRIES {
+        return Err(DaemonError::Config(format!(
+            "org-quorum-roots.json exceeds {MAX_ORG_QUORUM_ROOTS_ENTRIES} entries"
+        )));
+    }
+    let dest = state_dir.join(ORG_QUORUM_ROOTS_FILE);
+    match std::fs::symlink_metadata(&dest) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
+            return Err(DaemonError::Io(
+                "org-quorum-roots.json destination must not be a symlink".to_owned(),
+            ));
+        }
+        Ok(_) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(DaemonError::Io(err.to_string())),
+    }
+
+    let mut disk_roots = BTreeMap::new();
+    for (scope, root) in roots {
+        validate_org_scope(scope)?;
+        validate_org_quorum_trust_root(root).map_err(|e| DaemonError::Policy(e.to_string()))?;
+        let mut keys = BTreeMap::new();
+        for (key_id, bytes) in &root.keys {
+            keys.insert(key_id.clone(), hex_lower_bytes(bytes));
+        }
+        disk_roots.insert(
+            scope.clone(),
+            OrgQuorumRootDisk {
+                signer_set_epoch: root.signer_set_epoch,
+                keys,
+            },
+        );
+    }
+    let payload = serde_json::to_vec(&OrgQuorumRootsFile {
+        schema_ver: 1,
+        roots: disk_roots,
+    })
+    .map_err(|e| DaemonError::Config(e.to_string()))?;
+    if payload.len() as u64 > MAX_ORG_QUORUM_ROOTS_BYTES {
+        return Err(DaemonError::Config(format!(
+            "org-quorum-roots.json exceeds {MAX_ORG_QUORUM_ROOTS_BYTES} byte limit"
+        )));
+    }
+
+    let tmp_path = state_dir.join(format!(".org-quorum-roots.{}.tmp", uuid::Uuid::now_v7()));
+    let write_res = (|| -> Result<(), DaemonError> {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp_path)
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
+        file.write_all(&payload)
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
+        file.sync_all()
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let perms = std::fs::Permissions::from_mode(0o600);
+            file.set_permissions(perms)
+                .map_err(|e| DaemonError::Io(e.to_string()))?;
+        }
+        drop(file);
+        std::fs::rename(&tmp_path, &dest).map_err(|e| DaemonError::Io(e.to_string()))?;
+        Ok(())
+    })();
+    if write_res.is_err() {
+        let _ = std::fs::remove_file(&tmp_path);
+    }
+    write_res
 }
 
 /// Maximum accepted byte size for streaming `srx-advisory.db` digest probing (`512 MiB`).
@@ -746,6 +979,7 @@ impl DaemonRuntime {
             blob::BlobRuntime::open(config.state_dir.clone(), blob_cfg).map_err(DaemonError::Io)?;
         let (swarm_tx, _) = tokio::sync::broadcast::channel(256);
         let ag_settings = antigravity::load_persisted_settings(&config.state_dir);
+        let org_quorum_roots = load_org_quorum_roots(&config.state_dir)?;
         Ok(Self {
             config,
             axes,
@@ -784,7 +1018,7 @@ impl DaemonRuntime {
             mesh_sup: Mutex::new(mesh_sup),
             ag_settings: Mutex::new(ag_settings),
             wait_broker: Mutex::new(WaitHandleBroker::new()),
-            org_quorum_roots: Mutex::new(BTreeMap::new()),
+            org_quorum_roots: Mutex::new(org_quorum_roots),
             org_last_wall_ns: Mutex::new(BTreeMap::new()),
             rpc_lanes: rpc_lanes::RpcLanes::new(),
             opencode_revert_staged: Mutex::new(BTreeMap::new()),
@@ -858,11 +1092,8 @@ impl DaemonRuntime {
         root: OrgQuorumTrustRoot,
     ) -> Result<(), DaemonError> {
         let scope = org_scope.into();
-        if scope.is_empty() || scope.len() > 128 {
-            return Err(DaemonError::BadRequest(
-                "org_scope must be 1..=128 bytes".to_owned(),
-            ));
-        }
+        validate_org_scope(&scope)?;
+        validate_org_quorum_trust_root(&root).map_err(|e| DaemonError::Policy(e.to_string()))?;
         let mut guard = self
             .org_quorum_roots
             .lock()
@@ -1078,12 +1309,27 @@ impl DaemonRuntime {
             .map_err(|e| DaemonError::Store(e.to_string()))?;
 
         if outcome.immediate {
-            let mut roots = self
-                .org_quorum_roots
-                .lock()
-                .map_err(|_| DaemonError::Io("org_quorum_roots lock poisoned".to_owned()))?;
-            roots.insert(req.org_scope.clone(), outcome.next_root.clone());
-            drop(roots);
+            let prev_root = {
+                let mut roots = self
+                    .org_quorum_roots
+                    .lock()
+                    .map_err(|_| DaemonError::Io("org_quorum_roots lock poisoned".to_owned()))?;
+                let prev = roots.insert(req.org_scope.clone(), outcome.next_root.clone());
+                let persist_res = persist_org_quorum_roots(&self.config.state_dir, &roots);
+                if let Err(err) = persist_res {
+                    match prev {
+                        Some(old) => {
+                            roots.insert(req.org_scope.clone(), old);
+                        }
+                        None => {
+                            roots.remove(&req.org_scope);
+                        }
+                    }
+                    return Err(err);
+                }
+                prev
+            };
+            let _ = prev_root;
 
             let next = OrgPolicyStateRow {
                 org_scope: req.org_scope.clone(),
@@ -1703,28 +1949,28 @@ impl DaemonRuntime {
                 encode_json(&self.handle_editor_audit_save(plane, &req)?)
             }
             CMD_ORG_MDM_RELOAD => {
-                if plane == SocketPlane::Worker {
+                if plane != SocketPlane::Admin {
                     return Err(DaemonError::UnauthorizedPlane(CMD_ORG_MDM_RELOAD));
                 }
                 let req: OrgMdmEnvelopeV2 = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_org_mdm_reload(&req)?)
             }
             CMD_ORG_FREEZE => {
-                if plane == SocketPlane::Worker {
+                if plane != SocketPlane::Admin {
                     return Err(DaemonError::UnauthorizedPlane(CMD_ORG_FREEZE));
                 }
                 let req: EmergencyFreezeFrameV1 = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_org_freeze(&req)?)
             }
             CMD_ORG_FREEZE_CLEAR => {
-                if plane == SocketPlane::Worker {
+                if plane != SocketPlane::Admin {
                     return Err(DaemonError::UnauthorizedPlane(CMD_ORG_FREEZE_CLEAR));
                 }
                 let req: OrgFreezeClearReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_org_freeze_clear(&req)?)
             }
             CMD_ORG_QUORUM_ROTATE => {
-                if plane == SocketPlane::Worker {
+                if plane != SocketPlane::Admin {
                     return Err(DaemonError::UnauthorizedPlane(CMD_ORG_QUORUM_ROTATE));
                 }
                 let req: OrgQuorumRotateReq = decode_json(&env.body_bytes)?;
