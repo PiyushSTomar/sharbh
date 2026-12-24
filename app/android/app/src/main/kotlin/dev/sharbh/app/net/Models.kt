@@ -777,6 +777,7 @@ data class DiffCommentRecord(
     val lineEnd: Int,
     val author: String,
     val body: String,
+    val resolved: Boolean = false,
 ) {
     companion object {
         fun fromJson(json: JSONObject): DiffCommentRecord = DiffCommentRecord(
@@ -786,6 +787,7 @@ data class DiffCommentRecord(
             lineEnd = json.optInt("line_end", 1),
             author = json.optString("author", "reviewer"),
             body = json.optString("body", ""),
+            resolved = json.optBoolean("resolved", false),
         )
     }
 }

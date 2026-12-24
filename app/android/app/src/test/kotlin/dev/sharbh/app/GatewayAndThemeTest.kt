@@ -512,6 +512,17 @@ class GatewayAndThemeTest {
             client.addDiffComment("src/lib.rs", "abc", 1, 2, body = "Check")
         }
         assertThrows(IllegalStateException::class.java) {
+            client.resolveDiffComment("dc-1", true)
+        }
+        val dcOpen = dev.sharbh.app.net.DiffCommentRecord.fromJson(
+            JSONObject("""{"annotation_id":"dc-1","file_path":"a.rs","line_start":1,"line_end":2,"author":"u","body":"hi"}"""),
+        )
+        assertFalse(dcOpen.resolved)
+        val dcResolved = dev.sharbh.app.net.DiffCommentRecord.fromJson(
+            JSONObject("""{"annotation_id":"dc-1","file_path":"a.rs","line_start":1,"line_end":2,"author":"u","body":"hi","resolved":true}"""),
+        )
+        assertTrue(dcResolved.resolved)
+        assertThrows(IllegalStateException::class.java) {
             client.manageMachine("add", label = "devbox", host = "dev.local")
         }
         assertThrows(IllegalStateException::class.java) {

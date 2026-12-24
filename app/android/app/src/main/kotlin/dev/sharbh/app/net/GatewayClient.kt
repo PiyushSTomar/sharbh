@@ -581,6 +581,21 @@ class GatewayClient(
         ),
     )
 
+    fun resolveDiffComment(
+        annotationId: String,
+        resolved: Boolean,
+    ): JSONObject {
+        requireMutable()
+        return JSONObject(
+            postRaw(
+                "/api/v1/diffs/comments/resolve",
+                JSONObject()
+                    .put("annotation_id", annotationId)
+                    .put("resolved", resolved),
+            ),
+        )
+    }
+
     fun exchangePair(
         ticketCode: String,
         deviceName: String,

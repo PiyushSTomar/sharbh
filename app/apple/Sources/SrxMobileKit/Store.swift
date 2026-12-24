@@ -458,6 +458,17 @@ public final class SharbhStore: ObservableObject {
         }
     }
 
+    public func resolveDiffComment(annotationId: String, resolved: Bool) async {
+        do {
+            try await client.resolveDiffComment(annotationId: annotationId, resolved: resolved)
+            if let comments = try? await client.listDiffComments() {
+                diffComments = comments
+            }
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
     public func addHostProfile(label: String, baseUrl: String, deviceId: String? = nil) {
         let profile = HostProfile(label: label, baseUrl: baseUrl, deviceId: deviceId)
         hostProfiles.append(profile)

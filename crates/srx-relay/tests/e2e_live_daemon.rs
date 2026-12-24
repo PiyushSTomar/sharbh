@@ -1451,6 +1451,39 @@ done\n",
             "{dcl_head} {dcl_body}"
         );
         assert!(dcl_body.contains("Check nil guard."), "{dcl_body}");
+        let dc_json: Value =
+            serde_json::from_str(&dc_body).unwrap_or_else(|e| panic!("dc json: {e} {dc_body}"));
+        let ann_id = dc_json["annotation_id"].as_str().unwrap_or("");
+        assert!(!ann_id.is_empty());
+        let (dcr_head, dcr_body) = http_post(
+            port,
+            "/api/v1/diffs/comments/resolve",
+            root_token,
+            &json!({ "annotation_id": ann_id, "resolved": true }).to_string(),
+        )
+        .await;
+        assert!(
+            dcr_head.starts_with("HTTP/1.1 200 OK"),
+            "{dcr_head} {dcr_body}"
+        );
+        assert!(dcr_body.contains("\"resolved\":true"), "{dcr_body}");
+        assert!(dcr_body.contains("\"updated\":true"), "{dcr_body}");
+        let (dcl2_head, dcl2_body) =
+            http_get(port, "/api/v1/diffs/comments", Some(root_token)).await;
+        assert!(dcl2_head.starts_with("HTTP/1.1 200 OK"));
+        assert!(dcl2_body.contains("\"resolved\":true"), "{dcl2_body}");
+        let (dcop_head, dcop_body) = http_post(
+            port,
+            "/api/v1/diffs/comments/resolve",
+            root_token,
+            &json!({ "annotation_id": ann_id, "resolved": false }).to_string(),
+        )
+        .await;
+        assert!(
+            dcop_head.starts_with("HTTP/1.1 200 OK"),
+            "{dcop_head} {dcop_body}"
+        );
+        assert!(dcop_body.contains("\"resolved\":false"), "{dcop_body}");
 
         let (vc_head, vc_body) = http_post(
             port,

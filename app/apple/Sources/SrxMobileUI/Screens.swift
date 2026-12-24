@@ -482,9 +482,24 @@ struct DiffScreen: View {
                         Text("Inline Comments (\(store.diffComments.count))")
                             .font(.caption.bold())
                         ForEach(store.diffComments.prefix(8)) { comment in
-                            Text("\(comment.filePath):\(comment.lineStart)-\(comment.lineEnd) — \(comment.body)")
-                                .font(.caption2.monospaced())
-                                .foregroundStyle(.secondary)
+                            HStack {
+                                Text("\(comment.filePath):\(comment.lineStart)-\(comment.lineEnd)\(comment.resolved ? " [resolved]" : "") — \(comment.body)")
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(comment.resolved ? Color.green : Color.secondary)
+                                Spacer()
+                                if !store.client.tvKiosk {
+                                    Button(comment.resolved ? "Reopen" : "Resolve") {
+                                        Task {
+                                            await store.resolveDiffComment(
+                                                annotationId: comment.annotationId,
+                                                resolved: !comment.resolved
+                                            )
+                                        }
+                                    }
+                                    .font(.caption2)
+                                    .buttonStyle(.bordered)
+                                }
+                            }
                         }
                     }
                     .padding(.horizontal)

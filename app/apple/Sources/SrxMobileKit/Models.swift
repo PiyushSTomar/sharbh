@@ -786,9 +786,10 @@ public struct DiffCommentRecord: Codable, Identifiable, Equatable, Sendable {
     public let author: String
     public let body: String
     public let createdNs: Int64
+    public let resolved: Bool
 
     enum CodingKeys: String, CodingKey {
-        case author, body
+        case author, body, resolved
         case annotationId = "annotation_id"
         case filePath = "file_path"
         case baseOidHex = "base_oid_hex"
@@ -797,6 +798,21 @@ public struct DiffCommentRecord: Codable, Identifiable, Equatable, Sendable {
         case lineBlake3PrefixHex = "line_blake3_prefix_hex"
         case trustRank = "trust_rank"
         case createdNs = "created_ns"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        annotationId = try c.decode(String.self, forKey: .annotationId)
+        filePath = try c.decode(String.self, forKey: .filePath)
+        baseOidHex = try c.decode(String.self, forKey: .baseOidHex)
+        lineStart = try c.decode(Int.self, forKey: .lineStart)
+        lineEnd = try c.decode(Int.self, forKey: .lineEnd)
+        lineBlake3PrefixHex = try c.decode(String.self, forKey: .lineBlake3PrefixHex)
+        trustRank = try c.decode(Int.self, forKey: .trustRank)
+        author = try c.decode(String.self, forKey: .author)
+        body = try c.decode(String.self, forKey: .body)
+        createdNs = try c.decode(Int64.self, forKey: .createdNs)
+        resolved = try c.decodeIfPresent(Bool.self, forKey: .resolved) ?? false
     }
 }
 

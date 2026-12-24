@@ -862,9 +862,24 @@ private fun DiffScreen(
             LazyColumn(modifier = Modifier.weight(0.22f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 items(comments) { c ->
                     Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.padding(8.dp)) {
-                            Text("${c.filePath}:${c.lineStart}-${c.lineEnd} [${c.author}]", style = MaterialTheme.typography.labelSmall)
-                            Text(c.body, style = MaterialTheme.typography.bodySmall)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                val resTag = if (c.resolved) " [resolved]" else ""
+                                Text("${c.filePath}:${c.lineStart}-${c.lineEnd} [${c.author}]$resTag", style = MaterialTheme.typography.labelSmall)
+                                Text(c.body, style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (!client.tvKiosk) {
+                                OutlinedButton(onClick = {
+                                    Thread {
+                                        val res = runCatching { client.resolveDiffComment(c.annotationId, !c.resolved) }
+                                        mainHandler.post { res.onSuccess { loadComments() } }
+                                    }.start()
+                                }) { Text(if (c.resolved) "Reopen" else "Resolve") }
+                            }
                         }
                     }
                 }

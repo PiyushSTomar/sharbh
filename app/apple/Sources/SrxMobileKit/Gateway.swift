@@ -555,6 +555,15 @@ public final class GatewayClient: @unchecked Sendable {
         return try decoder.decode(DiffCommentRecord.self, from: await postData("/api/v1/diffs/comments", body: payload))
     }
 
+    public func resolveDiffComment(annotationId: String, resolved: Bool) async throws {
+        guard !tvKiosk else { throw GatewayError.readOnlyTvKiosk }
+        let payload: [String: Any] = [
+            "annotation_id": annotationId,
+            "resolved": resolved,
+        ]
+        _ = try await postData("/api/v1/diffs/comments/resolve", body: payload)
+    }
+
     public func exchangePair(
         ticketCode: String,
         deviceName: String,
