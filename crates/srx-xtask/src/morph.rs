@@ -168,6 +168,40 @@ const VER_SURF_GATES: &[GateStep] = &[
         ],
     },
     GateStep {
+        gate: "VER-SURF-76",
+        label: "srx-kit user-global [surface] TOML reader and atomic writer",
+        args: &[
+            "test",
+            "-p",
+            "srx-kit",
+            "--test",
+            "kit",
+            "user_surface_config_parses_updates_comments_and_refuses_symlinks",
+        ],
+    },
+    GateStep {
+        gate: "VER-SURF-76",
+        label: "srx-web wasm32-clean morph policy and GPU failover",
+        args: &[
+            "test",
+            "-p",
+            "srx-web",
+            "--lib",
+            "web_client_runtime_morph_policy_failover_and_tv_readonly",
+        ],
+    },
+    GateStep {
+        gate: "VER-SURF-76",
+        label: "srx-mobile battery, thermal, and TV kiosk morph posture",
+        args: &[
+            "test",
+            "-p",
+            "srx-mobile",
+            "--lib",
+            "mobile_morph_state_enforces_battery_thermal_and_tv_readonly",
+        ],
+    },
+    GateStep {
         gate: "VER-SURF-77",
         label: "srx-site zero-JS Layer A morph slider and /showcase/",
         args: &[
