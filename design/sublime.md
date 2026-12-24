@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra
 * **Version:** `0.0.1`
-* **Status:** Proposed
+* **Status:** Implemented (Waves 1–4 Complete; `VER-SURF-69`–`78` Verified)
 * **Date:** 2026-12-23
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [Design Index](./README.md) | [Feature Freeze](../features/freeze.md) | [Editor Spec](../features/editor.md) | [Settings Design](./settings.md) | [Surfaces Spec](../specs/surfaces.md) | [Kernel Spec](../specs/kernel.md) | [Protocol Spec](../specs/proto.md) | [Sandbox Spec](../specs/sandbox.md) | [Buffer ADR](../adr/0004-buffer.md) | [License ADR](../adr/0019-licensing.md) | [Release Roadmap](./roadmap.md) | [Portal Design](./portal.md) | [Editor Research](../research/editor.md) | [Sublime Text Dossier](../dossiers/sublime-text/README.md)
@@ -181,7 +181,8 @@ flowchart LR
 * **Unified CLI:** `srx edit` delegates to the open CLI through one shared helper. Clean unchanged close returns exit code `0`. Crash, signal cancel, or forced discard returns distinct non-zero codes. Multi-file wait exits after all target buffers close. Zero-window warm attach opens a new window.
 * **Centralized `Invariant 3c` policy:** `srx-policy` owns one closed allowlist of transient Git paths anchored to `<git_dir>`: root `COMMIT_EDITMSG`, `MERGE_MSG`, `SQUASH_MSG`, `TAG_EDITMSG`, `addp-hunk-edit.diff`, and `rebase-merge/git-rebase-todo`. Linked-worktree `.git` gitfiles require symlink-free traversal, owner verification (current UID on Unix, owner SID on Windows), a valid back-pointer, and a regular leaf target. CLI open logic verifies that each target is a regular, non-blocking file (Unix `O_NOFOLLOW | O_NONBLOCK`; Windows `FILE_FLAG_OPEN_REPARSE_POINT` and `FILE_TYPE_DISK`). Desktop re-validates path and file identity on both open and explicit save to close TOCTOU gaps. Transient Git and wait-mode buffers disable auto-save, format-on-save, and hot-exit. Protected human saves require an explicit UI gesture and write an audit event through `srxd`. All surfaces delegate sensitive-path checks to `srx-policy`.
 * **`srx-web` boundary (`FF-185`, `FF-187`):** Static chrome routes (`?mode=tv`, read-only fallback) serve `0 B JS`. The interactive `/editor` route mounts a `wasm32` island under a Document-vs-Worker CSP split (`specs/surfaces.md` §6.8, `VER-SURF-67`): the document locks `connect-src 'self'`, `worker-src 'self'`, `script-src 'self' 'wasm-unsafe-eval'`, `COOP: same-origin`, and `COEP: require-corp`, while only the Dedicated Worker header grants scoped relay `connect-src`. It ships as an installable manifest-only PWA shell with no `ServiceWorker`, no browser storage, and a live connection requirement. `srx-web`'s native `WebServer` hosts remote workspace search and single-writer hot-exit.
-* **`srx-mobile` boundary (`FF-186`):** `srx-mobile` stays a thin `srx-proto` frame client with zero `srx-kit`/`srx-editor` linkage and keeps the iOS notification extension (`NSE`) within `12 MiB`. Typed request, response, and event frames travel over the frozen 8-symbol C-ABI. Offline drafts above `64 KiB` fail closed with an explicit error message.
+* **`srx-mobile` boundary (`FF-186`):** `srx-mobile` stays a thin `srx-proto` frame client with zero `srx-editor` linkage (including transitively via `srx-kit` `default-features = false, features = ["std"]`, keeping `srx-editor` behind `srx-kit`'s default `editor` feature) and keeps the iOS notification extension (`NSE`) within `12 MiB`. Typed request, response, and event frames travel over the frozen 8-symbol C-ABI. Offline drafts above `64 KiB` fail closed with `MobileError::DraftTooLarge`.
+* **Desktop cold-start probe deferral:** `DesktopShell::new` calls `srx_sys::detect_host_probes_fast()` on frame 0 so synchronous macOS `sysctl`/`vm_stat`/`pmset` subprocesses never block `< 100 ms` startup. Post-frame-0 probing runs via `DesktopShell::refresh_host_probes()`.
 
 ### `FF-178`: Standalone Public Website Content
 
@@ -574,7 +575,7 @@ pub struct EditorViewportDiff {
     * Mount the `wasm32` editor island on `/editor` with zero browser storage (`FF-185`).
     * Connect `srx_kit::hotexit` inside `srx-web`'s native `WebServer` and delegate sensitive-path checks to `srx-policy`.
 23. **`crates/srx-mobile/src/frames.rs` (Create) and `crates/srx-mobile/src/{types,ffi,companion,lib}.rs` (Modify):**
-    * Keep `srx-mobile` restricted to `srx-proto` frames with zero `srx-kit`/`srx-editor` dependency.
+    * Gate `srx-editor` behind `srx-kit`'s default `editor` feature and depend on `srx-kit` with `default-features = false, features = ["std"]` so `srx-mobile` has zero transitive `srx-editor` linkage.
     * Add `EditorFrameRequest`, `EditorFrameResponse`, and `EditorViewportDiff` variants in `types.rs` and exhaustive match arms in `ffi.rs`.
     * Add `MobileError::DraftTooLarge` for drafts above `MAX_DRAFT_BODY_BYTES` (`65_536`).
     * Leave `crates/srx-mobile/include/srx_mobile.h` frozen at 8 symbols.

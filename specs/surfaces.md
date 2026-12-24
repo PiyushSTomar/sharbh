@@ -24,13 +24,13 @@ Every surface client attaches to one immutable `srxd` daemon through the framed 
 | Crate | Kind | Primary Dependency (`License`) | Target Platforms | Base RSS / Size Budget | Core Responsibility |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `srx` | Binary | `clap` (`MIT OR Apache-2.0`), `srx-tui` | macOS, Linux, Windows | `<30 MB` RSS | Unified terminal binary: interactive `Ratatui` TUI on TTY; scriptable CLI, JSON, and `SARIF` on subcommands or pipes. |
-| `srx-tui` | Library | `ratatui 0.30.x` (`MIT`) | macOS, Linux, Windows (SSH / ConPTY) | `<30 MB` RSS | Interactive TUI library linked by `srx`: PTY attach, DAG view, and structured-text `MCP Apps` fallback. |
-| `srx-ui` | Binary + lib | `gpui` (`Apache-2.0`, patched `gpui_platform_apple`, built-in `AccessKit`) | macOS (Metal), Windows (DirectX / `WARP`), Linux (Vulkan / `lavapipe`) | `<= 180 MiB` PSS (`<= 250 MiB` `VmRSS` @ `1440p`; `+60 MiB` `4K`; `<= 320 MiB` active PSS) | `v0.1.0` 3-OS Desktop GA (`36` crates incl. RSCode `0G` and Zed `0H`): interactive code canvas, split-pane tabs, Command Palette, morphing `ThreadFirst <-> IdeFull`, native `tui_fallback` `MCP Apps`, previews, direct SHM GPU PTY. |
-| `srx-kit` | Library | `srx-proto`, `srx-icons`, `srx-editor` (`#![forbid(unsafe_code)]`, zero `gpui`) | Native, `wasm32` | `<2 MB` overhead | Headless view-models, split-pane tree, Command Palette, `RenderGuard`/`KeybindingResolver`/`ContextKeyExpr`, `LayoutTree`, `breakpoints`, `tv`, `.srxcap`. |
+| `srx-tui` | Library | `ratatui 0.30.x` (`MIT`), `srx-editor` (`default-features = false`, zero C `tree-sitter`) | macOS, Linux, Windows (SSH / ConPTY) | `<30 MB` RSS | Interactive TUI library linked by `srx`: PTY attach, `>= 100`-col editor split, `50 ms` ESC, KKP, Tab isolation, DAG view, and structured-text `MCP Apps` fallback. |
+| `srx-ui` | Binary + lib | `gpui` (`Apache-2.0`, patched `gpui_platform_apple`, built-in `AccessKit`) | macOS (Metal), Windows (DirectX / `WARP`), Linux (Vulkan / `lavapipe`) | `<= 180 MiB` PSS (`<= 250 MiB` `VmRSS` @ `1440p`; `+60 MiB` `4K`; `<= 320 MiB` active PSS); `< 100 ms` cold start via `detect_host_probes_fast()` | `v0.1.0` 3-OS Desktop GA (`38` crates incl. RSCode `0G`, Zed `0H`, and Sublime `FF-175`–`178`): interactive code canvas, split-pane tabs, Command Palette, morphing `ThreadFirst <-> IdeFull`, native `tui_fallback` `MCP Apps`, previews, direct SHM GPU PTY. |
+| `srx-kit` | Library | `srx-proto`, `srx-icons`, optional `srx-editor` (`editor` feature, `#![forbid(unsafe_code)]`, zero `gpui`) | Native, `wasm32` | `<2 MB` overhead | Headless view-models, split-pane tree, Command Palette, `RenderGuard`/`KeybindingResolver`/`ContextKeyExpr`, `LayoutTree`, `breakpoints`, `tv`, `.srxcap`, `hotexit`, and passive `sublime` importers. |
 | `srx-drive` | Binary (dev/CI) | `srx-proto`, `srx-kit`, ported `rscode/pixeldiff` (`#![forbid(unsafe_code)]`) | CI / dev hosts | Not shipped | Ephemeral `0600` UDS / Named Pipe harness (`0x0E00..0x0EFF`), never TCP/WebSocket. |
 | `srx-editor` | Library | `ropey 1.6.x` (`MIT`), ported `rscode/diff`, native `tree-sitter` `TokenStore`, optional `syntect` (`MIT`) | Desktop, Tablet, Web, TUI | `<5 MB` core overhead | `TextBuffer`, `MultiBuffer`, undo/redo, branching `UndoTree`, folding, snippets, modelines, typed offsets, UAX #29 graphemes, full CUA/Vim/Helix engine, `Goto Anything` (zero `wasmtime`, zero `onig`). |
 | `srx-web` | Binary (`wasm32`) | DOM + `Canvas2D` + direct `web-sys` WebGPU `GlyphGrid` (zero `wgpu`/`naga`) | Modern browsers (`wasm32-unknown-unknown`) | `<= 2.0 MiB` gzip single bundle | Thin browser client over TLS `WebTransport` or `WebSocket` (`?mode=tv`); zero stored secrets. |
-| `srx-mobile` | Staticlib + cdylib + lib | `iroh` (`MIT OR Apache-2.0`), pure `extern "C"` C-ABI shim (see Section 3.6) | iOS, iPadOS, Android phones/tablets, Android TV, gated tvOS | `<80–140 MB` RSS target | Unified `libsrx_mobile.{a,so}` core for Phone, Tablet (`srx-kit::breakpoints`), and TV (`srx-kit::tv`), QR pairing, `Cedar` approvals, biometric gate. |
+| `srx-mobile` | Staticlib + cdylib + lib | `srx-proto`, `srx-policy`, `srx-kit` (`default-features = false, features = ["std"]`, zero `srx-editor`), pure `extern "C"` C-ABI shim (see Section 3.6) | iOS, iPadOS, Android phones/tablets, Android TV, gated tvOS | `<80–140 MB` RSS target; `64 KiB` offline draft cap (`DraftTooLarge`) | Unified `libsrx_mobile.{a,so}` core for Phone, Tablet (`srx-kit::breakpoints`), and TV (`srx-kit::tv`), QR pairing, `Cedar` approvals, biometric gate, and thin `EditorFrameRequest` frames. |
 | `srx-webview` | Binary (`0F` workbench; `v0.2.0` plugin `ui://`) | OS WebView helper (separate process, zero `libwebkit` in `srx-ui`) | macOS, Linux, Windows | Lazy (`0 MiB` idle) | Out-of-process embedded browser, visual PDF rendering (`0F`, `FF-095`/`FF-154`), `srx-design` host (`v0.2.0`), and optional third-party plugin `ui://` frames (`v0.2.0`, `ADR-0015`). |
 | `srx-design` | Library (`v0.2.0`) | `srx-icons`, `srx-kit` (drives `srx-webview` over IPC) | Desktop (`srx-ui` only; excluded from `srx-web`) | Lazy (`0 MB` idle) | Design Mode click-to-select DOM picker, CSS token editor, device emulation. |
 | `srx-computer` | Binary (`v0.4.0`) | Pure-Rust AX (`macOS`), UIAutomation (`Windows`), AT-SPI (`Linux`) | macOS, Linux, Windows | Lazy (`0 MB` idle) | 3-OS Computer Use accessibility automation and iOS/Android emulator pane (replaces Swift/Python/PowerShell). |
@@ -93,7 +93,7 @@ flowchart TD
 | `NarrowDesktop` | `600–767 px` | Narrow `srx-ui` | Slide-over rail drawer + single active pane | Auto-collapse Left Rail (`Cmd+B`); fold Subagent Tree into breadcrumb picker. |
 | `Medium` | `768–1023 px` | `srx-mobile` (`breakpoints`) or split `srx-ui` | Two-pane split (list + active editor or PTY) | Adaptive drawer collapse, hardware keyboard parity, touch target `>= 44 pt`. |
 | `Expanded` | `>= 1024 px` | `srx-ui`, `srx-web`, or landscape `srx-mobile` | Morphing multi-pane workspace | Full CUA/Vim/Helix bindings, `Goto Anything`, `Ctrl+K` / `SPC` leader HUD. |
-| `TenFoot` | `>= 1920 px` (`3 m` view) | `srx-kit::tv` (`srx-ui --kiosk-tv`, `srx-web?mode=tv`) | Overscan-safe tile grid (`5%` margin) | High-contrast D-pad focus rings, `>= 24 sp` body text, `>= 40 sp` headers, read-only kiosk. |
+| `TenFoot` | `>= 1920 px` (`3 m` view) | `srx-kit::tv` (`srx-ui --kiosk-tv`, `srx-web?mode=tv`) | Overscan-safe tile grid (`5%` margin) | High-contrast D-pad focus rings, `>= 24 sp` body text, `>= 40 sp` headers, read-only kiosk (zero mutable editor input). |
 
 Auto-select precedence evaluates in this order:
 
@@ -174,6 +174,8 @@ All snippets below define normative API contracts for Rust Edition `2024` (MSRV 
 ### 2.1 `srx-editor` Typed Coordinates, `TextBuffer`, and Modal Engine
 
 Per [ADR-0004](../adr/0004-buffer.md), zero raw `usize` indices cross module boundaries between `ropey`, `Tree-sitter`, `ast-grep-core`, and `LSP`. Cursor stepping obeys UAX #29 grapheme clusters, and `preferred_col` tracks visual x-advance. Active IME `preedit` text renders in an ephemeral overlay without changing `BufferRev`. Vim and Helix `Normal` mode auto-suspends IME input.
+
+`srx-editor` converges desktop, TUI, and web clients on `EditorSession` (removing duplicate `UndoRedoStack`). Files above editable ceilings open read-only in `PagedBuffer` (`8 MiB` desktop / `2 MiB` TUI LRU, zero `memmap2`). `FileFingerprint` checks detect external truncation on every page fault. Navigation and editing reuse `QuickOpenPathArena`, `CompoundGotoQuery`, `DeclarativeMacro`, and `BookmarkSet`.
 
 ```rust
 use srx_proto::{BufferRev, ByteOffset, ByteSpan, CharOffset, Utf16UnitOffset};
@@ -1319,12 +1321,12 @@ pub trait ComputerControl: Send + Sync {
 
 `srx-web` runs on its own origin (`https://app.sharbh.dev/` or loopback `http://127.0.0.1` via `srx web serve`). Static surfaces (`sharbh.dev` and `sharbhdev.github.io/sharbh/`) share zero cookies, Web Storage, `ServiceWorker`, or `rpId` with `app.sharbh.dev`, and reject `/r/` routes.
 
-* **Document vs. Worker CSP split:** Top-level `index.html` sends:
+* **Document vs. Worker CSP split (`crates/srx-web/src/csp.rs`):** `srx-web` builds as both `rlib` and `cdylib` (`wasm32`-clean editor island `WebEditorIsland` on `/editor`). Non-editor and `?mode=tv` routes serve `0 B JS`. Top-level `index.html` sends:
   * `Cross-Origin-Opener-Policy: same-origin`
   * `Cross-Origin-Embedder-Policy: require-corp`
   * `X-Frame-Options: DENY`
   * `Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'`
-  * Only the Dedicated Worker HTTP response header grants `connect-src` scoped to user-confirmed relay URLs (or operator-pinned `relay_urls` in self-hosted `srx web serve`).
+  * Only the Dedicated Worker HTTP response header grants `connect-src` scoped to user-confirmed relay URLs (or operator-pinned `relay_urls` in self-hosted `srx web serve`). Native `WebServer` connects `srx_kit::hotexit` (`4 MiB` compact cap) with zero browser storage (`validate_bundle_hygiene`).
 * **QR camera teardown (`camera=(self)`):** Request camera access only after explicit user click. Call `MediaStreamTrack.stop()` immediately after QR decode, pairing error, or modal close.
 * **Pairing, inner E2EE, and logout cleanup (`INV-SURF-06`, `INV-SURF-07`):** `PairingTicket` enforces `<= 120 s` single-use TTL, per-IP and per-session rate limits, `SAS` visual confirmation, and `Noise IK/XX` inner E2EE inside the blind relay tunnel. `MLS` remains reserved for multi-peer `v0.4.0` rooms. Clean logout zeroizes Worker keys (`ZeroizeOnDrop`) and terminates the Worker; crash recovery relies on short TTL and OS memory reclaim.
 
@@ -1374,6 +1376,8 @@ pub trait ComputerControl: Send + Sync {
 | `VER-SURF-75` | `srx-docgen`, `srx-icons`, `srx-drive` | Check linear-light scrim floors (`0.91` at `7.0:1`, snap at `>= 0.92`) and Zone-0 opacity across all themes. | `HcDark`, `HcLight`, and `ShunyaDark` snap to `1.0`; Zone-0 tokens stay opaque over `#FFFFFF` and `#FF00FF`. |
 | `VER-SURF-76` | `srx-kernel`, `srx-sys`, `srx`, `srx-tui`, `srx-ui` | Check `INV-SURF-02` `[surface]`/`[ui]` repo rejection, `TERM=dumb` routing, `srx doctor --json`, and TUI TOML writer. | Repo `[surface]`/`[ui]` keys fail with `ConfigWeakenDenied`; `srx-tui` preserves comments and rejects symlinks. |
 | `VER-SURF-77` | `srx-site` | Build and verify `Website` and `GhPages` targets with the Layer A FX popover Morph Slider. | `0 B` JS/WASM on standard routes; `name="srx-morph"` and `id="morph-popover"` render within the `150 KiB` gzip cap. |
+
+* **Sublime Text Parity Harness (`srx-drive` `VER-SURF-69`–`78`, [sublime.md](../design/sublime.md)):** The `srx-drive` crate implements `VerSurf69Report` through `VerSurf78Report` (`--release --features gpui-native`). It validates `100,000`-file `Goto Anything` (`< 150 ms`), `120 MiB` `PagedBuffer` (`<= 8 MiB` LRU), `< 100 ms` cold start, secret-free hot-exit, untrusted `.sublime-*` guards, wait pipe EOF, Git worktree allowlist, TUI split/KKP/Tab/`50 ms` ESC, Web CSP split, and frozen 8-symbol `srx-mobile` C-ABI.
 
 ---
 

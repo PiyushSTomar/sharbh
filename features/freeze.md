@@ -298,9 +298,18 @@ All rows below use clean-room `Apache-2.0` pure Rust with zero `GPL-3.0`/`AGPL-3
 | `FF-173` | Federated Hub display shards, `0 B JS` `hub.sharbh.dev/marketplace/` (`SharbhDev/hub`), `srx hub search`, copyable `srx plugin add`, browse-only `Theme` facet | [marketplace.md](../design/marketplace.md), [ADR-0014](../adr/0014-platforms.md), [ADR-0015](../adr/0015-plugin.md) | `srx-proto`, `srx`, `srx-tui`, `srx-ui` | `v0.2.0` | Supersede. Enforce `<= 100` rows/shard, `<= 120 KiB` gzip, inline `<details>`, `0 B JS`, `0 B WASM`, and display shards decoupled from `< 2 MiB` snapshot. |
 | `FF-174` | Live read-only catalog browse in `srx-web` / `app.sharbh.dev` over `srx-proto` | [marketplace.md](../design/marketplace.md), [ADR-0015](../adr/0015-plugin.md) | `srx-web`, `srx-proto` | `v0.3.0` | Supersede. Read-only browse over paired `srxd`; `ADR-0015` retains `FF-106` iframe `ui://`. |
 
+### 10.4a Sublime Text Full-Surface Parity (`v0.1.0`, `FF-175`–`FF-178`)
+
+| ID | Capability | Source Lineage | Owner Crate(s) | Milestone | Reuse Posture & Security Rule |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `FF-175` | Converged `EditorSession`, read-only `>= 100 MiB` `PagedBuffer` (`8 MiB` desktop / `2 MiB` TUI LRU), bounded `regex`, macros, bookmarks, `MultiBuffer` replace | [sublime.md](../design/sublime.md), [ADR-0004](../adr/0004-buffer.md) | `srx-editor` | `v0.1.0` | Supersede. Pure Rust with zero `memmap2`, zero C `onig`, and `default-features = false` for `wasm32` and `srx-tui`. |
+| `FF-176` | Split tabs, `KeymapPreset::Sublime`, `FirstFrameBootState`, `detect_host_probes_fast()`, shared secret-free hot-exit, passive `.sublime-*` JSON/JSONC import | [sublime.md](../design/sublime.md), [ADR-0001](../adr/0001-ui.md) | `srx-kit`, `srx-sys`, `srx-ui`, `srx-tui` | `v0.1.0` | Supersede. Block `SafetyCapsuleLock` chords, `.sublime-build`, and secret-bearing hot-exit buffers. |
+| `FF-177` | Passed OS wait pipe (`0x00B0`–`0x00B2`), `WaitHandleBroker`, `srx edit -w`, `srx import sublime`, `Invariant 3c` Git allowlist, `srx-web` CSP split, thin `srx-mobile` frames | [sublime.md](../design/sublime.md), [ADR-0019](../adr/0019-licensing.md) | `srx`, `srx-policy`, `srx-kernel`, `srx-proto`, `srxd`, `srx-web`, `srx-mobile` | `v0.1.0` | Supersede. Zero `srx-editor` linkage in `srxd` and `srx-mobile`; zero browser storage in `srx-web`; frozen 8-symbol `srx_mobile.h`. |
+| `FF-178` | Static `0 B JS` `/editor/`, `/migrate/sublime/`, `/download -> /downloads/ 301`, `/benchmarks/` budgets, `/features/editor/`, and `/learn/play/editor/` drill | [sublime.md](../design/sublime.md), [portal.md](../design/portal.md) | `srx-site`, `srx-drive` | `v0.1.0` | Supersede. Keep `srx_arcade.wasm` and `gh-pages` free of new JS/WASM; verify `VER-SURF-69`–`78`. |
+
 ### 10.5 OpenCode, Desktop, and Mobile Parity (`v0.1.0` Checkpoint `0I`, `FF-179`–`FF-186`)
 
-Rows `FF-175` through `FF-178` remain reserved for [design/sublime.md](../design/sublime.md).
+Rows `FF-175` through `FF-178` are defined in §10.4a ([design/sublime.md](../design/sublime.md)).
 
 | ID | Capability | Source Lineage | Owner Crate(s) | Milestone | Reuse Posture & Security Rule |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -330,7 +339,7 @@ All rows below use clean-room `Apache-2.0` pure Rust with zero Electron, Node.js
 
 ### 10.7 Zero-RF Air-Gap Operation and Offline Transfer Bundles (`ADR-0017`, `FF-195`–`FF-199`)
 
-All rows below land clean-room `Apache-2.0` pure Rust inside the frozen `44`-crate workspace. Rows `FF-175`–`FF-178` stay reserved for [design/sublime.md](../design/sublime.md), and `FF-179`–`FF-194` cover Checkpoints `0I` and `0J`.
+All rows below land clean-room `Apache-2.0` pure Rust inside the frozen `44`-crate workspace. Rows `FF-175`–`FF-178` are defined in §10.4a ([design/sublime.md](../design/sublime.md)), and `FF-179`–`FF-194` cover Checkpoints `0I` and `0J`.
 
 | ID | Capability | Source Lineage | Owner Crate(s) | Milestone | Reuse Posture & Security Rule |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -436,3 +445,8 @@ Sharbh refuses every item below for security, license, reliability, or architect
 | Unsandboxed `t3.json` auto-exec hooks on untrusted repos | `pingdotgg/t3code` `t3.json` (`runOnWorktreeCreate`, `runOnSettle`) | Arbitrary code execution risk; neutralized until explicit `WorkspaceTrustDecision::Trusted`. |
 | Hosted `T3 Connect` SaaS relay default | `pingdotgg/t3code` `t3 connect` | Zero-SaaS posture keeps `AirgapLocal` default and opt-in self-hosted `srx-relay` (`iroh` P2P). |
 | Fragile screen-scrape wrappers over vendor CLIs | `pingdotgg/t3code` provider wrappers | Replaced by typed `srx-llm`, `ACP v2`, and sandboxed `ByoExecutionTier`. |
+| Embedded Python `3.8` plugin host | Sublime Text plugin runtime | Excluded for security and RSS; replaced by capability-sandboxed `WASI 0.3` plugins (`srx-wasm`, `srx-wit`). |
+| C `onig` regex engine in editor loop | Sublime Text / TextMate grammars | Replaced by bounded linear-time `regex` and compiled `tree-sitter` grammars. |
+| Unsafe `memmap2` file paging | Desktop large-file viewers | SIGBUS risk on truncation; replaced by safe `PagedBuffer` (`FileFingerprint` check) in `srx-editor`. |
+| `.sublime-build` shell execution on import | Sublime Text project files | Untrusted code execution risk; rejected during passive `srx import sublime`. |
+| Browser persistent storage in `srx-web` | Web IDE clients (`localStorage`, `IndexedDB`, `ServiceWorker`) | Excluded by `FF-185` and `validate_bundle_hygiene`; state stays ephemeral in memory. |

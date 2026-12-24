@@ -196,10 +196,10 @@ flowchart LR
 
 ### How Sharbh Outperforms or Uses It
 
-* **Pure-Rust `srx-editor` + `gpui`:** Matches native GPU speed across macOS, Windows, and Linux atop `MIT` `ropey` with zero proprietary code (`ADR-0001`, `ADR-0004`, `FF-EDT-001`).
-* **Unified `Goto Anything` + multi-cursor:** Ships multi-selection transactions and fuzzy file/symbol/line overlays across GUI, TUI, and tablet clients (`ADR-0002`).
-* **Optional `syntect` fallback + `WASI 0.3` extensions:** Uses `tree-sitter` first with permissive `MIT` `syntect` fallback for `.sublime-syntax` grammars, replacing unsandboxed Python plugins with capability-bounded `WASI 0.3` (`ADR-0005`, `ADR-0006`).
-* **Built-in Git + agentic kernel:** Unifies editor, persistent `srx-pty` mux, Magit-class staging, `Cedar` policy, and P2P collaboration inside one `MIT` ADE (`ADR-0003`, `ADR-0007`, `ADR-0008`).
+* **Pure-Rust `srx-editor` + `gpui` (`FF-175`, `FF-176`):** Sharbh implements converged `EditorSession`, safe `PagedBuffer` (`8 MiB` desktop / `2 MiB` TUI LRU, zero `memmap2`), bounded `regex`, declarative macros, bookmarks, `KeymapPreset::Sublime`, secret-free hot-exit, and `detect_host_probes_fast()` for `< 100 ms` frame-0 cold start across macOS, Windows, and Linux (`ADR-0001`, `ADR-0004`).
+* **Six-surface parity (`FF-177`, `FF-178`):** Sharbh ships `srx-ui` (GPUI), `srx-tui` (zero C `tree-sitter`, `>= 100`-col split, KKP, `50 ms` ESC), `srx-web` (`wasm32` island, CSP split, zero browser storage), `srx-mobile` (frozen 8-symbol C-ABI, zero `srx-editor` linkage), `srx edit -w` (passed OS wait pipe `0x00B0`–`0x00B2`), read-only `srx-kit::tv`, and `0 B JS` `srx-site` routes `/editor/` and `/migrate/sublime/`.
+* **Passive migration + `WASI 0.3` extensions:** `srx import sublime` parses `.sublime-keymap`, `.sublime-project`, and `.sublime-macro` passively while blocking `.sublime-build`, unsafe paths, and `SafetyCapsuleLock` overrides. Capability-bounded `WASI 0.3` plugins replace unsandboxed Python `3.8` plugins.
+* **Built-in Git + verification (`VER-SURF-69`–`78`):** Unifies editor, persistent `srx-pty` mux, Magit-class staging, `Cedar` policy, and P2P collaboration under `Apache-2.0` (`ADR-0019`), verified by `srx-drive` gates `VER-SURF-69`–`78` ([sublime.md](../../design/sublime.md)).
 
 ### Structural Weaknesses Sharbh Refuses to Inherit
 

@@ -25,6 +25,8 @@ Sharbh separates durable control-plane state from specialized worker runtimes. T
 | `srx-kernel` | Library crate | Task DAG IR, lease logic, checkpoint state machine, breaker rules, broker math, inbox gate, config resolver. | `srx-proto`, `blake3`, `serde`, `serde_json`, `sha2`, `thiserror`, `toml`, `toml_edit`, `uuid`, `zeroize` |
 | `srx-store` | Library crate | Four single-writer SQLite WAL adapters, SQL DDL, outbox relay, hash chain, migration lock. | `srx-kernel`, `srx-proto`, `rusqlite` (bundled SQLite), `sha2`, `serde`, `serde_json`, `thiserror`, `ed25519-dalek` |
 
+`srxd` also hosts the stateless `WaitHandleBroker` (`FF-177`, [sublime.md](../design/sublime.md)) for `srx edit -w` passed OS wait pipes. The broker holds zero open RPC socket slots and keeps zero `srx-editor`, `srx-kit`, `ropey`, or `regex` linkage. Protected human saves append `AuditEventKind::ProtectedEditorSave` through the single-writer `srx-audit.db` task.
+
 CI enforces a compile-time dependency wall across `srxd`, `srx-kernel`, and `srx-store`. Run both `cargo tree --no-default-features` and `cargo tree --all-features` on each crate.
 
 These crate families MUST NOT appear in the dependency graph of `srxd`, `srx-kernel`, or `srx-store`:

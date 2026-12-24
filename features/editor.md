@@ -24,6 +24,7 @@ Sharbh pairs an Electron-free GPU desktop client with a first-class SSH/CLI term
 * **Arbor-minimal default shell:** Start `ThreadFirst` with only the Worktree Rail, Active Thread/Terminal, and collapsed Diff Drawer. Reveal secondary panes only on demand.
 * **Incremental language intelligence:** Maintain `Tree-sitter` ASTs, `SCIP` symbol indexes, a live JSON-RPC `2.0` LSP client (`FF-147`), a `16`-language registry (`FF-157`), and LRU-evicted `LSP` children (`400 MB–2 GB`) inside `srx-index`.
 * **Zed Editor parity (`v0.1.0` `0H`, `FF-155`–`FF-159`):** Ship editable multibuffers, branching `UndoTree`, passive modelines, interactive `gpui` split-pane tabs, MRU switcher, Command Palette, and project-wide multibuffer find and replace. Keep all implementations clean-room `Apache-2.0` Rust with zero `GPL-3.0`/`AGPL-3.0` crates.
+* **Sublime-Grade Editor Parity (`v0.1.0`, `FF-175`–`FF-178`):** Converge `srx-ui`, `srx-tui`, and `srx-web` on one headless `EditorSession` with zero `memmap2` or C `onig`. Read files above editable caps via `PagedBuffer` (`8 MiB` desktop / `2 MiB` TUI LRU). Add bounded `regex`, declarative macros, bookmarks, `KeymapPreset::Sublime`, and secret-free hot-exit. Import `.sublime-*` files passively while blocking `.sublime-build` and `SafetyCapsuleLock` overrides. Signal `srx edit -w` completion through a passed OS wait pipe (`0x00B0`–`0x00B2`). Keep `srx-mobile` on the frozen 8-symbol C-ABI with zero `srx-editor` linkage, and keep `srx-kit::tv` read-only.
 * **Standardized iconography:** Embed `Lucide` (`ISC`), first-party Sharbh SVGs, and monochrome tray marks via `srx-icons` per [ICONOGRAPHY.md](../brand/ICONOGRAPHY.md). Support BMP Unicode and strict ASCII fallbacks in `Ratatui`.
 * **Accessibility:** Use built-in `gpui` `AccessKit` (`macos`, `unix`, `windows` UIA) with `0 ms` flush for focus and typing, and `10–15 Hz` coalescing for streams. Never encode status by color alone.
 
@@ -54,6 +55,7 @@ Sharbh pairs an Electron-free GPU desktop client with a first-class SSH/CLI term
 
 * Track cold-start latency, idle RAM, and typing lag against `ADEMark` baselines (`<250 MB` GPU base, `<30 MB` TUI).
 * Run `proptest` round-trips on `ByteOffset`, `CharOffset`, and `Utf16UnitOffset` over emoji and multi-byte UTF-8 fixtures.
+* Run `srx-drive` Sublime parity gates `VER-SURF-69`–`78` (`--release --features gpui-native`): `100,000`-file `Goto Anything` (`< 150 ms`), `120 MiB` pager LRU (`<= 8 MiB`), cold start (`< 100 ms`), warm open (`< 30 ms`), hot-exit secret omission, untrusted `.sublime-*` import guards, wait pipe EOF, Git allowlist, TUI bounds, Web CSP split, and frozen Mobile C-ABI.
 
 ---
 

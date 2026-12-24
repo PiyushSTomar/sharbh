@@ -1761,6 +1761,18 @@ Two `Apache-2.0` control-plane RPCs expose tamper-evident audit exports and zero
 * **`CMD_DIAG_BUNDLE` (`0x0077`):** Returns strict-allowlist `DiagBundleDto` (`#[serde(deny_unknown_fields)]`) containing only numeric counters, enum codes, booleans, versions, and SHA-256 digests (`schema_version`, `srx_version`, `os`, `arch`, `autonomy_mode`, `sandbox_tier`, `egress_tier`, `org_mdm_active`, `org_mdm_sha256`, `policy_bundle_sha256`, `advisory_db_sha256`, `audit_db_present`, `audit_chain_ok`, `audit_table_counts`, `audit_head_hashes`, `sandbox_backend`, `recommended_tier`, `egress_enforcement`, `can_enforce_airgap_alone`, `same_uid_ptrace_isolated`, `has_kvm`, `landlock_abi`, `has_bwrap`, `has_seatbelt`, `has_apple_container`, `windows_job_objects`, `cedar_schema_valid`, `kdf_min_memory_kib`).
 * **`DaemonStatus` active digests (`crates/srxd/src/lib.rs`):** Exposes `org_mdm_sha256: Option<String>`, `policy_bundle_version: String`, `policy_bundle_sha256: String`, and `advisory_db_sha256: Option<String>` with `#[serde(default)]` for backward compatibility.
 
+### 3.3.1a Editor Open, Wait Pipe, and Protected-Save Audit Opcodes (`0x00B0..=0x00B2`)
+
+Three additive opcodes support `srx edit -w` and audited protected saves (`FF-177`, [sublime.md](../design/sublime.md)):
+
+| Opcode | Name | Direction | Purpose |
+| :--- | :--- | :--- | :--- |
+| `0x00B0` | `CMD_EDITOR_OPEN` | Client -> `srxd` | Opens a target path and attaches an optional `WaitHandleId` over a passed OS wait pipe. |
+| `0x00B1` | `CMD_EDITOR_WAIT_EVENT` | Client -> `srxd` | Reports wait-handle lifecycle completion or cancel events without holding RPC slots. |
+| `0x00B2` | `CMD_EDITOR_AUDIT_SAVE` | Client -> `srxd` | Appends a protected human save audit event to single-writer `srx-audit.db`. |
+
+`WAIT_ATTACH_TIMEOUT_MS` caps wait-pipe attach handshakes at `5_000 ms`. Closed OS wait pipes wake the CLI immediately with EOF.
+
 ### 3.3.2 Enterprise Overlay, Freeze, and FinOps Wire Extensions (`SEAM-03`, `SEAM-04` — Implemented)
 
 This subsection defines the wire contracts from [design/enterprise.md](../design/enterprise.md). Stage 1 (`crates/srx-proto` opcodes and strict DTOs, `crates/srx-policy/src/quorum.rs`), Stage 2 (`crates/srxd/src/lib.rs` RPC dispatch and `srx-kernel.db` `v8` storage), and Stage 3 (admin-plane wall, `org-quorum-roots.json` persistence, and `srx org` CLI) are implemented.

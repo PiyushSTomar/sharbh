@@ -727,6 +727,9 @@ forbid (
 // Scraped external DESIGN.md imports carry TrustRank::UntrustedExternal; committed HEAD DESIGN.md and plan/** carry RepoUnverified.
 // Human DispatchPlanTask requires a content_blake3-pinned DeclassificationReceipt; AgentMode::Plan emits PlanOp proposals only.
 // For non-existent target paths (for example plan/tasks/t-new.md), walk ancestors with O_NOFOLLOW; fail closed to protectedPath = true on error.
+// Transient Git allowlist (FF-177, srx_policy::TRANSIENT_GIT_RELPATH_ALLOWLIST): ActorPrincipal::HumanInteractiveUi may edit only
+// COMMIT_EDITMSG, MERGE_MSG, SQUASH_MSG, TAG_EDITMSG, addp-hunk-edit.diff, and rebase-merge/git-rebase-todo inside <git_dir>.
+// Linked-worktree .git gitfiles run validate_linked_worktree_gitfile (O_NOFOLLOW/O_NONBLOCK, owner UID, canonical gitdir: back-pointer, regular leaf).
 forbid (
     principal,
     action in [Srx::Action::"WriteFile", Srx::Action::"MutatePlan"],

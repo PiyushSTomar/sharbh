@@ -26,7 +26,7 @@ This folder defines every Sharbh product capability. Each specification maps use
 | [tokens.md](./tokens.md) | `srx-agent`, `srx-pty`, `srx-index` | `ADR-0003`, `ADR-0006` | Six-stage context compression, lossless `CAS`, prefix stabilization, and `ADEMark` budgets. |
 | [auth.md](./auth.md) | `srx-sandbox` proxy, `srx-llm` | `ADR-0006` | OS-keyring vault, `sticky-cache` pinning, quarantine state machine, and intent fallback ladders. |
 | [terminal.md](./terminal.md) | `srx-pty` | `ADR-0005` | Workspace-group mux, `N-1` skew, `prepareHandover`, `OSC 133`/`7501`/`7577`, and `VtBackend`. |
-| [editor.md](./editor.md) | `srx-ui`, `srx-tui`, `srx-editor` | `ADR-0001`, `ADR-0004` | Morphing panes, `gpui` desktop, `Ratatui` SSH baseline, `ropey`, and `AccessKit`. |
+| [editor.md](./editor.md) | `srx-ui`, `srx-tui`, `srx-editor` | `ADR-0001`, `ADR-0004` | Morphing panes, `gpui` desktop, `Ratatui` SSH baseline, `ropey`, `AccessKit`, and Sublime Text parity (`FF-175`–`FF-178`). |
 | [orchestration.md](./orchestration.md) | `srxd` (`srx-kernel`), `srx-bots` (`v0.2.0`) | `ADR-0006`, `ADR-0007` | Unified `Run`/`Task`/`Dispatch`/`Mailbox`/`DecisionGate`, `local_automations`, EGM review, `srx-bots`, and 5 SQLite breakers. |
 | [security.md](./security.md) | `srx-sandbox`, `srx-policy`, `srx-wasm` (`v0.4.0`) | `ADR-0007` | Three control axes, `Cedar` (4 presets, 8 invariants), `srx-jail`, `ScopedReverseProxy`, SSRF guards, deferred `WASI 0.3`. |
 | [verification.md](./verification.md) | `srx-verify`, `srx-oracle` | `ADR-0003` | Risk-tiered verification lanes, separate-namespace holdouts, formal proofs, and `srx-lint`. |
