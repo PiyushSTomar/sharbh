@@ -7,6 +7,7 @@ mod engine;
 pub mod gateway;
 pub mod hub;
 mod paths;
+pub mod quorum;
 mod report;
 mod secrets;
 pub mod sigstore;
@@ -69,6 +70,16 @@ pub use paths::{
     ActorPrincipal, FileMeta, PathCheckFs, PathPolicyError, TRANSIENT_GIT_RELPATH_ALLOWLIST,
     is_allowlisted_transient_git_relpath, is_blob_pointer_path, is_protected_path,
     is_protected_write_path, is_sensitive_search_path, validate_linked_worktree_gitfile,
+};
+pub use quorum::{
+    ALLOWED_FREEZE_SCOPES, MAX_ORG_MDM_V2_CEDAR_BYTES, MAX_ORG_SCOPE_BYTES,
+    ORG_FREEZE_CLEAR_V1_DOMAIN, ORG_FREEZE_V1_DOMAIN, ORG_MDM_V2_DOMAIN, ORG_QUORUM_COOLDOWN_NS,
+    ORG_QUORUM_V1_DOMAIN, OrgLeaseGraceMode, OrgLeaseState, OrgQuorumError,
+    OrgQuorumRotationOutcome, OrgQuorumTrustRoot, evaluate_org_lease,
+    org_freeze_clear_v1_signing_bytes, org_freeze_v1_signing_bytes, org_mdm_v2_signing_bytes,
+    org_quorum_rotate_v1_signing_bytes, sign_org_freeze_clear_v1, sign_org_freeze_v1,
+    sign_org_mdm_v2, sign_org_quorum_rotate_v1, verify_org_freeze_clear_v1, verify_org_freeze_v1,
+    verify_org_mdm_v2, verify_org_quorum_rotate_v1,
 };
 pub use report::{ReportPolicyError, authorize_report_submission, validate_report_draft};
 pub use secrets::{LinearSecretMatcher, PolicySecretBytes, ScrubStatus, SecretMatcher};

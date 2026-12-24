@@ -98,10 +98,16 @@ pub const CMD_THREAD_CHECKPOINT_LIST: u16 = 0x00A7;
 pub const CMD_THREAD_CHECKPOINT_REVERT: u16 = 0x00A8;
 pub const CMD_THREAD_ARCHIVE: u16 = 0x00A9;
 
-// Stateless editor open broker and protected-save audit opcodes (0x00B0..=0x00B2; 0x00B3..=0x00CF free).
+// Stateless editor open broker and protected-save audit opcodes (0x00B0..=0x00B2).
 pub const CMD_EDITOR_OPEN: u16 = 0x00B0;
 pub const CMD_EDITOR_WAIT_EVENT: u16 = 0x00B1;
 pub const CMD_EDITOR_AUDIT_SAVE: u16 = 0x00B2;
+
+// Enterprise OrgMdm quorum overlay, freeze, and rotation opcodes (0x00B3..=0x00B6; 0x00B7..=0x00CF free).
+pub const CMD_ORG_MDM_RELOAD: u16 = 0x00B3;
+pub const CMD_ORG_FREEZE: u16 = 0x00B4;
+pub const CMD_ORG_FREEZE_CLEAR: u16 = 0x00B5;
+pub const CMD_ORG_QUORUM_ROTATE: u16 = 0x00B6;
 
 /// Maximum concurrent active wait handles brokered by `srxd` (disjoint from `MAX_CONCURRENT_CONNS`).
 pub const MAX_ACTIVE_WAIT_FDS: usize = 64;
@@ -2502,4 +2508,167 @@ mod editor_tests {
         assert!(dto.require_approval_for_new_devices);
         assert!(dto.show_byo_quota_telemetry);
     }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn org_quorum_opcodes_and_dtos_round_trip_and_deny_unknown_fields()
+    -> Result<(), serde_json::Error> {
+        assert_eq!(CMD_ORG_MDM_RELOAD, 0x00B3);
+        assert_eq!(CMD_ORG_FREEZE, 0x00B4);
+        assert_eq!(CMD_ORG_FREEZE_CLEAR, 0x00B5);
+        assert_eq!(CMD_ORG_QUORUM_ROTATE, 0x00B6);
+
+        let sig = OrgKeySig {
+            key_id: "k1".into(),
+            signature_hex: "aa".repeat(64),
+        };
+        let env = OrgMdmEnvelopeV2 {
+            schema_ver: 2,
+            org_scope: "acme".into(),
+            signer_set_epoch: 1,
+            policy_epoch: 5,
+            not_after_ns: 9_000,
+            max_wall_ns: 3_600,
+            cedar_payload: "forbid(principal, action, resource);".into(),
+            signatures: alloc::vec![sig.clone()],
+        };
+        let enc = serde_json::to_string(&env)?;
+        let dec: OrgMdmEnvelopeV2 = serde_json::from_str(&enc)?;
+        assert_eq!(dec, env);
+
+        let freeze = EmergencyFreezeFrameV1 {
+            schema_ver: 1,
+            org_scope: "acme".into(),
+            signer_set_epoch: 1,
+            policy_epoch: 6,
+            selector_scope: "global".into(),
+            selector_value: String::new(),
+            reason_code: 42,
+            issued_ns: 100,
+            expires_ns: 200,
+            signature: sig.clone(),
+        };
+        let freeze_dec: EmergencyFreezeFrameV1 =
+            serde_json::from_str(&serde_json::to_string(&freeze)?)?;
+        assert_eq!(freeze_dec, freeze);
+
+        let clear = OrgFreezeClearReq {
+            schema_ver: 1,
+            org_scope: "acme".into(),
+            signer_set_epoch: 1,
+            clear_epoch: 6,
+            issued_ns: 250,
+            signatures: alloc::vec![sig.clone()],
+        };
+        let clear_dec: OrgFreezeClearReq = serde_json::from_str(&serde_json::to_string(&clear)?)?;
+        assert_eq!(clear_dec, clear);
+
+        let rotate = OrgQuorumRotateReq {
+            schema_ver: 1,
+            org_scope: "acme".into(),
+            signer_set_epoch: 2,
+            remove_key_id: "k1".into(),
+            add_key_id: "k4".into(),
+            add_verifying_key_hex: "bb".repeat(32),
+            effective_after_ns: 500,
+            signatures: alloc::vec![sig],
+        };
+        let rotate_dec: OrgQuorumRotateReq =
+            serde_json::from_str(&serde_json::to_string(&rotate)?)?;
+        assert_eq!(rotate_dec, rotate);
+
+        let status = OrgFreezeStatusResp {
+            frozen: true,
+            active_policy_epoch: 6,
+            signer_set_epoch: 1,
+            not_after_ns: Some(9_000),
+            remaining_wall_ns: Some(1_000),
+            grace_mode: "frozen".into(),
+        };
+        let status_dec: OrgFreezeStatusResp =
+            serde_json::from_str(&serde_json::to_string(&status)?)?;
+        assert_eq!(status_dec, status);
+
+        assert!(
+            serde_json::from_str::<OrgKeySig>(r#"{"key_id":"k1","signature_hex":"aa","extra":1}"#)
+                .is_err()
+        );
+        Ok(())
+    }
+}
+
+/// Pinned signer key identifier and lowercase Ed25519 signature hex (`SEAM-03`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrgKeySig {
+    pub key_id: String,
+    pub signature_hex: String,
+}
+
+/// Signed multi-key `OrgMdm` v2 overlay envelope (`CMD_ORG_MDM_RELOAD`, `0x00B3`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrgMdmEnvelopeV2 {
+    pub schema_ver: u32,
+    pub org_scope: String,
+    pub signer_set_epoch: u64,
+    pub policy_epoch: u64,
+    pub not_after_ns: i64,
+    pub max_wall_ns: u64,
+    pub cedar_payload: String,
+    pub signatures: Vec<OrgKeySig>,
+}
+
+/// Signed `1-of-3` emergency freeze frame (`CMD_ORG_FREEZE`, `0x00B4`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EmergencyFreezeFrameV1 {
+    pub schema_ver: u32,
+    pub org_scope: String,
+    pub signer_set_epoch: u64,
+    pub policy_epoch: u64,
+    pub selector_scope: String,
+    pub selector_value: String,
+    pub reason_code: u16,
+    pub issued_ns: i64,
+    pub expires_ns: i64,
+    pub signature: OrgKeySig,
+}
+
+/// Signed `2-of-3` request to clear a sticky emergency freeze (`CMD_ORG_FREEZE_CLEAR`, `0x00B5`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrgFreezeClearReq {
+    pub schema_ver: u32,
+    pub org_scope: String,
+    pub signer_set_epoch: u64,
+    pub clear_epoch: u64,
+    pub issued_ns: i64,
+    pub signatures: Vec<OrgKeySig>,
+}
+
+/// Signed quorum rotation request (`CMD_ORG_QUORUM_ROTATE`, `0x00B6`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrgQuorumRotateReq {
+    pub schema_ver: u32,
+    pub org_scope: String,
+    pub signer_set_epoch: u64,
+    pub remove_key_id: String,
+    pub add_key_id: String,
+    pub add_verifying_key_hex: String,
+    pub effective_after_ns: i64,
+    pub signatures: Vec<OrgKeySig>,
+}
+
+/// Current sticky freeze and dual-anchor lease status response (`SEAM-03`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrgFreezeStatusResp {
+    pub frozen: bool,
+    pub active_policy_epoch: u64,
+    pub signer_set_epoch: u64,
+    pub not_after_ns: Option<i64>,
+    pub remaining_wall_ns: Option<u64>,
+    pub grace_mode: String,
 }
