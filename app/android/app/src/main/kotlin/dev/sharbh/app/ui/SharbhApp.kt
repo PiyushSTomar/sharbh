@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -41,10 +42,14 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.sharbh.app.net.AskQuestionCard
+import dev.sharbh.app.net.BrowserSnapshot
 import dev.sharbh.app.net.ChatSessionRecord
+import dev.sharbh.app.net.CustomizationList
 import dev.sharbh.app.net.DiffCommentRecord
 import dev.sharbh.app.net.GateRecord
 import dev.sharbh.app.net.GatewayClient
+import dev.sharbh.app.net.LearnDraft
 import dev.sharbh.app.net.LiveSessionInfo
 import dev.sharbh.app.net.MachineRecord
 import dev.sharbh.app.net.McpCallResp
@@ -61,6 +66,7 @@ import dev.sharbh.app.net.PluginSummary
 import dev.sharbh.app.net.PluginUiSlotSummary
 import dev.sharbh.app.net.RunRecord
 import dev.sharbh.app.net.SwarmEventRecord
+import dev.sharbh.app.net.UsageSummary
 import dev.sharbh.app.net.WorktreeDiffResp
 import dev.sharbh.app.net.WorktreeRecord
 import dev.sharbh.app.net.movePinDown
@@ -1847,6 +1853,57 @@ private fun ChatScreen(
                             label = { Text("Prompt, /slash, or @mention") },
                             modifier = Modifier.fillMaxWidth(),
                         )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(antigravityMobileWorkflows) { wf ->
+                                OutlinedButton(onClick = {
+                                    promptText = when {
+                                        promptText.trim().isEmpty() -> "$wf "
+                                        promptText.startsWith(wf) -> promptText
+                                        else -> "$wf $promptText"
+                                    }
+                                }) { Text(wf, fontFamily = FontFamily.Monospace) }
+                            }
+                        }
+                        var pendingQuestion by remember {
+                            mutableStateOf<AskQuestionCard?>(null)
+                        }
+                        var adeModel by remember { mutableStateOf("local-default") }
+                        var adeThinking by remember { mutableStateOf("high") }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(onClick = {
+                                adeModel = when (adeModel) {
+                                    "local-default" -> "gemini-4-neon"
+                                    "gemini-4-neon" -> "gemini-4-carbon"
+                                    else -> "local-default"
+                                }
+                            }) { Text("Model: $adeModel") }
+                            OutlinedButton(onClick = {
+                                adeThinking = when (adeThinking) {
+                                    "low" -> "medium"
+                                    "medium" -> "high"
+                                    "high" -> "xhigh"
+                                    else -> "low"
+                                }
+                            }) { Text("Thinking: $adeThinking") }
+                        }
+                        pendingQuestion?.let { q ->
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(q.question, style = MaterialTheme.typography.bodySmall)
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        items(q.options) { opt ->
+                                            OutlinedButton(onClick = {
+                                                promptText = if (q.multiSelect && promptText.isNotEmpty()) {
+                                                    "$promptText, $opt"
+                                                } else {
+                                                    opt
+                                                }
+                                            }) { Text(opt) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Button(onClick = {
                                 val sid = activeSessionId ?: return@Button
@@ -2264,11 +2321,109 @@ private fun SettingsScreen(
             }
         }
         item {
+            var adeModel by remember { mutableStateOf("local-default") }
+            var adePreset by remember { mutableStateOf("request_review") }
+            var adeThinking by remember { mutableStateOf("high") }
+            var adeSandbox by remember { mutableStateOf(true) }
+            var adeFiles by remember { mutableStateOf("ask") }
+            var adeInternet by remember { mutableStateOf("ask") }
+            var adeNotif by remember { mutableStateOf(true) }
+            var adeKeepAwake by remember { mutableStateOf(false) }
+            var adeProjectScoped by remember { mutableStateOf(false) }
+            var adeStatus by remember { mutableStateOf("Workflows: ${antigravityMobileWorkflows.joinToString(" ")}") }
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Antigravity ADE Settings", style = MaterialTheme.typography.titleMedium)
-                    Text("Workflows: ${antigravityMobileWorkflows.joinToString(" ")}", style = MaterialTheme.typography.bodySmall)
-                    Text("Preset: request_review | Sandbox: enabled | Project-scoped tighten-only enforced", style = MaterialTheme.typography.bodySmall)
+                    Text(adeStatus, style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(
+                        value = adeModel,
+                        onValueChange = { adeModel = it },
+                        label = { Text("Active Model") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(onClick = {
+                            adePreset = when (adePreset) {
+                                "strict" -> "request_review"
+                                "request_review" -> "proceed_in_sandbox"
+                                "proceed_in_sandbox" -> "auto"
+                                else -> "strict"
+                            }
+                        }) { Text("Preset: $adePreset") }
+                        OutlinedButton(onClick = {
+                            adeThinking = when (adeThinking) {
+                                "low" -> "medium"
+                                "medium" -> "high"
+                                "high" -> "xhigh"
+                                else -> "low"
+                            }
+                        }) { Text("Think: $adeThinking") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(onClick = {
+                            adeFiles = when (adeFiles) {
+                                "deny" -> "ask"
+                                "ask" -> "allow"
+                                else -> "deny"
+                            }
+                        }) { Text("Files: $adeFiles") }
+                        OutlinedButton(onClick = {
+                            adeInternet = when (adeInternet) {
+                                "deny" -> "ask"
+                                "ask" -> "allow"
+                                else -> "deny"
+                            }
+                        }) { Text("Net: $adeInternet") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Sandbox")
+                        Switch(checked = adeSandbox, onCheckedChange = { adeSandbox = it })
+                        Text("Notify")
+                        Switch(checked = adeNotif, onCheckedChange = { adeNotif = it })
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Keep Awake")
+                        Switch(checked = adeKeepAwake, onCheckedChange = { adeKeepAwake = it })
+                        Text("Project-scoped")
+                        Switch(checked = adeProjectScoped, onCheckedChange = { adeProjectScoped = it })
+                    }
+                    if (!client.tvKiosk) {
+                        Button(onClick = {
+                            val req = AntigravitySettings(
+                                activeModel = adeModel,
+                                thinkingLevel = adeThinking,
+                                preset = adePreset,
+                                sandboxEnabled = adeSandbox,
+                                nonWorkspaceFileAccess = adeFiles,
+                                internetAccess = adeInternet,
+                                notificationsEnabled = adeNotif,
+                                keepAwake = adeKeepAwake,
+                                defaultThreadProvider = settings.defaultThreadProvider,
+                                defaultThreadEnvMode = settings.defaultThreadEnvMode,
+                                defaultPromptDelivery = settings.defaultPromptDelivery,
+                                controlPlanePort = settings.controlPlanePort,
+                                t3UntrustedHooksBlocked = settings.t3UntrustedHooksBlocked,
+                                requireApprovalForNewDevices = settings.requireApprovalForNewDevices,
+                            )
+                            Thread {
+                                val res = runCatching {
+                                    client.updateAntigravitySettings(req, projectScoped = adeProjectScoped)
+                                }
+                                mainHandler.post {
+                                    res.onSuccess { saved ->
+                                        adePreset = saved.preset
+                                        adeSandbox = saved.sandboxEnabled
+                                        adeFiles = saved.nonWorkspaceFileAccess
+                                        adeInternet = saved.internetAccess
+                                        adeStatus = "Saved: preset=${saved.preset} sandbox=${saved.sandboxEnabled}"
+                                    }.onFailure {
+                                        adeStatus = it.message ?: "save failed"
+                                    }
+                                }
+                            }.start()
+                        }) { Text("Save ADE Settings") }
+                    }
                 }
             }
         }
@@ -2280,10 +2435,21 @@ private fun AdeScreen(
     modifier: Modifier,
     client: GatewayClient,
 ) {
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    var section by remember { mutableIntStateOf(0) }
     var status by remember { mutableStateOf("Tap Refresh ADE to sync subagents, schedules, and browser state.") }
     var urlInput by remember { mutableStateOf("https://example.com") }
+    var subagentMsg by remember { mutableStateOf("") }
+    var scheduleCron by remember { mutableStateOf("0 * * * *") }
+    var schedulePrompt by remember { mutableStateOf("Run checks") }
+    var learnSlug by remember { mutableStateOf("team-note") }
+    var learnBody by remember { mutableStateOf("Keep checks green.") }
     var subagents by remember { mutableStateOf(emptyList<SubagentItem>()) }
     var schedules by remember { mutableStateOf(emptyList<ScheduleItem>()) }
+    var customizations by remember { mutableStateOf(CustomizationList()) }
+    var lastDraft by remember { mutableStateOf<LearnDraft?>(null) }
+    var browserSnap by remember { mutableStateOf<BrowserSnapshot?>(null) }
+    var usage by remember { mutableStateOf<UsageSummary?>(null) }
     var pluginsSafeMode by remember { mutableStateOf(false) }
     var plugins by remember { mutableStateOf(emptyList<PluginSummary>()) }
     var pluginSlots by remember { mutableStateOf(emptyList<PluginUiSlotSummary>()) }
@@ -2292,6 +2458,31 @@ private fun AdeScreen(
         pluginsSafeMode = pl.safeMode
         plugins = pl.plugins
         pluginSlots = client.listPluginSlots().slots
+    }
+    fun refreshAde() {
+        Thread {
+            val res = runCatching {
+                val sa = client.listSubagents()
+                val sc = client.listSchedules()
+                val cu = runCatching { client.listCustomizations() }.getOrDefault(CustomizationList())
+                val us = runCatching { client.fetchUsageSummary() }.getOrNull()
+                val pl = client.listPlugins()
+                val slots = client.listPluginSlots().slots
+                Triple(Triple(sa, sc, cu), Pair(pl, slots), us)
+            }
+            mainHandler.post {
+                res.onSuccess { (triple, plPair, us) ->
+                    subagents = triple.first
+                    schedules = triple.second
+                    customizations = triple.third
+                    pluginsSafeMode = plPair.first.safeMode
+                    plugins = plPair.first.plugins
+                    pluginSlots = plPair.second
+                    usage = us
+                    status = "Loaded ${subagents.size} subagent(s), ${schedules.size} schedule(s), ${plugins.size} plugin(s)."
+                }.onFailure { status = it.message ?: "sync failed" }
+            }
+        }.start()
     }
     LazyColumn(
         modifier = modifier.fillMaxSize().padding(12.dp),
@@ -2302,42 +2493,232 @@ private fun AdeScreen(
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Antigravity ADE", style = MaterialTheme.typography.titleMedium)
                     Text(status, style = MaterialTheme.typography.bodySmall)
-                    Button(onClick = {
-                        runCatching {
-                            subagents = client.listSubagents()
-                            schedules = client.listSchedules()
-                            refreshPlugins()
-                            "Loaded ${subagents.size} subagent(s), ${schedules.size} schedule(s), ${plugins.size} plugin(s)."
-                        }.onSuccess { status = it }.onFailure { status = it.message ?: "sync failed" }
-                    }) { Text("Refresh ADE") }
+                    Button(onClick = { refreshAde() }) { Text("Refresh ADE") }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val tabs = listOf("Subagents", "Schedules", "Custom", "Browser", "Usage")
+                        items(tabs.size) { idx ->
+                            if (section == idx) {
+                                Button(onClick = { section = idx }) { Text(tabs[idx]) }
+                            } else {
+                                OutlinedButton(onClick = { section = idx }) { Text(tabs[idx]) }
+                            }
+                        }
+                    }
                 }
             }
         }
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Isolated Browser Worker", style = MaterialTheme.typography.titleMedium)
-                    OutlinedTextField(value = urlInput, onValueChange = { urlInput = it }, label = { Text("URL") })
-                    Button(onClick = {
-                        runCatching { client.browserNavigate(urlInput) }
-                            .onSuccess { status = "Browser navigated." }
-                            .onFailure { status = it.message ?: "navigation blocked" }
-                    }) { Text("Navigate (Vault-Blocked)") }
+        if (section == 0) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Subagents (${subagents.size}/16)", style = MaterialTheme.typography.titleMedium)
+                        if (!client.tvKiosk) {
+                            OutlinedTextField(
+                                value = subagentMsg,
+                                onValueChange = { subagentMsg = it },
+                                label = { Text("Message for subagent") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Button(onClick = {
+                                Thread {
+                                    val res = runCatching {
+                                        client.spawnSubagent("research", "Code Researcher", "Inspect workspace context")
+                                    }
+                                    mainHandler.post {
+                                        res.onSuccess { refreshAde() }.onFailure { status = it.message ?: "spawn failed" }
+                                    }
+                                }.start()
+                            }) { Text("Spawn Research Subagent") }
+                        }
+                        subagents.forEach { sa ->
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("${sa.role} [${sa.typeName}] (${sa.state})", style = MaterialTheme.typography.bodySmall)
+                                if (!client.tvKiosk) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        OutlinedButton(onClick = {
+                                            val msg = subagentMsg.trim().ifEmpty { "Status please" }
+                                            subagentMsg = ""
+                                            Thread {
+                                                val res = runCatching { client.messageSubagent(sa.conversationId, msg) }
+                                                mainHandler.post {
+                                                    res.onSuccess { refreshAde() }.onFailure { status = it.message ?: "message failed" }
+                                                }
+                                            }.start()
+                                        }) { Text("Send") }
+                                        OutlinedButton(onClick = {
+                                            Thread {
+                                                val res = runCatching { client.killSubagent(sa.conversationId) }
+                                                mainHandler.post {
+                                                    res.onSuccess { refreshAde() }.onFailure { status = it.message ?: "kill failed" }
+                                                }
+                                            }.start()
+                                        }) { Text("Kill") }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Subagents (${subagents.size}/16)", style = MaterialTheme.typography.titleMedium)
-                    subagents.forEach { Text("${it.role} [${it.typeName}] (${it.state})", style = MaterialTheme.typography.bodySmall) }
-                    Text("Schedules (${schedules.size})", style = MaterialTheme.typography.titleMedium)
-                    schedules.forEach { Text("${it.cronExpr}: ${it.promptText}", style = MaterialTheme.typography.bodySmall) }
+        if (section == 1) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Scheduled Tasks (${schedules.size})", style = MaterialTheme.typography.titleMedium)
+                        if (!client.tvKiosk) {
+                            OutlinedTextField(value = scheduleCron, onValueChange = { scheduleCron = it }, label = { Text("Cron expression") })
+                            OutlinedTextField(value = schedulePrompt, onValueChange = { schedulePrompt = it }, label = { Text("Task prompt") })
+                            Button(onClick = {
+                                Thread {
+                                    val res = runCatching { client.createSchedule(scheduleCron, schedulePrompt) }
+                                    mainHandler.post {
+                                        res.onSuccess { refreshAde() }.onFailure { status = it.message ?: "create failed" }
+                                    }
+                                }.start()
+                            }) { Text("Create Schedule") }
+                        }
+                        schedules.forEach { sc ->
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("${sc.cronExpr} · enabled=${sc.enabled}: ${sc.promptText}", style = MaterialTheme.typography.bodySmall)
+                                if (!client.tvKiosk) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        OutlinedButton(onClick = {
+                                            Thread {
+                                                val res = runCatching { client.toggleSchedule(sc.automationId, !sc.enabled) }
+                                                mainHandler.post {
+                                                    res.onSuccess { refreshAde() }.onFailure { status = it.message ?: "toggle failed" }
+                                                }
+                                            }.start()
+                                        }) { Text(if (sc.enabled) "Pause" else "Resume") }
+                                        OutlinedButton(onClick = {
+                                            Thread {
+                                                val res = runCatching { client.runScheduleNow(sc.automationId) }
+                                                mainHandler.post {
+                                                    res.onSuccess { status = "Triggered ${sc.automationId}" }.onFailure { status = it.message ?: "run failed" }
+                                                }
+                                            }.start()
+                                        }) { Text("Run Now") }
+                                        OutlinedButton(onClick = {
+                                            Thread {
+                                                val res = runCatching { client.deleteSchedule(sc.automationId) }
+                                                mainHandler.post {
+                                                    res.onSuccess { refreshAde() }.onFailure { status = it.message ?: "delete failed" }
+                                                }
+                                            }.start()
+                                        }) { Text("Delete") }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
+        if (section == 3) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Isolated Browser Worker", style = MaterialTheme.typography.titleMedium)
+                        OutlinedTextField(value = urlInput, onValueChange = { urlInput = it }, label = { Text("URL") })
+                        if (!client.tvKiosk) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Button(onClick = {
+                                    Thread {
+                                        val res = runCatching { client.browserNavigate(urlInput) }
+                                        mainHandler.post {
+                                            res.onSuccess { status = "Browser navigated." }.onFailure { status = it.message ?: "navigation blocked" }
+                                        }
+                                    }.start()
+                                }) { Text("Navigate (Vault-Blocked)") }
+                                OutlinedButton(onClick = {
+                                    Thread {
+                                        val res = runCatching { client.browserSnapshot() }
+                                        mainHandler.post {
+                                            res.onSuccess {
+                                                browserSnap = it
+                                                status = "Captured ${it.elements.size} @eN ref(s)."
+                                            }.onFailure { status = it.message ?: "snapshot failed" }
+                                        }
+                                    }.start()
+                                }) { Text("Snapshot @eN") }
+                            }
+                        }
+                        browserSnap?.elements?.forEach { el ->
+                            Text("${el.handle} [${el.role}] ${el.accessibleName}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
+        if (section == 4) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Models & Usage", style = MaterialTheme.typography.titleMedium)
+                        val u = usage
+                        if (u == null) {
+                            Text("Tap Refresh ADE to load usage telemetry.", style = MaterialTheme.typography.bodySmall)
+                        } else {
+                            Text("Model: ${u.activeModel}", style = MaterialTheme.typography.bodySmall)
+                            Text("Tokens: ${u.promptTokens} / ${u.completionTokens}", style = MaterialTheme.typography.bodySmall)
+                            Text("Sessions: ${u.activeSessions} · Schedules: ${u.activeSchedules}", style = MaterialTheme.typography.bodySmall)
+                            Text("Breaker: ${u.circuitBreakerState}", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
+        if (section == 2) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Customizations", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Rules: ${customizations.rules.size} · Skills: ${customizations.skills.size} · Plugins: ${customizations.plugins.size}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text(
+                            "Hooks: ${customizations.hooks.size} · Sidecars: ${customizations.sidecars.size} · MCP: ${customizations.mcpServers.size}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        if (!client.tvKiosk) {
+                            OutlinedTextField(value = learnSlug, onValueChange = { learnSlug = it }, label = { Text("/learn Slug") })
+                            OutlinedTextField(value = learnBody, onValueChange = { learnBody = it }, label = { Text("/learn Body") })
+                            Button(onClick = {
+                                Thread {
+                                    val res = runCatching { client.draftLearn("rule", learnSlug, learnBody) }
+                                    mainHandler.post {
+                                        res.onSuccess {
+                                            lastDraft = it
+                                            status = "Drafted ${it.targetRelPath}"
+                                        }.onFailure { status = it.message ?: "draft failed" }
+                                    }
+                                }.start()
+                            }) { Text("Draft Rule") }
+                            lastDraft?.let { draft ->
+                                Text("SHA-256: ${draft.contentSha256Hex.take(16)}…", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                                Button(onClick = {
+                                    Thread {
+                                        val res = runCatching {
+                                            client.applyLearn(draft.kind, draft.slug, draft.markdown, draft.contentSha256Hex)
+                                        }
+                                        mainHandler.post {
+                                            res.onSuccess {
+                                                status = "Applied ${draft.targetRelPath}"
+                                                refreshAde()
+                                            }.onFailure { status = it.message ?: "apply failed" }
+                                        }
+                                    }.start()
+                                }) { Text("Confirm & Apply") }
+                            }
+                        }
+                    }
+                }
+            }
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val heading = if (pluginsSafeMode) {
                         "Plugins (${plugins.size}) · SAFE MODE"
@@ -2454,6 +2835,7 @@ private fun AdeScreen(
                     }
                 }
             }
+        }
         }
     }
 }

@@ -1128,6 +1128,55 @@ struct ChatScreen: View {
                                     .foregroundStyle(.secondary)
                             }
                             TextField("Prompt, /slash, or @mention...", text: $promptText)
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 6) {
+                                    ForEach(antigravityMobileWorkflows, id: \.self) { wf in
+                                        Button(wf) {
+                                            if promptText.trimmingCharacters(in: .whitespaces).isEmpty {
+                                                promptText = "\(wf) "
+                                            } else if !promptText.hasPrefix(wf) {
+                                                promptText = "\(wf) \(promptText)"
+                                            }
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .font(.caption.monospaced())
+                                    }
+                                }
+                            }
+                            if !store.client.tvKiosk {
+                                HStack {
+                                    Picker("Model", selection: $store.antigravitySettings.activeModel) {
+                                        Text("local-default").tag("local-default")
+                                        Text("gemini-4-neon").tag("gemini-4-neon")
+                                        Text("gemini-4-carbon").tag("gemini-4-carbon")
+                                    }
+                                    Picker("Thinking", selection: $store.antigravitySettings.thinkingLevel) {
+                                        Text("low").tag("low")
+                                        Text("medium").tag("medium")
+                                        Text("high").tag("high")
+                                        Text("xhigh").tag("xhigh")
+                                    }
+                                }
+                                .font(.caption)
+                                if let q = store.pendingQuestion {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(q.question).font(.caption.bold())
+                                        ScrollView(.horizontal, showsIndicators: false) {
+                                            HStack(spacing: 6) {
+                                                ForEach(q.options, id: \.self) { opt in
+                                                    Button(opt) {
+                                                        promptText = q.multiSelect
+                                                            ? (promptText.isEmpty ? opt : "\(promptText), \(opt)")
+                                                            : opt
+                                                    }
+                                                    .buttonStyle(.bordered)
+                                                    .font(.caption2)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             HStack {
                                 Button("Send") {
                                     let text = promptText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1427,6 +1476,9 @@ struct AdeScreen: View {
     @State private var navUrl = "https://example.com"
     @State private var learnSlug = "team-note"
     @State private var learnBody = "Keep checks green."
+    @State private var subagentMsg = ""
+    @State private var scheduleCron = "0 * * * *"
+    @State private var schedulePrompt = "Run checks"
 
     var body: some View {
         NavigationStack {
@@ -1442,6 +1494,9 @@ struct AdeScreen: View {
 
                 if section == 0 {
                     Section("Subagents (\(store.subagents.count)/16)") {
+                        if !store.client.tvKiosk {
+                            TextField("Message for subagent", text: $subagentMsg)
+                        }
                         ForEach(store.subagents) { sa in
                             HStack {
                                 VStack(alignment: .leading) {
@@ -1450,6 +1505,16 @@ struct AdeScreen: View {
                                 }
                                 Spacer()
                                 if !store.client.tvKiosk {
+                                    Button("Send") {
+                                        let body = subagentMsg.trimmingCharacters(in: .whitespacesAndNewlines)
+                                        guard !body.isEmpty else { return }
+                                        subagentMsg = ""
+                                        Task {
+                                            try? await store.client.messageSubagent(conversationId: sa.conversationId, message: body)
+                                            await store.refreshAde()
+                                        }
+                                    }
+                                    .buttonStyle(.bordered)
                                     Button("Kill", role: .destructive) {
                                         Task {
                                             try? await store.client.killSubagent(conversationId: sa.conversationId)
@@ -1475,10 +1540,43 @@ struct AdeScreen: View {
                     }
                 } else if section == 1 {
                     Section("Scheduled Tasks (\(store.schedules.count))") {
+                        if !store.client.tvKiosk {
+                            TextField("Cron expression", text: $scheduleCron)
+                            TextField("Task prompt", text: $schedulePrompt)
+                            Button("Create Schedule") {
+                                Task {
+                                    _ = try? await store.client.createSchedule(cronExpr: scheduleCron, promptText: schedulePrompt)
+                                    await store.refreshAde()
+                                }
+                            }
+                        }
                         ForEach(store.schedules) { sc in
-                            VStack(alignment: .leading) {
-                                Text(sc.cronExpr).font(.caption.monospaced())
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("\(sc.cronExpr) · enabled=\(sc.enabled)").font(.caption.monospaced())
                                 Text(sc.promptText).font(.subheadline)
+                                if !store.client.tvKiosk {
+                                    HStack(spacing: 8) {
+                                        Button(sc.enabled ? "Pause" : "Resume") {
+                                            Task {
+                                                _ = try? await store.client.toggleSchedule(automationId: sc.automationId, enabled: !sc.enabled)
+                                                await store.refreshAde()
+                                            }
+                                        }
+                                        Button("Run Now") {
+                                            Task {
+                                                _ = try? await store.client.runScheduleNow(automationId: sc.automationId)
+                                                await store.refreshAde()
+                                            }
+                                        }
+                                        Button("Delete", role: .destructive) {
+                                            Task {
+                                                try? await store.client.deleteSchedule(automationId: sc.automationId)
+                                                await store.refreshAde()
+                                            }
+                                        }
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
                             }
                         }
                     }
@@ -1566,6 +1664,18 @@ struct AdeScreen: View {
                             if let draft = store.lastLearnDraft {
                                 Text("SHA-256: \(String(draft.contentSha256Hex.prefix(16)))…")
                                     .font(.caption.monospaced())
+                                Button("Confirm & Apply") {
+                                    Task {
+                                        try? await store.client.applyLearn(
+                                            kind: draft.kind,
+                                            slug: draft.slug,
+                                            markdown: draft.markdown,
+                                            confirmedSha256Hex: draft.contentSha256Hex
+                                        )
+                                        await store.refreshAde()
+                                    }
+                                }
+                                .buttonStyle(.borderedProminent)
                             }
                         }
                     }

@@ -849,9 +849,124 @@ class GatewayClient(
         return (0 until arr.length()).map { SubagentItem.fromJson(arr.getJSONObject(it)) }
     }
 
+    fun spawnSubagent(typeName: String, role: String, prompt: String): SubagentItem =
+        SubagentItem.fromJson(
+            JSONObject(
+                postRaw(
+                    "/api/v1/subagents/spawn",
+                    JSONObject()
+                        .put("type_name", typeName)
+                        .put("role", role)
+                        .put("prompt", prompt)
+                        .put("workspace_mode", "inherit"),
+                ),
+            ),
+        )
+
+    fun messageSubagent(conversationId: String, message: String) {
+        postRaw(
+            "/api/v1/subagents/message",
+            JSONObject()
+                .put("conversation_id", conversationId)
+                .put("message", message),
+        )
+    }
+
+    fun killSubagent(conversationId: String) {
+        postRaw(
+            "/api/v1/subagents/kill",
+            JSONObject()
+                .put("conversation_id", conversationId)
+                .put("kill_all", false),
+        )
+    }
+
     fun listSchedules(): List<ScheduleItem> {
         val arr = JSONArray(getRaw("/api/v1/schedules"))
         return (0 until arr.length()).map { ScheduleItem.fromJson(arr.getJSONObject(it)) }
+    }
+
+    fun createSchedule(cronExpr: String, promptText: String): ScheduleItem =
+        ScheduleItem.fromJson(
+            JSONObject(
+                postRaw(
+                    "/api/v1/schedules",
+                    JSONObject()
+                        .put("repo_root", ".")
+                        .put("cron_expr", cronExpr)
+                        .put("prompt_text", promptText)
+                        .put("enabled", true),
+                ),
+            ),
+        )
+
+    fun toggleSchedule(automationId: String, enabled: Boolean): ScheduleItem =
+        ScheduleItem.fromJson(
+            JSONObject(
+                postRaw(
+                    "/api/v1/schedules/toggle",
+                    JSONObject()
+                        .put("automation_id", automationId)
+                        .put("enabled", enabled),
+                ),
+            ),
+        )
+
+    fun runScheduleNow(automationId: String): ScheduleItem =
+        ScheduleItem.fromJson(
+            JSONObject(
+                postRaw(
+                    "/api/v1/schedules/run-now",
+                    JSONObject().put("automation_id", automationId),
+                ),
+            ),
+        )
+
+    fun deleteSchedule(automationId: String) {
+        postRaw(
+            "/api/v1/schedules/delete",
+            JSONObject().put("automation_id", automationId),
+        )
+    }
+
+    fun listCustomizations(): CustomizationList =
+        CustomizationList.fromJson(JSONObject(getRaw("/api/v1/customizations")))
+
+    fun draftLearn(kind: String, slug: String, body: String): LearnDraft =
+        LearnDraft.fromJson(
+            JSONObject(
+                postRaw(
+                    "/api/v1/learn/draft",
+                    JSONObject()
+                        .put("kind", kind)
+                        .put("slug", slug)
+                        .put("title", slug.replace("-", " "))
+                        .put("body", body),
+                ),
+            ),
+        )
+
+    fun applyLearn(kind: String, slug: String, markdown: String, confirmedSha256Hex: String) {
+        postRaw(
+            "/api/v1/learn/apply",
+            JSONObject()
+                .put("kind", kind)
+                .put("slug", slug)
+                .put("markdown", markdown)
+                .put("confirmed_sha256_hex", confirmedSha256Hex),
+        )
+    }
+
+    fun fetchUsageSummary(): UsageSummary =
+        UsageSummary.fromJson(JSONObject(getRaw("/api/v1/usage")))
+
+    fun forkSession(sessionId: String) {
+        postRaw(
+            "/api/v1/sessions/fork",
+            JSONObject()
+                .put("session_id", sessionId)
+                .put("isolated_worktree", false),
+        )
     }
 
     fun browserNavigate(url: String, profile: String = "default") {
@@ -860,6 +975,16 @@ class GatewayClient(
             JSONObject().put("profile", profile).put("url", url).put("elements", JSONArray()),
         )
     }
+
+    fun browserSnapshot(profile: String = "default"): BrowserSnapshot =
+        BrowserSnapshot.fromJson(
+            JSONObject(
+                postRaw(
+                    "/api/v1/browser/snapshot",
+                    JSONObject().put("profile", profile).put("max_tokens", 1500),
+                ),
+            ),
+        )
 
     fun listPlugins(): PluginListResponse =
         PluginListResponse.fromJson(JSONObject(getRaw("/api/v1/plugins")))

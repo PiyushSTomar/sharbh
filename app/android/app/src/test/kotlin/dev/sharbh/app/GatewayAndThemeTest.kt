@@ -640,5 +640,55 @@ class GatewayAndThemeTest {
         assertThrows(IllegalStateException::class.java) {
             kiosk.updateAntigravitySettings(decodedT3)
         }
+        assertThrows(IllegalStateException::class.java) {
+            kiosk.spawnSubagent("research", "Researcher", "Check docs")
+        }
+        assertThrows(IllegalStateException::class.java) {
+            kiosk.messageSubagent("sa-1", "Status")
+        }
+        assertThrows(IllegalStateException::class.java) {
+            kiosk.killSubagent("sa-1")
+        }
+        assertThrows(IllegalStateException::class.java) {
+            kiosk.createSchedule("0 * * * *", "Audit")
+        }
+        assertThrows(IllegalStateException::class.java) {
+            kiosk.toggleSchedule("auto-1", false)
+        }
+        assertThrows(IllegalStateException::class.java) {
+            kiosk.runScheduleNow("auto-1")
+        }
+        assertThrows(IllegalStateException::class.java) {
+            kiosk.deleteSchedule("auto-1")
+        }
+        assertThrows(IllegalStateException::class.java) {
+            kiosk.draftLearn("rule", "team-note", "Keep checks green.")
+        }
+        assertThrows(IllegalStateException::class.java) {
+            kiosk.applyLearn("rule", "team-note", "# note", "0".repeat(64))
+        }
+
+        val customs = dev.sharbh.app.net.CustomizationList.fromJson(
+            JSONObject("""{"rules":[{"name":"r1","path":".agents/rules/r1.md","scope":"project","trigger":"always_on","enabled":true}],"skills":[],"plugins":[],"hooks":[],"sidecars":[],"mcp_servers":[]}"""),
+        )
+        assertEquals(1, customs.rules.size)
+        assertEquals("always_on", customs.rules[0].trigger)
+
+        val draft = dev.sharbh.app.net.LearnDraft.fromJson(
+            JSONObject("""{"kind":"rule","slug":"s1","target_rel_path":".agents/rules/s1.md","markdown":"# s1","content_sha256_hex":"abcd"}"""),
+        )
+        assertEquals("abcd", draft.contentSha256Hex)
+
+        val snap = dev.sharbh.app.net.BrowserSnapshot.fromJson(
+            JSONObject("""{"elements":[{"handle":"@e1","role":"button","accessible_name":"Submit"}]}"""),
+        )
+        assertEquals(1, snap.elements.size)
+        assertEquals("@e1", snap.elements[0].handle)
+
+        val usage = dev.sharbh.app.net.UsageSummary.fromJson(
+            JSONObject("""{"active_model":"local-default","prompt_tokens":120,"completion_tokens":45,"active_sessions":2,"active_schedules":1,"circuit_breaker_state":"closed"}"""),
+        )
+        assertEquals(120L, usage.promptTokens)
+        assertEquals("closed", usage.circuitBreakerState)
     }
 }

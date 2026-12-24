@@ -1228,6 +1228,114 @@ data class AskQuestionCard(
     val multiSelect: Boolean = false,
 )
 
+data class CustomizationItem(
+    val name: String,
+    val path: String,
+    val scope: String,
+    val trigger: String? = null,
+    val enabled: Boolean = true,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = CustomizationItem(
+            name = json.optString("name"),
+            path = json.optString("path"),
+            scope = json.optString("scope"),
+            trigger = json.optString("trigger").ifEmpty { null },
+            enabled = json.optBoolean("enabled", true),
+        )
+    }
+}
+
+data class CustomizationList(
+    val rules: List<CustomizationItem> = emptyList(),
+    val skills: List<CustomizationItem> = emptyList(),
+    val plugins: List<CustomizationItem> = emptyList(),
+    val hooks: List<CustomizationItem> = emptyList(),
+    val sidecars: List<CustomizationItem> = emptyList(),
+    val mcpServers: List<CustomizationItem> = emptyList(),
+) {
+    companion object {
+        private fun parseItems(json: JSONObject, key: String): List<CustomizationItem> {
+            val arr = json.optJSONArray(key) ?: org.json.JSONArray()
+            return (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(CustomizationItem::fromJson) }
+        }
+
+        fun fromJson(json: JSONObject) = CustomizationList(
+            rules = parseItems(json, "rules"),
+            skills = parseItems(json, "skills"),
+            plugins = parseItems(json, "plugins"),
+            hooks = parseItems(json, "hooks"),
+            sidecars = parseItems(json, "sidecars"),
+            mcpServers = parseItems(json, "mcp_servers"),
+        )
+    }
+}
+
+data class LearnDraft(
+    val kind: String,
+    val slug: String,
+    val targetRelPath: String,
+    val markdown: String,
+    val contentSha256Hex: String,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = LearnDraft(
+            kind = json.optString("kind"),
+            slug = json.optString("slug"),
+            targetRelPath = json.optString("target_rel_path"),
+            markdown = json.optString("markdown"),
+            contentSha256Hex = json.optString("content_sha256_hex"),
+        )
+    }
+}
+
+data class BrowserRefItem(
+    val handle: String,
+    val role: String,
+    val accessibleName: String,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = BrowserRefItem(
+            handle = json.optString("handle"),
+            role = json.optString("role"),
+            accessibleName = json.optString("accessible_name"),
+        )
+    }
+}
+
+data class BrowserSnapshot(
+    val elements: List<BrowserRefItem> = emptyList(),
+) {
+    companion object {
+        fun fromJson(json: JSONObject): BrowserSnapshot {
+            val arr = json.optJSONArray("elements") ?: org.json.JSONArray()
+            return BrowserSnapshot(
+                elements = (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(BrowserRefItem::fromJson) },
+            )
+        }
+    }
+}
+
+data class UsageSummary(
+    val activeModel: String,
+    val promptTokens: Long,
+    val completionTokens: Long,
+    val activeSessions: Int,
+    val activeSchedules: Int,
+    val circuitBreakerState: String,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = UsageSummary(
+            activeModel = json.optString("active_model"),
+            promptTokens = json.optLong("prompt_tokens", 0L),
+            completionTokens = json.optLong("completion_tokens", 0L),
+            activeSessions = json.optInt("active_sessions", 0),
+            activeSchedules = json.optInt("active_schedules", 0),
+            circuitBreakerState = json.optString("circuit_breaker_state"),
+        )
+    }
+}
+
 data class HostProfile(
     val id: String,
     val label: String,

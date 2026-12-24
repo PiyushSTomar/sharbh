@@ -989,6 +989,13 @@ public final class GatewayClient: @unchecked Sendable {
         return try decoder.decode(SubagentItem.self, from: data)
     }
 
+    public func messageSubagent(conversationId: String, message: String) async throws {
+        _ = try await postData("/api/v1/subagents/message", body: [
+            "conversation_id": conversationId,
+            "message": message,
+        ])
+    }
+
     public func killSubagent(conversationId: String) async throws {
         _ = try await postData("/api/v1/subagents/kill", body: [
             "conversation_id": conversationId,
@@ -1011,6 +1018,21 @@ public final class GatewayClient: @unchecked Sendable {
         return try decoder.decode(ScheduleItem.self, from: data)
     }
 
+    public func toggleSchedule(automationId: String, enabled: Bool) async throws -> ScheduleItem {
+        let data = try await postData("/api/v1/schedules/toggle", body: [
+            "automation_id": automationId,
+            "enabled": enabled,
+        ])
+        return try decoder.decode(ScheduleItem.self, from: data)
+    }
+
+    public func runScheduleNow(automationId: String) async throws -> ScheduleItem {
+        let data = try await postData("/api/v1/schedules/run-now", body: [
+            "automation_id": automationId,
+        ])
+        return try decoder.decode(ScheduleItem.self, from: data)
+    }
+
     public func deleteSchedule(automationId: String) async throws {
         _ = try await postData("/api/v1/schedules/delete", body: ["automation_id": automationId])
     }
@@ -1028,6 +1050,22 @@ public final class GatewayClient: @unchecked Sendable {
             "body": body,
         ])
         return try decoder.decode(LearnDraft.self, from: data)
+    }
+
+    public func applyLearn(kind: String, slug: String, markdown: String, confirmedSha256Hex: String) async throws {
+        _ = try await postData("/api/v1/learn/apply", body: [
+            "kind": kind,
+            "slug": slug,
+            "markdown": markdown,
+            "confirmed_sha256_hex": confirmedSha256Hex,
+        ])
+    }
+
+    public func forkSession(sessionId: String) async throws {
+        _ = try await postData("/api/v1/sessions/fork", body: [
+            "session_id": sessionId,
+            "isolated_worktree": false,
+        ])
     }
 
     public func getAntigravitySettings() async throws -> AntigravitySettings {
