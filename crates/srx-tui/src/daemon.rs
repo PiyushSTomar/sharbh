@@ -569,6 +569,36 @@ impl DaemonBridge {
         Err("UDS daemon bridge is only available on Unix".to_owned())
     }
 
+    /// Marks a hash-anchored inline diff comment resolved or reopened (`CMD_DIFF_COMMENT_RESOLVE`).
+    #[cfg(unix)]
+    pub fn resolve_diff_comment(
+        &self,
+        annotation_id: &str,
+        resolved: bool,
+    ) -> Result<srx_proto::DiffCommentResolveResp, String> {
+        let sock = self.state_dir.join("client.sock");
+        let mut client =
+            LocalRpcClient::connect(&sock, SocketPlane::Client).map_err(|e| e.to_string())?;
+        let payload = serde_json::to_vec(&srx_proto::DiffCommentResolveReq {
+            annotation_id: annotation_id.to_owned(),
+            resolved,
+        })
+        .map_err(|e| e.to_string())?;
+        let raw = client
+            .call_raw(srx_proto::CMD_DIFF_COMMENT_RESOLVE, payload)
+            .map_err(|e| e.to_string())?;
+        serde_json::from_slice(&raw).map_err(|e| e.to_string())
+    }
+
+    #[cfg(not(unix))]
+    pub fn resolve_diff_comment(
+        &self,
+        _annotation_id: &str,
+        _resolved: bool,
+    ) -> Result<srx_proto::DiffCommentResolveResp, String> {
+        Err("UDS daemon bridge is only available on Unix".to_owned())
+    }
+
     /// Evaluates a voice dictation transcript via `srxd`'s safety gate (`CMD_VOICE_SESSION`).
     #[cfg(unix)]
     pub fn voice_session(

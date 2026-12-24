@@ -528,6 +528,53 @@ mod unix_opencode_cli_tests {
             "voice check failed: {}",
             String::from_utf8_lossy(&vc.stderr)
         );
+
+        // Wave 11: persistent diff-comments resolve & reopen.
+        let dc_list_raw = run_srx(&["diff-comments", "list", "--state-dir", &state_str, "--json"]);
+        assert!(dc_list_raw.status.success());
+        let dc_list_json: Value = serde_json::from_slice(&dc_list_raw.stdout)
+            .unwrap_or_else(|e| panic!("parse dc list: {e}"));
+        let ann_id = dc_list_json[0]["annotation_id"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        assert!(!ann_id.is_empty(), "expected at least one diff comment");
+        let dc_res = run_srx(&[
+            "diff-comments",
+            "resolve",
+            &ann_id,
+            "--state-dir",
+            &state_str,
+            "--json",
+        ]);
+        assert!(
+            dc_res.status.success(),
+            "diff-comments resolve failed: {}",
+            String::from_utf8_lossy(&dc_res.stderr)
+        );
+        let dc_res_json: Value = serde_json::from_slice(&dc_res.stdout)
+            .unwrap_or_else(|e| panic!("parse dc resolve: {e}"));
+        assert_eq!(dc_res_json["resolved"], true);
+        let dc_text = run_srx(&["diff-comments", "list", "--state-dir", &state_str]);
+        assert!(dc_text.status.success());
+        assert!(
+            String::from_utf8_lossy(&dc_text.stdout).contains("[resolved]"),
+            "expected [resolved] tag in list: {}",
+            String::from_utf8_lossy(&dc_text.stdout)
+        );
+        let dc_reopen = run_srx(&[
+            "diff-comments",
+            "resolve",
+            &ann_id,
+            "--reopen",
+            "--state-dir",
+            &state_str,
+            "--json",
+        ]);
+        assert!(dc_reopen.status.success());
+        let dc_reopen_json: Value = serde_json::from_slice(&dc_reopen.stdout)
+            .unwrap_or_else(|e| panic!("parse dc reopen: {e}"));
+        assert_eq!(dc_reopen_json["resolved"], false);
         let vc_json: Value =
             serde_json::from_slice(&vc.stdout).unwrap_or_else(|e| panic!("parse voice json: {e}"));
         assert!(vc_json["sanitized_transcript"].as_str().is_some());

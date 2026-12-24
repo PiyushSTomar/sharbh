@@ -9,11 +9,12 @@ use srx_proto::{
     CMD_CHAT_INTERRUPT, CMD_CHAT_PROMPT, CMD_CHAT_REVERT, CMD_CHAT_SESSION_CREATE,
     CMD_CHAT_SESSION_DELETE, CMD_CHAT_SESSION_EXPORT, CMD_CHAT_SESSION_GET,
     CMD_CHAT_SESSION_IMPORT, CMD_CHAT_SESSION_LIST, CMD_CHAT_SESSION_MOVE, CMD_DIFF_COMMENT_ADD,
-    CMD_DIFF_COMMENT_LIST, CMD_MACHINE_LIST, CMD_MACHINE_MANAGE, CMD_PAIR_CREATE, CMD_PIN_SYNC,
-    CMD_USAGE_SUMMARY, CMD_VOICE_SESSION, ChatCompactReq, ChatCompactResp, ChatInboxCancelReq,
-    ChatPromptReq, ChatPromptResp, ChatRevertReq, ChatRevertResp, ChatSessionCreateReq,
-    ChatSessionDetailResp, ChatSessionExportResp, ChatSessionIdReq, ChatSessionMoveReq,
-    ChatSessionRecord, DiffCommentAddReq, DiffCommentListReq, DiffCommentRecord, InboxDeliveryMode,
+    CMD_DIFF_COMMENT_LIST, CMD_DIFF_COMMENT_RESOLVE, CMD_MACHINE_LIST, CMD_MACHINE_MANAGE,
+    CMD_PAIR_CREATE, CMD_PIN_SYNC, CMD_USAGE_SUMMARY, CMD_VOICE_SESSION, ChatCompactReq,
+    ChatCompactResp, ChatInboxCancelReq, ChatPromptReq, ChatPromptResp, ChatRevertReq,
+    ChatRevertResp, ChatSessionCreateReq, ChatSessionDetailResp, ChatSessionExportResp,
+    ChatSessionIdReq, ChatSessionMoveReq, ChatSessionRecord, DiffCommentAddReq, DiffCommentListReq,
+    DiffCommentRecord, DiffCommentResolveReq, DiffCommentResolveResp, InboxDeliveryMode,
     MachineManageReq, MachineRecord, PairCreateReq, PairedDeviceRecord, PinSyncAction, PinSyncReq,
     PinSyncResp, RevertPhaseDto, SocketPlane, UsageSummaryResp, VoiceSessionReq, VoiceSessionResp,
 };
@@ -1062,6 +1063,16 @@ pub enum DiffCommentsAction {
         #[arg(long)]
         json: bool,
     },
+    /// Mark a hash-anchored inline diff comment resolved or reopened.
+    Resolve {
+        annotation_id: String,
+        #[arg(long)]
+        reopen: bool,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 /// Dispatches `srx pins`.
@@ -1185,9 +1196,10 @@ pub fn run_diff_comments(action: DiffCommentsAction) -> Result<(), String> {
                 );
             } else {
                 for c in &rows {
+                    let res_tag = if c.resolved { " [resolved]" } else { "" };
                     println!(
-                        "{}:{}-{} [{}] {}",
-                        c.file_path, c.line_start, c.line_end, c.author, c.body
+                        "{}:{}-{} [{}]{} {}",
+                        c.file_path, c.line_start, c.line_end, c.author, res_tag, c.body
                     );
                 }
                 if rows.is_empty() {
@@ -1229,6 +1241,39 @@ pub fn run_diff_comments(action: DiffCommentsAction) -> Result<(), String> {
                 println!(
                     "Added comment {} on {}:{}-{}",
                     rec.annotation_id, rec.file_path, rec.line_start, rec.line_end
+                );
+            }
+        }
+        DiffCommentsAction::Resolve {
+            annotation_id,
+            reopen,
+            state_dir,
+            json,
+        } => {
+            let dir = default_state_dir(state_dir);
+            let resp: DiffCommentResolveResp = client::rpc_call(
+                &dir,
+                SocketPlane::Client,
+                CMD_DIFF_COMMENT_RESOLVE,
+                &DiffCommentResolveReq {
+                    annotation_id,
+                    resolved: !reopen,
+                },
+            )?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&resp).map_err(|e| e.to_string())?
+                );
+            } else {
+                let verb = if resp.resolved {
+                    "Resolved"
+                } else {
+                    "Reopened"
+                };
+                println!(
+                    "{verb} comment {} (updated={})",
+                    resp.annotation_id, resp.updated
                 );
             }
         }

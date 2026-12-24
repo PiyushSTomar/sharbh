@@ -369,7 +369,67 @@ mod unix_tui_opencode_tests {
             Some(&work_dir),
             Some(&bridge),
         );
+        // Wave 11: /resume selects active session by prefix; /diff-comments resolve/reopen persists.
+        let forked_id = all_after_fork
+            .iter()
+            .find(|s| s.parent_session_id.as_deref() == Some(sid.as_str()))
+            .map(|s| s.session_id.clone())
+            .unwrap_or_default();
+        assert!(!forked_id.is_empty());
+        let fork_prefix = &forked_id[..forked_id.len().min(8)];
+        let _ = dispatch_submitted_line(
+            &mut app,
+            &format!("/resume {fork_prefix}"),
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        assert_eq!(
+            app.active_chat_session_id.as_deref(),
+            Some(forked_id.as_str())
+        );
+        let dc_list = bridge
+            .list_diff_comments(None)
+            .unwrap_or_else(|e| panic!("list_diff_comments: {e}"));
+        let cid = dc_list[0].annotation_id.clone();
+        let _ = dispatch_submitted_line(
+            &mut app,
+            &format!("/diff-comments resolve {cid}"),
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        let _ = dispatch_submitted_line(
+            &mut app,
+            "/diff-comments",
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        let _ = dispatch_submitted_line(
+            &mut app,
+            &format!("/diff-comments reopen {cid}"),
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
         let w8_log = app.chat_lines.join("\n");
+        assert!(
+            w8_log.contains(&format!("[resume] active session set to {forked_id}")),
+            "expected /resume confirmation: {w8_log}"
+        );
+        assert!(
+            w8_log.contains(&format!("[diff-comments] resolved {cid} (updated=true)")),
+            "expected resolve confirmation: {w8_log}"
+        );
+        assert!(
+            w8_log.contains("[resolved]"),
+            "expected [resolved] tag in /diff-comments list: {w8_log}"
+        );
+        assert!(
+            w8_log.contains(&format!("[diff-comments] reopened {cid} (updated=true)")),
+            "expected reopen confirmation: {w8_log}"
+        );
         assert!(
             w8_log.contains("[auth] Refused: credentials must use keychain:// references only."),
             "{w8_log}"

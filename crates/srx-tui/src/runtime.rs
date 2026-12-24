@@ -512,6 +512,18 @@ pub fn handle_key_event(
 }
 
 /// Dispatches a submitted composer line (plain prompt or slash command) into `app` and `bridge`.
+fn resolve_active_chat_session<'a>(
+    app: &TuiApp,
+    rows: &'a [srx_proto::ChatSessionRecord],
+) -> Option<&'a srx_proto::ChatSessionRecord> {
+    if let Some(active) = app.active_chat_session_id.as_deref()
+        && let Some(found) = rows.iter().find(|r| r.session_id == active)
+    {
+        return Some(found);
+    }
+    rows.first()
+}
+
 pub fn dispatch_submitted_line(
     app: &mut TuiApp,
     text: &str,
@@ -668,7 +680,7 @@ pub fn dispatch_submitted_line(
             };
             match b.list_chat_sessions() {
                 Ok(rows) => {
-                    let Some(first) = rows.first() else {
+                    let Some(first) = resolve_active_chat_session(app, &rows) else {
                         app.push_chat_line(&format!(
                             "[{}] No active durable session.",
                             cmd.trim_start_matches('/')
@@ -697,24 +709,91 @@ pub fn dispatch_submitted_line(
                 app.push_chat_line("[diff-comments] Offline: connect with `--state-dir <path>`.");
                 return TuiLoopAction::Continue;
             };
-            match b.list_diff_comments(None) {
-                Ok(rows) if rows.is_empty() => {
-                    app.push_chat_line("[diff-comments] No inline diff comments.");
-                }
-                Ok(rows) => {
-                    app.push_chat_line(&format!("[diff-comments] {} diff comment(s):", rows.len()));
-                    for c in rows.iter().take(16) {
-                        app.push_chat_line(&format!(
-                            "  {}:{}-{} [{}] {}",
-                            app.scrub_text(&c.file_path),
-                            c.line_start,
-                            c.line_end,
-                            app.scrub_text(&c.author),
-                            app.scrub_text(&c.body)
-                        ));
+            let mut parts = rest.split_whitespace();
+            match parts.next() {
+                Some("resolve") => {
+                    let Some(aid) = parts.next() else {
+                        app.push_chat_line("[diff-comments] Usage: /diff-comments resolve <id>");
+                        return TuiLoopAction::Continue;
+                    };
+                    match b.resolve_diff_comment(aid, true) {
+                        Ok(r) => app.push_chat_line(&format!(
+                            "[diff-comments] resolved {} (updated={})",
+                            app.scrub_text(&r.annotation_id),
+                            r.updated
+                        )),
+                        Err(e) => app.push_chat_line(&format!("[diff-comments] {e}")),
                     }
                 }
-                Err(e) => app.push_chat_line(&format!("[diff-comments] {e}")),
+                Some("reopen") => {
+                    let Some(aid) = parts.next() else {
+                        app.push_chat_line("[diff-comments] Usage: /diff-comments reopen <id>");
+                        return TuiLoopAction::Continue;
+                    };
+                    match b.resolve_diff_comment(aid, false) {
+                        Ok(r) => app.push_chat_line(&format!(
+                            "[diff-comments] reopened {} (updated={})",
+                            app.scrub_text(&r.annotation_id),
+                            r.updated
+                        )),
+                        Err(e) => app.push_chat_line(&format!("[diff-comments] {e}")),
+                    }
+                }
+                _ => match b.list_diff_comments(None) {
+                    Ok(rows) if rows.is_empty() => {
+                        app.push_chat_line("[diff-comments] No inline diff comments.");
+                    }
+                    Ok(rows) => {
+                        app.push_chat_line(&format!(
+                            "[diff-comments] {} diff comment(s):",
+                            rows.len()
+                        ));
+                        for c in rows.iter().take(16) {
+                            let res_tag = if c.resolved { " [resolved]" } else { "" };
+                            app.push_chat_line(&format!(
+                                "  {}:{}-{} [{}]{} {}",
+                                app.scrub_text(&c.file_path),
+                                c.line_start,
+                                c.line_end,
+                                app.scrub_text(&c.author),
+                                res_tag,
+                                app.scrub_text(&c.body)
+                            ));
+                        }
+                    }
+                    Err(e) => app.push_chat_line(&format!("[diff-comments] {e}")),
+                },
+            }
+            return TuiLoopAction::Continue;
+        }
+        "/resume" => {
+            let Some(b) = bridge else {
+                app.push_chat_line("[resume] Offline: connect with `--state-dir <path>`.");
+                return TuiLoopAction::Continue;
+            };
+            let needle = rest.trim().to_ascii_lowercase();
+            if needle.is_empty() {
+                app.push_chat_line("[resume] Usage: /resume <session-id-or-prefix>");
+                return TuiLoopAction::Continue;
+            }
+            match b.list_chat_sessions() {
+                Ok(rows) => {
+                    let matched = rows.iter().find(|r| {
+                        let id_l = r.session_id.to_ascii_lowercase();
+                        id_l == needle || id_l.starts_with(&needle)
+                    });
+                    if let Some(m) = matched {
+                        app.active_chat_session_id = Some(m.session_id.clone());
+                        app.push_chat_line(&format!(
+                            "[resume] active session set to {} ({})",
+                            app.scrub_text(&m.session_id),
+                            app.scrub_text(&m.agent_mode)
+                        ));
+                    } else {
+                        app.push_chat_line(&format!("[resume] No session matches '{rest}'."));
+                    }
+                }
+                Err(e) => app.push_chat_line(&format!("[resume] {e}")),
             }
             return TuiLoopAction::Continue;
         }
@@ -803,7 +882,7 @@ pub fn dispatch_submitted_line(
                 explicit.to_owned()
             } else {
                 match b.list_chat_sessions() {
-                    Ok(rows) => match rows.first() {
+                    Ok(rows) => match resolve_active_chat_session(app, &rows) {
                         Some(first) => first.session_id.clone(),
                         None => {
                             app.push_chat_line("[move] No active durable session.");
@@ -838,7 +917,7 @@ pub fn dispatch_submitted_line(
                 rest.to_owned()
             } else {
                 match b.list_chat_sessions() {
-                    Ok(rows) => match rows.first() {
+                    Ok(rows) => match resolve_active_chat_session(app, &rows) {
                         Some(first) => first.session_id.clone(),
                         None => {
                             app.push_chat_line("[delete] No active durable session.");
@@ -928,7 +1007,7 @@ pub fn dispatch_submitted_line(
                 explicit.to_owned()
             } else {
                 match b.list_chat_sessions() {
-                    Ok(rows) => match rows.first() {
+                    Ok(rows) => match resolve_active_chat_session(app, &rows) {
                         Some(first) => first.session_id.clone(),
                         None => {
                             app.push_chat_line("[cancel-inbox] No active durable session.");
@@ -969,7 +1048,7 @@ pub fn dispatch_submitted_line(
                 rest.to_owned()
             } else {
                 match b.list_chat_sessions() {
-                    Ok(rows) => match rows.first() {
+                    Ok(rows) => match resolve_active_chat_session(app, &rows) {
                         Some(first) => first.session_id.clone(),
                         None => {
                             app.push_chat_line("[fork] No active durable session.");
@@ -1079,7 +1158,7 @@ pub fn dispatch_submitted_line(
             }
             match b.list_chat_sessions() {
                 Ok(rows) => {
-                    let Some(first) = rows.first() else {
+                    let Some(first) = resolve_active_chat_session(app, &rows) else {
                         app.push_chat_line("[find] No active durable session.");
                         return TuiLoopAction::Continue;
                     };
@@ -1131,7 +1210,7 @@ pub fn dispatch_submitted_line(
             };
             match b.list_chat_sessions() {
                 Ok(rows) => {
-                    let Some(first) = rows.first() else {
+                    let Some(first) = resolve_active_chat_session(app, &rows) else {
                         app.push_chat_line(&format!(
                             "[{}] No active durable session.",
                             cmd.trim_start_matches('/')
@@ -1159,7 +1238,7 @@ pub fn dispatch_submitted_line(
             };
             match b.list_chat_sessions() {
                 Ok(rows) => {
-                    let Some(first) = rows.first() else {
+                    let Some(first) = resolve_active_chat_session(app, &rows) else {
                         app.push_chat_line("[compact] No active durable session.");
                         return TuiLoopAction::Continue;
                     };
@@ -1287,12 +1366,14 @@ pub fn dispatch_submitted_line(
                     Ok(rows) => {
                         app.push_chat_line(&format!("[review] {} diff comment(s):", rows.len()));
                         for c in rows.iter().take(16) {
+                            let res_tag = if c.resolved { " [resolved]" } else { "" };
                             app.push_chat_line(&format!(
-                                "  {}:{}-{} [{}] {}",
+                                "  {}:{}-{} [{}]{} {}",
                                 app.scrub_text(&c.file_path),
                                 c.line_start,
                                 c.line_end,
                                 app.scrub_text(&c.author),
+                                res_tag,
                                 app.scrub_text(&c.body)
                             ));
                         }
@@ -1374,7 +1455,7 @@ pub fn dispatch_submitted_line(
             };
             match b.list_chat_sessions() {
                 Ok(rows) => {
-                    let Some(first) = rows.first() else {
+                    let Some(first) = resolve_active_chat_session(app, &rows) else {
                         app.push_chat_line("[export] No active durable session.");
                         return TuiLoopAction::Continue;
                     };
@@ -1475,7 +1556,7 @@ pub fn dispatch_submitted_line(
             };
             match b.list_chat_sessions() {
                 Ok(rows) => {
-                    let Some(first) = rows.first() else {
+                    let Some(first) = resolve_active_chat_session(app, &rows) else {
                         app.push_chat_line("[interrupt] No active durable session.");
                         return TuiLoopAction::Continue;
                     };
