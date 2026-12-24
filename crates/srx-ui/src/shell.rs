@@ -402,6 +402,12 @@ impl DesktopShell {
         intent
     }
 
+    /// Records one active rendered frame duration in microseconds and re-evaluates morph policy.
+    pub fn record_frame_time_us(&mut self, frame_us: u64, now_ms: u64) -> EffectIntent {
+        self.morph_engine.record_frame_time_us(frame_us, now_ms);
+        self.evaluate_morph(now_ms)
+    }
+
     /// Updates the Morph Level Slider and re-evaluates policy (read-only on TV kiosks).
     pub fn set_morph_slider(
         &mut self,

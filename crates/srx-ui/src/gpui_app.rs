@@ -428,6 +428,7 @@ pub struct SharbhDesktopView {
     pub last_part_flush: PartFlushReport,
     pub window_dormant: bool,
     pub live_stream_loop_running: bool,
+    morph_clock_start: std::time::Instant,
     pub tv_disconnected_secs: u64,
     pub tv_minute_tick: u64,
     prior_input: InputTarget,
@@ -719,6 +720,7 @@ impl SharbhDesktopView {
             last_part_flush: PartFlushReport::default(),
             window_dormant: false,
             live_stream_loop_running: false,
+            morph_clock_start: std::time::Instant::now(),
             tv_disconnected_secs: 0,
             tv_minute_tick: 0,
             prior_input: InputTarget::None,
@@ -939,16 +941,26 @@ impl SharbhDesktopView {
         )
     }
 
+    fn morph_now_ms(&self) -> u64 {
+        self.morph_clock_start
+            .elapsed()
+            .as_millis()
+            .min(u128::from(u64::MAX)) as u64
+    }
+
     /// Attaches live GPUI 0.3 display-refresh, thermal, and low-power observers.
     pub fn attach_native_platform_probes(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
+        let now_ms = self.morph_now_ms();
         if let Some(interval) = window.refresh_interval(cx) {
-            self.shell
-                .update_display_refresh_mhz(DesktopShell::refresh_mhz_from_interval(interval), 0);
+            self.shell.update_display_refresh_mhz(
+                DesktopShell::refresh_mhz_from_interval(interval),
+                now_ms,
+            );
         }
         self.shell
-            .update_platform_thermal_state(map_gpui_thermal(cx.thermal_state()), 0);
+            .update_platform_thermal_state(map_gpui_thermal(cx.thermal_state()), now_ms);
         if cx.power_mode() == PowerMode::LowPower {
-            self.shell.update_platform_low_power(true, 0);
+            self.shell.update_platform_low_power(true, now_ms);
         }
         let weak_display = cx.entity().downgrade();
         let display_sub = window.observe_window_display(move |window, cx| {
@@ -957,7 +969,8 @@ impl SharbhDesktopView {
             };
             let mhz = DesktopShell::refresh_mhz_from_interval(interval);
             let _ = weak_display.update(cx, |view, cx| {
-                view.shell.update_display_refresh_mhz(mhz, 0);
+                let now_ms = view.morph_now_ms();
+                view.shell.update_display_refresh_mhz(mhz, now_ms);
                 cx.notify();
             });
         });
@@ -966,8 +979,9 @@ impl SharbhDesktopView {
             let thermal = map_gpui_thermal(cx.thermal_state());
             let low_power = cx.power_mode() == PowerMode::LowPower;
             let _ = weak_thermal.update(cx, |view, cx| {
-                view.shell.update_platform_thermal_state(thermal, 0);
-                view.shell.update_platform_low_power(low_power, 0);
+                let now_ms = view.morph_now_ms();
+                view.shell.update_platform_thermal_state(thermal, now_ms);
+                view.shell.update_platform_low_power(low_power, now_ms);
                 cx.notify();
             });
         });
@@ -4485,6 +4499,7 @@ impl SharbhDesktopView {
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let started = std::time::Instant::now();
             let mut swarm_elapsed_ms: u64 = 0;
+            let mut pressure_elapsed_ms: u64 = 0;
             loop {
                 let Ok((interval, tier, kiosk_tv, state_dir_opt, targets)) =
                     this.read_with(cx, |view, _| {
@@ -4529,6 +4544,7 @@ impl SharbhDesktopView {
                     continue;
                 }
                 swarm_elapsed_ms = swarm_elapsed_ms.saturating_add(wait_ms);
+                pressure_elapsed_ms = pressure_elapsed_ms.saturating_add(wait_ms);
 
                 if kiosk_tv {
                     if let Some(state_dir) = state_dir_opt {
@@ -4628,7 +4644,7 @@ impl SharbhDesktopView {
                     }
                 }
                 if swarm_elapsed_ms >= 1000
-                    && let Some(state_dir) = state_dir_opt
+                    && let Some(state_dir) = state_dir_opt.clone()
                 {
                     swarm_elapsed_ms = 0;
                     let fetched = cx
@@ -4649,6 +4665,38 @@ impl SharbhDesktopView {
                     {
                         let push_res = this.update(cx, |view, cx| {
                             if view.apply_polled_swarm_events(events) > 0 {
+                                view.mark_region_dirty(PartRegion::StatusBar);
+                                cx.notify();
+                            }
+                        });
+                        if push_res.is_err() {
+                            break;
+                        }
+                    }
+                }
+                if pressure_elapsed_ms >= 2_000
+                    && let Some(state_dir) = state_dir_opt
+                {
+                    pressure_elapsed_ms = 0;
+                    let fetched = cx
+                        .background_executor()
+                        .spawn(async move {
+                            DesktopDaemonClient::new(state_dir)
+                                .subscribe_ui_pressure(Duration::from_millis(25))
+                        })
+                        .await;
+                    if let Ok(events) = fetched
+                        && !events.is_empty()
+                    {
+                        let push_res = this.update(cx, |view, cx| {
+                            let now_ms = view.morph_now_ms();
+                            let mut applied = 0usize;
+                            for ev in events {
+                                if view.shell.apply_ui_pressure_push(ev, now_ms).is_some() {
+                                    applied = applied.saturating_add(1);
+                                }
+                            }
+                            if applied > 0 {
                                 view.mark_region_dirty(PartRegion::StatusBar);
                                 cx.notify();
                             }
@@ -12761,6 +12809,8 @@ impl Render for SharbhDesktopView {
             }
             return root.into_any_element();
         }
+        let frame_start = std::time::Instant::now();
+        let prev_profile = self.shell.morph_engine.active_profile();
         let theme_id = self.shell.theme_id();
         let chrome = self.shell.active_theme().chrome();
         let sash_line = crate::gpui::tokens::chrome_border(theme_id, chrome);
@@ -13127,6 +13177,15 @@ impl Render for SharbhDesktopView {
             root = root.child(crate::gpui::palette::render_settings(self, cx));
         } else if self.morph_popover_open {
             root = root.child(crate::gpui::palette::render_morph_popover(self, cx));
+        }
+        if !self.window_dormant {
+            let frame_us = frame_start.elapsed().as_micros().min(u128::from(u64::MAX)) as u64;
+            let next_intent = self
+                .shell
+                .record_frame_time_us(frame_us, self.morph_now_ms());
+            if next_intent.profile != prev_profile {
+                self.mark_region_dirty(PartRegion::StatusBar);
+            }
         }
         root.into_any_element()
     }

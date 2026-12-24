@@ -1816,3 +1816,43 @@ fn desktop_shell_live_platform_probes_update_refresh_thermal_and_low_power() {
     assert_eq!(shell.host_snapshot.power_source, PowerSource::LowPower);
     assert!((low_power.profile as u8) <= (FidelityProfile::Balanced as u8));
 }
+
+#[test]
+fn desktop_shell_record_frame_time_us_triggers_hysteresis_step_down() {
+    use srx_kit::{GpuAdapterKind, PowerSource, ProbeHealthMap, RemoteKind, ThermalLevel};
+    use srx_proto::FidelityProfile;
+
+    let mut shell = DesktopShell::new(
+        Box::new(HeadlessDesktopBackend::default()),
+        false,
+        ThemeId::SharbhDark,
+    );
+    shell.host_snapshot.display_refresh_mhz = 144_000;
+    shell.host_snapshot.gpu_kind = GpuAdapterKind::Discrete;
+    shell.host_snapshot.supports_verified_backdrop_blur = true;
+    shell.host_snapshot.available_ram_bytes = Some(24 * 1024 * 1024 * 1024);
+    shell.host_snapshot.power_source = PowerSource::Ac;
+    shell.host_snapshot.thermal_state = ThermalLevel::Nominal;
+    shell.host_snapshot.remote_session = RemoteKind::Local;
+    shell.host_snapshot.health = ProbeHealthMap::all_live();
+    shell.morph_engine.reset_backoff();
+
+    // Allow stability step-up to Full first.
+    let _ = shell.evaluate_morph(0);
+    let promoted = shell.evaluate_morph(6_000);
+    assert_eq!(promoted.profile, FidelityProfile::Full);
+
+    // Feed sustained slow frames (30 ms > 144 Hz budget) across 5 seconds.
+    let mut now_ms = 6_250u64;
+    while now_ms <= 11_250 {
+        let _ = shell.record_frame_time_us(30_000, now_ms);
+        now_ms += 250;
+    }
+
+    assert!(
+        (shell.active_effect_intent().profile as u8) < (FidelityProfile::Full as u8),
+        "expected step-down below Full, got {:?}",
+        shell.active_effect_intent().profile
+    );
+    assert!(!shell.telemetry.morph_transitions().is_empty());
+}
