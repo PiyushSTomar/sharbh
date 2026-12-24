@@ -850,6 +850,8 @@ fn load_and_verify_bundle(path: &Path) -> Result<(srx_mcp::ParsedPluginManifest,
     if !parsed.manifest.wasm_components.is_empty() {
         srx_mcp::validate_wasm_components_bundle(path, &parsed).map_err(|e| format!("{e}"))?;
     }
+    srx_mcp::validate_declarative_plugin_assets_bundle(path, &parsed)
+        .map_err(|e| format!("{e}"))?;
     let merkle =
         compute_bundle_merkle_blake3(path).map_err(|e| format!("merkle check failed: {e}"))?;
     Ok((parsed, merkle))

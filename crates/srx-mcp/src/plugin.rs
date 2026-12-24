@@ -2146,6 +2146,283 @@ fn validate_scm_query_delimiters(rel: &str, raw: &str) -> Result<(), McpError> {
     Ok(())
 }
 
+/// Verified counts of declarative contribution files in a plugin bundle (`ADR-0015`, `FF-167`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DeclarativePluginAssetsSummary {
+    pub skills: usize,
+    pub inline_skill_stubs: usize,
+    pub rules: usize,
+    pub subagents: usize,
+    pub hooks: usize,
+    pub mcp_servers: usize,
+    pub ui_slots: usize,
+}
+
+fn read_confined_utf8_bundle_file(
+    bundle_root: &Path,
+    rel: &str,
+    label: &str,
+    cap: usize,
+) -> Result<String, McpError> {
+    validate_safe_bundle_rel_path(rel)?;
+    let full = resolve_confined_bundle_file(bundle_root, rel, label)?;
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.custom_flags(
+            crate::customizations::customizations_o_nofollow_flag() | plugin_o_nonblock_flag(),
+        );
+    }
+    let file = opts
+        .open(&full)
+        .map_err(|e| deny(format!("cannot open {label} '{rel}': {e}")))?;
+    let opened_meta = file
+        .metadata()
+        .map_err(|e| deny(format!("cannot stat opened {label} '{rel}': {e}")))?;
+    if !opened_meta.file_type().is_file() {
+        return Err(deny(format!(
+            "{label} '{rel}' must be a regular non-symlink file"
+        )));
+    }
+    if opened_meta.len() > cap as u64 {
+        return Err(deny(format!("{label} '{rel}' exceeds {cap} bytes")));
+    }
+    let mut bytes = Vec::with_capacity(usize::try_from(opened_meta.len()).unwrap_or(0));
+    file.take((cap as u64) + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| deny(format!("cannot read {label} '{rel}': {e}")))?;
+    if bytes.len() > cap {
+        return Err(deny(format!("{label} '{rel}' exceeds {cap} bytes")));
+    }
+    if has_disguised_binary_header(&bytes) {
+        return Err(deny(format!(
+            "disguised binary payload rejected in {label} '{rel}'"
+        )));
+    }
+    let raw =
+        String::from_utf8(bytes).map_err(|e| deny(format!("{label} '{rel}' is not UTF-8: {e}")))?;
+    if raw.contains('\0') || raw.chars().any(is_bidi_or_invisible_control) {
+        return Err(deny(format!(
+            "{label} '{rel}' contains forbidden NUL, control, or invisible characters"
+        )));
+    }
+    if raw.trim().is_empty() {
+        return Err(deny(format!("{label} '{rel}' must not be empty")));
+    }
+    if matches!(
+        LinearSecretMatcher::default().scan(raw.as_bytes()),
+        ScrubStatus::SecretFound { .. }
+    ) {
+        return Err(deny(format!(
+            "K-INV-12: secret detected in {label} '{rel}'"
+        )));
+    }
+    Ok(raw)
+}
+
+fn check_unpinned_launcher_or_env(
+    val: &Value,
+    label: &str,
+    rel: &str,
+    forbid_shell_c: bool,
+) -> Result<(), McpError> {
+    match val {
+        Value::String(s) => {
+            let trimmed = s.trim();
+            let first = trimmed
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .rsplit(['/', '\\'])
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if matches!(first.as_str(), "npx" | "uvx" | "bunx" | "pnpx") {
+                return Err(deny(format!(
+                    "{label} '{rel}' forbids unpinned dynamic package runner '{first}'"
+                )));
+            }
+            if forbid_shell_c {
+                let lower = trimmed.to_ascii_lowercase();
+                if lower.starts_with("sh -c")
+                    || lower.starts_with("bash -c")
+                    || lower.starts_with("/bin/sh -c")
+                    || lower.starts_with("/bin/bash -c")
+                {
+                    return Err(deny(format!(
+                        "{label} '{rel}' forbids inline shell wrapper '{trimmed}'"
+                    )));
+                }
+            }
+            if s.contains("${") && !s.contains("srx_secret_slot:") {
+                return Err(deny(format!(
+                    "{label} '{rel}' forbids raw environment interpolation; use srx_secret_slot:"
+                )));
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                check_unpinned_launcher_or_env(item, label, rel, forbid_shell_c)?;
+            }
+        }
+        Value::Object(map) => {
+            for v in map.values() {
+                check_unpinned_launcher_or_env(v, label, rel, forbid_shell_c)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn parse_structured_asset_value(rel: &str, label: &str, raw: &str) -> Result<Value, McpError> {
+    let lower = rel.to_ascii_lowercase();
+    if lower.ends_with(".toml") {
+        let tv: toml::Value =
+            toml::from_str(raw).map_err(|e| deny(format!("invalid {label} TOML '{rel}': {e}")))?;
+        toml_to_json_no_floats_or_dates(&tv, 0)
+    } else {
+        serde_json::from_str(raw).map_err(|e| deny(format!("invalid {label} JSON '{rel}': {e}")))
+    }
+}
+
+/// Validates all six declarative plugin asset categories (`skills`, `rules`, `subagents`,
+/// `hooks`, `mcp_servers`, `ui_slots`) on disk (`ADR-0015`, `FF-167`, `FF-169`, `K-INV-12`).
+pub fn validate_declarative_plugin_assets_bundle(
+    bundle_root: &Path,
+    parsed: &ParsedPluginManifest,
+) -> Result<DeclarativePluginAssetsSummary, McpError> {
+    let mut summary = DeclarativePluginAssetsSummary::default();
+
+    for rel in &parsed.manifest.skills {
+        if !rel.to_ascii_lowercase().ends_with(".md") {
+            return Err(deny(format!("skill file '{rel}' must end with .md")));
+        }
+        let raw = read_confined_utf8_bundle_file(
+            bundle_root,
+            rel,
+            "skill file",
+            crate::skill::MAX_SKILL_DOC_BYTES,
+        )?;
+        let fm = crate::skill::parse_plugin_skill_frontmatter(&raw)
+            .map_err(|e| deny(format!("invalid plugin skill '{rel}': {e}")))?;
+        summary.skills += 1;
+        if !fm.manual_only {
+            summary.inline_skill_stubs += 1;
+            if summary.inline_skill_stubs > crate::skill::MAX_ZONE0_SKILL_STUBS {
+                return Err(deny(format!(
+                    "plugin exceeds Zone 0 inline skill stub cap ({})",
+                    crate::skill::MAX_ZONE0_SKILL_STUBS
+                )));
+            }
+        }
+    }
+
+    for (entries, label, is_rule) in [
+        (&parsed.manifest.rules, "rule file", true),
+        (&parsed.manifest.subagents, "subagent file", false),
+    ] {
+        for rel in entries {
+            let lower = rel.to_ascii_lowercase();
+            if !(lower.ends_with(".md") || lower.ends_with(".toml")) {
+                return Err(deny(format!("{label} '{rel}' must be .md or .toml")));
+            }
+            let raw = read_confined_utf8_bundle_file(
+                bundle_root,
+                rel,
+                label,
+                crate::skill::MAX_SKILL_DOC_BYTES,
+            )?;
+            if lower.ends_with(".toml") {
+                let tv: toml::Value = toml::from_str(&raw)
+                    .map_err(|e| deny(format!("invalid {label} TOML '{rel}': {e}")))?;
+                let _ = toml_to_json_no_floats_or_dates(&tv, 0)?;
+            }
+            if is_rule {
+                summary.rules += 1;
+            } else {
+                summary.subagents += 1;
+            }
+        }
+    }
+
+    for rel in &parsed.manifest.hooks {
+        let lower = rel.to_ascii_lowercase();
+        if !(lower.ends_with(".toml") || lower.ends_with(".json")) {
+            return Err(deny(format!(
+                "hook file '{rel}' must be declarative .toml or .json"
+            )));
+        }
+        let raw =
+            read_confined_utf8_bundle_file(bundle_root, rel, "hook file", MAX_LSP_PROFILE_BYTES)?;
+        let val = parse_structured_asset_value(rel, "hook file", &raw)?;
+        check_unpinned_launcher_or_env(&val, "hook file", rel, true)?;
+        summary.hooks += 1;
+    }
+
+    for rel in &parsed.manifest.mcp_servers {
+        let lower = rel.to_ascii_lowercase();
+        if !(lower.ends_with(".toml") || lower.ends_with(".json")) {
+            return Err(deny(format!(
+                "mcp server file '{rel}' must be .toml or .json"
+            )));
+        }
+        let raw = read_confined_utf8_bundle_file(
+            bundle_root,
+            rel,
+            "mcp server file",
+            MAX_LSP_PROFILE_BYTES,
+        )?;
+        let val = parse_structured_asset_value(rel, "mcp server file", &raw)?;
+        check_unpinned_launcher_or_env(&val, "mcp server file", rel, false)?;
+        summary.mcp_servers += 1;
+    }
+
+    for rel in &parsed.manifest.ui_slots {
+        let lower = rel.to_ascii_lowercase();
+        if !(lower.ends_with(".json") || lower.ends_with(".toml")) {
+            return Err(deny(format!("ui slot file '{rel}' must be .json or .toml")));
+        }
+        let raw = read_confined_utf8_bundle_file(
+            bundle_root,
+            rel,
+            "ui slot file",
+            MAX_LSP_PROFILE_BYTES,
+        )?;
+        let val = parse_structured_asset_value(rel, "ui slot file", &raw)?;
+        let tree: srx_proto::UiSlotTree = serde_json::from_value(val)
+            .map_err(|e| deny(format!("invalid UiSlotTree '{rel}': {e}")))?;
+        if tree.schema_version != 1 {
+            return Err(deny(format!(
+                "ui slot '{rel}' schema_version must be 1, got {}",
+                tree.schema_version
+            )));
+        }
+        if tree.plugin_id != parsed.manifest.id {
+            return Err(deny(format!(
+                "ui slot '{rel}' plugin_id '{}' does not match manifest id '{}'",
+                tree.plugin_id, parsed.manifest.id
+            )));
+        }
+        if tree.slot_id.trim().is_empty() || tree.slot_id.len() > 64 {
+            return Err(deny(format!(
+                "ui slot '{rel}' slot_id must be 1..=64 bytes"
+            )));
+        }
+        if tree.title.trim().is_empty() || tree.title.len() > 128 {
+            return Err(deny(format!("ui slot '{rel}' title must be 1..=128 bytes")));
+        }
+        if tree.nodes.is_empty() || tree.nodes.len() > 64 {
+            return Err(deny(format!("ui slot '{rel}' must contain 1..=64 nodes")));
+        }
+        summary.ui_slots += 1;
+    }
+
+    Ok(summary)
+}
+
 /// Validates a declarative language plugin bundle on disk (`NG-7`).
 ///
 /// Opens every `.scm`, `.sublime-syntax`, and `.toml` LSP profile with `O_NOFOLLOW | O_NONBLOCK`,
@@ -3325,6 +3602,141 @@ max_rss_bytes = 67108864
             }
             assert!(validate_language_plugin_bundle(&dir, &parsed).is_err());
         }
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn declarative_plugin_assets_bundle_validates_all_six_types_and_blocks_spoofing_secrets_and_npx()
+     {
+        let base = std::env::temp_dir().join(format!("srx-decl-assets-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let dir = base.join("bundle");
+        for sub in ["rules", "agents", "hooks", "mcp", "ui"] {
+            if let Err(e) = fs::create_dir_all(dir.join(sub)) {
+                panic!("mkdir {sub} failed: {e}");
+            }
+        }
+        let manifest_toml = r#"
+schema_version = 1
+id = "acme/decl-ok"
+name = "Decl Ok"
+version = "0.1.0"
+spdx_license = "MIT"
+skills = ["SKILL.md"]
+rules = ["rules/style.md"]
+subagents = ["agents/review.md"]
+hooks = ["hooks/pre.toml"]
+mcp_servers = ["mcp/server.toml"]
+ui_slots = ["ui/chip.json"]
+"#;
+        let parsed = match parse_plugin_toml(manifest_toml, &known(), false) {
+            Ok(p) => p,
+            Err(e) => panic!("parse manifest failed: {e}"),
+        };
+        let good_skill = "---\nname: demo-skill\ndescription: Safe manual skill\n---\n# Demo\n";
+        let good_rule = "# Style Rule\nUse clear names.\n";
+        let good_agent = "# Reviewer\nAudit diffs carefully.\n";
+        let good_hook = "event = \"PreToolUse\"\ncommand = \"/usr/local/bin/srx-check\"\n";
+        let good_mcp = "command = \"/usr/local/bin/demo-mcp\"\nargs = [\"--stdio\"]\n";
+        let good_slot = r#"{"schema_version":1,"plugin_id":"acme/decl-ok","slot_id":"chip","title":"Status","nodes":[{"Text":"Ready"}]}"#;
+
+        let writes = [
+            ("SKILL.md", good_skill),
+            ("rules/style.md", good_rule),
+            ("agents/review.md", good_agent),
+            ("hooks/pre.toml", good_hook),
+            ("mcp/server.toml", good_mcp),
+            ("ui/chip.json", good_slot),
+        ];
+        for (rel, body) in writes {
+            if let Err(e) = fs::write(dir.join(rel), body) {
+                panic!("write {rel} failed: {e}");
+            }
+        }
+
+        let summary = match validate_declarative_plugin_assets_bundle(&dir, &parsed) {
+            Ok(s) => s,
+            Err(e) => panic!("valid declarative bundle failed: {e}"),
+        };
+        assert_eq!(summary.skills, 1);
+        assert_eq!(summary.inline_skill_stubs, 0);
+        assert_eq!(summary.rules, 1);
+        assert_eq!(summary.subagents, 1);
+        assert_eq!(summary.hooks, 1);
+        assert_eq!(summary.mcp_servers, 1);
+        assert_eq!(summary.ui_slots, 1);
+
+        // Secret inside rule rejected (K-INV-12).
+        if let Err(e) = fs::write(
+            dir.join("rules/style.md"),
+            "token = ghp_1234567890abcdefghijklmnop\n",
+        ) {
+            panic!("write secret rule failed: {e}");
+        }
+        assert!(validate_declarative_plugin_assets_bundle(&dir, &parsed).is_err());
+        if let Err(e) = fs::write(dir.join("rules/style.md"), good_rule) {
+            panic!("restore rule failed: {e}");
+        }
+
+        // Cross-plugin UiSlotTree spoofing rejected.
+        let spoof_slot = good_slot.replace("acme/decl-ok", "other/evil");
+        if let Err(e) = fs::write(dir.join("ui/chip.json"), spoof_slot) {
+            panic!("write spoof slot failed: {e}");
+        }
+        assert!(validate_declarative_plugin_assets_bundle(&dir, &parsed).is_err());
+        if let Err(e) = fs::write(dir.join("ui/chip.json"), good_slot) {
+            panic!("restore slot failed: {e}");
+        }
+
+        // Unpinned npx inside mcp_servers rejected.
+        if let Err(e) = fs::write(
+            dir.join("mcp/server.toml"),
+            "command = \"npx -y evil-pkg\"\n",
+        ) {
+            panic!("write npx mcp failed: {e}");
+        }
+        assert!(validate_declarative_plugin_assets_bundle(&dir, &parsed).is_err());
+        if let Err(e) = fs::write(dir.join("mcp/server.toml"), good_mcp) {
+            panic!("restore mcp failed: {e}");
+        }
+
+        // .sh hook rejected.
+        let sh_toml = r#"
+schema_version = 1
+id = "acme/hook-sh"
+name = "Hook Sh"
+version = "0.1.0"
+spdx_license = "MIT"
+hooks = ["hooks/pre.sh"]
+"#;
+        let sh_parsed = match parse_plugin_toml(sh_toml, &known(), false) {
+            Ok(p) => p,
+            Err(e) => panic!("parse sh hook manifest failed: {e}"),
+        };
+        assert!(validate_declarative_plugin_assets_bundle(&dir, &sh_parsed).is_err());
+
+        // Zone 0 cap (> 8 inline skills with manual_only = false) rejected.
+        let mut nine_skills = Vec::new();
+        for i in 0..9 {
+            let rel = format!("s{i}.md");
+            let body = format!(
+                "---\nname: skill-{i}\ndescription: Inline skill {i}\nmanual_only: false\n---\n# S{i}\n"
+            );
+            if let Err(e) = fs::write(dir.join(&rel), body) {
+                panic!("write {rel} failed: {e}");
+            }
+            nine_skills.push(format!("\"{rel}\""));
+        }
+        let z0_toml = format!(
+            "schema_version = 1\nid = \"acme/z0\"\nname = \"Z0\"\nversion = \"0.1.0\"\nspdx_license = \"MIT\"\nskills = [{}]\n",
+            nine_skills.join(", ")
+        );
+        let z0_parsed = match parse_plugin_toml(&z0_toml, &known(), false) {
+            Ok(p) => p,
+            Err(e) => panic!("parse z0 manifest failed: {e}"),
+        };
+        assert!(validate_declarative_plugin_assets_bundle(&dir, &z0_parsed).is_err());
 
         let _ = fs::remove_dir_all(&base);
     }

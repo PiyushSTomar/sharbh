@@ -2485,3 +2485,82 @@ fn plugin_cli_add_hub_coordinate_fails_closed_under_airgap_and_validates_coordin
     let _ = std::fs::remove_dir_all(&base);
     Ok(())
 }
+
+#[test]
+fn cli_plugin_validate_enforces_skills_rules_hooks_mcp_and_ui_slots()
+-> Result<(), Box<dyn std::error::Error>> {
+    let base = temp_dir("decl-assets-cli");
+    let dir = base.join("decl-plug");
+    for sub in ["rules", "agents", "hooks", "mcp", "ui"] {
+        std::fs::create_dir_all(dir.join(sub))?;
+    }
+    let manifest = r#"
+schema_version = 1
+id = "acme/decl-cli"
+name = "Decl CLI"
+version = "0.1.0"
+spdx_license = "MIT"
+skills = ["SKILL.md"]
+rules = ["rules/style.md"]
+subagents = ["agents/review.md"]
+hooks = ["hooks/pre.toml"]
+mcp_servers = ["mcp/server.toml"]
+ui_slots = ["ui/chip.json"]
+"#;
+    let good_rule = "# Style\nKeep functions short.\n";
+    let good_slot = r#"{"schema_version":1,"plugin_id":"acme/decl-cli","slot_id":"chip","title":"Status","nodes":[{"Text":"Ready"}]}"#;
+    std::fs::write(dir.join("plugin.toml"), manifest)?;
+    std::fs::write(
+        dir.join("SKILL.md"),
+        "---\nname: cli-skill\ndescription: Manual helper\n---\n# Skill\n",
+    )?;
+    std::fs::write(dir.join("rules/style.md"), good_rule)?;
+    std::fs::write(dir.join("agents/review.md"), "# Review\nCheck PR diffs.\n")?;
+    std::fs::write(
+        dir.join("hooks/pre.toml"),
+        "event = \"PreToolUse\"\ncommand = \"/usr/local/bin/check\"\n",
+    )?;
+    std::fs::write(
+        dir.join("mcp/server.toml"),
+        "command = \"/usr/local/bin/demo-mcp\"\n",
+    )?;
+    std::fs::write(dir.join("ui/chip.json"), good_slot)?;
+
+    let ok_out = Command::new(srx_bin())
+        .args(["plugin", "validate", dir.to_str().unwrap_or(""), "--json"])
+        .output()?;
+    assert!(
+        ok_out.status.success(),
+        "valid declarative bundle failed: {}",
+        String::from_utf8_lossy(&ok_out.stderr)
+    );
+    let ok_json: serde_json::Value = serde_json::from_slice(&ok_out.stdout)?;
+    assert_eq!(ok_json["valid"], true);
+
+    std::fs::write(
+        dir.join("ui/chip.json"),
+        good_slot.replace("acme/decl-cli", "other/evil"),
+    )?;
+    let spoof_out = Command::new(srx_bin())
+        .args(["plugin", "validate", dir.to_str().unwrap_or(""), "--json"])
+        .output()?;
+    assert!(!spoof_out.status.success());
+
+    std::fs::write(dir.join("ui/chip.json"), good_slot)?;
+    std::fs::write(
+        dir.join("rules/style.md"),
+        "token = ghp_1234567890abcdefghijklmnop\n",
+    )?;
+    let secret_out = Command::new(srx_bin())
+        .args(["plugin", "validate", dir.to_str().unwrap_or(""), "--json"])
+        .output()?;
+    assert!(!secret_out.status.success());
+    let secret_err = String::from_utf8_lossy(&secret_out.stderr);
+    assert!(
+        secret_err.contains("K-INV-12"),
+        "expected K-INV-12 secret error, got {secret_err}"
+    );
+
+    let _ = std::fs::remove_dir_all(&base);
+    Ok(())
+}
