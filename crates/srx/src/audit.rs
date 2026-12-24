@@ -2015,11 +2015,7 @@ pub fn cmd_audit(action: AuditAction) -> Result<(), String> {
             if statement.get("_type").and_then(Value::as_str) != Some(IN_TOTO_STATEMENT_V1) {
                 return Err("unexpected in-toto statement _type".to_owned());
             }
-            if statement.get("predicateType").and_then(Value::as_str)
-                != Some(SHARBH_AUDIT_EXPORT_PREDICATE_V1)
-            {
-                return Err("unexpected in-toto predicateType".to_owned());
-            }
+            let predicate_type = statement.get("predicateType").and_then(Value::as_str);
             let subject = statement
                 .get("subject")
                 .and_then(Value::as_array)
@@ -2034,43 +2030,128 @@ pub fn cmd_audit(action: AuditAction) -> Result<(), String> {
                 .and_then(|d| d.get("sha256"))
                 .and_then(Value::as_str)
                 .ok_or_else(|| "in-toto subject missing digest.sha256".to_owned())?;
-            let rows = statement
-                .get("predicate")
-                .and_then(|p| p.get("rows"))
-                .ok_or_else(|| "in-toto predicate missing rows".to_owned())?;
-            let rows_jcs = to_jcs(rows).map_err(|e| e.to_string())?;
-            let actual_sha256 = sha256_hex_lower(rows_jcs.as_bytes());
-            if actual_sha256 != expected_sha256 {
-                return Err("in-toto subject digest.sha256 mismatch against rows".to_owned());
+            match predicate_type {
+                Some(SHARBH_AUDIT_EXPORT_PREDICATE_V1) => {
+                    let rows = statement
+                        .get("predicate")
+                        .and_then(|p| p.get("rows"))
+                        .ok_or_else(|| "in-toto predicate missing rows".to_owned())?;
+                    let rows_jcs = to_jcs(rows).map_err(|e| e.to_string())?;
+                    let actual_sha256 = sha256_hex_lower(rows_jcs.as_bytes());
+                    if actual_sha256 != expected_sha256 {
+                        return Err(
+                            "in-toto subject digest.sha256 mismatch against rows".to_owned()
+                        );
+                    }
+                    let predicate = statement.get("predicate");
+                    let policy_bundle_sha256 = predicate
+                        .and_then(|p| p.get("policy_bundle_sha256"))
+                        .and_then(Value::as_str);
+                    let org_mdm_sha256 = predicate
+                        .and_then(|p| p.get("org_mdm_sha256"))
+                        .and_then(Value::as_str);
+                    let advisory_db_sha256 = predicate
+                        .and_then(|p| p.get("advisory_db_sha256"))
+                        .and_then(Value::as_str);
+                    let exported_row_count = rows.as_array().map_or(0, Vec::len);
+                    let payload = json!({
+                        "ok": true,
+                        "predicate_type": SHARBH_AUDIT_EXPORT_PREDICATE_V1,
+                        "key_id": bundle.key_id,
+                        "verifying_key_hex": effective_vk,
+                        "pinned_key_verified": pinned_key_verified,
+                        "subject_name": subject_name,
+                        "rows_sha256": actual_sha256,
+                        "exported_row_count": exported_row_count,
+                        "policy_bundle_sha256": policy_bundle_sha256,
+                        "org_mdm_sha256": org_mdm_sha256,
+                        "advisory_db_sha256": advisory_db_sha256,
+                    });
+                    let human = format!(
+                        "OK: audit proof bundle verified (key_id={} pinned={} subject={} rows={} sha256={})",
+                        bundle.key_id,
+                        pinned_key_verified,
+                        subject_name,
+                        exported_row_count,
+                        actual_sha256
+                    );
+                    print_or_json(&payload, json, &human)
+                }
+                Some(SHARBH_AUDIT_ROI_PREDICATE_V1) => {
+                    let predicate = statement
+                        .get("predicate")
+                        .ok_or_else(|| "in-toto statement missing predicate".to_owned())?;
+                    if predicate.get("schema").and_then(Value::as_str)
+                        != Some("sharbh.audit-roi/v1")
+                    {
+                        return Err("unexpected audit-roi predicate schema".to_owned());
+                    }
+                    if predicate
+                        .get("audit_chain_verified")
+                        .and_then(Value::as_bool)
+                        != Some(true)
+                    {
+                        return Err(
+                            "audit-roi predicate must set audit_chain_verified=true".to_owned()
+                        );
+                    }
+                    if predicate.get("zero_byok_markup").and_then(Value::as_bool) != Some(true) {
+                        return Err("audit-roi predicate must set zero_byok_markup=true".to_owned());
+                    }
+                    if predicate.get("telemetry_sent").and_then(Value::as_bool) != Some(false) {
+                        return Err("audit-roi predicate must set telemetry_sent=false".to_owned());
+                    }
+                    let pred_jcs = to_jcs(predicate).map_err(|e| e.to_string())?;
+                    let actual_sha256 = sha256_hex_lower(pred_jcs.as_bytes());
+                    if actual_sha256 != expected_sha256 {
+                        return Err(
+                            "in-toto subject digest.sha256 mismatch against audit-roi predicate"
+                                .to_owned(),
+                        );
+                    }
+                    let rows = predicate
+                        .get("compute_receipts_rows")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0);
+                    let actual_cost = predicate
+                        .get("actual_cost_micro_usd")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0);
+                    let avoided = predicate
+                        .get("total_measured_avoided_micro_usd")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0);
+                    let payload = json!({
+                        "ok": true,
+                        "predicate_type": SHARBH_AUDIT_ROI_PREDICATE_V1,
+                        "key_id": bundle.key_id,
+                        "verifying_key_hex": effective_vk,
+                        "pinned_key_verified": pinned_key_verified,
+                        "subject_name": subject_name,
+                        "predicate_sha256": actual_sha256,
+                        "compute_receipts_rows": rows,
+                        "cost_center_filter": predicate.get("cost_center_filter"),
+                        "rate_card_sha256": predicate.get("rate_card_sha256"),
+                        "compute_receipts_head_hash": predicate.get("compute_receipts_head_hash"),
+                        "actual_cost_micro_usd": actual_cost,
+                        "total_measured_avoided_micro_usd": avoided,
+                        "zero_byok_markup": true,
+                        "telemetry_sent": false,
+                        "seam04_finops": predicate.get("seam04_finops"),
+                    });
+                    let human = format!(
+                        "OK: FinOps ROI proof bundle verified (key_id={} pinned={} rows={} actual_micro_usd={} avoided_micro_usd={} sha256={})",
+                        bundle.key_id,
+                        pinned_key_verified,
+                        rows,
+                        actual_cost,
+                        avoided,
+                        actual_sha256
+                    );
+                    print_or_json(&payload, json, &human)
+                }
+                _ => Err("unexpected in-toto predicateType".to_owned()),
             }
-            let predicate = statement.get("predicate");
-            let policy_bundle_sha256 = predicate
-                .and_then(|p| p.get("policy_bundle_sha256"))
-                .and_then(Value::as_str);
-            let org_mdm_sha256 = predicate
-                .and_then(|p| p.get("org_mdm_sha256"))
-                .and_then(Value::as_str);
-            let advisory_db_sha256 = predicate
-                .and_then(|p| p.get("advisory_db_sha256"))
-                .and_then(Value::as_str);
-            let exported_row_count = rows.as_array().map_or(0, Vec::len);
-            let payload = json!({
-                "ok": true,
-                "key_id": bundle.key_id,
-                "verifying_key_hex": effective_vk,
-                "pinned_key_verified": pinned_key_verified,
-                "subject_name": subject_name,
-                "rows_sha256": actual_sha256,
-                "exported_row_count": exported_row_count,
-                "policy_bundle_sha256": policy_bundle_sha256,
-                "org_mdm_sha256": org_mdm_sha256,
-                "advisory_db_sha256": advisory_db_sha256,
-            });
-            let human = format!(
-                "OK: audit proof bundle verified (key_id={} pinned={} subject={} rows={} sha256={})",
-                bundle.key_id, pinned_key_verified, subject_name, exported_row_count, actual_sha256
-            );
-            print_or_json(&payload, json, &human)
         }
         AuditAction::Report {
             state_dir,

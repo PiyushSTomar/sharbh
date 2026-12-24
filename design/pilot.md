@@ -144,9 +144,10 @@ Measure local compute savings directly from verified `srx-audit.db` hash chains 
 
 ```text
 srx audit roi --rate-card ./srx-pricing.yaml --signing-key ./org-audit.seed --key-id org-finops-1 --out roi.dsse.json --json
+srx audit verify-bundle roi.dsse.json --verifying-key-hex "$ORG_PK_HEX" --json
 ```
 
-The signed receipt separates three buckets: `measured_direct_api_avoidance` (`API-Only Avoided Spend; Excludes Local Hardware/Power`), `measured_context_pruning_delta`, and unpriced `prevented_runaway_events_unpriced` (`spend_lease_halts`). Omit `--rate-card` to emit exact token and turn counts at zero assumed price (`P-06`).
+Add `--cost-center <id>` to filter `SEAM-04` `srx_finops_v1` rows locally before you sign the receipt. The signed receipt separates three buckets: `measured_direct_api_avoidance` (`API-Only Avoided Spend; Excludes Local Hardware/Power`), `measured_context_pruning_delta`, and unpriced `prevented_runaway_events_unpriced` (`spend_lease_halts`). Omit `--rate-card` to emit exact token and turn counts at zero assumed price (`P-06`).
 
 ---
 

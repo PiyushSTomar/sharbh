@@ -1311,6 +1311,77 @@ fn audit_roi_computes_three_buckets_and_signs_dsse_with_rate_card() -> TestResul
         "API-Only Avoided Spend; Excludes Local Hardware/Power"
     );
 
+    // 3. Verify the signed ROI bundle through `srx audit verify-bundle`.
+    let vb_out = srx_bin()
+        .args(["audit", "verify-bundle"])
+        .arg(&bundle_path)
+        .args(["--verifying-key-hex", &vk_hex, "--json"])
+        .output()?;
+    assert!(
+        vb_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&vb_out.stderr)
+    );
+    let vb_json: Value = serde_json::from_slice(&vb_out.stdout)?;
+    assert_eq!(vb_json["ok"], true);
+    assert_eq!(vb_json["pinned_key_verified"], true);
+    assert_eq!(
+        vb_json["predicate_type"],
+        "https://sharbh.dev/attestation/audit-roi/v1"
+    );
+    assert_eq!(vb_json["compute_receipts_rows"], 2);
+    assert_eq!(vb_json["actual_cost_micro_usd"], 50_000);
+    assert_eq!(vb_json["total_measured_avoided_micro_usd"], 85_500);
+    assert_eq!(vb_json["zero_byok_markup"], true);
+    assert_eq!(vb_json["telemetry_sent"], false);
+
+    // 4. Reject wrong pinned key.
+    assert!(
+        !srx_bin()
+            .args(["audit", "verify-bundle"])
+            .arg(&bundle_path)
+            .args(["--verifying-key-hex", &"00".repeat(32)])
+            .output()?
+            .status
+            .success()
+    );
+
+    // 5. Reject real-key-signed ROI bundle that violates telemetry_sent=false.
+    let seed_hex = std::fs::read_to_string(&seed_path)?.trim().to_owned();
+    let mut seed = [0u8; 32];
+    for (i, slot) in seed.iter_mut().enumerate() {
+        *slot = u8::from_str_radix(&seed_hex[i * 2..i * 2 + 2], 16)?;
+    }
+    let mut bad_stmt = statement.clone();
+    bad_stmt["predicate"]["telemetry_sent"] = Value::Bool(true);
+    let bad_jcs = srx_kernel::to_jcs(&bad_stmt)?;
+    let (bad_env, bad_vk) = srx_policy::sign_dsse_envelope_from_seed(
+        "application/vnd.in-toto+json",
+        bad_jcs.as_bytes(),
+        "finops-1",
+        &seed,
+    )?;
+    let bad_bundle_path = base.join("bad-telemetry-roi.dsse.json");
+    std::fs::write(
+        &bad_bundle_path,
+        serde_json::to_string_pretty(&serde_json::json!({
+            "schema_version": 1,
+            "offline_only": true,
+            "key_id": "finops-1",
+            "verifying_key_hex": bad_vk,
+            "envelope": bad_env,
+        }))?,
+    )?;
+    assert!(
+        !srx_bin()
+            .args(["audit", "verify-bundle"])
+            .arg(&bad_bundle_path)
+            .args(["--verifying-key-hex", &vk_hex])
+            .output()?
+            .status
+            .success()
+    );
+
     let _ = std::fs::remove_dir_all(&base);
     Ok(())
 }
