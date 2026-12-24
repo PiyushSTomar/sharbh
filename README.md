@@ -150,11 +150,7 @@ Core `v0.1.0` scope and guardrails:
 <!-- srx:sync:start:readme_pitch -->
 * **Presentation video, audio, and thesis deck (informational only):** Pre-revenue and pre-incorporation at `0.0.1`. Signed release [`pitch-v0.0.1-r4`](https://github.com/SharbhDev/sharbh/releases/tag/pitch-v0.0.1-r4) · Audio provenance: Kokoro-82M INT8 (Apache-2.0) local neural narration.
 
-<p align="center">
-  <a href="https://sharbh.dev/investors/#walkthrough">
-    <img alt="Sharbh Trinity narrated 1080p presentation walkthrough cover — click to play video and audio at sharbh.dev/investors/#walkthrough" src="https://sharbh.dev/assets/pitch/media/16cf59c3319202a407a6e143266fbdca954b55869f5cd3b690808bebfc5ab48e-poster.png" width="720" />
-  </a>
-</p>
+https://github.com/user-attachments/assets/b14eed1c-29bf-4519-94a2-03bf201f7b13
 
 <p align="center">
   <a href="https://sharbh.dev/assets/pitch/media/4c7fb6efac9d5a82e1ab7ace0694b3d9ce6c82aeae312ced874bf04468babb3d-sharbh-pitch.mp4"><strong>Watch 1080p Video (.mp4)</strong></a> &middot;

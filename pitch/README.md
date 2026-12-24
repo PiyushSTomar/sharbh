@@ -19,7 +19,7 @@ Open the zero-JS slide deck and `16:9` print view at [sharbh.dev/investors/](htt
 
 ## Published Release
 
-Download the signed `.pptx`, `.pdf`, `.mp4`, `.m4a`, `.opus`, `.vtt`, and checksum assets from [pitch-v0.0.1-r3](https://github.com/SharbhDev/sharbh/releases/tag/pitch-v0.0.1-r3). Verify `SHA256SUMS` against `.srx/allowed_signers` before use:
+Download the signed `.pptx`, `.pdf`, `.mp4`, `.m4a`, `.opus`, `.vtt`, and checksum assets from [pitch-v0.0.1-r4](https://github.com/SharbhDev/sharbh/releases/tag/pitch-v0.0.1-r4). Verify `SHA256SUMS` against `.srx/allowed_signers` before use:
 
 ```text
 ssh-keygen -Y verify -f .srx/allowed_signers -I sarvex@sharbh -n file -s SHA256SUMS.sig < SHA256SUMS
