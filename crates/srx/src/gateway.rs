@@ -213,6 +213,8 @@ struct GatewayProbeSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     requests_rate_limited_total: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    requests_tpm_limited_total: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     requests_model_denied_total: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     config_reloads_total: Option<u64>,
@@ -694,6 +696,7 @@ where
         upstream_failovers_total: None,
         passive_quarantines_total: None,
         requests_rate_limited_total: None,
+        requests_tpm_limited_total: None,
         requests_model_denied_total: None,
         config_reloads_total: None,
         config_reloads_failed_total: None,
@@ -783,6 +786,11 @@ where
                     "srx_gateway_requests_rate_limited_total",
                 ) {
                     summary.requests_rate_limited_total = tok.parse::<u64>().ok();
+                } else if let Some(tok) = extract_prometheus_value_token(
+                    trimmed,
+                    "srx_gateway_requests_tpm_limited_total",
+                ) {
+                    summary.requests_tpm_limited_total = tok.parse::<u64>().ok();
                 } else if let Some(tok) = extract_prometheus_value_token(
                     trimmed,
                     "srx_gateway_requests_model_denied_total",
@@ -1157,7 +1165,7 @@ pub fn cmd_gateway(action: GatewayAction) -> ExitCode {
                                 .map(|p| crate::audit::sanitize_terminal_text(p))
                                 .collect();
                             println!(
-                                "gateway probe all {}: origin={} ready={:?} degraded={:?} failovers={:?} passive_quarantines={:?} rate_limited={:?} model_denied={:?} reloads={:?}/{:?} pool_hits={:?}/{:?} active_conns={:?} quarantined_providers={:?}",
+                                "gateway probe all {}: origin={} ready={:?} degraded={:?} failovers={:?} passive_quarantines={:?} rate_limited={:?} tpm_limited={:?} model_denied={:?} reloads={:?}/{:?} pool_hits={:?}/{:?} active_conns={:?} quarantined_providers={:?}",
                                 if summary.ok { "ok" } else { "degraded" },
                                 crate::audit::sanitize_terminal_text(&summary.readyz.final_origin),
                                 summary.readyz.ready,
@@ -1165,6 +1173,7 @@ pub fn cmd_gateway(action: GatewayAction) -> ExitCode {
                                 summary.metrics.upstream_failovers_total,
                                 summary.metrics.passive_quarantines_total,
                                 summary.metrics.requests_rate_limited_total,
+                                summary.metrics.requests_tpm_limited_total,
                                 summary.metrics.requests_model_denied_total,
                                 summary.metrics.config_reloads_total,
                                 summary.metrics.config_reloads_failed_total,
@@ -1693,7 +1702,7 @@ mod tests {
                     )
                 } else {
                     format!(
-                        "srx_gateway_requests_total 5\nsrx_gateway_upstream_failovers_total {failovers}\nsrx_gateway_passive_quarantines_total 1\nsrx_gateway_requests_rate_limited_total 3\nsrx_gateway_requests_model_denied_total 4\nsrx_gateway_config_reloads_total 2\nsrx_gateway_config_reloads_failed_total 1\nsrx_gateway_active_connections 7\nsrx_gateway_upstream_latency_ms_sum 250\nsrx_gateway_upstream_latency_ms_count 5\nsrx_gateway_upstream_pool_hits_total 4\nsrx_gateway_upstream_pool_misses_total 1\nsrx_gateway_upstream_quarantined{{provider=\"primary\"}} 0\n"
+                        "srx_gateway_requests_total 5\nsrx_gateway_upstream_failovers_total {failovers}\nsrx_gateway_passive_quarantines_total 1\nsrx_gateway_requests_rate_limited_total 3\nsrx_gateway_requests_tpm_limited_total 2\nsrx_gateway_requests_model_denied_total 4\nsrx_gateway_config_reloads_total 2\nsrx_gateway_config_reloads_failed_total 1\nsrx_gateway_active_connections 7\nsrx_gateway_upstream_latency_ms_sum 250\nsrx_gateway_upstream_latency_ms_count 5\nsrx_gateway_upstream_pool_hits_total 4\nsrx_gateway_upstream_pool_misses_total 1\nsrx_gateway_upstream_quarantined{{provider=\"primary\"}} 0\n"
                     )
                 };
                 std::fs::write(&spec.dest_path, body.as_bytes()).map_err(|e| e.to_string())?;
@@ -1734,6 +1743,7 @@ mod tests {
         assert_eq!(deg.metrics.upstream_failovers_total, Some(2));
         assert_eq!(deg.metrics.passive_quarantines_total, Some(1));
         assert_eq!(deg.metrics.requests_rate_limited_total, Some(3));
+        assert_eq!(deg.metrics.requests_tpm_limited_total, Some(2));
         assert_eq!(deg.metrics.requests_model_denied_total, Some(4));
         assert_eq!(deg.metrics.config_reloads_total, Some(2));
         assert_eq!(deg.metrics.config_reloads_failed_total, Some(1));
