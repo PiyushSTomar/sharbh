@@ -11,7 +11,8 @@ use iroh::{RelayMap, RelayUrl};
 use srx_collab::compute::{
     DaemonBridgeMeshFrameHandler, DefaultMeshFrameHandler, MAX_ALLOWED_MESH_PEERS,
     MESH_HEARTBEAT_INTERVAL_MS, MESH_HEARTBEAT_TTL_MS, MeshFrameHandler, MeshLeaseTracker,
-    MeshProtocolHandler, PipelineTensorFrameHandler, RelayUsageLedger, TensorProtocolHandler,
+    MeshProtocolHandler, PipelineTensorFrameHandler, RelayUsageLedger,
+    StageWorkerBridgeTensorFrameHandler, TensorFrameHandler, TensorProtocolHandler,
     current_unix_ms, parse_ed25519_hex,
 };
 use srx_collab::iroh::{IrohBlobNode, relay_mode_for_egress};
@@ -34,6 +35,7 @@ struct MeshCli {
     data_dir: PathBuf,
     staging_dir: PathBuf,
     worker_sock: Option<PathBuf>,
+    tensor_sock: Option<PathBuf>,
     egress: EgressTier,
     relay_url: Option<String>,
     allow_relay_bulk: bool,
@@ -124,7 +126,7 @@ fn print_help() {
     println!();
     println!("USAGE:");
     println!(
-        "  srx-mesh --store-dir <path> --data-dir <path> --staging-dir <path> [--worker-sock <path>] [--egress <airgap-local|lan-vpn-mesh|internet-relay>] [--relay-url <url>] [--allow-relay-bulk] [--allow-peer <64-hex>]... [--enable-tensor] [--idle-timeout-s <secs>]"
+        "  srx-mesh --store-dir <path> --data-dir <path> --staging-dir <path> [--worker-sock <path>] [--tensor-sock <path>] [--egress <airgap-local|lan-vpn-mesh|internet-relay>] [--relay-url <url>] [--allow-relay-bulk] [--allow-peer <64-hex>]... [--enable-tensor] [--idle-timeout-s <secs>]"
     );
     println!("  srx-mesh --help");
     println!("  srx-mesh --version");
@@ -157,6 +159,7 @@ fn parse_args() -> Result<Option<MeshCli>, String> {
     let mut data_dir: Option<PathBuf> = None;
     let mut staging_dir: Option<PathBuf> = None;
     let mut worker_sock: Option<PathBuf> = None;
+    let mut tensor_sock: Option<PathBuf> = None;
     let mut egress: Option<EgressTier> = None;
     let mut relay_url: Option<String> = None;
     let mut allow_relay_bulk = false;
@@ -197,6 +200,14 @@ fn parse_args() -> Result<Option<MeshCli>, String> {
                 }
                 let v = args.get(i + 1).ok_or("missing value for --worker-sock")?;
                 worker_sock = Some(validate_clean_dir(v, "--worker-sock")?);
+                i += 2;
+            }
+            "--tensor-sock" => {
+                if tensor_sock.is_some() {
+                    return Err("duplicate --tensor-sock flag".to_owned());
+                }
+                let v = args.get(i + 1).ok_or("missing value for --tensor-sock")?;
+                tensor_sock = Some(validate_clean_dir(v, "--tensor-sock")?);
                 i += 2;
             }
             "--egress" => {
@@ -260,6 +271,9 @@ fn parse_args() -> Result<Option<MeshCli>, String> {
     if relay_url.is_some() && egress != EgressTier::InternetRelay {
         return Err("--relay-url is only valid with --egress internet-relay".to_owned());
     }
+    if tensor_sock.is_some() && !enable_tensor {
+        return Err("--tensor-sock requires --enable-tensor".to_owned());
+    }
 
     if egress == EgressTier::AirgapLocal {
         return Ok(Some(MeshCli {
@@ -267,6 +281,7 @@ fn parse_args() -> Result<Option<MeshCli>, String> {
             data_dir: data_dir.unwrap_or_default(),
             staging_dir: staging_dir.unwrap_or_default(),
             worker_sock,
+            tensor_sock,
             egress,
             relay_url,
             allow_relay_bulk,
@@ -284,6 +299,7 @@ fn parse_args() -> Result<Option<MeshCli>, String> {
         data_dir,
         staging_dir,
         worker_sock,
+        tensor_sock,
         egress,
         relay_url,
         allow_relay_bulk,
@@ -324,6 +340,13 @@ async fn main() -> ExitCode {
         && meta.file_type().is_symlink()
     {
         eprintln!("ERROR: --worker-sock must not be a symlink");
+        return ExitCode::from(2);
+    }
+    if let Some(ref sock) = cli.tensor_sock
+        && let Ok(meta) = fs::symlink_metadata(sock)
+        && meta.file_type().is_symlink()
+    {
+        eprintln!("ERROR: --tensor-sock must not be a symlink");
         return ExitCode::from(2);
     }
 
@@ -367,10 +390,12 @@ async fn main() -> ExitCode {
         frame_handler,
     );
     let node = if cli.enable_tensor {
-        let tensor_handler = TensorProtocolHandler::new(
-            cli.allowed_peers.clone(),
-            Arc::new(PipelineTensorFrameHandler),
-        );
+        let tensor_frame_handler: Arc<dyn TensorFrameHandler> = match cli.tensor_sock {
+            Some(sock) => Arc::new(StageWorkerBridgeTensorFrameHandler::new(sock)),
+            None => Arc::new(PipelineTensorFrameHandler),
+        };
+        let tensor_handler =
+            TensorProtocolHandler::new(cli.allowed_peers.clone(), tensor_frame_handler);
         match IrohBlobNode::start_with_mesh_and_tensor(
             &cli.store_dir,
             handler,

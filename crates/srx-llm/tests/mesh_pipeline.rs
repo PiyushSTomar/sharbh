@@ -1232,3 +1232,379 @@ fn gqa_stage_session_three_stage_wire_pipeline_matches_full_model_argmax()
     assert_eq!(sessions[2].kv().valid_len(), 4);
     Ok(())
 }
+
+#[test]
+fn srxt_uds_frame_codec_round_trips_and_rejects_bad_magic_or_oversize() -> Result<(), String> {
+    use srx_llm::{SrxtFrame, SrxtFrameKind, read_srxt_frame, write_srxt_frame};
+    use std::io::Cursor;
+
+    let frame = SrxtFrame {
+        kind: SrxtFrameKind::ActivationChunk,
+        flags: 1,
+        payload: vec![1, 2, 3, 4, 5],
+    };
+    let mut buf = Vec::new();
+    write_srxt_frame(&mut buf, &frame)?;
+    let decoded = read_srxt_frame(&mut Cursor::new(buf.as_slice()))?;
+    assert_eq!(decoded, frame);
+
+    let mut bad_magic = buf.clone();
+    bad_magic[0] = b'X';
+    assert!(read_srxt_frame(&mut Cursor::new(bad_magic.as_slice())).is_err());
+
+    let mut bad_ver = buf.clone();
+    bad_ver[4] = 9;
+    assert!(read_srxt_frame(&mut Cursor::new(bad_ver.as_slice())).is_err());
+
+    let mut oversize = buf;
+    oversize[8..12].copy_from_slice(&((32u32 * 1024 * 1024) + 1).to_be_bytes());
+    assert!(read_srxt_frame(&mut Cursor::new(oversize.as_slice())).is_err());
+    Ok(())
+}
+
+#[cfg(all(feature = "local-infer", unix))]
+#[test]
+fn gqa_stage_uds_servers_execute_three_stage_qwen3moe_pipeline_and_reset_kv()
+-> Result<(), Box<dyn std::error::Error>> {
+    use candle_core::quantized::{GgmlDType, QTensor, gguf_file};
+    use candle_core::{DType, Device, Tensor};
+    use srx_llm::{
+        GqaModel, GqaStage, GqaStageSession, SrxtFrame, SrxtFrameKind, decode_final_logits_wire,
+        kv::KvSlot, read_srxt_frame, serve_stage_session_uds, write_srxt_frame,
+    };
+    use std::io::Cursor;
+    use std::os::unix::net::UnixStream;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+    const VOCAB: usize = 32;
+    const HEAD_DIM: usize = 32;
+    const HEADS: usize = 2;
+    const HEADS_KV: usize = 2;
+    const Q_DIM: usize = HEADS * HEAD_DIM;
+    const KV_DIM: usize = HEADS_KV * HEAD_DIM;
+    const HIDDEN: usize = 64;
+    const INTER: usize = 64;
+    const EXPERTS: usize = 4;
+    const TOP_K: usize = 2;
+    const LAYERS: usize = 3;
+    const CONTEXT: usize = 64;
+
+    let det_q8 = |rows: usize, cols: usize, seed: f32| -> Result<QTensor, candle_core::Error> {
+        let data: Vec<f32> = (0..(rows * cols))
+            .map(|i| (((i as f32) * 0.17 + seed).sin()) * 0.05)
+            .collect();
+        let t = Tensor::from_vec(data, (rows, cols), &Device::Cpu)?;
+        QTensor::quantize(&t, GgmlDType::Q8_0)
+    };
+    let det_q8_3d =
+        |exps: usize, rows: usize, cols: usize, seed: f32| -> Result<QTensor, candle_core::Error> {
+            let data: Vec<f32> = (0..(exps * rows * cols))
+                .map(|i| (((i as f32) * 0.13 + seed).sin()) * 0.04)
+                .collect();
+            let t = Tensor::from_vec(data, (exps, rows, cols), &Device::Cpu)?;
+            QTensor::quantize(&t, GgmlDType::Q8_0)
+        };
+    let norm_f32 = |len: usize, seed: f32| -> Result<QTensor, candle_core::Error> {
+        let data: Vec<f32> = (0..len)
+            .map(|i| 1.0 + (((i as f32) * 0.11 + seed).cos()) * 0.05)
+            .collect();
+        let t = Tensor::from_vec(data, len, &Device::Cpu)?;
+        QTensor::quantize(&t, GgmlDType::F32)
+    };
+    let argmax = |xs: &[f32]| -> Result<usize, Box<dyn std::error::Error>> {
+        let (idx, _) = xs
+            .iter()
+            .copied()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .ok_or("empty logits")?;
+        Ok(idx)
+    };
+
+    let metadata: Vec<(&str, gguf_file::Value)> = vec![
+        (
+            "general.architecture",
+            gguf_file::Value::String("qwen3moe".to_owned()),
+        ),
+        ("qwen3moe.block_count", gguf_file::Value::U32(LAYERS as u32)),
+        (
+            "qwen3moe.embedding_length",
+            gguf_file::Value::U32(HIDDEN as u32),
+        ),
+        (
+            "qwen3moe.attention.head_count",
+            gguf_file::Value::U32(HEADS as u32),
+        ),
+        (
+            "qwen3moe.attention.head_count_kv",
+            gguf_file::Value::U32(HEADS_KV as u32),
+        ),
+        (
+            "qwen3moe.attention.key_length",
+            gguf_file::Value::U32(HEAD_DIM as u32),
+        ),
+        (
+            "qwen3moe.context_length",
+            gguf_file::Value::U32(CONTEXT as u32),
+        ),
+        (
+            "qwen3moe.attention.layer_norm_rms_epsilon",
+            gguf_file::Value::F32(1e-5),
+        ),
+        ("qwen3moe.rope.freq_base", gguf_file::Value::F32(10_000.0)),
+        (
+            "qwen3moe.expert_count",
+            gguf_file::Value::U32(EXPERTS as u32),
+        ),
+        (
+            "qwen3moe.expert_used_count",
+            gguf_file::Value::U32(TOP_K as u32),
+        ),
+    ];
+    let metadata_refs: Vec<(&str, &gguf_file::Value)> =
+        metadata.iter().map(|(k, v)| (*k, v)).collect();
+
+    let mut owned_tensors: Vec<(String, QTensor)> = vec![
+        ("token_embd.weight".to_owned(), det_q8(VOCAB, HIDDEN, 0.2)?),
+        ("output_norm.weight".to_owned(), norm_f32(HIDDEN, 0.3)?),
+        ("output.weight".to_owned(), det_q8(VOCAB, HIDDEN, 0.25)?),
+    ];
+    for layer in 0..LAYERS {
+        let s = (layer as f32) * 2.1;
+        let p = format!("blk.{layer}");
+        owned_tensors.push((format!("{p}.attn_norm.weight"), norm_f32(HIDDEN, 0.4 + s)?));
+        owned_tensors.push((format!("{p}.ffn_norm.weight"), norm_f32(HIDDEN, 0.5 + s)?));
+        owned_tensors.push((
+            format!("{p}.attn_q_norm.weight"),
+            norm_f32(HEAD_DIM, 0.6 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.attn_k_norm.weight"),
+            norm_f32(HEAD_DIM, 0.7 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.attn_q.weight"),
+            det_q8(Q_DIM, HIDDEN, 0.8 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.attn_k.weight"),
+            det_q8(KV_DIM, HIDDEN, 0.9 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.attn_v.weight"),
+            det_q8(KV_DIM, HIDDEN, 1.0 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.attn_output.weight"),
+            det_q8(HIDDEN, Q_DIM, 1.1 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.ffn_gate_inp.weight"),
+            det_q8(EXPERTS, HIDDEN, 1.2 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.ffn_gate_exps.weight"),
+            det_q8_3d(EXPERTS, INTER, HIDDEN, 1.3 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.ffn_up_exps.weight"),
+            det_q8_3d(EXPERTS, INTER, HIDDEN, 1.4 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.ffn_down_exps.weight"),
+            det_q8_3d(EXPERTS, HIDDEN, INTER, 1.5 + s)?,
+        ));
+    }
+    let tensor_refs: Vec<(&str, &QTensor)> = owned_tensors
+        .iter()
+        .map(|(name, t)| (name.as_str(), t))
+        .collect();
+
+    let mut gguf_writer = Cursor::new(Vec::new());
+    gguf_file::write(&mut gguf_writer, &metadata_refs, &tensor_refs)?;
+    let gguf_bytes = gguf_writer.into_inner();
+
+    let device = Device::Cpu;
+    let mut c_full = Cursor::new(gguf_bytes.as_slice());
+    let ct_full = gguf_file::Content::read(&mut c_full)?;
+    let full = GqaModel::from_gguf("qwen3moe", &ct_full, &mut c_full, &device)?;
+    let mut kv_full = KvSlot::new(
+        LAYERS,
+        HEADS_KV,
+        HEAD_DIM,
+        CONTEXT,
+        DType::F32,
+        device.clone(),
+    );
+    let full_prefill = full
+        .forward_last_logits(&mut kv_full, &[1, 2, 3], 0)?
+        .to_vec1::<f32>()?;
+    let full_decode = full
+        .forward_last_logits(&mut kv_full, &[4], 3)?
+        .to_vec1::<f32>()?;
+
+    let plans = plan_pipeline_stages(LAYERS as u16, &[8_192, 8_192, 8_192])?;
+    let mut c0 = Cursor::new(gguf_bytes.as_slice());
+    let ct0 = gguf_file::Content::read(&mut c0)?;
+    let mut s0 = GqaStageSession::new(
+        GqaStage::from_gguf_stage("qwen3moe", &ct0, &mut c0, plans[0], &device)?,
+        KvSlot::new(1, HEADS_KV, HEAD_DIM, CONTEXT, DType::F32, device.clone()),
+        16,
+    )?;
+    let mut c1 = Cursor::new(gguf_bytes.as_slice());
+    let ct1 = gguf_file::Content::read(&mut c1)?;
+    let mut s1 = GqaStageSession::new(
+        GqaStage::from_gguf_stage("qwen3moe", &ct1, &mut c1, plans[1], &device)?,
+        KvSlot::new(1, HEADS_KV, HEAD_DIM, CONTEXT, DType::F32, device.clone()),
+        16,
+    )?;
+    let mut c2 = Cursor::new(gguf_bytes.as_slice());
+    let ct2 = gguf_file::Content::read(&mut c2)?;
+    let mut s2 = GqaStageSession::new(
+        GqaStage::from_gguf_stage("qwen3moe", &ct2, &mut c2, plans[2], &device)?,
+        KvSlot::new(1, HEADS_KV, HEAD_DIM, CONTEXT, DType::F32, device),
+        16,
+    )?;
+
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.subsec_nanos())
+        .unwrap_or(0);
+    let sock_dir = std::path::PathBuf::from(format!("/tmp/srx-st-{}-{nanos}", std::process::id()));
+    std::fs::create_dir_all(&sock_dir)?;
+    let sock1 = sock_dir.join("1.sock");
+    let sock2 = sock_dir.join("2.sock");
+    let shutdown = Arc::new(AtomicBool::new(false));
+    let stop1 = Arc::clone(&shutdown);
+    let stop2 = Arc::clone(&shutdown);
+    let s1_path = sock1.clone();
+    let s2_path = sock2.clone();
+
+    let t1 = std::thread::spawn(move || serve_stage_session_uds(&mut s1, &s1_path, &stop1));
+    let t2 = std::thread::spawn(move || serve_stage_session_uds(&mut s2, &s2_path, &stop2));
+
+    for _ in 0..200 {
+        if sock1.exists() && sock2.exists() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(sock1.exists() && sock2.exists());
+
+    let call = |sock: &std::path::Path, frame: &SrxtFrame| -> Result<SrxtFrame, String> {
+        let mut stream = UnixStream::connect(sock).map_err(|e| format!("connect: {e}"))?;
+        write_srxt_frame(&mut stream, frame)?;
+        read_srxt_frame(&mut stream)
+    };
+
+    let init1 = call(
+        &sock1,
+        &SrxtFrame {
+            kind: SrxtFrameKind::StageInit,
+            flags: 0,
+            payload: serde_json::to_vec(&plans[1])?,
+        },
+    )?;
+    assert_eq!(init1.kind, SrxtFrameKind::StageInit);
+    let init2 = call(
+        &sock2,
+        &SrxtFrame {
+            kind: SrxtFrameKind::StageInit,
+            flags: 0,
+            payload: serde_json::to_vec(&plans[2])?,
+        },
+    )?;
+    assert_eq!(init2.kind, SrxtFrameKind::StageInit);
+
+    // Prefill over live UDS sockets.
+    let w0_pre = s0.step_entry_tokens_to_wire(&[1, 2, 3], 0)?;
+    let r1_pre = call(
+        &sock1,
+        &SrxtFrame {
+            kind: SrxtFrameKind::ActivationChunk,
+            flags: 0,
+            payload: w0_pre,
+        },
+    )?;
+    assert_eq!(r1_pre.kind, SrxtFrameKind::ActivationChunk);
+    let r2_pre = call(
+        &sock2,
+        &SrxtFrame {
+            kind: SrxtFrameKind::ActivationChunk,
+            flags: 0,
+            payload: r1_pre.payload,
+        },
+    )?;
+    assert_eq!(r2_pre.kind, SrxtFrameKind::FinalLogits);
+    let (_, pre_logits) = decode_final_logits_wire(&r2_pre.payload)?;
+    assert_eq!(argmax(&pre_logits)?, argmax(&full_prefill)?);
+
+    // Decode step over live UDS sockets.
+    let w0_dec = s0.step_entry_tokens_to_wire(&[4], 3)?;
+    let r1_dec = call(
+        &sock1,
+        &SrxtFrame {
+            kind: SrxtFrameKind::ActivationChunk,
+            flags: 0,
+            payload: w0_dec,
+        },
+    )?;
+    assert_eq!(r1_dec.kind, SrxtFrameKind::ActivationChunk);
+    let r2_dec = call(
+        &sock2,
+        &SrxtFrame {
+            kind: SrxtFrameKind::ActivationChunk,
+            flags: 0,
+            payload: r1_dec.payload,
+        },
+    )?;
+    assert_eq!(r2_dec.kind, SrxtFrameKind::FinalLogits);
+    let (_, dec_logits) = decode_final_logits_wire(&r2_dec.payload)?;
+    assert_eq!(argmax(&dec_logits)?, argmax(&full_decode)?);
+
+    // Second StageInit resets KV on both UDS workers and yields identical prefill logits.
+    s0.reset_kv();
+    let _ = call(
+        &sock1,
+        &SrxtFrame {
+            kind: SrxtFrameKind::StageInit,
+            flags: 0,
+            payload: serde_json::to_vec(&plans[1])?,
+        },
+    )?;
+    let _ = call(
+        &sock2,
+        &SrxtFrame {
+            kind: SrxtFrameKind::StageInit,
+            flags: 0,
+            payload: serde_json::to_vec(&plans[2])?,
+        },
+    )?;
+    let w0_reset = s0.step_entry_tokens_to_wire(&[1, 2, 3], 0)?;
+    let r1_reset = call(
+        &sock1,
+        &SrxtFrame {
+            kind: SrxtFrameKind::ActivationChunk,
+            flags: 0,
+            payload: w0_reset,
+        },
+    )?;
+    let r2_reset = call(
+        &sock2,
+        &SrxtFrame {
+            kind: SrxtFrameKind::ActivationChunk,
+            flags: 0,
+            payload: r1_reset.payload,
+        },
+    )?;
+    let (_, reset_logits) = decode_final_logits_wire(&r2_reset.payload)?;
+    assert_eq!(reset_logits, pre_logits);
+
+    shutdown.store(true, Ordering::Release);
+    let _ = t1.join().map_err(|_| "stage 1 thread panicked")?;
+    let _ = t2.join().map_err(|_| "stage 2 thread panicked")?;
+    let _ = std::fs::remove_dir_all(&sock_dir);
+    Ok(())
+}

@@ -704,8 +704,8 @@ Build Phase 1 whole-job and whole-request offload solely on `ssh` and direct TLS
 ### Phase 1.5 and Phase 2 Status (Implemented Core vs. Gated Runtime)
 
 * **Phase 1.5 implemented:** `SpecDraftVerify = 0x07` (`64 KiB` cap), tokenizer-digest admission, RTT break-even checks, integer-bps rejection sampling, and stateless token-frontier failover replay live in `srx-proto`, `srx-collab`, and `srx-llm`.
-* **Phase 2 core implemented:** `CapFlags::PIPELINE_INFER_V1` (`1 << 25`), `Cedar` `inv-15f` (`Srx::InferenceShard`, `ServeInferenceShard`), Thunderbolt link-local SSRF gate (`srx-sandbox`), `HashSeq` layer shard maps (`srx-collab::swarm`), `SRXT` `32 MiB` 3-ALPN mux (`sharbh/tensor/1`), `GqaStage` and `GqaStageSession` wire-level forward with sparse MoE routing (`qwen3moe`, `qwen2moe`, `llama`/`mistral` MoE), `FinalLogits` wire codec, `24 B` `HeadroomHint` cache, `TentativeHold` gang coordinator, wired PP planner, and group-wise `i8` 3D activation quantization.
-* **Still gated:** live multi-host PP daemon runner across wired `--dedicated` `PersonalFleet` hardware, and `TeamPeer` compute behind `SandboxTier::Tier1MicroVm`.
+* **Phase 2 core implemented:** `CapFlags::PIPELINE_INFER_V1` (`1 << 25`), `Cedar` `inv-15f` (`Srx::InferenceShard`, `ServeInferenceShard`), Thunderbolt link-local SSRF gate (`srx-sandbox`), `HashSeq` layer shard maps (`srx-collab::swarm`), `SRXT` `32 MiB` 3-ALPN mux (`sharbh/tensor/1`), `--tensor-sock` worker bridge (`StageWorkerBridgeTensorFrameHandler`), `GqaStage` and `GqaStageSession` UDS server (`serve_stage_session_uds`) with sparse MoE routing (`qwen3moe`, `qwen2moe`, `llama`/`mistral` MoE), `FinalLogits` wire codec, `24 B` `HeadroomHint` cache, `TentativeHold` gang coordinator, wired PP planner, and group-wise `i8` 3D activation quantization.
+* **Still gated:** multi-host hardware soak orchestration across wired `--dedicated` `PersonalFleet` machines, and `TeamPeer` compute behind `SandboxTier::Tier1MicroVm`.
 
 ---
 

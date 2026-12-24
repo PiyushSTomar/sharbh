@@ -1725,6 +1725,199 @@ impl TensorFrameHandler for PipelineTensorFrameHandler {
     }
 }
 
+/// Bridges authenticated `sharbh/tensor/1` frames to a local `SRXT` stage-worker UDS socket.
+///
+/// Pre-validates `StageInit` plans and `ActivationChunk` headers before touching UDS so malformed
+/// frames fail closed inside `srx-mesh` without waking `srx-llm-local`.
+#[derive(Debug)]
+pub struct StageWorkerBridgeTensorFrameHandler {
+    tensor_sock: PathBuf,
+}
+
+impl StageWorkerBridgeTensorFrameHandler {
+    /// Creates a bridge handler targeting a local `SRXT` stage-worker Unix domain socket.
+    pub fn new(tensor_sock: PathBuf) -> Self {
+        Self { tensor_sock }
+    }
+
+    #[cfg(unix)]
+    fn forward_tensor_uds(&self, frame: &TensorFrame) -> Result<TensorFrame, CollabError> {
+        use std::os::unix::net::UnixStream;
+        use std::time::Duration;
+
+        validate_worker_sock_path(&self.tensor_sock)?;
+        let wire = encode_tensor_frame(frame)?;
+        let mut stream = UnixStream::connect(&self.tensor_sock)
+            .map_err(|e| CollabError::Transport(format!("connect tensor socket: {e}")))?;
+        let timeout = Duration::from_secs(30);
+        let _ = stream.set_read_timeout(Some(timeout));
+        let _ = stream.set_write_timeout(Some(timeout));
+        stream
+            .write_all(&wire)
+            .map_err(|e| CollabError::Transport(format!("write tensor uds frame: {e}")))?;
+        stream
+            .flush()
+            .map_err(|e| CollabError::Transport(format!("flush tensor uds frame: {e}")))?;
+
+        let mut header = [0u8; TENSOR_HEADER_LEN];
+        stream
+            .read_exact(&mut header)
+            .map_err(|e| CollabError::Transport(format!("read tensor uds header: {e}")))?;
+        let (kind, flags, payload_len) = decode_tensor_header(&header)?;
+        let mut payload = Vec::with_capacity(payload_len.min(FRAME_READ_CHUNK_BYTES));
+        let mut remaining = payload_len;
+        let mut buf = [0u8; FRAME_READ_CHUNK_BYTES];
+        while remaining > 0 {
+            let chunk = remaining.min(buf.len());
+            stream
+                .read_exact(&mut buf[..chunk])
+                .map_err(|e| CollabError::Transport(format!("read tensor uds payload: {e}")))?;
+            payload.extend_from_slice(&buf[..chunk]);
+            remaining -= chunk;
+        }
+        Ok(TensorFrame {
+            kind,
+            flags,
+            payload,
+        })
+    }
+}
+
+fn tensor_abort(reason: &str) -> TensorFrame {
+    let payload = serde_json::json!({ "hold": reason });
+    TensorFrame {
+        kind: TensorFrameKind::Abort,
+        flags: 1,
+        payload: serde_json::to_vec(&payload).unwrap_or_default(),
+    }
+}
+
+impl TensorFrameHandler for StageWorkerBridgeTensorFrameHandler {
+    fn handle_frame(&self, peer_id: [u8; 32], frame: TensorFrame) -> TensorFrame {
+        match frame.kind {
+            TensorFrameKind::StageInit => {
+                let checked = DefaultTensorFrameHandler.handle_frame(peer_id, frame);
+                if checked.kind != TensorFrameKind::StageInit {
+                    return checked;
+                }
+                #[cfg(unix)]
+                {
+                    match self.forward_tensor_uds(&checked) {
+                        Ok(resp)
+                            if (resp.kind == TensorFrameKind::StageInit && resp.flags == 1)
+                                || resp.kind == TensorFrameKind::Abort =>
+                        {
+                            resp
+                        }
+                        _ => tensor_abort("PlatformUnavailable"),
+                    }
+                }
+                #[cfg(not(unix))]
+                {
+                    tensor_abort("PlatformUnavailable")
+                }
+            }
+            TensorFrameKind::ActivationChunk => {
+                if validate_tensor_activation_payload(&frame.payload).is_err() {
+                    return tensor_abort("PolicyDenied");
+                }
+                #[cfg(unix)]
+                {
+                    match self.forward_tensor_uds(&frame) {
+                        Ok(resp) => match resp.kind {
+                            TensorFrameKind::ActivationChunk => {
+                                if validate_tensor_activation_payload(&resp.payload).is_ok() {
+                                    resp
+                                } else {
+                                    tensor_abort("PlatformUnavailable")
+                                }
+                            }
+                            TensorFrameKind::FinalLogits | TensorFrameKind::Abort => resp,
+                            TensorFrameKind::StageInit => tensor_abort("PlatformUnavailable"),
+                        },
+                        Err(_) => tensor_abort("PlatformUnavailable"),
+                    }
+                }
+                #[cfg(not(unix))]
+                {
+                    tensor_abort("PlatformUnavailable")
+                }
+            }
+            TensorFrameKind::FinalLogits | TensorFrameKind::Abort => tensor_abort("PolicyDenied"),
+        }
+    }
+}
+
+/// Sends a `StageInit` handshake over `sharbh/tensor/1` and checks canonical plan echo.
+pub async fn send_tensor_stage_init(
+    conn: &Connection,
+    plan: &PipelineStagePlan,
+) -> Result<PipelineStagePlan, CollabError> {
+    let payload = serde_json::to_vec(plan)
+        .map_err(|e| CollabError::Transport(format!("encode StageInit plan: {e}")))?;
+    let (mut send, mut recv) = conn
+        .open_bi()
+        .await
+        .map_err(|e| CollabError::Transport(format!("open tensor StageInit stream: {e}")))?;
+    write_tensor_frame(
+        &mut send,
+        &TensorFrame {
+            kind: TensorFrameKind::StageInit,
+            flags: 0,
+            payload,
+        },
+    )
+    .await?;
+    let _ = send.finish();
+    let resp = read_tensor_frame(&mut recv).await?;
+    if resp.kind != TensorFrameKind::StageInit || resp.flags != 1 {
+        return Err(CollabError::Transport(format!(
+            "StageInit rejected: {:?}",
+            String::from_utf8_lossy(&resp.payload)
+        )));
+    }
+    let echoed: PipelineStagePlan = serde_json::from_slice(&resp.payload)
+        .map_err(|e| CollabError::Transport(format!("decode echoed StageInit plan: {e}")))?;
+    if echoed != *plan {
+        return Err(CollabError::Transport(
+            "StageInit echoed plan mismatch".to_owned(),
+        ));
+    }
+    Ok(echoed)
+}
+
+/// Sends one validated quantized `ActivationChunk` over `sharbh/tensor/1` and returns the stage reply.
+pub async fn send_tensor_activation(
+    conn: &Connection,
+    activation_wire: Vec<u8>,
+) -> Result<TensorFrame, CollabError> {
+    let _ = validate_tensor_activation_payload(&activation_wire)?;
+    let (mut send, mut recv) = conn
+        .open_bi()
+        .await
+        .map_err(|e| CollabError::Transport(format!("open tensor activation stream: {e}")))?;
+    write_tensor_frame(
+        &mut send,
+        &TensorFrame {
+            kind: TensorFrameKind::ActivationChunk,
+            flags: 0,
+            payload: activation_wire,
+        },
+    )
+    .await?;
+    let _ = send.finish();
+    let resp = read_tensor_frame(&mut recv).await?;
+    match resp.kind {
+        TensorFrameKind::ActivationChunk | TensorFrameKind::FinalLogits => Ok(resp),
+        TensorFrameKind::Abort | TensorFrameKind::StageInit => {
+            Err(CollabError::Transport(format!(
+                "tensor activation rejected: {:?}",
+                String::from_utf8_lossy(&resp.payload)
+            )))
+        }
+    }
+}
+
 /// `iroh::protocol::ProtocolHandler` serving `sharbh/tensor/1` strictly to paired peers.
 #[derive(Debug, Clone)]
 pub struct TensorProtocolHandler {

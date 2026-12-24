@@ -1410,4 +1410,187 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         Ok(())
     }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn stage_worker_bridge_forwards_stage_init_and_activation_over_tensor_uds()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use srx_collab::compute::{
+            StageWorkerBridgeTensorFrameHandler, TENSOR_HEADER_LEN, TensorFrame, TensorFrameKind,
+            TensorProtocolHandler, encode_tensor_frame, send_tensor_activation,
+            send_tensor_stage_init,
+        };
+        use srx_proto::PipelineStagePlan;
+        use std::io::{Read, Write};
+        use std::os::unix::net::UnixListener;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+        let root = unique_temp_dir("tensor-bridge")?;
+        let donor_dir = root.join("donor");
+        let client_dir = root.join("client");
+        let short_nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.subsec_nanos())
+            .unwrap_or(0);
+        let sock_dir =
+            std::path::PathBuf::from(format!("/tmp/srx-tb-{}-{short_nanos}", std::process::id()));
+        fs::create_dir_all(&sock_dir)?;
+        let tensor_sock = sock_dir.join("t.sock");
+
+        let listener = UnixListener::bind(&tensor_sock)?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_bg = Arc::clone(&stop);
+        let init_hits = Arc::new(AtomicUsize::new(0));
+        let act_hits = Arc::new(AtomicUsize::new(0));
+        let i_bg = Arc::clone(&init_hits);
+        let a_bg = Arc::clone(&act_hits);
+
+        let server = std::thread::spawn(move || {
+            for incoming in listener.incoming() {
+                if stop_bg.load(Ordering::Acquire) {
+                    break;
+                }
+                let Ok(mut stream) = incoming else {
+                    break;
+                };
+                let mut hdr = [0u8; TENSOR_HEADER_LEN];
+                if stream.read_exact(&mut hdr).is_err() {
+                    continue;
+                }
+                let kind = hdr[5];
+                let len = u32::from_be_bytes([hdr[8], hdr[9], hdr[10], hdr[11]]) as usize;
+                let mut payload = vec![0u8; len];
+                if stream.read_exact(&mut payload).is_err() {
+                    continue;
+                }
+                let resp = match kind {
+                    0x00 => {
+                        i_bg.fetch_add(1, Ordering::AcqRel);
+                        TensorFrame {
+                            kind: TensorFrameKind::StageInit,
+                            flags: 1,
+                            payload,
+                        }
+                    }
+                    0x01 => {
+                        a_bg.fetch_add(1, Ordering::AcqRel);
+                        let mut logits = Vec::with_capacity(24);
+                        logits.extend_from_slice(&1u16.to_le_bytes());
+                        logits.extend_from_slice(&4u32.to_le_bytes());
+                        logits.extend_from_slice(&0u16.to_le_bytes());
+                        for val in [0.5f32, -1.0, 2.25, 0.0] {
+                            logits.extend_from_slice(&val.to_le_bytes());
+                        }
+                        TensorFrame {
+                            kind: TensorFrameKind::FinalLogits,
+                            flags: 1,
+                            payload: logits,
+                        }
+                    }
+                    _ => continue,
+                };
+                if let Ok(wire) = encode_tensor_frame(&resp) {
+                    let _ = stream.write_all(&wire);
+                    let _ = stream.flush();
+                }
+            }
+        });
+
+        let client = IrohBlobNode::start(&client_dir).await?;
+        let mut allow = BTreeSet::new();
+        allow.insert(*client.endpoint_id().as_bytes());
+        let leases = Arc::new(MeshLeaseTracker::new());
+        let mesh_handler = MeshProtocolHandler::new(
+            leases,
+            Some(allow.clone()),
+            Arc::new(DefaultMeshFrameHandler),
+        );
+        let tensor_handler = TensorProtocolHandler::new(
+            allow,
+            Arc::new(StageWorkerBridgeTensorFrameHandler::new(
+                tensor_sock.clone(),
+            )),
+        );
+        let donor = IrohBlobNode::start_with_mesh_and_tensor(
+            &donor_dir,
+            mesh_handler,
+            tensor_handler,
+            RelayMode::Disabled,
+        )
+        .await?;
+
+        let conn = client.connect_tensor(donor.endpoint_addr()).await?;
+        let plan = PipelineStagePlan {
+            stage_index: 1,
+            stage_count: 2,
+            start_layer: 1,
+            end_layer: 2,
+            owns_embedding: false,
+            owns_lm_head: true,
+        };
+        let echoed = send_tensor_stage_init(&conn, &plan).await?;
+        assert_eq!(echoed, plan);
+        assert_eq!(init_hits.load(Ordering::Acquire), 1);
+
+        let mut act = Vec::with_capacity(96);
+        act.extend_from_slice(&2u32.to_le_bytes());
+        act.extend_from_slice(&32u32.to_le_bytes());
+        act.extend_from_slice(&16u16.to_le_bytes());
+        act.extend_from_slice(&0u16.to_le_bytes());
+        act.extend_from_slice(&4u32.to_le_bytes());
+        for _ in 0..4 {
+            act.extend_from_slice(&0.25f32.to_le_bytes());
+        }
+        act.resize(96, 3u8);
+        let reply = send_tensor_activation(&conn, act.clone()).await?;
+        assert_eq!(reply.kind, TensorFrameKind::FinalLogits);
+        assert_eq!(reply.flags, 1);
+        assert_eq!(reply.payload.len(), 24);
+        assert_eq!(act_hits.load(Ordering::Acquire), 1);
+
+        // NaN scale rejected before hitting UDS.
+        let mut bad_act = act;
+        bad_act[16..20].copy_from_slice(&f32::NAN.to_le_bytes());
+        let direct = StageWorkerBridgeTensorFrameHandler::new(tensor_sock.clone());
+        {
+            use srx_collab::compute::TensorFrameHandler;
+            let abort = direct.handle_frame(
+                [0u8; 32],
+                TensorFrame {
+                    kind: TensorFrameKind::ActivationChunk,
+                    flags: 0,
+                    payload: bad_act,
+                },
+            );
+            assert_eq!(abort.kind, TensorFrameKind::Abort);
+        }
+        assert_eq!(act_hits.load(Ordering::Acquire), 1);
+
+        // CLI rejects --tensor-sock without --enable-tensor.
+        let bin_path = env!("CARGO_BIN_EXE_srx-mesh");
+        let bad_cli = Command::new(bin_path)
+            .args([
+                "--store-dir",
+                &root.join("s").to_string_lossy(),
+                "--data-dir",
+                &root.join("d").to_string_lossy(),
+                "--staging-dir",
+                &root.join("g").to_string_lossy(),
+                "--tensor-sock",
+                &tensor_sock.to_string_lossy(),
+                "--egress",
+                "lan-vpn-mesh",
+            ])
+            .output()?;
+        assert!(!bad_cli.status.success());
+
+        stop.store(true, Ordering::Release);
+        let _ = std::os::unix::net::UnixStream::connect(&tensor_sock);
+        let _ = server.join();
+        let _ = client.shutdown().await;
+        let _ = donor.shutdown().await;
+        let _ = fs::remove_dir_all(&sock_dir);
+        let _ = fs::remove_dir_all(&root);
+        Ok(())
+    }
 }

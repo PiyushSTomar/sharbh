@@ -51,6 +51,8 @@ pub use gateway::{
     AmberBackpressureController, CanaryProbeSpec, check_pack_bulk_admission,
     evaluate_canary_response, parse_gateway_response_headers,
 };
+#[cfg(all(feature = "local-infer", unix))]
+pub use gqa::serve_stage_session_uds;
 #[cfg(feature = "local-infer")]
 pub use gqa::{
     ArchSpec, GqaModel, GqaStage, GqaStageSession, StageWireOutput, validate_stage_plan,
@@ -73,10 +75,11 @@ pub use ipc::{
 pub use kv::KvQuant;
 pub use pipeline::{
     ACTIVATION_WIRE_HEADER_LEN, FINAL_LOGITS_HEADER_LEN, MAX_ACTIVATION_WIRE_BYTES,
-    PipelineRejectReason, QuantizedActivationBlock, check_wired_pipeline_gate,
-    decode_final_logits_wire, decode_quantized_activation_wire, dequantize_activation_group_i8,
-    encode_final_logits_wire, encode_quantized_activation_wire, plan_pipeline_stages,
-    quantize_activation_group_i8,
+    PipelineRejectReason, QuantizedActivationBlock, SRXT_HEADER_LEN, SRXT_MAGIC, SRXT_VERSION,
+    SrxtFrame, SrxtFrameKind, check_wired_pipeline_gate, decode_final_logits_wire,
+    decode_quantized_activation_wire, dequantize_activation_group_i8, encode_final_logits_wire,
+    encode_quantized_activation_wire, plan_pipeline_stages, quantize_activation_group_i8,
+    read_srxt_frame, write_srxt_frame,
 };
 pub use pool::{
     DEFAULT_REFRESH_TIMEOUT_MS, MAX_ACCOUNTS_PER_PROVIDER, MAX_CONSECUTIVE_FAULTS, MAX_PROVIDERS,

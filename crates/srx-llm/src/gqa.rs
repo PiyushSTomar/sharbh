@@ -1062,6 +1062,132 @@ impl GqaStageSession {
         )?;
         crate::pipeline::encode_quantized_activation_wire(&block)
     }
+
+    /// Clears the stage KV cache back to position `0`.
+    pub fn reset_kv(&mut self) {
+        self.kv.truncate(0);
+    }
+
+    /// Handles one `SRXT` local-UDS request frame and produces the response frame.
+    pub fn handle_srxt_frame(
+        &mut self,
+        frame: &crate::pipeline::SrxtFrame,
+    ) -> crate::pipeline::SrxtFrame {
+        use crate::pipeline::{SrxtFrame, SrxtFrameKind};
+        const MAX_STAGE_INIT_BYTES: usize = 4_096;
+
+        let abort = || SrxtFrame {
+            kind: SrxtFrameKind::Abort,
+            flags: 1,
+            payload: br#"{"hold":"PolicyDenied"}"#.to_vec(),
+        };
+
+        match frame.kind {
+            SrxtFrameKind::StageInit => {
+                if frame.payload.len() > MAX_STAGE_INIT_BYTES {
+                    return abort();
+                }
+                let Ok(plan) = serde_json::from_slice::<PipelineStagePlan>(&frame.payload) else {
+                    return abort();
+                };
+                if plan != *self.stage.stage() {
+                    return abort();
+                }
+                self.reset_kv();
+                match serde_json::to_vec(&plan) {
+                    Ok(canonical) => SrxtFrame {
+                        kind: SrxtFrameKind::StageInit,
+                        flags: 1,
+                        payload: canonical,
+                    },
+                    Err(_) => abort(),
+                }
+            }
+            SrxtFrameKind::ActivationChunk => {
+                let pos = self.kv.valid_len();
+                match self.step_wire_activation(&frame.payload, pos) {
+                    Ok(StageWireOutput::NextActivation(bytes)) => SrxtFrame {
+                        kind: SrxtFrameKind::ActivationChunk,
+                        flags: 1,
+                        payload: bytes,
+                    },
+                    Ok(StageWireOutput::FinalLogits(bytes)) => SrxtFrame {
+                        kind: SrxtFrameKind::FinalLogits,
+                        flags: 1,
+                        payload: bytes,
+                    },
+                    Err(_) => abort(),
+                }
+            }
+            SrxtFrameKind::FinalLogits | SrxtFrameKind::Abort => abort(),
+        }
+    }
+}
+
+/// Serves one [`GqaStageSession`] over a private (`0o600`) local `SRXT` Unix domain socket.
+#[cfg(unix)]
+pub fn serve_stage_session_uds(
+    session: &mut GqaStageSession,
+    sock_path: &std::path::Path,
+    shutdown: &std::sync::atomic::AtomicBool,
+) -> Result<(), String> {
+    use std::fs;
+    use std::io::ErrorKind;
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::net::UnixListener;
+    use std::sync::atomic::Ordering;
+    use std::time::Duration;
+
+    if sock_path.as_os_str().is_empty()
+        || sock_path
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err("invalid stage worker socket path".to_owned());
+    }
+    match fs::symlink_metadata(sock_path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() {
+                return Err("stage worker socket path must not be a symlink".to_owned());
+            }
+            let _ = fs::remove_file(sock_path);
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("stat stage socket {}: {e}", sock_path.display())),
+    }
+
+    let listener = UnixListener::bind(sock_path)
+        .map_err(|e| format!("bind stage socket {}: {e}", sock_path.display()))?;
+    fs::set_permissions(sock_path, fs::Permissions::from_mode(0o600))
+        .map_err(|e| format!("chmod 0600 stage socket: {e}"))?;
+    listener
+        .set_nonblocking(true)
+        .map_err(|e| format!("set stage listener nonblocking: {e}"))?;
+
+    let io_timeout = Duration::from_secs(30);
+    while !shutdown.load(Ordering::Acquire) {
+        match listener.accept() {
+            Ok((mut stream, _)) => {
+                if shutdown.load(Ordering::Acquire) {
+                    break;
+                }
+                let _ = stream.set_nonblocking(false);
+                let _ = stream.set_read_timeout(Some(io_timeout));
+                let _ = stream.set_write_timeout(Some(io_timeout));
+                if let Ok(req) = crate::pipeline::read_srxt_frame(&mut stream) {
+                    let resp = session.handle_srxt_frame(&req);
+                    let _ = crate::pipeline::write_srxt_frame(&mut stream, &resp);
+                }
+            }
+            Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(_) => break,
+        }
+    }
+
+    let _ = fs::remove_file(sock_path);
+    Ok(())
 }
 
 fn load_gqa_layers<R: Read + Seek>(

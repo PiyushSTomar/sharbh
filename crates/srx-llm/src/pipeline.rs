@@ -443,3 +443,105 @@ pub fn decode_final_logits_wire(bytes: &[u8]) -> Result<(u16, Vec<f32>), String>
     }
     Ok((stage_index, logits))
 }
+
+/// Magic bytes for local `SRXT` stage-worker UDS frames (byte-identical to `sharbh/tensor/1`).
+pub const SRXT_MAGIC: [u8; 4] = *b"SRXT";
+
+/// Protocol version byte for `SRXT` stage-worker UDS frames.
+pub const SRXT_VERSION: u8 = 1;
+
+/// Fixed header length for `SRXT` stage-worker UDS frames:
+/// `[magic: 4B "SRXT"][ver: u8 = 1][kind: u8][flags: u16 BE][len: u32 BE]`.
+pub const SRXT_HEADER_LEN: usize = 12;
+
+const SRXT_READ_CHUNK_BYTES: usize = 64 * 1024;
+
+/// Discriminant byte for `SRXT` frames matching `srx-collab::compute::TensorFrameKind`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum SrxtFrameKind {
+    StageInit = 0x00,
+    ActivationChunk = 0x01,
+    FinalLogits = 0x02,
+    Abort = 0x03,
+}
+
+impl SrxtFrameKind {
+    const fn from_byte(b: u8) -> Option<Self> {
+        match b {
+            0x00 => Some(Self::StageInit),
+            0x01 => Some(Self::ActivationChunk),
+            0x02 => Some(Self::FinalLogits),
+            0x03 => Some(Self::Abort),
+            _ => None,
+        }
+    }
+}
+
+/// One framed `SRXT` message exchanged over a local stage-worker Unix domain socket.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SrxtFrame {
+    pub kind: SrxtFrameKind,
+    pub flags: u16,
+    pub payload: Vec<u8>,
+}
+
+/// Writes one bounded `SRXT` frame onto `w` and flushes.
+pub fn write_srxt_frame<W: std::io::Write>(w: &mut W, frame: &SrxtFrame) -> Result<(), String> {
+    if frame.payload.len() > MAX_ACTIVATION_WIRE_BYTES {
+        return Err(format!(
+            "SRXT payload {} exceeds cap {MAX_ACTIVATION_WIRE_BYTES}",
+            frame.payload.len()
+        ));
+    }
+    let len_u32 = u32::try_from(frame.payload.len())
+        .map_err(|_| "SRXT payload length exceeds u32::MAX".to_owned())?;
+    let mut header = [0u8; SRXT_HEADER_LEN];
+    header[0..4].copy_from_slice(&SRXT_MAGIC);
+    header[4] = SRXT_VERSION;
+    header[5] = frame.kind as u8;
+    header[6..8].copy_from_slice(&frame.flags.to_be_bytes());
+    header[8..12].copy_from_slice(&len_u32.to_be_bytes());
+    w.write_all(&header)
+        .map_err(|e| format!("write SRXT header: {e}"))?;
+    w.write_all(&frame.payload)
+        .map_err(|e| format!("write SRXT payload: {e}"))?;
+    w.flush().map_err(|e| format!("flush SRXT frame: {e}"))
+}
+
+/// Reads one bounded `SRXT` frame incrementally from `r`.
+pub fn read_srxt_frame<R: std::io::Read>(r: &mut R) -> Result<SrxtFrame, String> {
+    let mut header = [0u8; SRXT_HEADER_LEN];
+    r.read_exact(&mut header)
+        .map_err(|e| format!("read SRXT header: {e}"))?;
+    if header[0..4] != SRXT_MAGIC {
+        return Err("invalid SRXT frame magic".to_owned());
+    }
+    if header[4] != SRXT_VERSION {
+        return Err(format!("unsupported SRXT frame version {}", header[4]));
+    }
+    let kind = SrxtFrameKind::from_byte(header[5])
+        .ok_or_else(|| format!("unknown SRXT frame kind {:#04x}", header[5]))?;
+    let flags = u16::from_be_bytes([header[6], header[7]]);
+    let payload_len = u32::from_be_bytes([header[8], header[9], header[10], header[11]]) as usize;
+    if payload_len > MAX_ACTIVATION_WIRE_BYTES {
+        return Err(format!(
+            "SRXT payload {payload_len} exceeds cap {MAX_ACTIVATION_WIRE_BYTES}"
+        ));
+    }
+    let mut payload = Vec::with_capacity(payload_len.min(SRXT_READ_CHUNK_BYTES));
+    let mut remaining = payload_len;
+    let mut buf = [0u8; SRXT_READ_CHUNK_BYTES];
+    while remaining > 0 {
+        let chunk = remaining.min(buf.len());
+        r.read_exact(&mut buf[..chunk])
+            .map_err(|e| format!("read SRXT payload: {e}"))?;
+        payload.extend_from_slice(&buf[..chunk]);
+        remaining -= chunk;
+    }
+    Ok(SrxtFrame {
+        kind,
+        flags,
+        payload,
+    })
+}
