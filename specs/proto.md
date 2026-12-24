@@ -1729,7 +1729,7 @@ Partitioned `RpcEnvelope::kind: u16` ranges:
 
 | Range | Domain / Owner | Reserved Notable IDs |
 | :--- | :--- | :--- |
-| `0x0000..=0x00FF` | Handshake and `srx-pty` control | `0x0001..=0x0009` `CMD_*`; `0x000A` `CMD_OPEN_VIEWPORT_SHM`; `0x000B` `CMD_REBIND_VIEWPORT_SHM`; `0x000C` `CMD_ADOPT_HANDOVER`; `0x0010..=0x005F` `daemon_rpc.rs`; `0x0076` `CMD_AUDIT_EXPORT`; `0x0077` `CMD_DIAG_BUNDLE`; `0x00B0..=0x00B2` `CMD_EDITOR_*`; `0x00B3..=0x00B6` reserved `H2` planned (`SEAM-03`, §3.3.2); `0x00B7..=0x00CF` free |
+| `0x0000..=0x00FF` | Handshake and `srx-pty` control | `0x0001..=0x0009` `CMD_*`; `0x000A` `CMD_OPEN_VIEWPORT_SHM`; `0x000B` `CMD_REBIND_VIEWPORT_SHM`; `0x000C` `CMD_ADOPT_HANDOVER`; `0x0010..=0x005F` `daemon_rpc.rs`; `0x0076` `CMD_AUDIT_EXPORT`; `0x0077` `CMD_DIAG_BUNDLE`; `0x00B0..=0x00B2` `CMD_EDITOR_*`; `0x00B3..=0x00B6` `CMD_ORG_*` (`SEAM-03`, §3.3.2); `0x00B7..=0x00CF` free |
 | `0x0100..=0x01FF` | Kernel, Task DAG, leases, inbox, plan | `0x0110..=0x0113` `PROJECT_*` / `ACTIVITY_*`; `0x0120` `TAB_REF_RESOLVE`; `0x0130..=0x013F` `PLAN_*` (`LIST`, `GET`, `MUTATE`, `PROPOSE`, `DISPATCH`, `SYNC`, `DELTA`) |
 | `0x0200..=0x02FF` | Policy, receipts, sandbox, proxy | `0x0210..=0x0217` `PreviewProxy` and `SessionGrant`; `0x0220..=0x022F` reserved `H2` planned (`SEAM-03` receipt types); `ApprovalReceipt`, `DeclassificationReceipt`, `SessionTierOverride` |
 | `0x0300..=0x03FF` | Agent loop, turns, `CAS`, LLM, MCP | `/context` and `read_cas_span`; `0x0310..=0x0313` `CMD_LEASE_*` / `CMD_PRESSURE_UPDATE`; `0x0314..=0x031E` `CMD_LLM_POOL_SYNC` / `CMD_AUDIT_ENVELOPE` / `CMD_BUILD_STATE` / `CMD_LLM_*`; `0x031F..=0x0323` `CMD_WORKER_*`; `0x0324..=0x0328` `CMD_SUP_*` / `CMD_LLM_CANCEL` |
@@ -1761,15 +1761,15 @@ Two `Apache-2.0` control-plane RPCs expose tamper-evident audit exports and zero
 * **`CMD_DIAG_BUNDLE` (`0x0077`):** Returns strict-allowlist `DiagBundleDto` (`#[serde(deny_unknown_fields)]`) containing only numeric counters, enum codes, booleans, versions, and SHA-256 digests (`schema_version`, `srx_version`, `os`, `arch`, `autonomy_mode`, `sandbox_tier`, `egress_tier`, `org_mdm_active`, `org_mdm_sha256`, `policy_bundle_sha256`, `advisory_db_sha256`, `audit_db_present`, `audit_chain_ok`, `audit_table_counts`, `audit_head_hashes`, `sandbox_backend`, `recommended_tier`, `egress_enforcement`, `can_enforce_airgap_alone`, `same_uid_ptrace_isolated`, `has_kvm`, `landlock_abi`, `has_bwrap`, `has_seatbelt`, `has_apple_container`, `windows_job_objects`, `cedar_schema_valid`, `kdf_min_memory_kib`).
 * **`DaemonStatus` active digests (`crates/srxd/src/lib.rs`):** Exposes `org_mdm_sha256: Option<String>`, `policy_bundle_version: String`, `policy_bundle_sha256: String`, and `advisory_db_sha256: Option<String>` with `#[serde(default)]` for backward compatibility.
 
-### 3.3.2 Enterprise Overlay, Freeze, and FinOps Wire Extensions (`H2` Planned — `SEAM-03`, `SEAM-04`)
+### 3.3.2 Enterprise Overlay, Freeze, and FinOps Wire Extensions (`SEAM-03`, `SEAM-04` — Implemented)
 
-This subsection reserves `H2` wire contracts from [design/enterprise.md](../design/enterprise.md). These opcodes and DTOs are **planned only** and do not exist in `crates/srx-proto` yet.
+This subsection defines the wire contracts from [design/enterprise.md](../design/enterprise.md). Stage 1 (`crates/srx-proto` opcodes and strict DTOs, `crates/srx-policy/src/quorum.rs`) and Stage 2 (`crates/srxd/src/lib.rs` RPC dispatch and `srx-kernel.db` `v8` storage) are implemented.
 
-#### Reserved `SEAM-03` Opcodes (`0x00B3..=0x00B6` — Stage 1 Wire Types Landed)
+#### `SEAM-03` Opcodes (`0x00B3..=0x00B6` — Stage 1 and Stage 2 Landed)
 
-All four opcodes and strict DTOs are landed in `crates/srx-proto/src/daemon_rpc.rs` and re-exported from `rpc_kind` (`0x00B7..=0x00CF` stays free). `srxd` RPC dispatch and `srx-kernel.db` `v8` storage remain deferred to Stage 2.
+All four opcodes and strict DTOs live in `crates/srx-proto/src/daemon_rpc.rs` and re-export from `rpc_kind` (`0x00B7..=0x00CF` stays free). `srxd` rejects `SocketPlane::Worker` on all four opcodes and persists verified state in `srx-kernel.db` `v8` (`org_policy_state`).
 
-| Opcode | Name (Planned `H2`) | Quorum | Purpose |
+| Opcode | Name | Quorum | Purpose |
 | :--- | :--- | :---: | :--- |
 | `0x00B3` | `CMD_ORG_MDM_RELOAD` | `2-of-3` Ed25519 | Deliver signed `OrgMdmEnvelopeV2` with dual-anchor lease and tighten-only `Cedar` payload (`<= 256 KiB`). |
 | `0x00B4` | `CMD_ORG_FREEZE` | `1-of-3` Ed25519 | Deliver `EmergencyFreezeFrameV1` with scoped selector cap and sticky freeze precedence. |

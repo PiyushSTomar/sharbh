@@ -885,11 +885,11 @@ Built-in baseline `permit` policies stay default-deny unless matched explicitly.
 
 Per [ADR-0007](../adr/0007-sandbox.md), `OPA` (`OpaOverlay`, `opa_allow`) and in-process `Z3` are cut from `srx-policy`. Enterprise rules express extra denials as signed `Cedar` `forbid` policies only. They cannot overturn a baseline `Cedar` `forbid` rule. Formal invariant checks execute out-of-process via `cedar-policy-symcc` and `cvc5` (`BSD-3-Clause` `Interop`) inside `srx-verify` `VerifyLane::Lane1`.
 
-#### 3.3.1 Multi-Sig `OrgMdm`, Freeze Cap, and Rotation Rules (`SEAM-03` — Stage 1 Policy Verifier Landed)
+#### 3.3.1 Multi-Sig `OrgMdm`, Freeze Cap, and Rotation Rules (`SEAM-03` — Stage 1 and Stage 2 Landed)
 
-This subsection defines `srx-policy::quorum` verification rules from [design/enterprise.md](../design/enterprise.md) (implemented in `crates/srx-policy/src/quorum.rs`; `srxd` wiring deferred to Stage 2). Existing single-key `MDM_SIGNATURE_DOMAIN = b"sharbh-org-mdm-v1\n"` (`crates/srx-kernel/src/mdm.rs:15`) stays unchanged for `v1` `FsMdmPolicyLoader` compatibility.
+This subsection defines `srx-policy::quorum` verification rules from [design/enterprise.md](../design/enterprise.md). The verifier (`crates/srx-policy/src/quorum.rs`), `srx-kernel.db` `v8` persistence (`org_policy_state`), and `srxd` RPC dispatch (`0x00B3..=0x00B6`) are implemented. Existing single-key `MDM_SIGNATURE_DOMAIN = b"sharbh-org-mdm-v1\n"` (`crates/srx-kernel/src/mdm.rs:15`) stays unchanged for `v1` `FsMdmPolicyLoader` compatibility.
 
-* **Domain-separation prefixes (`H2` planned):** Use `sharbh-org-mdm-v2\n` for `OrgMdmEnvelopeV2`, `sharbh-org-freeze-v1\n` for `EmergencyFreezeFrameV1`, and `sharbh-org-quorum-v1\n` for `OrgQuorumRotateReq`. Reject cross-domain signature reuse fail-closed.
+* **Domain-separation prefixes:** Use `sharbh-org-mdm-v2\n` for `OrgMdmEnvelopeV2`, `sharbh-org-freeze-v1\n` for `EmergencyFreezeFrameV1`, and `sharbh-org-quorum-v1\n` for `OrgQuorumRotateReq`. Reject cross-domain signature reuse fail-closed.
 * **Tighten-only `2-of-3` overlay:** Require at least `2` distinct pinned Ed25519 keys for `CMD_ORG_MDM_RELOAD` (`0x00B3`, [proto.md](./proto.md) §3.3.2). Accept `Cedar` `forbid` statements only; reject any `permit` statement or relaxation of baseline `forbid` and `Tier 3` rules.
 * **`1-of-3` emergency freeze selector cap:** Allow a single pinned key to issue `CMD_ORG_FREEZE` (`0x00B4`) for `"global"`, `"enclave"`, `"team"`, `"principal"`, or `"repo"` scopes. Reject any freeze frame that widens egress or grants exemptions. Freeze state stays sticky until a valid `2-of-3` `CMD_ORG_FREEZE_CLEAR` (`0x00B5`) meets or exceeds `freeze_epoch`.
 * **`2-of-3` lost-key break-glass rotation:** Allow `2-of-3` quorum to replace at most one signer key per `signer_set_epoch` increment with a `48 h` cool-down audit marker. Require `3-of-3` quorum for immediate or multi-key replacement.
