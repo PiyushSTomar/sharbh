@@ -42,7 +42,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 #[cfg(unix)]
 use tokio::net::{UnixListener, UnixStream};
-use tokio::sync::{Notify, Semaphore, mpsc, oneshot};
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 
 /// Maximum concurrent IPC connections accepted by `srxd` across all planes.
 pub const MAX_CONCURRENT_CONNS: usize = 64;
@@ -118,6 +118,11 @@ const MAX_PENDING_RELAYS: usize = 1_024;
 const MAX_SPAWN_WAITERS: usize = 64;
 const MAX_INFLIGHT_PER_CONN: usize = 32;
 const MAX_SWARM_SUBS_PER_CONN: usize = 4;
+/// Longest wait for room in a caller's out channel when relaying an `srx-llm serve` reply.
+/// Matches `STREAM_SEND_TIMEOUT` in `srx-agent` for the same relay step.
+const RELAY_REPLY_SEND_TIMEOUT: Duration = Duration::from_secs(5);
+/// Most relayed replies that can wait for room in one caller's out channel at the same time.
+const MAX_PARKED_REPLIES_PER_CALLER: usize = 256;
 /// Upper bound on waiting for running sync handlers during shutdown.
 pub const SHUTDOWN_DRAIN_BUDGET: Duration = Duration::from_secs(5);
 
@@ -195,6 +200,8 @@ struct RelayMaps {
     spawn_waiters: Vec<oneshot::Sender<Result<(), String>>>,
     forward_map: HashMap<u64, ForwardEntry>,
     reverse_map: HashMap<(u64, u64), u64>,
+    /// Caller `conn_id` to the count of relayed replies that wait for room in its out channel.
+    parked_replies: HashMap<u64, usize>,
 }
 
 struct RelayState {
@@ -760,15 +767,15 @@ fn dispatch_inbound(
         return;
     };
     tokio::spawn(async move {
-        let _permit = permit;
         // Replies coming from registered `srx-llm serve` route through forward_map.
         if plane == SocketPlane::Worker
             && flags.contains(FrameFlags::RESPONSE)
             && relay.is_llm_serve(conn_id)
         {
-            handle_llm_serve_reply(proto_ver, flags, env, &runtime, &relay).await;
+            handle_llm_serve_reply(proto_ver, flags, env, &runtime, &relay, permit).await;
             return;
         }
+        let _permit = permit;
 
         let orig_req_id = extract_req_id(&env.ext_bytes);
         match env.kind {
@@ -2410,6 +2417,7 @@ async fn handle_llm_serve_reply(
     mut env: RpcEnvelope,
     runtime: &Arc<DaemonRuntime>,
     relay: &Arc<RelayState>,
+    permit: OwnedSemaphorePermit,
 ) {
     let Some(relay_id) = extract_req_id(&env.ext_bytes) else {
         return;
@@ -2501,7 +2509,79 @@ async fn handle_llm_serve_reply(
 
     env.proto_version = proto_ver;
     env.ext_bytes = encode_opt_req_id(entry.orig_req_id);
-    let _ = entry.caller_tx.send(OutboundFrame { flags, env }).await;
+    let frame = match entry.caller_tx.try_send(OutboundFrame { flags, env }) {
+        Ok(()) | Err(mpsc::error::TrySendError::Closed(_)) => return,
+        Err(mpsc::error::TrySendError::Full(frame)) => frame,
+    };
+    // The caller does not drain its channel. Give back the shared srx-llm connection permit
+    // before any wait, so one slow caller cannot block replies for other callers.
+    drop(permit);
+    let delivered = match ParkedReply::enter(relay, entry.conn_id) {
+        Some(_parked) => {
+            tokio::time::timeout(RELAY_REPLY_SEND_TIMEOUT, entry.caller_tx.send(frame))
+                .await
+                .is_ok_and(|sent| sent.is_ok())
+        }
+        None => false,
+    };
+    if !delivered && !done_streaming && !is_error {
+        cancel_stalled_stream(relay, relay_id).await;
+    }
+}
+
+/// Counts one relayed reply that waits for room in a caller's out channel.
+struct ParkedReply<'a> {
+    relay: &'a RelayState,
+    conn_id: u64,
+}
+
+impl<'a> ParkedReply<'a> {
+    fn enter(relay: &'a RelayState, conn_id: u64) -> Option<Self> {
+        let mut guard = relay.maps.lock().ok()?;
+        let count = guard.parked_replies.entry(conn_id).or_insert(0);
+        if *count >= MAX_PARKED_REPLIES_PER_CALLER {
+            return None;
+        }
+        *count += 1;
+        Some(Self { relay, conn_id })
+    }
+}
+
+impl Drop for ParkedReply<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = self.relay.maps.lock()
+            && let std::collections::hash_map::Entry::Occupied(mut e) =
+                guard.parked_replies.entry(self.conn_id)
+        {
+            *e.get_mut() = e.get().saturating_sub(1);
+            if *e.get() == 0 {
+                e.remove();
+            }
+        }
+    }
+}
+
+/// Drops the relay entry of a stream whose caller does not read, and cancels it in srx-llm.
+async fn cancel_stalled_stream(relay: &RelayState, stream_relay_id: u64) {
+    // Only the task that removes the entry sends the cancel.
+    if !evict_relay(relay, stream_relay_id) {
+        return;
+    }
+    let Some(serve_tx) = relay.llm_serve_tx() else {
+        return;
+    };
+    let body_bytes =
+        serde_json::to_vec(&serde_json::json!({ "req_id": stream_relay_id })).unwrap_or_default();
+    let cancel = OutboundFrame {
+        flags: FrameFlags::empty(),
+        env: RpcEnvelope {
+            proto_version: ProtoVersion::CURRENT,
+            kind: CMD_LLM_CANCEL,
+            body_bytes,
+            ext_bytes: encode_opt_req_id(Some(relay.alloc_relay_id())),
+        },
+    };
+    let _ = tokio::time::timeout(RELAY_REPLY_SEND_TIMEOUT, serve_tx.send(cancel)).await;
 }
 
 async fn on_peer_disconnect(conn_id: u64, runtime: &Arc<DaemonRuntime>, relay: &Arc<RelayState>) {
@@ -2542,16 +2622,22 @@ async fn on_peer_disconnect(conn_id: u64, runtime: &Arc<DaemonRuntime>, relay: &
             .tx
             .send(SupCmd::ClearLlmServeWriter)
             .await;
+        // Fail each caller in its own task: a caller that does not read must not delay the others.
         for w in waiters_to_fail {
-            send_err(
-                &w.caller_tx,
-                ProtoVersion::CURRENT,
-                w.kind,
-                w.orig_req_id,
-                "llm_unavailable",
-                "srx-llm serve disconnected",
-            )
-            .await;
+            tokio::spawn(async move {
+                let _ = tokio::time::timeout(
+                    RELAY_REPLY_SEND_TIMEOUT,
+                    send_err(
+                        &w.caller_tx,
+                        ProtoVersion::CURRENT,
+                        w.kind,
+                        w.orig_req_id,
+                        "llm_unavailable",
+                        "srx-llm serve disconnected",
+                    ),
+                )
+                .await;
+            });
         }
     } else if let Some(tx) = serve_tx {
         for stream_relay_id in cancel_stream_ids {
@@ -2573,14 +2659,20 @@ async fn on_peer_disconnect(conn_id: u64, runtime: &Arc<DaemonRuntime>, relay: &
     }
 }
 
-fn evict_relay(relay: &RelayState, relay_id: u64) {
-    if let Ok(mut guard) = relay.maps.lock()
-        && let Some(entry) = guard.forward_map.remove(&relay_id)
-        && entry.kind == CMD_LLM_INFER
+/// Removes one relay entry. Returns `true` if this call removed it.
+fn evict_relay(relay: &RelayState, relay_id: u64) -> bool {
+    let Ok(mut guard) = relay.maps.lock() else {
+        return false;
+    };
+    let Some(entry) = guard.forward_map.remove(&relay_id) else {
+        return false;
+    };
+    if entry.kind == CMD_LLM_INFER
         && let Some(orig) = entry.orig_req_id
     {
         guard.reverse_map.remove(&(entry.conn_id, orig));
     }
+    true
 }
 
 fn extract_req_id(ext_bytes: &[u8]) -> Option<u64> {
