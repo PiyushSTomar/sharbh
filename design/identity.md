@@ -48,7 +48,7 @@ Four concrete barriers block safe multi-surface identity and preference sync in 
 * **Uniform `O(N)` `ChaCha20-Poly1305` multi-recipient envelope:** Wrap each vault DEK per active device plus static `PK_rec` (`age`-style stanzas; no `mls-rs`). Use classical `X25519` interim wrapping in `v0.2.0`, with deterministic derivation from the `32 B` `SRX-RK1-` seed so printed kits survive the `v0.4.0` `X-Wing` upgrade.
 * **Two cryptographically isolated vaults:** Sync **Appearance & Wallboard** (Vault `0`, with detached non-`TvKiosk` writer signatures) and **Workspace** (Vault `1`, advisory bookmarks only) over `LocalCrdtStore` (`export_shallow_snapshot` + deltas) and `srx-relay` `BlindMailbox`.
 * **Reuse existing workspace walls and stores:** Reuse `peer_identities` inside `srx-collab.db` (`user_version = 3`). Store only non-rewindable `identity_root`, `id_log_entries`, and `vault_epochs` in `srx-identity.db` (`STRICT`, `0600`, `O_NOFOLLOW`, `WAL`). Keep `ConfigLayer` (`#[repr(u8)]`), `SRX_MOBILE_ABI_VERSION = 1`, `srx-audit.db` (`v1`, `7` tables, `14` triggers), and the `44`-crate workspace intact.
-* **Clean namespace reservations:** Reserve `adr/0024-identity.md`, `CapFlags::IDENTITY_V1 = 1 << 26`, `EXT_TAG_IDENTITY_CTX = 0x0006`, `SpanBucket::IdentitySync = 9`, `rpc_kind` `0x0D70..=0x0D78` (`0x0D79..=0x0D8F` reserved), `Cedar` `inv-16a..inv-16d`, `FF-217..=FF-222`, and `AuditCategory::IdentityEvent`.
+* **Clean namespace reservations:** Reserve `adr/0025-identity.md`, `CapFlags::IDENTITY_V1 = 1 << 26`, `EXT_TAG_IDENTITY_CTX = 0x0006`, `SpanBucket::IdentitySync = 9`, `rpc_kind` `0x0D70..=0x0D78` (`0x0D79..=0x0D8F` reserved), `Cedar` `inv-16a..inv-16d`, `FF-217..=FF-222`, and `AuditCategory::IdentityEvent`.
 
 ---
 
@@ -257,7 +257,7 @@ flowchart LR
 
 * **Pros:** Delivers the full end-state vision in one specification.
 * **Cons:** Combines four separable architectures, pushes unbuilt `loro`/`mls-rs`/keyring/`hyper` dependencies across five crates, and forces AST policy diffing, `did:web` parsing, and `3,000 LOC` OIDC hardening before basic preference sync ships.
-* **Reason for Rejection:** Split into `v0.2.0` core (`design/identity.md` / `adr/0024-identity.md`), `v0.3.0` sensitive vaults + mobile sync ADR, and `v0.4.0` federation + `X-Wing` ADR.
+* **Reason for Rejection:** Split into `v0.2.0` core (`design/identity.md` / `adr/0025-identity.md`), `v0.3.0` sensitive vaults + mobile sync ADR, and `v0.4.0` federation + `X-Wing` ADR.
 
 ### Alternative C: `mls-rs` (`RFC 9420`) Group Key Agreement for Personal Vaults
 
@@ -404,7 +404,7 @@ All paths are repository-relative. `ConfigLayer`, `srx-audit.db` (`v1`), `SRX_MO
 
 ### 10. Docs, ADR, Specs, and Freeze Ledger (`Create` / `Modify`)
 
-* `adr/0024-identity.md` (`Create`) and `adr/README.md` (`Modify`): Record `v0.2.0` decision, `ADR-0002` / `ADR-0010` notes, and follow-on ADR triggers.
+* `adr/0025-identity.md` (`Create`) and `adr/README.md` (`Modify`): Record `v0.2.0` decision, `ADR-0002` / `ADR-0010` notes, and follow-on ADR triggers.
 * `specs/proto.md`, `specs/kernel.md`, `specs/collab.md`, `specs/surfaces.md`, `specs/README.md` (`Modify`): Sync normative DTOs, `IDENTITY_V1_DDL`, `inv-6`/`inv-16a..inv-16d`, and `FF-217..=FF-222`.
 * `features/freeze.md` and `features/ledger.yaml` (`Modify`): Append `FF-217..=FF-222`.
 

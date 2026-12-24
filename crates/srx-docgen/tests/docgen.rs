@@ -1606,3 +1606,62 @@ fn nested_brand_readmes_are_header_checked_and_synced() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn design_readme_adr_refs_do_not_collide_with_existing_adrs() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut existing: std::collections::BTreeMap<String, String> =
+        std::collections::BTreeMap::new();
+    for entry in fs::read_dir(root.join("adr")).unwrap_or_else(|e| panic!("read adr/: {e}")) {
+        let entry = entry.unwrap_or_else(|e| panic!("adr dir entry: {e}"));
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.len() > 8
+            && name.ends_with(".md")
+            && name.as_bytes()[..4].iter().all(u8::is_ascii_digit)
+            && name.as_bytes()[4] == b'-'
+        {
+            existing.insert(name[..4].to_owned(), name);
+        }
+    }
+
+    let text = fs::read_to_string(root.join("design/README.md"))
+        .unwrap_or_else(|e| panic!("read design/README.md: {e}"));
+    let mut collisions = Vec::new();
+    let mut search_from = 0;
+    while let Some(rel_idx) = text[search_from..].find("adr/") {
+        let idx = search_from + rel_idx;
+        let prefix = &text[..idx];
+        search_from = idx + 4;
+        if prefix.ends_with("prangri/") || prefix.ends_with("shulni/") {
+            continue;
+        }
+        let rest = &text[search_from..];
+        if rest.len() <= 5
+            || !rest.as_bytes()[..4].iter().all(u8::is_ascii_digit)
+            || rest.as_bytes()[4] != b'-'
+        {
+            continue;
+        }
+        let Some(end_slug) = rest[5..]
+            .bytes()
+            .position(|b| !(b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
+        else {
+            continue;
+        };
+        let tail = &rest[5 + end_slug..];
+        if !tail.starts_with(".md") {
+            continue;
+        }
+        let filename = &rest[..5 + end_slug + 3];
+        let num = &filename[..4];
+        if let Some(actual) = existing.get(num)
+            && actual != filename
+        {
+            collisions.push(format!("adr/{filename} collides with adr/{actual}"));
+        }
+    }
+    assert!(
+        collisions.is_empty(),
+        "design/README.md references colliding ADR filenames: {collisions:?}"
+    );
+}

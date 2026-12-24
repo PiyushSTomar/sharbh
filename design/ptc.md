@@ -104,7 +104,7 @@ Sharbh users face four concrete problems on multi-tool and large-catalog workflo
 
 None. All architectural questions resolved during drafting:
 
-* **OQ-1 (ADR Numbering):** Claim proposed `adr/0025-ptc.md` (`ADR-0021` `morph`, `ADR-0022` `mesh`, `ADR-0023` `benchmarks`, and proposed `ADR-0024` `identity` precede it on `origin/main`).
+* **OQ-1 (ADR Numbering):** Claim proposed `adr/0026-ptc.md` (`ADR-0021` `morph`, `ADR-0022` `mesh`, `ADR-0023` `benchmarks`, `ADR-0024` `fix`, and `ADR-0025` `identity` precede it on `origin/main`).
 * **OQ-2 (VM Taint Granularity):** Enforce per-value `Provenance { min_trust_rank: TrustRank, origin_bits: u64 }` (`16 B` bitmask indexing up to `64` script-level `ContentDigest` entries) plus a `pc_taint` control-flow stack inside `srx-ptc`.
 * **OQ-3 (Guest Syntax Parser):** Implement a zero-dependency explicit-stack iterative recursive-descent parser inside `crates/srx-wasm/src/ptc/` (`#![forbid(unsafe_code)]`, zero external crates, zero transitive `unsafe`).
 
@@ -134,7 +134,7 @@ None. All architectural questions resolved during drafting:
 
 ## Technical Plan (Architecture)
 
-This plan specifies the `v0.1.0` Checkpoint `0G` architecture for read-only `srx-ptc` `Code Mode` (`FF-039`, proposed `ADR-0025`). All execution stays pure Rust with zero 45th crate and zero new `srxd` dependencies.
+This plan specifies the `v0.1.0` Checkpoint `0G` architecture for read-only `srx-ptc` `Code Mode` (`FF-039`, proposed `ADR-0026`). All execution stays pure Rust with zero 45th crate and zero new `srxd` dependencies.
 
 ### 1. Process Topology and Data Flow
 
@@ -470,7 +470,7 @@ All `Code Mode` IPC uses `srx-proto` binary framing (`encode_worker_frame`, `Str
 
 ## Detailed Implementation Plan
 
-This unified list enumerates every file to create or modify for `v0.1.0` Checkpoint `0G` (`FF-039`, proposed `ADR-0025`). Relative links resolve from `design/ptc.md`. No production implementation code appears here.
+This unified list enumerates every file to create or modify for `v0.1.0` Checkpoint `0G` (`FF-039`, proposed `ADR-0026`). Relative links resolve from `design/ptc.md`. No production implementation code appears here.
 
 ### Target Files to Create or Modify
 
@@ -507,7 +507,7 @@ This unified list enumerates every file to create or modify for `v0.1.0` Checkpo
 
 21. **`../crates/srx-wasm/tests/ptc_vm.rs` and `../crates/srx-wasm/tests/ptc_confinement.rs` (Create):** Add unit, `proptest`, and adversarial tests (infinite loops, O(n²) string and DAG bombs, deep AST, banned globals, dynamic `tools[expr]`, `Provenance`/`pc_taint` laundering, spoofed `readOnlyHint`, leaf redaction). Add 10-permutation `Promise.all` determinism checks and 3-OS confinement plus `<= 1 s` cancel tests.
 22. **`../crates/srx-agent/tests/codemode_bench.rs` (Create) and `../crates/srx-xtask/src/bench.rs` (Modify):** Add offline pure-Rust `cargo xtask bench codemode` across five golden multi-tool, 60-tool MCP, and log-filter fixtures plus a `< 10`-tool regression check. Assert `total_tokens_codemode <= 0.50 * total_tokens_baseline` and `llm_round_trips_codemode <= 0.50 * llm_round_trips_baseline`.
-23. **`../adr/0025-ptc.md` (Create), `../adr/0007-sandbox.md`, `../adr/0015-plugin.md`, and `../adr/README.md` (Modify):** Author `ADR-0025` (`Amends: ADR-0007, ADR-0015`) with concise addenda on `ADR-0007` and `ADR-0015`. Sync `../adr/README.md` via `cargo xtask docs sync`.
+23. **`../adr/0026-ptc.md` (Create), `../adr/0007-sandbox.md`, `../adr/0015-plugin.md`, and `../adr/README.md` (Modify):** Author `ADR-0026` (`Amends: ADR-0007, ADR-0015`) with concise addenda on `ADR-0007` and `ADR-0015`. Sync `../adr/README.md` via `cargo xtask docs sync`.
 24. **`./ptc.md` (Create), `./README.md`, `./roadmap.md`, `./landscape.md`, `../features/freeze.md`, `../features/security.md`, `../features/tokens.md`, `../specs/sandbox.md`, `../specs/agent.md`, `../specs/proto.md`, `../specs/surfaces.md`, and `../dossiers/psychoscript/README.md` (Modify):** Publish finalized design, add `0G` `FF-039` gate and fix `0F -> 0J` GA typo in `roadmap.md`, promote `FF-039` to `0G` in `freeze.md` (and update cut note), reconcile `wall_timeout_ms`, `CapFlags::PTC_V1 = 1 << 26`, `0x0330..=0x0339`, note that `crates/srx-xtask/src/package/mod.rs` already bundles `srx-wasm` (sync stale `specs/surfaces.md`), align stale `Foundation` text in `dossiers/psychoscript/README.md`, and declare new STE-100 Technical Names in `landscape.md` §20.
 
 ### Verification Plan

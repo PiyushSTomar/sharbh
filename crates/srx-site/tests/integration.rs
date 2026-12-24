@@ -4868,6 +4868,7 @@ fn website_parity_hubs_cover_all_parity_and_migration_routes_with_escaped_html()
         "/editor/",
         "/zed/",
         "/antigravity/",
+        "/t3code/",
         "/migrate/opencode/",
         "/migrate/t3code/",
         "/migrate/zed/",
