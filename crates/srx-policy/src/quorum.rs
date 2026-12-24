@@ -21,6 +21,8 @@ pub const ORG_QUORUM_V1_DOMAIN: &[u8] = b"sharbh-org-quorum-v1\n";
 pub const MAX_ORG_MDM_V2_CEDAR_BYTES: usize = 256 * 1024;
 /// Maximum accepted UTF-8 byte length for `org_scope` and key identifiers.
 pub const MAX_ORG_SCOPE_BYTES: usize = 128;
+/// Maximum number of signatures or pinned trust-root keys accepted per quorum check.
+pub const MAX_QUORUM_SIGNATURES: usize = 32;
 /// Mandatory cool-down window (`48 h`) for `2-of-3` single-key break-glass rotation.
 pub const ORG_QUORUM_COOLDOWN_NS: i64 = 48 * 3600 * 1_000_000_000;
 /// Permitted selector scopes for `EmergencyFreezeFrameV1`.
@@ -93,20 +95,35 @@ fn validate_safe_ident(field: &str, value: &str, allow_empty: bool) -> Result<()
             "{field} must not be empty"
         )));
     }
+    if value != value.trim() {
+        return Err(OrgQuorumError::InvalidField(format!(
+            "{field} must not have leading or trailing whitespace"
+        )));
+    }
     if value.len() > MAX_ORG_SCOPE_BYTES {
         return Err(OrgQuorumError::InvalidField(format!(
             "{field} exceeds {MAX_ORG_SCOPE_BYTES} bytes"
         )));
     }
-    if value
-        .chars()
-        .any(|c| c.is_ascii_control() || crate::is_invisible_format(c))
-    {
+    if value.chars().any(|c| {
+        c.is_control() || crate::is_invisible_format(c) || matches!(c, '\u{E0000}'..='\u{E007F}')
+    }) {
         return Err(OrgQuorumError::InvalidField(format!(
             "{field} contains control or invisible format characters"
         )));
     }
     Ok(())
+}
+
+fn parse_strong_verifying_key(bytes: &[u8; 32], field: &str) -> Result<VerifyingKey, String> {
+    if bytes == &[0u8; 32] {
+        return Err(format!("{field} must not be all-zero"));
+    }
+    let vk = VerifyingKey::from_bytes(bytes).map_err(|e| format!("invalid {field}: {e}"))?;
+    if vk.is_weak() {
+        return Err(format!("{field} is a weak small-order Ed25519 key"));
+    }
+    Ok(vk)
 }
 
 fn push_len_prefixed(out: &mut Vec<u8>, bytes: &[u8]) {
@@ -273,8 +290,8 @@ fn verify_one_sig(
     let vk_bytes = root.keys.get(&sig.key_id).ok_or_else(|| {
         OrgQuorumError::InvalidSignature(format!("unknown signer key_id '{}'", sig.key_id))
     })?;
-    let vk = VerifyingKey::from_bytes(vk_bytes)
-        .map_err(|e| OrgQuorumError::InvalidSignature(format!("invalid pinned key: {e}")))?;
+    let vk = parse_strong_verifying_key(vk_bytes, "pinned key")
+        .map_err(OrgQuorumError::InvalidSignature)?;
     let sig_bytes = decode_hex_lower_fixed::<64>("signature_hex", &sig.signature_hex)?;
     let ed_sig = Signature::from_bytes(&sig_bytes);
     vk.verify_strict(msg, &ed_sig).map_err(|e| {
@@ -288,6 +305,18 @@ fn verify_distinct_threshold(
     root: &OrgQuorumTrustRoot,
     min_required: usize,
 ) -> Result<usize, OrgQuorumError> {
+    if root.keys.len() > MAX_QUORUM_SIGNATURES {
+        return Err(OrgQuorumError::InvalidField(format!(
+            "trust root key count {} exceeds {MAX_QUORUM_SIGNATURES}",
+            root.keys.len()
+        )));
+    }
+    if sigs.len() > MAX_QUORUM_SIGNATURES {
+        return Err(OrgQuorumError::InvalidField(format!(
+            "signature count {} exceeds {MAX_QUORUM_SIGNATURES}",
+            sigs.len()
+        )));
+    }
     let mut seen = BTreeSet::new();
     for sig in sigs {
         if !seen.insert(sig.key_id.as_str()) {
@@ -452,8 +481,15 @@ pub fn verify_org_quorum_rotate_v1(
     validate_safe_ident("add_key_id", &req.add_key_id, false)?;
     let new_vk_bytes =
         decode_hex_lower_fixed::<32>("add_verifying_key_hex", &req.add_verifying_key_hex)?;
-    VerifyingKey::from_bytes(&new_vk_bytes)
-        .map_err(|e| OrgQuorumError::InvalidField(format!("invalid add_verifying_key_hex: {e}")))?;
+    parse_strong_verifying_key(&new_vk_bytes, "add_verifying_key_hex")
+        .map_err(OrgQuorumError::InvalidField)?;
+    if req.remove_key_id == req.add_key_id
+        && root.keys.get(&req.remove_key_id) == Some(&new_vk_bytes)
+    {
+        return Err(OrgQuorumError::InvalidField(
+            "rotation must change key_id or verifying key".to_owned(),
+        ));
+    }
 
     let mut next_keys = root.keys.clone();
     next_keys.remove(&req.remove_key_id);
@@ -744,5 +780,118 @@ permit (
             evaluate_org_lease(&frozen, 5_000, 4_900, 500),
             OrgLeaseGraceMode::Frozen
         );
+    }
+
+    #[test]
+    fn quorum_rejects_weak_keys_sig_flood_c1_controls_and_noop_rotation()
+    -> Result<(), OrgQuorumError> {
+        let (keys, mut root) = test_keys_and_root();
+        let mut small_order = [0u8; 32];
+        small_order[0] = 1; // Ed25519 identity point (order 1, weak key).
+
+        // Weak/all-zero keys rejected in verify_org_quorum_rotate_v1.
+        for bad_key in [[0u8; 32], small_order] {
+            let mut req = OrgQuorumRotateReq {
+                schema_ver: 1,
+                org_scope: "acme".to_owned(),
+                signer_set_epoch: 2,
+                remove_key_id: "k3".to_owned(),
+                add_key_id: "k4".to_owned(),
+                add_verifying_key_hex: hex_lower(&bad_key),
+                effective_after_ns: ORG_QUORUM_COOLDOWN_NS + 10,
+                signatures: Vec::new(),
+            };
+            req.signatures = vec![
+                sign_org_quorum_rotate_v1(&req, keys[0].0, &keys[0].1),
+                sign_org_quorum_rotate_v1(&req, keys[1].0, &keys[1].1),
+            ];
+            assert!(matches!(
+                verify_org_quorum_rotate_v1(&req, &root, 0),
+                Err(OrgQuorumError::InvalidField(_))
+            ));
+        }
+
+        // No-op rotation (same key_id and same bytes) rejected.
+        let mut noop = OrgQuorumRotateReq {
+            schema_ver: 1,
+            org_scope: "acme".to_owned(),
+            signer_set_epoch: 2,
+            remove_key_id: "k3".to_owned(),
+            add_key_id: "k3".to_owned(),
+            add_verifying_key_hex: hex_lower(&keys[2].1.verifying_key().to_bytes()),
+            effective_after_ns: ORG_QUORUM_COOLDOWN_NS + 10,
+            signatures: Vec::new(),
+        };
+        noop.signatures = vec![
+            sign_org_quorum_rotate_v1(&noop, keys[0].0, &keys[0].1),
+            sign_org_quorum_rotate_v1(&noop, keys[1].0, &keys[1].1),
+        ];
+        assert!(matches!(
+            verify_org_quorum_rotate_v1(&noop, &root, 0),
+            Err(OrgQuorumError::InvalidField(_))
+        ));
+
+        // C1 control and leading/trailing whitespace rejected in org_scope.
+        for bad_scope in ["acme\u{0085}", " acme", "acme "] {
+            let mut env = OrgMdmEnvelopeV2 {
+                schema_ver: 2,
+                org_scope: bad_scope.to_owned(),
+                signer_set_epoch: 1,
+                policy_epoch: 1,
+                not_after_ns: 5_000,
+                max_wall_ns: 1_000,
+                cedar_payload: FORBID_CEDAR.to_owned(),
+                signatures: Vec::new(),
+            };
+            env.signatures = vec![
+                sign_org_mdm_v2(&env, keys[0].0, &keys[0].1),
+                sign_org_mdm_v2(&env, keys[1].0, &keys[1].1),
+            ];
+            assert!(matches!(
+                verify_org_mdm_v2(&env, &root, 1),
+                Err(OrgQuorumError::InvalidField(_))
+            ));
+        }
+
+        // Signature flood beyond MAX_QUORUM_SIGNATURES rejected.
+        let mut flood_env = OrgMdmEnvelopeV2 {
+            schema_ver: 2,
+            org_scope: "acme".to_owned(),
+            signer_set_epoch: 1,
+            policy_epoch: 1,
+            not_after_ns: 5_000,
+            max_wall_ns: 1_000,
+            cedar_payload: FORBID_CEDAR.to_owned(),
+            signatures: Vec::new(),
+        };
+        let one = sign_org_mdm_v2(&flood_env, keys[0].0, &keys[0].1);
+        flood_env.signatures = vec![one; MAX_QUORUM_SIGNATURES + 1];
+        assert!(matches!(
+            verify_org_mdm_v2(&flood_env, &root, 1),
+            Err(OrgQuorumError::InvalidField(_))
+        ));
+
+        // Weak pinned key in trust root rejected by verify_org_freeze_v1.
+        root.keys.insert("weak".to_owned(), small_order);
+        let freeze = EmergencyFreezeFrameV1 {
+            schema_ver: 1,
+            org_scope: "acme".to_owned(),
+            signer_set_epoch: 1,
+            policy_epoch: 1,
+            selector_scope: "global".to_owned(),
+            selector_value: String::new(),
+            reason_code: 1,
+            issued_ns: 100,
+            expires_ns: 500,
+            signature: OrgKeySig {
+                key_id: "weak".to_owned(),
+                signature_hex: hex_lower(&[0u8; 64]),
+            },
+        };
+        assert!(matches!(
+            verify_org_freeze_v1(&freeze, &root, 1),
+            Err(OrgQuorumError::InvalidSignature(_))
+        ));
+        Ok(())
     }
 }
