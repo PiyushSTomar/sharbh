@@ -704,8 +704,8 @@ Build Phase 1 whole-job and whole-request offload solely on `ssh` and direct TLS
 ### Phase 1.5 and Phase 2 Status (Implemented Core vs. Gated Runtime)
 
 * **Phase 1.5 implemented:** `SpecDraftVerify = 0x07` (`64 KiB` cap), tokenizer-digest admission, RTT break-even checks, integer-bps rejection sampling, and stateless token-frontier failover replay live in `srx-proto`, `srx-collab`, and `srx-llm`.
-* **Phase 2 core implemented:** `CapFlags::PIPELINE_INFER_V1` (`1 << 25`), `Cedar` `inv-15f` (`Srx::InferenceShard`, `ServeInferenceShard`), Thunderbolt link-local SSRF gate (`srx-sandbox`), `HashSeq` layer shard maps (`srx-collab::swarm`), `SRXT` `32 MiB` 3-ALPN mux (`sharbh/tensor/1`), `GqaStage` layer-sliced forward (`srx-llm/src/gqa.rs`), wired PP planner, and group-wise `i8` 3D activation quantization.
-* **Still gated:** `HeadroomHint` probe compression, `gqa.rs` MoE routing, live multi-host PP daemon runner across wired `--dedicated` `PersonalFleet` hardware, and `TeamPeer` compute behind `SandboxTier::Tier1MicroVm`.
+* **Phase 2 core implemented:** `CapFlags::PIPELINE_INFER_V1` (`1 << 25`), `Cedar` `inv-15f` (`Srx::InferenceShard`, `ServeInferenceShard`), Thunderbolt link-local SSRF gate (`srx-sandbox`), `HashSeq` layer shard maps (`srx-collab::swarm`), `SRXT` `32 MiB` 3-ALPN mux (`sharbh/tensor/1`), `GqaStage` layer-sliced forward and sparse MoE routing (`qwen3moe`, `qwen2moe`, `llama`/`mistral` MoE in `srx-llm/src/gqa.rs`), wired PP planner, and group-wise `i8` 3D activation quantization.
+* **Still gated:** `HeadroomHint` probe compression, live multi-host PP daemon runner across wired `--dedicated` `PersonalFleet` hardware, and `TeamPeer` compute behind `SandboxTier::Tier1MicroVm`.
 
 ---
 

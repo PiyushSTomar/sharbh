@@ -179,6 +179,9 @@ fn gqa_stage_validates_bounds_and_quantized_handoff_shape() -> Result<(), Box<dy
         rope_freq_base: 10_000.0,
         rope_is_neox: true,
         sliding_window: None,
+        expert_count: 0,
+        expert_used_count: 0,
+        norm_topk_prob: false,
     };
 
     let stages = plan_pipeline_stages(32, &[8_192, 8_192])?;
@@ -303,7 +306,10 @@ fn gqa_two_stage_pipeline_matches_full_model_logits_and_quantized_handoff()
             "llama.attention.head_count_kv",
             gguf_file::Value::U32(HEADS_KV as u32),
         ),
-        ("llama.context_length", gguf_file::Value::U32(CONTEXT as u32)),
+        (
+            "llama.context_length",
+            gguf_file::Value::U32(CONTEXT as u32),
+        ),
         (
             "llama.attention.layer_norm_rms_epsilon",
             gguf_file::Value::F32(1e-5),
@@ -327,9 +333,18 @@ fn gqa_two_stage_pipeline_matches_full_model_logits_and_quantized_handoff()
         let p = format!("blk.{layer}");
         owned_tensors.push((format!("{p}.attn_norm.weight"), norm_f32(HIDDEN, 0.3 + s)?));
         owned_tensors.push((format!("{p}.ffn_norm.weight"), norm_f32(HIDDEN, 0.4 + s)?));
-        owned_tensors.push((format!("{p}.attn_q.weight"), det_q8(Q_DIM, HIDDEN, 0.5 + s)?));
-        owned_tensors.push((format!("{p}.attn_k.weight"), det_q8(KV_DIM, HIDDEN, 0.6 + s)?));
-        owned_tensors.push((format!("{p}.attn_v.weight"), det_q8(KV_DIM, HIDDEN, 0.7 + s)?));
+        owned_tensors.push((
+            format!("{p}.attn_q.weight"),
+            det_q8(Q_DIM, HIDDEN, 0.5 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.attn_k.weight"),
+            det_q8(KV_DIM, HIDDEN, 0.6 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.attn_v.weight"),
+            det_q8(KV_DIM, HIDDEN, 0.7 + s)?,
+        ));
         owned_tensors.push((
             format!("{p}.attn_output.weight"),
             det_q8(HIDDEN, Q_DIM, 0.8 + s)?,
@@ -338,7 +353,10 @@ fn gqa_two_stage_pipeline_matches_full_model_logits_and_quantized_handoff()
             format!("{p}.ffn_gate.weight"),
             det_q8(INTER, HIDDEN, 0.9 + s)?,
         ));
-        owned_tensors.push((format!("{p}.ffn_up.weight"), det_q8(INTER, HIDDEN, 1.0 + s)?));
+        owned_tensors.push((
+            format!("{p}.ffn_up.weight"),
+            det_q8(INTER, HIDDEN, 1.0 + s)?,
+        ));
         owned_tensors.push((
             format!("{p}.ffn_down.weight"),
             det_q8(HIDDEN, INTER, 1.1 + s)?,
@@ -357,7 +375,14 @@ fn gqa_two_stage_pipeline_matches_full_model_logits_and_quantized_handoff()
     let mut c_full = Cursor::new(gguf_bytes.as_slice());
     let ct_full = gguf_file::Content::read(&mut c_full)?;
     let full = GqaModel::from_gguf("llama", &ct_full, &mut c_full, &device)?;
-    let mut kv_full = KvSlot::new(LAYERS, HEADS_KV, HEAD_DIM, CONTEXT, DType::F32, device.clone());
+    let mut kv_full = KvSlot::new(
+        LAYERS,
+        HEADS_KV,
+        HEAD_DIM,
+        CONTEXT,
+        DType::F32,
+        device.clone(),
+    );
     let full_prefill = full
         .forward_last_logits(&mut kv_full, &[2, 3, 4], 0)?
         .to_vec1::<f32>()?;
@@ -379,7 +404,11 @@ fn gqa_two_stage_pipeline_matches_full_model_logits_and_quantized_handoff()
     // Fail-closed ownership guards.
     let mut kv0 = KvSlot::new(1, HEADS_KV, HEAD_DIM, CONTEXT, DType::F32, device.clone());
     let mut kv1 = KvSlot::new(1, HEADS_KV, HEAD_DIM, CONTEXT, DType::F32, device.clone());
-    assert!(stage1.forward_tokens_to_hidden(&mut kv1, &[2, 3], 0).is_err());
+    assert!(
+        stage1
+            .forward_tokens_to_hidden(&mut kv1, &[2, 3], 0)
+            .is_err()
+    );
 
     // 1. Unquantized 2-stage equivalence on prefill + decode.
     let h0_pre = stage0.forward_tokens_to_hidden(&mut kv0, &[2, 3, 4], 0)?;
@@ -442,5 +471,513 @@ fn gqa_two_stage_pipeline_matches_full_model_logits_and_quantized_handoff()
         "quantized decode drift={}",
         max_diff(&full_decode, &q_decode)
     );
+    Ok(())
+}
+
+#[cfg(feature = "local-infer")]
+#[test]
+fn gqa_moe_full_model_two_stage_pipeline_and_speculative_verify()
+-> Result<(), Box<dyn std::error::Error>> {
+    use candle_core::quantized::{GgmlDType, QTensor, gguf_file};
+    use candle_core::{DType, Device, Tensor};
+    use srx_llm::{ArchSpec, GqaModel, GqaStage, kv::KvSlot};
+    use srx_proto::SpecDraftBatchReq;
+    use std::io::Cursor;
+
+    const VOCAB: usize = 32;
+    const HEAD_DIM: usize = 32;
+    const HEADS: usize = 2;
+    const HEADS_KV: usize = 2;
+    const Q_DIM: usize = HEADS * HEAD_DIM;
+    const KV_DIM: usize = HEADS_KV * HEAD_DIM;
+    const HIDDEN: usize = 64;
+    const INTER: usize = 64;
+    const EXPERTS: usize = 4;
+    const TOP_K: usize = 2;
+    const LAYERS: usize = 2;
+    const CONTEXT: usize = 64;
+
+    let det_q8 = |rows: usize, cols: usize, seed: f32| -> Result<QTensor, candle_core::Error> {
+        let len = rows * cols;
+        let data: Vec<f32> = (0..len)
+            .map(|i| (((i as f32) * 0.17 + seed).sin()) * 0.06)
+            .collect();
+        let t = Tensor::from_vec(data, (rows, cols), &Device::Cpu)?;
+        QTensor::quantize(&t, GgmlDType::Q8_0)
+    };
+    let det_q8_3d =
+        |exps: usize, rows: usize, cols: usize, seed: f32| -> Result<QTensor, candle_core::Error> {
+            let len = exps * rows * cols;
+            let data: Vec<f32> = (0..len)
+                .map(|i| (((i as f32) * 0.13 + seed).sin()) * 0.05)
+                .collect();
+            let t = Tensor::from_vec(data, (exps, rows, cols), &Device::Cpu)?;
+            QTensor::quantize(&t, GgmlDType::Q8_0)
+        };
+    let norm_f32 = |len: usize, seed: f32| -> Result<QTensor, candle_core::Error> {
+        let data: Vec<f32> = (0..len)
+            .map(|i| 1.0 + (((i as f32) * 0.11 + seed).cos()) * 0.05)
+            .collect();
+        let t = Tensor::from_vec(data, len, &Device::Cpu)?;
+        QTensor::quantize(&t, GgmlDType::F32)
+    };
+    let argmax = |xs: &[f32]| -> Result<usize, Box<dyn std::error::Error>> {
+        let (idx, _) = xs
+            .iter()
+            .copied()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .ok_or("empty logits")?;
+        Ok(idx)
+    };
+    let max_diff = |a: &[f32], b: &[f32]| -> f32 {
+        a.iter()
+            .zip(b.iter())
+            .map(|(x, y)| (x - y).abs())
+            .fold(0.0f32, f32::max)
+    };
+
+    let metadata: Vec<(&str, gguf_file::Value)> = vec![
+        (
+            "general.architecture",
+            gguf_file::Value::String("qwen3moe".to_owned()),
+        ),
+        ("qwen3moe.block_count", gguf_file::Value::U32(LAYERS as u32)),
+        (
+            "qwen3moe.embedding_length",
+            gguf_file::Value::U32(HIDDEN as u32),
+        ),
+        (
+            "qwen3moe.attention.head_count",
+            gguf_file::Value::U32(HEADS as u32),
+        ),
+        (
+            "qwen3moe.attention.head_count_kv",
+            gguf_file::Value::U32(HEADS_KV as u32),
+        ),
+        (
+            "qwen3moe.attention.key_length",
+            gguf_file::Value::U32(HEAD_DIM as u32),
+        ),
+        (
+            "qwen3moe.context_length",
+            gguf_file::Value::U32(CONTEXT as u32),
+        ),
+        (
+            "qwen3moe.attention.layer_norm_rms_epsilon",
+            gguf_file::Value::F32(1e-5),
+        ),
+        ("qwen3moe.rope.freq_base", gguf_file::Value::F32(10_000.0)),
+        (
+            "qwen3moe.expert_count",
+            gguf_file::Value::U32(EXPERTS as u32),
+        ),
+        (
+            "qwen3moe.expert_used_count",
+            gguf_file::Value::U32(TOP_K as u32),
+        ),
+    ];
+    let metadata_refs: Vec<(&str, &gguf_file::Value)> =
+        metadata.iter().map(|(k, v)| (*k, v)).collect();
+
+    let mut owned_tensors: Vec<(String, QTensor)> = vec![
+        ("token_embd.weight".to_owned(), det_q8(VOCAB, HIDDEN, 0.2)?),
+        ("output_norm.weight".to_owned(), norm_f32(HIDDEN, 0.3)?),
+        ("output.weight".to_owned(), det_q8(VOCAB, HIDDEN, 0.25)?),
+    ];
+    for layer in 0..LAYERS {
+        let s = (layer as f32) * 2.9;
+        let p = format!("blk.{layer}");
+        owned_tensors.push((format!("{p}.attn_norm.weight"), norm_f32(HIDDEN, 0.4 + s)?));
+        owned_tensors.push((format!("{p}.ffn_norm.weight"), norm_f32(HIDDEN, 0.5 + s)?));
+        owned_tensors.push((
+            format!("{p}.attn_q_norm.weight"),
+            norm_f32(HEAD_DIM, 0.6 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.attn_k_norm.weight"),
+            norm_f32(HEAD_DIM, 0.7 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.attn_q.weight"),
+            det_q8(Q_DIM, HIDDEN, 0.8 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.attn_k.weight"),
+            det_q8(KV_DIM, HIDDEN, 0.9 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.attn_v.weight"),
+            det_q8(KV_DIM, HIDDEN, 1.0 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.attn_output.weight"),
+            det_q8(HIDDEN, Q_DIM, 1.1 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.ffn_gate_inp.weight"),
+            det_q8(EXPERTS, HIDDEN, 1.2 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.ffn_gate_exps.weight"),
+            det_q8_3d(EXPERTS, INTER, HIDDEN, 1.3 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.ffn_up_exps.weight"),
+            det_q8_3d(EXPERTS, INTER, HIDDEN, 1.4 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.ffn_down_exps.weight"),
+            det_q8_3d(EXPERTS, HIDDEN, INTER, 1.5 + s)?,
+        ));
+    }
+    let tensor_refs: Vec<(&str, &QTensor)> = owned_tensors
+        .iter()
+        .map(|(name, t)| (name.as_str(), t))
+        .collect();
+
+    let mut gguf_writer = Cursor::new(Vec::new());
+    gguf_file::write(&mut gguf_writer, &metadata_refs, &tensor_refs)?;
+    let gguf_bytes = gguf_writer.into_inner();
+
+    let device = Device::Cpu;
+    let mut c_spec = Cursor::new(gguf_bytes.as_slice());
+    let ct_spec = gguf_file::Content::read(&mut c_spec)?;
+    let spec = ArchSpec::from_gguf("qwen3moe", &ct_spec)?;
+    assert_eq!(spec.expert_count, EXPERTS);
+    assert_eq!(spec.expert_used_count, TOP_K);
+    assert!(spec.norm_topk_prob);
+    assert!(spec.rope_is_neox);
+
+    let mut c_full = Cursor::new(gguf_bytes.as_slice());
+    let ct_full = gguf_file::Content::read(&mut c_full)?;
+    let full = GqaModel::from_gguf("qwen3moe", &ct_full, &mut c_full, &device)?;
+    let mut kv_full = KvSlot::new(
+        LAYERS,
+        HEADS_KV,
+        HEAD_DIM,
+        CONTEXT,
+        DType::F32,
+        device.clone(),
+    );
+    let full_prefill = full
+        .forward_last_logits(&mut kv_full, &[1, 2, 3], 0)?
+        .to_vec1::<f32>()?;
+    let full_decode = full
+        .forward_last_logits(&mut kv_full, &[4], 3)?
+        .to_vec1::<f32>()?;
+    assert!(full_prefill.iter().all(|v| v.is_finite()));
+    assert!(full_decode.iter().all(|v| v.is_finite()));
+
+    let plans = plan_pipeline_stages(LAYERS as u16, &[8_192, 8_192])?;
+    let mut c0 = Cursor::new(gguf_bytes.as_slice());
+    let ct0 = gguf_file::Content::read(&mut c0)?;
+    let stage0 = GqaStage::from_gguf_stage("qwen3moe", &ct0, &mut c0, plans[0], &device)?;
+    let mut c1 = Cursor::new(gguf_bytes.as_slice());
+    let ct1 = gguf_file::Content::read(&mut c1)?;
+    let stage1 = GqaStage::from_gguf_stage("qwen3moe", &ct1, &mut c1, plans[1], &device)?;
+
+    let mut kv0 = KvSlot::new(1, HEADS_KV, HEAD_DIM, CONTEXT, DType::F32, device.clone());
+    let mut kv1 = KvSlot::new(1, HEADS_KV, HEAD_DIM, CONTEXT, DType::F32, device.clone());
+    let h0_pre = stage0.forward_tokens_to_hidden(&mut kv0, &[1, 2, 3], 0)?;
+    let h1_pre = stage1.forward_hidden_to_hidden(&mut kv1, &h0_pre, 0)?;
+    let st_prefill = stage1.project_last_logits(&h1_pre)?.to_vec1::<f32>()?;
+    assert!(
+        max_diff(&full_prefill, &st_prefill) < 1e-4,
+        "qwen3moe prefill drift={}",
+        max_diff(&full_prefill, &st_prefill)
+    );
+
+    let h0_dec = stage0.forward_tokens_to_hidden(&mut kv0, &[4], 3)?;
+    let h1_dec = stage1.forward_hidden_to_hidden(&mut kv1, &h0_dec, 3)?;
+    let st_decode = stage1.project_last_logits(&h1_dec)?.to_vec1::<f32>()?;
+    assert!(
+        max_diff(&full_decode, &st_decode) < 1e-4,
+        "qwen3moe decode drift={}",
+        max_diff(&full_decode, &st_decode)
+    );
+
+    // Quantized activation wire handoff preserves argmax on qwen3moe.
+    let mut kv0_q = KvSlot::new(1, HEADS_KV, HEAD_DIM, CONTEXT, DType::F32, device.clone());
+    let mut kv1_q = KvSlot::new(1, HEADS_KV, HEAD_DIM, CONTEXT, DType::F32, device.clone());
+    let h0q = stage0.forward_tokens_to_hidden(&mut kv0_q, &[1, 2, 3], 0)?;
+    let flat = h0q.flatten_all()?.to_vec1::<f32>()?;
+    let block = quantize_activation_group_i8(&flat, 3, HIDDEN as u32, 16, 0)?;
+    let wire = encode_quantized_activation_wire(&block)?;
+    let decoded = decode_quantized_activation_wire(&wire)?;
+    let recon = dequantize_activation_group_i8(&decoded)?;
+    let recon_t = Tensor::from_vec(recon, (1, 3, HIDDEN), &device)?;
+    let h1q = stage1.forward_hidden_to_hidden(&mut kv1_q, &recon_t, 0)?;
+    let q_logits = stage1.project_last_logits(&h1q)?.to_vec1::<f32>()?;
+    assert_eq!(argmax(&q_logits)?, argmax(&full_prefill)?);
+
+    // Speculative batch verification accepts matching draft token and rolls back KV on mismatch.
+    let mut kv_ref = KvSlot::new(
+        LAYERS,
+        HEADS_KV,
+        HEAD_DIM,
+        CONTEXT,
+        DType::F32,
+        device.clone(),
+    );
+    let ref_logits = full
+        .forward_last_logits(&mut kv_ref, &[1, 2, 3], 0)?
+        .to_vec1::<f32>()?;
+    let target_tok = argmax(&ref_logits)? as u32;
+    let tok_hash = [0x44u8; 32];
+
+    let mut kv_accept = KvSlot::new(
+        LAYERS,
+        HEADS_KV,
+        HEAD_DIM,
+        CONTEXT,
+        DType::F32,
+        device.clone(),
+    );
+    let _ = full.forward_last_logits(&mut kv_accept, &[1, 2], 0)?;
+    let accept_req = SpecDraftBatchReq {
+        session_id: [0x11u8; 16],
+        round_seq: 1,
+        tokenizer_sha256: tok_hash,
+        prefix_len: 2,
+        draft_tokens: vec![target_tok],
+        draft_probs_bps: vec![10_000],
+    };
+    let accept_resp =
+        full.verify_speculative_batch(&mut kv_accept, 3, &accept_req, &tok_hash, &[0])?;
+    assert_eq!(accept_resp.accepted_count, 1);
+    assert!(accept_resp.bonus_token.is_some());
+    assert_eq!(kv_accept.valid_len(), 4);
+
+    let mut kv_reject = KvSlot::new(LAYERS, HEADS_KV, HEAD_DIM, CONTEXT, DType::F32, device);
+    let _ = full.forward_last_logits(&mut kv_reject, &[1, 2], 0)?;
+    let bad_draft = (target_tok + 1) % (VOCAB as u32);
+    let reject_req = SpecDraftBatchReq {
+        session_id: [0x11u8; 16],
+        round_seq: 2,
+        tokenizer_sha256: tok_hash,
+        prefix_len: 2,
+        draft_tokens: vec![bad_draft, target_tok],
+        draft_probs_bps: vec![10_000, 10_000],
+    };
+    let reject_resp =
+        full.verify_speculative_batch(&mut kv_reject, 3, &reject_req, &tok_hash, &[9_999, 9_999])?;
+    assert_eq!(reject_resp.accepted_count, 0);
+    assert!(reject_resp.bonus_token.is_some());
+    assert_eq!(kv_reject.valid_len(), 3);
+    Ok(())
+}
+
+#[cfg(feature = "local-infer")]
+#[test]
+fn gqa_moe_split_experts_shared_expert_and_invalid_metadata_fail_closed()
+-> Result<(), Box<dyn std::error::Error>> {
+    use candle_core::quantized::{GgmlDType, QTensor, gguf_file};
+    use candle_core::{DType, Device, Tensor};
+    use srx_llm::{ArchSpec, GqaModel, GqaStage, gqa::MAX_GQA_EXPERTS, kv::KvSlot};
+    use std::io::Cursor;
+
+    const VOCAB: usize = 32;
+    const HEAD_DIM: usize = 32;
+    const HEADS: usize = 2;
+    const HEADS_KV: usize = 2;
+    const Q_DIM: usize = HEADS * HEAD_DIM;
+    const KV_DIM: usize = HEADS_KV * HEAD_DIM;
+    const HIDDEN: usize = 64;
+    const INTER: usize = 64;
+    const EXPERTS: usize = 3;
+    const TOP_K: usize = 2;
+    const LAYERS: usize = 2;
+    const CONTEXT: usize = 64;
+
+    let det_q8 = |rows: usize, cols: usize, seed: f32| -> Result<QTensor, candle_core::Error> {
+        let len = rows * cols;
+        let data: Vec<f32> = (0..len)
+            .map(|i| (((i as f32) * 0.19 + seed).sin()) * 0.05)
+            .collect();
+        let t = Tensor::from_vec(data, (rows, cols), &Device::Cpu)?;
+        QTensor::quantize(&t, GgmlDType::Q8_0)
+    };
+    let norm_f32 = |len: usize, seed: f32| -> Result<QTensor, candle_core::Error> {
+        let data: Vec<f32> = (0..len)
+            .map(|i| 1.0 + (((i as f32) * 0.11 + seed).cos()) * 0.05)
+            .collect();
+        let t = Tensor::from_vec(data, len, &Device::Cpu)?;
+        QTensor::quantize(&t, GgmlDType::F32)
+    };
+    let max_diff = |a: &[f32], b: &[f32]| -> f32 {
+        a.iter()
+            .zip(b.iter())
+            .map(|(x, y)| (x - y).abs())
+            .fold(0.0f32, f32::max)
+    };
+
+    let metadata: Vec<(&str, gguf_file::Value)> = vec![
+        (
+            "general.architecture",
+            gguf_file::Value::String("qwen2moe".to_owned()),
+        ),
+        ("qwen2moe.block_count", gguf_file::Value::U32(LAYERS as u32)),
+        (
+            "qwen2moe.embedding_length",
+            gguf_file::Value::U32(HIDDEN as u32),
+        ),
+        (
+            "qwen2moe.attention.head_count",
+            gguf_file::Value::U32(HEADS as u32),
+        ),
+        (
+            "qwen2moe.attention.head_count_kv",
+            gguf_file::Value::U32(HEADS_KV as u32),
+        ),
+        (
+            "qwen2moe.context_length",
+            gguf_file::Value::U32(CONTEXT as u32),
+        ),
+        (
+            "qwen2moe.attention.layer_norm_rms_epsilon",
+            gguf_file::Value::F32(1e-5),
+        ),
+        ("qwen2moe.rope.freq_base", gguf_file::Value::F32(10_000.0)),
+        (
+            "qwen2moe.expert_count",
+            gguf_file::Value::U32(EXPERTS as u32),
+        ),
+        (
+            "qwen2moe.expert_used_count",
+            gguf_file::Value::U32(TOP_K as u32),
+        ),
+    ];
+    let metadata_refs: Vec<(&str, &gguf_file::Value)> =
+        metadata.iter().map(|(k, v)| (*k, v)).collect();
+
+    let mut owned_tensors: Vec<(String, QTensor)> = vec![
+        ("token_embd.weight".to_owned(), det_q8(VOCAB, HIDDEN, 0.1)?),
+        ("output_norm.weight".to_owned(), norm_f32(HIDDEN, 0.2)?),
+        ("output.weight".to_owned(), det_q8(VOCAB, HIDDEN, 0.3)?),
+    ];
+    for layer in 0..LAYERS {
+        let s = (layer as f32) * 3.7;
+        let p = format!("blk.{layer}");
+        owned_tensors.push((format!("{p}.attn_norm.weight"), norm_f32(HIDDEN, 0.4 + s)?));
+        owned_tensors.push((format!("{p}.ffn_norm.weight"), norm_f32(HIDDEN, 0.5 + s)?));
+        owned_tensors.push((
+            format!("{p}.attn_q.weight"),
+            det_q8(Q_DIM, HIDDEN, 0.6 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.attn_k.weight"),
+            det_q8(KV_DIM, HIDDEN, 0.7 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.attn_v.weight"),
+            det_q8(KV_DIM, HIDDEN, 0.8 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.attn_output.weight"),
+            det_q8(HIDDEN, Q_DIM, 0.9 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.ffn_gate_inp.weight"),
+            det_q8(EXPERTS, HIDDEN, 1.0 + s)?,
+        ));
+        for exp in 0..EXPERTS {
+            let es = s + (exp as f32) * 0.41;
+            owned_tensors.push((
+                format!("{p}.ffn_gate.{exp}.weight"),
+                det_q8(INTER, HIDDEN, 1.1 + es)?,
+            ));
+            owned_tensors.push((
+                format!("{p}.ffn_up.{exp}.weight"),
+                det_q8(INTER, HIDDEN, 1.2 + es)?,
+            ));
+            owned_tensors.push((
+                format!("{p}.ffn_down.{exp}.weight"),
+                det_q8(HIDDEN, INTER, 1.3 + es)?,
+            ));
+        }
+        owned_tensors.push((
+            format!("{p}.ffn_gate_shexp.weight"),
+            det_q8(INTER, HIDDEN, 2.0 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.ffn_up_shexp.weight"),
+            det_q8(INTER, HIDDEN, 2.1 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.ffn_down_shexp.weight"),
+            det_q8(HIDDEN, INTER, 2.2 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.ffn_gate_inp_shexp.weight"),
+            det_q8(1, HIDDEN, 2.3 + s)?,
+        ));
+    }
+    let tensor_refs: Vec<(&str, &QTensor)> = owned_tensors
+        .iter()
+        .map(|(name, t)| (name.as_str(), t))
+        .collect();
+
+    let mut gguf_writer = Cursor::new(Vec::new());
+    gguf_file::write(&mut gguf_writer, &metadata_refs, &tensor_refs)?;
+    let gguf_bytes = gguf_writer.into_inner();
+
+    let device = Device::Cpu;
+    let mut c_full = Cursor::new(gguf_bytes.as_slice());
+    let ct_full = gguf_file::Content::read(&mut c_full)?;
+    let full = GqaModel::from_gguf("qwen2moe", &ct_full, &mut c_full, &device)?;
+    let mut kv_full = KvSlot::new(
+        LAYERS,
+        HEADS_KV,
+        HEAD_DIM,
+        CONTEXT,
+        DType::F32,
+        device.clone(),
+    );
+    let full_logits = full
+        .forward_last_logits(&mut kv_full, &[3, 4], 0)?
+        .to_vec1::<f32>()?;
+    assert!(full_logits.iter().all(|v| v.is_finite()));
+
+    let plans = plan_pipeline_stages(LAYERS as u16, &[8_192, 8_192])?;
+    let mut c0 = Cursor::new(gguf_bytes.as_slice());
+    let ct0 = gguf_file::Content::read(&mut c0)?;
+    let stage0 = GqaStage::from_gguf_stage("qwen2moe", &ct0, &mut c0, plans[0], &device)?;
+    let mut c1 = Cursor::new(gguf_bytes.as_slice());
+    let ct1 = gguf_file::Content::read(&mut c1)?;
+    let stage1 = GqaStage::from_gguf_stage("qwen2moe", &ct1, &mut c1, plans[1], &device)?;
+    let mut kv0 = KvSlot::new(1, HEADS_KV, HEAD_DIM, CONTEXT, DType::F32, device.clone());
+    let mut kv1 = KvSlot::new(1, HEADS_KV, HEAD_DIM, CONTEXT, DType::F32, device);
+    let h0 = stage0.forward_tokens_to_hidden(&mut kv0, &[3, 4], 0)?;
+    let h1 = stage1.forward_hidden_to_hidden(&mut kv1, &h0, 0)?;
+    let st_logits = stage1.project_last_logits(&h1)?.to_vec1::<f32>()?;
+    assert!(
+        max_diff(&full_logits, &st_logits) < 1e-4,
+        "qwen2moe split+shared drift={}",
+        max_diff(&full_logits, &st_logits)
+    );
+
+    // Invalid MoE metadata combinations fail closed.
+    let mut ct_zero_used = gguf_file::Content::read(&mut Cursor::new(gguf_bytes.as_slice()))?;
+    ct_zero_used.metadata.insert(
+        "qwen2moe.expert_used_count".to_owned(),
+        gguf_file::Value::U32(0),
+    );
+    assert!(ArchSpec::from_gguf("qwen2moe", &ct_zero_used).is_err());
+
+    let mut ct_used_gt = gguf_file::Content::read(&mut Cursor::new(gguf_bytes.as_slice()))?;
+    ct_used_gt.metadata.insert(
+        "qwen2moe.expert_used_count".to_owned(),
+        gguf_file::Value::U32((EXPERTS + 1) as u32),
+    );
+    assert!(ArchSpec::from_gguf("qwen2moe", &ct_used_gt).is_err());
+
+    let mut ct_too_many = gguf_file::Content::read(&mut Cursor::new(gguf_bytes.as_slice()))?;
+    ct_too_many.metadata.insert(
+        "qwen2moe.expert_count".to_owned(),
+        gguf_file::Value::U32((MAX_GQA_EXPERTS + 1) as u32),
+    );
+    assert!(ArchSpec::from_gguf("qwen2moe", &ct_too_many).is_err());
+
     Ok(())
 }

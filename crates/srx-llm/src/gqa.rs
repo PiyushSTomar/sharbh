@@ -31,6 +31,8 @@ pub const MAX_GQA_EMBEDDING_LENGTH: usize = 65_536;
 pub const MAX_GQA_HEADS: usize = 1_024;
 /// Hard upper bound on per-head dimension accepted by [`ArchSpec::from_gguf`].
 pub const MAX_GQA_HEAD_DIM: usize = 4_096;
+/// Hard upper bound on sparse MoE experts accepted by [`ArchSpec::from_gguf`].
+pub const MAX_GQA_EXPERTS: usize = 512;
 
 /// Architecture hyperparameters extracted from GGUF metadata.
 #[derive(Clone, Debug)]
@@ -46,22 +48,42 @@ pub struct ArchSpec {
     pub rope_freq_base: f64,
     pub rope_is_neox: bool,
     pub sliding_window: Option<usize>,
+    pub expert_count: usize,
+    pub expert_used_count: usize,
+    pub norm_topk_prob: bool,
 }
 
 impl ArchSpec {
-    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`).
+    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`).
     pub fn from_gguf(arch: &str, ct: &gguf_file::Content) -> candle_core::Result<Self> {
         let prefix = match arch {
             "llama" | "mistral" => "llama",
             "qwen2" => "qwen2",
             "qwen3" => "qwen3",
+            "qwen2moe" => "qwen2moe",
+            "qwen3moe" => "qwen3moe",
             other => candle_core::bail!("native gqa unsupported architecture: {other}"),
         };
 
-        let n_expert = meta_u32(ct, &format!("{prefix}.expert_count")).unwrap_or(0);
-        if n_expert > 1 {
-            candle_core::bail!("native gqa does not yet support MoE (expert_count={n_expert})");
+        let raw_expert_count =
+            meta_u32(ct, &format!("{prefix}.expert_count")).unwrap_or(0) as usize;
+        if raw_expert_count > MAX_GQA_EXPERTS {
+            candle_core::bail!("invalid expert_count={raw_expert_count} (0..={MAX_GQA_EXPERTS})");
         }
+        let (expert_count, expert_used_count, norm_topk_prob) = if raw_expert_count > 1 {
+            let used = meta_u32(ct, &format!("{prefix}.expert_used_count")).unwrap_or(0) as usize;
+            if used == 0 || used > raw_expert_count {
+                candle_core::bail!(
+                    "invalid expert_used_count={used} for expert_count={raw_expert_count}"
+                );
+            }
+            let norm = meta_bool(ct, &format!("{prefix}.norm_topk_prob"))
+                .or_else(|| meta_bool(ct, &format!("{prefix}.expert_weights_norm")))
+                .unwrap_or(matches!(arch, "llama" | "mistral" | "qwen3" | "qwen3moe"));
+            (raw_expert_count, used, norm)
+        } else {
+            (0, 0, false)
+        };
 
         let block_count = meta_u32_req(ct, &format!("{prefix}.block_count"))? as usize;
         if block_count == 0 || block_count > MAX_GQA_LAYERS {
@@ -137,7 +159,7 @@ impl ArchSpec {
         if !rope_freq_base.is_finite() || rope_freq_base <= 0.0 {
             candle_core::bail!("invalid rope_freq_base={rope_freq_base}");
         }
-        let rope_is_neox = matches!(arch, "qwen2" | "qwen3");
+        let rope_is_neox = matches!(arch, "qwen2" | "qwen3" | "qwen2moe" | "qwen3moe");
         let sliding_window = meta_u32(ct, &format!("{prefix}.attention.sliding_window"))
             .and_then(|v| (v > 0).then_some(v as usize));
 
@@ -153,6 +175,9 @@ impl ArchSpec {
             rope_freq_base,
             rope_is_neox,
             sliding_window,
+            expert_count,
+            expert_used_count,
+            norm_topk_prob,
         })
     }
 }
@@ -198,6 +223,165 @@ impl TokenEmbedding {
 }
 
 #[derive(Debug)]
+struct DenseFfn {
+    gate: QMatMul,
+    up: QMatMul,
+    down: QMatMul,
+}
+
+impl DenseFfn {
+    fn forward(&self, x: &Tensor) -> candle_core::Result<Tensor> {
+        let gate = candle_nn::ops::silu(&self.gate.forward(x)?)?;
+        let up = self.up.forward(x)?;
+        self.down.forward(&(gate * up)?)
+    }
+}
+
+#[derive(Debug)]
+struct SharedExpertFfn {
+    ffn: DenseFfn,
+    gate_inp: Option<QMatMul>,
+}
+
+impl SharedExpertFfn {
+    fn forward(&self, x: &Tensor) -> candle_core::Result<Tensor> {
+        let out = self.ffn.forward(x)?;
+        if let Some(ref gate_inp) = self.gate_inp {
+            let g = candle_nn::ops::sigmoid(&gate_inp.forward(x)?.to_dtype(DType::F32)?)?;
+            out.broadcast_mul(&g)
+        } else {
+            Ok(out)
+        }
+    }
+}
+
+#[derive(Debug)]
+struct MoeFfn {
+    router: QMatMul,
+    experts_gate: Vec<QMatMul>,
+    experts_up: Vec<QMatMul>,
+    experts_down: Vec<QMatMul>,
+    top_k: usize,
+    norm_topk_prob: bool,
+    shared_expert: Option<SharedExpertFfn>,
+}
+
+impl MoeFfn {
+    fn select_topk(&self, row: &[f32]) -> candle_core::Result<Vec<(usize, f32)>> {
+        let mut indexed: Vec<(usize, f32)> = Vec::with_capacity(row.len());
+        for (idx, &prob) in row.iter().enumerate() {
+            if !prob.is_finite() {
+                candle_core::bail!("non-finite MoE router probability at expert {idx}");
+            }
+            indexed.push((idx, prob));
+        }
+        indexed.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        indexed.truncate(self.top_k);
+        if self.norm_topk_prob {
+            let sum: f32 = indexed.iter().map(|(_, w)| *w).sum();
+            if sum > 0.0 {
+                for (_, w) in &mut indexed {
+                    *w /= sum;
+                }
+            }
+        }
+        Ok(indexed)
+    }
+
+    fn run_expert(&self, idx: usize, x: &Tensor) -> candle_core::Result<Tensor> {
+        let gate = candle_nn::ops::silu(&self.experts_gate[idx].forward(x)?)?;
+        let up = self.experts_up[idx].forward(x)?;
+        self.experts_down[idx].forward(&(gate * up)?)
+    }
+
+    fn forward(&self, x: &Tensor) -> candle_core::Result<Tensor> {
+        let (batch, seq_len, hidden_dim) = x.dims3()?;
+        if batch != 1 || seq_len == 0 {
+            candle_core::bail!(
+                "MoE forward expects (1, >0, H), got ({batch}, {seq_len}, {hidden_dim})"
+            );
+        }
+        let n_expert = self.experts_gate.len();
+        let x_2d = x.reshape((seq_len, hidden_dim))?;
+        let logits = self.router.forward(&x_2d)?.to_dtype(DType::F32)?;
+        let (logit_rows, logit_cols) = logits.dims2()?;
+        if logit_rows != seq_len || logit_cols != n_expert {
+            candle_core::bail!(
+                "MoE router logits shape mismatch: expected ({seq_len}, {n_expert}), got ({logit_rows}, {logit_cols})"
+            );
+        }
+        let probs = candle_nn::ops::softmax_last_dim(&logits)?;
+        let probs_vec = probs.to_vec2::<f32>()?;
+
+        let mut out_2d = if seq_len == 1 {
+            let selected = self.select_topk(&probs_vec[0])?;
+            let mut acc: Option<Tensor> = None;
+            for (expert_idx, weight) in selected {
+                let scaled = (self.run_expert(expert_idx, &x_2d)? * f64::from(weight))?;
+                acc = Some(match acc {
+                    Some(prev) => (prev + scaled)?,
+                    None => scaled,
+                });
+            }
+            acc.ok_or_else(|| candle_core::Error::Msg("MoE selected zero experts".to_owned()))?
+        } else {
+            let mut groups: std::collections::BTreeMap<usize, Vec<(usize, f32)>> =
+                std::collections::BTreeMap::new();
+            for (tok_pos, row) in probs_vec.iter().enumerate() {
+                for (expert_idx, weight) in self.select_topk(row)? {
+                    groups
+                        .entry(expert_idx)
+                        .or_default()
+                        .push((tok_pos, weight));
+                }
+            }
+            let mut token_accum: Vec<Option<Tensor>> = (0..seq_len).map(|_| None).collect();
+            for (expert_idx, assigns) in groups {
+                let tok_ids_vec: Vec<u32> = assigns.iter().map(|(pos, _)| *pos as u32).collect();
+                let tok_ids = Tensor::from_vec(tok_ids_vec, (assigns.len(),), x.device())?;
+                let ex_in = x_2d.index_select(&tok_ids, 0)?;
+                let ex_out = self.run_expert(expert_idx, &ex_in)?;
+                for (local_row, (tok_pos, weight)) in assigns.into_iter().enumerate() {
+                    let row = (ex_out.narrow(0, local_row, 1)? * f64::from(weight))?;
+                    token_accum[tok_pos] = Some(match token_accum[tok_pos].take() {
+                        Some(prev) => (prev + row)?,
+                        None => row,
+                    });
+                }
+            }
+            let mut rows = Vec::with_capacity(seq_len);
+            for (pos, slot) in token_accum.into_iter().enumerate() {
+                rows.push(slot.ok_or_else(|| {
+                    candle_core::Error::Msg(format!("MoE produced no output for token {pos}"))
+                })?);
+            }
+            let row_refs: Vec<&Tensor> = rows.iter().collect();
+            Tensor::cat(&row_refs, 0)?
+        };
+
+        if let Some(ref sh) = self.shared_expert {
+            out_2d = (out_2d + sh.forward(&x_2d)?)?;
+        }
+        out_2d.reshape((1, seq_len, hidden_dim))
+    }
+}
+
+#[derive(Debug)]
+enum LayerFfn {
+    Dense(DenseFfn),
+    Moe(MoeFfn),
+}
+
+impl LayerFfn {
+    fn forward(&self, x: &Tensor) -> candle_core::Result<Tensor> {
+        match self {
+            Self::Dense(d) => d.forward(x),
+            Self::Moe(m) => m.forward(x),
+        }
+    }
+}
+
+#[derive(Debug)]
 struct GqaLayer {
     wq: QMatMul,
     wk: QMatMul,
@@ -210,9 +394,7 @@ struct GqaLayer {
     k_norm: Option<RmsNorm>,
     attn_norm: RmsNorm,
     ffn_norm: RmsNorm,
-    ffn_gate: QMatMul,
-    ffn_up: QMatMul,
-    ffn_down: QMatMul,
+    ffn: LayerFfn,
 }
 
 /// First-party pure-Rust quantized GQA decoder shared across Llama, Mistral, Qwen2, and Qwen3.
@@ -451,7 +633,9 @@ impl GqaModel {
         )
         .map_err(candle_core::Error::Msg)?;
 
-        let bonus_row = logits_2d.get(usize::from(accepted_count))?.to_vec1::<f32>()?;
+        let bonus_row = logits_2d
+            .get(usize::from(accepted_count))?
+            .to_vec1::<f32>()?;
         let (argmax_idx, _) = bonus_row
             .iter()
             .copied()
@@ -767,21 +951,12 @@ fn load_gqa_layers<R: Read + Seek>(
     let mut layers = Vec::with_capacity(end_layer.saturating_sub(start_layer));
     for layer_idx in start_layer..end_layer {
         let pfx = format!("blk.{layer_idx}");
-        let wq = QMatMul::from_qtensor(ct.tensor(
-            reader,
-            &format!("{pfx}.attn_q.weight"),
-            device,
-        )?)?;
-        let wk = QMatMul::from_qtensor(ct.tensor(
-            reader,
-            &format!("{pfx}.attn_k.weight"),
-            device,
-        )?)?;
-        let wv = QMatMul::from_qtensor(ct.tensor(
-            reader,
-            &format!("{pfx}.attn_v.weight"),
-            device,
-        )?)?;
+        let wq =
+            QMatMul::from_qtensor(ct.tensor(reader, &format!("{pfx}.attn_q.weight"), device)?)?;
+        let wk =
+            QMatMul::from_qtensor(ct.tensor(reader, &format!("{pfx}.attn_k.weight"), device)?)?;
+        let wv =
+            QMatMul::from_qtensor(ct.tensor(reader, &format!("{pfx}.attn_v.weight"), device)?)?;
         let wo = QMatMul::from_qtensor(ct.tensor(
             reader,
             &format!("{pfx}.attn_output.weight"),
@@ -816,21 +991,133 @@ fn load_gqa_layers<R: Read + Seek>(
             spec.rms_norm_eps,
         )?;
 
-        let ffn_gate = QMatMul::from_qtensor(ct.tensor(
-            reader,
-            &format!("{pfx}.ffn_gate.weight"),
-            device,
-        )?)?;
-        let ffn_up = QMatMul::from_qtensor(ct.tensor(
-            reader,
-            &format!("{pfx}.ffn_up.weight"),
-            device,
-        )?)?;
-        let ffn_down = QMatMul::from_qtensor(ct.tensor(
-            reader,
-            &format!("{pfx}.ffn_down.weight"),
-            device,
-        )?)?;
+        let ffn = if spec.expert_count > 1
+            && ct
+                .tensor_infos
+                .contains_key(&format!("{pfx}.ffn_gate_inp.weight"))
+        {
+            let router = QMatMul::from_qtensor(ct.tensor(
+                reader,
+                &format!("{pfx}.ffn_gate_inp.weight"),
+                device,
+            )?)?;
+            let (experts_gate, experts_up, experts_down) = if ct
+                .tensor_infos
+                .contains_key(&format!("{pfx}.ffn_gate_exps.weight"))
+            {
+                (
+                    load_stacked_expert_qmatmuls(
+                        ct,
+                        reader,
+                        &format!("{pfx}.ffn_gate_exps.weight"),
+                        spec.expert_count,
+                        device,
+                    )?,
+                    load_stacked_expert_qmatmuls(
+                        ct,
+                        reader,
+                        &format!("{pfx}.ffn_up_exps.weight"),
+                        spec.expert_count,
+                        device,
+                    )?,
+                    load_stacked_expert_qmatmuls(
+                        ct,
+                        reader,
+                        &format!("{pfx}.ffn_down_exps.weight"),
+                        spec.expert_count,
+                        device,
+                    )?,
+                )
+            } else {
+                let mut g = Vec::with_capacity(spec.expert_count);
+                let mut u = Vec::with_capacity(spec.expert_count);
+                let mut d = Vec::with_capacity(spec.expert_count);
+                for exp in 0..spec.expert_count {
+                    g.push(QMatMul::from_qtensor(ct.tensor(
+                        reader,
+                        &format!("{pfx}.ffn_gate.{exp}.weight"),
+                        device,
+                    )?)?);
+                    u.push(QMatMul::from_qtensor(ct.tensor(
+                        reader,
+                        &format!("{pfx}.ffn_up.{exp}.weight"),
+                        device,
+                    )?)?);
+                    d.push(QMatMul::from_qtensor(ct.tensor(
+                        reader,
+                        &format!("{pfx}.ffn_down.{exp}.weight"),
+                        device,
+                    )?)?);
+                }
+                (g, u, d)
+            };
+            let shared_expert = if ct
+                .tensor_infos
+                .contains_key(&format!("{pfx}.ffn_gate_shexp.weight"))
+            {
+                let sh_gate = QMatMul::from_qtensor(ct.tensor(
+                    reader,
+                    &format!("{pfx}.ffn_gate_shexp.weight"),
+                    device,
+                )?)?;
+                let sh_up = QMatMul::from_qtensor(ct.tensor(
+                    reader,
+                    &format!("{pfx}.ffn_up_shexp.weight"),
+                    device,
+                )?)?;
+                let sh_down = QMatMul::from_qtensor(ct.tensor(
+                    reader,
+                    &format!("{pfx}.ffn_down_shexp.weight"),
+                    device,
+                )?)?;
+                let gate_inp_name = format!("{pfx}.ffn_gate_inp_shexp.weight");
+                let gate_inp = if ct.tensor_infos.contains_key(&gate_inp_name) {
+                    Some(QMatMul::from_qtensor(ct.tensor(
+                        reader,
+                        &gate_inp_name,
+                        device,
+                    )?)?)
+                } else {
+                    None
+                };
+                Some(SharedExpertFfn {
+                    ffn: DenseFfn {
+                        gate: sh_gate,
+                        up: sh_up,
+                        down: sh_down,
+                    },
+                    gate_inp,
+                })
+            } else {
+                None
+            };
+            LayerFfn::Moe(MoeFfn {
+                router,
+                experts_gate,
+                experts_up,
+                experts_down,
+                top_k: spec.expert_used_count,
+                norm_topk_prob: spec.norm_topk_prob,
+                shared_expert,
+            })
+        } else {
+            let gate = QMatMul::from_qtensor(ct.tensor(
+                reader,
+                &format!("{pfx}.ffn_gate.weight"),
+                device,
+            )?)?;
+            let up = QMatMul::from_qtensor(ct.tensor(
+                reader,
+                &format!("{pfx}.ffn_up.weight"),
+                device,
+            )?)?;
+            let down = QMatMul::from_qtensor(ct.tensor(
+                reader,
+                &format!("{pfx}.ffn_down.weight"),
+                device,
+            )?)?;
+            LayerFfn::Dense(DenseFfn { gate, up, down })
+        };
 
         layers.push(GqaLayer {
             wq,
@@ -844,9 +1131,7 @@ fn load_gqa_layers<R: Read + Seek>(
             k_norm,
             attn_norm,
             ffn_norm,
-            ffn_gate,
-            ffn_up,
-            ffn_down,
+            ffn,
         });
     }
     Ok(layers)
@@ -1036,9 +1321,8 @@ fn run_gqa_layers(
             } else {
                 (None, seq_len > 1)
             };
-            let y = candle_nn::ops::sdpa(
-                &q_sdpa, &k_view, &v_view, sdpa_mask, do_causal, scale, 1.0,
-            )?;
+            let y =
+                candle_nn::ops::sdpa(&q_sdpa, &k_view, &v_view, sdpa_mask, do_causal, scale, 1.0)?;
             if y.dtype() != DType::F32 {
                 y.to_dtype(DType::F32)?
             } else {
@@ -1078,9 +1362,7 @@ fn run_gqa_layers(
 
         let mlp_residual = &h;
         let norm2 = layer.ffn_norm.forward(&h)?;
-        let gate = candle_nn::ops::silu(&layer.ffn_gate.forward(&norm2)?)?;
-        let up = layer.ffn_up.forward(&norm2)?;
-        let mlp_out = layer.ffn_down.forward(&(gate * up)?)?;
+        let mlp_out = layer.ffn.forward(&norm2)?;
         h = (mlp_out + mlp_residual)?;
     }
 
@@ -1217,10 +1499,77 @@ fn meta_u32_req(ct: &gguf_file::Content, key: &str) -> candle_core::Result<u32> 
         .ok_or_else(|| candle_core::Error::Msg(format!("cannot find {key} in metadata")))
 }
 
+fn load_stacked_expert_qmatmuls<R: Read + Seek>(
+    ct: &gguf_file::Content,
+    reader: &mut R,
+    name: &str,
+    expected_experts: usize,
+    device: &Device,
+) -> candle_core::Result<Vec<QMatMul>> {
+    let info = ct
+        .tensor_infos
+        .get(name)
+        .ok_or_else(|| candle_core::Error::Msg(format!("missing stacked MoE tensor {name}")))?;
+    let dims = info.shape.dims();
+    if dims.len() != 3 || dims[0] != expected_experts || dims[1] == 0 || dims[2] == 0 {
+        candle_core::bail!(
+            "invalid stacked MoE tensor {name} shape {dims:?} (expected [{expected_experts}, >0, >0])"
+        );
+    }
+    let expert_elems = dims[1]
+        .checked_mul(dims[2])
+        .ok_or_else(|| candle_core::Error::Msg(format!("MoE tensor {name} shape overflow")))?;
+    let block_size = info.ggml_dtype.block_size();
+    if !expert_elems.is_multiple_of(block_size) {
+        candle_core::bail!(
+            "MoE tensor {name} expert elements {expert_elems} not divisible by block size {block_size}"
+        );
+    }
+    let expert_bytes = (expert_elems / block_size)
+        .checked_mul(info.ggml_dtype.type_size())
+        .ok_or_else(|| candle_core::Error::Msg(format!("MoE tensor {name} byte size overflow")))?;
+    let total_bytes = expert_bytes
+        .checked_mul(expected_experts)
+        .ok_or_else(|| candle_core::Error::Msg(format!("MoE tensor {name} total size overflow")))?;
+    let tensor_start = ct
+        .tensor_data_offset
+        .checked_add(info.offset)
+        .ok_or_else(|| candle_core::Error::Msg(format!("MoE tensor {name} offset overflow")))?;
+    let file_size = reader.seek(std::io::SeekFrom::End(0))?;
+    if (total_bytes as u64) > file_size.saturating_sub(tensor_start) {
+        candle_core::bail!(
+            "MoE tensor {name} needs {total_bytes} bytes at offset {tensor_start}, only {} remaining",
+            file_size.saturating_sub(tensor_start)
+        );
+    }
+
+    reader.seek(std::io::SeekFrom::Start(tensor_start))?;
+    let mut buf = vec![0u8; expert_bytes];
+    let mut experts = Vec::with_capacity(expected_experts);
+    for _ in 0..expected_experts {
+        reader.read_exact(&mut buf)?;
+        let qt = candle_core::quantized::ggml_file::qtensor_from_ggml(
+            info.ggml_dtype,
+            &buf,
+            vec![dims[1], dims[2]],
+            device,
+        )?;
+        experts.push(QMatMul::from_qtensor(qt)?);
+    }
+    Ok(experts)
+}
+
 fn meta_f32(ct: &gguf_file::Content, key: &str) -> Option<f32> {
     match ct.metadata.get(key)? {
         gguf_file::Value::F32(v) => Some(*v),
         gguf_file::Value::F64(v) => Some(*v as f32),
+        _ => None,
+    }
+}
+
+fn meta_bool(ct: &gguf_file::Content, key: &str) -> Option<bool> {
+    match ct.metadata.get(key)? {
+        gguf_file::Value::Bool(v) => Some(*v),
         _ => None,
     }
 }

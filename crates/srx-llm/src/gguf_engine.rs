@@ -41,7 +41,10 @@ const INSTRUCT_EOT_TOKENS: &[&str] = &[
 ];
 
 fn is_supported_gguf_arch(arch: &str) -> bool {
-    matches!(arch, "llama" | "mistral" | "qwen2" | "qwen3")
+    matches!(
+        arch,
+        "llama" | "mistral" | "qwen2" | "qwen3" | "qwen2moe" | "qwen3moe"
+    )
 }
 
 /// Returns `true` when `path` is missing or smaller than a real GGUF file (`< 64` bytes).
@@ -1038,13 +1041,17 @@ fn load_weights_on_device(
         "llama" | "mistral" => Some("llama"),
         "qwen2" => Some("qwen2"),
         "qwen3" => Some("qwen3"),
+        "qwen2moe" => Some("qwen2moe"),
+        "qwen3moe" => Some("qwen3moe"),
         _ => None,
     };
     let n_expert = prefix
         .and_then(|p| ct.metadata.get(&format!("{p}.expert_count")))
         .and_then(gguf_meta_to_u32)
         .unwrap_or(0);
-    if backend == KvBackend::Native && prefix.is_some() && n_expert <= 1 {
+    if prefix.is_some()
+        && (backend == KvBackend::Native || matches!(arch, "qwen2moe" | "qwen3moe") || n_expert > 1)
+    {
         let model = GqaModel::from_gguf(arch, &ct, file, device).map_err(|e| {
             LlmError::TransportFailed {
                 detail: format!("load native gqa weights ({arch}): {e}"),
