@@ -50,7 +50,7 @@ Client `Interop` stays inside `crates/srx-llm` using `hyper 1.x` and `srx-proxy`
 
 ## Future Enhancements
 
-* Phases 0–4 and Waves A–M landed across `SharbhDev/sharbh`, `SharbhDev/hub` (`catalog-check`, `pack-keys`, 6-origin Trinity catalog CI), `SharbhDev/gateway` (native `rustls` TLS, persistence, multi-upstream failover, 60-second half-open passive cooldown, `model_prices`, `allowed_models`, `model_map`, `/v1/models` allowlist filter, `SIGHUP` reload, `OnceLock` TLS cache, bounded keep-alive pool, graceful drain, `POST /v1/embeddings`, `max_rpm`, `max_tpm`, latency histogram, `x-request-id`/`nosniff`/`no-store` headers, URL validation, `tenant-keygen`), `SharbhDev/catalog`, and `srx` CLI (`srx hub diff`, `--brand`, `srx gateway probe --endpoint all`).
+* Phases 0–4 and Waves A–N landed across `SharbhDev/sharbh`, `SharbhDev/hub` (`catalog-check`, `pack-keys`, 6-origin Trinity catalog CI), `SharbhDev/gateway` (native `rustls` TLS, persistence, multi-upstream failover, 60-second half-open passive cooldown, `model_prices`, `allowed_models`, `model_map`, `/v1/models` allowlist filter, `SIGHUP` reload, `OnceLock` TLS cache, bounded keep-alive pool, Slowloris header and body timeouts, immediate keep-alive shutdown, `POST /v1/embeddings`, `max_rpm`, `max_tpm`, latency histogram, `x-request-id`/`nosniff`/`no-store` headers, URL validation, dial-time IMDS/link-local IP guard, `tenant-keygen`), `SharbhDev/catalog`, and `srx` CLI (`srx hub diff`, `--brand`, `srx gateway probe --endpoint all`).
 * Hosted multi-tenant `api.sharbh.dev` and `console.sharbh.dev` stay gated until after `v0.1.0` GA sign-off.
 * Native Xet transport and hosted community write APIs stay deferred until post-`v0.4.0` demand justifies them.
 
