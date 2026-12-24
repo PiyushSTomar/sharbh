@@ -642,17 +642,27 @@ pub fn build_provider_request_body_ext(
         }
         WireProtocol::GoogleGemini => {
             validate_provider_model_id(&req.model_id)?;
+            let mut system_parts = Vec::new();
             let mut contents = Vec::new();
             if let serde_json::Value::Array(items) = parse_messages_value(&req.messages_json) {
                 for item in items {
-                    let role = match item.get("role").and_then(serde_json::Value::as_str) {
-                        Some("assistant") => "model",
-                        _ => "user",
-                    };
+                    let raw_role = item
+                        .get("role")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("user");
                     let text = item
                         .get("content")
                         .and_then(serde_json::Value::as_str)
                         .unwrap_or_default();
+                    if raw_role == "system" {
+                        system_parts.push(serde_json::json!({ "text": text }));
+                        continue;
+                    }
+                    let role = if raw_role == "assistant" {
+                        "model"
+                    } else {
+                        "user"
+                    };
                     let mut parts = vec![serde_json::json!({ "text": text })];
                     if role == "user" && !extras.attachments.is_empty() {
                         for att in &extras.attachments {
@@ -668,6 +678,12 @@ pub fn build_provider_request_body_ext(
                 }
             }
             let mut body = serde_json::Map::new();
+            if !system_parts.is_empty() {
+                body.insert(
+                    "systemInstruction".to_owned(),
+                    serde_json::json!({ "parts": system_parts }),
+                );
+            }
             body.insert("contents".to_owned(), serde_json::Value::Array(contents));
             body.insert(
                 "generationConfig".to_owned(),
@@ -687,30 +703,63 @@ pub fn build_provider_request_body_ext(
         }
         WireProtocol::AwsBedrockConverse => {
             validate_provider_model_id(&req.model_id)?;
+            let mut system_blocks = Vec::new();
             let mut messages = Vec::new();
             if let serde_json::Value::Array(items) = parse_messages_value(&req.messages_json) {
                 for item in items {
-                    let role = match item.get("role").and_then(serde_json::Value::as_str) {
-                        Some("assistant") => "assistant",
-                        _ => "user",
-                    };
+                    let raw_role = item
+                        .get("role")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("user");
                     let text = item
                         .get("content")
                         .and_then(serde_json::Value::as_str)
                         .unwrap_or_default();
+                    if raw_role == "system" {
+                        system_blocks.push(serde_json::json!({ "text": text }));
+                        continue;
+                    }
+                    let role = if raw_role == "assistant" {
+                        "assistant"
+                    } else {
+                        "user"
+                    };
                     messages.push(serde_json::json!({
                         "role": role,
                         "content": [{ "text": text }],
                     }));
                 }
             }
+            if use_cache && messages.len() >= 2 {
+                let prev_idx = messages.len() - 2;
+                if let Some(content) = messages
+                    .get_mut(prev_idx)
+                    .and_then(serde_json::Value::as_object_mut)
+                    .and_then(|obj| obj.get_mut("content"))
+                    .and_then(serde_json::Value::as_array_mut)
+                {
+                    content.push(serde_json::json!({ "cachePoint": { "type": "default" } }));
+                }
+            }
             let mut body = serde_json::Map::new();
+            if !system_blocks.is_empty() {
+                if use_cache {
+                    system_blocks.push(serde_json::json!({ "cachePoint": { "type": "default" } }));
+                }
+                body.insert("system".to_owned(), serde_json::Value::Array(system_blocks));
+            }
             body.insert("messages".to_owned(), serde_json::Value::Array(messages));
             body.insert(
                 "inferenceConfig".to_owned(),
                 serde_json::json!({ "maxTokens": req.max_output_tokens }),
             );
-            if let Some(tools) = parsed_tools {
+            if let Some(mut tools) = parsed_tools {
+                if use_cache
+                    && let Some(arr) = tools.as_array_mut()
+                    && !arr.is_empty()
+                {
+                    arr.push(serde_json::json!({ "cachePoint": { "type": "default" } }));
+                }
                 body.insert(
                     "toolConfig".to_owned(),
                     serde_json::json!({ "tools": tools }),
@@ -993,6 +1042,12 @@ pub fn parse_sse_event(
                     estimated_usd_micros: 0,
                 });
             }
+            if val
+                .pointer("/candidates/0/finishReason")
+                .is_some_and(|v| !v.is_null())
+            {
+                delta.done = true;
+            }
             Ok(delta)
         }
         WireProtocol::AwsBedrockConverse => {
@@ -1006,6 +1061,21 @@ pub fn parse_sse_event(
                 {
                     delta.tool_call_delta = Some(s);
                 }
+            }
+            if let Some(u) = val
+                .get("metadata")
+                .and_then(|m| m.get("usage"))
+                .or_else(|| val.get("usage"))
+                .filter(|v| !v.is_null())
+            {
+                delta.usage = Some(LlmUsage {
+                    input_tokens: json_u32(u, "inputTokens"),
+                    cached_input_tokens: json_u32(u, "cacheReadInputTokens"),
+                    cache_creation_input_tokens: json_u32(u, "cacheWriteInputTokens"),
+                    output_tokens: json_u32(u, "outputTokens"),
+                    cache_miss_reason: None,
+                    estimated_usd_micros: 0,
+                });
             }
             if val.get("messageStop").is_some() {
                 delta.done = true;
@@ -1182,8 +1252,8 @@ pub fn parse_non_stream_response(
             }
             let usage = val.get("usage").map(|u| LlmUsage {
                 input_tokens: json_u32(u, "inputTokens"),
-                cached_input_tokens: 0,
-                cache_creation_input_tokens: 0,
+                cached_input_tokens: json_u32(u, "cacheReadInputTokens"),
+                cache_creation_input_tokens: json_u32(u, "cacheWriteInputTokens"),
                 output_tokens: json_u32(u, "outputTokens"),
                 cache_miss_reason: None,
                 estimated_usd_micros: 0,

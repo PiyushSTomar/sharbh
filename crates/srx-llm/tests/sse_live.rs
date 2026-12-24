@@ -326,3 +326,175 @@ async fn llama_server_cache_prompt_false_and_timings_stream_merge() {
     assert_eq!(usage.cached_input_tokens, 80);
     assert_eq!(usage.output_tokens, 5);
 }
+
+#[tokio::test]
+async fn hyper_local_client_streams_gemini_and_bedrock_with_cache_usage() {
+    use srx_llm::sse::WireProtocol;
+
+    async fn read_one_http_request(sock: &mut tokio::net::TcpStream) -> String {
+        let mut raw = Vec::new();
+        let mut tmp = [0u8; 4096];
+        let mut hdr_end = None;
+        let mut content_len = 0usize;
+        while let Ok(n) = sock.read(&mut tmp).await {
+            if n == 0 {
+                break;
+            }
+            raw.extend_from_slice(&tmp[..n]);
+            if hdr_end.is_none()
+                && let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n")
+            {
+                let end = pos + 4;
+                hdr_end = Some(end);
+                for line in String::from_utf8_lossy(&raw[..end]).lines() {
+                    if let Some((k, v)) = line.split_once(':')
+                        && k.trim().eq_ignore_ascii_case("content-length")
+                    {
+                        content_len = v.trim().parse::<usize>().unwrap_or(0);
+                    }
+                }
+            }
+            if let Some(end) = hdr_end
+                && raw.len() >= end + content_len
+            {
+                break;
+            }
+        }
+        String::from_utf8_lossy(&raw).into_owned()
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind: {e}"));
+    let port = listener
+        .local_addr()
+        .unwrap_or_else(|e| panic!("addr: {e}"))
+        .port();
+
+    let server = tokio::spawn(async move {
+        // 1) Gemini SSE stream
+        let (mut s1, _) = listener
+            .accept()
+            .await
+            .unwrap_or_else(|e| panic!("accept gemini: {e}"));
+        let r1 = read_one_http_request(&mut s1).await;
+        let hdr = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n";
+        let _ = s1.write_all(hdr.as_bytes()).await;
+        let g1 = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Gem \"}]}}]}\n\n";
+        let _ = s1.write_all(chunk(g1).as_bytes()).await;
+        let g2 = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"OK\"}]},\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":90,\"cachedContentTokenCount\":60,\"candidatesTokenCount\":4}}\n\n";
+        let _ = s1.write_all(chunk(g2).as_bytes()).await;
+        let _ = s1.write_all(b"0\r\n\r\n").await;
+
+        // 2) Bedrock SSE stream
+        let (mut s2, _) = listener
+            .accept()
+            .await
+            .unwrap_or_else(|e| panic!("accept bedrock stream: {e}"));
+        let r2 = read_one_http_request(&mut s2).await;
+        let _ = s2.write_all(hdr.as_bytes()).await;
+        let b1 = "data: {\"contentBlockDelta\":{\"delta\":{\"text\":\"Bedrock \"}}}\n\n";
+        let _ = s2.write_all(chunk(b1).as_bytes()).await;
+        let b2 = "data: {\"contentBlockDelta\":{\"delta\":{\"text\":\"Stream\"}}}\n\n";
+        let _ = s2.write_all(chunk(b2).as_bytes()).await;
+        let b3 = "data: {\"metadata\":{\"usage\":{\"inputTokens\":100,\"cacheReadInputTokens\":400,\"cacheWriteInputTokens\":50,\"outputTokens\":8}}}\n\n";
+        let _ = s2.write_all(chunk(b3).as_bytes()).await;
+        let b4 = "data: {\"messageStop\":{\"stopReason\":\"end_turn\"}}\n\n";
+        let _ = s2.write_all(chunk(b4).as_bytes()).await;
+        let _ = s2.write_all(b"0\r\n\r\n").await;
+
+        // 3) Bedrock non-stream complete
+        let (mut s3, _) = listener
+            .accept()
+            .await
+            .unwrap_or_else(|e| panic!("accept bedrock complete: {e}"));
+        let r3 = read_one_http_request(&mut s3).await;
+        let body = r#"{"output":{"message":{"content":[{"text":"Complete"}]}},"usage":{"inputTokens":20,"cacheReadInputTokens":120,"cacheWriteInputTokens":10,"outputTokens":3}}"#;
+        let resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        let _ = s3.write_all(resp.as_bytes()).await;
+        (r1, r2, r3)
+    });
+
+    let transport = HyperLocalClient::new(
+        format!("http://127.0.0.1:{port}"),
+        EngineKind::LlamaServer,
+        None,
+        None,
+        None,
+        0,
+    )
+    .unwrap_or_else(|e| panic!("transport: {e}"));
+
+    let msgs = r#"[{"role":"system","content":"Stay concise."},{"role":"user","content":"Hi"},{"role":"assistant","content":"Hello"},{"role":"user","content":"Ping"}]"#;
+
+    let mut g_req = sample_req("gemini-2.5-pro");
+    g_req.messages_json = msgs.to_owned();
+    g_req.wire_protocol = Some(WireProtocol::GoogleGemini);
+    let mut g_rx = transport
+        .stream(
+            &AccountHandle("acct-gem".to_owned()),
+            g_req,
+            CancelToken::new(),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("gemini stream: {e}"));
+    let mut g_text = String::new();
+    let mut g_usage = None;
+    while let Some(item) = g_rx.recv().await {
+        let c = item.unwrap_or_else(|e| panic!("gemini chunk: {e}"));
+        g_text.push_str(&c.text_delta);
+        if c.done {
+            g_usage = c.usage;
+        }
+    }
+    assert_eq!(g_text, "Gem OK");
+    let gu = g_usage.unwrap_or_else(|| panic!("expected gemini stream usage"));
+    assert_eq!(gu.input_tokens, 90);
+    assert_eq!(gu.cached_input_tokens, 60);
+    assert_eq!(gu.output_tokens, 4);
+
+    let mut b_req = sample_req("anthropic.claude-sonnet-4");
+    b_req.messages_json = msgs.to_owned();
+    b_req.wire_protocol = Some(WireProtocol::AwsBedrockConverse);
+    let mut b_rx = transport
+        .stream(
+            &AccountHandle("acct-br".to_owned()),
+            b_req.clone(),
+            CancelToken::new(),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("bedrock stream: {e}"));
+    let mut b_text = String::new();
+    let mut b_usage = None;
+    while let Some(item) = b_rx.recv().await {
+        let c = item.unwrap_or_else(|e| panic!("bedrock chunk: {e}"));
+        b_text.push_str(&c.text_delta);
+        if c.done {
+            b_usage = c.usage;
+        }
+    }
+    assert_eq!(b_text, "Bedrock Stream");
+    let bu = b_usage.unwrap_or_else(|| panic!("expected bedrock stream usage"));
+    assert_eq!(bu.input_tokens, 100);
+    assert_eq!(bu.cached_input_tokens, 400);
+    assert_eq!(bu.cache_creation_input_tokens, 50);
+    assert_eq!(bu.output_tokens, 8);
+
+    let (c_text, cu) = transport
+        .complete(&AccountHandle("acct-br".to_owned()), b_req)
+        .await
+        .unwrap_or_else(|e| panic!("bedrock complete: {e}"));
+    assert_eq!(c_text, "Complete");
+    assert_eq!(cu.input_tokens, 20);
+    assert_eq!(cu.cached_input_tokens, 120);
+    assert_eq!(cu.cache_creation_input_tokens, 10);
+    assert_eq!(cu.output_tokens, 3);
+
+    let (r1, r2, r3) = server.await.unwrap_or_else(|e| panic!("server join: {e}"));
+    assert!(r1.contains("systemInstruction"));
+    assert!(r2.contains("\"system\"") && r2.contains("cachePoint"));
+    assert!(r3.contains("\"system\"") && r3.contains("cachePoint"));
+}

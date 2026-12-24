@@ -2929,3 +2929,145 @@ fn phase3_gateway_headers_amber_backpressure_pack_bulk_guard_and_canary_probe() 
         CanaryProbeVerdict::FormatCorrupted
     );
 }
+
+#[test]
+fn wave4t_gemini_and_bedrock_system_hoist_cache_points_and_usage() {
+    use srx_llm::sse::{
+        WireProtocol, build_provider_request_body_ext, parse_non_stream_response, parse_sse_event,
+    };
+    use srx_llm::{LlmRequestExtras, estimate_cost_micros_for_provider};
+
+    let msgs = serde_json::json!([
+        { "role": "system", "content": "Follow Sharbh rules." },
+        { "role": "user", "content": "First question" },
+        { "role": "assistant", "content": "First answer" },
+        { "role": "user", "content": "Follow-up" },
+    ])
+    .to_string();
+    let tools = serde_json::json!([{ "name": "read_file" }]).to_string();
+    let extras = LlmRequestExtras {
+        tools_json: Some(tools),
+        ..LlmRequestExtras::default()
+    };
+    let mut req = make_req(
+        42,
+        1,
+        1,
+        ModelIntent::Standard,
+        CacheRetention::Default,
+        GrammarConstraint::None,
+    );
+    req.messages_json = msgs;
+
+    // Gemini hoists system prompt into systemInstruction and keeps only user/model in contents.
+    let g_body: serde_json::Value = serde_json::from_str(
+        &build_provider_request_body_ext(WireProtocol::GoogleGemini, &req, &extras, true)
+            .unwrap_or_else(|e| panic!("gemini body: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("gemini json: {e}"));
+    assert_eq!(
+        g_body["systemInstruction"]["parts"][0]["text"],
+        "Follow Sharbh rules."
+    );
+    assert_eq!(g_body["contents"].as_array().map(Vec::len), Some(3));
+    assert_eq!(g_body["contents"][1]["role"], "model");
+
+    // Gemini SSE finishReason sets done: true and extracts cachedContentTokenCount.
+    let g_delta = parse_sse_event(
+        WireProtocol::GoogleGemini,
+        None,
+        r#"{"candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":120,"cachedContentTokenCount":80,"candidatesTokenCount":5}}"#,
+    )
+    .unwrap_or_else(|e| panic!("gemini sse: {e}"));
+    assert!(g_delta.done);
+    let gu = g_delta
+        .usage
+        .unwrap_or_else(|| panic!("expected gemini usage"));
+    assert_eq!(gu.input_tokens, 120);
+    assert_eq!(gu.cached_input_tokens, 80);
+    assert_eq!(gu.output_tokens, 5);
+
+    // Bedrock hoists system and adds cachePoint on system, toolConfig.tools, and messages[len-2].
+    let b_body: serde_json::Value = serde_json::from_str(
+        &build_provider_request_body_ext(WireProtocol::AwsBedrockConverse, &req, &extras, true)
+            .unwrap_or_else(|e| panic!("bedrock body: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("bedrock json: {e}"));
+    assert_eq!(b_body["system"][0]["text"], "Follow Sharbh rules.");
+    assert_eq!(b_body["system"][1]["cachePoint"]["type"], "default");
+    assert_eq!(
+        b_body["toolConfig"]["tools"][1]["cachePoint"]["type"],
+        "default"
+    );
+    assert_eq!(b_body["messages"].as_array().map(Vec::len), Some(3));
+    assert_eq!(
+        b_body["messages"][1]["content"][1]["cachePoint"]["type"],
+        "default"
+    );
+
+    // CacheRetention::None omits all cachePoint entries.
+    req.cache_retention = CacheRetention::None;
+    let b_none =
+        build_provider_request_body_ext(WireProtocol::AwsBedrockConverse, &req, &extras, false)
+            .unwrap_or_else(|e| panic!("bedrock none body: {e}"));
+    assert!(!b_none.contains("cachePoint"));
+
+    // Bedrock SSE metadata.usage and non-stream usage parse cacheRead/cacheWrite tokens.
+    let b_delta = parse_sse_event(
+        WireProtocol::AwsBedrockConverse,
+        None,
+        r#"{"metadata":{"usage":{"inputTokens":200,"cacheReadInputTokens":800,"cacheWriteInputTokens":100,"outputTokens":40}}}"#,
+    )
+    .unwrap_or_else(|e| panic!("bedrock sse: {e}"));
+    let bu = b_delta
+        .usage
+        .unwrap_or_else(|| panic!("expected bedrock sse usage"));
+    assert_eq!(bu.input_tokens, 200);
+    assert_eq!(bu.cached_input_tokens, 800);
+    assert_eq!(bu.cache_creation_input_tokens, 100);
+    assert_eq!(bu.output_tokens, 40);
+
+    let (b_text, b_ns_usage) = parse_non_stream_response(
+        WireProtocol::AwsBedrockConverse,
+        r#"{"output":{"message":{"content":[{"text":"done"}]}},"usage":{"inputTokens":150,"cacheReadInputTokens":50,"cacheWriteInputTokens":25,"outputTokens":10}}"#,
+    )
+    .unwrap_or_else(|e| panic!("bedrock non-stream: {e}"));
+    assert_eq!(b_text, "done");
+    let bnu = b_ns_usage.unwrap_or_else(|| panic!("expected bedrock non-stream usage"));
+    assert_eq!(bnu.input_tokens, 150);
+    assert_eq!(bnu.cached_input_tokens, 50);
+    assert_eq!(bnu.cache_creation_input_tokens, 25);
+    assert_eq!(bnu.output_tokens, 10);
+
+    // Bedrock exclusive input_tokens cost semantics match Anthropic (even when cached + write <= input).
+    let catalog = StaticModelCatalog::new();
+    let anth = estimate_cost_micros_for_provider(
+        &catalog,
+        "anthropic",
+        "claude-sonnet-4",
+        1_000,
+        500,
+        200,
+        100,
+    );
+    let br1 = estimate_cost_micros_for_provider(
+        &catalog,
+        "amazon-bedrock",
+        "claude-sonnet-4",
+        1_000,
+        500,
+        200,
+        100,
+    );
+    let br2 = estimate_cost_micros_for_provider(
+        &catalog,
+        "bedrock",
+        "claude-sonnet-4",
+        1_000,
+        500,
+        200,
+        100,
+    );
+    assert_eq!(br1, anth);
+    assert_eq!(br2, anth);
+}

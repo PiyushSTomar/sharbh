@@ -507,7 +507,10 @@ impl HyperLocalClient {
         let proto = self.effective_wire_protocol(req);
         if matches!(
             proto,
-            crate::sse::WireProtocol::AnthropicMessages | crate::sse::WireProtocol::OpenAiResponses
+            crate::sse::WireProtocol::AnthropicMessages
+                | crate::sse::WireProtocol::OpenAiResponses
+                | crate::sse::WireProtocol::GoogleGemini
+                | crate::sse::WireProtocol::AwsBedrockConverse
         ) {
             return crate::sse::build_provider_request_body(proto, req, stream)
                 .map(String::into_bytes);
@@ -729,7 +732,10 @@ impl LlmTransport for HyperLocalClient {
         })??;
         if matches!(
             req_proto,
-            crate::sse::WireProtocol::AnthropicMessages | crate::sse::WireProtocol::OpenAiResponses
+            crate::sse::WireProtocol::AnthropicMessages
+                | crate::sse::WireProtocol::OpenAiResponses
+                | crate::sse::WireProtocol::GoogleGemini
+                | crate::sse::WireProtocol::AwsBedrockConverse
         ) {
             let raw_str =
                 std::str::from_utf8(&body_bytes).map_err(|e| LlmError::TransportFailed {
@@ -800,12 +806,14 @@ impl LlmTransport for HyperLocalClient {
         let (tx, rx) = mpsc::channel::<Result<StreamChunk, LlmError>>(64);
         let dialect = if self.kind == EngineKind::Ollama {
             StreamDialect::Ollama
-        } else if req_proto == crate::sse::WireProtocol::AnthropicMessages {
-            StreamDialect::Anthropic
-        } else if req_proto == crate::sse::WireProtocol::OpenAiResponses {
-            StreamDialect::OpenAiResponses
         } else {
-            StreamDialect::OpenAi
+            match req_proto {
+                crate::sse::WireProtocol::AnthropicMessages => StreamDialect::Anthropic,
+                crate::sse::WireProtocol::OpenAiResponses => StreamDialect::OpenAiResponses,
+                crate::sse::WireProtocol::GoogleGemini => StreamDialect::GoogleGemini,
+                crate::sse::WireProtocol::AwsBedrockConverse => StreamDialect::AwsBedrockConverse,
+                _ => StreamDialect::OpenAi,
+            }
         };
         let mut body = resp.into_body();
         tokio::spawn(async move {
@@ -1018,6 +1026,8 @@ enum StreamDialect {
     OpenAi,
     Anthropic,
     OpenAiResponses,
+    GoogleGemini,
+    AwsBedrockConverse,
 }
 
 const fn zero_usage() -> LlmUsage {
@@ -1072,12 +1082,14 @@ async fn process_stream_line(
         return true;
     }
 
-    if dialect == StreamDialect::Anthropic || dialect == StreamDialect::OpenAiResponses {
-        let proto = if dialect == StreamDialect::Anthropic {
-            crate::sse::WireProtocol::AnthropicMessages
-        } else {
-            crate::sse::WireProtocol::OpenAiResponses
-        };
+    let structured_proto = match dialect {
+        StreamDialect::Anthropic => Some(crate::sse::WireProtocol::AnthropicMessages),
+        StreamDialect::OpenAiResponses => Some(crate::sse::WireProtocol::OpenAiResponses),
+        StreamDialect::GoogleGemini => Some(crate::sse::WireProtocol::GoogleGemini),
+        StreamDialect::AwsBedrockConverse => Some(crate::sse::WireProtocol::AwsBedrockConverse),
+        StreamDialect::Ollama | StreamDialect::OpenAi => None,
+    };
+    if let Some(proto) = structured_proto {
         if let Some(ev) = trimmed.strip_prefix("event:") {
             *pending_event = Some(ev.trim().to_owned());
             return true;

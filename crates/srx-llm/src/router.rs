@@ -1070,8 +1070,8 @@ pub fn estimate_cost_micros_with_cache_write(
 
 /// Estimates request cost in micro-USD using provider-specific `input_tokens` semantics.
 ///
-/// Anthropic always reports `input_tokens` exclusively of `cached_input_tokens` and
-/// `cache_creation_input_tokens`, even when `cached + write <= input`.
+/// Anthropic and AWS Bedrock Converse report `input_tokens` exclusively of cached read
+/// and cache write tokens, even when `cached + write <= input`.
 pub fn estimate_cost_micros_for_provider(
     catalog: &dyn ModelCatalog,
     provider: &str,
@@ -1081,6 +1081,9 @@ pub fn estimate_cost_micros_for_provider(
     cache_creation_input_tokens: u32,
     output_tokens: u32,
 ) -> u64 {
+    let exclusive_input = provider.eq_ignore_ascii_case("anthropic")
+        || provider.eq_ignore_ascii_case("amazon-bedrock")
+        || provider.eq_ignore_ascii_case("bedrock");
     compute_cost_micros_with_semantics(
         catalog,
         model_id,
@@ -1088,7 +1091,7 @@ pub fn estimate_cost_micros_for_provider(
         cached_input_tokens,
         cache_creation_input_tokens,
         output_tokens,
-        provider.eq_ignore_ascii_case("anthropic"),
+        exclusive_input,
     )
 }
 
