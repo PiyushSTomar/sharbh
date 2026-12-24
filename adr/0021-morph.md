@@ -20,7 +20,7 @@ At the same time, visual effects must never lower security contrast, starve acti
 2. **Uncapped display-native VRR pacing (`FF-214`):** Replace fixed `120 Hz` pacing ceilings with `PacingTier::InteractiveNative { refresh_mhz }`, defaulting `0 mHz` to `60_000 mHz`. Pace macOS frames through `CADisplayLink` `CAFrameRateRange` and pause at `Dormant0Hz` when idle. Keep `AccessKit` streaming throttled to `10–15 Hz` with immediate flush on focus and typing.
 3. **Dual UI resource leases and push IPC (`FF-215`):** Split UI resource leases into `UiCore` (`Interactive = 3`) and preemptible `UiEffects` (`Batch = 1`, exempt from `30 s` batch promotion, with `single_gpu_cap = 0`). Negotiate `CapFlags::MORPH_FIDELITY_V1` (`1 << 23`) during daemon handshake. Stream advisory pressure updates over `CMD_UI_PRESSURE_SUBSCRIBE` (`0x0329`) and `CMD_UI_PRESSURE_PUSH` (`0x032A`) with local-probe fallback when offline.
 4. **Three-Zone Optical Render Graph and `INV-SURF-02` (`FF-216`):** Draw Zone 0 safety overlays (`SafetyCapsule`, approval beacons, `UndoToast`) last with opaque foregrounds (`alpha == 255`), zero blur, and zero shader readback. Compute Zone-1 scrim floors in linear-light sRGB (`>= 0.92` snaps to `1.0`). Latch `BackdropMode::{Auto, Vibrancy, Opaque}` at window creation only. Reject repository `.srx/config.toml` `[surface]` and `[ui]` overrides with `ConfigWeakenDenied`.
-5. **User controls across surfaces:** Expose stepped Morph Sliders (`Auto`, `F0`–`F4`) in desktop `srx-ui` (`OverlayKind::MorphPopover`, `Cmd+K`, and `Settings`), `srx-tui`, `srx` CLI flags (`--fidelity-profile`, `--backdrop-mode`), and the `sharbh.dev`, `shulni.dev`, and `prangri.dev` Layer A FX popovers (`0 B` JS/WASM, `script-src 'none'`). Run adaptive fidelity controllers inside `srx-web` and `srx-mobile`.
+5. **User controls across surfaces:** Expose stepped Morph Sliders (`Auto`, `F0`–`F4`) in desktop `srx-ui` (`OverlayKind::MorphPopover`, `Cmd+K`, and `Settings`), `srx-tui`, `srx` CLI flags (`--fidelity-profile`, `--backdrop-mode`), Apple `SrxMobileUI` settings, and the `sharbh.dev`, `shulni.dev`, and `prangri.dev` Layer A FX popovers (`0 B` JS/WASM, `script-src 'none'`). Run adaptive fidelity controllers inside `srx-web`, `srx-mobile`, and Apple `SrxMobileKit` with thermal, low-power, and reduce-motion clamps.
 6. **Clean Stage-2 `Prangri` boundary:** Keep zero Cargo dependency on `./prangri/` per [ADR-0009](./0009-shulini.md). Replicate `srx-kit::morph` into `SharbhDev/prangri` only after `G14` and `M4` proof gates pass.
 
 ## Consequences
@@ -41,9 +41,9 @@ At the same time, visual effects must never lower security contrast, starve acti
 
 Promote this record from `Proposed` to `Accepted` and update `P-07`, `P-12`, `P-13`, and `P-14` only after Phase-0 measurements finish on macOS Metal, Linux Vulkan, and Windows DX11:
 
-* Stock-`gpui` `Balanced` versus `Full` RSS and VRAM deltas measured at `1440p` and `4K`.
-* Windows 11 `Mica` frame pacing measured at `144 Hz` versus `240 Hz`.
-* Automated `VER-SURF-72` through `VER-SURF-77` gates verified across CI platforms.
+* `VER-SURF-72` through `VER-SURF-77`, `wasm32-unknown-unknown` target checks, 3-OS `cargo xtask morph bench` with Linux/macOS/Windows RSS probes, and headless GPUI tests run in CI.
+* Stock-`gpui` `Balanced` versus `Full` RSS and VRAM deltas measured on macOS Metal, Linux Vulkan, and Windows DX11 hardware at `1440p` and `4K`.
+* Windows 11 `Mica` frame latency measured at `144 Hz` versus `240 Hz`.
 
 ## Research Evidence Base
 
