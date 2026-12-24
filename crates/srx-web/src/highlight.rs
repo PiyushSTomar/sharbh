@@ -3,7 +3,24 @@
 //! Emits strictly HTML-escaped `<span class="tok-*">` markup with zero external dependencies,
 //! zero JS, and `#![forbid(unsafe_code)]`.
 
+#[cfg(not(target_arch = "wasm32"))]
 use crate::ui::html_escape;
+
+#[cfg(target_arch = "wasm32")]
+fn html_escape(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
 
 /// Maximum line length in bytes tokenized by [`highlight_line`]; longer lines fall back to escaped plain text.
 pub const MAX_HIGHLIGHT_LINE_BYTES: usize = 4_096;
