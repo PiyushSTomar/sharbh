@@ -2536,7 +2536,7 @@ impl BtLeechClient {
 
                 // Critical ADR-0016 invariant: verify BEP 52 piece hash BEFORE writing or sending Have.
                 let actual_hash = compute_bep52_piece_hash(&piece_buf);
-                if actual_hash != expected_piece_hashes[local_idx as usize] {
+                if !bool::from(actual_hash.ct_eq(&expected_piece_hashes[local_idx as usize])) {
                     audit.byzantine_pieces_dropped =
                         audit.byzantine_pieces_dropped.saturating_add(1);
                     peer_poisoned = true;
@@ -2710,6 +2710,11 @@ fn open_seed_source_readonly(
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
+        if (meta.dev(), meta.ino()) != (fmeta.dev(), fmeta.ino()) {
+            return Err(CollabError::Io(
+                "seed source changed between stat and open".to_owned(),
+            ));
+        }
         if fmeta.nlink() != 1 {
             return Err(CollabError::Io(
                 "seed source must not be a hardlink".to_owned(),
@@ -3208,6 +3213,10 @@ pub async fn fetch_bep52_metadata_from_peers(
     ))
 }
 
+const MAX_BT_SEED_CONCURRENT_PEERS: usize = 256;
+const MAX_BT_SEED_MESSAGES_PER_PEER: usize = 65_536;
+const MAX_BT_SEED_IO_TIMEOUT: Duration = Duration::from_secs(300);
+
 /// Bounds and timeouts for [`BtSeedServer::serve_listener`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BtSeedConfig {
@@ -3215,6 +3224,38 @@ pub struct BtSeedConfig {
     pub max_peers: usize,
     pub max_concurrent_peers: usize,
     pub max_messages_per_peer: usize,
+}
+
+impl BtSeedConfig {
+    /// Validates timeout and concurrency bounds before starting a seeder listener.
+    pub fn validate(&self) -> Result<(), CollabError> {
+        if self.io_timeout.is_zero() || self.io_timeout > MAX_BT_SEED_IO_TIMEOUT {
+            return Err(CollabError::Transport(format!(
+                "seed io_timeout must be within 1ns..={}s",
+                MAX_BT_SEED_IO_TIMEOUT.as_secs()
+            )));
+        }
+        if self.max_peers == 0 {
+            return Err(CollabError::Transport(
+                "seed max_peers must be >= 1".to_owned(),
+            ));
+        }
+        if self.max_concurrent_peers == 0
+            || self.max_concurrent_peers > MAX_BT_SEED_CONCURRENT_PEERS
+        {
+            return Err(CollabError::Transport(format!(
+                "seed max_concurrent_peers must be within 1..={MAX_BT_SEED_CONCURRENT_PEERS}"
+            )));
+        }
+        if self.max_messages_per_peer == 0
+            || self.max_messages_per_peer > MAX_BT_SEED_MESSAGES_PER_PEER
+        {
+            return Err(CollabError::Transport(format!(
+                "seed max_messages_per_peer must be within 1..={MAX_BT_SEED_MESSAGES_PER_PEER}"
+            )));
+        }
+        Ok(())
+    }
 }
 
 impl Default for BtSeedConfig {
@@ -3247,6 +3288,8 @@ struct IndexedSeedFile {
     pieces_root: [u8; 32],
     piece_hashes: Vec<[u8; 32]>,
     source_path: PathBuf,
+    #[cfg(unix)]
+    expected_dev_ino: (u64, u64),
 }
 
 /// Clean-room pure-Rust `BEP 52` peer-wire seeder supporting single-file and multi-file
@@ -3290,6 +3333,11 @@ impl BtSeedServer {
         for f in files {
             let (file, meta) = open_seed_source_readonly(&f.source_path)?;
             drop(file);
+            #[cfg(unix)]
+            let expected_dev_ino = {
+                use std::os::unix::fs::MetadataExt;
+                (meta.dev(), meta.ino())
+            };
             if meta.len() != f.byte_len {
                 return Err(CollabError::Io(format!(
                     "seed source '{}' length mismatch ({} != {})",
@@ -3330,6 +3378,8 @@ impl BtSeedServer {
                 pieces_root: root,
                 piece_hashes: f.piece_hashes,
                 source_path: f.source_path,
+                #[cfg(unix)]
+                expected_dev_ino,
             });
             cursor = cursor
                 .checked_add(piece_count)
@@ -3451,6 +3501,11 @@ impl BtSeedServer {
         let Ok(proof) = build_bep52_merkle_proof(&file.piece_hashes, idx_usize, len_usize) else {
             return reject();
         };
+        if 49usize.saturating_add(len_usize.saturating_add(proof.len()).saturating_mul(32))
+            > MAX_BT_MESSAGE_BYTES
+        {
+            return reject();
+        }
         let mut hashes = Vec::with_capacity(len_usize.saturating_add(proof.len()));
         for i in 0..len_usize {
             let pos = idx_usize.saturating_add(i);
@@ -3506,7 +3561,21 @@ impl BtSeedServer {
                 "requested block extends past file boundary".to_owned(),
             ));
         }
-        let (mut fh, _meta) = open_seed_source_readonly(&file.source_path)?;
+        let (mut fh, meta) = open_seed_source_readonly(&file.source_path)?;
+        if meta.len() != file.byte_len {
+            return Err(CollabError::Io(
+                "seed source length changed after initialization".to_owned(),
+            ));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if (meta.dev(), meta.ino()) != file.expected_dev_ino {
+                return Err(CollabError::Io(
+                    "seed source identity changed after initialization".to_owned(),
+                ));
+            }
+        }
         fh.seek(SeekFrom::Start(abs_off))
             .map_err(|e| CollabError::Io(format!("seek seed block: {e}")))?;
         let mut block = vec![0u8; length as usize];
@@ -3523,9 +3592,8 @@ impl BtSeedServer {
         config: BtSeedConfig,
         mut shutdown: tokio::sync::watch::Receiver<bool>,
     ) -> Result<BtSeedStats, CollabError> {
-        let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(
-            config.max_concurrent_peers.max(1),
-        ));
+        config.validate()?;
+        let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(config.max_concurrent_peers));
         let mut tasks = tokio::task::JoinSet::new();
         let mut accepted = 0usize;
 
@@ -3755,7 +3823,7 @@ impl BtSeedServer {
                 }
                 Ok(Ok(BtMessage::Extended { ext_id: 0, payload })) => {
                     if let Ok(hs) = decode_ext_handshake(&payload) {
-                        peer_ut_metadata_id = hs.ut_metadata_id;
+                        peer_ut_metadata_id = hs.ut_metadata_id.filter(|&id| id != 0);
                     }
                 }
                 Ok(Ok(BtMessage::Extended { ext_id, payload })) if ext_id == UT_METADATA_EXT_ID => {
@@ -3941,6 +4009,70 @@ mod tests {
                 .await
                 .is_err()
             );
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bt_seed_config_validate_and_source_identity_pinning() {
+        let base = BtSeedConfig::default();
+        assert!(base.validate().is_ok());
+
+        for bad in [
+            BtSeedConfig {
+                io_timeout: Duration::ZERO,
+                ..base.clone()
+            },
+            BtSeedConfig {
+                io_timeout: Duration::from_secs(301),
+                ..base.clone()
+            },
+            BtSeedConfig {
+                max_peers: 0,
+                ..base.clone()
+            },
+            BtSeedConfig {
+                max_concurrent_peers: 0,
+                ..base.clone()
+            },
+            BtSeedConfig {
+                max_concurrent_peers: 257,
+                ..base.clone()
+            },
+            BtSeedConfig {
+                max_messages_per_peer: 0,
+                ..base.clone()
+            },
+            BtSeedConfig {
+                max_messages_per_peer: 65_537,
+                ..base
+            },
+        ] {
+            assert!(bad.validate().is_err());
+        }
+
+        let dir = test_temp_dir("seed-pin");
+        let src = dir.join("payload.bin");
+        let data = vec![0x42u8; BEP52_BLOCK_BYTES];
+        fs::write(&src, &data).unwrap_or_else(|e| panic!("write: {e}"));
+        let sf = BtSeedFile::from_local_file("payload.bin", src.clone(), BEP52_BLOCK_BYTES as u32)
+            .unwrap_or_else(|e| panic!("from_local_file: {e}"));
+        let srv = BtSeedServer::new([0x11u8; 32], BEP52_BLOCK_BYTES as u32, vec![sf])
+            .unwrap_or_else(|e| panic!("BtSeedServer::new: {e}"));
+        assert!(srv.read_piece_block(0, 0, 16).is_ok());
+
+        // Truncated/resized file is rejected.
+        fs::write(&src, &data[..data.len() - 1]).unwrap_or_else(|e| panic!("truncate: {e}"));
+        assert!(srv.read_piece_block(0, 0, 16).is_err());
+
+        // Atomically replaced file with same size but new inode is rejected on Unix.
+        #[cfg(unix)]
+        {
+            let replacement = dir.join("replacement.bin");
+            fs::write(&replacement, &data).unwrap_or_else(|e| panic!("write repl: {e}"));
+            fs::rename(&replacement, &src).unwrap_or_else(|e| panic!("rename repl: {e}"));
+            assert!(srv.read_piece_block(0, 0, 16).is_err());
         }
 
         let _ = fs::remove_dir_all(&dir);
