@@ -52,12 +52,14 @@ jobs:
           TAG="v${VERSION}"
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             REF_TAG="${GITHUB_REF#refs/tags/}"
-            if [[ "${REF_TAG}" != "${TAG}" ]]; then
+            if [[ "${REF_TAG}" == "${TAG}" || "${REF_TAG}" =~ ^v${VERSION//./\\.}-r[0-9]+$ ]]; then
+              TAG="${REF_TAG}"
+            else
               echo "ERROR: Git tag '${REF_TAG}' does not match VERSION '${VERSION}'."
               exit 1
             fi
           fi
-          if [[ "${VERSION}" == *"-alpha."* ]]; then
+          if [[ "${VERSION}" == *"-alpha."* || "${TAG}" == *"-r"* ]]; then
             PRERELEASE="true"
             CHANNEL="alpha"
           elif [[ "${VERSION}" == *"-beta."* ]]; then
@@ -464,6 +466,7 @@ jobs:
           OUT="dist/v${{ needs.plan.outputs.version }}"
           VER="${{ needs.plan.outputs.version }}"
           export SHARBH_PUBLISHED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          export SHARBH_RELEASE_TAG="${{ needs.plan.outputs.tag }}"
           cargo xtask package --target fonts --out "${OUT}"
           cargo xtask release notes --version "${VER}" > release-notes.md
           if [[ -n "${SHARBH_RELEASE_SSH_KEY}" ]]; then
@@ -578,7 +581,7 @@ jobs:
             if [[ -f release-bundle/manifests/homebrew/Casks/sharbh-alpha.rb ]]; then
               cp release-bundle/manifests/homebrew/Casks/sharbh-alpha.rb homebrew-tap/Casks/sharbh-alpha.rb
             fi
-            if ! [[ -f homebrew-tap/Formula/sharbh.rb ]] || ! grep -Eq '^[[:space:]]*version "[0-9]+\.[0-9]+\.[0-9]+"' homebrew-tap/Formula/sharbh.rb; then
+            if ! [[ -f homebrew-tap/Formula/sharbh.rb ]] || ! grep -Eq '^[[:space:]]*version "([1-9][0-9]*\.[0-9]+\.[0-9]+|0\.[1-9][0-9]*\.[0-9]+)"' homebrew-tap/Formula/sharbh.rb; then
               cp release-bundle/manifests/homebrew/sharbh.rb homebrew-tap/Formula/sharbh.rb
               cp release-bundle/manifests/homebrew/Casks/sharbh.rb homebrew-tap/Casks/sharbh.rb
             fi
@@ -627,7 +630,7 @@ jobs:
             if [[ -f release-bundle/manifests/scoop/sharbh-alpha.json ]]; then
               cp release-bundle/manifests/scoop/sharbh-alpha.json scoop-bucket/bucket/sharbh-alpha.json
             fi
-            if ! [[ -f scoop-bucket/bucket/sharbh.json ]] || ! grep -Eq '"version":[[:space:]]*"[0-9]+\.[0-9]+\.[0-9]+"' scoop-bucket/bucket/sharbh.json; then
+            if ! [[ -f scoop-bucket/bucket/sharbh.json ]] || ! grep -Eq '"version":[[:space:]]*"([1-9][0-9]*\.[0-9]+\.[0-9]+|0\.[1-9][0-9]*\.[0-9]+)"' scoop-bucket/bucket/sharbh.json; then
               cp release-bundle/manifests/scoop/sharbh.json scoop-bucket/bucket/sharbh.json
             fi
           else

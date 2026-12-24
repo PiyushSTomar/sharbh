@@ -30,8 +30,28 @@ fn hash_upper_or_pending(hashes: &BTreeMap<String, ArtifactEntry>, name: &str) -
         .unwrap_or_else(|| PENDING.to_owned())
 }
 
+pub fn resolve_release_tag(version: &str, override_tag: Option<&str>) -> String {
+    if let Some(raw) = override_tag {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty()
+            && trimmed.starts_with('v')
+            && trimmed
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+'))
+        {
+            return trimmed.to_owned();
+        }
+    }
+    format!("v{version}")
+}
+
+pub fn release_tag_for_version(version: &str) -> String {
+    resolve_release_tag(version, std::env::var("SHARBH_RELEASE_TAG").ok().as_deref())
+}
+
 fn dl_url(version: &str, filename: &str) -> String {
-    format!("{REPO_URL}/releases/download/v{version}/{filename}")
+    let tag = release_tag_for_version(version);
+    format!("{REPO_URL}/releases/download/{tag}/{filename}")
 }
 
 pub fn channel_for_version(version: &str) -> &'static str {
@@ -41,6 +61,17 @@ pub fn channel_for_version(version: &str) -> &'static str {
         "beta"
     } else if version.contains("-rc.") {
         "rc"
+    } else {
+        "stable"
+    }
+}
+
+pub fn channel_for_release(version: &str, tag: &str) -> &'static str {
+    let base = channel_for_version(version);
+    if base != "stable" {
+        base
+    } else if tag.contains("-r") {
+        "alpha"
     } else {
         "stable"
     }
@@ -143,7 +174,8 @@ pub fn assemble_dir_with_published_at(
     }
 
     let mut manifest_paths: Vec<&str> = manifest_files.iter().map(|(rel, _)| *rel).collect();
-    let channel = channel_for_version(version);
+    let tag = release_tag_for_version(version);
+    let channel = channel_for_release(version, &tag);
     if channel != "stable" {
         let alpha_brew = render_homebrew_formula_named("SharbhAlpha", version, &artifacts);
         let alpha_cask = render_homebrew_cask_named("sharbh-alpha", version, &artifacts);
@@ -898,7 +930,10 @@ pub fn render_release_manifest_yaml(
     let mut out = String::new();
     out.push_str("schema_version: 1\n");
     out.push_str(&format!("version: \"{}\"\n", yaml_escape(version)));
-    out.push_str(&format!("tag: \"v{}\"\n", yaml_escape(version)));
+    out.push_str(&format!(
+        "tag: \"{}\"\n",
+        yaml_escape(&release_tag_for_version(version))
+    ));
     out.push_str(&format!("repository: \"{}\"\n", yaml_escape(REPO_URL)));
     out.push_str("binaries:\n");
     for bin in V01_CLI_BINS {
@@ -987,7 +1022,8 @@ pub fn render_release_manifest_json(
     artifacts: &BTreeMap<String, ArtifactEntry>,
     published_at: &str,
 ) -> String {
-    let channel = channel_for_version(version);
+    let tag = release_tag_for_version(version);
+    let channel = channel_for_release(version, &tag);
     let mut items = Vec::new();
     for entry in artifacts.values() {
         let (os, arch) = if let Some(pair) = map_target_os_arch(&entry.target) {
@@ -1011,9 +1047,9 @@ pub fn render_release_manifest_json(
         ));
     }
     format!(
-        "{{\n  \"schema_version\": 1,\n  \"version\": \"{}\",\n  \"tag\": \"v{}\",\n  \"channel\": \"{}\",\n  \"published_at\": \"{}\",\n  \"artifacts\": [\n{}\n  ]\n}}\n",
+        "{{\n  \"schema_version\": 1,\n  \"version\": \"{}\",\n  \"tag\": \"{}\",\n  \"channel\": \"{}\",\n  \"published_at\": \"{}\",\n  \"artifacts\": [\n{}\n  ]\n}}\n",
         json_escape(version),
-        json_escape(version),
+        json_escape(&tag),
         json_escape(channel),
         json_escape(published_at),
         items.join(",\n")
@@ -1042,5 +1078,23 @@ mod tests {
             classify_artifact("bench-hooks-v0.0.1.json"),
             ("bench-receipt", "all")
         );
+    }
+
+    #[test]
+    fn resolve_release_tag_and_channel_support_checkpoint_tags() {
+        assert_eq!(
+            resolve_release_tag("0.0.1", Some("v0.0.1-r1")),
+            "v0.0.1-r1"
+        );
+        assert_eq!(resolve_release_tag("0.0.1", Some("  ")), "v0.0.1");
+        assert_eq!(resolve_release_tag("0.0.1", Some("0.0.1-r1")), "v0.0.1");
+        assert_eq!(
+            resolve_release_tag("0.0.1", Some("v0.0.1-r1/bad")),
+            "v0.0.1"
+        );
+        assert_eq!(resolve_release_tag("0.0.1", None), "v0.0.1");
+        assert_eq!(channel_for_release("0.0.1", "v0.0.1-r1"), "alpha");
+        assert_eq!(channel_for_release("0.0.1", "v0.0.1"), "stable");
+        assert_eq!(channel_for_release("0.1.0-rc.1", "v0.1.0-rc.1"), "rc");
     }
 }
