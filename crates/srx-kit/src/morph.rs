@@ -982,7 +982,13 @@ fn has_control_or_bidi(s: &str) -> bool {
         c.is_control()
             || matches!(
                 c,
-                '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+                '\u{00AD}'
+                    | '\u{061C}'
+                    | '\u{200B}'..='\u{200F}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2066}'..='\u{2069}'
+                    | '\u{FEFF}'
+                    | '\u{E0000}'..='\u{E007F}'
             )
     })
 }
@@ -1215,59 +1221,103 @@ pub fn write_user_surface_config(
     path: &std::path::Path,
     cfg: UserSurfaceConfig,
 ) -> Result<(), String> {
-    if let Ok(meta) = std::fs::symlink_metadata(path)
-        && meta.file_type().is_symlink()
+    use std::path::Component;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+    if path.as_os_str().is_empty()
+        || path.components().any(|c| matches!(c, Component::ParentDir))
+        || has_control_or_bidi(&path.to_string_lossy())
     {
-        return Err("refusing to write symlink config path".to_owned());
+        return Err("refusing unsafe config path".to_owned());
     }
-    let existing = match std::fs::read_to_string(path) {
-        Ok(s) => s,
+    let existing = match std::fs::symlink_metadata(path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                return Err("refusing to write symlink or non-regular config path".to_owned());
+            }
+            let raw = crate::fonts::read_regular_nofollow_capped(
+                path,
+                crate::fonts::MAX_USER_CONFIG_BYTES,
+            )
+            .map_err(|_| "read config failed (oversize, symlink, or unreadable)".to_owned())?;
+            String::from_utf8(raw).map_err(|e| format!("config is not valid UTF-8: {e}"))?
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(format!("read config failed: {e}")),
+        Err(e) => return Err(format!("stat config failed: {e}")),
     };
     let rendered = update_surface_config_toml(&existing, cfg);
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
-        std::fs::create_dir_all(parent).map_err(|e| format!("create config dir failed: {e}"))?;
+        match std::fs::symlink_metadata(parent) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                    return Err(
+                        "refusing to write config inside symlink or non-directory parent"
+                            .to_owned(),
+                    );
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| format!("create config dir failed: {e}"))?;
+                let meta = std::fs::symlink_metadata(parent)
+                    .map_err(|e| format!("stat config dir failed: {e}"))?;
+                if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                    return Err(
+                        "refusing to write config inside symlink or non-directory parent"
+                            .to_owned(),
+                    );
+                }
+            }
+            Err(e) => return Err(format!("stat config dir failed: {e}")),
+        }
     }
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let tmp_name = format!(
-        ".{}.srx-tmp-{}",
+        ".{}.srx-tmp-{}-{seq}",
         path.file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("config.toml"),
         std::process::id()
     );
     let tmp_path = path.with_file_name(tmp_name);
-    if let Ok(meta) = std::fs::symlink_metadata(&tmp_path)
-        && meta.file_type().is_symlink()
-    {
-        return Err("refusing to overwrite symlink temp path".to_owned());
-    }
     let write_res = (|| -> Result<(), String> {
         use std::io::Write;
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
         #[cfg(unix)]
-        let mut f = {
+        {
             use std::os::unix::fs::OpenOptionsExt;
-            std::fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .mode(0o600)
-                .open(&tmp_path)
-                .map_err(|e| format!("open temp config failed: {e}"))?
-        };
-        #[cfg(not(unix))]
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
+            opts.custom_flags(crate::fonts::unix_o_nofollow() | crate::fonts::unix_o_nonblock())
+                .mode(0o600);
+        }
+        let mut f = opts
             .open(&tmp_path)
             .map_err(|e| format!("open temp config failed: {e}"))?;
+        let fmeta = f
+            .metadata()
+            .map_err(|e| format!("stat temp config failed: {e}"))?;
+        if !fmeta.file_type().is_file() {
+            return Err("temp config is not a regular file".to_owned());
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            f.set_permissions(std::fs::Permissions::from_mode(0o600))
+                .map_err(|e| format!("chmod temp config failed: {e}"))?;
+        }
         f.write_all(rendered.as_bytes())
             .map_err(|e| format!("write temp config failed: {e}"))?;
         f.sync_all()
             .map_err(|e| format!("sync temp config failed: {e}"))?;
+        drop(f);
+        if let Ok(meta) = std::fs::symlink_metadata(path)
+            && (meta.file_type().is_symlink() || !meta.file_type().is_file())
+        {
+            return Err("config target changed to symlink or non-file before rename".to_owned());
+        }
         std::fs::rename(&tmp_path, path).map_err(|e| format!("rename config failed: {e}"))
     })();
     if write_res.is_err() {
@@ -1425,5 +1475,67 @@ mod tests {
             // Rate limits and cooldowns cap transitions strictly below burst count.
             prop_assert!(transitions <= 4);
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn write_user_surface_config_hardens_symlinks_oversize_and_mode() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir =
+            std::env::temp_dir().join(format!("srx-kit-morph-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir {}: {e}", dir.display()));
+        let cfg = UserSurfaceConfig {
+            profile: Some(SurfaceProfilePref::Fixed(FidelityProfile::Balanced)),
+            level_pct: Some(50),
+            backdrop_mode: Some(BackdropMode::Opaque),
+        };
+        let target = dir.join("config.toml");
+        write_user_surface_config(&target, cfg)
+            .unwrap_or_else(|e| panic!("write_user_surface_config: {e}"));
+
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap_or_else(|e| panic!("read_dir: {e}"))
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().contains(".srx-tmp-"))
+            .collect();
+        assert!(leftovers.is_empty());
+
+        // Traversal and control/BiDi/Tag paths rejected.
+        assert!(write_user_surface_config(&dir.join("../escape.toml"), cfg).is_err());
+        assert!(write_user_surface_config(&dir.join("bad\u{E0001}.toml"), cfg).is_err());
+        assert!(write_user_surface_config(&dir.join("bad\u{202E}.toml"), cfg).is_err());
+
+        // Oversize existing config rejected without clobbering.
+        let big = dir.join("big.toml");
+        std::fs::write(
+            &big,
+            vec![b'#'; crate::fonts::MAX_USER_CONFIG_BYTES as usize + 16],
+        )
+        .unwrap_or_else(|e| panic!("write big: {e}"));
+        assert!(write_user_surface_config(&big, cfg).is_err());
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{PermissionsExt, symlink};
+            let mode = std::fs::symlink_metadata(&target)
+                .unwrap_or_else(|e| panic!("stat target: {e}"))
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o600);
+
+            let link_file = dir.join("link.toml");
+            symlink(&target, &link_file).unwrap_or_else(|e| panic!("symlink file: {e}"));
+            assert!(write_user_surface_config(&link_file, cfg).is_err());
+
+            let link_dir = dir.join("linkdir");
+            symlink(&dir, &link_dir).unwrap_or_else(|e| panic!("symlink dir: {e}"));
+            assert!(write_user_surface_config(&link_dir.join("out.toml"), cfg).is_err());
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
