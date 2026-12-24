@@ -405,9 +405,11 @@ fn run_mesh(repo_root: &std::path::Path, args: &[String]) -> Result<(), String> 
                     "deny",
                     "--config",
                     "deny.toml",
-                    "check",
                     "--manifest-path",
                     "crates/srx-collab/Cargo.toml",
+                    "--features",
+                    "compute-mesh",
+                    "check",
                 ],
                 "cargo deny srx-collab",
             )?;
@@ -458,6 +460,7 @@ fn run_mesh(repo_root: &std::path::Path, args: &[String]) -> Result<(), String> 
             repo_root,
             &[
                 "test",
+                "--release",
                 "-p",
                 "srx-collab",
                 "--features",

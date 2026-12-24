@@ -140,7 +140,7 @@ mod bench {
         samples[idx.min(samples.len() - 1)]
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     #[ignore = "Workstream 0 empirical benchmark gate; run via `cargo xtask mesh bench`"]
     async fn workstream0_iroh_mesh_idle_rss_and_throughput_gate() -> Result<(), String> {
         let nonce = SystemTime::now()
