@@ -4,7 +4,7 @@ standard: "ASD-STE100 Issue 9"
 
 positioning:
   headline: "Run agents locally. Keep secrets contained."
-  tagline: "Local-first Rust runtime that isolates code agents from secrets. Apache-2.0. v0.1.0-alpha.1."
+  tagline: "Local-first Rust runtime that isolates code agents from secrets. Apache-2.0. v0.0.1."
   subhead: "One immutable pure-Rust kernel governs six native surfaces, eight lazy worker domains, and fail-closed Cedar policies. Zero Docker, zero leaked secrets, zero telemetry by default."
   audience: "Staff Engineers and security-focused teams that run code agents on local machines."
   category_claim: "One local-first pure-Rust runtime to run, isolate, and verify code agents across six native surfaces with zero Docker and zero leaked secrets."

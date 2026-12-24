@@ -1,6 +1,6 @@
 # Support
 
-Sharbh is at version `0.1.0-alpha.1` (usable-ADE prerelease). Read the documentation below before you open a new issue.
+Sharbh holds pre-code architecture specifications at version `0.0.1`. Read the documentation below before you open a new issue.
 
 ## Documentation
 
