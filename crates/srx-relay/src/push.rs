@@ -1032,6 +1032,76 @@ impl PairingRateLimiter {
     }
 }
 
+/// Small padded bucket size for [`BlindMailboxEnvelope`] ciphertexts (`4 KiB`).
+pub const MAILBOX_PAD_SMALL_BYTES: usize = 4 * 1024;
+/// Large padded bucket size for [`BlindMailboxEnvelope`] ciphertexts (`64 KiB`).
+pub const MAILBOX_PAD_LARGE_BYTES: usize = 64 * 1024;
+
+/// Pads an opaque mailbox ciphertext into a fixed `4 KiB` or `64 KiB` bucket (`4 B` LE len prefix).
+pub fn pad_mailbox_ciphertext(raw: &[u8]) -> Result<Vec<u8>, RelayError> {
+    if raw.is_empty() {
+        return Err(RelayError::ConfigInvalid {
+            detail: "mailbox ciphertext must not be empty".to_owned(),
+        });
+    }
+    let total = raw
+        .len()
+        .checked_add(4)
+        .ok_or(RelayError::PushBoxTooLarge { bytes: usize::MAX })?;
+    let bucket = if total <= MAILBOX_PAD_SMALL_BYTES {
+        MAILBOX_PAD_SMALL_BYTES
+    } else if total <= MAILBOX_PAD_LARGE_BYTES {
+        MAILBOX_PAD_LARGE_BYTES
+    } else {
+        return Err(RelayError::PushBoxTooLarge { bytes: total });
+    };
+    let mut padded = vec![0u8; bucket];
+    padded[..4].copy_from_slice(&(raw.len() as u32).to_le_bytes());
+    padded[4..4 + raw.len()].copy_from_slice(raw);
+    Ok(padded)
+}
+
+/// Unpads a fixed `4 KiB` or `64 KiB` mailbox ciphertext bucket, rejecting non-zero pad bytes.
+pub fn unpad_mailbox_ciphertext(padded: &[u8]) -> Result<Vec<u8>, RelayError> {
+    if padded.len() != MAILBOX_PAD_SMALL_BYTES && padded.len() != MAILBOX_PAD_LARGE_BYTES {
+        return Err(RelayError::ConfigInvalid {
+            detail: format!("invalid padded mailbox bucket size {}", padded.len()),
+        });
+    }
+    let len = u32::from_le_bytes([padded[0], padded[1], padded[2], padded[3]]) as usize;
+    if len == 0 || 4 + len > padded.len() {
+        return Err(RelayError::ConfigInvalid {
+            detail: "invalid mailbox plaintext length prefix".to_owned(),
+        });
+    }
+    if padded[4 + len..].iter().any(|&b| b != 0) {
+        return Err(RelayError::ConfigInvalid {
+            detail: "non-zero padding byte in mailbox bucket".to_owned(),
+        });
+    }
+    Ok(padded[4..4 + len].to_vec())
+}
+
+/// Encrypts an opaque `IdentitySync` wakeup pointer (`<= 2,600 B`), keeping vault IDs confidential.
+pub fn seal_identity_sync_push_box(
+    box_id: [u8; 16],
+    device_id: [u8; 16],
+    sender_key: &SigningKey,
+    recipient_x25519_pubkey: &[u8; 32],
+    expires_ns: i64,
+    opaque_mailbox_ptr: &[u8],
+) -> Result<EncryptedPushBox, RelayError> {
+    seal_push_box_x25519(
+        box_id,
+        device_id,
+        sender_key,
+        recipient_x25519_pubkey,
+        expires_ns,
+        PushEventKind::IdentitySync,
+        opaque_mailbox_ptr,
+    )
+}
+
 /// Opaque ciphertext envelope stored inside [`BlindMailbox`] (`specs/collab.md` invariant 9).
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1041,6 +1111,25 @@ pub struct BlindMailboxEnvelope {
     pub sender_node_id: [u8; 32],
     pub expires_ns: i64,
     pub mls_ciphertext: Vec<u8>,
+}
+
+impl BlindMailboxEnvelope {
+    /// Constructs a [`BlindMailboxEnvelope`] padded to `4 KiB` or `64 KiB` for size blindness.
+    pub fn new_padded(
+        envelope_id: [u8; 16],
+        recipient_node_id: [u8; 32],
+        sender_node_id: [u8; 32],
+        expires_ns: i64,
+        raw_ciphertext: &[u8],
+    ) -> Result<Self, RelayError> {
+        Ok(Self {
+            envelope_id,
+            recipient_node_id,
+            sender_node_id,
+            expires_ns,
+            mls_ciphertext: pad_mailbox_ciphertext(raw_ciphertext)?,
+        })
+    }
 }
 
 /// TTL-bounded mailbox that stores opaque `mls_ciphertext` envelopes without plaintext inspection.

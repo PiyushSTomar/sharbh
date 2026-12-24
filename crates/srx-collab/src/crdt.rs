@@ -329,6 +329,99 @@ impl LocalCrdtStore {
             .map(|d| d.pins.clone())
             .unwrap_or_default())
     }
+
+    /// Exports live visible entries for `doc_id` as a `CLB-10`-validated `CrdtDeltaFrame`.
+    ///
+    /// Named `export_shallow_snapshot_frame` so `CrdtStore::export_shallow_snapshot` is not shadowed.
+    pub fn export_shallow_snapshot_frame(&self, doc_id: &str) -> Result<Vec<u8>, CollabError> {
+        validate_doc_id(doc_id)?;
+        let docs = self.lock_docs()?;
+        let ops: Vec<CrdtOp> = docs
+            .get(doc_id)
+            .map(|d| d.latest.values().filter(|o| !o.deleted).cloned().collect())
+            .unwrap_or_default();
+        if ops.len() > MAX_DELTA_OPS {
+            return Err(CollabError::Transport(format!(
+                "shallow snapshot op count {} exceeds {MAX_DELTA_OPS}",
+                ops.len()
+            )));
+        }
+        let raw_ops = serde_json::to_vec(&ops)
+            .map_err(|e| CollabError::Transport(format!("encode snapshot ops: {e}")))?;
+        let frame = CrdtDeltaFrame {
+            version: 1,
+            declared_uncompressed_bytes: raw_ops.len(),
+            ops,
+        };
+        let encoded = serde_json::to_vec(&frame)
+            .map_err(|e| CollabError::Transport(format!("encode snapshot frame: {e}")))?;
+        frame.validate(encoded.len())?;
+        Ok(encoded)
+    }
+
+    /// Imports a shallow snapshot (`CrdtDeltaFrame` or `{doc_id, change_id, entries}` JSON)
+    /// into `doc_id` under `CLB-10` caps and returns the number of applied operations.
+    pub fn import_shallow_snapshot(
+        &self,
+        doc_id: &str,
+        bytes: &[u8],
+    ) -> Result<usize, CollabError> {
+        validate_doc_id(doc_id)?;
+        if bytes.len() > MAX_DELTA_FRAME_BYTES {
+            return Err(CollabError::CrdtRssBudgetExceeded {
+                rss_bytes: bytes.len(),
+                limit_bytes: MAX_DELTA_FRAME_BYTES,
+            });
+        }
+        if let Ok(frame) = serde_json::from_slice::<CrdtDeltaFrame>(bytes) {
+            frame.validate(bytes.len())?;
+            let count = frame.ops.len();
+            let mut docs = self.lock_docs()?;
+            ensure_doc_capacity(&docs, doc_id)?;
+            let state = docs.entry(doc_id.to_owned()).or_default();
+            for op in frame.ops {
+                state.apply_op(op);
+            }
+            return Ok(count);
+        }
+        #[derive(Deserialize)]
+        struct LegacyShallowSnapshot {
+            doc_id: String,
+            #[allow(dead_code)]
+            change_id: String,
+            entries: BTreeMap<String, String>,
+        }
+        let snap: LegacyShallowSnapshot = serde_json::from_slice(bytes)
+            .map_err(|e| CollabError::Transport(format!("invalid shallow snapshot JSON: {e}")))?;
+        if snap.doc_id != doc_id {
+            return Err(CollabError::Transport(
+                "shallow snapshot doc_id mismatch".to_owned(),
+            ));
+        }
+        if snap.entries.len() > MAX_DELTA_OPS {
+            return Err(CollabError::Transport(format!(
+                "shallow snapshot entry count {} exceeds {MAX_DELTA_OPS}",
+                snap.entries.len()
+            )));
+        }
+        let count = snap.entries.len();
+        let mut docs = self.lock_docs()?;
+        ensure_doc_capacity(&docs, doc_id)?;
+        let state = docs.entry(doc_id.to_owned()).or_default();
+        for (key, value) in snap.entries {
+            let op_id = *blake3::hash(format!("{doc_id}\0{key}\0{value}").as_bytes()).as_bytes();
+            state.apply_op(CrdtOp {
+                op_id,
+                lamport: 1,
+                peer_id: [0u8; 32],
+                key,
+                value: Some(value),
+                inverse_of: None,
+                deleted: false,
+            });
+        }
+        Ok(count)
+    }
 }
 
 impl CrdtStore for LocalCrdtStore {

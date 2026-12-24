@@ -17,6 +17,7 @@ pub mod crdt;
 pub mod crl;
 #[cfg(feature = "proximity-ble")]
 pub mod dtn;
+pub mod identity;
 #[cfg(feature = "blob-iroh")]
 pub mod iroh;
 pub mod live;
@@ -27,6 +28,7 @@ pub mod plan;
 pub mod soak;
 pub mod store;
 pub mod swarm;
+pub mod x25519;
 
 use serde::{Deserialize, Serialize};
 pub use srx_proto::{
@@ -49,6 +51,21 @@ pub use crl::{
     MAX_CRL_GOSSIP_SIGNER_PINS, MAX_CRL_GOSSIP_TAPS, MAX_CRL_TTL_NS, PluginCrlGossipCache,
     PluginCrlGossipEnvelope, plugin_crl_signing_digest, sign_plugin_crl_gossip,
     verify_plugin_crl_gossip,
+};
+pub use identity::{
+    BIND_INTENT_DOMAIN, DeviceAddPayload, DeviceRevokePayload, IDLOG_SIGN_DOMAIN, IdLogDagState,
+    IdentityError, MAX_RECIPIENT_STANZAS, MergedDeviceState, RECOVERY_KIT_PREFIX,
+    RecoveryKeySetPayload, SRX_ID_DOMAIN, SRX_ID_TEXT_PREFIX, VAULT_DISPLAY_DOC_ID,
+    VAULT_WORKSPACE_DOC_ID, VAULT_WRITER_DOMAIN, compute_entry_hash, decode_recovery_kit,
+    derive_recovery_x25519_keypair, derive_recovery_xwing_seed, derive_root_ed25519_seed,
+    derive_srx_id, encode_recovery_kit, format_srx_id, merge_id_log_dag, parse_srx_id,
+    sign_bind_intent, sign_id_log_entry, sign_vault_header, verify_bind_intent,
+    verify_id_log_entry, verify_vault_writer_sig,
+};
+#[cfg(feature = "identity-sync")]
+pub use identity::{
+    VaultCipherEnvelope, open_vault_snapshot, seal_vault_snapshot, unwrap_dek_for_recipient,
+    wrap_dek_for_recipients,
 };
 pub use live::{
     AudioCallParticipant, AudioCallRoom, ChannelChatMessage, CollabChannel, CollabChannelTree,
@@ -80,6 +97,7 @@ pub use swarm::{
     parse_magnet_v2_uri, sanitize_url_for_audit, sign_blob_pointer_manifest,
     verify_blob_pointer_manifest, verify_layer_shard,
 };
+pub use x25519::X25519Key;
 
 /// Opaque Ed25519 peer identity mapped to `Cedar` `Srx::Peer` entities.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
