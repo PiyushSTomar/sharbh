@@ -74,6 +74,21 @@ pub fn is_stub_gguf_path(path: &Path) -> bool {
     }
 }
 
+/// Whitespace allowed between JSON tokens: at most 20 characters per run. The `llguidance` default
+/// (`whitespace_flexible: true`) allows an unbounded run, and greedy decoding can then emit spaces until
+/// `max_tokens` (`{"answer":` followed only by whitespace).
+pub const JSON_WHITESPACE_PATTERN: &str = r"[\x20\x0A\x0D\x09]{1,20}";
+
+/// Adds the bounded whitespace rule unless the schema sets its own `x-guidance` options.
+fn with_bounded_json_whitespace(mut schema: serde_json::Value) -> serde_json::Value {
+    if let Some(obj) = schema.as_object_mut() {
+        obj.entry("x-guidance").or_insert_with(
+            || serde_json::json!({ "whitespace_pattern": JSON_WHITESPACE_PATTERN }),
+        );
+    }
+    schema
+}
+
 /// Compiles a [`GrammarConstraint`] into an `llguidance` [`TopLevelGrammar`].
 pub fn compile_top_level_grammar(
     grammar: &GrammarConstraint,
@@ -82,12 +97,16 @@ pub fn compile_top_level_grammar(
         GrammarConstraint::None => Ok(None),
         GrammarConstraint::JsonObject => {
             let schema = serde_json::json!({ "type": "object" });
-            Ok(Some(TopLevelGrammar::from_json_schema(schema)))
+            Ok(Some(TopLevelGrammar::from_json_schema(
+                with_bounded_json_whitespace(schema),
+            )))
         }
         GrammarConstraint::JsonSchema(raw) => {
             let val: serde_json::Value =
                 serde_json::from_str(raw).map_err(|_| LlmError::GrammarRejected)?;
-            Ok(Some(TopLevelGrammar::from_json_schema(val)))
+            Ok(Some(TopLevelGrammar::from_json_schema(
+                with_bounded_json_whitespace(val),
+            )))
         }
         GrammarConstraint::Ebnf(raw) => TopLevelGrammar::from_lark_or_grammar_list(raw)
             .map(Some)
@@ -1266,6 +1285,73 @@ fn pick_argmax_masked(logits: &[f32], allow: impl Fn(u32) -> bool) -> Option<u32
         }
     }
     best_id
+}
+
+#[cfg(test)]
+mod json_whitespace_tests {
+    use super::compile_top_level_grammar;
+    use crate::GrammarConstraint;
+    use llguidance::toktrie::{ApproximateTokEnv, TokEnv, TokenId};
+    use llguidance::{Matcher, ParserFactory};
+
+    /// Schema the bench harness builds (`synthesize_json_schema`).
+    const SCHEMA: &str = r#"{"type":"object","properties":{"answer":{"type":"string"}},"required":["answer"],"additionalProperties":false}"#;
+
+    fn bytes(env: &TokEnv, b: &[u8]) -> Vec<TokenId> {
+        env.tokenize_bytes(b)
+    }
+
+    /// Returns how many of `reply`'s single-byte tokens the compiled grammar accepts.
+    fn accepted_len(schema: &str, reply: &[u8]) -> (usize, usize) {
+        let env = ApproximateTokEnv::single_byte_env();
+        let mut factory =
+            ParserFactory::new_simple(&env).unwrap_or_else(|e| panic!("factory: {e}"));
+        factory.quiet();
+        let tlg = compile_top_level_grammar(&GrammarConstraint::JsonSchema(schema.to_owned()))
+            .unwrap_or_else(|e| panic!("compile: {e:?}"))
+            .unwrap_or_else(|| panic!("no grammar"));
+        let mut m = Matcher::new(factory.create_parser(tlg));
+        let toks = bytes(&env, reply);
+        let n = m
+            .validate_tokens(&toks)
+            .unwrap_or_else(|e| panic!("validate: {e}"));
+        (n, toks.len())
+    }
+
+    fn reply_with_spaces(n: usize) -> Vec<u8> {
+        let mut r = br#"{"answer":"#.to_vec();
+        r.extend(std::iter::repeat_n(b' ', n));
+        r.extend_from_slice(br#""3"}"#);
+        r
+    }
+
+    #[test]
+    fn json_schema_grammar_accepts_normal_whitespace() {
+        for reply in [
+            &br#"{"answer":"3"}"#[..],
+            br#"{"answer": "3"}"#,
+            br#"{ "answer" : "3" }"#,
+        ] {
+            let (n, len) = accepted_len(SCHEMA, reply);
+            assert_eq!(n, len, "rejected {}", String::from_utf8_lossy(reply));
+        }
+        let (n, len) = accepted_len(SCHEMA, &reply_with_spaces(20));
+        assert_eq!(n, len);
+    }
+
+    #[test]
+    fn json_schema_grammar_bounds_whitespace_runs() {
+        // Unbounded whitespace let a model emit spaces until max_tokens (`{"answer":` + 245 spaces).
+        let (n, len) = accepted_len(SCHEMA, &reply_with_spaces(64));
+        assert!(n < len, "grammar accepted a 64-space run");
+    }
+
+    #[test]
+    fn json_schema_x_guidance_override_is_kept() {
+        let flexible = r#"{"type":"object","properties":{"answer":{"type":"string"}},"required":["answer"],"additionalProperties":false,"x-guidance":{"whitespace_flexible":true}}"#;
+        let (n, len) = accepted_len(flexible, &reply_with_spaces(64));
+        assert_eq!(n, len, "caller x-guidance must override the default");
+    }
 }
 
 #[cfg(test)]
