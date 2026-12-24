@@ -1583,7 +1583,8 @@ Dual-anchor offline lease and capability-segmented grace defaults (`SEAM-03`):
 
 * Expire an offline lease when **either** `wall_now_ns > not_after_ns` **or** `elapsed_wall_ns > max_wall_ns`.
 * Detect backwards wall-clock jumps (`wall_now_ns < last_seen_wall_ns - skew_budget_ns`). On jump, tighten immediately to grace-expired mode and append an audit event.
-* During offline grace after expiry, keep local read and edit operations active. Tighten cloud egress, `InjectSecret`, and `InstallPlugin` to deny or manual approval.
+* During offline grace after expiry, keep local read and edit operations active. Tighten cloud egress, `InjectSecret`, `InstallPlugin`, `CallMcp`, `CallA2a`, `ApproveRepoPlugin`, `FetchBlob`, `SeedBlob`, `DispatchMeshJob`, `OffloadInference`, `ServeInferenceShard`, and `ForcePush` to deny inside `DaemonRuntime::evaluate_and_audit`.
+* Flush monotonic `elapsed_wall_ns` increments inside `DaemonRuntime::flush_org_elapsed_wall` on `CMD_SHUTDOWN` and daemon `Drop`.
 * Keep `freeze_active = 1` sticky across daemon restarts, reboots, and `CMD_ORG_MDM_RELOAD` frames until a valid `2-of-3` `CMD_ORG_FREEZE_CLEAR` matches or exceeds `freeze_epoch`.
 
 `compute_receipts.ext_jcs` `v1` FinOps namespace (`SEAM-04` — Implemented via `srx_kernel::FinOpsExtV1` and `srx_store::AuditStore`):
