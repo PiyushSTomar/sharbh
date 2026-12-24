@@ -1,10 +1,10 @@
 use srx_xtask::bench::{
-    BenchEngine, BenchReport, DEFAULT_LLAMA_SERVER_ARGS, check_semantic_answer,
-    effective_llama_args, evaluate_parity, evaluate_pass, format_parity_json, format_report_json,
-    is_debug_build_path, parse_args, parse_bench_report_json, parse_json,
-    parse_macos_time_peak_footprint_mib, parse_macos_time_peak_rss_mib,
-    parse_proc_status_vmhwm_mib, parse_proc_vmstat_swap_in_bytes, parse_vm_stat_swap_in_bytes,
-    run_local_16gb, synthesize_json_schema,
+    BenchEngine, BenchReport, DEFAULT_LLAMA_SERVER_ARGS, check_expected_json,
+    check_semantic_answer, effective_llama_args, evaluate_parity, evaluate_pass,
+    format_parity_json, format_report_json, is_debug_build_path, parse_args,
+    parse_bench_report_json, parse_json, parse_macos_time_peak_footprint_mib,
+    parse_macos_time_peak_rss_mib, parse_proc_status_vmhwm_mib, parse_proc_vmstat_swap_in_bytes,
+    parse_vm_stat_swap_in_bytes, run_local_16gb, synthesize_json_schema,
 };
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -824,4 +824,72 @@ fn parity_reports_footprint_ratio_and_settings_mismatch() {
 
     let p3 = evaluate_parity(&cand, &report_with(1695.0, 577.0, &[]));
     assert_eq!(p3.warnings.len(), 1);
+}
+
+#[test]
+fn expected_json_checks_every_key() {
+    let gold: BTreeMap<String, String> = [("tool", "read_file"), ("path", "Cargo.toml")]
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect();
+    // The first key alone is right, so the answer check passes; the full check must still fail.
+    let wrong_path = r#"{"tool":"read_file","path":"/etc/passwd"}"#;
+    assert!(check_semantic_answer(
+        wrong_path,
+        &keys(&["tool", "path"]),
+        Some("read_file")
+    ));
+    assert!(!check_expected_json(wrong_path, &gold));
+    assert!(!check_expected_json(r#"{"tool":"read_file"}"#, &gold));
+    assert!(!check_expected_json("not json", &gold));
+    assert!(check_expected_json(
+        r#"{"tool":"read_file","path":" cargo.TOML "}"#,
+        &gold
+    ));
+}
+
+#[test]
+fn default_llama_flags_keep_the_host_prompt_cache() {
+    // `--cache-ram 0` with unified KV dropped the llama-server prefix-hit rate from ~90% to ~40%.
+    assert!(!DEFAULT_LLAMA_SERVER_ARGS.contains(&"--cache-ram"));
+    assert_eq!(
+        DEFAULT_LLAMA_SERVER_ARGS.join(" "),
+        "--ctx-size 16384 --parallel 2 --kv-unified"
+    );
+}
+
+#[test]
+fn parity_warns_when_llama_flags_are_not_matched() {
+    let base = [
+        ("max_tokens", "256"),
+        ("corpus", "builtin"),
+        ("corpus_items", "5"),
+        ("background_cargo_check", "false"),
+    ];
+    let with = |extra: &[(&str, &str)]| {
+        let mut s: Vec<(&str, &str)> = base.to_vec();
+        s.extend_from_slice(extra);
+        report_with(1600.0, 1700.0, &s)
+    };
+    let srx = with(&[("engine", "srx-llm-local"), ("worker_profile", "release")]);
+    let matched = DEFAULT_LLAMA_SERVER_ARGS.join(" ");
+    let ok = with(&[("engine", "llama-server"), ("server_args", &matched)]);
+    assert!(evaluate_parity(&srx, &ok).warnings.is_empty());
+
+    let defaults = with(&[("engine", "llama-server"), ("server_args", "")]);
+    let w = evaluate_parity(&srx, &defaults).warnings;
+    assert_eq!(w.len(), 1);
+    assert!(
+        w[0].starts_with("baseline llama-server flags differ from the matched defaults"),
+        "{w:?}"
+    );
+
+    let external = with(&[
+        ("engine", "llama-server"),
+        ("server_args", "external endpoint (flags unknown)"),
+    ]);
+    assert_eq!(
+        evaluate_parity(&srx, &external).warnings,
+        vec!["baseline llama-server flags are unknown (external endpoint)".to_owned()]
+    );
 }
