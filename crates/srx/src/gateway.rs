@@ -213,6 +213,14 @@ struct GatewayProbeSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     requests_rate_limited_total: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    requests_model_denied_total: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    config_reloads_total: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    config_reloads_failed_total: Option<u64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    quarantined_providers: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     metered_billed_micros_total: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pack_active_streams: Option<u64>,
@@ -499,6 +507,88 @@ fn extract_prometheus_value_token<'a>(line: &'a str, metric_name: &str) -> Optio
     rest.split_ascii_whitespace().next()
 }
 
+fn extract_prometheus_provider_label(line: &str, metric_name: &str) -> Option<String> {
+    let rest = line.strip_prefix(metric_name)?;
+    let labels_rest = rest.strip_prefix('{')?;
+    let mut chars = labels_rest.char_indices();
+    let mut in_quotes = false;
+    let mut escaped = false;
+    let mut close_idx = None;
+    for (idx, ch) in chars.by_ref() {
+        if in_quotes {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_quotes = false;
+            }
+        } else if ch == '"' {
+            in_quotes = true;
+        } else if ch == '}' {
+            close_idx = Some(idx);
+            break;
+        }
+    }
+    let inner = &labels_rest[..close_idx?];
+    let mut pos = 0usize;
+    let bytes = inner.as_bytes();
+    while pos < bytes.len() {
+        while pos < bytes.len() && matches!(bytes[pos], b' ' | b'\t' | b',') {
+            pos += 1;
+        }
+        let key_start = pos;
+        while pos < bytes.len() && bytes[pos] != b'=' {
+            pos += 1;
+        }
+        let key = inner.get(key_start..pos)?.trim();
+        if pos >= bytes.len() {
+            break;
+        }
+        pos += 1; // skip '='
+        while pos < bytes.len() && matches!(bytes[pos], b' ' | b'\t') {
+            pos += 1;
+        }
+        if bytes.get(pos) != Some(&b'"') {
+            break;
+        }
+        pos += 1; // skip opening '"'
+        let mut val = String::new();
+        let mut val_chars = inner[pos..].char_indices();
+        let mut end_rel = None;
+        while let Some((rel, ch)) = val_chars.next() {
+            if ch == '\\' {
+                if let Some((_, esc)) = val_chars.next() {
+                    match esc {
+                        '\\' => val.push('\\'),
+                        '"' => val.push('"'),
+                        'n' => val.push('\n'),
+                        other => val.push(other),
+                    }
+                } else {
+                    return None;
+                }
+            } else if ch == '"' {
+                end_rel = Some(rel + 1);
+                break;
+            } else {
+                val.push(ch);
+            }
+        }
+        pos += end_rel?;
+        if key == "provider" {
+            if val.is_empty()
+                || val.len() > 128
+                || val.chars().any(crate::audit::is_unsafe_path_char)
+            {
+                return None;
+            }
+            return Some(val);
+        }
+    }
+    None
+}
+
 fn parse_prometheus_quarantined_token(token: &str) -> bool {
     if let Ok(val) = token.parse::<u64>() {
         return val != 0;
@@ -594,6 +684,10 @@ where
         upstream_failovers_total: None,
         passive_quarantines_total: None,
         requests_rate_limited_total: None,
+        requests_model_denied_total: None,
+        config_reloads_total: None,
+        config_reloads_failed_total: None,
+        quarantined_providers: Vec::new(),
         metered_billed_micros_total: None,
         pack_active_streams: None,
     };
@@ -676,6 +770,20 @@ where
                     summary.requests_rate_limited_total = tok.parse::<u64>().ok();
                 } else if let Some(tok) = extract_prometheus_value_token(
                     trimmed,
+                    "srx_gateway_requests_model_denied_total",
+                ) {
+                    summary.requests_model_denied_total = tok.parse::<u64>().ok();
+                } else if let Some(tok) =
+                    extract_prometheus_value_token(trimmed, "srx_gateway_config_reloads_total")
+                {
+                    summary.config_reloads_total = tok.parse::<u64>().ok();
+                } else if let Some(tok) = extract_prometheus_value_token(
+                    trimmed,
+                    "srx_gateway_config_reloads_failed_total",
+                ) {
+                    summary.config_reloads_failed_total = tok.parse::<u64>().ok();
+                } else if let Some(tok) = extract_prometheus_value_token(
+                    trimmed,
                     "srx_gateway_metered_billed_micros_total",
                 ) {
                     summary.metered_billed_micros_total = tok.parse::<u64>().ok();
@@ -689,6 +797,16 @@ where
                     let series_quarantined = parse_prometheus_quarantined_token(tok);
                     summary.quarantined =
                         Some(summary.quarantined.unwrap_or(false) || series_quarantined);
+                    if series_quarantined
+                        && summary.quarantined_providers.len() < 64
+                        && let Some(prov) = extract_prometheus_provider_label(
+                            trimmed,
+                            "srx_gateway_upstream_quarantined",
+                        )
+                        && !summary.quarantined_providers.contains(&prov)
+                    {
+                        summary.quarantined_providers.push(prov);
+                    }
                 }
             }
             if metric_lines == 0 {
@@ -996,15 +1114,25 @@ pub fn cmd_gateway(action: GatewayAction) -> ExitCode {
                                 }
                             }
                         } else {
+                            let q_provs: Vec<String> = summary
+                                .metrics
+                                .quarantined_providers
+                                .iter()
+                                .map(|p| crate::audit::sanitize_terminal_text(p))
+                                .collect();
                             println!(
-                                "gateway probe all {}: origin={} ready={:?} degraded={:?} failovers={:?} passive_quarantines={:?} rate_limited={:?}",
+                                "gateway probe all {}: origin={} ready={:?} degraded={:?} failovers={:?} passive_quarantines={:?} rate_limited={:?} model_denied={:?} reloads={:?}/{:?} quarantined_providers={:?}",
                                 if summary.ok { "ok" } else { "degraded" },
                                 crate::audit::sanitize_terminal_text(&summary.readyz.final_origin),
                                 summary.readyz.ready,
                                 summary.readyz.degraded,
                                 summary.metrics.upstream_failovers_total,
                                 summary.metrics.passive_quarantines_total,
-                                summary.metrics.requests_rate_limited_total
+                                summary.metrics.requests_rate_limited_total,
+                                summary.metrics.requests_model_denied_total,
+                                summary.metrics.config_reloads_total,
+                                summary.metrics.config_reloads_failed_total,
+                                q_provs
                             );
                         }
                         if summary.ok {
@@ -1327,6 +1455,7 @@ mod tests {
         assert_eq!(m_ok.metered_billed_micros_total, Some(9500));
         assert_eq!(m_ok.pack_active_streams, Some(1));
         assert_eq!(m_ok.quarantined, Some(false));
+        assert!(m_ok.quarantined_providers.is_empty());
 
         let m_bad = run_gateway_probe_with(
             &GatewayProbeParams {
@@ -1340,6 +1469,7 @@ mod tests {
         .unwrap_or_else(|e| panic!("metrics quarantined: {e}"));
         assert!(!m_bad.ok);
         assert_eq!(m_bad.quarantined, Some(true));
+        assert_eq!(m_bad.quarantined_providers, vec!["together".to_owned()]);
 
         // Quarantine latches across multiple providers (1 then 0 stays quarantined).
         let m_latch = run_gateway_probe_with(
@@ -1357,6 +1487,14 @@ mod tests {
         .unwrap_or_else(|e| panic!("metrics latch: {e}"));
         assert!(!m_latch.ok);
         assert_eq!(m_latch.quarantined, Some(true));
+        assert_eq!(m_latch.quarantined_providers, vec!["a".to_owned()]);
+        assert_eq!(
+            extract_prometheus_provider_label(
+                r#"srx_gateway_upstream_quarantined{env="prod",provider="hf \"primary\""} 1"#,
+                "srx_gateway_upstream_quarantined",
+            ),
+            Some(r#"hf "primary""#.to_owned())
+        );
 
         // Prometheus trailing timestamps and spaces inside quoted labels parse accurately.
         let m_ts = run_gateway_probe_with(
@@ -1516,7 +1654,7 @@ mod tests {
                     )
                 } else {
                     format!(
-                        "srx_gateway_requests_total 5\nsrx_gateway_upstream_failovers_total {failovers}\nsrx_gateway_passive_quarantines_total 1\nsrx_gateway_requests_rate_limited_total 3\nsrx_gateway_upstream_quarantined{{provider=\"primary\"}} 0\n"
+                        "srx_gateway_requests_total 5\nsrx_gateway_upstream_failovers_total {failovers}\nsrx_gateway_passive_quarantines_total 1\nsrx_gateway_requests_rate_limited_total 3\nsrx_gateway_requests_model_denied_total 4\nsrx_gateway_config_reloads_total 2\nsrx_gateway_config_reloads_failed_total 1\nsrx_gateway_upstream_quarantined{{provider=\"primary\"}} 0\n"
                     )
                 };
                 std::fs::write(&spec.dest_path, body.as_bytes()).map_err(|e| e.to_string())?;
@@ -1557,6 +1695,9 @@ mod tests {
         assert_eq!(deg.metrics.upstream_failovers_total, Some(2));
         assert_eq!(deg.metrics.passive_quarantines_total, Some(1));
         assert_eq!(deg.metrics.requests_rate_limited_total, Some(3));
+        assert_eq!(deg.metrics.requests_model_denied_total, Some(4));
+        assert_eq!(deg.metrics.config_reloads_total, Some(2));
+        assert_eq!(deg.metrics.config_reloads_failed_total, Some(1));
 
         assert!(
             run_gateway_probe_all_with("https://api.sharbh.dev", "airgap_local", false, |_, _| {
