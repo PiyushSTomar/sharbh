@@ -2061,7 +2061,7 @@ table code { overflow-wrap: normal; white-space: nowrap; }
 .carousel-media--mono { background: var(--srx-band); }
 .carousel-media--mono img { filter: invert(0.94); }
 .carousel-media--mono::after { display: none; }
-.print-pack-grid { margin: 0.75rem 0 1.6rem; }
+.print-pack-grid { display: grid; gap: 1rem; margin: 0.75rem 0 1.6rem; }
 .print-pack-grid .gallery-card { padding: 0; gap: 0; overflow: hidden; }
 .print-pack-grid .gallery-label { padding: 0.65rem 0.9rem; border-top: 1px solid var(--srx-border); }
 .print-pack-grid .carousel-media { border-radius: 0; }
