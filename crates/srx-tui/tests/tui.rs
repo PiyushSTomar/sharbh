@@ -1895,3 +1895,46 @@ fn tui_morph_slider_command_settings_render_and_toml_writer() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn tui_app_apply_surface_config_honors_env_override_and_user_cfg() {
+    use srx_kit::{FidelityProfile, SurfaceProfilePref, UserSurfaceConfig};
+
+    let mut app = TuiApp::new();
+    let cfg = UserSurfaceConfig {
+        profile: Some(SurfaceProfilePref::Fixed(FidelityProfile::Flat)),
+        level_pct: Some(37),
+        backdrop_mode: None,
+    };
+    app.apply_surface_config(cfg, None);
+    assert!(!app.morph_slider.auto);
+    assert_eq!(app.morph_slider.level_pct, 37);
+    assert_eq!(
+        app.morph_slider.preferred_profile,
+        Some(FidelityProfile::Flat)
+    );
+    assert_eq!(app.morph_slider.active_profile, FidelityProfile::Flat);
+
+    // Valid SRX_RENDER_PROFILE overrides config.toml.
+    app.apply_surface_config(cfg, Some("f4"));
+    assert!(!app.morph_slider.auto);
+    assert_eq!(app.morph_slider.level_pct, 100);
+    assert_eq!(
+        app.morph_slider.preferred_profile,
+        Some(FidelityProfile::Full)
+    );
+
+    // Invalid env falls back to config.toml instead of panicking or clearing preference.
+    app.apply_surface_config(cfg, Some("ultra-bogus"));
+    assert!(!app.morph_slider.auto);
+    assert_eq!(app.morph_slider.level_pct, 37);
+    assert_eq!(
+        app.morph_slider.preferred_profile,
+        Some(FidelityProfile::Flat)
+    );
+
+    // Auto env override resets to Auto.
+    app.apply_surface_config(cfg, Some("auto"));
+    assert!(app.morph_slider.auto);
+    assert_eq!(app.morph_slider.preferred_profile, None);
+}

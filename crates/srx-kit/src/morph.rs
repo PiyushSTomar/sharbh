@@ -371,7 +371,7 @@ pub fn resolve_backdrop_vibrancy(
 }
 
 /// Deterministic, integer-only adaptive fidelity state machine.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MorphPolicyEngine {
     tier_range: TierRange,
     current_profile: FidelityProfile,

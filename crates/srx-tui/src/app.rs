@@ -927,6 +927,43 @@ impl TuiApp {
         }
     }
 
+    /// Applies initial user-global `[surface]` configuration and optional `SRX_RENDER_PROFILE` override.
+    pub fn apply_surface_config(
+        &mut self,
+        cfg: srx_kit::UserSurfaceConfig,
+        env_override: Option<&str>,
+    ) {
+        let env_pref = env_override.and_then(srx_kit::SurfaceProfilePref::parse_loose);
+        let used_cfg = env_pref.is_none();
+        let effective = env_pref
+            .or(cfg.profile)
+            .unwrap_or(srx_kit::SurfaceProfilePref::Auto);
+        let (auto, default_pct, preferred, active) = match effective {
+            srx_kit::SurfaceProfilePref::Auto => {
+                (true, 100, None, srx_proto::FidelityProfile::Terminal)
+            }
+            srx_kit::SurfaceProfilePref::Fixed(profile) => {
+                let pct = match profile {
+                    srx_proto::FidelityProfile::Terminal => 0,
+                    srx_proto::FidelityProfile::Embedded => 15,
+                    srx_proto::FidelityProfile::Flat => 25,
+                    srx_proto::FidelityProfile::Balanced => 60,
+                    srx_proto::FidelityProfile::Full => 100,
+                };
+                (false, pct, Some(profile), profile)
+            }
+        };
+        let level_pct = if used_cfg && cfg.profile.is_some() {
+            cfg.level_pct.unwrap_or(default_pct).min(100)
+        } else {
+            default_pct
+        };
+        self.morph_slider.auto = auto;
+        self.morph_slider.level_pct = level_pct;
+        self.morph_slider.preferred_profile = preferred;
+        self.morph_slider.active_profile = active;
+    }
+
     /// Sets the TUI Morph Slider stop (`auto`, `f0`..`f4`, or canonical profile name).
     pub fn set_morph_level(&mut self, raw: &str) -> Result<&'static str, String> {
         let key = raw.trim().to_ascii_lowercase();

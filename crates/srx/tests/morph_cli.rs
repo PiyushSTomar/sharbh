@@ -92,3 +92,77 @@ fn surface_json_honors_term_dumb_and_explicit_tui() -> Result<(), String> {
     assert_eq!(tui_doc["term_dumb"], true);
     Ok(())
 }
+
+#[test]
+fn doctor_json_loads_user_global_surface_config_and_respects_cli_override() -> Result<(), String> {
+    let xdg = std::env::temp_dir().join(format!("srx-cli-xdg-surface-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&xdg);
+    let cfg_dir = xdg.join("srx");
+    std::fs::create_dir_all(&cfg_dir).map_err(|e| e.to_string())?;
+    let cfg_path = cfg_dir.join("config.toml");
+    std::fs::write(
+        &cfg_path,
+        "[surface]\nprofile = \"flat\"\nlevel_pct = 40\nbackdrop_mode = \"opaque\"\n",
+    )
+    .map_err(|e| e.to_string())?;
+
+    let from_cfg = Command::new(SRX_BIN)
+        .args(["doctor", "--json"])
+        .env("XDG_CONFIG_HOME", &xdg)
+        .env_remove("SRX_RENDER_PROFILE")
+        .output()
+        .map_err(|e| e.to_string())?;
+    assert!(
+        from_cfg.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&from_cfg.stderr)
+    );
+    let cfg_doc: serde_json::Value =
+        serde_json::from_slice(&from_cfg.stdout).map_err(|e| e.to_string())?;
+    assert_eq!(cfg_doc["adaptive_fidelity"]["requested_profile"], "flat");
+    assert_eq!(cfg_doc["adaptive_fidelity"]["backdrop_mode"], "opaque");
+
+    let overridden = Command::new(SRX_BIN)
+        .args([
+            "--fidelity-profile",
+            "balanced",
+            "--backdrop-mode",
+            "vibrancy",
+            "doctor",
+            "--json",
+        ])
+        .env("XDG_CONFIG_HOME", &xdg)
+        .env_remove("SRX_RENDER_PROFILE")
+        .output()
+        .map_err(|e| e.to_string())?;
+    assert!(
+        overridden.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&overridden.stderr)
+    );
+    let ov_doc: serde_json::Value =
+        serde_json::from_slice(&overridden.stdout).map_err(|e| e.to_string())?;
+    assert_eq!(ov_doc["adaptive_fidelity"]["requested_profile"], "balanced");
+    assert_eq!(ov_doc["adaptive_fidelity"]["backdrop_mode"], "vibrancy");
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        let real = xdg.join("real.toml");
+        std::fs::rename(&cfg_path, &real).map_err(|e| e.to_string())?;
+        symlink(&real, &cfg_path).map_err(|e| e.to_string())?;
+        let sym_out = Command::new(SRX_BIN)
+            .args(["doctor", "--json"])
+            .env("XDG_CONFIG_HOME", &xdg)
+            .env_remove("SRX_RENDER_PROFILE")
+            .output()
+            .map_err(|e| e.to_string())?;
+        assert!(sym_out.status.success());
+        let sym_doc: serde_json::Value =
+            serde_json::from_slice(&sym_out.stdout).map_err(|e| e.to_string())?;
+        assert_eq!(sym_doc["adaptive_fidelity"]["backdrop_mode"], "auto");
+    }
+
+    let _ = std::fs::remove_dir_all(&xdg);
+    Ok(())
+}

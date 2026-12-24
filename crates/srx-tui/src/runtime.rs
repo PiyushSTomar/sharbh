@@ -2691,6 +2691,9 @@ pub fn run_interactive(opts: &TuiRunOptions) -> io::Result<()> {
         .with_layout_mode(layout_mode);
     app.esc_timeout_ms = opts.esc_timeout_ms;
     app.kkp_enabled = kkp_enabled;
+    let user_surface_cfg = srx_kit::read_user_global_surface_config();
+    let env_render_profile = env::var("SRX_RENDER_PROFILE").ok();
+    app.apply_surface_config(user_surface_cfg, env_render_profile.as_deref());
 
     let workspace_root = env::current_dir().ok();
     let default_ctx = PathRedactionContext {
@@ -2757,17 +2760,7 @@ pub fn run_interactive(opts: &TuiRunOptions) -> io::Result<()> {
 }
 
 fn resolve_user_surface_config_path() -> Option<std::path::PathBuf> {
-    if let Ok(xdg) = env::var("XDG_CONFIG_HOME")
-        && !xdg.is_empty()
-    {
-        return Some(std::path::PathBuf::from(xdg).join("srx/config.toml"));
-    }
-    if let Ok(home) = env::var("HOME")
-        && !home.is_empty()
-    {
-        return Some(std::path::PathBuf::from(home).join(".config/srx/config.toml"));
-    }
-    None
+    srx_kit::user_global_surface_config_path()
 }
 
 /// Atomically updates `[surface].profile` in `path` while preserving comments and other sections.
@@ -2775,114 +2768,20 @@ pub fn write_user_surface_profile(path: &std::path::Path, profile: &str) -> Resu
     if profile.chars().any(char::is_control) {
         return Err("profile contains control characters".to_owned());
     }
-    let canon = match profile.trim().to_ascii_lowercase().as_str() {
-        "auto" => "auto",
-        "f0" | "terminal" => "terminal",
-        "f1" | "embedded" => "embedded",
-        "f2" | "flat" => "flat",
-        "f3" | "balanced" => "balanced",
-        "f4" | "full" => "full",
-        other => {
-            return Err(format!("invalid surface profile '{other}'"));
-        }
+    let Some(parsed) = srx_kit::SurfaceProfilePref::parse_loose(profile) else {
+        return Err(format!(
+            "invalid surface profile '{}'",
+            profile.trim().to_ascii_lowercase()
+        ));
     };
-    if let Ok(meta) = std::fs::symlink_metadata(path)
-        && meta.file_type().is_symlink()
-    {
-        return Err("refusing to write symlink config path".to_owned());
-    }
-    let existing = match std::fs::read_to_string(path) {
-        Ok(s) => s,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(format!("read config failed: {e}")),
-    };
-    let mut out_lines: Vec<String> = Vec::new();
-    let mut in_surface = false;
-    let mut saw_surface = false;
-    let mut updated = false;
-
-    for raw_line in existing.lines() {
-        let trimmed = raw_line.trim();
-        if trimmed.starts_with('[') && trimmed.ends_with(']') {
-            if in_surface && !updated {
-                out_lines.push(format!("profile = \"{canon}\""));
-                updated = true;
-            }
-            in_surface = trimmed == "[surface]";
-            if in_surface {
-                saw_surface = true;
-            }
-            out_lines.push(raw_line.to_owned());
-            continue;
-        }
-        if in_surface
-            && let Some(rest) = trimmed.strip_prefix("profile")
-            && rest.trim_start().starts_with('=')
-        {
-            let indent_len = raw_line.len().saturating_sub(raw_line.trim_start().len());
-            let indent = &raw_line[..indent_len];
-            let comment = raw_line
-                .find('#')
-                .map(|idx| format!(" {}", raw_line[idx..].trim_end()))
-                .unwrap_or_default();
-            out_lines.push(format!("{indent}profile = \"{canon}\"{comment}"));
-            updated = true;
-            continue;
-        }
-        out_lines.push(raw_line.to_owned());
-    }
-    if in_surface && !updated {
-        out_lines.push(format!("profile = \"{canon}\""));
-    } else if !saw_surface {
-        if !out_lines.is_empty() && out_lines.last().is_some_and(|l| !l.is_empty()) {
-            out_lines.push(String::new());
-        }
-        out_lines.push("[surface]".to_owned());
-        out_lines.push(format!("profile = \"{canon}\""));
-    }
-    let rendered = format!("{}\n", out_lines.join("\n"));
-
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent).map_err(|e| format!("create config dir failed: {e}"))?;
-    }
-    let tmp_name = format!(
-        ".{}.srx-tmp-{}",
-        path.file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("config.toml"),
-        std::process::id()
-    );
-    let tmp_path = path.with_file_name(tmp_name);
-    if let Ok(meta) = std::fs::symlink_metadata(&tmp_path)
-        && meta.file_type().is_symlink()
-    {
-        return Err("refusing to overwrite symlink temp path".to_owned());
-    }
-    #[cfg(unix)]
-    {
-        use std::io::Write;
-        use std::os::unix::fs::OpenOptionsExt;
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&tmp_path)
-            .map_err(|e| format!("open temp config failed: {e}"))?;
-        f.write_all(rendered.as_bytes())
-            .map_err(|e| format!("write temp config failed: {e}"))?;
-        f.sync_all()
-            .map_err(|e| format!("sync temp config failed: {e}"))?;
-    }
-    #[cfg(not(unix))]
-    {
-        std::fs::write(&tmp_path, rendered.as_bytes())
-            .map_err(|e| format!("write temp config failed: {e}"))?;
-    }
-    std::fs::rename(&tmp_path, path).map_err(|e| format!("rename config failed: {e}"))?;
-    Ok(())
+    srx_kit::write_user_surface_config(
+        path,
+        srx_kit::UserSurfaceConfig {
+            profile: Some(parsed),
+            level_pct: None,
+            backdrop_mode: None,
+        },
+    )
 }
 
 #[cfg(test)]

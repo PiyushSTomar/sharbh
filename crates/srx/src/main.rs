@@ -3205,9 +3205,11 @@ fn resolve_requested_fidelity(
     cli_flag: Option<&str>,
     cli_backdrop: Option<&str>,
 ) -> Result<(&'static str, srx_kit::BackdropMode), String> {
+    let user_cfg = srx_kit::read_user_global_surface_config();
     let env_profile = std::env::var("SRX_RENDER_PROFILE").ok();
     let raw_profile = cli_flag
         .or(env_profile.as_deref())
+        .or_else(|| user_cfg.profile.map(srx_kit::SurfaceProfilePref::as_str))
         .unwrap_or("auto")
         .trim()
         .to_ascii_lowercase();
@@ -3224,16 +3226,21 @@ fn resolve_requested_fidelity(
             ));
         }
     };
-    let raw_backdrop = cli_backdrop.unwrap_or("auto").trim().to_ascii_lowercase();
-    let backdrop = match raw_backdrop.as_str() {
-        "" | "auto" => srx_kit::BackdropMode::Auto,
-        "vibrancy" => srx_kit::BackdropMode::Vibrancy,
-        "opaque" => srx_kit::BackdropMode::Opaque,
-        other => {
-            return Err(format!(
-                "invalid backdrop mode '{other}' (expected auto, vibrancy, opaque)"
-            ));
+    let backdrop = if let Some(raw) = cli_backdrop {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "" | "auto" => srx_kit::BackdropMode::Auto,
+            "vibrancy" => srx_kit::BackdropMode::Vibrancy,
+            "opaque" => srx_kit::BackdropMode::Opaque,
+            other => {
+                return Err(format!(
+                    "invalid backdrop mode '{other}' (expected auto, vibrancy, opaque)"
+                ));
+            }
         }
+    } else {
+        user_cfg
+            .backdrop_mode
+            .unwrap_or(srx_kit::BackdropMode::Auto)
     };
     Ok((profile, backdrop))
 }
