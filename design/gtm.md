@@ -39,7 +39,7 @@ Sharbh ships with zero mandatory accounts, zero default telemetry, and `AirgapLo
 
 | Persona / ICP | Economic Buyer | Technical Champion | Adoption Trigger | Proof-of-Value Gate | Procurement Path |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Solo Staff Engineer** | Individual developer | Self | Electron RAM bloat (`234-1,674 MiB`), context drift, or surprise token bills | Cold-start `srx` CLI/TUI, `<50 MB` `srxd`, and `AGENTS.md` import | Zero-procurement OSS install (`Apache-2.0`) |
+| **Solo Staff Engineer** | Individual developer | Self | Electron RAM bloat (`741-2,397 MiB`), context drift, or surprise token bills | Cold-start `srx` CLI/TUI, `<50 MB` `srxd`, and `AGENTS.md` import | Zero-procurement OSS install (`Apache-2.0`) |
 | **Enterprise Air-Gapped / Regulated Team** | CISO / VP Engineering | Principal Security Engineer | Cloud indexing policies, rival CVEs (`CVE-2025-54135`, `CVE-2026-19592`), or license audits | `AirgapLocal` run with `Cedar`+`cvc5`, `ScopedReverseProxy`, and `srx-audit.db` hash chain | Open-source audit plus optional future enterprise support (`Undisclosed`) |
 | **Parallel Agent Fleet Operator** | Staff / Engineering Manager | Platform Lead | Worktree merge conflicts, lost PTY sessions, or manual PR triage across parallel agents | CoW worktrees (`clonefile`/`FICLONE`), `Refinery` merge queue, and crash-surviving `srx-pty` | Team-wide bottom-up rollout |
 | **Open-Source Maintainer** | Project Lead / Foundation | Core Maintainer | Copyleft contamination risk, noisy AI PR bots, or expensive CI YAML maintenance | `cargo xtask` checks, `cargo deny` gate, `srx-lint` STE-100 rules, and `srx-oracle` | Zero-cost `Apache-2.0` adoption |

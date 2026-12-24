@@ -46,7 +46,7 @@ Assign exactly one verdict tier to each external tool, crate, protocol, or infra
   * Dossier catalog and sources ledger: `dossiers/README.md` and `dossiers/sources.md`
   * Core principles: `principles/README.md` (`P-01`–`P-15`, single-word lowercase files `principles/<slug>.md`; non-normative brainstorm ledger in `design/principles.md`). Precedence: `Rank 1` Hard Boundary (`P-01`–`P-03`) > `Rank 2` Epistemic Integrity (`P-04`–`P-06`) > `Rank 3` Runtime Architecture (`P-07`–`P-13`, incl. `language`, `toolkit`, `inference`) > `Rank 4` Human Experience (`P-14`–`P-15`).
   * Architecture Decision Records: `adr/README.md`
-  * Technical design stays in `design/`; graphics and brand design live in `brand/` (`brand/DESIGN.md`, `brand/tokens.toml`, `brand/ICONOGRAPHY.md`, `brand/generated/`, `brand/fonts/`, and `brand/assets/`).
+  * Technical design stays in `design/`; graphics and brand design live in `brand/` (`brand/DESIGN.md`, `brand/tokens.toml`, `brand/ICONOGRAPHY.md`, `brand/VOICE.md`, `brand/print/`, `brand/generated/`, `brand/fonts/`, and `brand/assets/`).
   * Iconography standard: `brand/ICONOGRAPHY.md`
   * Feature matrix, freeze ledger, and specs: `features/README.md`, `features/matrix.md`, `features/freeze.md`, `features/ledger.yaml`, and `features/unified.md`
   * Parallel workflow brief: `design/workflows.md`

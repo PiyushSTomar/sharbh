@@ -36,6 +36,7 @@ The project anchors brand identity on three coined names and human-authored geom
 * State truthful compatibility, such as "plugin for Sharbh", "compatible with Shulni", or "built on Prangri".
 * Reference official repository URLs (`https://github.com/SharbhDev/sharbh`, `https://github.com/SharbhDev/shulni`, `https://github.com/SharbhDev/prangri`).
 * Display unmodified badges or links to official releases.
+* **Personal and non-commercial community printing:** Individuals and non-profit meetups may print unmodified official Register A vector marks from `brand/assets/` or `brand/print/` for personal laptop stickers or free giveaways while keeping original proportions and clear-space. Commercial resale and modified marks remain restricted under Section 4.
 
 ## 4. Restricted Uses
 
