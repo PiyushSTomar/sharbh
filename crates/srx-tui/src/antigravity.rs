@@ -295,6 +295,10 @@ pub const SLASH_COMMAND_CATALOG: &[SlashCommandSpec] = &[
         command: "/redo",
         summary: "Redo latest undone chat turn",
     },
+    SlashCommandSpec {
+        command: "/find",
+        summary: "Search active session timeline messages",
+    },
 ];
 
 /// Returns slash command completions matching `prefix` (case-insensitive).
@@ -739,6 +743,7 @@ mod tests {
             "/commit-revert",
             "/undo",
             "/redo",
+            "/find",
         ] {
             let matches = slash_completions(cmd);
             assert!(

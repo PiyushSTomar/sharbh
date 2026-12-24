@@ -1030,6 +1030,9 @@ pub fn dispatch_submitted_line(
                                 r.session_id.to_ascii_lowercase().contains(&q)
                                     || r.agent_mode.to_ascii_lowercase().contains(&q)
                                     || r.repo_id.to_ascii_lowercase().contains(&q)
+                                    || r.parent_session_id
+                                        .as_deref()
+                                        .is_some_and(|p| p.to_ascii_lowercase().contains(&q))
                             })
                             .collect()
                     };
@@ -1045,14 +1048,71 @@ pub fn dispatch_submitted_line(
                         ));
                     }
                     for row in filtered.into_iter().take(16) {
+                        let parent_tag = row
+                            .parent_session_id
+                            .as_deref()
+                            .filter(|p| !p.is_empty())
+                            .map(|p| format!(" forked_from={}", &p[..p.len().min(8)]))
+                            .unwrap_or_default();
                         app.push_chat_line(&format!(
-                            "  {} ({})",
+                            "  {} ({}) [{}]{}",
                             app.scrub_text(&row.session_id),
-                            app.scrub_text(&row.agent_mode)
+                            app.scrub_text(&row.agent_mode),
+                            app.scrub_text(&row.repo_id),
+                            app.scrub_text(&parent_tag),
                         ));
                     }
                 }
                 Err(e) => app.push_chat_line(&format!("[sessions] {e}")),
+            }
+            return TuiLoopAction::Continue;
+        }
+        "/find" => {
+            let Some(b) = bridge else {
+                app.push_chat_line("[find] Offline: connect with `--state-dir <path>`.");
+                return TuiLoopAction::Continue;
+            };
+            let q = rest.trim().to_ascii_lowercase();
+            if q.is_empty() {
+                app.push_chat_line("[find] Usage: /find <query>");
+                return TuiLoopAction::Continue;
+            }
+            match b.list_chat_sessions() {
+                Ok(rows) => {
+                    let Some(first) = rows.first() else {
+                        app.push_chat_line("[find] No active durable session.");
+                        return TuiLoopAction::Continue;
+                    };
+                    let short_sid = &first.session_id[..first.session_id.len().min(8)];
+                    match b.get_chat_session(&first.session_id) {
+                        Ok(detail) => {
+                            let matches: Vec<_> = detail
+                                .nodes
+                                .iter()
+                                .filter(|n| {
+                                    n.content.to_ascii_lowercase().contains(&q)
+                                        || n.role.to_ascii_lowercase().contains(&q)
+                                })
+                                .collect();
+                            app.push_chat_line(&format!(
+                                "[find] {} matching node(s) in {short_sid}:",
+                                matches.len()
+                            ));
+                            for node in matches.into_iter().take(16) {
+                                let taint = if node.tainted { "[tainted]" } else { "" };
+                                app.push_chat_line(&format!(
+                                    "  [turn {}] {}{}: {}",
+                                    node.turn_index,
+                                    app.scrub_text(&node.role),
+                                    taint,
+                                    app.scrub_text(&node.content),
+                                ));
+                            }
+                        }
+                        Err(e) => app.push_chat_line(&format!("[find] {e}")),
+                    }
+                }
+                Err(e) => app.push_chat_line(&format!("[find] {e}")),
             }
             return TuiLoopAction::Continue;
         }

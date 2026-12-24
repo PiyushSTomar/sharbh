@@ -207,6 +207,26 @@ mod unix_opencode_cli_tests {
         ]);
         assert!(revert_out.status.success());
 
+        let redo_out = run_srx(&[
+            "sessions",
+            "revert",
+            &sid,
+            "--phase",
+            "redo",
+            "--state-dir",
+            &state_str,
+        ]);
+        assert!(
+            redo_out.status.success(),
+            "sessions revert redo failed: {}",
+            String::from_utf8_lossy(&redo_out.stderr)
+        );
+        let redo_stdout = String::from_utf8_lossy(&redo_out.stdout);
+        assert!(
+            redo_stdout.contains("redone") && redo_stdout.contains("1"),
+            "expected redo to restore 1 turn: {redo_stdout}"
+        );
+
         // `srx sessions fork`, `interrupt`, and `cancel-inbox` (Wave 7).
         let fork_out = run_srx(&[
             "sessions",
@@ -254,6 +274,25 @@ mod unix_opencode_cli_tests {
             fork_detail["nodes"].as_array().map_or(0, Vec::len),
             parent_detail_now["nodes"].as_array().map_or(0, Vec::len),
             "forked session must clone parent transcript nodes"
+        );
+        let fork_find = run_srx(&[
+            "sessions",
+            "show",
+            &fork_id,
+            "--find",
+            "hello",
+            "--state-dir",
+            &state_str,
+        ]);
+        assert!(
+            fork_find.status.success(),
+            "sessions show --find failed: {}",
+            String::from_utf8_lossy(&fork_find.stderr)
+        );
+        let fork_find_out = String::from_utf8_lossy(&fork_find.stdout);
+        assert!(
+            fork_find_out.contains("parent=") && fork_find_out.contains("hello"),
+            "expected parent= and matching node in --find output: {fork_find_out}"
         );
         let int_out = run_srx(&[
             "sessions",
@@ -384,7 +423,7 @@ mod unix_opencode_cli_tests {
         );
         let q_hit_json: Value =
             serde_json::from_slice(&q_hit.stdout).unwrap_or_else(|e| panic!("parse q_hit: {e}"));
-        assert_eq!(q_hit_json.as_array().map_or(0, Vec::len), 1);
+        assert_eq!(q_hit_json.as_array().map_or(0, Vec::len), 2);
 
         let q_miss = run_srx(&[
             "sessions",

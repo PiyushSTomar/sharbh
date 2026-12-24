@@ -35,6 +35,8 @@ pub enum SessionsAction {
     Show {
         session_id: String,
         #[arg(long)]
+        find: Option<String>,
+        #[arg(long)]
         state_dir: Option<PathBuf>,
         #[arg(long)]
         json: bool,
@@ -295,6 +297,9 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
                     r.session_id.to_ascii_lowercase().contains(&q)
                         || r.agent_mode.to_ascii_lowercase().contains(&q)
                         || r.repo_id.to_ascii_lowercase().contains(&q)
+                        || r.parent_session_id
+                            .as_deref()
+                            .is_some_and(|p| p.to_ascii_lowercase().contains(&q))
                 });
             }
             if json {
@@ -304,9 +309,15 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
                 );
             } else {
                 for r in &rows {
+                    let parent_tag = r
+                        .parent_session_id
+                        .as_deref()
+                        .filter(|p| !p.is_empty())
+                        .map(|p| format!("  parent={}", &p[..p.len().min(8)]))
+                        .unwrap_or_default();
                     println!(
-                        "{}  [{}]  {}  tainted={}",
-                        r.session_id, r.agent_mode, r.repo_id, r.tainted
+                        "{}  [{}]  {}  tainted={}{}",
+                        r.session_id, r.agent_mode, r.repo_id, r.tainted, parent_tag
                     );
                 }
                 if rows.is_empty() {
@@ -316,31 +327,55 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
         }
         SessionsAction::Show {
             session_id,
+            find,
             state_dir,
             json,
         } => {
             let dir = default_state_dir(state_dir);
-            let detail: ChatSessionDetailResp = client::rpc_call(
+            let mut detail: ChatSessionDetailResp = client::rpc_call(
                 &dir,
                 SocketPlane::Client,
                 CMD_CHAT_SESSION_GET,
                 &ChatSessionIdReq { session_id },
             )?;
+            if let Some(q) = find
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_ascii_lowercase)
+            {
+                detail.nodes.retain(|n| {
+                    n.content.to_ascii_lowercase().contains(&q)
+                        || n.role.to_ascii_lowercase().contains(&q)
+                });
+            }
             if json {
                 println!(
                     "{}",
                     serde_json::to_string_pretty(&detail).map_err(|e| e.to_string())?
                 );
             } else {
+                let parent_tag = detail
+                    .session
+                    .parent_session_id
+                    .as_deref()
+                    .filter(|p| !p.is_empty())
+                    .map(|p| format!(" parent={}", &p[..p.len().min(8)]))
+                    .unwrap_or_default();
                 println!(
-                    "Session {} [{}] ({} node(s), {} queued)",
+                    "Session {} [{}]{} ({} node(s), {} queued)",
                     detail.session.session_id,
                     detail.session.agent_mode,
+                    parent_tag,
                     detail.nodes.len(),
                     detail.inbox.len()
                 );
                 for n in &detail.nodes {
-                    println!("  [{}] {}: {}", n.turn_index, n.role, n.content);
+                    let taint_tag = if n.tainted { " [tainted]" } else { "" };
+                    println!(
+                        "  [{}] {}{}: {}",
+                        n.turn_index, n.role, taint_tag, n.content
+                    );
                 }
             }
         }

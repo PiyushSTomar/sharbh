@@ -260,6 +260,33 @@ impl DaemonBridge {
         Err("UDS daemon bridge is only available on Unix".to_owned())
     }
 
+    /// Loads one durable OpenCode chat session detail (`CMD_CHAT_SESSION_GET`).
+    #[cfg(unix)]
+    pub fn get_chat_session(
+        &self,
+        session_id: &str,
+    ) -> Result<srx_proto::ChatSessionDetailResp, String> {
+        let sock = self.state_dir.join("client.sock");
+        let mut client =
+            LocalRpcClient::connect(&sock, SocketPlane::Client).map_err(|e| e.to_string())?;
+        let body = serde_json::to_vec(&srx_proto::ChatSessionIdReq {
+            session_id: session_id.to_owned(),
+        })
+        .map_err(|e| e.to_string())?;
+        let raw = client
+            .call_raw(srx_proto::CMD_CHAT_SESSION_GET, body)
+            .map_err(|e| e.to_string())?;
+        serde_json::from_slice(&raw).map_err(|e| e.to_string())
+    }
+
+    #[cfg(not(unix))]
+    pub fn get_chat_session(
+        &self,
+        _session_id: &str,
+    ) -> Result<srx_proto::ChatSessionDetailResp, String> {
+        Err("UDS daemon bridge is only available on Unix".to_owned())
+    }
+
     /// Creates a durable OpenCode chat session (`CMD_CHAT_SESSION_CREATE`).
     #[cfg(unix)]
     pub fn create_chat_session(

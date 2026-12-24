@@ -360,6 +360,15 @@ mod unix_tui_opencode_tests {
             Some(&work_dir),
             Some(&bridge),
         );
+        let _ =
+            dispatch_submitted_line(&mut app, "/sessions", &ctx, Some(&work_dir), Some(&bridge));
+        let _ = dispatch_submitted_line(
+            &mut app,
+            "/find first",
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
         let w8_log = app.chat_lines.join("\n");
         assert!(
             w8_log.contains("[auth] Refused: credentials must use keychain:// references only."),
@@ -380,8 +389,17 @@ mod unix_tui_opencode_tests {
             "{w8_log}"
         );
         assert!(
-            w8_log.contains(&format!("[sessions] 1 matching session(s) for '{sid}':")),
+            w8_log.contains(&format!("[sessions] 2 matching session(s) for '{sid}':")),
             "{w8_log}"
+        );
+        let sid_prefix = &sid[..sid.len().min(8)];
+        assert!(
+            w8_log.contains(&format!("forked_from={sid_prefix}")),
+            "expected forked_from={sid_prefix} in /sessions output: {w8_log}"
+        );
+        assert!(
+            w8_log.contains("[find] ") && w8_log.contains("matching node(s) in "),
+            "expected /find header in output: {w8_log}"
         );
 
         let _ = dispatch_submitted_line(
