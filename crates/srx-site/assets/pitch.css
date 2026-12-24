@@ -9,14 +9,79 @@
     radial-gradient(circle at 12% 18%, color-mix(in srgb, var(--srx-accent, #EA580C) 16%, transparent), transparent 46%),
     radial-gradient(circle at 88% 82%, color-mix(in srgb, var(--srx-info, #38BDF8) 12%, transparent), transparent 50%),
     var(--srx-panel, #161D29);
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(300px, 0.9fr);
+  align-items: center;
+  gap: clamp(1.25rem, 2.5vw, 2.25rem);
+}
+
+.pitch-hero-copy {
   display: flex;
   flex-direction: column;
   gap: 0.9rem;
+  min-width: 0;
+}
+
+.pitch-hero-console {
+  min-width: 0;
+}
+
+.pitch-console-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--srx-border, #64748B);
+  border-radius: var(--srx-r-lg, 14px);
+  background: var(--srx-band, #070A0F);
+  color: var(--srx-ink, #F8FAFC);
+}
+
+.pitch-console-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.pitch-console-meta {
+  font-size: 0.76rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--srx-muted, #94A3B8);
+}
+
+.pitch-console-card .term-cinema {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.55;
+  overflow-x: auto;
+}
+
+.pitch-console-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+:root:has(#morph-f4:checked) .pitch-hero-band {
+  box-shadow: 0 24px 64px -28px color-mix(in srgb, var(--srx-accent, #EA580C) 38%, transparent);
+}
+
+:root:has(#morph-f4:checked) .pitch-slide:hover {
+  box-shadow: 0 18px 46px -22px color-mix(in srgb, var(--srx-accent, #EA580C) 32%, transparent);
+}
+
+@media (max-width: 960px) {
+  .pitch-hero-band {
+    grid-template-columns: 1fr;
+  }
 }
 
 .pitch-hero-band h1 {
   margin: 0;
-  font-size: clamp(1.8rem, 3.4vw, 2.75rem);
+  font-size: clamp(1.8rem, 3.2vw, 2.65rem);
   line-height: 1.12;
   max-width: 24ch;
 }
@@ -70,12 +135,54 @@
   font-size: 0.9rem;
 }
 
-.pitch-memo-toggle {
+.pitch-memo-toggle,
+.pitch-filter-radio {
   position: absolute;
   width: 1px;
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
+}
+
+.pitch-filter-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.pitch-filter-pill {
+  padding: 0.3rem 0.68rem;
+  border: 1px solid var(--srx-border, #64748B);
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--srx-prose, #CBD5E1);
+  background: var(--srx-panel, #161D29);
+  cursor: pointer;
+  user-select: none;
+}
+
+.pitch-filter-pill:hover {
+  border-color: var(--srx-accent, #EA580C);
+  color: var(--srx-ink, #F8FAFC);
+}
+
+#tier-all:checked ~ .pitch-controls label[for="tier-all"],
+#tier-shipped:checked ~ .pitch-controls label[for="tier-shipped"],
+#tier-arch:checked ~ .pitch-controls label[for="tier-arch"],
+#tier-model:checked ~ .pitch-controls label[for="tier-model"],
+#tier-labs:checked ~ .pitch-controls label[for="tier-labs"] {
+  background: var(--srx-accent, #EA580C);
+  border-color: var(--srx-accent, #EA580C);
+  color: var(--srx-accent-ink, #0D1117);
+}
+
+#tier-shipped:checked ~ .pitch-deck .pitch-slide:not(.pitch-slide--shipped_001),
+#tier-arch:checked ~ .pitch-deck .pitch-slide:not(.pitch-slide--product_concept),
+#tier-model:checked ~ .pitch-deck .pitch-slide:not(.pitch-slide--target_budget):not(.pitch-slide--target_model_pre_revenue),
+#tier-labs:checked ~ .pitch-deck .pitch-slide:not(.pitch-slide--gated_rd) {
+  display: none;
 }
 
 .pitch-controls {
@@ -481,6 +588,7 @@ img.pitch-visual.svg-light {
   }
 
   .pitch-slide {
+    display: grid !important;
     break-after: page;
     page-break-after: always;
     break-inside: avoid;

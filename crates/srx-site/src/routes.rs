@@ -4824,8 +4824,8 @@ fn render_investors_page(
 ) -> String {
     use crate::nx::{
         NxAccordionItem, NxBadge, NxBentoCard, NxCompare, NxCompareRow, NxGauge, NxIslandCta,
-        NxStep, NxStepper, NxTone, render_accordion, render_bento, render_compare, render_gauges,
-        render_island_cta, render_stepper,
+        NxPopover, NxStep, NxStepper, NxTone, render_accordion, render_bento, render_compare,
+        render_gauges, render_island_cta, render_popover, render_stepper,
     };
 
     let arrow = icon("arrow-right");
@@ -4888,9 +4888,33 @@ fn render_investors_page(
         },
     ]);
 
+    let pop_ssh = render_popover(&NxPopover {
+        id: "pop-inv-ssh",
+        trigger_label: "Verify SSH Key",
+        title: "Verify Signed Release Checksums",
+        body: "Verify pitch deck archives and release checksums offline using the pinned repository signer file.",
+        code: Some(
+            "ssh-keygen -Y verify -f .srx/allowed_signers -I sarvex@sharbh -n file -s SHA256SUMS.sig < SHA256SUMS",
+        ),
+        link_href: Some(&diligence_href),
+        link_label: Some("Open 90-Second Diligence"),
+    });
+    let pop_cedar = render_popover(&NxPopover {
+        id: "pop-inv-cedar",
+        trigger_label: "Inspect Cedar Rule",
+        title: "Fail-Closed Containment Policy",
+        body: "A single forbid rule overrides every permit rule before any child process spawns or secret proxy opens.",
+        code: Some(
+            "forbid (principal, action, resource) when { context.axes.sandboxTier == \"Tier3WorktreeOnly\" && !context.hasVerifiedTier3Override };",
+        ),
+        link_href: Some(&studio_href),
+        link_label: Some("Launch Cedar Policy Studio"),
+    });
+
     let mut out = String::new();
     out.push_str(&format!(
         "<section class=\"pitch-hero-band\" aria-label=\"Investor Thesis Overview\">\n\
+<div class=\"pitch-hero-copy\">\n\
 <div class=\"eyebrow\">SHARBH TRINITY &middot; INFORMATIONAL THESIS &middot; v{}</div>\n\
 <h1 class=\"clip-title\"><span class=\"gradient-text\">One Local-First Rust Runtime to Isolate Code Agents</span></h1>\n\
 <p class=\"pitch-hero-lead\">Wrap existing coding agents behind a fail-closed Cedar policy proxy and OS sandbox first. Expand into a single pure-Rust workspace with zero Docker, zero vendor accounts, and zero leaked secrets.</p>\n\
@@ -4908,6 +4932,22 @@ fn render_investors_page(
 <a class=\"btn\" href=\"{}\">Launch Cedar Policy Studio</a>\
 <a class=\"btn\" href=\"{}\">90-Second Diligence</a>\
 </div>\n\
+</div>\n\
+<div class=\"pitch-hero-console\">\n\
+<div class=\"forge-beam\">\n\
+<div class=\"pitch-console-card\">\n\
+<div class=\"pitch-console-head\"><span class=\"status-pill status-pill--ok\">90-SEC PROOF &middot; OFFLINE</span><span class=\"pitch-console-meta\">Apache-2.0 &middot; 0 Track-B Edges</span></div>\n\
+<div class=\"term-cinema\">\n\
+<span class=\"tc-line\"><span class=\"syn-fn\">$ srx</span> scan --path .</span>\n\
+<span class=\"tc-line\"><span class=\"syn-fn\">$ srx</span> verify drill --keep-evidence ./proof</span>\n\
+<span class=\"tc-line\"><span class=\"syn-fn\">$ cargo</span> xtask docs check &amp;&amp; <span class=\"syn-fn\">cargo</span> xtask validate</span>\n\
+<span class=\"tc-line tc-dim\"># Signed DSSE · Landlock/Seatbelt · Cedar v4</span>\n\
+<span class=\"tc-line tc-ok\">[VERIFIED] canary_leaked_bytes=0 · 0 Track-B edges · Apache-2.0</span>\n\
+</div>\n\
+<div class=\"pitch-console-actions\">{pop_ssh}{pop_cedar}</div>\n\
+</div>\n\
+</div>\n\
+</div>\n\
 </section>\n\
 <div class=\"pitch-banner\" role=\"note\">\n\
 <p><strong>Notice:</strong> {}</p>\n\
@@ -4917,6 +4957,11 @@ fn render_investors_page(
 {telemetry_bento}\n\
 </section>\n\
 <input id=\"memo-toggle\" class=\"pitch-memo-toggle\" type=\"checkbox\">\n\
+<input id=\"tier-all\" class=\"pitch-filter-radio\" type=\"radio\" name=\"pitch-tier\" checked>\n\
+<input id=\"tier-shipped\" class=\"pitch-filter-radio\" type=\"radio\" name=\"pitch-tier\">\n\
+<input id=\"tier-arch\" class=\"pitch-filter-radio\" type=\"radio\" name=\"pitch-tier\">\n\
+<input id=\"tier-model\" class=\"pitch-filter-radio\" type=\"radio\" name=\"pitch-tier\">\n\
+<input id=\"tier-labs\" class=\"pitch-filter-radio\" type=\"radio\" name=\"pitch-tier\">\n\
 <div class=\"pitch-controls\">\n\
 <div class=\"pitch-actions\">\n\
 <label class=\"pitch-toggle-label\" for=\"memo-toggle\">Memo &amp; 16:9 Print View</label>\n",
@@ -4934,7 +4979,17 @@ fn render_investors_page(
         out.push_str("<a class=\"pitch-jump-link\" href=\"#walkthrough\">Walkthrough</a>\n");
     }
     out.push_str("<a class=\"pitch-jump-link\" href=\"#vision\">Slides</a>\n");
-    out.push_str("</div>\n<nav class=\"pitch-nav-links\" aria-label=\"Slides\">");
+    out.push_str(
+        "</div>\n\
+<div class=\"pitch-filter-group\" role=\"group\" aria-label=\"Filter slides by provenance\">\
+<label class=\"pitch-filter-pill\" for=\"tier-all\">All 10</label>\
+<label class=\"pitch-filter-pill\" for=\"tier-shipped\">Shipped</label>\
+<label class=\"pitch-filter-pill\" for=\"tier-arch\">Architecture</label>\
+<label class=\"pitch-filter-pill\" for=\"tier-model\">Target Model</label>\
+<label class=\"pitch-filter-pill\" for=\"tier-labs\">Labs</label>\
+</div>\n\
+<nav class=\"pitch-nav-links\" aria-label=\"Slides\">",
+    );
     for (idx, slide) in deck.slides.iter().enumerate() {
         out.push_str(&format!(
             "<a href=\"#{}\" title=\"{}\">{:02}</a>",
@@ -5146,7 +5201,7 @@ fn render_investors_page(
         };
         let tier_label = format_epistemic_label(&slide.epistemic_tier);
         out.push_str(&format!(
-            "<section id=\"{}\" class=\"pitch-slide pitch-layout-{}\">\n\
+            "<section id=\"{}\" class=\"pitch-slide pitch-layout-{} pitch-slide--{}\">\n\
 <div class=\"pitch-hero\">\n\
 <div class=\"pitch-slide-meta\"><span>Slide {:02} / {:02}</span></div>\n\
 <h2>{}</h2>\n\
@@ -5155,6 +5210,7 @@ fn render_investors_page(
 <ul class=\"pitch-bullets\">",
             html_escape(&slide.id),
             html_escape(&slide.layout),
+            html_escape(&slide.epistemic_tier),
             idx + 1,
             total,
             html_escape(&slide.title),
