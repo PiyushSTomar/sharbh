@@ -393,6 +393,7 @@ fn run() -> Result<(), String> {
         let fidelity = shell.morph_engine.active_profile().as_str();
         let backdrop = shell.host_snapshot.backdrop_mode.as_str();
         let webviews = shell.webview_count();
+        let rss_bytes = srx_sys::detect_self_rss_bytes();
         if as_json {
             let payload = serde_json::json!({
                 "frames": frames,
@@ -407,12 +408,14 @@ fn run() -> Result<(), String> {
                 "ewma_p95_us": ewma_p95_us,
                 "transitions": transitions,
                 "webviews": webviews,
+                "rss_bytes": rss_bytes,
             });
             println!("{payload}");
         } else {
             println!(
-                "srx-ui bench: frames={frames} theme={} elapsed_ms={elapsed_ms} webviews={webviews} fidelity={fidelity} backdrop={backdrop} p50_us={p50_us} p95_us={p95_us} p99_us={p99_us}",
+                "srx-ui bench: frames={frames} theme={} elapsed_ms={elapsed_ms} webviews={webviews} fidelity={fidelity} backdrop={backdrop} p50_us={p50_us} p95_us={p95_us} p99_us={p99_us} rss_bytes={}",
                 theme_id.slug(),
+                rss_bytes.unwrap_or(0),
             );
         }
         return Ok(());

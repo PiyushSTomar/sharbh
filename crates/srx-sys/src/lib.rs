@@ -66,8 +66,9 @@ pub use depot::{
 pub use fs::{ConfinedDir, NativeFs, write_atomic_batch_under};
 pub use hardware::{
     RawHostProbes, RawPowerState, RawProbeStatus, RawRemoteState, RawThermalState,
-    classify_remote_env, detect_host_probes, detect_host_probes_fast, is_software_rasterizer_name,
-    is_virtual_display_driver_name,
+    classify_remote_env, detect_host_probes, detect_host_probes_fast, detect_self_rss_bytes,
+    is_software_rasterizer_name, is_virtual_display_driver_name, parse_proc_status_vm_rss_bytes,
+    parse_ps_rss_kib_bytes,
 };
 pub use libexec::{
     is_safe_helper_file, is_safe_path_executable, platform_bin_name, resolve_helper_bin,

@@ -1964,4 +1964,13 @@ fn srx_ui_headless_bench_json_reports_percentiles_and_fidelity() {
         .unwrap_or_else(|| panic!("missing p99_us"));
     assert!(p50 <= p95, "p50={p50} p95={p95}");
     assert!(p95 <= p99, "p95={p95} p99={p99}");
+    assert!(doc.get("rss_bytes").is_some(), "missing rss_bytes key");
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        assert!(
+            doc["rss_bytes"].as_u64().is_some_and(|b| b > 0),
+            "expected positive rss_bytes, got {}",
+            doc["rss_bytes"]
+        );
+    }
 }

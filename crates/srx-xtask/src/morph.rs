@@ -553,19 +553,31 @@ fn run_bench(repo_root: &Path, frames: u64, json: bool) -> Result<(), String> {
             std::env::consts::OS,
             std::env::consts::ARCH
         );
-        println!("tier | elapsed_ms | p50_us | p95_us | p99_us | transitions");
+        println!("tier | elapsed_ms | p50_us | p95_us | p99_us | rss_mib | transitions");
         for (tier, payload) in &results {
             let elapsed = extract_json_object_field(payload, "elapsed_ms").unwrap_or("?");
             let p50 = extract_json_object_field(payload, "p50_us").unwrap_or("?");
             let p95 = extract_json_object_field(payload, "p95_us").unwrap_or("?");
             let p99 = extract_json_object_field(payload, "p99_us").unwrap_or("?");
+            let rss_mib = extract_json_object_field(payload, "rss_bytes")
+                .map(format_rss_mib)
+                .unwrap_or_else(|| "?".to_owned());
             let transitions = extract_json_object_field(payload, "transitions").unwrap_or("?");
             println!(
-                "{tier:<8} | {elapsed:>10} | {p50:>6} | {p95:>6} | {p99:>6} | {transitions:>11}"
+                "{tier:<8} | {elapsed:>10} | {p50:>6} | {p95:>6} | {p99:>6} | {rss_mib:>7} | {transitions:>11}"
             );
         }
     }
     Ok(())
+}
+
+fn format_rss_mib(raw_bytes: &str) -> String {
+    let Ok(bytes) = raw_bytes.trim().parse::<u64>() else {
+        return "?".to_owned();
+    };
+    let whole = bytes / 1_048_576;
+    let tenths = ((bytes % 1_048_576) * 10) / 1_048_576;
+    format!("{whole}.{tenths}")
 }
 
 fn extract_json_object_field<'a>(doc: &'a str, key: &str) -> Option<&'a str> {
@@ -702,5 +714,13 @@ mod tests {
         let (capped, trunc_over) = drain_bounded_stream(std::io::Cursor::new(b"{\"hz\":120}"), 4);
         assert_eq!(capped, b"{\"hz");
         assert!(trunc_over);
+    }
+
+    #[test]
+    fn format_rss_mib_formats_integer_tenths_cleanly() {
+        assert_eq!(format_rss_mib("0"), "0.0");
+        assert_eq!(format_rss_mib("1048576"), "1.0");
+        assert_eq!(format_rss_mib("16252928"), "15.5");
+        assert_eq!(format_rss_mib("null"), "?");
     }
 }

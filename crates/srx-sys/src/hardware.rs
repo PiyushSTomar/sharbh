@@ -268,6 +268,48 @@ pub fn parse_macos_pmset_thermal(raw: &str) -> (RawThermalState, RawProbeStatus)
     }
 }
 
+/// Parses Linux `/proc/self/status` `VmRSS: <N> kB` into bytes.
+pub fn parse_proc_status_vm_rss_bytes(status_text: &str) -> Option<u64> {
+    status_text.lines().find_map(|line| {
+        let rest = line.strip_prefix("VmRSS:")?;
+        let token = rest.split_whitespace().next()?;
+        token.parse::<u64>().ok()?.checked_mul(1_024)
+    })
+}
+
+/// Parses macOS `ps -o rss= -p <pid>` integer KiB output into bytes.
+pub fn parse_ps_rss_kib_bytes(stdout: &str) -> Option<u64> {
+    let token = stdout.split_whitespace().next()?;
+    token.parse::<u64>().ok()?.checked_mul(1_024)
+}
+
+/// Samples the current process resident set size (RSS) in bytes without `unsafe`.
+pub fn detect_self_rss_bytes() -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::io::Read;
+        let file = std::fs::File::open("/proc/self/status").ok()?;
+        let mut buf = String::new();
+        file.take(16_384).read_to_string(&mut buf).ok()?;
+        parse_proc_status_vm_rss_bytes(&buf)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let pid = std::process::id().to_string();
+        let out = run_cmd_stdout_bounded(
+            "/bin/ps",
+            &["-o", "rss=", "-p", &pid],
+            std::time::Duration::from_millis(500),
+            256,
+        )?;
+        parse_ps_rss_kib_bytes(&out)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        None
+    }
+}
+
 /// Samples available safe OS probes without `unsafe` or GPU crate dependencies.
 /// Collects in-process host probes without spawning OS subprocesses for fast frame-0 startup.
 pub fn detect_host_probes_fast() -> RawHostProbes {
@@ -672,5 +714,20 @@ Pages purgeable:                                 240.
             elapsed < std::time::Duration::from_secs(5),
             "probe timeout took too long: {elapsed:?}"
         );
+    }
+
+    #[test]
+    fn parse_rss_helpers_and_live_self_rss_probe() {
+        assert_eq!(
+            parse_proc_status_vm_rss_bytes("Name:\tsrx\nVmRSS:\t   42176 kB\n"),
+            Some(42_176 * 1_024)
+        );
+        assert_eq!(parse_proc_status_vm_rss_bytes("Name:\tsrx\n"), None);
+        assert_eq!(parse_ps_rss_kib_bytes("  18432 \n"), Some(18_432 * 1_024));
+        assert_eq!(parse_ps_rss_kib_bytes("bad"), None);
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        {
+            assert!(detect_self_rss_bytes().is_some_and(|b| b > 0));
+        }
     }
 }
