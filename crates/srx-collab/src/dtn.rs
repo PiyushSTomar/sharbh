@@ -56,7 +56,68 @@ pub const PROXIMITY_L2CAP_MAX_MTU: u16 = 4_096;
 pub const PROXIMITY_SPOOL_FILE_NAME: &str = "dtn-spool.bin";
 /// Maximum serialized byte size allowed for persisted DTN spool files (`16 MiB`).
 pub const PROXIMITY_SPOOL_MAX_DISK_BYTES: usize = 16 * 1024 * 1024;
+/// Maximum retained one-time tombstone verifying keys in [`ProximityDtnSpool`].
+pub const DTN_MAX_TOMBSTONE_KEYS: usize = 1_024;
+/// Maximum retained revoked peer IDs in [`DiscoveryEpochState`].
+pub const DTN_MAX_REVOKED_PEERS: usize = 4_096;
+/// Maximum framed compressed payload size accepted by [`decompress_dtn_payload`].
+pub const DTN_MAX_COMPRESSED_FRAME_BYTES: usize = PROXIMITY_HARD_MAX_BYTES + 5;
 const PROXIMITY_SPOOL_FORMAT_VERSION: u8 = 1;
+
+#[cfg(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+))]
+const UNIX_O_NOFOLLOW: i32 = 0x0100;
+#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
+const UNIX_O_NOFOLLOW: i32 = 0x10000;
+#[cfg(all(
+    target_os = "linux",
+    not(any(target_arch = "aarch64", target_arch = "arm"))
+))]
+const UNIX_O_NOFOLLOW: i32 = 0x20000;
+#[cfg(all(
+    unix,
+    not(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly",
+        target_os = "linux"
+    ))
+))]
+const UNIX_O_NOFOLLOW: i32 = 0;
+
+#[cfg(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+))]
+const UNIX_O_NONBLOCK: i32 = 0x0004;
+#[cfg(target_os = "linux")]
+const UNIX_O_NONBLOCK: i32 = 0x0800;
+#[cfg(all(
+    unix,
+    not(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly",
+        target_os = "linux"
+    ))
+))]
+const UNIX_O_NONBLOCK: i32 = 0;
 
 /// Negotiated BLE transport mode for proximity DTN sync (`ADR-0018`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,6 +138,7 @@ impl ProximityTransportMode {
 
 /// Privacy-safe counter snapshot of queued DTN carrier bundles and tombstones.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DtnSpoolTelemetry {
     pub queued_bundles: u32,
     pub control_bundles: u32,
@@ -86,6 +148,7 @@ pub struct DtnSpoolTelemetry {
 
 /// Advertised L2CAP CoC capabilities for one proximity peer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct L2capPeerCaps {
     pub supports_l2cap_coc: bool,
     pub psm: u16,
@@ -95,6 +158,7 @@ pub struct L2capPeerCaps {
 
 /// Effective proximity transport selected after capability negotiation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct NegotiatedProximityTransport {
     pub mode: ProximityTransportMode,
     pub effective_mtu: u16,
@@ -106,6 +170,15 @@ pub fn negotiate_proximity_transport(
     local: &L2capPeerCaps,
     remote: &L2capPeerCaps,
 ) -> Result<NegotiatedProximityTransport, CollabError> {
+    if local.max_payload_bytes == 0
+        || remote.max_payload_bytes == 0
+        || local.mtu == 0
+        || remote.mtu == 0
+    {
+        return Err(CollabError::Transport(
+            "proximity peer caps require non-zero mtu and max_payload_bytes".to_owned(),
+        ));
+    }
     let local_ok = local.supports_l2cap_coc
         && (PROXIMITY_L2CAP_PSM_MIN..=PROXIMITY_L2CAP_PSM_MAX).contains(&local.psm)
         && (PROXIMITY_L2CAP_MIN_MTU..=PROXIMITY_L2CAP_MAX_MTU).contains(&local.mtu)
@@ -127,8 +200,14 @@ pub fn negotiate_proximity_transport(
     } else {
         Ok(NegotiatedProximityTransport {
             mode: ProximityTransportMode::Gatt,
-            effective_mtu: PROXIMITY_MAX_ATT_PAYLOAD_BYTES as u16,
-            max_payload_bytes: PROXIMITY_HARD_MAX_BYTES,
+            effective_mtu: local
+                .mtu
+                .min(remote.mtu)
+                .min(PROXIMITY_MAX_ATT_PAYLOAD_BYTES as u16),
+            max_payload_bytes: local
+                .max_payload_bytes
+                .min(remote.max_payload_bytes)
+                .min(PROXIMITY_HARD_MAX_BYTES),
         })
     }
 }
@@ -1519,6 +1598,7 @@ pub struct ProximityDtnSpool {
     seen_set: BTreeSet<[u8; 32]>,
     seen_order: VecDeque<[u8; 32]>,
     tombstone_keys: BTreeMap<[u8; 32], [u8; 32]>,
+    tombstone_key_order: VecDeque<[u8; 32]>,
     tombstoned_ids: BTreeSet<[u8; 32]>,
     tombstone_order: VecDeque<[u8; 32]>,
 }
@@ -1781,11 +1861,37 @@ impl ProximityDtnSpool {
 
     /// Registers a one-time Ed25519 verifying key authorized to tombstone `bundle_id`.
     pub fn register_tombstone_key(&mut self, bundle_id: [u8; 32], tombstone_vk: [u8; 32]) {
+        if bundle_id == [0u8; 32]
+            || !is_valid_ed25519_vk(&tombstone_vk)
+            || self.tombstoned_ids.contains(&bundle_id)
+        {
+            return;
+        }
+        if !self.tombstone_keys.contains_key(&bundle_id) {
+            while self.tombstone_keys.len() >= DTN_MAX_TOMBSTONE_KEYS {
+                let Some(oldest) = self.tombstone_key_order.pop_front() else {
+                    break;
+                };
+                self.tombstone_keys.remove(&oldest);
+            }
+            self.tombstone_key_order.push_back(bundle_id);
+        }
         self.tombstone_keys.insert(bundle_id, tombstone_vk);
     }
 
     /// Verifies and applies a one-time [`DeliveryTombstone`], purging the bundle from the spool.
     pub fn apply_tombstone(&mut self, tombstone: &DeliveryTombstone) -> Result<bool, CollabError> {
+        if tombstone.bundle_id == [0u8; 32] || tombstone.delivered_ns <= 0 {
+            return Err(CollabError::Transport(
+                "delivery tombstone requires non-zero bundle_id and positive delivered_ns"
+                    .to_owned(),
+            ));
+        }
+        if !is_valid_ed25519_vk(&tombstone.tombstone_vk) {
+            return Err(CollabError::SignatureInvalid {
+                op_id_hex: hex_encode(&tombstone.bundle_id),
+            });
+        }
         let Some(registered_vk) = self.tombstone_keys.get(&tombstone.bundle_id) else {
             return Err(CollabError::Transport(
                 "unknown bundle_id for delivery tombstone".to_owned(),
@@ -1812,6 +1918,11 @@ impl ProximityDtnSpool {
             .map_err(|_| CollabError::SignatureInvalid {
                 op_id_hex: hex_encode(&tombstone.bundle_id),
             })?;
+
+        // Consume one-time tombstone verifying key so the signed tombstone cannot be replayed.
+        self.tombstone_keys.remove(&tombstone.bundle_id);
+        self.tombstone_key_order
+            .retain(|id| *id != tombstone.bundle_id);
 
         let mut removed_bytes = 0usize;
         self.entries.retain(|b| {
@@ -1850,12 +1961,21 @@ impl ProximityDtnSpool {
         use std::io::Write;
         ensure_private_spool_dir(dir)?;
         let dst = dir.join(PROXIMITY_SPOOL_FILE_NAME);
-        if let Ok(meta) = std::fs::symlink_metadata(&dst)
-            && (meta.file_type().is_symlink() || !meta.file_type().is_file())
-        {
-            return Err(CollabError::Transport(
-                "DTN spool destination must not be a symlink or special file".to_owned(),
-            ));
+        if let Ok(meta) = std::fs::symlink_metadata(&dst) {
+            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                return Err(CollabError::Transport(
+                    "DTN spool destination must not be a symlink or special file".to_owned(),
+                ));
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                if meta.nlink() > 1 {
+                    return Err(CollabError::Transport(
+                        "DTN spool destination must not be a hardlink".to_owned(),
+                    ));
+                }
+            }
         }
 
         let snapshot = PersistedDtnSpool {
@@ -1874,13 +1994,14 @@ impl ProximityDtnSpool {
             )));
         }
 
+        let mut rand_bytes = [0u8; 12];
+        SystemRandom::new().fill(&mut rand_bytes).map_err(|_| {
+            CollabError::Transport("CSPRNG failure generating spool temp name".to_owned())
+        })?;
         let tmp_name = format!(
             ".dtn-spool.tmp.{}.{}",
             std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
+            hex_encode(&rand_bytes)
         );
         let tmp_path = dir.join(tmp_name);
         let mut opts = std::fs::OpenOptions::new();
@@ -1888,7 +2009,8 @@ impl ProximityDtnSpool {
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
+            opts.mode(0o600)
+                .custom_flags(UNIX_O_NOFOLLOW | UNIX_O_NONBLOCK);
         }
         let mut file = opts
             .open(&tmp_path)
@@ -1900,13 +2022,23 @@ impl ProximityDtnSpool {
             return Err(CollabError::Transport(format!("write temp DTN spool: {e}")));
         }
 
-        if let Ok(meta) = std::fs::symlink_metadata(&dst)
-            && (meta.file_type().is_symlink() || !meta.file_type().is_file())
-        {
-            let _ = std::fs::remove_file(&tmp_path);
-            return Err(CollabError::Transport(
-                "DTN spool destination became a symlink or special file".to_owned(),
-            ));
+        if let Ok(meta) = std::fs::symlink_metadata(&dst) {
+            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                let _ = std::fs::remove_file(&tmp_path);
+                return Err(CollabError::Transport(
+                    "DTN spool destination became a symlink or special file".to_owned(),
+                ));
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                if meta.nlink() > 1 {
+                    let _ = std::fs::remove_file(&tmp_path);
+                    return Err(CollabError::Transport(
+                        "DTN spool destination became a hardlink".to_owned(),
+                    ));
+                }
+            }
         }
         std::fs::rename(&tmp_path, &dst).map_err(|e| {
             let _ = std::fs::remove_file(&tmp_path);
@@ -1918,6 +2050,19 @@ impl ProximityDtnSpool {
     /// Loads persisted spool state from `dir`, rejecting symlinks/oversize files and pruning expired entries.
     pub fn load_from_dir(dir: &std::path::Path, now_ns: i64) -> Result<Self, CollabError> {
         use std::io::Read;
+        if now_ns <= 0 {
+            return Err(CollabError::Transport(
+                "DTN spool load now_ns must be positive".to_owned(),
+            ));
+        }
+        if dir
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            return Err(CollabError::Transport(
+                "DTN spool directory must not contain '..' traversal".to_owned(),
+            ));
+        }
         match std::fs::symlink_metadata(dir) {
             Ok(meta) => {
                 if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
@@ -1945,14 +2090,59 @@ impl ProximityDtnSpool {
                 "DTN spool file must be a regular non-symlink file".to_owned(),
             ));
         }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if meta.nlink() > 1 {
+                return Err(CollabError::Transport(
+                    "DTN spool file must not be a hardlink".to_owned(),
+                ));
+            }
+        }
         if meta.len() > PROXIMITY_SPOOL_MAX_DISK_BYTES as u64 {
             return Err(CollabError::Transport(format!(
                 "DTN spool file exceeds {PROXIMITY_SPOOL_MAX_DISK_BYTES} bytes"
             )));
         }
 
-        let file = std::fs::File::open(&src)
+        let mut opts = std::fs::OpenOptions::new();
+        opts.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.custom_flags(UNIX_O_NOFOLLOW | UNIX_O_NONBLOCK);
+        }
+        let file = opts
+            .open(&src)
             .map_err(|e| CollabError::Transport(format!("open DTN spool file: {e}")))?;
+        let file_meta = file
+            .metadata()
+            .map_err(|e| CollabError::Transport(format!("fstat DTN spool file: {e}")))?;
+        if !file_meta.file_type().is_file() {
+            return Err(CollabError::Transport(
+                "opened DTN spool file is not a regular file".to_owned(),
+            ));
+        }
+        if file_meta.len() > PROXIMITY_SPOOL_MAX_DISK_BYTES as u64 {
+            return Err(CollabError::Transport(format!(
+                "DTN spool file exceeds {PROXIMITY_SPOOL_MAX_DISK_BYTES} bytes"
+            )));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if file_meta.nlink() > 1 {
+                return Err(CollabError::Transport(
+                    "opened DTN spool file must not be a hardlink".to_owned(),
+                ));
+            }
+            if (file_meta.dev(), file_meta.ino()) != (meta.dev(), meta.ino()) {
+                return Err(CollabError::Transport(
+                    "DTN spool file changed between stat and open".to_owned(),
+                ));
+            }
+        }
+
         let mut bytes = Vec::new();
         file.take((PROXIMITY_SPOOL_MAX_DISK_BYTES as u64).saturating_add(1))
             .read_to_end(&mut bytes)
@@ -1963,8 +2153,13 @@ impl ProximityDtnSpool {
             )));
         }
 
-        let snapshot: PersistedDtnSpool = postcard::from_bytes(&bytes)
+        let (snapshot, rest) = postcard::take_from_bytes::<PersistedDtnSpool>(&bytes)
             .map_err(|e| CollabError::Transport(format!("decode DTN spool file: {e}")))?;
+        if !rest.is_empty() {
+            return Err(CollabError::Transport(
+                "DTN spool file contains trailing bytes".to_owned(),
+            ));
+        }
         if snapshot.version != PROXIMITY_SPOOL_FORMAT_VERSION {
             return Err(CollabError::Transport(format!(
                 "unsupported DTN spool version {}",
@@ -1977,9 +2172,90 @@ impl ProximityDtnSpool {
                 snapshot.entries.len()
             )));
         }
+        if snapshot.seen_order.len() > DTN_MAX_SEEN_IDS {
+            return Err(CollabError::Transport(format!(
+                "DTN spool seen_order length {} exceeds {DTN_MAX_SEEN_IDS}",
+                snapshot.seen_order.len()
+            )));
+        }
+        if snapshot.tombstone_keys.len() > DTN_MAX_TOMBSTONE_KEYS {
+            return Err(CollabError::Transport(format!(
+                "DTN spool tombstone_keys length {} exceeds {DTN_MAX_TOMBSTONE_KEYS}",
+                snapshot.tombstone_keys.len()
+            )));
+        }
+        if snapshot.tombstone_order.len() > DTN_MAX_TOMBSTONES {
+            return Err(CollabError::Transport(format!(
+                "DTN spool tombstone_order length {} exceeds {DTN_MAX_TOMBSTONES}",
+                snapshot.tombstone_order.len()
+            )));
+        }
 
+        let mut spool = Self::new();
+        for id in snapshot.tombstone_order {
+            if id == [0u8; 32] {
+                return Err(CollabError::Transport(
+                    "DTN spool contains zero tombstone bundle_id".to_owned(),
+                ));
+            }
+            if spool.tombstoned_ids.insert(id) {
+                spool.tombstone_order.push_back(id);
+            }
+        }
+        for (bundle_id, vk) in snapshot.tombstone_keys {
+            if bundle_id == [0u8; 32] || !is_valid_ed25519_vk(&vk) {
+                return Err(CollabError::Transport(
+                    "DTN spool contains invalid tombstone verifying key".to_owned(),
+                ));
+            }
+            spool.register_tombstone_key(bundle_id, vk);
+        }
+
+        let mut seen_entry_ids = BTreeSet::new();
         let mut total_bytes = 0usize;
         for entry in &snapshot.entries {
+            if entry.max_hops == 0 || entry.max_hops > DTN_MAX_HOPS {
+                return Err(CollabError::Transport(
+                    "persisted DTN bundle has invalid max_hops".to_owned(),
+                ));
+            }
+            if entry.hop_count > entry.max_hops {
+                return Err(CollabError::Transport(
+                    "persisted DTN bundle hop_count exceeds max_hops".to_owned(),
+                ));
+            }
+            if !PROXIMITY_PAD_BUCKETS.contains(&entry.padded_wire.len()) {
+                return Err(CollabError::Transport(
+                    "persisted DTN bundle has non-canonical padding bucket".to_owned(),
+                ));
+            }
+            let expected_id = compute_dtn_bundle_id(&entry.padded_wire);
+            if !bool::from(expected_id.ct_eq(&entry.bundle_id)) {
+                return Err(CollabError::Transport(
+                    "persisted DTN bundle_id does not match padded_wire digest".to_owned(),
+                ));
+            }
+            if entry.expires_ns <= 0 {
+                return Err(CollabError::Transport(
+                    "persisted DTN bundle has non-positive expires_ns".to_owned(),
+                ));
+            }
+            if entry.expires_ns > now_ns && entry.expires_ns.saturating_sub(now_ns) > DTN_MAX_TTL_NS
+            {
+                return Err(CollabError::Transport(
+                    "persisted DTN bundle TTL exceeds maximum 7 days".to_owned(),
+                ));
+            }
+            if !seen_entry_ids.insert(entry.bundle_id) {
+                return Err(CollabError::Transport(
+                    "persisted DTN spool contains duplicate bundle_id".to_owned(),
+                ));
+            }
+            if spool.tombstoned_ids.contains(&entry.bundle_id) {
+                return Err(CollabError::Transport(
+                    "persisted DTN spool resurrects tombstoned bundle".to_owned(),
+                ));
+            }
             total_bytes = total_bytes
                 .checked_add(entry.padded_wire.len())
                 .ok_or_else(|| CollabError::Transport("DTN spool byte overflow".to_owned()))?;
@@ -1989,35 +2265,21 @@ impl ProximityDtnSpool {
                 )));
             }
         }
-
-        let mut spool = Self {
-            entries: snapshot.entries,
-            total_bytes,
-            seen_set: BTreeSet::new(),
-            seen_order: VecDeque::new(),
-            tombstone_keys: BTreeMap::new(),
-            tombstoned_ids: BTreeSet::new(),
-            tombstone_order: VecDeque::new(),
-        };
+        spool.entries = snapshot.entries;
+        spool.total_bytes = total_bytes;
         for id in snapshot.seen_order {
             spool.record_seen(id);
-        }
-        for (bundle_id, vk) in snapshot.tombstone_keys {
-            spool.tombstone_keys.insert(bundle_id, vk);
-        }
-        for id in snapshot.tombstone_order {
-            if spool.tombstoned_ids.insert(id) {
-                if spool.tombstone_order.len() >= DTN_MAX_TOMBSTONES
-                    && let Some(oldest) = spool.tombstone_order.pop_front()
-                {
-                    spool.tombstoned_ids.remove(&oldest);
-                }
-                spool.tombstone_order.push_back(id);
-            }
         }
         let _ = spool.evict_expired(now_ns);
         Ok(spool)
     }
+}
+
+fn is_valid_ed25519_vk(vk_bytes: &[u8; 32]) -> bool {
+    if vk_bytes.iter().fold(0u8, |acc, &b| acc | b) == 0 {
+        return false;
+    }
+    VerifyingKey::from_bytes(vk_bytes).is_ok_and(|vk| !vk.is_weak())
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -2104,6 +2366,11 @@ pub fn exchange_dtn_spools_prioritized(
     now_ns: i64,
     max_bundles: usize,
 ) -> Result<usize, CollabError> {
+    if now_ns <= 0 {
+        return Err(CollabError::Transport(
+            "DTN spool exchange now_ns must be positive".to_owned(),
+        ));
+    }
     if max_bundles == 0 {
         return Ok(0);
     }
@@ -2189,6 +2456,12 @@ pub fn compress_dtn_payload(plain: &[u8]) -> Result<Vec<u8>, CollabError> {
 
 /// Decompresses a framed DTN payload with strict anti-decompression-bomb bounds (`<= 8x`).
 pub fn decompress_dtn_payload(encoded: &[u8]) -> Result<Vec<u8>, CollabError> {
+    if encoded.len() > DTN_MAX_COMPRESSED_FRAME_BYTES {
+        return Err(CollabError::Transport(format!(
+            "DTN compressed frame {} bytes exceeds {DTN_MAX_COMPRESSED_FRAME_BYTES}",
+            encoded.len()
+        )));
+    }
     if encoded.len() < 5 {
         return Err(CollabError::Transport(
             "DTN compressed frame shorter than 5-byte header".to_owned(),
@@ -2266,6 +2539,7 @@ pub struct DiscoveryEpochState {
     epoch: u64,
     k_disc: Zeroizing<[u8; 32]>,
     revoked_peers: BTreeSet<[u8; 32]>,
+    revoked_order: VecDeque<[u8; 32]>,
 }
 
 impl std::fmt::Debug for DiscoveryEpochState {
@@ -2284,12 +2558,28 @@ impl DiscoveryEpochState {
             epoch: 1,
             k_disc: Zeroizing::new(initial_seed),
             revoked_peers: BTreeSet::new(),
+            revoked_order: VecDeque::new(),
         }
+    }
+
+    /// Initializes epoch `1`, rejecting an all-zero `initial_seed`.
+    pub fn try_new(initial_seed: [u8; 32]) -> Result<Self, CollabError> {
+        if initial_seed.iter().fold(0u8, |acc, &b| acc | b) == 0 {
+            return Err(CollabError::Transport(
+                "DiscoveryEpochState initial_seed must not be all-zero".to_owned(),
+            ));
+        }
+        Ok(Self::new(initial_seed))
     }
 
     /// Returns the active discovery epoch.
     pub const fn epoch(&self) -> u64 {
         self.epoch
+    }
+
+    /// Returns whether `peer_id` is currently recorded in the revoked peer set.
+    pub fn is_peer_revoked(&self, peer_id: &[u8; 32]) -> bool {
+        self.revoked_peers.contains(peer_id)
     }
 
     /// Derives a truncated 16-byte rotating beacon tag for `time_slot`.
@@ -2298,16 +2588,20 @@ impl DiscoveryEpochState {
         msg[..32].copy_from_slice(self.k_disc.as_ref());
         msg[32..40].copy_from_slice(&self.epoch.to_le_bytes());
         msg[40..48].copy_from_slice(&time_slot.to_le_bytes());
-        let derived = blake3::derive_key("srx.proximity.dtn.kdisc.v1", &msg);
+        let mut derived = blake3::derive_key("srx.proximity.dtn.kdisc.v1", &msg);
         msg.zeroize();
         let mut tag = [0u8; 16];
         tag.copy_from_slice(&derived[..16]);
+        derived.zeroize();
         tag
     }
 
-    /// Verifies a beacon tag in constant time, rejecting stale epochs.
+    /// Verifies a beacon tag in constant time, rejecting zero/stale epochs or zero key material.
     pub fn verify_beacon_tag(&self, epoch: u64, time_slot: u64, tag: &[u8; 16]) -> bool {
-        if epoch < self.epoch || epoch != self.epoch {
+        if epoch == 0 || epoch != self.epoch {
+            return false;
+        }
+        if self.k_disc.as_ref().iter().fold(0u8, |acc, &b| acc | b) == 0 {
             return false;
         }
         let expected = self.beacon_tag(time_slot);
@@ -2320,16 +2614,24 @@ impl DiscoveryEpochState {
         revoked_peer_id: [u8; 32],
         fresh_entropy: [u8; 32],
     ) -> u64 {
-        self.revoked_peers.insert(revoked_peer_id);
+        if self.revoked_peers.insert(revoked_peer_id) {
+            if self.revoked_order.len() >= DTN_MAX_REVOKED_PEERS
+                && let Some(oldest) = self.revoked_order.pop_front()
+            {
+                self.revoked_peers.remove(&oldest);
+            }
+            self.revoked_order.push_back(revoked_peer_id);
+        }
         let next_epoch = self.epoch.saturating_add(1);
         let mut material = [0u8; 104];
         material[..32].copy_from_slice(self.k_disc.as_ref());
         material[32..64].copy_from_slice(&revoked_peer_id);
         material[64..96].copy_from_slice(&fresh_entropy);
         material[96..104].copy_from_slice(&next_epoch.to_le_bytes());
-        let next_key = blake3::derive_key("srx.proximity.dtn.kdisc.rotate.v1", &material);
+        let mut next_key = blake3::derive_key("srx.proximity.dtn.kdisc.rotate.v1", &material);
         material.zeroize();
         self.k_disc = Zeroizing::new(next_key);
+        next_key.zeroize();
         self.epoch = next_epoch;
         next_epoch
     }
@@ -2337,6 +2639,7 @@ impl DiscoveryEpochState {
 
 /// One-time signed delivery tombstone allowing blind carriers to purge delivered bundles.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DeliveryTombstone {
     pub bundle_id: [u8; 32],
     pub delivered_ns: i64,
@@ -2755,6 +3058,171 @@ mod tests {
             open_xwing_proximity_mailbox(&weak_sender, &recipient_sk, now_ns, &mut seen),
             Err(CollabError::SignatureInvalid { .. })
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn load_from_dir_rejects_tampered_persisted_spool_invariants() -> Result<(), CollabError> {
+        let now_ns = 5_000_000_000_000i64;
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir =
+            std::env::temp_dir().join(format!("srx-dtn-tamper-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).map_err(|e| CollabError::Transport(e.to_string()))?;
+        let file_path = dir.join(PROXIMITY_SPOOL_FILE_NAME);
+
+        let write_snap = |snap: &PersistedDtnSpool, trailing: &[u8]| -> Result<(), CollabError> {
+            let mut bytes = postcard::to_allocvec(snap)
+                .map_err(|e| CollabError::Transport(format!("encode: {e}")))?;
+            bytes.extend_from_slice(trailing);
+            std::fs::write(&file_path, bytes).map_err(|e| CollabError::Transport(e.to_string()))
+        };
+
+        let wire = pad_proximity_envelope(b"valid-entry")?;
+        let id = compute_dtn_bundle_id(&wire);
+        let valid_bundle = DtnSpoolBundle {
+            bundle_id: id,
+            hop_count: 0,
+            max_hops: DTN_MAX_HOPS,
+            expires_ns: now_ns + 60_000,
+            local_origin: true,
+            padded_wire: wire.clone(),
+        };
+        let valid_snap = PersistedDtnSpool {
+            version: PROXIMITY_SPOOL_FORMAT_VERSION,
+            entries: vec![valid_bundle.clone()],
+            seen_order: vec![id],
+            tombstone_keys: Vec::new(),
+            tombstone_order: Vec::new(),
+        };
+
+        // Sanity: untampered snapshot loads cleanly.
+        write_snap(&valid_snap, &[])?;
+        assert_eq!(ProximityDtnSpool::load_from_dir(&dir, now_ns)?.len(), 1);
+
+        // Trailing bytes rejected.
+        write_snap(&valid_snap, &[0x42])?;
+        assert!(ProximityDtnSpool::load_from_dir(&dir, now_ns).is_err());
+
+        // Bad bundle_id digest rejected.
+        let mut bad_digest = valid_bundle.clone();
+        bad_digest.bundle_id[0] ^= 0xFF;
+        write_snap(
+            &PersistedDtnSpool {
+                version: PROXIMITY_SPOOL_FORMAT_VERSION,
+                entries: vec![bad_digest],
+                seen_order: Vec::new(),
+                tombstone_keys: Vec::new(),
+                tombstone_order: Vec::new(),
+            },
+            &[],
+        )?;
+        assert!(ProximityDtnSpool::load_from_dir(&dir, now_ns).is_err());
+
+        // Non-bucket padded_wire rejected.
+        let mut bad_bucket = valid_bundle.clone();
+        bad_bucket.padded_wire = vec![0x11u8; 513];
+        bad_bucket.bundle_id = compute_dtn_bundle_id(&bad_bucket.padded_wire);
+        write_snap(
+            &PersistedDtnSpool {
+                version: PROXIMITY_SPOOL_FORMAT_VERSION,
+                entries: vec![bad_bucket],
+                seen_order: Vec::new(),
+                tombstone_keys: Vec::new(),
+                tombstone_order: Vec::new(),
+            },
+            &[],
+        )?;
+        assert!(ProximityDtnSpool::load_from_dir(&dir, now_ns).is_err());
+
+        // Eternal TTL (> 7 days) rejected.
+        let mut eternal = valid_bundle.clone();
+        eternal.expires_ns = now_ns + DTN_MAX_TTL_NS + 1;
+        write_snap(
+            &PersistedDtnSpool {
+                version: PROXIMITY_SPOOL_FORMAT_VERSION,
+                entries: vec![eternal],
+                seen_order: Vec::new(),
+                tombstone_keys: Vec::new(),
+                tombstone_order: Vec::new(),
+            },
+            &[],
+        )?;
+        assert!(ProximityDtnSpool::load_from_dir(&dir, now_ns).is_err());
+
+        // Duplicate bundle_id rejected.
+        write_snap(
+            &PersistedDtnSpool {
+                version: PROXIMITY_SPOOL_FORMAT_VERSION,
+                entries: vec![valid_bundle.clone(), valid_bundle.clone()],
+                seen_order: Vec::new(),
+                tombstone_keys: Vec::new(),
+                tombstone_order: Vec::new(),
+            },
+            &[],
+        )?;
+        assert!(ProximityDtnSpool::load_from_dir(&dir, now_ns).is_err());
+
+        // Resurrected tombstoned bundle rejected.
+        write_snap(
+            &PersistedDtnSpool {
+                version: PROXIMITY_SPOOL_FORMAT_VERSION,
+                entries: vec![valid_bundle],
+                seen_order: Vec::new(),
+                tombstone_keys: Vec::new(),
+                tombstone_order: vec![id],
+            },
+            &[],
+        )?;
+        assert!(ProximityDtnSpool::load_from_dir(&dir, now_ns).is_err());
+
+        // Zero and weak tombstone keys rejected.
+        let mut weak_vk = [0u8; 32];
+        weak_vk[0] = 1;
+        for bad_vk in [[0u8; 32], weak_vk] {
+            write_snap(
+                &PersistedDtnSpool {
+                    version: PROXIMITY_SPOOL_FORMAT_VERSION,
+                    entries: Vec::new(),
+                    seen_order: Vec::new(),
+                    tombstone_keys: vec![([0x22u8; 32], bad_vk)],
+                    tombstone_order: Vec::new(),
+                },
+                &[],
+            )?;
+            assert!(ProximityDtnSpool::load_from_dir(&dir, now_ns).is_err());
+        }
+
+        // Oversized seen_order and tombstone_keys rejected.
+        write_snap(
+            &PersistedDtnSpool {
+                version: PROXIMITY_SPOOL_FORMAT_VERSION,
+                entries: Vec::new(),
+                seen_order: vec![[0x33u8; 32]; DTN_MAX_SEEN_IDS + 1],
+                tombstone_keys: Vec::new(),
+                tombstone_order: Vec::new(),
+            },
+            &[],
+        )?;
+        assert!(ProximityDtnSpool::load_from_dir(&dir, now_ns).is_err());
+
+        let valid_sk = SigningKey::from_bytes(&[0x44u8; 32]);
+        let valid_vk = valid_sk.verifying_key().to_bytes();
+        write_snap(
+            &PersistedDtnSpool {
+                version: PROXIMITY_SPOOL_FORMAT_VERSION,
+                entries: Vec::new(),
+                seen_order: Vec::new(),
+                tombstone_keys: vec![([0x45u8; 32], valid_vk); DTN_MAX_TOMBSTONE_KEYS + 1],
+                tombstone_order: Vec::new(),
+            },
+            &[],
+        )?;
+        assert!(ProximityDtnSpool::load_from_dir(&dir, now_ns).is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
         Ok(())
     }
 }

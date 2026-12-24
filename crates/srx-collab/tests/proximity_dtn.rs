@@ -1726,3 +1726,202 @@ fn dtn_spool_enforces_ttl_bounds_dedup_pre_eviction_and_strict_serde()
     );
     Ok(())
 }
+
+#[test]
+fn dtn_persistence_tombstones_rle_l2cap_and_kdisc_hardening()
+-> Result<(), Box<dyn std::error::Error>> {
+    use srx_collab::dtn::{
+        DTN_MAX_COMPRESSED_FRAME_BYTES, DTN_MAX_HOPS, DTN_MAX_REVOKED_PEERS,
+        DTN_MAX_TOMBSTONE_KEYS, DeliveryTombstone, DiscoveryEpochState, DtnSpoolBundle,
+        DtnSpoolTelemetry, L2capPeerCaps, NegotiatedProximityTransport, PROXIMITY_HARD_MAX_BYTES,
+        PROXIMITY_L2CAP_MAX_BYTES, PROXIMITY_L2CAP_PSM_MIN, ProximityDtnSpool,
+        ProximityTransportMode, compute_dtn_bundle_id, decompress_dtn_payload,
+        exchange_dtn_spools_prioritized, negotiate_proximity_transport, pad_proximity_envelope,
+        sign_delivery_tombstone,
+    };
+
+    let now_ns = 4_000_000_000_000i64;
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let base = std::env::temp_dir().join(format!(
+        "srx-dtn-hardening-test-{}-{nanos}",
+        std::process::id()
+    ));
+    let spool_dir = base.join("spool");
+    std::fs::create_dir_all(&spool_dir)?;
+
+    // 1. load_from_dir rejects non-positive now_ns and parent traversal.
+    assert!(ProximityDtnSpool::load_from_dir(&spool_dir, 0).is_err());
+    assert!(ProximityDtnSpool::load_from_dir(&spool_dir, -10).is_err());
+    assert!(ProximityDtnSpool::load_from_dir(&spool_dir.join(".."), now_ns).is_err());
+
+    // 2. Hardlinked dtn-spool.bin rejected on both load_from_dir and save_to_dir.
+    #[cfg(unix)]
+    {
+        let s = ProximityDtnSpool::new();
+        let saved = s.save_to_dir(&spool_dir)?;
+        let link = base.join("spool-hardlink.bin");
+        std::fs::hard_link(&saved, &link)?;
+        assert!(ProximityDtnSpool::load_from_dir(&spool_dir, now_ns).is_err());
+        assert!(s.save_to_dir(&spool_dir).is_err());
+        let _ = std::fs::remove_file(&link);
+        assert!(ProximityDtnSpool::load_from_dir(&spool_dir, now_ns).is_ok());
+    }
+
+    // 3. register_tombstone_key ignores zero/weak keys and FIFO-caps at DTN_MAX_TOMBSTONE_KEYS;
+    // apply_tombstone rejects delivered_ns <= 0 and consumes one-time key to block replay.
+    let mut spool = ProximityDtnSpool::new();
+    let sk = SigningKey::from_bytes(&[0x51u8; 32]);
+    let vk = sk.verifying_key().to_bytes();
+    let mut weak_vk = [0u8; 32];
+    weak_vk[0] = 1;
+    spool.register_tombstone_key([0x10u8; 32], [0u8; 32]);
+    spool.register_tombstone_key([0x11u8; 32], weak_vk);
+    assert!(
+        spool
+            .apply_tombstone(&sign_delivery_tombstone([0x10u8; 32], now_ns, &sk))
+            .is_err()
+    );
+    assert!(
+        spool
+            .apply_tombstone(&sign_delivery_tombstone([0x11u8; 32], now_ns, &sk))
+            .is_err()
+    );
+
+    let wire = pad_proximity_envelope(b"one-time-tomb")?;
+    let id = compute_dtn_bundle_id(&wire);
+    assert!(spool.insert(
+        DtnSpoolBundle {
+            bundle_id: id,
+            hop_count: 0,
+            max_hops: DTN_MAX_HOPS,
+            expires_ns: now_ns + 60_000_000_000,
+            local_origin: true,
+            padded_wire: wire,
+        },
+        now_ns
+    )?);
+    spool.register_tombstone_key(id, vk);
+    assert!(
+        spool
+            .apply_tombstone(&sign_delivery_tombstone(id, 0, &sk))
+            .is_err()
+    );
+    let valid_tomb = sign_delivery_tombstone(id, now_ns + 1, &sk);
+    assert!(spool.apply_tombstone(&valid_tomb)?);
+    assert!(spool.is_tombstoned(&id));
+    // Replay fails because the one-time key was consumed.
+    assert!(spool.apply_tombstone(&valid_tomb).is_err());
+
+    // FIFO cap evicts oldest registered key after DTN_MAX_TOMBSTONE_KEYS.
+    let mut cap_spool = ProximityDtnSpool::new();
+    let mut first_id = [0u8; 32];
+    first_id[0] = 1;
+    cap_spool.register_tombstone_key(first_id, vk);
+    for i in 1..=(DTN_MAX_TOMBSTONE_KEYS as u32) {
+        let mut bid = [0u8; 32];
+        bid[0..4].copy_from_slice(&(i + 1).to_le_bytes());
+        cap_spool.register_tombstone_key(bid, vk);
+    }
+    assert!(
+        cap_spool
+            .apply_tombstone(&sign_delivery_tombstone(first_id, now_ns, &sk))
+            .is_err()
+    );
+    let mut newest_id = [0u8; 32];
+    newest_id[0..4].copy_from_slice(&((DTN_MAX_TOMBSTONE_KEYS as u32) + 1).to_le_bytes());
+    assert!(cap_spool.apply_tombstone(&sign_delivery_tombstone(newest_id, now_ns, &sk))?);
+
+    // 4. exchange_dtn_spools_prioritized rejects now_ns <= 0.
+    let mut rx = ProximityDtnSpool::new();
+    assert!(exchange_dtn_spools_prioritized(&spool, &mut rx, 0, 1).is_err());
+    assert!(exchange_dtn_spools_prioritized(&spool, &mut rx, -5, 1).is_err());
+
+    // 5. decompress_dtn_payload rejects frames exceeding DTN_MAX_COMPRESSED_FRAME_BYTES.
+    let mut oversized = vec![0x00u8; DTN_MAX_COMPRESSED_FRAME_BYTES + 1];
+    oversized[1..5].copy_from_slice(&(PROXIMITY_HARD_MAX_BYTES as u32).to_le_bytes());
+    assert!(decompress_dtn_payload(&oversized).is_err());
+
+    // 6. DiscoveryEpochState rejects zero seed, refuses zero-key verification, and caps revoked_peers.
+    assert!(DiscoveryEpochState::try_new([0u8; 32]).is_err());
+    let zero_state = DiscoveryEpochState::new([0u8; 32]);
+    let zero_tag = zero_state.beacon_tag(7);
+    assert!(!zero_state.verify_beacon_tag(1, 7, &zero_tag));
+
+    let mut epoch_state = DiscoveryEpochState::try_new([0x99u8; 32])?;
+    let mut first_peer = [0u8; 32];
+    first_peer[0..4].copy_from_slice(&1u32.to_le_bytes());
+    let _ = epoch_state.rotate_on_revocation(first_peer, [0x01u8; 32]);
+    assert!(epoch_state.is_peer_revoked(&first_peer));
+    for i in 1..=(DTN_MAX_REVOKED_PEERS as u32) {
+        let mut peer = [0u8; 32];
+        peer[0..4].copy_from_slice(&(i + 1).to_le_bytes());
+        let mut ent = [0u8; 32];
+        ent[0..4].copy_from_slice(&i.to_le_bytes());
+        let _ = epoch_state.rotate_on_revocation(peer, ent);
+    }
+    assert!(!epoch_state.is_peer_revoked(&first_peer));
+    let mut last_peer = [0u8; 32];
+    last_peer[0..4].copy_from_slice(&((DTN_MAX_REVOKED_PEERS as u32) + 1).to_le_bytes());
+    assert!(epoch_state.is_peer_revoked(&last_peer));
+
+    // 7. negotiate_proximity_transport rejects zero MTU/payload and clamps GATT fallback.
+    let valid_l2cap = L2capPeerCaps {
+        supports_l2cap_coc: true,
+        psm: PROXIMITY_L2CAP_PSM_MIN,
+        mtu: 2_048,
+        max_payload_bytes: PROXIMITY_L2CAP_MAX_BYTES,
+    };
+    let zero_mtu = L2capPeerCaps {
+        mtu: 0,
+        ..valid_l2cap
+    };
+    let zero_payload = L2capPeerCaps {
+        max_payload_bytes: 0,
+        ..valid_l2cap
+    };
+    assert!(negotiate_proximity_transport(&valid_l2cap, &zero_mtu).is_err());
+    assert!(negotiate_proximity_transport(&valid_l2cap, &zero_payload).is_err());
+    let small_gatt = L2capPeerCaps {
+        supports_l2cap_coc: false,
+        psm: 0,
+        mtu: 247,
+        max_payload_bytes: 65_536,
+    };
+    let clamped = negotiate_proximity_transport(&valid_l2cap, &small_gatt)?;
+    assert_eq!(clamped.mode, ProximityTransportMode::Gatt);
+    assert_eq!(clamped.effective_mtu, 247);
+    assert_eq!(clamped.max_payload_bytes, 65_536);
+
+    // 8. Strict deny_unknown_fields on DeliveryTombstone, L2capPeerCaps,
+    // NegotiatedProximityTransport, and DtnSpoolTelemetry.
+    assert!(
+        serde_json::from_str::<DtnSpoolTelemetry>(
+            r#"{"queued_bundles":0,"control_bundles":0,"bulk_bundles":0,"tombstones":0,"extra":1}"#
+        )
+        .is_err()
+    );
+    assert!(
+        serde_json::from_str::<L2capPeerCaps>(
+            r#"{"supports_l2cap_coc":false,"psm":0,"mtu":512,"max_payload_bytes":65536,"extra":true}"#
+        )
+        .is_err()
+    );
+    assert!(
+        serde_json::from_str::<NegotiatedProximityTransport>(
+            r#"{"mode":"Gatt","effective_mtu":512,"max_payload_bytes":65536,"extra":1}"#
+        )
+        .is_err()
+    );
+    assert!(
+        serde_json::from_str::<DeliveryTombstone>(
+            r#"{"bundle_id":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"delivered_ns":1,"tombstone_vk":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"signature":[],"extra":1}"#
+        )
+        .is_err()
+    );
+
+    let _ = std::fs::remove_dir_all(&base);
+    Ok(())
+}
