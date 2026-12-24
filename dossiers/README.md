@@ -402,6 +402,8 @@
 | Keycloak | [keycloak](./keycloak/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Dex | [dex](./dex/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | OAuth2 Proxy | [oauth2-proxy](./oauth2-proxy/README.md) | Open-source, **MIT** | **Interop** |
+| Authelia | [authelia](./authelia/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Trivy Operator | [trivy-operator](./trivy-operator/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Syft / Grype | [syft-grype](./syft-grype/README.md) | **`Apache-2.0`** *(separate Grype DB terms)* | **Interop** |
 | Gitleaks | [gitleaks](./gitleaks/README.md) | **`MIT`** *(v2+ Action commercial; `p/gitleaks` excluded)* | **Interop** |
 | Checkov | [checkov](./checkov/README.md) | **`Apache-2.0`** | **Interop** |
@@ -623,6 +625,9 @@
 | Grafana Tempo | [tempo](./tempo/README.md) | Strong network copyleft, **`AGPL-3.0`** | **Disqualified** |
 | Kubeshark | [kubeshark](./kubeshark/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Thanos | [thanos](./thanos/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Cortex | [cortex](./cortex/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Grafana Mimir | [mimir](./mimir/README.md) | Strong network copyleft, **`AGPL-3.0`** | **Disqualified** |
+| Grafana Pyroscope | [pyroscope](./pyroscope/README.md) | Strong network copyleft, **`AGPL-3.0`** | **Disqualified** |
 | Hugging Face (Hub and Inference Providers) | [huggingface](./huggingface/README.md) | **Proprietary** hosted platform *(model weights carry individual upstream licenses)* | **Interop** |
 | OpenCode Zen / Go | [opencode-zen](./opencode-zen/README.md) | **Proprietary** commercial SaaS model gateway *(separate from `MIT` OpenCode CLI/ADE)* | **Interop** |
 
@@ -662,6 +667,9 @@
 | CloudNativePG | [cloudnative-pg](./cloudnative-pg/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Strimzi | [strimzi](./strimzi/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Vitess | [vitess](./vitess/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| TiDB | [tidb](./tidb/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| MinIO | [minio](./minio/README.md) | Strong network copyleft, **`AGPL-3.0`** *(archived read-only)* | **Disqualified** |
+| Redpanda | [redpanda](./redpanda/README.md) | Source-available, **`BSL-1.1`** + `RCL` *(archived read-only)* | **Disqualified** |
 
 ### 11. Design-to-Code, Frontend, Mobile & Game-Engine Surfaces (Domain C)
 

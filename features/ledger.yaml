@@ -660,6 +660,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: authelia
+    name: Authelia
+    track: "Section 6. Security, Vulnerability & Code-Review Agentic Harnesses"
+    verdict: Interop
+    license: "Open-source, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/authelia/README.md
+    local_checkout: null
+    upstream_repo: authelia/authelia
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: auto-code-rover
     name: AutoCodeRover
     track: Section 4. Terminal & Headless Coding Agents & Model-Vendor CLIs
@@ -1845,6 +1857,18 @@ sources:
     local_checkout: null
     upstream_repo: null
     poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: cortex
+    name: Cortex
+    track: "Section 9. Observability, Tracing, Profiling & Benchmark Tooling"
+    verdict: Interop
+    license: "Open-source, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/cortex/README.md
+    local_checkout: null
+    upstream_repo: cortexproject/cortex
+    poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -4860,6 +4884,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: mimir
+    name: Grafana Mimir
+    track: "Section 9. Observability, Tracing, Profiling & Benchmark Tooling"
+    verdict: Disqualified
+    license: "Strong network copyleft, AGPL-3.0 (LICENSE)"
+    dossier_path: dossiers/mimir/README.md
+    local_checkout: null
+    upstream_repo: grafana/mimir
+    poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: mimo-code
     name: MiMo Code
     track: Section 4. Terminal & Headless Coding Agents & Model-Vendor CLIs
@@ -4893,6 +4929,18 @@ sources:
     local_checkout: null
     upstream_repo: kubernetes/minikube
     poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: minio
+    name: MinIO
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Disqualified
+    license: "Strong network copyleft, AGPL-3.0 (LICENSE, archived read-only)"
+    dossier_path: dossiers/minio/README.md
+    local_checkout: null
+    upstream_repo: minio/minio
+    poll_tier: none
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -6312,6 +6360,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: pyroscope
+    name: Grafana Pyroscope
+    track: "Section 9. Observability, Tracing, Profiling & Benchmark Tooling"
+    verdict: Disqualified
+    license: "Strong network copyleft, AGPL-3.0 (LICENSE)"
+    dossier_path: dossiers/pyroscope/README.md
+    local_checkout: null
+    upstream_repo: grafana/pyroscope
+    poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: qdrant
     name: Qdrant
     track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
@@ -6444,6 +6504,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: 2026-12-20
+  - slug: redpanda
+    name: Redpanda
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Disqualified
+    license: "Source-available, BSL-1.1 + RCL (licenses/bsl.md, licenses/rcl.md, archived read-only)"
+    dossier_path: dossiers/redpanda/README.md
+    local_checkout: null
+    upstream_repo: redpanda-data/redpanda
+    poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: renovate
     name: Renovate
     track: "Section 12. CI/CD, Build, Monorepo & Release Automation (Domain D)"
@@ -7476,6 +7548,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: tidb
+    name: TiDB
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/tidb/README.md
+    local_checkout: null
+    upstream_repo: pingcap/tidb
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: tilt
     name: Tilt
     track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
@@ -7596,6 +7680,18 @@ sources:
     last_checked_ref: null
     last_release_tag: v0.77.0
     last_polled_at: 2026-12-20
+  - slug: trivy-operator
+    name: Trivy Operator
+    track: "Section 6. Security, Vulnerability & Code-Review Agentic Harnesses"
+    verdict: Interop
+    license: "Open-source, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/trivy-operator/README.md
+    local_checkout: null
+    upstream_repo: aquasecurity/trivy-operator
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: trl
     name: TRL
     track: "Section 15. Local Model Fine-Tuning, Distillation & On-Device Routing (Domain G)"
@@ -27449,6 +27545,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: d3419ab7eeea8e15
+  - id: FEAT-AUTHELIA-001
+    kind: feature
+    source_slug: authelia
+    source_name: Authelia
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: "Single Sign-On and MFA portal (internal/, web/)"
+    summary: Combines reverse-proxy forward-auth and OpenID Connect 1.0 provider modes in one Go binary.
+    origin: dossier
+    origin_ref: dossiers/authelia/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fa8fa19635093b76
+  - id: FEAT-AUTHELIA-002
+    kind: feature
+    source_slug: authelia
+    source_name: Authelia
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Go 1.27.5 toolchain (go.mod)
+    summary: Declares go 1.27.0 and toolchain go1.27.5 with cel.dev/cel-go (v0.33.5) policy support.
+    origin: dossier
+    origin_ref: dossiers/authelia/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 716ca50097bd98f4
+  - id: FEAT-AUTHELIA-003
+    kind: feature
+    source_slug: authelia
+    source_name: Authelia
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: First-party JOSE/OAuth2 packages
+    summary: Ships authelia.com/provider/jose (v0.2.1) and authelia.com/provider/oauth2 (v0.4.8) for tight protocol control.
+    origin: dossier
+    origin_ref: dossiers/authelia/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3bb67a7607cede03
+  - id: FEAT-AUTHELIA-004
+    kind: feature
+    source_slug: authelia
+    source_name: Authelia
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Multi-factor authentication stack
+    summary: "Supports WebAuthn/Passkeys, TOTP (authelia/otp v1.0.4), and Duo push (duosecurity/duo_api_golang v0.3.0)."
+    origin: dossier
+    origin_ref: dossiers/authelia/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7a3e0171d98cc0de
+  - id: FEAT-AUTHELIA-005
+    kind: feature
+    source_slug: authelia
+    source_name: Authelia
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Schema-validated YAML config (authelia/jsonschema)
+    summary: "Checks server, session, LDAP/file user backends, and access-control rules strictly before startup."
+    origin: dossier
+    origin_ref: dossiers/authelia/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: "3778639612562456"
+  - id: FEAT-AUTHELIA-006
+    kind: feature
+    source_slug: authelia
+    source_name: Authelia
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Basic Auth LDAP canonicalization fix (GHSA-hjj4-hfjm-fmrj / CVE-2026-47203)
+    summary: Medium-severity 2026-05-26 advisory fixed missing username canonicalization in Basic Auth with LDAP.
+    origin: dossier
+    origin_ref: dossiers/authelia/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: aec9649087027c61
+  - id: FEAT-AUTHELIA-007
+    kind: feature
+    source_slug: authelia
+    source_name: Authelia
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Domain rule canonicalization fix (GHSA-j748-h363-wqj8 / CVE-2026-48794)
+    summary: Low-severity 2026-05-26 advisory patched an edge-case access-control rule domain miss.
+    origin: dossier
+    origin_ref: dossiers/authelia/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0f931fbdc21e31ff
+  - id: FEAT-AUTHELIA-008
+    kind: feature
+    source_slug: authelia
+    source_name: Authelia
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: XSS and rate-regulation fixes
+    summary: "Covers GHSA-gmfg-3v4q-9qr4 (CVE-2026-33525, Low, 2026-03-21) and GHSA-m5mf-3963-4x26 (CVE-2025-24806, Low, separate username/email regulation)."
+    origin: dossier
+    origin_ref: dossiers/authelia/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 510aa720a9dea400
+  - id: FEAT-AUTHELIA-009
+    kind: feature
+    source_slug: authelia
+    source_name: Authelia
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Historical proxy bypasses
+    summary: "Patched CVE-2021-32637 (GHSA-68wm-pfjf-wqp6, High, malformed URI on nginx) and CVE-2021-29456 (GHSA-36f2-fcrx-fp4j, Med, logout open redirect)."
+    origin: dossier
+    origin_ref: dossiers/authelia/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 89e38ade962b2256
+  - id: FEAT-AUTHELIA-010
+    kind: feature
+    source_slug: authelia
+    source_name: Authelia
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: OpenID Certified posture
+    summary: Pairs cleanly with Keycloak and Dex as a lower-footprint Apache-2.0 IdP option.
+    origin: dossier
+    origin_ref: dossiers/authelia/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a2ff971f4cf7664e
+  - id: FEAT-AUTHELIA-011
+    kind: feature
+    source_slug: authelia
+    source_name: Authelia
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh connects to external Authelia instances strictly over standard OIDC + PKCE through srx-auth and srx-policy (srxd, ADR-0008), avoiding forward-auth header trust as sole au..."
+    origin: dossier
+    origin_ref: dossiers/authelia/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fa6e9fa641acfaf8
+  - id: FEAT-AUTHELIA-012
+    kind: feature
+    source_slug: authelia
+    source_name: Authelia
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: "Combines OpenID Certified OIDC, WebAuthn/TOTP MFA, and forward-auth in one lean Apache-..."
+    summary: "Combines OpenID Certified OIDC, WebAuthn/TOTP MFA, and forward-auth in one lean Apache-2.0 Go binary (29,999 stars, v4.39.28)."
+    origin: dossier
+    origin_ref: dossiers/authelia/README.md#L198
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 09705803337d685b
   - id: FEAT-AUTO-CODE-ROVER-001
     kind: feature
     source_slug: auto-code-rover
@@ -61009,6 +61345,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: accd7b91d6c3a203
+  - id: FEAT-CORTEX-001
+    kind: feature
+    source_slug: cortex
+    source_name: Cortex
+    verdict: Interop
+    domain: Verification and Oracle
+    title: "Multi-tenant Prometheus backend (pkg/, cmd/)"
+    summary: "Separates distributor, ingester, querier, store-gateway, compactor, ruler, and alertmanager modules."
+    origin: dossier
+    origin_ref: dossiers/cortex/README.md#L39
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 26a85b771754d131
+  - id: FEAT-CORTEX-002
+    kind: feature
+    source_slug: cortex
+    source_name: Cortex
+    verdict: Interop
+    domain: Verification and Oracle
+    title: GA native histograms (v1.22.0)
+    summary: Graduates -blocks-storage.tsdb.enable-native-histograms out of experimental status with native and classic formats.
+    origin: dossier
+    origin_ref: dossiers/cortex/README.md#L40
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6288e65a96a0bcd7
+  - id: FEAT-CORTEX-003
+    kind: feature
+    source_slug: cortex
+    source_name: Cortex
+    verdict: Interop
+    domain: Verification and Oracle
+    title: Sharded Parquet conversion (v1.22.0)
+    summary: "Adds sharded Parquet conversion/querying, -parquet-converter.max-num-columns, row-ranges cache, and a ring status page."
+    origin: dossier
+    origin_ref: dossiers/cortex/README.md#L41
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 842fd8a7006fa1f6
+  - id: FEAT-CORTEX-004
+    kind: feature
+    source_slug: cortex
+    source_name: Cortex
+    verdict: Interop
+    domain: Verification and Oracle
+    title: Resource-based query protection (v1.22.0)
+    summary: Throttles querier requests by resource use and cancels the heaviest query past CPU or heap thresholds.
+    origin: dossier
+    origin_ref: dossiers/cortex/README.md#L42
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 97922120b620b2bf
+  - id: FEAT-CORTEX-005
+    kind: feature
+    source_slug: cortex
+    source_name: Cortex
+    verdict: Interop
+    domain: Verification and Oracle
+    title: Per-tenant query limits (v1.22.0)
+    summary: "Moves query_ingesters_within, query_store_after, shuffle_sharding_ingesters_lookback_period, and -distributor.ha-tracker.failover-timeout to per-tenant limits."
+    origin: dossier
+    origin_ref: dossiers/cortex/README.md#L43
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d4184890b2928282
+  - id: FEAT-CORTEX-006
+    kind: feature
+    source_slug: cortex
+    source_name: Cortex
+    verdict: Interop
+    domain: Verification and Oracle
+    title: Object storage expansion (v1.22.0)
+    summary: "Adds Oracle Cloud Infrastructure (backend: oci, -<prefix>.oci.*) alongside AWS S3, GCS, and Azure Blob."
+    origin: dossier
+    origin_ref: dossiers/cortex/README.md#L44
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b041aa8a7778f8a2
+  - id: FEAT-CORTEX-007
+    kind: feature
+    source_slug: cortex
+    source_name: Cortex
+    verdict: Interop
+    domain: Verification and Oracle
+    title: Efficient data structures (go.mod)
+    summary: "Pulls RoaringBitmap/roaring/v2 (v2.30.0), VictoriaMetrics/fastcache (v1.13.3), axiomhq/hyperloglog (v0.2.6), and cortexproject/promqlsmith."
+    origin: dossier
+    origin_ref: dossiers/cortex/README.md#L45
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cac9b621050620a7
+  - id: FEAT-CORTEX-008
+    kind: feature
+    source_slug: cortex
+    source_name: Cortex
+    verdict: Interop
+    domain: Verification and Oracle
+    title: Query timeout classification (v1.22.0)
+    summary: Returns 422 Unprocessable Entity instead of 503 when timeouts happen during PromQL evaluation.
+    origin: dossier
+    origin_ref: dossiers/cortex/README.md#L46
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6ab5420af879f470
+  - id: FEAT-CORTEX-009
+    kind: feature
+    source_slug: cortex
+    source_name: Cortex
+    verdict: Interop
+    domain: Verification and Oracle
+    title: Distroless v1.22.0 stack
+    summary: "Built on Go 1.27.3, Prometheus v3.9.1, Alertmanager v0.33.0, and gRPC v1.79.3 on distroless container images."
+    origin: dossier
+    origin_ref: dossiers/cortex/README.md#L47
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 455b88aa861c6643
+  - id: FEAT-CORTEX-010
+    kind: feature
+    source_slug: cortex
+    source_name: Cortex
+    verdict: Interop
+    domain: Verification and Oracle
+    title: Historical Alertmanager advisory (GHSA-cq2g-pw6q-hf7j / CVE-2022-23536)
+    summary: Medium-severity 2022 flaw allowed local file disclosure through crafted Alertmanager config; fixed upstream.
+    origin: dossier
+    origin_ref: dossiers/cortex/README.md#L48
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 93f45760649e3348
+  - id: FEAT-CORTEX-011
+    kind: feature
+    source_slug: cortex
+    source_name: Cortex
+    verdict: Interop
+    domain: Verification and Oracle
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh exports bounded-label loopback /metrics and OTLP telemetry (srx-telemetry, srx-verify, srxd, ADR-0008), treating Cortex strictly as an optional Apache-2.0 alternative to ..."
+    origin: dossier
+    origin_ref: dossiers/cortex/README.md#L49
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 37d6a97432baeb4c
+  - id: FEAT-CORTEX-012
+    kind: feature
+    source_slug: cortex
+    source_name: Cortex
+    verdict: Interop
+    domain: Verification and Oracle
+    title: "Provides CNCF Apache-2.0 multi-tenant Prometheus storage (5,887 stars, v1.22.0) with GA..."
+    summary: "Provides CNCF Apache-2.0 multi-tenant Prometheus storage (5,887 stars, v1.22.0) with GA native histograms, sharded Parquet, and resource-based query eviction."
+    origin: dossier
+    origin_ref: dossiers/cortex/README.md#L197
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ee8ecc4c98ce1bbc
   - id: FEAT-COSIGN-001
     kind: feature
     source_slug: cosign
@@ -141149,6 +141725,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 09a17c55d8304280
+  - id: FEAT-MIMIR-001
+    kind: feature
+    source_slug: mimir
+    source_name: Grafana Mimir
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: "Multi-tenant Prometheus TSDB (pkg/, cmd/)"
+    summary: "Forked from Cortex to provide horizontally scalable, object-store-backed metric ingestion and PromQL querying."
+    origin: dossier
+    origin_ref: dossiers/mimir/README.md#L39
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7d002712017a98ef
+  - id: FEAT-MIMIR-002
+    kind: feature
+    source_slug: mimir
+    source_name: Grafana Mimir
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: Cloud object-store SDKs (go.mod)
+    summary: "Pulls aws-sdk-go-v2/service/s3 (v1.104.0), cloud.google.com/go/storage (v1.62.3), and azure-sdk-for-go/sdk/storage/azblob (v1.8.4)."
+    origin: dossier
+    origin_ref: dossiers/mimir/README.md#L40
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b72c58bb586e9ce5
+  - id: FEAT-MIMIR-003
+    kind: feature
+    source_slug: mimir
+    source_name: Grafana Mimir
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: Simulation and property testing (go.mod)
+    summary: Includes antithesis-sdk-go and cortexproject/promqlsmith for reliability and PromQL query tests.
+    origin: dossier
+    origin_ref: dossiers/mimir/README.md#L41
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6a54132adbc19f72
+  - id: FEAT-MIMIR-004
+    kind: feature
+    source_slug: mimir
+    source_name: Grafana Mimir
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: "Alertmanager fallback validation fix (mimir-3.2.7, #17435)"
+    summary: "Fixes tenants without config receiving no Alertmanager when -alertmanager.configs.fallback fails #17320 load-time validation."
+    origin: dossier
+    origin_ref: dossiers/mimir/README.md#L42
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4699a67d6236ecd6
+  - id: FEAT-MIMIR-005
+    kind: feature
+    source_slug: mimir
+    source_name: Grafana Mimir
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: "TSDB reload CPU fix (mimir-3.2.7, #17555)"
+    summary: Restores per-minute reload intervals instead of every-second block reloads and head-chunk m-mapping introduced in 3.1.0.
+    origin: dossier
+    origin_ref: dossiers/mimir/README.md#L43
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cd4b456f053b7cef
+  - id: FEAT-MIMIR-006
+    kind: feature
+    source_slug: mimir
+    source_name: Grafana Mimir
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: Microservices and monolithic modes
+    summary: "Supports single-binary testing or split distributor, ingester, querier, store-gateway, and compactor pools."
+    origin: dossier
+    origin_ref: dossiers/mimir/README.md#L44
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c12a8f203e85bcaa
+  - id: FEAT-MIMIR-007
+    kind: feature
+    source_slug: mimir
+    source_name: Grafana Mimir
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: "Operations and packaging (operations/, packaging/)"
+    summary: Ships Jsonnet mixins and Kubernetes deployment templates for Grafana Cloud-aligned topologies.
+    origin: dossier
+    origin_ref: dossiers/mimir/README.md#L45
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2de944c83cfea84a
+  - id: FEAT-MIMIR-008
+    kind: feature
+    source_slug: mimir
+    source_name: Grafana Mimir
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: AGPL-3.0 strong network copyleft
+    summary: "Requires disclosing corresponding source code for modified network services, blocking clean inclusion in Sharbh's Apache-2.0 ecosystem."
+    origin: dossier
+    origin_ref: dossiers/mimir/README.md#L46
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 467d95641ddf3d63
+  - id: FEAT-MIMIR-009
+    kind: feature
+    source_slug: mimir
+    source_name: Grafana Mimir
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: Cortex divergence
+    summary: "Competes directly with CNCF Apache-2.0 Cortex (5,887 stars) and Thanos (14,317 stars)."
+    origin: dossier
+    origin_ref: dossiers/mimir/README.md#L47
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8ef7256bdbd84632
+  - id: FEAT-MIMIR-010
+    kind: feature
+    source_slug: mimir
+    source_name: Grafana Mimir
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: Clean-room boundary
+    summary: "Zero source code, schemas, templates, or runtime linkage enter Sharbh."
+    origin: dossier
+    origin_ref: dossiers/mimir/README.md#L48
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3f6f61e00fbb8761
+  - id: FEAT-MIMIR-011
+    kind: feature
+    source_slug: mimir
+    source_name: Grafana Mimir
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: Why Sharbh disqualifies it
+    summary: "Sharbh excludes Mimir strictly due to AGPL-3.0 strong network copyleft (ADR-0008), routing Prometheus long-term Interop to Apache-2.0 Cortex, Thanos, or VictoriaMetrics via srx-..."
+    origin: dossier
+    origin_ref: dossiers/mimir/README.md#L49
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b513b47d0325b8bd
+  - id: FEAT-MIMIR-012
+    kind: feature
+    source_slug: mimir
+    source_name: Grafana Mimir
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: Scales Prometheus multi-tenancy efficiently across S3/GCS/Azure with active engineering...
+    summary: "Scales Prometheus multi-tenancy efficiently across S3/GCS/Azure with active engineering (mimir-3.2.7, 5,320 stars)."
+    origin: dossier
+    origin_ref: dossiers/mimir/README.md#L195
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 954ffe419b22cb73
   - id: FEAT-MIMO-CODE-001
     kind: feature
     source_slug: mimo-code
@@ -141729,6 +142545,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 07e4f6fef8d9171c
+  - id: FEAT-MINIO-001
+    kind: feature
+    source_slug: minio
+    source_name: MinIO
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "S3-compatible object store (cmd/, internal/)"
+    summary: "Implemented erasure-coded, multi-pool S3 API storage in Go under AGPL-3.0."
+    origin: dossier
+    origin_ref: dossiers/minio/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f786378eb777495a
+  - id: FEAT-MINIO-002
+    kind: feature
+    source_slug: minio
+    source_name: MinIO
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Stale Go 1.24.8 runtime (go.mod)
+    summary: "Frozen on go 1.24.0 / toolchain go1.24.8, missing 2026 Go toolchain security fixes."
+    origin: dossier
+    origin_ref: dossiers/minio/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8b4bcd93debbf559
+  - id: FEAT-MINIO-003
+    kind: feature
+    source_slug: minio
+    source_name: MinIO
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Final patched advisory (CVE-2025-62506 / GHSA-jjjj-jwhf-8rgr)
+    summary: RELEASE.2025-10-15T17-29-55Z fixed High STS/service-account session policy bypass.
+    origin: dossier
+    origin_ref: dossiers/minio/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 83801bde90912748
+  - id: FEAT-MINIO-004
+    kind: feature
+    source_slug: minio
+    source_name: MinIO
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Unpatched unsigned-trailer write (CVE-2026-41145 / GHSA-hv4r-mvr4-25vw)
+    summary: High-severity 2026-04-14 advisory allowing unauthenticated object write via query-string credential signature bypass.
+    origin: dossier
+    origin_ref: dossiers/minio/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3936d7d2c3d6437d
+  - id: FEAT-MINIO-005
+    kind: feature
+    source_slug: minio
+    source_name: MinIO
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Unpatched Snowball write (CVE-2026-40344 / GHSA-9c4q-hq6p-c237)
+    summary: High-severity 2026-04-11 advisory allowing unauthenticated object write from missing signature verification in Snowball auto-extract.
+    origin: dossier
+    origin_ref: dossiers/minio/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f861f76ecad9ac95
+  - id: FEAT-MINIO-006
+    kind: feature
+    source_slug: minio
+    source_name: MinIO
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Unpatched S3 Select DoS (CVE-2026-39414 / GHSA-h749-fxx7-pwpg)
+    summary: High-severity 2026-04-07 advisory for unbounded memory allocation in S3 Select CSV parsing.
+    origin: dossier
+    origin_ref: dossiers/minio/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9b6a73074639cfdc
+  - id: FEAT-MINIO-007
+    kind: feature
+    source_slug: minio
+    source_name: MinIO
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Unpatched SSE metadata injection (CVE-2026-34204 / GHSA-3rh2-v3gr-35p9)
+    summary: High-severity 2026-03-27 advisory on replication headers.
+    origin: dossier
+    origin_ref: dossiers/minio/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ee2368e12798c6b8
+  - id: FEAT-MINIO-008
+    kind: feature
+    source_slug: minio
+    source_name: MinIO
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Unpatched ReadMultiple traversal (CVE-2026-42600 / GHSA-xh8f-g2qw-gcm7)
+    summary: Medium-severity 2026-04-25 path traversal via msgpack body in Storage-REST endpoint.
+    origin: dossier
+    origin_ref: dossiers/minio/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8d3ce457bc39b309
+  - id: FEAT-MINIO-009
+    kind: feature
+    source_slug: minio
+    source_name: MinIO
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Unpatched LDAP and OIDC flaws (2026-03)
+    summary: Covers CVE-2026-33419 (LDAP user enumeration / missing rate limit) and CVE-2026-33322 (OIDC JWT algorithm confusion).
+    origin: dossier
+    origin_ref: dossiers/minio/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 98f2d6d866468182
+  - id: FEAT-MINIO-010
+    kind: feature
+    source_slug: minio
+    source_name: MinIO
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Dual disqualification
+    summary: Both AGPL-3.0 strong network copyleft and archived unmaintained status with active High CVEs bar any Sharbh adoption.
+    origin: dossier
+    origin_ref: dossiers/minio/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5415f061ab548272
+  - id: FEAT-MINIO-011
+    kind: feature
+    source_slug: minio
+    source_name: MinIO
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Why Sharbh disqualifies it
+    summary: "Sharbh excludes MinIO completely (ADR-0008), routing self-hosted object-storage Interop to actively maintained Apache-2.0 stacks such as Rook (Ceph RGW S3) and cloud-standard S3..."
+    origin: dossier
+    origin_ref: dossiers/minio/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fb520917d971b7cf
+  - id: FEAT-MINIO-012
+    kind: feature
+    source_slug: minio
+    source_name: MinIO
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Historically set the bar for self-hosted S3-compatible developer UX (61,268 stars), tho..."
+    summary: "Historically set the bar for self-hosted S3-compatible developer UX (61,268 stars), though the OSS repo is now archived read-only."
+    origin: dossier
+    origin_ref: dossiers/minio/README.md#L200
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: afca7d716e1a602c
   - id: FEAT-MIRASCOPE-001
     kind: feature
     source_slug: mirascope
@@ -182689,6 +183745,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 844853a4563f2280
+  - id: FEAT-PYROSCOPE-001
+    kind: feature
+    source_slug: pyroscope
+    source_name: Grafana Pyroscope
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: "Continuous profiling engine (pkg/, cmd/)"
+    summary: "Collects CPU, heap, goroutine, and mutex profiles to locate line-level hot paths."
+    origin: dossier
+    origin_ref: dossiers/pyroscope/README.md#L39
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 48d4d0053e56708a
+  - id: FEAT-PYROSCOPE-002
+    kind: feature
+    source_slug: pyroscope
+    source_name: Grafana Pyroscope
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: "Connect-RPC ingestion/query API (api/, go.mod)"
+    summary: Exposes typed RPC contracts built over connectrpc.com/connect (v1.19.2).
+    origin: dossier
+    origin_ref: dossiers/pyroscope/README.md#L40
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 706794a42ba0ddfc
+  - id: FEAT-PYROSCOPE-003
+    kind: feature
+    source_slug: pyroscope
+    source_name: Grafana Pyroscope
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: High-speed Go maps and pools (go.mod)
+    summary: Uses dolthub/swiss (v0.2.1) and colega/zeropool to lower allocation pressure during flamegraph merges.
+    origin: dossier
+    origin_ref: dossiers/pyroscope/README.md#L41
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f2f88fb1ca54acf3
+  - id: FEAT-PYROSCOPE-004
+    kind: feature
+    source_slug: pyroscope
+    source_name: Grafana Pyroscope
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: Flamegraph web UI (ui/)
+    summary: Renders differential and single-shot flamegraphs in TypeScript.
+    origin: dossier
+    origin_ref: dossiers/pyroscope/README.md#L42
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bb2a8d83b82d3cd0
+  - id: FEAT-PYROSCOPE-005
+    kind: feature
+    source_slug: pyroscope
+    source_name: Grafana Pyroscope
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: "UI tar v8.0.2 security update (v2.5.1, #6173)"
+    summary: "Fixes symlink containment bypasses, PAX extended header injection, and archive memory exhaustion in UI build deps."
+    origin: dossier
+    origin_ref: dossiers/pyroscope/README.md#L43
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bab2fe38458e60ae
+  - id: FEAT-PYROSCOPE-006
+    kind: feature
+    source_slug: pyroscope
+    source_name: Grafana Pyroscope
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: "UI cross-spawn fix (v2.5.1, #6180)"
+    summary: Bumps cross-spawn to v7.1.2 for CVE-2026-137199 (Windows batch-file command injection).
+    origin: dossier
+    origin_ref: dossiers/pyroscope/README.md#L44
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 76f208a85ef2ebcc
+  - id: FEAT-PYROSCOPE-007
+    kind: feature
+    source_slug: pyroscope
+    source_name: Grafana Pyroscope
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: "UI zod fix (v2.5.1, #6180)"
+    summary: Bumps zod to v4.6.7 for CVE-2023-54404 (memory exhaustion on oversized constrained collections).
+    origin: dossier
+    origin_ref: dossiers/pyroscope/README.md#L45
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b21d656cd888caf6
+  - id: FEAT-PYROSCOPE-008
+    kind: feature
+    source_slug: pyroscope
+    source_name: Grafana Pyroscope
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: "UI minimatch fix (v2.5.1, #6180)"
+    summary: Bumps minimatch to v11.0.10 for CVE-2026-118764 (ReDoS/DoS) and CVE-2026-140006 (minimatch.escape() mismatch).
+    origin: dossier
+    origin_ref: dossiers/pyroscope/README.md#L46
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3dc83e7024b21fe7
+  - id: FEAT-PYROSCOPE-009
+    kind: feature
+    source_slug: pyroscope
+    source_name: Grafana Pyroscope
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: AGPL-3.0 strong network copyleft
+    summary: "Blocks code, UI, schema, or runtime linkage inside Sharbh's Apache-2.0 core."
+    origin: dossier
+    origin_ref: dossiers/pyroscope/README.md#L47
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f2feaf8e2e11164d
+  - id: FEAT-PYROSCOPE-010
+    kind: feature
+    source_slug: pyroscope
+    source_name: Grafana Pyroscope
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: Open profiling standards alternative
+    summary: Export standard pprof or OpenTelemetry Profiles (OTLP) externally via OpenTelemetry Collector (Apache-2.0).
+    origin: dossier
+    origin_ref: dossiers/pyroscope/README.md#L48
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cabefabfec7855d8
+  - id: FEAT-PYROSCOPE-011
+    kind: feature
+    source_slug: pyroscope
+    source_name: Grafana Pyroscope
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: Why Sharbh disqualifies it
+    summary: "Sharbh excludes Pyroscope strictly due to AGPL-3.0 strong network copyleft (ADR-0008), keeping local profiling pure Rust with zero JS/UI toolchain or copyleft dependency."
+    origin: dossier
+    origin_ref: dossiers/pyroscope/README.md#L49
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 74fdb0780db5a58f
+  - id: FEAT-PYROSCOPE-012
+    kind: feature
+    source_slug: pyroscope
+    source_name: Grafana Pyroscope
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: "Popularizes continuous flamegraph profiling (11,773 stars, v2.5.1) with Connect-RPC API..."
+    summary: "Popularizes continuous flamegraph profiling (11,773 stars, v2.5.1) with Connect-RPC APIs and tight Grafana integration."
+    origin: dossier
+    origin_ref: dossiers/pyroscope/README.md#L195
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 86241d4cd9cecc22
   - id: FEAT-QDRANT-001
     kind: feature
     source_slug: qdrant
@@ -186009,6 +187305,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 9396d15947f28cf0
+  - id: FEAT-REDPANDA-001
+    kind: feature
+    source_slug: redpanda
+    source_name: Redpanda
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Kafka-API C++/Seastar engine (src/)
+    summary: Re-implemented Kafka wire compatibility in thread-per-core C++ without ZooKeeper or a JVM.
+    origin: dossier
+    origin_ref: dossiers/redpanda/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 51cb0ec579185c7a
+  - id: FEAT-REDPANDA-002
+    kind: feature
+    source_slug: redpanda
+    source_name: Redpanda
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Non-OSI BSL-1.1 + RCL licensing (licenses/)
+    summary: "Prohibits using the Licensed Work to provide a commercial \"Streaming or Queuing Service\" to third parties."
+    origin: dossier
+    origin_ref: dossiers/redpanda/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ffecbbea04addfb8
+  - id: FEAT-REDPANDA-003
+    kind: feature
+    source_slug: redpanda
+    source_name: Redpanda
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Bazel and Protobuf build (MODULE.bazel, proto/)"
+    summary: "Uses Bazel, buf.gen.openapi.yaml, and sanitizer suppressions (lsan_suppressions.txt, ubsan_suppressions.txt)."
+    origin: dossier
+    origin_ref: dossiers/redpanda/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fd74a5d3a2734f90
+  - id: FEAT-REDPANDA-004
+    kind: feature
+    source_slug: redpanda
+    source_name: Redpanda
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Final GitHub release (v26.2.2, 2026-08-22)"
+    summary: Notes explicitly that releases after v26.2.2 moved off GitHub to vendor docs.
+    origin: dossier
+    origin_ref: dossiers/redpanda/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 740c667b1f2e1bc0
+  - id: FEAT-REDPANDA-005
+    kind: feature
+    source_slug: redpanda
+    source_name: Redpanda
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Diagnostics and dashboards (v26.2.2)
+    summary: "Added rpk sql debug bundle (#31078), operations-stretch (#31641), and load-factor (#31555) dashboards."
+    origin: dossier
+    origin_ref: dossiers/redpanda/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 32c3a7266819fafa
+  - id: FEAT-REDPANDA-006
+    kind: feature
+    source_slug: redpanda
+    source_name: Redpanda
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Schema Registry auth abort fix (v26.2.2, #31590)"
+    summary: Stopped broker aborts when requests failed before deferred authorization with schema_registry_enable_authorization.
+    origin: dossier
+    origin_ref: dossiers/redpanda/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 00ed4e982799b297
+  - id: FEAT-REDPANDA-007
+    kind: feature
+    source_slug: redpanda
+    source_name: Redpanda
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Storage and ENOSPC fixes (v26.2.2)
+    summary: "Fixed snapshot full-disk crash (#31277), corrupted storage CRC reporting (#31389), and DescribeLogDirs crash (#31173)."
+    origin: dossier
+    origin_ref: dossiers/redpanda/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 490d0583bc82fe1b
+  - id: FEAT-REDPANDA-008
+    kind: feature
+    source_slug: redpanda
+    source_name: Redpanda
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: SASL and control-batch fixes (v26.2.2)
+    summary: "Fixed SASL pre-auth race (#31273), transient controller-snapshot auth failures (#31435), and rejected client-produced control batches (#31605)."
+    origin: dossier
+    origin_ref: dossiers/redpanda/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a1a6fe207261ca30
+  - id: FEAT-REDPANDA-009
+    kind: feature
+    source_slug: redpanda
+    source_name: Redpanda
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Cloud topics and Iceberg fixes (v26.2.2)
+    summary: "Fixed last_offset_delta omission (#31364), timequery offset errors (#31417, #31424), L0 GC (#31390), and Iceberg backpressure CPU (#31583)."
+    origin: dossier
+    origin_ref: dossiers/redpanda/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3221770f473a6224
+  - id: FEAT-REDPANDA-010
+    kind: feature
+    source_slug: redpanda
+    source_name: Redpanda
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Dual disqualification
+    summary: Both BSL-1.1/RCL source-available restrictions and archived GitHub distribution disqualify Redpanda from Sharbh.
+    origin: dossier
+    origin_ref: dossiers/redpanda/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b3254a899baa5bdd
+  - id: FEAT-REDPANDA-011
+    kind: feature
+    source_slug: redpanda
+    source_name: Redpanda
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Why Sharbh disqualifies it
+    summary: "Sharbh excludes Redpanda completely (ADR-0008), routing Kafka-ecosystem Interop strictly to Apache-2.0 Strimzi or lightweight Apache-2.0 NATS Server."
+    origin: dossier
+    origin_ref: dossiers/redpanda/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a11c63765d13f1c2
+  - id: FEAT-REDPANDA-012
+    kind: feature
+    source_slug: redpanda
+    source_name: Redpanda
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Showed high-speed JVM-free Kafka-wire streaming (12,662 stars), though now BSL-1.1/RCL ..."
+    summary: "Showed high-speed JVM-free Kafka-wire streaming (12,662 stars), though now BSL-1.1/RCL and archived on GitHub after v26.2.2."
+    origin: dossier
+    origin_ref: dossiers/redpanda/README.md#L195
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f949792f55476af8
   - id: FEAT-RENOVATE-001
     kind: feature
     source_slug: renovate
@@ -215209,6 +216745,246 @@ items:
     approved_at: 2026-12-20
     decision_note: Deferred optional Interop capability; Sharbh invokes external targets out-of-process.
     fingerprint: d0ca46e5268873a8
+  - id: FEAT-TIDB-001
+    kind: feature
+    source_slug: tidb
+    source_name: TiDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Stateless MySQL-compatible SQL layer (pkg/, cmd/)"
+    summary: Parses and executes MySQL-wire SQL over distributed TiKV/TiFlash storage engines.
+    origin: dossier
+    origin_ref: dossiers/tidb/README.md#L39
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 31d80aeba42e2c49
+  - id: FEAT-TIDB-002
+    kind: feature
+    source_slug: tidb
+    source_name: TiDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: HTAP plus vector search
+    summary: "Combines OLTP transactions, columnar analytics, and native vector search without separate ETL silos."
+    origin: dossier
+    origin_ref: dossiers/tidb/README.md#L40
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ca5b827fc92ed03c
+  - id: FEAT-TIDB-003
+    kind: feature
+    source_slug: tidb
+    source_name: TiDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Apache Arrow support (go.mod)
+    summary: Pulls apache/arrow-go/v18 (v18.6.1) on go 1.27.3 for columnar exchange.
+    origin: dossier
+    origin_ref: dossiers/tidb/README.md#L41
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 97f59d4bf2a7bcf8
+  - id: FEAT-TIDB-004
+    kind: feature
+    source_slug: tidb
+    source_name: TiDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Distributed backup and restore (br/)
+    summary: "Performs snapshot and log-backup operations straight onto S3, GCS, Azure Blob, or Alibaba OSS."
+    origin: dossier
+    origin_ref: dossiers/tidb/README.md#L42
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: efa3c6318d85a098
+  - id: FEAT-TIDB-005
+    kind: feature
+    source_slug: tidb
+    source_name: TiDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Logical dump and bulk load (dumpling/, lightning/)"
+    summary: Exports SQL/CSV datasets (dumpling/) and ingests terabyte payloads (lightning/).
+    origin: dossier
+    origin_ref: dossiers/tidb/README.md#L43
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6e9d57beeecebb1c
+  - id: FEAT-TIDB-006
+    kind: feature
+    source_slug: tidb
+    source_name: TiDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Multi-cloud KMS and storage SDKs (go.mod)
+    summary: "Bundles GCP KMS/Storage, Azure Identity/Blob, and Alibaba Cloud SDKs."
+    origin: dossier
+    origin_ref: dossiers/tidb/README.md#L44
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4ef9cd4842a8896a
+  - id: FEAT-TIDB-007
+    kind: feature
+    source_slug: tidb
+    source_name: TiDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: MySQL protocol driver (go.mod)
+    summary: Ships YangKeao/go-mysql-driver alongside internal SQL execution packages.
+    origin: dossier
+    origin_ref: dossiers/tidb/README.md#L45
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 43b190d396765e0c
+  - id: FEAT-TIDB-008
+    kind: feature
+    source_slug: tidb
+    source_name: TiDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Agentic-workload positioning
+    summary: Markets elastic horizontal scaling and isolation against noisy neighbors for unpredictable agent writes.
+    origin: dossier
+    origin_ref: dossiers/tidb/README.md#L46
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2563db8d1e25b8b9
+  - id: FEAT-TIDB-009
+    kind: feature
+    source_slug: tidb
+    source_name: TiDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Historical auth advisory (GHSA-4whx-7p29-mq22 / CVE-2022-31011)
+    summary: High-severity 2022 authentication bypass fixed upstream.
+    origin: dossier
+    origin_ref: dossiers/tidb/README.md#L47
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dc763e23784054e1
+  - id: FEAT-TIDB-010
+    kind: feature
+    source_slug: tidb
+    source_name: TiDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External release-note docs
+    summary: GitHub v8.5.8 links full change notes externally at docs.pingcap.com/tidb/stable/release-8.5.8.
+    origin: dossier
+    origin_ref: dossiers/tidb/README.md#L48
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e9bbe420cfcd3ba7
+  - id: FEAT-TIDB-011
+    kind: feature
+    source_slug: tidb
+    source_name: TiDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh connects read-only diagnostics to external TiDB endpoints over MySQL wire (srx-verify, srx-policy, srxd, ADR-0008), keeping distributed Go/Rust database clusters strictly..."
+    origin: dossier
+    origin_ref: dossiers/tidb/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 29032388ef3dfa2c
+  - id: FEAT-TIDB-012
+    kind: feature
+    source_slug: tidb
+    source_name: TiDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Leads Apache-2.0 distributed MySQL-compatible HTAP and vector SQL (40,887 stars, v8.5.8..."
+    summary: "Leads Apache-2.0 distributed MySQL-compatible HTAP and vector SQL (40,887 stars, v8.5.8) with integrated br/, dumpling/, and lightning/ tooling."
+    origin: dossier
+    origin_ref: dossiers/tidb/README.md#L195
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5add6ee467256ed0
   - id: FEAT-TILT-001
     kind: feature
     source_slug: tilt
@@ -217989,6 +219765,226 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 89b5596d840c718e
+  - id: FEAT-TRIVY-OPERATOR-001
+    kind: feature
+    source_slug: trivy-operator
+    source_name: Trivy Operator
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: "Event-driven K8s security controller (cmd/, pkg/)"
+    summary: "Watches pods, workloads, and RBAC objects to trigger automated security scan jobs."
+    origin: dossier
+    origin_ref: dossiers/trivy-operator/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b935559f95181e0e
+  - id: FEAT-TRIVY-OPERATOR-002
+    kind: feature
+    source_slug: trivy-operator
+    source_name: Trivy Operator
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Trivy 0.77.0 engine (go.mod)
+    summary: "Pulls aquasecurity/trivy (v0.77.0), trivy-checks (v1.12.2), trivy-db, and trivy-kubernetes (v0.9.1)."
+    origin: dossier
+    origin_ref: dossiers/trivy-operator/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5e95b57eeff07b3e
+  - id: FEAT-TRIVY-OPERATOR-003
+    kind: feature
+    source_slug: trivy-operator
+    source_name: Trivy Operator
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Structured report CRDs
+    summary: "Persists VulnerabilityReport, ConfigAuditReport, SbomReport, ExposedSecretReport, and RbacAssessmentReport directly in Kubernetes etcd."
+    origin: dossier
+    origin_ref: dossiers/trivy-operator/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 96738eb39472aa61
+  - id: FEAT-TRIVY-OPERATOR-004
+    kind: feature
+    source_slug: trivy-operator
+    source_name: Trivy Operator
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: CycloneDX SBOM output (go.mod)
+    summary: Uses CycloneDX/cyclonedx-go (v0.12.0) for machine-readable software bills of materials.
+    origin: dossier
+    origin_ref: dossiers/trivy-operator/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9d4d9d990a33f49b
+  - id: FEAT-TRIVY-OPERATOR-005
+    kind: feature
+    source_slug: trivy-operator
+    source_name: Trivy Operator
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Cloud registry scanning (aws-sdk-go-v2)
+    summary: Bundles AWS SDK v2 (v1.48.0) to authenticate against ECR and private registries.
+    origin: dossier
+    origin_ref: dossiers/trivy-operator/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f5c58ffa5b5b7f58
+  - id: FEAT-TRIVY-OPERATOR-006
+    kind: feature
+    source_slug: trivy-operator
+    source_name: Trivy Operator
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Continuous drift detection
+    summary: "Re-scans workloads automatically when image digests, manifests, or vulnerability DBs update."
+    origin: dossier
+    origin_ref: dossiers/trivy-operator/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c2c954bad64b2d9f
+  - id: FEAT-TRIVY-OPERATOR-007
+    kind: feature
+    source_slug: trivy-operator
+    source_name: Trivy Operator
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Go 1.27.4 runtime
+    summary: "Ships operator builds on ubi9/ubi-minimal (#3136, #3157) with frequent Renovate/Dependabot refreshes."
+    origin: dossier
+    origin_ref: dossiers/trivy-operator/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e5d2ce9cbcfb1618
+  - id: FEAT-TRIVY-OPERATOR-008
+    kind: feature
+    source_slug: trivy-operator
+    source_name: Trivy Operator
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Separate DB licensing note
+    summary: Inherits Trivy vulnerability database distribution terms separately from the Apache-2.0 operator code.
+    origin: dossier
+    origin_ref: dossiers/trivy-operator/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b15f446539fc0b7b
+  - id: FEAT-TRIVY-OPERATOR-009
+    kind: feature
+    source_slug: trivy-operator
+    source_name: Trivy Operator
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: No admission enforcement
+    summary: Reports posture asynchronously; pair with Kyverno (Apache-2.0) to block non-compliant workloads at admission.
+    origin: dossier
+    origin_ref: dossiers/trivy-operator/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dbb96447623a57f8
+  - id: FEAT-TRIVY-OPERATOR-010
+    kind: feature
+    source_slug: trivy-operator
+    source_name: Trivy Operator
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh reads exported CRD/SARIF snapshots inside srx-verify and srx-sandbox (srx-policy, srxd, ADR-0008), avoiding Go operator and Trivy DB bloat inside the ADE."
+    origin: dossier
+    origin_ref: dossiers/trivy-operator/README.md#L48
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6a6991cd96bda856
+  - id: FEAT-TRIVY-OPERATOR-011
+    kind: feature
+    source_slug: trivy-operator
+    source_name: Trivy Operator
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: "Turns Trivy 0.77.0 into continuous Apache-2.0 Kubernetes security CRDs (2,059 stars, v0..."
+    summary: "Turns Trivy 0.77.0 into continuous Apache-2.0 Kubernetes security CRDs (2,059 stars, v0.37.0) with Prometheus metrics."
+    origin: dossier
+    origin_ref: dossiers/trivy-operator/README.md#L195
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f05dbf1d54fd9906
   - id: FEAT-TRL-001
     kind: feature
     source_slug: trl
@@ -251189,6 +253185,106 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: fd9a40366dfeb640
+  - id: PAIN-AUTHELIA-001
+    kind: pain-point
+    source_slug: authelia
+    source_name: Authelia
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Lean Go SSO/MFA vs. full enterprise IAM
+    summary: "Authelia is far lighter than JVM Keycloak while adding MFA/WebAuthn that Dex lacks, yet omits SCIM and an admin GUI."
+    origin: dossier
+    origin_ref: dossiers/authelia/README.md#L105
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d5ff50237d248262
+  - id: PAIN-AUTHELIA-002
+    kind: pain-point
+    source_slug: authelia
+    source_name: Authelia
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: External IdP boundary
+    summary: Sharbh never embeds an authentication server inside srxd.
+    origin: dossier
+    origin_ref: dossiers/authelia/README.md#L106
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 92aa2833173995a9
+  - id: PAIN-AUTHELIA-003
+    kind: pain-point
+    source_slug: authelia
+    source_name: Authelia
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Failing to canonicalize usernames or domains before matching auth rules (CVE-2026-47203...
+    summary: "Failing to canonicalize usernames or domains before matching auth rules (CVE-2026-47203, CVE-2026-48794)."
+    origin: dossier
+    origin_ref: dossiers/authelia/README.md#L208
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2a66590333c7ec60
+  - id: PAIN-AUTHELIA-004
+    kind: pain-point
+    source_slug: authelia
+    source_name: Authelia
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Splitting brute-force rate limits between username and email aliases (CVE-2025-24806).
+    summary: Splitting brute-force rate limits between username and email aliases (CVE-2025-24806).
+    origin: dossier
+    origin_ref: dossiers/authelia/README.md#L209
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3a4bb9f2c7b8baae
+  - id: PAIN-AUTHELIA-005
+    kind: pain-point
+    source_slug: authelia
+    source_name: Authelia
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Relying on reverse-proxy URL parsing as sole authorization boundary.
+    summary: Relying on reverse-proxy URL parsing as sole authorization boundary.
+    origin: dossier
+    origin_ref: dossiers/authelia/README.md#L210
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 27edbd349242acf1
   - id: PAIN-AUTO-CODE-ROVER-001
     kind: pain-point
     source_slug: auto-code-rover
@@ -271009,6 +273105,106 @@ items:
     approved_at: 2026-12-20
     decision_note: Addressed in dossier mitigation section.
     fingerprint: a8ebbeeed65d4b39
+  - id: PAIN-CORTEX-001
+    kind: pain-point
+    source_slug: cortex
+    source_name: Cortex
+    verdict: Interop
+    domain: Verification and Oracle
+    title: Permissive Apache-2.0 multi-tenant TSDB vs. operational complexity
+    summary: "Cortex delivers Apache-2.0 horizontal Prometheus storage without Grafana's AGPL-3.0 copyleft, yet demands tuning many components and strict config migrations."
+    origin: dossier
+    origin_ref: dossiers/cortex/README.md#L104
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 01a54cf4a256311d
+  - id: PAIN-CORTEX-002
+    kind: pain-point
+    source_slug: cortex
+    source_name: Cortex
+    verdict: Interop
+    domain: Verification and Oracle
+    title: External backend boundary
+    summary: Sharbh never embeds distributed TSDB services inside srxd.
+    origin: dossier
+    origin_ref: dossiers/cortex/README.md#L105
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f4e2a8e0e342c204
+  - id: PAIN-CORTEX-003
+    kind: pain-point
+    source_slug: cortex
+    source_name: Cortex
+    verdict: Interop
+    domain: Verification and Oracle
+    title: Requiring multi-service rings and gossip clusters just to read local telemetry.
+    summary: Requiring multi-service rings and gossip clusters just to read local telemetry.
+    origin: dossier
+    origin_ref: dossiers/cortex/README.md#L207
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 484d6d8374e64864
+  - id: PAIN-CORTEX-004
+    kind: pain-point
+    source_slug: cortex
+    source_name: Cortex
+    verdict: Interop
+    domain: Verification and Oracle
+    title: Accepting dead no-op config flags silently across multiple minor versions before breaki...
+    summary: Accepting dead no-op config flags silently across multiple minor versions before breaking startup (#7790–#7792).
+    origin: dossier
+    origin_ref: dossiers/cortex/README.md#L208
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2ebd186879ea8ce8
+  - id: PAIN-CORTEX-005
+    kind: pain-point
+    source_slug: cortex
+    source_name: Cortex
+    verdict: Interop
+    domain: Verification and Oracle
+    title: Allowing unthrottled queries to starve co-located workloads without eviction thresholds.
+    summary: Allowing unthrottled queries to starve co-located workloads without eviction thresholds.
+    origin: dossier
+    origin_ref: dossiers/cortex/README.md#L209
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 125e8095ea21d056
   - id: PAIN-COSIGN-001
     kind: pain-point
     source_slug: cosign
@@ -315669,6 +317865,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: f98e14b10342b160
+  - id: PAIN-MIMIR-001
+    kind: pain-point
+    source_slug: mimir
+    source_name: Grafana Mimir
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: High-scale multi-tenant TSDB vs. AGPL-3.0 copyleft
+    summary: "Mimir delivers mature Prometheus scale, yet its AGPL-3.0 license disqualifies it from Sharbh code, template, or runtime coupling."
+    origin: dossier
+    origin_ref: dossiers/mimir/README.md#L102
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4ac3fd1660ad0e9c
+  - id: PAIN-MIMIR-002
+    kind: pain-point
+    source_slug: mimir
+    source_name: Grafana Mimir
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: Permissive parity exists
+    summary: Apache-2.0 Cortex and Thanos satisfy identical use cases without copyleft friction.
+    origin: dossier
+    origin_ref: dossiers/mimir/README.md#L103
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 646e4d01241a34d8
+  - id: PAIN-MIMIR-003
+    kind: pain-point
+    source_slug: mimir
+    source_name: Grafana Mimir
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: AGPL-3.0 strong network copyleft restricting permissive Apache-2.0 reuse.
+    summary: AGPL-3.0 strong network copyleft restricting permissive Apache-2.0 reuse.
+    origin: dossier
+    origin_ref: dossiers/mimir/README.md#L205
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fa51a744412528ab
+  - id: PAIN-MIMIR-004
+    kind: pain-point
+    source_slug: mimir
+    source_name: Grafana Mimir
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: Reload-loop regressions spinning TSDB block maps every second (#17555).
+    summary: Reload-loop regressions spinning TSDB block maps every second (#17555).
+    origin: dossier
+    origin_ref: dossiers/mimir/README.md#L206
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 44892e8470e77c12
+  - id: PAIN-MIMIR-005
+    kind: pain-point
+    source_slug: mimir
+    source_name: Grafana Mimir
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: Funneling local observability complexity into cloud-managed multi-service stacks.
+    summary: Funneling local observability complexity into cloud-managed multi-service stacks.
+    origin: dossier
+    origin_ref: dossiers/mimir/README.md#L207
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b1a7062f5ce80293
   - id: PAIN-MIMO-CODE-001
     kind: pain-point
     source_slug: mimo-code
@@ -316109,6 +318405,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: c984d0b3a7e3e52f
+  - id: PAIN-MINIO-001
+    kind: pain-point
+    source_slug: minio
+    source_name: MinIO
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Historical single-binary convenience vs. dead OSS maintenance
+    summary: "MinIO once offered easy local S3 testing, yet archival plus unpatched High authentication bypasses make OSS deployment unsafe."
+    origin: dossier
+    origin_ref: dossiers/minio/README.md#L107
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b8b62b028428b63f
+  - id: PAIN-MINIO-002
+    kind: pain-point
+    source_slug: minio
+    source_name: MinIO
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Hard disqualification
+    summary: "Sharbh excludes MinIO on license, maintenance, and security grounds simultaneously."
+    origin: dossier
+    origin_ref: dossiers/minio/README.md#L108
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 80cd352c6bb3fa04
+  - id: PAIN-MINIO-003
+    kind: pain-point
+    source_slug: minio
+    source_name: MinIO
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Relying on an archived read-only server with seven unpatched 2026 High/Medium CVEs.
+    summary: Relying on an archived read-only server with seven unpatched 2026 High/Medium CVEs.
+    origin: dossier
+    origin_ref: dossiers/minio/README.md#L210
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 03a31bd78377df6c
+  - id: PAIN-MINIO-004
+    kind: pain-point
+    source_slug: minio
+    source_name: MinIO
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Using AGPL-3.0 strong network copyleft inside permissive tooling.
+    summary: Using AGPL-3.0 strong network copyleft inside permissive tooling.
+    origin: dossier
+    origin_ref: dossiers/minio/README.md#L211
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1756d8301542130d
+  - id: PAIN-MINIO-005
+    kind: pain-point
+    source_slug: minio
+    source_name: MinIO
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Skipping cryptographic signature verification on streaming or archive uploads (CVE-2026...
+    summary: "Skipping cryptographic signature verification on streaming or archive uploads (CVE-2026-41145, CVE-2026-40344)."
+    origin: dossier
+    origin_ref: dossiers/minio/README.md#L212
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d84c5831dac957e5
   - id: PAIN-MIRASCOPE-001
     kind: pain-point
     source_slug: mirascope
@@ -339149,6 +341545,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 19f03f00b5002100
+  - id: PAIN-PYROSCOPE-001
+    kind: pain-point
+    source_slug: pyroscope
+    source_name: Grafana Pyroscope
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: Integrated flamegraph platform vs. AGPL-3.0 and npm burden
+    summary: "Pyroscope delivers strong continuous profiling UX, yet couples Go services with a TypeScript UI toolchain under AGPL-3.0 copyleft."
+    origin: dossier
+    origin_ref: dossiers/pyroscope/README.md#L102
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 958acff4814ff46d
+  - id: PAIN-PYROSCOPE-002
+    kind: pain-point
+    source_slug: pyroscope
+    source_name: Grafana Pyroscope
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: Clean-room pure-Rust posture
+    summary: Sharbh avoids both AGPL-3.0 obligations and npm build dependencies.
+    origin: dossier
+    origin_ref: dossiers/pyroscope/README.md#L103
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7740029006b7f016
+  - id: PAIN-PYROSCOPE-003
+    kind: pain-point
+    source_slug: pyroscope
+    source_name: Grafana Pyroscope
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: AGPL-3.0 strong network copyleft blocking permissive reuse.
+    summary: AGPL-3.0 strong network copyleft blocking permissive reuse.
+    origin: dossier
+    origin_ref: dossiers/pyroscope/README.md#L205
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 54ad43cc332616ee
+  - id: PAIN-PYROSCOPE-004
+    kind: pain-point
+    source_slug: pyroscope
+    source_name: Grafana Pyroscope
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: Heavy JavaScript build-dependency trees requiring recurring security rollups (v2.5.1).
+    summary: Heavy JavaScript build-dependency trees requiring recurring security rollups (v2.5.1).
+    origin: dossier
+    origin_ref: dossiers/pyroscope/README.md#L206
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9e46cfb2ab897f0c
+  - id: PAIN-PYROSCOPE-005
+    kind: pain-point
+    source_slug: pyroscope
+    source_name: Grafana Pyroscope
+    verdict: Disqualified
+    domain: Verification and Oracle
+    title: Requiring a multi-service cloud stack to inspect local performance bottlenecks.
+    summary: Requiring a multi-service cloud stack to inspect local performance bottlenecks.
+    origin: dossier
+    origin_ref: dossiers/pyroscope/README.md#L207
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3a9d238dd641fec6
   - id: PAIN-QDRANT-001
     kind: pain-point
     source_slug: qdrant
@@ -340889,6 +343385,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 6b249281b49b73cf
+  - id: PAIN-REDPANDA-001
+    kind: pain-point
+    source_slug: redpanda
+    source_name: Redpanda
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: JVM-free C++ throughput vs. source-available lock-in
+    summary: "Redpanda eliminated ZooKeeper/JVM overhead, yet BSL-1.1/RCL restrictions and GitHub archival disqualify it from open-source Sharbh integration."
+    origin: dossier
+    origin_ref: dossiers/redpanda/README.md#L102
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5866625dcc1e878e
+  - id: PAIN-REDPANDA-002
+    kind: pain-point
+    source_slug: redpanda
+    source_name: Redpanda
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Strict clean-room exclusion
+    summary: Sharbh never links C++ brokers or non-OSI streaming servers.
+    origin: dossier
+    origin_ref: dossiers/redpanda/README.md#L103
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 11c0f7ac1b6fe4c4
+  - id: PAIN-REDPANDA-003
+    kind: pain-point
+    source_slug: redpanda
+    source_name: Redpanda
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: BSL-1.1 / RCL source-available restrictions blocking permissive reuse.
+    summary: BSL-1.1 / RCL source-available restrictions blocking permissive reuse.
+    origin: dossier
+    origin_ref: dossiers/redpanda/README.md#L205
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 004e8a47d29c2a44
+  - id: PAIN-REDPANDA-004
+    kind: pain-point
+    source_slug: redpanda
+    source_name: Redpanda
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Archiving public GitHub releases and moving security tracking behind closed vendor docs.
+    summary: Archiving public GitHub releases and moving security tracking behind closed vendor docs.
+    origin: dossier
+    origin_ref: dossiers/redpanda/README.md#L206
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d70fd957643a62ff
+  - id: PAIN-REDPANDA-005
+    kind: pain-point
+    source_slug: redpanda
+    source_name: Redpanda
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Aborting processes on disk-full (ENOSPC) or deferred auth failures (#31277, #31590)."
+    summary: "Aborting processes on disk-full (ENOSPC) or deferred auth failures (#31277, #31590)."
+    origin: dossier
+    origin_ref: dossiers/redpanda/README.md#L207
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 33a38da215e5b1c0
   - id: PAIN-RENOVATE-001
     kind: pain-point
     source_slug: renovate
@@ -357229,6 +359825,106 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 2f2a939c87407cab
+  - id: PAIN-TIDB-001
+    kind: pain-point
+    source_slug: tidb
+    source_name: TiDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Distributed HTAP + vector SQL vs. multi-tier ops weight
+    summary: "TiDB scales MySQL horizontally with analytics and vectors in one platform, yet requires coordinating multiple distributed services unsuitable for local ADE state."
+    origin: dossier
+    origin_ref: dossiers/tidb/README.md#L102
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 52a31aca065462d4
+  - id: PAIN-TIDB-002
+    kind: pain-point
+    source_slug: tidb
+    source_name: TiDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External database target
+    summary: Sharbh never embeds TiDB inside srxd.
+    origin: dossier
+    origin_ref: dossiers/tidb/README.md#L103
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 41be3c4c87432d1c
+  - id: PAIN-TIDB-003
+    kind: pain-point
+    source_slug: tidb
+    source_name: TiDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Requiring multi-tier distributed clusters to store local developer state.
+    summary: Requiring multi-tier distributed clusters to store local developer state.
+    origin: dossier
+    origin_ref: dossiers/tidb/README.md#L205
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7d8ea71561adfcce
+  - id: PAIN-TIDB-004
+    kind: pain-point
+    source_slug: tidb
+    source_name: TiDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Bundling three cloud-vendor storage/KMS SDK trees inside a single runtime binary.
+    summary: Bundling three cloud-vendor storage/KMS SDK trees inside a single runtime binary.
+    origin: dossier
+    origin_ref: dossiers/tidb/README.md#L206
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ffaad31cdc7ee8a8
+  - id: PAIN-TIDB-005
+    kind: pain-point
+    source_slug: tidb
+    source_name: TiDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Publishing patch tags without inline release-note summaries on GitHub.
+    summary: Publishing patch tags without inline release-note summaries on GitHub.
+    origin: dossier
+    origin_ref: dossiers/tidb/README.md#L207
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 294dc17c8bab3f07
   - id: PAIN-TILT-001
     kind: pain-point
     source_slug: tilt
@@ -359049,6 +361745,106 @@ items:
     approved_at: 2026-12-20
     decision_note: Addressed in dossier mitigation section.
     fingerprint: 386cb8d7f34e4356
+  - id: PAIN-TRIVY-OPERATOR-001
+    kind: pain-point
+    source_slug: trivy-operator
+    source_name: Trivy Operator
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: In-cluster continuous scanning vs. etcd/job weight
+    summary: "Storing scan results as Kubernetes CRDs integrates cleanly with GitOps and Prometheus, yet burdens etcd and spawns transient scan pods."
+    origin: dossier
+    origin_ref: dossiers/trivy-operator/README.md#L102
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dfa48332db7abb64
+  - id: PAIN-TRIVY-OPERATOR-002
+    kind: pain-point
+    source_slug: trivy-operator
+    source_name: Trivy Operator
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: External cluster operator
+    summary: Sharbh runs local Cargo/SBOM checks natively via cargo xtask and never embeds Trivy Operator inside srxd.
+    origin: dossier
+    origin_ref: dossiers/trivy-operator/README.md#L103
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 62222214fcf94b92
+  - id: PAIN-TRIVY-OPERATOR-003
+    kind: pain-point
+    source_slug: trivy-operator
+    source_name: Trivy Operator
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Persisting unbounded SBOM payloads inside control-plane etcd.
+    summary: Persisting unbounded SBOM payloads inside control-plane etcd.
+    origin: dossier
+    origin_ref: dossiers/trivy-operator/README.md#L205
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d906f2c660348620
+  - id: PAIN-TRIVY-OPERATOR-004
+    kind: pain-point
+    source_slug: trivy-operator
+    source_name: Trivy Operator
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Mixing ExposedSecretReport metadata into broadly readable namespace objects.
+    summary: Mixing ExposedSecretReport metadata into broadly readable namespace objects.
+    origin: dossier
+    origin_ref: dossiers/trivy-operator/README.md#L206
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 95f3c1aadd78c508
+  - id: PAIN-TRIVY-OPERATOR-005
+    kind: pain-point
+    source_slug: trivy-operator
+    source_name: Trivy Operator
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Coupling local developer scans to in-cluster container jobs.
+    summary: Coupling local developer scans to in-cluster container jobs.
+    origin: dossier
+    origin_ref: dossiers/trivy-operator/README.md#L207
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1779ae35efe87de6
   - id: PAIN-TRL-001
     kind: pain-point
     source_slug: trl

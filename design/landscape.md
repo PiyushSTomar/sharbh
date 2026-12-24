@@ -366,6 +366,8 @@
 | **Keycloak** (`keycloak`) | Open-source, **Apache-2.0** | Java / Quarkus `3.40.2` IAM | OIDC/SAML/LDAP/SCIM/AuthZEN IdP (`26.8.4`, `38,642` stars). | **Interop** | Optional external OIDC/PKCE issuer at `26.8.4+`; enforce `Cedar` locally (see [keycloak](../dossiers/keycloak/README.md)). |
 | **Dex** (`dex`) | Open-source, **Apache-2.0** | Go (`go 1.27.0`) OIDC broker | Federated OIDC connectors with CRD storage (`v2.46.1`, `11,337` stars). | **Interop** | Optional external OIDC/PKCE broker at `v2.46.1+`; enforce `Cedar` locally (see [dex](../dossiers/dex/README.md)). |
 | **OAuth2 Proxy** (`oauth2-proxy`) | Open-source, **MIT** | Go (`1.26.10`) OIDC proxy | Reverse-proxy auth shim; `v7.15.6` patched 18 CVEs (`v7.15.6`, `15,521` stars). | **Interop** | Optional edge shim at `v7.15.6+`; enforce `srx-auth` and `Cedar` locally (see [oauth2-proxy](../dossiers/oauth2-proxy/README.md)). |
+| **Authelia** (`authelia`) | Open-source, **Apache-2.0** | Go (`1.27.5`) + React portal | OpenID Certified SSO/MFA portal (`v4.39.28`, `29,999` stars). | **Interop** | Optional external OIDC/PKCE issuer at `v4.39.28+`; enforce `Cedar` locally (see [authelia](../dossiers/authelia/README.md)). |
+| **Trivy Operator** (`trivy-operator`) | Open-source, **Apache-2.0** | Go (`go 1.27.4`) K8s operator | Emits Trivy `0.77.0` report CRDs (`v0.37.0`, `2,059` stars). | **Interop** | Read-only CRD/SARIF feed into `srx-verify`; cap etcd reports (see [trivy-operator](../dossiers/trivy-operator/README.md)). |
 
 ---
 
@@ -580,6 +582,9 @@
 | **Grafana Tempo** (`tempo`) | Strong network copyleft, **`AGPL-3.0`** | Go (`go 1.27.4`) + Jsonnet | Object-store trace backend; `v3.1.2` patched `5` CVEs (`v3.1.2`, `5,633` stars). | **Disqualified** | Excluded by `AGPL-3.0` copyleft; store local spans in `srx-audit.db` and emit open `OTLP` (see [tempo](../dossiers/tempo/README.md)). |
 | **Kubeshark** (`kubeshark`) | Open-source, **Apache-2.0** | Go (`go 1.25.0`) eBPF + MCP | Sidecar-free TLS L4/L7 K8s traffic viewer with MCP (`v53.6.0`, `12,180` stars). | **Interop** | Sandboxed read-only `Interop` at `v53.6.0+`; gate MCP deploy/download tools (see [kubeshark](../dossiers/kubeshark/README.md)). |
 | **Thanos** (`thanos`) | Open-source, **Apache-2.0** | Go (`go 1.26.10`) PromQL TSDB | Federated HA Prometheus + S3 retention (`v0.42.5`, `14,317` stars). | **Interop** | Optional external metrics backend at `v0.42.5+`; bounded labels only (see [thanos](../dossiers/thanos/README.md)). |
+| **Cortex** (`cortex`) | Open-source, **Apache-2.0** | Go (`1.27.3`) PromQL TSDB | Multi-tenant Prometheus + Parquet + OCI (`v1.22.0`, `5,887` stars). | **Interop** | Permissive external metrics backend over `AGPL-3.0` Mimir (see [cortex](../dossiers/cortex/README.md)). |
+| **Grafana Mimir** (`mimir`) | Strong network copyleft, **`AGPL-3.0`** | Go (`go 1.27.3`) PromQL TSDB | Multi-tenant Prometheus TSDB (`mimir-3.2.7`, `5,320` stars). | **Disqualified** | Excluded by `AGPL-3.0` copyleft; route to `Apache-2.0` `Cortex` or `Thanos` (see [mimir](../dossiers/mimir/README.md)). |
+| **Grafana Pyroscope** (`pyroscope`) | Strong network copyleft, **`AGPL-3.0`** | Go (`1.27.5`) + TS `ui/` | Continuous profiling flamegraph platform (`v2.5.1`, `11,773` stars). | **Disqualified** | Excluded by `AGPL-3.0` copyleft; emit open `pprof`/`OTLP` profiles (see [pyroscope](../dossiers/pyroscope/README.md)). |
 
 ---
 
@@ -619,6 +624,9 @@
 | **CloudNativePG** (`cloudnative-pg`) | Open-source, **Apache-2.0** | Go (`go 1.27.5`) + `tla/` TLA+ specs | K8s Postgres operator; `v1.31.0` revokes `PUBLIC` `CONNECT` (`v1.31.0`, `9,771` stars). | **Interop** | Offline CRD audit in `srx-sandbox`; require `v1.31.0+`, human-gate failover (see [cloudnative-pg](../dossiers/cloudnative-pg/README.md)). |
 | **Strimzi** (`strimzi`) | Open-source, **Apache-2.0** | Java K8s operator (Kafka `4.4.0`) | GitOps Kafka, Topic, User, and PKI operators (`1.4.0`, `6,016` stars). | **Interop** | Read-only CRD audit at `1.4.0+`; ban `delegation.token.` and keep JVM out of `srxd` (see [strimzi](../dossiers/strimzi/README.md)). |
 | **Vitess** (`vitess`) | Open-source, **Apache-2.0** | Go (`go 1.27.5`, `vtprotobuf`) | Horizontal MySQL sharding via `VTGate`/`VTTablet` (`v24.0.6`, `21,462` stars). | **Interop** | Read-only SQL `Interop` at `v24.0.6+`; keep sharding daemons out of `srxd` (see [vitess](../dossiers/vitess/README.md)). |
+| **TiDB** (`tidb`) | Open-source, **Apache-2.0** | Go (`go 1.27.3`) + Arrow | Distributed MySQL HTAP + vector SQL (`v8.5.8`, `40,887` stars). | **Interop** | Read-only SQL `Interop` at `v8.5.8+`; keep clusters out of `srxd` (see [tidb](../dossiers/tidb/README.md)). |
+| **MinIO** (`minio`) | Strong network copyleft, **`AGPL-3.0`** *(archived)* | Go (`go 1.24.8`) S3 store | Archived read-only with 7 unpatched 2026 CVEs (`61,268` stars). | **Disqualified** | Excluded by `AGPL-3.0` + archival + unpatched High CVEs; use `Rook` Ceph RGW (see [minio](../dossiers/minio/README.md)). |
+| **Redpanda** (`redpanda`) | Source-available, **`BSL-1.1`** + `RCL` *(archived)* | C++ / Seastar + Bazel | Kafka-API broker; final GitHub release `v26.2.2` (`12,662` stars). | **Disqualified** | Excluded by `BSL-1.1`/`RCL` + archival; route Kafka to `Strimzi` or `NATS` (see [redpanda](../dossiers/redpanda/README.md)). |
 
 ---
 

@@ -184,6 +184,10 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `google/metallb` | [metallb](./metallb/README.md) | Transferred to `metallb/metallb` (verified 2026-12-24) |
 | `iresty/apisix` | [apisix](./apisix/README.md) | Transferred to `apache/apisix` (verified 2026-12-24) |
 | `apache/incubator-apisix` | [apisix](./apisix/README.md) | Graduated to `apache/apisix` (verified 2026-12-24) |
+| `weaveworks/cortex` | [cortex](./cortex/README.md) | Transferred to `cortexproject/cortex` (verified 2026-12-24) |
+| `clems4ever/authelia` | [authelia](./authelia/README.md) | Transferred to `authelia/authelia` (verified 2026-12-24) |
+| `pyroscope-io/pyroscope` | [pyroscope](./pyroscope/README.md) | Transferred to `grafana/pyroscope` (verified 2026-12-24) |
+| `vectorizedio/redpanda` | [redpanda](./redpanda/README.md) | Renamed to `redpanda-data/redpanda` (verified 2026-12-24) |
 
 ---
 
