@@ -8,6 +8,10 @@ pub type OwnedIpcHandle = std::os::fd::OwnedFd;
 /// Owned OS IPC handle passed via handle duplication.
 #[cfg(windows)]
 pub type OwnedIpcHandle = std::os::windows::io::OwnedHandle;
+/// Placeholder IPC handle for targets without Unix/Windows OS handles (e.g. `wasm32`).
+#[cfg(not(any(unix, windows)))]
+#[derive(Debug)]
+pub struct OwnedIpcHandle(());
 
 /// Local IPC transport trait implemented by Unix UDS and Windows Named Pipes.
 pub trait LocalIpcTransport: Send + Sync {
