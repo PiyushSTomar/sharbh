@@ -851,7 +851,7 @@ Sharbh propagates 128-bit `TraceId` and 64-bit `SpanId` across `srx-agent -> srx
 ### Phase 2: Native Worker (`srx-llm-local`, Gated on Phase 1 Baseline)
 
 **Checkpoint:**
-* Run `cargo build -p srx-llm --bin srx-llm-local --features local-infer --target-dir target/local-infer`.
+* Run `cargo build --release -p srx-llm --bins --features local-infer --target-dir target/local-infer`. On Apple Silicon, use `--features local-infer-metal`. This builds `srx-llm` and `srx-llm-local`. `cargo xtask bench local-16gb` refuses debug builds unless you pass `--allow-debug-build`.
 * Run `cargo test -p srx-llm --features local-infer --target-dir target/local-infer`.
 * Run `cargo deny check --manifest-path crates/srx-llm/Cargo.toml --features local-infer`.
 
@@ -900,7 +900,7 @@ Sharbh propagates 128-bit `TraceId` and 64-bit `SpanId` across `srx-agent -> srx
 * `crates/srx-llm/tests/ipc_dst.rs` (`Create` — Phase 2, `#![cfg(feature = "local-infer")]`)
 * `crates/srx-agent/tests/contract_dispatch.rs` (`Create`)
 * `crates/srx-xtask/src/bench.rs` (`Create`):
-  * Accept `--engine <llama-server|mlx-lm|srx-llm-local>`, `--model <path>`, `--worker-bin <path>`, `--endpoint <url>`, `--duration-secs <u64>`, `--corpus <path>`, and `--with-cargo-check`. Defaults match `srx bench --verify-16gb` (`--engine llama-server --duration-secs 1800 --with-cargo-check`). Speak HTTP/1.1 with `std::net::TcpStream` for `llama-server` and `mlx-lm`. With `--endpoint`, skip spawn and report lifecycle metrics as `null`. Without `--endpoint`, spawn `llama-server --model <path> --host 127.0.0.1 --port 0 --lookup` and parse `stderr` `"listening on http://127.0.0.1:<port>"`. For `mlx-lm`, spawn `mlx_lm.server --model <path> --port <free>` and wait for `/v1/models`. Send `POST /slots/0?action=erase` for `llama-server` `soft_unload` (`null` for `mlx-lm`). On Unix, invoke `kill` from `PATH` (fallback `/bin/kill`) with `-TERM <pid>` and poll `try_wait()` up to `2 s`. Then call `child.kill()` (`SIGKILL`) and reap in `<= 5 s`. Run `srx-llm-local` through `srx-llm bench-pipe --model <path> --worker-bin <path>` (default `target/local-infer/debug/srx-llm-local`) so `srx-xtask` stays zero-dependency.
+  * Accept `--engine <llama-server|mlx-lm|srx-llm-local>`, `--model <path>`, `--worker-bin <path>`, `--endpoint <url>`, `--duration-secs <u64>`, `--corpus <path>`, and `--with-cargo-check`. Defaults match `srx bench --verify-16gb` (`--engine llama-server --duration-secs 1800 --with-cargo-check`). Speak HTTP/1.1 with `std::net::TcpStream` for `llama-server` and `mlx-lm`. With `--endpoint`, skip spawn and report lifecycle metrics as `null`. Without `--endpoint`, spawn `llama-server --model <path> --host 127.0.0.1 --port 0` plus the matched flags `--ctx-size 16384 --parallel 2 --kv-unified --cache-ram 0` (the srx `Slot 0` + `Slot 1` budget; replace them with `--llama-args "<flags>"`) and parse `stderr` `"listening on http://127.0.0.1:<port>"`. For `mlx-lm`, spawn `mlx_lm.server --model <path> --port <free>` and wait for `/v1/models`. Send `POST /slots/0?action=erase` for `llama-server` `soft_unload` (`null` for `mlx-lm`). On Unix, invoke `kill` from `PATH` (fallback `/bin/kill`) with `-TERM <pid>` and poll `try_wait()` up to `2 s`. Then call `child.kill()` (`SIGKILL`) and reap in `<= 5 s`. Run `srx-llm-local` through `srx-llm bench-pipe --model <path> --worker-bin <path>` (default `target/local-infer/release/srx-llm-local`) so `srx-xtask` stays zero-dependency. Send the same `max_tokens` (`256`) to every engine and `temperature: 0` to HTTP engines (`srx-llm-local` decodes greedily). Count a reply as correct when the value of the first expected key equals `expected_answer` (trimmed, ASCII case-insensitive), not when the reply contains it. Record `peak_footprint_mib` next to `peak_rss_mib` and write a `settings` fingerprint (build profile, server flags, sampling, `max_tokens`, schema transport) into each report. `bench parity` reports `footprint_ratio` and lists settings that differ in `warnings`.
   * When `--corpus` is absent, use a synthetic JSON array of `{ id, intent, prompt, expected_json_keys, expected_answer }`.
   * With `--with-cargo-check`, spawn `cargo check --workspace` in a loop with `std::process::Command`.
   * Sample swap-in deltas from `vm_stat` (parse page size from header on macOS) or `/proc/vmstat` (Linux).
@@ -952,7 +952,7 @@ Verification follows `VerifyLane` and `Bucket D` / `Bucket N` rules in [specs/ve
   * Run `cargo deny check licenses bans sources`.
   * Run `cargo clippy --workspace --all-targets -- -D warnings`.
   * Run `cargo xtask docs check` and `cargo xtask flow agents check`.
-  * *(Phase 2 only)* Run `cargo build -p srx-llm --bin srx-llm-local --features local-infer --target-dir target/local-infer`.
+  * *(Phase 2 only)* Run `cargo build --release -p srx-llm --bins --features local-infer --target-dir target/local-infer` (`local-infer-metal` on Apple Silicon).
   * *(Phase 2 only)* Run `cargo test -p srx-llm --features local-infer --target-dir target/local-infer`.
   * *(Phase 2 only)* Run `cargo deny check --manifest-path crates/srx-llm/Cargo.toml --features local-infer`.
 * **Deterministic Unit, Property, Replay, and DST Gates (`VerifyLane::Lane0` and `VerifyLane::Lane1`, `Bucket D`):**

@@ -315,6 +315,8 @@ fn bench_http_json_and_file_hardening() {
         kv_cache_mib: None,
         per_intent: Default::default(),
         passed: false,
+        peak_footprint_mib: None,
+        settings: Default::default(),
     };
     assert!(evaluate_pass(&base_report));
     assert!(evaluate_parity(&base_report, &base_report).passed);

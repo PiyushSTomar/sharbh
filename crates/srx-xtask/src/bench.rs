@@ -280,7 +280,27 @@ pub struct BenchConfig {
     pub probe_cancel: Option<bool>,
     pub calibration_file: Option<PathBuf>,
     pub kv_quant: Option<String>,
+    /// Extra `llama-server` flags. `None` uses [`DEFAULT_LLAMA_SERVER_ARGS`]; `Some(vec![])` passes none.
+    pub llama_args: Option<Vec<String>>,
+    /// Permit a debug-profile `srx-llm-local` worker. Debug builds are 5-40x slower and make the report invalid.
+    pub allow_debug_build: bool,
 }
+
+/// Maximum new tokens per request, the same for every engine.
+pub const BENCH_MAX_TOKENS: u32 = 256;
+
+/// Default `llama-server` flags: the same KV capacity as the srx local-16gb budget (Slot 0 2K + Slot 1 14K),
+/// two slots, one unified KV cache, and no host prompt cache. Without these flags `llama-server` loads the
+/// model's full context (32K for Qwen2.5) and allocates its KV cache up front, which changes the RSS ratio.
+pub const DEFAULT_LLAMA_SERVER_ARGS: &[&str] = &[
+    "--ctx-size",
+    "16384",
+    "--parallel",
+    "2",
+    "--kv-unified",
+    "--cache-ram",
+    "0",
+];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CorpusItem {
@@ -318,6 +338,11 @@ pub struct BenchReport {
     pub kv_cache_mib: Option<f64>,
     pub per_intent: BTreeMap<String, (f64, f64)>,
     pub passed: bool,
+    /// macOS `peak memory footprint` (dirty + compressed + GPU memory). Unlike max RSS it does not count
+    /// clean file-backed pages, so mmapped weights are not included. Reported, not gated.
+    pub peak_footprint_mib: Option<f64>,
+    /// Settings fingerprint: build profile, engine flags, sampling, `max_tokens`, schema transport.
+    pub settings: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -334,7 +359,20 @@ pub struct ParityReport {
     pub oom_kills: u64,
     pub passed: bool,
     pub failures: Vec<String>,
+    /// Peak memory footprint ratio (candidate / baseline). Informational: footprint leaves out mmapped
+    /// weights, so it favours an mmap engine; max RSS counts them. Read both with `settings`.
+    pub footprint_ratio: Option<f64>,
+    /// Settings that differ between the two reports and make the comparison not like for like.
+    pub warnings: Vec<String>,
 }
+
+/// Settings that must match for a like-for-like parity comparison.
+const PARITY_MATCHED_SETTINGS: &[&str] = &[
+    "max_tokens",
+    "corpus",
+    "corpus_items",
+    "background_cargo_check",
+];
 
 /// Entrypoint for `cargo xtask bench <subcommand> [flags...]`.
 pub fn run(repo_root: &Path, args: &[String]) -> Result<(), String> {
@@ -902,7 +940,7 @@ fn normalize_kv_quant(raw: &str) -> Result<String, String> {
 pub fn parse_args(repo_root: &Path, args: &[String]) -> Result<BenchConfig, String> {
     let mut engine = BenchEngine::LlamaServer;
     let mut model = None;
-    let mut worker_bin = repo_root.join("target/local-infer/debug/srx-llm-local");
+    let mut worker_bin = repo_root.join("target/local-infer/release/srx-llm-local");
     let mut srx_llm_bin = None;
     let mut endpoint = None;
     let mut duration_secs = DEFAULT_DURATION_SECS;
@@ -913,6 +951,8 @@ pub fn parse_args(repo_root: &Path, args: &[String]) -> Result<BenchConfig, Stri
     let mut calibration_file = None;
     let mut kv_quant = None;
     let mut explicit_with_cargo = false;
+    let mut llama_args: Option<Vec<String>> = None;
+    let mut allow_debug_build = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -984,6 +1024,14 @@ pub fn parse_args(repo_root: &Path, args: &[String]) -> Result<BenchConfig, Stri
                 kv_quant = Some(normalize_kv_quant(next_val(args, i, "--kv-quant")?)?);
                 i += 2;
             }
+            "--llama-args" => {
+                llama_args = Some(split_llama_args(next_val(args, i, "--llama-args")?));
+                i += 2;
+            }
+            "--allow-debug-build" => {
+                allow_debug_build = true;
+                i += 1;
+            }
             other => {
                 if let Some(v) = other.strip_prefix("--engine=") {
                     engine = BenchEngine::parse(v)?;
@@ -1005,6 +1053,8 @@ pub fn parse_args(repo_root: &Path, args: &[String]) -> Result<BenchConfig, Stri
                     calibration_file = Some(PathBuf::from(v));
                 } else if let Some(v) = other.strip_prefix("--kv-quant=") {
                     kv_quant = Some(normalize_kv_quant(v)?);
+                } else if let Some(v) = other.strip_prefix("--llama-args=") {
+                    llama_args = Some(split_llama_args(v));
                 } else {
                     return Err(format!("Unknown flag '{other}'."));
                 }
@@ -1030,7 +1080,30 @@ pub fn parse_args(repo_root: &Path, args: &[String]) -> Result<BenchConfig, Stri
         probe_cancel,
         calibration_file,
         kv_quant,
+        llama_args,
+        allow_debug_build,
     })
+}
+
+/// Splits a `--llama-args` value on whitespace. An empty value means "no extra flags".
+fn split_llama_args(raw: &str) -> Vec<String> {
+    raw.split_whitespace().map(str::to_owned).collect()
+}
+
+/// Returns the `llama-server` flags this run uses.
+pub fn effective_llama_args(cfg: &BenchConfig) -> Vec<String> {
+    match &cfg.llama_args {
+        Some(v) => v.clone(),
+        None => DEFAULT_LLAMA_SERVER_ARGS
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect(),
+    }
+}
+
+/// True when a path has a `debug` directory component (Cargo's debug profile output).
+pub fn is_debug_build_path(path: &Path) -> bool {
+    path.components().any(|c| c.as_os_str() == "debug")
 }
 
 fn parse_parity_args(args: &[String]) -> Result<(PathBuf, PathBuf), String> {
@@ -1084,13 +1157,16 @@ fn resolve_srx_llm_bin(repo_root: &Path, cfg: &BenchConfig) -> PathBuf {
     } else {
         "srx-llm"
     };
-    let local_infer_bin = repo_root.join("target/local-infer/debug").join(bin_name);
-    if local_infer_bin.is_file() {
-        return local_infer_bin;
-    }
-    let default_bin = repo_root.join("target/debug").join(bin_name);
-    if default_bin.is_file() {
-        return default_bin;
+    for dir in [
+        "target/local-infer/release",
+        "target/release",
+        "target/local-infer/debug",
+        "target/debug",
+    ] {
+        let candidate = repo_root.join(dir).join(bin_name);
+        if candidate.is_file() {
+            return candidate;
+        }
     }
     PathBuf::from("srx-llm")
 }
@@ -1303,11 +1379,89 @@ pub fn run_local_16gb(repo_root: &Path, cfg: &BenchConfig) -> Result<BenchReport
     let _ = swap_thread.join();
 
     let mut report = result?;
+    report.settings = bench_settings(repo_root, cfg, items.len());
     report.host_ram_gib = detect_host_ram_gib();
     report.duration_secs = cfg.duration_secs;
     report.swap_in_mib_per_s_1m_mean_max = swap_max.lock().map(|g| *g).unwrap_or(0.0);
     report.passed = evaluate_pass(&report);
     Ok(report)
+}
+
+/// File name only, so reports carry no host paths.
+fn file_label(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string())
+}
+
+fn build_profile(path: &Path) -> &'static str {
+    if is_debug_build_path(path) {
+        "debug"
+    } else if path.components().any(|c| c.as_os_str() == "release") {
+        "release"
+    } else {
+        "unknown"
+    }
+}
+
+/// Records the settings that decide the numbers, so two reports can be checked for a like-for-like run.
+pub fn bench_settings(
+    repo_root: &Path,
+    cfg: &BenchConfig,
+    corpus_items: usize,
+) -> BTreeMap<String, String> {
+    let mut m = BTreeMap::new();
+    m.insert("engine".to_owned(), cfg.engine.as_str().to_owned());
+    m.insert("max_tokens".to_owned(), BENCH_MAX_TOKENS.to_string());
+    m.insert(
+        "corpus".to_owned(),
+        cfg.corpus
+            .as_deref()
+            .map(file_label)
+            .unwrap_or_else(|| "builtin".to_owned()),
+    );
+    m.insert("corpus_items".to_owned(), corpus_items.to_string());
+    m.insert(
+        "background_cargo_check".to_owned(),
+        cfg.with_cargo_check.to_string(),
+    );
+    m.insert(
+        "kv_quant".to_owned(),
+        cfg.kv_quant.clone().unwrap_or_else(|| "default".to_owned()),
+    );
+    match cfg.engine {
+        BenchEngine::SrxLlmLocal => {
+            let srx_llm_bin = resolve_srx_llm_bin(repo_root, cfg);
+            m.insert("worker_bin".to_owned(), file_label(&cfg.worker_bin));
+            m.insert(
+                "worker_profile".to_owned(),
+                build_profile(&cfg.worker_bin).to_owned(),
+            );
+            m.insert(
+                "srx_llm_profile".to_owned(),
+                build_profile(&srx_llm_bin).to_owned(),
+            );
+            m.insert("sampling".to_owned(), "greedy".to_owned());
+            m.insert(
+                "json_schema".to_owned(),
+                "grammar_json (compiled once, cached)".to_owned(),
+            );
+        }
+        BenchEngine::LlamaServer | BenchEngine::MlxLm => {
+            let server = match (&cfg.endpoint, cfg.engine) {
+                (Some(_), _) => "external endpoint (flags unknown)".to_owned(),
+                (None, BenchEngine::LlamaServer) => effective_llama_args(cfg).join(" "),
+                (None, _) => String::new(),
+            };
+            m.insert("server_args".to_owned(), server);
+            m.insert("sampling".to_owned(), "temperature=0".to_owned());
+            m.insert(
+                "json_schema".to_owned(),
+                "response_format (sent per request)".to_owned(),
+            );
+        }
+    }
+    m
 }
 
 fn run_http_bench(cfg: &BenchConfig, items: &[CorpusItem]) -> Result<BenchReport, String> {
@@ -1319,8 +1473,12 @@ fn run_http_bench(cfg: &BenchConfig, items: &[CorpusItem]) -> Result<BenchReport
             .model
             .as_ref()
             .ok_or_else(|| "Missing --model for spawned worker.".to_owned())?;
-        let (child, time_file, url) =
-            spawn_http_worker(cfg.engine, model, cfg.kv_quant.as_deref())?;
+        let (child, time_file, url) = spawn_http_worker(
+            cfg.engine,
+            model,
+            cfg.kv_quant.as_deref(),
+            &effective_llama_args(cfg),
+        )?;
         spawned = Some((child, time_file, url.clone()));
         url
     };
@@ -1371,7 +1529,11 @@ fn run_http_bench(cfg: &BenchConfig, items: &[CorpusItem]) -> Result<BenchReport
         if check_tool_json(&text, &item.expected_json_keys) {
             valid_json_calls += 1;
         }
-        if check_semantic_answer(&text, item.expected_answer.as_deref()) {
+        if check_semantic_answer(
+            &text,
+            &item.expected_json_keys,
+            item.expected_answer.as_deref(),
+        ) {
             semantic_hits += 1;
         }
 
@@ -1394,23 +1556,30 @@ fn run_http_bench(cfg: &BenchConfig, items: &[CorpusItem]) -> Result<BenchReport
         }
     }
 
-    let (peak_rss_mib, reap_max_ms, oom_kills) = if let Some((child, time_file, _)) = spawned {
-        let (reap_ms, linux_rss, oom) = terminate_and_reap(child);
-        let rss = if cfg!(target_os = "macos") {
-            time_file
+    let (peak_rss_mib, peak_footprint_mib, reap_max_ms, oom_kills) =
+        if let Some((child, time_file, _)) = spawned {
+            let (reap_ms, linux_rss, oom) = terminate_and_reap(child);
+            let time_text = if cfg!(target_os = "macos") {
+                time_file
+                    .as_deref()
+                    .and_then(|p| read_text_nofollow_capped(p, MAX_BENCH_FILE_BYTES).ok())
+            } else {
+                None
+            };
+            let rss = match time_text {
+                Some(ref t) => parse_macos_time_peak_rss_mib(t),
+                None => linux_rss,
+            };
+            let footprint = time_text
                 .as_deref()
-                .and_then(|p| read_text_nofollow_capped(p, MAX_BENCH_FILE_BYTES).ok())
-                .and_then(|s| parse_macos_time_peak_rss_mib(&s))
+                .and_then(parse_macos_time_peak_footprint_mib);
+            if let Some(p) = time_file {
+                cleanup_time_file(&p);
+            }
+            (rss, footprint, Some(reap_ms), oom)
         } else {
-            linux_rss
+            (None, None, None, 0)
         };
-        if let Some(p) = time_file {
-            cleanup_time_file(&p);
-        }
-        (rss, Some(reap_ms), oom)
-    } else {
-        (None, None, 0)
-    };
 
     let mut per_intent = BTreeMap::new();
     for (k, v) in by_intent {
@@ -1443,7 +1612,32 @@ fn run_http_bench(cfg: &BenchConfig, items: &[CorpusItem]) -> Result<BenchReport
         kv_cache_mib: None,
         per_intent,
         passed: false,
+        peak_footprint_mib,
+        settings: BTreeMap::new(),
     })
+}
+
+/// Refuses debug-profile srx binaries unless `--allow-debug-build` is set. A debug worker decodes 5-40x
+/// slower than a release worker, so its numbers say nothing about the engine.
+fn check_release_build(cfg: &BenchConfig, srx_llm_bin: &Path) -> Result<(), String> {
+    if cfg.allow_debug_build {
+        return Ok(());
+    }
+    for bin in [cfg.worker_bin.as_path(), srx_llm_bin] {
+        if is_debug_build_path(bin) {
+            return Err(format!(
+                "{} is a debug build. Build with `cargo build --release -p srx-llm --bins --features {}` \
+                 and pass --worker-bin target/release/srx-llm-local, or pass --allow-debug-build.",
+                bin.display(),
+                if cfg!(target_os = "macos") {
+                    "local-infer-metal"
+                } else {
+                    "local-infer"
+                },
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn run_bench_pipe(
@@ -1456,6 +1650,7 @@ fn run_bench_pipe(
         .as_ref()
         .ok_or_else(|| "Missing --model for srx-llm-local bench-pipe.".to_owned())?;
     let srx_llm_bin = resolve_srx_llm_bin(repo_root, cfg);
+    check_release_build(cfg, &srx_llm_bin)?;
     let mut cmd = Command::new(&srx_llm_bin);
     cmd.arg("bench-pipe")
         .arg("--model")
@@ -1543,7 +1738,7 @@ fn run_bench_pipe(
             None => "null".to_owned(),
         };
         let req = format!(
-            "{{\"op\":\"infer\",\"id\":{id},\"prompt\":{},\"max_tokens\":256,\"intent\":\"{intent_slug}\",\"model_label\":\"local\",\"grammar_json\":{grammar_field},\"cancel_after_ms\":null}}",
+            "{{\"op\":\"infer\",\"id\":{id},\"prompt\":{},\"max_tokens\":{BENCH_MAX_TOKENS},\"intent\":\"{intent_slug}\",\"model_label\":\"local\",\"grammar_json\":{grammar_field},\"cancel_after_ms\":null}}",
             json_quote(&item.prompt)
         );
         writeln!(stdin, "{req}").map_err(|e| e.to_string())?;
@@ -1586,7 +1781,11 @@ fn run_bench_pipe(
         if check_tool_json(text, &item.expected_json_keys) {
             valid_json_calls += 1;
         }
-        if check_semantic_answer(text, item.expected_answer.as_deref()) {
+        if check_semantic_answer(
+            text,
+            &item.expected_json_keys,
+            item.expected_answer.as_deref(),
+        ) {
             semantic_hits += 1;
         }
 
@@ -1636,18 +1835,20 @@ fn run_bench_pipe(
     }
     let _ = writeln!(stdin, r#"{{"op":"quit"}}"#);
     let _ = stdin.flush();
-    let (worker_peak_rss_mib, observed_kv_quant, observed_kv_cache_mib) = if let Ok(Some(quit_line)) =
-        read_line_bounded(&mut reader, MAX_BENCH_PIPE_LINE_BYTES, "bench-pipe line")
-        && let Ok(v) = parse_json(&quit_line)
-    {
-        (
-            json_get_f64(&v, "peak_rss_mib"),
-            json_get_str(&v, "kv_quant").map(ToOwned::to_owned),
-            json_get_f64(&v, "kv_cache_mib"),
-        )
-    } else {
-        (None, None, None)
-    };
+    let (worker_peak_rss_mib, worker_peak_footprint_mib, observed_kv_quant, observed_kv_cache_mib) =
+        if let Ok(Some(quit_line)) =
+            read_line_bounded(&mut reader, MAX_BENCH_PIPE_LINE_BYTES, "bench-pipe line")
+            && let Ok(v) = parse_json(&quit_line)
+        {
+            (
+                json_get_f64(&v, "peak_rss_mib"),
+                json_get_f64(&v, "peak_footprint_mib"),
+                json_get_str(&v, "kv_quant").map(ToOwned::to_owned),
+                json_get_f64(&v, "kv_cache_mib"),
+            )
+        } else {
+            (None, None, None, None)
+        };
     drop(stdin);
     let (reap_ms, linux_rss, oom_kills) = terminate_and_reap(child);
     let _ = stderr_tail.join();
@@ -1678,6 +1879,8 @@ fn run_bench_pipe(
         kv_cache_mib: observed_kv_cache_mib,
         per_intent,
         passed: false,
+        peak_footprint_mib: worker_peak_footprint_mib,
+        settings: BTreeMap::new(),
     })
 }
 
@@ -1685,6 +1888,7 @@ fn spawn_http_worker(
     engine: BenchEngine,
     model: &Path,
     kv_quant: Option<&str>,
+    llama_args: &[String],
 ) -> Result<(Child, Option<PathBuf>, String), String> {
     let time_file = if cfg!(target_os = "macos") {
         let dir = create_private_temp_dir("srx-bench-time")?;
@@ -1743,7 +1947,8 @@ fn spawn_http_worker(
         _ => {
             cmd.arg("--model")
                 .arg(model)
-                .args(["--host", "127.0.0.1", "--port", "0"]);
+                .args(["--host", "127.0.0.1", "--port", "0"])
+                .args(llama_args);
             if let Some(ct) = kv_quant.filter(|v| *v == "q8_0" || *v == "q4_0") {
                 cmd.args([
                     "--flash-attn",
@@ -2168,7 +2373,7 @@ fn http_chat_completion(
         None => String::new(),
     };
     let body = format!(
-        "{{\"model\":\"local\",\"messages\":[{{\"role\":\"user\",\"content\":{}}}],\"max_tokens\":128,\"stream\":true,\"stream_options\":{{\"include_usage\":true}}{response_format}}}",
+        "{{\"model\":\"local\",\"messages\":[{{\"role\":\"user\",\"content\":{}}}],\"max_tokens\":{BENCH_MAX_TOKENS},\"temperature\":0,\"stream\":true,\"stream_options\":{{\"include_usage\":true}}{response_format}}}",
         json_quote(prompt)
     );
     let addr = if host.contains(':') {
@@ -2360,6 +2565,15 @@ pub fn evaluate_pass(r: &BenchReport) -> bool {
     true
 }
 
+/// Parses `peak memory footprint` (bytes) from macOS `/usr/bin/time -l` output.
+pub fn parse_macos_time_peak_footprint_mib(text: &str) -> Option<f64> {
+    text.lines()
+        .find(|l| l.to_ascii_lowercase().contains("peak memory footprint"))
+        .and_then(|l| l.split_whitespace().next())
+        .and_then(|s| s.parse::<u64>().ok())
+        .map(|bytes| bytes as f64 / ONE_MIB)
+}
+
 pub fn parse_macos_time_peak_rss_mib(text: &str) -> Option<f64> {
     for line in text.lines() {
         let lower = line.to_ascii_lowercase();
@@ -2465,12 +2679,36 @@ fn check_tool_json(text: &str, required_keys: &[String]) -> bool {
     required_keys.iter().all(|k| map.contains_key(k))
 }
 
-fn check_semantic_answer(text: &str, expected: Option<&str>) -> bool {
-    match expected {
-        Some(needle) => text
-            .to_ascii_lowercase()
-            .contains(&needle.to_ascii_lowercase()),
-        None => true,
+/// Checks the answer value, not a substring of the reply. The reply must be a JSON object; the value of the
+/// first expected key (or, with no expected keys, any top-level value) must equal the expected answer after
+/// trimming and ASCII case folding. A substring check accepted replies such as `{"answer":"17"}` for `7`
+/// and `{"status":"unclean"}` for `clean`.
+pub fn check_semantic_answer(text: &str, expected_keys: &[String], expected: Option<&str>) -> bool {
+    let Some(expected) = expected else {
+        return true;
+    };
+    let want = expected.trim().to_ascii_lowercase();
+    let Ok(JsonVal::Obj(map)) = parse_json(text.trim()) else {
+        return false;
+    };
+    let matches =
+        |v: &JsonVal| json_scalar_text(v).is_some_and(|t| t.trim().to_ascii_lowercase() == want);
+    match expected_keys.first() {
+        Some(key) => map.get(key).is_some_and(matches),
+        None => map.values().any(matches),
+    }
+}
+
+/// Text form of a JSON scalar for answer comparison. Integral numbers print without a fraction (`3`, not `3.0`).
+fn json_scalar_text(v: &JsonVal) -> Option<String> {
+    match v {
+        JsonVal::Str(s) => Some(s.clone()),
+        JsonVal::Bool(b) => Some(b.to_string()),
+        JsonVal::Num(n) if n.is_finite() && n.fract() == 0.0 && n.abs() < 1e15 => {
+            Some(format!("{}", *n as i64))
+        }
+        JsonVal::Num(n) => Some(n.to_string()),
+        JsonVal::Null | JsonVal::Arr(_) | JsonVal::Obj(_) => None,
     }
 }
 
@@ -2555,7 +2793,7 @@ pub fn format_report_json(r: &BenchReport) -> String {
     intents.push('}');
 
     format!(
-        "{{\"host_ram_gib\":{},\"duration_secs\":{},\"peak_rss_mib\":{},\"swap_in_mib_per_s_1m_mean_max\":{:.4},\"oom_kills\":{},\"ttft_p95_ms\":{:.2},\"warm_ttft_p95_ms\":{},\"prefix_hit_pct\":{},\"cancel_p95_ms\":{},\"decode_tok_per_s\":{:.2},\"soft_unload_p95_ms\":{},\"reap_max_ms\":{},\"valid_tool_json_pct\":{:.2},\"semantic_accuracy_pct\":{:.2},\"kv_quant\":{},\"kv_cache_mib\":{},\"per_intent\":{},\"passed\":{}}}",
+        "{{\"host_ram_gib\":{},\"duration_secs\":{},\"peak_rss_mib\":{},\"swap_in_mib_per_s_1m_mean_max\":{:.4},\"oom_kills\":{},\"ttft_p95_ms\":{:.2},\"warm_ttft_p95_ms\":{},\"prefix_hit_pct\":{},\"cancel_p95_ms\":{},\"decode_tok_per_s\":{:.2},\"soft_unload_p95_ms\":{},\"reap_max_ms\":{},\"valid_tool_json_pct\":{:.2},\"semantic_accuracy_pct\":{:.2},\"kv_quant\":{},\"kv_cache_mib\":{},\"per_intent\":{},\"passed\":{},\"peak_footprint_mib\":{},\"settings\":{}}}",
         r.host_ram_gib,
         r.duration_secs,
         opt_f64_json(r.peak_rss_mib),
@@ -2573,8 +2811,18 @@ pub fn format_report_json(r: &BenchReport) -> String {
         opt_str_json(r.kv_quant.as_deref()),
         opt_f64_json(r.kv_cache_mib),
         intents,
-        r.passed
+        r.passed,
+        opt_f64_json(r.peak_footprint_mib),
+        settings_json(&r.settings),
     )
+}
+
+fn settings_json(m: &BTreeMap<String, String>) -> String {
+    let body: Vec<String> = m
+        .iter()
+        .map(|(k, v)| format!("{}:{}", json_quote(k), json_quote(v)))
+        .collect();
+    format!("{{{}}}", body.join(","))
 }
 
 fn opt_str_json(v: Option<&str>) -> String {
@@ -2680,6 +2928,20 @@ pub fn parse_bench_report_json(input: &str) -> Result<BenchReport, String> {
         kv_cache_mib: json_get_f64(&val, "kv_cache_mib"),
         per_intent,
         passed: json_get_bool(&val, "passed").unwrap_or(false),
+        peak_footprint_mib: json_get_f64(&val, "peak_footprint_mib"),
+        settings: match &val {
+            JsonVal::Obj(top) => match top.get("settings") {
+                Some(JsonVal::Obj(m)) => m
+                    .iter()
+                    .filter_map(|(k, v)| match v {
+                        JsonVal::Str(s) => Some((k.clone(), s.clone())),
+                        _ => None,
+                    })
+                    .collect(),
+                _ => BTreeMap::new(),
+            },
+            _ => BTreeMap::new(),
+        },
     })
 }
 
@@ -2749,6 +3011,30 @@ pub fn evaluate_parity(candidate: &BenchReport, baseline: &BenchReport) -> Parit
     }
 
     let passed = failures.is_empty();
+    let footprint_ratio = match (candidate.peak_footprint_mib, baseline.peak_footprint_mib) {
+        (Some(c), Some(b)) if c.is_finite() && b.is_finite() && b > 0.0 => Some(c / b),
+        _ => None,
+    };
+    let mut warnings = Vec::new();
+    if candidate.settings.is_empty() || baseline.settings.is_empty() {
+        warnings.push("settings fingerprint missing on candidate or baseline; cannot confirm a like-for-like run".to_owned());
+    } else {
+        for key in PARITY_MATCHED_SETTINGS {
+            let (c, b) = (candidate.settings.get(*key), baseline.settings.get(*key));
+            if c != b {
+                warnings.push(format!(
+                    "{key} differs: candidate {} vs baseline {}",
+                    c.map_or("unset", String::as_str),
+                    b.map_or("unset", String::as_str)
+                ));
+            }
+        }
+        for (label, r) in [("candidate", candidate), ("baseline", baseline)] {
+            if r.settings.get("worker_profile").map(String::as_str) == Some("debug") {
+                warnings.push(format!("{label} used a debug-profile worker"));
+            }
+        }
+    }
     ParityReport {
         candidate_decode_tok_per_s: candidate.decode_tok_per_s,
         baseline_decode_tok_per_s: baseline.decode_tok_per_s,
@@ -2762,24 +3048,27 @@ pub fn evaluate_parity(candidate: &BenchReport, baseline: &BenchReport) -> Parit
         oom_kills: candidate.oom_kills,
         passed,
         failures,
+        footprint_ratio,
+        warnings,
     }
 }
 
 /// Formats a [`ParityReport`] as JSON.
 pub fn format_parity_json(r: &ParityReport) -> String {
-    let failures_json = {
-        let mut s = String::from("[");
-        for (i, f) in r.failures.iter().enumerate() {
-            if i > 0 {
-                s.push(',');
-            }
-            s.push_str(&json_quote(f));
-        }
-        s.push(']');
-        s
+    let str_array = |items: &[String]| {
+        format!(
+            "[{}]",
+            items
+                .iter()
+                .map(|f| json_quote(f))
+                .collect::<Vec<_>>()
+                .join(",")
+        )
     };
+    let failures_json = str_array(&r.failures);
+    let warnings_json = str_array(&r.warnings);
     format!(
-        "{{\"candidate_decode_tok_per_s\":{:.2},\"baseline_decode_tok_per_s\":{:.2},\"decode_ratio\":{},\"candidate_peak_rss_mib\":{},\"baseline_peak_rss_mib\":{},\"rss_ratio\":{},\"candidate_kv_cache_mib\":{},\"valid_tool_json_pct\":{:.2},\"semantic_accuracy_pct\":{:.2},\"oom_kills\":{},\"passed\":{},\"failures\":{failures_json}}}",
+        "{{\"candidate_decode_tok_per_s\":{:.2},\"baseline_decode_tok_per_s\":{:.2},\"decode_ratio\":{},\"candidate_peak_rss_mib\":{},\"baseline_peak_rss_mib\":{},\"rss_ratio\":{},\"candidate_kv_cache_mib\":{},\"valid_tool_json_pct\":{:.2},\"semantic_accuracy_pct\":{:.2},\"oom_kills\":{},\"passed\":{},\"failures\":{failures_json},\"footprint_ratio\":{},\"warnings\":{warnings_json}}}",
         r.candidate_decode_tok_per_s,
         r.baseline_decode_tok_per_s,
         opt_f64_json(r.decode_ratio),
@@ -2790,7 +3079,8 @@ pub fn format_parity_json(r: &ParityReport) -> String {
         r.valid_tool_json_pct,
         r.semantic_accuracy_pct,
         r.oom_kills,
-        r.passed
+        r.passed,
+        opt_f64_json(r.footprint_ratio),
     )
 }
 

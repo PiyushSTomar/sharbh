@@ -1,8 +1,10 @@
 use srx_xtask::bench::{
-    BenchEngine, BenchReport, evaluate_parity, evaluate_pass, format_parity_json,
-    format_report_json, parse_args, parse_bench_report_json, parse_json,
-    parse_macos_time_peak_rss_mib, parse_proc_status_vmhwm_mib, parse_proc_vmstat_swap_in_bytes,
-    parse_vm_stat_swap_in_bytes, run_local_16gb, synthesize_json_schema,
+    BenchEngine, BenchReport, DEFAULT_LLAMA_SERVER_ARGS, check_semantic_answer,
+    effective_llama_args, evaluate_parity, evaluate_pass, format_parity_json, format_report_json,
+    is_debug_build_path, parse_args, parse_bench_report_json, parse_json,
+    parse_macos_time_peak_footprint_mib, parse_macos_time_peak_rss_mib,
+    parse_proc_status_vmhwm_mib, parse_proc_vmstat_swap_in_bytes, parse_vm_stat_swap_in_bytes,
+    run_local_16gb, synthesize_json_schema,
 };
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -201,6 +203,8 @@ fn evaluates_thresholds_and_formats_json_keys() {
         kv_cache_mib: None,
         per_intent,
         passed: false,
+        peak_footprint_mib: None,
+        settings: BTreeMap::new(),
     };
     assert!(evaluate_pass(&report));
     report.passed = true;
@@ -349,6 +353,8 @@ fn round_trips_report_json_and_evaluates_parity_thresholds() {
         kv_cache_mib: Some(42.5),
         per_intent: BTreeMap::from([("Quick".to_owned(), (150.0, 40.0))]),
         passed: true,
+        peak_footprint_mib: None,
+        settings: BTreeMap::new(),
     };
     let encoded = format_report_json(&baseline);
     let decoded = parse_bench_report_json(&encoded).unwrap_or_else(|e| panic!("parse report: {e}"));
@@ -587,4 +593,235 @@ fn isolated_soak_target_dir_creates_and_cleans_up() {
         "expected isolated dir cleaned up on Drop"
     );
     let _ = std::fs::remove_dir_all(&tmp);
+}
+
+fn keys(k: &[&str]) -> Vec<String> {
+    k.iter().map(|s| (*s).to_owned()).collect()
+}
+
+#[test]
+fn semantic_check_rejects_wrong_values_that_contain_the_expected_text() {
+    // Each of these passed the old substring check.
+    let wrong: [(&str, &str, &[&str]); 7] = [
+        (r#"{"edit":"broken"}"#, "ok", &["edit"]),
+        (r#"{"edit":"token"}"#, "ok", &["edit"]),
+        (r#"{"edit":"not ok"}"#, "ok", &["edit"]),
+        (
+            r#"{"tool":"unread_file","path":"Cargo.toml"}"#,
+            "read_file",
+            &["tool", "path"],
+        ),
+        (
+            r#"{"tool":"read_file_and_delete","path":"Cargo.toml"}"#,
+            "read_file",
+            &["tool", "path"],
+        ),
+        (
+            r#"{"status":"unclean","summary":"verified"}"#,
+            "clean",
+            &["status", "summary"],
+        ),
+        (r#"{"answer":"17"}"#, "7", &["answer"]),
+    ];
+    for (reply, expected, k) in wrong {
+        assert!(
+            !check_semantic_answer(reply, &keys(k), Some(expected)),
+            "accepted wrong reply {reply}"
+        );
+    }
+    // Not JSON, or the answer in the wrong key.
+    assert!(!check_semantic_answer(
+        "The answer is ok.",
+        &keys(&["edit"]),
+        Some("ok")
+    ));
+    assert!(!check_semantic_answer(
+        r#"{"tool":"x","path":"read_file"}"#,
+        &keys(&["tool", "path"]),
+        Some("read_file")
+    ));
+}
+
+#[test]
+fn semantic_check_accepts_the_expected_value() {
+    assert!(check_semantic_answer(
+        r#"{"edit":"ok"}"#,
+        &keys(&["edit"]),
+        Some("ok")
+    ));
+    assert!(check_semantic_answer(
+        r#" { "edit" : " OK " } "#,
+        &keys(&["edit"]),
+        Some("ok")
+    ));
+    assert!(check_semantic_answer(
+        r#"{"tool":"read_file","path":"Cargo.toml"}"#,
+        &keys(&["tool", "path"]),
+        Some("read_file")
+    ));
+    assert!(check_semantic_answer(
+        r#"{"answer":3}"#,
+        &keys(&["answer"]),
+        Some("3")
+    ));
+    assert!(check_semantic_answer(
+        r#"{"answer":"-7"}"#,
+        &keys(&["answer"]),
+        Some("-7")
+    ));
+    assert!(check_semantic_answer(
+        r#"{"x":"1","y":"clean"}"#,
+        &[],
+        Some("clean")
+    ));
+    assert!(check_semantic_answer("anything", &keys(&["edit"]), None));
+}
+
+#[test]
+fn defaults_to_release_worker_and_matched_llama_flags() {
+    let cfg = parse_args(
+        Path::new("/tmp/repo"),
+        &["--model".to_owned(), "m.gguf".to_owned()],
+    )
+    .unwrap_or_else(|e| panic!("parse_args: {e}"));
+    assert_eq!(
+        cfg.worker_bin,
+        Path::new("/tmp/repo/target/local-infer/release/srx-llm-local")
+    );
+    assert!(!is_debug_build_path(&cfg.worker_bin));
+    assert!(!cfg.allow_debug_build);
+    let args = effective_llama_args(&cfg);
+    assert_eq!(
+        args,
+        DEFAULT_LLAMA_SERVER_ARGS
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect::<Vec<_>>()
+    );
+    assert!(
+        args.windows(2)
+            .any(|w| w[0] == "--ctx-size" && w[1] == "16384")
+    );
+
+    let cfg2 = parse_args(
+        Path::new("/tmp/repo"),
+        &[
+            "--model".to_owned(),
+            "m.gguf".to_owned(),
+            "--llama-args".to_owned(),
+            "-c 4096  -np 1".to_owned(),
+            "--allow-debug-build".to_owned(),
+        ],
+    )
+    .unwrap_or_else(|e| panic!("parse_args: {e}"));
+    assert_eq!(effective_llama_args(&cfg2), vec!["-c", "4096", "-np", "1"]);
+    assert!(cfg2.allow_debug_build);
+
+    let cfg3 = parse_args(
+        Path::new("/tmp/repo"),
+        &["--model=m.gguf".to_owned(), "--llama-args=".to_owned()],
+    )
+    .unwrap_or_else(|e| panic!("parse_args: {e}"));
+    assert!(effective_llama_args(&cfg3).is_empty());
+}
+
+#[test]
+fn detects_debug_build_paths() {
+    assert!(is_debug_build_path(Path::new(
+        "target/local-infer/debug/srx-llm-local"
+    )));
+    assert!(is_debug_build_path(Path::new("/x/target/debug/srx-llm")));
+    assert!(!is_debug_build_path(Path::new(
+        "target/release/srx-llm-local"
+    )));
+    assert!(!is_debug_build_path(Path::new(
+        "/opt/debugger/srx-llm-local"
+    )));
+}
+
+#[test]
+fn parses_macos_time_peak_footprint() {
+    let text = "        1.00 real\n  2260631552  maximum resident set size\n  1083181432  peak memory footprint\n";
+    let fp = parse_macos_time_peak_footprint_mib(text).unwrap_or_else(|| panic!("footprint"));
+    assert!((fp - 1033.0).abs() < 0.1, "{fp}");
+    assert!(parse_macos_time_peak_footprint_mib("no data").is_none());
+}
+
+fn report_with(rss: f64, footprint: f64, settings: &[(&str, &str)]) -> BenchReport {
+    BenchReport {
+        peak_rss_mib: Some(rss),
+        decode_tok_per_s: 100.0,
+        valid_tool_json_pct: 100.0,
+        semantic_accuracy_pct: 100.0,
+        peak_footprint_mib: Some(footprint),
+        settings: settings
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect(),
+        ..BenchReport::default()
+    }
+}
+
+#[test]
+fn report_round_trips_footprint_and_settings() {
+    let r = report_with(
+        1566.0,
+        1702.5,
+        &[("engine", "srx-llm-local"), ("max_tokens", "256")],
+    );
+    let decoded =
+        parse_bench_report_json(&format_report_json(&r)).unwrap_or_else(|e| panic!("parse: {e}"));
+    assert_eq!(decoded.peak_footprint_mib, Some(1702.5));
+    assert_eq!(decoded.settings, r.settings);
+}
+
+#[test]
+fn parity_reports_footprint_ratio_and_settings_mismatch() {
+    let cand = report_with(
+        1566.0,
+        1702.0,
+        &[
+            ("max_tokens", "256"),
+            ("corpus", "builtin"),
+            ("corpus_items", "5"),
+            ("background_cargo_check", "false"),
+            ("worker_profile", "release"),
+        ],
+    );
+    let same = report_with(
+        1695.0,
+        577.0,
+        &[
+            ("max_tokens", "256"),
+            ("corpus", "builtin"),
+            ("corpus_items", "5"),
+            ("background_cargo_check", "false"),
+        ],
+    );
+    let p = evaluate_parity(&cand, &same);
+    assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+    assert!(
+        p.footprint_ratio
+            .is_some_and(|r| (r - 1702.0 / 577.0).abs() < 1e-9)
+    );
+    assert!(format_parity_json(&p).contains("\"warnings\":[]"));
+
+    let diff = report_with(
+        1695.0,
+        577.0,
+        &[
+            ("max_tokens", "128"),
+            ("corpus", "builtin"),
+            ("corpus_items", "5"),
+            ("background_cargo_check", "false"),
+        ],
+    );
+    let p2 = evaluate_parity(&cand, &diff);
+    assert_eq!(
+        p2.warnings,
+        vec!["max_tokens differs: candidate 256 vs baseline 128".to_owned()]
+    );
+
+    let p3 = evaluate_parity(&cand, &report_with(1695.0, 577.0, &[]));
+    assert_eq!(p3.warnings.len(), 1);
 }
