@@ -13,6 +13,9 @@ This document defines the canonical visual grammar for Sharbh. It covers brand a
 
 ## 1. Canonical Sharabheshwara Brand Iconography
 
+> [!NOTE]
+> **Historical Artwork Provenance (Archival Brief Only):** Section 1 records classical iconography rules for legacy artwork archived under `brand/drafts/`. Active web surfaces (`sharbh.dev`) and `README.md` use the flat `S1 — S-Enclave` geometric mark (`mark.svg`, `mono.svg`), the vector wordmark (`wordmark.svg`), architectural hardware renders, and plain-English systems prose.
+
 Sharbh derives its visual identity from **Sharabheshwara** (Sharabha), the mythological form of Shiva that restrained the unchecked fury of Narasimha.
 
 ### Classical and Scriptural Sources
@@ -39,9 +42,9 @@ Sharbh derives its visual identity from **Sharabheshwara** (Sharabha), the mytho
 
 | Pillar & Wing | Tantric Path | Visual Identity & Vestment Rule | Engineering Mapping |
 | :--- | :--- | :--- | :--- |
-| **`Prangri`** (`pn`, Left Wing; viewer-right) | Left-Hand Path (`Vamacara` / `Aghora`) | Coming-Down swoop. Airborne luminous fair cosmic sapphire-blue goddess with hooked raptor wings, viewer-right silver crescent moon, bare-neck cobra, `8` arms, short fine-bead-sized `Mundamala`, gold `Kamarbandh` side chains, crimson-and-gold narrow front centerpiece, bare outer hips, burning coastal obsidian fortress, `4` uniform `Mundamala` companions. | Misery-first GUI toolkit that isolates untrusted OS, UI, clipboard, and webview inputs fail-closed. |
-| **`Shulni`** (`sn` / `.sn`, Right Wing; viewer-left) | Right-Hand Path (`Dakshinacara`) | Rising-Up ascent. Airborne luminous fair emerald-green goddess with emerald eagle wings, viewer-left silver crescent moon, hooded cobra, `8` arms, short fine-bead-sized `Mundamala`, bicep `Rudraksha` wraps, gold `Kamarbandh` side chains, crimson-and-gold narrow front centerpiece, bare outer hips, shattered sandstone canyon, `4` uniform companions. | Static-discipline programming language that enforces types, effects, ownership boundaries, and proofs. |
-| **`Sharbh`** (`sr` / `srx`, Center) | Sovereign Synthesis (`Kampaharesvara`) | Harmonized luminous fair emerald-green (viewer-left) and fair cosmic sapphire-blue (viewer-right) winged lion-centaur with full slightly sideways lower body, centered silver crescent moon, helmet-crown, hooded cobra, zero skirt, `8` upper arms, `8` lion legs (`2` grounded hind + `6` raised front weapon-bearing), twin erupting Mount Mandara volcanoes, solar-eclipse halo, and harmonized winged lion-minotaur guardians. | Immutable `srxd` kernel that unites both wings under policy gates. |
+| **`Prangri`** (`pn`, Left Wing; viewer-right) | Left-Hand Path (`Vamacara` / `Aghora`) | Airborne cosmic sapphire-blue living-human goddess with hooked midnight-sapphire raptor wings, viewer-right silver crescent moon, helmet-crown, bare-neck cobra, `8` radial arms, single-strand `Mundamala`, zero-side-cloth crimson V-flap, zero animals, burning coastal obsidian fortress and storm-ocean hellfire, `4` winged sapphire-blue companions. | Misery-first GUI toolkit that isolates untrusted OS, UI, clipboard, and webview inputs fail-closed. |
+| **`Shulni`** (`sn` / `.sn`, Right Wing; viewer-left) | Right-Hand Path (`Dakshinacara`) | Airborne emerald-green living-human goddess with emerald feathered eagle wings, viewer-left silver crescent moon, helmet-crown, hooded cobra, `8` radial arms, single-strand `Rudraksha`, zero-side-cloth crimson V-flap, zero animals, shattered sandstone temple canyon and `Jvala-Mala` hellfire, `4` winged emerald-green companions. | Static-discipline programming language that enforces types, effects, ownership boundaries, and proofs. |
+| **`Sharbh`** (`sr` / `srx`, Center) | Sovereign Synthesis (`Kampaharesvara`) | Marbled emerald-green (viewer-left) and cosmic sapphire-blue (viewer-right) winged lion-centaur with full slightly sideways lower body, centered silver crescent moon, helmet-crown, hooded cobra, zero skirt, `8` upper arms, `8` lion legs (`2` grounded hind + `6` raised front weapon-bearing), twin erupting Mount Mandara volcanoes, solar-eclipse halo, and winged lion-minotaur guardians. | Immutable `srxd` kernel that unites both wings under policy gates. |
 
 **Canonical Martial Vestment and QA Rules (All Three Pillars):**
 
@@ -52,7 +55,7 @@ Sharbh derives its visual identity from **Sharabheshwara** (Sharabha), the mytho
 * Equip every pillar with innovative, distinct arsenals across all `8` hands (and `Sharbh`'s `6` raised front lion legs): `Khatvanga`, `Urumi`, `Katar`, `Pata`, `Tomara`, `Bhindipala`, `Musala`, `Pinaka`, `Trishula`, `Parashu`, `Vajra`, `Ankusha`, `Pasha`, `Chakram`, `Khadga`, `Damaru`, and blazing `Kapala`.
 * Pass continuous limb-attachment QA: trace every arm from shoulder through elbow to wrist/hand (`8` arms) and every lion leg from chest or haunch through knee to paw (`8` legs on `Sharbh`), with zero detached forearms, crossing wrists, or floating weapons.
 
-> **Finalized artwork note:** All three harmonized Trinity heroes (`Sharbh v1`, `Shulni Fresh v6`, `Prangri Fresh v7`), harmonized `trinity-banner.jpg`, and three `3:4` hellfire face cards (`brand/assets/face.jpg`) are finalized. Pillar-specific visual assets and drafts live inside `./prangri/brand/` (`SharbhDev/prangri`) and `./shulni/brand/` (`SharbhDev/shulni`). Sharbh and shared Trinity drafts remain under `brand/drafts/`. Former `containment.jpg` is archived at `brand/drafts/containment_legacy.jpg`.
+> **Finalized artwork note:** Active `brand/assets/` files use the `S1 — S-Enclave` geometric identity and architectural hardware renders. Pillar-specific visual assets and drafts live inside `./prangri/brand/` (`SharbhDev/prangri`) and `./shulni/brand/` (`SharbhDev/shulni`). Sharbh and shared Trinity drafts remain under `brand/drafts/`. Former `containment.jpg` is archived at `brand/drafts/containment_legacy.jpg`.
 
 ### Hard Prohibitions
 
@@ -60,7 +63,7 @@ Sharbh derives its visual identity from **Sharabheshwara** (Sharabha), the mytho
 * Do not add animal mounts, lions, tigers, or chariots to `Prangri` or `Shulni` Trinity v2 hero artwork.
 * Do not add side cloth or hip-wrapping panels to `Prangri`, `Shulni`, or companion crimson front V-flaps; do not add skirts to `Sharbh` or his winged lion-minotaurs.
 * Do not depict Sharabheshwara with a bird head or a bird beak.
-* Do not place text, letters, logos, watermarks, or UI badges inside raster artwork.
+* Do not place text, letters, logos, watermarks, or UI badges inside archived artwork or pure hardware plates. Editorial social cards are exempt.
 * Do not copy, trace, download, or redistribute third-party copyrighted artwork. Generate original first-party art only.
 * Do not rotate the crescent moon downward or sideways on the primary crest.
 
@@ -89,32 +92,41 @@ Color tokens work in both dark-mode and light-mode shells. Contrast ratios meet 
 
 ## 3. Brand Asset Suite and Sizing Contract
 
-Store all `17` official Sharbh and shared Trinity assets in `brand/assets/`. Store Sharbh and Trinity iteration drafts in `brand/drafts/`. Store social media platform assets for X, YouTube, Instagram, Threads, and LinkedIn in `brand/social/` (see [brand/social/README.md](./social/README.md)). Store desktop, ultrawide, and mobile wallpapers in `brand/wallpapers/` (see [brand/wallpapers/README.md](./wallpapers/README.md)). Pillar-specific assets and drafts reside in `prangri/brand/` (`SharbhDev/prangri`) and `shulni/brand/` (`SharbhDev/shulni`). Do not link external image hosts for core brand marks.
+Store all `23` official Sharbh and shared Trinity assets in `brand/assets/`. Store Sharbh and Trinity iteration drafts in `brand/drafts/`. Store social media platform assets for X, YouTube, Instagram, Threads, and LinkedIn in `brand/social/` (see [brand/social/README.md](./social/README.md)). Store desktop, ultrawide, and mobile wallpapers in `brand/wallpapers/` (see [brand/wallpapers/README.md](./wallpapers/README.md)). Pillar-specific assets and drafts reside in `prangri/brand/` (`SharbhDev/prangri`) and `shulni/brand/` (`SharbhDev/shulni`). Do not link external image hosts for core brand marks.
 
 | Asset File | Format and Ratio | Register | Role | Sizing and Clear-Space Rule |
 | :--- | :--- | :--- | :--- | :--- |
-| `./assets/hero.jpg` | JPEG, `16:9` | `Register B` | `Sharbh` hero banner (marbled emerald/sapphire `8×8` winged lion-centaur amid twin volcanoes). | Full container width (`100%`). Dark frame only. |
-| `./assets/face.jpg` | JPEG, `3:4` | `Register B` | `Sharbh` dark-oil close-up face card portrait. | Centered portrait card (`864×1152`). Dark frame only. |
-| `./assets/trinity-banner.jpg` | JPEG, `16:9` | `Register B` | Converging hellfire Trinity banner (`Shulni · Sharbh · Prangri`). | Full container width (`100%`). Dark frame only. |
-| `./assets/social-banner.jpg` | JPEG, `16:9` | `Register A` | Minimalist triad icon social and OpenGraph banner. | Social card width (`1200×630` safe crop). |
-| `./assets/social-preview.png` | PNG, `1280×640` | `Register A` | GitHub repository social preview card. | Upload in repository social settings. |
-| `./assets/emblem.jpg` | JPEG, `1:1` | `Register B` | Detailed `Sharbh` crest artwork and social cards. | Render at `96–160 px` with `20%` obsidian margin. |
-| `./assets/icon.jpg` | JPEG, `1:1` | `Register B` | Sculpted macOS/Linux app icon (`Register B`; README primary mark uses `mark.svg`). | Render at `16`, `32`, `64`, `112`, `128`, and `512 px`. |
-| `./assets/mark.svg` | SVG, `256×256` | `Register A` | Minimalist `Sharbh` geometric vector mark (Trishula, crescent, emerald left and sapphire right wing blades). | Scale cleanly at `16`, `24`, `32`, `64`, `128`, and `512 px`. |
-| `./assets/mono.svg` | SVG, `256×256` | `Register A` | Monochrome `currentColor` `Sharbh` tray, menu-bar, and CLI badge mark. | Transparent background with `20%` clear-space padding. |
-| `./assets/terminal-dark.svg` | SVG, `880×410` | `Register A` | `README.md` dark-theme terminal workflow preview (`v0.1.0` design target). | Use inside `<picture>` with `prefers-color-scheme: dark`. |
-| `./assets/terminal-light.svg` | SVG, `880×410` | `Register A` | `README.md` light-theme terminal workflow preview (`v0.1.0` design target). | Use inside `<picture>` with `prefers-color-scheme: light`. |
+| `./assets/hero.jpg` | JPEG, `16:9` | `Register A` | Architectural hardware hero render (`1344×756`, matte-obsidian chassis and dual titanium corridors). | Full container width (`100%`). Dark frame only. |
+| `./assets/face.jpg` | JPEG, `3:4` | `Register A` | Vertical macro hardware study (`864×1152`, dark aluminum fins and titanium core slit). | Centered portrait card (`864×1152`). Dark frame only. |
+| `./assets/trinity-banner.jpg` | JPEG, `16:9` | `Register A` | Flat vector Trinity architecture plate (`Prangri` cobalt · `Sharbh S-Enclave` rust · `Shulni` emerald across strict seams). | Full container width (`100%`). Dark frame only. |
+| `./assets/social-banner.jpg` | JPEG, `16:9` | `Register A` | Editorial `S-Enclave` social and OpenGraph banner (`1344×756`, `Apache-2.0`). | Social card width (`1200×630` safe crop). |
+| `./assets/social-preview.png` | PNG, `1280×640` | `Register A` | GitHub repository social preview card (`S-Enclave`, `Apache-2.0`). | Upload in repository social settings. |
+| `./assets/demo.gif` | GIF, `1280×720` | `Register A` | Three-scene animated `README.md` terminal walkthrough (live `v0.0.1` checks, `srx doctor`, `srx-oracle` and `/undo`). | Use inside collapsible `<details>` or gallery cards. |
+| `./assets/emblem.jpg` | JPEG, `1:1` | `Register A` | Anodized CNC hardware plate with exact `S-Enclave` geometry (`1024×1024`). | Render at `96–160 px` with `20%` obsidian margin. |
+| `./assets/icon.jpg` | JPEG, `1:1` | `Register A` | Flat `S-Enclave` macOS/Linux app icon (`80.5%` pad on `#0D1117`). | Render at `16`, `32`, `64`, `112`, `128`, and `512 px`. |
+| `./assets/mark.svg` | SVG, `256×256` | `Register A` | `S-Enclave` geometric vector mark (two titanium octagonal S-jaws lock a forged-rust diamond core). | Scale cleanly at `16`, `24`, `32`, `64`, `128`, and `512 px`. |
+| `./assets/mono.svg` | SVG, `256×256` | `Register A` | Monochrome `currentColor` `S-Enclave` tray, menu-bar, and CLI badge mark. | Transparent background with `12.5%` clear space per side (`32/256` units; `25%` per axis). |
+| `./assets/wordmark.svg` | SVG, `61×24` | `Register A` | Clean-room `Apache-2.0` geometric neo-grotesque `Sharbh` vector wordmark (`fill="currentColor"`). | Place inline only beside `24×24` frameless `S-Enclave` with `8 px` gap. Do not load via `<img>`. |
+| `./assets/hero-dark.svg` | SVG, `960×340` | `Register A` | `README.md` dark-theme animated 4-plane `S-Enclave` architecture schematic. | Use inside `<picture>` with `prefers-color-scheme: dark`. |
+| `./assets/hero-light.svg` | SVG, `960×340` | `Register A` | `README.md` light-theme animated 4-plane `S-Enclave` architecture schematic. | Use inside `<picture>` with `prefers-color-scheme: light`. |
+| `./assets/terminal-dark.svg` | SVG, `880×410` | `Register A` | `README.md` dark-theme animated terminal workflow preview (`v0.1.0` design target). | Use inside `<picture>` with `prefers-color-scheme: dark`. |
+| `./assets/terminal-light.svg` | SVG, `880×410` | `Register A` | `README.md` light-theme animated terminal workflow preview (`v0.1.0` design target). | Use inside `<picture>` with `prefers-color-scheme: light`. |
 | `./assets/budgets-dark.svg` | SVG, `880×356` | `Register A` | `README.md` dark-theme resource and prompt budget bar chart. | Use inside `<picture>` with `prefers-color-scheme: dark`. |
 | `./assets/budgets-light.svg` | SVG, `880×356` | `Register A` | `README.md` light-theme resource and prompt budget bar chart. | Use inside `<picture>` with `prefers-color-scheme: light`. |
-| `./assets/topology-dark.svg` | SVG, `880×410` | `Register A` | `sharbh.dev` dark-theme three-surface web and native topology diagram. | Use inside `<picture>` with `prefers-color-scheme: dark`. |
-| `./assets/topology-light.svg` | SVG, `880×410` | `Register A` | `sharbh.dev` light-theme three-surface web and native topology diagram. | Use inside `<picture>` with `prefers-color-scheme: light`. |
+| `./assets/topology-dark.svg` | SVG, `880×410` | `Register A` | `sharbh.dev` dark-theme animated three-surface web and native topology diagram. | Use inside `<picture>` with `prefers-color-scheme: dark`. |
+| `./assets/topology-light.svg` | SVG, `880×410` | `Register A` | `sharbh.dev` light-theme animated three-surface web and native topology diagram. | Use inside `<picture>` with `prefers-color-scheme: light`. |
+| `./assets/security-dark.svg` | SVG, `880×260` | `Register A` | `README.md` dark-theme animated Cedar containment and deny-gate schematic. | Use inside `<picture>` with `prefers-color-scheme: dark`. |
+| `./assets/security-light.svg` | SVG, `880×260` | `Register A` | `README.md` light-theme animated Cedar containment and deny-gate schematic. | Use inside `<picture>` with `prefers-color-scheme: light`. |
 | `./assets/typography-dark.svg` | SVG, `880×410` | `Register A` | Dark-theme `Sharbh Nerd Font` specimen card (Normal, Mono, Symbols, PUA). | Use inside `<picture>` with `prefers-color-scheme: dark`. |
 | `./assets/typography-light.svg` | SVG, `880×410` | `Register A` | Light-theme `Sharbh Nerd Font` specimen card (Normal, Mono, Symbols, PUA). | Use inside `<picture>` with `prefers-color-scheme: light`. |
 
-### Monochrome Tray Variant
+### Monochrome Tray Variant and Navbar Lockup
 
 * Render `mono.svg` in `currentColor` for the macOS menu bar and Linux system tray.
-* Keep at least `20%` empty clear space around the outer silhouette.
+* Keep `12.5%` empty clear space per side (`32/256` units; `25%` combined per axis) around the outer silhouette.
+* Set the frameless inline navbar mark at `24×24 px` and the inline `Sharbh` wordmark at `61×24 px` with an `8 px` gap.
+* Keep vertical wordmark stems at `2 px` integer width (`1.8–1.88:1` mark wall ratio) with zero `45°` letter bevels.
+* In `forced-colors: active`, set jaws and wordmark to `currentColor` (`LinkText` in links) and the center diamond to `Highlight`.
 * Do not apply drop shadows, glow filters, or gradients below `24 px`.
 
 ---

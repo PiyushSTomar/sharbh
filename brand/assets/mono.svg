@@ -1,28 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Sharbh monochrome mark: Trishula, crescent moon, and swept wing blades">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Sharbh S-Enclave monochrome mark: two octagonal S-jaws lock around a central diamond kernel">
   <g fill="currentColor">
-    <!-- Left wing blades (clear gap from crescent and shaft) -->
-    <path d="M90 148 C66 126 44 102 24 72 C38 112 58 144 84 164 Z" />
-    <path d="M88 171 C64 157 46 139 32 118 C46 150 64 176 88 188 Z" />
-    <path d="M96 194 C78 187 64 177 52 164 C64 186 78 202 98 208 Z" />
-
-    <!-- Right wing blades -->
-    <path d="M166 148 C190 126 212 102 232 72 C218 112 198 144 172 164 Z" />
-    <path d="M168 171 C192 157 210 139 224 118 C210 150 192 176 168 188 Z" />
-    <path d="M160 194 C178 187 192 177 204 164 C192 186 178 202 158 208 Z" />
-
-    <!-- Central Trishula (sharp angled trident tines) -->
-    <path d="M128 24 L138 64 L132 59 L132 212 L128 232 L124 212 L124 59 L118 64 Z" />
-    <path d="M124 114 C102 114 91 102 88 80 L86 54 L99 76 C100 94 109 104 124 104 Z" />
-    <path d="M132 114 C154 114 165 102 168 80 L170 54 L157 76 C156 94 147 104 132 104 Z" />
-    <rect x="117" y="104" width="22" height="7" rx="3.5" />
-
-    <!-- Distinct sleek wide upright Crescent Moon -->
-    <path
-      d="M96 134
-         C100 156 112 169 128 169
-         C144 169 156 156 160 134
-         C159 162 146 179 128 179
-         C110 179 97 162 96 134 Z"
-    />
+    <path d="M66 32 H196 L218 54 L198 74 L185 61 H78 L61 78 V116 L87 142 L67 162 L32 127 V66 Z" />
+    <path d="M190 224 H60 L38 202 L58 182 L71 195 H178 L195 178 V140 L169 114 L189 94 L224 129 V190 Z" />
+    <path d="M128 104 L152 128 L128 152 L104 128 Z" />
   </g>
 </svg>

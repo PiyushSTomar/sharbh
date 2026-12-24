@@ -1,44 +1,118 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 410" role="img" aria-labelledby="t d">
-  <title id="t">Sharbh Platform Topology (Dark)</title>
-  <desc id="d">Diagram of the three separate web origins, six native Sharbh surfaces, blind srx-relay bridge, and local srxd daemon.</desc>
-  <rect width="880" height="410" rx="14" fill="#070A0F" stroke="#30363D"/>
-  <text x="440" y="34" text-anchor="middle" fill="#F8FAFC" font-family="system-ui, sans-serif" font-size="16" font-weight="700">Sharbh Three-Surface Web and Six-Surface Native Topology</text>
-  <text x="440" y="54" text-anchor="middle" fill="#94A3B8" font-family="system-ui, sans-serif" font-size="12">Strict origin isolation · Zero JS and zero WASM on static surfaces · Inner E2EE via blind relay</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 410" width="880" height="410" role="img" aria-label="Sharbh three-surface web and six-surface native topology (dark theme)">
+  <title>Sharbh Platform Topology (Dark)</title>
+  <desc>Diagram of three isolated web origins, six native Sharbh surfaces, blind srx-relay bridge, and local srxd daemon.</desc>
+  <defs>
+    <clipPath id="topo-clip-dark">
+      <rect x="1" y="1" width="878" height="408" rx="14" />
+    </clipPath>
+    <clipPath id="topo-c1-dark"><rect x="28" y="80" width="256" height="109" rx="10" /></clipPath>
+    <clipPath id="topo-c2-dark"><rect x="312" y="80" width="256" height="109" rx="10" /></clipPath>
+    <clipPath id="topo-c3-dark"><rect x="596" y="80" width="256" height="109" rx="10" /></clipPath>
+    <pattern id="topo-grid-dark" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#30363D" stroke-opacity="0.34" stroke-width="1" />
+    </pattern>
+    <radialGradient id="hero-silk-a-dark" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="hero-silk-b-dark" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#EA580C" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#EA580C" stop-opacity="0" />
+    </radialGradient>
+    <style>
+      /* srx:sync:start:svg_palette_dark */
+      :root { --srx-bg: #0D1117; --srx-recessed: #070A0F; --srx-elevated: #161D29; --srx-border: #7E8C9E; --srx-fg: #F8FAFC; --srx-muted: #94A3B8; --srx-accent: #EA580C; --srx-pass: #4ADE80; --srx-warn: #F59E0B; --srx-fail: #F87171; --srx-info: #38BDF8; }
+      /* srx:sync:end:svg_palette_dark */
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+      @keyframes srx-march { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+      @keyframes srx-pulse { 0%, 100% { opacity: 0.65; } 50% { opacity: 1; } }
+      .march { stroke-dasharray: 5 5; animation: srx-march 2.0s linear infinite; }
+      .d1 { animation-delay: -0.65s; }
+      .d2 { animation-delay: -1.3s; }
+      .pulse { animation: srx-pulse 2.4s ease-in-out infinite; }
+      @media (prefers-reduced-motion: reduce) {
+        .march, .pulse { animation: none !important; opacity: 1 !important; }
+      }
+    </style>
+  </defs>
 
-  <rect x="28" y="80" width="256" height="106" rx="10" fill="#0D1117" stroke="#38BDF8"/>
-  <text x="44" y="106" fill="#38BDF8" font-family="system-ui, sans-serif" font-size="12" font-weight="700">SURFACE 1 · GITHUB PAGES</text>
-  <text x="44" y="128" fill="#F8FAFC" font-family="ui-monospace, monospace" font-size="12">sharbhdev.github.io/sharbh</text>
-  <text x="44" y="150" fill="#94A3B8" font-family="system-ui, sans-serif" font-size="11">Specs · ADRs · Research · Audit · llms.txt</text>
-  <text x="44" y="170" fill="#16A34A" font-family="system-ui, sans-serif" font-size="11" font-weight="600">0 B JS · 0 B WASM · .nojekyll</text>
+  <g clip-path="url(#topo-clip-dark)">
+    <rect x="0" y="0" width="880" height="410" fill="#070A0F" />
+    <rect x="0" y="0" width="880" height="410" fill="url(#topo-grid-dark)" />
 
-  <rect x="312" y="80" width="256" height="106" rx="10" fill="#0D1117" stroke="#EA580C"/>
-  <text x="328" y="106" fill="#EA580C" font-family="system-ui, sans-serif" font-size="12" font-weight="700">SURFACE 2 · CLOUDFLARE PAGES</text>
-  <text x="328" y="128" fill="#F8FAFC" font-family="ui-monospace, monospace" font-size="12">sharbh.dev</text>
-  <text x="328" y="150" fill="#94A3B8" font-family="system-ui, sans-serif" font-size="11">Showcase · Tools · Matrix · Learn · Drills</text>
-  <text x="328" y="170" fill="#16A34A" font-family="system-ui, sans-serif" font-size="11" font-weight="600">0 B JS · 0 B WASM · script-src none</text>
+    <!-- Header -->
+    <text x="440" y="34" text-anchor="middle" class="sans" font-size="16" font-weight="700" fill="#F8FAFC">Sharbh Three-Surface Web and Six-Surface Native Topology</text>
+    <text x="440" y="54" text-anchor="middle" class="sans" font-size="12" fill="#94A3B8">Strict origin isolation · Zero JS and zero WASM on static surfaces · Inner E2EE via blind relay</text>
 
-  <rect x="596" y="80" width="256" height="106" rx="10" fill="#0D1117" stroke="#F59E0B"/>
-  <text x="612" y="106" fill="#F59E0B" font-family="system-ui, sans-serif" font-size="12" font-weight="700">SURFACE 3 · LIVE PREVIEW</text>
-  <text x="612" y="128" fill="#F8FAFC" font-family="ui-monospace, monospace" font-size="12">app.sharbh.dev</text>
-  <text x="612" y="150" fill="#94A3B8" font-family="system-ui, sans-serif" font-size="11">srx-web · Live Labs · /r/slug links</text>
-  <text x="612" y="170" fill="#FDE68A" font-family="system-ui, sans-serif" font-size="11" font-weight="600">Zero Trust Access · Zero Stored Secrets</text>
+    <!-- Horizontal isolation seams -->
+    <line x1="284" y1="135" x2="312" y2="135" stroke="#64748B" stroke-width="1.5" stroke-dasharray="4 4" />
+    <line x1="568" y1="135" x2="596" y2="135" stroke="#F59E0B" stroke-width="1.5" stroke-dasharray="4 4" />
 
-  <line x1="284" y1="133" x2="312" y2="133" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="4 3"/>
-  <line x1="568" y1="133" x2="596" y2="133" stroke="#F59E0B" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <!-- Vertical conduits -->
+    <line x1="724" y1="189" x2="724" y2="218" stroke="#30363D" stroke-width="2" />
+    <line x1="724" y1="189" x2="724" y2="218" stroke="#F59E0B" stroke-width="2" class="march" />
 
-  <rect x="596" y="216" width="256" height="60" rx="10" fill="#0D1117" stroke="#30363D"/>
-  <text x="724" y="242" text-anchor="middle" fill="#F8FAFC" font-family="ui-monospace, monospace" font-size="12" font-weight="700">srx-relay (Blind Ciphertext)</text>
-  <text x="724" y="261" text-anchor="middle" fill="#94A3B8" font-family="system-ui, sans-serif" font-size="11">WebTransport / WSS to iroh QUIC</text>
-  <line x1="724" y1="186" x2="724" y2="216" stroke="#F59E0B" stroke-width="2"/>
+    <line x1="298" y1="280" x2="298" y2="310" stroke="#30363D" stroke-width="2" />
+    <line x1="298" y1="280" x2="298" y2="310" stroke="#4ADE80" stroke-width="2" class="march d1" />
 
-  <rect x="28" y="216" width="540" height="60" rx="10" fill="#0D1117" stroke="#30363D"/>
-  <text x="298" y="241" text-anchor="middle" fill="#F8FAFC" font-family="system-ui, sans-serif" font-size="12" font-weight="700">Six Native Surfaces (Zero Web Dependency)</text>
-  <text x="298" y="261" text-anchor="middle" fill="#94A3B8" font-family="ui-monospace, monospace" font-size="11">CLI · TUI · Desktop GUI · Web (srx-web) · Mobile/Tablet · TV Kiosk</text>
+    <line x1="724" y1="280" x2="724" y2="310" stroke="#30363D" stroke-width="2" />
+    <line x1="724" y1="280" x2="724" y2="310" stroke="#4ADE80" stroke-width="2" class="march d2" />
 
-  <rect x="28" y="308" width="824" height="72" rx="10" fill="#0D1117" stroke="#16A34A" stroke-width="1.5"/>
-  <text x="440" y="336" text-anchor="middle" fill="#16A34A" font-family="ui-monospace, monospace" font-size="13" font-weight="700">User-Owned srxd Kernel Daemon (Local-First · Airgap-Local Default)</text>
-  <text x="440" y="359" text-anchor="middle" fill="#94A3B8" font-family="system-ui, sans-serif" font-size="12">Trishula Policy Axes (Autonomy · Sandbox Tier 1-3 · Egress) · CAS /undo Checkpoints · Typed IPC</text>
+    <!-- Surface 1: GitHub Pages -->
+    <g clip-path="url(#topo-c1-dark)">
+      <rect x="28" y="80" width="256" height="109" fill="#0D1117" />
+      <rect x="28" y="80" width="256" height="5" fill="#38BDF8" />
+    </g>
+    <rect x="28" y="80" width="256" height="109" rx="10" fill="none" stroke="#38BDF8" stroke-width="1.3" />
+    <text x="44" y="106" class="sans" font-size="11" font-weight="700" letter-spacing="0.4" fill="#38BDF8">SURFACE 1 · GITHUB PAGES</text>
+    <text x="44" y="129" class="mono" font-size="12" font-weight="600" fill="#F8FAFC">sharbhdev.github.io/sharbh</text>
+    <text x="44" y="151" class="sans" font-size="11" fill="#94A3B8">Specs · ADRs · Research · Audit · llms.txt</text>
+    <text x="44" y="172" class="mono" font-size="10.5" font-weight="600" fill="#4ADE80">0 B JS · 0 B WASM · .nojekyll</text>
 
-  <line x1="298" y1="276" x2="298" y2="308" stroke="#16A34A" stroke-width="2"/>
-  <line x1="724" y1="276" x2="724" y2="308" stroke="#16A34A" stroke-width="2"/>
+    <!-- Surface 2: Cloudflare Pages -->
+    <g clip-path="url(#topo-c2-dark)">
+      <rect x="312" y="80" width="256" height="109" fill="#0D1117" />
+      <rect x="312" y="80" width="256" height="5" fill="#EA580C" />
+    </g>
+    <rect x="312" y="80" width="256" height="109" rx="10" fill="none" stroke="#EA580C" stroke-width="1.3" />
+    <text x="328" y="106" class="sans" font-size="11" font-weight="700" letter-spacing="0.4" fill="#EA580C">SURFACE 2 · CLOUDFLARE PAGES</text>
+    <text x="328" y="129" class="mono" font-size="12" font-weight="600" fill="#F8FAFC">sharbh.dev</text>
+    <text x="328" y="151" class="sans" font-size="11" fill="#94A3B8">Showcase · Tools · Matrix · Learn · Drills</text>
+    <text x="328" y="172" class="mono" font-size="10.5" font-weight="600" fill="#4ADE80">0 B JS · 0 B WASM · script-src none</text>
+
+    <!-- Surface 3: Staged Web -->
+    <g clip-path="url(#topo-c3-dark)">
+      <rect x="596" y="80" width="256" height="109" fill="#0D1117" />
+      <rect x="596" y="80" width="256" height="5" fill="#F59E0B" />
+    </g>
+    <rect x="596" y="80" width="256" height="109" rx="10" fill="none" stroke="#F59E0B" stroke-width="1.3" />
+    <text x="612" y="106" class="sans" font-size="11" font-weight="700" letter-spacing="0.4" fill="#F59E0B">SURFACE 3 · STAGED WEB</text>
+    <text x="612" y="129" class="mono" font-size="12" font-weight="600" fill="#F8FAFC">app.sharbh.dev</text>
+    <text x="612" y="151" class="sans" font-size="11" fill="#94A3B8">srx-web · Live Labs · /r/slug links</text>
+    <text x="612" y="172" class="mono" font-size="10.5" font-weight="600" fill="#FDE68A">v0.3.0 Access-Gated · Zero Secrets</text>
+    <circle cx="724" cy="189" r="3.5" fill="#F59E0B" class="pulse" />
+
+    <!-- Middle Left: Six Native Surfaces -->
+    <rect x="28" y="218" width="540" height="62" rx="10" fill="#0D1117" stroke="#64748B" stroke-width="1.2" />
+    <text x="298" y="244" text-anchor="middle" class="sans" font-size="12.5" font-weight="700" fill="#F8FAFC">Six Native Surfaces (Zero Web Dependency)</text>
+    <text x="298" y="264" text-anchor="middle" class="mono" font-size="11" fill="#94A3B8">CLI · TUI · Desktop GUI · Web (srx-web) · Mobile/Tablet · TV Kiosk</text>
+    <circle cx="298" cy="280" r="3.5" fill="#4ADE80" class="pulse" />
+
+    <!-- Middle Right: srx-relay -->
+    <rect x="596" y="218" width="256" height="62" rx="10" fill="#0D1117" stroke="#64748B" stroke-width="1.2" />
+    <circle cx="724" cy="218" r="3.5" fill="#F59E0B" />
+    <text x="724" y="244" text-anchor="middle" class="mono" font-size="12" font-weight="700" fill="#F8FAFC">srx-relay (Blind Ciphertext)</text>
+    <text x="724" y="264" text-anchor="middle" class="sans" font-size="11" fill="#94A3B8">WebTransport / WSS → iroh QUIC</text>
+    <circle cx="724" cy="280" r="3.5" fill="#4ADE80" class="pulse" />
+
+    <!-- Bottom: User-Owned srxd Kernel Daemon -->
+    <rect x="28" y="310" width="824" height="74" rx="10" fill="#161D29" stroke="#4ADE80" stroke-width="1.6" />
+    <circle cx="298" cy="310" r="3.5" fill="#4ADE80" />
+    <circle cx="724" cy="310" r="3.5" fill="#4ADE80" />
+    <g transform="translate(48 331) scale(0.12500)"><rect x="1" y="1" width="254" height="254" rx="56" fill="#0D1117" stroke="#64748B" stroke-width="10" /><path fill="#F8FAFC" d="M76 48 H185 L203 66 L186 83 L175 72 H87 L73 86 V118 L94 139 L77 156 L48 127 V76 Z" /><path fill="#F8FAFC" d="M180 208 H71 L53 190 L70 173 L81 184 H169 L183 170 V138 L162 117 L179 100 L208 129 V180 Z" /><path fill="#EA580C" d="M128 108 L148 128 L128 148 L108 128 Z" /></g>
+    <text x="452" y="340" text-anchor="middle" class="mono" font-size="13" font-weight="700" fill="#4ADE80">User-Owned srxd Kernel Daemon (Local-First · AirgapLocal Default)</text>
+    <text x="452" y="363" text-anchor="middle" class="sans" font-size="11.5" fill="#CBD5E1">Cedar Policy Axes (Autonomy · Sandbox Tier 1–3 · Egress) · CAS /undo Checkpoints · Typed IPC</text>
+  </g>
+  <rect x="1" y="1" width="878" height="408" rx="14" fill="none" stroke="#30363D" stroke-width="1.5" />
 </svg>
