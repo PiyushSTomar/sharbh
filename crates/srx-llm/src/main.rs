@@ -1196,15 +1196,13 @@ fn run_bench_pipe(args: &[String]) -> Result<(), String> {
             let _ = stdout_reader.join();
             let _ = stdout_pump.await;
 
-            let macos_rss_mib: Option<f64> = time_guard
-                .0
-                .take()
-                .and_then(|p| {
-                    let txt = read_temp_file_bounded_nofollow(&p, MAX_BENCH_RSS_FILE_BYTES);
-                    let _ = std::fs::remove_file(&p);
-                    txt
-                })
-                .and_then(|s| parse_macos_peak_rss_mib(&s));
+            let macos_time_text: Option<String> = time_guard.0.take().and_then(|p| {
+                let txt = read_temp_file_bounded_nofollow(&p, MAX_BENCH_RSS_FILE_BYTES);
+                let _ = std::fs::remove_file(&p);
+                txt
+            });
+            let macos_rss_mib = macos_time_text.as_deref().and_then(parse_macos_peak_rss_mib);
+            let peak_footprint_mib = macos_time_text.as_deref().and_then(parse_macos_peak_footprint_mib);
             let peak_rss_mib = macos_rss_mib.or(linux_rss_mib);
 
             if saw_quit {
@@ -1235,6 +1233,7 @@ fn run_bench_pipe(args: &[String]) -> Result<(), String> {
                 let reply = serde_json::json!({
                     "id": 0, "ok": true, "ttft_ms": null, "decode_tok_per_s": null,
                     "cancel_ms": null, "soft_unload_ms": null, "peak_rss_mib": peak_rss_mib,
+                    "peak_footprint_mib": peak_footprint_mib,
                     "kv_quant": observed_kv_quant, "kv_cache_mib": kv_cache_mib,
                     "text": null, "error": null
                 });
@@ -1260,6 +1259,15 @@ fn median_f64(values: &mut [f64]) -> Option<f64> {
     } else {
         Some((values[mid - 1] + values[mid]) / 2.0)
     }
+}
+
+/// Parses `peak memory footprint` (bytes) from macOS `/usr/bin/time -l` output, in MiB.
+fn parse_macos_peak_footprint_mib(text: &str) -> Option<f64> {
+    text.lines()
+        .find(|l| l.to_ascii_lowercase().contains("peak memory footprint"))
+        .and_then(|l| l.split_whitespace().next())
+        .and_then(|s| s.parse::<u64>().ok())
+        .map(|bytes| bytes as f64 / 1_048_576.0)
 }
 
 fn parse_macos_peak_rss_mib(text: &str) -> Option<f64> {
