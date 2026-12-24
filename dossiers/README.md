@@ -676,6 +676,11 @@
 | Redpanda | [redpanda](./redpanda/README.md) | Source-available, **`BSL-1.1`** + `RCL` *(archived read-only)* | **Disqualified** |
 | RustFS | [rustfs](./rustfs/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | RabbitMQ | [rabbitmq](./rabbitmq/README.md) | Open-source copyleft, **`MPL-2.0`** *(external server only)* | **Interop** |
+| OpenSearch | [opensearch](./opensearch/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Apache Pulsar | [pulsar](./pulsar/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| CockroachDB | [cockroachdb](./cockroachdb/README.md) | Source-available proprietary, **`CockroachDB Software License`** | **Disqualified** |
+| ScyllaDB | [scylladb](./scylladb/README.md) | Source-available proprietary, **`ScyllaDB Software License Agreement v1.1`** | **Disqualified** |
+| TimescaleDB | [timescaledb](./timescaledb/README.md) | Split: **`Apache-2.0`** / source-available **`Timescale License (TSL)`** | **Disqualified** |
 
 ### 11. Design-to-Code, Frontend, Mobile & Game-Engine Surfaces (Domain C)
 
@@ -929,3 +934,6 @@
 | Apache APISIX | [apisix](./apisix/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | NGINX | [nginx](./nginx/README.md) | Open-source, **BSD-2-Clause** | **Interop** |
 | cloudflared | [cloudflared](./cloudflared/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| KubeVirt | [kubevirt](./kubevirt/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Knative Serving | [knative](./knative/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Headscale | [headscale](./headscale/README.md) | Open-source, **BSD-3-Clause** | **Interop** |

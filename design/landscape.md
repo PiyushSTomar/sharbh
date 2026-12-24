@@ -633,6 +633,11 @@
 | **Redpanda** (`redpanda`) | Source-available, **`BSL-1.1`** + `RCL` *(archived)* | C++ / Seastar + Bazel | Kafka-API broker; final GitHub release `v26.2.2` (`12,662` stars). | **Disqualified** | Excluded by `BSL-1.1`/`RCL` + archival; route Kafka to `Strimzi` or `NATS` (see [redpanda](../dossiers/redpanda/README.md)). |
 | **RustFS** (`rustfs`) | Open-source, **Apache-2.0** | Rust workspace (`ecstore`, `s3s`) | S3-compatible object store with optional RDMA (`1.1.0`, `37,516` stars). | **Interop** | External S3 endpoint replacement for MinIO; track `2026-12-21` GHSAs (see [rustfs](../dossiers/rustfs/README.md)). |
 | **RabbitMQ** (`rabbitmq`) | Open-source copyleft, **`MPL-2.0`** *(external)* | Erlang/OTP `27.0+` | Multi-protocol broker with Raft quorum queues (`v4.4.2`, `14,025` stars). | **Interop** | External network broker only; zero linked `MPL-2.0` code (see [rabbitmq](../dossiers/rabbitmq/README.md)). |
+| **OpenSearch** (`opensearch`) | Open-source, **Apache-2.0** | Java (JDK `25.0.5.1+2`) / Lucene | Distributed REST search and analytics (`2.19.9` / `3.10.1`, `14,189` stars). | **Interop** | External REST target; cap `search.max_buckets` and zstd (see [opensearch](../dossiers/opensearch/README.md)). |
+| **Apache Pulsar** (`pulsar`) | Open-source, **Apache-2.0** | Java + Go + C++ / BookKeeper | Multi-tenant pub-sub with `PIP-273` TLS (`v5.0.2`, `15,403` stars). | **Interop** | External broker; enforce `PIP-273` TLS and `PIP-499` caps (see [pulsar](../dossiers/pulsar/README.md)). |
+| **CockroachDB** (`cockroachdb`) | Proprietary **`CockroachDB Software License`** | Go (`go 1.26.2`) + C/C++ | Distributed SQL; requires key + telemetry (`v26.2.15`, `32,745` stars). | **Disqualified** | Excluded by key/telemetry license; route SQL to `TiDB` or `Vitess` (see [cockroachdb](../dossiers/cockroachdb/README.md)). |
+| **ScyllaDB** (`scylladb`) | Proprietary **`ScyllaDB SLA v1.1`** | C++ (Seastar) + Rust | Never-Customer revocable license with IP assign (`scylla-2026.4.2`, `15,930` stars). | **Disqualified** | Excluded by `v1.1` Never-Customer and IP assign terms (see [scylladb](../dossiers/scylladb/README.md)). |
+| **TimescaleDB** (`timescaledb`) | Split: **`Apache-2.0`** / **`TSL`** | C PostgreSQL extension + SQL | Hypertables with `tsl/` source-available layer (`2.32.3`, `24,006` stars). | **Disqualified** | Excluded by `TSL` tree; route time-series to `ClickHouse` or `Prometheus` (see [timescaledb](../dossiers/timescaledb/README.md)). |
 
 ---
 
@@ -900,6 +905,9 @@
 | **Apache APISIX** (`apisix`) | Open-source, **Apache-2.0** | Lua / OpenResty `1.31.8.1` + Runtime `1.4.3` | ASF API/AI gateway with `$ENC$v1$` config (`3.21.0`, `17,469` stars). | **Interop** | Read-only config/role audit at `3.21.0+`; keep OpenResty out of `srxd` (see [apisix](../dossiers/apisix/README.md)). |
 | **NGINX** (`nginx`) | Open-source, **BSD-2-Clause** | C event-driven proxy (`src/`) | HTTP/2, HTTP/3 (QUIC), TLS, and stream proxy (`release-1.31.11`, `34,622` stars). | **Interop** | External ingress config target; avoid C proxy inside `srxd` (see [nginx](../dossiers/nginx/README.md)). |
 | **cloudflared** (`cloudflared`) | Open-source, **Apache-2.0** | Go (`go 1.27.5`) connector daemon | Outbound QUIC/HTTP2 tunnel daemon (`2026.12.2`, `17,085` stars). | **Interop** | Optional outbound ingress connector; keep quick tunnels disabled (see [cloudflared](../dossiers/cloudflared/README.md)). |
+| **KubeVirt** (`kubevirt`) | Open-source, **Apache-2.0** | Go (`go 1.27.0`) K8s VM runtime | Runs KVM VMs via CRDs (`v1.10.0`, `7,315` stars). | **Interop** | Audit `--server-side` CRD apply and migration RBAC (see [kubevirt](../dossiers/kubevirt/README.md)). |
+| **Knative Serving** (`knative`) | Open-source, **Apache-2.0** | Go (`go 1.26.0`) serverless K8s | Scale-to-zero request compute (`knative-v1.24.2`, `6,137` stars). | **Interop** | Audit `IsClusterLocal` labels and autoscaler scrape limits (see [knative](../dossiers/knative/README.md)). |
+| **Headscale** (`headscale`) | Open-source, **BSD-3-Clause** | Go (`go 1.27.5`) mesh control plane | Self-hosted Tailscale server with `ML-DSA` OIDC (`v0.29.9`, `47,304` stars). | **Interop** | Optional external mesh; audit ACL policies read-only (see [headscale](../dossiers/headscale/README.md)). |
 
 ---
 

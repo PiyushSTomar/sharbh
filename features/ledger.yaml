@@ -1524,6 +1524,18 @@ sources:
     last_checked_ref: null
     last_release_tag: nightly-next
     last_polled_at: 2026-12-20
+  - slug: cockroachdb
+    name: CockroachDB
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Disqualified
+    license: "Source-available proprietary, CockroachDB Software License (LICENSE)"
+    dossier_path: dossiers/cockroachdb/README.md
+    local_checkout: null
+    upstream_repo: cockroachdb/cockroach
+    poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: code2prompt
     name: Code2Prompt (mufeedvh/code2prompt)
     track: "Track 7 — Agent Skills, Spec-Driven Methodologies, and Planning Harnesses"
@@ -3516,6 +3528,18 @@ sources:
     last_checked_ref: null
     last_release_tag: v0.46.0
     last_polled_at: 2026-12-20
+  - slug: headscale
+    name: Headscale
+    track: "Section 16B. Cloud-Native Container, Orchestration & Infrastructure Targets"
+    verdict: Interop
+    license: "Open-source, BSD-3-Clause (LICENSE)"
+    dossier_path: dossiers/headscale/README.md
+    local_checkout: null
+    upstream_repo: juanfont/headscale
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: helicone
     name: Helicone
     track: "Section 9. Observability, Tracing, Evals & MCP/LLM Gateways (Domain A)"
@@ -4092,6 +4116,18 @@ sources:
     last_checked_ref: null
     last_release_tag: nightly
     last_polled_at: 2026-12-20
+  - slug: knative
+    name: Knative Serving
+    track: "Section 16B. Cloud-Native Container, Orchestration & Infrastructure Targets"
+    verdict: Interop
+    license: "Open-source, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/knative/README.md
+    local_checkout: null
+    upstream_repo: knative/serving
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: kode-cli
     name: Kode CLI
     track: Section 4. Terminal & Headless Coding Agents & Model-Vendor CLIs
@@ -4220,6 +4256,18 @@ sources:
     dossier_path: dossiers/kubeshark/README.md
     local_checkout: null
     upstream_repo: kubeshark/kubeshark
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: kubevirt
+    name: KubeVirt
+    track: "Section 16B. Cloud-Native Container, Orchestration & Infrastructure Targets"
+    verdict: Interop
+    license: "Open-source, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/kubevirt/README.md
+    local_checkout: null
+    upstream_repo: kubevirt/kubevirt
     poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
@@ -5832,6 +5880,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: opensearch
+    name: OpenSearch
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/opensearch/README.md
+    local_checkout: null
+    upstream_repo: opensearch-project/OpenSearch
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: openspec
     name: OpenSpec
     track: "Section 7. Agent Skills, Spec-Driven Methodologies & Planning Harnesses"
@@ -6396,6 +6456,18 @@ sources:
     last_checked_ref: null
     last_release_tag: v0.20.0
     last_polled_at: 2026-12-20
+  - slug: pulsar
+    name: Apache Pulsar
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/pulsar/README.md
+    local_checkout: null
+    upstream_repo: null
+    poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: pulumi
     name: Pulumi
     track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
@@ -6885,6 +6957,18 @@ sources:
     local_checkout: null
     upstream_repo: imbue-ai/sculptor
     poll_tier: tier2-supersede
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: scylladb
+    name: ScyllaDB
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Disqualified
+    license: "Source-available proprietary, ScyllaDB Software License Agreement v1.1 (LICENSE-ScyllaDB-Source-Available.md, updated..."
+    dossier_path: dossiers/scylladb/README.md
+    local_checkout: null
+    upstream_repo: scylladb/scylladb
+    poll_tier: none
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -7665,6 +7749,18 @@ sources:
     local_checkout: null
     upstream_repo: tilt-dev/tilt
     poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: timescaledb
+    name: TimescaleDB
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Disqualified
+    license: "Split: Apache-2.0 (outside tsl/) / source-available Timescale License (TSL) (tsl/LICENSE-TIMESCALE, *-tsl shared obje..."
+    dossier_path: dossiers/timescaledb/README.md
+    local_checkout: null
+    upstream_repo: timescale/timescaledb
+    poll_tier: none
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -51361,6 +51457,226 @@ items:
     approved_at: 2026-12-20
     decision_note: Approved first-party pure-Rust capability from refreshed Supersede dossier.
     fingerprint: cccacb0fdf8761ca
+  - id: FEAT-COCKROACHDB-001
+    kind: feature
+    source_slug: cockroachdb
+    source_name: CockroachDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Distributed SQL engine (pkg/sql/, pkg/kv/)"
+    summary: "Implements PostgreSQL wire compatibility over Raft-replicated, serializable MVCC key-value ranges."
+    origin: dossier
+    origin_ref: dossiers/cockroachdb/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4ecb2759852276bc
+  - id: FEAT-COCKROACHDB-002
+    kind: feature
+    source_slug: cockroachdb
+    source_name: CockroachDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Pebble storage engine (c-deps/)
+    summary: Uses an LSM-tree storage stack alongside C/C++ build dependencies.
+    origin: dossier
+    origin_ref: dossiers/cockroachdb/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 989680a22e694a48
+  - id: FEAT-COCKROACHDB-003
+    kind: feature
+    source_slug: cockroachdb
+    source_name: CockroachDB
+    verdict: Disqualified
+    domain: Security and Sandboxing
+    title: Proprietary CockroachDB Software License (LICENSE)
+    summary: "Restricts derivative works, forbids non-sandbox production use without a confidential License Key, and grants no OSI open-source freedoms."
+    origin: dossier
+    origin_ref: dossiers/cockroachdb/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f8ea8392f0659d39
+  - id: FEAT-COCKROACHDB-004
+    kind: feature
+    source_slug: cockroachdb
+    source_name: CockroachDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Mandatory telemetry obligation (LICENSE)
+    summary: Prohibits running software without transmitting telemetry unless authorized by a paid License Key.
+    origin: dossier
+    origin_ref: dossiers/cockroachdb/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 62ef6b186ca0c0b9
+  - id: FEAT-COCKROACHDB-005
+    kind: feature
+    source_slug: cockroachdb
+    source_name: CockroachDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Anti-circumvention countermeasures (LICENSE)
+    summary: Embeds enforcement mechanisms blocking unauthorized operation or telemetry suppression.
+    origin: dossier
+    origin_ref: dossiers/cockroachdb/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1de9437cbb7172e0
+  - id: FEAT-COCKROACHDB-006
+    kind: feature
+    source_slug: cockroachdb
+    source_name: CockroachDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: No GitHub Release metadata
+    summary: "Releases API returns []; latest visible tag is v26.2.15 (following v26.2.14 through v26.2.8)."
+    origin: dossier
+    origin_ref: dossiers/cockroachdb/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 83a7d2dd0945f97e
+  - id: FEAT-COCKROACHDB-007
+    kind: feature
+    source_slug: cockroachdb
+    source_name: CockroachDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Go 1.26.2 dependency baseline (go.mod)
+    summary: "Pins golang.org/x/crypto v0.50.0, golang.org/x/net v0.53.0, and golang.org/x/sync v0.20.0."
+    origin: dossier
+    origin_ref: dossiers/cockroachdb/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: df9063bb8725df8f
+  - id: FEAT-COCKROACHDB-008
+    kind: feature
+    source_slug: cockroachdb
+    source_name: CockroachDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Agentic contributor dirs
+    summary: "Repository contains .claude/, .cursor/, .roachdev/, and .trunk/ directories."
+    origin: dossier
+    origin_ref: dossiers/cockroachdb/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 797f6c40c7ce5a5a
+  - id: FEAT-COCKROACHDB-009
+    kind: feature
+    source_slug: cockroachdb
+    source_name: CockroachDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: External security advisory feed
+    summary: "GitHub Security Advisories returns []; Cockroach Labs tracks security notices externally."
+    origin: dossier
+    origin_ref: dossiers/cockroachdb/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cece231c2b168808
+  - id: FEAT-COCKROACHDB-010
+    kind: feature
+    source_slug: cockroachdb
+    source_name: CockroachDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Why Sharbh disqualifies it
+    summary: "Sharbh excludes CockroachDB strictly under the CockroachDB Software License — confidential keys, mandatory telemetry, and technical countermeasures violate Sharbh's Apache-2.0 c..."
+    origin: dossier
+    origin_ref: dossiers/cockroachdb/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0deeab9c030d1136
+  - id: FEAT-COCKROACHDB-011
+    kind: feature
+    source_slug: cockroachdb
+    source_name: CockroachDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Offers mature Raft/MVCC distributed SQL with PostgreSQL wire compatibility (32,745 star..."
+    summary: "Offers mature Raft/MVCC distributed SQL with PostgreSQL wire compatibility (32,745 stars, tag v26.2.15)."
+    origin: dossier
+    origin_ref: dossiers/cockroachdb/README.md#L192
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c923f2e26474154c
   - id: FEAT-CODE2PROMPT-001
     kind: feature
     source_slug: code2prompt
@@ -106481,6 +106797,246 @@ items:
     approved_at: 2026-12-20
     decision_note: Approved competitor release capability tracked for first-party parity.
     fingerprint: bd1c9993eff5e368
+  - id: FEAT-HEADSCALE-001
+    kind: feature
+    source_slug: headscale
+    source_name: Headscale
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Tailscale control server (hscontrol/)
+    summary: "Coordinates node keys, network maps, subnet routes, exit nodes, and ACL policies for WireGuard mesh clients."
+    origin: dossier
+    origin_ref: dossiers/headscale/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a8ed4945493b4bd5
+  - id: FEAT-HEADSCALE-002
+    kind: feature
+    source_slug: headscale
+    source_name: Headscale
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Embedded DERP relay option
+    summary: Supports self-hosted DERP relay endpoints when peers cannot traverse NAT directly.
+    origin: dossier
+    origin_ref: dossiers/headscale/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 31cd90f5e61e9e0c
+  - id: FEAT-HEADSCALE-003
+    kind: feature
+    source_slug: headscale
+    source_name: Headscale
+    verdict: Interop
+    domain: Token Optimization
+    title: "Post-quantum OIDC support (v0.29.9, #3914)"
+    summary: "Accepts ML-DSA-44, ML-DSA-65, and ML-DSA-87 signed OIDC ID tokens via updated go.mod deps."
+    origin: dossier
+    origin_ref: dossiers/headscale/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b3c5df85458787ef
+  - id: FEAT-HEADSCALE-004
+    kind: feature
+    source_slug: headscale
+    source_name: Headscale
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Go 1.27.5 security rebuild (v0.29.9, #3914)"
+    summary: "Rebuilds with Go 1.27.5 to patch vulnerabilities inside net/http, encoding/json, and mime."
+    origin: dossier
+    origin_ref: dossiers/headscale/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b695cce394287b34
+  - id: FEAT-HEADSCALE-005
+    kind: feature
+    source_slug: headscale
+    source_name: Headscale
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: HTTP and OpenAPI stack (go.mod)
+    summary: "Uses danielgtaylor/huma/v2 (v2.41.0), go-chi/chi/v5 (v5.5.0), go-chi/httprate (v0.16.1), and coder/websocket (v1.8.17)."
+    origin: dossier
+    origin_ref: dossiers/headscale/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f23953b3c5067d64
+  - id: FEAT-HEADSCALE-006
+    kind: feature
+    source_slug: headscale
+    source_name: Headscale
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: TLS and OIDC stack (go.mod)
+    summary: Uses caddyserver/certmagic (v0.25.6) for automatic TLS and coreos/go-oidc/v3 (v3.22.0) for identity federation.
+    origin: dossier
+    origin_ref: dossiers/headscale/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 91b607356f7e8448
+  - id: FEAT-HEADSCALE-007
+    kind: feature
+    source_slug: headscale
+    source_name: Headscale
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Storage backend (go.mod)
+    summary: Ships pure-Go SQLite support via glebarez/sqlite (v1.11.0) with go-gormigrate/gormigrate/v2 (v2.1.7).
+    origin: dossier
+    origin_ref: dossiers/headscale/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 19e6453c5d31e446
+  - id: FEAT-HEADSCALE-008
+    kind: feature
+    source_slug: headscale
+    source_name: Headscale
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Client library and packaging (client/, nix/, packaging/)"
+    summary: "Includes Nix expressions, distro packages, and integration test suites (integration/)."
+    origin: dossier
+    origin_ref: dossiers/headscale/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4cd70076864e8f78
+  - id: FEAT-HEADSCALE-009
+    kind: feature
+    source_slug: headscale
+    source_name: Headscale
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Metrics and observability (go.mod)
+    summary: Exposes HTTP/Prometheus telemetry via go-chi/metrics (v0.1.1) and arl/statsviz (v0.8.2).
+    origin: dossier
+    origin_ref: dossiers/headscale/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ab3bf50d5f0d82ea
+  - id: FEAT-HEADSCALE-010
+    kind: feature
+    source_slug: headscale
+    source_name: Headscale
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Agentic repo layout
+    summary: Tracks .agents/ and .tack/ alongside standard Go build folders.
+    origin: dossier
+    origin_ref: dossiers/headscale/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 68c97002673c45d2
+  - id: FEAT-HEADSCALE-011
+    kind: feature
+    source_slug: headscale
+    source_name: Headscale
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh keeps mesh coordination daemons outside srxd and audits ACL JSON/HuJSON policies and OIDC settings read-only inside srx-verify (srx-policy, srxd, ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/headscale/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 390b825b1f97a39b
+  - id: FEAT-HEADSCALE-012
+    kind: feature
+    source_slug: headscale
+    source_name: Headscale
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Delivers a sovereign BSD-3-Clause mesh control plane (47,302 stars, v0.29.9) with early..."
+    summary: "Delivers a sovereign BSD-3-Clause mesh control plane (47,302 stars, v0.29.9) with early ML-DSA OIDC verification (#3914)."
+    origin: dossier
+    origin_ref: dossiers/headscale/README.md#L196
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a9719b6ac17d44c5
   - id: FEAT-HELICONE-001
     kind: feature
     source_slug: helicone
@@ -121441,6 +121997,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: f60a50777af32791
+  - id: FEAT-KNATIVE-001
+    kind: feature
+    source_slug: knative
+    source_name: Knative Serving
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Four core CRDs (config/, pkg/)"
+    summary: "Orchestrates Service, Route, Configuration, and immutable Revision objects for request-driven workloads."
+    origin: dossier
+    origin_ref: dossiers/knative/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c3ff137e3843c6e8
+  - id: FEAT-KNATIVE-002
+    kind: feature
+    source_slug: knative
+    source_name: Knative Serving
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Scale-to-zero request path (cmd/, pkg/)"
+    summary: "Coordinates activator, autoscaler, queue-proxy sidecar, and admission webhook binaries."
+    origin: dossier
+    origin_ref: dossiers/knative/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f2b74cfb3d928746
+  - id: FEAT-KNATIVE-003
+    kind: feature
+    source_slug: knative
+    source_name: Knative Serving
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Concurrency-based autoscaling
+    summary: Scrapes per-pod queue-proxy metrics to burst from zero replicas and drain idle pods cleanly.
+    origin: dossier
+    origin_ref: dossiers/knative/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 107bd5a871091723
+  - id: FEAT-KNATIVE-004
+    kind: feature
+    source_slug: knative
+    source_name: Knative Serving
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Pod scrape cancellation race fix (knative-v1.24.2, #16880)"
+    summary: Resolves a cancellation accounting race in pod scrape tests.
+    origin: dossier
+    origin_ref: dossiers/knative/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 365af44352656c67
+  - id: FEAT-KNATIVE-005
+    kind: feature
+    source_slug: knative
+    source_name: Knative Serving
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Whole-label IsClusterLocal match (knative-v1.24.2, #16882)"
+    summary: Prevents substring suffix spoofing on cluster-local DNS domain checks.
+    origin: dossier
+    origin_ref: dossiers/knative/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ee7288471b0d3854
+  - id: FEAT-KNATIVE-006
+    kind: feature
+    source_slug: knative
+    source_name: Knative Serving
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "IPv6 scrape URL fix (knative-v1.24.2, #16885)"
+    summary: Brackets IPv6 pod IP literals inside autoscaler scrape URLs for dual-stack clusters.
+    origin: dossier
+    origin_ref: dossiers/knative/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 446f0a9cccfcdce1
+  - id: FEAT-KNATIVE-007
+    kind: feature
+    source_slug: knative
+    source_name: Knative Serving
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: OpenTelemetry stack (go.mod)
+    summary: "Pulls go.opentelemetry.io/otel (v1.47.0), otelhttp (v0.72.0), otel/sdk/metric (v1.47.0), and uber/zap (v1.28.0) on go 1.26.0."
+    origin: dossier
+    origin_ref: dossiers/knative/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fb0ea3dcd93796ba
+  - id: FEAT-KNATIVE-008
+    kind: feature
+    source_slug: knative
+    source_name: Knative Serving
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: TLS and registry dependencies (go.mod)
+    summary: Pulls cert-manager (v1.16.3) and google/go-containerregistry (v0.20.3) for webhook certs and digest resolution.
+    origin: dossier
+    origin_ref: dossiers/knative/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 47cb2de2c2ffc147
+  - id: FEAT-KNATIVE-009
+    kind: feature
+    source_slug: knative
+    source_name: Knative Serving
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Load-testing dependency (go.mod)
+    summary: Includes tsenart/vegeta/v12 (v12.13.0) and influxdb-client-go/v2 (v2.14.0).
+    origin: dossier
+    origin_ref: dossiers/knative/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5fd9e6d76c072bd4
+  - id: FEAT-KNATIVE-010
+    kind: feature
+    source_slug: knative
+    source_name: Knative Serving
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Autoscaler pod DoS advisory (CVE-2023-48713, GHSA-qmvj-4qr9-v547)"
+    summary: Medium-severity 2023-11-27 advisory warns an attacker-controlled pod can trigger autoscaler DoS.
+    origin: dossier
+    origin_ref: dossiers/knative/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 32347121cf31bdff
+  - id: FEAT-KNATIVE-011
+    kind: feature
+    source_slug: knative
+    source_name: Knative Serving
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh checks Knative Service manifests, IsClusterLocal rules, and image digest pins read-only inside srx-verify (srx-policy, srxd, ADR-0008), keeping serverless Kubernetes cont..."
+    origin: dossier
+    origin_ref: dossiers/knative/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fe2a074a070a9699
+  - id: FEAT-KNATIVE-012
+    kind: feature
+    source_slug: knative
+    source_name: Knative Serving
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Provides portable scale-to-zero HTTP compute and immutable Revision rollbacks under Apa...
+    summary: "Provides portable scale-to-zero HTTP compute and immutable Revision rollbacks under Apache-2.0 (knative-v1.24.2, 6,137 stars)."
+    origin: dossier
+    origin_ref: dossiers/knative/README.md#L196
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f5a134edb4afb09f
   - id: FEAT-KODE-CLI-001
     kind: feature
     source_slug: kode-cli
@@ -124221,6 +125017,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 1b2953af70295284
+  - id: FEAT-KUBEVIRT-001
+    kind: feature
+    source_slug: kubevirt
+    source_name: KubeVirt
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Kubernetes VM CRDs (api/, staging/)"
+    summary: "Models virtual machines as VirtualMachine, VirtualMachineInstance, and VirtualMachineInstanceMigration custom resources."
+    origin: dossier
+    origin_ref: dossiers/kubevirt/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 33ce87a6077d4b91
+  - id: FEAT-KUBEVIRT-002
+    kind: feature
+    source_slug: kubevirt
+    source_name: KubeVirt
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Control-plane split (cmd/, pkg/)"
+    summary: "Separates API validation (virt-api), reconciliation (virt-controller), node daemon (virt-handler), and per-VM pod (virt-launcher)."
+    origin: dossier
+    origin_ref: dossiers/kubevirt/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e5d74540ea1cfae0
+  - id: FEAT-KUBEVIRT-003
+    kind: feature
+    source_slug: kubevirt
+    source_name: KubeVirt
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Server-side apply requirement (v1.10.0, #19980)"
+    summary: "kubevirts.kubevirt.io CRD surpasses 256 KiB, breaking standard client-side kubectl apply -f kubevirt-operator.yaml."
+    origin: dossier
+    origin_ref: dossiers/kubevirt/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 79cfbfc3dc794d4f
+  - id: FEAT-KUBEVIRT-004
+    kind: feature
+    source_slug: kubevirt
+    source_name: KubeVirt
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Libvirt XML generation (#19862)
+    summary: Uses libvirtxml v1.12007.0 to configure QEMU/KVM devices and smmuv3 IOMMU ssidsize.
+    origin: dossier
+    origin_ref: dossiers/kubevirt/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 68882a0559ac3958
+  - id: FEAT-KUBEVIRT-005
+    kind: feature
+    source_slug: kubevirt
+    source_name: KubeVirt
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: eBPF and CNI integration (go.mod)
+    summary: Pulls cilium/ebpf (v0.17.3) and containernetworking/cni (v1.3.0) plus containernetworking/plugins (v1.7.1) on go 1.27.0.
+    origin: dossier
+    origin_ref: dossiers/kubevirt/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 95842cdd2ad63e95
+  - id: FEAT-KUBEVIRT-006
+    kind: feature
+    source_slug: kubevirt
+    source_name: KubeVirt
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: CEL admission validation (go.mod)
+    summary: Pulls google/cel-go (v0.29.2) alongside go-openapi/validate (v0.24.0).
+    origin: dossier
+    origin_ref: dossiers/kubevirt/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b917c4dc7405f6a3
+  - id: FEAT-KUBEVIRT-007
+    kind: feature
+    source_slug: kubevirt
+    source_name: KubeVirt
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Build and test harness (bazel/, kubevirtci/)"
+    summary: "Uses Bazel builds, rpm/ packaging, and nested VM CI clusters under kubevirtci/."
+    origin: dossier
+    origin_ref: dossiers/kubevirt/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 874db17dc75222fa
+  - id: FEAT-KUBEVIRT-008
+    kind: feature
+    source_slug: kubevirt
+    source_name: KubeVirt
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Aggregation layer auth bypass (CVE-2025-64432, GHSA-38jw-g2qx-4286)"
+    summary: Medium-severity 2025-11-06 advisory reports authentication bypass in the Kubernetes aggregation layer.
+    origin: dossier
+    origin_ref: dossiers/kubevirt/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a3f961e94e9c0af5
+  - id: FEAT-KUBEVIRT-009
+    kind: feature
+    source_slug: kubevirt
+    source_name: KubeVirt
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Arbitrary container file read (CVE-2025-64433, GHSA-qw6q-3pgr-5cwq)"
+    summary: Medium-severity 2025-11-06 advisory covers unauthorized file reads inside containers.
+    origin: dossier
+    origin_ref: dossiers/kubevirt/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fafde104f10ff1ff
+  - id: FEAT-KUBEVIRT-010
+    kind: feature
+    source_slug: kubevirt
+    source_name: KubeVirt
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "TLS identity spoofing (CVE-2025-64434, GHSA-ggp9-c99x-54gp)"
+    summary: Medium-severity 2025-11-06 advisory notes improper TLS certificate management permitting API identity spoofing.
+    origin: dossier
+    origin_ref: dossiers/kubevirt/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2ebbe81039920fa0
+  - id: FEAT-KUBEVIRT-011
+    kind: feature
+    source_slug: kubevirt
+    source_name: KubeVirt
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh checks VirtualMachine manifests, RBAC roles, and --server-side deploy steps read-only inside srx-verify (srx-policy, srxd, ADR-0008), keeping QEMU/libvirt workloads outsi..."
+    origin: dossier
+    origin_ref: dossiers/kubevirt/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 626d9027c7bccf33
+  - id: FEAT-KUBEVIRT-012
+    kind: feature
+    source_slug: kubevirt
+    source_name: KubeVirt
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Runs KVM virtual machines natively through Kubernetes CRDs under Apache-2.0 (v1.10.0, 7..."
+    summary: "Runs KVM virtual machines natively through Kubernetes CRDs under Apache-2.0 (v1.10.0, 7,315 stars, signed tags)."
+    origin: dossier
+    origin_ref: dossiers/kubevirt/README.md#L199
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 64256c6d8766120e
   - id: FEAT-KUSTOMIZE-001
     kind: feature
     source_slug: kustomize
@@ -168401,6 +169437,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 36ba89e944f8001d
+  - id: FEAT-OPENSEARCH-001
+    kind: feature
+    source_slug: opensearch
+    source_name: OpenSearch
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Distributed Lucene engine (server/, modules/, libs/)"
+    summary: "Shards, replicates, and queries full-text, structured, aggregation, and vector indexes over REST."
+    origin: dossier
+    origin_ref: dossiers/opensearch/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e1117176cef9dbf0
+  - id: FEAT-OPENSEARCH-002
+    kind: feature
+    source_slug: opensearch
+    source_name: OpenSearch
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Plugin architecture (plugins/)
+    summary: "Extends core search with analyzers, snapshots, security, and ML modules under Apache-2.0."
+    origin: dossier
+    origin_ref: dossiers/opensearch/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1dcafe38b8d1eb15
+  - id: FEAT-OPENSEARCH-003
+    kind: feature
+    source_slug: opensearch
+    source_name: OpenSearch
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Pipeline aggregation cap (2.19.9, #23721)"
+    summary: Caps serial_diff and moving_avg allocations to actual bucket count and enforces search.max_buckets.
+    origin: dossier
+    origin_ref: dossiers/opensearch/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4cae4104291baaa9
+  - id: FEAT-OPENSEARCH-004
+    kind: feature
+    source_slug: opensearch
+    source_name: OpenSearch
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Geo-distance null-field fix (2.19.9, #23802)"
+    summary: Disables index-point pruning in the custom geo-distance sort comparator to avoid querying null field names.
+    origin: dossier
+    origin_ref: dossiers/opensearch/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0ee6ecb60c1d550b
+  - id: FEAT-OPENSEARCH-005
+    kind: feature
+    source_slug: opensearch
+    source_name: OpenSearch
+    verdict: Interop
+    domain: Token Optimization
+    title: "Slow-log log4j placeholder fix (2.19.9, #23766)"
+    summary: "Escapes {} tokens in logged slow-request payloads so log4j does not misinterpret them."
+    origin: dossier
+    origin_ref: dossiers/opensearch/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 38573f7bb19dce5f
+  - id: FEAT-OPENSEARCH-006
+    kind: feature
+    source_slug: opensearch
+    source_name: OpenSearch
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Compound-segment script fix (3.10.1, #23692)"
+    summary: Fixes scripted source reads failing when Java agent policies deny file open on compound segments.
+    origin: dossier
+    origin_ref: dossiers/opensearch/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f403d5af2dfe0678
+  - id: FEAT-OPENSEARCH-007
+    kind: feature
+    source_slug: opensearch
+    source_name: OpenSearch
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Reactor and JDK refresh (3.10.1, #23689, #23684, #23732)"
+    summary: "Bumps Reactor Netty to 1.3.9, Project Reactor to 3.8.9, and bundled JDK to 25.0.5.1+2."
+    origin: dossier
+    origin_ref: dossiers/opensearch/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 76b80a44b965a247
+  - id: FEAT-OPENSEARCH-008
+    kind: feature
+    source_slug: opensearch
+    source_name: OpenSearch
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Zstd decompression DoS (GHSA-68xw-fqpj-h922, 2026-10-22)"
+    summary: Medium-severity advisory covers denial of service inside zstd decompression paths.
+    origin: dossier
+    origin_ref: dossiers/opensearch/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d998a354076960d8
+  - id: FEAT-OPENSEARCH-009
+    kind: feature
+    source_slug: opensearch
+    source_name: OpenSearch
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "StackOverflow DoS (CVE-2023-31419, GHSA-6g3j-p5g6-992f)"
+    summary: Medium-severity 2023-11-30 advisory documents stack exhaustion vulnerability.
+    origin: dossier
+    origin_ref: dossiers/opensearch/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7638a48aa7eadd39
+  - id: FEAT-OPENSEARCH-010
+    kind: feature
+    source_slug: opensearch
+    source_name: OpenSearch
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Partial REST file read (CVE-2022-41917, GHSA-w3rx-m34v-wrqx)"
+    summary: Medium-severity 2022-11-15 advisory notes error handling exposed partial file reads over REST.
+    origin: dossier
+    origin_ref: dossiers/opensearch/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4c41a83c38d3afed
+  - id: FEAT-OPENSEARCH-011
+    kind: feature
+    source_slug: opensearch
+    source_name: OpenSearch
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh keeps JVM search clusters outside srxd and connects only as an external Apache-2.0 log/search backend (srx-verify, srx-policy, srxd, ADR-0008), validating search.max_buck..."
+    origin: dossier
+    origin_ref: dossiers/opensearch/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a4fe8ba60471935d
+  - id: FEAT-OPENSEARCH-012
+    kind: feature
+    source_slug: opensearch
+    source_name: OpenSearch
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Delivers distributed Apache-2.0 full-text search, aggregations, and vector indexing (14..."
+    summary: "Delivers distributed Apache-2.0 full-text search, aggregations, and vector indexing (14,188 stars, 2.19.9 and 3.10.1)."
+    origin: dossier
+    origin_ref: dossiers/opensearch/README.md#L197
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 66c615eb2056845a
   - id: FEAT-OPENSPEC-001
     kind: feature
     source_slug: openspec
@@ -184561,6 +185837,246 @@ items:
     approved_at: 2026-12-20
     decision_note: Approved Foundation capability reused behind a first-party Sharbh trait.
     fingerprint: 649e364d2f196e42
+  - id: FEAT-PULSAR-001
+    kind: feature
+    source_slug: pulsar
+    source_name: Apache Pulsar
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Separated compute and storage (pulsar-broker/, managed-ledger/)"
+    summary: Decouples stateless serving brokers from Apache BookKeeper log storage and tiered-storage/.
+    origin: dossier
+    origin_ref: dossiers/pulsar/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 44bb0e0362553c80
+  - id: FEAT-PULSAR-002
+    kind: feature
+    source_slug: pulsar
+    source_name: Apache Pulsar
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Multi-tenancy and geo-replication
+    summary: Isolates topics by tenant/namespace with built-in cross-cluster replication and pulsar-proxy/ routing.
+    origin: dossier
+    origin_ref: dossiers/pulsar/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 050fe48f16b57881
+  - id: FEAT-PULSAR-003
+    kind: feature
+    source_slug: pulsar
+    source_name: Apache Pulsar
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Functions, IO, and transactions (pulsar-functions/, pulsar-io/, pulsar-transaction/)"
+    summary: "Supports lightweight stream transforms, connectors, and multi-topic transactions."
+    origin: dossier
+    origin_ref: dossiers/pulsar/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8a1013b75a4d1f55
+  - id: FEAT-PULSAR-004
+    kind: feature
+    source_slug: pulsar
+    source_name: Apache Pulsar
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Polyglot clients (pulsar-client-v5/, pulsar-client-cpp/, pulsar-function-go/)"
+    summary: "Ships Java v5, C++, and Go Function runtimes inside one repository."
+    origin: dossier
+    origin_ref: dossiers/pulsar/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3644c01dd005ddeb
+  - id: FEAT-PULSAR-005
+    kind: feature
+    source_slug: pulsar
+    source_name: Apache Pulsar
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Default TLS hostname verification (v5.0.2, PIP-273, #20453)"
+    summary: Hardens client-to-broker TLS against certificate mismatch spoofing.
+    origin: dossier
+    origin_ref: dossiers/pulsar/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1c170b6eeef3fcda
+  - id: FEAT-PULSAR-006
+    kind: feature
+    source_slug: pulsar
+    source_name: Apache Pulsar
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Subscription-scoped internal stats (v5.0.2, PIP-497, #27014)"
+    summary: Exposes granular stats per subscription for persistent topics.
+    origin: dossier
+    origin_ref: dossiers/pulsar/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0d92ecbcb41c571d
+  - id: FEAT-PULSAR-007
+    kind: feature
+    source_slug: pulsar
+    source_name: Apache Pulsar
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Request-frame memory accounting (v5.0.2, PIP-499, #27155)"
+    summary: Tracks inbound request-frame memory for broker backpressure and OOM prevention.
+    origin: dossier
+    origin_ref: dossiers/pulsar/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4667ccb464b6d882
+  - id: FEAT-PULSAR-008
+    kind: feature
+    source_slug: pulsar
+    source_name: Apache Pulsar
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Scheduled delivery metadata (v5.0.2, PIP-501, #27287)"
+    summary: Propagates scheduled delivery metadata into Java Functions and IO records.
+    origin: dossier
+    origin_ref: dossiers/pulsar/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dce4a8f8c4e0f54c
+  - id: FEAT-PULSAR-009
+    kind: feature
+    source_slug: pulsar
+    source_name: Apache Pulsar
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Replication observability and latency tracing (v5.0.2, PIP-502, PIP-505)"
+    summary: Adds Admin API replication observability (#27472) and per-SEND broker publish latency tracing (#27795).
+    origin: dossier
+    origin_ref: dossiers/pulsar/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2df6bc83b47c4362
+  - id: FEAT-PULSAR-010
+    kind: feature
+    source_slug: pulsar
+    source_name: Apache Pulsar
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Go Function security bumps (v5.0.2)
+    summary: Updates go-jose/v4 to 4.1.6 (#27142) and klauspost/compress to 1.20.2 (#28008) in pulsar-function-go/.
+    origin: dossier
+    origin_ref: dossiers/pulsar/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 56777826950ad182
+  - id: FEAT-PULSAR-011
+    kind: feature
+    source_slug: pulsar
+    source_name: Apache Pulsar
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh checks TLS hostname verification (PIP-273), OIDC auth configs (pulsar-broker-auth-oidc/), and backpressure limits read-only inside srx-verify (srx-policy, srxd, ADR-0008)..."
+    origin: dossier
+    origin_ref: dossiers/pulsar/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3d9e202c48a5724c
+  - id: FEAT-PULSAR-012
+    kind: feature
+    source_slug: pulsar
+    source_name: Apache Pulsar
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Combines multi-tenant pub-sub, queued messaging, and BookKeeper tiered storage under Ap..."
+    summary: "Combines multi-tenant pub-sub, queued messaging, and BookKeeper tiered storage under Apache-2.0 (v5.0.2, 15,403 stars)."
+    origin: dossier
+    origin_ref: dossiers/pulsar/README.md#L193
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a054580fedfac426
   - id: FEAT-PULUMI-001
     kind: feature
     source_slug: pulumi
@@ -198761,6 +200277,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 27ea45a4ce0b53fe
+  - id: FEAT-SCYLLADB-001
+    kind: feature
+    source_slug: scylladb
+    source_name: ScyllaDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Thread-per-core Seastar engine (replica/, service/, tasks/)"
+    summary: Runs shared-nothing async C++ shards pinned to CPU cores for predictable tail latency.
+    origin: dossier
+    origin_ref: dossiers/scylladb/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9d2cbb657d3b616f
+  - id: FEAT-SCYLLADB-002
+    kind: feature
+    source_slug: scylladb
+    source_name: ScyllaDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Cassandra CQL compatibility (cql3/, sstables/, dht/)"
+    summary: "Supports CQL3 queries, SSTable compaction (compaction/), streaming, and repair (repair/)."
+    origin: dossier
+    origin_ref: dossiers/scylladb/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9a1ffd8a512e47a7
+  - id: FEAT-SCYLLADB-003
+    kind: feature
+    source_slug: scylladb
+    source_name: ScyllaDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: DynamoDB-compatible API (alternator/)
+    summary: Exposes DynamoDB wire endpoints directly atop the same shard-per-core engine.
+    origin: dossier
+    origin_ref: dossiers/scylladb/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d417dc9e2e08ece7
+  - id: FEAT-SCYLLADB-004
+    kind: feature
+    source_slug: scylladb
+    source_name: ScyllaDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Raft metadata and CDC (raft/, cdc/)"
+    summary: Tracks schema/topology changes with Raft and emits Change Data Capture streams.
+    origin: dossier
+    origin_ref: dossiers/scylladb/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2f78fdb0a7d2ccdb
+  - id: FEAT-SCYLLADB-005
+    kind: feature
+    source_slug: scylladb
+    source_name: ScyllaDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Vector search and Rust helpers (vector_search/, rust/)"
+    summary: Adds vector search modules alongside Rust helper crates inside the C++ tree.
+    origin: dossier
+    origin_ref: dossiers/scylladb/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d056c7d7ead2e0b1
+  - id: FEAT-SCYLLADB-006
+    kind: feature
+    source_slug: scylladb
+    source_name: ScyllaDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Proprietary v1.1 Never-Customer wall (LICENSE-ScyllaDB-Source-Available.md)
+    summary: Updated 2026-04-12; bars any customer from the past 12 months from using source-available builds.
+    origin: dossier
+    origin_ref: dossiers/scylladb/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4f2dc01c635daa7c
+  - id: FEAT-SCYLLADB-007
+    kind: feature
+    source_slug: scylladb
+    source_name: ScyllaDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Irrevocable modification assignment (v1.1)
+    summary: "Transfers full ownership of any modified \"Licensed Work\" to ScyllaDB Ltd."
+    origin: dossier
+    origin_ref: dossiers/scylladb/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8c5fc3ad9f6ed5ac
+  - id: FEAT-SCYLLADB-008
+    kind: feature
+    source_slug: scylladb
+    source_name: ScyllaDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Enterprise folder co-located (ent/)
+    summary: Mixes enterprise-oriented components inside the main repository tree.
+    origin: dossier
+    origin_ref: dossiers/scylladb/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7c2d10246f65ad6d
+  - id: FEAT-SCYLLADB-009
+    kind: feature
+    source_slug: scylladb
+    source_name: ScyllaDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Keyspace privilege escalation (CVE-2023-33972, GHSA-ww5v-p45p-3vhq)"
+    summary: High-severity 2023-09-27 advisory escalated CREATE on a keyspace to full table permissions.
+    origin: dossier
+    origin_ref: dossiers/scylladb/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f895b1bf7f35c184
+  - id: FEAT-SCYLLADB-010
+    kind: feature
+    source_slug: scylladb
+    source_name: ScyllaDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "LZ4 auth bypass (CVE-2022-29240, GHSA-25pq-rrqm-6fmr)"
+    summary: High-severity 2022-09-15 advisory documented uninitialized memory read in LZ4 decompression causing authentication bypass.
+    origin: dossier
+    origin_ref: dossiers/scylladb/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ede89b9d0ec861aa
+  - id: FEAT-SCYLLADB-011
+    kind: feature
+    source_slug: scylladb
+    source_name: ScyllaDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Why Sharbh disqualifies it
+    summary: Sharbh excludes ScyllaDB due to its revocable Never-Customer license (LICENSE-ScyllaDB-Source-Available.md) and mandatory IP assignment of modifications (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/scylladb/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0968061f45f00e53
+  - id: FEAT-SCYLLADB-012
+    kind: feature
+    source_slug: scylladb
+    source_name: ScyllaDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Delivers shard-per-core C++/Seastar efficiency across CQL3 and DynamoDB-compatible APIs...
+    summary: "Delivers shard-per-core C++/Seastar efficiency across CQL3 and DynamoDB-compatible APIs (15,930 stars, tag scylla-2026.4.2)."
+    origin: dossier
+    origin_ref: dossiers/scylladb/README.md#L192
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 08a645a5d51fac22
   - id: FEAT-SEALED-SECRETS-001
     kind: feature
     source_slug: sealed-secrets
@@ -219121,6 +220877,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 75a8466786db735f
+  - id: FEAT-TIMESCALEDB-001
+    kind: feature
+    source_slug: timescaledb
+    source_name: TimescaleDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "PostgreSQL hypertable engine (src/, sql/)"
+    summary: Partitions time-series tables automatically into time-bounded chunks behind standard SQL.
+    origin: dossier
+    origin_ref: dossiers/timescaledb/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 39ac4359d33505de
+  - id: FEAT-TIMESCALEDB-002
+    kind: feature
+    source_slug: timescaledb
+    source_name: TimescaleDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Columnar and compression layer (tsl/)
+    summary: "Implements advanced compression, continuous aggregates, and enterprise features inside tsl/ under the Timescale License."
+    origin: dossier
+    origin_ref: dossiers/timescaledb/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a3da62fa0137b8ee
+  - id: FEAT-TIMESCALEDB-003
+    kind: feature
+    source_slug: timescaledb
+    source_name: TimescaleDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Split license map (LICENSE)
+    summary: Code outside tsl/ uses Apache-2.0; code inside tsl/ (*-tsl shared objects) uses source-available Timescale License.
+    origin: dossier
+    origin_ref: dossiers/timescaledb/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3e9421b693732dd8
+  - id: FEAT-TIMESCALEDB-004
+    kind: feature
+    source_slug: timescaledb
+    source_name: TimescaleDB
+    verdict: Disqualified
+    domain: Terminal and Multiplexer
+    title: "Nested subquery fix (2.32.3, #10909)"
+    summary: "Fixes \"extParam set of initplan is empty\" errors for nested uncorrelated subqueries over hypertables."
+    origin: dossier
+    origin_ref: dossiers/timescaledb/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fd84f1f0c8f9fd3b
+  - id: FEAT-TIMESCALEDB-005
+    kind: feature
+    source_slug: timescaledb
+    source_name: TimescaleDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Vectorized filter fix (2.32.3, #10944)"
+    summary: "Fixes \"failed to evaluate runtime constant in vectorized filter\" inside columnar execution pipelines."
+    origin: dossier
+    origin_ref: dossiers/timescaledb/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ec1311f034325f3e
+  - id: FEAT-TIMESCALEDB-006
+    kind: feature
+    source_slug: timescaledb
+    source_name: TimescaleDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Lock-before-authz fixes (2.32.3, #11222)"
+    summary: "Checks ownership/privileges before locking tables or chunks in DROP TABLE, attach_chunk, detach_chunk, merge_chunks, and TRUNCATE."
+    origin: dossier
+    origin_ref: dossiers/timescaledb/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ff6933abf62e2757
+  - id: FEAT-TIMESCALEDB-007
+    kind: feature
+    source_slug: timescaledb
+    source_name: TimescaleDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Chunk permission bypass (GHSA-hcfx-29v5-2rcw, 2026-08-06)"
+    summary: High-severity advisory covers missing permission checks inside chunk management functions (2.7.0 through 2.29.0).
+    origin: dossier
+    origin_ref: dossiers/timescaledb/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 953fe0a4fbbe00b2
+  - id: FEAT-TIMESCALEDB-008
+    kind: feature
+    source_slug: timescaledb
+    source_name: TimescaleDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Upgrade search-path flaw (CVE-2026-29089, GHSA-vgp2-jj5c-828m)"
+    summary: High-severity 2026-03-03 advisory covers untrusted search_path during extension upgrades (2.23.0 through 2.25.1).
+    origin: dossier
+    origin_ref: dossiers/timescaledb/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 18421d434bd0d8b4
+  - id: FEAT-TIMESCALEDB-009
+    kind: feature
+    source_slug: timescaledb
+    source_name: TimescaleDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Historic access-control flaws (CVE-2023-25149, CVE-2022-24128)"
+    summary: Two High-severity advisories document incorrect access control in older 1.x/2.x releases.
+    origin: dossier
+    origin_ref: dossiers/timescaledb/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f2341bb0080bc702
+  - id: FEAT-TIMESCALEDB-010
+    kind: feature
+    source_slug: timescaledb
+    source_name: TimescaleDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Safe upgrade hygiene (2.32.3)
+    summary: Recommends psql -X to isolate upgrade sessions from .psqlrc side effects.
+    origin: dossier
+    origin_ref: dossiers/timescaledb/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f46e5bf3bee97cb2
+  - id: FEAT-TIMESCALEDB-011
+    kind: feature
+    source_slug: timescaledb
+    source_name: TimescaleDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Why Sharbh disqualifies it
+    summary: "Sharbh excludes TimescaleDB because its default tsl/ tree (*-tsl binaries) ships under the source-available Timescale License, violating Sharbh's Apache-2.0 allowlist (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/timescaledb/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 956e106c736ef842
+  - id: FEAT-TIMESCALEDB-012
+    kind: feature
+    source_slug: timescaledb
+    source_name: TimescaleDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Adds hypertables, chunking, and columnar execution natively inside PostgreSQL (24,005 s..."
+    summary: "Adds hypertables, chunking, and columnar execution natively inside PostgreSQL (24,005 stars, 2.32.3)."
+    origin: dossier
+    origin_ref: dossiers/timescaledb/README.md#L196
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bd3b8aa3257e7722
   - id: FEAT-TMUX-MUX-001
     kind: feature
     source_slug: tmux-mux
@@ -269381,6 +271377,106 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 7384251bbecdabdc
+  - id: PAIN-COCKROACHDB-001
+    kind: pain-point
+    source_slug: cockroachdb
+    source_name: CockroachDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Resilient geo-distributed SQL vs. restrictive license and telemetry lock-in
+    summary: "Offers strong Raft/MVCC SQL semantics, yet binds production use to confidential keys, mandatory outbound telemetry, and proprietary license restrictions incompatible with Sharbh."
+    origin: dossier
+    origin_ref: dossiers/cockroachdb/README.md#L100
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 585b9d9160f0128c
+  - id: PAIN-COCKROACHDB-002
+    kind: pain-point
+    source_slug: cockroachdb
+    source_name: CockroachDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Permissive Apache-2.0 peers
+    summary: TiDB and Vitess ship permissive distributed SQL without mandatory telemetry keys.
+    origin: dossier
+    origin_ref: dossiers/cockroachdb/README.md#L101
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cb0ece33d99d6131
+  - id: PAIN-COCKROACHDB-003
+    kind: pain-point
+    source_slug: cockroachdb
+    source_name: CockroachDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Requiring confidential License Keys to run production binaries (LICENSE).
+    summary: Requiring confidential License Keys to run production binaries (LICENSE).
+    origin: dossier
+    origin_ref: dossiers/cockroachdb/README.md#L202
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a6a5fc4c40a9b415
+  - id: PAIN-COCKROACHDB-004
+    kind: pain-point
+    source_slug: cockroachdb
+    source_name: CockroachDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Mandating outbound vendor telemetry under anti-circumvention technical countermeasures.
+    summary: Mandating outbound vendor telemetry under anti-circumvention technical countermeasures.
+    origin: dossier
+    origin_ref: dossiers/cockroachdb/README.md#L203
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9ffe2c928d80162d
+  - id: PAIN-COCKROACHDB-005
+    kind: pain-point
+    source_slug: cockroachdb
+    source_name: CockroachDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Publishing tags without structured GitHub Releases or public GHSA feeds.
+    summary: Publishing tags without structured GitHub Releases or public GHSA feeds.
+    origin: dossier
+    origin_ref: dossiers/cockroachdb/README.md#L204
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: eac8b55b4d34a5ab
   - id: PAIN-CODE2PROMPT-001
     kind: pain-point
     source_slug: code2prompt
@@ -299861,6 +301957,106 @@ items:
     approved_at: 2026-12-20
     decision_note: "Clear proxy 401 diagnostics, clean reverse-proxy pass-through, and scoped ByoExecutionTier auth."
     fingerprint: 3867f50cbc44b0be
+  - id: PAIN-HEADSCALE-001
+    kind: pain-point
+    source_slug: headscale
+    source_name: Headscale
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Simple self-hosted control plane vs. enterprise SaaS features
+    summary: "Runs as one lean BSD-3-Clause Go binary with SQLite, yet omits an official admin web GUI and full multi-region control-plane clustering."
+    origin: dossier
+    origin_ref: dossiers/headscale/README.md#L103
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 850d6afa1b2c914b
+  - id: PAIN-HEADSCALE-002
+    kind: pain-point
+    source_slug: headscale
+    source_name: Headscale
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: External mesh service
+    summary: Sharbh avoids embedding WireGuard control planes inside srxd.
+    origin: dossier
+    origin_ref: dossiers/headscale/README.md#L104
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f97933d9d5632729
+  - id: PAIN-HEADSCALE-003
+    kind: pain-point
+    source_slug: headscale
+    source_name: Headscale
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Single-node SQLite control-plane default with no native built-in HA replication.
+    summary: Single-node SQLite control-plane default with no native built-in HA replication.
+    origin: dossier
+    origin_ref: dossiers/headscale/README.md#L206
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7a8d6c6cc210c6aa
+  - id: PAIN-HEADSCALE-004
+    kind: pain-point
+    source_slug: headscale
+    source_name: Headscale
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Hard external client-version coupling (v1.80.0+) that breaks lagging peers on upgrade.
+    summary: Hard external client-version coupling (v1.80.0+) that breaks lagging peers on upgrade.
+    origin: dossier
+    origin_ref: dossiers/headscale/README.md#L207
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d63448a950de8923
+  - id: PAIN-HEADSCALE-005
+    kind: pain-point
+    source_slug: headscale
+    source_name: Headscale
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Relying purely on CLI administration without signed, declarative audit logs."
+    summary: "Relying purely on CLI administration without signed, declarative audit logs."
+    origin: dossier
+    origin_ref: dossiers/headscale/README.md#L208
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0c78379bafee58ac
   - id: PAIN-HELICONE-001
     kind: pain-point
     source_slug: helicone
@@ -308341,6 +310537,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: e53fc1acda9e3d4e
+  - id: PAIN-KNATIVE-001
+    kind: pain-point
+    source_slug: knative
+    source_name: Knative Serving
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Portable scale-to-zero on Kubernetes vs. sidecar and ingress stack
+    summary: "Delivers revision traffic splitting and scale-to-zero on any cluster, at the cost of queue-proxy sidecars, webhooks, and a separate ingress layer."
+    origin: dossier
+    origin_ref: dossiers/knative/README.md#L103
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 546970b822914d0f
+  - id: PAIN-KNATIVE-002
+    kind: pain-point
+    source_slug: knative
+    source_name: Knative Serving
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: External deployment target
+    summary: Sharbh never embeds Go serverless controllers inside srxd.
+    origin: dossier
+    origin_ref: dossiers/knative/README.md#L104
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 65ea5fb893418be3
+  - id: PAIN-KNATIVE-003
+    kind: pain-point
+    source_slug: knative
+    source_name: Knative Serving
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: String-suffix domain comparisons instead of whole DNS-label validation (#16882).
+    summary: String-suffix domain comparisons instead of whole DNS-label validation (#16882).
+    origin: dossier
+    origin_ref: dossiers/knative/README.md#L206
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dc83f8250dba5373
+  - id: PAIN-KNATIVE-004
+    kind: pain-point
+    source_slug: knative
+    source_name: Knative Serving
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Unbounded trust in pod-supplied metrics endpoints causing controller DoS (CVE-2023-48713).
+    summary: Unbounded trust in pod-supplied metrics endpoints causing controller DoS (CVE-2023-48713).
+    origin: dossier
+    origin_ref: dossiers/knative/README.md#L207
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 72ce2b9178d4176d
+  - id: PAIN-KNATIVE-005
+    kind: pain-point
+    source_slug: knative
+    source_name: Knative Serving
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Mandatory per-pod sidecar injection for basic request concurrency metrics.
+    summary: Mandatory per-pod sidecar injection for basic request concurrency metrics.
+    origin: dossier
+    origin_ref: dossiers/knative/README.md#L208
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c1603b1aefce3753
   - id: PAIN-KODE-CLI-001
     kind: pain-point
     source_slug: kode-cli
@@ -310321,6 +312617,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: e6bff268ec6449cd
+  - id: PAIN-KUBEVIRT-001
+    kind: pain-point
+    source_slug: kubevirt
+    source_name: KubeVirt
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Unified VM plus container control plane vs. KVM/RBAC complexity
+    summary: "Running VMs beside pods simplifies Kubernetes ops, yet introduces QEMU, libvirt, CNI, and 6 coordinated 2025-11-06 advisories."
+    origin: dossier
+    origin_ref: dossiers/kubevirt/README.md#L106
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fe1363913ff32ab8
+  - id: PAIN-KUBEVIRT-002
+    kind: pain-point
+    source_slug: kubevirt
+    source_name: KubeVirt
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: External infrastructure target
+    summary: Sharbh keeps virtualization outside srxd and validates manifests read-only.
+    origin: dossier
+    origin_ref: dossiers/kubevirt/README.md#L107
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 16a5cd8a3f5c1073
+  - id: PAIN-KUBEVIRT-003
+    kind: pain-point
+    source_slug: kubevirt
+    source_name: KubeVirt
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Over-sized CRDs (>256 KiB) that silently fail standard client-side kubectl apply workfl...
+    summary: Over-sized CRDs (>256 KiB) that silently fail standard client-side kubectl apply workflows (#19980).
+    origin: dossier
+    origin_ref: dossiers/kubevirt/README.md#L209
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1c704205a633a3ef
+  - id: PAIN-KUBEVIRT-004
+    kind: pain-point
+    source_slug: kubevirt
+    source_name: KubeVirt
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Excessive default RBAC enabling unauthorized live migrations (CVE-2025-64436).
+    summary: Excessive default RBAC enabling unauthorized live migrations (CVE-2025-64436).
+    origin: dossier
+    origin_ref: dossiers/kubevirt/README.md#L210
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a39529085c8c182d
+  - id: PAIN-KUBEVIRT-005
+    kind: pain-point
+    source_slug: kubevirt
+    source_name: KubeVirt
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Weak TLS/aggregation identity checks inside cluster API extensions (CVE-2025-64432, CVE..."
+    summary: "Weak TLS/aggregation identity checks inside cluster API extensions (CVE-2025-64432, CVE-2025-64434)."
+    origin: dossier
+    origin_ref: dossiers/kubevirt/README.md#L211
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ce641ea7e27b48ac
   - id: PAIN-KUSTOMIZE-001
     kind: pain-point
     source_slug: kustomize
@@ -334081,6 +336477,106 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 2829d6e9260d702c
+  - id: PAIN-OPENSEARCH-001
+    kind: pain-point
+    source_slug: opensearch
+    source_name: OpenSearch
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Rich Lucene full-text and plugin ecosystem vs. JVM footprint
+    summary: "Excels at distributed full-text search and aggregations under Apache-2.0, yet requires multi-GB JVM tuning and complex shard management compared to columnar log stores like Clic..."
+    origin: dossier
+    origin_ref: dossiers/opensearch/README.md#L104
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b9ad3ffcc289a105
+  - id: PAIN-OPENSEARCH-002
+    kind: pain-point
+    source_slug: opensearch
+    source_name: OpenSearch
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External service only
+    summary: Sharbh embeds zero JVM processes inside srxd.
+    origin: dossier
+    origin_ref: dossiers/opensearch/README.md#L105
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 478055243c014028
+  - id: PAIN-OPENSEARCH-003
+    kind: pain-point
+    source_slug: opensearch
+    source_name: OpenSearch
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Unbounded aggregation bucket allocation without hard caps (#23721).
+    summary: Unbounded aggregation bucket allocation without hard caps (#23721).
+    origin: dossier
+    origin_ref: dossiers/opensearch/README.md#L207
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 38f0d84cc4eb263f
+  - id: PAIN-OPENSEARCH-004
+    kind: pain-point
+    source_slug: opensearch
+    source_name: OpenSearch
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Log formatting that treats raw user payloads as format placeholders (#23766).
+    summary: Log formatting that treats raw user payloads as format placeholders (#23766).
+    origin: dossier
+    origin_ref: dossiers/opensearch/README.md#L208
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cc21ab4496b607c8
+  - id: PAIN-OPENSEARCH-005
+    kind: pain-point
+    source_slug: opensearch
+    source_name: OpenSearch
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Decompressing untrusted zstd streams without strict output limits (GHSA-68xw-fqpj-h922).
+    summary: Decompressing untrusted zstd streams without strict output limits (GHSA-68xw-fqpj-h922).
+    origin: dossier
+    origin_ref: dossiers/opensearch/README.md#L209
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 58030657bbfe02c5
   - id: PAIN-OPENSPEC-001
     kind: pain-point
     source_slug: openspec
@@ -343861,6 +346357,106 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 2311e07bc00bd587
+  - id: PAIN-PULSAR-001
+    kind: pain-point
+    source_slug: pulsar
+    source_name: Apache Pulsar
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Tiered multi-tenant storage vs. multi-component ops
+    summary: "Decoupling brokers from BookKeeper yields elastic storage and geo-replication, yet demands more moving parts than single-binary brokers or RabbitMQ."
+    origin: dossier
+    origin_ref: dossiers/pulsar/README.md#L101
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f1f792d101d67a1b
+  - id: PAIN-PULSAR-002
+    kind: pain-point
+    source_slug: pulsar
+    source_name: Apache Pulsar
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External target only
+    summary: Sharbh embeds zero JVM or BookKeeper services inside srxd.
+    origin: dossier
+    origin_ref: dossiers/pulsar/README.md#L102
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dce3d346796b4f3f
+  - id: PAIN-PULSAR-003
+    kind: pain-point
+    source_slug: pulsar
+    source_name: Apache Pulsar
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Shipping with TLS hostname verification disabled by default before PIP-273 (#20453).
+    summary: Shipping with TLS hostname verification disabled by default before PIP-273 (#20453).
+    origin: dossier
+    origin_ref: dossiers/pulsar/README.md#L203
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1415516c638fc6b8
+  - id: PAIN-PULSAR-004
+    kind: pain-point
+    source_slug: pulsar
+    source_name: Apache Pulsar
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Allowing unbounded inbound request frames to exhaust broker heap (#27155).
+    summary: Allowing unbounded inbound request frames to exhaust broker heap (#27155).
+    origin: dossier
+    origin_ref: dossiers/pulsar/README.md#L204
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f4f7b913f9f85ad2
+  - id: PAIN-PULSAR-005
+    kind: pain-point
+    source_slug: pulsar
+    source_name: Apache Pulsar
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Requiring four coupled server tiers (broker, proxy, BookKeeper, metadata) for local dev..."
+    summary: "Requiring four coupled server tiers (broker, proxy, BookKeeper, metadata) for local development."
+    origin: dossier
+    origin_ref: dossiers/pulsar/README.md#L205
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 028e1cc28249f521
   - id: PAIN-PULUMI-001
     kind: pain-point
     source_slug: pulumi
@@ -350981,6 +353577,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 32292db6ea159f06
+  - id: PAIN-SCYLLADB-001
+    kind: pain-point
+    source_slug: scylladb
+    source_name: ScyllaDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: High-throughput C++/Seastar engine vs. toxic license terms
+    summary: "Shard-per-core execution delivers strong hardware efficiency, yet v1.1 (2026-04-12) strips commercial eligibility from past customers and revokes independent modification rights."
+    origin: dossier
+    origin_ref: dossiers/scylladb/README.md#L100
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a10ab87c82a0fac6
+  - id: PAIN-SCYLLADB-002
+    kind: pain-point
+    source_slug: scylladb
+    source_name: ScyllaDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: No clean-room reuse
+    summary: Sharbh keeps zero dependency or linkage with ScyllaDB code.
+    origin: dossier
+    origin_ref: dossiers/scylladb/README.md#L101
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a0c290f850b45dc9
+  - id: PAIN-SCYLLADB-003
+    kind: pain-point
+    source_slug: scylladb
+    source_name: ScyllaDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Restricting software access to \"Never Customers\" under a revocable agreement (v1.1, 202..."
+    summary: "Restricting software access to \"Never Customers\" under a revocable agreement (v1.1, 2026-04-12)."
+    origin: dossier
+    origin_ref: dossiers/scylladb/README.md#L202
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c6a1788bfcd7a667
+  - id: PAIN-SCYLLADB-004
+    kind: pain-point
+    source_slug: scylladb
+    source_name: ScyllaDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Irrevocably assigning user modifications back to the vendor.
+    summary: Irrevocably assigning user modifications back to the vendor.
+    origin: dossier
+    origin_ref: dossiers/scylladb/README.md#L203
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d0ff0903524222c8
+  - id: PAIN-SCYLLADB-005
+    kind: pain-point
+    source_slug: scylladb
+    source_name: ScyllaDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: C++ uninitialized memory reads inside protocol decompression paths (CVE-2022-29240).
+    summary: C++ uninitialized memory reads inside protocol decompression paths (CVE-2022-29240).
+    origin: dossier
+    origin_ref: dossiers/scylladb/README.md#L204
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d14b6e772c365d16
   - id: PAIN-SEALED-SECRETS-001
     kind: pain-point
     source_slug: sealed-secrets
@@ -362781,6 +365477,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 16aa76cb3392dcb6
+  - id: PAIN-TIMESCALEDB-001
+    kind: pain-point
+    source_slug: timescaledb
+    source_name: TimescaleDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Familiar SQL extension UX vs. TSL split license
+    summary: "Extending PostgreSQL simplifies adoption, yet core compression and continuous-aggregate features sit inside tsl/ under the source-available Timescale License — disqualifying it ..."
+    origin: dossier
+    origin_ref: dossiers/timescaledb/README.md#L104
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7e618b3d0b06a9f9
+  - id: PAIN-TIMESCALEDB-002
+    kind: pain-point
+    source_slug: timescaledb
+    source_name: TimescaleDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Pure Apache-2.0 alternatives
+    summary: ClickHouse and Prometheus ship analytics and metrics under unencumbered Apache-2.0.
+    origin: dossier
+    origin_ref: dossiers/timescaledb/README.md#L105
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: "0be4322bffa34759"
+  - id: PAIN-TIMESCALEDB-003
+    kind: pain-point
+    source_slug: timescaledb
+    source_name: TimescaleDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Mixing Apache-2.0 and source-available TSL code inside one default extension build.
+    summary: Mixing Apache-2.0 and source-available TSL code inside one default extension build.
+    origin: dossier
+    origin_ref: dossiers/timescaledb/README.md#L206
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f484d2e9361ef0c0
+  - id: PAIN-TIMESCALEDB-004
+    kind: pain-point
+    source_slug: timescaledb
+    source_name: TimescaleDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Acquiring table/chunk locks before verifying caller ownership (#11222).
+    summary: Acquiring table/chunk locks before verifying caller ownership (#11222).
+    origin: dossier
+    origin_ref: dossiers/timescaledb/README.md#L207
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 22ed6ffc9767a375
+  - id: PAIN-TIMESCALEDB-005
+    kind: pain-point
+    source_slug: timescaledb
+    source_name: TimescaleDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Trusting ambient search_path or .psqlrc state during privileged schema upgrades (CVE-20...
+    summary: Trusting ambient search_path or .psqlrc state during privileged schema upgrades (CVE-2026-29089).
+    origin: dossier
+    origin_ref: dossiers/timescaledb/README.md#L208
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-24
+    last_seen: 2026-12-24
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4644cb5ea74a5335
   - id: PAIN-TMUX-MUX-001
     kind: pain-point
     source_slug: tmux-mux
