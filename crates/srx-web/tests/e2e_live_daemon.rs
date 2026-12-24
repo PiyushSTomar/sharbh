@@ -4187,6 +4187,27 @@ done\n",
                 .contains("srx bundle export --change &lt;id&gt;")
         );
         assert!(!lan_ws.body.to_ascii_lowercase().contains("<script"));
+        assert!(lan_ws.body.contains("name=\"srx-morph\""));
+        assert!(lan_ws.body.contains("popover=\"auto\""));
+        assert!(lan_ws.body.contains("popovertarget=\"srx-morph-pop\""));
+        assert!(lan_ws.body.contains("id=\"srx-morph-pop\""));
+
+        let h = spawn_one_shot(Arc::clone(&lan_server));
+        let app_css = send_http(lan_addr, "GET", "/assets/app.css", &[], "");
+        let _ = h.join();
+        assert_eq!(app_css.status, 200);
+        for needle in [
+            ".morph-pop",
+            "#morph-f0:checked",
+            "#morph-f4:checked",
+            "prefers-reduced-motion",
+            "#cvd-safe:checked",
+        ] {
+            assert!(
+                app_css.body.contains(needle),
+                "missing live app.css morph rule: {needle}"
+            );
+        }
 
         let h = spawn_one_shot(Arc::clone(&lan_server));
         let lan_tv = send_http(lan_addr, "GET", "/tv", &[], "");
@@ -4196,6 +4217,8 @@ done\n",
         assert!(lan_tv.body.contains("BLE:ACTIVE"));
         assert!(!lan_tv.body.to_ascii_lowercase().contains("<form"));
         assert!(!lan_tv.body.to_ascii_lowercase().contains("<script"));
+        assert!(!lan_tv.body.contains("srx-morph-pop"));
+        assert!(!lan_tv.body.contains("name=\"srx-morph\""));
 
         // Disabling proximity clears BLE:ACTIVE and live DTN telemetry immediately.
         let disable_resp = rpc
