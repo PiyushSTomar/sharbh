@@ -3376,6 +3376,26 @@ fn angel_investor_funnel_cross_links_on_website_and_docs() {
         investors.contains("srx wrap --dry-run -- claude"),
         "investors/index.html missing srx wrap --dry-run -- claude"
     );
+    for expected in [
+        "id=\"surfaces\"",
+        "pitch-surface-grid",
+        "srx-tui",
+        "srx-kit::tv",
+        "id=\"deploy-tiers\"",
+        "inv-tier-oss",
+        "inv-tier-pilot",
+        "inv-tier-vpc",
+        "inv-tier-airgap",
+        "SRX-ENT",
+        "SRX-SOV",
+        "Target Model",
+        "href=\"/docs/guides/business/\"",
+    ] {
+        assert!(
+            investors.contains(expected),
+            "investors/index.html missing Phase 7 element {expected}"
+        );
+    }
 
     let benchmarks = fs::read_to_string(web_out.join("benchmarks/index.html"))
         .unwrap_or_else(|e| panic!("read benchmarks/index.html: {e}"));

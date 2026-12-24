@@ -5128,6 +5128,7 @@ fn render_investors_page(
     let diligence_href = resolver.href("/docs/guides/diligence/");
     let pilot_href = resolver.href("/docs/guides/pilot/");
     let faq_href = resolver.href("/docs/guides/faq/");
+    let business_href = resolver.href("/docs/guides/business/");
     let studio_href = resolver.href("/learn/studio/");
     let arch_href = resolver.href("/docs/guides/architecture/");
     let tools_href = resolver.href("/tools/");
@@ -5271,7 +5272,9 @@ fn render_investors_page(
     if data.pitch_release.is_some() {
         out.push_str("<a class=\"pitch-jump-link\" href=\"#walkthrough\">Walkthrough</a>\n");
     }
+    out.push_str("<a class=\"pitch-jump-link\" href=\"#surfaces\">6 Surfaces</a>\n");
     out.push_str("<a class=\"pitch-jump-link\" href=\"#vision\">Slides</a>\n");
+    out.push_str("<a class=\"pitch-jump-link\" href=\"#deploy-tiers\">Tiers</a>\n");
     out.push_str(
         "</div>\n\
 <div class=\"pitch-filter-group\" role=\"group\" aria-label=\"Filter slides by provenance\">\
@@ -5501,6 +5504,61 @@ fn render_investors_page(
         html_escape(&benchmarks_href),
     ));
 
+    out.push_str(&format!(
+        "<section id=\"surfaces\" class=\"pitch-section nx-section\" aria-label=\"Six Native Pure-Rust Surfaces\">\n\
+<div class=\"section-head\"><div><div class=\"eyebrow\">ONE DAEMON &middot; SIX NATIVE SURFACES</div><h2>Zero Electron Across Every Form Factor</h2><p class=\"muted\">One local-first <code>srxd</code> daemon connects six native Rust surfaces with zero Docker and zero raw secrets in child processes.</p></div></div>\n\
+<div class=\"pitch-surface-grid\">\n\
+<article class=\"pitch-surface-card\">\n\
+<div class=\"pitch-surface-head\"><span class=\"pitch-surface-icon\">{ic_cli}</span><span class=\"pitch-surface-badge pitch-surface-badge--ok\">Shipped 0.0.1</span></div>\n\
+<div class=\"pitch-surface-kicker\">01 &middot; CLI</div>\n\
+<h3><code>srx</code> / <code>srxd</code></h3>\n\
+<p class=\"pitch-surface-budget\">&lt;= 50 ms start &middot; &lt;= 35 MiB</p>\n\
+<p class=\"muted\">Offline <code>srx scan</code> exposure audit, <code>srx wrap</code> fail-closed sandbox, <code>srx demo</code> 4-layer drill, and signed PR receipts.</p>\n\
+</article>\n\
+<article class=\"pitch-surface-card\">\n\
+<div class=\"pitch-surface-head\"><span class=\"pitch-surface-icon\">{ic_tui}</span><span class=\"pitch-surface-badge pitch-surface-badge--warn\">Target Budget</span></div>\n\
+<div class=\"pitch-surface-kicker\">02 &middot; TUI</div>\n\
+<h3><code>srx-tui</code></h3>\n\
+<p class=\"pitch-surface-budget\">&lt;= 30 MiB idle &middot; &lt;= 15 MiB mux</p>\n\
+<p class=\"muted\">First-class SSH and terminal Ratatui workspace with <code>NO_COLOR</code> and ASCII fallbacks and zero mouse lock-in.</p>\n\
+</article>\n\
+<article class=\"pitch-surface-card\">\n\
+<div class=\"pitch-surface-head\"><span class=\"pitch-surface-icon\">{ic_gui}</span><span class=\"pitch-surface-badge pitch-surface-badge--warn\">Target Budget</span></div>\n\
+<div class=\"pitch-surface-kicker\">03 &middot; DESKTOP GUI</div>\n\
+<h3><code>srx-ui</code></h3>\n\
+<p class=\"pitch-surface-budget\">&lt;= 180 MiB idle &middot; 120 Hz</p>\n\
+<p class=\"muted\">Electron-free GPU desktop client with rope text buffers, Classic and Delta views, and native OS isolation.</p>\n\
+</article>\n\
+<article class=\"pitch-surface-card\">\n\
+<div class=\"pitch-surface-head\"><span class=\"pitch-surface-icon\">{ic_web}</span><span class=\"pitch-surface-badge pitch-surface-badge--info\">Target Budget</span></div>\n\
+<div class=\"pitch-surface-kicker\">04 &middot; WEB</div>\n\
+<h3><code>srx-web</code></h3>\n\
+<p class=\"pitch-surface-budget\">0 B JS SSR &middot; opt-in wasm32</p>\n\
+<p class=\"muted\">Pure-Rust thin client with scoped Content-Security-Policy airlocks, offline replay, and Delta room parity.</p>\n\
+</article>\n\
+<article class=\"pitch-surface-card\">\n\
+<div class=\"pitch-surface-head\"><span class=\"pitch-surface-icon\">{ic_mob}</span><span class=\"pitch-surface-badge pitch-surface-badge--info\">Target Budget</span></div>\n\
+<div class=\"pitch-surface-kicker\">05 &middot; MOBILE &amp; TABLET</div>\n\
+<h3><code>srx-mobile</code></h3>\n\
+<p class=\"pitch-surface-budget\">iroh E2EE &middot; &gt;= 768 px split</p>\n\
+<p class=\"muted\">Native iOS and Android supervision over encrypted QUIC with biometric approvals and tablet stylus diff review.</p>\n\
+</article>\n\
+<article class=\"pitch-surface-card\">\n\
+<div class=\"pitch-surface-head\"><span class=\"pitch-surface-icon\">{ic_tv}</span><span class=\"pitch-surface-badge pitch-surface-badge--muted\">Target Budget</span></div>\n\
+<div class=\"pitch-surface-kicker\">06 &middot; TV WALLBOARD</div>\n\
+<h3><code>srx-kit::tv</code></h3>\n\
+<p class=\"pitch-surface-budget\">10-ft D-pad &middot; Kiosk mode</p>\n\
+<p class=\"muted\">Read-only fleet containment and policy telemetry wallboard for Android TV, Web Kiosk, and tvOS.</p>\n\
+</article>\n\
+</div>\n</section>\n",
+        ic_cli = icon("terminal"),
+        ic_tui = icon("cpu"),
+        ic_gui = icon("layers"),
+        ic_web = icon("compass"),
+        ic_mob = icon("lock"),
+        ic_tv = icon("eye"),
+    ));
+
     out.push_str("<div class=\"pitch-deck\">\n");
 
     let total = deck.slides.len();
@@ -5582,6 +5640,133 @@ fn render_investors_page(
     }
 
     out.push_str("</div>\n");
+
+    let business_href_esc = html_escape(&business_href);
+    let pilot_tier_href_esc = html_escape(&pilot_href);
+    let faq_tier_href_esc = html_escape(&faq_href);
+    let proof_tier_href_esc = html_escape(&proof_href);
+    out.push_str(&format!(
+        "<section id=\"deploy-tiers\" class=\"pitch-section nx-section\" aria-label=\"Deployment and Commercial Tier Explorer\">\n\
+<div class=\"section-head\"><div><div class=\"eyebrow\">COMMERCIAL BOUNDARY &middot; TARGET MODEL</div><h2>Deployment Posture &amp; Enterprise Tier Explorer</h2><p class=\"muted\">Select a tier to compare custody, seat rules, and exit continuity. All commercial figures represent a <strong>Target Model &mdash; Pre-Revenue Hypothesis</strong> at version <code>0.0.1</code>.</p></div></div>\n\
+<div class=\"inv-tiers\">\n\
+<input id=\"inv-tier-oss\" class=\"inv-tier-radio\" type=\"radio\" name=\"inv-tier\" checked>\n\
+<input id=\"inv-tier-pilot\" class=\"inv-tier-radio\" type=\"radio\" name=\"inv-tier\">\n\
+<input id=\"inv-tier-vpc\" class=\"inv-tier-radio\" type=\"radio\" name=\"inv-tier\">\n\
+<input id=\"inv-tier-airgap\" class=\"inv-tier-radio\" type=\"radio\" name=\"inv-tier\">\n\
+<div class=\"inv-tier-tabs\" role=\"tablist\" aria-label=\"Deployment tiers\">\n\
+<label class=\"inv-tier-tab\" for=\"inv-tier-oss\">Community &middot; Apache-2.0</label>\n\
+<label class=\"inv-tier-tab\" for=\"inv-tier-pilot\">90-Day Pilot &middot; H1</label>\n\
+<label class=\"inv-tier-tab\" for=\"inv-tier-vpc\">Enterprise VPC &middot; SRX-ENT</label>\n\
+<label class=\"inv-tier-tab\" for=\"inv-tier-airgap\">Sovereign Air-Gap &middot; SRX-SOV</label>\n\
+</div>\n\
+<div class=\"inv-tier-panel inv-tier-panel--oss\" role=\"tabpanel\" aria-label=\"Community Apache-2.0 tier\">\n\
+<div class=\"inv-tier-grid\">\n\
+<div class=\"inv-tier-main\">\n\
+<div class=\"pitch-hero-pills\"><span class=\"pitch-surface-badge pitch-surface-badge--ok\">Open Core</span><span class=\"pitch-surface-badge pitch-surface-badge--info\">Local Workstation &amp; DIY Git</span></div>\n\
+<h3>Community &middot; Apache-2.0</h3>\n\
+<p class=\"inv-tier-price\">$0 Forever</p>\n\
+<p class=\"muted\">Run every public runtime crate locally with zero accounts, zero license keys, and zero outbound telemetry.</p>\n\
+<ul class=\"inv-tier-list\">\n\
+<li>All public <code>Apache-2.0</code> runtime crates with DCO-only sign-off.</li>\n\
+<li>Offline <code>srx scan</code>, <code>srx wrap</code>, and 4-layer <code>srx demo</code> proof drill.</li>\n\
+<li>Local <code>srx-audit.db</code> ledger and open <code>V-INV-21</code> PR receipts.</li>\n\
+<li>Local <code>srx audit roi</code> FinOps receipts across API avoidance, context pruning (<code>hello_tax &lt; 1,000</code>), and runaway halts.</li>\n\
+</ul>\n\
+</div>\n\
+<div class=\"inv-tier-spec\">\n\
+<dl class=\"inv-tier-dl\">\n\
+<div><dt>Custody</dt><dd>100% Local (<code>AirgapLocal</code>)</dd></div>\n\
+<div><dt>Token Markup</dt><dd>0% on BYOK &amp; local models</dd></div>\n\
+<div><dt>Seat Rule</dt><dd>Unlimited local agents &amp; repos</dd></div>\n\
+<div><dt>Exit Continuity</dt><dd>Perpetual Apache-2.0, zero expiry</dd></div>\n\
+</dl>\n\
+<pre class=\"inv-tier-cmd\"><code>srx scan --path . &amp;&amp; srx demo</code></pre>\n\
+<a class=\"btn btn-sm\" href=\"{business_href_esc}\">Business Model {arrow}</a>\n\
+</div>\n\
+</div>\n\
+</div>\n\
+<div class=\"inv-tier-panel inv-tier-panel--pilot\" role=\"tabpanel\" aria-label=\"Design Partner Pilot H1 tier\">\n\
+<div class=\"inv-tier-grid\">\n\
+<div class=\"inv-tier-main\">\n\
+<div class=\"pitch-hero-pills\"><span class=\"pitch-surface-badge pitch-surface-badge--warn\">Target Model &middot; Pre-Revenue</span><span class=\"pitch-surface-badge pitch-surface-badge--info\">Zero-Infra CI &amp; Git</span></div>\n\
+<h3>Design Partner Pilot &middot; H1</h3>\n\
+<p class=\"inv-tier-price\">$15k&ndash;$50k &middot; 90 Days</p>\n\
+<p class=\"muted\">Validate tighten-only Cedar policy packs and signed evidence exports inside existing CI with zero new VPC servers.</p>\n\
+<ul class=\"inv-tier-list\">\n\
+<li>Fixed-scope 90-day rollout capped at 4 hours per week.</li>\n\
+<li>Apple-notarized, Windows Authenticode, SLSA-attested release archives.</li>\n\
+<li>Weekly signed <code>srx-advisory.db</code> with Top 15&ndash;25 MCP Cedar and digest packs.</li>\n\
+<li><code>SOC 2</code> <code>DSSE</code> evidence exports deployed via Jamf, Intune, or Ansible.</li>\n\
+</ul>\n\
+</div>\n\
+<div class=\"inv-tier-spec\">\n\
+<dl class=\"inv-tier-dl\">\n\
+<div><dt>Custody</dt><dd>Customer CI &amp; MDM (0 VPC servers)</dd></div>\n\
+<div><dt>Token Markup</dt><dd>0% on BYOK &amp; local models</dd></div>\n\
+<div><dt>Seat Rule</dt><dd>Fixed scope &middot; 100% Year-1 credit</dd></div>\n\
+<div><dt>Exit Continuity</dt><dd>Apache-2.0 <code>srxd</code> runs post-pilot</dd></div>\n\
+</dl>\n\
+<pre class=\"inv-tier-cmd\"><code>srx-control validate --cvc5 org-mdm.cedar</code></pre>\n\
+<a class=\"btn btn-sm\" href=\"{pilot_tier_href_esc}\">15-Minute Pilot Kit {arrow}</a>\n\
+</div>\n\
+</div>\n\
+</div>\n\
+<div class=\"inv-tier-panel inv-tier-panel--vpc\" role=\"tabpanel\" aria-label=\"Enterprise VPC SRX-ENT tier\">\n\
+<div class=\"inv-tier-grid\">\n\
+<div class=\"inv-tier-main\">\n\
+<div class=\"pitch-hero-pills\"><span class=\"pitch-surface-badge pitch-surface-badge--warn\">Target Model &middot; Pre-Revenue</span><span class=\"pitch-surface-badge pitch-surface-badge--info\">Self-Hosted Customer VPC</span></div>\n\
+<h3>Enterprise VPC &middot; SRX-ENT</h3>\n\
+<p class=\"inv-tier-price\">$25k&ndash;$75k / yr Base + Seat Bands</p>\n\
+<p class=\"muted\">Operate signed LTS releases, reachability-triaged VEX feeds, and compliance packs inside your VPC. Self-serve <code>SRX-TEAM</code> ($499/mo, $399/mo annual, &lt;= 20 committers) unlocks only after GA and three pilot conversions.</p>\n\
+<ul class=\"inv-tier-list\">\n\
+<li>Reproducible headless LTS branch with <code>CVSS &gt;= 7.0</code> security SLA.</li>\n\
+<li>Reachability-triaged VEX and curated MCP/SKILL exploit signatures.</li>\n\
+<li>Auditor-mapped compliance crosswalks and first-party indemnity.</li>\n\
+<li>Reproducible source escrow inside a separate private enterprise repository.</li>\n\
+</ul>\n\
+</div>\n\
+<div class=\"inv-tier-spec\">\n\
+<dl class=\"inv-tier-dl\">\n\
+<div><dt>Custody</dt><dd>Customer VPC &middot; Zero vendor egress</dd></div>\n\
+<div><dt>Token Markup</dt><dd>0% on BYOK &amp; local models</dd></div>\n\
+<div><dt>Seat Rule</dt><dd>1&ndash;50 base &middot; 51&ndash;150 +$200/dev &middot; CI $0</dd></div>\n\
+<div><dt>Exit Continuity</dt><dd>Contractual PO &middot; zero DRM lockout</dd></div>\n\
+</dl>\n\
+<pre class=\"inv-tier-cmd\"><code>srx verify pr-receipt --bundle ./dsse</code></pre>\n\
+<a class=\"btn btn-sm\" href=\"{faq_tier_href_esc}\">Enterprise FAQ {arrow}</a>\n\
+</div>\n\
+</div>\n\
+</div>\n\
+<div class=\"inv-tier-panel inv-tier-panel--airgap\" role=\"tabpanel\" aria-label=\"Sovereign Air-Gap SRX-SOV tier\">\n\
+<div class=\"inv-tier-grid\">\n\
+<div class=\"inv-tier-main\">\n\
+<div class=\"pitch-hero-pills\"><span class=\"pitch-surface-badge pitch-surface-badge--warn\">Target Model &middot; Pre-Revenue</span><span class=\"pitch-surface-badge pitch-surface-badge--muted\">Disconnected Enclave / SCIF</span></div>\n\
+<h3>Sovereign Air-Gap &middot; SRX-SOV</h3>\n\
+<p class=\"inv-tier-price\">$100k+ / yr Base + Enclave &amp; Seat Bands</p>\n\
+<p class=\"muted\">Deliver offline signed archives across strict network boundaries with atomic rollback protection and numeric-only diagnostics.</p>\n\
+<ul class=\"inv-tier-list\">\n\
+<li>Dedicated signed offline <code>.tar.zst</code> bundles with CycloneDX 1.6 SBOMs.</li>\n\
+<li><code>TUF</code> + <code>DSSE v1 PAE Ed25519</code> checks with anti-rollback counters.</li>\n\
+<li>Allowlist-only numeric diagnostics (<code>CMD_DIAG_BUNDLE</code>, zero code or paths).</li>\n\
+<li>High-touch SLA and optional Year-2+ CMVP FIPS-provider build profile.</li>\n\
+</ul>\n\
+</div>\n\
+<div class=\"inv-tier-spec\">\n\
+<dl class=\"inv-tier-dl\">\n\
+<div><dt>Custody</dt><dd>Zero-egress offline <code>.tar.zst</code></dd></div>\n\
+<div><dt>Token Markup</dt><dd>0% on local &amp; air-gapped models</dd></div>\n\
+<div><dt>Seat Rule</dt><dd>Enclave base + developer seat bands</dd></div>\n\
+<div><dt>Exit Continuity</dt><dd>Pinned TUF/DSSE root &middot; source escrow</dd></div>\n\
+</dl>\n\
+<pre class=\"inv-tier-cmd\"><code>srx-control bundle verify &amp;&amp; srx-control bundle import</code></pre>\n\
+<a class=\"btn btn-sm\" href=\"{proof_tier_href_esc}\">Containment Proof {arrow}</a>\n\
+</div>\n\
+</div>\n\
+</div>\n\
+</div>\n\
+<p class=\"inv-tier-note\">Pre-revenue disclosure: Sharbh reports zero revenue, zero paid customers, and pre-incorporation status at version <code>0.0.1</code>. Commercial contracts and entity formation activate upon Pilot #1 Letter of Intent.</p>\n\
+</section>\n"
+    ));
 
     let gate_stepper = render_stepper(&NxStepper {
         id: "inv-gates",
