@@ -6,8 +6,9 @@
 use ed25519_dalek::SigningKey;
 use srx_collab::dtn::{
     LeafChunkSize, MockFaultRadioAdapter, PROXIMITY_DEFAULT_TTL_SECS, PROXIMITY_MAX_TTL_SECS,
-    ProximityAuditRollup, ProximitySackReceiver, ProximityX25519Key, RadioAdapter, SessionTtlGuard,
-    build_chunked_transfer, fragment_leaf, open_proximity_mailbox, seal_proximity_mailbox,
+    ProximityAuditRollup, ProximityDtnSpool, ProximitySackReceiver, ProximityX25519Key,
+    RadioAdapter, SessionTtlGuard, build_chunked_transfer, fragment_leaf, open_proximity_mailbox,
+    seal_proximity_mailbox,
 };
 use srx_collab::{CollabSurfaceKind, MailboxEntry, PeerIdentity, PeerRegistry, WanFrame};
 use std::path::{Component, Path};
@@ -52,7 +53,7 @@ fn print_help() {
     println!();
     println!("USAGE:");
     println!(
-        "  srx-proximity [--ttl <secs>] [--adapter <mock|bluez|corebluetooth|winrt|os-leaf>] [--self-test] [--probe] [--worker-sock <path> --session-id <id> [--sync-once]] [--json]"
+        "  srx-proximity [--ttl <secs>] [--adapter <mock|bluez|corebluetooth|winrt|os-leaf>] [--spool-dir <path>] [--self-test] [--probe] [--worker-sock <path> --session-id <id> [--sync-once]] [--json]"
     );
     println!("  srx-proximity --probe [--json]");
     println!("  srx-proximity --help");
@@ -290,15 +291,30 @@ fn run_mock_round_rollup(ttl_secs: u64) -> Result<(SessionTtlGuard, ProximityAud
     Ok((guard, rollup))
 }
 
-fn run_self_test(ttl_secs: u64, json: bool) -> Result<(), String> {
+fn roundtrip_spool_dir(spool_dir: Option<&str>) -> Result<Option<usize>, String> {
+    let Some(raw) = spool_dir else {
+        return Ok(None);
+    };
+    let path = Path::new(raw);
+    let now_ns = now_wall_ns();
+    let spool = ProximityDtnSpool::load_from_dir(path, now_ns).map_err(|e| e.to_string())?;
+    let _ = spool.save_to_dir(path).map_err(|e| e.to_string())?;
+    Ok(Some(spool.len()))
+}
+
+fn run_self_test(ttl_secs: u64, spool_dir: Option<&str>, json: bool) -> Result<(), String> {
     let (_guard, rollup) = run_mock_round_rollup(ttl_secs)?;
+    let spool_entries = roundtrip_spool_dir(spool_dir)?;
     if json {
-        let report = serde_json::json!({
+        let mut report = serde_json::json!({
             "status": "ok",
             "adapter": "mock",
             "disclosure": DISCLOSURE,
             "rollup": rollup,
         });
+        if let Some(count) = spool_entries {
+            report["spool_entries"] = serde_json::json!(count);
+        }
         let text = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
         println!("{text}");
     } else {
@@ -341,6 +357,7 @@ fn main() -> ExitCode {
     let mut sync_once = false;
     let mut worker_sock: Option<String> = None;
     let mut session_id: Option<String> = None;
+    let mut spool_dir: Option<String> = None;
     let mut json = false;
 
     let mut i = 0usize;
@@ -445,6 +462,27 @@ fn main() -> ExitCode {
                     return ExitCode::FAILURE;
                 }
                 session_id = Some(raw.clone());
+                i += 2;
+            }
+            "--spool-dir" => {
+                if spool_dir.is_some() {
+                    eprintln!("error: duplicate --spool-dir flag");
+                    return ExitCode::FAILURE;
+                }
+                let Some(raw) = args.get(i + 1) else {
+                    eprintln!("error: missing value for --spool-dir");
+                    return ExitCode::FAILURE;
+                };
+                if raw.is_empty()
+                    || raw.len() > 512
+                    || Path::new(raw)
+                        .components()
+                        .any(|c| matches!(c, Component::ParentDir))
+                {
+                    eprintln!("error: --spool-dir must be 1..=512 bytes without parent traversal");
+                    return ExitCode::FAILURE;
+                }
+                spool_dir = Some(raw.clone());
                 i += 2;
             }
             "--json" => {
@@ -552,7 +590,7 @@ fn main() -> ExitCode {
             eprintln!("error: --self-test is permitted only with --adapter mock");
             return ExitCode::FAILURE;
         }
-        return match run_self_test(ttl_secs, json) {
+        return match run_self_test(ttl_secs, spool_dir.as_deref(), json) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("error: {}", sanitize_for_stderr(&e));
@@ -630,8 +668,18 @@ fn main() -> ExitCode {
             }
         };
         if sync_once {
+            let spool_entries = match roundtrip_spool_dir(spool_dir.as_deref()) {
+                Ok(v) => v,
+                Err(e) => {
+                    eprintln!("error: {}", sanitize_for_stderr(&e));
+                    return ExitCode::FAILURE;
+                }
+            };
             return match run_worker_sync_round(sock, sid, &rollup) {
-                Ok(resp) => {
+                Ok(mut resp) => {
+                    if let Some(count) = spool_entries {
+                        resp["spool_entries"] = serde_json::json!(count);
+                    }
                     if json {
                         if let Ok(text) = serde_json::to_string_pretty(&resp) {
                             println!("{text}");

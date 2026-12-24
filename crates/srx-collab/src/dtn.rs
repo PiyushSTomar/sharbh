@@ -41,6 +41,77 @@ pub const PROXIMITY_WAN_CHANNEL: u16 = srx_proto::rpc_kind::CMD_PROXIMITY_WORKER
 pub const PROXIMITY_MAX_LEAVES: usize = 512;
 /// Maximum serialized `ProximitySealedBox` payload inside a `WanFrame` (`260 KiB`).
 pub const PROXIMITY_MAX_FRAME_PAYLOAD_BYTES: usize = PROXIMITY_HARD_MAX_BYTES + 4_096;
+/// Maximum payload bytes for the optional BLE L2CAP CoC fast path (`1 MiB`).
+pub const PROXIMITY_L2CAP_MAX_BYTES: usize = 1_048_576;
+/// Minimum dynamic LE PSM permitted for L2CAP CoC (`0x0080`).
+pub const PROXIMITY_L2CAP_PSM_MIN: u16 = 0x0080;
+/// Maximum dynamic LE PSM permitted for L2CAP CoC (`0x00FF`).
+pub const PROXIMITY_L2CAP_PSM_MAX: u16 = 0x00FF;
+/// Minimum L2CAP CoC MTU in bytes.
+pub const PROXIMITY_L2CAP_MIN_MTU: u16 = 512;
+/// Maximum L2CAP CoC MTU in bytes.
+pub const PROXIMITY_L2CAP_MAX_MTU: u16 = 4_096;
+/// Filename used for persisted blind DTN spool state inside `--spool-dir`.
+pub const PROXIMITY_SPOOL_FILE_NAME: &str = "dtn-spool.bin";
+/// Maximum serialized byte size allowed for persisted DTN spool files (`16 MiB`).
+pub const PROXIMITY_SPOOL_MAX_DISK_BYTES: usize = 16 * 1024 * 1024;
+const PROXIMITY_SPOOL_FORMAT_VERSION: u8 = 1;
+
+/// Negotiated BLE transport mode for proximity DTN sync (`ADR-0018`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ProximityTransportMode {
+    Gatt,
+    L2capCoc,
+}
+
+/// Advertised L2CAP CoC capabilities for one proximity peer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct L2capPeerCaps {
+    pub supports_l2cap_coc: bool,
+    pub psm: u16,
+    pub mtu: u16,
+    pub max_payload_bytes: usize,
+}
+
+/// Effective proximity transport selected after capability negotiation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NegotiatedProximityTransport {
+    pub mode: ProximityTransportMode,
+    pub effective_mtu: u16,
+    pub max_payload_bytes: usize,
+}
+
+/// Negotiates L2CAP CoC (`<= 1 MiB`) when both peers support valid PSM/MTU, or falls back to GATT (`<= 256 KiB`).
+pub fn negotiate_proximity_transport(
+    local: &L2capPeerCaps,
+    remote: &L2capPeerCaps,
+) -> Result<NegotiatedProximityTransport, CollabError> {
+    let local_ok = local.supports_l2cap_coc
+        && (PROXIMITY_L2CAP_PSM_MIN..=PROXIMITY_L2CAP_PSM_MAX).contains(&local.psm)
+        && (PROXIMITY_L2CAP_MIN_MTU..=PROXIMITY_L2CAP_MAX_MTU).contains(&local.mtu)
+        && local.max_payload_bytes > PROXIMITY_HARD_MAX_BYTES;
+    let remote_ok = remote.supports_l2cap_coc
+        && (PROXIMITY_L2CAP_PSM_MIN..=PROXIMITY_L2CAP_PSM_MAX).contains(&remote.psm)
+        && (PROXIMITY_L2CAP_MIN_MTU..=PROXIMITY_L2CAP_MAX_MTU).contains(&remote.mtu)
+        && remote.max_payload_bytes > PROXIMITY_HARD_MAX_BYTES;
+
+    if local_ok && remote_ok {
+        Ok(NegotiatedProximityTransport {
+            mode: ProximityTransportMode::L2capCoc,
+            effective_mtu: local.mtu.min(remote.mtu),
+            max_payload_bytes: local
+                .max_payload_bytes
+                .min(remote.max_payload_bytes)
+                .min(PROXIMITY_L2CAP_MAX_BYTES),
+        })
+    } else {
+        Ok(NegotiatedProximityTransport {
+            mode: ProximityTransportMode::Gatt,
+            effective_mtu: PROXIMITY_MAX_ATT_PAYLOAD_BYTES as u16,
+            max_payload_bytes: PROXIMITY_HARD_MAX_BYTES,
+        })
+    }
+}
 /// Maximum queued fragments inside [`MockFaultRadioAdapter`].
 pub const PROXIMITY_MAX_MOCK_QUEUE: usize = 4_096;
 
@@ -1589,6 +1660,242 @@ impl ProximityDtnSpool {
         self.record_seen(tombstone.bundle_id);
         Ok(true)
     }
+
+    /// Returns whether `bundle_id` is currently marked delivered by a verified tombstone.
+    pub fn is_tombstoned(&self, bundle_id: &[u8; 32]) -> bool {
+        self.tombstoned_ids.contains(bundle_id)
+    }
+
+    /// Returns whether `bundle_id` has been seen or tombstoned by this spool.
+    pub fn has_seen(&self, bundle_id: &[u8; 32]) -> bool {
+        self.seen_set.contains(bundle_id)
+    }
+
+    /// Persists the spool atomically as a `0600` non-symlink file inside `dir`.
+    pub fn save_to_dir(&self, dir: &std::path::Path) -> Result<std::path::PathBuf, CollabError> {
+        use std::io::Write;
+        ensure_private_spool_dir(dir)?;
+        let dst = dir.join(PROXIMITY_SPOOL_FILE_NAME);
+        if let Ok(meta) = std::fs::symlink_metadata(&dst)
+            && (meta.file_type().is_symlink() || !meta.file_type().is_file())
+        {
+            return Err(CollabError::Transport(
+                "DTN spool destination must not be a symlink or special file".to_owned(),
+            ));
+        }
+
+        let snapshot = PersistedDtnSpool {
+            version: PROXIMITY_SPOOL_FORMAT_VERSION,
+            entries: self.entries.clone(),
+            seen_order: self.seen_order.iter().copied().collect(),
+            tombstone_keys: self.tombstone_keys.iter().map(|(k, v)| (*k, *v)).collect(),
+            tombstone_order: self.tombstone_order.iter().copied().collect(),
+        };
+        let encoded = postcard::to_allocvec(&snapshot)
+            .map_err(|e| CollabError::Transport(format!("encode DTN spool: {e}")))?;
+        if encoded.len() > PROXIMITY_SPOOL_MAX_DISK_BYTES {
+            return Err(CollabError::Transport(format!(
+                "encoded DTN spool {} bytes exceeds {PROXIMITY_SPOOL_MAX_DISK_BYTES}",
+                encoded.len()
+            )));
+        }
+
+        let tmp_name = format!(
+            ".dtn-spool.tmp.{}.{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        );
+        let tmp_path = dir.join(tmp_name);
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut file = opts
+            .open(&tmp_path)
+            .map_err(|e| CollabError::Transport(format!("create temp DTN spool: {e}")))?;
+        let write_res = file.write_all(&encoded).and_then(|()| file.sync_all());
+        drop(file);
+        if let Err(e) = write_res {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(CollabError::Transport(format!("write temp DTN spool: {e}")));
+        }
+
+        if let Ok(meta) = std::fs::symlink_metadata(&dst)
+            && (meta.file_type().is_symlink() || !meta.file_type().is_file())
+        {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(CollabError::Transport(
+                "DTN spool destination became a symlink or special file".to_owned(),
+            ));
+        }
+        std::fs::rename(&tmp_path, &dst).map_err(|e| {
+            let _ = std::fs::remove_file(&tmp_path);
+            CollabError::Transport(format!("commit DTN spool file: {e}"))
+        })?;
+        Ok(dst)
+    }
+
+    /// Loads persisted spool state from `dir`, rejecting symlinks/oversize files and pruning expired entries.
+    pub fn load_from_dir(dir: &std::path::Path, now_ns: i64) -> Result<Self, CollabError> {
+        use std::io::Read;
+        match std::fs::symlink_metadata(dir) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                    return Err(CollabError::Transport(
+                        "DTN spool directory must be a non-symlink directory".to_owned(),
+                    ));
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::new()),
+            Err(e) => {
+                return Err(CollabError::Transport(format!("stat DTN spool dir: {e}")));
+            }
+        }
+
+        let src = dir.join(PROXIMITY_SPOOL_FILE_NAME);
+        let meta = match std::fs::symlink_metadata(&src) {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::new()),
+            Err(e) => {
+                return Err(CollabError::Transport(format!("stat DTN spool file: {e}")));
+            }
+        };
+        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+            return Err(CollabError::Transport(
+                "DTN spool file must be a regular non-symlink file".to_owned(),
+            ));
+        }
+        if meta.len() > PROXIMITY_SPOOL_MAX_DISK_BYTES as u64 {
+            return Err(CollabError::Transport(format!(
+                "DTN spool file exceeds {PROXIMITY_SPOOL_MAX_DISK_BYTES} bytes"
+            )));
+        }
+
+        let file = std::fs::File::open(&src)
+            .map_err(|e| CollabError::Transport(format!("open DTN spool file: {e}")))?;
+        let mut bytes = Vec::new();
+        file.take((PROXIMITY_SPOOL_MAX_DISK_BYTES as u64).saturating_add(1))
+            .read_to_end(&mut bytes)
+            .map_err(|e| CollabError::Transport(format!("read DTN spool file: {e}")))?;
+        if bytes.len() > PROXIMITY_SPOOL_MAX_DISK_BYTES {
+            return Err(CollabError::Transport(format!(
+                "DTN spool file exceeds {PROXIMITY_SPOOL_MAX_DISK_BYTES} bytes"
+            )));
+        }
+
+        let snapshot: PersistedDtnSpool = postcard::from_bytes(&bytes)
+            .map_err(|e| CollabError::Transport(format!("decode DTN spool file: {e}")))?;
+        if snapshot.version != PROXIMITY_SPOOL_FORMAT_VERSION {
+            return Err(CollabError::Transport(format!(
+                "unsupported DTN spool version {}",
+                snapshot.version
+            )));
+        }
+        if snapshot.entries.len() > DTN_SPOOL_MAX_ENTRIES {
+            return Err(CollabError::Transport(format!(
+                "DTN spool entry count {} exceeds {DTN_SPOOL_MAX_ENTRIES}",
+                snapshot.entries.len()
+            )));
+        }
+
+        let mut total_bytes = 0usize;
+        for entry in &snapshot.entries {
+            total_bytes = total_bytes
+                .checked_add(entry.padded_wire.len())
+                .ok_or_else(|| CollabError::Transport("DTN spool byte overflow".to_owned()))?;
+            if total_bytes > DTN_SPOOL_MAX_BYTES {
+                return Err(CollabError::Transport(format!(
+                    "DTN spool total bytes {total_bytes} exceeds {DTN_SPOOL_MAX_BYTES}"
+                )));
+            }
+        }
+
+        let mut spool = Self {
+            entries: snapshot.entries,
+            total_bytes,
+            seen_set: BTreeSet::new(),
+            seen_order: VecDeque::new(),
+            tombstone_keys: BTreeMap::new(),
+            tombstoned_ids: BTreeSet::new(),
+            tombstone_order: VecDeque::new(),
+        };
+        for id in snapshot.seen_order {
+            spool.record_seen(id);
+        }
+        for (bundle_id, vk) in snapshot.tombstone_keys {
+            spool.tombstone_keys.insert(bundle_id, vk);
+        }
+        for id in snapshot.tombstone_order {
+            if spool.tombstoned_ids.insert(id) {
+                if spool.tombstone_order.len() >= DTN_MAX_TOMBSTONES
+                    && let Some(oldest) = spool.tombstone_order.pop_front()
+                {
+                    spool.tombstoned_ids.remove(&oldest);
+                }
+                spool.tombstone_order.push_back(id);
+            }
+        }
+        let _ = spool.evict_expired(now_ns);
+        Ok(spool)
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PersistedDtnSpool {
+    version: u8,
+    entries: Vec<DtnSpoolBundle>,
+    seen_order: Vec<[u8; 32]>,
+    tombstone_keys: Vec<([u8; 32], [u8; 32])>,
+    tombstone_order: Vec<[u8; 32]>,
+}
+
+fn ensure_private_spool_dir(dir: &std::path::Path) -> Result<(), CollabError> {
+    if dir
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err(CollabError::Transport(
+            "DTN spool directory must not contain '..' traversal".to_owned(),
+        ));
+    }
+    match std::fs::symlink_metadata(dir) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                return Err(CollabError::Transport(
+                    "DTN spool directory must be a regular non-symlink directory".to_owned(),
+                ));
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::create_dir_all(dir)
+                .map_err(|err| CollabError::Transport(format!("create DTN spool dir: {err}")))?;
+            let meta = std::fs::symlink_metadata(dir)
+                .map_err(|err| CollabError::Transport(format!("stat DTN spool dir: {err}")))?;
+            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                return Err(CollabError::Transport(
+                    "DTN spool directory must not be a symlink".to_owned(),
+                ));
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).map_err(
+                    |err| CollabError::Transport(format!("chmod 0700 DTN spool dir: {err}")),
+                )?;
+            }
+        }
+        Err(e) => {
+            return Err(CollabError::Transport(format!("stat DTN spool dir: {e}")));
+        }
+    }
+    Ok(())
 }
 
 /// Maximum allowed decompression expansion ratio for DTN payloads.

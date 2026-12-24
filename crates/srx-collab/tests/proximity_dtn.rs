@@ -1325,3 +1325,166 @@ fn dtn_compression_control_preemption_kdisc_rotation_and_tombstones()
     assert!(!spool.insert(bulk_bundle, now_ns + 2_000)?);
     Ok(())
 }
+
+#[test]
+fn l2cap_coc_negotiation_and_fallback_to_gatt() -> Result<(), Box<dyn std::error::Error>> {
+    use srx_collab::dtn::{
+        L2capPeerCaps, PROXIMITY_L2CAP_MAX_BYTES, PROXIMITY_L2CAP_PSM_MIN, ProximityTransportMode,
+        negotiate_proximity_transport,
+    };
+
+    let mac_cap = L2capPeerCaps {
+        supports_l2cap_coc: true,
+        psm: PROXIMITY_L2CAP_PSM_MIN,
+        mtu: 2_048,
+        max_payload_bytes: PROXIMITY_L2CAP_MAX_BYTES,
+    };
+    let linux_cap = L2capPeerCaps {
+        supports_l2cap_coc: true,
+        psm: 0x0081,
+        mtu: 1_536,
+        max_payload_bytes: 2 * PROXIMITY_L2CAP_MAX_BYTES,
+    };
+    let fast = negotiate_proximity_transport(&mac_cap, &linux_cap)?;
+    assert_eq!(fast.mode, ProximityTransportMode::L2capCoc);
+    assert_eq!(fast.effective_mtu, 1_536);
+    assert_eq!(fast.max_payload_bytes, PROXIMITY_L2CAP_MAX_BYTES);
+
+    // Windows WinRT peer without L2CAP CoC automatically falls back to GATT <= 256 KiB.
+    let win_cap = L2capPeerCaps {
+        supports_l2cap_coc: false,
+        psm: 0,
+        mtu: 512,
+        max_payload_bytes: PROXIMITY_HARD_MAX_BYTES,
+    };
+    let gatt = negotiate_proximity_transport(&mac_cap, &win_cap)?;
+    assert_eq!(gatt.mode, ProximityTransportMode::Gatt);
+    assert_eq!(gatt.effective_mtu, PROXIMITY_MAX_ATT_PAYLOAD_BYTES as u16);
+    assert_eq!(gatt.max_payload_bytes, PROXIMITY_HARD_MAX_BYTES);
+
+    // Out-of-range PSM also falls back cleanly to GATT.
+    let bad_psm = L2capPeerCaps {
+        psm: 0x0100,
+        ..linux_cap
+    };
+    let gatt_psm = negotiate_proximity_transport(&mac_cap, &bad_psm)?;
+    assert_eq!(gatt_psm.mode, ProximityTransportMode::Gatt);
+    Ok(())
+}
+
+#[test]
+fn dtn_spool_persists_atomically_0600_prunes_expired_and_rejects_symlinks()
+-> Result<(), Box<dyn std::error::Error>> {
+    use srx_collab::dtn::{
+        DTN_MAX_HOPS, DtnSpoolBundle, PROXIMITY_SPOOL_FILE_NAME, ProximityDtnSpool,
+        compute_dtn_bundle_id, pad_proximity_envelope, sign_delivery_tombstone,
+    };
+    let now_ns = 2_000_000_000_000i64;
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let base =
+        std::env::temp_dir().join(format!("srx-dtn-spool-test-{}-{nanos}", std::process::id()));
+    let spool_dir = base.join("spool");
+
+    let live_wire = pad_proximity_envelope(b"live-ctrl")?;
+    let live_id = compute_dtn_bundle_id(&live_wire);
+    let expired_wire = pad_proximity_envelope(b"expired-ctrl")?;
+    let expired_id = compute_dtn_bundle_id(&expired_wire);
+    let tomb_wire = pad_proximity_envelope(b"tombstoned-bundle")?;
+    let tomb_id = compute_dtn_bundle_id(&tomb_wire);
+
+    let mut spool = ProximityDtnSpool::new();
+    spool.insert(
+        DtnSpoolBundle {
+            bundle_id: live_id,
+            hop_count: 0,
+            max_hops: DTN_MAX_HOPS,
+            expires_ns: now_ns + 60_000_000_000,
+            local_origin: true,
+            padded_wire: live_wire,
+        },
+        now_ns,
+    )?;
+    spool.insert(
+        DtnSpoolBundle {
+            bundle_id: expired_id,
+            hop_count: 0,
+            max_hops: DTN_MAX_HOPS,
+            expires_ns: now_ns + 1_000,
+            local_origin: false,
+            padded_wire: expired_wire,
+        },
+        now_ns,
+    )?;
+    let tomb_sk = SigningKey::from_bytes(&[0x77u8; 32]);
+    spool.register_tombstone_key(tomb_id, tomb_sk.verifying_key().to_bytes());
+    let tomb = sign_delivery_tombstone(tomb_id, now_ns + 500, &tomb_sk);
+    assert!(spool.apply_tombstone(&tomb)?);
+
+    let saved = spool.save_to_dir(&spool_dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::symlink_metadata(&saved)?.permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "spool file must have mode 0600, got {mode:o}");
+    }
+
+    // Reloading after expired_id expires prunes expired_id while retaining live_id & tombstone.
+    let mut reloaded = ProximityDtnSpool::load_from_dir(&spool_dir, now_ns + 5_000)?;
+    assert_eq!(reloaded.len(), 1);
+    assert!(reloaded.is_tombstoned(&tomb_id));
+    assert!(reloaded.has_seen(&live_id));
+    assert!(!reloaded.insert(
+        DtnSpoolBundle {
+            bundle_id: tomb_id,
+            hop_count: 0,
+            max_hops: DTN_MAX_HOPS,
+            expires_ns: now_ns + 60_000_000_000,
+            local_origin: false,
+            padded_wire: tomb_wire,
+        },
+        now_ns + 5_000
+    )?);
+
+    // Reject symlinked spool file and symlinked spool directory on Unix.
+    #[cfg(unix)]
+    {
+        let sym_dir = base.join("sym_dir");
+        std::os::unix::fs::symlink(&spool_dir, &sym_dir)?;
+        assert!(ProximityDtnSpool::load_from_dir(&sym_dir, now_ns).is_err());
+        assert!(reloaded.save_to_dir(&sym_dir).is_err());
+
+        let sym_file_dir = base.join("sym_file_dir");
+        std::fs::create_dir_all(&sym_file_dir)?;
+        std::os::unix::fs::symlink(&saved, sym_file_dir.join(PROXIMITY_SPOOL_FILE_NAME))?;
+        assert!(ProximityDtnSpool::load_from_dir(&sym_file_dir, now_ns).is_err());
+        assert!(reloaded.save_to_dir(&sym_file_dir).is_err());
+    }
+
+    // Verify srx-proximity --self-test --spool-dir creates a 0600 file and reports spool_entries.
+    let cli_spool = base.join("cli_spool");
+    let out = Command::new(PROX_BIN)
+        .args(["--self-test", "--spool-dir"])
+        .arg(&cli_spool)
+        .arg("--json")
+        .output()?;
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let parsed: serde_json::Value = serde_json::from_slice(&out.stdout)?;
+    assert_eq!(parsed["spool_entries"], 0);
+    assert!(cli_spool.join(PROXIMITY_SPOOL_FILE_NAME).is_file());
+
+    // Parent traversal in --spool-dir must fail closed.
+    let trav = Command::new(PROX_BIN)
+        .args(["--self-test", "--spool-dir", "../escape"])
+        .output()?;
+    assert!(!trav.status.success());
+
+    let _ = std::fs::remove_dir_all(&base);
+    Ok(())
+}
