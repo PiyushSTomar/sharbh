@@ -1076,6 +1076,7 @@ fn render_policy_studio_page(resolver: &UrlResolver) -> String {
 <label class=\"srx-studio-check\"><input type=\"checkbox\" id=\"srx-pinned\"><span>Pinned allowlist</span></label>\n\
 <label class=\"srx-studio-check\"><input type=\"checkbox\" id=\"srx-declass\"><span>Declassified receipt</span></label>\n\
 </div>\n\
+<div class=\"nx-studio-actions\"><button type=\"button\" class=\"btn nx-studio-btn\" id=\"studio-copy\">Copy Permalink</button><button type=\"button\" class=\"btn nx-studio-btn\" id=\"studio-reset\">Reset Defaults</button></div>\n\
 <p class=\"nx-studio-banner\" id=\"studio-status\" data-state=\"danger\" role=\"status\" aria-live=\"polite\">{status_text}</p>\n\
 {flow_svg}\
 <pre class=\"srx-studio-out\" id=\"studio-out\" tabindex=\"0\"><code>{{\n  &quot;decision&quot;: &quot;DENY&quot;,\n  &quot;principal&quot;: &quot;Agent&quot;,\n  &quot;action&quot;: &quot;ExecCommand&quot;,\n  &quot;axes&quot;: {{\n    &quot;autonomyMode&quot;: &quot;DarkFactory&quot;,\n    &quot;sandboxTier&quot;: &quot;Tier3WorktreeOnly&quot;,\n    &quot;egressTier&quot;: &quot;LanVpnMesh&quot;\n  }},\n  &quot;forbid_rules&quot;: [&quot;inv-2-dark-factory-tier3&quot;],\n  &quot;advice&quot;: [],\n  &quot;explanations&quot;: [{{\n    &quot;rule&quot;: &quot;inv-2-dark-factory-tier3&quot;,\n    &quot;reason&quot;: &quot;DarkFactory cannot run in Tier3WorktreeOnly without verified override.&quot;\n  }}]\n}}</code></pre>\n\

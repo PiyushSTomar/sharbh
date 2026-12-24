@@ -269,11 +269,47 @@ pub fn render_contain_index(
         })
         .unwrap_or_default();
 
+    let flow_svg = crate::nx::render_flow(&crate::nx::NxFlow {
+        id: "contain-flow",
+        aria_label: "Sharbh containment pipeline",
+        nodes: &[
+            crate::nx::NxFlowNode {
+                id: "c-f1",
+                eyebrow: "1 · INPUT",
+                title: "Untrusted Action",
+                sub: "Prompt / shell / diff",
+                tone: crate::nx::NxTone::Info,
+            },
+            crate::nx::NxFlowNode {
+                id: "c-f2",
+                eyebrow: "2 · POLICY",
+                title: "Cedar Forbid Gate",
+                sub: "Default-deny invariants",
+                tone: crate::nx::NxTone::Warn,
+            },
+            crate::nx::NxFlowNode {
+                id: "c-f3",
+                eyebrow: "3 · ISOLATE",
+                title: "MicroVM / Worktree",
+                sub: "Pinned egress & secrets",
+                tone: crate::nx::NxTone::Accent,
+            },
+            crate::nx::NxFlowNode {
+                id: "c-f4",
+                eyebrow: "4 · PROOF",
+                title: "Signed Receipt",
+                sub: "Offline JCS + Ed25519",
+                tone: crate::nx::NxTone::Ok,
+            },
+        ],
+    });
+
     format!(
         "<section class=\"contain-hero\">\n\
 <div class=\"eyebrow\"><span class=\"status-pill status-pill--info\">Simulated Policy Trace</span> &middot; 0 B JS &middot; 0 B WASM</div>\n\
 <h1>Attack vs. Contain</h1>\n\
 <p class=\"lead\">Compare an unprotected AI agent (<code>Normal AI Agent</code>) beside Sharbh (<code>Inside Sharbh</code>). Every verdict matches <code>baseline.cedar</code> at build time.</p>\n\
+{flow_svg}\
 {nav}{replay_cta}\n\
 </section>\n\
 {cards}\
