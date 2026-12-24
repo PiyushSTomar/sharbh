@@ -551,3 +551,44 @@ impl TvSanitizedView {
         Err(SurfaceError::TvKioskReadOnly)
     }
 }
+
+/// Read-only TV enrollment screen distinct from Action Step-Up QR prompts (`INV-SURF-10`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TvEnrollmentView {
+    pub pairing_code: String,
+    pub srx_id_fingerprint: String,
+    pub expires_secs: u64,
+    pub banner: String,
+    pub read_only_scope_label: String,
+    pub is_enrollment_not_step_up: bool,
+}
+
+impl TvEnrollmentView {
+    /// Builds a sanitized TV enrollment view enforcing `XXXX-XXXX` code syntax.
+    pub fn new(
+        pairing_code: impl Into<String>,
+        srx_id_fingerprint: impl Into<String>,
+        expires_secs: u64,
+    ) -> Result<Self, SurfaceError> {
+        let code = pairing_code.into().trim().to_ascii_uppercase();
+        let parts: Vec<&str> = code.split('-').collect();
+        if parts.len() != 2
+            || parts[0].len() != 4
+            || parts[1].len() != 4
+            || !parts[0].bytes().all(|b| b.is_ascii_alphanumeric())
+            || !parts[1].bytes().all(|b| b.is_ascii_alphanumeric())
+        {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let matcher = LinearSecretMatcher::new();
+        Ok(Self {
+            pairing_code: code,
+            srx_id_fingerprint: scrub_tv_text(&matcher, &srx_id_fingerprint.into()),
+            expires_secs,
+            banner: "Pair TV Wallboard (Read-Only Vault 0)".to_owned(),
+            read_only_scope_label: "Appearance & Wallboard only — never approves actions"
+                .to_owned(),
+            is_enrollment_not_step_up: true,
+        })
+    }
+}

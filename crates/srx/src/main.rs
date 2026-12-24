@@ -16,6 +16,7 @@ mod drill_card;
 mod gateway;
 mod hub;
 mod icons;
+mod id;
 mod ide_cli;
 mod mcp;
 mod mesh;
@@ -188,7 +189,14 @@ enum CoreCommands {
         #[arg(long)]
         advisory: bool,
         #[arg(long)]
+        identity: bool,
+        #[arg(long)]
         state_dir: Option<PathBuf>,
+    },
+    /// Manage local SrxId, paired devices, read-only TV kiosks, and Recovery Kits.
+    Id {
+        #[command(subcommand)]
+        action: Box<id::IdAction>,
     },
     /// Manage the local resident srxd daemon.
     Daemon {
@@ -1679,9 +1687,30 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 verify_local,
                 airgap,
                 advisory,
+                identity,
                 state_dir,
             } => {
-                if airgap {
+                if identity {
+                    let dir = state_dir.unwrap_or_else(default_state_dir);
+                    let summary = diag::collect_identity_doctor_summary(&dir);
+                    if json {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&summary).map_err(|e| e.to_string())?
+                        );
+                    } else {
+                        println!(
+                            "identity: active={} id_log_entries={} v0={:?} v1={:?} revoked={} mode_0600={:?}",
+                            summary.active,
+                            summary.id_log_entries,
+                            summary.vault_0_epoch,
+                            summary.vault_1_epoch,
+                            summary.revoked_devices,
+                            summary.db_mode_0600
+                        );
+                    }
+                    Ok(ExitCode::SUCCESS)
+                } else if airgap {
                     Ok(airgap::cmd_doctor_airgap(json, sarif, advisory))
                 } else if verify_local {
                     Ok(cmd_doctor_verify_local(state_dir, json))
@@ -1700,6 +1729,10 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                     )?;
                     Ok(ExitCode::SUCCESS)
                 }
+            }
+            CoreCommands::Id { action } => {
+                id::cmd_id(*action, default_state_dir())?;
+                Ok(ExitCode::SUCCESS)
             }
             CoreCommands::Daemon { action } => {
                 cmd_daemon(*action)?;

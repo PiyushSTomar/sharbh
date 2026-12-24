@@ -239,6 +239,11 @@ impl RelayState {
     }
 }
 
+/// Returns `true` when an active peer session should drop due to `IdLog` revocation.
+pub fn should_drop_revoked_identity_peer(runtime: &DaemonRuntime, node_id: &[u8; 32]) -> bool {
+    crate::identity::is_identity_peer_revoked(&runtime.config.state_dir, node_id)
+}
+
 /// Serves `client.sock`, `worker.sock`, and `admin.sock` until `CMD_SHUTDOWN` or `shutdown_notify`.
 #[cfg(unix)]
 pub async fn serve_daemon(

@@ -123,8 +123,8 @@ pub use term_import::{
 };
 pub use tv::{
     DpadDir, NormalizedTileGrid, SafeViewportRect, TV_OVERSCAN_PERCENT, TV_STALE_THRESHOLD_SECS,
-    TileSlot, TvFocusProfile, TvSanitizedView, TvTileNeighbors, canonical_wallboard_grid,
-    overscan_safe_rect,
+    TileSlot, TvEnrollmentView, TvFocusProfile, TvSanitizedView, TvTileNeighbors,
+    canonical_wallboard_grid, overscan_safe_rect,
 };
 pub use types::{
     AccessPolicyMode, AllowScopedSession, ApprovalDecisionOption, AuxPaneTab, ChatComposerState,

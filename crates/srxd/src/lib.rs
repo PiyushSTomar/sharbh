@@ -6,6 +6,7 @@
 pub mod antigravity;
 pub mod blob;
 pub mod delta;
+pub mod identity;
 pub mod market;
 pub mod mcp_diag;
 pub mod mesh;
@@ -85,22 +86,24 @@ pub use srx_proto::{
     CMD_DELTA_REWIND, CMD_DELTA_SHARE, CMD_DELTA_SNAPSHOT, CMD_DELTA_WORKTREE_FORK,
     CMD_DELTA_WORKTREE_SWITCH, CMD_DIAG_BUNDLE, CMD_DIFF_COMMENT_ADD, CMD_DIFF_COMMENT_LIST,
     CMD_DOCTOR, CMD_EDITOR_AUDIT_SAVE, CMD_EDITOR_OPEN, CMD_EDITOR_WAIT_EVENT, CMD_GATE_CREATE,
-    CMD_GATE_LIST, CMD_GATE_RESOLVE, CMD_HOOK_STATUS, CMD_INDEX_STATUS, CMD_LEARN_APPLY,
-    CMD_LEARN_DRAFT, CMD_MACHINE_LIST, CMD_MACHINE_MANAGE, CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND,
-    CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE,
-    CMD_MCP_STATUS, CMD_ORG_FREEZE, CMD_ORG_FREEZE_CLEAR, CMD_ORG_MDM_RELOAD,
-    CMD_ORG_QUORUM_ROTATE, CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_EXCHANGE, CMD_PAIR_LIST,
-    CMD_PAIR_REVOKE, CMD_PIN_SYNC, CMD_PING, CMD_PLAN_GRAPH, CMD_POLICY_EVAL, CMD_PUSH_CLEAR,
-    CMD_PUSH_REGISTER, CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST,
-    CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST,
-    CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SESSION_KILL,
-    CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_RESIZE, CMD_SESSION_SPAWN, CMD_SESSION_WRITE,
-    CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SHUTDOWN, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST,
-    CMD_SUBAGENT_MESSAGE, CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE,
-    CMD_THREAD_ARCHIVE, CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST,
-    CMD_THREAD_CHECKPOINT_REVERT, CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST,
-    CMD_THREAD_QUEUE_LIST, CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY,
-    CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS, CMD_VOICE_SESSION, CMD_WORKER_DONE, CMD_WORKER_START,
+    CMD_GATE_LIST, CMD_GATE_RESOLVE, CMD_HOOK_STATUS, CMD_ID_DEVICE_ADD, CMD_ID_DEVICE_LIST,
+    CMD_ID_DEVICE_REVOKE, CMD_ID_INIT, CMD_ID_LINK_TV, CMD_ID_RECOVERY_EXPORT, CMD_ID_STATUS,
+    CMD_ID_UNLINK, CMD_ID_VAULT_SYNC, CMD_INDEX_STATUS, CMD_LEARN_APPLY, CMD_LEARN_DRAFT,
+    CMD_MACHINE_LIST, CMD_MACHINE_MANAGE, CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND, CMD_MCP_CALL,
+    CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS,
+    CMD_ORG_FREEZE, CMD_ORG_FREEZE_CLEAR, CMD_ORG_MDM_RELOAD, CMD_ORG_QUORUM_ROTATE,
+    CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_EXCHANGE, CMD_PAIR_LIST, CMD_PAIR_REVOKE,
+    CMD_PIN_SYNC, CMD_PING, CMD_PLAN_GRAPH, CMD_POLICY_EVAL, CMD_PUSH_CLEAR, CMD_PUSH_REGISTER,
+    CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE,
+    CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW,
+    CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ,
+    CMD_SESSION_RESIZE, CMD_SESSION_SPAWN, CMD_SESSION_WRITE, CMD_SETTINGS_GET,
+    CMD_SETTINGS_UPDATE, CMD_SHUTDOWN, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST, CMD_SUBAGENT_MESSAGE,
+    CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE, CMD_THREAD_ARCHIVE,
+    CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST, CMD_THREAD_CHECKPOINT_REVERT,
+    CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST, CMD_THREAD_QUEUE_LIST,
+    CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY, CMD_VERIFY_SELF_TEST,
+    CMD_VERIFY_STATUS, CMD_VOICE_SESSION, CMD_WORKER_DONE, CMD_WORKER_START,
     CMD_WORKTREE_APPLY_PATCH, CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF,
     CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE,
     CMD_WORKTREE_STATUS, CMD_WORKTREE_UPDATE_CARD, DiagBundleDto, EDITOR_ACTOR_AGENT_OR_SCAN,
@@ -940,6 +943,8 @@ pub struct DaemonStatus {
     pub safe_mode: bool,
     #[serde(default)]
     pub no_plugins: bool,
+    #[serde(default)]
+    pub identity_active: bool,
 }
 
 /// Nonce-authenticated hook status report (`FF-123`).
@@ -1952,7 +1957,8 @@ impl DaemonRuntime {
             | CapFlags::MARKET_V1.bits()
             | CapFlags::AIRGAP_BUNDLE_V1.bits()
             | CapFlags::PROXIMITY_V1.bits()
-            | CapFlags::MORPH_FIDELITY_V1.bits(),
+            | CapFlags::MORPH_FIDELITY_V1.bits()
+            | CapFlags::IDENTITY_V1.bits(),
     );
 
     /// Evaluates the two-step greeting for local IPC connections using [`Self::DAEMON_SUPPORTED_CAPS`].
@@ -3693,6 +3699,65 @@ impl DaemonRuntime {
                     return Err(DaemonError::UnauthorizedPlane(CMD_RELAY_PROBE));
                 }
                 encode_json(&self.handle_relay_probe()?)
+            }
+            CMD_ID_INIT => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_ID_INIT));
+                }
+                let req: srx_proto::IdInitReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_id_init(req)?)
+            }
+            CMD_ID_STATUS => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_ID_STATUS));
+                }
+                encode_json(&self.handle_id_status()?)
+            }
+            CMD_ID_UNLINK => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_ID_UNLINK));
+                }
+                encode_json(&self.handle_id_unlink()?)
+            }
+            CMD_ID_DEVICE_LIST => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_ID_DEVICE_LIST));
+                }
+                encode_json(&self.handle_id_device_list()?)
+            }
+            CMD_ID_DEVICE_ADD => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_ID_DEVICE_ADD));
+                }
+                let req: srx_proto::IdDeviceAddReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_id_device_add(req)?)
+            }
+            CMD_ID_DEVICE_REVOKE => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_ID_DEVICE_REVOKE));
+                }
+                let req: srx_proto::IdDeviceRevokeReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_id_device_revoke(req)?)
+            }
+            CMD_ID_LINK_TV => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_ID_LINK_TV));
+                }
+                let req: srx_proto::IdLinkTvReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_id_link_tv(req)?)
+            }
+            CMD_ID_RECOVERY_EXPORT => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_ID_RECOVERY_EXPORT));
+                }
+                encode_json(&self.handle_id_recovery_export()?)
+            }
+            CMD_ID_VAULT_SYNC => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_ID_VAULT_SYNC));
+                }
+                let req: srx_proto::IdVaultSyncReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_id_vault_sync(req)?)
             }
             CMD_LEASE_REQUEST => {
                 if !matches!(plane, SocketPlane::Worker | SocketPlane::Admin) {
@@ -6228,6 +6293,7 @@ impl DaemonRuntime {
             advisory_db_sha256,
             safe_mode: self.config.safe_mode,
             no_plugins: self.config.no_plugins,
+            identity_active: identity::identity_is_active(&self.config.state_dir),
         })
     }
 
@@ -7783,7 +7849,10 @@ fn read_optional_regular_text_capped(
         ));
     }
     if pre_meta.len() > max_bytes {
-        return Err(format!("{label} {} exceeds {max_bytes} bytes", path.display()));
+        return Err(format!(
+            "{label} {} exceeds {max_bytes} bytes",
+            path.display()
+        ));
     }
     let mut opts = std::fs::OpenOptions::new();
     opts.read(true);
@@ -7807,11 +7876,17 @@ fn read_optional_regular_text_capped(
     {
         use std::os::unix::fs::MetadataExt;
         if (opened_meta.dev(), opened_meta.ino()) != (pre_meta.dev(), pre_meta.ino()) {
-            return Err(format!("{label} {} changed between stat and open", path.display()));
+            return Err(format!(
+                "{label} {} changed between stat and open",
+                path.display()
+            ));
         }
     }
     if opened_meta.len() > max_bytes {
-        return Err(format!("{label} {} exceeds {max_bytes} bytes", path.display()));
+        return Err(format!(
+            "{label} {} exceeds {max_bytes} bytes",
+            path.display()
+        ));
     }
     let mut bytes = Vec::new();
     file.take(max_bytes.saturating_add(1))

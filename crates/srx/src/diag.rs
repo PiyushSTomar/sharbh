@@ -73,6 +73,79 @@ pub struct DiagBundleV1 {
     pub kdf_min_memory_kib: u32,
 }
 
+/// Non-secret diagnostic summary printed by `srx doctor --identity`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DoctorIdentitySummary {
+    pub active: bool,
+    pub srx_id_present: bool,
+    pub id_log_entries: usize,
+    pub vault_0_epoch: Option<u64>,
+    pub vault_1_epoch: Option<u64>,
+    pub revoked_devices: usize,
+    pub db_mode_0600: Option<bool>,
+}
+
+/// Collects secret-free Sharbh Identity health metadata for `srx doctor --identity`.
+pub fn collect_identity_doctor_summary(state_dir: &Path) -> DoctorIdentitySummary {
+    let db_path = state_dir.join("srx-identity.db");
+    if !db_path.is_file() {
+        return DoctorIdentitySummary {
+            active: false,
+            srx_id_present: false,
+            id_log_entries: 0,
+            vault_0_epoch: None,
+            vault_1_epoch: None,
+            revoked_devices: 0,
+            db_mode_0600: None,
+        };
+    }
+    #[cfg(unix)]
+    let db_mode_0600 = {
+        use std::os::unix::fs::PermissionsExt;
+        fs::symlink_metadata(&db_path)
+            .ok()
+            .map(|m| (m.permissions().mode() & 0o777) == 0o600)
+    };
+    #[cfg(not(unix))]
+    let db_mode_0600 = None;
+    let Ok(store) = srx_store::IdentityStore::open(&db_path) else {
+        return DoctorIdentitySummary {
+            active: false,
+            srx_id_present: false,
+            id_log_entries: 0,
+            vault_0_epoch: None,
+            vault_1_epoch: None,
+            revoked_devices: 0,
+            db_mode_0600,
+        };
+    };
+    let srx_id_present = store.root().ok().flatten().is_some();
+    let entries = store.list_id_log().unwrap_or_default();
+    let revoked_devices = srx_collab::merge_id_log_dag(&entries)
+        .ok()
+        .map_or(0, |dag| dag.revoked_nodes.len());
+    let vault_0_epoch = store
+        .vault_epoch(srx_proto::VaultId::AppearanceWallboard)
+        .ok()
+        .flatten()
+        .map(|r| r.current_epoch);
+    let vault_1_epoch = store
+        .vault_epoch(srx_proto::VaultId::Workspace)
+        .ok()
+        .flatten()
+        .map(|r| r.current_epoch);
+    DoctorIdentitySummary {
+        active: srx_id_present,
+        srx_id_present,
+        id_log_entries: entries.len(),
+        vault_0_epoch,
+        vault_1_epoch,
+        revoked_devices,
+        db_mode_0600,
+    }
+}
+
 pub(crate) fn validate_out_path(path: &Path) -> Result<(), String> {
     if path.as_os_str().is_empty()
         || path.to_string_lossy().chars().any(is_unsafe_path_char)
