@@ -1515,7 +1515,9 @@ fn toml_theme_value_to_json(val: toml::Value, depth: usize) -> Result<Value, Mcp
     match val {
         toml::Value::String(s) => Ok(Value::String(s)),
         toml::Value::Integer(n) => Ok(Value::Number(serde_json::Number::from(n))),
-        toml::Value::Float(_) => Err(deny("theme TOML file must not contain float values")),
+        toml::Value::Float(f) => serde_json::Number::from_f64(f)
+            .map(Value::Number)
+            .ok_or_else(|| deny("theme TOML file must not contain non-finite float values")),
         toml::Value::Boolean(b) => Ok(Value::Bool(b)),
         toml::Value::Datetime(_) => Err(deny("theme TOML file must not contain datetime values")),
         toml::Value::Array(items) => {
@@ -1544,8 +1546,8 @@ fn walk_theme_value(
     if depth > MAX_THEME_DOC_DEPTH {
         return Err(deny("theme file nesting exceeds maximum depth (16)"));
     }
-    const FG_KEYS: &[&str] = &["fg", "foreground", "text", "text_primary"];
-    const BG_KEYS: &[&str] = &["bg", "background", "canvas", "surface_bg"];
+    const FG_KEYS: &[&str] = &["fg", "foreground", "text", "text_primary", "fg_primary"];
+    const BG_KEYS: &[&str] = &["bg", "background", "canvas", "surface_bg", "bg_canvas"];
     match value {
         Value::String(s) => {
             if has_unsafe_str(s) {
@@ -3030,6 +3032,20 @@ max_rss_bytes = 67108864
 
         let ok_toml = "[colors]\nfg = \"#F5F5F5\"\nbg = \"#121212\"\n";
         assert!(validate_theme_token_document("colors.toml", ok_toml).is_ok());
+
+        let schema_v2_toml = "[themes.aranya-dark]\npolarity = \"dark\"\ncontrast_floor = 4.5\n[themes.aranya-dark.chrome]\nfg_primary = \"#EBF4EF\"\nbg_canvas = \"#06170F\"\n";
+        let v2_ratio = match validate_theme_token_document("aranya.toml", schema_v2_toml) {
+            Ok(r) => r,
+            Err(e) => panic!("schema-v2 theme should pass: {e}"),
+        };
+        assert!(
+            v2_ratio >= 15.0,
+            "expected high contrast for aranya-dark, got {v2_ratio}"
+        );
+
+        let schema_v2_low =
+            "[themes.bad.chrome]\nfg_primary = \"#777777\"\nbg_canvas = \"#888888\"\n";
+        assert!(validate_theme_token_document("bad.toml", schema_v2_low).is_err());
 
         let ok_json = r##"{"palette":{"text":"#111111","canvas":"#FFFFFF"}}"##;
         assert!(validate_theme_token_document("palette.json", ok_json).is_ok());

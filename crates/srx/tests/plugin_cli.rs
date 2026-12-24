@@ -2446,3 +2446,42 @@ max_rss_bytes = 67108864
     let _ = std::fs::remove_dir_all(&base);
     Ok(())
 }
+
+#[test]
+fn plugin_cli_add_hub_coordinate_fails_closed_under_airgap_and_validates_coordinate()
+-> Result<(), Box<dyn std::error::Error>> {
+    let base = std::env::temp_dir().join(format!("srx-plugin-hub-coord-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base)?;
+    let state_dir = base.join("state");
+
+    let airgap = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "add",
+            "hub/themes/aranya@0.0.1",
+            "--state-dir",
+            state_dir.to_str().unwrap_or(""),
+        ])
+        .output()?;
+    assert!(
+        !airgap.status.success(),
+        "expected AirgapLocal default to block Hub coordinate install"
+    );
+    let stderr = String::from_utf8_lossy(&airgap.stderr);
+    assert!(
+        stderr.contains("--egress-tier internet_relay"),
+        "expected actionable egress-tier hint, got: {stderr}"
+    );
+    assert!(
+        !state_dir.join("plugins").join("cas").exists(),
+        "AirgapLocal failure must not write CAS entries"
+    );
+    assert!(
+        !state_dir.join("srx-kernel.db").exists(),
+        "AirgapLocal failure must not create kernel DB"
+    );
+
+    let _ = std::fs::remove_dir_all(&base);
+    Ok(())
+}

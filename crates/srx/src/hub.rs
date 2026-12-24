@@ -865,7 +865,7 @@ fn parse_artifact_class(raw: &str) -> Result<HubArtifactClass, String> {
     }
 }
 
-fn is_valid_tap_id(raw: &str) -> bool {
+pub(crate) fn is_valid_tap_id(raw: &str) -> bool {
     let bytes = raw.as_bytes();
     !bytes.is_empty()
         && bytes.len() <= 64
@@ -1855,22 +1855,6 @@ where
         redirects_followed: fetched.redirects_followed,
         final_origin: fetched.final_origin,
     })
-}
-
-pub(crate) fn verify_from_files(
-    snapshot_path: &Path,
-    root_path: &Path,
-    state_path: Option<&Path>,
-    now_utc: Option<i64>,
-    allow_wasi_plugins: bool,
-) -> Result<srx_policy::hub::VerifiedHubSnapshot, String> {
-    verify_from_files_opt(
-        snapshot_path,
-        Some(root_path),
-        state_path,
-        now_utc,
-        allow_wasi_plugins,
-    )
 }
 
 pub(crate) fn verify_from_files_opt(

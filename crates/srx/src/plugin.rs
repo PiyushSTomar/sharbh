@@ -14,10 +14,10 @@ use srx_policy::{
     CedarPolicyEngine, PluginEntityAttrs, PolicyContext, PolicyRequest, PolicyVerdict,
 };
 use srx_proto::{
-    ActionRisk, AgentMode, AutonomyMode, EgressTier, PluginActionReq, PluginActionResp,
-    PluginApproveReq, PluginCrlState, PluginExplainResp, PluginInstallReq, PluginLifecycleState,
-    PluginListResp, PluginRevocationTargetKind, PluginRevokeReq, SandboxTier, SessionId,
-    SocketPlane, SurfaceKind, TrustRank, rpc_kind,
+    ActionRisk, AgentMode, AutonomyMode, EgressTier, HUB_MAX_SNAPSHOT_BYTES, HubArtifactClass,
+    PluginActionReq, PluginActionResp, PluginApproveReq, PluginCrlState, PluginExplainResp,
+    PluginInstallReq, PluginLifecycleState, PluginListResp, PluginRevocationTargetKind,
+    PluginRevokeReq, SandboxTier, SessionId, SocketPlane, SurfaceKind, TrustRank, rpc_kind,
 };
 use srx_store::{
     KernelStore, PluginInstalledRecord, PluginRepoApprovalRecord, PluginRevocationRecord,
@@ -135,7 +135,7 @@ pub enum TapAction {
         #[arg(long)]
         snapshot: PathBuf,
         #[arg(long)]
-        root: PathBuf,
+        root: Option<PathBuf>,
         #[arg(long)]
         now_utc: Option<i64>,
         #[arg(long)]
@@ -204,11 +204,32 @@ pub enum PluginAction {
         #[arg(long)]
         json: bool,
     },
-    /// Verify and record a local plugin bundle in srx-kernel.db.
+    /// Verify and record a local plugin bundle or signed Hub coordinate in srx-kernel.db.
     #[command(visible_alias = "add")]
     Install {
-        /// Path to the plugin bundle directory.
+        /// Local plugin bundle directory or Hub coordinate (<tap>/<namespace>/<name>@<version>).
         path: PathBuf,
+        /// Optional local signed snapshot.json path for offline/airgap Hub installs.
+        #[arg(long)]
+        snapshot: Option<PathBuf>,
+        /// Optional TufRootMetadata JSON path (defaults to the compiled-in live Trinity TUF root).
+        #[arg(long)]
+        root: Option<PathBuf>,
+        /// Egress tier used when fetching a Hub snapshot or artifact via srx-proxy.
+        #[arg(long, default_value = "airgap_local")]
+        egress_tier: String,
+        /// Mirror index inside the verified Hub manifest.
+        #[arg(long, default_value_t = 0)]
+        mirror_index: usize,
+        /// Optional path to `srx-proxy` binary (defaults to sibling `srx-proxy` or PATH).
+        #[arg(long)]
+        proxy_bin: Option<PathBuf>,
+        /// Optional Unix epoch seconds override for deterministic Hub verification.
+        #[arg(long)]
+        now_utc: Option<i64>,
+        /// Enable Phase 4 WASI 0.3 plugin manifests from Hub snapshots.
+        #[arg(long)]
+        allow_wasi_plugins: bool,
         /// Optional daemon state directory override.
         #[arg(long)]
         state_dir: Option<PathBuf>,
@@ -1303,6 +1324,13 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
         }),
         PluginAction::Install {
             path,
+            snapshot,
+            root,
+            egress_tier,
+            mirror_index,
+            proxy_bin,
+            now_utc,
+            allow_wasi_plugins,
             state_dir,
             tap_id,
             tap_first_seen_secs,
@@ -1319,12 +1347,46 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                     "cannot activate plugin while --safe-mode or --no-plugins is set".to_owned(),
                 );
             }
-            let (parsed, merkle) = load_and_verify_bundle(&path)?;
-            let now_ns = now_unix_ns();
+            let target_state_dir = state_dir.unwrap_or_else(crate::default_state_dir);
+            let raw_path = path.to_string_lossy();
+            let staged_hub = if fs::symlink_metadata(&path).is_err() {
+                match parse_hub_coordinate(&raw_path) {
+                    Some(coord) => Some(stage_hub_coordinate_bundle(
+                        &coord,
+                        &target_state_dir,
+                        &HubInstallOptions {
+                            snapshot: snapshot.as_deref(),
+                            root: root.as_deref(),
+                            egress_tier: &egress_tier,
+                            mirror_index,
+                            proxy_bin: proxy_bin.as_deref(),
+                            now_utc,
+                            allow_wasi_plugins,
+                        },
+                    )?),
+                    None => None,
+                }
+            } else {
+                None
+            };
+            let bundle_path = staged_hub
+                .as_ref()
+                .map(|s| s.bundle_dir.as_path())
+                .unwrap_or(path.as_path());
+            let effective_tap_id = tap_id.or_else(|| staged_hub.as_ref().map(|s| s.tap_id.clone()));
+            let effective_source_uri = staged_hub
+                .as_ref()
+                .map(|s| s.source_uri.clone())
+                .unwrap_or_else(|| format!("file://{}", path.display()));
+            let effective_signer_pin = staged_hub.as_ref().map(|s| s.signer_key_pin.clone());
+            let (parsed, merkle) = load_and_verify_bundle(bundle_path)?;
+            let now_ns = now_utc
+                .map(|s| s.saturating_mul(1_000_000_000))
+                .unwrap_or_else(now_unix_ns);
             let verified_rekor_ns = match (sigstore_bundle.as_deref(), sigstore_root.as_deref()) {
-                (Some(bundle_path), Some(root_path)) => {
+                (Some(bundle_file), Some(root_path)) => {
                     let bundle_bytes = crate::hub::read_regular_bounded(
-                        bundle_path,
+                        bundle_file,
                         srx_policy::MAX_SIGSTORE_BUNDLE_BYTES,
                         "sigstore-bundle.json",
                     )?;
@@ -1359,7 +1421,12 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                     );
                 }
             };
-            if tap_id.is_some() || verified_rekor_ns.is_some() {
+            let check_age_gate = if staged_hub.is_some() {
+                tap_first_seen_secs.is_some() || verified_rekor_ns.is_some()
+            } else {
+                effective_tap_id.is_some() || verified_rekor_ns.is_some()
+            };
+            if check_age_gate {
                 let outcome = evaluate_witness_age_gate(&WitnessAgeGateInput {
                     is_direct_user_local: false,
                     now_ns,
@@ -1378,9 +1445,9 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                 }
             }
             let manifest_jcs_sha256 = ensure_sha256_prefixed(&parsed.manifest_jcs_sha256);
-            let target_state_dir = state_dir.unwrap_or_else(crate::default_state_dir);
             if via_daemon {
-                let _cas_dir = stage_and_commit_plugin_cas(&target_state_dir, &path, &merkle)?;
+                let _cas_dir =
+                    stage_and_commit_plugin_cas(&target_state_dir, bundle_path, &merkle)?;
                 let req = PluginInstallReq {
                     plugin_id: parsed.manifest.id.clone(),
                     bundle_cas_digest: merkle.clone(),
@@ -1388,8 +1455,8 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                     scope: "UserGlobal".to_owned(),
                     trust_rank: TrustRank::VerifiedArtifact,
                     license_spdx: parsed.manifest.spdx_license.clone(),
-                    source_uri: format!("file://{}", path.display()),
-                    tap_id,
+                    source_uri: effective_source_uri,
+                    tap_id: effective_tap_id,
                     activate,
                 };
                 let resp: PluginActionResp = crate::client::rpc_call(
@@ -1416,7 +1483,12 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
             }
             let store = open_kernel_store(Some(target_state_dir.clone()))?;
             if store
-                .is_plugin_revoked(&parsed.manifest.id, &merkle, None, now_ns)
+                .is_plugin_revoked(
+                    &parsed.manifest.id,
+                    &merkle,
+                    effective_signer_pin.as_deref(),
+                    now_ns,
+                )
                 .map_err(|e| e.to_string())?
             {
                 return Err(format!(
@@ -1424,7 +1496,7 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                     parsed.manifest.id
                 ));
             }
-            let cas_dir = stage_and_commit_plugin_cas(&target_state_dir, &path, &merkle)?;
+            let cas_dir = stage_and_commit_plugin_cas(&target_state_dir, bundle_path, &merkle)?;
             let state = if activate {
                 PluginLifecycleState::Active
             } else {
@@ -1440,9 +1512,9 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                         state,
                         trust_rank: TrustRank::VerifiedArtifact,
                         license_spdx: parsed.manifest.spdx_license.clone(),
-                        source_uri: format!("file://{}", path.display()),
-                        tap_id,
-                        signer_key_pin: None,
+                        source_uri: effective_source_uri.clone(),
+                        tap_id: effective_tap_id.clone(),
+                        signer_key_pin: effective_signer_pin,
                         transpiler_meta_jcs: None,
                         installed_ns: now_ns,
                         updated_ns: now_ns,
@@ -1452,14 +1524,26 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                 )
                 .map_err(|e| e.to_string())?;
             if json {
-                emit_json(&serde_json::json!({
+                let mut payload = serde_json::json!({
                     "plugin_id": parsed.manifest.id,
                     "bundle_cas_digest": merkle,
                     "state": state.as_str(),
                     "cas_dir": cas_dir.display().to_string(),
                     "deprecated_plugin_json": parsed.deprecated_plugin_json,
                     "warnings": parsed.upgrade_warnings,
-                }))?;
+                });
+                if staged_hub.is_some()
+                    && let Some(obj) = payload.as_object_mut()
+                {
+                    obj.insert(
+                        "source_uri".to_owned(),
+                        serde_json::Value::String(effective_source_uri),
+                    );
+                    if let Some(t) = effective_tap_id {
+                        obj.insert("tap_id".to_owned(), serde_json::Value::String(t));
+                    }
+                }
+                emit_json(&payload)?;
             } else {
                 println!(
                     "Installed {} as {} ({merkle})",
@@ -1484,14 +1568,21 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                 state_dir,
                 json,
             } => {
-                let verified = crate::hub::verify_from_files(
+                let verified = crate::hub::verify_from_files_opt(
                     &snapshot,
-                    &root,
+                    root.as_deref(),
                     None,
                     now_utc,
                     allow_wasi_plugins,
                 )?;
-                let root_bytes = crate::hub::read_regular_bounded(&root, 256 * 1024, "root")?;
+                let root_bytes = match root.as_deref() {
+                    Some(root_path) => {
+                        crate::hub::read_regular_bounded(root_path, 256 * 1024, "root")?
+                    }
+                    None => crate::hub::DEFAULT_TRINITY_TUF_ROOT_JSON
+                        .as_bytes()
+                        .to_vec(),
+                };
                 let trust_root_sha256 = format!("sha256:{}", sha256_hex(&root_bytes));
                 let store = open_kernel_store(state_dir)?;
                 let now_ns = now_utc
@@ -3026,9 +3117,369 @@ fn decode_hex_32(raw: &str) -> Result<[u8; 32], String> {
     Ok(out)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct HubCoordinate {
+    tap: String,
+    id: String,
+    version: String,
+}
+
+struct HubInstallOptions<'a> {
+    snapshot: Option<&'a Path>,
+    root: Option<&'a Path>,
+    egress_tier: &'a str,
+    mirror_index: usize,
+    proxy_bin: Option<&'a Path>,
+    now_utc: Option<i64>,
+    allow_wasi_plugins: bool,
+}
+
+struct StagedHubBundle {
+    staging_root: PathBuf,
+    bundle_dir: PathBuf,
+    tap_id: String,
+    source_uri: String,
+    signer_key_pin: String,
+}
+
+impl Drop for StagedHubBundle {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.staging_root);
+    }
+}
+
+fn default_trinity_snapshot_url_for_tap(tap: &str) -> Option<&'static str> {
+    match tap {
+        "hub" | "sharbh" => Some("https://hub.sharbh.dev/snapshot.json"),
+        "shulni" => Some("https://hub.shulni.dev/snapshot.json"),
+        "prangri" => Some("https://hub.prangri.dev/snapshot.json"),
+        _ => None,
+    }
+}
+
+fn parse_hub_coordinate(raw: &str) -> Option<HubCoordinate> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.starts_with('/') || trimmed.starts_with('.') {
+        return None;
+    }
+    let (left, version) = trimmed.split_once('@')?;
+    if version.is_empty()
+        || version.len() > 64
+        || version.contains('@')
+        || version.contains("..")
+        || version.contains('/')
+        || version.contains('\\')
+        || !version
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'+' | b'-'))
+    {
+        return None;
+    }
+    let (tap, id) = left.split_once('/')?;
+    if !crate::hub::is_valid_tap_id(tap) || validate_plugin_id(id, false).is_err() {
+        return None;
+    }
+    Some(HubCoordinate {
+        tap: tap.to_owned(),
+        id: id.to_owned(),
+        version: version.to_owned(),
+    })
+}
+
+fn hub_bundle_layout(class: &HubArtifactClass, short: &str) -> Result<(String, String), String> {
+    match class {
+        HubArtifactClass::Theme => {
+            let rel = format!("themes/{short}.toml");
+            Ok((rel.clone(), format!("themes = [\"{rel}\"]\n")))
+        }
+        HubArtifactClass::Skill => {
+            let rel = format!("skills/{short}.md");
+            Ok((rel.clone(), format!("skills = [\"{rel}\"]\n")))
+        }
+        HubArtifactClass::CedarPolicyPack => {
+            let rel = format!("policies/{short}.cedar");
+            Ok((rel.clone(), format!("rules = [\"{rel}\"]\n")))
+        }
+        HubArtifactClass::EvalSmokeSuite => {
+            let rel = format!("evals/{short}.json");
+            Ok((
+                rel.clone(),
+                format!("[ext]\neval_smoke_suite = \"{rel}\"\n"),
+            ))
+        }
+        HubArtifactClass::WasiPlugin => {
+            let rel = format!("wasm/{short}.wasm");
+            Ok((rel.clone(), format!("wasm_components = [\"{rel}\"]\n")))
+        }
+        HubArtifactClass::ModelWeight => Err(
+            "model_weight manifests must be fetched with 'srx hub pull', not 'srx plugin add'"
+                .to_owned(),
+        ),
+        other => Err(format!(
+            "artifact class '{}' cannot be installed via 'srx plugin add'",
+            other.as_str()
+        )),
+    }
+}
+
+fn stage_hub_coordinate_bundle(
+    coord: &HubCoordinate,
+    state_dir: &Path,
+    opts: &HubInstallOptions<'_>,
+) -> Result<StagedHubBundle, String> {
+    let tier = crate::hub::parse_hub_egress_tier(opts.egress_tier, false).map_err(|err| {
+        if opts.snapshot.is_none() {
+            format!(
+                "{err} (pass --egress-tier internet_relay or --snapshot <path> to install Hub coordinate '{}/{}@{}')",
+                coord.tap, coord.id, coord.version
+            )
+        } else {
+            err
+        }
+    })?;
+    let staging_parent = state_dir.join("plugins").join("staging");
+    fs::create_dir_all(&staging_parent)
+        .map_err(|e| format!("create Hub staging parent failed: {e}"))?;
+    set_dir_mode_0700(&state_dir.join("plugins"))?;
+    set_dir_mode_0700(&staging_parent)?;
+    let staging_root = staging_parent.join(format!(
+        ".hub-coord-{}-{}",
+        std::process::id(),
+        uuid::Uuid::now_v7()
+    ));
+    let bundle_dir = staging_root.join("bundle");
+    fs::create_dir_all(&bundle_dir).map_err(|e| format!("create Hub staging dir failed: {e}"))?;
+    set_dir_mode_0700(&staging_root)?;
+    set_dir_mode_0700(&bundle_dir)?;
+
+    let cleanup = |err: String| -> Result<StagedHubBundle, String> {
+        let _ = fs::remove_dir_all(&staging_root);
+        Err(err)
+    };
+
+    let verified = match opts.snapshot {
+        Some(snap_path) => match crate::hub::verify_from_files_opt(
+            snap_path,
+            opts.root,
+            None,
+            opts.now_utc,
+            opts.allow_wasi_plugins,
+        ) {
+            Ok(v) => v,
+            Err(e) => return cleanup(format!("hub snapshot rejected: {e}")),
+        },
+        None => {
+            let Some(snap_url) = default_trinity_snapshot_url_for_tap(&coord.tap) else {
+                return cleanup(format!(
+                    "unknown Hub tap '{}' (pass --snapshot <path> for custom taps)",
+                    coord.tap
+                ));
+            };
+            let allow_rule = match crate::hub::parse_https_allow_rule(snap_url) {
+                Ok(r) => r,
+                Err(e) => return cleanup(e),
+            };
+            let snap_path = staging_root.join("snapshot.json");
+            let spec = crate::hub::ProxyHubFetchSpec {
+                mode: "artifact",
+                egress_tier: tier,
+                allow_lan_rfc1918: false,
+                allowlist: vec![allow_rule],
+                redirect_host_allowlist: Vec::new(),
+                max_redirects: 0,
+                auth_bearer_env: None,
+                url: snap_url.to_owned(),
+                dest_path: snap_path.to_string_lossy().into_owned(),
+                max_bytes: Some(HUB_MAX_SNAPSHOT_BYTES as u64),
+                expected_sha256: None,
+                expected_bytes: None,
+                chunk_size: None,
+                chunk_sha256s: Vec::new(),
+                piece_length: None,
+                piece_hashes: Vec::new(),
+                expected_merkle_root: None,
+            };
+            if let Err(e) =
+                crate::hub::invoke_srx_proxy_hub_fetch(opts.proxy_bin, &staging_root, &spec)
+            {
+                return cleanup(format!("fetch Hub snapshot failed: {e}"));
+            }
+            match crate::hub::verify_from_files_opt(
+                &snap_path,
+                opts.root,
+                None,
+                opts.now_utc,
+                opts.allow_wasi_plugins,
+            ) {
+                Ok(v) => v,
+                Err(e) => return cleanup(format!("hub snapshot rejected: {e}")),
+            }
+        }
+    };
+
+    let Some(entry) = verified.manifests.get(&coord.id) else {
+        return cleanup(format!(
+            "manifest '{}' not found in verified Hub snapshot",
+            coord.id
+        ));
+    };
+    let manifest = &entry.manifest;
+    if manifest.version != coord.version {
+        return cleanup(format!(
+            "manifest '{}' version mismatch: requested '{}', snapshot has '{}'",
+            coord.id, coord.version, manifest.version
+        ));
+    }
+    if manifest.is_blind_holdout {
+        return cleanup(format!(
+            "manifest '{}' is a blind holdout and cannot be installed",
+            coord.id
+        ));
+    }
+    if verified
+        .revocation
+        .revoked_manifest_sha256s
+        .iter()
+        .any(|h| h == &manifest.sha256)
+    {
+        return cleanup(format!(
+            "manifest '{}' (sha256:{}) is revoked by Hub CRL epoch {}",
+            coord.id, manifest.sha256, verified.revocation.epoch
+        ));
+    }
+    let Some(mirror) = manifest.mirrors.get(opts.mirror_index) else {
+        return cleanup(format!(
+            "mirror index {} out of range ({} mirrors)",
+            opts.mirror_index,
+            manifest.mirrors.len()
+        ));
+    };
+    let short = coord.id.split('/').nth(1).unwrap_or("artifact");
+    let (rel_path, extra_toml) = match hub_bundle_layout(&manifest.class, short) {
+        Ok(layout) => layout,
+        Err(e) => return cleanup(e),
+    };
+    let art_dest = bundle_dir.join(&rel_path);
+    if let Some(parent) = art_dest.parent()
+        && let Err(e) = fs::create_dir_all(parent)
+    {
+        return cleanup(format!("create bundle subdir failed: {e}"));
+    }
+    let mirror_allow = match crate::hub::parse_https_allow_rule(&mirror.url) {
+        Ok(r) => r,
+        Err(e) => return cleanup(e),
+    };
+    let art_spec = crate::hub::ProxyHubFetchSpec {
+        mode: "artifact",
+        egress_tier: tier,
+        allow_lan_rfc1918: false,
+        allowlist: vec![mirror_allow],
+        redirect_host_allowlist: Vec::new(),
+        max_redirects: 0,
+        auth_bearer_env: None,
+        url: mirror.url.clone(),
+        dest_path: art_dest.to_string_lossy().into_owned(),
+        max_bytes: Some(manifest.byte_size.max(1)),
+        expected_sha256: None,
+        expected_bytes: None,
+        chunk_size: None,
+        chunk_sha256s: Vec::new(),
+        piece_length: None,
+        piece_hashes: Vec::new(),
+        expected_merkle_root: None,
+    };
+    if let Err(e) = crate::hub::invoke_srx_proxy_hub_fetch(opts.proxy_bin, &staging_root, &art_spec)
+    {
+        return cleanup(format!("fetch Hub artifact '{}' failed: {e}", mirror.url));
+    }
+    let max_art_bytes = usize::try_from(manifest.byte_size)
+        .unwrap_or(16 * 1024 * 1024)
+        .max(srx_mcp::MAX_PLUGIN_MANIFEST_BYTES);
+    let bytes = match crate::hub::read_regular_bounded(&art_dest, max_art_bytes, &rel_path) {
+        Ok(b) => b,
+        Err(e) => return cleanup(e),
+    };
+    if bytes.len() as u64 != manifest.byte_size || sha256_hex(&bytes) != manifest.sha256 {
+        return cleanup(format!(
+            "downloaded artifact '{}' failed local SHA-256 verification",
+            coord.id
+        ));
+    }
+    let desc_json = match serde_json::to_string(&format!(
+        "Signed Trinity Hub artifact ({}/{}@{})",
+        coord.tap, coord.id, coord.version
+    )) {
+        Ok(s) => s,
+        Err(e) => return cleanup(format!("encode description: {e}")),
+    };
+    let spdx_json = match serde_json::to_string(&manifest.license_spdx) {
+        Ok(s) => s,
+        Err(e) => return cleanup(format!("encode license: {e}")),
+    };
+    let plugin_toml = format!(
+        "schema_version = 1\nid = \"{}\"\nname = \"{short}\"\nversion = \"{}\"\nspdx_license = {spdx_json}\ndescription = {desc_json}\n{extra_toml}",
+        coord.id, coord.version
+    );
+    if let Err(e) = fs::write(bundle_dir.join("plugin.toml"), plugin_toml.as_bytes()) {
+        return cleanup(format!("write synthesized plugin.toml failed: {e}"));
+    }
+
+    Ok(StagedHubBundle {
+        staging_root,
+        bundle_dir,
+        tap_id: coord.tap.clone(),
+        source_uri: mirror.url.clone(),
+        signer_key_pin: format!("tuf-root:v{}", verified.root.version),
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::resolve_crl_tap_trust_root;
+    use super::{
+        default_trinity_snapshot_url_for_tap, parse_hub_coordinate, resolve_crl_tap_trust_root,
+    };
+
+    #[test]
+    fn hub_coordinate_parser_accepts_trinity_and_rejects_invalid_inputs() {
+        let c = parse_hub_coordinate("hub/themes/aranya@0.0.1")
+            .unwrap_or_else(|| panic!("expected valid sharbh coord"));
+        assert_eq!(c.tap, "hub");
+        assert_eq!(c.id, "themes/aranya");
+        assert_eq!(c.version, "0.0.1");
+
+        let s = parse_hub_coordinate("shulni/skills/shulni-c11-audit@0.0.1")
+            .unwrap_or_else(|| panic!("expected valid shulni coord"));
+        assert_eq!(s.tap, "shulni");
+        assert_eq!(s.id, "skills/shulni-c11-audit");
+
+        assert_eq!(
+            default_trinity_snapshot_url_for_tap("hub"),
+            Some("https://hub.sharbh.dev/snapshot.json")
+        );
+        assert_eq!(
+            default_trinity_snapshot_url_for_tap("shulni"),
+            Some("https://hub.shulni.dev/snapshot.json")
+        );
+        assert_eq!(
+            default_trinity_snapshot_url_for_tap("prangri"),
+            Some("https://hub.prangri.dev/snapshot.json")
+        );
+        assert_eq!(default_trinity_snapshot_url_for_tap("custom-tap"), None);
+
+        for bad in [
+            "",
+            "./local/dir",
+            "/abs/path",
+            "hub/themes/aranya",
+            "hub/srx/builtin@0.0.1",
+            "hub/themes/aranya@0.0.1@extra",
+            "../themes/aranya@0.0.1",
+            "hub/themes/aranya@../1.0",
+            "hub/themes/aranya/extra@0.0.1",
+        ] {
+            assert_eq!(parse_hub_coordinate(bad), None, "should reject '{bad}'");
+        }
+    }
 
     #[test]
     fn crl_tap_trust_root_pin_enforces_tofu_and_preserves_tuf_digest() {
