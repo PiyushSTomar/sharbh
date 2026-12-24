@@ -54,7 +54,7 @@ slides:
         text: "Hash-chained ledgers and atomic snapshots protect every change."
   - slide_id: "budgets"
     duration_sec: 22
-    narration: "Pre-release exit targets cap daemon memory under 50 megabytes idle and startup under 150 milliseconds. The terminal multiplexer targets under 15 megabytes base memory, and the TUI targets under 30 megabytes. At version 0.0.1, these remain unmeasured target budgets pending release benchmarks."
+    narration: "Pre-release exit targets cap daemon memory under 50 megabytes idle and startup under 150 milliseconds. The terminal multiplexer targets under 15 megabytes base memory, and the TUI targets under 30 megabytes. Before GA, all figures remain unmeasured target budgets pending signed release benchmarks."
     captions:
       - start_sec: 0
         end_sec: 8
@@ -64,17 +64,17 @@ slides:
         text: "Terminal mux under 15 MB base; TUI under 30 MB idle."
       - start_sec: 15
         end_sec: 22
-        text: "At 0.0.1, all figures remain unmeasured target budgets."
+        text: "Pre-GA status: all figures remain unmeasured target budgets."
   - slide_id: "evidence"
     duration_sec: 24
-    narration: "Sharbh ships runnable security proofs before claiming commercial traction. At version 0.0.1, revenue is zero, customers are zero, and incorporation awaits Pilot one Letter of Intent. An offline four-layer containment drill verifies zero leaked canary bytes with signed DSSE evidence alongside public audits and this zero-JS portal."
+    narration: "Sharbh ships runnable security proofs before claiming commercial traction. Revenue is zero, customers are zero, and incorporation awaits Pilot one Letter of Intent. Today, engineers run srx scan for offline exposure audits, srx wrap for fail-closed agent sandboxing, and srx demo for a signed four-layer containment drill."
     captions:
       - start_sec: 0
         end_sec: 8
-        text: "At 0.0.1, revenue is zero and Sharbh is pre-incorporation."
+        text: "Revenue is zero and Sharbh remains pre-incorporation today."
       - start_sec: 8
         end_sec: 16
-        text: "Offline 4-layer drill proves zero canary bytes leaked and DSSE."
+        text: "Run srx scan, srx wrap, and srx demo offline with zero leaked keys."
       - start_sec: 16
         end_sec: 24
         text: "Audits, Apache-2.0 checks, and zero-JS portal run live today."
@@ -93,14 +93,14 @@ slides:
         text: "Zero token markup on BYOK or local open-weight models."
   - slide_id: "gtm"
     duration_sec: 22
-    narration: "Engineers wrap Claude Code, Codex, and OpenCode in minutes with zero editor lock-in. Security teams run the offline containment proof in under 60 seconds and test policy packs inside existing CI. That wedge converts directly into 90-day enterprise pilots and fleet-wide standardization."
+    narration: "Engineers audit local exposure in seconds with srx scan and wrap Claude Code, Codex, or OpenCode with srx wrap and zero editor lock-in. Security teams run srx demo offline in under 60 seconds and validate Cedar policy packs in CI. That wedge converts directly into 90-day enterprise pilots and fleet-wide standardization."
     captions:
       - start_sec: 0
         end_sec: 7
-        text: "Wrap Claude Code, Codex, and OpenCode with zero lock-in."
+        text: "Run srx scan and wrap existing agents with srx wrap."
       - start_sec: 7
         end_sec: 15
-        text: "Run offline proof and validate policy packs in CI."
+        text: "Prove 4-layer containment with srx demo and CI Cedar checks."
       - start_sec: 15
         end_sec: 22
         text: "Convert into 90-day pilots and fleet standardization."

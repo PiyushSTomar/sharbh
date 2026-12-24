@@ -96,7 +96,7 @@ slides:
     bullets:
       - "Daemon exit target: under 50 MB idle RAM and under 150 ms startup."
       - "Terminal mux target: under 15 MB base RAM; TUI under 30 MB idle."
-      - "Status at 0.0.1: target budgets only, pending measured benchmarks."
+      - "Pre-GA status: target budgets only, pending measured CI benchmarks."
     diligence_refs:
       - label: "Benchmarks Status"
         href: "/benchmarks/"
@@ -104,11 +104,11 @@ slides:
         href: "/docs/guides/sharbh/"
   - id: "evidence"
     layout: "traction_honest"
-    title: "Offline Containment Proofs Live at Version 0.0.1"
+    title: "Offline Audit, Wrapper, and Containment Proofs Live"
     lead: "Sharbh ships runnable security proofs before claiming commercial traction."
     epistemic_tier: "shipped_001"
     hero_visual: "assets/pitch/slide-06.svg"
-    hero_alt: "Four-card matrix of verifiable 0.0.1 artifacts including audits, papers, specs, and portal."
+    hero_alt: "Four-card matrix of verifiable artifacts including audits, papers, specs, and portal."
     telemetry_refs:
       - "facts.version"
       - "facts.dossier_count"
@@ -116,8 +116,8 @@ slides:
       - "facts.paper_count"
       - "facts.git_sha"
     bullets:
-      - "Offline 4-layer drill proves zero canary bytes leaked and signed DSSE."
-      - "Zero revenue, zero customers, and pre-incorporation status at 0.0.1."
+      - "Run srx scan, srx wrap, and srx demo offline with zero leaked keys."
+      - "Zero revenue, zero customers, and pre-incorporation status today."
       - "Clean-room Apache-2.0 gates and zero-JS portal run live today."
     diligence_refs:
       - label: "4-Layer Containment Proof"
@@ -158,8 +158,8 @@ slides:
     telemetry_refs:
       - "facts.dossier_count"
     bullets:
-      - "Wrap Claude Code, Codex, and OpenCode with zero editor lock-in."
-      - "Run offline containment proofs and validate policy packs in CI fast."
+      - "Audit exposure with srx scan; wrap Claude Code, Codex, and OpenCode via srx wrap."
+      - "Run srx demo offline and validate tighten-only Cedar packs in CI."
       - "Convert regulated teams into 90-day pilots and fleet rollouts."
     diligence_refs:
       - label: "Target Model — Pre-Revenue Hypothesis (GTM Strategy)"
