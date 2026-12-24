@@ -4044,6 +4044,109 @@ done\n",
         let enable_json: Value = serde_json::from_slice(&enable_resp)
             .unwrap_or_else(|e| panic!("decode proximity enable json: {e}"));
         assert_eq!(enable_json["active"], true, "resp={enable_json}");
+        let session_id = enable_json["session_id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("missing session_id in {enable_json}"))
+            .to_owned();
+
+        // Post live L2CAP DTN spool telemetry over worker.sock binary handshake.
+        let worker_sock = lan_state.join("worker.sock");
+        let w_deadline = Instant::now() + Duration::from_secs(5);
+        while !worker_sock.exists() && Instant::now() < w_deadline {
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert!(worker_sock.exists(), "lan srxd worker.sock missing");
+        {
+            use std::os::unix::net::UnixStream;
+            let mut ws = UnixStream::connect(&worker_sock)
+                .unwrap_or_else(|e| panic!("connect worker.sock: {e}"));
+            let _ = ws.set_read_timeout(Some(Duration::from_secs(5)));
+            let _ = ws.set_write_timeout(Some(Duration::from_secs(5)));
+            let hello = srx_proto::ClientHello {
+                min_ver: srx_proto::ProtoVersion::CURRENT,
+                max_ver: srx_proto::ProtoVersion::CURRENT,
+                plane: SocketPlane::Worker,
+                client_nonce: [0x5Au8; 32],
+                client_caps: srx_proto::CapFlags::PROXIMITY_V1.bits(),
+                auth: srx_proto::HandshakeAuth::OsPeerCredOnly,
+            };
+            let hello_bytes = srx_proto::encode_handshake_msg(&hello)
+                .unwrap_or_else(|e| panic!("encode ClientHello: {e}"));
+            ws.write_all(&hello_bytes)
+                .and_then(|()| ws.flush())
+                .unwrap_or_else(|e| panic!("write ClientHello: {e}"));
+            let mut len_buf = [0u8; 4];
+            ws.read_exact(&mut len_buf)
+                .unwrap_or_else(|e| panic!("read ServerHello len: {e}"));
+            let reply_len = u32::from_le_bytes(len_buf) as usize;
+            assert!(reply_len <= srx_proto::MAX_HANDSHAKE_FRAME_BYTES);
+            let mut reply_buf = vec![0u8; 4 + reply_len];
+            reply_buf[..4].copy_from_slice(&len_buf);
+            ws.read_exact(&mut reply_buf[4..])
+                .unwrap_or_else(|e| panic!("read ServerHello body: {e}"));
+            let sh = match srx_proto::decode_handshake_msg::<srx_proto::ServerHandshakeReply>(
+                &reply_buf,
+            )
+            .unwrap_or_else(|e| panic!("decode ServerHandshakeReply: {e}"))
+            {
+                srx_proto::ServerHandshakeReply::Ok(sh) => sh,
+                srx_proto::ServerHandshakeReply::Reject(r) => {
+                    panic!("worker handshake rejected ({}): {}", r.code, r.detail);
+                }
+            };
+            let ready_bytes = srx_proto::encode_handshake_msg(&srx_proto::Ready {
+                negotiated: sh.negotiated,
+                reconnect_mac: None,
+            })
+            .unwrap_or_else(|e| panic!("encode Ready: {e}"));
+            ws.write_all(&ready_bytes)
+                .and_then(|()| ws.flush())
+                .unwrap_or_else(|e| panic!("write Ready: {e}"));
+
+            let sync_body = serde_json::to_vec(&serde_json::json!({
+                "session_id": session_id,
+                "frames_sent": 4,
+                "frames_received": 4,
+                "bytes_synced": 1024,
+                "leaves_verified": 4,
+                "peer_errors": 0,
+                "transport_mode": "l2cap_coc",
+                "spool_queued": 5,
+                "spool_control": 2,
+                "spool_bulk": 3,
+                "spool_tombstones": 1,
+            }))
+            .unwrap_or_else(|e| panic!("encode sync body: {e}"));
+            let req_env = srx_proto::RpcEnvelope {
+                proto_version: sh.negotiated,
+                kind: srx_proto::rpc_kind::CMD_PROXIMITY_WORKER_SYNC,
+                body_bytes: sync_body,
+                ext_bytes: Vec::new(),
+            };
+            let frame = srx_proto::encode_worker_frame(srx_proto::FrameFlags::empty(), 0, &req_env)
+                .unwrap_or_else(|e| panic!("encode worker frame: {e}"));
+            ws.write_all(&frame)
+                .and_then(|()| ws.flush())
+                .unwrap_or_else(|e| panic!("write worker frame: {e}"));
+            let mut hdr_buf = [0u8; srx_proto::FRAME_HEADER_LEN];
+            ws.read_exact(&mut hdr_buf)
+                .unwrap_or_else(|e| panic!("read resp hdr: {e}"));
+            let hdr = srx_proto::decode_worker_frame_header(&hdr_buf)
+                .unwrap_or_else(|e| panic!("decode resp hdr: {e}"));
+            let mut resp_frame = vec![0u8; srx_proto::FRAME_HEADER_LEN + hdr.payload_len as usize];
+            resp_frame[..srx_proto::FRAME_HEADER_LEN].copy_from_slice(&hdr_buf);
+            if hdr.payload_len > 0 {
+                ws.read_exact(&mut resp_frame[srx_proto::FRAME_HEADER_LEN..])
+                    .unwrap_or_else(|e| panic!("read resp body: {e}"));
+            }
+            let mut rx_seq = srx_proto::StreamSeqTracker::new();
+            let (_rh, resp_env) = srx_proto::decode_worker_frame(&resp_frame, &mut rx_seq)
+                .unwrap_or_else(|e| panic!("decode resp frame: {e}"));
+            let sync_resp: Value = serde_json::from_slice(&resp_env.body_bytes)
+                .unwrap_or_else(|e| panic!("decode sync resp: {e}"));
+            assert_eq!(sync_resp["accepted"], true, "sync_resp={sync_resp}");
+            assert_eq!(sync_resp["should_stop"], false, "sync_resp={sync_resp}");
+        }
 
         let lan_server = Arc::new(
             WebServer::bind(WebSecurityConfig {
@@ -4070,6 +4173,10 @@ done\n",
                 .body
                 .contains("Proximity Mesh Disclosures (BLE:ACTIVE)")
         );
+        assert!(
+            lan_ws.body.contains("[BLE:L2CAP] q=5 ctrl=2 bulk=3 tomb=1"),
+            "missing live L2CAP DTN telemetry in web HTML"
+        );
         assert!(lan_ws.body.contains("0x2A00"));
         assert!(lan_ws.body.contains("Bluetooth controller"));
         assert!(lan_ws.body.contains("TTL remaining: "));
@@ -4089,6 +4196,20 @@ done\n",
         assert!(lan_tv.body.contains("BLE:ACTIVE"));
         assert!(!lan_tv.body.to_ascii_lowercase().contains("<form"));
         assert!(!lan_tv.body.to_ascii_lowercase().contains("<script"));
+
+        // Disabling proximity clears BLE:ACTIVE and live DTN telemetry immediately.
+        let disable_resp = rpc
+            .call_raw(srx_proto::rpc_kind::CMD_PROXIMITY_DISABLE, b"{}".to_vec())
+            .unwrap_or_else(|e| panic!("CMD_PROXIMITY_DISABLE failed: {e}"));
+        let disable_json: Value = serde_json::from_slice(&disable_resp)
+            .unwrap_or_else(|e| panic!("decode disable json: {e}"));
+        assert_eq!(disable_json["active"], false);
+        let h = spawn_one_shot(Arc::clone(&lan_server));
+        let off_ws = send_http(lan_addr, "POST", "/pair/local", &[], "");
+        let _ = h.join();
+        assert_eq!(off_ws.status, 200);
+        assert!(!off_ws.body.contains("BLE:ACTIVE"));
+        assert!(!off_ws.body.contains("[BLE:L2CAP]"));
 
         drop(lan_daemon);
         let _ = fs::remove_dir_all(&lan_state);
