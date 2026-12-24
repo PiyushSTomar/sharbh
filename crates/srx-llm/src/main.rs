@@ -744,6 +744,85 @@ fn run_recommend(args: &[String], as_json: bool) -> Result<(), String> {
     Ok(())
 }
 
+const MAX_BENCH_RSS_FILE_BYTES: u64 = 64 * 1024;
+static NEXT_RSS_TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+fn create_private_bench_rss_file() -> Option<PathBuf> {
+    use std::sync::atomic::Ordering;
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let seq = NEXT_RSS_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!(
+        "srx-bench-pipe-rss-{}-{nanos}-{seq}.txt",
+        std::process::id()
+    ));
+    #[cfg(unix)]
+    {
+        use rustix::fs::{Mode, OFlags, openat};
+        let fd = openat(
+            rustix::fs::CWD,
+            &path,
+            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::NONBLOCK,
+            Mode::RUSR | Mode::WUSR,
+        )
+        .ok()?;
+        drop(fd);
+    }
+    #[cfg(not(unix))]
+    {
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .ok()?;
+        drop(file);
+    }
+    Some(path)
+}
+
+fn read_temp_file_bounded_nofollow(path: &std::path::Path, max_bytes: u64) -> Option<String> {
+    use std::io::Read;
+    let pre = std::fs::symlink_metadata(path).ok()?;
+    if pre.file_type().is_symlink() || !pre.file_type().is_file() || pre.len() > max_bytes {
+        return None;
+    }
+    #[cfg(unix)]
+    let file = {
+        use rustix::fs::{Mode, OFlags, openat};
+        let fd = openat(
+            rustix::fs::CWD,
+            path,
+            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK,
+            Mode::empty(),
+        )
+        .ok()?;
+        std::fs::File::from(fd)
+    };
+    #[cfg(not(unix))]
+    let file = std::fs::File::open(path).ok()?;
+    let post = file.metadata().ok()?;
+    if !post.file_type().is_file() || post.len() > max_bytes {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if (pre.dev(), pre.ino()) != (post.dev(), post.ino()) {
+            return None;
+        }
+    }
+    let mut buf = Vec::new();
+    file.take(max_bytes.saturating_add(1))
+        .read_to_end(&mut buf)
+        .ok()?;
+    if buf.len() as u64 > max_bytes {
+        return None;
+    }
+    String::from_utf8(buf).ok()
+}
+
 fn run_bench_pipe(args: &[String]) -> Result<(), String> {
     use srx_llm::{LeaseRevoke, LlmError, WorkerInferReq, WorkerPipeClient};
     use std::io::{BufRead, Write};
@@ -787,14 +866,7 @@ fn run_bench_pipe(args: &[String]) -> Result<(), String> {
             let time_file = if cfg!(target_os = "macos")
                 && std::path::Path::new("/usr/bin/time").is_file()
             {
-                let nanos = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_nanos())
-                    .unwrap_or(0);
-                Some(std::env::temp_dir().join(format!(
-                    "srx-bench-pipe-rss-{}-{nanos}.txt",
-                    std::process::id()
-                )))
+                create_private_bench_rss_file()
             } else {
                 None
             };
@@ -1128,7 +1200,7 @@ fn run_bench_pipe(args: &[String]) -> Result<(), String> {
                 .0
                 .take()
                 .and_then(|p| {
-                    let txt = std::fs::read_to_string(&p).ok();
+                    let txt = read_temp_file_bounded_nofollow(&p, MAX_BENCH_RSS_FILE_BYTES);
                     let _ = std::fs::remove_file(&p);
                     txt
                 })
@@ -4326,5 +4398,53 @@ async fn main() -> ExitCode {
             print_help();
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod bench_rss_tests {
+    use super::*;
+
+    #[test]
+    fn bench_rss_temp_file_read_is_bounded_and_rejects_symlinks() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir =
+            std::env::temp_dir().join(format!("srx-llm-rss-t-{}-{nanos}", std::process::id()));
+        assert!(std::fs::create_dir_all(&dir).is_ok());
+
+        let normal = dir.join("rss.txt");
+        assert!(std::fs::write(&normal, "123456 maximum resident set size\n").is_ok());
+        assert!(
+            read_temp_file_bounded_nofollow(&normal, MAX_BENCH_RSS_FILE_BYTES)
+                .is_some_and(|s| s.contains("123456"))
+        );
+
+        let oversized = dir.join("big.txt");
+        assert!(
+            std::fs::write(
+                &oversized,
+                vec![b'a'; (MAX_BENCH_RSS_FILE_BYTES + 1) as usize]
+            )
+            .is_ok()
+        );
+        assert!(read_temp_file_bounded_nofollow(&oversized, MAX_BENCH_RSS_FILE_BYTES).is_none());
+
+        #[cfg(unix)]
+        {
+            let link = dir.join("link.txt");
+            assert!(std::os::unix::fs::symlink(&normal, &link).is_ok());
+            assert!(read_temp_file_bounded_nofollow(&link, MAX_BENCH_RSS_FILE_BYTES).is_none());
+        }
+
+        let created = create_private_bench_rss_file();
+        assert!(created.as_ref().is_some_and(|p| p.is_file()));
+        if let Some(p) = created {
+            let _ = std::fs::remove_file(p);
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1964,6 +1964,12 @@ fn open_calibration_nofollow(path: &Path) -> Result<File, LlmError> {
     open_regular_nofollow_readonly(path, "calibration")
 }
 
+pub(crate) fn is_unsafe_model_path_char(c: char) -> bool {
+    c.is_control()
+        || crate::http::is_bidi_override(c)
+        || matches!(c, '\u{200B}'..='\u{200D}' | '\u{2060}'..='\u{2065}' | '\u{FEFF}')
+}
+
 /// Opens a regular non-symlink file read-only with `O_NOFOLLOW | O_NONBLOCK` and `fstat` identity checks.
 pub fn open_verified_regular_readonly(
     path: &Path,
@@ -1977,10 +1983,12 @@ pub fn open_verified_regular_readonly(
     if path
         .to_string_lossy()
         .chars()
-        .any(|c| c.is_control() || crate::http::is_bidi_override(c))
+        .any(is_unsafe_model_path_char)
     {
         return Err(LlmError::TransportFailed {
-            detail: format!("{label} path contains control or BiDi override characters"),
+            detail: format!(
+                "{label} path contains control, BiDi override, or invisible characters"
+            ),
         });
     }
     let link_meta = std::fs::symlink_metadata(path).map_err(|e| LlmError::TransportFailed {

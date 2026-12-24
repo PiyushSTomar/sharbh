@@ -49,13 +49,29 @@ fn is_supported_gguf_arch(arch: &str) -> bool {
 
 /// Returns `true` when `path` is missing or smaller than a real GGUF file (`< 64` bytes).
 ///
-/// Tiny test fixtures stay on `LocalStubEngine`; any real GGUF (`>= 64` bytes) loads strictly
-/// through [`LoadedGgufModel::load`] and fails closed on corruption or unsupported architecture.
+/// Tiny test fixtures stay on `LocalStubEngine`; any real GGUF (`>= 64` bytes), symlink,
+/// special file, or unsafe path stays off the stub shortcut and fails closed in
+/// [`LoadedGgufModel::load`].
 pub fn is_stub_gguf_path(path: &Path) -> bool {
-    !path.is_file()
-        || std::fs::metadata(path)
-            .map(|m| m.len() < STUB_GGUF_MAX_BYTES)
-            .unwrap_or(false)
+    if path.as_os_str().is_empty()
+        || path
+            .to_string_lossy()
+            .chars()
+            .any(crate::fit::is_unsafe_model_path_char)
+    {
+        return false;
+    }
+    match std::fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
+        Err(_) => false,
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                false
+            } else {
+                meta.len() < STUB_GGUF_MAX_BYTES
+            }
+        }
+    }
 }
 
 /// Compiles a [`GrammarConstraint`] into an `llguidance` [`TopLevelGrammar`].
@@ -1271,6 +1287,12 @@ mod tests {
     #[test]
     fn gguf_load_rejects_control_char_path_dir_and_symlink() {
         assert!(LoadedGgufModel::load(Path::new("/tmp/bad\nmodel.gguf")).is_err());
+        assert!(LoadedGgufModel::load(Path::new("")).is_err());
+        assert!(LoadedGgufModel::load(Path::new("/tmp/bad\u{202E}model.gguf")).is_err());
+        assert!(LoadedGgufModel::load(Path::new("/tmp/bad\u{200B}model.gguf")).is_err());
+        assert!(!super::is_stub_gguf_path(Path::new(
+            "/tmp/bad\u{202E}model.gguf"
+        )));
 
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -1282,6 +1304,10 @@ mod tests {
             return;
         };
         assert!(LoadedGgufModel::load(&dir).is_err());
+        assert!(super::is_stub_gguf_path(&dir.join("missing.gguf")));
+        let tiny = dir.join("tiny.gguf");
+        assert!(std::fs::write(&tiny, [0u8; 8]).is_ok());
+        assert!(super::is_stub_gguf_path(&tiny));
 
         #[cfg(unix)]
         {
@@ -1291,7 +1317,14 @@ mod tests {
                 && std::os::unix::fs::symlink(&target, &link).is_ok()
             {
                 assert!(LoadedGgufModel::load(&link).is_err());
+                assert!(!super::is_stub_gguf_path(&link));
             }
+            let tiny_link = dir.join("tiny-link.gguf");
+            assert!(std::os::unix::fs::symlink(&tiny, &tiny_link).is_ok());
+            assert!(!super::is_stub_gguf_path(&tiny_link));
+            let dangling = dir.join("dangling.gguf");
+            assert!(std::os::unix::fs::symlink(dir.join("absent.gguf"), &dangling).is_ok());
+            assert!(!super::is_stub_gguf_path(&dangling));
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
