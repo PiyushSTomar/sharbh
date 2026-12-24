@@ -2363,6 +2363,59 @@ pub fn dispatch_submitted_line(
                         } else {
                             app.push_chat_line("[thread] no active thread selected");
                         }
+                    } else if trimmed == "archive" || trimmed.starts_with("archive ") {
+                        let target = trimmed
+                            .strip_prefix("archive ")
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_owned)
+                            .or_else(|| app.active_thread_id.clone());
+                        if let Some(tid) = target {
+                            match b.thread_archive(&srx_proto::ThreadArchiveReq {
+                                thread_id: tid.clone(),
+                            }) {
+                                Ok(rec) => {
+                                    if let Some(slot) =
+                                        app.threads.iter_mut().find(|t| t.id == rec.id)
+                                    {
+                                        slot.status = srx_proto::ThreadStatus::Archived;
+                                    }
+                                    app.push_chat_line(&format!("[thread] archived {}", rec.id));
+                                }
+                                Err(e) => app.push_chat_line(&format!("[thread] {e}")),
+                            }
+                        } else {
+                            app.push_chat_line("[thread] usage: /thread archive <id>");
+                        }
+                    } else if let Some(pf) = trimmed
+                        .strip_prefix("filter ")
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    {
+                        let matches: Vec<String> = app
+                            .threads
+                            .iter()
+                            .filter(|t| pf == "all" || t.provider == pf)
+                            .take(12)
+                            .map(|t| {
+                                format!(
+                                    "  {} [{}/{}] t={} q={} {}",
+                                    t.id,
+                                    t.provider,
+                                    t.model,
+                                    t.turn_count,
+                                    t.queued_count,
+                                    t.title
+                                )
+                            })
+                            .collect();
+                        app.push_chat_line(&format!(
+                            "[thread] filter={pf} ({} matching)",
+                            matches.len()
+                        ));
+                        for line in matches {
+                            app.push_chat_line(&line);
+                        }
                     } else {
                         match b.thread_list() {
                             Ok(list) => {

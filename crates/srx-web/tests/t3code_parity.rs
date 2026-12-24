@@ -373,6 +373,9 @@ fn t3code_web_operator_html_forms_round_trip_live_srxd() {
     assert_eq!(st, 200);
     assert!(body.contains("Local Env Thread"));
     assert!(body.contains("env=Local"));
+    assert!(body.contains("id=\"t3-pf-all\""));
+    assert!(body.contains("id=\"t3-pf-codex\""));
+    assert!(body.contains("class=\"t3-thread-item\" data-provider=\"codex\""));
 
     // 7. Archive thread.
     let h = spawn_one_shot(Arc::clone(&server));

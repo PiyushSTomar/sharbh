@@ -9850,12 +9850,22 @@ impl SharbhDesktopView {
                             .text_color(rgba8_to_gpui(chrome.fg_primary))
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| {
+                                let draft = this.ag.chat_composer.input.trim().to_owned();
+                                let used_draft = !draft.is_empty();
+                                let prompt = if used_draft {
+                                    draft
+                                } else {
+                                    "Follow-up steering instruction".to_owned()
+                                };
                                 let res = this
                                     .queue_active_thread_prompt(
                                         srx_proto::ThreadQueueMode::Steer,
-                                        "Follow-up steering instruction".to_owned(),
+                                        prompt,
                                     )
                                     .map(|_| ());
+                                if res.is_ok() && used_draft {
+                                    this.ag.chat_composer.input.clear();
+                                }
                                 this.apply_action_status(res);
                                 cx.notify();
                             }))
@@ -9874,12 +9884,22 @@ impl SharbhDesktopView {
                             .text_color(rgba8_to_gpui(chrome.fg_primary))
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| {
+                                let draft = this.ag.chat_composer.input.trim().to_owned();
+                                let used_draft = !draft.is_empty();
+                                let prompt = if used_draft {
+                                    draft
+                                } else {
+                                    "Queued follow-up instruction".to_owned()
+                                };
                                 let res = this
                                     .queue_active_thread_prompt(
                                         srx_proto::ThreadQueueMode::Queue,
-                                        "Queued follow-up instruction".to_owned(),
+                                        prompt,
                                     )
                                     .map(|_| ());
+                                if res.is_ok() && used_draft {
+                                    this.ag.chat_composer.input.clear();
+                                }
                                 this.apply_action_status(res);
                                 cx.notify();
                             }))

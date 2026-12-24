@@ -759,6 +759,15 @@ pub fn build_app_css() -> String {
 :root:has(#view-plugins:checked) .ws-tab[for=\"view-plugins\"],\n\
 :root:has(#view-settings:checked) .ws-tab[for=\"view-settings\"],\n\
 :root:has(#view-all:checked) .ws-tab[for=\"view-all\"] { background: var(--elev); border-color: var(--border-hi); color: var(--ink); }\n\
+:root:has(#t3-pf-all:checked) .ws-tab[for=\"t3-pf-all\"],\n\
+:root:has(#t3-pf-claude:checked) .ws-tab[for=\"t3-pf-claude\"],\n\
+:root:has(#t3-pf-codex:checked) .ws-tab[for=\"t3-pf-codex\"],\n\
+:root:has(#t3-pf-opencode:checked) .ws-tab[for=\"t3-pf-opencode\"],\n\
+:root:has(#t3-pf-local:checked) .ws-tab[for=\"t3-pf-local\"] { background: var(--elev); border-color: var(--border-hi); color: var(--ink); }\n\
+:root:has(#t3-pf-claude:checked) .t3-thread-item:not([data-provider=\"claude\"]),\n\
+:root:has(#t3-pf-codex:checked) .t3-thread-item:not([data-provider=\"codex\"]),\n\
+:root:has(#t3-pf-opencode:checked) .t3-thread-item:not([data-provider=\"opencode\"]),\n\
+:root:has(#t3-pf-local:checked) .t3-thread-item:not([data-provider=\"local\"]) { display: none; }\n\
 .density-switch { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 999px; border: 1px solid var(--border); background: var(--elev); }\n\
 .density-pill { display: inline-flex; align-items: center; padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.72rem; font-weight: 650; color: var(--muted); cursor: pointer; }\n\
 :root:has(#density-compact:checked) .density-pill[for=\"density-compact\"],\n\
@@ -3335,7 +3344,8 @@ fn render_thread_hub_html(
             ));
         }
         rows.push_str(&format!(
-            "<div class=\"plan-row\"><span class=\"plan-meta\"><span class=\"plan-key\">{}/{}</span><span class=\"plan-title\">{} (env={:?}, turns={}, queued={})</span></span>{controls}</div>{cp_html}{q_html}",
+            "<div class=\"t3-thread-item\" data-provider=\"{}\"><div class=\"plan-row\"><span class=\"plan-meta\"><span class=\"plan-key\">{}/{}</span><span class=\"plan-title\">{} (env={:?}, turns={}, queued={})</span></span>{controls}</div>{cp_html}{q_html}</div>",
+            html_escape(&t.provider),
             html_escape(&t.provider),
             html_escape(&t.model),
             html_escape(&t.title),
@@ -3506,8 +3516,20 @@ fn render_thread_hub_html(
         String::new()
     };
 
+    let filter_bar = "<input class=\"sr-only\" type=\"radio\" name=\"t3-pf\" id=\"t3-pf-all\" checked>\
+<input class=\"sr-only\" type=\"radio\" name=\"t3-pf\" id=\"t3-pf-claude\">\
+<input class=\"sr-only\" type=\"radio\" name=\"t3-pf\" id=\"t3-pf-codex\">\
+<input class=\"sr-only\" type=\"radio\" name=\"t3-pf\" id=\"t3-pf-opencode\">\
+<input class=\"sr-only\" type=\"radio\" name=\"t3-pf\" id=\"t3-pf-local\">\
+<div class=\"btn-row\" role=\"group\" aria-label=\"Filter threads by provider\">\
+<label class=\"ws-tab\" for=\"t3-pf-all\">All</label>\
+<label class=\"ws-tab\" for=\"t3-pf-claude\">claude</label>\
+<label class=\"ws-tab\" for=\"t3-pf-codex\">codex</label>\
+<label class=\"ws-tab\" for=\"t3-pf-opencode\">opencode</label>\
+<label class=\"ws-tab\" for=\"t3-pf-local\">local</label>\
+</div>";
     format!(
-        "{approvals_block}{rows}{create_form}{wt_git_block}{telemetry_block}{settings_block}{settings_form}"
+        "{approvals_block}{filter_bar}{rows}{create_form}{wt_git_block}{telemetry_block}{settings_block}{settings_form}"
     )
 }
 

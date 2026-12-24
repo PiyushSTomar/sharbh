@@ -1274,6 +1274,14 @@ impl DaemonBridge {
     }
 
     #[cfg(unix)]
+    pub fn thread_archive(
+        &self,
+        req: &srx_proto::ThreadArchiveReq,
+    ) -> Result<srx_proto::ThreadRecord, String> {
+        self.call_json(srx_proto::CMD_THREAD_ARCHIVE, req)
+    }
+
+    #[cfg(unix)]
     pub fn thread_checkpoint_create(
         &self,
         req: &srx_proto::ThreadCheckpointCreateReq,

@@ -2366,6 +2366,17 @@ private fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Port Offset: +${settings.controlPlanePortOffset}")
+                        OutlinedButton(onClick = {
+                            val next = when (settings.controlPlanePortOffset) {
+                                0 -> 10
+                                10 -> 100
+                                else -> 0
+                            }
+                            onSettingsChange(settings.copy(controlPlanePortOffset = next))
+                        }) { Text("Cycle") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Require Approval For New Devices")
                         Switch(
                             checked = settings.requireApprovalForNewDevices,

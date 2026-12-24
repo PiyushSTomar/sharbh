@@ -1471,6 +1471,11 @@ struct SettingsScreen: View {
                     }
                     Toggle("Auto Checkpoint Per Turn", isOn: $store.settings.autoCheckpointPerTurn)
                     TextField("Default PR Base Branch", text: $store.settings.defaultPrBaseBranch)
+                    Picker("Port Offset", selection: $store.settings.controlPlanePortOffset) {
+                        Text("+0").tag(0)
+                        Text("+10").tag(10)
+                        Text("+100").tag(100)
+                    }
                     Toggle("Require Approval For New Devices", isOn: $store.settings.requireApprovalForNewDevices)
                     Toggle("Block Untrusted t3.json Hooks", isOn: $store.settings.t3UntrustedHooksBlocked)
                     Toggle("Show BYO Quota Telemetry", isOn: $store.settings.showByoQuotaTelemetry)
