@@ -70,7 +70,7 @@ fn live_repo_dual_target_check_passes() {
         assert_eq!(m.wasm_file_count, 0);
         assert_eq!(m.broken_link_count, 0);
         assert_eq!(m.subtrack_count, 20);
-        assert_eq!(m.scenario_round_count, 38);
+        assert_eq!(m.scenario_round_count, 44);
         assert_eq!(m.dossier_count, m.ledger_source_count);
     }
 }
