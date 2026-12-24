@@ -19,6 +19,13 @@ use crate::svg::IconWidthMode;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
+const DEVA_MKMK_MARK2_ANCHORS: &[(u32, i16, i16)] = &[
+    (0x0947, -120, 1330), // े: gives ~250 UPEM clearance to ँ in केँ and ं in में
+    (0x0948, -50, 1350),  // ै: clear separation for हैं
+    (0x0945, -580, 1460), // ॅ: centered above candra for कॅं
+];
+const DEVA_REPHA_MKMK_MARK2: (i16, i16) = (-160, 1330); // clear separation in कर्मं and monotonic 0 < 110 < 220 in धर्में
+
 /// Canonical Latin kerning pairs `(left_char, right_char, value_funits)` for proportional Normal UI Sans.
 pub const LATIN_KERN_PAIRS: &[(char, char, i16)] = &[
     ('A', 'T', -90),
@@ -572,19 +579,15 @@ pub fn build_variant(spec: FontVariantSpec) -> Result<BuiltVariant, String> {
             x: DEVA_REPHA_ANCHOR.0,
             y: DEVA_REPHA_ANCHOR.1,
         });
-        for (cp, x, y) in [
-            (0x0947u32, -180i16, 1280i16),
-            (0x0948, -110, 1300),
-            (0x0945, -580, 1460),
-        ] {
+        for &(cp, x, y) in DEVA_MKMK_MARK2_ANCHORS {
             if let Some(&gid) = cp_to_gid.get(&cp) {
                 mkmk_mark2.push(MarkMarkAnchorSpec { gid, x, y });
             }
         }
         mkmk_mark2.push(MarkMarkAnchorSpec {
             gid: repha_gid,
-            x: -190,
-            y: 1310,
+            x: DEVA_REPHA_MKMK_MARK2.0,
+            y: DEVA_REPHA_MKMK_MARK2.1,
         });
     }
 
@@ -1338,19 +1341,15 @@ pub fn build_web_subset(sub: WebSubsetSpec) -> Result<BuiltWebSubset, String> {
                 x: DEVA_REPHA_ANCHOR.0,
                 y: DEVA_REPHA_ANCHOR.1,
             });
-            for (cp, x, y) in [
-                (0x0947u32, -180i16, 1280i16),
-                (0x0948, -110, 1300),
-                (0x0945, -580, 1460),
-            ] {
+            for &(cp, x, y) in DEVA_MKMK_MARK2_ANCHORS {
                 if let Some(&gid) = cp_to_gid.get(&cp) {
                     mkmk_mark2.push(MarkMarkAnchorSpec { gid, x, y });
                 }
             }
             mkmk_mark2.push(MarkMarkAnchorSpec {
                 gid: repha_gid,
-                x: -190,
-                y: 1310,
+                x: DEVA_REPHA_MKMK_MARK2.0,
+                y: DEVA_REPHA_MKMK_MARK2.1,
             });
         }
         WebSubsetSlice::Symbols => {

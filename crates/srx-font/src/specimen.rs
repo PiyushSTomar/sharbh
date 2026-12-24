@@ -44,7 +44,7 @@ section { background: #161D29; border: 1px solid #30363D; border-radius: 10px; p
 .meta { font-size: 12px; color: #94A3B8; }
 .row { font-size: 20px; margin: 6px 0; }
 .row.mono, .row.strict { font-size: 17px; white-space: nowrap; overflow-x: auto; }
-.box { margin: 8px 0 0; line-height: 1.0; font-size: 20px; }
+.box { margin: 8px 0 0; line-height: 1.15; font-size: 20px; }
 .pl { font-family: 'Sharbh Mono Nerd Font Mono', monospace; font-size: 20px; padding: 8px 0; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th, td { border-bottom: 1px solid #30363D; padding: 6px 8px; text-align: left; }
@@ -67,10 +67,11 @@ th, td { border-bottom: 1px solid #30363D; padding: 6px 8px; text-align: left; }
 <div class="row mono">fn route(x: u32) -&gt; bool { x === 0 || x != 1 &amp;&amp; x &lt;= 9 &amp;&amp; x &gt;= 2 }</div>
 <div class="row mono">match state { Ok(v) =&gt; v |&gt; verify &lt;| gate, _ =&gt; 0..=10, /* docs */ // note }</div>
 <div class="row mono" style="font-style:italic;">Italic Mono: let path = srxd::kernel &lt;-&gt; policy;</div>
+<div class="row mono" style="font-style:italic;">Italic Lowercase: AVATAR WAVE  MWmw HNhn  0123456789  a e f g k l r y</div>
 <div class="row strict">Strict 1-Cell Mono: &#xE900; &#xE935; &#xE936; &#xF1617; &#xE702; &#xE0A0; main  &#x250C;&#x2500;&#x2500;&#x2500;&#x2510; &#x2502;OK&#x2502; &#x2514;&#x2500;&#x2500;&#x2500;&#x2518;</div>
-<pre class="strict box">&#x250C;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2510;
-&#x2502;  OK  &#x2502;
-&#x2514;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2518;</pre>
+<pre class="strict box">&#x250C;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2510;  &#x2554;&#x2550;&#x2550;&#x2550;&#x2550;&#x2550;&#x2550;&#x2557;  &#x256D;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x256E;
+&#x2502;  OK  &#x2502;  &#x2551; PASS &#x2551;  &#x2502; LIVE &#x2502;
+&#x2514;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2518;  &#x255A;&#x2550;&#x2550;&#x2550;&#x2550;&#x2550;&#x2550;&#x255D;  &#x2570;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x256F;</pre>
 <div class="pl"><span style="background:#EA580C;color:#0D1117;padding:0 8px;">&#xE900; sharbh</span><span style="color:#EA580C;background:#1E293B;">&#xE0B0;</span><span style="background:#1E293B;color:#38BDF8;padding:0 8px;">&#xE0A0; main</span><span style="color:#1E293B;">&#xE0B0;</span></div>
 </section>
 
@@ -97,7 +98,8 @@ th, td { border-bottom: 1px solid #30363D; padding: 6px 8px; text-align: left; }
 <div class="row">Devanagari: शरभ · शूलिनी · प्रत्यङ्गिरा · ॐ · नमः शिवाय · अ आ इ ई उ ऊ ए ऐ ओ औ · ०१२३४५६७८९ । ॥</div>
 <div class="row">Devanagari Conjuncts (GSUB akhn/cjct): क्ष त्र ज्ञ श्र द्व क्त प्र क्र स्त द्र द्य न्त</div>
 <div class="row">Devanagari Repha, Rakar &amp; Marks (GDEF + rphf/blwf/vatu/half): शर्भ · धर्म · कर्म · ग्रह · ब्रह्म · भ्रम · म्र · स्वागत · सत्य · प्रत्यङ्गिरा · शूलिनी</div>
-<div class="row">Devanagari pres Matra-i &amp; mkmk Stacking: कि · शि · स्वि · त्वि · श्वि · में · हैं · केँ · कॅं · कर्मं · धर्में · आशीर्वाद · सूर्य · शरभेश्वर</div>
+<div class="row">Devanagari pres Matra-i &amp; mkmk Stacking: कि · शि · स्वि · अग्नि · त्वि · श्वि · में · हैं · केँ · कॅं · कर्मं · धर्में · आशीर्वाद · सूर्य · शरभेश्वर</div>
+<div class="row mono">Mono Devanagari (pres + mkmk): शर्भ · धर्म · धर्में · स्वि · अग्नि · प्रत्यङ्गिरा · केँ · कर्मं · आशीर्वाद</div>
 </section>
 
 <section>

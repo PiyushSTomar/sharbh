@@ -1190,3 +1190,99 @@ fn web_subset_emits_13_verified_compact_slices_and_manifest() {
         assert!(manifest.contains(&s.audit.sha256));
     }
 }
+
+#[test]
+fn wave4_devanagari_matra_i_grounding_mono_shirorekha_and_mkmk_clearance() {
+    use srx_font::{build_devanagari_half_forms, build_devanagari_matra_i_wide};
+
+    // 1. Matra-i, matra-ii, and wide matra-i ground into Shirorekha (y <= 1220) and reach targets cleanly.
+    for weight in [FontWeight::Regular, FontWeight::Bold] {
+        for mode in [GlyphMetricMode::Proportional, GlyphMetricMode::Mono] {
+            let deva = build_devanagari(weight, FontStyle::Upright, mode);
+            let matra_i = deva
+                .iter()
+                .find(|g| g.codepoints.contains(&0x093F))
+                .unwrap_or_else(|| panic!("missing deva_matra_i"));
+            let matra_ii = deva
+                .iter()
+                .find(|g| g.codepoints.contains(&0x0940))
+                .unwrap_or_else(|| panic!("missing deva_matra_ii"));
+            let wide_i = build_devanagari_matra_i_wide(weight, FontStyle::Upright, mode);
+
+            let (min_i_reach, min_wide_reach) = match mode {
+                GlyphMetricMode::Proportional => (1180, 1950),
+                GlyphMetricMode::Mono => (1750, 2850),
+            };
+
+            for (label, g) in [
+                ("deva_matra_i", matra_i),
+                ("deva_matra_ii", matra_ii),
+                ("deva_matra_i_wide", &wide_i),
+            ] {
+                let b = g.outline.bbox();
+                assert!(
+                    b.y_max <= 1700 && b.y_min >= 40,
+                    "{label} ({weight:?}, {mode:?}) vertical bbox [{}, {}] out of [40, 1700]",
+                    b.y_min,
+                    b.y_max
+                );
+            }
+
+            let bi = matra_i.outline.bbox();
+            assert!(
+                bi.x_max >= min_i_reach,
+                "deva_matra_i ({weight:?}, {mode:?}) x_max {} < {min_i_reach}",
+                bi.x_max
+            );
+            let bw = wide_i.outline.bbox();
+            assert!(
+                bw.x_max >= min_wide_reach,
+                "deva_matra_i_wide ({weight:?}, {mode:?}) x_max {} < {min_wide_reach}",
+                bw.x_max
+            );
+
+            // Confirm the top arch contour itself touches down into the Shirorekha (y <= 1220).
+            for (label, g) in [("deva_matra_i", matra_i), ("deva_matra_i_wide", &wide_i)] {
+                let has_grounded_arch = g.outline.contours.iter().any(|c| {
+                    let max_y = c.0.iter().map(|p| p.y).max().unwrap_or(i16::MIN);
+                    let min_y = c.0.iter().map(|p| p.y).min().unwrap_or(i16::MAX);
+                    max_y > 1400 && min_y <= 1220
+                });
+                assert!(
+                    has_grounded_arch,
+                    "{label} ({weight:?}, {mode:?}) arch does not ground into Shirorekha (y <= 1220)"
+                );
+            }
+        }
+    }
+
+    // 2. All 16 Mono half-forms span the full 1200-UPEM Shirorekha headline bar.
+    let halves = build_devanagari_half_forms(
+        FontWeight::Regular,
+        FontStyle::Upright,
+        GlyphMetricMode::Mono,
+    );
+    assert_eq!(halves.len(), 16);
+    for h in &halves {
+        let b = h.glyph.outline.bbox();
+        assert!(
+            b.x_max >= 1195,
+            "Mono half-form {} x_max {} < 1195",
+            h.glyph.name,
+            b.x_max
+        );
+    }
+
+    // 3. Offline specimen HTML matches /fonts/ box rhythm and showcases double/rounded boxes + Mono Devanagari.
+    let variants = build_all_variants().unwrap_or_else(|e| panic!("build_all_variants: {e}"));
+    let html = render_specimen_html(&variants);
+    for needle in [
+        "line-height: 1.15",
+        "&#x2554;",
+        "&#x256D;",
+        "अग्नि",
+        "Mono Devanagari",
+    ] {
+        assert!(html.contains(needle), "specimen missing `{needle}`");
+    }
+}
