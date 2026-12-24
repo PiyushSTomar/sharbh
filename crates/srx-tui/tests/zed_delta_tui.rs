@@ -50,7 +50,10 @@ fn tui_zed_and_delta_workflows_configs_trust_kiosk_and_cloud_refusal() {
 
     // Style toggles.
     assert!(app.zed_delta.run_zed_command("layout", false).is_ok());
-    assert_eq!(app.zed_delta.settings.layout_style, ZedLayoutStyle::AgenticDelta);
+    assert_eq!(
+        app.zed_delta.settings.layout_style,
+        ZedLayoutStyle::AgenticDelta
+    );
     assert!(app.zed_delta.run_zed_command("keymap", false).is_ok());
     assert_eq!(app.zed_delta.settings.base_keymap, ZedBaseKeymap::JetBrains);
     assert!(app.zed_delta.run_zed_command("theme-mode", false).is_ok());
@@ -112,7 +115,11 @@ fn tui_zed_and_delta_workflows_configs_trust_kiosk_and_cloud_refusal() {
         SlashCommandResult::DeltaCmd(_)
     ));
     assert_eq!(app.zed_delta.active_worktree_id, "vwt-2");
-    assert!(app.zed_delta.run_delta_command("switch vwt-main", false).is_ok());
+    assert!(
+        app.zed_delta
+            .run_delta_command("switch vwt-main", false)
+            .is_ok()
+    );
     assert!(app.zed_delta.run_delta_command("rewind 1", false).is_ok());
     assert_eq!(app.zed_delta.ops.len(), 1);
     let blame = app
@@ -120,12 +127,28 @@ fn tui_zed_and_delta_workflows_configs_trust_kiosk_and_cloud_refusal() {
         .run_delta_command("blame src/main.rs:4", false)
         .unwrap_or_default();
     assert!(blame.contains("local"));
-    assert!(app.zed_delta.run_delta_command("comment src/main.rs:5 LGTM", false).is_ok());
+    assert!(
+        app.zed_delta
+            .run_delta_command("comment src/main.rs:5 LGTM", false)
+            .is_ok()
+    );
     assert!(app.zed_delta.run_delta_command("resolve 1", false).is_ok());
     assert!(app.zed_delta.comments[0].resolved);
-    assert!(app.zed_delta.run_delta_command("share t1 https://delta.dev/r", false).is_err());
-    assert!(app.zed_delta.run_delta_command("share t1 https://zed.dev/r", false).is_err());
-    assert!(app.zed_delta.run_delta_command("share t1 https://zed.industries/r", false).is_err());
+    assert!(
+        app.zed_delta
+            .run_delta_command("share t1 https://delta.dev/r", false)
+            .is_err()
+    );
+    assert!(
+        app.zed_delta
+            .run_delta_command("share t1 https://zed.dev/r", false)
+            .is_err()
+    );
+    assert!(
+        app.zed_delta
+            .run_delta_command("share t1 https://zed.industries/r", false)
+            .is_err()
+    );
     let share = app
         .zed_delta
         .run_delta_command("share t1 https://relay.example.org", false)
@@ -133,12 +156,154 @@ fn tui_zed_and_delta_workflows_configs_trust_kiosk_and_cloud_refusal() {
     assert!(share.contains("srx://thread/t1?relay=https://relay.example.org"));
 
     // Kiosk read-only blocks mutations.
-    for cmd in ["import .", "layout", "keymap", "theme-mode", "relnum", "trust", "task", "debug"] {
-        assert!(app.zed_delta.run_zed_command(cmd, true).is_err(), "kiosk must block /zed {cmd}");
+    for cmd in [
+        "import .",
+        "layout",
+        "keymap",
+        "theme-mode",
+        "relnum",
+        "trust",
+        "task",
+        "debug",
+    ] {
+        assert!(
+            app.zed_delta.run_zed_command(cmd, true).is_err(),
+            "kiosk must block /zed {cmd}"
+        );
     }
-    for cmd in ["fork k", "switch vwt-main", "rewind 0", "comment a.rs:1 x", "resolve 1", "share t1 https://relay.example.org"] {
-        assert!(app.zed_delta.run_delta_command(cmd, true).is_err(), "kiosk must block /delta {cmd}");
+    for cmd in [
+        "fork k",
+        "switch vwt-main",
+        "rewind 0",
+        "comment a.rs:1 x",
+        "resolve 1",
+        "share t1 https://relay.example.org",
+    ] {
+        assert!(
+            app.zed_delta.run_delta_command(cmd, true).is_err(),
+            "kiosk must block /delta {cmd}"
+        );
     }
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn tui_zed_hardening_rejects_symlinks_relay_bypasses_traversal_and_redacts_bearer() {
+    let seq = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let root = std::env::temp_dir().join(format!("srx-tui-zed-hard-{}-{seq}", std::process::id()));
+    let _ = fs::create_dir_all(&root);
+
+    let mut app = TuiApp::new();
+
+    #[cfg(unix)]
+    {
+        let real_settings = root.join("real-settings.json");
+        assert!(fs::write(&real_settings, r#"{ "tab_size": 2 }"#).is_ok());
+
+        let zed_file_sym = root.join("ws-file-sym").join(".zed");
+        assert!(fs::create_dir_all(&zed_file_sym).is_ok());
+        assert!(
+            std::os::unix::fs::symlink(&real_settings, zed_file_sym.join("settings.json")).is_ok()
+        );
+        assert_eq!(
+            app.zed_delta
+                .import_workspace_dir(&root.join("ws-file-sym")),
+            0
+        );
+
+        let real_zed_dir = root.join("real-zed");
+        assert!(fs::create_dir_all(&real_zed_dir).is_ok());
+        assert!(fs::write(real_zed_dir.join("settings.json"), r#"{ "tab_size": 2 }"#).is_ok());
+        let ws_dir_sym = root.join("ws-dir-sym");
+        assert!(fs::create_dir_all(&ws_dir_sym).is_ok());
+        assert!(std::os::unix::fs::symlink(&real_zed_dir, ws_dir_sym.join(".zed")).is_ok());
+        assert_eq!(app.zed_delta.import_workspace_dir(&ws_dir_sym), 0);
+    }
+
+    assert!(
+        app.zed_delta
+            .run_zed_command("import ../escape", false)
+            .is_err()
+    );
+    assert!(
+        app.zed_delta
+            .run_zed_command("import dir\u{202E}name", false)
+            .is_err()
+    );
+
+    for bad in [
+        "share t1 https://ok@delta.dev/r",
+        "share t1 https://delta.dev./r",
+        "share t1 http://localhost.evil.com/r",
+        "share t1 https://relay.example.org&x=1",
+        "share .. https://relay.example.org",
+    ] {
+        assert!(
+            app.zed_delta.run_delta_command(bad, false).is_err(),
+            "expected refusal for /delta {bad}"
+        );
+    }
+    let ok = app
+        .zed_delta
+        .run_delta_command("share t1 http://[::1]:8080/relay", false);
+    assert!(ok.is_ok());
+
+    assert!(
+        app.zed_delta
+            .run_delta_command("comment ../secret:1 hi", false)
+            .is_err()
+    );
+    assert!(
+        app.zed_delta
+            .run_delta_command("blame ../secret:1", false)
+            .is_err()
+    );
+
+    app.zed_delta.apply_daemon_snapshot(&DeltaSnapshotResp {
+        active_worktree_id: "vwt-\u{202E}bad".to_owned(),
+        worktrees: vec![DeltaWorktreeDto {
+            id: "vwt-\u{202E}x".to_owned(),
+            name: "x".to_owned(),
+            base_op_id: 0,
+            head_op_id: 0,
+            parent_worktree_id: None,
+            thread_id: "thread-main".to_owned(),
+            active_files: Vec::new(),
+            materialized_git_branch: None,
+        }],
+        ops: vec![DeltaOpDto {
+            op_id: 1,
+            parent_op_ids: Vec::new(),
+            thread_id: "thread-main".to_owned(),
+            turn_id: 1,
+            worktree_id: "vwt-x".to_owned(),
+            author_kind: "agent".to_owned(),
+            author_label: "local".to_owned(),
+            acp_source: None,
+            change_id_hex: "0".repeat(32),
+            patch_hash_hex: "a".repeat(64),
+            prompt_digest_hex: "b".repeat(64),
+            file_path: "src/lib.rs".to_owned(),
+            line_start: 1,
+            line_end: 2,
+            line_delta: 0,
+            summary: "Authorization: Bearer my-jwt-token".to_owned(),
+            timestamp_ns: 1,
+        }],
+        comments: Vec::new(),
+    });
+    assert!(
+        app.zed_delta
+            .worktrees
+            .keys()
+            .all(|k| !k.chars().any(|c| c.is_control() || c == '\u{202E}'))
+    );
+    assert!(!app.zed_delta.ops[0].summary.contains("my-jwt-token"));
+    assert!(app.zed_delta.ops[0].summary.contains("[REDACTED]"));
 
     let _ = fs::remove_dir_all(&root);
 }

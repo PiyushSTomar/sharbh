@@ -12,7 +12,8 @@ use srx_kit::{
 };
 use std::collections::{BTreeMap, VecDeque};
 use std::fs;
-use std::path::Path;
+use std::io::Read;
+use std::path::{Component, Path};
 
 /// Maximum causal provenance operations cached in `srx-tui`.
 pub const MAX_TUI_DELTA_OPS: usize = 512;
@@ -20,20 +21,153 @@ pub const MAX_TUI_DELTA_OPS: usize = 512;
 pub const MAX_TUI_DELTA_WORKTREES: usize = 64;
 /// Maximum anchored review comments tracked in `srx-tui`.
 pub const MAX_TUI_DELTA_COMMENTS: usize = 256;
+const MAX_TUI_IGNORED_UNSAFE_KEYS: usize = 256;
 const MAX_ZED_FILE_BYTES: u64 = 256 * 1024;
 const FORBIDDEN_CLOUD_HOSTS: &[&str] = &["delta.dev", "zed.dev", "zed.industries"];
 
-fn is_bidi(c: char) -> bool {
+#[cfg(unix)]
+const UNIX_O_NOFOLLOW: i32 = {
+    #[cfg(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly"
+    ))]
+    {
+        0x0100
+    }
+    #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
+    {
+        0o100000
+    }
+    #[cfg(all(
+        target_os = "linux",
+        not(any(target_arch = "aarch64", target_arch = "arm"))
+    ))]
+    {
+        0o400000
+    }
+    #[cfg(not(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly",
+        target_os = "linux"
+    )))]
+    {
+        0
+    }
+};
+
+#[cfg(unix)]
+const UNIX_O_NONBLOCK: i32 = {
+    #[cfg(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly"
+    ))]
+    {
+        0x0004
+    }
+    #[cfg(target_os = "linux")]
+    {
+        0x0800
+    }
+    #[cfg(not(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly",
+        target_os = "linux"
+    )))]
+    {
+        0
+    }
+};
+
+fn is_bidi_or_invisible(c: char) -> bool {
     matches!(
         c,
-        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+        '\u{061C}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{FEFF}'
     )
+}
+
+fn trim_token_punct(tok: &str) -> &str {
+    tok.trim_matches(|c: char| {
+        matches!(
+            c,
+            '"' | '\'' | '(' | ')' | '[' | ']' | '{' | '}' | ',' | ';' | '<' | '>'
+        )
+    })
+}
+
+fn matches_secret_prefix(candidate: &str) -> bool {
+    const CASE_SENSITIVE_PREFIXES: &[&str] = &[
+        "sk-",
+        "ghp_",
+        "gho_",
+        "ghu_",
+        "ghs_",
+        "ghr_",
+        "github_pat_",
+        "glpat-",
+        "xoxb-",
+        "xoxp-",
+        "xoxa-",
+        "AKIA",
+        "ASIA",
+        "AIza",
+    ];
+    if CASE_SENSITIVE_PREFIXES
+        .iter()
+        .any(|p| candidate.starts_with(p))
+    {
+        return true;
+    }
+    candidate.to_ascii_lowercase().starts_with("bearer")
+}
+
+fn is_secret_token(raw_tok: &str) -> bool {
+    let trimmed = trim_token_punct(raw_tok);
+    if matches_secret_prefix(trimmed) {
+        return true;
+    }
+    if let Some((_, rhs)) = trimmed.split_once('=')
+        && matches_secret_prefix(trim_token_punct(rhs))
+    {
+        return true;
+    }
+    if let Some((_, rhs)) = trimmed.split_once(':')
+        && matches_secret_prefix(trim_token_punct(rhs))
+    {
+        return true;
+    }
+    false
+}
+
+fn is_bearer_label(raw_tok: &str) -> bool {
+    trim_token_punct(raw_tok)
+        .trim_end_matches(':')
+        .eq_ignore_ascii_case("bearer")
 }
 
 fn scrub_text(raw: &str, max_bytes: usize) -> String {
     let mut out = String::with_capacity(raw.len().min(max_bytes));
     for c in raw.chars() {
-        if is_bidi(c) || c.is_control() {
+        if is_bidi_or_invisible(c) || c.is_control() {
             continue;
         }
         if out.len().saturating_add(c.len_utf8()) > max_bytes {
@@ -42,13 +176,17 @@ fn scrub_text(raw: &str, max_bytes: usize) -> String {
         out.push(c);
     }
     let mut toks = Vec::new();
+    let mut redact_next = false;
     for tok in out.split_whitespace() {
-        let lower = tok.to_ascii_lowercase();
-        if tok.starts_with("sk-")
-            || tok.starts_with("ghp_")
-            || tok.starts_with("AKIA")
-            || lower.starts_with("bearer")
-        {
+        if redact_next {
+            toks.push("[REDACTED]");
+            redact_next = false;
+            continue;
+        }
+        if is_bearer_label(tok) {
+            toks.push("[REDACTED]");
+            redact_next = true;
+        } else if is_secret_token(tok) {
             toks.push("[REDACTED]");
         } else {
             toks.push(tok);
@@ -57,15 +195,178 @@ fn scrub_text(raw: &str, max_bytes: usize) -> String {
     toks.join(" ")
 }
 
+fn validate_clean_id(id: &str, label: &str) -> Result<(), String> {
+    if id.is_empty()
+        || id.len() > 128
+        || id == "."
+        || id == ".."
+        || id.contains("..")
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    {
+        return Err(format!("invalid {label}"));
+    }
+    Ok(())
+}
+
+fn validate_tui_rel_path(path: &str) -> Result<(), String> {
+    if path.is_empty()
+        || path.len() > 1_024
+        || path.starts_with('/')
+        || path.ends_with('/')
+        || path.contains('\\')
+        || path.contains(':')
+        || path
+            .split('/')
+            .any(|s| s.is_empty() || s == "." || s == "..")
+        || path
+            .chars()
+            .any(|c| c.is_control() || is_bidi_or_invisible(c))
+    {
+        return Err("invalid Delta file path".to_owned());
+    }
+    Ok(())
+}
+
+fn parse_relay_host(authority: &str) -> Result<&str, String> {
+    if authority.is_empty() {
+        return Err("invalid relay URL".to_owned());
+    }
+    let host = if let Some(rest) = authority.strip_prefix('[') {
+        let Some((inner, after)) = rest.split_once(']') else {
+            return Err("invalid relay URL".to_owned());
+        };
+        if inner.parse::<std::net::Ipv6Addr>().is_err() {
+            return Err("invalid relay URL".to_owned());
+        }
+        if !after.is_empty() {
+            let Some(port_s) = after.strip_prefix(':') else {
+                return Err("invalid relay URL".to_owned());
+            };
+            let port: u16 = port_s.parse().map_err(|_| "invalid relay URL".to_owned())?;
+            if port == 0 {
+                return Err("invalid relay URL".to_owned());
+            }
+        }
+        inner
+    } else {
+        if authority.contains('[') || authority.contains(']') {
+            return Err("invalid relay URL".to_owned());
+        }
+        let host = if let Some((h, port_s)) = authority.split_once(':') {
+            if port_s.contains(':') {
+                return Err("invalid relay URL".to_owned());
+            }
+            let port: u16 = port_s.parse().map_err(|_| "invalid relay URL".to_owned())?;
+            if port == 0 {
+                return Err("invalid relay URL".to_owned());
+            }
+            h
+        } else {
+            authority
+        };
+        if host.is_empty()
+            || host.starts_with('.')
+            || host.contains("..")
+            || !host
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'))
+        {
+            return Err("invalid relay URL".to_owned());
+        }
+        host
+    };
+    Ok(host)
+}
+
+fn validate_self_hosted_relay_url(relay_url: &str) -> Result<String, String> {
+    let trimmed = relay_url.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 512
+        || trimmed.chars().any(|c| {
+            c.is_control()
+                || is_bidi_or_invisible(c)
+                || c.is_whitespace()
+                || matches!(c, '@' | '\\' | '?' | '#' | '&')
+        })
+    {
+        return Err("invalid relay URL".to_owned());
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let (is_https, rest) = if let Some(r) = lower.strip_prefix("https://") {
+        (true, r)
+    } else if let Some(r) = lower.strip_prefix("http://") {
+        (false, r)
+    } else {
+        return Err("relay URL must use https:// or loopback http://".to_owned());
+    };
+    let authority = rest.split('/').next().unwrap_or("");
+    let host = parse_relay_host(authority)?;
+    let host_norm = host.trim_end_matches('.');
+    if host_norm.is_empty() {
+        return Err("invalid relay URL".to_owned());
+    }
+    if FORBIDDEN_CLOUD_HOSTS
+        .iter()
+        .any(|h| host_norm == *h || host_norm.ends_with(&format!(".{h}")))
+    {
+        return Err("proprietary Zed/Delta Cloud endpoints are refused".to_owned());
+    }
+    if !is_https {
+        let is_loopback = host_norm == "localhost"
+            || host_norm
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback());
+        if !is_loopback {
+            return Err("relay URL must use https:// or loopback http://".to_owned());
+        }
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn is_safe_import_dir(dir: &Path) -> bool {
+    !dir.as_os_str().is_empty()
+        && !dir.components().any(|c| matches!(c, Component::ParentDir))
+        && !dir
+            .to_string_lossy()
+            .chars()
+            .any(|c| c.is_control() || is_bidi_or_invisible(c))
+}
+
 fn read_regular_capped(path: &Path) -> Option<String> {
-    let meta = fs::symlink_metadata(path).ok()?;
-    if meta.file_type().is_symlink()
-        || !meta.file_type().is_file()
-        || meta.len() > MAX_ZED_FILE_BYTES
+    let pre = fs::symlink_metadata(path).ok()?;
+    if pre.file_type().is_symlink() || !pre.file_type().is_file() || pre.len() > MAX_ZED_FILE_BYTES
     {
         return None;
     }
-    fs::read_to_string(path).ok()
+    let mut opts = fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(UNIX_O_NOFOLLOW | UNIX_O_NONBLOCK);
+    }
+    let file = opts.open(path).ok()?;
+    let post = file.metadata().ok()?;
+    if !post.file_type().is_file() || post.len() > MAX_ZED_FILE_BYTES {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if (pre.dev(), pre.ino()) != (post.dev(), post.ino()) {
+            return None;
+        }
+    }
+    let mut buf = Vec::new();
+    file.take(MAX_ZED_FILE_BYTES + 1)
+        .read_to_end(&mut buf)
+        .ok()?;
+    if buf.len() as u64 > MAX_ZED_FILE_BYTES {
+        return None;
+    }
+    String::from_utf8(buf).ok()
 }
 
 /// One causal provenance operation cached inside [`TuiZedDeltaState`].
@@ -166,8 +467,23 @@ impl TuiZedDeltaState {
         )
     }
 
+    fn push_ignored_keys(&mut self, keys: Vec<String>) {
+        for key in keys {
+            if self.ignored_unsafe_keys.len() >= MAX_TUI_IGNORED_UNSAFE_KEYS {
+                break;
+            }
+            let clean = scrub_text(&key, 128);
+            if !clean.is_empty() && !self.ignored_unsafe_keys.contains(&clean) {
+                self.ignored_unsafe_keys.push(clean);
+            }
+        }
+    }
+
     /// Passively imports regular non-symlink `.zed/*.json` files from `dir/.zed/`.
     pub fn import_workspace_dir(&mut self, dir: &Path) -> usize {
+        if !is_safe_import_dir(dir) {
+            return 0;
+        }
         let zed_dir = dir.join(".zed");
         let Ok(meta) = fs::symlink_metadata(&zed_dir) else {
             return 0;
@@ -179,12 +495,9 @@ impl TuiZedDeltaState {
         if let Some(raw) = read_regular_capped(&zed_dir.join("settings.json"))
             && let Ok(imported) = import_zed_settings_jsonc(&raw, SettingScope::Workspace)
         {
-            self.ignored_unsafe_keys.extend(imported.ignored_unsafe_keys);
-            self.settings = merge_zed_settings(
-                &self.settings,
-                &imported.settings,
-                self.workspace_trusted,
-            );
+            self.push_ignored_keys(imported.ignored_unsafe_keys);
+            self.settings =
+                merge_zed_settings(&self.settings, &imported.settings, self.workspace_trusted);
             count += 1;
         }
         if let Some(raw) = read_regular_capped(&zed_dir.join("keymap.json"))
@@ -196,7 +509,7 @@ impl TuiZedDeltaState {
         if let Some(raw) = read_regular_capped(&zed_dir.join("debug.json"))
             && let Ok(dbg) = import_zed_debug_jsonc(&raw)
         {
-            self.ignored_unsafe_keys.extend(dbg.ignored_unsafe_keys);
+            self.push_ignored_keys(dbg.ignored_unsafe_keys);
             self.debug_configs = dbg.configs;
             count += 1;
         }
@@ -214,10 +527,14 @@ impl TuiZedDeltaState {
         self.active_worktree_id = scrub_text(&snap.active_worktree_id, 64);
         self.worktrees.clear();
         for wt in snap.worktrees.iter().take(MAX_TUI_DELTA_WORKTREES) {
+            let clean_id = scrub_text(&wt.id, 64);
+            if clean_id.is_empty() {
+                continue;
+            }
             self.worktrees.insert(
-                wt.id.clone(),
+                clean_id.clone(),
                 TuiDeltaWorktree {
-                    id: scrub_text(&wt.id, 64),
+                    id: clean_id,
                     name: scrub_text(&wt.name, 64),
                     head_op_id: wt.head_op_id,
                     thread_id: scrub_text(&wt.thread_id, 64),
@@ -234,6 +551,19 @@ impl TuiZedDeltaState {
                     thread_id: "thread-main".to_owned(),
                 },
             );
+        }
+        if self.active_worktree_id.is_empty()
+            || !self.worktrees.contains_key(&self.active_worktree_id)
+        {
+            self.active_worktree_id = if self.worktrees.contains_key("vwt-main") {
+                "vwt-main".to_owned()
+            } else {
+                self.worktrees
+                    .keys()
+                    .next()
+                    .cloned()
+                    .unwrap_or_else(|| "vwt-main".to_owned())
+            };
         }
         self.ops.clear();
         let mut max_op = 0u64;
@@ -287,8 +617,15 @@ impl TuiZedDeltaState {
                     return Err("TV kiosk is read-only".to_owned());
                 }
                 let dir = parts.next().unwrap_or(".");
-                let loaded = self.import_workspace_dir(Path::new(dir));
-                Ok(format!("[zed] imported {loaded} config file(s) from {dir}"))
+                let dir_path = Path::new(dir);
+                if !is_safe_import_dir(dir_path) {
+                    return Err("invalid import directory path".to_owned());
+                }
+                let loaded = self.import_workspace_dir(dir_path);
+                let safe_dir = scrub_text(dir, 256);
+                Ok(format!(
+                    "[zed] imported {loaded} config file(s) from {safe_dir}"
+                ))
             }
             "layout" => {
                 if kiosk {
@@ -298,7 +635,10 @@ impl TuiZedDeltaState {
                     ZedLayoutStyle::Classic => ZedLayoutStyle::AgenticDelta,
                     ZedLayoutStyle::AgenticDelta => ZedLayoutStyle::Classic,
                 };
-                Ok(format!("[zed] layout={}", self.settings.layout_style.label()))
+                Ok(format!(
+                    "[zed] layout={}",
+                    self.settings.layout_style.label()
+                ))
             }
             "keymap" => {
                 if kiosk {
@@ -313,7 +653,10 @@ impl TuiZedDeltaState {
                     ZedBaseKeymap::TextMate => ZedBaseKeymap::None,
                     ZedBaseKeymap::None => ZedBaseKeymap::VSCode,
                 };
-                Ok(format!("[zed] keymap={}", self.settings.base_keymap.label()))
+                Ok(format!(
+                    "[zed] keymap={}",
+                    self.settings.base_keymap.label()
+                ))
             }
             "theme-mode" => {
                 if kiosk {
@@ -324,7 +667,10 @@ impl TuiZedDeltaState {
                     ZedThemeMode::Dark => ZedThemeMode::Light,
                     ZedThemeMode::Light => ZedThemeMode::System,
                 };
-                Ok(format!("[zed] theme-mode={}", self.settings.theme.mode.label()))
+                Ok(format!(
+                    "[zed] theme-mode={}",
+                    self.settings.theme.mode.label()
+                ))
             }
             "relnum" => {
                 if kiosk {
@@ -368,7 +714,10 @@ impl TuiZedDeltaState {
                     self.debug_configs.len()
                 ))
             }
-            other => Err(format!("unknown /zed subcommand: {other}")),
+            other => Err(format!(
+                "unknown /zed subcommand: {}",
+                scrub_text(other, 64)
+            )),
         }
     }
 
@@ -396,7 +745,12 @@ impl TuiZedDeltaState {
                     .map(|o| {
                         format!(
                             "#{} {} {}:{}..{} {}",
-                            o.op_id, o.author_label, o.file_path, o.line_start, o.line_end, o.summary
+                            o.op_id,
+                            o.author_label,
+                            o.file_path,
+                            o.line_start,
+                            o.line_end,
+                            o.summary
                         )
                     })
                     .collect::<Vec<_>>()
@@ -427,7 +781,9 @@ impl TuiZedDeltaState {
                     },
                 );
                 self.active_worktree_id = id.clone();
-                Ok(format!("[delta] forked virtual worktree {id} ({name}) at op {base}"))
+                Ok(format!(
+                    "[delta] forked virtual worktree {id} ({name}) at op {base}"
+                ))
             }
             "switch" => {
                 if kiosk {
@@ -435,7 +791,10 @@ impl TuiZedDeltaState {
                 }
                 let target = parts.next().unwrap_or("");
                 if !self.worktrees.contains_key(target) {
-                    return Err(format!("unknown virtual worktree: {target}"));
+                    return Err(format!(
+                        "unknown virtual worktree: {}",
+                        scrub_text(target, 64)
+                    ));
                 }
                 self.active_worktree_id = target.to_owned();
                 Ok(format!("[delta] switched to {target}"))
@@ -465,14 +824,14 @@ impl TuiZedDeltaState {
                 let Some((file, line_s)) = target.rsplit_once(':') else {
                     return Err("usage: /delta blame <file>:<line>".to_owned());
                 };
+                validate_tui_rel_path(file)?;
                 let line: usize = line_s
                     .parse()
                     .map_err(|_| "invalid blame line number".to_owned())?;
-                if let Some(op) = self
-                    .ops
-                    .iter()
-                    .rev()
-                    .find(|o| o.file_path == file && (o.line_start..=o.line_end).contains(&line))
+                if let Some(op) =
+                    self.ops.iter().rev().find(|o| {
+                        o.file_path == file && (o.line_start..=o.line_end).contains(&line)
+                    })
                 {
                     Ok(format!(
                         "[delta] blame {file}:{line} -> {} (op #{}): {}",
@@ -490,6 +849,7 @@ impl TuiZedDeltaState {
                 let Some((file, line_s)) = target.rsplit_once(':') else {
                     return Err("usage: /delta comment <file>:<line> <text>".to_owned());
                 };
+                validate_tui_rel_path(file)?;
                 let line: usize = line_s
                     .parse()
                     .map_err(|_| "invalid comment line number".to_owned())?;
@@ -501,7 +861,7 @@ impl TuiZedDeltaState {
                 self.next_comment_id = self.next_comment_id.saturating_add(1);
                 self.comments.push(TuiDeltaComment {
                     id,
-                    file_path: scrub_text(file, 256),
+                    file_path: file.to_owned(),
                     line_1based: line,
                     author: "tui".to_owned(),
                     body,
@@ -528,24 +888,19 @@ impl TuiZedDeltaState {
                     return Err("TV kiosk is read-only".to_owned());
                 }
                 let thread_id = parts.next().unwrap_or(&self.active_thread_id);
+                validate_clean_id(thread_id, "thread_id")?;
                 let relay_url = parts
                     .next()
                     .ok_or_else(|| "usage: /delta share <thread_id> <relay_url>".to_owned())?;
-                let lower = relay_url.to_ascii_lowercase();
-                if FORBIDDEN_CLOUD_HOSTS.iter().any(|h| lower.contains(h)) {
-                    return Err("proprietary Zed/Delta Cloud endpoints are refused".to_owned());
-                }
-                if !(lower.starts_with("https://")
-                    || lower.starts_with("http://127.0.0.1")
-                    || lower.starts_with("http://localhost"))
-                {
-                    return Err("relay URL must use https:// or loopback http://".to_owned());
-                }
-                let link = format!("srx://thread/{thread_id}?relay={relay_url}");
+                let clean_relay = validate_self_hosted_relay_url(relay_url)?;
+                let link = format!("srx://thread/{thread_id}?relay={clean_relay}");
                 self.last_share_link = Some(link.clone());
                 Ok(format!("[delta] share {link}"))
             }
-            other => Err(format!("unknown /delta subcommand: {other}")),
+            other => Err(format!(
+                "unknown /delta subcommand: {}",
+                scrub_text(other, 64)
+            )),
         }
     }
 }
