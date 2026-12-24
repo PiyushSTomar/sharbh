@@ -1035,6 +1035,8 @@ pub const DTN_MAX_HOPS: u8 = 4;
 pub const DTN_MAX_SEEN_IDS: usize = 4_096;
 /// Truncated bundle ID prefix length carried in anti-entropy [`DtnHaveSummary`] frames.
 pub const DTN_HAVE_PREFIX_BYTES: usize = 8;
+/// Maximum bundle or mailbox TTL permitted by DTN spool and X-Wing envelopes (`7 days`).
+pub const DTN_MAX_TTL_NS: i64 = 7 * 86_400 * 1_000_000_000;
 
 /// Prefixes `plain` with its 4-byte LE length and zero-pads to the smallest bucket in
 /// [`PROXIMITY_PAD_BUCKETS`].
@@ -1061,7 +1063,7 @@ pub fn pad_proximity_envelope(plain: &[u8]) -> Result<Vec<u8>, CollabError> {
     Ok(out)
 }
 
-/// Validates bucket size and canonical zero padding, returning the inner plaintext bytes.
+/// Validates minimal canonical bucket size and constant-time zero padding, returning inner bytes.
 pub fn unpad_proximity_envelope(padded: &[u8]) -> Result<Vec<u8>, CollabError> {
     if !PROXIMITY_PAD_BUCKETS.contains(&padded.len()) {
         return Err(CollabError::Transport(format!(
@@ -1082,7 +1084,14 @@ pub fn unpad_proximity_envelope(padded: &[u8]) -> Result<Vec<u8>, CollabError> {
             padded.len()
         )));
     }
-    if padded[end..].iter().any(|&b| b != 0) {
+    let minimal_bucket = PROXIMITY_PAD_BUCKETS.iter().copied().find(|&b| end <= b);
+    if minimal_bucket != Some(padded.len()) {
+        return Err(CollabError::Transport(format!(
+            "non-minimal proximity envelope bucket {} for framed length {end}",
+            padded.len()
+        )));
+    }
+    if padded[end..].iter().fold(0u8, |acc, &b| acc | b) != 0 {
         return Err(CollabError::Transport(
             "non-zero trailing padding byte rejected".to_owned(),
         ));
@@ -1097,6 +1106,7 @@ const PROXIMITY_XWING_SIGN_DOMAIN: &[u8] = b"SRX-PROXIMITY-XWING-V2\0";
 
 /// Hybrid `X-Wing` recipient public key (`ML-KEM-768` encapsulation key + `X25519` public key).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct XWingRecipientPublicKey {
     pub mlkem768_ek: Vec<u8>,
     pub x25519_pk: [u8; 32],
@@ -1123,6 +1133,16 @@ impl XWingRecipientSecretKey {
         mlkem_seed64: &[u8; srx_sandbox_sys::pqc::PQC_MLKEM768_KEYGEN_SEED_BYTES],
         x25519_secret: [u8; 32],
     ) -> Result<Self, CollabError> {
+        if mlkem_seed64.iter().all(|&b| b == 0) {
+            return Err(CollabError::Transport(
+                "ML-KEM-768 keygen seed must not be all zeros".into(),
+            ));
+        }
+        if x25519_secret == [0u8; 32] {
+            return Err(CollabError::Transport(
+                "X25519 secret key must not be all zeros".into(),
+            ));
+        }
         let (ek, dk) = srx_sandbox_sys::pqc::mlkem768_keypair(mlkem_seed64)
             .map_err(|e| CollabError::Transport(e.to_string()))?;
         Ok(Self {
@@ -1157,6 +1177,7 @@ pub struct XWingSealedMailbox {
     pub sender_sig: Vec<u8>,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn xwing_aead_aad(
     version: u8,
     envelope_id: &[u8; 16],
@@ -1165,8 +1186,9 @@ fn xwing_aead_aad(
     mlkem768_ct: &[u8],
     sender_ephemeral_x25519: &[u8; 32],
     recipient_x25519_pk: &[u8; 32],
+    sender_ed25519_pk: &[u8; 32],
 ) -> Vec<u8> {
-    let mut aad = Vec::with_capacity(1 + 16 + 8 + 8 + mlkem768_ct.len() + 32 + 32);
+    let mut aad = Vec::with_capacity(1 + 16 + 8 + 8 + mlkem768_ct.len() + 32 + 32 + 32);
     aad.push(version);
     aad.extend_from_slice(envelope_id);
     aad.extend_from_slice(&created_ns.to_le_bytes());
@@ -1174,6 +1196,7 @@ fn xwing_aead_aad(
     aad.extend_from_slice(mlkem768_ct);
     aad.extend_from_slice(sender_ephemeral_x25519);
     aad.extend_from_slice(recipient_x25519_pk);
+    aad.extend_from_slice(sender_ed25519_pk);
     aad
 }
 
@@ -1236,15 +1259,41 @@ pub fn seal_xwing_proximity_mailbox(
     mlkem_encap_seed32: &[u8; srx_sandbox_sys::pqc::PQC_MLKEM768_ENCAP_SEED_BYTES],
 ) -> Result<XWingSealedMailbox, CollabError> {
     validate_payload_size(plaintext.len(), confirm_large, "xwing-dtn")?;
-    if expires_ns <= created_ns {
+    if envelope_id == [0u8; 16] {
+        return Err(CollabError::Transport(
+            "X-Wing envelope_id must not be all zeros".into(),
+        ));
+    }
+    if created_ns <= 0 || expires_ns <= created_ns {
         return Err(CollabError::Transport(
             "X-Wing mailbox TTL expired before creation".into(),
         ));
     }
+    if expires_ns.saturating_sub(created_ns) > DTN_MAX_TTL_NS {
+        return Err(CollabError::Transport(
+            "X-Wing mailbox TTL exceeds maximum 7 days".into(),
+        ));
+    }
+    if recipient.x25519_pk == [0u8; 32] {
+        return Err(CollabError::Transport(
+            "recipient X25519 public key must not be all zeros".into(),
+        ));
+    }
+    if recipient.mlkem768_ek.len() != srx_sandbox_sys::pqc::PQC_MLKEM768_EK_BYTES {
+        return Err(CollabError::Transport(
+            "invalid ML-KEM-768 encapsulation key length".into(),
+        ));
+    }
+    if mlkem_encap_seed32.iter().all(|&b| b == 0) {
+        return Err(CollabError::Transport(
+            "ML-KEM-768 encapsulation seed must not be all zeros".into(),
+        ));
+    }
     let padded = pad_proximity_envelope(plaintext)?;
-    let (mlkem768_ct, ss_m) =
+    let (mlkem768_ct, ss_m_raw) =
         srx_sandbox_sys::pqc::mlkem768_encapsulate(&recipient.mlkem768_ek, mlkem_encap_seed32)
             .map_err(|e| CollabError::Transport(e.to_string()))?;
+    let ss_m = Zeroizing::new(ss_m_raw);
     let ephemeral = ProximityX25519Key::generate()?;
     let ephemeral_pk = ephemeral.public_key();
     let ss_x = ephemeral.agree_x25519(&recipient.x25519_pk)?;
@@ -1253,6 +1302,7 @@ pub fn seal_xwing_proximity_mailbox(
             .map_err(|e| CollabError::Transport(e.to_string()))?,
     );
 
+    let sender_ed25519_pk = sender_signing_key.verifying_key().to_bytes();
     let rng = SystemRandom::new();
     let mut nonce_bytes = [0u8; 12];
     rng.fill(&mut nonce_bytes)
@@ -1269,6 +1319,7 @@ pub fn seal_xwing_proximity_mailbox(
         &mlkem768_ct,
         &ephemeral_pk,
         &recipient.x25519_pk,
+        &sender_ed25519_pk,
     );
     let mut in_out = padded;
     aead_key
@@ -1288,7 +1339,7 @@ pub fn seal_xwing_proximity_mailbox(
         sender_ephemeral_x25519: ephemeral_pk,
         nonce: nonce_bytes,
         ciphertext: in_out,
-        sender_ed25519_pk: sender_signing_key.verifying_key().to_bytes(),
+        sender_ed25519_pk,
         sender_sig: vec![0u8; 64],
     };
     let sig = sender_signing_key.sign(&xwing_sig_transcript(&mailbox));
@@ -1309,8 +1360,32 @@ pub fn open_xwing_proximity_mailbox(
             mailbox.version
         )));
     }
-    if mailbox.expires_ns <= mailbox.created_ns || now_ns > mailbox.expires_ns {
+    if now_ns <= 0
+        || mailbox.created_ns <= 0
+        || mailbox.expires_ns <= mailbox.created_ns
+        || now_ns > mailbox.expires_ns
+    {
         return Err(CollabError::Transport("X-Wing mailbox TTL expired".into()));
+    }
+    if mailbox.expires_ns.saturating_sub(mailbox.created_ns) > DTN_MAX_TTL_NS {
+        return Err(CollabError::Transport(
+            "X-Wing mailbox TTL exceeds maximum 7 days".into(),
+        ));
+    }
+    if mailbox.envelope_id == [0u8; 16] {
+        return Err(CollabError::Transport(
+            "X-Wing envelope_id must not be all zeros".into(),
+        ));
+    }
+    let valid_ct_bucket = mailbox
+        .ciphertext
+        .len()
+        .checked_sub(PROXIMITY_AEAD_TAG_BYTES)
+        .is_some_and(|n| PROXIMITY_PAD_BUCKETS.contains(&n));
+    if !valid_ct_bucket {
+        return Err(CollabError::Transport(
+            "non-canonical X-Wing ciphertext bucket size".into(),
+        ));
     }
     if mailbox.mlkem768_ct.len() != srx_sandbox_sys::pqc::PQC_MLKEM768_CT_BYTES {
         return Err(CollabError::Transport(
@@ -1325,11 +1400,21 @@ pub fn open_xwing_proximity_mailbox(
     if seen_envelopes.contains(&mailbox.envelope_id) {
         return Err(CollabError::Transport("replayed X-Wing envelope_id".into()));
     }
+    if mailbox.sender_ed25519_pk == [0u8; 32] {
+        return Err(CollabError::SignatureInvalid {
+            op_id_hex: hex_encode(&mailbox.envelope_id),
+        });
+    }
     let vk = VerifyingKey::from_bytes(&mailbox.sender_ed25519_pk).map_err(|_| {
         CollabError::SignatureInvalid {
             op_id_hex: hex_encode(&mailbox.envelope_id),
         }
     })?;
+    if vk.is_weak() {
+        return Err(CollabError::SignatureInvalid {
+            op_id_hex: hex_encode(&mailbox.envelope_id),
+        });
+    }
     let sig_arr: [u8; 64] =
         mailbox
             .sender_sig
@@ -1344,11 +1429,13 @@ pub fn open_xwing_proximity_mailbox(
             op_id_hex: hex_encode(&mailbox.envelope_id),
         })?;
 
-    let ss_m = srx_sandbox_sys::pqc::mlkem768_decapsulate(
-        recipient.mlkem768_dk.as_ref(),
-        &mailbox.mlkem768_ct,
-    )
-    .map_err(|e| CollabError::Transport(e.to_string()))?;
+    let ss_m = Zeroizing::new(
+        srx_sandbox_sys::pqc::mlkem768_decapsulate(
+            recipient.mlkem768_dk.as_ref(),
+            &mailbox.mlkem768_ct,
+        )
+        .map_err(|e| CollabError::Transport(e.to_string()))?,
+    );
     let ss_x = recipient
         .x25519
         .agree_x25519(&mailbox.sender_ephemeral_x25519)?;
@@ -1375,13 +1462,14 @@ pub fn open_xwing_proximity_mailbox(
         &mailbox.mlkem768_ct,
         &mailbox.sender_ephemeral_x25519,
         &recipient_x25519_pk,
+        &mailbox.sender_ed25519_pk,
     );
-    let mut in_out = mailbox.ciphertext.clone();
+    let mut in_out = Zeroizing::new(mailbox.ciphertext.clone());
     let padded = aead_key
         .open_in_place(
             Nonce::assume_unique_for_key(mailbox.nonce),
             Aad::from(aad.as_slice()),
-            &mut in_out,
+            in_out.as_mut(),
         )
         .map_err(|_| CollabError::Transport("X-Wing AEAD open failed".into()))?;
     let plain = unpad_proximity_envelope(padded)?;
@@ -1396,6 +1484,7 @@ pub fn compute_dtn_bundle_id(padded_wire: &[u8]) -> [u8; 32] {
 
 /// One opaque, padded store-and-forward bundle held inside [`ProximityDtnSpool`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DtnSpoolBundle {
     pub bundle_id: [u8; 32],
     pub hop_count: u8,
@@ -1407,6 +1496,7 @@ pub struct DtnSpoolBundle {
 
 /// Compact anti-entropy summary of 8-byte bundle ID prefixes (`<= 2 KiB`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DtnHaveSummary {
     pub prefixes: Vec<[u8; DTN_HAVE_PREFIX_BYTES]>,
 }
@@ -1535,6 +1625,11 @@ impl ProximityDtnSpool {
     /// Returns `Ok(true)` when newly inserted, or `Ok(false)` when suppressed as replay or
     /// dropped due to local-origin reservation pressure.
     pub fn insert(&mut self, bundle: DtnSpoolBundle, now_ns: i64) -> Result<bool, CollabError> {
+        if now_ns <= 0 {
+            return Err(CollabError::Transport(
+                "spool insert now_ns must be positive".to_owned(),
+            ));
+        }
         if !PROXIMITY_PAD_BUCKETS.contains(&bundle.padded_wire.len()) {
             return Err(CollabError::Transport(format!(
                 "spool bundle size {} is not a canonical padding bucket",
@@ -1558,6 +1653,11 @@ impl ProximityDtnSpool {
                 "spool bundle is already expired".to_owned(),
             ));
         }
+        if bundle.expires_ns.saturating_sub(now_ns) > DTN_MAX_TTL_NS {
+            return Err(CollabError::Transport(
+                "spool bundle TTL exceeds maximum 7 days".to_owned(),
+            ));
+        }
         let expected_id = compute_dtn_bundle_id(&bundle.padded_wire);
         if !bool::from(expected_id.ct_eq(&bundle.bundle_id)) {
             return Err(CollabError::Transport(
@@ -1566,12 +1666,38 @@ impl ProximityDtnSpool {
         }
         if self.tombstoned_ids.contains(&bundle.bundle_id)
             || self.seen_set.contains(&bundle.bundle_id)
+            || self
+                .entries
+                .iter()
+                .any(|b| bool::from(b.bundle_id.ct_eq(&bundle.bundle_id)))
         {
             return Ok(false);
         }
 
         let _ = self.evict_expired(now_ns);
         let wire_len = bundle.padded_wire.len();
+        if !bundle.local_origin {
+            let mut local_entries: Vec<(i64, usize)> = self
+                .entries
+                .iter()
+                .filter(|b| b.local_origin)
+                .map(|b| (b.expires_ns, b.padded_wire.len()))
+                .collect();
+            local_entries.sort_unstable_by_key(|&(exp, _)| exp);
+            let excess_local = local_entries
+                .len()
+                .saturating_sub(DTN_SPOOL_LOCAL_RESERVED_SLOTS);
+            let protected = &local_entries[excess_local..];
+            let protected_count = protected.len();
+            let protected_bytes = protected
+                .iter()
+                .fold(0usize, |acc, &(_, len)| acc.saturating_add(len));
+            if protected_count.saturating_add(1) > DTN_SPOOL_MAX_ENTRIES
+                || protected_bytes.saturating_add(wire_len) > DTN_SPOOL_MAX_BYTES
+            {
+                return Ok(false);
+            }
+        }
         while self.entries.len() >= DTN_SPOOL_MAX_ENTRIES
             || self.total_bytes.saturating_add(wire_len) > DTN_SPOOL_MAX_BYTES
         {
@@ -1587,6 +1713,9 @@ impl ProximityDtnSpool {
 
     /// Builds a sorted, deduplicated anti-entropy [`DtnHaveSummary`] of live bundles.
     pub fn have_summary(&self, now_ns: i64) -> DtnHaveSummary {
+        if now_ns <= 0 {
+            return DtnHaveSummary::default();
+        }
         let mut set = BTreeSet::new();
         for b in &self.entries {
             if b.expires_ns > now_ns {
@@ -1601,8 +1730,15 @@ impl ProximityDtnSpool {
     /// Returns forwarding copies (`hop_count + 1`, `local_origin = false`) for bundles
     /// absent from `peer_have` and strictly below `max_hops`.
     pub fn missing_for_peer(&self, peer_have: &DtnHaveSummary, now_ns: i64) -> Vec<DtnSpoolBundle> {
-        let peer_set: BTreeSet<[u8; DTN_HAVE_PREFIX_BYTES]> =
-            peer_have.prefixes.iter().copied().collect();
+        if now_ns <= 0 {
+            return Vec::new();
+        }
+        let peer_set: BTreeSet<[u8; DTN_HAVE_PREFIX_BYTES]> = peer_have
+            .prefixes
+            .iter()
+            .take(DTN_SPOOL_MAX_ENTRIES)
+            .copied()
+            .collect();
         let mut out = Vec::new();
         for b in &self.entries {
             if b.expires_ns <= now_ns || b.hop_count >= b.max_hops {
@@ -2747,6 +2883,178 @@ mod tests {
         };
         assert!(matches!(
             open_proximity_mailbox(&weak_frame, &recipient_key, &registry, 1_000, &mut rollup),
+            Err(CollabError::SignatureInvalid { .. })
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn unpad_rejects_non_minimal_bucket_and_xwing_guards_fail_closed() -> Result<(), CollabError> {
+        // Non-minimal bucket (10-byte payload inside 1,024-byte buffer) rejected.
+        let mut overpadded = vec![0u8; 1_024];
+        overpadded[0..4].copy_from_slice(&10u32.to_le_bytes());
+        assert!(unpad_proximity_envelope(&overpadded).is_err());
+
+        // Zero seeds rejected by XWingRecipientSecretKey::generate_from_seeds.
+        let good_mlkem = [0x42u8; srx_sandbox_sys::pqc::PQC_MLKEM768_KEYGEN_SEED_BYTES];
+        assert!(XWingRecipientSecretKey::generate_from_seeds(&[0u8; 64], [0x24u8; 32]).is_err());
+        assert!(XWingRecipientSecretKey::generate_from_seeds(&good_mlkem, [0u8; 32]).is_err());
+
+        let recipient_pk = XWingRecipientPublicKey {
+            mlkem768_ek: vec![0x11u8; srx_sandbox_sys::pqc::PQC_MLKEM768_EK_BYTES],
+            x25519_pk: [0x22u8; 32],
+        };
+        let sender_sk = SigningKey::from_bytes(&[0x33u8; 32]);
+        let encap_seed = [0x44u8; srx_sandbox_sys::pqc::PQC_MLKEM768_ENCAP_SEED_BYTES];
+        let now_ns = 1_000_000_000_000i64;
+
+        // seal_xwing_proximity_mailbox rejects zero envelope_id, non-positive created_ns,
+        // excessive TTL, zero recipient X25519 pk, wrong ek length, and zero encap seed.
+        assert!(
+            seal_xwing_proximity_mailbox(
+                b"hello",
+                false,
+                &recipient_pk,
+                &sender_sk,
+                [0u8; 16],
+                now_ns,
+                now_ns + 10_000,
+                &encap_seed,
+            )
+            .is_err()
+        );
+        assert!(
+            seal_xwing_proximity_mailbox(
+                b"hello",
+                false,
+                &recipient_pk,
+                &sender_sk,
+                [1u8; 16],
+                0,
+                10_000,
+                &encap_seed,
+            )
+            .is_err()
+        );
+        assert!(
+            seal_xwing_proximity_mailbox(
+                b"hello",
+                false,
+                &recipient_pk,
+                &sender_sk,
+                [1u8; 16],
+                now_ns,
+                now_ns + DTN_MAX_TTL_NS + 1,
+                &encap_seed,
+            )
+            .is_err()
+        );
+        let zero_x_pk = XWingRecipientPublicKey {
+            x25519_pk: [0u8; 32],
+            ..recipient_pk.clone()
+        };
+        assert!(
+            seal_xwing_proximity_mailbox(
+                b"hello",
+                false,
+                &zero_x_pk,
+                &sender_sk,
+                [1u8; 16],
+                now_ns,
+                now_ns + 10_000,
+                &encap_seed,
+            )
+            .is_err()
+        );
+        let short_ek_pk = XWingRecipientPublicKey {
+            mlkem768_ek: vec![0x11u8; 10],
+            ..recipient_pk
+        };
+        assert!(
+            seal_xwing_proximity_mailbox(
+                b"hello",
+                false,
+                &short_ek_pk,
+                &sender_sk,
+                [1u8; 16],
+                now_ns,
+                now_ns + 10_000,
+                &encap_seed,
+            )
+            .is_err()
+        );
+        let recipient_pk_valid = XWingRecipientPublicKey {
+            mlkem768_ek: vec![0x11u8; srx_sandbox_sys::pqc::PQC_MLKEM768_EK_BYTES],
+            x25519_pk: [0x22u8; 32],
+        };
+        assert!(
+            seal_xwing_proximity_mailbox(
+                b"hello",
+                false,
+                &recipient_pk_valid,
+                &sender_sk,
+                [1u8; 16],
+                now_ns,
+                now_ns + 10_000,
+                &[0u8; 32],
+            )
+            .is_err()
+        );
+
+        // open_xwing_proximity_mailbox pre-crypto checks run unconditionally.
+        let recipient_sk = XWingRecipientSecretKey {
+            mlkem768_dk: Zeroizing::new(vec![0x55u8; srx_sandbox_sys::pqc::PQC_MLKEM768_DK_BYTES]),
+            mlkem768_ek: vec![0x11u8; srx_sandbox_sys::pqc::PQC_MLKEM768_EK_BYTES],
+            x25519: ProximityX25519Key::from_secret_bytes([0x66u8; 32]),
+        };
+        let base_box = XWingSealedMailbox {
+            version: PROXIMITY_XWING_VERSION,
+            envelope_id: [7u8; 16],
+            created_ns: now_ns,
+            expires_ns: now_ns + 60_000,
+            mlkem768_ct: vec![0x77u8; srx_sandbox_sys::pqc::PQC_MLKEM768_CT_BYTES],
+            sender_ephemeral_x25519: ProximityX25519Key::from_secret_bytes([0x88u8; 32])
+                .public_key(),
+            nonce: [0x99u8; 12],
+            ciphertext: vec![0xAAu8; 512 + PROXIMITY_AEAD_TAG_BYTES],
+            sender_ed25519_pk: sender_sk.verifying_key().to_bytes(),
+            sender_sig: vec![0xBBu8; 64],
+        };
+        let mut seen = BTreeSet::new();
+        assert!(open_xwing_proximity_mailbox(&base_box, &recipient_sk, 0, &mut seen).is_err());
+
+        let mut bad_created = base_box.clone();
+        bad_created.created_ns = 0;
+        assert!(
+            open_xwing_proximity_mailbox(&bad_created, &recipient_sk, now_ns, &mut seen).is_err()
+        );
+
+        let mut bad_ttl = base_box.clone();
+        bad_ttl.expires_ns = now_ns + DTN_MAX_TTL_NS + 1;
+        assert!(open_xwing_proximity_mailbox(&bad_ttl, &recipient_sk, now_ns, &mut seen).is_err());
+
+        let mut zero_id = base_box.clone();
+        zero_id.envelope_id = [0u8; 16];
+        assert!(open_xwing_proximity_mailbox(&zero_id, &recipient_sk, now_ns, &mut seen).is_err());
+
+        let mut bad_bucket = base_box.clone();
+        bad_bucket.ciphertext = vec![0xAAu8; 513 + PROXIMITY_AEAD_TAG_BYTES];
+        assert!(
+            open_xwing_proximity_mailbox(&bad_bucket, &recipient_sk, now_ns, &mut seen).is_err()
+        );
+
+        let mut zero_sender = base_box.clone();
+        zero_sender.sender_ed25519_pk = [0u8; 32];
+        assert!(matches!(
+            open_xwing_proximity_mailbox(&zero_sender, &recipient_sk, now_ns, &mut seen),
+            Err(CollabError::SignatureInvalid { .. })
+        ));
+
+        let mut weak_sender = base_box;
+        weak_sender.sender_ed25519_pk = [0u8; 32];
+        weak_sender.sender_ed25519_pk[0] = 1;
+        assert!(matches!(
+            open_xwing_proximity_mailbox(&weak_sender, &recipient_sk, now_ns, &mut seen),
             Err(CollabError::SignatureInvalid { .. })
         ));
         Ok(())

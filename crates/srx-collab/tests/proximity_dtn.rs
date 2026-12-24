@@ -1599,3 +1599,130 @@ fn bluez_os_leaf_l2cap_caps_and_three_hop_prioritized_exchange()
     assert!(peer_c.is_tombstoned(&ctrl_id));
     Ok(())
 }
+
+#[test]
+fn dtn_spool_enforces_ttl_bounds_dedup_pre_eviction_and_strict_serde()
+-> Result<(), Box<dyn std::error::Error>> {
+    use srx_collab::dtn::{
+        DTN_HAVE_PREFIX_BYTES, DTN_MAX_HOPS, DTN_MAX_SEEN_IDS, DTN_MAX_TTL_NS,
+        DTN_SPOOL_LOCAL_RESERVED_SLOTS, DTN_SPOOL_MAX_ENTRIES, DtnHaveSummary, DtnSpoolBundle,
+        ProximityDtnSpool, XWingRecipientPublicKey, compute_dtn_bundle_id, pad_proximity_envelope,
+    };
+
+    let now_ns = 1_700_000_000_000_000_000i64;
+    let mut spool = ProximityDtnSpool::new();
+    let sample_padded = pad_proximity_envelope(b"local-anchor")?;
+    let sample_id = compute_dtn_bundle_id(&sample_padded);
+    let anchor = DtnSpoolBundle {
+        bundle_id: sample_id,
+        hop_count: 0,
+        max_hops: DTN_MAX_HOPS,
+        expires_ns: now_ns + 60_000_000_000,
+        local_origin: true,
+        padded_wire: sample_padded.clone(),
+    };
+
+    // Non-positive now_ns and eternal TTL rejected.
+    assert!(spool.insert(anchor.clone(), 0).is_err());
+    let eternal = DtnSpoolBundle {
+        expires_ns: now_ns + DTN_MAX_TTL_NS + 1,
+        ..anchor.clone()
+    };
+    assert!(spool.insert(eternal, now_ns).is_err());
+
+    // Still-present bundle cannot be duplicated even after seen ring wraps past DTN_MAX_SEEN_IDS.
+    assert!(spool.insert(anchor.clone(), now_ns)?);
+    for i in 0..(DTN_MAX_SEEN_IDS + 10) {
+        let mut p = vec![0x5Au8; 64];
+        p[0..8].copy_from_slice(&(i as u64).to_le_bytes());
+        let wire = pad_proximity_envelope(&p)?;
+        let id = compute_dtn_bundle_id(&wire);
+        let _ = spool.insert(
+            DtnSpoolBundle {
+                bundle_id: id,
+                hop_count: 1,
+                max_hops: DTN_MAX_HOPS,
+                expires_ns: now_ns + 30_000_000_000,
+                local_origin: false,
+                padded_wire: wire,
+            },
+            now_ns,
+        )?;
+    }
+    assert!(!spool.insert(anchor, now_ns)?);
+
+    // Pre-eviction admission check: when 32 protected 256 KiB local bundles already fill 8 MiB
+    // plus 1 extra local bundle, incoming non-local RF bundle is dropped without evicting any local bundle.
+    let mut full_spool = ProximityDtnSpool::new();
+    let extra_wire = pad_proximity_envelope(&[0x33u8; 64])?;
+    let extra_id = compute_dtn_bundle_id(&extra_wire);
+    assert!(full_spool.insert(
+        DtnSpoolBundle {
+            bundle_id: extra_id,
+            hop_count: 0,
+            max_hops: DTN_MAX_HOPS,
+            expires_ns: now_ns + 10_000_000_000,
+            local_origin: true,
+            padded_wire: extra_wire,
+        },
+        now_ns,
+    )?);
+    for i in 0..DTN_SPOOL_LOCAL_RESERVED_SLOTS {
+        let mut big = vec![0x44u8; 200_000];
+        big[0..8].copy_from_slice(&(i as u64).to_le_bytes());
+        let wire = pad_proximity_envelope(&big)?;
+        assert_eq!(wire.len(), 262_144);
+        let id = compute_dtn_bundle_id(&wire);
+        let _ = full_spool.insert(
+            DtnSpoolBundle {
+                bundle_id: id,
+                hop_count: 0,
+                max_hops: DTN_MAX_HOPS,
+                expires_ns: now_ns + 60_000_000_000 + i as i64,
+                local_origin: true,
+                padded_wire: wire,
+            },
+            now_ns,
+        )?;
+    }
+    let before_count = full_spool.len();
+    let rf_wire = pad_proximity_envelope(b"rf-flood-probe")?;
+    let rf_id = compute_dtn_bundle_id(&rf_wire);
+    let admitted = full_spool.insert(
+        DtnSpoolBundle {
+            bundle_id: rf_id,
+            hop_count: 1,
+            max_hops: DTN_MAX_HOPS,
+            expires_ns: now_ns + 60_000_000_000,
+            local_origin: false,
+            padded_wire: rf_wire,
+        },
+        now_ns,
+    )?;
+    assert!(!admitted);
+    assert_eq!(full_spool.len(), before_count);
+
+    // Oversized peer summary is handled cleanly; now_ns <= 0 yields empty summary/missing.
+    let huge_have = DtnHaveSummary {
+        prefixes: vec![[0xAAu8; DTN_HAVE_PREFIX_BYTES]; DTN_SPOOL_MAX_ENTRIES + 500],
+    };
+    assert!(spool.missing_for_peer(&huge_have, 0).is_empty());
+    assert!(spool.have_summary(0).prefixes.is_empty());
+    assert!(!spool.missing_for_peer(&huge_have, now_ns).is_empty());
+
+    // Strict deny_unknown_fields on serialized structs.
+    assert!(serde_json::from_str::<DtnHaveSummary>(r#"{"prefixes":[],"extra":1}"#).is_err());
+    assert!(
+        serde_json::from_str::<XWingRecipientPublicKey>(
+            r#"{"mlkem768_ek":[],"x25519_pk":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"extra":true}"#
+        )
+        .is_err()
+    );
+    assert!(
+        serde_json::from_str::<DtnSpoolBundle>(
+            r#"{"bundle_id":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"hop_count":0,"max_hops":1,"expires_ns":1,"local_origin":false,"padded_wire":[],"extra":1}"#
+        )
+        .is_err()
+    );
+    Ok(())
+}
