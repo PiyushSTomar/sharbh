@@ -290,17 +290,11 @@ pub struct BenchConfig {
 pub const BENCH_MAX_TOKENS: u32 = 256;
 
 /// Default `llama-server` flags: the same KV capacity as the srx local-16gb budget (Slot 0 2K + Slot 1 14K),
-/// two slots, one unified KV cache, and no host prompt cache. Without these flags `llama-server` loads the
-/// model's full context (32K for Qwen2.5) and allocates its KV cache up front, which changes the RSS ratio.
-pub const DEFAULT_LLAMA_SERVER_ARGS: &[&str] = &[
-    "--ctx-size",
-    "16384",
-    "--parallel",
-    "2",
-    "--kv-unified",
-    "--cache-ram",
-    "0",
-];
+/// two slots, and one unified KV cache. Without these flags `llama-server` loads the model's full context (32K
+/// for Qwen2.5) and allocates its KV cache up front, which changes the RSS ratio. Do not add `--cache-ram 0`:
+/// unified KV needs the host prompt cache, and without it the prefix-hit rate falls from ~90% to ~40%.
+pub const DEFAULT_LLAMA_SERVER_ARGS: &[&str] =
+    &["--ctx-size", "16384", "--parallel", "2", "--kv-unified"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CorpusItem {
@@ -310,6 +304,9 @@ pub struct CorpusItem {
     pub expected_json_keys: Vec<String>,
     pub expected_answer: Option<String>,
     pub grammar_json: Option<String>,
+    /// Optional expected value for every graded key (corpus field `expected_json`). When present, each key must
+    /// match (trimmed, ASCII case-insensitive), so a wrong `path` fails even when `tool` is right.
+    pub expected_json: Option<BTreeMap<String, String>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1208,6 +1205,7 @@ pub fn synthetic_corpus() -> Vec<CorpusItem> {
             expected_json_keys: vec!["edit".to_owned()],
             expected_answer: Some("ok".to_owned()),
             grammar_json: None,
+            expected_json: None,
         },
         CorpusItem {
             id: "qk-warm-1".to_owned(),
@@ -1218,6 +1216,7 @@ pub fn synthetic_corpus() -> Vec<CorpusItem> {
             expected_json_keys: vec!["tool".to_owned(), "path".to_owned()],
             expected_answer: Some("read_file".to_owned()),
             grammar_json: None,
+            expected_json: None,
         },
         CorpusItem {
             id: "ep-2".to_owned(),
@@ -1226,6 +1225,7 @@ pub fn synthetic_corpus() -> Vec<CorpusItem> {
             expected_json_keys: vec!["edit".to_owned()],
             expected_answer: Some("ok".to_owned()),
             grammar_json: None,
+            expected_json: None,
         },
         CorpusItem {
             id: "qk-warm-2".to_owned(),
@@ -1236,6 +1236,7 @@ pub fn synthetic_corpus() -> Vec<CorpusItem> {
             expected_json_keys: vec!["tool".to_owned(), "path".to_owned()],
             expected_answer: Some("list_dir".to_owned()),
             grammar_json: None,
+            expected_json: None,
         },
         CorpusItem {
             id: "lp-1".to_owned(),
@@ -1246,6 +1247,7 @@ pub fn synthetic_corpus() -> Vec<CorpusItem> {
             expected_json_keys: vec!["status".to_owned(), "summary".to_owned()],
             expected_answer: Some("clean".to_owned()),
             grammar_json: None,
+            expected_json: None,
         },
     ]
 }
@@ -1533,7 +1535,11 @@ fn run_http_bench(cfg: &BenchConfig, items: &[CorpusItem]) -> Result<BenchReport
             &text,
             &item.expected_json_keys,
             item.expected_answer.as_deref(),
-        ) {
+        ) && item
+            .expected_json
+            .as_ref()
+            .is_none_or(|m| check_expected_json(&text, m))
+        {
             semantic_hits += 1;
         }
 
@@ -1785,7 +1791,11 @@ fn run_bench_pipe(
             text,
             &item.expected_json_keys,
             item.expected_answer.as_deref(),
-        ) {
+        ) && item
+            .expected_json
+            .as_ref()
+            .is_none_or(|m| check_expected_json(text, m))
+        {
             semantic_hits += 1;
         }
 
@@ -2699,6 +2709,18 @@ pub fn check_semantic_answer(text: &str, expected_keys: &[String], expected: Opt
     }
 }
 
+/// Checks every key of `expected` against the reply object (trimmed, ASCII case-insensitive).
+pub fn check_expected_json(text: &str, expected: &BTreeMap<String, String>) -> bool {
+    let Ok(JsonVal::Obj(map)) = parse_json(text.trim()) else {
+        return false;
+    };
+    expected.iter().all(|(k, want)| {
+        map.get(k)
+            .and_then(json_scalar_text)
+            .is_some_and(|got| got.trim().eq_ignore_ascii_case(want.trim()))
+    })
+}
+
 /// Text form of a JSON scalar for answer comparison. Integral numbers print without a fraction (`3`, not `3.0`).
 fn json_scalar_text(v: &JsonVal) -> Option<String> {
     match v {
@@ -2767,6 +2789,22 @@ fn load_corpus(path: &Path) -> Result<Vec<CorpusItem>, String> {
         }
         let expected_answer = json_get_str(&entry, "expected_answer").map(str::to_owned);
         let grammar_json = json_get_str(&entry, "grammar_json").map(str::to_owned);
+        let expected_json = match &entry {
+            JsonVal::Obj(map) => match map.get("expected_json") {
+                Some(JsonVal::Obj(m)) => Some(
+                    m.iter()
+                        .map(|(k, v)| {
+                            json_scalar_text(v).map(|t| (k.clone(), t)).ok_or_else(|| {
+                                format!("expected_json.{k} must be a string, number or bool.")
+                            })
+                        })
+                        .collect::<Result<BTreeMap<_, _>, String>>()?,
+                ),
+                Some(_) => return Err("expected_json must be an object.".to_owned()),
+                None => None,
+            },
+            _ => None,
+        };
         items.push(CorpusItem {
             id,
             intent,
@@ -2774,6 +2812,7 @@ fn load_corpus(path: &Path) -> Result<Vec<CorpusItem>, String> {
             expected_json_keys,
             expected_answer,
             grammar_json,
+            expected_json,
         });
     }
     Ok(items)
@@ -3029,9 +3068,22 @@ pub fn evaluate_parity(candidate: &BenchReport, baseline: &BenchReport) -> Parit
                 ));
             }
         }
+        let matched = DEFAULT_LLAMA_SERVER_ARGS.join(" ");
         for (label, r) in [("candidate", candidate), ("baseline", baseline)] {
             if r.settings.get("worker_profile").map(String::as_str) == Some("debug") {
                 warnings.push(format!("{label} used a debug-profile worker"));
+            }
+            if r.settings.get("engine").map(String::as_str) == Some("llama-server") {
+                match r.settings.get("server_args").map(String::as_str) {
+                    Some(a) if a == matched => {}
+                    Some(a) if a.starts_with("external endpoint") => {
+                        warnings.push(format!("{label} llama-server flags are unknown (external endpoint)"));
+                    }
+                    Some(a) => warnings.push(format!(
+                        "{label} llama-server flags differ from the matched defaults: '{a}' (matched: '{matched}')"
+                    )),
+                    None => warnings.push(format!("{label} llama-server flags are not recorded")),
+                }
             }
         }
     }
