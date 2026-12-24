@@ -1064,7 +1064,149 @@ class GatewayClient(
         return PluginActionResponse.fromJson(JSONObject(postRaw("/api/v1/plugins/approve", payload)))
     }
 
+    fun fetchDeltaSnapshot(): DeltaSnapshotResponse =
+        DeltaSnapshotResponse.fromJson(JSONObject(getRaw("/api/v1/daemon/delta")))
+
+    fun blameDelta(filePath: String, line1Based: Int): DeltaBlameResponse =
+        DeltaBlameResponse.fromJson(
+            JSONObject(
+                postRaw(
+                    "/api/v1/daemon/delta/blame",
+                    JSONObject()
+                        .put("file_path", filePath)
+                        .put("line_1based", line1Based),
+                    allowInKiosk = true,
+                ),
+            ),
+        )
+
+    fun forkDeltaWorktree(
+        name: String,
+        fromOpId: Long = 0L,
+        threadId: String = "thread-main",
+    ): DeltaWorktreeDto {
+        ensureWritable()
+        return DeltaWorktreeDto.fromJson(
+            JSONObject(
+                postRaw(
+                    "/api/v1/daemon/delta/fork",
+                    JSONObject()
+                        .put("name", name)
+                        .put("from_op_id", fromOpId)
+                        .put("thread_id", threadId),
+                ),
+            ),
+        )
+    }
+
+    fun switchDeltaWorktree(worktreeId: String): DeltaWorktreeDto {
+        ensureWritable()
+        return DeltaWorktreeDto.fromJson(
+            JSONObject(
+                postRaw(
+                    "/api/v1/daemon/delta/switch",
+                    JSONObject().put("worktree_id", worktreeId),
+                ),
+            ),
+        )
+    }
+
+    fun rewindDelta(worktreeId: String, targetOpId: Long): DeltaWorktreeDto {
+        ensureWritable()
+        return DeltaWorktreeDto.fromJson(
+            JSONObject(
+                postRaw(
+                    "/api/v1/daemon/delta/rewind",
+                    JSONObject()
+                        .put("worktree_id", worktreeId)
+                        .put("target_op_id", targetOpId),
+                ),
+            ),
+        )
+    }
+
+    fun addDeltaComment(
+        threadId: String,
+        filePath: String,
+        line1Based: Int,
+        opId: Long,
+        author: String,
+        body: String,
+    ): DeltaCommentDto {
+        ensureWritable()
+        return DeltaCommentDto.fromJson(
+            JSONObject(
+                postRaw(
+                    "/api/v1/daemon/delta/comment",
+                    JSONObject()
+                        .put("action", "add")
+                        .put("thread_id", threadId)
+                        .put("file_path", filePath)
+                        .put("line_1based", line1Based)
+                        .put("op_id", opId)
+                        .put("author", author)
+                        .put("body", body)
+                        .put("resolved", false),
+                ),
+            ),
+        )
+    }
+
+    fun resolveDeltaComment(id: Long, resolved: Boolean = true): DeltaCommentDto {
+        ensureWritable()
+        return DeltaCommentDto.fromJson(
+            JSONObject(
+                postRaw(
+                    "/api/v1/daemon/delta/comment",
+                    JSONObject()
+                        .put("action", "resolve")
+                        .put("comment_id", id)
+                        .put("thread_id", "")
+                        .put("file_path", "")
+                        .put("line_1based", 0)
+                        .put("op_id", 0L)
+                        .put("author", "")
+                        .put("body", "")
+                        .put("resolved", resolved),
+                ),
+            ),
+        )
+    }
+
+    fun shareDeltaThread(threadId: String, relayUrl: String): DeltaShareResponse {
+        ensureWritable()
+        val validatedRelay = validateSelfHostedDeltaRelay(relayUrl)
+        return DeltaShareResponse.fromJson(
+            JSONObject(
+                postRaw(
+                    "/api/v1/daemon/delta/share",
+                    JSONObject()
+                        .put("thread_id", threadId)
+                        .put("relay_url", validatedRelay),
+                ),
+            ),
+        )
+    }
+
     companion object {
+        private val FORBIDDEN_DELTA_CLOUD_HOSTS = listOf("delta.dev", "zed.dev", "zed.industries")
+
+        fun validateSelfHostedDeltaRelay(relayUrl: String): String {
+            val trimmed = relayUrl.trim()
+            val uri = java.net.URI(trimmed)
+            val scheme = uri.scheme?.lowercase() ?: throw IllegalArgumentException("Invalid relay URL")
+            val hostRaw = uri.host?.lowercase() ?: throw IllegalArgumentException("Invalid relay host")
+            val host = hostRaw.trimEnd('.')
+            require(FORBIDDEN_DELTA_CLOUD_HOSTS.none { host == it || host.endsWith(".$it") }) {
+                "proprietary Zed/Delta Cloud endpoints are refused"
+            }
+            val isLoopback = host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]"
+            require(scheme == "https" || (scheme == "http" && isLoopback)) {
+                "relay URL must use https:// or loopback http://"
+            }
+            return trimmed
+        }
+
         fun parseSseSnapshotBlock(block: String): GatewaySnapshot? {
             var eventName: String? = null
             val dataLines = mutableListOf<String>()

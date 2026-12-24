@@ -1788,6 +1788,49 @@ struct AdeScreen: View {
                     }
                 }
 
+                Section("Zed Delta Provenance & Worktrees") {
+                    if let snap = store.deltaSnapshot {
+                        Text("Active worktree: \(snap.activeWorktreeId) · Ops: \(snap.ops.count) · Comments: \(snap.comments.count)")
+                            .font(.caption.monospaced())
+                        ForEach(snap.worktrees) { wt in
+                            HStack {
+                                Text("\(wt.id) (\(wt.name), head=\(wt.headOpId))")
+                                    .font(.caption.monospaced())
+                                Spacer()
+                                if !store.client.tvKiosk && wt.id != snap.activeWorktreeId {
+                                    Button("Switch") {
+                                        Task { await store.switchDeltaWorktree(worktreeId: wt.id) }
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+                            }
+                        }
+                        ForEach(snap.comments.prefix(5)) { c in
+                            HStack {
+                                Text("\(c.filePath):\(c.line1Based) \(c.body)")
+                                    .font(.caption)
+                                Spacer()
+                                if !store.client.tvKiosk && !c.resolved {
+                                    Button("Resolve") {
+                                        Task { await store.resolveDeltaComment(id: c.id, resolved: true) }
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+                            }
+                        }
+                    } else {
+                        Text("Refresh to load live Zed Delta provenance.")
+                            .font(.caption)
+                    }
+                    if !store.client.tvKiosk {
+                        Button("Refresh Delta") {
+                            Task { await store.refreshDelta() }
+                        }
+                    } else {
+                        Text("TV kiosk mode is read-only").font(.caption2)
+                    }
+                }
+
                 Section("12 Workflows") {
                     Text(antigravityMobileWorkflows.joined(separator: " "))
                         .font(.caption2.monospaced())

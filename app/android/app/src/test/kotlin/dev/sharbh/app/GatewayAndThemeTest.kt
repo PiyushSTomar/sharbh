@@ -707,4 +707,40 @@ class GatewayAndThemeTest {
         assertEquals(120L, usage.promptTokens)
         assertEquals("closed", usage.circuitBreakerState)
     }
+
+    @Test
+    fun zedDeltaDecodingKioskAndCloudRefusal() {
+        val snap = dev.sharbh.app.net.DeltaSnapshotResponse.fromJson(
+            JSONObject(
+                """{"active_worktree_id":"vwt-main","ops":[{"op_id":1,"parent_op_ids":[],"thread_id":"thread-main","turn_id":1,"worktree_id":"vwt-main","author_kind":"agent","author_label":"local","acp_source":"srx","change_id_hex":"00","patch_hash_hex":"aa","prompt_digest_hex":"bb","file_path":"src/lib.rs","line_start":1,"line_end":5,"line_delta":2,"summary":"Guard","timestamp_ns":42}],"worktrees":[{"id":"vwt-main","name":"main","base_op_id":0,"head_op_id":1,"parent_worktree_id":null,"thread_id":"thread-main","active_files":["src/lib.rs"],"materialized_git_branch":null}],"comments":[{"id":7,"thread_id":"thread-main","file_path":"src/lib.rs","line_1based":3,"op_id":1,"author":"rev","body":"Clean","resolved":false}]}""",
+            ),
+        )
+        assertEquals("vwt-main", snap.activeWorktreeId)
+        assertEquals(1, snap.ops.size)
+        assertEquals(1, snap.worktrees.size)
+        assertEquals(7L, snap.comments.first().id)
+
+        val kiosk = GatewayClient(baseUrl = "http://127.0.0.1:7840", token = "tok", tvKiosk = true)
+        assertThrows(IllegalStateException::class.java) { kiosk.forkDeltaWorktree("blocked") }
+        assertThrows(IllegalStateException::class.java) { kiosk.switchDeltaWorktree("vwt-main") }
+        assertThrows(IllegalStateException::class.java) { kiosk.rewindDelta("vwt-main", 0L) }
+        assertThrows(IllegalStateException::class.java) {
+            kiosk.addDeltaComment("thread-main", "src/lib.rs", 1, 1L, "tv", "nope")
+        }
+        assertThrows(IllegalStateException::class.java) { kiosk.resolveDeltaComment(7L) }
+        assertThrows(IllegalStateException::class.java) {
+            kiosk.shareDeltaThread("thread-main", "https://relay.example.org")
+        }
+
+        val writable = GatewayClient(baseUrl = "http://127.0.0.1:7840", token = "tok", tvKiosk = false)
+        for (bad in listOf("https://delta.dev/r", "https://api.zed.dev/r", "https://zed.industries/r", "http://evil.example.org/r")) {
+            assertThrows(IllegalArgumentException::class.java) {
+                writable.shareDeltaThread("thread-main", bad)
+            }
+        }
+        assertEquals(
+            "https://relay.example.org",
+            GatewayClient.validateSelfHostedDeltaRelay("https://relay.example.org"),
+        )
+    }
 }

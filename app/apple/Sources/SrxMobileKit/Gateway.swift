@@ -1198,4 +1198,119 @@ public final class GatewayClient: @unchecked Sendable {
         let data = try await postData("/api/v1/plugins/approve", body: body)
         return try decoder.decode(PluginActionResponse.self, from: data)
     }
+
+    // MARK: - Zed Delta Provenance & Virtual Worktrees
+
+    private static let forbiddenDeltaCloudHosts = ["delta.dev", "zed.dev", "zed.industries"]
+
+    private static func validateSelfHostedDeltaRelay(_ relayUrl: String) throws -> String {
+        let trimmed = relayUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              let host = url.host?.lowercased()
+        else {
+            throw GatewayError.invalidUrl(relayUrl)
+        }
+        let hostNorm = host.hasSuffix(".") ? String(host.dropLast()) : host
+        if forbiddenDeltaCloudHosts.contains(where: { hostNorm == $0 || hostNorm.hasSuffix(".\($0)") }) {
+            throw GatewayError.invalidUrl("proprietary Zed/Delta Cloud endpoints are refused")
+        }
+        let isLoopback = hostNorm == "localhost" || hostNorm == "127.0.0.1" || hostNorm == "::1"
+        guard scheme == "https" || (scheme == "http" && isLoopback) else {
+            throw GatewayError.invalidUrl("relay URL must use https:// or loopback http://")
+        }
+        return trimmed
+    }
+
+    public func fetchDeltaSnapshot() async throws -> DeltaSnapshotResponse {
+        let data = try await getData("/api/v1/daemon/delta")
+        return try decoder.decode(DeltaSnapshotResponse.self, from: data)
+    }
+
+    public func blameDelta(filePath: String, line1Based: Int) async throws -> DeltaBlameResponse {
+        let data = try await postData("/api/v1/daemon/delta/blame", body: [
+            "file_path": filePath,
+            "line_1based": line1Based,
+        ], allowInKiosk: true)
+        return try decoder.decode(DeltaBlameResponse.self, from: data)
+    }
+
+    public func forkDeltaWorktree(
+        name: String,
+        fromOpId: UInt64 = 0,
+        threadId: String = "thread-main"
+    ) async throws -> DeltaWorktreeDto {
+        try ensureWritable()
+        let data = try await postData("/api/v1/daemon/delta/fork", body: [
+            "name": name,
+            "from_op_id": fromOpId,
+            "thread_id": threadId,
+        ])
+        return try decoder.decode(DeltaWorktreeDto.self, from: data)
+    }
+
+    public func switchDeltaWorktree(worktreeId: String) async throws -> DeltaWorktreeDto {
+        try ensureWritable()
+        let data = try await postData("/api/v1/daemon/delta/switch", body: [
+            "worktree_id": worktreeId,
+        ])
+        return try decoder.decode(DeltaWorktreeDto.self, from: data)
+    }
+
+    public func rewindDelta(worktreeId: String, targetOpId: UInt64) async throws -> DeltaWorktreeDto {
+        try ensureWritable()
+        let data = try await postData("/api/v1/daemon/delta/rewind", body: [
+            "worktree_id": worktreeId,
+            "target_op_id": targetOpId,
+        ])
+        return try decoder.decode(DeltaWorktreeDto.self, from: data)
+    }
+
+    public func addDeltaComment(
+        threadId: String,
+        filePath: String,
+        line1Based: Int,
+        opId: UInt64,
+        author: String,
+        body: String
+    ) async throws -> DeltaCommentDto {
+        try ensureWritable()
+        let data = try await postData("/api/v1/daemon/delta/comment", body: [
+            "action": "add",
+            "thread_id": threadId,
+            "file_path": filePath,
+            "line_1based": line1Based,
+            "op_id": opId,
+            "author": author,
+            "body": body,
+            "resolved": false,
+        ])
+        return try decoder.decode(DeltaCommentDto.self, from: data)
+    }
+
+    public func resolveDeltaComment(id: UInt64, resolved: Bool = true) async throws -> DeltaCommentDto {
+        try ensureWritable()
+        let data = try await postData("/api/v1/daemon/delta/comment", body: [
+            "action": "resolve",
+            "comment_id": id,
+            "thread_id": "",
+            "file_path": "",
+            "line_1based": 0,
+            "op_id": 0,
+            "author": "",
+            "body": "",
+            "resolved": resolved,
+        ])
+        return try decoder.decode(DeltaCommentDto.self, from: data)
+    }
+
+    public func shareDeltaThread(threadId: String, relayUrl: String) async throws -> DeltaShareResponse {
+        try ensureWritable()
+        let validatedRelay = try Self.validateSelfHostedDeltaRelay(relayUrl)
+        let data = try await postData("/api/v1/daemon/delta/share", body: [
+            "thread_id": threadId,
+            "relay_url": validatedRelay,
+        ])
+        return try decoder.decode(DeltaShareResponse.self, from: data)
+    }
 }

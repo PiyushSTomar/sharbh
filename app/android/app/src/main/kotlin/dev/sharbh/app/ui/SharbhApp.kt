@@ -62,6 +62,7 @@ import java.security.MessageDigest
 import dev.sharbh.app.net.PlanDetailResp
 import dev.sharbh.app.net.PlanGraphResp
 import dev.sharbh.app.net.PlanListItem
+import dev.sharbh.app.net.DeltaSnapshotResponse
 import dev.sharbh.app.net.PluginSummary
 import dev.sharbh.app.net.PluginUiSlotSummary
 import dev.sharbh.app.net.RunRecord
@@ -2611,6 +2612,7 @@ private fun AdeScreen(
     var usage by remember { mutableStateOf<UsageSummary?>(null) }
     var pluginsSafeMode by remember { mutableStateOf(false) }
     var plugins by remember { mutableStateOf(emptyList<PluginSummary>()) }
+    var deltaSnapshot by remember { mutableStateOf<DeltaSnapshotResponse?>(null) }
     var pluginSlots by remember { mutableStateOf(emptyList<PluginUiSlotSummary>()) }
     fun refreshPlugins() {
         val pl = client.listPlugins()
@@ -2991,6 +2993,52 @@ private fun AdeScreen(
                         pluginSlots.forEach { slot ->
                             Text("${slot.pluginId}: ${slot.title}", style = MaterialTheme.typography.bodySmall)
                         }
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    Text("Zed Delta Provenance & Worktrees", style = MaterialTheme.typography.titleSmall)
+                    val snap = deltaSnapshot
+                    if (snap != null) {
+                        Text(
+                            "Active worktree: ${snap.activeWorktreeId} · Ops: ${snap.ops.size} · Comments: ${snap.comments.size}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        snap.worktrees.forEach { wt ->
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("${wt.id} (${wt.name}, head=${wt.headOpId})", style = MaterialTheme.typography.bodySmall)
+                                if (!client.tvKiosk && wt.id != snap.activeWorktreeId) {
+                                    OutlinedButton(onClick = {
+                                        runCatching {
+                                            client.switchDeltaWorktree(wt.id)
+                                            deltaSnapshot = client.fetchDeltaSnapshot()
+                                        }.onFailure { status = it.message ?: "switch failed" }
+                                    }) { Text("Switch") }
+                                }
+                            }
+                        }
+                        snap.comments.take(5).forEach { c ->
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("${c.filePath}:${c.line1Based} ${c.body}", style = MaterialTheme.typography.bodySmall)
+                                if (!client.tvKiosk && !c.resolved) {
+                                    OutlinedButton(onClick = {
+                                        runCatching {
+                                            client.resolveDeltaComment(c.id, true)
+                                            deltaSnapshot = client.fetchDeltaSnapshot()
+                                        }.onFailure { status = it.message ?: "resolve failed" }
+                                    }) { Text("Resolve") }
+                                }
+                            }
+                        }
+                    } else {
+                        Text("Refresh to load live Zed Delta provenance.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (!client.tvKiosk) {
+                        OutlinedButton(onClick = {
+                            runCatching {
+                                deltaSnapshot = client.fetchDeltaSnapshot()
+                            }.onFailure { status = it.message ?: "delta refresh failed" }
+                        }) { Text("Refresh Delta") }
+                    } else {
+                        Text("TV kiosk mode is read-only.", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }

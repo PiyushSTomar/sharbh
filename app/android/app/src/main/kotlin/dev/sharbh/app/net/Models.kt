@@ -1456,3 +1456,142 @@ data class PluginUiSlotListResponse(
         }
     }
 }
+
+data class DeltaOpDto(
+    val opId: Long,
+    val parentOpIds: List<Long>,
+    val threadId: String,
+    val turnId: Long,
+    val worktreeId: String,
+    val authorKind: String,
+    val authorLabel: String,
+    val acpSource: String?,
+    val changeIdHex: String,
+    val patchHashHex: String,
+    val promptDigestHex: String,
+    val filePath: String,
+    val lineStart: Int,
+    val lineEnd: Int,
+    val lineDelta: Int,
+    val summary: String,
+    val timestampNs: Long,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): DeltaOpDto {
+            val parentsArr = json.optJSONArray("parent_op_ids") ?: org.json.JSONArray()
+            val parents = (0 until parentsArr.length()).map { parentsArr.optLong(it) }
+            return DeltaOpDto(
+                opId = json.optLong("op_id", 0L),
+                parentOpIds = parents,
+                threadId = json.optString("thread_id"),
+                turnId = json.optLong("turn_id", 0L),
+                worktreeId = json.optString("worktree_id"),
+                authorKind = json.optString("author_kind"),
+                authorLabel = json.optString("author_label"),
+                acpSource = json.optString("acp_source").ifEmpty { null },
+                changeIdHex = json.optString("change_id_hex"),
+                patchHashHex = json.optString("patch_hash_hex"),
+                promptDigestHex = json.optString("prompt_digest_hex"),
+                filePath = json.optString("file_path"),
+                lineStart = json.optInt("line_start", 1),
+                lineEnd = json.optInt("line_end", 1),
+                lineDelta = json.optInt("line_delta", 0),
+                summary = json.optString("summary"),
+                timestampNs = json.optLong("timestamp_ns", 0L),
+            )
+        }
+    }
+}
+
+data class DeltaWorktreeDto(
+    val id: String,
+    val name: String,
+    val baseOpId: Long,
+    val headOpId: Long,
+    val parentWorktreeId: String?,
+    val threadId: String,
+    val activeFiles: List<String>,
+    val materializedGitBranch: String?,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): DeltaWorktreeDto {
+            val filesArr = json.optJSONArray("active_files") ?: org.json.JSONArray()
+            val files = (0 until filesArr.length()).map { filesArr.optString(it) }
+            return DeltaWorktreeDto(
+                id = json.optString("id"),
+                name = json.optString("name"),
+                baseOpId = json.optLong("base_op_id", 0L),
+                headOpId = json.optLong("head_op_id", 0L),
+                parentWorktreeId = json.optString("parent_worktree_id").ifEmpty { null },
+                threadId = json.optString("thread_id"),
+                activeFiles = files,
+                materializedGitBranch = json.optString("materialized_git_branch").ifEmpty { null },
+            )
+        }
+    }
+}
+
+data class DeltaCommentDto(
+    val id: Long,
+    val threadId: String,
+    val filePath: String,
+    val line1Based: Int,
+    val opId: Long,
+    val author: String,
+    val body: String,
+    val resolved: Boolean,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = DeltaCommentDto(
+            id = json.optLong("id", 0L),
+            threadId = json.optString("thread_id"),
+            filePath = json.optString("file_path"),
+            line1Based = json.optInt("line_1based", 1),
+            opId = json.optLong("op_id", 0L),
+            author = json.optString("author"),
+            body = json.optString("body"),
+            resolved = json.optBoolean("resolved", false),
+        )
+    }
+}
+
+data class DeltaSnapshotResponse(
+    val activeWorktreeId: String,
+    val ops: List<DeltaOpDto>,
+    val worktrees: List<DeltaWorktreeDto>,
+    val comments: List<DeltaCommentDto>,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): DeltaSnapshotResponse {
+            val opsArr = json.optJSONArray("ops") ?: org.json.JSONArray()
+            val wtsArr = json.optJSONArray("worktrees") ?: org.json.JSONArray()
+            val cmtsArr = json.optJSONArray("comments") ?: org.json.JSONArray()
+            return DeltaSnapshotResponse(
+                activeWorktreeId = json.optString("active_worktree_id"),
+                ops = (0 until opsArr.length()).map { DeltaOpDto.fromJson(opsArr.getJSONObject(it)) },
+                worktrees = (0 until wtsArr.length()).map { DeltaWorktreeDto.fromJson(wtsArr.getJSONObject(it)) },
+                comments = (0 until cmtsArr.length()).map { DeltaCommentDto.fromJson(cmtsArr.getJSONObject(it)) },
+            )
+        }
+    }
+}
+
+data class DeltaBlameResponse(
+    val op: DeltaOpDto?,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): DeltaBlameResponse = DeltaBlameResponse(
+            op = json.optJSONObject("op")?.let { DeltaOpDto.fromJson(it) },
+        )
+    }
+}
+
+data class DeltaShareResponse(
+    val link: String,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = DeltaShareResponse(
+            link = json.optString("link"),
+        )
+    }
+}

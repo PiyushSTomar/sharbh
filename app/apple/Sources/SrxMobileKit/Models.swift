@@ -1555,3 +1555,116 @@ public struct PluginUiSlotListResponse: Codable, Equatable, Sendable {
         case slots
     }
 }
+
+/// Immutable causal Zed Delta provenance operation (`GET /api/v1/daemon/delta`).
+public struct DeltaOpDto: Codable, Equatable, Identifiable, Sendable {
+    public var id: UInt64 { opId }
+    public let opId: UInt64
+    public let parentOpIds: [UInt64]
+    public let threadId: String
+    public let turnId: UInt64
+    public let worktreeId: String
+    public let authorKind: String
+    public let authorLabel: String
+    public let acpSource: String?
+    public let changeIdHex: String
+    public let patchHashHex: String
+    public let promptDigestHex: String
+    public let filePath: String
+    public let lineStart: Int
+    public let lineEnd: Int
+    public let lineDelta: Int
+    public let summary: String
+    public let timestampNs: UInt64
+
+    enum CodingKeys: String, CodingKey {
+        case opId = "op_id"
+        case parentOpIds = "parent_op_ids"
+        case threadId = "thread_id"
+        case turnId = "turn_id"
+        case worktreeId = "worktree_id"
+        case authorKind = "author_kind"
+        case authorLabel = "author_label"
+        case acpSource = "acp_source"
+        case changeIdHex = "change_id_hex"
+        case patchHashHex = "patch_hash_hex"
+        case promptDigestHex = "prompt_digest_hex"
+        case filePath = "file_path"
+        case lineStart = "line_start"
+        case lineEnd = "line_end"
+        case lineDelta = "line_delta"
+        case summary
+        case timestampNs = "timestamp_ns"
+    }
+}
+
+/// Virtual worktree metadata returned by `/api/v1/daemon/delta*`.
+public struct DeltaWorktreeDto: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let name: String
+    public let baseOpId: UInt64
+    public let headOpId: UInt64
+    public let parentWorktreeId: String?
+    public let threadId: String
+    public let activeFiles: [String]
+    public let materializedGitBranch: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case baseOpId = "base_op_id"
+        case headOpId = "head_op_id"
+        case parentWorktreeId = "parent_worktree_id"
+        case threadId = "thread_id"
+        case activeFiles = "active_files"
+        case materializedGitBranch = "materialized_git_branch"
+    }
+}
+
+/// Line-anchored review comment returned by `/api/v1/daemon/delta*`.
+public struct DeltaCommentDto: Codable, Equatable, Identifiable, Sendable {
+    public let id: UInt64
+    public let threadId: String
+    public let filePath: String
+    public let line1Based: Int
+    public let opId: UInt64
+    public let author: String
+    public let body: String
+    public let resolved: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case threadId = "thread_id"
+        case filePath = "file_path"
+        case line1Based = "line_1based"
+        case opId = "op_id"
+        case author
+        case body
+        case resolved
+    }
+}
+
+/// Snapshot returned by `GET /api/v1/daemon/delta`.
+public struct DeltaSnapshotResponse: Codable, Equatable, Sendable {
+    public let activeWorktreeId: String
+    public let ops: [DeltaOpDto]
+    public let worktrees: [DeltaWorktreeDto]
+    public let comments: [DeltaCommentDto]
+
+    enum CodingKeys: String, CodingKey {
+        case activeWorktreeId = "active_worktree_id"
+        case ops
+        case worktrees
+        case comments
+    }
+}
+
+/// Response returned by `POST /api/v1/daemon/delta/blame`.
+public struct DeltaBlameResponse: Codable, Equatable, Sendable {
+    public let op: DeltaOpDto?
+}
+
+/// Response returned by `POST /api/v1/daemon/delta/share`.
+public struct DeltaShareResponse: Codable, Equatable, Sendable {
+    public let link: String
+}

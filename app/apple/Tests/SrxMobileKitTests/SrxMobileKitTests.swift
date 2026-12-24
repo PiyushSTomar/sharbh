@@ -638,4 +638,111 @@ final class SrxMobileKitTests: XCTestCase {
         let sa = try JSONDecoder().decode(SubagentItem.self, from: Data(saJson.utf8))
         XCTAssertEqual(sa.conversationId, "sa-1")
     }
+
+    func testZedDeltaDecodingKioskAndCloudRefusal() async throws {
+        let json = """
+        {
+          "active_worktree_id": "vwt-main",
+          "ops": [{
+            "op_id": 1,
+            "parent_op_ids": [],
+            "thread_id": "thread-main",
+            "turn_id": 1,
+            "worktree_id": "vwt-main",
+            "author_kind": "agent",
+            "author_label": "local-default",
+            "acp_source": "srx",
+            "change_id_hex": "00000000000000000000000000000000",
+            "patch_hash_hex": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "prompt_digest_hex": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "file_path": "src/lib.rs",
+            "line_start": 1,
+            "line_end": 5,
+            "line_delta": 2,
+            "summary": "Added guard",
+            "timestamp_ns": 42
+          }],
+          "worktrees": [{
+            "id": "vwt-main",
+            "name": "main",
+            "base_op_id": 0,
+            "head_op_id": 1,
+            "parent_worktree_id": null,
+            "thread_id": "thread-main",
+            "active_files": ["src/lib.rs"],
+            "materialized_git_branch": null
+          }],
+          "comments": [{
+            "id": 7,
+            "thread_id": "thread-main",
+            "file_path": "src/lib.rs",
+            "line_1based": 3,
+            "op_id": 1,
+            "author": "reviewer",
+            "body": "Looks clean",
+            "resolved": false
+          }]
+        }
+        """
+        let snap = try JSONDecoder().decode(DeltaSnapshotResponse.self, from: Data(json.utf8))
+        XCTAssertEqual(snap.activeWorktreeId, "vwt-main")
+        XCTAssertEqual(snap.ops.count, 1)
+        XCTAssertEqual(snap.worktrees.count, 1)
+        XCTAssertEqual(snap.comments.first?.id, 7)
+
+        let kiosk = GatewayClient(baseUrl: "http://127.0.0.1:7840", token: "tok", tvKiosk: true)
+        do {
+            _ = try await kiosk.forkDeltaWorktree(name: "blocked")
+            XCTFail("Expected readOnlyTvKiosk error")
+        } catch {
+            XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
+        }
+        do {
+            _ = try await kiosk.switchDeltaWorktree(worktreeId: "vwt-main")
+            XCTFail("Expected readOnlyTvKiosk error")
+        } catch {
+            XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
+        }
+        do {
+            _ = try await kiosk.rewindDelta(worktreeId: "vwt-main", targetOpId: 0)
+            XCTFail("Expected readOnlyTvKiosk error")
+        } catch {
+            XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
+        }
+        do {
+            _ = try await kiosk.addDeltaComment(
+                threadId: "thread-main",
+                filePath: "src/lib.rs",
+                line1Based: 1,
+                opId: 1,
+                author: "tv",
+                body: "nope"
+            )
+            XCTFail("Expected readOnlyTvKiosk error")
+        } catch {
+            XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
+        }
+        do {
+            _ = try await kiosk.resolveDeltaComment(id: 7)
+            XCTFail("Expected readOnlyTvKiosk error")
+        } catch {
+            XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
+        }
+        do {
+            _ = try await kiosk.shareDeltaThread(threadId: "thread-main", relayUrl: "https://relay.example.org")
+            XCTFail("Expected readOnlyTvKiosk error")
+        } catch {
+            XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
+        }
+
+        let writable = GatewayClient(baseUrl: "http://127.0.0.1:7840", token: "tok", tvKiosk: false)
+        for forbidden in ["https://delta.dev/relay", "https://api.zed.dev/relay", "https://zed.industries/sync", "http://evil.example.org/relay"] {
+            do {
+                _ = try await writable.shareDeltaThread(threadId: "thread-main", relayUrl: forbidden)
+                XCTFail("Expected proprietary cloud refusal for \(forbidden)")
+            } catch let GatewayError.invalidUrl(_) {
+                // expected
+            }
+        }
+    }
 }

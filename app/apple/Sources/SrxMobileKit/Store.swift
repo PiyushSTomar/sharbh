@@ -58,6 +58,7 @@ public final class SharbhStore: ObservableObject {
     @Published public var browserSnapshot: BrowserSnapshot?
     @Published public var usageSummary: UsageSummary?
     @Published public var pendingQuestion: AskQuestionCard?
+    @Published public var deltaSnapshot: DeltaSnapshotResponse?
 
     public var pendingDeviceApprovalCount: Int {
         pairs.filter { !$0.revoked && !$0.approved }.count
@@ -777,6 +778,50 @@ public final class SharbhStore: ObservableObject {
             )
             antigravitySettings = updated
             syncT3Settings(from: updated)
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func refreshDelta() async {
+        do {
+            deltaSnapshot = try await client.fetchDeltaSnapshot()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func forkDeltaWorktree(name: String, fromOpId: UInt64 = 0, threadId: String = "thread-main") async {
+        do {
+            _ = try await client.forkDeltaWorktree(name: name, fromOpId: fromOpId, threadId: threadId)
+            await refreshDelta()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func switchDeltaWorktree(worktreeId: String) async {
+        do {
+            _ = try await client.switchDeltaWorktree(worktreeId: worktreeId)
+            await refreshDelta()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func rewindDelta(worktreeId: String, targetOpId: UInt64) async {
+        do {
+            _ = try await client.rewindDelta(worktreeId: worktreeId, targetOpId: targetOpId)
+            await refreshDelta()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func resolveDeltaComment(id: UInt64, resolved: Bool = true) async {
+        do {
+            _ = try await client.resolveDeltaComment(id: id, resolved: resolved)
+            await refreshDelta()
         } catch {
             lastErrorMessage = error.localizedDescription
         }
