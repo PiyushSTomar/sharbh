@@ -121,6 +121,118 @@ pub fn check_frozen_markers(audit_db_rs: &str, mobile_types_rs: &str) -> Result<
     }
 }
 
+/// Checks that root `Cargo.toml` keeps `crates/srx-pqc-sys` excluded from `[workspace] members`.
+pub fn check_root_workspace_excludes_pqc(root_cargo_toml: &str) -> Result<(), Vec<String>> {
+    let mut in_workspace = false;
+    let mut in_members = false;
+    for raw_line in root_cargo_toml.lines() {
+        let line = raw_line.split('#').next().unwrap_or("").trim();
+        if line.starts_with('[') && line.ends_with(']') {
+            in_workspace = line == "[workspace]";
+            in_members = false;
+            continue;
+        }
+        if !in_workspace {
+            continue;
+        }
+        if !in_members && line.starts_with("members") {
+            let Some((_, rhs)) = line.split_once('=') else {
+                continue;
+            };
+            let rhs = rhs.trim();
+            if rhs.contains("crates/srx-pqc-sys") {
+                return Err(vec![
+                    "root Cargo.toml [workspace] members must exclude `crates/srx-pqc-sys`"
+                        .to_owned(),
+                ]);
+            }
+            if rhs.starts_with('[') && !rhs.contains(']') {
+                in_members = true;
+            }
+            continue;
+        }
+        if in_members {
+            if line.contains("crates/srx-pqc-sys") {
+                return Err(vec![
+                    "root Cargo.toml [workspace] members must exclude `crates/srx-pqc-sys`"
+                        .to_owned(),
+                ]);
+            }
+            if line.contains(']') {
+                in_members = false;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Checks that a Trinity submodule manifest declares zero BLE crate dependencies.
+pub fn check_manifest_no_ble_crates(
+    path_label: &str,
+    manifest_toml: &str,
+) -> Result<(), Vec<String>> {
+    let mut errors = Vec::new();
+    let mut in_deps = false;
+    for raw_line in manifest_toml.lines() {
+        let line = raw_line.split('#').next().unwrap_or("").trim();
+        if line.starts_with('[') && line.ends_with(']') {
+            in_deps = line.contains("dependencies");
+            continue;
+        }
+        if !in_deps {
+            continue;
+        }
+        let Some((key, _)) = line.split_once('=') else {
+            continue;
+        };
+        let dep_name = key.trim().trim_matches('"').trim_matches('\'');
+        if matches!(dep_name, "btleplug" | "bluer" | "zbus" | "libdbus-sys") {
+            let msg = format!("{path_label} declares forbidden BLE dependency `{dep_name}`");
+            if !errors.contains(&msg) {
+                errors.push(msg);
+            }
+        }
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
+}
+
+fn check_submodule_manifests(repo_root: &Path, submod: &str, errors: &mut Vec<String>) {
+    let sub_root = repo_root.join(submod);
+    let root_manifest = sub_root.join("Cargo.toml");
+    if !root_manifest.is_file() {
+        return;
+    }
+    if let Ok(content) = fs::read_to_string(&root_manifest)
+        && let Err(mut errs) =
+            check_manifest_no_ble_crates(&format!("{submod}/Cargo.toml"), &content)
+    {
+        errors.append(&mut errs);
+    }
+    let crates_dir = sub_root.join("crates");
+    let Ok(entries) = fs::read_dir(&crates_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path().join("Cargo.toml");
+        if !path.is_file() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if let Ok(content) = fs::read_to_string(&path)
+            && let Err(mut errs) = check_manifest_no_ble_crates(
+                &format!("{submod}/crates/{name}/Cargo.toml"),
+                &content,
+            )
+        {
+            errors.append(&mut errs);
+        }
+    }
+}
+
 fn print_usage() {
     println!("Usage: cargo xtask airgap <check> [--json]");
     println!(
@@ -188,6 +300,20 @@ fn run_check(repo_root: &Path, json_out: bool) -> Result<(), String> {
         }
         (Err(e), _) => errors.push(format!("read crates/srx-store/src/audit_db.rs: {e}")),
         (_, Err(e)) => errors.push(format!("read crates/srx-mobile/src/types.rs: {e}")),
+    }
+
+    // 3b. Root workspace excludes crates/srx-pqc-sys; submodules declare zero BLE deps.
+    let root_manifest_path = repo_root.join("Cargo.toml");
+    match fs::read_to_string(&root_manifest_path) {
+        Ok(content) => {
+            if let Err(mut errs) = check_root_workspace_excludes_pqc(&content) {
+                errors.append(&mut errs);
+            }
+        }
+        Err(e) => errors.push(format!("read Cargo.toml: {e}")),
+    }
+    for submod in ["shulni", "prangri"] {
+        check_submodule_manifests(repo_root, submod, &mut errors);
     }
 
     // 4. Zero-BLE / zero-PQC default dependency wall via `cargo tree`.
@@ -294,5 +420,32 @@ mod tests {
         .err()
         .unwrap_or_default();
         assert_eq!(errs.len(), 3);
+    }
+
+    #[test]
+    fn root_workspace_excludes_pqc_detects_leak() {
+        let clean = "[workspace]\nmembers = [\n  \"crates/srx\",\n  \"crates/srx-collab\",\n]\n";
+        assert_eq!(check_root_workspace_excludes_pqc(clean), Ok(()));
+
+        let leaked = "[workspace]\nmembers = [\n  \"crates/srx\",\n  \"crates/srx-pqc-sys\",\n]\n";
+        assert!(check_root_workspace_excludes_pqc(leaked).is_err());
+
+        let excluded_comment = "[workspace]\nmembers = [\"crates/srx\"]\n# crates/srx-pqc-sys\nexclude = [\"crates/srx-pqc-sys\"]\n";
+        assert_eq!(check_root_workspace_excludes_pqc(excluded_comment), Ok(()));
+    }
+
+    #[test]
+    fn submodule_manifest_check_rejects_ble_dependencies() {
+        let clean = "[dependencies]\nsn-base = { path = \"../sn-base\" }\n";
+        assert_eq!(
+            check_manifest_no_ble_crates("shulni/crates/sn-sys/Cargo.toml", clean),
+            Ok(())
+        );
+
+        let dirty = "[dependencies]\nbtleplug = \"0.11\"\nzbus = \"5\"\n";
+        let errs = check_manifest_no_ble_crates("prangri/crates/pn-shell/Cargo.toml", dirty)
+            .err()
+            .unwrap_or_default();
+        assert_eq!(errs.len(), 2);
     }
 }
