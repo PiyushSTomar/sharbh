@@ -442,3 +442,65 @@ fn headless_render_smoke_across_viewports() {
         assert!(vcx.refresh().is_ok(), "render must succeed at {w}x{h}");
     }
 }
+
+#[test]
+fn morph_popover_renders_persists_surface_config_and_restores_focus_in_headless_gpui() {
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("srx-ui-gpui-morph-{}-{seq}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(std::fs::create_dir_all(&dir).is_ok(), "create temp dir");
+    let cfg_path = dir.join("config.toml");
+
+    view.update(vcx, |v, cx| {
+        v.active_input = InputTarget::ChatComposer;
+        v.set_surface_config_path(Some(cfg_path.clone()));
+        v.open_morph_popover();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok(), "morph popover render must succeed");
+    let (is_open, active_input) =
+        view.read_with(vcx, |v, _| (v.morph_popover_open, v.active_input));
+    assert!(is_open, "morph popover must be open");
+    assert_eq!(active_input, InputTarget::None);
+
+    view.update(vcx, |v, cx| {
+        v.apply_morph_slider_change(false, 80, Some(srx_proto::FidelityProfile::Balanced));
+        v.apply_backdrop_mode_change(srx_kit::BackdropMode::Opaque);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.refresh().is_ok(),
+        "post-change morph render must succeed"
+    );
+
+    let text = std::fs::read_to_string(&cfg_path).unwrap_or_else(|e| panic!("read cfg: {e}"));
+    let parsed = srx_kit::read_user_global_surface_config_from_text(&text);
+    assert_eq!(
+        parsed.profile,
+        Some(srx_kit::SurfaceProfilePref::Fixed(
+            srx_proto::FidelityProfile::Balanced
+        ))
+    );
+    assert_eq!(parsed.level_pct, Some(80));
+    assert_eq!(parsed.backdrop_mode, Some(srx_kit::BackdropMode::Opaque));
+
+    let handled = view.update(vcx, |v, cx| {
+        let handled = v.handle_key_input_full("escape", None, false, false, false, false);
+        cx.notify();
+        handled
+    });
+    assert!(handled, "escape must close morph popover");
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok(), "post-close render must succeed");
+    let (is_open, active_input) =
+        view.read_with(vcx, |v, _| (v.morph_popover_open, v.active_input));
+    assert!(!is_open, "morph popover must be closed after escape");
+    assert_eq!(active_input, InputTarget::ChatComposer);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
