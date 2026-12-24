@@ -42,8 +42,10 @@ use srx_kernel::{
 };
 use srx_policy::{
     CEDAR_BASELINE_POLICIES_SRC, CEDAR_SCHEMA_SRC, CedarPolicyEngine, LinearSecretMatcher,
-    PolicyDecision, PolicyEngine, PolicyRequest, PolicyVerdict, ScrubStatus, SecretMatcher,
-    sha256_hex_lower, sha256_hex_lower_reader,
+    OrgLeaseState, OrgQuorumTrustRoot, PolicyDecision, PolicyEngine, PolicyRequest, PolicyVerdict,
+    ScrubStatus, SecretMatcher, evaluate_org_lease, sha256_hex_lower, sha256_hex_lower_reader,
+    verify_org_freeze_clear_v1, verify_org_freeze_v1, verify_org_mdm_v2,
+    verify_org_quorum_rotate_v1,
 };
 use srx_proto::rpc_kind::{
     CMD_AUDIT_ENVELOPE, CMD_LEASE_RELEASE, CMD_LEASE_REQUEST, CMD_LEASE_STATUS, CMD_LLM_POOL_SYNC,
@@ -82,7 +84,8 @@ pub use srx_proto::{
     CMD_GATE_LIST, CMD_GATE_RESOLVE, CMD_HOOK_STATUS, CMD_INDEX_STATUS, CMD_LEARN_APPLY,
     CMD_LEARN_DRAFT, CMD_MACHINE_LIST, CMD_MACHINE_MANAGE, CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND,
     CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE,
-    CMD_MCP_STATUS, CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_EXCHANGE, CMD_PAIR_LIST,
+    CMD_MCP_STATUS, CMD_ORG_FREEZE, CMD_ORG_FREEZE_CLEAR, CMD_ORG_MDM_RELOAD,
+    CMD_ORG_QUORUM_ROTATE, CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_EXCHANGE, CMD_PAIR_LIST,
     CMD_PAIR_REVOKE, CMD_PIN_SYNC, CMD_PING, CMD_PLAN_GRAPH, CMD_POLICY_EVAL, CMD_PUSH_CLEAR,
     CMD_PUSH_REGISTER, CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST,
     CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST,
@@ -99,14 +102,16 @@ pub use srx_proto::{
     CMD_WORKTREE_STATUS, CMD_WORKTREE_UPDATE_CARD, DiagBundleDto, EDITOR_ACTOR_AGENT_OR_SCAN,
     EDITOR_ACTOR_HUMAN_EXPLICIT_CLI, EDITOR_ACTOR_HUMAN_INTERACTIVE_UI, EDITOR_EXIT_CLEAN_CLOSE,
     EDITOR_EXIT_CRASHED, EDITOR_EXIT_DISCARDED, EDITOR_EXIT_SIGNALED, EditorOpenRequest,
-    EditorOpenResponse, EditorWaitEventRequest, EditorWaitEventResponse, IndexStatusResp,
-    MAX_ACTIVE_WAIT_FDS, MAX_EDITOR_OPEN_PATH_BYTES, MAX_EDITOR_OPEN_PATHS,
+    EditorOpenResponse, EditorWaitEventRequest, EditorWaitEventResponse, EmergencyFreezeFrameV1,
+    IndexStatusResp, MAX_ACTIVE_WAIT_FDS, MAX_EDITOR_OPEN_PATH_BYTES, MAX_EDITOR_OPEN_PATHS,
+    OrgFreezeClearReq, OrgFreezeStatusResp, OrgMdmEnvelopeV2, OrgQuorumRotateReq,
     ProtectedSaveAuditRequest, ProtectedSaveAuditResponse, RelayProbeResp, RelayStatusResp,
     VerifySelfTestResp, VerifyStatusResp, WAIT_ATTACH_TIMEOUT_MS, WaitHandleId,
 };
 use srx_sandbox::{DoctorReport, LocalSandboxProvider, run_doctor_probes};
 use srx_store::{
-    AuditExportQuery, AuditStore, AuditTable, ComputeReceiptRow, KernelStore, SqliteOutboxRelay,
+    AuditExportQuery, AuditStore, AuditTable, ComputeReceiptRow, KernelStore, OrgPolicyStateRow,
+    SqliteOutboxRelay,
 };
 use srx_sys::{AdvisoryFileLock, ConfinedDir, FileLock, NativeFs, OsClock, OsFs, SystemClock};
 use std::collections::{BTreeMap, VecDeque};
@@ -429,6 +434,8 @@ pub struct DaemonRuntime {
     mesh_sup: Mutex<mesh::MeshSupervisor>,
     pub(crate) ag_settings: Mutex<srx_proto::AntigravitySettingsDto>,
     wait_broker: Mutex<WaitHandleBroker>,
+    org_quorum_roots: Mutex<BTreeMap<String, OrgQuorumTrustRoot>>,
+    org_last_wall_ns: Mutex<BTreeMap<String, i64>>,
     pub(crate) rpc_lanes: rpc_lanes::RpcLanes,
 }
 
@@ -775,6 +782,8 @@ impl DaemonRuntime {
             mesh_sup: Mutex::new(mesh_sup),
             ag_settings: Mutex::new(ag_settings),
             wait_broker: Mutex::new(WaitHandleBroker::new()),
+            org_quorum_roots: Mutex::new(BTreeMap::new()),
+            org_last_wall_ns: Mutex::new(BTreeMap::new()),
             rpc_lanes: rpc_lanes::RpcLanes::new(),
         })
     }
@@ -836,6 +845,300 @@ impl DaemonRuntime {
         let rx = self.ui_pressure_tx.subscribe();
         let last = self.ui_pressure_last.lock().ok().and_then(|g| g.clone());
         (last, rx)
+    }
+
+    /// Registers a pinned `OrgMdm` quorum trust root for `org_scope` (`SEAM-03`).
+    pub fn register_org_quorum_root(
+        &self,
+        org_scope: impl Into<String>,
+        root: OrgQuorumTrustRoot,
+    ) -> Result<(), DaemonError> {
+        let scope = org_scope.into();
+        if scope.is_empty() || scope.len() > 128 {
+            return Err(DaemonError::BadRequest(
+                "org_scope must be 1..=128 bytes".to_owned(),
+            ));
+        }
+        let mut guard = self
+            .org_quorum_roots
+            .lock()
+            .map_err(|_| DaemonError::Io("org_quorum_roots lock poisoned".to_owned()))?;
+        guard.insert(scope, root);
+        Ok(())
+    }
+
+    fn org_quorum_root(&self, org_scope: &str) -> Result<OrgQuorumTrustRoot, DaemonError> {
+        let guard = self
+            .org_quorum_roots
+            .lock()
+            .map_err(|_| DaemonError::Io("org_quorum_roots lock poisoned".to_owned()))?;
+        guard.get(org_scope).cloned().ok_or_else(|| {
+            DaemonError::Policy(format!("no pinned quorum root for org_scope '{org_scope}'"))
+        })
+    }
+
+    fn org_status_from_row(&self, row: &OrgPolicyStateRow, now_ns: i64) -> OrgFreezeStatusResp {
+        let last_seen = self
+            .org_last_wall_ns
+            .lock()
+            .ok()
+            .map(|mut g| {
+                let prev = g.get(&row.org_scope).copied().unwrap_or(now_ns);
+                if now_ns >= prev {
+                    g.insert(row.org_scope.clone(), now_ns);
+                }
+                prev
+            })
+            .unwrap_or(now_ns);
+        let grace = evaluate_org_lease(
+            &OrgLeaseState {
+                not_after_ns: row.not_after_ns,
+                max_wall_ns: row.max_wall_ns,
+                elapsed_wall_ns: row.elapsed_wall_ns,
+                freeze_active: row.freeze_active,
+            },
+            now_ns,
+            last_seen,
+            60_000_000_000,
+        );
+        OrgFreezeStatusResp {
+            frozen: row.freeze_active,
+            active_policy_epoch: row.policy_epoch,
+            signer_set_epoch: row.signer_set_epoch,
+            not_after_ns: Some(row.not_after_ns),
+            remaining_wall_ns: Some(row.max_wall_ns.saturating_sub(row.elapsed_wall_ns)),
+            grace_mode: grace.as_str().to_owned(),
+        }
+    }
+
+    fn append_org_audit(&self, action: &str, payload_jcs: String, now_ns: i64) {
+        let seq = self.next_audit_seq.fetch_add(1, Ordering::Relaxed);
+        if let Ok(audit) = self.audit_db.lock() {
+            let _ = audit.append_idempotent(&AuditOutboxEntry {
+                outbox_seq: OutboxSeq(seq),
+                event_id: uuid::Uuid::now_v7(),
+                category: AuditCategory::PolicyDecision,
+                actor: action.to_owned(),
+                payload_jcs,
+                created_ns: now_ns,
+            });
+        }
+    }
+
+    fn handle_org_mdm_reload(
+        &self,
+        req: &OrgMdmEnvelopeV2,
+    ) -> Result<OrgFreezeStatusResp, DaemonError> {
+        let root = self.org_quorum_root(&req.org_scope)?;
+        let now_ns = OsClock::now_ns(&SystemClock);
+        let existing = self
+            .kernel_db
+            .lock()
+            .map_err(|_| DaemonError::Io("kernel_db lock poisoned".to_owned()))?
+            .get_org_policy_state(&req.org_scope)
+            .map_err(|e| DaemonError::Store(e.to_string()))?;
+        let min_epoch = existing.as_ref().map_or(0, |r| r.policy_epoch);
+        verify_org_mdm_v2(req, &root, min_epoch).map_err(|e| DaemonError::Policy(e.to_string()))?;
+
+        // Sticky freeze precedence: reload never clears an active freeze.
+        let next = OrgPolicyStateRow {
+            org_scope: req.org_scope.clone(),
+            signer_set_epoch: req.signer_set_epoch,
+            policy_epoch: req.policy_epoch,
+            not_after_ns: req.not_after_ns,
+            max_wall_ns: req.max_wall_ns,
+            elapsed_wall_ns: existing.as_ref().map_or(0, |r| r.elapsed_wall_ns),
+            freeze_active: existing.as_ref().is_some_and(|r| r.freeze_active),
+            freeze_epoch: existing.as_ref().map_or(0, |r| r.freeze_epoch),
+            updated_ns: now_ns,
+        };
+        self.kernel_db
+            .lock()
+            .map_err(|_| DaemonError::Io("kernel_db lock poisoned".to_owned()))?
+            .upsert_org_policy_state(&next)
+            .map_err(|e| DaemonError::Store(e.to_string()))?;
+        self.append_org_audit(
+            "org_mdm_reload",
+            serde_json::json!({
+                "freeze_active": next.freeze_active,
+                "org_scope": next.org_scope,
+                "policy_epoch": next.policy_epoch,
+                "signer_set_epoch": next.signer_set_epoch,
+            })
+            .to_string(),
+            now_ns,
+        );
+        Ok(self.org_status_from_row(&next, now_ns))
+    }
+
+    fn handle_org_freeze(
+        &self,
+        req: &EmergencyFreezeFrameV1,
+    ) -> Result<OrgFreezeStatusResp, DaemonError> {
+        let root = self.org_quorum_root(&req.org_scope)?;
+        let now_ns = OsClock::now_ns(&SystemClock);
+        let existing = self
+            .kernel_db
+            .lock()
+            .map_err(|_| DaemonError::Io("kernel_db lock poisoned".to_owned()))?
+            .get_org_policy_state(&req.org_scope)
+            .map_err(|e| DaemonError::Store(e.to_string()))?;
+        let min_epoch = existing.as_ref().map_or(0, |r| r.policy_epoch);
+        verify_org_freeze_v1(req, &root, min_epoch)
+            .map_err(|e| DaemonError::Policy(e.to_string()))?;
+
+        let next = OrgPolicyStateRow {
+            org_scope: req.org_scope.clone(),
+            signer_set_epoch: req.signer_set_epoch,
+            policy_epoch: req.policy_epoch,
+            not_after_ns: existing.as_ref().map_or(req.expires_ns, |r| r.not_after_ns),
+            max_wall_ns: existing.as_ref().map_or(0, |r| r.max_wall_ns),
+            elapsed_wall_ns: existing.as_ref().map_or(0, |r| r.elapsed_wall_ns),
+            freeze_active: true,
+            freeze_epoch: req.policy_epoch,
+            updated_ns: now_ns,
+        };
+        self.kernel_db
+            .lock()
+            .map_err(|_| DaemonError::Io("kernel_db lock poisoned".to_owned()))?
+            .upsert_org_policy_state(&next)
+            .map_err(|e| DaemonError::Store(e.to_string()))?;
+        self.append_org_audit(
+            "org_freeze",
+            serde_json::json!({
+                "freeze_epoch": next.freeze_epoch,
+                "org_scope": next.org_scope,
+                "reason_code": req.reason_code,
+                "selector_scope": req.selector_scope,
+            })
+            .to_string(),
+            now_ns,
+        );
+        Ok(self.org_status_from_row(&next, now_ns))
+    }
+
+    fn handle_org_freeze_clear(
+        &self,
+        req: &OrgFreezeClearReq,
+    ) -> Result<OrgFreezeStatusResp, DaemonError> {
+        let root = self.org_quorum_root(&req.org_scope)?;
+        let now_ns = OsClock::now_ns(&SystemClock);
+        let existing = self
+            .kernel_db
+            .lock()
+            .map_err(|_| DaemonError::Io("kernel_db lock poisoned".to_owned()))?
+            .get_org_policy_state(&req.org_scope)
+            .map_err(|e| DaemonError::Store(e.to_string()))?
+            .ok_or_else(|| DaemonError::BadRequest("no active org_policy_state".to_owned()))?;
+        verify_org_freeze_clear_v1(req, &root, existing.freeze_epoch)
+            .map_err(|e| DaemonError::Policy(e.to_string()))?;
+
+        let next = OrgPolicyStateRow {
+            policy_epoch: existing.policy_epoch.max(req.clear_epoch),
+            freeze_active: false,
+            updated_ns: now_ns,
+            ..existing
+        };
+        self.kernel_db
+            .lock()
+            .map_err(|_| DaemonError::Io("kernel_db lock poisoned".to_owned()))?
+            .upsert_org_policy_state(&next)
+            .map_err(|e| DaemonError::Store(e.to_string()))?;
+        self.append_org_audit(
+            "org_freeze_clear",
+            serde_json::json!({
+                "clear_epoch": req.clear_epoch,
+                "org_scope": next.org_scope,
+                "policy_epoch": next.policy_epoch,
+            })
+            .to_string(),
+            now_ns,
+        );
+        Ok(self.org_status_from_row(&next, now_ns))
+    }
+
+    fn handle_org_quorum_rotate(
+        &self,
+        req: &OrgQuorumRotateReq,
+    ) -> Result<OrgFreezeStatusResp, DaemonError> {
+        let root = self.org_quorum_root(&req.org_scope)?;
+        let now_ns = OsClock::now_ns(&SystemClock);
+        let outcome = verify_org_quorum_rotate_v1(req, &root, now_ns)
+            .map_err(|e| DaemonError::Policy(e.to_string()))?;
+
+        let existing = self
+            .kernel_db
+            .lock()
+            .map_err(|_| DaemonError::Io("kernel_db lock poisoned".to_owned()))?
+            .get_org_policy_state(&req.org_scope)
+            .map_err(|e| DaemonError::Store(e.to_string()))?;
+
+        if outcome.immediate {
+            let mut roots = self
+                .org_quorum_roots
+                .lock()
+                .map_err(|_| DaemonError::Io("org_quorum_roots lock poisoned".to_owned()))?;
+            roots.insert(req.org_scope.clone(), outcome.next_root.clone());
+            drop(roots);
+
+            let next = OrgPolicyStateRow {
+                org_scope: req.org_scope.clone(),
+                signer_set_epoch: outcome.next_root.signer_set_epoch,
+                policy_epoch: existing.as_ref().map_or(0, |r| r.policy_epoch),
+                not_after_ns: existing
+                    .as_ref()
+                    .map_or(now_ns.saturating_add(86_400_000_000_000), |r| {
+                        r.not_after_ns
+                    }),
+                max_wall_ns: existing
+                    .as_ref()
+                    .map_or(86_400_000_000_000, |r| r.max_wall_ns),
+                elapsed_wall_ns: existing.as_ref().map_or(0, |r| r.elapsed_wall_ns),
+                freeze_active: existing.as_ref().is_some_and(|r| r.freeze_active),
+                freeze_epoch: existing.as_ref().map_or(0, |r| r.freeze_epoch),
+                updated_ns: now_ns,
+            };
+            self.kernel_db
+                .lock()
+                .map_err(|_| DaemonError::Io("kernel_db lock poisoned".to_owned()))?
+                .upsert_org_policy_state(&next)
+                .map_err(|e| DaemonError::Store(e.to_string()))?;
+            self.append_org_audit(
+                "org_quorum_rotate_immediate",
+                serde_json::json!({
+                    "immediate": true,
+                    "org_scope": next.org_scope,
+                    "signer_set_epoch": next.signer_set_epoch,
+                })
+                .to_string(),
+                now_ns,
+            );
+            return Ok(self.org_status_from_row(&next, now_ns));
+        }
+
+        self.append_org_audit(
+            "org_quorum_rotate_cooldown",
+            serde_json::json!({
+                "effective_after_ns": outcome.effective_after_ns,
+                "immediate": false,
+                "org_scope": req.org_scope,
+                "target_signer_set_epoch": outcome.next_root.signer_set_epoch,
+            })
+            .to_string(),
+            now_ns,
+        );
+        let fallback = existing.unwrap_or(OrgPolicyStateRow {
+            org_scope: req.org_scope.clone(),
+            signer_set_epoch: root.signer_set_epoch,
+            policy_epoch: 0,
+            not_after_ns: now_ns,
+            max_wall_ns: 0,
+            elapsed_wall_ns: 0,
+            freeze_active: false,
+            freeze_epoch: 0,
+            updated_ns: now_ns,
+        });
+        Ok(self.org_status_from_row(&fallback, now_ns))
     }
 
     /// Capability bits currently implemented by `srxd`.
@@ -1394,6 +1697,34 @@ impl DaemonRuntime {
             CMD_EDITOR_AUDIT_SAVE => {
                 let req: ProtectedSaveAuditRequest = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_editor_audit_save(plane, &req)?)
+            }
+            CMD_ORG_MDM_RELOAD => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_ORG_MDM_RELOAD));
+                }
+                let req: OrgMdmEnvelopeV2 = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_org_mdm_reload(&req)?)
+            }
+            CMD_ORG_FREEZE => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_ORG_FREEZE));
+                }
+                let req: EmergencyFreezeFrameV1 = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_org_freeze(&req)?)
+            }
+            CMD_ORG_FREEZE_CLEAR => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_ORG_FREEZE_CLEAR));
+                }
+                let req: OrgFreezeClearReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_org_freeze_clear(&req)?)
+            }
+            CMD_ORG_QUORUM_ROTATE => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_ORG_QUORUM_ROTATE));
+                }
+                let req: OrgQuorumRotateReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_org_quorum_rotate(&req)?)
             }
             CMD_SCHEDULE_CREATE => {
                 if plane == SocketPlane::Worker {

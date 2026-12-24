@@ -8,7 +8,7 @@ use rusqlite::{Connection, params};
 use srx_store::{
     CacheLedgerRecord, CloudLeaseRecord, DebugHypothesisRecord, DebugProbeRecord,
     KERNEL_SCHEMA_VERSION, KERNEL_V1_DDL, KERNEL_V2_DDL, KERNEL_V2_SINGLE_HEAVY_GPU_INDEX_DDL,
-    KERNEL_V3_DDL, KERNEL_V3_USER_VERSION, KERNEL_V7_TABLE_COUNT, KERNEL_V7_USER_VERSION,
+    KERNEL_V3_DDL, KERNEL_V3_USER_VERSION, KERNEL_V8_TABLE_COUNT, KERNEL_V8_USER_VERSION,
     KernelStore, MIGRATION_BACKUP_HOLD_NS, migration_backup_path, migration_backup_path_for,
 };
 use std::path::PathBuf;
@@ -51,14 +51,14 @@ fn v3_to_v4_creates_backup_preserves_data_and_honors_boot_gate()
     let bak_path = migration_backup_path(&db_path);
     assert_eq!(
         bak_path,
-        migration_backup_path_for(&db_path, KERNEL_V7_USER_VERSION)
+        migration_backup_path_for(&db_path, KERNEL_V8_USER_VERSION)
     );
     let t0 = 6_000_000_000_000i64;
     let _qid = seed_v3_db(&db_path)?;
 
     let store = KernelStore::open_at(&db_path, t0)?;
     assert_eq!(store.user_version()?, KERNEL_SCHEMA_VERSION);
-    assert_eq!(store.table_count()?, KERNEL_V7_TABLE_COUNT);
+    assert_eq!(store.table_count()?, KERNEL_V8_TABLE_COUNT);
     assert!(bak_path.is_file());
 
     #[cfg(unix)]
@@ -129,8 +129,8 @@ fn v4_tables_crud_and_strict_checks() -> Result<(), Box<dyn std::error::Error>> 
     let dir = temp_dir("crud")?;
     let db_path = dir.join("srx-kernel.db");
     let store = KernelStore::open(&db_path)?;
-    assert_eq!(store.user_version()?, KERNEL_V7_USER_VERSION);
-    assert_eq!(store.table_count()?, KERNEL_V7_TABLE_COUNT);
+    assert_eq!(store.user_version()?, KERNEL_V8_USER_VERSION);
+    assert_eq!(store.table_count()?, KERNEL_V8_TABLE_COUNT);
 
     // cache_ledger CRUD + owner_marker CHECK enforcement.
     store.upsert_cache_ledger(&CacheLedgerRecord {
@@ -200,8 +200,8 @@ fn v4_tables_crud_and_strict_checks() -> Result<(), Box<dyn std::error::Error>> 
 }
 
 #[test]
-fn refuses_downgrade_for_user_version_7_and_99() -> Result<(), Box<dyn std::error::Error>> {
-    for future_ver in [8u32, 99u32] {
+fn refuses_downgrade_for_user_version_9_and_99() -> Result<(), Box<dyn std::error::Error>> {
+    for future_ver in [9u32, 99u32] {
         let dir = temp_dir(&format!("downgrade-{future_ver}"))?;
         let db_path = dir.join("srx-kernel.db");
         {

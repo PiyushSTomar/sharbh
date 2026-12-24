@@ -811,3 +811,258 @@ mod cross_platform_seam01_tests {
         Ok(())
     }
 }
+
+mod cross_platform_seam03_tests {
+    use ed25519_dalek::SigningKey;
+    use srx_policy::{
+        OrgQuorumTrustRoot, sign_org_freeze_clear_v1, sign_org_freeze_v1, sign_org_mdm_v2,
+        sign_org_quorum_rotate_v1,
+    };
+    use srx_proto::{
+        CMD_ORG_FREEZE, CMD_ORG_FREEZE_CLEAR, CMD_ORG_MDM_RELOAD, CMD_ORG_QUORUM_ROTATE,
+        EmergencyFreezeFrameV1, OrgFreezeClearReq, OrgFreezeStatusResp, OrgKeySig,
+        OrgMdmEnvelopeV2, OrgQuorumRotateReq, RpcEnvelope, SocketPlane,
+    };
+    use srx_store::KernelStore;
+    use srxd::{DAEMON_PROTO_VERSION, DaemonConfig, DaemonError, DaemonRuntime};
+    use std::collections::BTreeMap;
+    use std::fs;
+    use std::path::PathBuf;
+    use uuid::Uuid;
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    const FORBID_CEDAR: &str = r#"
+forbid (
+    principal,
+    action == Srx::Action::"ForcePush",
+    resource
+) when {
+    principal is Srx::Agent
+};
+"#;
+
+    const PERMIT_CEDAR: &str = r#"
+permit (
+    principal,
+    action == Srx::Action::"ForcePush",
+    resource
+) when {
+    principal is Srx::Agent
+};
+"#;
+
+    fn make_temp_dir(tag: &str) -> Result<PathBuf, Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!("srxd-seam03-{tag}-{}", Uuid::now_v7()));
+        fs::create_dir_all(&dir)?;
+        Ok(dir)
+    }
+
+    fn hex_lower(bytes: &[u8]) -> String {
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        let mut out = String::with_capacity(bytes.len() * 2);
+        for &b in bytes {
+            out.push(HEX[(b >> 4) as usize] as char);
+            out.push(HEX[(b & 0x0f) as usize] as char);
+        }
+        out
+    }
+
+    fn env_json<T: serde::Serialize>(
+        kind: u16,
+        payload: &T,
+    ) -> Result<RpcEnvelope, Box<dyn std::error::Error>> {
+        Ok(RpcEnvelope {
+            proto_version: DAEMON_PROTO_VERSION,
+            kind,
+            body_bytes: serde_json::to_vec(payload)?,
+            ext_bytes: Vec::new(),
+        })
+    }
+
+    #[test]
+    fn org_quorum_rpcs_enforce_worker_wall_sticky_freeze_and_v8_persistence() -> TestResult {
+        let base = make_temp_dir("rpcs")?;
+        let state_dir = base.join("state");
+        let work_dir = base.join("work");
+        fs::create_dir_all(&state_dir)?;
+        fs::create_dir_all(&work_dir)?;
+
+        let k1 = SigningKey::from_bytes(&[0x11u8; 32]);
+        let k2 = SigningKey::from_bytes(&[0x22u8; 32]);
+        let k3 = SigningKey::from_bytes(&[0x33u8; 32]);
+        let k4 = SigningKey::from_bytes(&[0x44u8; 32]);
+        let mut keys = BTreeMap::new();
+        keys.insert("k1".to_owned(), k1.verifying_key().to_bytes());
+        keys.insert("k2".to_owned(), k2.verifying_key().to_bytes());
+        keys.insert("k3".to_owned(), k3.verifying_key().to_bytes());
+        let root = OrgQuorumTrustRoot {
+            signer_set_epoch: 1,
+            keys,
+        };
+
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(
+            state_dir.clone(),
+            work_dir.clone(),
+        ))?;
+        rt.register_org_quorum_root("acme", root)?;
+
+        // Worker plane rejected on all 4 opcodes.
+        let empty = |kind: u16| RpcEnvelope {
+            proto_version: DAEMON_PROTO_VERSION,
+            kind,
+            body_bytes: b"{}".to_vec(),
+            ext_bytes: Vec::new(),
+        };
+        for opcode in [
+            CMD_ORG_MDM_RELOAD,
+            CMD_ORG_FREEZE,
+            CMD_ORG_FREEZE_CLEAR,
+            CMD_ORG_QUORUM_ROTATE,
+        ] {
+            assert!(matches!(
+                rt.handle_rpc(SocketPlane::Worker, &empty(opcode)),
+                Err(DaemonError::UnauthorizedPlane(code)) if code == opcode
+            ));
+        }
+
+        let future_ns = i64::MAX / 4;
+        let mut reload = OrgMdmEnvelopeV2 {
+            schema_ver: 2,
+            org_scope: "acme".to_owned(),
+            signer_set_epoch: 1,
+            policy_epoch: 5,
+            not_after_ns: future_ns,
+            max_wall_ns: 86_400_000_000_000,
+            cedar_payload: FORBID_CEDAR.to_owned(),
+            signatures: Vec::new(),
+        };
+        // 1-of-3 fails.
+        reload.signatures = vec![sign_org_mdm_v2(&reload, "k1", &k1)];
+        assert!(
+            rt.handle_rpc(SocketPlane::Admin, &env_json(CMD_ORG_MDM_RELOAD, &reload)?)
+                .is_err()
+        );
+
+        // Permit payload fails even with 2-of-3.
+        let mut permit_reload = reload.clone();
+        permit_reload.cedar_payload = PERMIT_CEDAR.to_owned();
+        permit_reload.signatures = vec![
+            sign_org_mdm_v2(&permit_reload, "k1", &k1),
+            sign_org_mdm_v2(&permit_reload, "k2", &k2),
+        ];
+        assert!(
+            rt.handle_rpc(
+                SocketPlane::Admin,
+                &env_json(CMD_ORG_MDM_RELOAD, &permit_reload)?
+            )
+            .is_err()
+        );
+
+        // Valid 2-of-3 reload succeeds.
+        reload.signatures = vec![
+            sign_org_mdm_v2(&reload, "k1", &k1),
+            sign_org_mdm_v2(&reload, "k2", &k2),
+        ];
+        let (resp_bytes, _) =
+            rt.handle_rpc(SocketPlane::Admin, &env_json(CMD_ORG_MDM_RELOAD, &reload)?)?;
+        let status: OrgFreezeStatusResp = serde_json::from_slice(&resp_bytes)?;
+        assert!(!status.frozen);
+        assert_eq!(status.active_policy_epoch, 5);
+
+        // 1-of-3 emergency freeze activates sticky freeze.
+        let mut freeze = EmergencyFreezeFrameV1 {
+            schema_ver: 1,
+            org_scope: "acme".to_owned(),
+            signer_set_epoch: 1,
+            policy_epoch: 7,
+            selector_scope: "global".to_owned(),
+            selector_value: String::new(),
+            reason_code: 99,
+            issued_ns: 1_000,
+            expires_ns: future_ns,
+            signature: OrgKeySig {
+                key_id: String::new(),
+                signature_hex: String::new(),
+            },
+        };
+        freeze.signature = sign_org_freeze_v1(&freeze, "k3", &k3);
+        let (f_bytes, _) =
+            rt.handle_rpc(SocketPlane::Admin, &env_json(CMD_ORG_FREEZE, &freeze)?)?;
+        let f_status: OrgFreezeStatusResp = serde_json::from_slice(&f_bytes)?;
+        assert!(f_status.frozen);
+        assert_eq!(f_status.grace_mode, "frozen");
+
+        // Subsequent valid 2-of-3 reload preserves sticky freeze.
+        reload.policy_epoch = 8;
+        reload.signatures = vec![
+            sign_org_mdm_v2(&reload, "k1", &k1),
+            sign_org_mdm_v2(&reload, "k2", &k2),
+        ];
+        let (r2_bytes, _) =
+            rt.handle_rpc(SocketPlane::Admin, &env_json(CMD_ORG_MDM_RELOAD, &reload)?)?;
+        let r2_status: OrgFreezeStatusResp = serde_json::from_slice(&r2_bytes)?;
+        assert!(r2_status.frozen);
+        assert_eq!(r2_status.active_policy_epoch, 8);
+
+        // 1-of-3 clear fails; 2-of-3 clear clears sticky freeze.
+        let mut clear = OrgFreezeClearReq {
+            schema_ver: 1,
+            org_scope: "acme".to_owned(),
+            signer_set_epoch: 1,
+            clear_epoch: 8,
+            issued_ns: 2_000,
+            signatures: Vec::new(),
+        };
+        clear.signatures = vec![sign_org_freeze_clear_v1(&clear, "k1", &k1)];
+        assert!(
+            rt.handle_rpc(SocketPlane::Admin, &env_json(CMD_ORG_FREEZE_CLEAR, &clear)?)
+                .is_err()
+        );
+
+        clear.signatures = vec![
+            sign_org_freeze_clear_v1(&clear, "k1", &k1),
+            sign_org_freeze_clear_v1(&clear, "k2", &k2),
+        ];
+        let (c_bytes, _) =
+            rt.handle_rpc(SocketPlane::Admin, &env_json(CMD_ORG_FREEZE_CLEAR, &clear)?)?;
+        let c_status: OrgFreezeStatusResp = serde_json::from_slice(&c_bytes)?;
+        assert!(!c_status.frozen);
+
+        // 3-of-3 rotation advances signer_set_epoch immediately and persists across reopen.
+        let mut rotate = OrgQuorumRotateReq {
+            schema_ver: 1,
+            org_scope: "acme".to_owned(),
+            signer_set_epoch: 2,
+            remove_key_id: "k3".to_owned(),
+            add_key_id: "k4".to_owned(),
+            add_verifying_key_hex: hex_lower(&k4.verifying_key().to_bytes()),
+            effective_after_ns: 1,
+            signatures: Vec::new(),
+        };
+        rotate.signatures = vec![
+            sign_org_quorum_rotate_v1(&rotate, "k1", &k1),
+            sign_org_quorum_rotate_v1(&rotate, "k2", &k2),
+            sign_org_quorum_rotate_v1(&rotate, "k3", &k3),
+        ];
+        let (rot_bytes, _) = rt.handle_rpc(
+            SocketPlane::Admin,
+            &env_json(CMD_ORG_QUORUM_ROTATE, &rotate)?,
+        )?;
+        let rot_status: OrgFreezeStatusResp = serde_json::from_slice(&rot_bytes)?;
+        assert_eq!(rot_status.signer_set_epoch, 2);
+        drop(rt);
+
+        let store = KernelStore::open(&state_dir.join("srx-kernel.db"))?;
+        let persisted = store
+            .get_org_policy_state("acme")?
+            .ok_or("expected persisted org_policy_state")?;
+        assert_eq!(persisted.signer_set_epoch, 2);
+        assert_eq!(persisted.policy_epoch, 8);
+        assert!(!persisted.freeze_active);
+        drop(store);
+
+        let _ = fs::remove_dir_all(&base);
+        Ok(())
+    }
+}

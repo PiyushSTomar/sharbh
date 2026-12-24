@@ -13,7 +13,7 @@ use srx_proto::{PluginCrlState, PluginLifecycleState, PluginRevocationTargetKind
 use srx_store::{
     AuditStore, HYPERPLAN_CAS_PIN_TTL_NS, KERNEL_SCHEMA_VERSION, KERNEL_V1_DDL, KERNEL_V2_DDL,
     KERNEL_V2_SINGLE_HEAVY_GPU_INDEX_DDL, KERNEL_V3_DDL, KERNEL_V4_DDL, KERNEL_V4_USER_VERSION,
-    KERNEL_V7_TABLE_COUNT, KERNEL_V7_USER_VERSION, KernelStore, MIGRATION_BACKUP_HOLD_NS,
+    KERNEL_V8_TABLE_COUNT, KERNEL_V8_USER_VERSION, KernelStore, MIGRATION_BACKUP_HOLD_NS,
     PluginInstalledRecord, PluginRepoApprovalRecord, PluginRevocationRecord, PluginTapRecord,
     SqliteOutboxRelay, migration_backup_path, migration_backup_path_for,
 };
@@ -49,14 +49,14 @@ fn v4_to_v5_backup_boot_gate_and_rollback() -> Result<(), Box<dyn std::error::Er
     let bak_path = migration_backup_path(&db_path);
     assert_eq!(
         bak_path,
-        migration_backup_path_for(&db_path, KERNEL_V7_USER_VERSION)
+        migration_backup_path_for(&db_path, KERNEL_V8_USER_VERSION)
     );
     seed_v4_db(&db_path)?;
 
     let t0 = 7_000_000_000_000i64;
     let store = KernelStore::open_at(&db_path, t0)?;
     assert_eq!(store.user_version()?, KERNEL_SCHEMA_VERSION);
-    assert_eq!(store.table_count()?, KERNEL_V7_TABLE_COUNT);
+    assert_eq!(store.table_count()?, KERNEL_V8_TABLE_COUNT);
     assert!(bak_path.is_file());
     assert!(!store.finalize_migration_backup(t0 + MIGRATION_BACKUP_HOLD_NS - 1)?);
     assert!(store.finalize_migration_backup(t0 + MIGRATION_BACKUP_HOLD_NS)?);

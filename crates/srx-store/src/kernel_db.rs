@@ -5,8 +5,8 @@ use crate::ddl::{
     KERNEL_V2_SINGLE_HEAVY_GPU_INDEX_DDL, KERNEL_V2_USER_VERSION, KERNEL_V3_DDL,
     KERNEL_V3_USER_VERSION, KERNEL_V4_DDL, KERNEL_V4_USER_VERSION, KERNEL_V5_DDL,
     KERNEL_V5_USER_VERSION, KERNEL_V6_DDL, KERNEL_V6_USER_VERSION, KERNEL_V7_DDL,
-    KERNEL_V7_USER_VERSION, apply_pragmas, chmod_sidecars_0600_nofollow, is_invisible_format,
-    open_db_nofollow,
+    KERNEL_V7_USER_VERSION, KERNEL_V8_DDL, KERNEL_V8_USER_VERSION, apply_pragmas,
+    chmod_sidecars_0600_nofollow, is_invisible_format, open_db_nofollow,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::json;
@@ -519,10 +519,10 @@ impl KernelStore {
                     }
                     if live_ver == 0 {
                         conn.execute_batch(&format!(
-                            "{KERNEL_V1_DDL}\n{KERNEL_V2_DDL}\n{KERNEL_V2_SINGLE_HEAVY_GPU_INDEX_DDL}\n{KERNEL_V3_DDL}\n{KERNEL_V4_DDL}\n{KERNEL_V5_DDL}\n{KERNEL_V6_DDL}\n{KERNEL_V7_DDL}\nPRAGMA user_version = {KERNEL_SCHEMA_VERSION};"
+                            "{KERNEL_V1_DDL}\n{KERNEL_V2_DDL}\n{KERNEL_V2_SINGLE_HEAVY_GPU_INDEX_DDL}\n{KERNEL_V3_DDL}\n{KERNEL_V4_DDL}\n{KERNEL_V5_DDL}\n{KERNEL_V6_DDL}\n{KERNEL_V7_DDL}\n{KERNEL_V8_DDL}\nPRAGMA user_version = {KERNEL_SCHEMA_VERSION};"
                         ))
                         .map_err(|e| {
-                            KernelError::Storage(format!("kernel v7 init failed: {e}"))
+                            KernelError::Storage(format!("kernel v8 init failed: {e}"))
                         })?;
                     }
                     Ok(())
@@ -1012,6 +1012,76 @@ impl KernelStore {
                                     backup_path_created,
                                     KernelError::Storage(format!(
                                         "kernel v6->v7 commit failed: {e}"
+                                    )),
+                                );
+                            }
+                        }
+                        Err(e) => return restore_backup(conn, backup_path_created, e),
+                    }
+                }
+                let ver_after_v7: u32 = conn
+                    .pragma_query_value(None, "user_version", |row| row.get(0))
+                    .map_err(|e| {
+                        KernelError::Storage(format!("read user_version after v7 failed: {e}"))
+                    })?;
+                if ver_after_v7 == KERNEL_V7_USER_VERSION {
+                    if let Err(e) = conn.execute_batch("BEGIN IMMEDIATE;") {
+                        return restore_backup(
+                            conn,
+                            backup_path_created,
+                            KernelError::Storage(format!("kernel v7->v8 begin failed: {e}")),
+                        );
+                    }
+                    let result = (|| -> Result<(), KernelError> {
+                        let live_ver: u32 = conn
+                            .pragma_query_value(None, "user_version", |row| row.get(0))
+                            .map_err(|e| {
+                                KernelError::Storage(format!("read user_version failed: {e}"))
+                            })?;
+                        if live_ver > KERNEL_SCHEMA_VERSION {
+                            return Err(KernelError::Storage(format!(
+                                "unsupported future user_version {live_ver} (max {KERNEL_SCHEMA_VERSION})"
+                            )));
+                        }
+                        if live_ver == KERNEL_V7_USER_VERSION {
+                            conn.execute_batch(&format!(
+                                "{KERNEL_V8_DDL}\nPRAGMA user_version = {KERNEL_V8_USER_VERSION};"
+                            ))
+                            .map_err(|e| {
+                                KernelError::Storage(format!("kernel v7->v8 ddl failed: {e}"))
+                            })?;
+                            if let Some(ref bpath) = backup_path_created {
+                                let bstr = bpath.to_string_lossy().into_owned();
+                                conn.execute(
+                                    "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+                                    params![MIGRATION_BACKUP_PATH_KEY, bstr],
+                                )
+                                .map_err(|e| {
+                                    KernelError::Storage(format!(
+                                        "store migration backup path: {e}"
+                                    ))
+                                })?;
+                                conn.execute(
+                                    "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+                                    params![MIGRATION_COMPLETED_NS_KEY, now_ns.to_string()],
+                                )
+                                .map_err(|e| {
+                                    KernelError::Storage(format!(
+                                        "store migration completed_ns: {e}"
+                                    ))
+                                })?;
+                            }
+                        }
+                        Ok(())
+                    })();
+                    match result {
+                        Ok(()) => {
+                            if let Err(e) = conn.execute_batch("COMMIT;") {
+                                return restore_backup(
+                                    conn,
+                                    backup_path_created,
+                                    KernelError::Storage(format!(
+                                        "kernel v7->v8 commit failed: {e}"
                                     )),
                                 );
                             }
@@ -3515,9 +3585,7 @@ impl KernelStore {
     pub fn list_active_paired_node_ids(&self) -> Result<Vec<[u8; 32]>, KernelError> {
         let conn = self.lock()?;
         let mut stmt = conn
-            .prepare(
-                "SELECT node_id FROM paired_devices WHERE revoked = 0 ORDER BY device_id ASC",
-            )
+            .prepare("SELECT node_id FROM paired_devices WHERE revoked = 0 ORDER BY device_id ASC")
             .map_err(|e| {
                 KernelError::Storage(format!("prepare list_active_paired_node_ids: {e}"))
             })?;
@@ -3526,8 +3594,9 @@ impl KernelStore {
             .map_err(|e| KernelError::Storage(format!("query list_active_paired_node_ids: {e}")))?;
         let mut out = Vec::new();
         for row in rows {
-            let bytes = row
-                .map_err(|e| KernelError::Storage(format!("row list_active_paired_node_ids: {e}")))?;
+            let bytes = row.map_err(|e| {
+                KernelError::Storage(format!("row list_active_paired_node_ids: {e}"))
+            })?;
             let node_id: [u8; 32] = bytes.try_into().map_err(|_| {
                 KernelError::Storage("invalid paired_devices node_id length".into())
             })?;
@@ -7628,4 +7697,214 @@ fn validate_id_128(field: &str, value: &str) -> Result<(), KernelError> {
         )));
     }
     Ok(())
+}
+
+/// Persisted non-rewindable `org_policy_state` row (`KERNEL_V8_USER_VERSION = 8`, `SEAM-03`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrgPolicyStateRow {
+    pub org_scope: String,
+    pub signer_set_epoch: u64,
+    pub policy_epoch: u64,
+    pub not_after_ns: i64,
+    pub max_wall_ns: u64,
+    pub elapsed_wall_ns: u64,
+    pub freeze_active: bool,
+    pub freeze_epoch: u64,
+    pub updated_ns: i64,
+}
+
+impl KernelStore {
+    /// Reads persisted `org_policy_state` for `org_scope` (`KERNEL_V8_USER_VERSION = 8`).
+    pub fn get_org_policy_state(
+        &self,
+        org_scope: &str,
+    ) -> Result<Option<OrgPolicyStateRow>, KernelError> {
+        validate_id_128("org_scope", org_scope)?;
+        let conn = self.lock()?;
+        conn.query_row(
+            "SELECT org_scope, signer_set_epoch, policy_epoch, not_after_ns, max_wall_ns,
+                    elapsed_wall_ns, freeze_active, freeze_epoch, updated_ns
+             FROM org_policy_state WHERE org_scope = ?1",
+            params![org_scope],
+            |row| {
+                let signer_set_epoch: i64 = row.get(1)?;
+                let policy_epoch: i64 = row.get(2)?;
+                let not_after_ns: i64 = row.get(3)?;
+                let max_wall_ns: i64 = row.get(4)?;
+                let elapsed_wall_ns: i64 = row.get(5)?;
+                let freeze_active: i64 = row.get(6)?;
+                let freeze_epoch: i64 = row.get(7)?;
+                let updated_ns: i64 = row.get(8)?;
+                Ok(OrgPolicyStateRow {
+                    org_scope: row.get(0)?,
+                    signer_set_epoch: signer_set_epoch.max(0) as u64,
+                    policy_epoch: policy_epoch.max(0) as u64,
+                    not_after_ns,
+                    max_wall_ns: max_wall_ns.max(0) as u64,
+                    elapsed_wall_ns: elapsed_wall_ns.max(0) as u64,
+                    freeze_active: freeze_active != 0,
+                    freeze_epoch: freeze_epoch.max(0) as u64,
+                    updated_ns,
+                })
+            },
+        )
+        .optional()
+        .map_err(|e| KernelError::Storage(format!("get_org_policy_state: {e}")))
+    }
+
+    /// Upserts `org_policy_state` enforcing monotonic epochs and sticky freeze precedence.
+    pub fn upsert_org_policy_state(&self, row: &OrgPolicyStateRow) -> Result<(), KernelError> {
+        validate_id_128("org_scope", &row.org_scope)?;
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| KernelError::Storage(format!("begin upsert_org_policy_state: {e}")))?;
+
+        let existing: Option<(i64, i64, i64, i64)> = tx
+            .query_row(
+                "SELECT signer_set_epoch, policy_epoch, freeze_active, freeze_epoch
+                 FROM org_policy_state WHERE org_scope = ?1",
+                params![row.org_scope],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("read existing org_policy_state: {e}")))?;
+
+        if let Some((cur_signer, cur_policy, cur_freeze, cur_freeze_epoch)) = existing {
+            let cur_signer = cur_signer.max(0) as u64;
+            let cur_policy = cur_policy.max(0) as u64;
+            let cur_freeze_epoch = cur_freeze_epoch.max(0) as u64;
+            if row.signer_set_epoch < cur_signer {
+                return Err(KernelError::Storage(format!(
+                    "signer_set_epoch rollback rejected: {} < {cur_signer}",
+                    row.signer_set_epoch
+                )));
+            }
+            if row.policy_epoch < cur_policy {
+                return Err(KernelError::Storage(format!(
+                    "policy_epoch rollback rejected: {} < {cur_policy}",
+                    row.policy_epoch
+                )));
+            }
+            if row.freeze_epoch < cur_freeze_epoch {
+                return Err(KernelError::Storage(format!(
+                    "freeze_epoch rollback rejected: {} < {cur_freeze_epoch}",
+                    row.freeze_epoch
+                )));
+            }
+            if cur_freeze != 0 && !row.freeze_active && row.policy_epoch < cur_freeze_epoch {
+                return Err(KernelError::Storage(format!(
+                    "cannot clear sticky freeze at policy_epoch {} < freeze_epoch {cur_freeze_epoch}",
+                    row.policy_epoch
+                )));
+            }
+        }
+
+        let signer_i64 = i64::try_from(row.signer_set_epoch)
+            .map_err(|_| KernelError::Storage("signer_set_epoch exceeds i64".into()))?;
+        let policy_i64 = i64::try_from(row.policy_epoch)
+            .map_err(|_| KernelError::Storage("policy_epoch exceeds i64".into()))?;
+        let max_wall_i64 = i64::try_from(row.max_wall_ns)
+            .map_err(|_| KernelError::Storage("max_wall_ns exceeds i64".into()))?;
+        let elapsed_i64 = i64::try_from(row.elapsed_wall_ns)
+            .map_err(|_| KernelError::Storage("elapsed_wall_ns exceeds i64".into()))?;
+        let freeze_epoch_i64 = i64::try_from(row.freeze_epoch)
+            .map_err(|_| KernelError::Storage("freeze_epoch exceeds i64".into()))?;
+        let freeze_i64 = i64::from(row.freeze_active);
+
+        tx.execute(
+            "INSERT INTO org_policy_state (
+                 org_scope, signer_set_epoch, policy_epoch, not_after_ns, max_wall_ns,
+                 elapsed_wall_ns, freeze_active, freeze_epoch, updated_ns
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT(org_scope) DO UPDATE SET
+                 signer_set_epoch = excluded.signer_set_epoch,
+                 policy_epoch = excluded.policy_epoch,
+                 not_after_ns = excluded.not_after_ns,
+                 max_wall_ns = excluded.max_wall_ns,
+                 elapsed_wall_ns = excluded.elapsed_wall_ns,
+                 freeze_active = excluded.freeze_active,
+                 freeze_epoch = excluded.freeze_epoch,
+                 updated_ns = excluded.updated_ns",
+            params![
+                row.org_scope,
+                signer_i64,
+                policy_i64,
+                row.not_after_ns,
+                max_wall_i64,
+                elapsed_i64,
+                freeze_i64,
+                freeze_epoch_i64,
+                row.updated_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("upsert_org_policy_state: {e}")))?;
+
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("commit upsert_org_policy_state: {e}")))
+    }
+
+    /// Accumulates monotonic elapsed wall nanoseconds for `org_scope` with saturating addition.
+    pub fn record_org_elapsed_wall(
+        &self,
+        org_scope: &str,
+        delta_wall_ns: u64,
+        updated_ns: i64,
+    ) -> Result<Option<OrgPolicyStateRow>, KernelError> {
+        validate_id_128("org_scope", org_scope)?;
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| KernelError::Storage(format!("begin record_org_elapsed_wall: {e}")))?;
+
+        let existing: Option<(i64, i64, i64, i64, i64, i64, i64)> = tx
+            .query_row(
+                "SELECT signer_set_epoch, policy_epoch, not_after_ns, max_wall_ns,
+                        elapsed_wall_ns, freeze_active, freeze_epoch
+                 FROM org_policy_state WHERE org_scope = ?1",
+                params![org_scope],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                        r.get(6)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("query org_policy_state elapsed: {e}")))?;
+
+        let Some((signer, policy, not_after_ns, max_wall, elapsed, freeze, freeze_epoch)) =
+            existing
+        else {
+            return Ok(None);
+        };
+
+        let next_elapsed = (elapsed.max(0) as u64)
+            .saturating_add(delta_wall_ns)
+            .min(i64::MAX as u64);
+        tx.execute(
+            "UPDATE org_policy_state SET elapsed_wall_ns = ?2, updated_ns = ?3 WHERE org_scope = ?1",
+            params![org_scope, next_elapsed as i64, updated_ns],
+        )
+        .map_err(|e| KernelError::Storage(format!("update org_policy_state elapsed: {e}")))?;
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("commit record_org_elapsed_wall: {e}")))?;
+
+        Ok(Some(OrgPolicyStateRow {
+            org_scope: org_scope.to_owned(),
+            signer_set_epoch: signer.max(0) as u64,
+            policy_epoch: policy.max(0) as u64,
+            not_after_ns,
+            max_wall_ns: max_wall.max(0) as u64,
+            elapsed_wall_ns: next_elapsed,
+            freeze_active: freeze != 0,
+            freeze_epoch: freeze_epoch.max(0) as u64,
+            updated_ns,
+        }))
+    }
 }

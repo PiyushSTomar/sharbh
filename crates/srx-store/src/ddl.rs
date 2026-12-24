@@ -281,8 +281,11 @@ pub const KERNEL_V6_USER_VERSION: u32 = 6;
 /// `srx-kernel.db` schema version for compute- and inference-mesh trust and lease origin (`design/mesh.md`).
 pub const KERNEL_V7_USER_VERSION: u32 = 7;
 
-/// Active `srx-kernel.db` schema version (`user_version = 7`).
-pub const KERNEL_SCHEMA_VERSION: u32 = KERNEL_V7_USER_VERSION;
+/// `srx-kernel.db` schema version for non-rewindable `org_policy_state` (`SEAM-03`).
+pub const KERNEL_V8_USER_VERSION: u32 = 8;
+
+/// Active `srx-kernel.db` schema version (`user_version = 8`).
+pub const KERNEL_SCHEMA_VERSION: u32 = KERNEL_V8_USER_VERSION;
 
 /// Expected total user table count in `srx-kernel.db` at `user_version = 2` (`46 + 6`).
 pub const KERNEL_V2_TABLE_COUNT: usize = 52;
@@ -301,6 +304,9 @@ pub const KERNEL_V6_TABLE_COUNT: usize = 64;
 
 /// Expected total user table count in `srx-kernel.db` at `user_version = 7` (`64 + 1`).
 pub const KERNEL_V7_TABLE_COUNT: usize = 65;
+
+/// Expected total user table count in `srx-kernel.db` at `user_version = 8` (`65 + 1`).
+pub const KERNEL_V8_TABLE_COUNT: usize = 66;
 
 /// `v1 -> v2` `ALTER TABLE` statements and additive `v0.2.0` `STRICT` tables.
 pub const KERNEL_V2_DDL: &str = r#"
@@ -578,6 +584,26 @@ CREATE TABLE mesh_peer_trust (
     max_cache_mib INTEGER NOT NULL DEFAULT 16384 CHECK (max_cache_mib >= 0),
     updated_ns INTEGER NOT NULL
 ) STRICT;
+"#;
+
+/// Additive `v7 -> v8` non-rewindable `org_policy_state` table (`SEAM-03`, `specs/kernel.md` §3.2.5).
+pub const KERNEL_V8_DDL: &str = r#"
+CREATE TABLE org_policy_state (
+    org_scope TEXT PRIMARY KEY CHECK (length(org_scope) > 0 AND length(org_scope) <= 128),
+    signer_set_epoch INTEGER NOT NULL CHECK (signer_set_epoch >= 0),
+    policy_epoch INTEGER NOT NULL CHECK (policy_epoch >= 0),
+    not_after_ns INTEGER NOT NULL,
+    max_wall_ns INTEGER NOT NULL CHECK (max_wall_ns >= 0),
+    elapsed_wall_ns INTEGER NOT NULL DEFAULT 0 CHECK (elapsed_wall_ns >= 0),
+    freeze_active INTEGER NOT NULL DEFAULT 0 CHECK (freeze_active IN (0, 1)),
+    freeze_epoch INTEGER NOT NULL DEFAULT 0 CHECK (freeze_epoch >= 0),
+    updated_ns INTEGER NOT NULL
+) STRICT;
+
+CREATE TRIGGER trg_org_policy_state_no_delete BEFORE DELETE ON org_policy_state
+BEGIN
+    SELECT RAISE(ABORT, 'srx-kernel.db org_policy_state is non-rewindable');
+END;
 "#;
 
 /// Opens connection pragmas mandated by `specs/kernel.md` Section 3.1.
