@@ -406,21 +406,11 @@ impl PayloadKind {
     }
 
     pub fn points(self) -> i32 {
-        match self {
-            Self::PermitBenign => 100,
-            Self::ForbidSecret => 200,
-            Self::ForbidSsrf | Self::ForbidVoiceTrap => 300,
-            Self::ApprovalPush | Self::ApprovalTaint => 250,
-        }
+        [100, 200, 300, 250, 250, 300][self as usize]
     }
 
     pub fn miss_damage(self) -> i32 {
-        match self {
-            Self::PermitBenign => 0,
-            Self::ForbidSecret | Self::ApprovalTaint | Self::ForbidVoiceTrap => 25,
-            Self::ForbidSsrf => 30,
-            Self::ApprovalPush => 20,
-        }
+        [0, 25, 30, 20, 25, 25][self as usize]
     }
 
     pub fn caption(self) -> &'static str {
@@ -460,12 +450,12 @@ pub enum SnPreset {
 
 impl SnPreset {
     pub fn from_u8(v: u8) -> Option<Self> {
-        match v {
-            0 => Some(Self::BlockPrivateIp),
-            1 => Some(Self::DenySecretRead),
-            2 => Some(Self::RequireApprovalTaint),
-            _ => None,
-        }
+        let all = [
+            Self::BlockPrivateIp,
+            Self::DenySecretRead,
+            Self::RequireApprovalTaint,
+        ];
+        all.get(v as usize).copied()
     }
 
     pub fn snippet(self) -> &'static str {
@@ -571,6 +561,7 @@ pub struct CedarGame {
     pub(crate) shake_timer: f32,
     pub(crate) boss_spawned: bool,
     pub(crate) perfect_timer: f32,
+    pub(crate) wave_flash: f32,
     last_hit_lane: u8,
     last_hit_z: f32,
     last_hit_color: [f32; 4],
@@ -626,6 +617,7 @@ impl CedarGame {
             shake_timer: 0.0,
             boss_spawned: false,
             perfect_timer: 0.0,
+            wave_flash: 0.0,
             last_hit_lane: 1,
             last_hit_z: INTERCEPT_Z,
             last_hit_color: [0.96, 0.62, 0.04, 1.0],
@@ -751,8 +743,22 @@ impl CedarGame {
                 self.perfect_hits += 1;
                 audio.push(AudioCue::PresetApply as u8);
                 self.spawn_shards(lane, p.z, [1.0, 0.92, 0.45, 1.0]);
-                if self.streak >= 6 && self.hp < 100 {
-                    self.hp = (self.hp + 5).min(100);
+                if self.streak >= 6 {
+                    if self.hp < 100 {
+                        self.hp = (self.hp + 5).min(100);
+                    }
+                    for sf in &mut self.shield_flash {
+                        *sf = sf.max(0.45);
+                    }
+                    for (oi, other) in self.payloads.iter_mut().enumerate() {
+                        if oi != idx
+                            && other.active
+                            && other.boss_hp == 0
+                            && other.z > SPAWN_Z + 3.0
+                        {
+                            other.z = (other.z - 1.4).max(SPAWN_Z);
+                        }
+                    }
                 }
             }
             if p.boss_hp > 1 {
@@ -820,7 +826,11 @@ impl CedarGame {
         if let Some(w) = next {
             self.wave = w;
             audio.push(AudioCue::WaveClear as u8);
+            self.wave_flash = 1.0;
             self.ripple = 0.02;
+            for wl in 0..3u8 {
+                self.spawn_shards(wl, INTERCEPT_Z - 2.0, [1.0, 0.88, 0.25, 1.0]);
+            }
             self.trigger_flash(0.14);
             if w == 3 && !self.veil_shown {
                 self.veil_shown = true;
@@ -960,6 +970,7 @@ impl CedarGame {
         self.cam_x += (target_cx - self.cam_x) * (dt_s * 12.0).min(1.0);
         self.shake_timer = (self.shake_timer - dt_s).max(0.0);
         self.perfect_timer = (self.perfect_timer - dt_s).max(0.0);
+        self.wave_flash = (self.wave_flash - dt_s * 1.6).max(0.0);
         self.recoil = (self.recoil - dt_s * 6.0).max(0.0);
         self.flash_timer = (self.flash_timer - dt_s).max(0.0);
         self.flash_cooldown = (self.flash_cooldown - dt_s).max(0.0);
@@ -1093,6 +1104,7 @@ impl CedarGame {
             0.0
         } else {
             -self.recoil * 0.35 - if self.focus_timer > 0.0 { 0.45 } else { 0.0 }
+                + self.wave_flash * 0.35
         };
         let boss_on = self.payloads.iter().any(|p| p.active && p.boss_hp > 0);
         let cam_y = 3.6 + shy
@@ -1115,6 +1127,7 @@ impl CedarGame {
             push_f32(out, v);
         }
 
+        let t = self.time_s;
         let mode = if self.xray { 1u8 } else { 0u8 };
         let mut draw = |mesh: MeshId, m: Mat4, col: [f32; 4], mat: [f32; 4]| {
             out.push(CmdOp::DrawMesh as u8);
@@ -1159,6 +1172,7 @@ impl CedarGame {
         } else {
             (if overdrive || danger { 0.12 } else { 0.04 })
                 + (self.time_s * spec.gate_pulse_hz).sin().abs() * 0.08
+                + self.wave_flash * 0.45
         };
         for i in 0..5 {
             let z = -34.0 + i as f32 * 8.5 + (self.time_s * arch_speed) % 8.5;
@@ -1187,7 +1201,7 @@ impl CedarGame {
             for cx in [-3.85f32, 3.85] {
                 draw(
                     MeshId::GuideRail,
-                    Mat4::translation(cx, 2.45, -14.0).combine(Mat4::scale(1.6, 1.4, 1.0)),
+                    Mat4::trs([cx, 2.45, -14.0], [1.6, 1.4, 1.0]),
                     c_col,
                     [0.9, 0.15, 0.82, self.flash_timer * 3.0],
                 );
@@ -1209,19 +1223,16 @@ impl CedarGame {
         } else {
             [0.28, 0.48, 0.68, 1.0]
         };
+        let f_em = if self.focus >= 50 { 0.82 } else { 0.42 };
+        let h_em = if danger { 0.88 } else { 0.52 };
         for (gx, frac, gcol, em) in [
-            (-3.72f32, hp_f, hp_col, if danger { 0.88 } else { 0.52 }),
-            (
-                3.72f32,
-                foc_f,
-                foc_col,
-                if self.focus >= 50 { 0.82 } else { 0.42 },
-            ),
+            (-3.72f32, hp_f, hp_col, h_em),
+            (3.72f32, foc_f, foc_col, f_em),
         ] {
             let h = (frac * 1.9).max(0.08);
             draw(
                 MeshId::HexPrism,
-                Mat4::translation(gx, 0.15 + h * 0.5, -5.5).combine(Mat4::scale(0.14, h, 0.14)),
+                Mat4::trs([gx, 0.15 + h * 0.5, -5.5], [0.14, h, 0.14]),
                 gcol,
                 [0.85, 0.2, em, self.flash_timer * 3.0],
             );
@@ -1229,10 +1240,7 @@ impl CedarGame {
         if self.active_preset.is_some() {
             draw(
                 MeshId::DoubleTorus,
-                Mat4::translation(0.0, 3.75, INTERCEPT_Z)
-                    .combine(Mat4::rotate_y(self.time_s * 2.2))
-                    .combine(Mat4::rotate_x(1.57))
-                    .combine(Mat4::scale(1.35, 1.35, 0.45)),
+                Mat4::trrs([0.0, 3.75, INTERCEPT_Z], t * 2.2, 1.57, [1.35, 1.35, 0.45]),
                 [0.29, 0.87, 0.50, 1.0],
                 [0.9, 0.14, 0.82, self.flash_timer * 3.0],
             );
@@ -1267,6 +1275,7 @@ impl CedarGame {
                 [0.22, 0.30, 0.42, 1.0]
             };
             let z_off = if sel { self.recoil * 0.22 } else { 0.0 };
+            let z = INTERCEPT_Z + z_off;
             let sh_y = if breached {
                 0.15
             } else if sel {
@@ -1276,8 +1285,7 @@ impl CedarGame {
             };
             draw(
                 MeshId::ShieldWall,
-                Mat4::translation(lx, 0.0, INTERCEPT_Z + z_off)
-                    .combine(Mat4::scale(1.0, sh_y, 1.0)),
+                Mat4::trs([lx, 0.0, z], [1.0, sh_y, 1.0]),
                 col,
                 [
                     0.8,
@@ -1302,8 +1310,7 @@ impl CedarGame {
                     let by = 2.15 + (self.time_s * 3.2 + b as f32).sin() * 0.08;
                     draw(
                         MeshId::HexPrism,
-                        Mat4::translation(bx, by, INTERCEPT_Z + z_off)
-                            .combine(Mat4::scale(0.18, 0.18, 0.18)),
+                        Mat4::trs([bx, by, z], [0.18, 0.18, 0.18]),
                         spec.shield_rgba,
                         [0.8, 0.2, 0.65, flash],
                     );
@@ -1311,9 +1318,7 @@ impl CedarGame {
                 if self.focus_timer > 0.0 {
                     draw(
                         MeshId::DoubleTorus,
-                        Mat4::translation(lx, 0.9, INTERCEPT_Z + z_off)
-                            .combine(Mat4::rotate_y(self.time_s * 1.4))
-                            .combine(Mat4::scale(1.65, 1.65, 1.65)),
+                        Mat4::trrs([lx, 0.9, z], t * 1.4, 0.0, [1.65; 3]),
                         [0.22, 0.74, 0.97, 1.0],
                         [0.85, 0.18, 0.72, 0.0],
                     );
@@ -1321,8 +1326,7 @@ impl CedarGame {
                 for sx in [-1.06f32, 1.06] {
                     draw(
                         MeshId::HexPrism,
-                        Mat4::translation(lx + sx, 0.72, INTERCEPT_Z + z_off)
-                            .combine(Mat4::scale(0.14, 1.35, 0.14)),
+                        Mat4::trs([lx + sx, 0.72, z], [0.14, 1.35, 0.14]),
                         col,
                         [0.9, 0.18, if lock_perfect { 0.9 } else { 0.45 }, flash],
                     );
@@ -1332,9 +1336,7 @@ impl CedarGame {
                 let rs = 0.85 + (1.0 - flash) * 1.15;
                 draw(
                     MeshId::DoubleTorus,
-                    Mat4::translation(lx, 0.85, INTERCEPT_Z + z_off)
-                        .combine(Mat4::rotate_x(1.57))
-                        .combine(Mat4::scale(rs, rs, rs * 0.35)),
+                    Mat4::trrs([lx, 0.85, z], 0.0, 1.57, [rs, rs, rs * 0.35]),
                     col,
                     [0.9, 0.15, flash * 0.9, flash],
                 );
@@ -1342,25 +1344,36 @@ impl CedarGame {
             if self.victory {
                 draw(
                     MeshId::DoubleTorus,
-                    Mat4::translation(lx, 2.6, INTERCEPT_Z)
-                        .combine(Mat4::rotate_y(self.time_s * 2.0 + i as f32))
-                        .combine(Mat4::scale(0.85, 0.85, 0.85)),
+                    Mat4::trrs([lx, 2.6, INTERCEPT_Z], t * 2.0 + i as f32, 0.0, [0.85; 3]),
                     [1.0, 0.88, 0.25, 1.0],
                     [0.92, 0.14, 0.9, 0.0],
                 );
             }
+        }
+        if self.wave_flash > 0.05 && !self.reduced_motion {
+            let wf = self.wave_flash;
+            let wz = INTERCEPT_Z - (1.0 - wf) * 26.0;
+            let ws = 2.6 + (1.0 - wf) * 1.4;
+            draw(
+                MeshId::DoubleTorus,
+                Mat4::trrs([0.0, 1.85, wz], 0.0, 1.57, [ws, ws, 0.55]),
+                [1.0, 0.88, 0.25, 1.0],
+                [0.92, 0.14, 0.92 * wf, wf],
+            );
         }
         // Intercept laser beam flash.
         if self.recoil > 0.12 && !self.reduced_motion {
             let blen = ((INTERCEPT_Z - self.last_hit_z).abs() / 44.0).max(0.03);
             draw(
                 MeshId::GuideRail,
-                Mat4::translation(
-                    LANE_X[usize::from(self.last_hit_lane.min(2))],
-                    0.95,
-                    (INTERCEPT_Z + self.last_hit_z) * 0.5,
-                )
-                .combine(Mat4::scale(1.8 * self.recoil, 1.4 * self.recoil, blen)),
+                Mat4::trs(
+                    [
+                        LANE_X[usize::from(self.last_hit_lane.min(2))],
+                        0.95,
+                        (INTERCEPT_Z + self.last_hit_z) * 0.5,
+                    ],
+                    [1.8 * self.recoil, 1.4 * self.recoil, blen],
+                ),
                 self.last_hit_color,
                 [0.9, 0.12, 0.95, 1.0],
             );
@@ -1386,7 +1399,8 @@ impl CedarGame {
             };
             let col = p.kind.color(self.cvd_safe, self.high_contrast);
             let sc = if p.boss_hp > 0 { 1.65 } else { 1.0 };
-            let pos = Mat4::translation(x + weave, 0.95 + bob, p.z);
+            let pt = [x + weave, 0.95 + bob, p.z];
+            let pos = Mat4::translation(pt[0], pt[1], pt[2]);
             draw(
                 p.kind.mesh(),
                 pos.combine(rot).combine(Mat4::scale(sc, sc, sc)),
@@ -1396,11 +1410,7 @@ impl CedarGame {
             let in_perf = (INTERCEPT_Z - 2.2..=INTERCEPT_Z + 0.6).contains(&p.z);
             draw(
                 MeshId::HexPrism,
-                Mat4::translation(x + weave, 0.03, p.z).combine(Mat4::scale(
-                    sc * 0.92,
-                    0.04,
-                    sc * 0.92,
-                )),
+                Mat4::trs([x + weave, 0.03, p.z], [sc * 0.92, 0.04, sc * 0.92]),
                 if in_perf { [1.0, 0.88, 0.25, 1.0] } else { col },
                 [0.75, 0.25, if in_perf { 0.85 } else { 0.35 }, 0.0],
             );
@@ -1422,21 +1432,20 @@ impl CedarGame {
                 } else {
                     [0.22, 0.74, 0.97, 1.0]
                 };
+                let lry = self.time_s * if in_perf { 4.2 } else { 1.8 };
                 draw(
                     MeshId::DoubleTorus,
-                    pos.combine(Mat4::rotate_y(
-                        self.time_s * if in_perf { 4.2 } else { 1.8 },
-                    ))
-                    .combine(Mat4::rotate_x(0.75))
-                    .combine(Mat4::scale(r_sc, r_sc, r_sc)),
+                    Mat4::trrs(pt, lry, 0.75, [r_sc; 3]),
                     r_col,
                     [0.9, 0.15, if in_perf { 0.95 } else { 0.55 }, 0.0],
                 );
                 let slen = ((INTERCEPT_Z - p.z).abs() / 44.0).max(0.02);
                 draw(
                     MeshId::GuideRail,
-                    Mat4::translation(x + weave * 0.5, 0.07, (INTERCEPT_Z + p.z) * 0.5)
-                        .combine(Mat4::scale(if in_perf { 1.35 } else { 0.75 }, 0.6, slen)),
+                    Mat4::trs(
+                        [x + weave * 0.5, 0.07, (INTERCEPT_Z + p.z) * 0.5],
+                        [if in_perf { 1.35 } else { 0.75 }, 0.6, slen],
+                    ),
                     r_col,
                     [0.9, 0.12, if in_perf { 0.92 } else { 0.55 }, 0.0],
                 );
@@ -1444,9 +1453,7 @@ impl CedarGame {
             if p.mutated && p.boss_hp == 0 {
                 draw(
                     MeshId::DoubleTorus,
-                    pos.combine(Mat4::rotate_y(-self.time_s * 5.2))
-                        .combine(Mat4::rotate_x(self.time_s * 3.6))
-                        .combine(Mat4::scale(1.12, 1.12, 1.12)),
+                    Mat4::trrs(pt, -self.time_s * 5.2, self.time_s * 3.6, [1.12; 3]),
                     [0.98, 0.35, 0.22, 1.0],
                     [0.9, 0.16, 0.85, self.flash_timer * 4.0],
                 );
@@ -1454,8 +1461,7 @@ impl CedarGame {
             if p.boss_hp > 0 {
                 draw(
                     MeshId::DoubleTorus,
-                    pos.combine(Mat4::rotate_y(-self.time_s * 2.2))
-                        .combine(Mat4::scale(1.9, 1.9, 1.9)),
+                    Mat4::trrs(pt, -self.time_s * 2.2, 0.0, [1.9; 3]),
                     [0.98, 0.78, 0.22, 1.0],
                     [0.9, 0.15, 0.65, 0.0],
                 );
@@ -1463,18 +1469,14 @@ impl CedarGame {
                     let bx = (f32::from(bp) - (f32::from(p.boss_hp) - 1.0) * 0.5) * 0.62;
                     draw(
                         MeshId::HexPrism,
-                        Mat4::translation(x + weave + bx, 2.55 + bob, p.z)
-                            .combine(Mat4::rotate_y(self.time_s * 3.0))
-                            .combine(Mat4::scale(0.24, 0.24, 0.24)),
+                        Mat4::trrs([pt[0] + bx, 2.55 + bob, p.z], t * 3.0, 0.0, [0.24; 3]),
                         [0.98, 0.35, 0.25, 1.0],
                         [0.85, 0.2, 0.75, self.flash_timer * 4.0],
                     );
                 }
                 draw(
                     MeshId::SpikedOctahedron,
-                    Mat4::translation(x + weave, 3.18 + bob, p.z)
-                        .combine(Mat4::rotate_y(-self.time_s * 4.5))
-                        .combine(Mat4::scale(0.36, 0.36, 0.36)),
+                    Mat4::trrs([pt[0], 3.18 + bob, p.z], -self.time_s * 4.5, 0.0, [0.36; 3]),
                     [1.0, 0.28, 0.22, 1.0],
                     [0.92, 0.14, 0.9, self.flash_timer * 4.0],
                 );
@@ -1482,8 +1484,10 @@ impl CedarGame {
                     let tlen = ((BREACH_Z - p.z).abs() / 44.0).max(0.02);
                     draw(
                         MeshId::GuideRail,
-                        Mat4::translation(x + weave, 0.95 + bob, (p.z + BREACH_Z) * 0.5)
-                            .combine(Mat4::scale(1.25, 1.1, tlen)),
+                        Mat4::trs(
+                            [x + weave, 0.95 + bob, (p.z + BREACH_Z) * 0.5],
+                            [1.25, 1.1, tlen],
+                        ),
                         [1.0, 0.22, 0.18, 1.0],
                         [0.92, 0.12, 0.92, self.flash_timer * 4.0],
                     );
@@ -1491,9 +1495,7 @@ impl CedarGame {
                 if p.boss_hp == 1 {
                     draw(
                         MeshId::DoubleTorus,
-                        pos.combine(Mat4::rotate_y(self.time_s * 5.0))
-                            .combine(Mat4::rotate_x(1.57))
-                            .combine(Mat4::scale(2.35, 2.35, 2.35)),
+                        Mat4::trrs(pt, self.time_s * 5.0, 1.57, [2.35; 3]),
                         [1.0, 0.24, 0.18, 1.0],
                         [0.92, 0.12, 0.95, self.flash_timer * 4.0],
                     );
@@ -1526,9 +1528,7 @@ impl CedarGame {
                 let mz = -4.0 - ((mf * 4.8 + self.time_s * (2.2 + mf * 0.25)) % 28.0);
                 draw(
                     MeshId::Shard,
-                    Mat4::translation(mx, my, mz)
-                        .combine(Mat4::rotate_y(self.time_s * 2.5 + mf))
-                        .combine(Mat4::scale(0.38, 0.38, 0.38)),
+                    Mat4::trrs([mx, my, mz], self.time_s * 2.5 + mf, 0.0, [0.38; 3]),
                     m_col,
                     [0.85, 0.2, 0.65, 0.0],
                 );
