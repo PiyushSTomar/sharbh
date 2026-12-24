@@ -79,7 +79,7 @@ fn palette_card_click_does_not_close_palette() {
     let (view, vcx) = open_test_view(&mut cx, None);
 
     view.update(vcx, |v, cx| {
-        v.palette_open = true;
+        v.open_palette();
         cx.notify();
     });
     vcx.run_until_parked();
@@ -118,7 +118,7 @@ fn settings_card_click_does_not_close_settings() {
     let (view, vcx) = open_test_view(&mut cx, None);
 
     view.update(vcx, |v, cx| {
-        v.settings_open = true;
+        v.open_settings();
         cx.notify();
     });
     vcx.run_until_parked();

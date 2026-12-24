@@ -745,7 +745,9 @@ pub fn render_status_bar(
                         }))
                         .child(active_profile),
                 )
-                .child(cursor_meta)
+                .when(view.workspace.active_doc.is_none(), |el| {
+                    el.child(cursor_meta)
+                })
                 .child("UTF-8 · LF · 4")
                 .child(locale_tag)
                 .child(
@@ -806,12 +808,16 @@ pub fn render_status_bar(
                             cx.notify();
                         }))
                         .child(format!(
-                            "Delta: {} ({} ops)",
+                            "Worktree: {} ({} ops)",
                             view.zed_delta.active_worktree_id,
                             view.zed_delta.ops().len()
                         )),
                 )
                 .child(view.shell.theme_id().slug())
-                .child("Cmd+K  Cmd+\\"),
+                .child(if cfg!(target_os = "macos") {
+                    "Cmd+K  Cmd+\\"
+                } else {
+                    "Ctrl+K  Ctrl+\\"
+                }),
         )
 }

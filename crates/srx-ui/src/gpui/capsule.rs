@@ -38,9 +38,17 @@ pub fn render_approval_capsule(
         );
     }
 
+    let mut pending_idx = 0usize;
     for ap in &live.approvals {
         let id_ok = ap.id.clone();
         let id_deny = ap.id.clone();
+        let is_selected = if ap.status == "pending" {
+            let sel = pending_idx == view.approval_selected;
+            pending_idx += 1;
+            sel
+        } else {
+            false
+        };
         items = items.child(
             div()
                 .flex()
@@ -49,9 +57,13 @@ pub fn render_approval_capsule(
                 .p_3()
                 .rounded_md()
                 .bg(rgba8(cap.bg()))
-                .when(hc, |el| el.border_2())
-                .when(!hc, |el| el.border_1())
-                .border_color(rgba8(cap.border()))
+                .when(hc || is_selected, |el| el.border_2())
+                .when(!hc && !is_selected, |el| el.border_1())
+                .border_color(if is_selected {
+                    rgba8(cap.fg())
+                } else {
+                    rgba8(cap.border())
+                })
                 .child(
                     div()
                         .flex()
@@ -92,7 +104,7 @@ pub fn render_approval_capsule(
                                         this.apply_action_status(res);
                                         cx.notify();
                                     }))
-                                    .child("Allow"),
+                                    .child("Allow (Enter)"),
                             )
                             .child(
                                 div()
@@ -112,7 +124,7 @@ pub fn render_approval_capsule(
                                         this.apply_action_status(res);
                                         cx.notify();
                                     }))
-                                    .child("Deny"),
+                                    .child("Deny (D)"),
                             ),
                     )
                 }),
@@ -121,6 +133,13 @@ pub fn render_approval_capsule(
 
     for gate in &live.gates {
         let gid = gate.id.clone();
+        let is_selected = if gate.status == GateStatus::Open {
+            let sel = pending_idx == view.approval_selected;
+            pending_idx += 1;
+            sel
+        } else {
+            false
+        };
         items = items.child(
             div()
                 .flex()
@@ -129,9 +148,13 @@ pub fn render_approval_capsule(
                 .p_3()
                 .rounded_md()
                 .bg(rgba8(cap.bg()))
-                .when(hc, |el| el.border_2())
-                .when(!hc, |el| el.border_1())
-                .border_color(rgba8(cap.border()))
+                .when(hc || is_selected, |el| el.border_2())
+                .when(!hc && !is_selected, |el| el.border_1())
+                .border_color(if is_selected {
+                    rgba8(cap.fg())
+                } else {
+                    rgba8(cap.border())
+                })
                 .child(
                     div()
                         .text_xs()
@@ -156,7 +179,7 @@ pub fn render_approval_capsule(
                                 this.apply_action_status(res);
                                 cx.notify();
                             }))
-                            .child("Approve Gate"),
+                            .child("Approve Gate (Enter)"),
                     )
                 }),
         );

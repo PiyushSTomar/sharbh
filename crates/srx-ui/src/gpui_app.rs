@@ -417,6 +417,7 @@ pub struct SharbhDesktopView {
     pub centered_layout_enabled: bool,
     pub approval_capsule_open: bool,
     pub approval_esc_hint_visible: bool,
+    pub approval_selected: usize,
     pub ime_state: crate::gpui::input::TextInputImeState,
     pub term_selection: Option<((usize, usize), (usize, usize))>,
     pub term_dragging: bool,
@@ -710,6 +711,7 @@ impl SharbhDesktopView {
             centered_layout_enabled: false,
             approval_capsule_open: false,
             approval_esc_hint_visible: false,
+            approval_selected: 0,
             ime_state: crate::gpui::input::TextInputImeState::default(),
             term_selection: None,
             term_dragging: false,
@@ -2699,6 +2701,7 @@ impl SharbhDesktopView {
         }
         self.approval_capsule_open = true;
         self.approval_esc_hint_visible = false;
+        self.approval_selected = 0;
         self.ime_state.clear();
         self.active_input = InputTarget::None;
     }
@@ -7114,6 +7117,22 @@ impl SharbhDesktopView {
     }
 
     /// Processes a normalized keystroke including `Shift` and `Alt` (`Alt+A` approval capsule).
+    fn pending_capsule_items(&self) -> Vec<(bool, String)> {
+        let live = self.shell.live_state();
+        let mut items = Vec::new();
+        for ap in &live.approvals {
+            if ap.status == "pending" {
+                items.push((true, ap.id.clone()));
+            }
+        }
+        for gate in &live.gates {
+            if gate.status == srx_proto::GateStatus::Open {
+                items.push((false, gate.id.clone()));
+            }
+        }
+        items
+    }
+
     pub fn handle_key_input_full(
         &mut self,
         key: &str,
@@ -7154,10 +7173,50 @@ impl SharbhDesktopView {
 
         // Sealed ApprovalCard strictly blocks Esc (`VER-SURF-27`) and traps non-Alt+A focus.
         if self.approval_capsule_open {
-            if lower_key == "escape" {
-                let _ = self.shell.overlays.handle_escape();
-                self.approval_esc_hint_visible = true;
-                self.status_message = crate::gpui::capsule::APPROVAL_ESC_MICRO_HINT.to_owned();
+            let pending = self.pending_capsule_items();
+            let count = pending.len();
+            if self.approval_selected >= count {
+                self.approval_selected = count.saturating_sub(1);
+            }
+            match lower_key.as_str() {
+                "escape" => {
+                    let _ = self.shell.overlays.handle_escape();
+                    self.approval_esc_hint_visible = true;
+                    self.status_message = crate::gpui::capsule::APPROVAL_ESC_MICRO_HINT.to_owned();
+                }
+                "up" | "backtab" => {
+                    self.approval_selected = self.approval_selected.saturating_sub(1);
+                }
+                "down" | "tab" => {
+                    if self.approval_selected + 1 < count {
+                        self.approval_selected += 1;
+                    }
+                }
+                "enter" | "a" if !ctrl && !platform && !alt && !self.shell.is_kiosk_tv() => {
+                    if let Some((is_approval, id)) = pending.get(self.approval_selected).cloned() {
+                        let res = if is_approval {
+                            self.decide_approval(id, true)
+                        } else {
+                            self.resolve_gate(id, "approve".to_owned())
+                        };
+                        self.apply_action_status(res);
+                        let remaining = self.pending_capsule_items().len();
+                        if self.approval_selected >= remaining {
+                            self.approval_selected = remaining.saturating_sub(1);
+                        }
+                    }
+                }
+                "d" if !ctrl && !platform && !alt && !self.shell.is_kiosk_tv() => {
+                    if let Some((true, id)) = pending.get(self.approval_selected).cloned() {
+                        let res = self.decide_approval(id, false);
+                        self.apply_action_status(res);
+                        let remaining = self.pending_capsule_items().len();
+                        if self.approval_selected >= remaining {
+                            self.approval_selected = remaining.saturating_sub(1);
+                        }
+                    }
+                }
+                _ => {}
             }
             return true;
         }
@@ -7234,6 +7293,8 @@ impl SharbhDesktopView {
                 "4" => apply_step(self, 5),
                 "left" => apply_step(self, current_idx.saturating_sub(1)),
                 "right" => apply_step(self, (current_idx + 1).min(steps.len() - 1)),
+                "home" => apply_step(self, 0),
+                "end" => apply_step(self, steps.len() - 1),
                 "b" => {
                     let next = match self.shell.host_snapshot.backdrop_mode {
                         srx_kit::BackdropMode::Auto => srx_kit::BackdropMode::Vibrancy,
@@ -7278,10 +7339,13 @@ impl SharbhDesktopView {
             }
         }
 
-        // On macOS, Cmd (`platform`) drives workbench chrome so Ctrl+* reaches PTY raw.
-        if platform && !ctrl {
+        // On macOS Cmd (`platform`) drives workbench chrome; on Windows/Linux Ctrl drives it
+        // outside TerminalLive (while preserving Ctrl+K clear inside active inline text inputs).
+        let workbench_mod = (platform && !ctrl)
+            || (ctrl && !platform && self.active_input != InputTarget::TerminalLive);
+        if workbench_mod {
             match lower_key.as_str() {
-                "k" => {
+                "k" if (platform && !ctrl) || self.active_input == InputTarget::None => {
                     self.open_palette();
                     return true;
                 }
@@ -11173,14 +11237,20 @@ impl Render for SharbhDesktopView {
             )));
         }
 
-        if self.approval_capsule_open {
-            root = root.child(crate::gpui::capsule::render_approval_capsule(self, cx));
-        } else if self.palette_open {
-            root = root.child(crate::gpui::palette::render_palette(self, cx));
-        } else if self.settings_open {
-            root = root.child(crate::gpui::palette::render_settings(self, cx));
-        } else if self.morph_popover_open {
-            root = root.child(crate::gpui::palette::render_morph_popover(self, cx));
+        match self.shell.overlays.top() {
+            Some(OverlayKind::ApprovalCard) => {
+                root = root.child(crate::gpui::capsule::render_approval_capsule(self, cx));
+            }
+            Some(OverlayKind::Palette) => {
+                root = root.child(crate::gpui::palette::render_palette(self, cx));
+            }
+            Some(OverlayKind::Modal) => {
+                root = root.child(crate::gpui::palette::render_settings(self, cx));
+            }
+            Some(OverlayKind::MorphPopover) => {
+                root = root.child(crate::gpui::palette::render_morph_popover(self, cx));
+            }
+            _ => {}
         }
         if !self.window_dormant {
             let frame_us = frame_start.elapsed().as_micros().min(u128::from(u64::MAX)) as u64;
