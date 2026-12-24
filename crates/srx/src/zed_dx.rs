@@ -2,11 +2,19 @@
 //!
 //! Pure Rust, `#![forbid(unsafe_code)]`, passive JSONC parsing only, zero proprietary cloud calls.
 
+use crate::client::{rpc_call, rpc_call_empty};
+use crate::default_state_dir;
 use clap::Subcommand;
 use serde::Serialize;
 use srx_kit::{
     SettingScope, import_zed_debug_jsonc, import_zed_keymap_jsonc, import_zed_settings_jsonc,
     import_zed_snippets_jsonc, import_zed_theme_jsonc,
+};
+use srx_proto::{
+    CMD_DELTA_BLAME, CMD_DELTA_COMMENT, CMD_DELTA_REWIND, CMD_DELTA_SNAPSHOT,
+    CMD_DELTA_WORKTREE_FORK, CMD_DELTA_WORKTREE_SWITCH, DeltaBlameReq, DeltaBlameResp,
+    DeltaCommentDto, DeltaCommentReq, DeltaForkReq, DeltaRewindReq, DeltaSnapshotResp,
+    DeltaSwitchReq, DeltaWorktreeDto, SocketPlane,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -49,6 +57,96 @@ pub enum DeltaCommand {
         /// Workspace root or `.zed` directory path.
         dir: PathBuf,
         /// Emit machine-readable JSON output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show active virtual worktree, op count, worktree count, and open comments.
+    Status {
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show recent causal provenance operations from `srxd`.
+    Log {
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Resolve line-level Agent Blame attribution from `srxd`.
+    Blame {
+        file: String,
+        line: usize,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Fork a lightweight virtual worktree at an existing op ID.
+    Fork {
+        name: String,
+        #[arg(long, default_value_t = 0)]
+        from_op_id: u64,
+        #[arg(long, default_value = "thread-main")]
+        thread_id: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Switch the active virtual worktree pointer inside `srxd`.
+    Switch {
+        worktree_id: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Rewind a virtual worktree head pointer while preserving immutable ops.
+    Rewind {
+        worktree_id: String,
+        target_op_id: u64,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Add or resolve line-anchored review comments inside `srxd`.
+    Comment {
+        #[command(subcommand)]
+        action: DeltaCommentCommand,
+    },
+}
+
+/// Subcommands under `srx delta comment`.
+#[derive(Debug, Subcommand)]
+pub enum DeltaCommentCommand {
+    /// Add a line-anchored review comment.
+    Add {
+        file: String,
+        line: usize,
+        body: String,
+        #[arg(long, default_value = "thread-main")]
+        thread_id: String,
+        #[arg(long, default_value_t = 0)]
+        op_id: u64,
+        #[arg(long, default_value = "cli")]
+        author: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Resolve (or reopen) a line-anchored review comment.
+    Resolve {
+        id: u64,
+        #[arg(long)]
+        reopen: bool,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
         #[arg(long)]
         json: bool,
     },
@@ -338,6 +436,276 @@ pub fn run_delta(cmd: DeltaCommand) -> i32 {
                 );
             }
             0
+        }
+        DeltaCommand::Status { state_dir, json } => {
+            let sd = resolve_state_dir(state_dir);
+            let snap: DeltaSnapshotResp =
+                match rpc_call_empty(&sd, SocketPlane::Client, CMD_DELTA_SNAPSHOT) {
+                    Ok(s) => s,
+                    Err(err) => {
+                        eprintln!("ERROR: {err}");
+                        return 1;
+                    }
+                };
+            if json {
+                print_json_or_err(&snap)
+            } else {
+                let open_comments = snap.comments.iter().filter(|c| !c.resolved).count();
+                println!(
+                    "worktree={} ops={} worktrees={} open_comments={}",
+                    snap.active_worktree_id,
+                    snap.ops.len(),
+                    snap.worktrees.len(),
+                    open_comments
+                );
+                0
+            }
+        }
+        DeltaCommand::Log {
+            limit,
+            state_dir,
+            json,
+        } => {
+            let sd = resolve_state_dir(state_dir);
+            let snap: DeltaSnapshotResp =
+                match rpc_call_empty(&sd, SocketPlane::Client, CMD_DELTA_SNAPSHOT) {
+                    Ok(s) => s,
+                    Err(err) => {
+                        eprintln!("ERROR: {err}");
+                        return 1;
+                    }
+                };
+            let take_n = limit.min(256);
+            let recent: Vec<_> = snap.ops.into_iter().rev().take(take_n).collect();
+            if json {
+                print_json_or_err(&recent)
+            } else if recent.is_empty() {
+                println!("No causal Delta operations recorded.");
+                0
+            } else {
+                for op in recent {
+                    println!(
+                        "#{} {} ({}) {}:{}..{} {}",
+                        op.op_id,
+                        op.author_label,
+                        op.worktree_id,
+                        op.file_path,
+                        op.line_start,
+                        op.line_end,
+                        op.summary
+                    );
+                }
+                0
+            }
+        }
+        DeltaCommand::Blame {
+            file,
+            line,
+            state_dir,
+            json,
+        } => {
+            let sd = resolve_state_dir(state_dir);
+            let req = DeltaBlameReq {
+                file_path: file.clone(),
+                line_1based: line,
+            };
+            let resp: DeltaBlameResp =
+                match rpc_call(&sd, SocketPlane::Client, CMD_DELTA_BLAME, &req) {
+                    Ok(r) => r,
+                    Err(err) => {
+                        eprintln!("ERROR: {err}");
+                        return 1;
+                    }
+                };
+            if json {
+                print_json_or_err(&resp)
+            } else if let Some(op) = resp.op {
+                println!(
+                    "{file}:{line} -> {} (op #{}, change={}): {}",
+                    op.author_label, op.op_id, op.change_id_hex, op.summary
+                );
+                0
+            } else {
+                println!("No Delta provenance recorded for {file}:{line}.");
+                0
+            }
+        }
+        DeltaCommand::Fork {
+            name,
+            from_op_id,
+            thread_id,
+            state_dir,
+            json,
+        } => {
+            let sd = resolve_state_dir(state_dir);
+            let req = DeltaForkReq {
+                name,
+                from_op_id,
+                thread_id,
+            };
+            let wt: DeltaWorktreeDto =
+                match rpc_call(&sd, SocketPlane::Client, CMD_DELTA_WORKTREE_FORK, &req) {
+                    Ok(w) => w,
+                    Err(err) => {
+                        eprintln!("ERROR: {err}");
+                        return 1;
+                    }
+                };
+            if json {
+                print_json_or_err(&wt)
+            } else {
+                println!(
+                    "Forked virtual worktree {} ({}) at op {}",
+                    wt.id, wt.name, wt.base_op_id
+                );
+                0
+            }
+        }
+        DeltaCommand::Switch {
+            worktree_id,
+            state_dir,
+            json,
+        } => {
+            let sd = resolve_state_dir(state_dir);
+            let req = DeltaSwitchReq { worktree_id };
+            let wt: DeltaWorktreeDto =
+                match rpc_call(&sd, SocketPlane::Client, CMD_DELTA_WORKTREE_SWITCH, &req) {
+                    Ok(w) => w,
+                    Err(err) => {
+                        eprintln!("ERROR: {err}");
+                        return 1;
+                    }
+                };
+            if json {
+                print_json_or_err(&wt)
+            } else {
+                println!(
+                    "Active virtual worktree: {} ({}, head_op={})",
+                    wt.id, wt.name, wt.head_op_id
+                );
+                0
+            }
+        }
+        DeltaCommand::Rewind {
+            worktree_id,
+            target_op_id,
+            state_dir,
+            json,
+        } => {
+            let sd = resolve_state_dir(state_dir);
+            let req = DeltaRewindReq {
+                worktree_id,
+                target_op_id,
+            };
+            let wt: DeltaWorktreeDto =
+                match rpc_call(&sd, SocketPlane::Client, CMD_DELTA_REWIND, &req) {
+                    Ok(w) => w,
+                    Err(err) => {
+                        eprintln!("ERROR: {err}");
+                        return 1;
+                    }
+                };
+            if json {
+                print_json_or_err(&wt)
+            } else {
+                println!(
+                    "Rewound virtual worktree {} to op {} (immutable ops preserved).",
+                    wt.id, wt.head_op_id
+                );
+                0
+            }
+        }
+        DeltaCommand::Comment { action } => match action {
+            DeltaCommentCommand::Add {
+                file,
+                line,
+                body,
+                thread_id,
+                op_id,
+                author,
+                state_dir,
+                json,
+            } => {
+                let sd = resolve_state_dir(state_dir);
+                let req = DeltaCommentReq {
+                    action: "add".to_owned(),
+                    comment_id: None,
+                    thread_id,
+                    file_path: file,
+                    line_1based: line,
+                    op_id,
+                    author,
+                    body,
+                    resolved: false,
+                };
+                let c: DeltaCommentDto =
+                    match rpc_call(&sd, SocketPlane::Client, CMD_DELTA_COMMENT, &req) {
+                        Ok(c) => c,
+                        Err(err) => {
+                            eprintln!("ERROR: {err}");
+                            return 1;
+                        }
+                    };
+                if json {
+                    print_json_or_err(&c)
+                } else {
+                    println!(
+                        "Added comment #{} at {}:{}",
+                        c.id, c.file_path, c.line_1based
+                    );
+                    0
+                }
+            }
+            DeltaCommentCommand::Resolve {
+                id,
+                reopen,
+                state_dir,
+                json,
+            } => {
+                let sd = resolve_state_dir(state_dir);
+                let req = DeltaCommentReq {
+                    action: "resolve".to_owned(),
+                    comment_id: Some(id),
+                    thread_id: String::new(),
+                    file_path: String::new(),
+                    line_1based: 0,
+                    op_id: 0,
+                    author: String::new(),
+                    body: String::new(),
+                    resolved: !reopen,
+                };
+                let c: DeltaCommentDto =
+                    match rpc_call(&sd, SocketPlane::Client, CMD_DELTA_COMMENT, &req) {
+                        Ok(c) => c,
+                        Err(err) => {
+                            eprintln!("ERROR: {err}");
+                            return 1;
+                        }
+                    };
+                if json {
+                    print_json_or_err(&c)
+                } else {
+                    println!("Comment #{} resolved={}", c.id, c.resolved);
+                    0
+                }
+            }
+        },
+    }
+}
+
+fn resolve_state_dir(state_dir: Option<PathBuf>) -> PathBuf {
+    state_dir.unwrap_or_else(default_state_dir)
+}
+
+fn print_json_or_err<T: Serialize>(value: &T) -> i32 {
+    match serde_json::to_string_pretty(value) {
+        Ok(s) => {
+            println!("{s}");
+            0
+        }
+        Err(e) => {
+            eprintln!("ERROR: failed to serialize JSON output: {e}");
+            1
         }
     }
 }
