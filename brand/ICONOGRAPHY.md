@@ -89,7 +89,7 @@ Color tokens work in both dark-mode and light-mode shells. Contrast ratios meet 
 
 ## 3. Brand Asset Suite and Sizing Contract
 
-Store all `17` official Sharbh and shared Trinity assets in `brand/assets/`. Store Sharbh and Trinity iteration drafts in `brand/drafts/`. Store social media platform assets for X, YouTube, Instagram, Threads, and LinkedIn in `brand/social/` (see [brand/social/README.md](./social/README.md)). Store desktop, ultrawide, and mobile wallpapers in `brand/wallpapers/` (see [brand/wallpapers/README.md](./wallpapers/README.md)). Store print-flattened Register A vector masters in `brand/print/` (see [brand/print/README.md](./print/README.md)). Pillar-specific assets and drafts reside in `prangri/brand/` (`SharbhDev/prangri`) and `shulni/brand/` (`SharbhDev/shulni`). Do not link external image hosts for core brand marks.
+Store all `17` official Sharbh and shared Trinity assets in `brand/assets/`. Store Sharbh and Trinity iteration drafts in `brand/drafts/`. Store social media platform assets for X, YouTube, Instagram, Threads, and LinkedIn in `brand/social/` (see [brand/social/README.md](./social/README.md)). Store desktop, ultrawide, and mobile wallpapers in `brand/wallpapers/` (see [brand/wallpapers/README.md](./wallpapers/README.md)). Store print-flattened Register A vector masters (`mark-dark.svg`, `mark-light.svg`, `sticker-diecut.svg`) in `brand/print/` (see [brand/print/README.md](./print/README.md)). Pillar-specific assets and drafts reside in `prangri/brand/` (`SharbhDev/prangri`) and `shulni/brand/` (`SharbhDev/shulni`). Do not link external image hosts for core brand marks.
 
 | Asset File | Format and Ratio | Register | Role | Sizing and Clear-Space Rule |
 | :--- | :--- | :--- | :--- | :--- |
