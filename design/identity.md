@@ -2,10 +2,10 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Draft (Post-5-Stage Review Revision)
+* **Status:** Accepted (ADR-0025; v0.2.0 Core Slice Implemented)
 * **Date:** `2026-12-24`
 * **Standard:** ASD-STE100 Issue 9
-* **Target Release:** `v0.2.0` (proposed `adr/0024-identity.md`; amends [ADR-0002](../adr/0002-crdt.md) and [ADR-0010](../adr/0010-pqc.md) follow-on symbols)
+* **Target Release:** `v0.2.0` (accepted [ADR-0025](../adr/0025-identity.md); amends [ADR-0002](../adr/0002-crdt.md) and [ADR-0010](../adr/0010-pqc.md) follow-on symbols)
 * **Cross-References:** [Workspace Rules](../AGENTS.md) | [Core Principles](../principles/README.md) | [Dedicated Platforms](./platforms.md) | [Business Model](./business.md) | [Settings Matrix](./settings.md) | [Compute Mesh](./mesh.md) | [Fidelity Morph](./morph.md) | [Benchmarks](./benchmarks.md) | [Collaboration Spec](../specs/collab.md) | [Surfaces Spec](../specs/surfaces.md) | [Kernel Spec](../specs/kernel.md) | [Sandbox Spec](../specs/sandbox.md) | [Protocol Spec](../specs/proto.md) | [ADR-0010](../adr/0010-pqc.md) | [ADR-0014](../adr/0014-platforms.md) | [ADR-0015](../adr/0015-plugin.md) | [ADR-0016](../adr/0016-blobs.md) | [ADR-0017](../adr/0017-airgap.md) | [ADR-0018](../adr/0018-proximity.md) | [ADR-0019](../adr/0019-licensing.md) | [ADR-0020](../adr/0020-commercial.md) | [ADR-0022](../adr/0022-mesh.md)
 
 ---

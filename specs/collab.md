@@ -979,6 +979,13 @@ Desktop v1 hosts the persistent `srx-mesh` worker binary inside `crates/srx-coll
 | :--- | :--- | :--- | :--- |
 | `CLB-12` | `srx-collab` (`compute-mesh`) | Run `mesh_iroh_mux` (`SRXM`/`SRXT` frame caps, `SpecDraftVerify` `64 KiB`, 3-ALPN mux, heartbeat TTL, relay UTC-day cap) and `--release` `mesh_bench` | Oversized frames, unpaired tensor peers, and relay floods fail closed; `mesh_bench` holds idle RSS `< 40 MiB`, CPU `< 5%`, and probe `p99 < 20 ms`. |
 
+### 6.8 Sharbh Identity Core and Blind Mailbox ([ADR-0025](../adr/0025-identity.md))
+
+* **Pure-Rust X25519 and snapshots:** `srx_collab::x25519` shares constant-time RFC 7748 math with `dtn.rs`. `LocalCrdtStore` adds `export_shallow_snapshot_frame` and `import_shallow_snapshot` under `CLB-10` caps without shadowing `CrdtStore::export_shallow_snapshot`.
+* **DAG `IdLog` and Recovery Kit (`srx_collab::identity`):** Derives `SrxId` (`BLAKE3`), encodes `SRX-RK1-` Base32+CRC32C seeds, merges causal `IdLog` DAGs (`DeviceRevoke` dominates concurrent `DeviceAdd`; conflicting `RecoveryKeySet` emits `KeyEquivocationDetected`), and rejects `TvKiosk` Vault `0` writer signatures (`TvWriteRejected`).
+* **Optional envelope feature:** `--features identity-sync` enables `ring`-backed `O(N)` `ChaCha20-Poly1305` multi-recipient wrapping (`MAX_RECIPIENT_STANZAS = 17`). Default `srx-collab` keeps zero `ring` dependency (`K-INV-15`).
+* **Blind mailbox padding (`srx-relay`):** `BlindMailboxEnvelope::new_padded` pads payloads to `4 KiB` or `64 KiB` buckets. `seal_identity_sync_push_box` hides `vault_id` and `vault_epoch` inside `EncryptedPushBox` ciphertext (`<= 2,600 B`).
+
 ---
 
 ## Research Evidence Base

@@ -14,7 +14,7 @@ The repository stays at the current `VERSION` until Checkpoint `0A` starts.
 
 ```mermaid
 flowchart LR
-    O["ORCA (MIT, 1.4.214)"] --> F["features/freeze.md (FF-001..FF-216)"]
+    O["ORCA (MIT, 1.4.214)"] --> F["features/freeze.md (FF-001..FF-222)"]
     R["RSCode (Apache-2.0, 1.151.0.4)"] --> F
     C["OpenCode v2.6.4 (MIT)"] --> F
     Z["Zed (Clean-Room Apache-2.0 Spec)"] --> F
@@ -385,6 +385,17 @@ Rows `FF-204`–`FF-207` cover Zed and Zed Delta parity. All rows below land cle
 | `FF-214` | Uncapped display-native VRR pacing (`PacingTier::InteractiveNative { refresh_mhz }`), `CADisplayLink` `CAFrameRateRange`, and display-relative `srx-drive`/`srx-verify` budgets | [design/morph.md](../design/morph.md) | `srx-kit`, `srx-ui`, `gpui_platform_apple`, `srx-drive`, `srx-verify` | `v0.1.0` | Supersede. Zero `60 Hz` or `120 Hz` hard ceiling; pause at `Dormant0Hz` when idle. |
 | `FF-215` | Dual UI leases (`UiCore` `Interactive=3`, `UiEffects` `Batch=1`, no `30 s` promote, `single_gpu_cap=0`), `MORPH_FIDELITY_V1 = 1 << 23`, `CMD_UI_PRESSURE_SUBSCRIBE/PUSH`, and `INV-SURF-02` `[surface]`/`[ui]` repo lockdown | [design/morph.md](../design/morph.md) | `srx-proto`, `srx-kernel`, `srx-store`, `srxd`, `srx-sys` | `v0.1.0` | Supersede. Fail closed to `<= Balanced` when probes report `Unsupported`; reject repo `[surface]`/`[ui]` keys. |
 | `FF-216` | Linear-light Zone-1 `zone1_scrim_alpha_min`, Zone-0 pixel-invariance gate, desktop/TUI Morph Sliders, `srx` `--fidelity-profile`/`--backdrop-mode`/`doctor`, and `srx-site` Layer A FX popover (`0 B` JS) | [design/morph.md](../design/morph.md) | `srx-docgen`, `srx-icons`, `srx`, `srx-tui`, `srx-ui`, `srx-site` | `v0.1.0` | Supersede. Keep Zone 0 opaque (`a == 255`); keep standard web routes at `0 B` JS/WASM. |
+
+### 10.12 Sharbh Identity Core and Two-Vault Sync (`ADR-0025`, `FF-217`–`FF-222`)
+
+| ID | Capability | Source Lineage | Owner Crate(s) | Milestone | Reuse Posture & Security Rule |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `FF-217` | Local `SrxId` genesis (`BLAKE3`), `NodeID` `BindIntent` cross-signing, and reversible `srx id unlink` | [ADR-0025](../adr/0025-identity.md), [design/identity.md](../design/identity.md) | `srx-proto`, `srx-collab`, `srxd`, `srx` | `v0.2.0` | Supersede. Keep `AirgapLocal` zero-account default and `0 MiB` added idle RSS when unlinked. |
+| `FF-218` | Three-role key custody, causal DAG `IdLog` (`entry_hash PRIMARY KEY`), non-rewindable `srx-identity.db`, and revocation-dominates merge | [ADR-0025](../adr/0025-identity.md), [specs/kernel.md](../specs/kernel.md) | `srx-store`, `srx-collab`, `srx-kernel` | `v0.2.0` | Supersede. Enforce `0600`, `O_NOFOLLOW`, `ABORT` triggers, and `KeyEquivocationDetected`. |
+| `FF-219` | `32 B` `SRX-RK1-` Recovery Kit (Base32+CRC32C), `SECRET_PREFIXES` redaction, deterministic `X25519`/`X-Wing` expansion, and `65_536 KiB` KDF cap | [ADR-0025](../adr/0025-identity.md), [specs/kernel.md](../specs/kernel.md) | `srx-policy`, `srx-collab`, `srx-sandbox` | `v0.2.0` | Supersede. Never log raw `SRX-RK1-` seeds; keep peak KDF memory `<= 128 MiB`. |
+| `FF-220` | Vault `0` (`AppearanceWallboard`) `O(N)` `ChaCha20-Poly1305` envelope, detached non-`TvKiosk` `Ed25519` writer sig, and `inv-6`/`inv-16b` | [ADR-0025](../adr/0025-identity.md), [specs/collab.md](../specs/collab.md) | `srx-policy`, `srx-collab`, `srx-relay` | `v0.2.0` | Supersede. Keep `ring` behind `identity-sync`; reject TV writes (`TvWriteRejected`). |
+| `FF-221` | Vault `1` (`Workspace`) sync, `4 KiB`/`64 KiB` padded `BlindMailboxEnvelope`, and opaque `IdentitySync` `EncryptedPushBox` | [ADR-0025](../adr/0025-identity.md), [specs/collab.md](../specs/collab.md) | `srx-collab`, `srx-relay`, `srx-policy` | `v0.2.0` | Supersede. Deny TV access (`inv-16a`) and `AirgapLocal` sync (`inv-16c`). |
+| `FF-222` | `srx id` CLI, `srx doctor --identity`, `0x0D70..=0x0D78` RPCs, `DaemonStatus::identity_active`, and `srx_kit::TvEnrollmentView` | [ADR-0025](../adr/0025-identity.md), [specs/surfaces.md](../specs/surfaces.md) | `srxd`, `srx`, `srx-kit` | `v0.2.0` | Supersede. Keep `K-INV-15` walls, `ConfigLayer`, and `SRX_MOBILE_ABI_VERSION = 1` intact. |
 
 ---
 

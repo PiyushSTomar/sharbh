@@ -11,7 +11,7 @@ Sharbh holds pre-code architecture specifications at version `0.0.1`. Read the d
 * **Master system architecture:** [design/architecture.md](./design/architecture.md)
 * **Normative crate specs (10 specs):** [specs/README.md](./specs/README.md)
 * **Feature matrix and specs (20 docs):** [features/README.md](./features/README.md) and [features/matrix.md](./features/matrix.md)
-* **Architecture decisions (24 ADRs):** [adr/README.md](./adr/README.md)
+* **Architecture decisions (25 ADRs):** [adr/README.md](./adr/README.md)
 * **Landscape matrix and glossary:** [design/landscape.md](./design/landscape.md)
 * **Concept brief:** [design/sharbh.md](./design/sharbh.md)
 * **Go-to-Market (GTM) strategy:** [design/gtm.md](./design/gtm.md)

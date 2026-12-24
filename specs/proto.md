@@ -2071,6 +2071,13 @@ CI executes every gate below before any commit lands on `main`.
 6. **Socket claim-lock probe:** On APFS, ext4, tmpfs, and Windows, verify sibling `<sock>.claim.lock` `flock(LOCK_EX)` serializes dead-socket claims with zero TOCTOU race and zero `ENOTSUP` errors.
 7. **Slow-reader ring pressure:** Stall a client consumer while `srx-pty` fills a `4 MiB` `SCM_RIGHTS` ring. Verify producers never overwrite unread slots and `srxd` RSS stays under `50 MiB`.
 
+### 5.2 Sharbh Identity Wire Contracts ([ADR-0025](../adr/0025-identity.md), `FF-217`–`FF-222`)
+
+* **Capability and TLV:** `CapFlags::IDENTITY_V1 = 1 << 26`; `EXT_TAG_IDENTITY_CTX = 0x0006` (`40 B` LE: `srx_id[32] || vault_epoch u64`).
+* **Telemetry and push:** `SpanBucket::IdentitySync = 9` and `PushEventKind::IdentitySync = 6`.
+* **RPC opcodes:** `CMD_ID_INIT` (`0x0D70`) through `CMD_ID_VAULT_SYNC` (`0x0D78`); `0x0D79..=0x0D8F` stay reserved.
+* **Module (`srx_proto::identity`):** Defines `#![no_std]` DTOs (`VaultId`, `IdLogKind`, `SignerRole`, `IdentityFailureCode`, `DeviceCert`, `BindIntent`, `IdLogEntry`, `RecipientStanza`, `VaultEpochHeader`, `IdentityCtxTlv`, and RPC request/response structs). Every struct sets `#[serde(deny_unknown_fields)]`.
+
 ---
 
 ## Research Evidence Base

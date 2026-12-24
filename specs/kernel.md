@@ -2026,6 +2026,13 @@ pub trait PlanEngine: Send + Sync {
 | `KRN-FF-10` | `srx-kernel`, `srx-vcs` | Merge two parallel branches; drift frontmatter or body while lease stays active; supply stale `expected_blake3` | `Refinery` outputs byte-identical `plan/README.md`; emits `PlanOverlayMismatch` on frontmatter or body drift; rejects stale write. |
 | `KRN-FF-11` | `srx-kernel`, `srx-store`, `srxd` | Hold `UiEffects` `Batch (1)` lease past `30 s`; stream `CMD_UI_PRESSURE_PUSH`; inject repo `[surface]`/`[ui]` keys | `UiEffects` stays `Batch (1)` with `single_gpu_cap = 0`; `client.sock` delivers `0x032A` push frames; repo `[surface]`/`[ui]` keys fail with `ConfigWeakenDenied`. |
 
+### 6.4 Sharbh Identity Store, Audit, and Cedar Rules ([ADR-0025](../adr/0025-identity.md))
+
+* **Audit category:** Appends `AuditCategory::IdentityEvent` to `srx-kernel`, `audit_db.rs`, and `kernel_db.rs`. Keeps `srx-audit.db` frozen at `user_version = 1` (`7` tables, `14` triggers).
+* **Non-rewindable store (`srx-identity.db`):** `IDENTITY_V1_DDL` (`user_version = 1`, `0600` mode, `O_NOFOLLOW`) creates four `STRICT` tables (`identity_root`, `id_log_entries`, `vault_epochs`, `vault_dek_wraps`) plus `BEFORE UPDATE` and `BEFORE DELETE` `ABORT` triggers on `id_log_entries`.
+* **Cedar and redaction:** `srx.cedarschema` adds `entity SyncVault` and actions `SyncVaultRead`, `SyncVaultWrite`, and `BindIdentity`. `inv-6` permits `TvKiosk` `SyncVaultRead` on `AppearanceWallboard` only. `inv-16a`–`inv-16d` block Vault `1` TV access, TV writes, `AirgapLocal` sync, and untrusted `BindIdentity` calls. `SECRET_PREFIXES` redacts `SRX-RK1-`.
+* **Daemon wall (`K-INV-15`):** `srxd` handles `0x0D70..=0x0D78` with zero HTTP, TLS, `iroh`, `ring`, or `argon2` edges. `DaemonStatus` adds `#[serde(default)] pub identity_active: bool`.
+
 ---
 
 ## Research Evidence Base

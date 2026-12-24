@@ -1379,6 +1379,12 @@ pub trait ComputerControl: Send + Sync {
 
 * **Sublime Text Parity Harness (`srx-drive` `VER-SURF-69`–`78`, [sublime.md](../design/sublime.md)):** The `srx-drive` crate implements `VerSurf69Report` through `VerSurf78Report` (`--release --features gpui-native`). It validates `100,000`-file `Goto Anything` (`< 150 ms`), `120 MiB` `PagedBuffer` (`<= 8 MiB` LRU), `< 100 ms` cold start, secret-free hot-exit, untrusted `.sublime-*` guards, wait pipe EOF, Git worktree allowlist, TUI split/KKP/Tab/`50 ms` ESC, Web CSP split, and frozen 8-symbol `srx-mobile` C-ABI.
 
+### 6.5 Sharbh Identity CLI and TV Enrollment View ([ADR-0025](../adr/0025-identity.md), `FF-217`–`FF-222`)
+
+* **CLI (`srx id`):** Adds `init`, `status`, `unlink`, `device {list,add,revoke}`, `link-tv`, `recovery {export,import}`, and `sync` with three-part ASD-STE100 error messages.
+* **Diagnostics (`srx doctor --identity`):** Emits secret-free `DoctorIdentitySummary` metadata (`active`, `id_log_entries`, vault epochs, `revoked_devices`, `db_mode_0600`).
+* **TV view model (`srx_kit::TvEnrollmentView`):** Enforces `XXXX-XXXX` code syntax, secret scrubbing, and distinct read-only Vault `0` copy separate from `StepUpChallenge` (`INV-SURF-10`).
+
 ---
 
 ## Research Evidence Base
