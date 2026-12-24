@@ -9880,6 +9880,7 @@ dependencies = [
 name = "srx-drive"
 version = "0.0.1"
 dependencies = [
+ "blake3",
  "ed25519-dalek 2.2.0",
  "postcard",
  "serde",
@@ -9891,6 +9892,7 @@ dependencies = [
  "srx-mobile",
  "srx-policy",
  "srx-proto",
+ "srx-tui",
  "srx-ui",
  "srx-wasm",
  "srx-web",

@@ -269,6 +269,48 @@ pub fn parse_macos_pmset_thermal(raw: &str) -> (RawThermalState, RawProbeStatus)
 }
 
 /// Samples available safe OS probes without `unsafe` or GPU crate dependencies.
+/// Collects in-process host probes without spawning OS subprocesses for fast frame-0 startup.
+pub fn detect_host_probes_fast() -> RawHostProbes {
+    let cpu_cores = std::thread::available_parallelism()
+        .map(|n| n.get() as u32)
+        .unwrap_or(1);
+    let term_dumb = std::env::var("TERM").ok().as_deref() == Some("dumb");
+    let no_color = std::env::var("NO_COLOR").is_ok_and(|v| !v.is_empty());
+    let ssh_conn = std::env::var("SSH_CONNECTION").ok();
+    let ssh_tty = std::env::var("SSH_TTY").ok();
+    let session_name = std::env::var("SESSIONNAME").ok();
+    let display = std::env::var("DISPLAY").ok();
+    let wayland_display = std::env::var("WAYLAND_DISPLAY").ok();
+    let remote_state = classify_remote_env(
+        ssh_conn.as_deref(),
+        ssh_tty.as_deref(),
+        session_name.as_deref(),
+        display.as_deref(),
+        wayland_display.as_deref(),
+    );
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    let has_display = true;
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let has_display = display.as_deref().is_some_and(|v| !v.is_empty())
+        || wayland_display.as_deref().is_some_and(|v| !v.is_empty());
+    RawHostProbes {
+        total_ram_bytes: None,
+        available_ram_bytes: None,
+        psi_some_avg10_bps: 0,
+        cpu_cores,
+        memory_status: RawProbeStatus::Unsupported,
+        power_state: RawPowerState::Unknown,
+        power_status: RawProbeStatus::Unsupported,
+        thermal_state: RawThermalState::Unknown,
+        thermal_status: RawProbeStatus::Unsupported,
+        remote_state,
+        remote_status: RawProbeStatus::Live,
+        term_dumb,
+        no_color,
+        has_display,
+    }
+}
+
 pub fn detect_host_probes() -> RawHostProbes {
     let cpu_cores = std::thread::available_parallelism()
         .map(|n| n.get() as u32)

@@ -1132,3 +1132,124 @@ fn ver_surf_68_rscode_complete_parity_gate() {
     assert!(report.zero_forbidden_ui_linkage);
     assert!(report.passed);
 }
+
+#[test]
+fn ver_surf_69_goto_anything_100k_under_150ms() {
+    let report = DriveRunner::new()
+        .run_ver_surf_69()
+        .unwrap_or_else(|e| panic!("ver_surf_69: {e}"));
+    assert!(report.hit_count_capped);
+    assert!(report.top_hit_matched);
+    assert!(
+        report.within_150ms_budget,
+        "elapsed_ms={}",
+        report.elapsed_ms
+    );
+    assert!(report.passed);
+}
+
+#[test]
+fn ver_surf_70_large_file_pager_lru_and_truncation() {
+    let report = DriveRunner::new()
+        .run_ver_surf_70()
+        .unwrap_or_else(|e| panic!("ver_surf_70: {e}"));
+    assert!(report.opened_120_mib);
+    assert!(report.lru_bounded_8_mib);
+    assert!(report.external_truncation_detected);
+    assert!(report.passed);
+}
+
+#[test]
+fn ver_surf_71_desktop_first_frame_cold_and_warm_budgets() {
+    let report = DriveRunner::new()
+        .run_ver_surf_71()
+        .unwrap_or_else(|e| panic!("ver_surf_71: {e}"));
+    assert!(report.system_native_first_paint);
+    assert!(report.cold_start_under_100ms, "cold_ms={}", report.cold_ms);
+    assert!(report.warm_open_under_30ms, "warm_ms={}", report.warm_ms);
+    assert!(report.passed);
+}
+
+#[test]
+fn ver_surf_72_hot_exit_recovers_dirty_and_omits_secrets() {
+    let report = DriveRunner::new()
+        .run_ver_surf_72()
+        .unwrap_or_else(|e| panic!("ver_surf_72: {e}"));
+    assert!(report.dirty_recovered);
+    assert!(report.secret_omitted);
+    assert!(report.passed);
+}
+
+#[test]
+fn ver_surf_73_untrusted_sublime_imports_fail_closed() {
+    let report = DriveRunner::new()
+        .run_ver_surf_73()
+        .unwrap_or_else(|e| panic!("ver_surf_73: {e}"));
+    assert!(report.oversized_rejected);
+    assert!(report.deep_json_rejected);
+    assert!(report.project_guards_ok);
+    assert!(report.safety_chords_blocked);
+    assert!(report.macro_bounded_ok);
+    assert!(report.passed);
+}
+
+#[test]
+fn ver_surf_74_wait_pipe_broker_and_eof_wake() {
+    let report = DriveRunner::new()
+        .run_ver_surf_74()
+        .unwrap_or_else(|e| panic!("ver_surf_74: {e}"));
+    assert!(report.opcodes_and_handle_ok);
+    assert!(report.pipe_drop_woke_in_budget);
+    assert!(report.zero_rpc_slots_held);
+    assert!(report.passed);
+}
+
+#[test]
+fn ver_surf_75_linked_worktree_gitfile_allowlist_and_fifo_guard() {
+    let report = DriveRunner::new()
+        .run_ver_surf_75()
+        .unwrap_or_else(|e| panic!("ver_surf_75: {e}"));
+    assert!(report.valid_commit_editmsg_accepted);
+    assert!(report.spoofed_gitdir_rejected);
+    assert!(report.hooks_path_rejected);
+    assert!(report.non_regular_fifo_rejected);
+    assert!(report.passed);
+}
+
+#[test]
+fn ver_surf_76_tui_split_kkp_tab_esc_and_pager_bounds() {
+    let report = DriveRunner::new()
+        .run_ver_surf_76()
+        .unwrap_or_else(|e| panic!("ver_surf_76: {e}"));
+    assert!(report.split_threshold_ok);
+    assert!(report.pager_lru_2_mib_ok);
+    assert!(report.kkp_attach_ok);
+    assert!(report.tab_isolated_ok);
+    assert!(report.esc_timeout_50ms_ok);
+    assert!(report.rss_under_30_mib_or_unmeasured);
+    assert!(report.passed);
+}
+
+#[test]
+fn ver_surf_77_web_csp_split_storage_hygiene_and_gzip_budgets() {
+    let report = DriveRunner::new()
+        .run_ver_surf_77()
+        .unwrap_or_else(|e| panic!("ver_surf_77: {e}"));
+    assert!(report.csp_split_ok);
+    assert!(report.zero_storage_tokens_ok);
+    assert!(report.island_edit_undo_ok);
+    assert!(report.gzip_budgets_ok);
+    assert!(report.passed);
+}
+
+#[test]
+fn ver_surf_78_mobile_eight_symbols_and_draft_too_large() {
+    let report = DriveRunner::new()
+        .run_ver_surf_78()
+        .unwrap_or_else(|e| panic!("ver_surf_78: {e}"));
+    assert!(report.eight_symbols_only_ok);
+    assert!(report.abi_version_ok);
+    assert!(report.editor_frames_ok);
+    assert!(report.draft_too_large_ok);
+    assert!(report.passed);
+}

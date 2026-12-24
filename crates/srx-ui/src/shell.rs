@@ -134,7 +134,7 @@ impl DesktopShell {
             ),
             pinned_startup: true,
         });
-        let probes = srx_sys::detect_host_probes();
+        let probes = srx_sys::detect_host_probes_fast();
         let host_snapshot =
             host_snapshot_from_sys(&probes, theme_id, BackdropMode::Auto, DEFAULT_REFRESH_MHZ);
         let tier_range = if kiosk_tv {
@@ -553,6 +553,18 @@ impl DesktopShell {
                 srx_sys::RawProbeStatus::Unsupported => ProbeHealth::Unsupported,
             };
         }
+        self.evaluate_morph(now_ms)
+    }
+
+    /// Runs full OS hardware/power/thermal probes off the frame-0 path and re-evaluates morph policy.
+    pub fn refresh_host_probes(&mut self, now_ms: u64) -> EffectIntent {
+        let probes = srx_sys::detect_host_probes();
+        self.host_snapshot = host_snapshot_from_sys(
+            &probes,
+            self.theme_id,
+            self.host_snapshot.backdrop_mode,
+            self.host_snapshot.display_refresh_mhz,
+        );
         self.evaluate_morph(now_ms)
     }
 
