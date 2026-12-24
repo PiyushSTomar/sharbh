@@ -846,3 +846,4 @@ These rules align `srx-pty` with Section 3.3.1, `PTY-18`, and [features/freeze.m
 | [`2612.04727v1`](https://arxiv.org/abs/2612.04727v1) | `adopt` | [terminal](../research/terminal.md) | ARFA pre-command expectations and execution residuals guide model-tier routing in `srx-pty`. |
 | [`10.1145/1255329.1255347`](https://doi.org/10.1145/1255329.1255347) | `validate` | [terminal](../research/terminal.md) | ABASH static shell analysis validates pre-execution quoting and expansion checks inside `srx-pty`. |
 | [`2607.21642v2`](https://arxiv.org/abs/2607.21642v2) | `adopt` | [terminal](../research/terminal.md) | CARE static-first command canonicalization informs sub-millisecond pre-execution mediation inside `srx-pty`. |
+| [`2605.21404v1`](https://arxiv.org/abs/2605.21404v1) | `counterpoint` | [terminal](../research/terminal.md) | Agent benchmarks omit cost and pinned images; emit full environment digests in `srx-pty` receipts. |

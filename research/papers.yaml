@@ -393,6 +393,29 @@
   relation: baseline
   sharbh_components: "srx-agent, ADEMark"
   summary: "Trae Agent applies modular generation, pruning, and selection agents for test-time scaling on repository issue repair."
+- id: 2507.09089v2
+  canonical_id: arxiv:2507.09089
+  channel: arxiv
+  title: Measuring the Impact of Early-2025 AI on Experienced Open-Source Developer Productivity
+  authors:
+    - Joel Becker
+    - Nate Rush
+    - Elizabeth Barnes
+    - David Rein
+  published: 2025-07-12
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.AI
+  abs_url: https://arxiv.org/abs/2507.09089v2
+  pdf_url: https://arxiv.org/pdf/2507.09089v2
+  doi: null
+  domain: agents
+  subdomain: developer-productivity
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: counterpoint
+  sharbh_components: "srx-agent, srx-ui"
+  summary: "This randomized controlled trial tests early-2025 AI coding tools with experienced open-source maintainers on mature repositories. Developers expected a speedup, but task completion took 19% longer."
 - id: 2507.00014v1
   canonical_id: arxiv:2507.00014
   channel: arxiv
@@ -907,6 +930,31 @@
   relation: threat
   sharbh_components: "srx-kernel, srx-store, srx-verify"
   summary: "PromptCrash maps syscalls to tool calls to test crash consistency in coding agents, finding 185 crash bugs across Claude Code and Codex workflows."
+- id: 2612.09306v1
+  canonical_id: arxiv:2612.09306
+  channel: arxiv
+  title: "Livelock in the Agent Harness: Delegation-Induced Liveness Failure in LLM Systems"
+  authors:
+    - Mohammad Hasan
+    - Aciful Khan
+    - Hadi Rashid
+    - Md Motasim Billa
+    - Shafkat Islam
+    - Mariofanna Milanova
+  published: 2026-12-06
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.CR
+  abs_url: https://arxiv.org/abs/2612.09306v1
+  pdf_url: https://arxiv.org/pdf/2612.09306v1
+  doi: null
+  domain: orchestration
+  subdomain: harness-liveness
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: counterpoint
+  sharbh_components: "srx-kernel, srxd"
+  summary: This paper shows external harness acceptance checks can trap agents in delegation-induced livelocks without prompt injection. Budget caps alone do not stop liveness failures when controllers enforce unreachable thresholds.
 - id: 2612.06202v1
   canonical_id: arxiv:2612.06202
   channel: arxiv
@@ -1920,6 +1968,30 @@
   relation: adopt
   sharbh_components: srx-sandbox
   summary: "This VEE 2020 study evaluates isolation, boot latency, and resource overhead across Firecracker MicroVMs and gVisor."
+- id: 1912.02285v1
+  canonical_id: arxiv:1912.02285
+  channel: arxiv
+  title: "Gobi: WebAssembly as a Practical Path to Library Sandboxing"
+  authors:
+    - Shravan Narayan
+    - Tal Garfinkel
+    - Sorin Lerner
+    - Hovav Shacham
+    - Deian Stefan
+  published: 2019-12-04
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.CR
+  abs_url: https://arxiv.org/abs/1912.02285v1
+  pdf_url: https://arxiv.org/pdf/1912.02285v1
+  doi: null
+  domain: security
+  subdomain: wasm-library-sandboxing
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: counterpoint
+  sharbh_components: "srx-wasm, srx-sandbox"
+  summary: "This paper examines the gap between browser WebAssembly and native library sandboxing. It warns that SFI toolchains demand heavy compiler and runtime maintenance, and discontinued runtimes orphan dependents."
 - id: W2967772953
   canonical_id: openalex:W2967772953
   channel: proceedings
@@ -2295,6 +2367,28 @@
   relation: adopt
   sharbh_components: "srx-verify, srx-sandbox-sys"
   summary: KaPilot uses LLMs to draft Kani formal verification harnesses for unsafe Rust code blocks.
+- id: 2603.10558v1
+  canonical_id: arxiv:2603.10558
+  channel: arxiv
+  title: FP-Predictor - False Positive Prediction for Static Analysis Reports
+  authors:
+    - Tom Ohlmer
+    - Michael Schlichtig
+    - Eric Bodden
+  published: 2026-03-11
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.SE
+  abs_url: https://arxiv.org/abs/2603.10558v1
+  pdf_url: https://arxiv.org/pdf/2603.10558v1
+  doi: null
+  domain: verification
+  subdomain: false-positive-fatigue
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: counterpoint
+  sharbh_components: srx-verify
+  summary: This paper documents high false-positive rates in SAST tools that waste developer effort and erode trust. It notes graph-based triage models still miss interprocedural control-flow edges.
 - id: 10.1145/3763174
   canonical_id: doi:10.1145/3763174
   channel: doi
@@ -2686,6 +2780,32 @@
   relation: counterpoint
   sharbh_components: "srx-index, srx-agent"
   summary: "Introduces Repo-Premium across Python, JS, TS, Go, Rust, and Java PRs (2022-2026) to test whether dense code embeddings truly beat tuned BM25 and `grep`."
+- id: 2502.09977v2
+  canonical_id: arxiv:2502.09977
+  channel: arxiv
+  title: "LaRA: Benchmarking Retrieval-Augmented Generation and Long-Context LLMs -- No Silver Bullet for LC or RAG Routing"
+  authors:
+    - Kuan Li
+    - Liwen Zhang
+    - Yong Jiang
+    - Pengjun Xie
+    - Fei Huang
+    - Shuai Wang
+    - Minhao Cheng
+  published: 2025-02-14
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.CL
+  abs_url: https://arxiv.org/abs/2502.09977v2
+  pdf_url: https://arxiv.org/pdf/2502.09977v2
+  doi: null
+  domain: memory
+  subdomain: rag-vs-long-context
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: counterpoint
+  sharbh_components: "srx-index, srx-kernel"
+  summary: "LaRA compares retrieval-augmented generation against long-context LLMs across 2,326 test cases. Neither strategy dominates across model sizes, task types, or chunk properties."
 - id: "2501.13956"
   canonical_id: arxiv:2501.13956
   channel: arxiv
@@ -3096,6 +3216,29 @@
   relation: validate
   sharbh_components: "srx-llm, llguidance"
   summary: XGrammar-2 accelerates dynamic structured generation when tool schemas change across and within agent requests.
+- id: 2506.22776v1
+  canonical_id: arxiv:2506.22776
+  channel: arxiv
+  title: Smaller = Weaker? Benchmarking Robustness of Quantized LLMs in Code Generation
+  authors:
+    - Sen Fang
+    - Weiyuan Ding
+    - Antonio Mastropaolo
+    - Bowen Xu
+  published: 2025-06-28
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.SE
+  abs_url: https://arxiv.org/abs/2506.22776v1
+  pdf_url: https://arxiv.org/pdf/2506.22776v1
+  doi: null
+  domain: decoding
+  subdomain: quantization-robustness
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: counterpoint
+  sharbh_components: srx-llm
+  summary: "This benchmark challenges the assumption that quantization always weakens code-generation models. Across four model families, quantized checkpoints often resist prompt attacks and weight noise better than full-precision baselines."
 - id: 2502.05111v2
   canonical_id: arxiv:2502.05111
   channel: arxiv
@@ -3663,6 +3806,35 @@
   relation: adopt
   sharbh_components: "srx-collab, loro"
   summary: Weidner and Kleppmann define maximal non-interleaving for replicated list CRDTs and present Fugue to prevent corrupted merged text during concurrent inserts.
+- id: 2212.02618v2
+  canonical_id: arxiv:2212.02618
+  channel: arxiv
+  title: "Collabs: A Flexible and Performant CRDT Collaboration Framework"
+  authors:
+    - Matthew Weidner
+    - Huairui Qi
+    - Maxime Kjaer
+    - Ria Pradeep
+    - Benito Geordie
+    - Yicheng Zhang
+    - Gregory Schare
+    - Xuan Tang
+    - Sicheng Xing
+    - Heather Miller
+  published: 2022-12-05
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.DC
+  abs_url: https://arxiv.org/abs/2212.02618v2
+  pdf_url: https://arxiv.org/pdf/2212.02618v2
+  doi: null
+  domain: crdt
+  subdomain: framework-scalability
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: counterpoint
+  sharbh_components: "srx-collab, DeltaDB, loro"
+  summary: This paper critiques inflexible off-the-shelf CRDT frameworks that fail to scale to large sessions without app-specific optimizations. It shows custom CRDT composition beats rigid library defaults.
 - id: 10.1109/tpds.2022.3172570
   canonical_id: doi:10.1109/tpds.2022.3172570
   channel: doi
@@ -4280,6 +4452,29 @@
   relation: baseline
   sharbh_components: "srx-verify, cargo-fuzz"
   summary: "Fuzz4All uses LLMs as universal fuzzing input generators for compilers, runtimes, and constraint solvers."
+- id: 2301.05060v1
+  canonical_id: arxiv:2301.05060
+  channel: arxiv
+  title: Evaluating the Fork-Awareness of Coverage-Guided Fuzzers
+  authors:
+    - Marcello Maugeri
+    - Cristian Daniele
+    - Giampaolo Bella
+    - Erik Poll
+  published: 2023-01-12
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.CR
+  abs_url: https://arxiv.org/abs/2301.05060v1
+  pdf_url: https://arxiv.org/pdf/2301.05060v1
+  doi: null
+  domain: fuzzing
+  subdomain: fork-awareness
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: counterpoint
+  sharbh_components: srx-verify
+  summary: This paper defines fork-awareness to test how coverage-guided fuzzers handle targets that fork child processes. Evaluations of 14 popular fuzzers reveal systematic blind spots on multi-process targets.
 - id: 10.1145/3548606.3560602
   canonical_id: doi:10.1145/3548606.3560602
   channel: doi
@@ -4597,6 +4792,30 @@
   relation: threat
   sharbh_components: "srx-ui, srx-mcp, srx-flow"
   summary: "This Systematization of Knowledge analyzes prompt injection across IDE coding assistants, skill files, tools, and MCP ecosystems. It classifies 42 attack techniques and shows ad-hoc filters fail against adaptive attacks."
+- id: 2509.20353v2
+  canonical_id: arxiv:2509.20353
+  channel: arxiv
+  title: "Developer Productivity With and Without GitHub Copilot: A Longitudinal Mixed-Methods Case Study"
+  authors:
+    - Viktoria Stray
+    - Elias Goldmann Brandtzæg
+    - Viggo Tellefsen Wivestad
+    - Astri Barbala
+    - Nils Brede Moe
+  published: 2025-09-24
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.SE
+  abs_url: https://arxiv.org/abs/2509.20353v2
+  pdf_url: https://arxiv.org/pdf/2509.20353v2
+  doi: null
+  domain: editor
+  subdomain: copilot-productivity
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: counterpoint
+  sharbh_components: "srx-editor, srx-ui"
+  summary: "This two-year case study examines GitHub Copilot adoption inside a large public-sector engineering organization. Subjective productivity surveys diverged from commit-based activity metrics, which showed no statistically significant gain."
 - id: 2508.10074v2
   canonical_id: arxiv:2508.10074
   channel: arxiv
@@ -5151,6 +5370,27 @@
   relation: validate
   sharbh_components: "srx-pty, srx-oracle"
   summary: TUA-Bench extends terminal evaluation beyond coding to general-purpose terminal computer-use workflows.
+- id: 2605.21404v1
+  canonical_id: arxiv:2605.21404
+  channel: arxiv
+  title: "What Twelve LLM Agent Benchmark Papers Disclose About Themselves: A Pilot Audit and an Open Scoring Schema"
+  authors:
+    - Mahdi Naser Moghadasi
+    - Faezeh Ghaderi
+  published: 2026-05-20
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.LG
+  abs_url: https://arxiv.org/abs/2605.21404v1
+  pdf_url: https://arxiv.org/pdf/2605.21404v1
+  doi: null
+  domain: terminal
+  subdomain: benchmark-disclosure
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: counterpoint
+  sharbh_components: "srx-verify, srx-pty"
+  summary: This audit scores twelve canonical LLM agent and static benchmark papers across five reproducibility disclosure fields. Agent benchmarks disclose far less about inference cost and harness environments than classical benchmarks.
 - id: "2601.11868"
   canonical_id: arxiv:2601.11868
   channel: arxiv
@@ -5859,6 +6099,29 @@
   relation: adopt
   sharbh_components: "srx-collab, srx-relay, iroh"
   summary: "Normative IETF specification defining how TLS 1.3 provides cryptographic handshake, authentication, and packet protection for QUIC."
+- id: 1906.07415v1
+  canonical_id: arxiv:1906.07415
+  channel: arxiv
+  title: "A Performance Perspective on Web Optimized Protocol Stacks: TCP+TLS+HTTP/2 vs. QUIC"
+  authors:
+    - Konrad Wolsing
+    - Jan Rüth
+    - Klaus Wehrle
+    - Oliver Hohlfeld
+  published: 2019-06-18
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.NI
+  abs_url: https://arxiv.org/abs/1906.07415v1
+  pdf_url: https://arxiv.org/pdf/1906.07415v1
+  doi: null
+  domain: transport
+  subdomain: quic-vs-tuned-tcp
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: counterpoint
+  sharbh_components: "srx-relay, iroh"
+  summary: "This paper critiques earlier QUIC evaluations that compared optimized QUIC against untuned TCP stacks. Tuning TCP narrows the gap substantially, though QUIC keeps RTT and head-of-line advantages under packet loss."
 - id: RFC8445
   canonical_id: rfc:8445
   channel: ietf-rfc
@@ -6390,6 +6653,27 @@
   relation: adopt
   sharbh_components: "srx-speech, srx-voice"
   summary: "Introduces Conformer, combining convolution layers for local acoustic features with self-attention for global context in speech recognition."
+- id: 2002.03582v1
+  canonical_id: arxiv:2002.03582
+  channel: arxiv
+  title: Different Types of Voice User Interface Failures May Cause Different Degrees of Frustration
+  authors:
+    - Shiyoh Goetsu
+    - Tetsuya Sakai
+  published: 2020-02-10
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.HC
+  abs_url: https://arxiv.org/abs/2002.03582v1
+  pdf_url: https://arxiv.org/pdf/2002.03582v1
+  doi: null
+  domain: voice
+  subdomain: vui-failure-frustration
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: counterpoint
+  sharbh_components: "srx-voice, srx-ui"
+  summary: This user study measures frustration across voice-interface failure categories. Users tolerate plain speech misrecognition more than opaque Reason Unknown failures caused by intent misclassification.
 - id: 10.1109/icassp.2019.8682336
   canonical_id: doi:10.1109/icassp.2019.8682336
   channel: doi

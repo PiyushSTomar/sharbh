@@ -1022,3 +1022,6 @@ Desktop v1 hosts the persistent `srx-mesh` worker binary inside `crates/srx-coll
 | [`2608.10741v1`](https://arxiv.org/abs/2608.10741v1) | `adopt` | [transport](../research/transport.md) | MoMQ metadata-driven multipath rules inform `srx-relay` routing over disjoint `iroh` paths. |
 | [`2109.10554v2`](https://arxiv.org/abs/2109.10554v2) | `threat` | [crdt](../research/crdt.md) | Bare CRDT convergence fails under Byzantine equivocation; enforce signed hash chains inside `CrdtStore`. |
 | [`10.14722/ndss.2019.23362`](https://doi.org/10.14722/ndss.2019.23362) | `threat` | [voice](../research/voice.md) | Black-box hidden voice attacks block using raw `srx-voice` transcripts for privileged approvals. |
+| [`2212.02618v2`](https://arxiv.org/abs/2212.02618v2) | `counterpoint` | [crdt](../research/crdt.md) | Rigid CRDT frameworks limit scaling; wrap `loro` behind `CrdtStore` for replaceable compaction and schemas. |
+| [`1906.07415v1`](https://arxiv.org/abs/1906.07415v1) | `counterpoint` | [transport](../research/transport.md) | Untuned TCP skews QUIC benchmarks; test `srx-relay` against tuned TCP+TLS and retain TCP fallback. |
+| [`2002.03582v1`](https://arxiv.org/abs/2002.03582v1) | `counterpoint` | [voice](../research/voice.md) | Opaque intent failures frustrate voice users; show raw transcripts and explicit resolution errors in `srx-voice`. |

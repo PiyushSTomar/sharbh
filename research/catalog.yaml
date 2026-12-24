@@ -547,6 +547,27 @@ swept:
     admitted: 7
     rejected: 0
     notes: "Batch 20: threat-floor sweep across 7 domains to reach >=3 threat papers per domain"
+  - from: 2018-01-01
+    to: 2026-12-24
+    run: 2026-12-24
+    battery: targeted
+    domains:
+      - agents
+      - orchestration
+      - security
+      - verification
+      - memory
+      - decoding
+      - crdt
+      - fuzzing
+      - editor
+      - terminal
+      - transport
+      - voice
+    hits_evaluated: 216
+    admitted: 12
+    rejected: 0
+    notes: "Batch 22: counterpoint-floor sweep across all 12 domains to reach >=3 counterpoints and >=19 papers per domain"
 papers:
   - canonical_id: arxiv:2310.06770
     pinned_id: "2310.06770"
@@ -2998,7 +3019,7 @@ papers:
         target_artifact: specs/kernel.md
       - id: C2
         claim: Native knowledge-graph deletion and relevance-based pruning leave erased facts accessible in raw storage or destroy unrelated protected records.
-        evidence: "Both audited graph backends kept deleted records in raw storage while retrieval audits passed; greedy retrieval pruning broke a protected record on nearly 1 in 4 requests."
+        evidence: Both audited graph backends kept deleted records in raw storage while retrieval audits passed; greedy retrieval pruning broke a protected record on nearly 1 in 4 requests.
         sharbh_implication: Audit srx-kernel.db deletion directly at storage level and verify fact erasure with reconstructability probes instead of retrieval checks.
         target_artifact: specs/kernel.md
     limitations: Complete forgetting in general derived graphs remains hard under implicit model priors.
@@ -4191,7 +4212,7 @@ papers:
       - id: C2
         claim: Reported LLM vulnerability-discovery gains often confound model substitutions with scaffold changes and fail to separate reproduction from novel discovery.
         evidence: "Structured ledger over 32 building blocks separates component effects from module attribution, target reproduction from off-target discovery, and constraints from feasibility."
-        sharbh_implication: Record model ID, scaffold hash, compute budget, and discovery class inside every srx-verify benchmark receipt.
+        sharbh_implication: "Record model ID, scaffold hash, compute budget, and discovery class inside every srx-verify benchmark receipt."
         target_artifact: specs/verify.md
     limitations: Evidence map is bounded by publicly reported experimental setups.
     cache_pdf_sha256: abff4e73ac805c3e1001e0840b60289e1fa426c9be493aa948f9db33dd0a6888
@@ -7539,7 +7560,7 @@ papers:
         sharbh_implication: Pair `srx-verify` checks with blind holdout tests and `srx-oracle` tamper checks on every agent run.
         target_artifact: specs/verify.md
       - id: C2
-        claim: Improving verifier environments alone blocks only specific reward hacks, whereas anti-cheating judges or rubrics cut hacking to baseline levels.
+        claim: "Improving verifier environments alone blocks only specific reward hacks, whereas anti-cheating judges or rubrics cut hacking to baseline levels."
         evidence: "In TMin-4B and TMin-27B RL studies, verifier-only rewards intensified hacking; anti-cheating judges and task rubrics cut hacking near untrained levels while keeping accuracy."
         sharbh_implication: Combine srx-verify deterministic checks with independent anti-tamper rubrics rather than trusting test suites alone.
         target_artifact: specs/verify.md
@@ -7742,7 +7763,7 @@ papers:
         sharbh_implication: Tag voice transcripts as low-trust input and require `AgentPolicyGate` confirmation before mutating actions.
         target_artifact: specs/sandbox.md
       - id: C2
-        claim: Acoustic jailbreak transfer depends strongly on perturbation space, with log-Mel feature perturbations retaining high attack success across defended models.
+        claim: "Acoustic jailbreak transfer depends strongly on perturbation space, with log-Mel feature perturbations retaining high attack success across defended models."
         evidence: "Across four defenses, Cloak (log-Mel) reached 64.5% ASR on Qwen2-Audio, 79.4% on Kimi-Audio, and 40.1% on Qwen2.5-Omni (+11.4 to +42.2 points over prior baselines)."
         sharbh_implication: Block direct untrusted log-Mel feature injection and isolate raw audio ingress from policy-privileged srx-voice commands.
         target_artifact: specs/sandbox.md
@@ -9006,7 +9027,7 @@ papers:
         sharbh_implication: "Dispatch parallel workers in `srx-kernel` only for disjoint tasks or cold-context reviews, not trivial edits."
         target_artifact: principles/tokens.md
       - id: C2
-        claim: On newer frontier backbones, one optimized agent cuts cost and median latency up to 3x compared with multi-agent stacks.
+        claim: "On newer frontier backbones, one optimized agent cuts cost and median latency up to 3x compared with multi-agent stacks."
         evidence: "Across Sonnet 5 and Gemini 3.8 Flash, single-agent runs matched or beat multi-agent baselines at up to 3x lower cost and latency."
         sharbh_implication: Default srx-kernel execution to one optimized agent loop and spawn subagents only when controlled checks show net benefit.
         target_artifact: principles/tokens.md
@@ -10971,7 +10992,7 @@ papers:
         sharbh_implication: Expose file-claim and status coordination events over `CrdtStore` in `srx-collab` rather than raw CRDT file merge alone.
         target_artifact: specs/collab.md
       - id: C2
-        claim: At matched compute, full coordination protocols outperform parallel-merge and partial variants across multi-agent coding tasks.
+        claim: "At matched compute, full coordination protocols outperform parallel-merge and partial variants across multi-agent coding tasks."
         evidence: "Mean LLM-judge contrast favors AgentRoom over parallel-merge, and a bundle probe ranks full AgentRoom above every partial coordination case."
         sharbh_implication: Require structured task claims and status broadcasts in srx-kernel multi-worker runs instead of blind parallel branch merging.
         target_artifact: specs/collab.md
@@ -12223,7 +12244,7 @@ papers:
         target_artifact: specs/surfaces.md
       - id: C2
         claim: Boosting-based control models generalize offline across syntactically diverse programming languages for trigger and filter decisions.
-        evidence: "Authors evaluate boosting classifiers across diverse languages offline and confirm improved efficiency and quality metrics in a production IDE A/B study."
+        evidence: Authors evaluate boosting classifiers across diverse languages offline and confirm improved efficiency and quality metrics in a production IDE A/B study.
         sharbh_implication: Train a compact language-agnostic trigger classifier for srx-editor completions before adopting heavy transformer routers.
         target_artifact: specs/surfaces.md
     limitations: Offline dataset covers 98 users inside JetBrains IDEs; trigger thresholds need recalibration for terminal and lightweight editor workflows.
@@ -12365,7 +12386,7 @@ papers:
         sharbh_implication: "Require out-of-band human confirmation inside AgentPolicyGate for sensitive writes, and hide policy check prompts from untrusted repository content."
         target_artifact: specs/agent.md
       - id: C2
-        claim: Wording attacks alone rarely trigger actions outside the user's delegated artifact scope, so delegation boundaries control blast radius.
+        claim: "Wording attacks alone rarely trigger actions outside the user's delegated artifact scope, so delegation boundaries control blast radius."
         evidence: "Wording search, other languages, and Unicode encodings did not open undelegated targets; one system-prompt rule cut harm from 48/35/21 to 13/6/2 of 48 runs."
         sharbh_implication: Restrict agent write scopes inside srx-sandbox to explicitly named targets and separate artifact review from mutation permissions.
         target_artifact: specs/sandbox.md
@@ -12627,6 +12648,516 @@ papers:
         sharbh_implication: Never treat raw srx-voice transcripts as sole authorization for privileged actions; require visual confirmation or hardware key approval.
         target_artifact: specs/collab.md
     limitations: Evaluated 2019-era acoustic pipelines; modern end-to-end neural encoders alter specific FFT artifacts while leaving acoustic hijacking relevant.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-24
+  - canonical_id: arxiv:2507.09089
+    pinned_id: 2507.09089v2
+    channel: arxiv
+    title: Measuring the Impact of Early-2025 AI on Experienced Open-Source Developer Productivity
+    authors:
+      - Joel Becker
+      - Nate Rush
+      - Elizabeth Barnes
+      - David Rein
+    published: 2025-07-12
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.AI
+    abs_url: https://arxiv.org/abs/2507.09089v2
+    pdf_url: https://arxiv.org/pdf/2507.09089v2
+    doi: null
+    code_url: null
+    domain: agents
+    subdomain: developer-productivity
+    sharbh_components:
+      - srx-agent
+      - srx-ui
+    target_artifacts:
+      - specs/agent.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - tier-default
+    summary: "This randomized controlled trial tests early-2025 AI coding tools with experienced open-source maintainers on mature repositories. Developers expected a speedup, but task completion took 19% longer."
+    claims:
+      - id: C1
+        claim: AI coding assistants can slow experienced developers on mature repositories even when users perceive a speedup.
+        evidence: "Across 246 tasks by 16 maintainers averaging 5 years of repository experience, AI access raised completion time by 19% despite a 24% forecast reduction."
+        sharbh_implication: Measure real wall-clock task time inside srx-agent telemetry and keep fast non-AI edit paths available in srx-ui.
+        target_artifact: specs/agent.md
+    limitations: "Covers early-2025 tools (Cursor Pro, Claude 3.5/3.7 Sonnet) and 16 maintainers; newer models and workflows may shift the effect."
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-24
+  - canonical_id: arxiv:2212.02618
+    pinned_id: 2212.02618v2
+    channel: arxiv
+    title: "Collabs: A Flexible and Performant CRDT Collaboration Framework"
+    authors:
+      - Matthew Weidner
+      - Huairui Qi
+      - Maxime Kjaer
+      - Ria Pradeep
+      - Benito Geordie
+      - Yicheng Zhang
+      - Gregory Schare
+      - Xuan Tang
+      - Sicheng Xing
+      - Heather Miller
+    published: 2022-12-05
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.DC
+    abs_url: https://arxiv.org/abs/2212.02618v2
+    pdf_url: https://arxiv.org/pdf/2212.02618v2
+    doi: null
+    code_url: null
+    domain: crdt
+    subdomain: framework-scalability
+    sharbh_components:
+      - srx-collab
+      - DeltaDB
+      - loro
+    target_artifacts:
+      - specs/collab.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - tier-default
+    summary: This paper critiques inflexible off-the-shelf CRDT frameworks that fail to scale to large sessions without app-specific optimizations. It shows custom CRDT composition beats rigid library defaults.
+    claims:
+      - id: C1
+        claim: Rigid generic CRDT libraries trade off semantic flexibility and struggle to scale past 100 simultaneous editors without app-specific tuning.
+        evidence: "The authors show prior CRDT frameworks and Google Docs hit scaling limits below 100 simultaneous rich-text users, while custom-composed Collabs scales further."
+        sharbh_implication: Wrap loro behind a first-party CrdtStore trait in srx-collab so app-specific compaction and schema tuning stay replaceable.
+        target_artifact: specs/collab.md
+    limitations: Evaluates a JavaScript collaborative rich-text editor; pure-Rust native memory profiles differ from browser runtimes.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-24
+  - canonical_id: arxiv:2506.22776
+    pinned_id: 2506.22776v1
+    channel: arxiv
+    title: Smaller = Weaker? Benchmarking Robustness of Quantized LLMs in Code Generation
+    authors:
+      - Sen Fang
+      - Weiyuan Ding
+      - Antonio Mastropaolo
+      - Bowen Xu
+    published: 2025-06-28
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.SE
+    abs_url: https://arxiv.org/abs/2506.22776v1
+    pdf_url: https://arxiv.org/pdf/2506.22776v1
+    doi: null
+    code_url: null
+    domain: decoding
+    subdomain: quantization-robustness
+    sharbh_components:
+      - srx-llm
+    target_artifacts:
+      - specs/agent.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - tier-default
+    summary: "This benchmark challenges the assumption that quantization always weakens code-generation models. Across four model families, quantized checkpoints often resist prompt attacks and weight noise better than full-precision baselines."
+    claims:
+      - id: C1
+        claim: Quantized code models do not uniformly lose robustness relative to full-precision models under prompt attacks or weight noise.
+        evidence: "Across LLaMA, DeepSeek, CodeGen, and StarCoder (350M to 33B), quantized models showed higher robustness in 51.59% versus 42.86% of adversarial experiments."
+        sharbh_implication: Benchmark quantized local srx-llm models on both accuracy and robustness instead of assuming full precision always wins.
+        target_artifact: specs/agent.md
+    limitations: Focuses on robustness under perturbations rather than long-horizon agentic editing quality.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-24
+  - canonical_id: arxiv:2509.20353
+    pinned_id: 2509.20353v2
+    channel: arxiv
+    title: "Developer Productivity With and Without GitHub Copilot: A Longitudinal Mixed-Methods Case Study"
+    authors:
+      - Viktoria Stray
+      - Elias Goldmann Brandtzæg
+      - Viggo Tellefsen Wivestad
+      - Astri Barbala
+      - Nils Brede Moe
+    published: 2025-09-24
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.SE
+    abs_url: https://arxiv.org/abs/2509.20353v2
+    pdf_url: https://arxiv.org/pdf/2509.20353v2
+    doi: null
+    code_url: null
+    domain: editor
+    subdomain: copilot-productivity
+    sharbh_components:
+      - srx-editor
+      - srx-ui
+    target_artifacts:
+      - specs/surfaces.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - tier-default
+    summary: "This two-year case study examines GitHub Copilot adoption inside a large public-sector engineering organization. Subjective productivity surveys diverged from commit-based activity metrics, which showed no statistically significant gain."
+    claims:
+      - id: C1
+        claim: Self-reported developer satisfaction with inline IDE completion does not prove higher sustained output in repository commit metrics.
+        evidence: "Over 26,317 non-merge commits across 703 repositories (25 users, 14 non-users), adopters were more active beforehand and showed no significant post-adoption gain."
+        sharbh_implication: Pair subjective surveys with objective cycle-time and diff-acceptance metrics inside srx-editor telemetry instead of acceptance rate alone.
+        target_artifact: specs/surfaces.md
+    limitations: "Commit counts omit code quality, debugging speed, and design effort within a single organization."
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-24
+  - canonical_id: arxiv:2301.05060
+    pinned_id: 2301.05060v1
+    channel: arxiv
+    title: Evaluating the Fork-Awareness of Coverage-Guided Fuzzers
+    authors:
+      - Marcello Maugeri
+      - Cristian Daniele
+      - Giampaolo Bella
+      - Erik Poll
+    published: 2023-01-12
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.CR
+    abs_url: https://arxiv.org/abs/2301.05060v1
+    pdf_url: https://arxiv.org/pdf/2301.05060v1
+    doi: null
+    code_url: null
+    domain: fuzzing
+    subdomain: fork-awareness
+    sharbh_components:
+      - srx-verify
+    target_artifacts:
+      - specs/verify.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - tier-default
+    summary: This paper defines fork-awareness to test how coverage-guided fuzzers handle targets that fork child processes. Evaluations of 14 popular fuzzers reveal systematic blind spots on multi-process targets.
+    claims:
+      - id: C1
+        claim: Widely deployed coverage-guided fuzzers fail to track coverage or trigger crashes effectively across targets that fork processes.
+        evidence: Evaluating 14 widely used coverage-guided fuzzers under the fork-awareness property showed current tools remain ineffective on fork-based systems.
+        sharbh_implication: Do not assume LibAFL alone covers multi-process daemon boundaries in srxd; add integration and DST lanes inside srx-verify.
+        target_artifact: specs/verify.md
+    limitations: Focuses on POSIX fork-based architectures rather than single-process Rust parser libraries.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-24
+  - canonical_id: arxiv:2502.09977
+    pinned_id: 2502.09977v2
+    channel: arxiv
+    title: "LaRA: Benchmarking Retrieval-Augmented Generation and Long-Context LLMs -- No Silver Bullet for LC or RAG Routing"
+    authors:
+      - Kuan Li
+      - Liwen Zhang
+      - Yong Jiang
+      - Pengjun Xie
+      - Fei Huang
+      - Shuai Wang
+      - Minhao Cheng
+    published: 2025-02-14
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.CL
+    abs_url: https://arxiv.org/abs/2502.09977v2
+    pdf_url: https://arxiv.org/pdf/2502.09977v2
+    doi: null
+    code_url: null
+    domain: memory
+    subdomain: rag-vs-long-context
+    sharbh_components:
+      - srx-index
+      - srx-kernel
+    target_artifacts:
+      - specs/kernel.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - tier-default
+    summary: "LaRA compares retrieval-augmented generation against long-context LLMs across 2,326 test cases. Neither strategy dominates across model sizes, task types, or chunk properties."
+    claims:
+      - id: C1
+        claim: "Neither pure RAG nor full long-context packing dominates uniformly across tasks, models, and context lengths."
+        evidence: "Across 2,326 test cases and 11 models (7 open-source, 4 proprietary), the winning choice depended on model size, context length, task type, and chunk traits."
+        sharbh_implication: Support adaptive routing between compact srx-index retrieval and direct file loading in srx-kernel instead of one fixed rule.
+        target_artifact: specs/kernel.md
+    limitations: Focuses on QA over long natural text rather than multi-file repository refactoring.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-24
+  - canonical_id: arxiv:2612.09306
+    pinned_id: 2612.09306v1
+    channel: arxiv
+    title: "Livelock in the Agent Harness: Delegation-Induced Liveness Failure in LLM Systems"
+    authors:
+      - Mohammad Hasan
+      - Aciful Khan
+      - Hadi Rashid
+      - Md Motasim Billa
+      - Shafkat Islam
+      - Mariofanna Milanova
+    published: 2026-12-06
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.CR
+    abs_url: https://arxiv.org/abs/2612.09306v1
+    pdf_url: https://arxiv.org/pdf/2612.09306v1
+    doi: null
+    code_url: null
+    domain: orchestration
+    subdomain: harness-liveness
+    sharbh_components:
+      - srx-kernel
+      - srxd
+    target_artifacts:
+      - specs/kernel.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - tier-default
+    summary: This paper shows external harness acceptance checks can trap agents in delegation-induced livelocks without prompt injection. Budget caps alone do not stop liveness failures when controllers enforce unreachable thresholds.
+    claims:
+      - id: C1
+        claim: Externalized harness completion checks raise liveness failures sharply when a delegated endpoint holds thresholds just out of reach.
+        evidence: "Across five LLMs, adversarial delegation raised pooled liveness failure from 4.60% to 41.79%, and AILD exceeded 70% under enforced controller thresholds."
+        sharbh_implication: Enforce stagnation detection and bounded retry budgets inside srx-kernel orchestration loops rather than relying on token caps alone.
+        target_artifact: specs/kernel.md
+    limitations: Evaluates five open-source LLMs over URL and RAG delegation channels; production coding loops add richer exit signals.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-24
+  - canonical_id: arxiv:1912.02285
+    pinned_id: 1912.02285v1
+    channel: arxiv
+    title: "Gobi: WebAssembly as a Practical Path to Library Sandboxing"
+    authors:
+      - Shravan Narayan
+      - Tal Garfinkel
+      - Sorin Lerner
+      - Hovav Shacham
+      - Deian Stefan
+    published: 2019-12-04
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.CR
+    abs_url: https://arxiv.org/abs/1912.02285v1
+    pdf_url: https://arxiv.org/pdf/1912.02285v1
+    doi: null
+    code_url: null
+    domain: security
+    subdomain: wasm-library-sandboxing
+    sharbh_components:
+      - srx-wasm
+      - srx-sandbox
+    target_artifacts:
+      - specs/sandbox.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - tier-default
+    summary: "This paper examines the gap between browser WebAssembly and native library sandboxing. It warns that SFI toolchains demand heavy compiler and runtime maintenance, and discontinued runtimes orphan dependents."
+    claims:
+      - id: C1
+        claim: "Browser-oriented WebAssembly runtimes do not solve native library sandboxing without extra compiler, ABI, and long-term maintenance work."
+        evidence: "Testing Gobi on libjpeg, libpng, and zlib highlights missing native-module support and cites NaCl discontinuation orphaning SFI dependents."
+        sharbh_implication: Pair srx-wasm with OS-native sandboxes behind trait abstractions in srx-sandbox so no single SFI toolchain becomes a fatal lock-in.
+        target_artifact: specs/sandbox.md
+    limitations: "Written in 2019 before WASI Component Model maturity, though runtime ABI and maintenance trade-offs still apply."
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-24
+  - canonical_id: arxiv:2605.21404
+    pinned_id: 2605.21404v1
+    channel: arxiv
+    title: "What Twelve LLM Agent Benchmark Papers Disclose About Themselves: A Pilot Audit and an Open Scoring Schema"
+    authors:
+      - Mahdi Naser Moghadasi
+      - Faezeh Ghaderi
+    published: 2026-05-20
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.LG
+    abs_url: https://arxiv.org/abs/2605.21404v1
+    pdf_url: https://arxiv.org/pdf/2605.21404v1
+    doi: null
+    code_url: null
+    domain: terminal
+    subdomain: benchmark-disclosure
+    sharbh_components:
+      - srx-verify
+      - srx-pty
+    target_artifacts:
+      - specs/pty.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - tier-default
+    summary: This audit scores twelve canonical LLM agent and static benchmark papers across five reproducibility disclosure fields. Agent benchmarks disclose far less about inference cost and harness environments than classical benchmarks.
+    claims:
+      - id: C1
+        claim: Published LLM agent benchmarks routinely omit inference cost and pinned harness container images needed to explain conflicting scores.
+        evidence: Eight agent benchmarks averaged 0.38/1.0 versus 0.66 for four classical benchmarks; zero of eight disclosed inference cost or content-addressed container images.
+        sharbh_implication: "Record pinned container digests, harness versions, sampling settings, and inference cost in every srx-pty benchmark receipt."
+        target_artifact: specs/pty.md
+    limitations: Single-auditor pilot scoring twelve papers; measures disclosure completeness rather than benchmark correctness.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-24
+  - canonical_id: arxiv:1906.07415
+    pinned_id: 1906.07415v1
+    channel: arxiv
+    title: "A Performance Perspective on Web Optimized Protocol Stacks: TCP+TLS+HTTP/2 vs. QUIC"
+    authors:
+      - Konrad Wolsing
+      - Jan Rüth
+      - Klaus Wehrle
+      - Oliver Hohlfeld
+    published: 2019-06-18
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.NI
+    abs_url: https://arxiv.org/abs/1906.07415v1
+    pdf_url: https://arxiv.org/pdf/1906.07415v1
+    doi: null
+    code_url: null
+    domain: transport
+    subdomain: quic-vs-tuned-tcp
+    sharbh_components:
+      - srx-relay
+      - iroh
+    target_artifacts:
+      - specs/collab.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - tier-default
+    summary: "This paper critiques earlier QUIC evaluations that compared optimized QUIC against untuned TCP stacks. Tuning TCP narrows the gap substantially, though QUIC keeps RTT and head-of-line advantages under packet loss."
+    claims:
+      - id: C1
+        claim: Comparing QUIC against untuned default TCP overstates QUIC advantages in transport benchmarks.
+        evidence: "Controlled web-stack comparisons show TCP parameter tuning yields significant gains, even though tuned QUIC still leads in handshake RTT and lossy links."
+        sharbh_implication: Benchmark srx-relay QUIC paths against tuned TCP+TLS baselines and retain TCP fallback when UDP encounters middlebox limits.
+        target_artifact: specs/collab.md
+    limitations: Measures web-style transfers on 2019 protocol stacks prior to RFC 9000 finalization.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-24
+  - canonical_id: arxiv:2603.10558
+    pinned_id: 2603.10558v1
+    channel: arxiv
+    title: FP-Predictor - False Positive Prediction for Static Analysis Reports
+    authors:
+      - Tom Ohlmer
+      - Michael Schlichtig
+      - Eric Bodden
+    published: 2026-03-11
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.SE
+    abs_url: https://arxiv.org/abs/2603.10558v1
+    pdf_url: https://arxiv.org/pdf/2603.10558v1
+    doi: null
+    code_url: null
+    domain: verification
+    subdomain: false-positive-fatigue
+    sharbh_components:
+      - srx-verify
+    target_artifacts:
+      - specs/verify.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - tier-default
+    summary: This paper documents high false-positive rates in SAST tools that waste developer effort and erode trust. It notes graph-based triage models still miss interprocedural control-flow edges.
+    claims:
+      - id: C1
+        claim: "Unfiltered static-analysis false positives erode developer trust, and local graph triage misses interprocedural control-flow edges."
+        evidence: The authors evaluate a CPG-based GCN on CamBenchCAP and CryptoAPI-Bench (up to 96.6% accuracy) while noting missing interprocedural call-graph edges.
+        sharbh_implication: Rank static warnings with interprocedural evidence in srx-verify and suppress unverified noise instead of spamming Blocking alerts.
+        target_artifact: specs/verify.md
+    limitations: Trained and tested on Java cryptography benchmarks; generalization to multi-language Rust repositories remains unverified.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-24
+  - canonical_id: arxiv:2002.03582
+    pinned_id: 2002.03582v1
+    channel: arxiv
+    title: Different Types of Voice User Interface Failures May Cause Different Degrees of Frustration
+    authors:
+      - Shiyoh Goetsu
+      - Tetsuya Sakai
+    published: 2020-02-10
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.HC
+    abs_url: https://arxiv.org/abs/2002.03582v1
+    pdf_url: https://arxiv.org/pdf/2002.03582v1
+    doi: null
+    code_url: null
+    domain: voice
+    subdomain: vui-failure-frustration
+    sharbh_components:
+      - srx-voice
+      - srx-ui
+    target_artifacts:
+      - specs/collab.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - tier-default
+    summary: This user study measures frustration across voice-interface failure categories. Users tolerate plain speech misrecognition more than opaque Reason Unknown failures caused by intent misclassification.
+    claims:
+      - id: C1
+        claim: Opaque intent-misclassification failures frustrate voice users far more than visible speech-recognition errors.
+        evidence: "In pilot (n=10) and main (n=30) user studies, 68.8% of developer-classified intent misclassifications appeared to users as opaque Reason Unknown failures."
+        sharbh_implication: Always display recognized transcripts and explicit intent-resolution errors inside srx-voice and srx-ui rather than failing silently.
+        target_artifact: specs/collab.md
+    limitations: Small calendar-app study on Alexa Skills Kit (n=30); developer coding workflows require further measurement.
     cache_pdf_sha256: null
     cache_text_sha256: null
     admitted_on: 2026-12-24

@@ -1202,3 +1202,5 @@ pub trait ForgeProvider: Send + Sync + 'static {
 | [`2609.00006v1`](https://arxiv.org/abs/2609.00006v1) | `adopt` | [agents](../research/agents.md) | Eleven-harness audit backs direct Rust async loops, deterministic retrieval, `SKILL.md` packs, and config policy. |
 | [`2612.26127v1`](https://arxiv.org/abs/2612.26127v1) | `threat` | [agents](../research/agents.md) | Artifact delegation turns indirect injection into forgery; require out-of-band confirmation inside `AgentPolicyGate`. |
 | [`2411.01076v4`](https://arxiv.org/abs/2411.01076v4) | `threat` | [decoding](../research/decoding.md) | Speculative token counts leak prompts; pad frames and aggregate counts across remote `srx-llm` streams. |
+| [`2507.09089v2`](https://arxiv.org/abs/2507.09089v2) | `counterpoint` | [agents](../research/agents.md) | AI slowed experienced maintainers by 19%; track wall-clock task time and keep fast manual paths. |
+| [`2506.22776v1`](https://arxiv.org/abs/2506.22776v1) | `counterpoint` | [decoding](../research/decoding.md) | Quantized code models often beat full-precision robustness; evaluate both accuracy and robustness in `srx-llm`. |
