@@ -50,7 +50,7 @@ Client `Interop` stays inside `crates/srx-llm` using `hyper 1.x` and `srx-proxy`
 
 ## Future Enhancements
 
-* Phases 0–4 landed across `SharbhDev/sharbh`, `SharbhDev/hub` (with `webseed-hash` and 6-origin Trinity catalog CI), `SharbhDev/gateway` (native `rustls` TLS, billing persistence, `/metrics`, and deploy templates), and `SharbhDev/catalog`.
+* Phases 0–4 and Waves A–H landed across `SharbhDev/sharbh`, `SharbhDev/hub` (`catalog-check`, `pack-keys`, 6-origin Trinity catalog CI), `SharbhDev/gateway` (native `rustls` TLS, persistence, multi-upstream failover, 60-second half-open passive cooldown, `model_prices`, `allowed_models`, `SIGHUP` reload, `POST /v1/embeddings`, `max_rpm`, `tenant-keygen`), `SharbhDev/catalog`, and `srx` CLI (`srx hub diff`, `--brand`, `srx gateway probe --endpoint all`).
 * Hosted multi-tenant `api.sharbh.dev` and `console.sharbh.dev` stay gated until after `v0.1.0` GA sign-off.
 * Native Xet transport and hosted community write APIs stay deferred until post-`v0.4.0` demand justifies them.
 
