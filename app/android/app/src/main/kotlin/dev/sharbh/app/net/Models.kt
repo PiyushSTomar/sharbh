@@ -1862,3 +1862,60 @@ data class IdentityVaultSyncResponse(
         }
     }
 }
+
+data class IdeStateSummary(
+    val trustDefault: String,
+    val settingsSchemaCount: Int,
+    val keybindingCount: Int,
+    val keybindingConflictCount: Int,
+    val activeLocale: String,
+    val locales: List<String>,
+    val srxTasksToml: Boolean,
+    val vscodeSettings: Boolean,
+    val vscodeKeybindings: Boolean,
+    val vscodeTasks: Boolean,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): IdeStateSummary {
+            val arr = json.optJSONArray("locales") ?: org.json.JSONArray()
+            val locales = (0 until arr.length()).map { arr.optString(it) }
+            return IdeStateSummary(
+                trustDefault = json.optString("trust_default", "Restricted"),
+                settingsSchemaCount = json.optInt("settings_schema_count", 0),
+                keybindingCount = json.optInt("keybinding_count", 0),
+                keybindingConflictCount = json.optInt("keybinding_conflict_count", 0),
+                activeLocale = json.optString("active_locale", "en"),
+                locales = locales,
+                srxTasksToml = json.optBoolean("srx_tasks_toml", false),
+                vscodeSettings = json.optBoolean("vscode_settings", false),
+                vscodeKeybindings = json.optBoolean("vscode_keybindings", false),
+                vscodeTasks = json.optBoolean("vscode_tasks", false),
+            )
+        }
+    }
+}
+
+data class IdeImportResult(
+    val applied: Boolean,
+    val autoRunDenied: Boolean,
+    val settingsImported: List<String>,
+    val settingsSkipped: List<String>,
+    val blockedSecurityKeys: List<String>,
+    val keybindingsImported: Int,
+) {
+    companion object {
+        private fun stringList(json: JSONObject, key: String): List<String> {
+            val arr = json.optJSONArray(key) ?: org.json.JSONArray()
+            return (0 until arr.length()).map { arr.optString(it) }
+        }
+
+        fun fromJson(json: JSONObject) = IdeImportResult(
+            applied = json.optBoolean("applied", false),
+            autoRunDenied = json.optBoolean("auto_run_denied", true),
+            settingsImported = stringList(json, "settings_imported"),
+            settingsSkipped = stringList(json, "settings_skipped"),
+            blockedSecurityKeys = stringList(json, "blocked_security_keys"),
+            keybindingsImported = json.optInt("keybindings_imported", 0),
+        )
+    }
+}

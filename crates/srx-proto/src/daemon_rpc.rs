@@ -103,7 +103,7 @@ pub const CMD_EDITOR_OPEN: u16 = 0x00B0;
 pub const CMD_EDITOR_WAIT_EVENT: u16 = 0x00B1;
 pub const CMD_EDITOR_AUDIT_SAVE: u16 = 0x00B2;
 
-// Enterprise OrgMdm quorum overlay, freeze, and rotation opcodes (0x00B3..=0x00B6; 0x00B7 and 0x00C0..=0x00CF free).
+// Enterprise OrgMdm quorum overlay, freeze, and rotation opcodes (0x00B3..=0x00B6; 0x00B7 free).
 pub const CMD_ORG_MDM_RELOAD: u16 = 0x00B3;
 pub const CMD_ORG_FREEZE: u16 = 0x00B4;
 pub const CMD_ORG_FREEZE_CLEAR: u16 = 0x00B5;
@@ -118,6 +118,10 @@ pub const CMD_DELTA_REWIND: u16 = 0x00BC;
 pub const CMD_DELTA_BLAME: u16 = 0x00BD;
 pub const CMD_DELTA_COMMENT: u16 = 0x00BE;
 pub const CMD_DELTA_SHARE: u16 = 0x00BF;
+
+// Native IDE workbench state and passive VS Code JSONC import preview opcodes (0x00C0..=0x00C1; 0x00C2..=0x00CF free).
+pub const CMD_IDE_STATE: u16 = 0x00C0;
+pub const CMD_IDE_IMPORT_VSCODE: u16 = 0x00C1;
 
 /// Maximum concurrent active wait handles brokered by `srxd` (disjoint from `MAX_CONCURRENT_CONNS`).
 pub const MAX_ACTIVE_WAIT_FDS: usize = 64;
@@ -3148,4 +3152,32 @@ mod opencode_session_update_tests {
             assert_eq!(rec.title, "");
         }
     }
+}
+
+/// Response returned by `CMD_IDE_STATE` (`0x00C0`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdeStateResp {
+    pub trust_default: String,
+    pub settings_schema_count: u32,
+    pub keybinding_count: u32,
+    pub keybinding_conflict_count: u32,
+    pub active_locale: String,
+    pub locales: Vec<String>,
+    pub srx_tasks_toml: bool,
+    pub vscode_settings: bool,
+    pub vscode_keybindings: bool,
+    pub vscode_tasks: bool,
+}
+
+/// Dry-run response returned by `CMD_IDE_IMPORT_VSCODE` (`0x00C1`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdeImportVsCodeResp {
+    pub applied: bool,
+    pub auto_run_denied: bool,
+    pub settings_imported: Vec<String>,
+    pub settings_skipped: Vec<String>,
+    pub blocked_security_keys: Vec<String>,
+    pub keybindings_imported: u32,
 }

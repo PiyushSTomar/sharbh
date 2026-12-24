@@ -1892,6 +1892,30 @@ struct AdeScreen: View {
                             Text("TV kiosk mode is read-only").font(.caption2)
                         }
                     }
+                    Section("IDE Workbench & Trust") {
+                        if let ide = store.ideState {
+                            Text("Trust: \(ide.trustDefault) · Locale: \(ide.activeLocale) (\(ide.locales.count))")
+                                .font(.caption)
+                            Text("Schemas: \(ide.settingsSchemaCount) · Keybindings: \(ide.keybindingCount) (conflicts: \(ide.keybindingConflictCount))")
+                                .font(.caption)
+                            Text(".srx/tasks.toml: \(ide.srxTasksToml ? "present" : "absent") · .vscode settings/keys/tasks: \(ide.vscodeSettings ? "Y" : "N")/\(ide.vscodeKeybindings ? "Y" : "N")/\(ide.vscodeTasks ? "Y" : "N")")
+                                .font(.caption2.monospaced())
+                        } else {
+                            Text("Tap Refresh to load IDE state.").font(.caption)
+                        }
+                        if !store.client.tvKiosk {
+                            Button("Preview .vscode/* Import") {
+                                Task { await store.importVsCodeConfig() }
+                            }
+                            .buttonStyle(.bordered)
+                            if let imp = store.lastIdeImport {
+                                Text("Dry-run applied=\(imp.applied) auto_run_denied=\(imp.autoRunDenied) · settings +\(imp.settingsImported.count)/~\(imp.settingsSkipped.count)/blocked \(imp.blockedSecurityKeys.count) · keys \(imp.keybindingsImported)")
+                                    .font(.caption2.monospaced())
+                            }
+                        } else {
+                            Text("TV kiosk mode is read-only").font(.caption2)
+                        }
+                    }
                     if !store.client.tvKiosk {
                         Section("/learn Draft") {
                             TextField("Slug", text: $learnSlug)

@@ -62,6 +62,8 @@ public final class SharbhStore: ObservableObject {
     @Published public var identityStatus: IdentityStatusResponse?
     @Published public var identityDevices: [IdentityDeviceDto] = []
     @Published public var identityRecoverySummary: IdentityRecoveryExportResponse?
+    @Published public var ideState: IdeStateSummary?
+    @Published public var lastIdeImport: IdeImportResult?
     @Published public var lastLearnDraft: LearnDraft?
     @Published public var browserSnapshot: BrowserSnapshot?
     @Published public var usageSummary: UsageSummary?
@@ -747,6 +749,7 @@ public final class SharbhStore: ObservableObject {
         if let sl = try? await client.listPluginSlots() { pluginSlots = sl.slots }
         await refreshMesh()
         await refreshIdentity()
+        if let ide = try? await client.getIdeState() { ideState = ide }
         if let s = try? await client.getAntigravitySettings() {
             antigravitySettings = s
             syncT3Settings(from: s)
@@ -771,6 +774,14 @@ public final class SharbhStore: ObservableObject {
                 approvedBy: pairedDeviceId ?? "apple-operator"
             )
             await refreshAde()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func importVsCodeConfig() async {
+        do {
+            lastIdeImport = try await client.importVsCodeConfig()
         } catch {
             lastErrorMessage = error.localizedDescription
         }

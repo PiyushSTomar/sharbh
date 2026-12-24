@@ -4840,6 +4840,19 @@ fn dispatch(
                     "Invalid or revoked session token.".to_owned(),
                 ));
             };
+            if role == "KioskViewer" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "ide-import-vscode",
+                    &role,
+                    "tv_kiosk_blocked",
+                    "DENY",
+                );
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "TV kiosk mode is strictly read-only (INV-SURF-10).".to_owned(),
+                ));
+            }
             let Some(root) = cfg.workspace_dir.as_deref() else {
                 return HttpResponse::err_json(&WebError::BadRequest(
                     "No workspace directory configured.".to_owned(),

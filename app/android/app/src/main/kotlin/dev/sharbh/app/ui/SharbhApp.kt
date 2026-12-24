@@ -63,6 +63,8 @@ import dev.sharbh.app.net.PlanDetailResp
 import dev.sharbh.app.net.PlanGraphResp
 import dev.sharbh.app.net.PlanListItem
 import dev.sharbh.app.net.DeltaSnapshotResponse
+import dev.sharbh.app.net.IdeImportResult
+import dev.sharbh.app.net.IdeStateSummary
 import dev.sharbh.app.net.PluginSummary
 import dev.sharbh.app.net.PluginUiSlotSummary
 import dev.sharbh.app.net.RunRecord
@@ -2775,6 +2777,8 @@ private fun AdeScreen(
     var identityRecoverySummary by remember { mutableStateOf<IdentityRecoveryExportResponse?>(null) }
     var tvPairingCode by remember { mutableStateOf("") }
     var tvDeviceLabel by remember { mutableStateOf("Living Room TV") }
+    var ideState by remember { mutableStateOf<IdeStateSummary?>(null) }
+    var lastIdeImport by remember { mutableStateOf<IdeImportResult?>(null) }
     fun refreshMesh() {
         runCatching { client.meshStatus() }.onSuccess { meshStatus = it }
         runCatching { client.meshPeers().peers }.onSuccess { meshPeers = it }
@@ -2800,10 +2804,12 @@ private fun AdeScreen(
                 val slots = client.listPluginSlots().slots
                 refreshMesh()
                 refreshIdentity()
-                Triple(Triple(sa, sc, cu), Pair(pl, slots), us)
+                val ide = runCatching { client.getIdeState() }.getOrNull()
+                Pair(Triple(Triple(sa, sc, cu), Pair(pl, slots), us), ide)
             }
             mainHandler.post {
-                res.onSuccess { (triple, plPair, us) ->
+                res.onSuccess { (outer, ide) ->
+                    val (triple, plPair, us) = outer
                     subagents = triple.first
                     schedules = triple.second
                     customizations = triple.third
@@ -2811,6 +2817,7 @@ private fun AdeScreen(
                     plugins = plPair.first.plugins
                     pluginSlots = plPair.second
                     usage = us
+                    ideState = ide
                     status = "Loaded ${subagents.size} subagent(s), ${schedules.size} schedule(s), ${plugins.size} plugin(s)."
                 }.onFailure { status = it.message ?: "sync failed" }
             }
@@ -3399,6 +3406,51 @@ private fun AdeScreen(
                 }
             }
         }
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("IDE Workbench & Workspace Trust", style = MaterialTheme.typography.titleMedium)
+                    val ide = ideState
+                    if (ide != null) {
+                        Text(
+                            "Trust: ${ide.trustDefault} · Locale: ${ide.activeLocale} (${ide.locales.size})",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text(
+                            "Schemas: ${ide.settingsSchemaCount} · Keybindings: ${ide.keybindingCount} (conflicts: ${ide.keybindingConflictCount})",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text(
+                            ".srx/tasks.toml: ${if (ide.srxTasksToml) "present" else "absent"} · .vscode settings/keys/tasks: ${if (ide.vscodeSettings) "Y" else "N"}/${if (ide.vscodeKeybindings) "Y" else "N"}/${if (ide.vscodeTasks) "Y" else "N"}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    } else {
+                        Text("Tap Refresh ADE to load IDE state.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (!client.tvKiosk) {
+                        OutlinedButton(onClick = {
+                            Thread {
+                                val res = runCatching { client.importVsCodeConfig() }
+                                mainHandler.post {
+                                    res.onSuccess {
+                                        lastIdeImport = it
+                                        status = "Previewed .vscode/* import (dry-run)."
+                                    }.onFailure { status = it.message ?: "import failed" }
+                                }
+                            }.start()
+                        }) { Text("Preview .vscode/* Import") }
+                        val imp = lastIdeImport
+                        if (imp != null) {
+                            Text(
+                                "Dry-run applied=${imp.applied} auto_run_denied=${imp.autoRunDenied} · settings +${imp.settingsImported.size}/~${imp.settingsSkipped.size}/blocked ${imp.blockedSecurityKeys.size} · keys ${imp.keybindingsImported}",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    } else {
+                        Text("TV kiosk mode is read-only.", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
         }
     }
 }

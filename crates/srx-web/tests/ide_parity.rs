@@ -141,6 +141,45 @@ fn web_ide_state_import_vscode_and_workspace_html() {
     );
     assert_eq!(imp_json["keybindings_imported"], 1);
 
+    // KioskViewer may read IDE state (200) but is forbidden from importing (403).
+    let (inv_status, inv_body) = call_once(
+        &server,
+        "POST",
+        "/api/v1/workspace/invite",
+        "{\"role\":\"KioskViewer\",\"ttl_secs\":60}",
+        Some(bearer),
+    );
+    assert_eq!(inv_status, 200, "kiosk invite body: {inv_body}");
+    let inv_json: serde_json::Value =
+        serde_json::from_str(&inv_body).unwrap_or_else(|e| panic!("kiosk invite json: {e}"));
+    let handoff = inv_json
+        .get("handoff_path")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_else(|| panic!("missing handoff_path: {inv_body}"));
+    let (k_claim_status, k_claim_html) = call_once(&server, "POST", handoff, "", None);
+    assert_eq!(k_claim_status, 200, "kiosk claim status: {k_claim_status}");
+    let marker = "name=\"session_token\" value=\"";
+    let start = k_claim_html
+        .find(marker)
+        .unwrap_or_else(|| panic!("missing session_token hidden input in kiosk HTML"))
+        + marker.len();
+    let end = k_claim_html[start..]
+        .find('"')
+        .unwrap_or_else(|| panic!("unterminated session_token hidden input"))
+        + start;
+    let kiosk_bearer = &k_claim_html[start..end];
+    let (k_state_status, k_state_body) =
+        call_once(&server, "GET", "/api/v1/ide/state", "", Some(kiosk_bearer));
+    assert_eq!(k_state_status, 200, "kiosk state body: {k_state_body}");
+    let (k_imp_status, k_imp_body) = call_once(
+        &server,
+        "POST",
+        "/api/v1/ide/import-vscode",
+        "{}",
+        Some(kiosk_bearer),
+    );
+    assert_eq!(k_imp_status, 403, "kiosk import body: {k_imp_body}");
+
     let _ = fs::remove_dir_all(&dir);
 
     // Workspace HTML contains IDE Workbench panel with zero <script tags.

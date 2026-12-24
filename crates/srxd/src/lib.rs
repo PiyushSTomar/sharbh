@@ -89,18 +89,19 @@ pub use srx_proto::{
     CMD_EDITOR_OPEN, CMD_EDITOR_WAIT_EVENT, CMD_GATE_CREATE, CMD_GATE_LIST, CMD_GATE_RESOLVE,
     CMD_HOOK_STATUS, CMD_ID_DEVICE_ADD, CMD_ID_DEVICE_LIST, CMD_ID_DEVICE_REVOKE, CMD_ID_INIT,
     CMD_ID_LINK_TV, CMD_ID_RECOVERY_EXPORT, CMD_ID_STATUS, CMD_ID_UNLINK, CMD_ID_VAULT_SYNC,
-    CMD_INDEX_STATUS, CMD_LEARN_APPLY, CMD_LEARN_DRAFT, CMD_MACHINE_LIST, CMD_MACHINE_MANAGE,
-    CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND, CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST,
-    CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS, CMD_ORG_FREEZE, CMD_ORG_FREEZE_CLEAR,
-    CMD_ORG_MDM_RELOAD, CMD_ORG_QUORUM_ROTATE, CMD_PAIR_APPROVE, CMD_PAIR_CREATE,
-    CMD_PAIR_EXCHANGE, CMD_PAIR_LIST, CMD_PAIR_REVOKE, CMD_PIN_SYNC, CMD_PING, CMD_PLAN_GRAPH,
-    CMD_POLICY_EVAL, CMD_PUSH_CLEAR, CMD_PUSH_REGISTER, CMD_RELAY_PROBE, CMD_RELAY_STATUS,
-    CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE,
-    CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK,
-    CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_RESIZE, CMD_SESSION_SPAWN,
-    CMD_SESSION_WRITE, CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SHUTDOWN, CMD_SUBAGENT_KILL,
-    CMD_SUBAGENT_LIST, CMD_SUBAGENT_MESSAGE, CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST,
-    CMD_TASK_UPDATE, CMD_THREAD_ARCHIVE, CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST,
+    CMD_IDE_IMPORT_VSCODE, CMD_IDE_STATE, CMD_INDEX_STATUS, CMD_LEARN_APPLY, CMD_LEARN_DRAFT,
+    CMD_MACHINE_LIST, CMD_MACHINE_MANAGE, CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND, CMD_MCP_CALL,
+    CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS,
+    CMD_ORG_FREEZE, CMD_ORG_FREEZE_CLEAR, CMD_ORG_MDM_RELOAD, CMD_ORG_QUORUM_ROTATE,
+    CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_EXCHANGE, CMD_PAIR_LIST, CMD_PAIR_REVOKE,
+    CMD_PIN_SYNC, CMD_PING, CMD_PLAN_GRAPH, CMD_POLICY_EVAL, CMD_PUSH_CLEAR, CMD_PUSH_REGISTER,
+    CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE,
+    CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW,
+    CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ,
+    CMD_SESSION_RESIZE, CMD_SESSION_SPAWN, CMD_SESSION_WRITE, CMD_SETTINGS_GET,
+    CMD_SETTINGS_UPDATE, CMD_SHUTDOWN, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST, CMD_SUBAGENT_MESSAGE,
+    CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE, CMD_THREAD_ARCHIVE,
+    CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST,
     CMD_THREAD_CHECKPOINT_REVERT, CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST,
     CMD_THREAD_QUEUE_LIST, CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY,
     CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS, CMD_VOICE_SESSION, CMD_WORKER_DONE, CMD_WORKER_START,
@@ -110,11 +111,11 @@ pub use srx_proto::{
     DiagBundleDto, EDITOR_ACTOR_AGENT_OR_SCAN, EDITOR_ACTOR_HUMAN_EXPLICIT_CLI,
     EDITOR_ACTOR_HUMAN_INTERACTIVE_UI, EDITOR_EXIT_CLEAN_CLOSE, EDITOR_EXIT_CRASHED,
     EDITOR_EXIT_DISCARDED, EDITOR_EXIT_SIGNALED, EditorOpenRequest, EditorOpenResponse,
-    EditorWaitEventRequest, EditorWaitEventResponse, EmergencyFreezeFrameV1, IndexStatusResp,
-    MAX_ACTIVE_WAIT_FDS, MAX_EDITOR_OPEN_PATH_BYTES, MAX_EDITOR_OPEN_PATHS, OrgFreezeClearReq,
-    OrgFreezeStatusResp, OrgMdmEnvelopeV2, OrgQuorumRotateReq, ProtectedSaveAuditRequest,
-    ProtectedSaveAuditResponse, RelayProbeResp, RelayStatusResp, VerifySelfTestResp,
-    VerifyStatusResp, WAIT_ATTACH_TIMEOUT_MS, WaitHandleId,
+    EditorWaitEventRequest, EditorWaitEventResponse, EmergencyFreezeFrameV1, IdeImportVsCodeResp,
+    IdeStateResp, IndexStatusResp, MAX_ACTIVE_WAIT_FDS, MAX_EDITOR_OPEN_PATH_BYTES,
+    MAX_EDITOR_OPEN_PATHS, OrgFreezeClearReq, OrgFreezeStatusResp, OrgMdmEnvelopeV2,
+    OrgQuorumRotateReq, ProtectedSaveAuditRequest, ProtectedSaveAuditResponse, RelayProbeResp,
+    RelayStatusResp, VerifySelfTestResp, VerifyStatusResp, WAIT_ATTACH_TIMEOUT_MS, WaitHandleId,
 };
 use srx_sandbox::{DoctorReport, LocalSandboxProvider, run_doctor_probes};
 use srx_store::{
@@ -756,6 +757,95 @@ fn redact_json_value(value: &mut serde_json::Value, matcher: &LinearSecretMatche
         }
         serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::Number(_) => {}
     }
+}
+
+fn strip_jsonc_comments_and_trailing_commas(input: &str) -> String {
+    let mut no_comments = String::with_capacity(input.len());
+    let chars: Vec<char> = input.chars().collect();
+    let mut i = 0usize;
+    let mut in_string = false;
+    let mut escape = false;
+    while i < chars.len() {
+        let ch = chars[i];
+        if in_string {
+            no_comments.push(ch);
+            if escape {
+                escape = false;
+            } else if ch == '\\' {
+                escape = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            i += 1;
+            continue;
+        }
+        if ch == '"' {
+            in_string = true;
+            no_comments.push(ch);
+            i += 1;
+            continue;
+        }
+        if ch == '/' && i + 1 < chars.len() && chars[i + 1] == '/' {
+            i += 2;
+            while i < chars.len() && chars[i] != '\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if ch == '/' && i + 1 < chars.len() && chars[i + 1] == '*' {
+            i += 2;
+            while i + 1 < chars.len() && !(chars[i] == '*' && chars[i + 1] == '/') {
+                if chars[i] == '\n' {
+                    no_comments.push('\n');
+                }
+                i += 1;
+            }
+            i = (i + 2).min(chars.len());
+            continue;
+        }
+        no_comments.push(ch);
+        i += 1;
+    }
+
+    let mut out = String::with_capacity(no_comments.len());
+    let stripped: Vec<char> = no_comments.chars().collect();
+    let mut j = 0usize;
+    let mut in_str = false;
+    let mut esc = false;
+    while j < stripped.len() {
+        let ch = stripped[j];
+        if in_str {
+            out.push(ch);
+            if esc {
+                esc = false;
+            } else if ch == '\\' {
+                esc = true;
+            } else if ch == '"' {
+                in_str = false;
+            }
+            j += 1;
+            continue;
+        }
+        if ch == '"' {
+            in_str = true;
+            out.push(ch);
+            j += 1;
+            continue;
+        }
+        if ch == ',' {
+            let mut k = j + 1;
+            while k < stripped.len() && stripped[k].is_whitespace() {
+                k += 1;
+            }
+            if k < stripped.len() && matches!(stripped[k], '}' | ']') {
+                j += 1;
+                continue;
+            }
+        }
+        out.push(ch);
+        j += 1;
+    }
+    out
 }
 
 fn probe_advisory_db_sha256(state_dir: &Path) -> Result<Option<String>, DaemonError> {
@@ -3784,6 +3874,18 @@ impl DaemonRuntime {
                 let req: srx_proto::IdVaultSyncReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_id_vault_sync(req)?)
             }
+            CMD_IDE_STATE => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_IDE_STATE));
+                }
+                encode_json(&self.handle_ide_state()?)
+            }
+            CMD_IDE_IMPORT_VSCODE => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_IDE_IMPORT_VSCODE));
+                }
+                encode_json(&self.handle_ide_import_vscode()?)
+            }
             CMD_LEASE_REQUEST => {
                 if !matches!(plane, SocketPlane::Worker | SocketPlane::Admin) {
                     return Err(DaemonError::UnauthorizedPlane(CMD_LEASE_REQUEST));
@@ -5888,6 +5990,130 @@ impl DaemonRuntime {
             worker_found: true,
             egress_tier,
             summary,
+        })
+    }
+
+    /// Probes workspace IDE/VS Code configuration presence under strict root confinement (`CMD_IDE_STATE`).
+    pub fn handle_ide_state(&self) -> Result<IdeStateResp, DaemonError> {
+        let confined = ConfinedDir::open(&self.config.workspace_root).ok();
+        let has_file = |rel: &str| -> bool {
+            let Some(root) = confined.as_ref() else {
+                return false;
+            };
+            NativeFs
+                .open_read_nofollow_under(root, rel)
+                .ok()
+                .and_then(|f| f.metadata().ok())
+                .is_some_and(|m| m.is_file())
+        };
+        Ok(IdeStateResp {
+            trust_default: "Restricted".to_owned(),
+            settings_schema_count: 5,
+            keybinding_count: 6,
+            keybinding_conflict_count: 0,
+            active_locale: "en".to_owned(),
+            locales: vec![
+                "en".to_owned(),
+                "de-DE".to_owned(),
+                "fr-FR".to_owned(),
+                "ja-JP".to_owned(),
+            ],
+            srx_tasks_toml: has_file(".srx/tasks.toml"),
+            vscode_settings: has_file(".vscode/settings.json"),
+            vscode_keybindings: has_file(".vscode/keybindings.json"),
+            vscode_tasks: has_file(".vscode/tasks.json"),
+        })
+    }
+
+    /// Performs a passive, fail-closed dry-run preview of `.vscode/*` JSONC files (`CMD_IDE_IMPORT_VSCODE`).
+    pub fn handle_ide_import_vscode(&self) -> Result<IdeImportVsCodeResp, DaemonError> {
+        const MAX_IDE_IMPORT_FILE_BYTES: u64 = 256 * 1024;
+        const SAFE_SETTING_KEYS: &[&str] = &[
+            "editor.minimap.enabled",
+            "breadcrumbs.enabled",
+            "editor.stickyScroll.enabled",
+            "editor.wordWrap",
+            "editor.tabSize",
+            "editor.fontSize",
+            "editor.insertSpaces",
+            "files.autoSave",
+            "workbench.zenMode",
+            "workbench.centeredLayout",
+            "workbench.colorTheme",
+        ];
+
+        let mut settings_imported = Vec::new();
+        let mut settings_skipped = Vec::new();
+        let mut blocked_security_keys = Vec::new();
+        let mut keybindings_imported: u32 = 0;
+
+        if let Ok(confined) = ConfinedDir::open(&self.config.workspace_root) {
+            if let Ok(bytes) = NativeFs.read_capped_under(
+                &confined,
+                ".vscode/settings.json",
+                MAX_IDE_IMPORT_FILE_BYTES,
+            ) {
+                let raw = String::from_utf8(bytes)
+                    .map_err(|e| DaemonError::BadRequest(format!("settings.json UTF-8: {e}")))?;
+                let clean = strip_jsonc_comments_and_trailing_commas(&raw);
+                let val: serde_json::Value = serde_json::from_str(&clean)
+                    .map_err(|e| DaemonError::BadRequest(format!("settings.json JSONC: {e}")))?;
+                if let Some(obj) = val.as_object() {
+                    for key in obj.keys() {
+                        let is_blocked = key.starts_with("telemetry.")
+                            || key.starts_with("security.workspace.trust.")
+                            || key.starts_with("terminal.integrated.env.")
+                            || key.starts_with("http.proxy")
+                            || key.starts_with("extensions.")
+                            || matches!(
+                                key.as_str(),
+                                "task.allowAutomaticTasks" | "agent.always_allow_tool_actions"
+                            );
+                        if is_blocked {
+                            blocked_security_keys.push(key.clone());
+                        } else if SAFE_SETTING_KEYS.contains(&key.as_str()) {
+                            settings_imported.push(key.clone());
+                        } else {
+                            settings_skipped.push(key.clone());
+                        }
+                    }
+                }
+            }
+            if let Ok(bytes) = NativeFs.read_capped_under(
+                &confined,
+                ".vscode/keybindings.json",
+                MAX_IDE_IMPORT_FILE_BYTES,
+            ) {
+                let raw = String::from_utf8(bytes)
+                    .map_err(|e| DaemonError::BadRequest(format!("keybindings.json UTF-8: {e}")))?;
+                let clean = strip_jsonc_comments_and_trailing_commas(&raw);
+                let val: serde_json::Value = serde_json::from_str(&clean)
+                    .map_err(|e| DaemonError::BadRequest(format!("keybindings.json JSONC: {e}")))?;
+                if let Some(arr) = val.as_array() {
+                    for entry in arr {
+                        let has_key = entry
+                            .get("key")
+                            .and_then(serde_json::Value::as_str)
+                            .is_some_and(|s| !s.trim().is_empty());
+                        let has_cmd = entry
+                            .get("command")
+                            .and_then(serde_json::Value::as_str)
+                            .is_some_and(|s| !s.trim().is_empty());
+                        if has_key && has_cmd {
+                            keybindings_imported = keybindings_imported.saturating_add(1);
+                        }
+                    }
+                }
+            }
+        }
+
+        Ok(IdeImportVsCodeResp {
+            applied: false,
+            auto_run_denied: true,
+            settings_imported,
+            settings_skipped,
+            blocked_security_keys,
+            keybindings_imported,
         })
     }
 
@@ -8730,5 +8956,94 @@ mod editor_broker_tests {
         }
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ide_state_and_import_vscode_enforce_plane_and_fail_closed_classification() {
+        let root = std::env::temp_dir().join(format!(
+            "srxd-ide-parity-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let state = root.join("state");
+        let ws = root.join("ws");
+        std::fs::create_dir_all(ws.join(".vscode"))
+            .unwrap_or_else(|e| panic!("mkdir .vscode: {e}"));
+        std::fs::create_dir_all(ws.join(".srx")).unwrap_or_else(|e| panic!("mkdir .srx: {e}"));
+        std::fs::write(ws.join(".srx/tasks.toml"), "version = 1\n")
+            .unwrap_or_else(|e| panic!("write tasks.toml: {e}"));
+        std::fs::write(
+            ws.join(".vscode/settings.json"),
+            "// comment\n/* block */\n{\n  \"editor.minimap.enabled\": false,\n  \"telemetry.enableTelemetry\": true,\n  \"custom.unknown\": 1,\n}\n",
+        )
+        .unwrap_or_else(|e| panic!("write settings.json: {e}"));
+        std::fs::write(
+            ws.join(".vscode/keybindings.json"),
+            "[{\"key\":\"ctrl+p\",\"command\":\"workbench.action.quickOpen\",},{\"key\":\"\",\"command\":\"ignored\"},]\n",
+        )
+        .unwrap_or_else(|e| panic!("write keybindings.json: {e}"));
+
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(state, ws))
+            .unwrap_or_else(|e| panic!("open daemon: {e}"));
+
+        let state_resp = rt
+            .handle_ide_state()
+            .unwrap_or_else(|e| panic!("handle_ide_state: {e}"));
+        assert_eq!(state_resp.trust_default, "Restricted");
+        assert!(state_resp.srx_tasks_toml);
+        assert!(state_resp.vscode_settings);
+        assert!(state_resp.vscode_keybindings);
+        assert!(!state_resp.vscode_tasks);
+        assert!(state_resp.locales.iter().any(|l| l == "en"));
+
+        let imp_resp = rt
+            .handle_ide_import_vscode()
+            .unwrap_or_else(|e| panic!("handle_ide_import_vscode: {e}"));
+        assert!(!imp_resp.applied);
+        assert!(imp_resp.auto_run_denied);
+        assert_eq!(
+            imp_resp.settings_imported,
+            vec!["editor.minimap.enabled".to_owned()]
+        );
+        assert_eq!(
+            imp_resp.blocked_security_keys,
+            vec!["telemetry.enableTelemetry".to_owned()]
+        );
+        assert_eq!(imp_resp.settings_skipped, vec!["custom.unknown".to_owned()]);
+        assert_eq!(imp_resp.keybindings_imported, 1);
+
+        let worker_state = rt.handle_rpc(
+            SocketPlane::Worker,
+            &RpcEnvelope {
+                proto_version: DAEMON_PROTO_VERSION,
+                kind: CMD_IDE_STATE,
+                body_bytes: Vec::new(),
+                ext_bytes: Vec::new(),
+            },
+        );
+        assert!(matches!(
+            worker_state,
+            Err(DaemonError::UnauthorizedPlane(CMD_IDE_STATE))
+        ));
+
+        let worker_imp = rt.handle_rpc(
+            SocketPlane::Worker,
+            &RpcEnvelope {
+                proto_version: DAEMON_PROTO_VERSION,
+                kind: CMD_IDE_IMPORT_VSCODE,
+                body_bytes: Vec::new(),
+                ext_bytes: Vec::new(),
+            },
+        );
+        assert!(matches!(
+            worker_imp,
+            Err(DaemonError::UnauthorizedPlane(CMD_IDE_IMPORT_VSCODE))
+        ));
+
+        drop(rt);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

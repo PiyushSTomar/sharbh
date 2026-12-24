@@ -756,6 +756,31 @@ class GatewayAndThemeTest {
         )
         assertEquals(120L, usage.promptTokens)
         assertEquals("closed", usage.circuitBreakerState)
+
+        val ideState = IdeStateSummary.fromJson(
+            JSONObject("""{"trust_default":"Restricted","settings_schema_count":5,"keybinding_count":6,"keybinding_conflict_count":0,"active_locale":"en","locales":["en","de-DE"],"srx_tasks_toml":true,"vscode_settings":true,"vscode_keybindings":true,"vscode_tasks":false}"""),
+        )
+        assertEquals("Restricted", ideState.trustDefault)
+        assertEquals(5, ideState.settingsSchemaCount)
+        assertEquals(6, ideState.keybindingCount)
+        assertEquals(0, ideState.keybindingConflictCount)
+        assertEquals("en", ideState.activeLocale)
+        assertEquals(listOf("en", "de-DE"), ideState.locales)
+        assertTrue(ideState.srxTasksToml)
+        assertTrue(ideState.vscodeSettings)
+        assertTrue(ideState.vscodeKeybindings)
+        assertEquals(false, ideState.vscodeTasks)
+
+        val ideImport = IdeImportResult.fromJson(
+            JSONObject("""{"applied":false,"auto_run_denied":true,"settings_imported":["editor.minimap.enabled"],"settings_skipped":["unknown.key"],"blocked_security_keys":["telemetry.enableTelemetry"],"keybindings_imported":2}"""),
+        )
+        assertEquals(false, ideImport.applied)
+        assertTrue(ideImport.autoRunDenied)
+        assertEquals(listOf("editor.minimap.enabled"), ideImport.settingsImported)
+        assertEquals(listOf("unknown.key"), ideImport.settingsSkipped)
+        assertEquals(listOf("telemetry.enableTelemetry"), ideImport.blockedSecurityKeys)
+        assertEquals(2, ideImport.keybindingsImported)
+        assertThrows(IllegalStateException::class.java) { kiosk.importVsCodeConfig() }
     }
 
     @Test

@@ -1489,4 +1489,14 @@ public final class GatewayClient: @unchecked Sendable {
         let data = try await postData("/api/v1/identity/sync", body: body)
         return try decoder.decode(IdentityVaultSyncResponse.self, from: data)
     }
+
+    public func getIdeState() async throws -> IdeStateSummary {
+        let data = try await getData("/api/v1/ide/state")
+        return try decoder.decode(IdeStateSummary.self, from: data)
+    }
+
+    public func importVsCodeConfig() async throws -> IdeImportResult {
+        let data = try await postData("/api/v1/ide/import-vscode", body: [:])
+        return try decoder.decode(IdeImportResult.self, from: data)
+    }
 }

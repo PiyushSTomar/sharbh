@@ -1367,6 +1367,11 @@ class GatewayClient(
             ),
         )
     }
+    fun getIdeState(): IdeStateSummary =
+        IdeStateSummary.fromJson(JSONObject(getRaw("/api/v1/ide/state")))
+
+    fun importVsCodeConfig(): IdeImportResult =
+        IdeImportResult.fromJson(JSONObject(postRaw("/api/v1/ide/import-vscode", JSONObject())))
 
     companion object {
         private val FORBIDDEN_DELTA_CLOUD_HOSTS = listOf("delta.dev", "zed.dev", "zed.industries")

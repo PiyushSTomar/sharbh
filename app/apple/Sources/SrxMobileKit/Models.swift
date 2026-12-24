@@ -1975,3 +1975,49 @@ public struct IdentityVaultSyncResponse: Codable, Equatable, Sendable {
         case failureCode = "failure_code"
     }
 }
+
+/// Summary returned by `GET /api/v1/ide/state`.
+public struct IdeStateSummary: Codable, Equatable, Sendable {
+    public let trustDefault: String
+    public let settingsSchemaCount: Int
+    public let keybindingCount: Int
+    public let keybindingConflictCount: Int
+    public let activeLocale: String
+    public let locales: [String]
+    public let srxTasksToml: Bool
+    public let vscodeSettings: Bool
+    public let vscodeKeybindings: Bool
+    public let vscodeTasks: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case trustDefault = "trust_default"
+        case settingsSchemaCount = "settings_schema_count"
+        case keybindingCount = "keybinding_count"
+        case keybindingConflictCount = "keybinding_conflict_count"
+        case activeLocale = "active_locale"
+        case locales
+        case srxTasksToml = "srx_tasks_toml"
+        case vscodeSettings = "vscode_settings"
+        case vscodeKeybindings = "vscode_keybindings"
+        case vscodeTasks = "vscode_tasks"
+    }
+}
+
+/// Dry-run response returned by `POST /api/v1/ide/import-vscode`.
+public struct IdeImportResult: Codable, Equatable, Sendable {
+    public let applied: Bool
+    public let autoRunDenied: Bool
+    public let settingsImported: [String]
+    public let settingsSkipped: [String]
+    public let blockedSecurityKeys: [String]
+    public let keybindingsImported: Int
+
+    enum CodingKeys: String, CodingKey {
+        case applied
+        case autoRunDenied = "auto_run_denied"
+        case settingsImported = "settings_imported"
+        case settingsSkipped = "settings_skipped"
+        case blockedSecurityKeys = "blocked_security_keys"
+        case keybindingsImported = "keybindings_imported"
+    }
+}

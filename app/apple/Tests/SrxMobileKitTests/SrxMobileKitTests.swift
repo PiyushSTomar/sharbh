@@ -637,6 +637,39 @@ final class SrxMobileKitTests: XCTestCase {
         let saJson = #"{"conversation_id":"sa-1","type_name":"research","role":"Scout","state":"running"}"#
         let sa = try JSONDecoder().decode(SubagentItem.self, from: Data(saJson.utf8))
         XCTAssertEqual(sa.conversationId, "sa-1")
+
+        let ideStateJson = """
+        {"trust_default":"Restricted","settings_schema_count":5,"keybinding_count":6,"keybinding_conflict_count":0,"active_locale":"en","locales":["en","de-DE"],"srx_tasks_toml":true,"vscode_settings":true,"vscode_keybindings":true,"vscode_tasks":false}
+        """
+        let ideState = try JSONDecoder().decode(IdeStateSummary.self, from: Data(ideStateJson.utf8))
+        XCTAssertEqual(ideState.trustDefault, "Restricted")
+        XCTAssertEqual(ideState.settingsSchemaCount, 5)
+        XCTAssertEqual(ideState.keybindingCount, 6)
+        XCTAssertEqual(ideState.keybindingConflictCount, 0)
+        XCTAssertEqual(ideState.activeLocale, "en")
+        XCTAssertEqual(ideState.locales, ["en", "de-DE"])
+        XCTAssertTrue(ideState.srxTasksToml)
+        XCTAssertTrue(ideState.vscodeSettings)
+        XCTAssertTrue(ideState.vscodeKeybindings)
+        XCTAssertFalse(ideState.vscodeTasks)
+
+        let ideImportJson = """
+        {"applied":false,"auto_run_denied":true,"settings_imported":["editor.minimap.enabled"],"settings_skipped":["unknown.key"],"blocked_security_keys":["telemetry.enableTelemetry"],"keybindings_imported":2}
+        """
+        let ideImport = try JSONDecoder().decode(IdeImportResult.self, from: Data(ideImportJson.utf8))
+        XCTAssertFalse(ideImport.applied)
+        XCTAssertTrue(ideImport.autoRunDenied)
+        XCTAssertEqual(ideImport.settingsImported, ["editor.minimap.enabled"])
+        XCTAssertEqual(ideImport.settingsSkipped, ["unknown.key"])
+        XCTAssertEqual(ideImport.blockedSecurityKeys, ["telemetry.enableTelemetry"])
+        XCTAssertEqual(ideImport.keybindingsImported, 2)
+
+        do {
+            _ = try await client.importVsCodeConfig()
+            XCTFail("Expected readOnlyTvKiosk error")
+        } catch {
+            XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
+        }
     }
 
     func testZedDeltaDecodingKioskAndCloudRefusal() async throws {
