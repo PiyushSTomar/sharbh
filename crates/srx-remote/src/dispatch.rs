@@ -1,6 +1,8 @@
 //! Federated `--on <server>` dispatch router (`FF-122`, `task_leases.target_host_id`).
 
-use crate::{RemoteError, hex_encode, validate_cli_identifier, validate_short_id};
+use crate::{
+    RemoteError, hex_encode, is_bidi_or_invisible, validate_cli_identifier, validate_short_id,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
@@ -25,6 +27,10 @@ pub const MIN_DONOR_FREE_RAM_HEADROOM_MIB: u32 = 1024;
 pub const DEFAULT_PROBE_RATE_PER_SEC: u32 = 10;
 /// Default token-bucket reserve rate limit per peer per second.
 pub const DEFAULT_RESERVE_RATE_PER_SEC: u32 = 4;
+/// Maximum distinct peers tracked simultaneously inside [`PeerRateLimiter`].
+pub const MAX_RATE_LIMIT_PEERS: usize = 1_024;
+/// Maximum distinct peers tracked simultaneously inside [`MeshRetryTracker`].
+pub const MAX_RETRY_TRACKED_PEERS: usize = 1_024;
 /// Ownership marker written to `cache_ledger.owner_marker` for compute-mesh caches.
 pub const MESH_CACHE_OWNER_MARKER: &str = "srx-compute-v1";
 /// Default per-target remote cache quota (`16 GiB`).
@@ -122,7 +128,7 @@ impl FederatedDispatchRouter {
     pub fn select_mesh_probe_peers(&self, peer_ids: &[String]) -> Vec<String> {
         let mut unique = BTreeSet::new();
         for id in peer_ids {
-            if !id.is_empty() {
+            if validate_cli_identifier("peer_id", id, 128).is_ok() {
                 unique.insert(id.clone());
             }
         }
@@ -145,6 +151,9 @@ impl FederatedDispatchRouter {
         let mut saw_platform_mismatch = false;
 
         for cand in candidates {
+            if validate_cli_identifier("peer_id", &cand.peer_id, 128).is_err() {
+                continue;
+            }
             if cand.rtt_ms > timeout_ms {
                 continue;
             }
@@ -216,6 +225,9 @@ impl FederatedDispatchRouter {
                 .then_with(|| b.last_used_ns.cmp(&a.last_used_ns))
                 .then_with(|| a.peer_id.cmp(&b.peer_id))
         });
+
+        let mut seen_peers = BTreeSet::new();
+        eligible.retain(|cand| seen_peers.insert(cand.peer_id.clone()));
 
         Ok(eligible)
     }
@@ -317,6 +329,15 @@ impl TokenBucket {
         }
     }
 
+    fn is_idle_full(&self, now_ms: u64) -> bool {
+        if self.refill_per_sec == 0 {
+            return false;
+        }
+        let elapsed_ms = now_ms.saturating_sub(self.last_ms);
+        let add = elapsed_ms.saturating_mul(self.refill_per_sec);
+        self.tokens_milli.saturating_add(add) >= self.capacity_milli
+    }
+
     fn try_consume_one(&mut self, now_ms: u64) -> bool {
         let elapsed_ms = now_ms.saturating_sub(self.last_ms);
         if elapsed_ms > 0 {
@@ -362,12 +383,40 @@ impl PeerRateLimiter {
         }
     }
 
+    fn acquire_bucket<'a>(
+        map: &'a mut BTreeMap<String, TokenBucket>,
+        peer_id: &str,
+        rate: u32,
+        now_ms: u64,
+        kind: &str,
+    ) -> Result<&'a mut TokenBucket, RemoteError> {
+        validate_cli_identifier("peer_id", peer_id, 128)?;
+        if !map.contains_key(peer_id) && map.len() >= MAX_RATE_LIMIT_PEERS {
+            let idle_victim = map
+                .iter()
+                .filter(|(_, bucket)| bucket.is_idle_full(now_ms))
+                .min_by_key(|(k, bucket)| (bucket.last_ms, k.as_str()))
+                .map(|(k, _)| k.clone());
+            if let Some(victim) = idle_victim {
+                map.remove(&victim);
+            } else {
+                return Err(RemoteError::Hold {
+                    reason: HoldReason::QuotaExhausted,
+                    detail: format!(
+                        "{kind} rate limiter table saturated ({MAX_RATE_LIMIT_PEERS} active peers)"
+                    ),
+                });
+            }
+        }
+        Ok(map
+            .entry(peer_id.to_owned())
+            .or_insert_with(|| TokenBucket::new(rate, now_ms)))
+    }
+
     /// Checks and consumes one probe token for `peer_id` at `now_ms`.
     pub fn check_probe(&mut self, peer_id: &str, now_ms: u64) -> Result<(), RemoteError> {
-        let bucket = self
-            .probes
-            .entry(peer_id.to_owned())
-            .or_insert_with(|| TokenBucket::new(self.probe_rate, now_ms));
+        let bucket =
+            Self::acquire_bucket(&mut self.probes, peer_id, self.probe_rate, now_ms, "probe")?;
         if bucket.try_consume_one(now_ms) {
             Ok(())
         } else {
@@ -383,10 +432,13 @@ impl PeerRateLimiter {
 
     /// Checks and consumes one reserve token for `peer_id` at `now_ms`.
     pub fn check_reserve(&mut self, peer_id: &str, now_ms: u64) -> Result<(), RemoteError> {
-        let bucket = self
-            .reserves
-            .entry(peer_id.to_owned())
-            .or_insert_with(|| TokenBucket::new(self.reserve_rate, now_ms));
+        let bucket = Self::acquire_bucket(
+            &mut self.reserves,
+            peer_id,
+            self.reserve_rate,
+            now_ms,
+            "reserve",
+        )?;
         if bucket.try_consume_one(now_ms) {
             Ok(())
         } else {
@@ -422,7 +474,8 @@ pub fn plan_mesh_cache_lru_eviction(
     entries: &[CacheLedgerRecord],
     quota_bytes: u64,
 ) -> Vec<String> {
-    let high_water = quota_bytes.saturating_mul(MESH_CACHE_EVICT_HIGH_WATER_PCT) / 100;
+    let high_water =
+        ((u128::from(quota_bytes) * u128::from(MESH_CACHE_EVICT_HIGH_WATER_PCT)) / 100) as u64;
     let mut owned: Vec<&CacheLedgerRecord> = entries
         .iter()
         .filter(|e| e.owner_marker == MESH_CACHE_OWNER_MARKER)
@@ -473,6 +526,67 @@ impl CargoOffloadPlan {
             sandbox_tier: SandboxTier::Tier2OsSandbox,
             clear_ambient_secrets: true,
         }
+    }
+
+    /// Validates sandbox tier, secret clearing, offline execution, and forbidden Cargo flags.
+    pub fn validate(&self) -> Result<(), RemoteError> {
+        if self.sandbox_tier != SandboxTier::Tier2OsSandbox {
+            return Err(RemoteError::InvalidInput(
+                "CargoOffloadPlan requires Tier2OsSandbox".to_owned(),
+            ));
+        }
+        if !self.clear_ambient_secrets {
+            return Err(RemoteError::InvalidInput(
+                "CargoOffloadPlan must clear ambient secrets".to_owned(),
+            ));
+        }
+        if self.phase1_fetch_args != ["fetch", "--locked"] {
+            return Err(RemoteError::InvalidInput(
+                "phase1_fetch_args must be ['fetch', '--locked']".to_owned(),
+            ));
+        }
+        if self.phase2_offline_args.is_empty()
+            || !self.phase2_offline_args.iter().any(|a| a == "--offline")
+        {
+            return Err(RemoteError::InvalidInput(
+                "phase2_offline_args must be non-empty and contain '--offline'".to_owned(),
+            ));
+        }
+        for arg in &self.phase2_offline_args {
+            if arg.is_empty()
+                || arg
+                    .chars()
+                    .any(|c| c.is_control() || is_bidi_or_invisible(c))
+            {
+                return Err(RemoteError::InvalidInput(
+                    "phase2_offline_args contains empty, control, or BiDi characters".to_owned(),
+                ));
+            }
+            if arg == "--config"
+                || arg.starts_with("--config=")
+                || arg == "-Z"
+                || arg.starts_with("-Z")
+                || arg == "--target-dir"
+                || arg.starts_with("--target-dir=")
+            {
+                return Err(RemoteError::InvalidInput(format!(
+                    "forbidden Cargo offload flag '{arg}'"
+                )));
+            }
+        }
+        if self.isolated_target_dir.is_empty()
+            || self.isolated_target_dir.len() > 4_096
+            || self.isolated_target_dir.contains("..")
+            || self
+                .isolated_target_dir
+                .chars()
+                .any(|c| c == '\0' || c.is_control() || is_bidi_or_invisible(c))
+        {
+            return Err(RemoteError::InvalidInput(
+                "invalid isolated_target_dir in CargoOffloadPlan".to_owned(),
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -539,19 +653,52 @@ impl MeshRetryTracker {
 
     /// Returns whether `peer_id` still has remaining retry budget.
     pub fn can_try(&self, peer_id: &str) -> bool {
+        if validate_cli_identifier("peer_id", peer_id, 128).is_err() {
+            return false;
+        }
+        if !self.failures.contains_key(peer_id) && self.failures.len() >= MAX_RETRY_TRACKED_PEERS {
+            return false;
+        }
         self.failures.get(peer_id).copied().unwrap_or(0) < self.max_retries
     }
 
     /// Records one failure for `peer_id` and returns `true` if another attempt is allowed.
     pub fn record_failure(&mut self, peer_id: &str) -> bool {
+        if validate_cli_identifier("peer_id", peer_id, 128).is_err() {
+            return false;
+        }
+        if !self.failures.contains_key(peer_id) && self.failures.len() >= MAX_RETRY_TRACKED_PEERS {
+            return false;
+        }
         let count = self.failures.entry(peer_id.to_owned()).or_insert(0);
         *count = count.saturating_add(1);
         *count < self.max_retries
     }
 }
 
+fn validate_hop_field(label: &str, value: &str, allow_empty: bool) -> Result<(), RemoteError> {
+    if !allow_empty && value.is_empty() {
+        return Err(RemoteError::InvalidInput(format!(
+            "MeshHopTrailer {label} must not be empty"
+        )));
+    }
+    if value
+        .chars()
+        .any(|c| c.is_control() || is_bidi_or_invisible(c))
+    {
+        return Err(RemoteError::InvalidInput(format!(
+            "MeshHopTrailer {label} contains control or BiDi characters"
+        )));
+    }
+    Ok(())
+}
+
 /// Serializes one [`MeshHopTrailer`] as compact JSON strictly capped at `256` bytes.
 pub fn encode_hop_trailer(trailer: &MeshHopTrailer) -> Result<Vec<u8>, RemoteError> {
+    validate_hop_field("peer_short_id", &trailer.peer_short_id, false)?;
+    validate_hop_field("transport_path", &trailer.transport_path, false)?;
+    validate_hop_field("active_device", &trailer.active_device, true)?;
+    validate_hop_field("grammar_mode", &trailer.grammar_mode, true)?;
     let encoded = serde_json::to_vec(trailer)
         .map_err(|e| RemoteError::InvalidInput(format!("encode MeshHopTrailer: {e}")))?;
     if encoded.len() > MAX_MESH_TRAILER_BYTES {
@@ -598,8 +745,11 @@ impl HeadroomHintCache {
         self.entries.is_empty()
     }
 
-    /// Records a hint, ignoring stale out-of-order timestamps and evicting oldest when full.
+    /// Records a hint, ignoring zero or stale out-of-order timestamps and evicting oldest when full.
     pub fn record(&mut self, hint: HeadroomHint) {
+        if hint.observed_unix_ms == 0 {
+            return;
+        }
         if let Some(existing) = self.entries.get(&hint.peer_short_id)
             && existing.observed_unix_ms > hint.observed_unix_ms
         {
@@ -618,13 +768,41 @@ impl HeadroomHintCache {
         self.entries.insert(hint.peer_short_id, hint);
     }
 
+    /// Records a hint only when `now_unix_ms > 0`, `hint.observed_unix_ms > 0`, and fresh.
+    pub fn record_at(&mut self, hint: HeadroomHint, now_unix_ms: u64) -> bool {
+        if now_unix_ms == 0
+            || hint.observed_unix_ms == 0
+            || !hint.is_fresh(now_unix_ms, self.ttl_ms)
+        {
+            return false;
+        }
+        if let Some(existing) = self.entries.get(&hint.peer_short_id)
+            && existing.observed_unix_ms > hint.observed_unix_ms
+        {
+            return false;
+        }
+        self.record(hint);
+        true
+    }
+
     /// Decodes a `24`-byte binary wire hint and inserts it if valid.
     pub fn record_wire(&mut self, bytes: &[u8]) -> bool {
         let Some(hint) = HeadroomHint::decode_slice(bytes) else {
             return false;
         };
+        if hint.observed_unix_ms == 0 {
+            return false;
+        }
         self.record(hint);
         true
+    }
+
+    /// Decodes a `24`-byte binary wire hint and inserts it only if fresh at `now_unix_ms`.
+    pub fn record_wire_at(&mut self, bytes: &[u8], now_unix_ms: u64) -> bool {
+        let Some(hint) = HeadroomHint::decode_slice(bytes) else {
+            return false;
+        };
+        self.record_at(hint, now_unix_ms)
     }
 
     /// Drops expired or future-skewed entries relative to `now_unix_ms` and returns removed count.
@@ -704,6 +882,7 @@ pub struct StageHoldSlot {
 #[derive(Debug, Clone)]
 pub struct PipelineGangCoordinator {
     gang_id: [u8; 16],
+    created_at_ms: u64,
     state: GangLeaseState,
     slots: Vec<StageHoldSlot>,
 }
@@ -719,6 +898,7 @@ impl PipelineGangCoordinator {
         ttl_ms: u64,
     ) -> Result<Self, HoldReason> {
         if gang_id == [0u8; 16]
+            || now_ms == 0
             || plans.is_empty()
             || plans.len() > MAX_GANG_STAGES
             || plans.len() != peers.len()
@@ -729,7 +909,7 @@ impl PipelineGangCoordinator {
             return Err(HoldReason::PolicyDenied);
         }
         let stage_count = u16::try_from(plans.len()).map_err(|_| HoldReason::PolicyDenied)?;
-        let expires_at_ms = now_ms.saturating_add(ttl_ms);
+        let expires_at_ms = now_ms.checked_add(ttl_ms).ok_or(HoldReason::PolicyDenied)?;
         let mut seen_peers = BTreeSet::new();
         let mut seen_leases = BTreeSet::new();
         let mut expected_start = 0u16;
@@ -742,11 +922,15 @@ impl PipelineGangCoordinator {
             .enumerate()
         {
             let idx_u16 = u16::try_from(idx).map_err(|_| HoldReason::PolicyDenied)?;
+            let expect_embedding = idx == 0;
+            let expect_lm_head = idx + 1 == plans.len();
             if plan.stage_index != idx_u16
                 || plan.stage_count != stage_count
                 || plan.start_layer >= plan.end_layer
                 || plan.start_layer != expected_start
-                || peer.is_empty()
+                || plan.owns_embedding != expect_embedding
+                || plan.owns_lm_head != expect_lm_head
+                || validate_cli_identifier("peer_id", peer, 128).is_err()
                 || !seen_peers.insert(peer.as_str())
                 || *lease_id == [0u8; 16]
                 || !seen_leases.insert(*lease_id)
@@ -765,6 +949,7 @@ impl PipelineGangCoordinator {
 
         Ok(Self {
             gang_id,
+            created_at_ms: now_ms,
             state: GangLeaseState::Pending,
             slots,
         })
@@ -794,6 +979,12 @@ impl PipelineGangCoordinator {
         now_ms: u64,
     ) -> GangLeaseState {
         if !matches!(self.state, GangLeaseState::Pending) {
+            return self.state;
+        }
+        if now_ms < self.created_at_ms {
+            self.state = GangLeaseState::Aborted {
+                reason: HoldReason::PolicyDenied,
+            };
             return self.state;
         }
         let Some(slot) = self.slots.iter_mut().find(|s| s.stage_index == stage_index) else {

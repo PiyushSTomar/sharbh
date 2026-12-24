@@ -708,3 +708,512 @@ fn pipeline_gang_coordinator_commits_or_aborts_and_lists_granted_peers_to_cancel
     ));
     Ok(())
 }
+
+fn stamp_tar_checksum(hdr: &mut [u8; 512]) {
+    hdr[148..156].fill(b' ');
+    let cksum = compute_tar_checksum(hdr);
+    let cksum_bytes = format!("{cksum:06o}\0 ");
+    hdr[148..156].copy_from_slice(cksum_bytes.as_bytes());
+}
+
+fn build_ustar_entry(name: &str, typeflag: u8, payload: &[u8]) -> Vec<u8> {
+    let mut hdr = [0u8; 512];
+    let n = name.len().min(100);
+    hdr[..n].copy_from_slice(&name.as_bytes()[..n]);
+    hdr[100..108].copy_from_slice(b"0000644\0");
+    hdr[108..116].copy_from_slice(b"0000000\0");
+    hdr[116..124].copy_from_slice(b"0000000\0");
+    let sz = format!("{:011o}\0", payload.len());
+    hdr[124..136].copy_from_slice(sz.as_bytes());
+    hdr[136..148].copy_from_slice(b"00000000000\0");
+    hdr[156] = typeflag;
+    hdr[257..263].copy_from_slice(b"ustar\0");
+    hdr[263..265].copy_from_slice(b"00");
+    stamp_tar_checksum(&mut hdr);
+    let mut out = Vec::with_capacity(512 + payload.len().div_ceil(512) * 512);
+    out.extend_from_slice(&hdr);
+    out.extend_from_slice(payload);
+    let rem = payload.len() % 512;
+    if rem != 0 {
+        out.resize(out.len() + (512 - rem), 0);
+    }
+    out
+}
+
+fn pax_record(kv_with_nl: &str) -> Vec<u8> {
+    let tail = format!(" {kv_with_nl}");
+    let mut total = tail.len() + 1;
+    loop {
+        let len_s = total.to_string();
+        let cand = len_s.len() + tail.len();
+        if cand == total {
+            let mut out = Vec::with_capacity(cand);
+            out.extend_from_slice(len_s.as_bytes());
+            out.extend_from_slice(tail.as_bytes());
+            return out;
+        }
+        total = cand;
+    }
+}
+
+#[test]
+fn deterministic_tar_hardening_rejects_utf8_panic_pax_smuggling_prefix_collisions_eof_and_toctou()
+-> Result<(), String> {
+    use srx_remote::{
+        MAX_ARCHIVE_DIR_DEPTH, MAX_ARCHIVE_REL_PATH_BYTES, MAX_ARCHIVE_SEGMENT_BYTES,
+        validate_archive_rel_path,
+    };
+
+    let caps = TransferCaps::default();
+
+    // 1. Multi-byte UTF-8 path > 100 bytes where byte 100 splits a 4-byte char must not panic.
+    let utf8_long = format!("dirs1/{}/file.txt", "🦀".repeat(28));
+    assert!(utf8_long.len() > 100 && !utf8_long.is_char_boundary(100));
+    let utf8_arch = DeterministicTarArchive::from_entries(
+        vec![ArchiveEntry {
+            rel_path: utf8_long.clone(),
+            contents: b"utf8-ok".to_vec(),
+            executable: false,
+        }],
+        caps,
+    )
+    .map_err(|e| e.to_string())?;
+    let utf8_parsed = DeterministicTarArchive::parse_and_validate(utf8_arch.bytes(), caps)
+        .map_err(|e| e.to_string())?;
+    assert_eq!(utf8_parsed.len(), 1);
+    assert_eq!(utf8_parsed[0].rel_path, utf8_long);
+
+    // 2. Reject .git/.GIT segments and oversized path/segment lengths.
+    assert!(validate_archive_rel_path(".git/hooks/pre-commit").is_err());
+    assert!(validate_archive_rel_path("sub/.GIT/config").is_err());
+    let over_seg = "a".repeat(MAX_ARCHIVE_SEGMENT_BYTES + 1);
+    assert!(validate_archive_rel_path(&over_seg).is_err());
+    let over_path = format!("{}/f", "a/".repeat(MAX_ARCHIVE_REL_PATH_BYTES / 2 + 1));
+    assert!(validate_archive_rel_path(&over_path).is_err());
+
+    // 3. Case-insensitive duplicate and file/directory prefix collisions ("a" vs "a/b").
+    for pair in [("src/Main.rs", "src/main.rs"), ("a", "a/b"), ("a/b", "a")] {
+        assert!(
+            DeterministicTarArchive::from_entries(
+                vec![
+                    ArchiveEntry {
+                        rel_path: pair.0.to_owned(),
+                        contents: b"1".to_vec(),
+                        executable: false,
+                    },
+                    ArchiveEntry {
+                        rel_path: pair.1.to_owned(),
+                        contents: b"2".to_vec(),
+                        executable: false,
+                    },
+                ],
+                caps,
+            )
+            .is_err(),
+            "collision pair {pair:?} must be rejected"
+        );
+    }
+
+    // 4. Parse-side ustar magic, linkname, prefix, empty archive, and octal smuggling rejection.
+    assert!(DeterministicTarArchive::parse_and_validate(&[], caps).is_err());
+    let mut base = build_ustar_entry("ok.txt", b'0', b"hi");
+    base.resize(base.len() + 1024, 0);
+    assert!(DeterministicTarArchive::parse_and_validate(&base, caps).is_ok());
+
+    let mut bad_magic = base.clone();
+    let hdr_magic: &mut [u8; 512] = (&mut bad_magic[..512])
+        .try_into()
+        .map_err(|_| "hdr slice".to_owned())?;
+    hdr_magic[257..263].copy_from_slice(b"gnutar");
+    stamp_tar_checksum(hdr_magic);
+    assert!(DeterministicTarArchive::parse_and_validate(&bad_magic, caps).is_err());
+
+    let mut bad_linkname = base.clone();
+    let hdr_ln: &mut [u8; 512] = (&mut bad_linkname[..512])
+        .try_into()
+        .map_err(|_| "hdr slice".to_owned())?;
+    hdr_ln[157] = b'x';
+    stamp_tar_checksum(hdr_ln);
+    assert!(DeterministicTarArchive::parse_and_validate(&bad_linkname, caps).is_err());
+
+    let mut bad_prefix = base.clone();
+    let hdr_pfx: &mut [u8; 512] = (&mut bad_prefix[..512])
+        .try_into()
+        .map_err(|_| "hdr slice".to_owned())?;
+    hdr_pfx[345] = b'p';
+    stamp_tar_checksum(hdr_pfx);
+    assert!(DeterministicTarArchive::parse_and_validate(&bad_prefix, caps).is_err());
+
+    for bad_oct in [b"00 0002\0", b"+000002\0"] {
+        let mut bad_oct_tar = base.clone();
+        let hdr_oct: &mut [u8; 512] = (&mut bad_oct_tar[..512])
+            .try_into()
+            .map_err(|_| "hdr slice".to_owned())?;
+        hdr_oct[124..132].copy_from_slice(bad_oct);
+        stamp_tar_checksum(hdr_oct);
+        assert!(DeterministicTarArchive::parse_and_validate(&bad_oct_tar, caps).is_err());
+    }
+
+    // 5. Non-zero padding bytes in data block, 1-block EOF truncation, and post-EOF smuggling.
+    let mut dirty_pad = base.clone();
+    dirty_pad[512 + 10] = 0xAA;
+    assert!(DeterministicTarArchive::parse_and_validate(&dirty_pad, caps).is_err());
+
+    let truncated_eof = base[..1536].to_vec();
+    assert!(DeterministicTarArchive::parse_and_validate(&truncated_eof, caps).is_err());
+
+    let mut smuggled_eof = base.clone();
+    smuggled_eof.extend_from_slice(&build_ustar_entry("evil.txt", b'0', b"x"));
+    smuggled_eof.resize(smuggled_eof.len() + 1024, 0);
+    assert!(DeterministicTarArchive::parse_and_validate(&smuggled_eof, caps).is_err());
+
+    // 6. PAX smuggling: consecutive, dangling, unknown keyword, duplicate path, missing newline.
+    let good_pax = pax_record("path=dir/real.txt\n");
+    let mut consec_pax = build_ustar_entry("PaxHeaders/1", b'x', &good_pax);
+    consec_pax.extend_from_slice(&build_ustar_entry("PaxHeaders/2", b'x', &good_pax));
+    consec_pax.extend_from_slice(&build_ustar_entry("placeholder", b'0', b"ok"));
+    consec_pax.resize(consec_pax.len() + 1024, 0);
+    assert!(DeterministicTarArchive::parse_and_validate(&consec_pax, caps).is_err());
+
+    let mut dangling_pax = build_ustar_entry("PaxHeaders/1", b'x', &good_pax);
+    dangling_pax.resize(dangling_pax.len() + 1024, 0);
+    assert!(DeterministicTarArchive::parse_and_validate(&dangling_pax, caps).is_err());
+
+    for bad_pax_payload in [
+        pax_record("size=999\n"),
+        pax_record("linkpath=/etc/passwd\n"),
+        [pax_record("path=a\n"), pax_record("path=b\n")].concat(),
+        pax_record("path=no-newline"),
+    ] {
+        let mut tar = build_ustar_entry("PaxHeaders/bad", b'x', &bad_pax_payload);
+        tar.extend_from_slice(&build_ustar_entry("placeholder", b'0', b"ok"));
+        tar.resize(tar.len() + 1024, 0);
+        assert!(DeterministicTarArchive::parse_and_validate(&tar, caps).is_err());
+    }
+
+    // 7. Unix directory walk: depth cap, hardlink rejection, and archive byte budget before read.
+    #[cfg(unix)]
+    {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let root = std::env::temp_dir().join(format!(
+            "srx-remote-tar-hard-{}-{nanos}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+
+        // Deep directory beyond MAX_ARCHIVE_DIR_DEPTH.
+        let mut deep = root.join("deep");
+        for i in 0..=(MAX_ARCHIVE_DIR_DEPTH + 1) {
+            deep = deep.join(format!("d{i}"));
+        }
+        fs::create_dir_all(&deep).map_err(|e| e.to_string())?;
+        fs::write(deep.join("leaf.txt"), b"x").map_err(|e| e.to_string())?;
+        assert!(DeterministicTarArchive::from_directory(&root.join("deep"), caps).is_err());
+
+        // Hardlink rejection.
+        let hl_dir = root.join("hl");
+        fs::create_dir_all(&hl_dir).map_err(|e| e.to_string())?;
+        fs::write(hl_dir.join("orig.txt"), b"shared").map_err(|e| e.to_string())?;
+        fs::hard_link(hl_dir.join("orig.txt"), hl_dir.join("link.txt"))
+            .map_err(|e| e.to_string())?;
+        assert!(DeterministicTarArchive::from_directory(&hl_dir, caps).is_err());
+
+        // Tight archive byte budget stops reading extra files with TransferCapExceeded.
+        let cap_dir = root.join("budget");
+        fs::create_dir_all(&cap_dir).map_err(|e| e.to_string())?;
+        fs::write(cap_dir.join("a.txt"), vec![b'A'; 512]).map_err(|e| e.to_string())?;
+        fs::write(cap_dir.join("b.txt"), vec![b'B'; 512]).map_err(|e| e.to_string())?;
+        let tight = TransferCaps {
+            max_archive_bytes: 2_048,
+            max_file_count: 10,
+            max_single_file_bytes: 1_024,
+            max_artifact_bytes: 1_024,
+        };
+        assert!(matches!(
+            DeterministicTarArchive::from_directory(&cap_dir, tight),
+            Err(RemoteError::Hold {
+                reason: HoldReason::TransferCapExceeded,
+                ..
+            })
+        ));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    Ok(())
+}
+
+#[test]
+fn mesh_dispatch_hardening_bounds_rate_limiter_retries_gang_invariants_and_hints()
+-> Result<(), String> {
+    use srx_proto::{DonorProfile, HeadroomHint, HoldReason, PipelineStagePlan, PressureLevel};
+    use srx_remote::{
+        DEFAULT_TENTATIVE_HOLD_TTL_MS, GangLeaseState, HeadroomHintCache, MAX_RATE_LIMIT_PEERS,
+        MAX_RETRY_TRACKED_PEERS, PipelineGangCoordinator,
+    };
+
+    // 1. select_mesh_probe_peers and rank_mesh_candidates filter invalid IDs and deduplicate.
+    let router = FederatedDispatchRouter::new();
+    let selected = router.select_mesh_probe_peers(&[
+        "".to_owned(),
+        "-badflag".to_owned(),
+        "peer/slash".to_owned(),
+        "peer\u{202E}bidi".to_owned(),
+        "peer-ok".to_owned(),
+    ]);
+    assert_eq!(selected, vec!["peer-ok".to_owned()]);
+
+    let req = CapacityProbeReq {
+        probe_id: [1u8; 16],
+        want_compute: false,
+        want_infer: true,
+        model_id: None,
+        prefix_hash: None,
+    };
+    let ranked = router
+        .rank_mesh_candidates(
+            &req,
+            &[
+                sample_candidate(
+                    "-bad",
+                    32_000,
+                    32_000,
+                    MeshTrustTier::PersonalFleet,
+                    true,
+                    1,
+                    0,
+                ),
+                sample_candidate(
+                    "dup-peer",
+                    16_000,
+                    8_000,
+                    MeshTrustTier::TeamPeer,
+                    false,
+                    10,
+                    0,
+                ),
+                sample_candidate(
+                    "dup-peer",
+                    32_000,
+                    24_000,
+                    MeshTrustTier::PersonalFleet,
+                    true,
+                    10,
+                    0,
+                ),
+            ],
+            None,
+            0,
+            4_096,
+            DEFAULT_MESH_PROBE_TIMEOUT_MS,
+        )
+        .map_err(|e| e.to_string())?;
+    assert_eq!(ranked.len(), 1);
+    assert_eq!(ranked[0].peer_id, "dup-peer");
+    assert_eq!(ranked[0].probe_resp.free_vram_mib, 24_000);
+
+    // 2. PeerRateLimiter validates peer_id, rejects unknown peer when saturated with active
+    // throttled peers, and recycles idle-full peers after refill.
+    let mut rl = PeerRateLimiter::new(1, 1);
+    assert!(matches!(
+        rl.check_probe("-bad", 1_000),
+        Err(RemoteError::InvalidInput(_))
+    ));
+    for i in 0..MAX_RATE_LIMIT_PEERS {
+        rl.check_probe(&format!("p{i}"), 1_000)
+            .map_err(|e| e.to_string())?;
+    }
+    assert!(matches!(
+        rl.check_probe("overflow-peer", 1_000),
+        Err(RemoteError::Hold {
+            reason: HoldReason::QuotaExhausted,
+            ..
+        })
+    ));
+    rl.check_probe("overflow-peer", 2_500)
+        .map_err(|e| e.to_string())?;
+
+    // 3. MeshRetryTracker rejects invalid peer_id and caps tracked peers.
+    let mut retries = MeshRetryTracker::new(2);
+    assert!(!retries.can_try("-bad"));
+    assert!(!retries.record_failure("-bad"));
+    for i in 0..MAX_RETRY_TRACKED_PEERS {
+        assert!(retries.record_failure(&format!("r{i}")));
+    }
+    assert!(!retries.can_try("overflow-retry"));
+    assert!(!retries.record_failure("overflow-retry"));
+
+    // 4. u64::MAX quota computes exact 90% high-water mark without saturation loss.
+    let huge_entry = CacheLedgerRecord {
+        target_id: "peer-1".to_owned(),
+        cache_key: "big".to_owned(),
+        owner_marker: MESH_CACHE_OWNER_MARKER.to_owned(),
+        bytes: (u64::MAX / 10) * 9 + 1_000,
+        last_used_ns: 1,
+    };
+    assert_eq!(
+        plan_mesh_cache_lru_eviction(&[huge_entry], u64::MAX),
+        vec!["big".to_owned()]
+    );
+
+    // 5. CargoOffloadPlan::validate rejects weakened sandbox, ambient secrets, and dangerous flags.
+    let good_plan = CargoOffloadPlan::new(vec!["test".to_owned()], "/tmp/srx-target".to_owned());
+    good_plan.validate().map_err(|e| e.to_string())?;
+    let mut bad_plan = good_plan.clone();
+    bad_plan.clear_ambient_secrets = false;
+    assert!(bad_plan.validate().is_err());
+    let mut bad_flag = good_plan.clone();
+    bad_flag
+        .phase2_offline_args
+        .push("--config=foo=bar".to_owned());
+    assert!(bad_flag.validate().is_err());
+    let mut bad_z = good_plan.clone();
+    bad_z
+        .phase2_offline_args
+        .push("-Zunstable-options".to_owned());
+    assert!(bad_z.validate().is_err());
+    let mut bad_td = good_plan.clone();
+    bad_td
+        .phase2_offline_args
+        .push("--target-dir=/etc".to_owned());
+    assert!(bad_td.validate().is_err());
+    let mut bad_dir = good_plan;
+    bad_dir.isolated_target_dir = "/tmp/../escape".to_owned();
+    assert!(bad_dir.validate().is_err());
+
+    // 6. encode_hop_trailer rejects empty required fields, control chars, and BiDi overrides.
+    let ok_trailer = MeshHopTrailer {
+        peer_short_id: "p1a2b3".to_owned(),
+        transport_path: "DirectQuic".to_owned(),
+        active_device: "metal".to_owned(),
+        grammar_mode: "constrained".to_owned(),
+        cas_sync_ms: 1,
+        queue_ms: 1,
+        net_rtt_us: 100,
+        compute_ms: 5,
+        pressure_level: PressureLevel::Nominal,
+        abort_reason: None,
+    };
+    let mut empty_id = ok_trailer.clone();
+    empty_id.peer_short_id = String::new();
+    assert!(encode_hop_trailer(&empty_id).is_err());
+    let mut bidi_device = ok_trailer;
+    bidi_device.active_device = "ok\u{202E}bad".to_owned();
+    assert!(encode_hop_trailer(&bidi_device).is_err());
+
+    // 7. HeadroomHintCache ignores zero timestamps and record_at/record_wire_at reject skew/expiry.
+    let mut cache = HeadroomHintCache::new(5_000);
+    let zero_ts = HeadroomHint {
+        peer_short_id: [1, 2, 3, 4],
+        free_ram_mib: 8_192,
+        free_vram_mib: 4_096,
+        cooldown_remaining_secs: 0,
+        donor_profile: DonorProfile::Dedicated,
+        pressure_level: PressureLevel::Nominal,
+        observed_unix_ms: 0,
+    };
+    cache.record(zero_ts);
+    assert!(cache.is_empty());
+    assert!(!cache.record_wire(&zero_ts.encode_fixed()));
+
+    let future_hint = HeadroomHint {
+        observed_unix_ms: 20_000,
+        ..zero_ts
+    };
+    assert!(!cache.record_wire_at(&future_hint.encode_fixed(), 10_000));
+    assert!(!cache.record_at(future_hint, 0));
+    let fresh_hint = HeadroomHint {
+        observed_unix_ms: 9_500,
+        ..zero_ts
+    };
+    assert!(cache.record_wire_at(&fresh_hint.encode_fixed(), 10_000));
+    assert_eq!(cache.len(), 1);
+
+    // 8. PipelineGangCoordinator rejects now_ms=0, overflow, bad peer, bad embedding/lm_head,
+    // and clock regression on reply.
+    let plans = vec![
+        PipelineStagePlan {
+            stage_index: 0,
+            stage_count: 2,
+            start_layer: 0,
+            end_layer: 8,
+            owns_embedding: true,
+            owns_lm_head: false,
+        },
+        PipelineStagePlan {
+            stage_index: 1,
+            stage_count: 2,
+            start_layer: 8,
+            end_layer: 16,
+            owns_embedding: false,
+            owns_lm_head: true,
+        },
+    ];
+    let peers = vec!["p0".to_owned(), "p1".to_owned()];
+    let leases = [[1u8; 16], [2u8; 16]];
+    assert!(matches!(
+        PipelineGangCoordinator::begin_tentative_hold(
+            [1u8; 16],
+            &plans,
+            &peers,
+            &leases,
+            0,
+            DEFAULT_TENTATIVE_HOLD_TTL_MS,
+        ),
+        Err(HoldReason::PolicyDenied)
+    ));
+    assert!(matches!(
+        PipelineGangCoordinator::begin_tentative_hold(
+            [1u8; 16],
+            &plans,
+            &peers,
+            &leases,
+            u64::MAX,
+            DEFAULT_TENTATIVE_HOLD_TTL_MS,
+        ),
+        Err(HoldReason::PolicyDenied)
+    ));
+    assert!(matches!(
+        PipelineGangCoordinator::begin_tentative_hold(
+            [1u8; 16],
+            &plans,
+            &["-bad".to_owned(), "p1".to_owned()],
+            &leases,
+            1_000,
+            DEFAULT_TENTATIVE_HOLD_TTL_MS,
+        ),
+        Err(HoldReason::PolicyDenied)
+    ));
+    let mut bad_emb = plans.clone();
+    bad_emb[1].owns_embedding = true;
+    assert!(matches!(
+        PipelineGangCoordinator::begin_tentative_hold(
+            [1u8; 16],
+            &bad_emb,
+            &peers,
+            &leases,
+            1_000,
+            DEFAULT_TENTATIVE_HOLD_TTL_MS,
+        ),
+        Err(HoldReason::PolicyDenied)
+    ));
+    let mut gang = PipelineGangCoordinator::begin_tentative_hold(
+        [2u8; 16],
+        &plans,
+        &peers,
+        &leases,
+        1_000,
+        DEFAULT_TENTATIVE_HOLD_TTL_MS,
+    )
+    .map_err(|r| format!("{r:?}"))?;
+    assert_eq!(
+        gang.record_stage_reply(0, true, None, 999),
+        GangLeaseState::Aborted {
+            reason: HoldReason::PolicyDenied
+        }
+    );
+    Ok(())
+}

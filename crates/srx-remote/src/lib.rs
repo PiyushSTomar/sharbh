@@ -17,7 +17,10 @@ pub mod wsl;
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
-pub use archive::{ArchiveEntry, DeterministicTarArchive, validate_archive_rel_path};
+pub use archive::{
+    ArchiveEntry, DeterministicTarArchive, MAX_ARCHIVE_DIR_DEPTH, MAX_ARCHIVE_REL_PATH_BYTES,
+    MAX_ARCHIVE_SEGMENT_BYTES, MAX_PAX_RECORD_BYTES, validate_archive_rel_path,
+};
 pub use cloud::{
     CloudLeaseManager, CloudVmApproval, EnvironmentRecipe, MAX_CLOUD_CPU_CORES,
     MAX_CLOUD_MEMORY_MIB, MAX_CLOUD_TTL_SECS, MAX_ENVIRONMENT_RECIPES, MAX_RECIPES_TOML_BYTES,
@@ -32,11 +35,11 @@ pub use dispatch::{
     DEFAULT_PROBE_RATE_PER_SEC, DEFAULT_RESERVE_RATE_PER_SEC, DEFAULT_TENTATIVE_HOLD_TTL_MS,
     FederatedDispatchRouter, FederatedHostSpec, FederatedLeaseAssignment, GangLeaseState,
     HeadroomHintCache, MAX_FEDERATED_HOSTS, MAX_GANG_STAGES, MAX_HEADROOM_HINT_TTL_MS,
-    MAX_MESH_PROBE_PEERS, MESH_CACHE_EVICT_HIGH_WATER_PCT, MESH_CACHE_OWNER_MARKER,
-    MIN_DONOR_FREE_RAM_HEADROOM_MIB, MeshRetryTracker, PeerProbeCandidate, PeerRateLimiter,
-    PipelineGangCoordinator, StageHoldSlot, TeamVerifyPayload, check_donor_ram_prefilter,
-    compute_mesh_cache_key, encode_hop_trailer, plan_mesh_cache_lru_eviction,
-    prepare_team_verify_payload, verify_toolchain_parity,
+    MAX_MESH_PROBE_PEERS, MAX_RATE_LIMIT_PEERS, MAX_RETRY_TRACKED_PEERS,
+    MESH_CACHE_EVICT_HIGH_WATER_PCT, MESH_CACHE_OWNER_MARKER, MIN_DONOR_FREE_RAM_HEADROOM_MIB,
+    MeshRetryTracker, PeerProbeCandidate, PeerRateLimiter, PipelineGangCoordinator, StageHoldSlot,
+    TeamVerifyPayload, check_donor_ram_prefilter, compute_mesh_cache_key, encode_hop_trailer,
+    plan_mesh_cache_lru_eviction, prepare_team_verify_payload, verify_toolchain_parity,
 };
 pub use layout::{
     MAX_LAYOUT_DEPTH, MAX_LAYOUT_JSON_BYTES, MAX_LAYOUT_PANES, PaneLayoutNode, PaneSplitDirection,
