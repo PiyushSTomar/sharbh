@@ -549,25 +549,56 @@ async fn run_bt_worker_pipe_loop(staging_dir: &Path) -> Result<(), String> {
         let req: BlobWorkerSeedRequest = serde_json::from_slice(&env.body_bytes)
             .map_err(|e| format!("decode BlobWorkerSeedRequest: {e}"))?;
         let info_hash_v2 = decode_hex_32(&req.root_digest)?;
-        let cas_path = PathBuf::from(&req.cas_file_path);
-        let raw_name = cas_path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("blob.bin");
-        let rel_path = srx_collab::bencode::validate_torrent_rel_path(raw_name)
-            .unwrap_or_else(|_| "blob.bin".to_owned());
-        let seed_file = srx_collab::bt::BtSeedFile::from_local_file(
-            rel_path,
-            cas_path,
-            srx_proto::MIN_BLOB_PIECE_LENGTH,
-        )
-        .map_err(|e| format!("prepare bt seed file: {e}"))?;
-        let pieces_root_hex = seed_file.pieces_root.map(|r| hex_lower(&r));
+        let (seed_files, endpoint_extra) = if !req.files.is_empty() {
+            let mut sfiles = Vec::with_capacity(req.files.len());
+            let mut meta = Vec::with_capacity(req.files.len());
+            for f in &req.files {
+                let sf = srx_collab::bt::BtSeedFile::from_local_file(
+                    f.rel_path.clone(),
+                    PathBuf::from(&f.cas_file_path),
+                    srx_proto::MIN_BLOB_PIECE_LENGTH,
+                )
+                .map_err(|e| format!("prepare multi-file bt seed '{}': {e}", f.rel_path))?;
+                if sf.byte_len != f.byte_len {
+                    return Err(format!(
+                        "seed file '{}' length mismatch ({} != {})",
+                        f.rel_path, sf.byte_len, f.byte_len
+                    ));
+                }
+                meta.push(serde_json::json!({
+                    "rel_path": sf.rel_path,
+                    "byte_len": sf.byte_len,
+                    "pieces_root": sf.pieces_root.map(|r| hex_lower(&r)),
+                }));
+                sfiles.push(sf);
+            }
+            (sfiles, Some(meta))
+        } else {
+            let cas_path = PathBuf::from(&req.cas_file_path);
+            let raw_name = cas_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("blob.bin");
+            let rel_path = srx_collab::bencode::validate_torrent_rel_path(raw_name)
+                .unwrap_or_else(|_| "blob.bin".to_owned());
+            let seed_file = srx_collab::bt::BtSeedFile::from_local_file(
+                rel_path,
+                cas_path,
+                srx_proto::MIN_BLOB_PIECE_LENGTH,
+            )
+            .map_err(|e| format!("prepare bt seed file: {e}"))?;
+            (vec![seed_file], None)
+        };
+        let pieces_root_hex = if endpoint_extra.is_none() {
+            seed_files[0].pieces_root.map(|r| hex_lower(&r))
+        } else {
+            None
+        };
         let server = std::sync::Arc::new(
             srx_collab::bt::BtSeedServer::new(
                 info_hash_v2,
                 srx_proto::MIN_BLOB_PIECE_LENGTH,
-                vec![seed_file],
+                seed_files,
             )
             .map_err(|e| format!("init bt seed server: {e}"))?,
         );
@@ -577,12 +608,20 @@ async fn run_bt_worker_pipe_loop(staging_dir: &Path) -> Result<(), String> {
         let local_addr = listener
             .local_addr()
             .map_err(|e| format!("bt seed local_addr: {e}"))?;
-        let endpoint_addr_json = serde_json::json!({
-            "peers": [local_addr.to_string()],
-            "info_hash_v2": req.root_digest,
-            "pieces_root": pieces_root_hex,
-        })
-        .to_string();
+        let endpoint_addr_json = match endpoint_extra {
+            Some(files_meta) => serde_json::json!({
+                "peers": [local_addr.to_string()],
+                "info_hash_v2": req.root_digest,
+                "files": files_meta,
+            })
+            .to_string(),
+            None => serde_json::json!({
+                "peers": [local_addr.to_string()],
+                "info_hash_v2": req.root_digest,
+                "pieces_root": pieces_root_hex,
+            })
+            .to_string(),
+        };
         let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
         let max_peers = if req.oneshot { 1 } else { 64 };
         let mut serve_handle = tokio::spawn({

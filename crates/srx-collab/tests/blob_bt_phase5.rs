@@ -2396,6 +2396,7 @@ async fn worker_bt_public_seed_and_fetch_round_trip_with_soft_unload() {
         cas_file_path: cas_file.to_string_lossy().into_owned(),
         oneshot: false,
         idle_timeout_s: 30,
+        files: Vec::new(),
     };
     let s_wire = encode_worker_frame(
         FrameFlags::empty(),

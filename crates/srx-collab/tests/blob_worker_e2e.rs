@@ -177,6 +177,7 @@ fn two_process_iroh_seed_fetch_echoes_trace_ctx_and_soft_unloads_cleanly() {
         cas_file_path: cas_file.to_string_lossy().into_owned(),
         oneshot: true,
         idle_timeout_s: 60,
+        files: Vec::new(),
     };
     let seed_body =
         serde_json::to_vec(&seed_req).unwrap_or_else(|e| panic!("encode seed req: {e}"));

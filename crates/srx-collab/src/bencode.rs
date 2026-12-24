@@ -710,14 +710,13 @@ pub fn parse_bep52_torrent(raw: &[u8]) -> Result<ParsedBep52Torrent, CollabError
     })
 }
 
-/// Encodes a deterministic canonical `BEP 52` pure-v2 `.torrent` file.
-pub fn encode_bep52_torrent_v2(
+fn build_bep52_root_dict(
     name: &str,
     private: bool,
     piece_length: u32,
     files: &[Bep52FileEntry],
     piece_layers: &BTreeMap<[u8; 32], Vec<[u8; 32]>>,
-) -> Result<Vec<u8>, CollabError> {
+) -> Result<BTreeMap<Vec<u8>, BencodeValue>, CollabError> {
     let clean_name = validate_torrent_name(name)?;
     if !(MIN_BLOB_PIECE_LENGTH..=MAX_BLOB_PIECE_LENGTH).contains(&piece_length)
         || !piece_length.is_power_of_two()
@@ -785,6 +784,72 @@ pub fn encode_bep52_torrent_v2(
         }
         root.insert(b"piece layers".to_vec(), BencodeValue::Dict(layers));
     }
+    Ok(root)
+}
+
+/// Encodes a deterministic canonical `BEP 52` pure-v2 `.torrent` file.
+pub fn encode_bep52_torrent_v2(
+    name: &str,
+    private: bool,
+    piece_length: u32,
+    files: &[Bep52FileEntry],
+    piece_layers: &BTreeMap<[u8; 32], Vec<[u8; 32]>>,
+) -> Result<Vec<u8>, CollabError> {
+    let root = build_bep52_root_dict(name, private, piece_length, files, piece_layers)?;
+    Ok(encode_bencode(&BencodeValue::Dict(root)))
+}
+
+/// Encodes a deterministic canonical `BEP 52` pure-v2 `.torrent` file with filtered `BEP 12`
+/// (`announce` / `announce-list`) and `BEP 19` (`url-list`) advisory hints.
+pub fn encode_bep52_torrent_v2_with_hints(
+    name: &str,
+    private: bool,
+    piece_length: u32,
+    files: &[Bep52FileEntry],
+    piece_layers: &BTreeMap<[u8; 32], Vec<[u8; 32]>>,
+    hints: &Bep52TorrentHints,
+) -> Result<Vec<u8>, CollabError> {
+    let mut root = build_bep52_root_dict(name, private, piece_length, files, piece_layers)?;
+
+    let mut trackers = Vec::new();
+    for raw_t in &hints.trackers {
+        if let Some(url) = accept_hint_url(raw_t.as_bytes(), false) {
+            push_unique_capped(&mut trackers, url, MAX_TORRENT_TRACKER_HINTS);
+        }
+    }
+    if let Some(first) = trackers.first() {
+        root.insert(
+            b"announce".to_vec(),
+            BencodeValue::Bytes(first.as_bytes().to_vec()),
+        );
+        if trackers.len() > 1 {
+            let tiers = trackers
+                .iter()
+                .map(|t| BencodeValue::List(vec![BencodeValue::Bytes(t.as_bytes().to_vec())]))
+                .collect();
+            root.insert(b"announce-list".to_vec(), BencodeValue::List(tiers));
+        }
+    }
+
+    let mut webseeds = Vec::new();
+    for raw_ws in &hints.webseeds {
+        if let Some(url) = accept_hint_url(raw_ws.as_bytes(), true) {
+            push_unique_capped(&mut webseeds, url, MAX_TORRENT_WEBSEED_HINTS);
+        }
+    }
+    if webseeds.len() == 1 {
+        root.insert(
+            b"url-list".to_vec(),
+            BencodeValue::Bytes(webseeds[0].as_bytes().to_vec()),
+        );
+    } else if webseeds.len() > 1 {
+        let items = webseeds
+            .iter()
+            .map(|w| BencodeValue::Bytes(w.as_bytes().to_vec()))
+            .collect();
+        root.insert(b"url-list".to_vec(), BencodeValue::List(items));
+    }
+
     Ok(encode_bencode(&BencodeValue::Dict(root)))
 }
 

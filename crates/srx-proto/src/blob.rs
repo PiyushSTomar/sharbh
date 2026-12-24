@@ -142,6 +142,8 @@ pub struct BlobImportRequest {
 pub struct BlobExportRequest {
     pub name: String,
     pub out_path: String,
+    #[serde(default)]
+    pub public: bool,
 }
 
 /// Response DTO for `CMD_BLOB_EXPORT` (`ClientPlane`).
@@ -226,6 +228,15 @@ pub struct BlobWorkerFetchRequest {
     pub rel_path: String,
 }
 
+/// One file entry inside a multi-file `CMD_BLOB_WORKER_SEED` request (`WorkerPipe`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BlobWorkerSeedFile {
+    pub rel_path: String,
+    pub byte_len: u64,
+    pub cas_file_path: String,
+}
+
 /// Request DTO for `CMD_BLOB_WORKER_SEED` (`WorkerPipe`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -235,6 +246,8 @@ pub struct BlobWorkerSeedRequest {
     pub cas_file_path: String,
     pub oneshot: bool,
     pub idle_timeout_s: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<BlobWorkerSeedFile>,
 }
 
 /// Request DTO for `CMD_BLOB_STATUS` (`ClientPlane`).
@@ -500,6 +513,7 @@ mod tests {
             cas_file_path: String::from("/tmp/cas/bb"),
             oneshot: true,
             idle_timeout_s: 30,
+            files: Vec::new(),
         };
         let raw = serde_json::to_vec(&w_seed).unwrap_or_else(|e| panic!("enc w_seed: {e}"));
         let dec: BlobWorkerSeedRequest =

@@ -6,9 +6,9 @@
 
 use sha2::{Digest, Sha256};
 use srx_collab::bencode::{
-    Bep52FileEntry, ParsedBep52Torrent, compute_bep52_file_piece_hashes,
+    Bep52FileEntry, MAX_TORRENT_PATH_DEPTH, ParsedBep52Torrent, compute_bep52_file_piece_hashes,
     compute_bep52_merkle_root_from_pieces, compute_bep52_piece_hash, encode_bep52_torrent_v2,
-    parse_bep52_torrent, validate_torrent_rel_path,
+    parse_bep52_torrent, validate_file_list_collisions, validate_torrent_rel_path,
 };
 use srx_collab::{
     BlobManifestFileRow, CollabDb, blob_manifest_signing_jcs, compute_bep52_merkle_root,
@@ -26,11 +26,12 @@ use srx_proto::{
     BlobExportRequest, BlobExportResponse, BlobFetchRequest, BlobFetchResponse, BlobHints,
     BlobImportRequest, BlobPointerManifest, BlobSeedRequest, BlobSeedResponse, BlobStageState,
     BlobStatusRequest, BlobStatusResponse, BlobStopRequest, BlobSwarmSummary,
-    BlobWorkerFetchRequest, BlobWorkerMode, BlobWorkerSeedRequest, EXT_TAG_TRACE_CTX, EgressTier,
-    FRAME_HEADER_LEN, FrameFlags, MAX_BLOB_POINTER_BYTES, MIN_BLOB_PIECE_LENGTH, ProtoVersion,
-    RpcEnvelope, SandboxTier, SessionId, SoftUnloadRequest, StagedBlobReport, StreamSeqTracker,
-    SurfaceKind, TrustRank, WORKER_ID_BLOB_BT_BYTES, WORKER_ID_BLOB_IROH_BYTES, decode_ext_tlv,
-    decode_worker_frame, decode_worker_frame_header, encode_worker_frame,
+    BlobWorkerFetchRequest, BlobWorkerMode, BlobWorkerSeedFile, BlobWorkerSeedRequest,
+    EXT_TAG_TRACE_CTX, EgressTier, FRAME_HEADER_LEN, FrameFlags, MAX_BLOB_FILE_COUNT,
+    MAX_BLOB_POINTER_BYTES, MIN_BLOB_PIECE_LENGTH, ProtoVersion, RpcEnvelope, SandboxTier,
+    SessionId, SoftUnloadRequest, StagedBlobReport, StreamSeqTracker, SurfaceKind, TrustRank,
+    WORKER_ID_BLOB_BT_BYTES, WORKER_ID_BLOB_IROH_BYTES, decode_ext_tlv, decode_worker_frame,
+    decode_worker_frame_header, encode_worker_frame,
 };
 use srx_sandbox_sys::{
     ChildProcessHandle, JailPlan, apply_nocache_hint, flush_and_drop_page_cache,
@@ -53,6 +54,75 @@ const MAX_TRACKED_WORKERS: usize = 64;
 const MAX_AUDIT_TRACKER_HOSTS: usize = 32;
 const MAX_SINGLE_FILE_MERKLE_MEM_BYTES: usize = 64 * 1024 * 1024;
 const MAX_TORRENT_META_BYTES: u64 = 10 * 1024 * 1024;
+
+fn collect_regular_files_no_symlinks(
+    top_name: &str,
+    dir: &Path,
+    prefix: &[String],
+    depth: usize,
+    out: &mut Vec<(String, PathBuf)>,
+) -> Result<(), String> {
+    if depth > MAX_TORRENT_PATH_DEPTH {
+        return Err(format!(
+            "import directory depth exceeds {MAX_TORRENT_PATH_DEPTH}"
+        ));
+    }
+    let mut entries = Vec::new();
+    for entry_res in fs::read_dir(dir).map_err(|e| format!("read import dir: {e}"))? {
+        let entry = entry_res.map_err(|e| format!("read import dir entry: {e}"))?;
+        entries.push(entry);
+    }
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        let path = entry.path();
+        let meta = fs::symlink_metadata(&path).map_err(|e| format!("stat import entry: {e}"))?;
+        if meta.file_type().is_symlink() {
+            return Err("import directory must not contain symlinks".to_owned());
+        }
+        let name_os = entry.file_name();
+        let Some(name_str) = name_os.to_str() else {
+            return Err("import directory entry name is not valid UTF-8".to_owned());
+        };
+        if name_str.is_empty() || name_str.contains('/') {
+            return Err(format!("invalid import entry name '{name_str}'"));
+        }
+        let mut next_prefix = prefix.to_vec();
+        next_prefix.push(name_str.to_owned());
+        if meta.file_type().is_dir() {
+            collect_regular_files_no_symlinks(top_name, &path, &next_prefix, depth + 1, out)?;
+        } else if meta.file_type().is_file() {
+            if out.len() >= MAX_BLOB_FILE_COUNT as usize {
+                return Err(format!(
+                    "import directory file count exceeds {MAX_BLOB_FILE_COUNT}"
+                ));
+            }
+            let rel = format!("{top_name}/{}", next_prefix.join("/"));
+            let clean_rel = validate_torrent_rel_path(&rel).map_err(|e| e.to_string())?;
+            out.push((clean_rel, path));
+        } else {
+            return Err("import directory contains non-regular filesystem entry".to_owned());
+        }
+    }
+    Ok(())
+}
+
+fn cmp_bep52_rel_path(a: &str, b: &str) -> std::cmp::Ordering {
+    let mut ai = a.split('/').map(str::as_bytes);
+    let mut bi = b.split('/').map(str::as_bytes);
+    loop {
+        match (ai.next(), bi.next()) {
+            (Some(x), Some(y)) => {
+                let ord = x.cmp(y);
+                if ord != std::cmp::Ordering::Equal {
+                    return ord;
+                }
+            }
+            (None, Some(_)) => return std::cmp::Ordering::Less,
+            (Some(_), None) => return std::cmp::Ordering::Greater,
+            (None, None) => return std::cmp::Ordering::Equal,
+        }
+    }
+}
 
 fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
     a.iter()
@@ -1217,7 +1287,8 @@ impl BlobRuntime {
         Ok(promoted)
     }
 
-    /// Imports a local regular file into `<state_dir>/blobs/blake3/<hex>` and returns its manifest.
+    /// Imports a local regular file or directory tree into `<state_dir>/blobs/blake3/<hex>` and
+    /// returns its canonical `BEP 52` pointer manifest.
     pub fn import_local_artifact(
         &self,
         req: &BlobImportRequest,
@@ -1226,6 +1297,149 @@ impl BlobRuntime {
         validate_clean_path(src, "import source").map_err(|e| format!("{e:?}"))?;
         let clean_name = validate_torrent_rel_path(&req.name).map_err(|e| e.to_string())?;
         let byte_cap = self.config.max_fetch_bytes.min(self.config.cas_quota_bytes);
+        let src_meta = fs::symlink_metadata(src).map_err(|e| format!("stat import source: {e}"))?;
+        if src_meta.file_type().is_symlink() {
+            return Err("import source must not be a symlink".to_owned());
+        }
+        if src_meta.file_type().is_dir() {
+            if clean_name.contains('/') {
+                return Err("directory import name must be a single path segment".to_owned());
+            }
+            let mut discovered = Vec::new();
+            collect_regular_files_no_symlinks(&clean_name, src, &[], 0, &mut discovered)?;
+            if discovered.is_empty() {
+                return Err("import directory contains zero regular files".to_owned());
+            }
+            discovered.sort_by(|a, b| cmp_bep52_rel_path(&a.0, &b.0));
+
+            ensure_non_symlink_dir(&self.blobs_dir(), "blobs dir").map_err(|e| format!("{e:?}"))?;
+            let cas_root = self.blobs_dir().join("blake3");
+            ensure_non_symlink_dir(&cas_root, "CAS dir").map_err(|e| format!("{e:?}"))?;
+
+            let mut total_bytes = 0u64;
+            let mut whole_b3 = blake3::Hasher::new();
+            let mut whole_sha = Sha256::new();
+            let mut bep52_entries = Vec::with_capacity(discovered.len());
+            let mut piece_layers: BTreeMap<[u8; 32], Vec<[u8; 32]>> = BTreeMap::new();
+            let mut file_digests: Vec<([u8; 32], u64, String)> =
+                Vec::with_capacity(discovered.len());
+
+            for (rel, path) in &discovered {
+                let (file, fmeta) = open_read_nofollow_nonblock(path, "import source file")
+                    .map_err(|e| format!("{e:?}"))?;
+                let remaining = byte_cap.saturating_sub(total_bytes);
+                if fmeta.len() > remaining {
+                    return Err(format!(
+                        "import directory exceeds quota ({} > {byte_cap} bytes)",
+                        total_bytes.saturating_add(fmeta.len())
+                    ));
+                }
+                let mut bytes = Vec::with_capacity(
+                    usize::try_from(fmeta.len())
+                        .unwrap_or(0)
+                        .min(16 * 1024 * 1024),
+                );
+                file.take(remaining.saturating_add(1))
+                    .read_to_end(&mut bytes)
+                    .map_err(|e| format!("read import file '{rel}': {e}"))?;
+                if bytes.len() as u64 > remaining {
+                    return Err(format!("import directory exceeds quota ({byte_cap} bytes)"));
+                }
+                total_bytes = total_bytes
+                    .checked_add(bytes.len() as u64)
+                    .ok_or_else(|| "import total_bytes overflow".to_owned())?;
+                whole_b3.update(&bytes);
+                whole_sha.update(&bytes);
+
+                let file_b3 = *blake3::hash(&bytes).as_bytes();
+                let b3_hex = hex_lower(&file_b3);
+                let dest = cas_root.join(&b3_hex);
+                match fs::symlink_metadata(&dest) {
+                    Ok(meta) => {
+                        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                            return Err(
+                                "CAS destination must be a regular non-symlink file".to_owned()
+                            );
+                        }
+                    }
+                    Err(e) if e.kind() == ErrorKind::NotFound => {
+                        write_atomic_private_file(&dest, &bytes, 0o400, "CAS blob")
+                            .map_err(|err| format!("{err:?}"))?;
+                    }
+                    Err(e) => return Err(format!("stat CAS destination: {e}")),
+                }
+
+                let (pieces_root, piece_hashes) =
+                    compute_bep52_file_piece_hashes(&bytes, MIN_BLOB_PIECE_LENGTH)
+                        .map_err(|e| format!("compute_bep52_file_piece_hashes: {e}"))?;
+                if let Some(root) = pieces_root
+                    && piece_hashes.len() > 1
+                {
+                    piece_layers.insert(root, piece_hashes);
+                }
+                bep52_entries.push(Bep52FileEntry {
+                    rel_path: rel.clone(),
+                    byte_len: bytes.len() as u64,
+                    pieces_root,
+                });
+                file_digests.push((file_b3, bytes.len() as u64, rel.clone()));
+            }
+
+            validate_file_list_collisions(&bep52_entries).map_err(|e| e.to_string())?;
+            let torrent_bytes = encode_bep52_torrent_v2(
+                &clean_name,
+                req.private,
+                MIN_BLOB_PIECE_LENGTH,
+                &bep52_entries,
+                &piece_layers,
+            )
+            .map_err(|e| format!("encode_bep52_torrent_v2: {e}"))?;
+            let parsed = parse_bep52_torrent(&torrent_bytes)
+                .map_err(|e| format!("self-verify imported dir torrent: {e}"))?;
+            let info_hash_v2 = parsed.btmh_sha256;
+            let meta_b3 = *blake3::hash(&torrent_bytes).as_bytes();
+
+            let db_rows: Vec<BlobManifestFileRow> = file_digests
+                .into_iter()
+                .enumerate()
+                .map(
+                    |(idx, (cas_digest, byte_len, rel_path))| BlobManifestFileRow {
+                        manifest_root: info_hash_v2,
+                        file_idx: idx as u32,
+                        rel_path,
+                        byte_len,
+                        cas_digest,
+                        torrent_meta_blake3: Some(meta_b3),
+                    },
+                )
+                .collect();
+            self.collab_db
+                .put_blob_manifest_files(&db_rows)
+                .map_err(|e| format!("persist import manifest rows: {e}"))?;
+
+            let file_count = u32::try_from(db_rows.len())
+                .map_err(|_| "import file count exceeds u32".to_owned())?;
+            let manifest = BlobPointerManifest {
+                schema_version: BLOB_POINTER_SCHEMA_VERSION,
+                name: clean_name,
+                private: req.private,
+                total_bytes,
+                piece_length: MIN_BLOB_PIECE_LENGTH,
+                file_count,
+                artifact_kind: req.artifact_kind,
+                digests: BlobDigestSet {
+                    btmh_sha256: hex_lower(&info_hash_v2),
+                    iroh_blake3: hex_lower(whole_b3.finalize().as_bytes()),
+                    btih_sha1: None,
+                    file_sha256: Some(hex_lower(&whole_sha.finalize())),
+                },
+                torrent_meta_blake3: Some(hex_lower(&meta_b3)),
+                hints: BlobHints::default(),
+                sshsig: None,
+            };
+            let _ = blob_manifest_signing_jcs(&manifest).map_err(|e| e.to_string())?;
+            return Ok(manifest);
+        }
         let (file, fmeta) =
             open_read_nofollow_nonblock(src, "import source").map_err(|e| format!("{e:?}"))?;
         if fmeta.len() > byte_cap {
@@ -1328,11 +1542,29 @@ impl BlobRuntime {
         if rows.is_empty() {
             return Err("manifest not found in srx-collab.db".to_owned());
         }
-        let torrent_name = rows[0]
-            .rel_path
-            .rsplit('/')
-            .next()
-            .unwrap_or(&rows[0].rel_path);
+        let torrent_name = if rows.len() > 1 {
+            let first_prefix = rows[0].rel_path.split('/').next().unwrap_or("");
+            if !first_prefix.is_empty()
+                && rows.iter().all(|r| {
+                    r.rel_path.starts_with(first_prefix)
+                        && r.rel_path.as_bytes().get(first_prefix.len()) == Some(&b'/')
+                })
+            {
+                first_prefix
+            } else {
+                rows[0]
+                    .rel_path
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(&rows[0].rel_path)
+            }
+        } else {
+            rows[0]
+                .rel_path
+                .rsplit('/')
+                .next()
+                .unwrap_or(&rows[0].rel_path)
+        };
         let cas_root = self.blobs_dir().join("blake3");
         let byte_cap = self.config.max_fetch_bytes;
         let mut files = Vec::with_capacity(rows.len());
@@ -1382,7 +1614,7 @@ impl BlobRuntime {
         }
         let torrent_bytes = encode_bep52_torrent_v2(
             torrent_name,
-            true,
+            !req.public,
             MIN_BLOB_PIECE_LENGTH,
             &files,
             &piece_layers,
@@ -1586,7 +1818,7 @@ impl BlobRuntime {
         ensure_non_symlink_dir(&self.blobs_dir(), "blobs dir")?;
         let cas_root = self.blobs_dir().join("blake3");
         ensure_non_symlink_dir(&cas_root, "CAS dir")?;
-        let (root_digest, iroh_blake3, cas_file_path) =
+        let (root_digest, iroh_blake3, cas_file_path, seed_files) =
             if let Ok(root_bytes) = decode_hex_32(&req.name) {
                 let rows = self
                     .collab_db
@@ -1602,7 +1834,29 @@ impl BlobRuntime {
                             "CAS blob must be a regular non-symlink file".to_owned(),
                         ));
                     }
-                    (req.name.clone(), b3_hex, path)
+                    let multi_files = if req.public && rows.len() > 1 {
+                        let mut out = Vec::with_capacity(rows.len());
+                        for r in &rows {
+                            let r_hex = hex_lower(&r.cas_digest);
+                            let r_path = cas_root.join(&r_hex);
+                            let r_meta = fs::symlink_metadata(&r_path)
+                                .map_err(|e| BlobError::Io(format!("stat CAS blob: {e}")))?;
+                            if r_meta.file_type().is_symlink() || !r_meta.file_type().is_file() {
+                                return Err(BlobError::InvalidPath(
+                                    "CAS blob must be a regular non-symlink file".to_owned(),
+                                ));
+                            }
+                            out.push(BlobWorkerSeedFile {
+                                rel_path: r.rel_path.clone(),
+                                byte_len: r.byte_len,
+                                cas_file_path: r_path.to_string_lossy().into_owned(),
+                            });
+                        }
+                        out
+                    } else {
+                        Vec::new()
+                    };
+                    (req.name.clone(), b3_hex, path, multi_files)
                 } else {
                     let path = cas_root.join(&req.name);
                     let meta = fs::symlink_metadata(&path).map_err(|_| {
@@ -1613,7 +1867,7 @@ impl BlobRuntime {
                             "CAS blob must be a regular non-symlink file".to_owned(),
                         ));
                     }
-                    (req.name.clone(), req.name.clone(), path)
+                    (req.name.clone(), req.name.clone(), path, Vec::new())
                 }
             } else {
                 return Err(BlobError::InvalidPath(
@@ -1658,6 +1912,7 @@ impl BlobRuntime {
             cas_file_path: cas_file_path.to_string_lossy().into_owned(),
             oneshot: req.oneshot,
             idle_timeout_s: req.idle_timeout_s,
+            files: seed_files,
         };
         let body = serde_json::to_vec(&w_req)
             .map_err(|e| BlobError::Io(format!("encode BlobWorkerSeedRequest: {e}")))?;

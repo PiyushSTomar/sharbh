@@ -4,8 +4,9 @@
 
 use clap::{Subcommand, ValueEnum};
 use srx_collab::bencode::{
-    MAX_TORRENT_TRACKER_HINTS, extract_bep52_torrent_hints, parse_bep52_torrent,
-    validate_torrent_rel_path,
+    Bep52FileEntry, Bep52TorrentHints, MAX_TORRENT_PATH_DEPTH, MAX_TORRENT_TRACKER_HINTS,
+    compute_bep52_file_piece_hashes, encode_bep52_torrent_v2_with_hints,
+    extract_bep52_torrent_hints, parse_bep52_torrent, validate_torrent_rel_path,
 };
 use srx_collab::{encode_blob_pointer_toml, sanitize_url_for_audit};
 use srx_policy::{CedarPolicyEngine, PolicyContext, PolicyRequest, PolicyVerdict};
@@ -83,6 +84,9 @@ pub enum BlobCommand {
         /// Destination path for the `.torrent` file.
         #[arg(long)]
         out: PathBuf,
+        /// Omit `info.private = 1` so the exported torrent is public.
+        #[arg(long)]
+        public: bool,
         /// Override srxd state directory.
         #[arg(long)]
         state_dir: Option<PathBuf>,
@@ -176,6 +180,40 @@ pub enum BlobCommand {
     /// Inspect and validate a local BEP 52 `.torrent` file offline.
     InspectTorrent {
         /// Path to the local `.torrent` file to inspect.
+        path: PathBuf,
+        /// Emit machine-readable JSON output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Create a canonical BEP 52 `.torrent` file offline from a local file or directory.
+    CreateTorrent {
+        /// Source regular file or directory path.
+        source: PathBuf,
+        /// Destination `.torrent` file path.
+        #[arg(long)]
+        out: PathBuf,
+        /// Override torrent `info.name`.
+        #[arg(long)]
+        name: Option<String>,
+        /// Power-of-two BEP 52 piece length (`16 KiB..=16 MiB`).
+        #[arg(long, default_value_t = srx_proto::MIN_BLOB_PIECE_LENGTH)]
+        piece_length: u32,
+        /// Omit `info.private = 1` so the torrent is public.
+        #[arg(long)]
+        public: bool,
+        /// Advisory HTTP(S) tracker URL (repeatable).
+        #[arg(long = "tracker")]
+        trackers: Vec<String>,
+        /// Advisory HTTPS WebSeed URL (repeatable).
+        #[arg(long = "webseed")]
+        webseeds: Vec<String>,
+        /// Emit machine-readable JSON output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Generate a canonical BEP 52 `magnet:?` v2 URI offline from a local `.torrent` file.
+    Magnet {
+        /// Path to the local `.torrent` file.
         path: PathBuf,
         /// Emit machine-readable JSON output.
         #[arg(long)]
@@ -521,6 +559,232 @@ fn format_inspect_text(report: &TorrentInspectReport) -> String {
     )
 }
 
+fn collect_cli_source_files(
+    top_name: &str,
+    dir: &Path,
+    prefix: &[String],
+    depth: usize,
+    out: &mut Vec<(String, PathBuf)>,
+) -> Result<(), String> {
+    if depth > MAX_TORRENT_PATH_DEPTH {
+        return Err(format!(
+            "source directory depth exceeds {MAX_TORRENT_PATH_DEPTH}"
+        ));
+    }
+    let mut entries = Vec::new();
+    for entry_res in fs::read_dir(dir).map_err(|e| format!("read source dir: {e}"))? {
+        entries.push(entry_res.map_err(|e| format!("read source dir entry: {e}"))?);
+    }
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        let path = entry.path();
+        let meta = fs::symlink_metadata(&path).map_err(|e| format!("stat source entry: {e}"))?;
+        if meta.file_type().is_symlink() {
+            return Err("source directory must not contain symlinks".to_owned());
+        }
+        let name_os = entry.file_name();
+        let Some(name_str) = name_os.to_str() else {
+            return Err("source entry name is not valid UTF-8".to_owned());
+        };
+        if name_str.is_empty() || name_str.contains('/') {
+            return Err(format!("invalid source entry name '{name_str}'"));
+        }
+        let mut next_prefix = prefix.to_vec();
+        next_prefix.push(name_str.to_owned());
+        if meta.file_type().is_dir() {
+            collect_cli_source_files(top_name, &path, &next_prefix, depth + 1, out)?;
+        } else if meta.file_type().is_file() {
+            if out.len() >= srx_proto::MAX_BLOB_FILE_COUNT as usize {
+                return Err(format!(
+                    "source file count exceeds {}",
+                    srx_proto::MAX_BLOB_FILE_COUNT
+                ));
+            }
+            let rel = format!("{top_name}/{}", next_prefix.join("/"));
+            let clean_rel = validate_torrent_rel_path(&rel).map_err(|e| e.to_string())?;
+            out.push((clean_rel, path));
+        } else {
+            return Err("source directory contains non-regular filesystem entry".to_owned());
+        }
+    }
+    Ok(())
+}
+
+fn cmp_bep52_segments(a: &str, b: &str) -> std::cmp::Ordering {
+    let mut ai = a.split('/').map(str::as_bytes);
+    let mut bi = b.split('/').map(str::as_bytes);
+    loop {
+        match (ai.next(), bi.next()) {
+            (Some(x), Some(y)) => {
+                let ord = x.cmp(y);
+                if ord != std::cmp::Ordering::Equal {
+                    return ord;
+                }
+            }
+            (None, Some(_)) => return std::cmp::Ordering::Less,
+            (Some(_), None) => return std::cmp::Ordering::Greater,
+            (None, None) => return std::cmp::Ordering::Equal,
+        }
+    }
+}
+
+fn write_atomic_bytes_no_symlink(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if path.as_os_str().is_empty() || path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err("output path must be non-empty and must not contain '..'".to_owned());
+    }
+    if let Ok(meta) = fs::symlink_metadata(path)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_file())
+    {
+        return Err("output target must be a regular non-symlink file".to_owned());
+    }
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent).map_err(|e| format!("create output parent dir: {e}"))?;
+    let tmp_path = parent.join(format!(".srx-torrent-{}-{}", std::process::id(), now_ns()));
+    let write_res = (|| -> Result<(), String> {
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp_path)
+            .map_err(|e| format!("create temp torrent file: {e}"))?;
+        std::io::Write::write_all(&mut f, bytes)
+            .map_err(|e| format!("write temp torrent file: {e}"))?;
+        f.sync_all()
+            .map_err(|e| format!("sync temp torrent file: {e}"))?;
+        drop(f);
+        if let Ok(meta) = fs::symlink_metadata(path)
+            && (meta.file_type().is_symlink() || !meta.file_type().is_file())
+        {
+            return Err("output target changed to non-regular file".to_owned());
+        }
+        fs::rename(&tmp_path, path).map_err(|e| format!("rename torrent file: {e}"))?;
+        Ok(())
+    })();
+    if write_res.is_err() {
+        let _ = fs::remove_file(&tmp_path);
+    }
+    write_res
+}
+
+/// Creates a canonical, self-verified `BEP 52` `.torrent` file offline from a local file or
+/// directory tree.
+pub fn create_torrent_offline(
+    source: &Path,
+    out: &Path,
+    name: Option<&str>,
+    piece_length: u32,
+    private: bool,
+    trackers: &[String],
+    webseeds: &[String],
+) -> Result<TorrentInspectReport, String> {
+    let meta = fs::symlink_metadata(source).map_err(|e| format!("stat source: {e}"))?;
+    if meta.file_type().is_symlink() {
+        return Err("source path must not be a symlink".to_owned());
+    }
+    let default_name = source
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| "unable to derive UTF-8 torrent name from source path".to_owned())?;
+    let raw_name = name.unwrap_or(default_name);
+    let clean_name =
+        validate_torrent_rel_path(raw_name).map_err(|e| format!("invalid torrent name: {e}"))?;
+    if clean_name.contains('/') {
+        return Err("torrent name must be a single path segment".to_owned());
+    }
+
+    let mut targets = Vec::new();
+    if meta.file_type().is_file() {
+        targets.push((clean_name.clone(), source.to_path_buf()));
+    } else if meta.file_type().is_dir() {
+        collect_cli_source_files(&clean_name, source, &[], 0, &mut targets)?;
+        if targets.is_empty() {
+            return Err("source directory contains zero regular files".to_owned());
+        }
+        targets.sort_by(|a, b| cmp_bep52_segments(&a.0, &b.0));
+    } else {
+        return Err("source path must be a regular file or directory".to_owned());
+    }
+
+    let mut entries = Vec::with_capacity(targets.len());
+    let mut piece_layers = std::collections::BTreeMap::new();
+    for (rel_path, path) in targets {
+        let fmeta = fs::symlink_metadata(&path).map_err(|e| format!("stat '{rel_path}': {e}"))?;
+        if fmeta.file_type().is_symlink() || !fmeta.file_type().is_file() {
+            return Err(format!("'{rel_path}' must be a regular non-symlink file"));
+        }
+        let bytes = fs::read(&path).map_err(|e| format!("read '{rel_path}': {e}"))?;
+        let (pieces_root, piece_hashes) = compute_bep52_file_piece_hashes(&bytes, piece_length)
+            .map_err(|e| format!("hash '{rel_path}': {e}"))?;
+        if let Some(root) = pieces_root
+            && piece_hashes.len() > 1
+        {
+            piece_layers.insert(root, piece_hashes);
+        }
+        entries.push(Bep52FileEntry {
+            rel_path,
+            byte_len: bytes.len() as u64,
+            pieces_root,
+        });
+    }
+
+    let hints = Bep52TorrentHints {
+        trackers: trackers.to_vec(),
+        webseeds: webseeds.to_vec(),
+    };
+    let torrent_bytes = encode_bep52_torrent_v2_with_hints(
+        &clean_name,
+        private,
+        piece_length,
+        &entries,
+        &piece_layers,
+        &hints,
+    )
+    .map_err(|e| format!("encode BEP 52 torrent: {e}"))?;
+    let _ = parse_bep52_torrent(&torrent_bytes)
+        .map_err(|e| format!("self-verify BEP 52 torrent: {e}"))?;
+    write_atomic_bytes_no_symlink(out, &torrent_bytes)?;
+    inspect_torrent_offline(out)
+}
+
+fn percent_encode_unreserved(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for b in raw.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(b as char);
+        } else {
+            use std::fmt::Write;
+            let _ = write!(&mut out, "%{b:02X}");
+        }
+    }
+    out
+}
+
+/// Formats and self-checks a canonical `BEP 52` `magnet:?` v2 URI from a local `.torrent` file.
+pub fn format_magnet_v2_from_torrent(path: &Path) -> Result<String, String> {
+    let raw = read_torrent_file_bounded(path)?;
+    let parsed = parse_bep52_torrent(&raw).map_err(|e| format!("invalid BEP 52 torrent: {e}"))?;
+    let hints = extract_bep52_torrent_hints(&raw).unwrap_or_default();
+    let mut uri = format!(
+        "magnet:?xt=urn:btmh:1220{}&dn={}&xl={}",
+        hex_lower(&parsed.btmh_sha256),
+        percent_encode_unreserved(&parsed.name),
+        parsed.total_bytes
+    );
+    for tr in &hints.trackers {
+        uri.push_str("&tr=");
+        uri.push_str(&percent_encode_unreserved(tr));
+    }
+    for ws in &hints.webseeds {
+        uri.push_str("&ws=");
+        uri.push_str(&percent_encode_unreserved(ws));
+    }
+    let _ = srx_collab::parse_magnet_v2_uri(&uri)
+        .map_err(|e| format!("generated magnet failed validation: {e}"))?;
+    Ok(uri)
+}
+
 fn resolve_state_dir(explicit: Option<PathBuf>) -> PathBuf {
     explicit.unwrap_or_else(crate::default_state_dir)
 }
@@ -735,6 +999,52 @@ pub fn cmd_blob(cmd: BlobCommand) -> ExitCode {
                     }
                 };
             }
+            BlobCommand::CreateTorrent {
+                source,
+                out,
+                name,
+                piece_length,
+                public,
+                trackers,
+                webseeds,
+                json,
+            } => {
+                return match create_torrent_offline(
+                    &source,
+                    &out,
+                    name.as_deref(),
+                    piece_length,
+                    !public,
+                    &trackers,
+                    &webseeds,
+                ) {
+                    Ok(report) => {
+                        print_json_or_text(&report, json, || format_inspect_text(&report))
+                    }
+                    Err(e) => {
+                        eprintln!("error: {e}");
+                        ExitCode::FAILURE
+                    }
+                };
+            }
+            BlobCommand::Magnet { path, json } => {
+                return match format_magnet_v2_from_torrent(&path) {
+                    Ok(magnet) => {
+                        let btmh = inspect_torrent_offline(&path)
+                            .map(|r| r.btmh_sha256)
+                            .unwrap_or_default();
+                        let val = serde_json::json!({
+                            "magnet": magnet,
+                            "btmh_sha256": btmh,
+                        });
+                        print_json_or_text(&val, json, || magnet.clone())
+                    }
+                    Err(e) => {
+                        eprintln!("error: {e}");
+                        ExitCode::FAILURE
+                    }
+                };
+            }
             _ => {}
         }
         eprintln!("error: srxd blob RPC is currently supported on Unix hosts only");
@@ -793,12 +1103,14 @@ pub fn cmd_blob(cmd: BlobCommand) -> ExitCode {
         BlobCommand::Export {
             name,
             out,
+            public,
             state_dir,
             json,
         } => {
             let req = BlobExportRequest {
                 name,
                 out_path: out.to_string_lossy().into_owned(),
+                public,
             };
             let sdir = resolve_state_dir(state_dir);
             match crate::client::rpc_call_structured::<_, BlobExportResponse>(
@@ -1057,6 +1369,46 @@ pub fn cmd_blob(cmd: BlobCommand) -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        BlobCommand::CreateTorrent {
+            source,
+            out,
+            name,
+            piece_length,
+            public,
+            trackers,
+            webseeds,
+            json,
+        } => match create_torrent_offline(
+            &source,
+            &out,
+            name.as_deref(),
+            piece_length,
+            !public,
+            &trackers,
+            &webseeds,
+        ) {
+            Ok(report) => print_json_or_text(&report, json, || format_inspect_text(&report)),
+            Err(e) => {
+                eprintln!("error: {e}");
+                ExitCode::FAILURE
+            }
+        },
+        BlobCommand::Magnet { path, json } => match format_magnet_v2_from_torrent(&path) {
+            Ok(magnet) => {
+                let btmh = inspect_torrent_offline(&path)
+                    .map(|r| r.btmh_sha256)
+                    .unwrap_or_default();
+                let val = serde_json::json!({
+                    "magnet": magnet,
+                    "btmh_sha256": btmh,
+                });
+                print_json_or_text(&val, json, || magnet.clone())
+            }
+            Err(e) => {
+                eprintln!("error: {e}");
+                ExitCode::FAILURE
+            }
+        },
     }
 }
 
@@ -1090,8 +1442,28 @@ mod tests {
             &"aa".repeat(32),
             "--out",
             "out.torrent",
+            "--public",
         ]);
         assert!(export.is_ok());
+        assert!(
+            Cli::try_parse_from([
+                "srx",
+                "blob",
+                "create-torrent",
+                "dataset",
+                "--out",
+                "dataset.torrent",
+                "--public",
+                "--tracker",
+                "http://trk.example/ann",
+                "--webseed",
+                "https://cdn.example/dataset",
+            ])
+            .is_ok()
+        );
+        assert!(
+            Cli::try_parse_from(["srx", "blob", "magnet", "dataset.torrent", "--json"]).is_ok()
+        );
 
         let fetch = Cli::try_parse_from([
             "srx",
@@ -1452,5 +1824,72 @@ mod tests {
 
         let v1_only = format!("magnet:?xt=urn:btih:{}&xl=16384", "cd".repeat(20));
         assert!(build_bt_fetch_request_from_magnet(&v1_only, &[], &[], false, false).is_err());
+    }
+
+    #[test]
+    fn create_torrent_offline_directory_and_magnet_round_trip() {
+        let root = std::env::temp_dir().join(format!(
+            "srx-blob-create-magnet-test-{}-{}",
+            std::process::id(),
+            now_ns()
+        ));
+        let src_dir = root.join("sub");
+        assert!(fs::create_dir_all(&src_dir).is_ok());
+        let data = vec![0x5Au8; 32_768];
+        assert!(fs::write(src_dir.join("a.bin"), &data).is_ok());
+        assert!(fs::write(src_dir.join("empty.txt"), []).is_ok());
+
+        let out_torrent = root.join("sub.torrent");
+        let report = match create_torrent_offline(
+            &src_dir,
+            &out_torrent,
+            None,
+            16_384,
+            false,
+            &["http://trk.example/announce".to_owned()],
+            &["https://cdn.example/sub".to_owned()],
+        ) {
+            Ok(r) => r,
+            Err(e) => panic!("create_torrent_offline failed: {e}"),
+        };
+        assert_eq!(report.name, "sub");
+        assert!(!report.private);
+        assert_eq!(report.file_count, 2);
+        assert_eq!(report.total_bytes, 32_768);
+        assert_eq!(report.trackers, vec!["http://trk.example/announce"]);
+        assert_eq!(report.webseeds, vec!["https://cdn.example/sub"]);
+
+        let uri = match format_magnet_v2_from_torrent(&out_torrent) {
+            Ok(u) => u,
+            Err(e) => panic!("format_magnet_v2_from_torrent failed: {e}"),
+        };
+        let parsed = match srx_collab::parse_magnet_v2_uri(&uri) {
+            Ok(p) => p,
+            Err(e) => panic!("parse_magnet_v2_uri failed: {e}"),
+        };
+        assert_eq!(parsed.btmh_sha256, report.btmh_sha256);
+        assert_eq!(parsed.total_bytes, Some(32_768));
+        assert_eq!(parsed.trackers, vec!["http://trk.example/announce"]);
+        assert_eq!(parsed.webseeds, vec!["https://cdn.example/sub"]);
+
+        #[cfg(unix)]
+        {
+            let link = src_dir.join("evil-link");
+            assert!(std::os::unix::fs::symlink(src_dir.join("a.bin"), &link).is_ok());
+            assert!(
+                create_torrent_offline(
+                    &src_dir,
+                    &root.join("bad.torrent"),
+                    None,
+                    16_384,
+                    true,
+                    &[],
+                    &[]
+                )
+                .is_err()
+            );
+        }
+
+        let _ = fs::remove_dir_all(&root);
     }
 }
