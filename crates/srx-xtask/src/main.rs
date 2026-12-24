@@ -52,7 +52,7 @@ fn print_usage() {
         "  morph <check|probe>    Run VER-SURF-72..=VER-SURF-77 adaptive fidelity gates and host probe"
     );
     println!(
-        "  pqc <check|test|kat|deny|verify-archive|cross-track>  Run Track A srx-pqc-sys archive checks (ADR-0010)"
+        "  pqc <check|test|kat|ct|deny|verify-archive|cross-track>  Run Track A srx-pqc-sys archive checks (ADR-0010)"
     );
     println!(
         "  sn <check|test|deny|probe|bench>  Run Track B srx-sn checks (probe --require-hardware, bench --require-models)"

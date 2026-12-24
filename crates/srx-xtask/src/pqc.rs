@@ -88,15 +88,18 @@ const REQUIRED_MAIN_CALLS: [&str; 25] = [
 ];
 
 fn print_usage() {
-    println!("Usage: cargo xtask pqc <check|test|kat|deny|verify-archive|cross-track>");
+    println!("Usage: cargo xtask pqc <check|test|kat|ct|deny|verify-archive|cross-track>");
     println!("  check           Run cargo check on excluded crates/srx-pqc-sys");
     println!("  test            Run cargo test on excluded crates/srx-pqc-sys");
     println!(
         "  kat             Run release G17.1 NIST ACVP KAT vectors and 10,000-round PQC stress suite"
     );
+    println!(
+        "  ct              Run release G17.2 constant-time Welch's t-test suite (dudect-style)"
+    );
     println!("  deny            Run cargo deny --config deny.toml on crates/srx-pqc-sys");
     println!(
-        "  verify-archive  Build non-LTO staticlib (.a/.lib) and verify G17.3 symbols, disassembly, and stripped text byte-identity"
+        "  verify-archive  Build non-LTO staticlib (.a/.lib) and verify G17.3/G17.4 symbols, disassembly, and stripped text byte-identity"
     );
     println!(
         "  cross-track     Verify bit-for-bit ADR-0010 wire parity between Track A srx-pqc-sys and Track B shulni/crates/sn-sys"
@@ -148,6 +151,21 @@ pub fn run(repo_root: &Path, args: &[String]) -> Result<(), String> {
                 "kat_g17_1",
                 "--",
                 "--include-ignored",
+            ],
+            None,
+        ),
+        "ct" => run_cargo(
+            repo_root,
+            &[
+                "test",
+                "--release",
+                "--manifest-path",
+                PQC_MANIFEST,
+                "--test",
+                "ct_g17_2",
+                "--",
+                "--ignored",
+                "--nocapture",
             ],
             None,
         ),
@@ -446,6 +464,7 @@ fn verify_archive(repo_root: &Path) -> Result<(), String> {
 
     let sym_output = dump_archive_symbols(&archive_path)?;
     verify_required_symbols(&sym_output)?;
+    verify_forbidden_symbols(&sym_output)?;
     let digest = sha256_file(&archive_path)
         .map_err(|e| format!("Failed hashing '{}': {e}", archive_path.display()))?;
     println!(
@@ -851,6 +870,28 @@ fn verify_required_symbols(output: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Rejects any `SLH-DSA` signing or keygen symbol (`G17.4`, strictly verify-only policy).
+fn verify_forbidden_symbols(output: &str) -> Result<(), String> {
+    for tok in output
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .filter(|tok| !tok.is_empty())
+    {
+        let lower = tok.to_ascii_lowercase();
+        let is_slh_forbidden = lower.contains("slh_sign")
+            || lower.contains("slh_keygen")
+            || (lower.contains("slhdsa")
+                && (lower.contains("sign")
+                    || lower.contains("keygen")
+                    || lower.contains("keypair")));
+        if is_slh_forbidden {
+            return Err(format!(
+                "G17.4 archive exports forbidden SLH-DSA signing/keygen symbol '{tok}'."
+            ));
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1097,6 +1138,32 @@ Contents of section .rodata:
 
         assert!(parse_probe_kv("no_equals_here\n").is_err());
         assert!(parse_probe_kv("empty_val=\n").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_forbidden_slhdsa_signing_and_keygen_symbols() -> Result<(), String> {
+        let clean = "\
+0000000000000000 T srx_pqc_slhdsa_shake_192s_verify
+0000000000000010 T _srx_pqc_mldsa65_sign
+0000000000000020 T _srx_pqc_mldsa65_keypair
+";
+        verify_forbidden_symbols(clean)?;
+
+        for bad in [
+            "0000000000000000 T srx_pqc_slhdsa_shake_192s_sign\n",
+            "0000000000000000 T _srx_pqc_slhdsa_shake_192s_keypair\n",
+            "0000000000000000 T slh_sign_internal\n",
+            "0000000000000000 T slhdsa_keygen\n",
+        ] {
+            let err = verify_forbidden_symbols(bad)
+                .err()
+                .ok_or_else(|| format!("expected G17.4 rejection for '{bad}'"))?;
+            assert!(
+                err.contains("G17.4"),
+                "expected G17.4 error label, got '{err}'"
+            );
+        }
         Ok(())
     }
 }
