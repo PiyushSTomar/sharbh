@@ -2501,6 +2501,26 @@ mod unix {
         call_json(&mut client, srx_proto::CMD_DELTA_WORKTREE_FORK, &body)
     }
 
+    pub fn delta_switch(
+        state_dir: &Path,
+        req: &srx_proto::DeltaSwitchReq,
+    ) -> Result<srx_proto::DeltaWorktreeDto, WebError> {
+        let mut client = connect(state_dir)?;
+        let body = serde_json::to_vec(req)
+            .map_err(|e| WebError::BadRequest(format!("Invalid delta switch payload: {e}")))?;
+        call_json(&mut client, srx_proto::CMD_DELTA_WORKTREE_SWITCH, &body)
+    }
+
+    pub fn delta_blame(
+        state_dir: &Path,
+        req: &srx_proto::DeltaBlameReq,
+    ) -> Result<srx_proto::DeltaBlameResp, WebError> {
+        let mut client = connect(state_dir)?;
+        let body = serde_json::to_vec(req)
+            .map_err(|e| WebError::BadRequest(format!("Invalid delta blame payload: {e}")))?;
+        call_json(&mut client, srx_proto::CMD_DELTA_BLAME, &body)
+    }
+
     pub fn delta_comment(
         state_dir: &Path,
         req: &srx_proto::DeltaCommentReq,
@@ -2895,6 +2915,40 @@ pub fn fork_daemon_delta_worktree(
     #[cfg(unix)]
     {
         unix::delta_fork(state_dir, req)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, req);
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+pub fn switch_daemon_delta_worktree(
+    state_dir: &Path,
+    req: &srx_proto::DeltaSwitchReq,
+) -> Result<srx_proto::DeltaWorktreeDto, WebError> {
+    #[cfg(unix)]
+    {
+        unix::delta_switch(state_dir, req)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, req);
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+pub fn blame_daemon_delta(
+    state_dir: &Path,
+    req: &srx_proto::DeltaBlameReq,
+) -> Result<srx_proto::DeltaBlameResp, WebError> {
+    #[cfg(unix)]
+    {
+        unix::delta_blame(state_dir, req)
     }
     #[cfg(not(unix))]
     {

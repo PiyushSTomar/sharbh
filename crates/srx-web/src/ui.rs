@@ -4801,6 +4801,7 @@ pub struct DeltaWebSummary {
     pub daemon_connected: bool,
     pub worktree_count: usize,
     pub op_count: usize,
+    pub worktrees: Vec<String>,
     pub recent_ops: Vec<String>,
     pub open_comments: Vec<String>,
 }
@@ -4833,6 +4834,16 @@ pub fn render_delta_thread_page(egress: EgressTier, summary: &DeltaWebSummary) -
         )
     } else {
         "<span class=\"badge badge-info\">Offline snapshot (no live srxd)</span>".to_owned()
+    };
+    let worktrees_html = if summary.worktrees.is_empty() {
+        "<p class=\"muted\">No virtual worktrees reported.</p>".to_owned()
+    } else {
+        let items: Vec<String> = summary
+            .worktrees
+            .iter()
+            .map(|w| format!("<li><code>{}</code></li>", html_escape(w)))
+            .collect();
+        format!("<ul>{}</ul>", items.join(""))
     };
     let ops_html = if summary.recent_ops.is_empty() {
         "<p class=\"muted\">No causal operations recorded yet.</p>".to_owned()
@@ -4872,6 +4883,8 @@ pub fn render_delta_thread_page(egress: EgressTier, summary: &DeltaWebSummary) -
 <dt>relative_line_numbers</dt><dd>{}</dd>\
 </dl>\n\
 {stripped_html}\n\
+<h2>Virtual Worktrees</h2>\n\
+{worktrees_html}\n\
 <h2>Recent Causal Operations</h2>\n\
 {ops_html}\n\
 <h2>Open Review Comments</h2>\n\

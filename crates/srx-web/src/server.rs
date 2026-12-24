@@ -3,13 +3,13 @@
 use crate::daemon::{
     DaemonSnapshot, MAX_PTY_WRITE_BYTES, MAX_SWARM_EVENTS, add_daemon_diff_comment,
     apply_daemon_learn, approve_daemon_pair, approve_daemon_plugin, archive_daemon_thread,
-    auth_daemon_provider, browser_daemon_act, browser_daemon_add_to_chat, browser_daemon_logs,
-    browser_daemon_navigate, browser_daemon_open, browser_daemon_snapshot, call_daemon_mcp_tool,
-    cancel_daemon_chat_inbox, comment_daemon_delta, commit_daemon_worktree, compact_daemon_chat,
-    create_daemon_chat_session, create_daemon_pair, create_daemon_run, create_daemon_schedule,
-    create_daemon_thread, create_daemon_thread_checkpoint, create_daemon_worktree,
-    decide_daemon_approval, delete_daemon_chat, delete_daemon_schedule, disable_daemon_plugin,
-    dispatch_daemon_mesh_intent, dispatch_daemon_work, draft_daemon_learn,
+    auth_daemon_provider, blame_daemon_delta, browser_daemon_act, browser_daemon_add_to_chat,
+    browser_daemon_logs, browser_daemon_navigate, browser_daemon_open, browser_daemon_snapshot,
+    call_daemon_mcp_tool, cancel_daemon_chat_inbox, comment_daemon_delta, commit_daemon_worktree,
+    compact_daemon_chat, create_daemon_chat_session, create_daemon_pair, create_daemon_run,
+    create_daemon_schedule, create_daemon_thread, create_daemon_thread_checkpoint,
+    create_daemon_worktree, decide_daemon_approval, delete_daemon_chat, delete_daemon_schedule,
+    disable_daemon_plugin, dispatch_daemon_mesh_intent, dispatch_daemon_work, draft_daemon_learn,
     draft_daemon_worktree_pr, enable_daemon_plugin, explain_daemon_plugin, export_daemon_chat,
     fetch_daemon_delta_snapshot, fetch_daemon_usage, fetch_daemon_worktree_diff,
     fork_daemon_delta_worktree, fork_daemon_session, get_daemon_chat_session, get_daemon_plan_item,
@@ -29,6 +29,7 @@ use crate::daemon::{
     run_daemon_schedule_now, run_daemon_verify_self_test, sanitize_terminal_output,
     search_daemon_marketplace, send_daemon_chat_prompt, share_daemon_delta, spawn_daemon_session,
     spawn_daemon_subagent, start_daemon_loop, stream_daemon_swarm_events,
+    switch_daemon_delta_worktree,
     switch_daemon_thread_model, sync_daemon_pins, toggle_daemon_schedule, update_daemon_run,
     update_daemon_settings, update_daemon_worktree_card, validate_mesh_intent,
     voice_daemon_session, write_daemon_session,
@@ -1406,6 +1407,7 @@ fn dispatch(
                 daemon_connected: false,
                 worktree_count: 1,
                 op_count: 0,
+                worktrees: vec!["vwt-main (main, head=0)".to_owned()],
                 recent_ops: Vec::new(),
                 open_comments: Vec::new(),
             };
@@ -1416,6 +1418,12 @@ fn dispatch(
                 summary.active_worktree = snap.active_worktree_id;
                 summary.worktree_count = snap.worktrees.len();
                 summary.op_count = snap.ops.len();
+                summary.worktrees = snap
+                    .worktrees
+                    .iter()
+                    .take(64)
+                    .map(|w| format!("{} ({}, head={})", w.id, w.name, w.head_op_id))
+                    .collect();
                 summary.recent_ops = snap
                     .ops
                     .iter()
@@ -6626,6 +6634,70 @@ fn dispatch(
                 rewind_daemon_delta(sd, &body)
             }) {
                 Ok(wt) => HttpResponse::json(200, json!(wt)),
+                Err(err) => HttpResponse::err_json(&err),
+            }
+        }
+        ("POST", "/api/v1/daemon/delta/switch") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role != "Operator" {
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "Only Operator sessions can switch Delta worktrees.".to_owned(),
+                ));
+            }
+            let parsed: Result<srx_proto::DeltaSwitchReq, WebError> =
+                serde_json::from_slice(&req.body)
+                    .map_err(|e| WebError::BadRequest(format!("Invalid delta switch JSON: {e}")));
+            match parsed.and_then(|body| {
+                let sd = cfg
+                    .state_dir
+                    .as_deref()
+                    .ok_or_else(|| WebError::BadRequest("No --state-dir configured.".to_owned()))?;
+                switch_daemon_delta_worktree(sd, &body)
+            }) {
+                Ok(wt) => HttpResponse::json(200, json!(wt)),
+                Err(err) => HttpResponse::err_json(&err),
+            }
+        }
+        ("POST", "/api/v1/daemon/delta/blame") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            if auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+                .is_none()
+            {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            }
+            let parsed: Result<srx_proto::DeltaBlameReq, WebError> =
+                serde_json::from_slice(&req.body)
+                    .map_err(|e| WebError::BadRequest(format!("Invalid delta blame JSON: {e}")));
+            match parsed.and_then(|body| {
+                let sd = cfg
+                    .state_dir
+                    .as_deref()
+                    .ok_or_else(|| WebError::BadRequest("No --state-dir configured.".to_owned()))?;
+                blame_daemon_delta(sd, &body)
+            }) {
+                Ok(resp) => HttpResponse::json(200, json!(resp)),
                 Err(err) => HttpResponse::err_json(&err),
             }
         }
