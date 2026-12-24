@@ -3801,40 +3801,309 @@ mod gpui_views {
                     );
                 for sa in self.ag.subagents.iter().take(4) {
                     let cid = sa.conversation_id.clone();
-                    sa_controls = sa_controls.child(
-                        div()
-                            .id(SharedString::from(format!("btn-sa-kill-{cid}")))
-                            .px_2()
-                            .py_1()
-                            .rounded_sm()
-                            .bg(rgba8_to_gpui(chrome.bg_elevated))
-                            .border_1()
-                            .border_color(rgba8_to_gpui(chrome.border_subtle))
-                            .text_xs()
-                            .text_color(rgba8_to_gpui(chrome.status_fail))
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if this
-                                    .shell
-                                    .dispatch_live_action(DesktopLiveAction::SubagentKill(
-                                        srx_proto::SubagentKillReq {
-                                            conversation_id: Some(cid.clone()),
-                                            kill_all: false,
-                                        },
-                                    ))
-                                    .is_ok()
-                                {
-                                    this.ag.subagents.retain(|s| s.conversation_id != cid);
-                                }
-                                cx.notify();
-                            }))
-                            .child(format!(
-                                "Kill {}",
-                                &sa.conversation_id[..sa.conversation_id.len().min(6)]
-                            )),
-                    );
+                    let cid_msg = cid.clone();
+                    let cid_msg_label = cid_msg[..cid_msg.len().min(6)].to_owned();
+                    sa_controls = sa_controls
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("btn-sa-msg-{cid_msg}")))
+                                .px_2()
+                                .py_1()
+                                .rounded_sm()
+                                .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                .text_xs()
+                                .text_color(rgba8_to_gpui(chrome.accent_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    match this.shell.dispatch_live_action(
+                                        DesktopLiveAction::SubagentMessage(
+                                            srx_proto::SubagentMessageReq {
+                                                conversation_id: cid_msg.clone(),
+                                                message: "Report status.".to_owned(),
+                                            },
+                                        ),
+                                    ) {
+                                        Ok(DesktopLiveResult::SubagentMessaged(r)) => {
+                                            this.status_message = format!(
+                                                "Messaged {} (inbox={}).",
+                                                r.conversation_id, r.inbox_len
+                                            );
+                                        }
+                                        Ok(_) => {}
+                                        Err(e) => {
+                                            this.status_message = format!("Message failed: {e}");
+                                        }
+                                    }
+                                    cx.notify();
+                                }))
+                                .child(format!("Msg {cid_msg_label}")),
+                        )
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("btn-sa-kill-{cid}")))
+                                .px_2()
+                                .py_1()
+                                .rounded_sm()
+                                .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                .text_xs()
+                                .text_color(rgba8_to_gpui(chrome.status_fail))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if this
+                                        .shell
+                                        .dispatch_live_action(DesktopLiveAction::SubagentKill(
+                                            srx_proto::SubagentKillReq {
+                                                conversation_id: Some(cid.clone()),
+                                                kill_all: false,
+                                            },
+                                        ))
+                                        .is_ok()
+                                    {
+                                        this.ag.subagents.retain(|s| s.conversation_id != cid);
+                                    }
+                                    cx.notify();
+                                }))
+                                .child(format!(
+                                    "Kill {}",
+                                    &sa.conversation_id[..sa.conversation_id.len().min(6)]
+                                )),
+                        );
                 }
                 body_box = body_box.child(sa_controls);
+            } else if self.ag.aux_tab == AuxPaneTab::BackgroundTasks {
+                let mut sc_controls = div().flex().flex_row().flex_wrap().gap_1().child(
+                    div()
+                        .id("btn-sc-refresh")
+                        .px_2()
+                        .py_1()
+                        .rounded_sm()
+                        .bg(rgba8_to_gpui(chrome.bg_selection))
+                        .text_xs()
+                        .text_color(rgba8_to_gpui(chrome.fg_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Ok(DesktopLiveResult::Schedules(rows)) = this
+                                .shell
+                                .dispatch_live_action(DesktopLiveAction::ScheduleList)
+                            {
+                                this.ag.schedules = rows;
+                                this.status_message = "Schedules refreshed.".to_owned();
+                            }
+                            cx.notify();
+                        }))
+                        .child("Refresh"),
+                );
+                for sc in self.ag.schedules.iter().take(4) {
+                    let aid = sc.automation_id.clone();
+                    let aid_toggle = aid.clone();
+                    let aid_del = aid.clone();
+                    let next_enabled = !sc.enabled;
+                    sc_controls = sc_controls
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("btn-sc-run-{aid}")))
+                                .px_2()
+                                .py_1()
+                                .rounded_sm()
+                                .bg(rgba8_to_gpui(chrome.accent_primary))
+                                .text_xs()
+                                .text_color(rgba8_to_gpui(chrome.accent_on_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if this
+                                        .shell
+                                        .dispatch_live_action(DesktopLiveAction::ScheduleRunNow(
+                                            srx_proto::ScheduleIdReq {
+                                                automation_id: aid.clone(),
+                                            },
+                                        ))
+                                        .is_ok()
+                                    {
+                                        this.status_message = format!("Triggered {aid}.");
+                                    }
+                                    cx.notify();
+                                }))
+                                .child("Run Now"),
+                        )
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("btn-sc-tog-{aid_toggle}")))
+                                .px_2()
+                                .py_1()
+                                .rounded_sm()
+                                .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                .text_xs()
+                                .text_color(rgba8_to_gpui(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if let Ok(DesktopLiveResult::Schedule(updated)) = this
+                                        .shell
+                                        .dispatch_live_action(DesktopLiveAction::ScheduleToggle(
+                                            srx_proto::ScheduleToggleReq {
+                                                automation_id: aid_toggle.clone(),
+                                                enabled: next_enabled,
+                                            },
+                                        ))
+                                        && let Some(slot) = this
+                                            .ag
+                                            .schedules
+                                            .iter_mut()
+                                            .find(|s| s.automation_id == aid_toggle)
+                                    {
+                                        *slot = updated;
+                                    }
+                                    cx.notify();
+                                }))
+                                .child(if sc.enabled { "Pause" } else { "Resume" }),
+                        )
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("btn-sc-del-{aid_del}")))
+                                .px_2()
+                                .py_1()
+                                .rounded_sm()
+                                .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                .text_xs()
+                                .text_color(rgba8_to_gpui(chrome.status_fail))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if this
+                                        .shell
+                                        .dispatch_live_action(DesktopLiveAction::ScheduleDelete(
+                                            srx_proto::ScheduleIdReq {
+                                                automation_id: aid_del.clone(),
+                                            },
+                                        ))
+                                        .is_ok()
+                                    {
+                                        this.ag
+                                            .schedules
+                                            .retain(|s| s.automation_id != aid_del);
+                                    }
+                                    cx.notify();
+                                }))
+                                .child("Delete"),
+                        );
+                }
+                body_box = body_box.child(sc_controls);
+            } else if self.ag.aux_tab == AuxPaneTab::Artifacts {
+                let mut art = div().flex().flex_col().gap_1();
+                for card in self.ag.thread_cards.iter().rev().take(4) {
+                    art = art.child(
+                        div()
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.fg_secondary))
+                            .child(format!("[{:?}] {}", card.kind, card.title)),
+                    );
+                }
+                if let Some(ref draft) = self.ag.pending_learn {
+                    art = art.child(
+                        div()
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.accent_primary))
+                            .child(format!("/learn draft: {}", draft.target_rel_path)),
+                    );
+                }
+                art = art.child(
+                    div()
+                        .id("btn-art-chat")
+                        .px_2()
+                        .py_1()
+                        .rounded_sm()
+                        .bg(rgba8_to_gpui(chrome.bg_selection))
+                        .text_xs()
+                        .text_color(rgba8_to_gpui(chrome.fg_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.select_tab(DesktopTab::Chat);
+                            cx.notify();
+                        }))
+                        .child("Inspect in Chat"),
+                );
+                body_box = body_box.child(art);
+            } else if self.ag.aux_tab == AuxPaneTab::FilesChanged {
+                body_box = body_box.child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap_1()
+                        .child(
+                            div()
+                                .id("btn-fc-accept")
+                                .px_2()
+                                .py_1()
+                                .rounded_sm()
+                                .bg(rgba8_to_gpui(chrome.accent_primary))
+                                .text_xs()
+                                .text_color(rgba8_to_gpui(chrome.accent_on_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.ide_apply_inline_diff();
+                                    cx.notify();
+                                }))
+                                .child("Accept Diff"),
+                        )
+                        .child(
+                            div()
+                                .id("btn-fc-undo")
+                                .px_2()
+                                .py_1()
+                                .rounded_sm()
+                                .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                .text_xs()
+                                .text_color(rgba8_to_gpui(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.ide_undo_inline_command();
+                                    cx.notify();
+                                }))
+                                .child("Undo Checkpoint"),
+                        )
+                        .child(
+                            div()
+                                .id("btn-fc-diff")
+                                .px_2()
+                                .py_1()
+                                .rounded_sm()
+                                .bg(rgba8_to_gpui(chrome.bg_selection))
+                                .text_xs()
+                                .text_color(rgba8_to_gpui(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.select_tab(DesktopTab::Diff);
+                                    cx.notify();
+                                }))
+                                .child("Open Diff Tab"),
+                        ),
+                );
+            } else if self.ag.aux_tab == AuxPaneTab::Terminals {
+                body_box = body_box.child(
+                    div()
+                        .id("btn-term-sessions")
+                        .px_2()
+                        .py_1()
+                        .rounded_sm()
+                        .bg(rgba8_to_gpui(chrome.bg_selection))
+                        .text_xs()
+                        .text_color(rgba8_to_gpui(chrome.fg_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.select_tab(DesktopTab::Sessions);
+                            cx.notify();
+                        }))
+                        .child("Open Sessions"),
+                );
             }
             div()
                 .flex()
