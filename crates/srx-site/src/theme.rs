@@ -11,6 +11,7 @@ pub const SITE_CSS: &str = include_str!("../assets/tokens.css");
 pub const NX_CSS: &str = include_str!("../assets/nx.css");
 pub const ARCADE_CSS: &str = include_str!("../assets/arcade.css");
 pub const PITCH_CSS: &str = include_str!("../assets/pitch.css");
+pub const HOME_CSS: &str = include_str!("../assets/home.css");
 /// Hard raw byte ceiling per Cloudflare Pages pitch media file (`8 MiB`).
 pub const MAX_PITCH_MEDIA_FILE_BYTES: u64 = 8 * 1024 * 1024;
 
@@ -238,6 +239,7 @@ pub fn write_theme_and_assets(
     fs::write(assets_dir.join("studio.css"), studio_css)?;
     if target == SiteTarget::Website {
         fs::write(assets_dir.join("pitch.css"), PITCH_CSS)?;
+        fs::write(assets_dir.join("home.css"), HOME_CSS)?;
         let pitch_src = repo_root.join("pitch/assets");
         if pitch_src.is_dir() {
             let pitch_dst = assets_dir.join("pitch");

@@ -866,6 +866,382 @@ pub fn render_cas_dag_svg() -> &'static str {
 </svg>"#
 }
 
+// --- Homepage "How it works" and comparison schematics (zero JS) ---
+fn iso_pt(ox: i32, oy: i32, a: i32, b: i32, z: i32) -> (i32, i32) {
+    debug_assert!((a + b).rem_euclid(2) == 0, "iso_pt requires even a+b");
+    (ox + (a - b), oy + (a + b).div_euclid(2) - z)
+}
+
+fn iso_quad(ox: i32, oy: i32, pts: [(i32, i32, i32); 4], cls: &str) -> String {
+    let mut d = String::new();
+    for (idx, (a, b, z)) in pts.into_iter().enumerate() {
+        let (x, y) = iso_pt(ox, oy, a, b, z);
+        if idx > 0 {
+            d.push(' ');
+        }
+        d.push_str(&format!("{x},{y}"));
+    }
+    format!("<polygon class=\"{cls}\" points=\"{d}\"/>")
+}
+
+#[allow(clippy::too_many_arguments)]
+fn iso_box(
+    ox: i32,
+    oy: i32,
+    a0: i32,
+    b0: i32,
+    z0: i32,
+    da: i32,
+    db: i32,
+    dz: i32,
+    top_cls: &str,
+    left_cls: &str,
+    right_cls: &str,
+) -> String {
+    let a1 = a0 + da;
+    let b1 = b0 + db;
+    let z1 = z0 + dz;
+    let right = iso_quad(
+        ox,
+        oy,
+        [(a1, b0, z0), (a1, b1, z0), (a1, b1, z1), (a1, b0, z1)],
+        right_cls,
+    );
+    let left = iso_quad(
+        ox,
+        oy,
+        [(a0, b1, z0), (a1, b1, z0), (a1, b1, z1), (a0, b1, z1)],
+        left_cls,
+    );
+    let top = iso_quad(
+        ox,
+        oy,
+        [(a0, b0, z1), (a1, b0, z1), (a1, b1, z1), (a0, b1, z1)],
+        top_cls,
+    );
+    format!("{right}{left}{top}")
+}
+
+#[allow(clippy::too_many_arguments)]
+fn iso_pad(ox: i32, oy: i32, a0: i32, b0: i32, z: i32, da: i32, db: i32, cls: &str) -> String {
+    let a1 = a0 + da;
+    let b1 = b0 + db;
+    iso_quad(
+        ox,
+        oy,
+        [(a0, b0, z), (a1, b0, z), (a1, b1, z), (a0, b1, z)],
+        cls,
+    )
+}
+
+fn iso_arrow(x0: i32, y0: i32, x1: i32, y1: i32, line_cls: &str, head_cls: &str) -> String {
+    let dx = (x1 - x0) as f64;
+    let dy = (y1 - y0) as f64;
+    let len = (dx * dx + dy * dy).sqrt().max(1.0);
+    let ux = dx / len;
+    let uy = dy / len;
+    let bx = x1 as f64 - ux * 8.0;
+    let by = y1 as f64 - uy * 8.0;
+    let px = -uy * 4.0;
+    let py = ux * 4.0;
+    let p1x = (bx + px).round() as i32;
+    let p1y = (by + py).round() as i32;
+    let p2x = (bx - px).round() as i32;
+    let p2y = (by - py).round() as i32;
+    format!(
+        "<line class=\"{line_cls}\" x1=\"{x0}\" y1=\"{y0}\" x2=\"{}\" y2=\"{}\"/>\
+<polygon class=\"{head_cls}\" points=\"{x1},{y1} {p1x},{p1y} {p2x},{p2y}\"/>",
+        bx.round() as i32,
+        by.round() as i32
+    )
+}
+
+pub fn render_hw_step_svg(step: usize) -> String {
+    let body = match step {
+        1 => {
+            let base = iso_pad(120, 44, 0, 0, 0, 56, 56, "hw-base-pad");
+            let src = iso_box(
+                120,
+                44,
+                4,
+                20,
+                2,
+                16,
+                16,
+                16,
+                "iso-accent-top",
+                "iso-accent-left",
+                "iso-accent-right",
+            );
+            let l1 = iso_box(
+                120,
+                44,
+                36,
+                4,
+                2,
+                16,
+                16,
+                12,
+                "iso-top",
+                "iso-left",
+                "iso-right",
+            );
+            let l2 = iso_box(
+                120,
+                44,
+                36,
+                22,
+                2,
+                16,
+                16,
+                16,
+                "iso-hi-top",
+                "iso-left",
+                "iso-right",
+            );
+            let l3 = iso_box(
+                120,
+                44,
+                36,
+                40,
+                2,
+                16,
+                16,
+                10,
+                "iso-top",
+                "iso-left",
+                "iso-right",
+            );
+            let (sx, sy) = iso_pt(120, 44, 20, 28, 18);
+            let (a1x, a1y) = iso_pt(120, 44, 36, 12, 14);
+            let (a2x, a2y) = iso_pt(120, 44, 36, 30, 18);
+            let (a3x, a3y) = iso_pt(120, 44, 36, 48, 12);
+            format!(
+                "{base}<g class=\"hw-lift hw-lift-1\">{src}</g>\
+{}{}{}\
+<g class=\"hw-lift hw-lift-1\">{l1}{l2}{l3}</g>",
+                iso_arrow(sx, sy, a1x, a1y, "hw-wire", "hw-head"),
+                iso_arrow(sx, sy, a2x, a2y, "hw-wire hw-wire-accent", "hw-head-accent"),
+                iso_arrow(sx, sy, a3x, a3y, "hw-wire", "hw-head"),
+            )
+        }
+        2 => {
+            let outer = iso_pad(120, 48, 0, 0, 0, 56, 56, "hw-fence-pad");
+            let mid = iso_pad(120, 48, 10, 10, 8, 36, 36, "hw-base-pad");
+            let core = iso_box(
+                120,
+                48,
+                18,
+                18,
+                12,
+                20,
+                20,
+                22,
+                "iso-hi-top",
+                "iso-left",
+                "iso-right",
+            );
+            let lock = iso_pad(120, 48, 24, 24, 35, 8, 8, "iso-core-pad");
+            format!("{outer}{mid}<g class=\"hw-lift hw-lift-2\">{core}{lock}</g>")
+        }
+        3 => {
+            let track = iso_pad(120, 52, 0, 0, 0, 56, 56, "hw-base-pad");
+            let ok_tok = iso_box(
+                120,
+                52,
+                38,
+                10,
+                4,
+                12,
+                12,
+                12,
+                "iso-ok-top",
+                "iso-ok-left",
+                "iso-ok-right",
+            );
+            let gate = iso_box(
+                120,
+                52,
+                26,
+                2,
+                2,
+                6,
+                52,
+                34,
+                "iso-accent-top",
+                "iso-accent-left",
+                "iso-accent-right",
+            );
+            let deny_tok = iso_box(
+                120,
+                52,
+                8,
+                32,
+                4,
+                12,
+                12,
+                12,
+                "iso-danger-top",
+                "iso-danger-left",
+                "iso-danger-right",
+            );
+            format!("{track}{ok_tok}<g class=\"hw-lift hw-lift-3\">{gate}</g>{deny_tok}")
+        }
+        _ => {
+            let base = iso_pad(120, 58, 0, 0, 0, 56, 56, "hw-base-pad");
+            let c0 = iso_box(
+                120,
+                58,
+                6,
+                20,
+                2,
+                12,
+                16,
+                16,
+                "iso-top",
+                "iso-left",
+                "iso-right",
+            );
+            let c1 = iso_box(
+                120,
+                58,
+                22,
+                20,
+                2,
+                12,
+                16,
+                22,
+                "iso-ok-top",
+                "iso-ok-left",
+                "iso-ok-right",
+            );
+            let c2 = iso_box(
+                120,
+                58,
+                38,
+                20,
+                2,
+                12,
+                16,
+                28,
+                "iso-hi-top",
+                "iso-left",
+                "iso-right",
+            );
+            let (p2x, p2y) = iso_pt(120, 58, 44, 28, 34);
+            let (p1x, p1y) = iso_pt(120, 58, 28, 28, 28);
+            let arc = format!(
+                "<path class=\"hw-undo-arc\" d=\"M{p2x} {p2y} C{p2x} 16, {p1x} 16, {p1x} {p1y}\"/>\
+<polygon class=\"hw-head-info\" points=\"{p1x},{} {},{} {},{}\"/>",
+                p1y + 4,
+                p1x - 4,
+                p1y - 4,
+                p1x + 4,
+                p1y - 4,
+            );
+            format!("{base}{c0}<g class=\"hw-lift hw-lift-4\">{c1}</g>{c2}{arc}")
+        }
+    };
+    format!(
+        "<svg class=\"hw-svg\" viewBox=\"0 0 240 176\" width=\"240\" height=\"176\" aria-hidden=\"true\">{body}</svg>"
+    )
+}
+
+pub fn render_compare_flow_svg(with_sharbh: bool) -> &'static str {
+    if with_sharbh {
+        r#"<svg class="cmp-flow" viewBox="0 0 1000 48" width="1000" height="48" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+<path class="cmp-rail" vector-effect="non-scaling-stroke" d="M24 6 H976"/>
+<path class="cmp-rail" vector-effect="non-scaling-stroke" d="M24 42 H976"/>
+<path class="cmp-gate" vector-effect="non-scaling-stroke" d="M94 14 V34"/>
+<path class="cmp-gate" vector-effect="non-scaling-stroke" d="M297 14 V34"/>
+<path class="cmp-gate" vector-effect="non-scaling-stroke" d="M500 14 V34"/>
+<path class="cmp-gate" vector-effect="non-scaling-stroke" d="M703 14 V34"/>
+<path class="cmp-gate" vector-effect="non-scaling-stroke" d="M906 14 V34"/>
+<path class="cmp-wire" vector-effect="non-scaling-stroke" d="M94 24 H906"/>
+<path class="cmp-bus-ok" vector-effect="non-scaling-stroke" d="M94 24 H906"/>
+<path class="cmp-stop" vector-effect="non-scaling-stroke" d="M500 24 V39"/>
+<path class="cmp-stop" vector-effect="non-scaling-stroke" d="M490 39 H510"/>
+<path class="cmp-undo" vector-effect="non-scaling-stroke" d="M703 24 V12 H906 V24"/>
+<circle class="hg-node" cx="94" cy="24" r="3.5"/>
+<circle class="hg-node" cx="297" cy="24" r="3.5"/>
+<circle class="hg-node" cx="500" cy="24" r="3.5"/>
+<circle class="hg-node" cx="703" cy="24" r="3.5"/>
+<circle class="hg-node" cx="906" cy="24" r="3.5"/>
+</svg>"#
+    } else {
+        r#"<svg class="cmp-flow" viewBox="0 0 1000 48" width="1000" height="48" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+<path class="cmp-wire-leak" vector-effect="non-scaling-stroke" d="M94 24 H906"/>
+<path class="cmp-wire-leak" vector-effect="non-scaling-stroke" d="M297 24 V0"/>
+<path class="cmp-wire-leak" vector-effect="non-scaling-stroke" d="M500 24 V48"/>
+<path class="cmp-wire-leak" vector-effect="non-scaling-stroke" d="M703 24 V0"/>
+<path class="cmp-wire-leak" vector-effect="non-scaling-stroke" d="M906 24 V48"/>
+<path class="cmp-bus-leak" vector-effect="non-scaling-stroke" d="M94 24 H906"/>
+<path class="cmp-bus-leak" vector-effect="non-scaling-stroke" d="M297 24 V0"/>
+<path class="cmp-bus-leak" vector-effect="non-scaling-stroke" d="M500 24 V48"/>
+<path class="cmp-bus-leak" vector-effect="non-scaling-stroke" d="M703 24 V0"/>
+<path class="cmp-bus-leak" vector-effect="non-scaling-stroke" d="M906 24 V48"/>
+<circle class="hg-node hg-node--danger" cx="94" cy="24" r="4"/>
+<circle class="hg-node hg-node--danger" cx="297" cy="24" r="4"/>
+<circle class="hg-node hg-node--danger" cx="500" cy="24" r="4"/>
+<circle class="hg-node hg-node--danger" cx="703" cy="24" r="4"/>
+<circle class="hg-node hg-node--danger" cx="906" cy="24" r="4"/>
+</svg>"#
+    }
+}
+
+pub fn render_home_flow_sections() -> String {
+    format!(
+        "<div class=\"home\">\
+<section id=\"how-it-works\" class=\"sec sec--grid flow-sec\" aria-labelledby=\"how-h2\">\n\
+<div class=\"wrap\">\
+<div class=\"sec-head\"><div><span class=\"sec-mark\">Planned v0.1.0 workflow &middot; 4 stages</span><h2 id=\"how-h2\">How Sharbh works</h2><p>One local Rust daemon moves each task through four stages, from dispatch to verified merge or atomic undo.</p></div></div>\
+<ol class=\"hw-grid\">\
+<li class=\"hw-cell\">{}<span class=\"hw-num\">01</span><h3>Dispatch</h3><p>Assign a fenced worker lease from any native client.</p><code class=\"hw-cmd\">srx work</code></li>\
+<li class=\"hw-cell\">{}<span class=\"hw-num\">02</span><h3>Isolate</h3><p>Edit inside a separate Git worktree and OS sandbox.</p><code class=\"hw-cmd\">srx worktree</code></li>\
+<li class=\"hw-cell\">{}<span class=\"hw-num\">03</span><h3>Gate and verify</h3><p>Deny unsafe calls and pass hidden holdout checks.</p><code class=\"hw-cmd\">srx gate</code></li>\
+<li class=\"hw-cell\">{}<span class=\"hw-num\">04</span><h3>Land or undo</h3><p>Approve clean patches or restore a clean CAS snapshot.</p><code class=\"hw-cmd\">/undo</code></li>\
+</ol>\
+</div></section>\n\
+<section id=\"compare\" class=\"sec sec--band cmp-sec flow-sec\" aria-labelledby=\"cmp-heading\">\n\
+<div class=\"wrap\">\
+<input class=\"pg-radio\" type=\"radio\" name=\"cmp-mode\" autocomplete=\"off\" id=\"cmp-with\" checked>\
+<input class=\"pg-radio\" type=\"radio\" name=\"cmp-mode\" autocomplete=\"off\" id=\"cmp-without\">\
+<div class=\"sec-head\"><div><span class=\"sec-mark\">Trade-offs</span><h2 id=\"cmp-heading\">With Sharbh versus unmanaged wrappers</h2></div></div>\
+<div class=\"cmp-controls\">\
+<div class=\"seg\" role=\"group\" aria-label=\"Runtime mode\">\
+<label class=\"cmp-opt\" for=\"cmp-with\">With Sharbh</label>\
+<label class=\"cmp-opt\" for=\"cmp-without\">Without Sharbh</label>\
+</div>\
+<span class=\"seal cmp-scope-a\">Planned v0.1.0 target</span>\
+<span class=\"seal cmp-scope-b\">Industry baseline</span>\
+</div>\
+<div class=\"stage cmp-stage\"><div class=\"cmp-stack\">\
+<div class=\"cmp-pane cmp-pane--with\">{}<ol class=\"cmp-grid\">\
+<li class=\"cmp-card\"><span class=\"cmp-dim\">01 Memory</span><span class=\"cmp-val\">BOUNDED</span><span class=\"cmp-note\">&lt;50 MiB daemon target.</span></li>\
+<li class=\"cmp-card\"><span class=\"cmp-dim\">02 Keys</span><span class=\"cmp-val\">OUTSIDE AGENT</span><span class=\"cmp-note\">Host secrets never enter env.</span></li>\
+<li class=\"cmp-card\"><span class=\"cmp-dim\">03 Network</span><span class=\"cmp-val\">DEFAULT DENY</span><span class=\"cmp-note\">Cedar proxy checks egress.</span></li>\
+<li class=\"cmp-card\"><span class=\"cmp-dim\">04 Diffs</span><span class=\"cmp-val\">BLIND HOLDOUT</span><span class=\"cmp-note\">Hidden suite gates merge.</span></li>\
+<li class=\"cmp-card\"><span class=\"cmp-dim\">05 Recovery</span><span class=\"cmp-val\">CAS /undo</span><span class=\"cmp-note\">SHA-256 snapshot restore.</span></li>\
+</ol></div>\
+<div class=\"cmp-pane cmp-pane--without\">{}<ol class=\"cmp-grid\">\
+<li class=\"cmp-card\"><span class=\"cmp-dim\">01 Memory</span><span class=\"cmp-val\">HEAVY</span><span class=\"cmp-note\">Multi-process Node and Chromium.</span></li>\
+<li class=\"cmp-card\"><span class=\"cmp-dim\">02 Keys</span><span class=\"cmp-val\">IN ENV</span><span class=\"cmp-note\">Inherited shell credentials.</span></li>\
+<li class=\"cmp-card\"><span class=\"cmp-dim\">03 Network</span><span class=\"cmp-val\">OPEN EGRESS</span><span class=\"cmp-note\">Unfiltered outbound HTTP.</span></li>\
+<li class=\"cmp-card\"><span class=\"cmp-dim\">04 Diffs</span><span class=\"cmp-val\">SELF-REPORTED</span><span class=\"cmp-note\">Agent writes its own test.</span></li>\
+<li class=\"cmp-card\"><span class=\"cmp-dim\">05 Recovery</span><span class=\"cmp-val\">MANUAL REVERT</span><span class=\"cmp-note\">Dirty tree after partial run.</span></li>\
+</ol></div>\
+</div></div>\
+</div></section>\n\
+</div>",
+        render_hw_step_svg(1),
+        render_hw_step_svg(2),
+        render_hw_step_svg(3),
+        render_hw_step_svg(4),
+        render_compare_flow_svg(true),
+        render_compare_flow_svg(false),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::render_ipc_topology_svg;

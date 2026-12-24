@@ -287,6 +287,7 @@ pub fn verify_site_full(
         "assets/site.css",
         "assets/studio.css",
         "assets/pitch.css",
+        "assets/home.css",
         "assets/arcade.css",
     ] {
         let css_path = out_dir.join(css_name);

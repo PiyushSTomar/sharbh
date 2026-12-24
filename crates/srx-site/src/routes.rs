@@ -662,6 +662,14 @@ fn page_shell_with_meta(
     } else {
         String::new()
     };
+    let home_css_link = if target == SiteTarget::Website && route == "/" {
+        format!(
+            "<link rel=\"stylesheet\" href=\"{}\">\n",
+            html_escape(&resolver.asset("home.css"))
+        )
+    } else {
+        String::new()
+    };
     let pitch_css_link = if target == SiteTarget::Website && route == "/investors/" {
         format!(
             "<link rel=\"stylesheet\" href=\"{}\">\n",
@@ -894,7 +902,7 @@ fn page_shell_with_meta(
 <meta name=\"twitter:card\" content=\"summary_large_image\">\n\
 <link rel=\"icon\" type=\"image/svg+xml\" href=\"{}\">\n\
 <link rel=\"stylesheet\" href=\"{}\">\n\
-{studio_css_link}{pitch_css_link}{arcade_css_link}</head>\n\
+{studio_css_link}{pitch_css_link}{home_css_link}{arcade_css_link}</head>\n\
 <body class=\"{body_cls}\">\n\
 <a class=\"skip-link\" href=\"#content\">Skip to content</a>\n\
 {theme_radios}\
@@ -2826,6 +2834,7 @@ fn build_website(
 </div></div>\
 </div>\n\
 </section>\n\
+{flow_sections}\n\
 <section class=\"reveal-card\">\n\
 <div class=\"section-head\"><div><div class=\"eyebrow\">SPECIFIED TARGETS &amp; CLEAN-ROOM AUDIT</div><h2>Measured Facts vs. v0.1.0 CI Exit Budgets</h2></div><a class=\"btn\" href=\"{}\">Read Specs {}</a></div>\
 <div class=\"bento-12 reveal-item\">\
@@ -2991,6 +3000,7 @@ fn build_website(
         icon("arrow-right"),
         html_escape(&nar.maturity.verify_command),
         nx_sections = render_sharbh_nx_sections(SiteTarget::Website, resolver),
+        flow_sections = crate::diagrams::render_home_flow_sections(),
     );
     insert("/", "Sharbh", &nar.positioning.tagline, &home);
 
