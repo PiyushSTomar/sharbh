@@ -1720,6 +1720,7 @@ pub(crate) const PARITY_HUB_LINKS: &[(&str, &str)] = &[
     ("/editor/", "Native Editor"),
     ("/zed/", "Zed &amp; Delta Parity"),
     ("/antigravity/", "Antigravity Parity"),
+    ("/t3code/", "T3 Code Parity"),
     ("/migrate/opencode/", "Migrate from OpenCode"),
     ("/migrate/t3code/", "Migrate from T3 Code"),
     ("/migrate/zed/", "Migrate from Zed"),

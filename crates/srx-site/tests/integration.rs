@@ -213,6 +213,7 @@ fn t3code_parity_website_routes_and_schema_stay_zero_js() {
 
     for rel in ["index.html", "docs/index.html", "surfaces/index.html"] {
         let html = fs::read_to_string(out.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
+        assert!(html.contains("/t3code/"), "{rel} missing /t3code/");
         assert!(
             html.contains("/migrate/t3code/"),
             "{rel} missing /migrate/t3code/"

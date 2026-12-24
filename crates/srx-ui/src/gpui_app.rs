@@ -5555,6 +5555,37 @@ impl SharbhDesktopView {
     }
 
     /// Reverts the active thread to its latest recorded checkpoint with optimistic tree guard.
+    /// Reverts the active thread to a specific checkpoint (`expected_tree_oid`-guarded).
+    pub fn revert_thread_checkpoint(
+        &mut self,
+        checkpoint_id: String,
+        expected_tree_oid: String,
+    ) -> Result<String, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some(tid) = self.ag.active_thread_id.clone() else {
+            return Err(SurfaceError::Platform(
+                "no active thread selected".to_owned(),
+            ));
+        };
+        if self.shell.live_state().connected {
+            let _ = self
+                .shell
+                .dispatch_live_action(DesktopLiveAction::RevertCheckpoint(
+                    srx_proto::ThreadCheckpointRevertReq {
+                        thread_id: tid.clone(),
+                        checkpoint_id: checkpoint_id.clone(),
+                        revert_files: true,
+                        expected_tree_oid: Some(expected_tree_oid),
+                    },
+                ))?;
+            self.refresh_daemon();
+        }
+        self.status_message = format!("Reverted thread {tid} to checkpoint {checkpoint_id}.");
+        Ok(self.status_message.clone())
+    }
+
     pub fn revert_latest_thread_checkpoint(&mut self) -> Result<String, SurfaceError> {
         if self.shell.is_kiosk_tv() {
             return Err(SurfaceError::TvKioskReadOnly);
@@ -5576,21 +5607,7 @@ impl SharbhDesktopView {
                 "no checkpoints recorded for active thread".to_owned(),
             ));
         };
-        if self.shell.live_state().connected {
-            let _ = self
-                .shell
-                .dispatch_live_action(DesktopLiveAction::RevertCheckpoint(
-                    srx_proto::ThreadCheckpointRevertReq {
-                        thread_id: tid.clone(),
-                        checkpoint_id: cp.id.clone(),
-                        revert_files: true,
-                        expected_tree_oid: Some(cp.tree_oid.clone()),
-                    },
-                ))?;
-            self.refresh_daemon();
-        }
-        self.status_message = format!("Reverted thread {tid} to checkpoint {}.", cp.id);
-        Ok(self.status_message.clone())
+        self.revert_thread_checkpoint(cp.id, cp.tree_oid)
     }
 
     /// Commits staged changes in the selected worktree.
@@ -9638,6 +9655,37 @@ impl SharbhDesktopView {
                 self.ag.threads.len()
             ),
         };
+        let mut filter_row = div().flex().flex_wrap().gap_1();
+        for pf in ["all", "claude", "codex", "opencode", "local"] {
+            let active_pf = self.ag.thread_provider_filter == pf;
+            let pf_owned = pf.to_owned();
+            filter_row = filter_row.child(
+                div()
+                    .id(SharedString::from(format!("sess-thr-pf-{pf}")))
+                    .px_2()
+                    .py_0p5()
+                    .rounded_sm()
+                    .bg(rgba8_to_gpui(if active_pf {
+                        chrome.accent_primary
+                    } else {
+                        chrome.bg_recessed
+                    }))
+                    .border_1()
+                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(if active_pf {
+                        chrome.accent_on_primary
+                    } else {
+                        chrome.fg_muted
+                    }))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.ag.thread_provider_filter = pf_owned.clone();
+                        cx.notify();
+                    }))
+                    .child(pf),
+            );
+        }
         let mut t3_panel = div()
             .flex()
             .flex_col()
@@ -9653,253 +9701,347 @@ impl SharbhDesktopView {
                     .text_color(rgba8_to_gpui(chrome.fg_primary))
                     .child(t3_header),
             )
-            .when(!kiosk, |el| {
-                el.child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .gap_1()
-                        .child(
-                            div()
-                                .id("sess-thr-new")
-                                .px_2()
-                                .py_1()
-                                .rounded_sm()
-                                .bg(rgba8_to_gpui(chrome.accent_primary))
-                                .text_xs()
-                                .text_color(rgba8_to_gpui(chrome.accent_on_primary))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let p = this.ag.settings_model.default_thread_provider.clone();
-                                    let res = this
-                                        .create_t3_thread(
-                                            format!("Thread {}", this.ag.threads.len() + 1),
-                                            p,
-                                            "default".to_owned(),
-                                        )
-                                        .map(|_| ());
-                                    this.apply_action_status(res);
-                                    cx.notify();
-                                }))
-                                .child("+ New Thread"),
-                        )
-                        .child(
-                            div()
-                                .id("sess-thr-swap")
-                                .px_2()
-                                .py_1()
-                                .rounded_sm()
-                                .bg(rgba8_to_gpui(chrome.bg_recessed))
-                                .border_1()
-                                .border_color(rgba8_to_gpui(chrome.border_subtle))
-                                .text_xs()
-                                .text_color(rgba8_to_gpui(chrome.fg_primary))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let res = this.cycle_active_thread_provider().map(|_| ());
-                                    this.apply_action_status(res);
-                                    cx.notify();
-                                }))
-                                .child("Swap Model"),
-                        )
-                        .child(
-                            div()
-                                .id("sess-thr-steer")
-                                .px_2()
-                                .py_1()
-                                .rounded_sm()
-                                .bg(rgba8_to_gpui(chrome.bg_recessed))
-                                .border_1()
-                                .border_color(rgba8_to_gpui(chrome.border_subtle))
-                                .text_xs()
-                                .text_color(rgba8_to_gpui(chrome.fg_primary))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let res = this
-                                        .queue_active_thread_prompt(
-                                            srx_proto::ThreadQueueMode::Steer,
-                                            "Follow-up steering instruction".to_owned(),
-                                        )
-                                        .map(|_| ());
-                                    this.apply_action_status(res);
-                                    cx.notify();
-                                }))
-                                .child("Steer"),
-                        )
-                        .child(
-                            div()
-                                .id("sess-thr-queue")
-                                .px_2()
-                                .py_1()
-                                .rounded_sm()
-                                .bg(rgba8_to_gpui(chrome.bg_recessed))
-                                .border_1()
-                                .border_color(rgba8_to_gpui(chrome.border_subtle))
-                                .text_xs()
-                                .text_color(rgba8_to_gpui(chrome.fg_primary))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let res = this
-                                        .queue_active_thread_prompt(
-                                            srx_proto::ThreadQueueMode::Queue,
-                                            "Queued follow-up instruction".to_owned(),
-                                        )
-                                        .map(|_| ());
-                                    this.apply_action_status(res);
-                                    cx.notify();
-                                }))
-                                .child("Queue"),
-                        )
-                        .child(
-                            div()
-                                .id("sess-thr-cp")
-                                .px_2()
-                                .py_1()
-                                .rounded_sm()
-                                .bg(rgba8_to_gpui(chrome.bg_recessed))
-                                .border_1()
-                                .border_color(rgba8_to_gpui(chrome.border_subtle))
-                                .text_xs()
-                                .text_color(rgba8_to_gpui(chrome.fg_primary))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let res = this
-                                        .checkpoint_active_thread("manual turn".to_owned())
-                                        .map(|_| ());
-                                    this.apply_action_status(res);
-                                    cx.notify();
-                                }))
-                                .child("Save Checkpoint"),
-                        )
-                        .child(
-                            div()
-                                .id("sess-thr-revert")
-                                .px_2()
-                                .py_1()
-                                .rounded_sm()
-                                .bg(rgba8_to_gpui(chrome.bg_recessed))
-                                .border_1()
-                                .border_color(rgba8_to_gpui(chrome.border_subtle))
-                                .text_xs()
-                                .text_color(rgba8_to_gpui(chrome.status_warn))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let res = this.revert_latest_thread_checkpoint().map(|_| ());
-                                    this.apply_action_status(res);
-                                    cx.notify();
-                                }))
-                                .child("Revert"),
-                        )
-                        .child(
-                            div()
-                                .id("sess-thr-handoff")
-                                .px_2()
-                                .py_1()
-                                .rounded_sm()
-                                .bg(rgba8_to_gpui(chrome.bg_recessed))
-                                .border_1()
-                                .border_color(rgba8_to_gpui(chrome.border_subtle))
-                                .text_xs()
-                                .text_color(rgba8_to_gpui(chrome.fg_primary))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let next = this.next_t3_provider().to_owned();
-                                    let res = this.handoff_active_thread(next).map(|_| ());
-                                    this.apply_action_status(res);
-                                    cx.notify();
-                                }))
-                                .child("Handoff"),
-                        )
-                        .child(
-                            div()
-                                .id("sess-thr-archive")
-                                .px_2()
-                                .py_1()
-                                .rounded_sm()
-                                .bg(rgba8_to_gpui(chrome.bg_recessed))
-                                .border_1()
-                                .border_color(rgba8_to_gpui(chrome.border_subtle))
-                                .text_xs()
-                                .text_color(rgba8_to_gpui(chrome.fg_muted))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let res = this.archive_active_thread().map(|_| ());
-                                    this.apply_action_status(res);
-                                    cx.notify();
-                                }))
-                                .child("Archive"),
-                        )
-                        .child(
-                            div()
-                                .id("sess-wt-commit")
-                                .px_2()
-                                .py_1()
-                                .rounded_sm()
-                                .bg(rgba8_to_gpui(chrome.bg_recessed))
-                                .border_1()
-                                .border_color(rgba8_to_gpui(chrome.border_subtle))
-                                .text_xs()
-                                .text_color(rgba8_to_gpui(chrome.status_pass))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let res = this
-                                        .commit_selected_worktree(
-                                            "feat: commit worktree changes".to_owned(),
-                                        )
-                                        .map(|_| ());
-                                    this.apply_action_status(res);
-                                    cx.notify();
-                                }))
-                                .child("Commit"),
-                        )
-                        .child(
-                            div()
-                                .id("sess-wt-push")
-                                .px_2()
-                                .py_1()
-                                .rounded_sm()
-                                .bg(rgba8_to_gpui(chrome.bg_recessed))
-                                .border_1()
-                                .border_color(rgba8_to_gpui(chrome.border_subtle))
-                                .text_xs()
-                                .text_color(rgba8_to_gpui(chrome.status_warn))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let res = this
-                                        .push_selected_worktree("origin".to_owned())
-                                        .map(|_| ());
-                                    this.apply_action_status(res);
-                                    cx.notify();
-                                }))
-                                .child("Push"),
-                        )
-                        .child(
-                            div()
-                                .id("sess-wt-pr")
-                                .px_2()
-                                .py_1()
-                                .rounded_sm()
-                                .bg(rgba8_to_gpui(chrome.bg_recessed))
-                                .border_1()
-                                .border_color(rgba8_to_gpui(chrome.border_subtle))
-                                .text_xs()
-                                .text_color(rgba8_to_gpui(chrome.accent_primary))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let res = this.draft_selected_worktree_pr().map(|_| ());
-                                    this.apply_action_status(res);
-                                    cx.notify();
-                                }))
-                                .child("PR Draft"),
-                        ),
-                )
-            });
+            .child(filter_row);
+        for (idx, t) in self
+            .ag
+            .threads
+            .iter()
+            .filter(|t| {
+                self.ag.thread_provider_filter == "all"
+                    || t.provider == self.ag.thread_provider_filter
+            })
+            .take(6)
+            .enumerate()
+        {
+            let is_active = self.ag.active_thread_id.as_deref() == Some(t.id.as_str());
+            let tid = t.id.clone();
+            let row_label = format!(
+                "[{}/{}] {} · {:?} · t={} q={}",
+                t.provider, t.model, t.title, t.status, t.turn_count, t.queued_count
+            );
+            t3_panel = t3_panel.child(
+                div()
+                    .id(SharedString::from(format!("sess-thr-row-{idx}")))
+                    .px_2()
+                    .py_0p5()
+                    .rounded_sm()
+                    .bg(rgba8_to_gpui(if is_active {
+                        chrome.bg_hover
+                    } else {
+                        chrome.bg_recessed
+                    }))
+                    .border_1()
+                    .border_color(rgba8_to_gpui(if is_active {
+                        chrome.accent_primary
+                    } else {
+                        chrome.border_subtle
+                    }))
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(if is_active {
+                        chrome.fg_primary
+                    } else {
+                        chrome.fg_muted
+                    }))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.ag.active_thread_id = Some(tid.clone());
+                        cx.notify();
+                    }))
+                    .child(row_label),
+            );
+        }
+        t3_panel = t3_panel.when(!kiosk, |el| {
+            el.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_1()
+                    .child(
+                        div()
+                            .id("sess-thr-new")
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .bg(rgba8_to_gpui(chrome.accent_primary))
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.accent_on_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let p = this.ag.settings_model.default_thread_provider.clone();
+                                let res = this
+                                    .create_t3_thread(
+                                        format!("Thread {}", this.ag.threads.len() + 1),
+                                        p,
+                                        "default".to_owned(),
+                                    )
+                                    .map(|_| ());
+                                this.apply_action_status(res);
+                                cx.notify();
+                            }))
+                            .child("+ New Thread"),
+                    )
+                    .child(
+                        div()
+                            .id("sess-thr-swap")
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .bg(rgba8_to_gpui(chrome.bg_recessed))
+                            .border_1()
+                            .border_color(rgba8_to_gpui(chrome.border_subtle))
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.fg_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let res = this.cycle_active_thread_provider().map(|_| ());
+                                this.apply_action_status(res);
+                                cx.notify();
+                            }))
+                            .child("Swap Model"),
+                    )
+                    .child(
+                        div()
+                            .id("sess-thr-steer")
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .bg(rgba8_to_gpui(chrome.bg_recessed))
+                            .border_1()
+                            .border_color(rgba8_to_gpui(chrome.border_subtle))
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.fg_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let res = this
+                                    .queue_active_thread_prompt(
+                                        srx_proto::ThreadQueueMode::Steer,
+                                        "Follow-up steering instruction".to_owned(),
+                                    )
+                                    .map(|_| ());
+                                this.apply_action_status(res);
+                                cx.notify();
+                            }))
+                            .child("Steer"),
+                    )
+                    .child(
+                        div()
+                            .id("sess-thr-queue")
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .bg(rgba8_to_gpui(chrome.bg_recessed))
+                            .border_1()
+                            .border_color(rgba8_to_gpui(chrome.border_subtle))
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.fg_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let res = this
+                                    .queue_active_thread_prompt(
+                                        srx_proto::ThreadQueueMode::Queue,
+                                        "Queued follow-up instruction".to_owned(),
+                                    )
+                                    .map(|_| ());
+                                this.apply_action_status(res);
+                                cx.notify();
+                            }))
+                            .child("Queue"),
+                    )
+                    .child(
+                        div()
+                            .id("sess-thr-cp")
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .bg(rgba8_to_gpui(chrome.bg_recessed))
+                            .border_1()
+                            .border_color(rgba8_to_gpui(chrome.border_subtle))
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.fg_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let res = this
+                                    .checkpoint_active_thread("manual turn".to_owned())
+                                    .map(|_| ());
+                                this.apply_action_status(res);
+                                cx.notify();
+                            }))
+                            .child("Save Checkpoint"),
+                    )
+                    .child(
+                        div()
+                            .id("sess-thr-revert")
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .bg(rgba8_to_gpui(chrome.bg_recessed))
+                            .border_1()
+                            .border_color(rgba8_to_gpui(chrome.border_subtle))
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.status_warn))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let res = this.revert_latest_thread_checkpoint().map(|_| ());
+                                this.apply_action_status(res);
+                                cx.notify();
+                            }))
+                            .child("Revert"),
+                    )
+                    .child(
+                        div()
+                            .id("sess-thr-handoff")
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .bg(rgba8_to_gpui(chrome.bg_recessed))
+                            .border_1()
+                            .border_color(rgba8_to_gpui(chrome.border_subtle))
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.fg_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let next = this.next_t3_provider().to_owned();
+                                let res = this.handoff_active_thread(next).map(|_| ());
+                                this.apply_action_status(res);
+                                cx.notify();
+                            }))
+                            .child("Handoff"),
+                    )
+                    .child(
+                        div()
+                            .id("sess-thr-archive")
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .bg(rgba8_to_gpui(chrome.bg_recessed))
+                            .border_1()
+                            .border_color(rgba8_to_gpui(chrome.border_subtle))
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.fg_muted))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let res = this.archive_active_thread().map(|_| ());
+                                this.apply_action_status(res);
+                                cx.notify();
+                            }))
+                            .child("Archive"),
+                    )
+                    .child(
+                        div()
+                            .id("sess-wt-commit")
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .bg(rgba8_to_gpui(chrome.bg_recessed))
+                            .border_1()
+                            .border_color(rgba8_to_gpui(chrome.border_subtle))
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.status_pass))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let res = this
+                                    .commit_selected_worktree(
+                                        "feat: commit worktree changes".to_owned(),
+                                    )
+                                    .map(|_| ());
+                                this.apply_action_status(res);
+                                cx.notify();
+                            }))
+                            .child("Commit"),
+                    )
+                    .child(
+                        div()
+                            .id("sess-wt-push")
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .bg(rgba8_to_gpui(chrome.bg_recessed))
+                            .border_1()
+                            .border_color(rgba8_to_gpui(chrome.border_subtle))
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.status_warn))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let res =
+                                    this.push_selected_worktree("origin".to_owned()).map(|_| ());
+                                this.apply_action_status(res);
+                                cx.notify();
+                            }))
+                            .child("Push"),
+                    )
+                    .child(
+                        div()
+                            .id("sess-wt-pr")
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .bg(rgba8_to_gpui(chrome.bg_recessed))
+                            .border_1()
+                            .border_color(rgba8_to_gpui(chrome.border_subtle))
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.accent_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let res = this.draft_selected_worktree_pr().map(|_| ());
+                                this.apply_action_status(res);
+                                cx.notify();
+                            }))
+                            .child("PR Draft"),
+                    ),
+            )
+        });
         if let Some(active_tid) = self.ag.active_thread_id.as_deref() {
-            for cp in self
+            for (idx, cp) in self
                 .ag
                 .thread_checkpoints
                 .iter()
                 .filter(|c| c.thread_id == active_tid)
+                .rev()
+                .take(4)
+                .enumerate()
+            {
+                let cp_id = cp.id.clone();
+                let cp_oid = cp.tree_oid.clone();
+                let cp_label = format!(
+                    "Checkpoint t{} · {} · {}",
+                    cp.turn_index, cp.label, cp.diff_summary
+                );
+                let mut cp_row = div().flex().items_center().justify_between().gap_2().child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8_to_gpui(chrome.fg_muted))
+                        .child(cp_label),
+                );
+                if !kiosk {
+                    cp_row = cp_row.child(
+                        div()
+                            .id(SharedString::from(format!("sess-thr-cp-rev-{idx}")))
+                            .px_2()
+                            .py_0p5()
+                            .rounded_sm()
+                            .bg(rgba8_to_gpui(chrome.bg_recessed))
+                            .border_1()
+                            .border_color(rgba8_to_gpui(chrome.border_subtle))
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.status_warn))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let res = this
+                                    .revert_thread_checkpoint(cp_id.clone(), cp_oid.clone())
+                                    .map(|_| ());
+                                this.apply_action_status(res);
+                                cx.notify();
+                            }))
+                            .child("Revert"),
+                    );
+                }
+                t3_panel = t3_panel.child(cp_row);
+            }
+            for item in self
+                .ag
+                .thread_queue
+                .iter()
+                .filter(|q| q.thread_id == active_tid)
                 .rev()
                 .take(4)
             {
@@ -9907,10 +10049,7 @@ impl SharbhDesktopView {
                     div()
                         .text_xs()
                         .text_color(rgba8_to_gpui(chrome.fg_muted))
-                        .child(format!(
-                            "Checkpoint t{} · {} · {}",
-                            cp.turn_index, cp.label, cp.diff_summary
-                        )),
+                        .child(format!("[{}] {}", item.mode.as_str(), item.prompt)),
                 );
             }
         }
@@ -15273,9 +15412,13 @@ diff --git a/src/net.rs b/src/net.rs
         view.checkpoint_active_thread("t1".to_owned())
             .unwrap_or_else(|e| panic!("checkpoint: {e}"));
         assert_eq!(view.ag.thread_checkpoints.len(), 1);
+        assert_eq!(view.ag.thread_provider_filter, "all");
         view.revert_latest_thread_checkpoint()
             .unwrap_or_else(|e| panic!("revert: {e}"));
         assert!(view.status_message.contains("Reverted thread"));
+        view.archive_active_thread()
+            .unwrap_or_else(|e| panic!("archive: {e}"));
+        assert_eq!(view.ag.threads[0].status, srx_proto::ThreadStatus::Archived);
         assert!(!view.ag.settings_model.search_settings("3773").is_empty());
         assert!(!view.ag.settings_model.search_settings("t3.json").is_empty());
         assert!(!view.ag.settings_model.search_settings("steer").is_empty());

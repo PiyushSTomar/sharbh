@@ -1531,6 +1531,7 @@ private fun ChatScreen(
     var threadQueue by remember { mutableStateOf<List<ThreadQueueItem>>(emptyList()) }
     var threadProviderFilter by remember { mutableStateOf("all") }
     var prDraft by remember { mutableStateOf<WorktreePrDraftResp?>(null) }
+    var usageSummary by remember { mutableStateOf<UsageSummary?>(null) }
 
     fun loadDetail(sid: String) {
         Thread {
@@ -1547,12 +1548,14 @@ private fun ChatScreen(
             val tid = activeThreadId ?: t.firstOrNull()?.id
             val cps = if (tid != null) runCatching { client.listThreadCheckpoints(tid) }.getOrDefault(emptyList()) else emptyList()
             val q = if (tid != null) runCatching { client.listThreadQueue(tid) }.getOrDefault(emptyList()) else emptyList()
+            val u = runCatching { client.fetchUsageSummary() }.getOrNull()
             mainHandler.post {
                 sessions = s
                 pinnedIds = p
                 threads = t
                 threadCheckpoints = cps
                 threadQueue = q
+                usageSummary = u
                 val chosen = activeSessionId ?: s.firstOrNull()?.sessionId
                 activeSessionId = chosen
                 if (chosen != null) loadDetail(chosen)
@@ -1810,7 +1813,13 @@ private fun ChatScreen(
                         }
                     }
                     if (settings.showByoQuotaTelemetry) {
-                        Text("BYO Quota Telemetry: Enabled", style = MaterialTheme.typography.bodySmall)
+                        val u = usageSummary
+                        val label = if (u != null) {
+                            "BYO: ${u.activeModel} · ${u.promptTokens} in / ${u.completionTokens} out · breaker=${u.circuitBreakerState}"
+                        } else {
+                            "BYO Quota Telemetry: Enabled"
+                        }
+                        Text(label, style = MaterialTheme.typography.bodySmall)
                     }
                     threadQueue.take(4).forEach { item ->
                         Text("[${item.mode}] ${item.prompt}", style = MaterialTheme.typography.bodySmall)
