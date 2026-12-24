@@ -572,6 +572,12 @@ pub enum PluginAction {
         /// Stop after this many reload or error transitions in --watch mode.
         #[arg(long)]
         max_reloads: Option<u32>,
+        /// Optional daemon state directory override when --via-daemon is set.
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        /// Stage each verified bundle into CAS and notify live srxd as Dormant (0x0F02).
+        #[arg(long)]
+        via_daemon: bool,
         /// Emit machine-readable JSON (NDJSON stream when --watch is set).
         #[arg(long)]
         json: bool,
@@ -949,6 +955,7 @@ fn build_dev_json_payload(
     merkle: &str,
     event: Option<&str>,
     reload_count: Option<u32>,
+    daemon_resp: Option<&PluginActionResp>,
 ) -> serde_json::Value {
     let m = &parsed.manifest;
     let mut obj = serde_json::json!({
@@ -972,24 +979,67 @@ fn build_dev_json_payload(
         },
         "warnings": parsed.upgrade_warnings,
     });
-    if let (Some(ev), Some(count), Some(map)) = (event, reload_count, obj.as_object_mut()) {
-        map.insert("event".to_owned(), serde_json::json!(ev));
-        map.insert("reload_count".to_owned(), serde_json::json!(count));
-        map.insert("valid".to_owned(), serde_json::json!(true));
+    if let Some(map) = obj.as_object_mut() {
+        if let (Some(ev), Some(count)) = (event, reload_count) {
+            map.insert("event".to_owned(), serde_json::json!(ev));
+            map.insert("reload_count".to_owned(), serde_json::json!(count));
+            map.insert("valid".to_owned(), serde_json::json!(true));
+        }
+        if let Some(resp) = daemon_resp {
+            map.insert("daemon_staged".to_owned(), serde_json::json!(true));
+            map.insert(
+                "daemon_state".to_owned(),
+                serde_json::json!(resp.state.as_str()),
+            );
+        }
     }
     obj
 }
 
-fn print_dev_summary(label: &str, parsed: &srx_mcp::ParsedPluginManifest, merkle: &str) {
+fn print_dev_summary(
+    label: &str,
+    parsed: &srx_mcp::ParsedPluginManifest,
+    merkle: &str,
+    daemon_resp: Option<&PluginActionResp>,
+) {
     let m = &parsed.manifest;
     println!(
         "{label} {}@{} spdx={} allowlisted={} merkle={merkle}",
         m.id, m.version, m.spdx_license, parsed.spdx_allowlisted
     );
     println!("  manifest_jcs_sha256={}", parsed.manifest_jcs_sha256);
+    if let Some(resp) = daemon_resp {
+        println!("  daemon_staged=true state={}", resp.state.as_str());
+    }
     for w in &parsed.upgrade_warnings {
         println!("  warning: {w}");
     }
+}
+
+fn stage_dev_bundle_via_daemon(
+    state_dir: &Path,
+    bundle_path: &Path,
+    parsed: &srx_mcp::ParsedPluginManifest,
+    merkle: &str,
+) -> Result<PluginActionResp, String> {
+    let _cas_dir = stage_and_commit_plugin_cas(state_dir, bundle_path, merkle)?;
+    let req = PluginInstallReq {
+        plugin_id: parsed.manifest.id.clone(),
+        bundle_cas_digest: merkle.to_owned(),
+        manifest_jcs_sha256: ensure_sha256_prefixed(&parsed.manifest_jcs_sha256),
+        scope: "UserGlobal".to_owned(),
+        trust_rank: TrustRank::UntrustedExternal,
+        license_spdx: parsed.manifest.spdx_license.clone(),
+        source_uri: format!("file://{}", bundle_path.display()),
+        tap_id: None,
+        activate: false,
+    };
+    crate::client::rpc_call(
+        state_dir,
+        SocketPlane::Client,
+        rpc_kind::PLUGIN_INSTALL,
+        &req,
+    )
 }
 
 fn emit_dev_watch_ok(
@@ -998,6 +1048,7 @@ fn emit_dev_watch_ok(
     reload_count: u32,
     parsed: &srx_mcp::ParsedPluginManifest,
     merkle: &str,
+    daemon_resp: Option<&PluginActionResp>,
 ) -> Result<(), String> {
     if json {
         let line = serde_json::to_string(&build_dev_json_payload(
@@ -1005,6 +1056,7 @@ fn emit_dev_watch_ok(
             merkle,
             Some(event),
             Some(reload_count),
+            daemon_resp,
         ))
         .map_err(|e| format!("serialize dev event failed: {e}"))?;
         println!("{line}");
@@ -1013,6 +1065,7 @@ fn emit_dev_watch_ok(
             &format!("DEV-UNSIGNED [{event} #{reload_count}]"),
             parsed,
             merkle,
+            daemon_resp,
         );
     }
     std::io::stdout()
@@ -2827,6 +2880,8 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
             watch,
             poll_ms,
             max_reloads,
+            state_dir,
+            via_daemon,
             json,
         } => {
             if path.as_os_str().is_empty()
@@ -2842,12 +2897,24 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
             if root_meta.file_type().is_symlink() || !root_meta.file_type().is_dir() {
                 return Err("plugin dev path must be a non-symlink directory".to_owned());
             }
+            let target_state_dir =
+                via_daemon.then(|| state_dir.unwrap_or_else(crate::default_state_dir));
             if !watch {
                 let (parsed, merkle) = load_and_verify_bundle(&path)?;
+                let daemon_resp = match target_state_dir.as_deref() {
+                    Some(sd) => Some(stage_dev_bundle_via_daemon(sd, &path, &parsed, &merkle)?),
+                    None => None,
+                };
                 if json {
-                    emit_json(&build_dev_json_payload(&parsed, &merkle, None, None))?;
+                    emit_json(&build_dev_json_payload(
+                        &parsed,
+                        &merkle,
+                        None,
+                        None,
+                        daemon_resp.as_ref(),
+                    ))?;
                 } else {
-                    print_dev_summary("DEV-UNSIGNED", &parsed, &merkle);
+                    print_dev_summary("DEV-UNSIGNED", &parsed, &merkle, daemon_resp.as_ref());
                 }
                 return Ok(());
             }
@@ -2855,9 +2922,23 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
             let mut last_merkle: Option<String> = None;
             let mut last_error: Option<String> = None;
             let mut reloads = 0u32;
-            match load_and_verify_bundle(&path) {
-                Ok((parsed, merkle)) => {
-                    emit_dev_watch_ok(json, "initial", reloads, &parsed, &merkle)?;
+            let initial = load_and_verify_bundle(&path).and_then(|(parsed, merkle)| {
+                let daemon_resp = match target_state_dir.as_deref() {
+                    Some(sd) => Some(stage_dev_bundle_via_daemon(sd, &path, &parsed, &merkle)?),
+                    None => None,
+                };
+                Ok((parsed, merkle, daemon_resp))
+            });
+            match initial {
+                Ok((parsed, merkle, daemon_resp)) => {
+                    emit_dev_watch_ok(
+                        json,
+                        "initial",
+                        reloads,
+                        &parsed,
+                        &merkle,
+                        daemon_resp.as_ref(),
+                    )?;
                     last_merkle = Some(merkle);
                 }
                 Err(err) => {
@@ -2873,10 +2954,35 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                 match load_and_verify_bundle(&path) {
                     Ok((parsed, merkle)) => {
                         if last_merkle.as_deref() != Some(merkle.as_str()) || last_error.is_some() {
-                            reloads = reloads.saturating_add(1);
-                            emit_dev_watch_ok(json, "reload", reloads, &parsed, &merkle)?;
-                            last_merkle = Some(merkle);
-                            last_error = None;
+                            let daemon_result = match target_state_dir.as_deref() {
+                                Some(sd) => {
+                                    stage_dev_bundle_via_daemon(sd, &path, &parsed, &merkle)
+                                        .map(Some)
+                                }
+                                None => Ok(None),
+                            };
+                            match daemon_result {
+                                Ok(daemon_resp) => {
+                                    reloads = reloads.saturating_add(1);
+                                    emit_dev_watch_ok(
+                                        json,
+                                        "reload",
+                                        reloads,
+                                        &parsed,
+                                        &merkle,
+                                        daemon_resp.as_ref(),
+                                    )?;
+                                    last_merkle = Some(merkle);
+                                    last_error = None;
+                                }
+                                Err(err) => {
+                                    if last_error.as_deref() != Some(err.as_str()) {
+                                        reloads = reloads.saturating_add(1);
+                                        emit_dev_watch_err(json, "error", reloads, &err)?;
+                                        last_error = Some(err);
+                                    }
+                                }
+                            }
                         }
                     }
                     Err(err) => {

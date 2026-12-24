@@ -2767,3 +2767,174 @@ fn plugin_cli_init_and_lock_reject_symlink_targets_and_traversal()
     let _ = std::fs::remove_dir_all(&base);
     Ok(())
 }
+
+#[test]
+fn live_srxd_plugin_dev_watch_hot_reloads_cas_and_daemon_state()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::io::{BufRead as _, BufReader};
+    use std::process::{Child, Stdio};
+    use std::time::{Duration, Instant};
+
+    struct ChildGuard(Child);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    let exe = std::env::current_exe()?;
+    let srxd_bin = exe
+        .ancestors()
+        .map(|a| a.join("srxd"))
+        .find(|c| c.is_file())
+        .unwrap_or_else(|| {
+            panic!(
+                "missing srxd binary near {} (run `cargo build -p srxd --no-default-features` first)",
+                exe.display()
+            )
+        });
+
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let base = std::env::temp_dir().join(format!("sd-{}-{nanos:x}", std::process::id()));
+    let state_dir = base.join("s");
+    let work_dir = base.join("w");
+    let plugin_dir = base.join("d");
+    let offline_dir = base.join("o");
+    std::fs::create_dir_all(&state_dir)?;
+    std::fs::create_dir_all(&work_dir)?;
+    std::fs::create_dir_all(&offline_dir)?;
+
+    let init = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "init",
+            "acme/hot-dev",
+            "--template",
+            "starter",
+            "--dir",
+            plugin_dir.to_str().unwrap_or(""),
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        init.status.success(),
+        "init starter failed: {}",
+        String::from_utf8_lossy(&init.stderr)
+    );
+
+    let offline = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "dev",
+            plugin_dir.to_str().unwrap_or(""),
+            "--via-daemon",
+            "--state-dir",
+            offline_dir.to_str().unwrap_or(""),
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        !offline.status.success(),
+        "single-shot dev --via-daemon must fail closed when srxd is offline"
+    );
+
+    let _srxd = ChildGuard(
+        Command::new(&srxd_bin)
+            .args([
+                "--state-dir",
+                state_dir.to_str().unwrap_or(""),
+                "--workspace",
+                work_dir.to_str().unwrap_or(""),
+            ])
+            .spawn()?,
+    );
+    let sock_path = state_dir.join("client.sock");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !sock_path.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(sock_path.exists(), "srxd client.sock did not appear");
+
+    let mut child = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "dev",
+            plugin_dir.to_str().unwrap_or(""),
+            "--watch",
+            "--via-daemon",
+            "--state-dir",
+            state_dir.to_str().unwrap_or(""),
+            "--poll-ms",
+            "50",
+            "--max-reloads",
+            "1",
+            "--json",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let stdout = child.stdout.take().ok_or("missing piped stdout")?;
+    let mut reader = BufReader::new(stdout);
+
+    let mut line0 = String::new();
+    reader.read_line(&mut line0)?;
+    let ev0: serde_json::Value = serde_json::from_str(&line0)?;
+    assert_eq!(ev0["event"], "initial", "got {ev0}");
+    assert_eq!(ev0["valid"], true);
+    assert_eq!(ev0["daemon_staged"], true);
+    assert_eq!(ev0["daemon_state"], "Dormant");
+
+    std::fs::write(
+        plugin_dir.join("rules/conventions.md"),
+        "# Conventions\n\nKeep changes atomic and verified.\n",
+    )?;
+    let mut line1 = String::new();
+    reader.read_line(&mut line1)?;
+    let ev1: serde_json::Value = serde_json::from_str(&line1)?;
+    assert_eq!(ev1["event"], "reload", "got {ev1}");
+    assert_eq!(ev1["valid"], true);
+    assert_eq!(ev1["reload_count"], 1);
+    assert_eq!(ev1["daemon_staged"], true);
+    assert_eq!(ev1["daemon_state"], "Dormant");
+    assert_ne!(ev1["bundle_merkle_blake3"], ev0["bundle_merkle_blake3"]);
+
+    let status = child.wait()?;
+    assert!(
+        status.success(),
+        "dev --watch --via-daemon exited with {status}"
+    );
+
+    let list = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "list",
+            "--via-daemon",
+            "--state-dir",
+            state_dir.to_str().unwrap_or(""),
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        list.status.success(),
+        "plugin list --via-daemon failed: {}",
+        String::from_utf8_lossy(&list.stderr)
+    );
+    let list_json: serde_json::Value = serde_json::from_slice(&list.stdout)?;
+    let plugins = list_json["plugins"]
+        .as_array()
+        .ok_or("missing plugins array")?;
+    let entry = plugins
+        .iter()
+        .find(|p| p["plugin_id"] == "acme/hot-dev")
+        .ok_or("missing acme/hot-dev in live srxd plugin list")?;
+    assert_eq!(entry["bundle_cas_digest"], ev1["bundle_merkle_blake3"]);
+    assert_eq!(entry["state"], "Dormant");
+
+    drop(_srxd);
+    let _ = std::fs::remove_dir_all(&base);
+    Ok(())
+}
