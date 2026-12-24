@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 128" width="520" height="128" role="img" aria-label="Sharbh horizontal wordmark lockup for light backgrounds">
+  <defs>
+    <linearGradient id="sr-ll-bg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#161D29" />
+      <stop offset="100%" stop-color="#070A0F" />
+    </linearGradient>
+    <linearGradient id="sr-ll-bl" x1="15%" y1="0%" x2="90%" y2="100%">
+      <stop offset="0%" stop-color="#4ADE80" />
+      <stop offset="100%" stop-color="#15803D" />
+    </linearGradient>
+    <linearGradient id="sr-ll-br" x1="85%" y1="0%" x2="10%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8" />
+      <stop offset="100%" stop-color="#0369A1" />
+    </linearGradient>
+    <linearGradient id="sr-ll-rule" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#15803D" />
+      <stop offset="52%" stop-color="#38BDF8" />
+      <stop offset="100%" stop-color="#0369A1" stop-opacity="0.18" />
+    </linearGradient>
+  </defs>
+  <g transform="translate(16 16) scale(0.375)">
+    <rect x="12" y="12" width="232" height="232" rx="54" fill="url(#sr-ll-bg)" stroke="#334155" stroke-width="5" />
+    <path d="M106 146 C82 126 60 104 42 78 C54 114 74 142 100 160 Z" fill="url(#sr-ll-bl)" />
+    <path d="M104 166 C80 154 62 138 50 120 C62 148 80 170 104 180 Z" fill="url(#sr-ll-bl)" opacity="0.88" />
+    <path d="M108 186 C92 180 78 171 68 159 C78 179 92 192 110 198 Z" fill="url(#sr-ll-bl)" opacity="0.72" />
+    <path d="M150 146 C174 126 196 104 214 78 C202 114 182 142 156 160 Z" fill="url(#sr-ll-br)" />
+    <path d="M152 166 C176 154 194 138 206 120 C194 148 176 170 152 180 Z" fill="url(#sr-ll-br)" opacity="0.88" />
+    <path d="M148 186 C164 180 178 171 188 159 C178 179 164 192 146 198 Z" fill="url(#sr-ll-br)" opacity="0.72" />
+    <g fill="#F8FAFC">
+      <path d="M128 34 L137 68 L131.5 64 L131.5 198 L128 218 L124.5 198 L124.5 64 L119 68 Z" />
+      <path d="M124 114 C106 114 96 104 94 86 L92 64 L103 82 C104 98 111 106 124 106 Z" />
+      <path d="M132 114 C150 114 160 104 162 86 L164 64 L153 82 C152 98 145 106 132 106 Z" />
+      <rect x="119" y="106" width="18" height="6" rx="3" />
+    </g>
+    <path d="M100 134 C104 154 114 165 128 165 C142 165 152 154 156 134 C155 158 144 173 128 173 C112 173 101 158 100 134 Z" fill="#F8FAFC" />
+  </g>
+  <line x1="132" y1="28" x2="132" y2="100" stroke="#CBD5E1" stroke-width="1.5" />
+  <text x="156" y="70" font-family="SF Pro Display, Helvetica Neue, Arial, sans-serif" font-size="48" font-weight="800" letter-spacing="5.5" fill="#0F172A">SHARBH</text>
+  <rect x="156" y="81" width="336" height="2" rx="1" fill="url(#sr-ll-rule)" />
+  <text x="156" y="102" font-family="SF Mono, Menlo, Monaco, monospace" font-size="12.5" font-weight="600" letter-spacing="1.6" fill="#475569">SHAHRB &#183; LOCAL-FIRST RUST ADE</text>
+</svg>

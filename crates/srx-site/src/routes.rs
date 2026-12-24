@@ -6031,6 +6031,25 @@ fn render_brand_page(
         ));
     }
     s.push_str(
+        "<div class=\"brand-ide-stage\" aria-label=\"Live 10-Family ADE Workspace Preview\">\n\
+<div class=\"brand-ide-chrome\"><span class=\"ade-dots\" aria-hidden=\"true\"><span class=\"ade-dot ade-dot--r\"></span><span class=\"ade-dot ade-dot--y\"></span><span class=\"ade-dot ade-dot--g\"></span></span><span class=\"brand-ide-title\">sharbh &mdash; sandbox.rs &middot; Live Token Preview</span><span>0 B JS &middot; Pure CSS</span></div>\n\
+<div class=\"brand-ide-body\">\n\
+<div class=\"brand-ide-tree\"><span class=\"brand-ide-tree-head\">Workspace</span>\
+<span class=\"brand-ide-file\"><span>policy.cedar</span><span>ACL</span></span>\
+<span class=\"brand-ide-file brand-ide-file--active\"><span>sandbox.rs</span><span>RS</span></span>\
+<span class=\"brand-ide-file\"><span>oracle.rs</span><span>TST</span></span></div>\n\
+<pre class=\"brand-ide-code\"><code><span class=\"syn-cmt\">// Fail-closed capability check inside srxd</span>\n\
+<span class=\"syn-kw\">pub fn</span> <span class=\"syn-fn\">authorize</span>(req: &amp;<span class=\"syn-ty\">ToolCall</span>, policy: &amp;<span class=\"syn-ty\">CedarSet</span>) -&gt; <span class=\"syn-ty\">Decision</span> {{\n\
+    <span class=\"syn-kw\">let</span> <span class=\"syn-prop\">egress</span> <span class=\"syn-op\">=</span> <span class=\"syn-ty\">Egress</span>::AirgapLocal;\n\
+<span class=\"syn-del\">-   if req.allow_env_read {{ return Decision::Allow; }}</span>\n\
+<span class=\"syn-add\">+   if policy.forbids_secret_path(&amp;req.path) {{ return Decision::Deny; }}</span>\n\
+    <span class=\"syn-mac\">audit_emit!</span>(<span class=\"syn-str\">&quot;policy.eval&quot;</span>, <span class=\"syn-num\">0</span>, <span class=\"syn-prop\">egress</span>)\n\
+}}</code></pre>\n\
+</div>\n\
+<div class=\"brand-ide-capsule\"><span class=\"brand-ide-sealed\">[SEALED] Safety Capsule</span><span class=\"brand-ide-meta\"><span>Sandbox: Tier 1</span><span>Egress: Airgap-Local</span><span class=\"brand-ide-accent\">Holdout: Isolated</span></span></div>\n\
+</div>\n",
+    );
+    s.push_str(
         "<h2>Core Token Table</h2>\n<div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Token</th><th>CSS Variable</th><th>Dark</th><th>Light</th><th>Role</th></tr></thead><tbody>\n",
     );
     for (name, var, dc, dark, lc, light, role) in tokens {
@@ -6106,6 +6125,13 @@ fn render_brand_page(
         (
             "hero.jpg",
             "Sharbh Flagship Hero",
+            "gallery-img--wide",
+            false,
+            false,
+        ),
+        (
+            "foundry-hero.jpg",
+            "Register A — Precision Foundry 3D",
             "gallery-img--wide",
             false,
             false,
@@ -6317,6 +6343,10 @@ fn render_brand_page(
     let print_dark_url = html_escape(&resolver.asset("print/mark-dark.svg"));
     let print_light_url = html_escape(&resolver.asset("print/mark-light.svg"));
     let print_sticker_url = html_escape(&resolver.asset("print/sticker-diecut.svg"));
+    let lockup_dark_url = html_escape(&resolver.asset("brand/lockup-dark.svg"));
+    let lockup_light_url = html_escape(&resolver.asset("brand/lockup-light.svg"));
+    let trinity_dark_url = html_escape(&resolver.asset("brand/trinity-lockup-dark.svg"));
+    let trinity_light_url = html_escape(&resolver.asset("brand/trinity-lockup-light.svg"));
     s.push_str(&format!(
         "<div class=\"carousel-group\">\n{wp_primary}</div>\n<div class=\"carousel-group carousel-group--clone\" aria-hidden=\"true\">\n{wp_clone}</div>\n</div>\n</div>\n<nav class=\"carousel-dots\" aria-label=\"Wallpaper slides\">{wp_dots}</nav>\n</section>\n\
 <div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Device</th><th>Resolution</th><th>Artwork</th><th>Download</th></tr></thead><tbody>\n{wp_rows}</tbody></table></div>\n</div>\n\
@@ -6326,6 +6356,23 @@ fn render_brand_page(
 <figure class=\"gallery-card\"><div class=\"carousel-media carousel-media--square carousel-media--contain print-media--dark\"><span class=\"carousel-badge\">256&times;256 &middot; SVG</span><img src=\"{print_dark_url}\" alt=\"Sharbh dark-substrate print mark\" width=\"256\" height=\"256\" loading=\"lazy\"></div><figcaption class=\"gallery-label\"><span>Dark Substrate Mark</span><span class=\"carousel-actions\"><a class=\"carousel-btn\" href=\"{print_dark_url}\" download=\"sharbh-mark-dark.svg\">Download</a></span></figcaption></figure>\n\
 <figure class=\"gallery-card\"><div class=\"carousel-media carousel-media--square carousel-media--contain print-media--light\"><span class=\"carousel-badge\">256&times;256 &middot; SVG</span><img src=\"{print_light_url}\" alt=\"Sharbh light-substrate print mark\" width=\"256\" height=\"256\" loading=\"lazy\"></div><figcaption class=\"gallery-label\"><span>Light Substrate Mark</span><span class=\"carousel-actions\"><a class=\"carousel-btn\" href=\"{print_light_url}\" download=\"sharbh-mark-light.svg\">Download</a></span></figcaption></figure>\n\
 <figure class=\"gallery-card\"><div class=\"carousel-media carousel-media--square carousel-media--contain print-media--dark\"><span class=\"carousel-badge\">300&times;300 &middot; SVG</span><img src=\"{print_sticker_url}\" alt=\"Sharbh die-cut sticker artwork with bleed and cut contour\" width=\"300\" height=\"300\" loading=\"lazy\"></div><figcaption class=\"gallery-label\"><span>Die-Cut Sticker</span><span class=\"carousel-actions\"><a class=\"carousel-btn\" href=\"{print_sticker_url}\" download=\"sharbh-sticker-diecut.svg\">Download</a></span></figcaption></figure>\n\
+</div>\n\
+<h2 id=\"lockups\">Wordmarks, Trinity Lockups &amp; Guardrails</h2>\n\
+<p class=\"muted\">Official horizontal SVG lockups for documentation headers, press kits, and slide decks.</p>\n\
+<div class=\"lockup-grid\">\n\
+<figure class=\"gallery-card lockup-card--full\"><div class=\"lockup-stage lockup-stage--dark\"><img src=\"{trinity_dark_url}\" alt=\"Sharbh Trinity horizontal lockup for dark backgrounds\" width=\"960\" height=\"220\" loading=\"lazy\"></div><figcaption class=\"gallery-label\"><span>Trinity Lockup (Dark)</span><span class=\"carousel-actions\"><a class=\"carousel-btn\" href=\"{trinity_dark_url}\" download=\"trinity-lockup-dark.svg\">Download SVG</a></span></figcaption></figure>\n\
+<figure class=\"gallery-card lockup-card--full\"><div class=\"lockup-stage lockup-stage--light\"><img src=\"{trinity_light_url}\" alt=\"Sharbh Trinity horizontal lockup for light backgrounds\" width=\"960\" height=\"220\" loading=\"lazy\"></div><figcaption class=\"gallery-label\"><span>Trinity Lockup (Light)</span><span class=\"carousel-actions\"><a class=\"carousel-btn\" href=\"{trinity_light_url}\" download=\"trinity-lockup-light.svg\">Download SVG</a></span></figcaption></figure>\n\
+<figure class=\"gallery-card\"><div class=\"lockup-stage lockup-stage--dark\"><img src=\"{lockup_dark_url}\" alt=\"Sharbh horizontal wordmark lockup for dark backgrounds\" width=\"520\" height=\"128\" loading=\"lazy\"></div><figcaption class=\"gallery-label\"><span>Sharbh Lockup (Dark)</span><span class=\"carousel-actions\"><a class=\"carousel-btn\" href=\"{lockup_dark_url}\" download=\"sharbh-lockup-dark.svg\">Download SVG</a></span></figcaption></figure>\n\
+<figure class=\"gallery-card\"><div class=\"lockup-stage lockup-stage--light\"><img src=\"{lockup_light_url}\" alt=\"Sharbh horizontal wordmark lockup for light backgrounds\" width=\"520\" height=\"128\" loading=\"lazy\"></div><figcaption class=\"gallery-label\"><span>Sharbh Lockup (Light)</span><span class=\"carousel-actions\"><a class=\"carousel-btn\" href=\"{lockup_light_url}\" download=\"sharbh-lockup-light.svg\">Download SVG</a></span></figcaption></figure>\n\
+</div>\n\
+<div class=\"guardrail-grid\">\n\
+<div class=\"guardrail-card guardrail-card--do\"><h3>Do</h3><ul><li>Keep at least 20 percent empty clear space around every lockup and mark.</li><li>Pair dark lockups with dark backgrounds and light lockups with light backgrounds.</li><li>Use <code>foundry-hero.jpg</code> for clean product frames and Register A diagrams.</li></ul></div>\n\
+<div class=\"guardrail-card guardrail-card--dont\"><h3>Do Not</h3><ul><li>Do not stretch, skew, rotate, or recolor official lockup SVGs.</li><li>Do not place text, badges, or logos inside raster artwork.</li><li>Do not use retired legacy two-letter or three-letter prefixes in public copy.</li></ul></div>\n\
+</div>\n\
+<div class=\"press-strip\" aria-label=\"Press Identity Strip\">\n\
+<div class=\"press-item\"><span class=\"press-lbl\">Pronunciation</span><span class=\"press-val\">SHAHRB &middot; /&#643;&#593;&#720;rb/</span></div>\n\
+<div class=\"press-item\"><span class=\"press-lbl\">Core License</span><span class=\"press-val\">Apache-2.0 (DCO-only)</span></div>\n\
+<div class=\"press-item\"><span class=\"press-lbl\">Canonical Tagline</span><span class=\"press-val\">Run agents locally. Keep secrets contained.</span></div>\n\
 </div>\n\
 <h2 id=\"origin\">Why the Name Sharbh?</h2>\n\
 <div class=\"card prose\"><p>In classical Indian iconography, <strong>Sharabha</strong> (<em>Sharabheshwara</em>) is an eight-armed winged guardian that calms unchecked force. In the Sharbh Trinity, Sharbh governs parallel workers through one calm, fail-closed Rust kernel.</p>\
