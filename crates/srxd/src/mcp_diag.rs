@@ -1353,10 +1353,14 @@ impl DaemonRuntime {
                 declassification: None,
             },
         };
-        let decision = self
-            .policy
-            .evaluate(&policy_req, now_ns)
-            .map_err(|e| DaemonError::Policy(e.to_string()))?;
+        let decision = {
+            let pol = self
+                .policy
+                .read()
+                .map_err(|_| DaemonError::Io("policy lock poisoned".to_owned()))?;
+            pol.evaluate(&policy_req, now_ns)
+                .map_err(|e| DaemonError::Policy(e.to_string()))?
+        };
         if decision.verdict != PolicyVerdict::Permit {
             let _ = self.append_worker_audit(
                 "srx-mcp",

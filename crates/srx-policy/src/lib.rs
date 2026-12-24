@@ -49,9 +49,10 @@ pub use srx_proto::{
 
 pub use engine::{
     AirgapEvalAttrs, CEDAR_BASELINE_POLICIES_SRC, CEDAR_SCHEMA_SRC, CedarPolicyEngine,
-    MAX_CEDAR_POLICY_SOURCE_BYTES, MeshPolicyContext, ParsedCedarPolicyMeta, PluginEntityAttrs,
-    PolicyContext, PolicyDecision, PolicyEngine, PolicyError, PolicyRequest, PolicyVerdict,
-    inspect_cedar_policies, verify_declassification_receipt, verify_session_tier_override,
+    MAX_CEDAR_POLICY_SOURCE_BYTES, MAX_COMBINED_OVERLAY_BYTES, MeshPolicyContext,
+    ParsedCedarPolicyMeta, PluginEntityAttrs, PolicyContext, PolicyDecision, PolicyEngine,
+    PolicyError, PolicyRequest, PolicyVerdict, inspect_cedar_policies,
+    verify_declassification_receipt, verify_session_tier_override,
 };
 pub use gateway::{
     GatewayAttestationError, MAX_ROUTE_ATTESTATION_HEADER_BYTES, encode_route_attestation_header,

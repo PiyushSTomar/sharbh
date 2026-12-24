@@ -711,6 +711,285 @@ mod unix_enterprise_e2e_tests {
         let _ = fs::remove_dir_all(&base);
         Ok(())
     }
+
+    #[tokio::test]
+    async fn live_cli_srx_org_admin_sock_roundtrip() -> TestResult {
+        use ed25519_dalek::SigningKey;
+        use srx_policy::{
+            PolicyContext, PolicyDecision, PolicyRequest, PolicyVerdict, sign_org_freeze_clear_v1,
+            sign_org_freeze_v1, sign_org_mdm_v2, sign_org_quorum_rotate_v1,
+        };
+        use srx_proto::{
+            ActionRisk, AgentMode, CMD_POLICY_EVAL, CMD_SHUTDOWN, EmergencyFreezeFrameV1,
+            OrgFreezeClearReq, OrgKeySig, OrgMdmEnvelopeV2, OrgQuorumRotateReq, SessionId,
+            SurfaceKind, TrustRank,
+        };
+
+        let Some(srx_bin) = find_srx_bin() else {
+            return Err(
+                "srx binary not built next to test; run cargo build -p srx --bin srx".into(),
+            );
+        };
+
+        let base = temp_dir("org")?;
+        let state_dir = base.join("st");
+        let work_dir = base.join("wk");
+        fs::create_dir_all(&state_dir)?;
+        fs::create_dir_all(&work_dir)?;
+
+        let k1 = SigningKey::from_bytes(&[0x11u8; 32]);
+        let k2 = SigningKey::from_bytes(&[0x22u8; 32]);
+        let k3 = SigningKey::from_bytes(&[0x33u8; 32]);
+        let k4 = SigningKey::from_bytes(&[0x44u8; 32]);
+        let roots_json = serde_json::json!({
+            "schema_ver": 1,
+            "roots": {
+                "acme": {
+                    "signer_set_epoch": 1,
+                    "keys": {
+                        "k1": hex_lower(&k1.verifying_key().to_bytes()),
+                        "k2": hex_lower(&k2.verifying_key().to_bytes()),
+                        "k3": hex_lower(&k3.verifying_key().to_bytes()),
+                    }
+                }
+            }
+        });
+        fs::write(
+            state_dir.join("org-quorum-roots.json"),
+            serde_json::to_vec(&roots_json)?,
+        )?;
+
+        let runtime = Arc::new(DaemonRuntime::open(DaemonConfig::zero_config(
+            state_dir.clone(),
+            work_dir.clone(),
+        ))?);
+        let notify = Arc::new(Notify::new());
+        let rt_srv = Arc::clone(&runtime);
+        let n_srv = Arc::clone(&notify);
+        let mut server_task = tokio::spawn(async move { serve_daemon(rt_srv, n_srv).await });
+
+        let client_sock = state_dir.join("client.sock");
+        let admin_sock = state_dir.join("admin.sock");
+        wait_for_client_sock(&client_sock, &mut server_task).await?;
+        wait_for_client_sock(&admin_sock, &mut server_task).await?;
+
+        let base_t = base.clone();
+        let state_dir_t = state_dir.clone();
+        let cli_result = tokio::task::spawn_blocking(move || -> Result<(), String> {
+            let eval_action = |action: &str| -> Result<PolicyDecision, String> {
+                let mut client = LocalRpcClient::connect(&client_sock, SocketPlane::Client)
+                    .map_err(|e| format!("connect client.sock: {e}"))?;
+                let req = PolicyRequest {
+                    principal_type: "Agent".to_owned(),
+                    principal_id: "agent-1".to_owned(),
+                    action: action.to_owned(),
+                    resource_type: "File".to_owned(),
+                    resource_id: "src/lib.rs".to_owned(),
+                    context: PolicyContext {
+                        session_id: SessionId([0x07; 16]),
+                        autonomy_mode: AutonomyMode::SupervisedWave,
+                        sandbox_tier: SandboxTier::Tier2OsSandbox,
+                        egress_tier: EgressTier::AirgapLocal,
+                        agent_mode: AgentMode::Build,
+                        tainted_by_untrusted_read: false,
+                        action_consumes_tainted_input: false,
+                        target_is_pinned_llm_provider: false,
+                        source_trust_rank: TrustRank::OperatorSigned,
+                        action_risk: ActionRisk::LocalStateWrite,
+                        human_approved: false,
+                        hardware_biometric_verified: false,
+                        voice_confirmed: false,
+                        has_verified_tier3_override: false,
+                        pinned_allowlist_match: true,
+                        room_shared: false,
+                        scrubbed_clean: true,
+                        surface_kind: SurfaceKind::Cli,
+                        peer_role: String::new(),
+                        peer_verified: false,
+                        peer_revoked: false,
+                        target_url_scheme: None,
+                        target_url_host: None,
+                        target_url_path: None,
+                        expected_source_digest: None,
+                        declassification: None,
+                    },
+                };
+                let body = serde_json::to_vec(&req).map_err(|e| e.to_string())?;
+                let raw = client
+                    .call_raw(CMD_POLICY_EVAL, body)
+                    .map_err(|e| format!("CMD_POLICY_EVAL {action}: {e}"))?;
+                serde_json::from_slice(&raw).map_err(|e| e.to_string())
+            };
+
+            let run_srx_org = |args: &[&str], file: Option<&Path>| -> Result<Value, String> {
+                let mut cmd = Command::new(&srx_bin);
+                cmd.arg("org").args(args);
+                if let Some(p) = file {
+                    cmd.arg("--file").arg(p);
+                }
+                cmd.arg("--state-dir").arg(&state_dir_t).arg("--json");
+                let out = cmd.output().map_err(|e| format!("spawn srx org: {e}"))?;
+                if !out.status.success() {
+                    return Err(format!(
+                        "srx org {:?} failed: {}",
+                        args,
+                        String::from_utf8_lossy(&out.stderr)
+                    ));
+                }
+                serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())
+            };
+
+            let future_ns = i64::MAX / 4;
+            // 1. Live 2-of-3 reload forbidding WriteFile.
+            let mut reload = OrgMdmEnvelopeV2 {
+                schema_ver: 2,
+                org_scope: "acme".to_owned(),
+                signer_set_epoch: 1,
+                policy_epoch: 1,
+                not_after_ns: future_ns,
+                max_wall_ns: 86_400_000_000_000,
+                cedar_payload: r#"forbid (principal, action == Srx::Action::"WriteFile", resource) when { principal is Srx::Agent };"#.to_owned(),
+                signatures: Vec::new(),
+            };
+            reload.signatures = vec![
+                sign_org_mdm_v2(&reload, "k1", &k1),
+                sign_org_mdm_v2(&reload, "k2", &k2),
+            ];
+            let reload_file = base_t.join("reload.json");
+            fs::write(
+                &reload_file,
+                serde_json::to_vec(&reload).map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+            let r_resp = run_srx_org(&["reload"], Some(&reload_file))?;
+            if r_resp["active_policy_epoch"] != 1 {
+                return Err(format!("unexpected reload response: {r_resp}"));
+            }
+            if !matches!(
+                eval_action("WriteFile")?.verdict,
+                PolicyVerdict::Forbid { .. }
+            ) {
+                return Err("expected WriteFile forbid after reload".to_owned());
+            }
+            if !matches!(eval_action("ReadFile")?.verdict, PolicyVerdict::Permit) {
+                return Err("expected ReadFile permit after reload".to_owned());
+            }
+
+            // 2. Live 1-of-3 emergency freeze blocks ReadFile too.
+            let mut freeze = EmergencyFreezeFrameV1 {
+                schema_ver: 1,
+                org_scope: "acme".to_owned(),
+                signer_set_epoch: 1,
+                policy_epoch: 2,
+                selector_scope: "global".to_owned(),
+                selector_value: String::new(),
+                reason_code: 42,
+                issued_ns: 1_000,
+                expires_ns: future_ns,
+                signature: OrgKeySig {
+                    key_id: String::new(),
+                    signature_hex: String::new(),
+                },
+            };
+            freeze.signature = sign_org_freeze_v1(&freeze, "k3", &k3);
+            let freeze_file = base_t.join("freeze.json");
+            fs::write(
+                &freeze_file,
+                serde_json::to_vec(&freeze).map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+            let f_resp = run_srx_org(&["freeze"], Some(&freeze_file))?;
+            if f_resp["frozen"] != true {
+                return Err(format!("unexpected freeze response: {f_resp}"));
+            }
+            if !matches!(
+                eval_action("ReadFile")?.verdict,
+                PolicyVerdict::Forbid { rule_id } if rule_id == "org_emergency_freeze:acme"
+            ) {
+                return Err("expected ReadFile emergency freeze".to_owned());
+            }
+
+            // 3. `srx org status` reports frozen.
+            let s_resp = run_srx_org(&["status"], None)?;
+            if s_resp["states"][0]["grace_mode"] != "frozen" {
+                return Err(format!("unexpected status response: {s_resp}"));
+            }
+
+            // 4. Live 2-of-3 thaw restores ReadFile while WriteFile stays forbidden.
+            let mut thaw = OrgFreezeClearReq {
+                schema_ver: 1,
+                org_scope: "acme".to_owned(),
+                signer_set_epoch: 1,
+                clear_epoch: 2,
+                issued_ns: 2_000,
+                signatures: Vec::new(),
+            };
+            thaw.signatures = vec![
+                sign_org_freeze_clear_v1(&thaw, "k1", &k1),
+                sign_org_freeze_clear_v1(&thaw, "k2", &k2),
+            ];
+            let thaw_file = base_t.join("thaw.json");
+            fs::write(
+                &thaw_file,
+                serde_json::to_vec(&thaw).map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+            let t_resp = run_srx_org(&["thaw"], Some(&thaw_file))?;
+            if t_resp["frozen"] != false {
+                return Err(format!("unexpected thaw response: {t_resp}"));
+            }
+            if !matches!(eval_action("ReadFile")?.verdict, PolicyVerdict::Permit) {
+                return Err("expected ReadFile permit after thaw".to_owned());
+            }
+            if !matches!(
+                eval_action("WriteFile")?.verdict,
+                PolicyVerdict::Forbid { .. }
+            ) {
+                return Err("expected WriteFile forbid after thaw".to_owned());
+            }
+
+            // 5. Live 3-of-3 rotate advances signer_set_epoch to 2.
+            let mut rotate = OrgQuorumRotateReq {
+                schema_ver: 1,
+                org_scope: "acme".to_owned(),
+                signer_set_epoch: 2,
+                remove_key_id: "k3".to_owned(),
+                add_key_id: "k4".to_owned(),
+                add_verifying_key_hex: hex_lower(&k4.verifying_key().to_bytes()),
+                effective_after_ns: 1,
+                signatures: Vec::new(),
+            };
+            rotate.signatures = vec![
+                sign_org_quorum_rotate_v1(&rotate, "k1", &k1),
+                sign_org_quorum_rotate_v1(&rotate, "k2", &k2),
+                sign_org_quorum_rotate_v1(&rotate, "k3", &k3),
+            ];
+            let rotate_file = base_t.join("rotate.json");
+            fs::write(
+                &rotate_file,
+                serde_json::to_vec(&rotate).map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+            let rot_resp = run_srx_org(&["rotate"], Some(&rotate_file))?;
+            if rot_resp["signer_set_epoch"] != 2 {
+                return Err(format!("unexpected rotate response: {rot_resp}"));
+            }
+
+            // Shut down cleanly via admin.sock.
+            let mut admin = LocalRpcClient::connect(&admin_sock, SocketPlane::Admin)
+                .map_err(|e| format!("connect admin.sock: {e}"))?;
+            let _ = admin
+                .call_raw(CMD_SHUTDOWN, b"{}".to_vec())
+                .map_err(|e| format!("CMD_SHUTDOWN: {e}"))?;
+            Ok(())
+        })
+        .await?;
+
+        notify.notify_waiters();
+        let _ = server_task.await?;
+        let _ = fs::remove_dir_all(&base);
+        cli_result.map_err(Into::into)
+    }
 }
 
 mod cross_platform_seam01_tests {
@@ -1125,6 +1404,225 @@ permit (
         assert!(
             DaemonRuntime::open(DaemonConfig::zero_config(state_dir, work_dir)).is_err(),
             "symlinked org-quorum-roots.json must fail closed"
+        );
+        let _ = fs::remove_dir_all(&base);
+        Ok(())
+    }
+
+    #[test]
+    fn org_seam03_enforces_forbid_overlay_sticky_freeze_lease_grace_and_elapsed_wall() -> TestResult
+    {
+        use srx_policy::{PolicyContext, PolicyRequest, PolicyVerdict};
+        use srx_proto::{
+            ActionRisk, AgentMode, AutonomyMode, EgressTier, SandboxTier, SessionId, SurfaceKind,
+            TrustRank,
+        };
+
+        let base = make_temp_dir("enforce")?;
+        let state_dir = base.join("state");
+        let work_dir = base.join("work");
+        fs::create_dir_all(&state_dir)?;
+        fs::create_dir_all(&work_dir)?;
+
+        let k1 = SigningKey::from_bytes(&[0x11u8; 32]);
+        let k2 = SigningKey::from_bytes(&[0x22u8; 32]);
+        let k3 = SigningKey::from_bytes(&[0x33u8; 32]);
+        let mut keys = BTreeMap::new();
+        keys.insert("k1".to_owned(), k1.verifying_key().to_bytes());
+        keys.insert("k2".to_owned(), k2.verifying_key().to_bytes());
+        keys.insert("k3".to_owned(), k3.verifying_key().to_bytes());
+        let root = OrgQuorumTrustRoot {
+            signer_set_epoch: 1,
+            keys,
+        };
+
+        let make_req = |action: &str| PolicyRequest {
+            principal_type: "Agent".to_owned(),
+            principal_id: "agent-1".to_owned(),
+            action: action.to_owned(),
+            resource_type: "File".to_owned(),
+            resource_id: "src/main.rs".to_owned(),
+            context: PolicyContext {
+                session_id: SessionId([0x02; 16]),
+                autonomy_mode: AutonomyMode::SupervisedWave,
+                sandbox_tier: SandboxTier::Tier2OsSandbox,
+                egress_tier: EgressTier::AirgapLocal,
+                agent_mode: AgentMode::Build,
+                tainted_by_untrusted_read: false,
+                action_consumes_tainted_input: false,
+                target_is_pinned_llm_provider: false,
+                source_trust_rank: TrustRank::OperatorSigned,
+                action_risk: ActionRisk::LocalStateWrite,
+                human_approved: false,
+                hardware_biometric_verified: false,
+                voice_confirmed: false,
+                has_verified_tier3_override: false,
+                pinned_allowlist_match: true,
+                room_shared: false,
+                scrubbed_clean: true,
+                surface_kind: SurfaceKind::Cli,
+                peer_role: String::new(),
+                peer_verified: false,
+                peer_revoked: false,
+                target_url_scheme: None,
+                target_url_host: None,
+                target_url_path: None,
+                expected_source_digest: None,
+                declassification: None,
+            },
+        };
+
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(
+            state_dir.clone(),
+            work_dir.clone(),
+        ))?;
+        rt.register_org_quorum_root("acme", root.clone())?;
+
+        // Baseline allows both ReadFile and WriteFile.
+        assert!(matches!(
+            rt.evaluate_and_audit(&make_req("ReadFile"))?.verdict,
+            PolicyVerdict::Permit
+        ));
+        assert!(matches!(
+            rt.evaluate_and_audit(&make_req("WriteFile"))?.verdict,
+            PolicyVerdict::Permit
+        ));
+
+        // 2-of-3 reload forbidding WriteFile enforces immediately while ReadFile stays permitted.
+        let future_ns = i64::MAX / 4;
+        let mut reload = OrgMdmEnvelopeV2 {
+            schema_ver: 2,
+            org_scope: "acme".to_owned(),
+            signer_set_epoch: 1,
+            policy_epoch: 1,
+            not_after_ns: future_ns,
+            max_wall_ns: 86_400_000_000_000,
+            cedar_payload: r#"forbid (principal, action == Srx::Action::"WriteFile", resource) when { principal is Srx::Agent };"#.to_owned(),
+            signatures: Vec::new(),
+        };
+        reload.signatures = vec![
+            sign_org_mdm_v2(&reload, "k1", &k1),
+            sign_org_mdm_v2(&reload, "k2", &k2),
+        ];
+        rt.handle_rpc(SocketPlane::Admin, &env_json(CMD_ORG_MDM_RELOAD, &reload)?)?;
+        assert!(matches!(
+            rt.evaluate_and_audit(&make_req("WriteFile"))?.verdict,
+            PolicyVerdict::Forbid { .. }
+        ));
+        assert!(matches!(
+            rt.evaluate_and_audit(&make_req("ReadFile"))?.verdict,
+            PolicyVerdict::Permit
+        ));
+
+        // 1-of-3 emergency freeze forbids even ReadFile.
+        let mut freeze = EmergencyFreezeFrameV1 {
+            schema_ver: 1,
+            org_scope: "acme".to_owned(),
+            signer_set_epoch: 1,
+            policy_epoch: 2,
+            selector_scope: "global".to_owned(),
+            selector_value: String::new(),
+            reason_code: 77,
+            issued_ns: 1_000,
+            expires_ns: future_ns,
+            signature: OrgKeySig {
+                key_id: String::new(),
+                signature_hex: String::new(),
+            },
+        };
+        freeze.signature = sign_org_freeze_v1(&freeze, "k3", &k3);
+        rt.handle_rpc(SocketPlane::Admin, &env_json(CMD_ORG_FREEZE, &freeze)?)?;
+        assert!(matches!(
+            rt.evaluate_and_audit(&make_req("ReadFile"))?.verdict,
+            PolicyVerdict::Forbid { rule_id } if rule_id == "org_emergency_freeze:acme"
+        ));
+
+        // Drop flushes elapsed_wall_ns > 0; reopen reloads org-overlays.json and sticky freeze.
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        drop(rt);
+
+        let store = KernelStore::open(&state_dir.join("srx-kernel.db"))?;
+        let row = store
+            .get_org_policy_state("acme")?
+            .ok_or("expected org_policy_state row")?;
+        assert!(row.elapsed_wall_ns > 0, "Drop must flush elapsed_wall_ns");
+        assert!(row.freeze_active);
+        drop(store);
+
+        let rt2 = DaemonRuntime::open(DaemonConfig::zero_config(
+            state_dir.clone(),
+            work_dir.clone(),
+        ))?;
+        rt2.register_org_quorum_root("acme", root)?;
+        assert!(matches!(
+            rt2.evaluate_and_audit(&make_req("ReadFile"))?.verdict,
+            PolicyVerdict::Forbid { rule_id } if rule_id == "org_emergency_freeze:acme"
+        ));
+
+        // 2-of-3 thaw restores ReadFile while persisted WriteFile overlay remains forbidden.
+        let mut clear = OrgFreezeClearReq {
+            schema_ver: 1,
+            org_scope: "acme".to_owned(),
+            signer_set_epoch: 1,
+            clear_epoch: 2,
+            issued_ns: 2_000,
+            signatures: Vec::new(),
+        };
+        clear.signatures = vec![
+            sign_org_freeze_clear_v1(&clear, "k1", &k1),
+            sign_org_freeze_clear_v1(&clear, "k2", &k2),
+        ];
+        rt2.handle_rpc(SocketPlane::Admin, &env_json(CMD_ORG_FREEZE_CLEAR, &clear)?)?;
+        assert!(matches!(
+            rt2.evaluate_and_audit(&make_req("ReadFile"))?.verdict,
+            PolicyVerdict::Permit
+        ));
+        assert!(matches!(
+            rt2.evaluate_and_audit(&make_req("WriteFile"))?.verdict,
+            PolicyVerdict::Forbid { .. }
+        ));
+
+        // Expired dual-anchor lease tightens EgressHttp/InjectSecret while keeping ReadFile active.
+        reload.policy_epoch = 3;
+        reload.not_after_ns = 1;
+        reload.signatures = vec![
+            sign_org_mdm_v2(&reload, "k1", &k1),
+            sign_org_mdm_v2(&reload, "k2", &k2),
+        ];
+        rt2.handle_rpc(SocketPlane::Admin, &env_json(CMD_ORG_MDM_RELOAD, &reload)?)?;
+        assert!(matches!(
+            rt2.evaluate_and_audit(&make_req("EgressHttp"))?.verdict,
+            PolicyVerdict::Forbid { rule_id } if rule_id == "org_lease_grace_tightened:acme"
+        ));
+        assert!(matches!(
+            rt2.evaluate_and_audit(&make_req("InjectSecret"))?.verdict,
+            PolicyVerdict::Forbid { rule_id } if rule_id == "org_lease_grace_tightened:acme"
+        ));
+        assert!(matches!(
+            rt2.evaluate_and_audit(&make_req("ReadFile"))?.verdict,
+            PolicyVerdict::Permit
+        ));
+        drop(rt2);
+
+        let _ = fs::remove_dir_all(&base);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn org_overlays_symlink_fails_closed_on_open() -> TestResult {
+        let base = make_temp_dir("symlink-overlays")?;
+        let state_dir = base.join("state");
+        let work_dir = base.join("work");
+        fs::create_dir_all(&state_dir)?;
+        fs::create_dir_all(&work_dir)?;
+        let target = base.join("outside.json");
+        fs::write(&target, br#"{"schema_ver":1,"overlays":{}}"#)?;
+        std::os::unix::fs::symlink(&target, state_dir.join("org-overlays.json"))?;
+
+        assert!(
+            DaemonRuntime::open(DaemonConfig::zero_config(state_dir, work_dir)).is_err(),
+            "symlinked org-overlays.json must fail closed"
         );
         let _ = fs::remove_dir_all(&base);
         Ok(())

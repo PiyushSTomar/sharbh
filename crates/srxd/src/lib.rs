@@ -42,8 +42,9 @@ use srx_kernel::{
 };
 use srx_policy::{
     CEDAR_BASELINE_POLICIES_SRC, CEDAR_SCHEMA_SRC, CedarPolicyEngine, LinearSecretMatcher,
-    MAX_ORG_SCOPE_BYTES, OrgLeaseState, OrgQuorumTrustRoot, PolicyDecision, PolicyEngine,
-    PolicyRequest, PolicyVerdict, ScrubStatus, SecretMatcher, evaluate_org_lease, sha256_hex_lower,
+    MAX_COMBINED_OVERLAY_BYTES, MAX_ORG_MDM_V2_CEDAR_BYTES, MAX_ORG_SCOPE_BYTES, OrgLeaseGraceMode,
+    OrgLeaseState, OrgQuorumTrustRoot, PolicyDecision, PolicyEngine, PolicyRequest, PolicyVerdict,
+    ScrubStatus, SecretMatcher, evaluate_org_lease, inspect_cedar_policies, sha256_hex_lower,
     sha256_hex_lower_reader, validate_org_quorum_trust_root, verify_org_freeze_clear_v1,
     verify_org_freeze_v1, verify_org_mdm_v2, verify_org_quorum_rotate_v1,
 };
@@ -149,9 +150,175 @@ impl DaemonConfig {
 
 /// Maximum accepted byte length for `state_dir/org-quorum-roots.json` (`64 KiB`).
 const MAX_ORG_QUORUM_ROOTS_BYTES: u64 = 64 * 1024;
-/// Maximum number of `org_scope` entries stored in `org-quorum-roots.json`.
+/// Maximum accepted byte length for `state_dir/org-overlays.json` (`1 MiB`).
+const MAX_ORG_OVERLAYS_FILE_BYTES: u64 = MAX_COMBINED_OVERLAY_BYTES as u64;
+/// Maximum number of `org_scope` entries stored in `org-quorum-roots.json` / `org-overlays.json`.
 const MAX_ORG_QUORUM_ROOTS_ENTRIES: usize = 64;
 const ORG_QUORUM_ROOTS_FILE: &str = "org-quorum-roots.json";
+const ORG_OVERLAYS_FILE: &str = "org-overlays.json";
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OrgOverlaysFile {
+    schema_ver: u32,
+    overlays: BTreeMap<String, String>,
+}
+
+fn validate_org_forbid_overlay(scope: &str, payload: &str) -> Result<(), DaemonError> {
+    validate_org_scope(scope)?;
+    if payload.len() > MAX_ORG_MDM_V2_CEDAR_BYTES {
+        return Err(DaemonError::Policy(format!(
+            "org overlay for '{scope}' exceeds {MAX_ORG_MDM_V2_CEDAR_BYTES} bytes"
+        )));
+    }
+    let metas = inspect_cedar_policies(payload).map_err(|e| DaemonError::Policy(e.to_string()))?;
+    if metas.is_empty() {
+        return Err(DaemonError::Policy(format!(
+            "org overlay for '{scope}' must contain at least one forbid statement"
+        )));
+    }
+    for meta in metas {
+        if !meta.is_forbid {
+            return Err(DaemonError::Policy(format!(
+                "org overlay for '{scope}' rejects non-forbid statement '{}'",
+                meta.id
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn load_org_overlays(state_dir: &Path) -> Result<BTreeMap<String, String>, DaemonError> {
+    use std::io::Read;
+
+    let path = state_dir.join(ORG_OVERLAYS_FILE);
+    let meta = match std::fs::symlink_metadata(&path) {
+        Ok(m) => m,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(err) => return Err(DaemonError::Io(err.to_string())),
+    };
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Err(DaemonError::Io(
+            "org-overlays.json must be a regular non-symlink file".to_owned(),
+        ));
+    }
+    if meta.len() > MAX_ORG_OVERLAYS_FILE_BYTES {
+        return Err(DaemonError::Config(format!(
+            "org-overlays.json exceeds {MAX_ORG_OVERLAYS_FILE_BYTES} byte limit"
+        )));
+    }
+    let confined = ConfinedDir::open(state_dir).map_err(|e| DaemonError::Io(e.to_string()))?;
+    let file = NativeFs
+        .open_read_nofollow_under(&confined, ORG_OVERLAYS_FILE)
+        .map_err(|e| DaemonError::Io(e.to_string()))?;
+    let mut raw = Vec::new();
+    file.take(MAX_ORG_OVERLAYS_FILE_BYTES + 1)
+        .read_to_end(&mut raw)
+        .map_err(|e| DaemonError::Io(e.to_string()))?;
+    if raw.len() as u64 > MAX_ORG_OVERLAYS_FILE_BYTES {
+        return Err(DaemonError::Config(format!(
+            "org-overlays.json exceeds {MAX_ORG_OVERLAYS_FILE_BYTES} byte limit"
+        )));
+    }
+    let disk: OrgOverlaysFile =
+        serde_json::from_slice(&raw).map_err(|e| DaemonError::Config(e.to_string()))?;
+    if disk.schema_ver != 1 {
+        return Err(DaemonError::Config(format!(
+            "unsupported org-overlays schema_ver {}",
+            disk.schema_ver
+        )));
+    }
+    if disk.overlays.len() > MAX_ORG_QUORUM_ROOTS_ENTRIES {
+        return Err(DaemonError::Config(format!(
+            "org-overlays.json exceeds {MAX_ORG_QUORUM_ROOTS_ENTRIES} entries"
+        )));
+    }
+    for (scope, payload) in &disk.overlays {
+        validate_org_forbid_overlay(scope, payload)?;
+    }
+    Ok(disk.overlays)
+}
+
+fn persist_org_overlays(
+    state_dir: &Path,
+    overlays: &BTreeMap<String, String>,
+) -> Result<(), DaemonError> {
+    use std::io::Write;
+
+    if overlays.len() > MAX_ORG_QUORUM_ROOTS_ENTRIES {
+        return Err(DaemonError::Config(format!(
+            "org-overlays.json exceeds {MAX_ORG_QUORUM_ROOTS_ENTRIES} entries"
+        )));
+    }
+    let dest = state_dir.join(ORG_OVERLAYS_FILE);
+    match std::fs::symlink_metadata(&dest) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
+            return Err(DaemonError::Io(
+                "org-overlays.json destination must not be a symlink".to_owned(),
+            ));
+        }
+        Ok(_) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(DaemonError::Io(err.to_string())),
+    }
+    for (scope, payload) in overlays {
+        validate_org_forbid_overlay(scope, payload)?;
+    }
+    let payload = serde_json::to_vec(&OrgOverlaysFile {
+        schema_ver: 1,
+        overlays: overlays.clone(),
+    })
+    .map_err(|e| DaemonError::Config(e.to_string()))?;
+    if payload.len() as u64 > MAX_ORG_OVERLAYS_FILE_BYTES {
+        return Err(DaemonError::Config(format!(
+            "org-overlays.json exceeds {MAX_ORG_OVERLAYS_FILE_BYTES} byte limit"
+        )));
+    }
+    let tmp_path = state_dir.join(format!(".org-overlays.{}.tmp", uuid::Uuid::now_v7()));
+    let write_res = (|| -> Result<(), DaemonError> {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp_path)
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
+        file.write_all(&payload)
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
+        file.sync_all()
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let perms = std::fs::Permissions::from_mode(0o600);
+            file.set_permissions(perms)
+                .map_err(|e| DaemonError::Io(e.to_string()))?;
+        }
+        drop(file);
+        std::fs::rename(&tmp_path, &dest).map_err(|e| DaemonError::Io(e.to_string()))?;
+        Ok(())
+    })();
+    if write_res.is_err() {
+        let _ = std::fs::remove_file(&tmp_path);
+    }
+    write_res
+}
+
+fn is_org_grace_tightened_action(action: &str) -> bool {
+    matches!(
+        action,
+        "EgressHttp"
+            | "InjectSecret"
+            | "InstallPlugin"
+            | "CallMcp"
+            | "CallA2a"
+            | "ApproveRepoPlugin"
+            | "FetchBlob"
+            | "SeedBlob"
+            | "DispatchMeshJob"
+            | "OffloadInference"
+            | "ServeInferenceShard"
+            | "ForcePush"
+    )
+}
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -642,7 +809,7 @@ pub struct DaemonRuntime {
     _lock: AdvisoryFileLock,
     kernel_db: Arc<Mutex<KernelStore>>,
     audit_db: Arc<Mutex<AuditStore>>,
-    policy: CedarPolicyEngine,
+    policy: std::sync::RwLock<CedarPolicyEngine>,
     _sandbox: LocalSandboxProvider,
     hook_states: Mutex<BTreeMap<[u8; 16], HookStatusUpdate>>,
     host_total_bytes: Option<u64>,
@@ -668,6 +835,9 @@ pub struct DaemonRuntime {
     pub(crate) ag_settings: Mutex<srx_proto::AntigravitySettingsDto>,
     wait_broker: Mutex<WaitHandleBroker>,
     org_quorum_roots: Mutex<BTreeMap<String, OrgQuorumTrustRoot>>,
+    org_overlays: Mutex<BTreeMap<String, String>>,
+    org_states: Mutex<BTreeMap<String, OrgPolicyStateRow>>,
+    org_wall_clock: Mutex<Instant>,
     org_last_wall_ns: Mutex<BTreeMap<String, i64>>,
     pub(crate) rpc_lanes: rpc_lanes::RpcLanes,
     opencode_revert_staged: Mutex<BTreeMap<[u8; 16], u32>>,
@@ -799,6 +969,7 @@ fn has_editor_forbidden_chars(s: &str) -> bool {
 
 impl Drop for DaemonRuntime {
     fn drop(&mut self) {
+        let _ = self.flush_org_elapsed_wall();
         if let Ok(mut sup) = self.proximity.lock() {
             let _ = sup.disable(SystemClock.now_ns(), "daemon_shutdown", None);
         }
@@ -934,8 +1105,10 @@ impl DaemonRuntime {
             )
             .map_err(|e| DaemonError::Config(e.to_string()))?;
 
-        let policy =
-            CedarPolicyEngine::new([0u8; 32]).map_err(|e| DaemonError::Policy(e.to_string()))?;
+        let org_overlays = load_org_overlays(&config.state_dir)?;
+        let overlay_vec: Vec<String> = org_overlays.values().cloned().collect();
+        let policy = CedarPolicyEngine::with_forbid_overlays([0u8; 32], &overlay_vec)
+            .map_err(|e| DaemonError::Policy(e.to_string()))?;
 
         let client_sock = config.state_dir.join("client.sock");
         let worker_sock = config.state_dir.join("worker.sock");
@@ -946,6 +1119,13 @@ impl DaemonRuntime {
         let mut mesh_sup = mesh::MeshSupervisor::new();
         if let Ok(rows) = kernel_db.list_mesh_peer_trust() {
             mesh_sup.hydrate_peer_trust(rows);
+        }
+        let mut org_states = BTreeMap::new();
+        for row in kernel_db
+            .list_org_policy_states()
+            .map_err(|e| DaemonError::Store(e.to_string()))?
+        {
+            org_states.insert(row.org_scope.clone(), row);
         }
         let kernel_arc = Arc::new(Mutex::new(kernel_db));
         let audit_arc = Arc::new(Mutex::new(audit_db));
@@ -993,7 +1173,7 @@ impl DaemonRuntime {
             _lock: lock,
             kernel_db: kernel_arc,
             audit_db: audit_arc,
-            policy,
+            policy: std::sync::RwLock::new(policy),
             _sandbox: LocalSandboxProvider::default(),
             hook_states: Mutex::new(BTreeMap::new()),
             host_total_bytes,
@@ -1019,6 +1199,9 @@ impl DaemonRuntime {
             ag_settings: Mutex::new(ag_settings),
             wait_broker: Mutex::new(WaitHandleBroker::new()),
             org_quorum_roots: Mutex::new(org_quorum_roots),
+            org_overlays: Mutex::new(org_overlays),
+            org_states: Mutex::new(org_states),
+            org_wall_clock: Mutex::new(Instant::now()),
             org_last_wall_ns: Mutex::new(BTreeMap::new()),
             rpc_lanes: rpc_lanes::RpcLanes::new(),
             opencode_revert_staged: Mutex::new(BTreeMap::new()),
@@ -1187,11 +1370,35 @@ impl DaemonRuntime {
             freeze_epoch: existing.as_ref().map_or(0, |r| r.freeze_epoch),
             updated_ns: now_ns,
         };
+        let candidate_overlays = {
+            let mut guard = self
+                .org_overlays
+                .lock()
+                .map_err(|_| DaemonError::Io("org_overlays lock poisoned".to_owned()))?;
+            let mut next_overlays = guard.clone();
+            next_overlays.insert(req.org_scope.clone(), req.cedar_payload.clone());
+            let overlay_vec: Vec<String> = next_overlays.values().cloned().collect();
+            let new_engine = CedarPolicyEngine::with_forbid_overlays([0u8; 32], &overlay_vec)
+                .map_err(|e| DaemonError::Policy(e.to_string()))?;
+            persist_org_overlays(&self.config.state_dir, &next_overlays)?;
+            *guard = next_overlays;
+            new_engine
+        };
         self.kernel_db
             .lock()
             .map_err(|_| DaemonError::Io("kernel_db lock poisoned".to_owned()))?
             .upsert_org_policy_state(&next)
             .map_err(|e| DaemonError::Store(e.to_string()))?;
+        {
+            let mut pol = self
+                .policy
+                .write()
+                .map_err(|_| DaemonError::Io("policy lock poisoned".to_owned()))?;
+            *pol = candidate_overlays;
+        }
+        if let Ok(mut states) = self.org_states.lock() {
+            states.insert(next.org_scope.clone(), next.clone());
+        }
         self.append_org_audit(
             "org_mdm_reload",
             serde_json::json!({
@@ -1238,6 +1445,9 @@ impl DaemonRuntime {
             .map_err(|_| DaemonError::Io("kernel_db lock poisoned".to_owned()))?
             .upsert_org_policy_state(&next)
             .map_err(|e| DaemonError::Store(e.to_string()))?;
+        if let Ok(mut states) = self.org_states.lock() {
+            states.insert(next.org_scope.clone(), next.clone());
+        }
         self.append_org_audit(
             "org_freeze",
             serde_json::json!({
@@ -1279,6 +1489,9 @@ impl DaemonRuntime {
             .map_err(|_| DaemonError::Io("kernel_db lock poisoned".to_owned()))?
             .upsert_org_policy_state(&next)
             .map_err(|e| DaemonError::Store(e.to_string()))?;
+        if let Ok(mut states) = self.org_states.lock() {
+            states.insert(next.org_scope.clone(), next.clone());
+        }
         self.append_org_audit(
             "org_freeze_clear",
             serde_json::json!({
@@ -1353,6 +1566,9 @@ impl DaemonRuntime {
                 .map_err(|_| DaemonError::Io("kernel_db lock poisoned".to_owned()))?
                 .upsert_org_policy_state(&next)
                 .map_err(|e| DaemonError::Store(e.to_string()))?;
+            if let Ok(mut states) = self.org_states.lock() {
+                states.insert(next.org_scope.clone(), next.clone());
+            }
             self.append_org_audit(
                 "org_quorum_rotate_immediate",
                 serde_json::json!({
@@ -1558,6 +1774,7 @@ impl DaemonRuntime {
                 if plane != SocketPlane::Admin {
                     return Err(DaemonError::UnauthorizedPlane(CMD_SHUTDOWN));
                 }
+                let _ = self.flush_org_elapsed_wall();
                 let _ = self.drain_outbox()?;
                 Ok((b"{\"status\":\"stopping\"}".to_vec(), true))
             }
@@ -2186,17 +2403,22 @@ impl DaemonRuntime {
                     return Err(DaemonError::UnauthorizedPlane(rpc_kind::CMD_BLOB_FETCH));
                 }
                 let req: srx_proto::BlobFetchRequest = decode_json(&env.body_bytes)?;
-                let explain = self
-                    .blob
-                    .explain_target(
-                        &srx_proto::BlobExplainRequest {
-                            target: req.target.clone(),
-                        },
-                        self.axes.egress,
-                        &self.policy,
-                        SystemClock.now_ns(),
-                    )
-                    .map_err(DaemonError::BadRequest)?;
+                let explain = {
+                    let pol = self
+                        .policy
+                        .read()
+                        .map_err(|_| DaemonError::Io("policy lock poisoned".to_owned()))?;
+                    self.blob
+                        .explain_target(
+                            &srx_proto::BlobExplainRequest {
+                                target: req.target.clone(),
+                            },
+                            self.axes.egress,
+                            &pol,
+                            SystemClock.now_ns(),
+                        )
+                        .map_err(DaemonError::BadRequest)?
+                };
                 if !explain.allowed {
                     return Err(DaemonError::Policy(explain.reason));
                 }
@@ -2218,17 +2440,22 @@ impl DaemonRuntime {
                     return Err(DaemonError::UnauthorizedPlane(rpc_kind::CMD_BLOB_SEED));
                 }
                 let req: srx_proto::BlobSeedRequest = decode_json(&env.body_bytes)?;
-                let explain = self
-                    .blob
-                    .explain_target(
-                        &srx_proto::BlobExplainRequest {
-                            target: req.name.clone(),
-                        },
-                        self.axes.egress,
-                        &self.policy,
-                        SystemClock.now_ns(),
-                    )
-                    .map_err(DaemonError::BadRequest)?;
+                let explain = {
+                    let pol = self
+                        .policy
+                        .read()
+                        .map_err(|_| DaemonError::Io("policy lock poisoned".to_owned()))?;
+                    self.blob
+                        .explain_target(
+                            &srx_proto::BlobExplainRequest {
+                                target: req.name.clone(),
+                            },
+                            self.axes.egress,
+                            &pol,
+                            SystemClock.now_ns(),
+                        )
+                        .map_err(DaemonError::BadRequest)?
+                };
                 if !explain.allowed {
                     return Err(DaemonError::Policy(explain.reason));
                 }
@@ -2264,10 +2491,15 @@ impl DaemonRuntime {
                     return Err(DaemonError::UnauthorizedPlane(rpc_kind::CMD_BLOB_EXPLAIN));
                 }
                 let req: srx_proto::BlobExplainRequest = decode_json(&env.body_bytes)?;
-                let resp = self
-                    .blob
-                    .explain_target(&req, self.axes.egress, &self.policy, SystemClock.now_ns())
-                    .map_err(DaemonError::BadRequest)?;
+                let resp = {
+                    let pol = self
+                        .policy
+                        .read()
+                        .map_err(|_| DaemonError::Io("policy lock poisoned".to_owned()))?;
+                    self.blob
+                        .explain_target(&req, self.axes.egress, &pol, SystemClock.now_ns())
+                        .map_err(DaemonError::BadRequest)?
+                };
                 encode_json(&resp)
             }
             rpc_kind::CMD_PROXIMITY_ENABLE => {
@@ -5165,21 +5397,174 @@ impl DaemonRuntime {
         Ok(())
     }
 
-    /// Evaluates one `PolicyRequest` and appends an immutable row to `srx-audit.db`.
-    pub fn evaluate_and_audit(&self, req: &PolicyRequest) -> Result<PolicyDecision, DaemonError> {
-        let now_ns = SystemClock.now_ns();
-        let decision = match self.policy.evaluate(req, now_ns) {
-            Ok(d) => d,
-            Err(err) => PolicyDecision {
+    /// Persists monotonic elapsed wall time for all tracked `org_policy_state` scopes.
+    pub fn flush_org_elapsed_wall(&self) -> Result<(), DaemonError> {
+        let delta_ns = {
+            let mut clock = self
+                .org_wall_clock
+                .lock()
+                .map_err(|_| DaemonError::Io("org_wall_clock lock poisoned".to_owned()))?;
+            let now = Instant::now();
+            let elapsed = now.saturating_duration_since(*clock).as_nanos();
+            *clock = now;
+            elapsed.min(u64::MAX as u128) as u64
+        };
+        if delta_ns == 0 {
+            return Ok(());
+        }
+        let scopes: Vec<String> = self
+            .org_states
+            .lock()
+            .map_err(|_| DaemonError::Io("org_states lock poisoned".to_owned()))?
+            .keys()
+            .cloned()
+            .collect();
+        if scopes.is_empty() {
+            return Ok(());
+        }
+        let now_ns = OsClock::now_ns(&SystemClock);
+        let mut updated = Vec::with_capacity(scopes.len());
+        {
+            let store = self
+                .kernel_db
+                .lock()
+                .map_err(|_| DaemonError::Io("kernel_db lock poisoned".to_owned()))?;
+            for scope in scopes {
+                if let Some(row) = store
+                    .record_org_elapsed_wall(&scope, delta_ns, now_ns)
+                    .map_err(|e| DaemonError::Store(e.to_string()))?
+                {
+                    updated.push(row);
+                }
+            }
+        }
+        if let Ok(mut states) = self.org_states.lock() {
+            for row in updated {
+                states.insert(row.org_scope.clone(), row);
+            }
+        }
+        Ok(())
+    }
+
+    fn evaluate_org_runtime_gate(
+        &self,
+        req: &PolicyRequest,
+        now_ns: i64,
+    ) -> Option<PolicyDecision> {
+        let rows: Vec<OrgPolicyStateRow> = self
+            .org_states
+            .lock()
+            .ok()
+            .map(|g| g.values().cloned().collect())
+            .unwrap_or_default();
+        if rows.is_empty() {
+            return None;
+        }
+        let delta_ns = self
+            .org_wall_clock
+            .lock()
+            .ok()
+            .map(|c| {
+                Instant::now()
+                    .saturating_duration_since(*c)
+                    .as_nanos()
+                    .min(u64::MAX as u128) as u64
+            })
+            .unwrap_or(0);
+        let mut tightened_scope: Option<String> = None;
+        for row in rows {
+            let last_seen = self
+                .org_last_wall_ns
+                .lock()
+                .ok()
+                .map(|mut g| {
+                    let prev = g.get(&row.org_scope).copied().unwrap_or(now_ns);
+                    if now_ns >= prev {
+                        g.insert(row.org_scope.clone(), now_ns);
+                    }
+                    prev
+                })
+                .unwrap_or(now_ns);
+            let mode = evaluate_org_lease(
+                &OrgLeaseState {
+                    not_after_ns: row.not_after_ns,
+                    max_wall_ns: row.max_wall_ns,
+                    elapsed_wall_ns: row.elapsed_wall_ns.saturating_add(delta_ns),
+                    freeze_active: row.freeze_active,
+                },
+                now_ns,
+                last_seen,
+                60_000_000_000,
+            );
+            match mode {
+                OrgLeaseGraceMode::Frozen => {
+                    let rule_id = format!("org_emergency_freeze:{}", row.org_scope);
+                    return Some(PolicyDecision {
+                        verdict: PolicyVerdict::Forbid {
+                            rule_id: rule_id.clone(),
+                        },
+                        cedar_allow: false,
+                        cedar_forbid: true,
+                        advice_tags: std::collections::BTreeSet::new(),
+                        determining_policy_ids: vec![rule_id],
+                        deny_reason: Some(format!(
+                            "organization scope '{}' is under emergency freeze",
+                            row.org_scope
+                        )),
+                    });
+                }
+                OrgLeaseGraceMode::GraceTightened => {
+                    if tightened_scope.is_none() {
+                        tightened_scope = Some(row.org_scope);
+                    }
+                }
+                OrgLeaseGraceMode::Active => {}
+            }
+        }
+        if let Some(scope) = tightened_scope
+            && is_org_grace_tightened_action(&req.action)
+        {
+            let rule_id = format!("org_lease_grace_tightened:{scope}");
+            return Some(PolicyDecision {
                 verdict: PolicyVerdict::Forbid {
-                    rule_id: format!("policy_error:{err}"),
+                    rule_id: rule_id.clone(),
                 },
                 cedar_allow: false,
                 cedar_forbid: true,
                 advice_tags: std::collections::BTreeSet::new(),
-                determining_policy_ids: Vec::new(),
-                deny_reason: Some(err.to_string()),
-            },
+                determining_policy_ids: vec![rule_id],
+                deny_reason: Some(format!(
+                    "organization scope '{scope}' lease expired; action '{}' is restricted",
+                    req.action
+                )),
+            });
+        }
+        None
+    }
+
+    /// Evaluates one `PolicyRequest` and appends an immutable row to `srx-audit.db`.
+    pub fn evaluate_and_audit(&self, req: &PolicyRequest) -> Result<PolicyDecision, DaemonError> {
+        let now_ns = SystemClock.now_ns();
+        let decision = if let Some(org_deny) = self.evaluate_org_runtime_gate(req, now_ns) {
+            org_deny
+        } else {
+            let pol = self
+                .policy
+                .read()
+                .map_err(|_| DaemonError::Io("policy lock poisoned".to_owned()))?;
+            match pol.evaluate(req, now_ns) {
+                Ok(d) => d,
+                Err(err) => PolicyDecision {
+                    verdict: PolicyVerdict::Forbid {
+                        rule_id: format!("policy_error:{err}"),
+                    },
+                    cedar_allow: false,
+                    cedar_forbid: true,
+                    advice_tags: std::collections::BTreeSet::new(),
+                    determining_policy_ids: Vec::new(),
+                    deny_reason: Some(err.to_string()),
+                },
+            }
         };
         let payload = serde_json::json!({
             "action": req.action,
@@ -6004,10 +6389,14 @@ impl DaemonRuntime {
                 declassification: None,
             },
         };
-        let decision = self
-            .policy
-            .evaluate_with_plugin_attrs(&policy_req, Some(&plugin_attrs), crl_state, now_ns)
-            .map_err(|e| DaemonError::Policy(e.to_string()))?;
+        let decision = {
+            let pol = self
+                .policy
+                .read()
+                .map_err(|_| DaemonError::Io("policy lock poisoned".to_owned()))?;
+            pol.evaluate_with_plugin_attrs(&policy_req, Some(&plugin_attrs), crl_state, now_ns)
+                .map_err(|e| DaemonError::Policy(e.to_string()))?
+        };
         if decision.verdict != PolicyVerdict::Permit {
             return Err(DaemonError::Policy(format!(
                 "Cedar denied ApproveRepoPlugin: {:?} ({:?})",
@@ -6192,10 +6581,14 @@ impl DaemonRuntime {
                 declassification: None,
             },
         };
-        let decision = self
-            .policy
-            .evaluate_with_plugin_attrs(&policy_req, Some(&attrs), crl_state, now_ns)
-            .map_err(|e| DaemonError::Policy(e.to_string()))?;
+        let decision = {
+            let pol = self
+                .policy
+                .read()
+                .map_err(|_| DaemonError::Io("policy lock poisoned".to_owned()))?;
+            pol.evaluate_with_plugin_attrs(&policy_req, Some(&attrs), crl_state, now_ns)
+                .map_err(|e| DaemonError::Policy(e.to_string()))?
+        };
         Ok(srx_proto::PluginExplainResp {
             plugin: srx_proto::PluginSummaryDto {
                 plugin_id: rec.plugin_id,

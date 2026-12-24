@@ -477,6 +477,9 @@ fn validate_mesh_context(mesh: &MeshPolicyContext) -> Result<(), PolicyError> {
     Ok(())
 }
 
+/// Maximum combined byte size of `forbid`-only overlays loaded into [`CedarPolicyEngine`] (`1 MiB`).
+pub const MAX_COMBINED_OVERLAY_BYTES: usize = 1024 * 1024;
+
 /// In-process `Cedar` policy engine enforcing Sharbh baseline invariants 1–9.
 pub struct CedarPolicyEngine {
     schema: Schema,
@@ -488,9 +491,43 @@ pub struct CedarPolicyEngine {
 impl CedarPolicyEngine {
     /// Creates a policy engine loaded with the embedded schema and baseline policies.
     pub fn new(receipt_verifying_key: [u8; 32]) -> Result<Self, PolicyError> {
+        Self::with_forbid_overlays(receipt_verifying_key, &[])
+    }
+
+    /// Creates a policy engine loaded with the embedded baseline plus validated `forbid`-only overlays.
+    pub fn with_forbid_overlays(
+        receipt_verifying_key: [u8; 32],
+        forbid_overlays: &[String],
+    ) -> Result<Self, PolicyError> {
+        let mut combined_bytes = 0usize;
+        let mut combined = String::from(EMBEDDED_BASELINE_POLICIES);
+        for overlay in forbid_overlays {
+            combined_bytes = combined_bytes.saturating_add(overlay.len());
+            if combined_bytes > MAX_COMBINED_OVERLAY_BYTES {
+                return Err(PolicyError::SchemaValidation(format!(
+                    "combined forbid overlays exceed {MAX_COMBINED_OVERLAY_BYTES} bytes"
+                )));
+            }
+            let metas = inspect_cedar_policies(overlay)?;
+            if metas.is_empty() {
+                return Err(PolicyError::SchemaValidation(
+                    "forbid overlay must contain at least one forbid statement".to_owned(),
+                ));
+            }
+            for meta in metas {
+                if !meta.is_forbid {
+                    return Err(PolicyError::SchemaValidation(format!(
+                        "forbid overlay rejects non-forbid statement '{}'",
+                        meta.id
+                    )));
+                }
+            }
+            combined.push('\n');
+            combined.push_str(overlay);
+        }
         let (schema, _) = Schema::from_cedarschema_str(EMBEDDED_SCHEMA)
             .map_err(|e| PolicyError::SchemaValidation(e.to_string()))?;
-        let policies = PolicySet::from_str(EMBEDDED_BASELINE_POLICIES)
+        let policies = PolicySet::from_str(&combined)
             .map_err(|e| PolicyError::SchemaValidation(e.to_string()))?;
         Ok(Self {
             schema,
@@ -1294,4 +1331,96 @@ fn hex_16(bytes: &[u8; 16]) -> String {
         out.push(HEX[(b & 0x0f) as usize] as char);
     }
     out
+}
+
+#[cfg(test)]
+mod overlay_tests {
+    use super::*;
+
+    fn agent_request(action: &str) -> PolicyRequest {
+        PolicyRequest {
+            principal_type: "Agent".to_owned(),
+            principal_id: "agent-1".to_owned(),
+            action: action.to_owned(),
+            resource_type: "File".to_owned(),
+            resource_id: "src/main.rs".to_owned(),
+            context: PolicyContext {
+                session_id: SessionId([0x01; 16]),
+                autonomy_mode: AutonomyMode::SupervisedWave,
+                sandbox_tier: SandboxTier::Tier2OsSandbox,
+                egress_tier: EgressTier::AirgapLocal,
+                agent_mode: AgentMode::Build,
+                tainted_by_untrusted_read: false,
+                action_consumes_tainted_input: false,
+                target_is_pinned_llm_provider: false,
+                source_trust_rank: TrustRank::OperatorSigned,
+                action_risk: ActionRisk::LocalStateWrite,
+                human_approved: false,
+                hardware_biometric_verified: false,
+                voice_confirmed: false,
+                has_verified_tier3_override: false,
+                pinned_allowlist_match: true,
+                room_shared: false,
+                scrubbed_clean: true,
+                surface_kind: SurfaceKind::Cli,
+                peer_role: String::new(),
+                peer_verified: false,
+                peer_revoked: false,
+                target_url_scheme: None,
+                target_url_host: None,
+                target_url_path: None,
+                expected_source_digest: None,
+                declassification: None,
+            },
+        }
+    }
+
+    #[test]
+    fn forbid_overlay_tightens_and_rejects_permit() -> Result<(), PolicyError> {
+        let base = CedarPolicyEngine::new([0u8; 32])?;
+        assert!(matches!(
+            base.evaluate(&agent_request("WriteFile"), 1_000)?.verdict,
+            PolicyVerdict::Permit
+        ));
+
+        let forbid_write = r#"
+forbid (
+    principal,
+    action == Srx::Action::"WriteFile",
+    resource
+) when {
+    principal is Srx::Agent
+};
+"#
+        .to_owned();
+        let tightened = CedarPolicyEngine::with_forbid_overlays([0u8; 32], &[forbid_write])?;
+        assert!(matches!(
+            tightened
+                .evaluate(&agent_request("WriteFile"), 1_000)?
+                .verdict,
+            PolicyVerdict::Forbid { .. }
+        ));
+        assert!(matches!(
+            tightened
+                .evaluate(&agent_request("ReadFile"), 1_000)?
+                .verdict,
+            PolicyVerdict::Permit
+        ));
+
+        let permit_overlay = r#"
+permit (
+    principal,
+    action == Srx::Action::"WriteFile",
+    resource
+) when {
+    principal is Srx::Agent
+};
+"#
+        .to_owned();
+        assert!(matches!(
+            CedarPolicyEngine::with_forbid_overlays([0u8; 32], &[permit_overlay]),
+            Err(PolicyError::SchemaValidation(_))
+        ));
+        Ok(())
+    }
 }
