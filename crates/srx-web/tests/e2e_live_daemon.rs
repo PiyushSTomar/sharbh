@@ -1788,6 +1788,10 @@ done\n",
         assert!(ws_page.body.contains("/learn Studio"));
         assert!(ws_page.body.contains("Isolated Browser Worker"));
         assert!(ws_page.body.contains("Antigravity Settings"));
+        assert!(ws_page.body.contains("/workspace/daemon/question/answer"));
+        assert!(ws_page.body.contains("/workspace/daemon/learn/apply"));
+        assert!(ws_page.body.contains("/workspace/daemon/browser/open"));
+        assert!(ws_page.body.contains("/workspace/daemon/browser/act"));
         assert!(!ws_page.body.contains("<script"));
         assert!(!ws_page.body.contains("localStorage"));
 
@@ -1802,6 +1806,224 @@ done\n",
         );
         let _ = h.join();
         assert_eq!(ssr_deny.status, 403, "{}", ssr_deny.body);
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let ssr_q_deny = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/question/answer",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!("session_token={obs_token}&dir=&question=Mode&mode=single&option=strict"),
+        );
+        let _ = h.join();
+        assert_eq!(ssr_q_deny.status, 403, "{}", ssr_q_deny.body);
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let ssr_q_ok = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/question/answer",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={op_token}&dir=&question=Mode&mode=multi&option=strict&option=sandbox"
+            ),
+        );
+        let _ = h.join();
+        assert_eq!(ssr_q_ok.status, 200, "{}", ssr_q_ok.body);
+        assert!(ssr_q_ok.body.contains("Recorded answer (multi): strict, sandbox"));
+        assert!(!ssr_q_ok.body.contains("<script"));
+        assert!(!ssr_q_ok.body.contains("localStorage"));
+
+        // SSR subagent spawn -> message -> kill.
+        let h = spawn_one_shot(Arc::clone(&server));
+        let ssr_sa_spawn = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/subagents/spawn",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={op_token}&dir=&type_name=research&role=SSR+Probe&prompt=Check+docs"
+            ),
+        );
+        let _ = h.join();
+        assert_eq!(ssr_sa_spawn.status, 200, "{}", ssr_sa_spawn.body);
+        assert!(ssr_sa_spawn.body.contains("/workspace/daemon/subagents/message"));
+        let h = spawn_one_shot(Arc::clone(&server));
+        let ssr_sa_list = send_http(
+            addr,
+            "GET",
+            "/api/v1/daemon/subagents",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        let _ = h.join();
+        let sa_list_val: Value = serde_json::from_str(&ssr_sa_list.body).unwrap_or_default();
+        let ssr_sa_id = sa_list_val
+            .as_array()
+            .and_then(|arr| arr.iter().find(|s| s["role"] == "SSR Probe"))
+            .and_then(|s| s["conversation_id"].as_str())
+            .unwrap_or_default()
+            .to_owned();
+        assert!(!ssr_sa_id.is_empty(), "{}", ssr_sa_list.body);
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let ssr_sa_msg = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/subagents/message",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!("session_token={op_token}&dir=&conversation_id={ssr_sa_id}&message=Ping"),
+        );
+        let _ = h.join();
+        assert_eq!(ssr_sa_msg.status, 200, "{}", ssr_sa_msg.body);
+        assert!(ssr_sa_msg.body.contains("Delivered to"));
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let ssr_sa_kill = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/subagents/kill",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!("session_token={op_token}&dir=&conversation_id={ssr_sa_id}"),
+        );
+        let _ = h.join();
+        assert_eq!(ssr_sa_kill.status, 200, "{}", ssr_sa_kill.body);
+        assert!(ssr_sa_kill.body.contains("Killed 1 subagent(s)"));
+
+        // SSR schedule create -> toggle -> run-now -> delete.
+        let h = spawn_one_shot(Arc::clone(&server));
+        let ssr_sc_create = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/schedules/create",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={op_token}&dir=&cron_expr=0+9+*+*+*&prompt_text=SSR+Audit"
+            ),
+        );
+        let _ = h.join();
+        assert_eq!(ssr_sc_create.status, 200, "{}", ssr_sc_create.body);
+        assert!(ssr_sc_create.body.contains("/workspace/daemon/schedules/toggle"));
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let ssr_sc_list = send_http(
+            addr,
+            "GET",
+            "/api/v1/daemon/schedules",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        let _ = h.join();
+        let sc_list_val: Value = serde_json::from_str(&ssr_sc_list.body).unwrap_or_default();
+        let ssr_sc_id = sc_list_val
+            .as_array()
+            .and_then(|arr| arr.iter().find(|s| s["prompt_text"] == "SSR Audit"))
+            .and_then(|s| s["automation_id"].as_str())
+            .unwrap_or_default()
+            .to_owned();
+        assert!(!ssr_sc_id.is_empty(), "{}", ssr_sc_list.body);
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let ssr_sc_toggle = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/schedules/toggle",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!("session_token={op_token}&dir=&id={ssr_sc_id}&enabled=0"),
+        );
+        let _ = h.join();
+        assert_eq!(ssr_sc_toggle.status, 200, "{}", ssr_sc_toggle.body);
+        assert!(ssr_sc_toggle.body.contains("enabled=false"));
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let ssr_sc_run = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/schedules/run-now",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!("session_token={op_token}&dir=&id={ssr_sc_id}"),
+        );
+        let _ = h.join();
+        assert_eq!(ssr_sc_run.status, 200, "{}", ssr_sc_run.body);
+        assert!(ssr_sc_run.body.contains("Triggered schedule"));
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let ssr_sc_del = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/schedules/delete",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!("session_token={op_token}&dir=&id={ssr_sc_id}"),
+        );
+        let _ = h.join();
+        assert_eq!(ssr_sc_del.status, 200, "{}", ssr_sc_del.body);
+        assert!(ssr_sc_del.body.contains("Deleted schedule."));
+
+        // SSR /learn draft -> apply.
+        let h = spawn_one_shot(Arc::clone(&server));
+        let ssr_draft = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/learn/draft",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={op_token}&dir=&kind=rule&slug=web-ssr&body=Keep+forms+zero-JS."
+            ),
+        );
+        let _ = h.join();
+        assert_eq!(ssr_draft.status, 200, "{}", ssr_draft.body);
+        assert!(ssr_draft.body.contains("Drafted .agents/rules/web-ssr.md"));
+
+        let enc_md: String = md
+            .bytes()
+            .flat_map(|b| match b {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                    vec![b as char]
+                }
+                b' ' => vec!['+'],
+                other => format!("%{other:02X}").chars().collect(),
+            })
+            .collect();
+        let h = spawn_one_shot(Arc::clone(&server));
+        let ssr_apply = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/learn/apply",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={op_token}&dir=&kind=rule&slug=web-note&markdown={enc_md}&confirmed_sha256_hex={sha}"
+            ),
+        );
+        let _ = h.join();
+        assert_eq!(ssr_apply.status, 200, "{}", ssr_apply.body);
+        assert!(ssr_apply.body.contains("Applied .agents/rules/web-note.md"));
+
+        // SSR browser open -> navigate (vault domain blocked).
+        let h = spawn_one_shot(Arc::clone(&server));
+        let ssr_br_open = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/browser/open",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!("session_token={op_token}&dir=&profile=default"),
+        );
+        let _ = h.join();
+        assert_eq!(ssr_br_open.status, 200, "{}", ssr_br_open.body);
+        assert!(ssr_br_open.body.contains("Opened isolated browser profile."));
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let ssr_br_block = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/browser/navigate",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={op_token}&dir=&profile=default&url=https%3A%2F%2F1password.com%2Flogin"
+            ),
+        );
+        let _ = h.join();
+        assert_eq!(ssr_br_block.status, 200, "{}", ssr_br_block.body);
+        assert!(ssr_br_block.body.contains("alert-bad"), "{}", ssr_br_block.body);
 
         let h = spawn_one_shot(Arc::clone(&server));
         let ssr_set = send_http(

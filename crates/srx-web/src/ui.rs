@@ -3571,9 +3571,15 @@ pub fn render_antigravity_workbench_html(
             .take(16)
             .map(|sa| {
                 let id_esc = html_escape(&sa.conversation_id);
-                let kill_btn = if is_operator {
+                let controls = if is_operator {
                     format!(
-                        "<form method=\"post\" action=\"/workspace/daemon/subagents/kill\" class=\"inline-form\">\
+                        "<form method=\"post\" action=\"/workspace/daemon/subagents/message\" class=\"inline-form\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<input type=\"hidden\" name=\"conversation_id\" value=\"{id_esc}\">\
+<input type=\"text\" name=\"message\" placeholder=\"Message subagent\" required>\
+<button class=\"btn\" type=\"submit\">Send</button></form>\
+<form method=\"post\" action=\"/workspace/daemon/subagents/kill\" class=\"inline-form\">\
 <input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
 <input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
 <input type=\"hidden\" name=\"conversation_id\" value=\"{id_esc}\">\
@@ -3584,7 +3590,7 @@ pub fn render_antigravity_workbench_html(
                 };
                 format!(
                     "<div class=\"audit-row\"><code>{id_esc}</code> \
-<span class=\"badge\">{}</span> <span class=\"badge\">{}</span> {} {kill_btn}</div>",
+<span class=\"badge\">{}</span> <span class=\"badge\">{}</span> {} {controls}</div>",
                     html_escape(&sa.type_name),
                     html_escape(&sa.state),
                     html_escape(&sa.role),
@@ -3603,9 +3609,17 @@ pub fn render_antigravity_workbench_html(
             .take(16)
             .map(|sc| {
                 let id_esc = html_escape(&sc.automation_id);
+                let next_enabled = if sc.enabled { "0" } else { "1" };
+                let toggle_label = if sc.enabled { "Pause" } else { "Resume" };
                 let controls = if is_operator {
                     format!(
-                        "<form method=\"post\" action=\"/workspace/daemon/schedules/run-now\" class=\"inline-form\">\
+                        "<form method=\"post\" action=\"/workspace/daemon/schedules/toggle\" class=\"inline-form\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<input type=\"hidden\" name=\"id\" value=\"{id_esc}\">\
+<input type=\"hidden\" name=\"enabled\" value=\"{next_enabled}\">\
+<button class=\"btn\" type=\"submit\">{toggle_label}</button></form>\
+<form method=\"post\" action=\"/workspace/daemon/schedules/run-now\" class=\"inline-form\">\
 <input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
 <input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
 <input type=\"hidden\" name=\"id\" value=\"{id_esc}\">\
@@ -3632,6 +3646,32 @@ pub fn render_antigravity_workbench_html(
     };
 
     let custom = &daemon.customizations;
+    let mut custom_detail = String::new();
+    for (cat, items) in [
+        ("Rule", custom.rules.as_slice()),
+        ("Skill", custom.skills.as_slice()),
+        ("Plugin", custom.plugins.as_slice()),
+        ("Hook", custom.hooks.as_slice()),
+        ("Sidecar", custom.sidecars.as_slice()),
+        ("MCP", custom.mcp_servers.as_slice()),
+    ] {
+        for entry in items.iter().take(16) {
+            let trigger_badge = entry
+                .trigger
+                .as_deref()
+                .filter(|t| !t.is_empty())
+                .map(|t| format!(" <span class=\"badge\">trigger:{}</span>", html_escape(t)))
+                .unwrap_or_default();
+            let state_badge = if entry.enabled { "enabled" } else { "disabled" };
+            custom_detail.push_str(&format!(
+                "<div class=\"audit-row\"><span class=\"badge\">{cat}</span> \
+<code>{}</code> <span class=\"badge\">{}</span>{trigger_badge} \
+<span class=\"badge\">{state_badge}</span></div>",
+                html_escape(&entry.name),
+                html_escape(&entry.scope),
+            ));
+        }
+    }
     let custom_summary = format!(
         "<div class=\"audit-row\">\
 <span class=\"badge\">Rules: {}</span>\
@@ -3640,7 +3680,7 @@ pub fn render_antigravity_workbench_html(
 <span class=\"badge\">Hooks: {}</span>\
 <span class=\"badge\">Sidecars: {}</span>\
 <span class=\"badge\">MCP: {}</span>\
-</div>",
+</div>{custom_detail}",
         custom.rules.len(),
         custom.skills.len(),
         custom.plugins.len(),
@@ -3674,8 +3714,21 @@ pub fn render_antigravity_workbench_html(
 <input type=\"text\" name=\"workflow\" placeholder=\"/plan /fast /goal /grill-me /teamwork /boost /compact\">\
 <input type=\"text\" name=\"mention\" placeholder=\"@file @conv: @term: @rule: @mcp:\">\
 <button class=\"btn\" type=\"submit\">Fork / Launch</button></form>\
-<p class=\"badge\">AskQuestion: inline single/multi-select ready</p></div>\
+<form method=\"post\" action=\"/workspace/daemon/question/answer\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<input type=\"text\" name=\"question\" value=\"Select verification mode\" placeholder=\"Question\">\
+<select name=\"mode\"><option value=\"single\">single-select</option><option value=\"multi\">multi-select</option></select>\
+<label><input type=\"checkbox\" name=\"option\" value=\"strict\"> strict</label>\
+<label><input type=\"checkbox\" name=\"option\" value=\"sandbox\"> sandbox</label>\
+<input type=\"text\" name=\"custom_answer\" placeholder=\"Custom answer (optional)\">\
+<button class=\"btn\" type=\"submit\">Submit Answer</button></form></div>\
 <div><h4>Isolated Browser Worker</h4>\
+<form method=\"post\" action=\"/workspace/daemon/browser/open\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<input type=\"text\" name=\"profile\" value=\"default\" placeholder=\"profile\">\
+<button class=\"btn\" type=\"submit\">Open Profile</button></form>\
 <form method=\"post\" action=\"/workspace/daemon/browser/navigate\">\
 <input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
 <input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
@@ -3684,7 +3737,15 @@ pub fn render_antigravity_workbench_html(
 <form method=\"post\" action=\"/workspace/daemon/browser/snapshot\">\
 <input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
 <input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
-<button class=\"btn\" type=\"submit\">Snapshot @eN</button></form></div>\
+<button class=\"btn\" type=\"submit\">Snapshot @eN</button></form>\
+<form method=\"post\" action=\"/workspace/daemon/browser/act\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<input type=\"text\" name=\"profile\" value=\"default\" placeholder=\"profile\">\
+<input type=\"text\" name=\"target\" value=\"@e1\" placeholder=\"@eN\">\
+<input type=\"number\" name=\"frame_epoch\" value=\"0\" min=\"0\" placeholder=\"epoch\">\
+<input type=\"text\" name=\"action_json\" value=\"{}\" placeholder=\"action JSON\">\
+<button class=\"btn\" type=\"submit\">Act on @eN</button></form></div>\
 </div>\
 <div class=\"grid grid-2 card-spacer\">\
 <div><h4>Spawn Subagent</h4>\
@@ -3711,7 +3772,15 @@ pub fn render_antigravity_workbench_html(
 <select name=\"kind\"><option value=\"rule\">rule</option><option value=\"skill\">skill</option></select>\
 <input type=\"text\" name=\"slug\" value=\"team-note\" placeholder=\"slug\">\
 <input type=\"text\" name=\"body\" value=\"Keep checks green.\" placeholder=\"rule or skill body\">\
-<button class=\"btn\" type=\"submit\">Draft /learn</button></form></div>\
+<button class=\"btn\" type=\"submit\">Draft /learn</button></form>\
+<form method=\"post\" action=\"/workspace/daemon/learn/apply\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<select name=\"kind\"><option value=\"rule\">rule</option><option value=\"skill\">skill</option></select>\
+<input type=\"text\" name=\"slug\" value=\"team-note\" placeholder=\"slug\">\
+<input type=\"text\" name=\"markdown\" placeholder=\"drafted markdown\">\
+<input type=\"text\" name=\"confirmed_sha256_hex\" placeholder=\"sha256 digest\">\
+<button class=\"btn btn-primary\" type=\"submit\">Apply /learn</button></form></div>\
 <div><h4>Antigravity Settings</h4>\
 <form method=\"post\" action=\"/workspace/daemon/settings\">\
 <input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
@@ -3723,6 +3792,7 @@ pub fn render_antigravity_workbench_html(
 <label><input type=\"checkbox\" name=\"project_scoped\" value=\"1\"> Project-scoped</label>\
 <button class=\"btn btn-primary\" type=\"submit\">Save ADE Settings</button></form></div>\
 </div>",
+            html_escape(r#"{"kind":"click"}"#),
             html_escape(ade_model),
             if daemon.sandbox_enabled {
                 " checked"

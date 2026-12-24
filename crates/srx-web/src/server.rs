@@ -9367,6 +9367,7 @@ fn dispatch(
         | ("POST", "/workspace/daemon/browser/snapshot")
         | ("POST", "/workspace/daemon/browser/act")
         | ("POST", "/workspace/daemon/fork")
+        | ("POST", "/workspace/daemon/question/answer")
         | ("POST", "/workspace/daemon/settings")
         | ("POST", "/workspace/daemon/plugins/enable")
         | ("POST", "/workspace/daemon/plugins/disable")
@@ -9955,6 +9956,63 @@ fn dispatch(
                         ) {
                             Ok(f) => ("alert-ok", format!("Forked session {}.", f.new_session_id)),
                             Err(e) => ("alert-bad", e.to_string()),
+                        }
+                    }
+                    "/workspace/daemon/question/answer" => {
+                        let matcher = LinearSecretMatcher::new();
+                        let question_raw = form.get("question").map(String::as_str).unwrap_or("");
+                        let question = matcher.redact(question_raw).0;
+                        let mode_raw = form.get("mode").map(String::as_str).unwrap_or("single");
+                        let mode = if mode_raw == "multi" {
+                            "multi"
+                        } else {
+                            "single"
+                        };
+                        let mut selected = Vec::new();
+                        let raw_body = String::from_utf8_lossy(&req.body);
+                        for pair in raw_body.split('&') {
+                            if let Some((k, v)) = pair.split_once('=')
+                                && url_decode(k) == "option"
+                            {
+                                let decoded = url_decode(v);
+                                let trimmed = decoded.trim();
+                                if !trimmed.is_empty() {
+                                    selected.push(matcher.redact(trimmed).0);
+                                }
+                            }
+                        }
+                        if let Some(custom) = form
+                            .get("custom_answer")
+                            .map(|s| s.trim())
+                            .filter(|s| !s.is_empty())
+                        {
+                            selected.push(matcher.redact(custom).0);
+                        }
+                        if selected.is_empty() {
+                            (
+                                "alert-bad",
+                                "Select one option or enter a custom answer.".to_owned(),
+                            )
+                        } else {
+                            let chosen = if mode == "single" {
+                                selected.into_iter().take(1).collect::<Vec<_>>()
+                            } else {
+                                selected
+                            };
+                            let summary = chosen.join(", ");
+                            let target = format!("{mode}:{question}");
+                            record_audit(
+                                auth,
+                                now_ns,
+                                "question_answer",
+                                &session.role,
+                                &target,
+                                "OK",
+                            );
+                            (
+                                "alert-ok",
+                                format!("Recorded answer ({mode}): {summary} for {question}."),
+                            )
                         }
                     }
                     "/workspace/daemon/settings" => {
