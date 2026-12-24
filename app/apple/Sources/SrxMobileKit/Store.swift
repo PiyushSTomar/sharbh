@@ -575,6 +575,21 @@ public final class SharbhStore: ObservableObject {
         }
     }
 
+    public func revertThreadCheckpoint(checkpointId: String, expectedTreeOid: String) async {
+        guard let tid = activeThreadId else { return }
+        do {
+            _ = try await client.revertThreadCheckpoint(
+                threadId: tid,
+                checkpointId: checkpointId,
+                revertFiles: true,
+                expectedTreeOid: expectedTreeOid
+            )
+            await refreshThreads()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
     public func archiveActiveThread() async {
         guard let tid = activeThreadId else { return }
         do {
@@ -706,7 +721,9 @@ public final class SharbhStore: ObservableObject {
         settings.defaultPrBaseBranch = s.defaultPrBaseBranch
         settings.t3UntrustedHooksBlocked = s.t3UntrustedHooksBlocked
         settings.requireApprovalForNewDevices = s.requireApprovalForNewDevices
+        settings.showByoQuotaTelemetry = s.showByoQuotaTelemetry
         settings.controlPlanePort = s.controlPlanePort
+        settings.controlPlanePortOffset = s.controlPlanePortOffset
     }
 
     public func saveT3Settings() async {
@@ -717,7 +734,9 @@ public final class SharbhStore: ObservableObject {
         antigravitySettings.defaultPrBaseBranch = settings.defaultPrBaseBranch
         antigravitySettings.t3UntrustedHooksBlocked = settings.t3UntrustedHooksBlocked
         antigravitySettings.requireApprovalForNewDevices = settings.requireApprovalForNewDevices
+        antigravitySettings.showByoQuotaTelemetry = settings.showByoQuotaTelemetry
         antigravitySettings.controlPlanePort = settings.controlPlanePort
+        antigravitySettings.controlPlanePortOffset = settings.controlPlanePortOffset
         await saveAntigravitySettings()
     }
 

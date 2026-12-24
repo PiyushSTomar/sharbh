@@ -946,6 +946,7 @@ struct ChatScreen: View {
     @State private var timelineSearch = ""
     @State private var sessionSearch = ""
     @State private var newAgentMode = "Build"
+    @State private var threadProviderFilter = "all"
 
     private let agentModes = ["Build", "Plan", "General", "Explore"]
 
@@ -1024,7 +1025,16 @@ struct ChatScreen: View {
                             .buttonStyle(.bordered)
                         }
                     }
-                    ForEach(store.threads) { thr in
+                    Picker("Provider Filter", selection: $threadProviderFilter) {
+                        ForEach(["all", "claude", "codex", "opencode", "local"], id: \.self) { p in
+                            Text(p).tag(p)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    let visibleThreads = store.threads.filter {
+                        threadProviderFilter == "all" || $0.provider == threadProviderFilter
+                    }
+                    ForEach(visibleThreads) { thr in
                         Button {
                             store.activeThreadId = thr.id
                         } label: {
@@ -1063,9 +1073,28 @@ struct ChatScreen: View {
                     }
                     if !store.threadCheckpoints.isEmpty {
                         ForEach(store.threadCheckpoints.prefix(4)) { cp in
-                            Text("Checkpoint t\(cp.turnIndex) · \(cp.label) · \(cp.diffSummary)")
-                                .font(.caption2).foregroundStyle(.secondary)
+                            HStack {
+                                Text("Checkpoint t\(cp.turnIndex) · \(cp.label) · \(cp.diffSummary)")
+                                    .font(.caption2).foregroundStyle(.secondary)
+                                Spacer()
+                                if !store.client.tvKiosk {
+                                    Button("Revert") {
+                                        Task {
+                                            await store.revertThreadCheckpoint(
+                                                checkpointId: cp.id,
+                                                expectedTreeOid: cp.treeOid
+                                            )
+                                        }
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .font(.caption2)
+                                }
+                            }
                         }
+                    }
+                    if store.settings.showByoQuotaTelemetry, let u = store.usageSummary {
+                        Text("BYO: \(u.activeModel) · \(u.promptTokens) in / \(u.completionTokens) out · breaker=\(u.circuitBreakerState)")
+                            .font(.caption2).foregroundStyle(.secondary)
                     }
                     if !store.threadQueue.isEmpty {
                         ForEach(store.threadQueue.prefix(4)) { item in
@@ -1397,7 +1426,7 @@ struct SettingsScreen: View {
                     }
                 }
 
-                Section("T3 Code Control Plane (Port \(store.settings.controlPlanePort))") {
+                Section("T3 Code Control Plane (127.0.0.1:\(store.settings.controlPlanePort + store.settings.controlPlanePortOffset))") {
                     Picker("Default Provider", selection: $store.settings.defaultThreadProvider) {
                         ForEach(["claude", "codex", "opencode", "cursor", "grok", "antigravity", "local"], id: \.self) {
                             Text($0).tag($0)
@@ -1411,12 +1440,27 @@ struct SettingsScreen: View {
                         Text("steer").tag("steer")
                         Text("queue").tag("queue")
                     }
+                    Toggle("Auto Checkpoint Per Turn", isOn: $store.settings.autoCheckpointPerTurn)
+                    TextField("Default PR Base Branch", text: $store.settings.defaultPrBaseBranch)
                     Toggle("Require Approval For New Devices", isOn: $store.settings.requireApprovalForNewDevices)
                     Toggle("Block Untrusted t3.json Hooks", isOn: $store.settings.t3UntrustedHooksBlocked)
+                    Toggle("Show BYO Quota Telemetry", isOn: $store.settings.showByoQuotaTelemetry)
                     Text("Pending device approvals: \(store.pendingDeviceApprovalCount)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     if !store.client.tvKiosk {
+                        ForEach(store.pairs.filter { !$0.revoked && !$0.approved }) { dev in
+                            HStack {
+                                Text("\(dev.surface) · \(dev.id)")
+                                    .font(.caption2.monospaced())
+                                Spacer()
+                                Button("Approve") {
+                                    Task { await store.approveDevice(deviceId: dev.id) }
+                                }
+                                .buttonStyle(.bordered)
+                                .font(.caption2)
+                            }
+                        }
                         Button("Save T3 Settings") {
                             Task { await store.saveT3Settings() }
                         }

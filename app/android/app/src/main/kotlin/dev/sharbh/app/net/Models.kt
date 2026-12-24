@@ -924,8 +924,10 @@ data class MobileSettingsState(
     val autoCheckpointPerTurn: Boolean = true,
     val defaultPrBaseBranch: String = "main",
     val controlPlanePort: Int = 3773,
+    val controlPlanePortOffset: Int = 0,
     val requireApprovalForNewDevices: Boolean = true,
     val t3UntrustedHooksBlocked: Boolean = true,
+    val showByoQuotaTelemetry: Boolean = true,
 )
 
 data class ThreadRecord(

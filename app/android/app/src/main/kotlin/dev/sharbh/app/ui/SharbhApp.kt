@@ -1529,6 +1529,7 @@ private fun ChatScreen(
     var activeThreadId by remember { mutableStateOf<String?>(null) }
     var threadCheckpoints by remember { mutableStateOf<List<ThreadCheckpointRecord>>(emptyList()) }
     var threadQueue by remember { mutableStateOf<List<ThreadQueueItem>>(emptyList()) }
+    var threadProviderFilter by remember { mutableStateOf("all") }
     var prDraft by remember { mutableStateOf<WorktreePrDraftResp?>(null) }
 
     fun loadDetail(sid: String) {
@@ -1693,7 +1694,14 @@ private fun ChatScreen(
                             }) { Text("+ Thread") }
                         }
                     }
-                    threads.take(6).forEach { thr ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf("all", "claude", "codex", "opencode", "local").forEach { pf ->
+                            OutlinedButton(onClick = { threadProviderFilter = pf }) {
+                                Text(if (threadProviderFilter == pf) "[$pf]" else pf)
+                            }
+                        }
+                    }
+                    threads.filter { threadProviderFilter == "all" || it.provider == threadProviderFilter }.take(6).forEach { thr ->
                         Row(
                             modifier = Modifier.fillMaxWidth().clickable { activeThreadId = thr.id },
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1734,6 +1742,12 @@ private fun ChatScreen(
                                     mainHandler.post { refreshChat() }
                                 }.start()
                             }) { Text("Ckpt") }
+                            OutlinedButton(onClick = {
+                                Thread {
+                                    runCatching { client.archiveThread(curTid) }
+                                    mainHandler.post { refreshChat() }
+                                }.start()
+                            }) { Text("Archive") }
                         }
                         val wtId = threads.firstOrNull { it.id == curTid }?.worktreeId
                         if (wtId != null) {
@@ -1769,7 +1783,25 @@ private fun ChatScreen(
                         }
                     }
                     threadCheckpoints.take(4).forEach { cp ->
-                        Text("Checkpoint t${cp.turnIndex} · ${cp.label} · ${cp.treeOid.take(10)}", style = MaterialTheme.typography.bodySmall)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Checkpoint t${cp.turnIndex} · ${cp.label} · ${cp.treeOid.take(10)}", style = MaterialTheme.typography.bodySmall)
+                            val curTidForCp = activeThreadId
+                            if (!client.tvKiosk && curTidForCp != null) {
+                                OutlinedButton(onClick = {
+                                    Thread {
+                                        runCatching { client.revertThreadCheckpoint(curTidForCp, cp.id, true, cp.treeOid) }
+                                        mainHandler.post { refreshChat() }
+                                    }.start()
+                                }) { Text("Revert") }
+                            }
+                        }
+                    }
+                    if (settings.showByoQuotaTelemetry) {
+                        Text("BYO Quota Telemetry: Enabled", style = MaterialTheme.typography.bodySmall)
                     }
                     threadQueue.take(4).forEach { item ->
                         Text("[${item.mode}] ${item.prompt}", style = MaterialTheme.typography.bodySmall)
@@ -2066,6 +2098,7 @@ private fun SettingsScreen(
     var authProvider by remember { mutableStateOf("openai") }
     var authLabel by remember { mutableStateOf("default") }
     var authKeyringRef by remember { mutableStateOf("") }
+    var pairedDevices by remember { mutableStateOf<List<PairedDeviceRecord>>(emptyList()) }
 
     LaunchedEffect(client.baseUrl, client.token) {
         if (client.token.isNotEmpty()) {
@@ -2074,11 +2107,13 @@ private fun SettingsScreen(
                 val count = runCatching { client.fetchModelsCatalog().size }.getOrDefault(42)
                 val rt = runCatching { client.fetchSettingsSnapshot() }.getOrNull()
                 val auth = runCatching { client.listAuthProviders().accounts }.getOrDefault(emptyList())
+                val pairs = runCatching { client.listPairs() }.getOrDefault(emptyList())
                 mainHandler.post {
                     machines = m
                     providerCount = count
                     runtimeSettings = rt
                     authAccounts = auth
+                    pairedDevices = pairs
                 }
             }.start()
         }
@@ -2229,7 +2264,7 @@ private fun SettingsScreen(
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("T3 Code Control Plane (Port ${settings.controlPlanePort})", style = MaterialTheme.typography.titleMedium)
+                    Text("T3 Code Control Plane (127.0.0.1:${settings.controlPlanePort + settings.controlPlanePortOffset})", style = MaterialTheme.typography.titleMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Provider: ${settings.defaultThreadProvider}")
                         OutlinedButton(onClick = {
@@ -2251,6 +2286,20 @@ private fun SettingsScreen(
                         }) { Text("Toggle") }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Auto Checkpoint Per Turn")
+                        Switch(
+                            checked = settings.autoCheckpointPerTurn,
+                            onCheckedChange = { onSettingsChange(settings.copy(autoCheckpointPerTurn = it)) },
+                        )
+                    }
+                    OutlinedTextField(
+                        value = settings.defaultPrBaseBranch,
+                        onValueChange = { onSettingsChange(settings.copy(defaultPrBaseBranch = it)) },
+                        label = { Text("Default PR Base Branch") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Require Approval For New Devices")
                         Switch(
                             checked = settings.requireApprovalForNewDevices,
@@ -2264,6 +2313,35 @@ private fun SettingsScreen(
                             onCheckedChange = { onSettingsChange(settings.copy(t3UntrustedHooksBlocked = it)) },
                         )
                     }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Show BYO Quota Telemetry")
+                        Switch(
+                            checked = settings.showByoQuotaTelemetry,
+                            onCheckedChange = { onSettingsChange(settings.copy(showByoQuotaTelemetry = it)) },
+                        )
+                    }
+                    val pendingPairs = pairedDevices.filter { !it.revoked && !it.approved }
+                    if (pendingPairs.isNotEmpty()) {
+                        Text("Pending Device Approvals (${pendingPairs.size})", style = MaterialTheme.typography.titleSmall)
+                        pendingPairs.forEach { dev ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("${dev.surface} · ${dev.id}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                                if (!client.tvKiosk) {
+                                    OutlinedButton(onClick = {
+                                        Thread {
+                                            runCatching { client.approvePairDevice(dev.id) }
+                                            val refreshed = runCatching { client.listPairs() }.getOrDefault(pairedDevices)
+                                            mainHandler.post { pairedDevices = refreshed }
+                                        }.start()
+                                    }) { Text("Approve") }
+                                }
+                            }
+                        }
+                    }
                     if (!client.tvKiosk) {
                         Button(onClick = {
                             val req = AntigravitySettings(
@@ -2273,8 +2351,10 @@ private fun SettingsScreen(
                                 autoCheckpointPerTurn = settings.autoCheckpointPerTurn,
                                 defaultPrBaseBranch = settings.defaultPrBaseBranch,
                                 controlPlanePort = settings.controlPlanePort,
+                                controlPlanePortOffset = settings.controlPlanePortOffset,
                                 t3UntrustedHooksBlocked = settings.t3UntrustedHooksBlocked,
                                 requireApprovalForNewDevices = settings.requireApprovalForNewDevices,
+                                showByoQuotaTelemetry = settings.showByoQuotaTelemetry,
                             )
                             Thread {
                                 val res = runCatching { client.updateAntigravitySettings(req) }
@@ -2288,8 +2368,10 @@ private fun SettingsScreen(
                                                 autoCheckpointPerTurn = saved.autoCheckpointPerTurn,
                                                 defaultPrBaseBranch = saved.defaultPrBaseBranch,
                                                 controlPlanePort = saved.controlPlanePort,
+                                                controlPlanePortOffset = saved.controlPlanePortOffset,
                                                 t3UntrustedHooksBlocked = saved.t3UntrustedHooksBlocked,
                                                 requireApprovalForNewDevices = saved.requireApprovalForNewDevices,
+                                                showByoQuotaTelemetry = saved.showByoQuotaTelemetry,
                                             ),
                                         )
                                     }

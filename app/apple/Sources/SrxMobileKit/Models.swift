@@ -1057,7 +1057,9 @@ public struct MobileSettingsState: Equatable, Sendable {
     public var defaultPrBaseBranch: String = "main"
     public var requireApprovalForNewDevices: Bool = true
     public var t3UntrustedHooksBlocked: Bool = true
+    public var showByoQuotaTelemetry: Bool = true
     public var controlPlanePort: Int = 3773
+    public var controlPlanePortOffset: Int = 0
 
     public init() {}
 }
