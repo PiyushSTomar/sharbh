@@ -429,6 +429,7 @@ pub struct SharbhDesktopView {
     pub window_dormant: bool,
     pub live_stream_loop_running: bool,
     morph_clock_start: std::time::Instant,
+    surface_config_path: Option<PathBuf>,
     pub tv_disconnected_secs: u64,
     pub tv_minute_tick: u64,
     prior_input: InputTarget,
@@ -721,6 +722,7 @@ impl SharbhDesktopView {
             window_dormant: false,
             live_stream_loop_running: false,
             morph_clock_start: std::time::Instant::now(),
+            surface_config_path: None,
             tv_disconnected_secs: 0,
             tv_minute_tick: 0,
             prior_input: InputTarget::None,
@@ -946,6 +948,63 @@ impl SharbhDesktopView {
             .elapsed()
             .as_millis()
             .min(u128::from(u64::MAX)) as u64
+    }
+
+    /// Sets the user-global `config.toml` path used to persist manual morph preferences.
+    pub fn set_surface_config_path(&mut self, path: Option<PathBuf>) {
+        self.surface_config_path = path;
+    }
+
+    fn persist_surface_preferences(&self) {
+        let Some(path) = self.surface_config_path.as_deref() else {
+            return;
+        };
+        let profile = if self.shell.morph_slider.auto {
+            srx_kit::SurfaceProfilePref::Auto
+        } else {
+            self.shell.morph_slider.preferred_profile.map_or(
+                srx_kit::SurfaceProfilePref::Auto,
+                srx_kit::SurfaceProfilePref::Fixed,
+            )
+        };
+        let cfg = srx_kit::UserSurfaceConfig {
+            profile: Some(profile),
+            level_pct: Some(self.shell.morph_slider.level_pct),
+            backdrop_mode: Some(self.shell.host_snapshot.backdrop_mode),
+        };
+        let _ = srx_kit::write_user_surface_config(path, cfg);
+    }
+
+    /// Applies a Morph Level Slider update, updates status text, and persists `[surface]`.
+    pub fn apply_morph_slider_change(
+        &mut self,
+        auto: bool,
+        level_pct: u8,
+        preferred_profile: Option<srx_proto::FidelityProfile>,
+    ) {
+        let now_ms = self.morph_now_ms();
+        let res = self
+            .shell
+            .set_morph_slider(auto, level_pct, preferred_profile, now_ms)
+            .map(|_| ());
+        let ok = res.is_ok();
+        self.apply_action_status(res);
+        self.status_message = self.shell.morph_status_chip(false);
+        if ok {
+            self.persist_surface_preferences();
+        }
+    }
+
+    /// Applies a `BackdropMode` update, updates status text, and persists `[surface]`.
+    pub fn apply_backdrop_mode_change(&mut self, mode: srx_kit::BackdropMode) {
+        let now_ms = self.morph_now_ms();
+        let res = self.shell.set_backdrop_mode(mode, now_ms).map(|_| ());
+        let ok = res.is_ok();
+        self.apply_action_status(res);
+        self.status_message = self.shell.morph_status_chip(false);
+        if ok {
+            self.persist_surface_preferences();
+        }
     }
 
     /// Attaches live GPUI 0.3 display-refresh, thermal, and low-power observers.
@@ -2972,33 +3031,20 @@ impl SharbhDesktopView {
                 self.open_morph_popover();
             }
             "Morph Level: Auto" => {
-                let res = self.shell.set_morph_slider(true, 100, None, 0).map(|_| ());
-                self.apply_action_status(res);
-                self.status_message = self.shell.morph_status_chip(false);
+                self.apply_morph_slider_change(true, 100, None);
             }
             "Morph Level: Flat (F2)" => {
-                let res = self
-                    .shell
-                    .set_morph_slider(false, 0, Some(srx_proto::FidelityProfile::Flat), 0)
-                    .map(|_| ());
-                self.apply_action_status(res);
-                self.status_message = self.shell.morph_status_chip(false);
+                self.apply_morph_slider_change(false, 40, Some(srx_proto::FidelityProfile::Flat));
             }
             "Morph Level: Balanced (F3)" => {
-                let res = self
-                    .shell
-                    .set_morph_slider(false, 60, Some(srx_proto::FidelityProfile::Balanced), 0)
-                    .map(|_| ());
-                self.apply_action_status(res);
-                self.status_message = self.shell.morph_status_chip(false);
+                self.apply_morph_slider_change(
+                    false,
+                    60,
+                    Some(srx_proto::FidelityProfile::Balanced),
+                );
             }
             "Morph Level: Full (F4)" => {
-                let res = self
-                    .shell
-                    .set_morph_slider(false, 100, Some(srx_proto::FidelityProfile::Full), 0)
-                    .map(|_| ());
-                self.apply_action_status(res);
-                self.status_message = self.shell.morph_status_chip(false);
+                self.apply_morph_slider_change(false, 100, Some(srx_proto::FidelityProfile::Full));
             }
             "Sync Daemon State" => self.refresh_daemon(),
             "Editor: Undo" => {
@@ -6739,9 +6785,7 @@ impl SharbhDesktopView {
             };
             let apply_step = |this: &mut Self, idx: usize| {
                 let (auto, pct, pref) = steps[idx];
-                let res = this.shell.set_morph_slider(auto, pct, pref, 0).map(|_| ());
-                this.apply_action_status(res);
-                this.status_message = this.shell.morph_status_chip(false);
+                this.apply_morph_slider_change(auto, pct, pref);
             };
             match lower_key.as_str() {
                 "escape" => self.close_overlays(),
@@ -6759,9 +6803,7 @@ impl SharbhDesktopView {
                         srx_kit::BackdropMode::Vibrancy => srx_kit::BackdropMode::Opaque,
                         srx_kit::BackdropMode::Opaque => srx_kit::BackdropMode::Auto,
                     };
-                    let res = self.shell.set_backdrop_mode(next, 0).map(|_| ());
-                    self.apply_action_status(res);
-                    self.status_message = self.shell.morph_status_chip(false);
+                    self.apply_backdrop_mode_change(next);
                 }
                 _ => return false,
             }
@@ -13299,6 +13341,32 @@ pub fn run_native_window_with_morph(
     backdrop_mode: srx_kit::BackdropMode,
     requested_profile: Option<srx_proto::FidelityProfile>,
 ) -> Result<(), String> {
+    run_native_window_with_morph_level(
+        state_dir,
+        workspace_root,
+        kiosk_tv,
+        theme_id,
+        cvd_safe,
+        font_profile,
+        backdrop_mode,
+        requested_profile,
+        None,
+    )
+}
+
+#[cfg(feature = "gpui-native")]
+#[allow(clippy::too_many_arguments)]
+pub fn run_native_window_with_morph_level(
+    state_dir: Option<PathBuf>,
+    workspace_root: Option<PathBuf>,
+    kiosk_tv: bool,
+    theme_id: ThemeId,
+    cvd_safe: bool,
+    font_profile: Option<String>,
+    backdrop_mode: srx_kit::BackdropMode,
+    requested_profile: Option<srx_proto::FidelityProfile>,
+    requested_level_pct: Option<u8>,
+) -> Result<(), String> {
     gpui_platform::application()
         .with_quit_mode(gpui::QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
@@ -13364,15 +13432,18 @@ pub fn run_native_window_with_morph(
                             &font_dirs,
                         );
                         if !kiosk_tv {
+                            view.set_surface_config_path(
+                                srx_kit::user_global_surface_config_path(),
+                            );
                             let _ = view.shell.set_backdrop_mode(backdrop_mode, 0);
                             if let Some(profile) = requested_profile {
-                                let pct = match profile {
+                                let pct = requested_level_pct.unwrap_or(match profile {
                                     srx_proto::FidelityProfile::Terminal => 0,
                                     srx_proto::FidelityProfile::Embedded => 20,
                                     srx_proto::FidelityProfile::Flat => 40,
                                     srx_proto::FidelityProfile::Balanced => 60,
                                     srx_proto::FidelityProfile::Full => 100,
-                                };
+                                });
                                 let _ = view
                                     .shell
                                     .set_morph_slider(false, pct, Some(profile), 0);
@@ -15435,6 +15506,44 @@ diff --git a/src/net.rs b/src/net.rs
                 .set_backdrop_mode(srx_kit::BackdropMode::Opaque, 0),
             Err(SurfaceError::TvKioskReadOnly)
         );
+    }
+
+    #[test]
+    fn morph_slider_and_backdrop_changes_persist_to_surface_config_path() {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-ui-surface-persist-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let cfg_path = dir.join("config.toml");
+
+        let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+        view.set_surface_config_path(Some(cfg_path.clone()));
+        view.apply_morph_slider_change(false, 40, Some(srx_proto::FidelityProfile::Flat));
+        view.apply_backdrop_mode_change(srx_kit::BackdropMode::Opaque);
+
+        let text = std::fs::read_to_string(&cfg_path).unwrap_or_else(|e| panic!("read cfg: {e}"));
+        let parsed = srx_kit::read_user_global_surface_config_from_text(&text);
+        assert_eq!(
+            parsed.profile,
+            Some(srx_kit::SurfaceProfilePref::Fixed(
+                srx_proto::FidelityProfile::Flat
+            ))
+        );
+        assert_eq!(parsed.level_pct, Some(40));
+        assert_eq!(parsed.backdrop_mode, Some(srx_kit::BackdropMode::Opaque));
+
+        // TV kiosk refuses mutation and does not overwrite config.toml.
+        let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+        kiosk.set_surface_config_path(Some(cfg_path.clone()));
+        kiosk.apply_morph_slider_change(false, 100, Some(srx_proto::FidelityProfile::Full));
+        kiosk.apply_backdrop_mode_change(srx_kit::BackdropMode::Vibrancy);
+        let after_kiosk =
+            std::fs::read_to_string(&cfg_path).unwrap_or_else(|e| panic!("read kiosk cfg: {e}"));
+        assert_eq!(after_kiosk, text);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

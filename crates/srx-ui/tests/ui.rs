@@ -1856,3 +1856,72 @@ fn desktop_shell_record_frame_time_us_triggers_hysteresis_step_down() {
     );
     assert!(!shell.telemetry.morph_transitions().is_empty());
 }
+
+#[test]
+fn srx_ui_smoke_render_loads_user_global_surface_config_and_respects_cli_override() {
+    let xdg = std::env::temp_dir().join(format!("srx-ui-xdg-surface-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&xdg);
+    let cfg_dir = xdg.join("srx");
+    std::fs::create_dir_all(&cfg_dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+    let cfg_path = cfg_dir.join("config.toml");
+    std::fs::write(
+        &cfg_path,
+        "[surface]\nprofile = \"flat\"\nlevel_pct = 40\nbackdrop_mode = \"opaque\"\n",
+    )
+    .unwrap_or_else(|e| panic!("write cfg: {e}"));
+
+    let from_cfg = std::process::Command::new(env!("CARGO_BIN_EXE_srx-ui"))
+        .args(["--smoke-render"])
+        .env("XDG_CONFIG_HOME", &xdg)
+        .env_remove("SRX_RENDER_PROFILE")
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx-ui cfg: {e}"));
+    assert!(
+        from_cfg.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&from_cfg.stderr)
+    );
+    let cfg_out = String::from_utf8_lossy(&from_cfg.stdout);
+    assert!(cfg_out.contains("fidelity=flat"), "stdout={cfg_out}");
+    assert!(cfg_out.contains("backdrop=opaque"), "stdout={cfg_out}");
+
+    let overridden = std::process::Command::new(env!("CARGO_BIN_EXE_srx-ui"))
+        .args([
+            "--smoke-render",
+            "--fidelity-profile",
+            "balanced",
+            "--backdrop-mode",
+            "vibrancy",
+        ])
+        .env("XDG_CONFIG_HOME", &xdg)
+        .env_remove("SRX_RENDER_PROFILE")
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx-ui override: {e}"));
+    assert!(
+        overridden.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&overridden.stderr)
+    );
+    let ov_out = String::from_utf8_lossy(&overridden.stdout);
+    assert!(ov_out.contains("fidelity=balanced"), "stdout={ov_out}");
+    assert!(ov_out.contains("backdrop=vibrancy"), "stdout={ov_out}");
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        let real = xdg.join("real.toml");
+        std::fs::rename(&cfg_path, &real).unwrap_or_else(|e| panic!("rename: {e}"));
+        symlink(&real, &cfg_path).unwrap_or_else(|e| panic!("symlink: {e}"));
+        let sym_out = std::process::Command::new(env!("CARGO_BIN_EXE_srx-ui"))
+            .args(["--smoke-render"])
+            .env("XDG_CONFIG_HOME", &xdg)
+            .env_remove("SRX_RENDER_PROFILE")
+            .output()
+            .unwrap_or_else(|e| panic!("spawn srx-ui symlink: {e}"));
+        assert!(sym_out.status.success());
+        let text = String::from_utf8_lossy(&sym_out.stdout);
+        assert!(text.contains("backdrop=auto"), "stdout={text}");
+    }
+
+    let _ = std::fs::remove_dir_all(&xdg);
+}

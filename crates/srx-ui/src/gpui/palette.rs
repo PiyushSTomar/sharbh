@@ -1171,13 +1171,7 @@ pub fn render_settings(
                                             }))
                                             .cursor_pointer()
                                             .on_click(cx.listener(move |this, _, _, cx| {
-                                                let res = this
-                                                    .shell
-                                                    .set_morph_slider(auto, pct, pref, 0)
-                                                    .map(|_| ());
-                                                this.apply_action_status(res);
-                                                this.status_message =
-                                                    this.shell.morph_status_chip(false);
+                                                this.apply_morph_slider_change(auto, pct, pref);
                                                 cx.notify();
                                             }))
                                             .child(label),
@@ -1214,13 +1208,7 @@ pub fn render_settings(
                                             }))
                                             .cursor_pointer()
                                             .on_click(cx.listener(move |this, _, _, cx| {
-                                                let res = this
-                                                    .shell
-                                                    .set_backdrop_mode(mode, 0)
-                                                    .map(|_| ());
-                                                this.apply_action_status(res);
-                                                this.status_message =
-                                                    this.shell.morph_status_chip(false);
+                                                this.apply_backdrop_mode_change(mode);
                                                 cx.notify();
                                             }))
                                             .child(label),
@@ -2079,9 +2067,7 @@ pub fn render_morph_popover(
                 }))
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    let res = this.shell.set_morph_slider(auto, pct, pref, 0).map(|_| ());
-                    this.apply_action_status(res);
-                    this.status_message = this.shell.morph_status_chip(false);
+                    this.apply_morph_slider_change(auto, pct, pref);
                     cx.notify();
                 }))
                 .child(label),
@@ -2121,9 +2107,7 @@ pub fn render_morph_popover(
                 }))
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    let res = this.shell.set_backdrop_mode(mode, 0).map(|_| ());
-                    this.apply_action_status(res);
-                    this.status_message = this.shell.morph_status_chip(false);
+                    this.apply_backdrop_mode_change(mode);
                     cx.notify();
                 }))
                 .child(label),

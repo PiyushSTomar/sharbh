@@ -52,38 +52,61 @@ fn print_help() {
 fn resolve_fidelity_and_backdrop(
     cli_fidelity: Option<&str>,
     cli_backdrop: Option<&str>,
-) -> Result<(Option<srx_proto::FidelityProfile>, srx_kit::BackdropMode), String> {
+) -> Result<
+    (
+        Option<srx_proto::FidelityProfile>,
+        Option<u8>,
+        srx_kit::BackdropMode,
+    ),
+    String,
+> {
+    let user_cfg = srx_kit::read_user_global_surface_config();
     let env_profile = std::env::var("SRX_RENDER_PROFILE").ok();
-    let raw_profile = cli_fidelity
-        .or(env_profile.as_deref())
-        .unwrap_or("auto")
-        .trim()
-        .to_ascii_lowercase();
-    let profile = match raw_profile.as_str() {
-        "" | "auto" => None,
-        "terminal" | "f0" => Some(srx_proto::FidelityProfile::Terminal),
-        "embedded" | "f1" => Some(srx_proto::FidelityProfile::Embedded),
-        "flat" | "f2" => Some(srx_proto::FidelityProfile::Flat),
-        "balanced" | "f3" => Some(srx_proto::FidelityProfile::Balanced),
-        "full" | "f4" => Some(srx_proto::FidelityProfile::Full),
-        other => {
-            return Err(format!(
-                "invalid --fidelity-profile value '{other}' (expected auto, f0..f4, terminal, embedded, flat, balanced, full)"
-            ));
+    let explicit_raw_profile = cli_fidelity.or(env_profile.as_deref());
+    let (profile, level_pct) = if let Some(raw) = explicit_raw_profile {
+        let norm = raw.trim().to_ascii_lowercase();
+        let parsed = match norm.as_str() {
+            "" | "auto" => None,
+            "terminal" | "f0" => Some(srx_proto::FidelityProfile::Terminal),
+            "embedded" | "f1" => Some(srx_proto::FidelityProfile::Embedded),
+            "flat" | "f2" => Some(srx_proto::FidelityProfile::Flat),
+            "balanced" | "f3" => Some(srx_proto::FidelityProfile::Balanced),
+            "full" | "f4" => Some(srx_proto::FidelityProfile::Full),
+            other => {
+                return Err(format!(
+                    "invalid --fidelity-profile value '{other}' (expected auto, f0..f4, terminal, embedded, flat, balanced, full)"
+                ));
+            }
+        };
+        (parsed, parsed.map(level_pct_for_profile))
+    } else {
+        match user_cfg.profile {
+            Some(srx_kit::SurfaceProfilePref::Fixed(p)) => {
+                let pct = user_cfg
+                    .level_pct
+                    .unwrap_or_else(|| level_pct_for_profile(p));
+                (Some(p), Some(pct))
+            }
+            Some(srx_kit::SurfaceProfilePref::Auto) | None => (None, None),
         }
     };
-    let raw_backdrop = cli_backdrop.unwrap_or("auto").trim().to_ascii_lowercase();
-    let backdrop = match raw_backdrop.as_str() {
-        "" | "auto" => srx_kit::BackdropMode::Auto,
-        "vibrancy" => srx_kit::BackdropMode::Vibrancy,
-        "opaque" => srx_kit::BackdropMode::Opaque,
-        other => {
-            return Err(format!(
-                "invalid --backdrop-mode value '{other}' (expected auto, vibrancy, opaque)"
-            ));
+    let backdrop = if let Some(raw) = cli_backdrop {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "" | "auto" => srx_kit::BackdropMode::Auto,
+            "vibrancy" => srx_kit::BackdropMode::Vibrancy,
+            "opaque" => srx_kit::BackdropMode::Opaque,
+            other => {
+                return Err(format!(
+                    "invalid --backdrop-mode value '{other}' (expected auto, vibrancy, opaque)"
+                ));
+            }
         }
+    } else {
+        user_cfg
+            .backdrop_mode
+            .unwrap_or(srx_kit::BackdropMode::Auto)
     };
-    Ok((profile, backdrop))
+    Ok((profile, level_pct, backdrop))
 }
 
 fn level_pct_for_profile(profile: srx_proto::FidelityProfile) -> u8 {
@@ -229,7 +252,7 @@ fn run() -> Result<(), String> {
     let theme_id = resolved.selection.id;
     let resolved_cvd_safe = resolved.selection.cvd_safe;
 
-    let (requested_profile, backdrop_mode) = resolve_fidelity_and_backdrop(
+    let (requested_profile, requested_level_pct, backdrop_mode) = resolve_fidelity_and_backdrop(
         cli_fidelity_profile.as_deref(),
         cli_backdrop_mode.as_deref(),
     )?;
@@ -239,7 +262,7 @@ fn run() -> Result<(), String> {
     #[cfg(feature = "gpui-native")]
     if open_window || !explicit_headless {
         let ws = workspace_root.or_else(|| std::env::current_dir().ok());
-        return srx_ui::gpui_app::run_native_window_with_morph(
+        return srx_ui::gpui_app::run_native_window_with_morph_level(
             state_dir,
             ws,
             kiosk_tv,
@@ -248,6 +271,7 @@ fn run() -> Result<(), String> {
             requested_font_profile,
             backdrop_mode,
             requested_profile,
+            requested_level_pct,
         );
     }
     #[cfg(not(feature = "gpui-native"))]
@@ -275,8 +299,9 @@ fn run() -> Result<(), String> {
             .set_backdrop_mode(backdrop_mode, 0)
             .map_err(|e| e.to_string())?;
         if let Some(profile) = requested_profile {
+            let pct = requested_level_pct.unwrap_or_else(|| level_pct_for_profile(profile));
             shell
-                .set_morph_slider(false, level_pct_for_profile(profile), Some(profile), 0)
+                .set_morph_slider(false, pct, Some(profile), 0)
                 .map_err(|e| e.to_string())?;
         }
     }
