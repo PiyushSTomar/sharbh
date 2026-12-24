@@ -437,6 +437,8 @@ pub struct DaemonRuntime {
     org_quorum_roots: Mutex<BTreeMap<String, OrgQuorumTrustRoot>>,
     org_last_wall_ns: Mutex<BTreeMap<String, i64>>,
     pub(crate) rpc_lanes: rpc_lanes::RpcLanes,
+    opencode_revert_staged: Mutex<BTreeMap<[u8; 16], u32>>,
+    opencode_revert_undo_stack: Mutex<BTreeMap<[u8; 16], Vec<Vec<srx_store::SessionNodeRow>>>>,
 }
 
 struct WaitHandleSlot {
@@ -785,6 +787,8 @@ impl DaemonRuntime {
             org_quorum_roots: Mutex::new(BTreeMap::new()),
             org_last_wall_ns: Mutex::new(BTreeMap::new()),
             rpc_lanes: rpc_lanes::RpcLanes::new(),
+            opencode_revert_staged: Mutex::new(BTreeMap::new()),
+            opencode_revert_undo_stack: Mutex::new(BTreeMap::new()),
         })
     }
 

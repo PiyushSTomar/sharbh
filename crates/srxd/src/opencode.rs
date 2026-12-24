@@ -31,6 +31,10 @@ const MAX_CHAT_PROMPT_BYTES: usize = 256 * 1024;
 const MAX_DIFF_COMMENT_BYTES: usize = 16 * 1024;
 /// Maximum pinned sessions per workspace.
 const MAX_PINNED_SESSIONS: usize = 128;
+/// Maximum sessions tracked in reversible revert staging and undo maps.
+const MAX_REVERT_TRACKED_SESSIONS: usize = 128;
+/// Maximum undo frames retained per session for `RevertPhaseDto::Redo`.
+const MAX_REVERT_UNDO_FRAMES: usize = 16;
 /// Minimum voice confidence (`85.00%`) before preview warning is suppressed.
 const VOICE_CONFIDENCE_THRESHOLD_BPS: u16 = 8_500;
 /// Allowed OS-keychain backend prefixes for `CMD_AUTH_PROVIDER`.
@@ -738,51 +742,150 @@ impl DaemonRuntime {
     /// Two-phase shadow-Git / turn revert (`CMD_CHAT_REVERT`, `FF-004`).
     pub fn handle_chat_revert(&self, req: &ChatRevertReq) -> Result<ChatRevertResp, DaemonError> {
         let sid = parse_uuid16(&req.session_id, "session_id")?;
-        let target_turn = if let Some(ref raw_nid) = req.target_node_id {
-            let target_nid = parse_uuid16(raw_nid, "target_node_id")?;
-            let db = self
-                .kernel_db
-                .lock()
-                .map_err(|_| DaemonError::Store("kernel_db lock poisoned".to_owned()))?;
-            let nodes = db
-                .list_session_nodes(sid)
-                .map_err(|e| DaemonError::Store(e.to_string()))?;
-            nodes
-                .iter()
-                .find(|n| n.node_id == target_nid)
-                .map(|n| n.turn_index)
-        } else {
-            let db = self
-                .kernel_db
-                .lock()
-                .map_err(|_| DaemonError::Store("kernel_db lock poisoned".to_owned()))?;
-            let nodes = db
-                .list_session_nodes(sid)
-                .map_err(|e| DaemonError::Store(e.to_string()))?;
-            nodes.last().map(|n| n.turn_index)
-        };
+        let explicit_nid = req
+            .target_node_id
+            .as_deref()
+            .map(|raw| parse_uuid16(raw, "target_node_id"))
+            .transpose()?;
 
-        let affected_turns = match req.phase {
-            RevertPhaseDto::Stage | RevertPhaseDto::Clear | RevertPhaseDto::Redo => 0,
-            RevertPhaseDto::Commit | RevertPhaseDto::Undo => {
-                if let Some(min_turn) = target_turn {
+        let (status, affected_turns) = match req.phase {
+            RevertPhaseDto::Stage => {
+                let nodes = {
                     let db = self
                         .kernel_db
                         .lock()
                         .map_err(|_| DaemonError::Store("kernel_db lock poisoned".to_owned()))?;
-                    db.truncate_session_nodes_from(sid, min_turn)
+                    db.list_session_nodes(sid)
                         .map_err(|e| DaemonError::Store(e.to_string()))?
+                };
+                let target_turn = match explicit_nid {
+                    Some(nid) => nodes
+                        .iter()
+                        .find(|n| n.node_id == nid)
+                        .map(|n| n.turn_index),
+                    None => nodes.last().map(|n| n.turn_index),
+                };
+                let count = if let Some(min_turn) = target_turn {
+                    let mut staged = self.opencode_revert_staged.lock().map_err(|_| {
+                        DaemonError::Store("opencode_revert_staged lock poisoned".to_owned())
+                    })?;
+                    if !staged.contains_key(&sid)
+                        && staged.len() >= MAX_REVERT_TRACKED_SESSIONS
+                        && let Some(oldest) = staged.keys().next().copied()
+                    {
+                        staged.remove(&oldest);
+                    }
+                    staged.insert(sid, min_turn);
+                    u32::try_from(nodes.iter().filter(|n| n.turn_index >= min_turn).count())
+                        .unwrap_or(u32::MAX)
                 } else {
                     0
+                };
+                ("staged", count)
+            }
+            RevertPhaseDto::Clear => {
+                let mut staged = self.opencode_revert_staged.lock().map_err(|_| {
+                    DaemonError::Store("opencode_revert_staged lock poisoned".to_owned())
+                })?;
+                staged.remove(&sid);
+                ("cleared", 0)
+            }
+            RevertPhaseDto::Commit | RevertPhaseDto::Undo => {
+                let staged_turn = {
+                    let mut staged = self.opencode_revert_staged.lock().map_err(|_| {
+                        DaemonError::Store("opencode_revert_staged lock poisoned".to_owned())
+                    })?;
+                    staged.remove(&sid)
+                };
+                let (removed_rows, deleted) = {
+                    let db = self
+                        .kernel_db
+                        .lock()
+                        .map_err(|_| DaemonError::Store("kernel_db lock poisoned".to_owned()))?;
+                    let nodes = db
+                        .list_session_nodes(sid)
+                        .map_err(|e| DaemonError::Store(e.to_string()))?;
+                    let target_turn = match explicit_nid {
+                        Some(nid) => nodes
+                            .iter()
+                            .find(|n| n.node_id == nid)
+                            .map(|n| n.turn_index),
+                        None if matches!(req.phase, RevertPhaseDto::Commit) => {
+                            staged_turn.or_else(|| nodes.last().map(|n| n.turn_index))
+                        }
+                        None => nodes.last().map(|n| n.turn_index),
+                    };
+                    if let Some(min_turn) = target_turn {
+                        let removed: Vec<SessionNodeRow> = nodes
+                            .into_iter()
+                            .filter(|n| n.turn_index >= min_turn)
+                            .collect();
+                        let del = db
+                            .truncate_session_nodes_from(sid, min_turn)
+                            .map_err(|e| DaemonError::Store(e.to_string()))?;
+                        (removed, del)
+                    } else {
+                        (Vec::new(), 0)
+                    }
+                };
+                if !removed_rows.is_empty() {
+                    let mut undo_map = self.opencode_revert_undo_stack.lock().map_err(|_| {
+                        DaemonError::Store("opencode_revert_undo_stack lock poisoned".to_owned())
+                    })?;
+                    if !undo_map.contains_key(&sid)
+                        && undo_map.len() >= MAX_REVERT_TRACKED_SESSIONS
+                        && let Some(oldest) = undo_map.keys().next().copied()
+                    {
+                        undo_map.remove(&oldest);
+                    }
+                    let stack = undo_map.entry(sid).or_default();
+                    if stack.len() >= MAX_REVERT_UNDO_FRAMES {
+                        stack.remove(0);
+                    }
+                    stack.push(removed_rows);
+                }
+                let st = if matches!(req.phase, RevertPhaseDto::Commit) {
+                    "committed"
+                } else {
+                    "undone"
+                };
+                (st, deleted)
+            }
+            RevertPhaseDto::Redo => {
+                let frame = {
+                    let mut undo_map = self.opencode_revert_undo_stack.lock().map_err(|_| {
+                        DaemonError::Store("opencode_revert_undo_stack lock poisoned".to_owned())
+                    })?;
+                    let popped = undo_map.get_mut(&sid).and_then(Vec::pop);
+                    if undo_map.get(&sid).is_some_and(Vec::is_empty) {
+                        undo_map.remove(&sid);
+                    }
+                    popped
+                };
+                if let Some(rows) = frame {
+                    let restored = u32::try_from(rows.len()).unwrap_or(u32::MAX);
+                    let db = self
+                        .kernel_db
+                        .lock()
+                        .map_err(|_| DaemonError::Store("kernel_db lock poisoned".to_owned()))?;
+                    for row in rows {
+                        db.append_session_node(
+                            row.node_id,
+                            row.session_id,
+                            row.parent_node_id,
+                            row.turn_index,
+                            row.trust_rank,
+                            row.tainted,
+                            row.payload_cas,
+                            row.created_ns,
+                        )
+                        .map_err(|e| DaemonError::Store(e.to_string()))?;
+                    }
+                    ("redone", restored)
+                } else {
+                    ("redo_noop", 0)
                 }
             }
-        };
-        let status = match req.phase {
-            RevertPhaseDto::Stage => "staged",
-            RevertPhaseDto::Clear => "cleared",
-            RevertPhaseDto::Commit => "committed",
-            RevertPhaseDto::Undo => "undone",
-            RevertPhaseDto::Redo => "redo_noop",
         };
         Ok(ChatRevertResp {
             session_id: req.session_id.clone(),
@@ -1517,7 +1620,92 @@ mod tests {
             phase: RevertPhaseDto::Undo,
             target_node_id: None,
         })?;
+        assert_eq!(rev.status, "undone");
         assert_eq!(rev.affected_turns, 1);
+
+        let redo = rt.handle_chat_revert(&ChatRevertReq {
+            session_id: sess.session_id.clone(),
+            phase: RevertPhaseDto::Redo,
+            target_node_id: None,
+        })?;
+        assert_eq!(redo.status, "redone");
+        assert_eq!(redo.affected_turns, 1);
+
+        let redo_empty = rt.handle_chat_revert(&ChatRevertReq {
+            session_id: sess.session_id.clone(),
+            phase: RevertPhaseDto::Redo,
+            target_node_id: None,
+        })?;
+        assert_eq!(redo_empty.status, "redo_noop");
+        assert_eq!(redo_empty.affected_turns, 0);
+
+        // Two-phase Stage -> Clear leaves nodes intact; Stage -> Commit -> Redo restores them.
+        let stage_clear = rt.handle_chat_revert(&ChatRevertReq {
+            session_id: sess.session_id.clone(),
+            phase: RevertPhaseDto::Stage,
+            target_node_id: None,
+        })?;
+        assert_eq!(stage_clear.status, "staged");
+        assert_eq!(stage_clear.affected_turns, 1);
+        let cleared = rt.handle_chat_revert(&ChatRevertReq {
+            session_id: sess.session_id.clone(),
+            phase: RevertPhaseDto::Clear,
+            target_node_id: None,
+        })?;
+        assert_eq!(cleared.status, "cleared");
+        assert_eq!(cleared.affected_turns, 0);
+        assert_eq!(
+            rt.handle_chat_session_get(&ChatSessionIdReq {
+                session_id: sess.session_id.clone(),
+            })?
+            .nodes
+            .len(),
+            2
+        );
+
+        let first_node_id = rt
+            .handle_chat_session_get(&ChatSessionIdReq {
+                session_id: sess.session_id.clone(),
+            })?
+            .nodes[0]
+            .node_id
+            .clone();
+        let staged = rt.handle_chat_revert(&ChatRevertReq {
+            session_id: sess.session_id.clone(),
+            phase: RevertPhaseDto::Stage,
+            target_node_id: Some(first_node_id),
+        })?;
+        assert_eq!(staged.status, "staged");
+        assert_eq!(staged.affected_turns, 2);
+        let committed = rt.handle_chat_revert(&ChatRevertReq {
+            session_id: sess.session_id.clone(),
+            phase: RevertPhaseDto::Commit,
+            target_node_id: None,
+        })?;
+        assert_eq!(committed.status, "committed");
+        assert_eq!(committed.affected_turns, 2);
+        assert!(
+            rt.handle_chat_session_get(&ChatSessionIdReq {
+                session_id: sess.session_id.clone(),
+            })?
+            .nodes
+            .is_empty()
+        );
+        let redone_all = rt.handle_chat_revert(&ChatRevertReq {
+            session_id: sess.session_id.clone(),
+            phase: RevertPhaseDto::Redo,
+            target_node_id: None,
+        })?;
+        assert_eq!(redone_all.status, "redone");
+        assert_eq!(redone_all.affected_turns, 2);
+        assert_eq!(
+            rt.handle_chat_session_get(&ChatSessionIdReq {
+                session_id: sess.session_id.clone(),
+            })?
+            .nodes
+            .len(),
+            2
+        );
 
         // Pin sync
         let pinned = rt.handle_pin_sync(&PinSyncReq {
