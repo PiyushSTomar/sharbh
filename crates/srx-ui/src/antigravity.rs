@@ -1946,6 +1946,24 @@ mod gpui_views {
                             )
                             .child(
                                 div()
+                                    .id("btn-oc-pair-qr")
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_sm()
+                                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                    .text_xs()
+                                    .text_color(rgba8_to_gpui(chrome.accent_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.oc_create_pair_qr();
+                                        cx.notify();
+                                    }))
+                                    .child("Pair QR"),
+                            )
+                            .child(
+                                div()
                                     .id("btn-oc-next-tip")
                                     .px_2()
                                     .py_1()
@@ -2033,6 +2051,94 @@ mod gpui_views {
                             );
                         }
                         el.child(pin_row)
+                    })
+                    .child({
+                        let sess_search_active = self.active_input == InputTarget::OcSessionSearch;
+                        let tl_find_active = self.active_input == InputTarget::OcTimelineFind;
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .id("input-oc-session-search")
+                                    .flex_1()
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_sm()
+                                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8_to_gpui(if sess_search_active {
+                                        chrome.accent_primary
+                                    } else {
+                                        chrome.border_subtle
+                                    }))
+                                    .text_xs()
+                                    .text_color(rgba8_to_gpui(
+                                        if self.oc.session_query.is_empty() {
+                                            chrome.fg_muted
+                                        } else {
+                                            chrome.fg_primary
+                                        },
+                                    ))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let _ = this.focus_input(InputTarget::OcSessionSearch);
+                                        cx.notify();
+                                    }))
+                                    .child(if self.oc.session_query.is_empty() {
+                                        if sess_search_active {
+                                            "Search Sessions: |".to_owned()
+                                        } else {
+                                            "Search Sessions...".to_owned()
+                                        }
+                                    } else if sess_search_active {
+                                        format!("{}|", self.oc.session_query)
+                                    } else {
+                                        self.oc.session_query.clone()
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .id("input-oc-timeline-find")
+                                    .flex_1()
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_sm()
+                                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8_to_gpui(if tl_find_active {
+                                        chrome.accent_primary
+                                    } else {
+                                        chrome.border_subtle
+                                    }))
+                                    .text_xs()
+                                    .text_color(rgba8_to_gpui(
+                                        if self.oc.timeline_find.is_empty() {
+                                            chrome.fg_muted
+                                        } else {
+                                            chrome.fg_primary
+                                        },
+                                    ))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let _ = this.focus_input(InputTarget::OcTimelineFind);
+                                        cx.notify();
+                                    }))
+                                    .child(if self.oc.timeline_find.is_empty() {
+                                        if tl_find_active {
+                                            "Find in Timeline: |".to_owned()
+                                        } else {
+                                            "Find in Timeline...".to_owned()
+                                        }
+                                    } else if tl_find_active {
+                                        format!("{}|", self.oc.timeline_find)
+                                    } else {
+                                        self.oc.timeline_find.clone()
+                                    }),
+                            )
                     })
                     .when(!self.oc.sessions.is_empty(), |el| {
                         let mut sess_row =
@@ -2148,14 +2254,52 @@ mod gpui_views {
                     .when(!self.oc.diff_comments.is_empty(), |el| {
                         let mut dc_list = div().flex().flex_col().gap_1();
                         for c in self.oc.diff_comments.iter().take(4) {
+                            let resolved = self.oc.resolved_comment_ids.contains(&c.annotation_id);
+                            let cid = c.annotation_id.clone();
+                            let btn_id = SharedString::from(format!("oc-resolve-comment-{cid}"));
                             dc_list = dc_list.child(
                                 div()
-                                    .text_xs()
-                                    .text_color(rgba8_to_gpui(chrome.fg_secondary))
-                                    .child(format!(
-                                        "{}:{}-{} [{}] {}",
-                                        c.file_path, c.line_start, c.line_end, c.author, c.body
-                                    )),
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgba8_to_gpui(if resolved {
+                                                chrome.status_pass
+                                            } else {
+                                                chrome.fg_secondary
+                                            }))
+                                            .child(format!(
+                                                "{}:{}-{} [{}] {}{}",
+                                                c.file_path,
+                                                c.line_start,
+                                                c.line_end,
+                                                c.author,
+                                                c.body,
+                                                if resolved { " [resolved]" } else { "" }
+                                            )),
+                                    )
+                                    .child(
+                                        div()
+                                            .id(btn_id)
+                                            .px_2()
+                                            .py_1()
+                                            .rounded_sm()
+                                            .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                            .border_1()
+                                            .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                            .text_xs()
+                                            .text_color(rgba8_to_gpui(chrome.fg_primary))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.oc.toggle_resolve_comment(&cid);
+                                                cx.notify();
+                                            }))
+                                            .child(if resolved { "Reopen" } else { "Resolve" }),
+                                    ),
                             );
                         }
                         el.child(dc_list)
@@ -3984,9 +4128,7 @@ mod gpui_views {
                                         ))
                                         .is_ok()
                                     {
-                                        this.ag
-                                            .schedules
-                                            .retain(|s| s.automation_id != aid_del);
+                                        this.ag.schedules.retain(|s| s.automation_id != aid_del);
                                     }
                                     cx.notify();
                                 }))

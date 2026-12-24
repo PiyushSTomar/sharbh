@@ -130,6 +130,25 @@ mod unix_ui_opencode_tests {
             })
             .unwrap_or_else(|e| panic!("revert_chat undo: {e}"));
         assert_eq!(undone.phase, "undo");
+        assert_eq!(undone.status, "undone");
+        assert_eq!(undone.affected_turns, 1);
+
+        let redone = client
+            .revert_chat(&ChatRevertReq {
+                session_id: sid.clone(),
+                phase: RevertPhaseDto::Redo,
+                target_node_id: None,
+            })
+            .unwrap_or_else(|e| panic!("revert_chat redo: {e}"));
+        assert_eq!(redone.phase, "redo");
+        assert_eq!(redone.status, "redone");
+        assert_eq!(redone.affected_turns, 1);
+
+        let pair = client
+            .create_pair_ticket("ios", 120)
+            .unwrap_or_else(|e| panic!("create_pair_ticket: {e}"));
+        assert!(!pair.ticket_code.is_empty());
+        assert!(!pair.revoked);
 
         let pins = client
             .sync_pins(&PinSyncReq {

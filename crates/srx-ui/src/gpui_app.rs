@@ -97,6 +97,8 @@ pub enum InputTarget {
     SettingsSearch,
     SchedulePrompt,
     ScheduleCron,
+    OcSessionSearch,
+    OcTimelineFind,
 }
 
 /// Active center workspace tab inside [`SharbhDesktopView`].
@@ -1653,6 +1655,24 @@ impl SharbhDesktopView {
         self.status_message = "Offline: select a live session to archive.".to_owned();
     }
 
+    pub(crate) fn oc_create_pair_qr(&mut self) {
+        #[cfg(unix)]
+        if let Some(sd) = self.shell.daemon_state_dir() {
+            let client = DesktopDaemonClient::new(sd);
+            match client.create_pair_ticket("ios", 120) {
+                Ok(pair) => {
+                    let uri = format!("sharbh://pair?code={}", pair.ticket_code);
+                    self.oc.last_pair_qr_uri = Some(uri.clone());
+                    self.select_tab(DesktopTab::Pairing);
+                    self.status_message = format!("Created mobile pairing QR: {uri}");
+                }
+                Err(e) => self.status_message = format!("Pair QR failed: {e}"),
+            }
+            return;
+        }
+        self.status_message = "Offline: connect with --state-dir to generate Pair QR.".to_owned();
+    }
+
     pub(crate) fn oc_voice_check(&mut self, transcript: String) {
         #[cfg(unix)]
         if let Some(sd) = self.shell.daemon_state_dir() {
@@ -2694,6 +2714,7 @@ impl SharbhDesktopView {
             ("OpenCode: Export Sanitized Snapshot", "Session", "arrow-right"),
             ("OpenCode: Move Session to Repo", "Session", "arrow-right"),
             ("OpenCode: Archive Active Session", "Session", "alert"),
+            ("OpenCode: Generate Mobile Pair QR", "Pairing", "shield"),
             ("OpenCode: Sync srxd State", "Daemon", "refresh"),
             ("OpenCode Settings: Providers", "42 Providers", "settings"),
             ("OpenCode Settings: Models", "Models", "settings"),
@@ -3219,6 +3240,9 @@ impl SharbhDesktopView {
             }
             "OpenCode: Archive Active Session" => {
                 self.oc_archive_session();
+            }
+            "OpenCode: Generate Mobile Pair QR" => {
+                self.oc_create_pair_qr();
             }
             "OpenCode: Sync srxd State" => {
                 self.oc_refresh_all();
@@ -6433,6 +6457,8 @@ impl SharbhDesktopView {
             InputTarget::SettingsSearch => Some(&mut self.ag.settings_search),
             InputTarget::SchedulePrompt => Some(&mut self.ag.schedule_prompt),
             InputTarget::ScheduleCron => Some(&mut self.ag.schedule_cron),
+            InputTarget::OcSessionSearch => Some(&mut self.oc.session_query),
+            InputTarget::OcTimelineFind => Some(&mut self.oc.timeline_find),
         }
     }
 
@@ -7245,6 +7271,10 @@ impl SharbhDesktopView {
                         return true;
                     }
                     InputTarget::ScheduleCron => {
+                        self.active_input = InputTarget::None;
+                        return true;
+                    }
+                    InputTarget::OcSessionSearch | InputTarget::OcTimelineFind => {
                         self.active_input = InputTarget::None;
                         return true;
                     }

@@ -1971,6 +1971,35 @@ impl DesktopDaemonClient {
             "live UDS desktop client requires Unix".to_owned(),
         ))
     }
+
+    /// Creates a mobile pairing QR ticket (`CMD_PAIR_CREATE`).
+    #[cfg(unix)]
+    pub fn create_pair_ticket(
+        &self,
+        surface: &str,
+        ttl_secs: u32,
+    ) -> Result<srx_proto::PairedDeviceRecord, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(
+            &mut client,
+            CMD_PAIR_CREATE,
+            &srx_proto::PairCreateReq {
+                surface: surface.to_owned(),
+                ttl_secs: Some(ttl_secs),
+            },
+        )
+    }
+
+    #[cfg(not(unix))]
+    pub fn create_pair_ticket(
+        &self,
+        _surface: &str,
+        _ttl_secs: u32,
+    ) -> Result<srx_proto::PairedDeviceRecord, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
 }
 
 #[cfg(unix)]
