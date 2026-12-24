@@ -1,4 +1,5 @@
 import Combine
+import CryptoKit
 import Foundation
 
 /// Observable application state binding `SrxMobileBridge`, `GatewayClient`, and Keychain.
@@ -635,6 +636,29 @@ public final class SharbhStore: ObservableObject {
         if let s = try? await client.getAntigravitySettings() {
             antigravitySettings = s
             syncT3Settings(from: s)
+        }
+    }
+
+    private static func sha256LowerHex(_ input: String) -> String {
+        SHA256.hash(data: Data(input.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    public func approvePlugin(_ plugin: PluginSummary) async {
+        guard !client.tvKiosk, !pluginsSafeMode else { return }
+        do {
+            let repoRootHashHex = Self.sha256LowerHex(client.baseUrl)
+            let capabilitySetSha256 = "sha256:\(Self.sha256LowerHex("\(plugin.pluginId):\(plugin.bundleCasDigest)"))"
+            _ = try await client.approvePlugin(
+                repoRootHashHex: repoRootHashHex,
+                pluginId: plugin.pluginId,
+                bundleCasDigest: plugin.bundleCasDigest,
+                capabilitySetSha256: capabilitySetSha256,
+                approvalSurface: "Mobile",
+                approvedBy: pairedDeviceId ?? "apple-operator"
+            )
+            await refreshAde()
+        } catch {
+            lastErrorMessage = error.localizedDescription
         }
     }
 

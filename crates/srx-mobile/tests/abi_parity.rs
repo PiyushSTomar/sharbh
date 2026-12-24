@@ -298,6 +298,7 @@ fn native_ui_wires_plugin_lifecycle_and_tv_kiosk_guard() {
     for token in [
         "listPlugins",
         "listPluginSlots",
+        "approvePlugin",
         "enablePlugin",
         "disablePlugin",
         "revokePlugin",
@@ -311,6 +312,10 @@ fn native_ui_wires_plugin_lifecycle_and_tv_kiosk_guard() {
     for token in [
         "store.plugins",
         "store.pluginsSafeMode",
+        "store.approvePlugin",
+        "Button(\"Approve\")",
+        "Dormant",
+        "PendingApproval",
         "!store.client.tvKiosk",
     ] {
         assert!(
@@ -321,6 +326,10 @@ fn native_ui_wires_plugin_lifecycle_and_tv_kiosk_guard() {
     for token in [
         "client.listPlugins()",
         "client.listPluginSlots()",
+        "client.approvePlugin",
+        "Text(\"Approve\")",
+        "Dormant",
+        "PendingApproval",
         "client.enablePlugin",
         "client.disablePlugin",
         "client.revokePlugin",

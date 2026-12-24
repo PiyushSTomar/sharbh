@@ -53,6 +53,7 @@ import dev.sharbh.app.net.McpStatusResp
 import dev.sharbh.app.net.MobileSettingsState
 import dev.sharbh.app.net.PairedDeviceRecord
 import dev.sharbh.app.net.PendingApprovalRecord
+import java.security.MessageDigest
 import dev.sharbh.app.net.PlanDetailResp
 import dev.sharbh.app.net.PlanGraphResp
 import dev.sharbh.app.net.PlanListItem
@@ -2381,6 +2382,42 @@ private fun AdeScreen(
                                                     refreshPlugins()
                                                 }.onFailure { status = it.message ?: "remove failed" }
                                             }) { Text("Remove") }
+                                        } else if (plugin.state == "Dormant" || plugin.state == "PendingApproval") {
+                                            if (!pluginsSafeMode) {
+                                                OutlinedButton(onClick = {
+                                                    runCatching {
+                                                        val repoRootHashHex = sha256LowerHex(client.baseUrl)
+                                                        val capabilitySetSha256 = "sha256:${sha256LowerHex("${plugin.pluginId}:${plugin.bundleCasDigest}")}"
+                                                        client.approvePlugin(
+                                                            repoRootHashHex = repoRootHashHex,
+                                                            pluginId = plugin.pluginId,
+                                                            bundleCasDigest = plugin.bundleCasDigest,
+                                                            capabilitySetSha256 = capabilitySetSha256,
+                                                            approvalSurface = "Mobile",
+                                                            approvedBy = "android-operator",
+                                                        )
+                                                        refreshPlugins()
+                                                    }.onFailure { status = it.message ?: "approve failed" }
+                                                }) { Text("Approve") }
+                                                OutlinedButton(onClick = {
+                                                    runCatching {
+                                                        client.enablePlugin(plugin.pluginId)
+                                                        refreshPlugins()
+                                                    }.onFailure { status = it.message ?: "enable failed" }
+                                                }) { Text("Enable") }
+                                            }
+                                            OutlinedButton(onClick = {
+                                                runCatching {
+                                                    client.revokePlugin(plugin.pluginId, "android-revoke")
+                                                    refreshPlugins()
+                                                }.onFailure { status = it.message ?: "revoke failed" }
+                                            }) { Text("Revoke") }
+                                            OutlinedButton(onClick = {
+                                                runCatching {
+                                                    client.removePlugin(plugin.pluginId)
+                                                    refreshPlugins()
+                                                }.onFailure { status = it.message ?: "remove failed" }
+                                            }) { Text("Remove") }
                                         } else {
                                             if (!pluginsSafeMode) {
                                                 OutlinedButton(onClick = {
@@ -2420,3 +2457,8 @@ private fun AdeScreen(
         }
     }
 }
+
+private fun sha256LowerHex(input: String): String =
+    MessageDigest.getInstance("SHA-256")
+        .digest(input.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }

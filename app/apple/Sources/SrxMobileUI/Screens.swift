@@ -1512,6 +1512,21 @@ struct AdeScreen: View {
                                                 Button("Remove") {
                                                     Task { await store.removePlugin(id: plugin.pluginId) }
                                                 }
+                                            } else if plugin.state == "Dormant" || plugin.state == "PendingApproval" {
+                                                if !store.pluginsSafeMode {
+                                                    Button("Approve") {
+                                                        Task { await store.approvePlugin(plugin) }
+                                                    }
+                                                    Button("Enable") {
+                                                        Task { await store.enablePlugin(id: plugin.pluginId) }
+                                                    }
+                                                }
+                                                Button("Revoke") {
+                                                    Task { await store.revokePlugin(id: plugin.pluginId) }
+                                                }
+                                                Button("Remove") {
+                                                    Task { await store.removePlugin(id: plugin.pluginId) }
+                                                }
                                             } else {
                                                 if !store.pluginsSafeMode {
                                                     Button("Enable") {
