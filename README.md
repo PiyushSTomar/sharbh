@@ -34,9 +34,9 @@
 </p>
 
 <p align="center">
-  <img src="./brand/assets/demo.gif" alt="Animated Sharbh demo showing live workspace validation (VERSION 0.0.1) and planned v0.1.0 srx doctor, Cedar firewall, srx-oracle holdout checks, and /context rollback workflow" width="100%" />
+  <img src="./brand/assets/demo.gif" alt="Animated Sharbh demo showing live workspace validation (VERSION 0.1.0-alpha.1) and planned v0.1.0 srx doctor, Cedar firewall, srx-oracle holdout checks, and /context rollback workflow" width="100%" />
 </p>
-<p align="center"><sub>Live workspace verification (<code>VERSION 0.0.1</code>) and planned <code>v0.1.0</code> runtime workflow</sub></p>
+<p align="center"><sub>Live workspace verification (<code>VERSION 0.1.0-alpha.1</code>) and planned <code>v0.1.0</code> runtime workflow</sub></p>
 
 > **In one line:** One local-first pure-Rust runtime to run, isolate, and verify code agents across six native surfaces with zero Docker and zero leaked secrets.
 
@@ -65,7 +65,7 @@ Inspect sandbox status with `srx doctor`, check hidden holdouts with `srx-oracle
   </picture>
 </p>
 
-<p align="center"><sub>Planned <code>v0.1.0</code> workflow preview — active scaffold (<code>VERSION 0.0.1</code>). Web workspace (<code>app.sharbh.dev</code>) is <code>v0.3.0</code> staged — Access-Gated.</sub></p>
+<p align="center"><sub>Planned <code>v0.1.0</code> workflow preview — active scaffold (<code>VERSION 0.1.0-alpha.1</code>). Web workspace (<code>app.sharbh.dev</code>) is <code>v0.3.0</code> staged — Access-Gated.</sub></p>
 
 ---
 
@@ -116,7 +116,7 @@ Every surface connects to the same resident `srxd` kernel over authenticated IPC
 <details>
 <summary><strong>Planned <code>v0.1.0</code> CLI Preview and Core Capabilities</strong></summary>
 
-**Design preview only — no packaged `v0.1.0` release exists yet (`VERSION 0.0.1`).** Target platforms for `v0.1.0` are macOS, Linux, Windows (ConPTY and Job Objects), iOS, and Android.
+**Design preview only — no packaged `v0.1.0` release exists yet (`VERSION 0.1.0-alpha.1`).** Target platforms for `v0.1.0` are macOS, Linux, Windows (ConPTY and Job Objects), iOS, and Android.
 
 ```bash
 # Planned v0.1.0 workflow (no install package exists yet)
@@ -464,7 +464,7 @@ The **Sharbh Trinity** pairs [**Sharbh**](https://sharbh.dev/) (`sr` / `srx`, ce
 
 </details>
 
-* **Presentation video, audio, and thesis deck (informational only):** [sharbh.dev/investors/](https://sharbh.dev/investors/) (narrated `.mp4` video, `.m4a`/`.opus` audio, `.vtt` captions, and zero-JS deck) · [pitch/README.md](./pitch/README.md) (signed `.pptx`/`.pdf` and media downloads; pre-revenue and pre-incorporation at `0.0.1`).
+* **Presentation video, audio, and thesis deck (informational only):** [sharbh.dev/investors/](https://sharbh.dev/investors/) (narrated `.mp4` video, `.m4a`/`.opus` audio, `.vtt` captions, and zero-JS deck) · [pitch/README.md](./pitch/README.md) (signed `.pptx`/`.pdf` and media downloads; pre-revenue and pre-incorporation at `0.1.0-alpha.1`).
 
 ---
 

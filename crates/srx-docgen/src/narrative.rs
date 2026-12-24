@@ -118,7 +118,7 @@ impl Default for NarrativeLedger {
             standard: "ASD-STE100 Issue 9".to_owned(),
             positioning: Positioning {
                 headline: "Run agents locally. Keep secrets contained.".to_owned(),
-                tagline: "Local-first Rust runtime that isolates code agents from secrets. Apache-2.0. v0.0.1.".to_owned(),
+                tagline: "Local-first Rust runtime that isolates code agents from secrets. Apache-2.0. v0.1.0-alpha.1.".to_owned(),
                 subhead: "One immutable pure-Rust kernel governs six native surfaces, eight lazy worker domains, and fail-closed Cedar policies. Zero Docker, zero leaked secrets, zero telemetry by default.".to_owned(),
                 audience: "Staff Engineers and security-focused teams that run code agents on local machines.".to_owned(),
                 category_claim: "One local-first pure-Rust runtime to run, isolate, and verify code agents across six native surfaces with zero Docker and zero leaked secrets.".to_owned(),

@@ -1502,3 +1502,56 @@ fn contributing_covers_all_agent_doors() {
         "CONTRIBUTING.md missing .agents/doors/*.md entries: {missing:?}"
     );
 }
+
+#[test]
+fn public_root_docs_and_narrative_match_current_version() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let facts = scan_repo(&root).unwrap_or_else(|e| panic!("scan failed: {e}"));
+    let v_tag = format!("v{}", facts.version);
+    let ver_inline = format!("version `{}`", facts.version);
+
+    let readme =
+        fs::read_to_string(root.join("README.md")).unwrap_or_else(|e| panic!("read README: {e}"));
+    let support =
+        fs::read_to_string(root.join("SUPPORT.md")).unwrap_or_else(|e| panic!("read SUPPORT: {e}"));
+    let narrative = fs::read_to_string(root.join("brand/narrative.yaml"))
+        .unwrap_or_else(|e| panic!("read brand/narrative.yaml: {e}"));
+    let voice = fs::read_to_string(root.join("brand/VOICE.md"))
+        .unwrap_or_else(|e| panic!("read brand/VOICE.md: {e}"));
+
+    assert!(
+        narrative.contains(&v_tag),
+        "brand/narrative.yaml missing current version tag '{v_tag}'"
+    );
+    assert!(
+        voice.contains(&v_tag),
+        "brand/VOICE.md missing current version tag '{v_tag}'"
+    );
+    assert!(
+        support.contains(&ver_inline),
+        "SUPPORT.md missing '{ver_inline}'"
+    );
+
+    if facts.version != "0.0.1" {
+        assert!(
+            !readme.contains("VERSION 0.0.1"),
+            "README.md retains stale 'VERSION 0.0.1'"
+        );
+        assert!(
+            !readme.contains("at `0.0.1`"),
+            "README.md retains stale 'at `0.0.1`'"
+        );
+        assert!(
+            !support.contains("version `0.0.1`"),
+            "SUPPORT.md retains stale 'version `0.0.1`'"
+        );
+        assert!(
+            !narrative.contains("v0.0.1"),
+            "brand/narrative.yaml retains stale 'v0.0.1'"
+        );
+        assert!(
+            !voice.contains("v0.0.1"),
+            "brand/VOICE.md retains stale 'v0.0.1'"
+        );
+    }
+}
