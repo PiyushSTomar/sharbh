@@ -66,10 +66,19 @@ fn showcase_scenarios_match_baseline_cedar_exactly() {
     assert!(!catalog.normal_control.label.trim().is_empty());
     assert!(!catalog.normal_control.summary.trim().is_empty());
 
-    let expected_slugs: BTreeSet<&str> = ["exfil", "shell", "poison", "force-push"]
-        .into_iter()
-        .collect();
-    assert_eq!(catalog.scenarios.len(), 4);
+    let expected_slugs: BTreeSet<&str> = [
+        "exfil",
+        "shell",
+        "poison",
+        "force-push",
+        "mcp-rugpull",
+        "voice-spoof",
+        "plan-escape",
+        "airgap-breakout",
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(catalog.scenarios.len(), 8);
 
     let engine =
         CedarPolicyEngine::new([0u8; 32]).unwrap_or_else(|e| panic!("engine init failed: {e}"));

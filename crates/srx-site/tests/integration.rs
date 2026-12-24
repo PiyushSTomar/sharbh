@@ -2878,7 +2878,7 @@ fn contain_routes_and_yaml_json_parity() {
     let root = repo_root();
     let cat = srx_site::ingest::load_contain_catalog(&root)
         .unwrap_or_else(|e| panic!("load_contain_catalog failed: {e}"));
-    assert_eq!(cat.scenarios.len(), 4);
+    assert_eq!(cat.scenarios.len(), 8);
 
     let targets = [
         (
@@ -2935,6 +2935,18 @@ fn contain_routes_and_yaml_json_parity() {
         let mut titles = std::collections::BTreeSet::new();
         let idx_html = fs::read_to_string(out.join("contain/index.html"))
             .unwrap_or_else(|e| panic!("{label}: read contain/index.html: {e}"));
+        if target == SiteTarget::Website {
+            let home_html = fs::read_to_string(out.join("index.html"))
+                .unwrap_or_else(|e| panic!("{label}: read index.html: {e}"));
+            assert!(
+                home_html.contains("id=\"wb-5\" checked"),
+                "{label}: homepage missing default #wb-5 Attack vs. Contain tab"
+            );
+            assert!(
+                home_html.contains("ade-pane-5"),
+                "{label}: homepage missing ade-pane-5 hero preview"
+            );
+        }
         assert!(
             idx_html.contains("contain/og-index.png?v="),
             "{label}: contain index missing Register A og:image"
@@ -3615,13 +3627,17 @@ fn contain_replay_opt_in_csp_sri_and_zero_js_isolation() {
     assert!(rep_home.contains("/contain/"));
     assert!(rep_home.contains("/contain/replay/"));
 
-    // All Phase 1 /contain/* routes remain 0 B JS.
+    // All Phase 1 and Phase 3 /contain/* routes remain 0 B JS.
     for rel in [
         "contain/index.html",
         "contain/exfil/index.html",
         "contain/shell/index.html",
         "contain/poison/index.html",
         "contain/force-push/index.html",
+        "contain/mcp-rugpull/index.html",
+        "contain/voice-spoof/index.html",
+        "contain/plan-escape/index.html",
+        "contain/airgap-breakout/index.html",
     ] {
         let html =
             fs::read_to_string(rep_out.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));

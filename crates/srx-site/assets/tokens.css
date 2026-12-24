@@ -417,6 +417,7 @@ a:hover { color: var(--srx-link-hover); text-decoration-thickness: 2px; }
 :root:has(#rl-dev:focus-visible) label[for="rl-dev"],
 :root:has(#rl-arch:focus-visible) label[for="rl-arch"],
 :root:has(#rl-pm:focus-visible) label[for="rl-pm"],
+:root:has(#wb-5:focus-visible) label[for="wb-5"],
 :root:has(#wb-1:focus-visible) label[for="wb-1"],
 :root:has(#wb-2:focus-visible) label[for="wb-2"],
 :root:has(#wb-3:focus-visible) label[for="wb-3"],
@@ -841,9 +842,10 @@ strong { color: var(--srx-ink); }
 @media (max-width: 520px) {
   .ade-dots { display: none; }
   .ade-topbar { justify-content: center; }
-  .ade-tabs { justify-content: center; flex-wrap: nowrap; }
+  .ade-tabs { justify-content: center; flex-wrap: wrap; }
   .ade-tab { font-size: 0.7rem; padding: 0.24rem 0.5rem; white-space: nowrap; }
 }
+#wb-5:checked ~ .ade-topbar label[for="wb-5"],
 #wb-1:checked ~ .ade-topbar label[for="wb-1"],
 #wb-2:checked ~ .ade-topbar label[for="wb-2"],
 #wb-3:checked ~ .ade-topbar label[for="wb-3"],
@@ -852,10 +854,12 @@ strong { color: var(--srx-ink); }
 }
 .ade-pane { display: none; min-height: 220px; }
 .ade-pane img { display: block; margin: 0 auto; max-width: 100%; height: auto; border-radius: var(--srx-r-md); }
+#wb-5:checked ~ .ade-panes .ade-pane-5,
 #wb-1:checked ~ .ade-panes .ade-pane-1,
 #wb-2:checked ~ .ade-panes .ade-pane-2,
 #wb-3:checked ~ .ade-panes .ade-pane-3,
 #wb-4:checked ~ .ade-panes .ade-pane-4 { display: block; animation: tab-enter 260ms var(--srx-ease) both; }
+.ade-pane-5 .contain-split { margin-top: 0; }
 .term-cinema {
   background: var(--srx-bg); border: 1px solid var(--srx-border); border-radius: var(--srx-r-md);
   padding: 1rem 1.15rem; font-family: var(--srx-font-mono); font-size: 0.81rem; line-height: 1.68;

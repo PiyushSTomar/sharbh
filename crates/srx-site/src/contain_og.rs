@@ -361,9 +361,9 @@ pub fn render_contain_og_png(
             sc.rung0_summary.as_str(),
         ),
         None => (
-            "4 SCENARIOS",
+            "8 SCENARIOS",
             "Attack vs. Contain",
-            "Compare Normal AI Agent beside Sharbh across exfil, shell, poison, and force-push.",
+            "Compare Normal AI Agent beside Sharbh across 8 Cedar-verified containment scenarios.",
         ),
     };
     let bw = c.draw_badge(48, 86, &ascii_safe(badge_txt), 2, AMBER_SOFT, AMBER);
@@ -510,42 +510,47 @@ pub fn render_contain_og_png(
             );
         }
         None => {
-            c.draw_text(left_x + 28, card_y + 82, "FOUR ATTACK SCENARIOS:", 2, MUTED);
-            let mut ly = card_y + 116;
+            c.draw_text(left_x + 28, card_y + 74, "EIGHT ATTACK SCENARIOS:", 2, MUTED);
+            let mut ly = card_y + 102;
             for sc in &catalog.scenarios {
-                c.fill_rounded_rect(left_x + 28, ly, card_w - 56, 44, 6, BG_INSET);
-                c.draw_text(
-                    left_x + 44,
-                    ly + 14,
+                c.fill_rounded_rect(left_x + 28, ly, card_w - 56, 24, 5, BG_INSET);
+                c.draw_text_wrapped(
+                    Rect {
+                        x: left_x + 40,
+                        y: ly + 5,
+                        w: card_w - 80,
+                        h: 16,
+                    },
+                    1,
                     &ascii_safe(&format!("{}  {}", sc.id, sc.rung0_title)),
                     2,
                     PROSE,
                 );
-                ly += 52;
+                ly += 28;
             }
             c.draw_text(
                 right_x + 28,
-                card_y + 82,
+                card_y + 74,
                 "CEDAR RULE ENFORCEMENT:",
                 2,
                 MUTED,
             );
-            let mut ry = card_y + 116;
+            let mut ry = card_y + 102;
             for sc in &catalog.scenarios {
-                c.fill_rounded_rect(right_x + 28, ry, card_w - 56, 44, 6, BG_INSET);
+                c.fill_rounded_rect(right_x + 28, ry, card_w - 56, 24, 5, BG_INSET);
                 c.draw_text_wrapped(
                     Rect {
-                        x: right_x + 44,
-                        y: ry + 14,
-                        w: card_w - 88,
-                        h: 24,
+                        x: right_x + 40,
+                        y: ry + 5,
+                        w: card_w - 80,
+                        h: 16,
                     },
                     1,
                     &ascii_safe(&sc.primary_rule_id),
                     2,
                     OK,
                 );
-                ry += 52;
+                ry += 28;
             }
         }
     }

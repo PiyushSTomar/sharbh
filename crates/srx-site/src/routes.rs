@@ -977,6 +977,40 @@ fn themed_svg_pair(resolver: &UrlResolver, stem: &str, alt: &str, w: u32, h: u32
     )
 }
 
+fn render_hero_contain_panel(resolver: &UrlResolver, scenario_count: usize) -> String {
+    let contain_href = html_escape(&resolver.href("/contain/"));
+    let replay_btn = if resolver.replay_sri.is_some() {
+        format!(
+            "<a class=\"btn btn-sm\" href=\"{}\">Offline Receipt Verifier</a>",
+            html_escape(&resolver.href("/contain/replay/"))
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        "<div class=\"contain-split\">\
+<div class=\"contain-lane contain-lane--unprotected\">\
+<div class=\"eyebrow\"><span class=\"status-pill status-pill--danger\">Normal AI Agent</span> &middot; Unblocked</div>\
+<ul class=\"contain-audit-list\">\
+<li><strong>.env Leak:</strong> secret key sent to an unpinned external host</li>\
+<li><strong>Poisoned MCP:</strong> tainted PR comment calls an external tool</li>\
+<li><strong>Plan Escape:</strong> source file modified while in read-only mode</li>\
+</ul>\
+</div>\
+<div class=\"contain-lane contain-lane--sharbh\">\
+<div class=\"eyebrow\"><span class=\"status-pill status-pill--ok\">Inside Sharbh</span> &middot; Cedar Forbid</div>\
+<ul class=\"contain-audit-list\">\
+<li><code>inv-3a-unpinned-secret-inject</code> &middot; blocked before egress</li>\
+<li><code>inv-3-tainted-egress-and-tools</code> &middot; blocked before MCP call</li>\
+<li><code>inv-9-plan-explore-readonly</code> &middot; blocked before write</li>\
+</ul>\
+<p class=\"muted\"><code>0 / 32 B</code> canary leaked &middot; <code>/undo</code> rewinds <code>cp_1 -&gt; cp_0</code> while audit stays append-only.</p>\
+</div>\
+</div>\
+<div class=\"term-controls\"><span>{scenario_count} build-time Cedar scenarios &middot; 0 B JS</span><span class=\"btn-row\"><a class=\"btn btn-sm btn-primary\" href=\"{contain_href}\">Open All {scenario_count} Scenarios</a>{replay_btn}</span></div>"
+    )
+}
+
 fn render_workspace_verify_panel() -> &'static str {
     "<div class=\"term-cinema\">\
 <span class=\"tc-line\"><span class=\"syn-fn\">$ cargo</span> xtask docs check &amp;&amp; <span class=\"syn-fn\">cargo</span> test -p srx-policy</span>\
@@ -1314,9 +1348,15 @@ fn render_sharbh_nx_sections(target: SiteTarget, resolver: &UrlResolver) -> Stri
     );
 
     let (primary_href, primary_label, secondary_href, secondary_label) = match target {
-        SiteTarget::Website => (
+        SiteTarget::Website if resolver.island_assets.is_some() => (
             resolver.href("/learn/studio/"),
             "Launch Live Policy Studio",
+            resolver.href("/contain/"),
+            "Open Attack vs. Contain",
+        ),
+        SiteTarget::Website => (
+            resolver.href("/contain/"),
+            "Open Attack vs. Contain",
             resolver.href("/learn/play/"),
             "Launch 6 Arcade Labs",
         ),
@@ -1946,7 +1986,10 @@ fn emit_contain_routes(
     };
     let cat = &data.contain_catalog;
 
-    let idx_desc = "Compare an unprotected AI agent beside Sharbh across four simulated Cedar policy scenarios (0 B JS).";
+    let idx_desc = format!(
+        "Compare an unprotected AI agent beside Sharbh across {} simulated Cedar policy scenarios (0 B JS).",
+        cat.scenarios.len()
+    );
     let idx_card_rel = "contain/og-index.png";
     let idx_card_url = ctx.resolver.asset(idx_card_rel);
     let idx_body = crate::contain::render_contain_index(cat, &href_fn, &links, &idx_card_url);
@@ -1956,11 +1999,11 @@ fn emit_contain_routes(
             ctx,
             "/contain/",
             "Attack vs. Contain",
-            idx_desc,
+            &idx_desc,
             &idx_body,
             ShellMeta {
                 og_title: Some("Attack vs. Contain — Sharbh"),
-                og_description: Some(idx_desc),
+                og_description: Some(&idx_desc),
                 og_image: Some(idx_card_rel),
             },
         ),
@@ -2695,19 +2738,22 @@ fn build_website(
 <a class=\"btn\" href=\"{}\">{} {}</a>\
 </div>\
 <div class=\"apple-hero-stage forge-beam\"><div class=\"ade-stage\">\
-<input class=\"wb-radio\" type=\"radio\" name=\"wb\" id=\"wb-1\" checked>\
+<input class=\"wb-radio\" type=\"radio\" name=\"wb\" id=\"wb-5\" checked>\
+<input class=\"wb-radio\" type=\"radio\" name=\"wb\" id=\"wb-1\">\
 <input class=\"wb-radio\" type=\"radio\" name=\"wb\" id=\"wb-4\">\
 <input class=\"wb-radio\" type=\"radio\" name=\"wb\" id=\"wb-2\">\
 <input class=\"wb-radio\" type=\"radio\" name=\"wb\" id=\"wb-3\">\
 <div class=\"ade-topbar\">\
 <div class=\"ade-dots\"><span class=\"ade-dot ade-dot--r\"></span><span class=\"ade-dot ade-dot--y\"></span><span class=\"ade-dot ade-dot--g\"></span></div>\
 <div class=\"ade-tabs\">\
+<label class=\"ade-tab\" for=\"wb-5\">Attack vs. Contain</label>\
 <label class=\"ade-tab\" for=\"wb-1\">Workspace Verify</label>\
 <label class=\"ade-tab\" for=\"wb-4\">Risk-Sorted Diff</label>\
 <label class=\"ade-tab\" for=\"wb-2\">Topology</label>\
 <label class=\"ade-tab\" for=\"wb-3\">Design Budgets</label>\
 </div></div>\
 <div class=\"ade-panes\">\
+<div class=\"ade-pane ade-pane-5\">{}</div>\
 <div class=\"ade-pane ade-pane-1\">{}</div>\
 <div class=\"ade-pane ade-pane-4\">{}</div>\
 <div class=\"ade-pane ade-pane-2\">{}</div>\
@@ -2849,6 +2895,7 @@ fn build_website(
         html_escape(&tertiary_cta_href),
         icon("book-open"),
         html_escape(&active_cta.tertiary_label),
+        render_hero_contain_panel(resolver, data.contain_catalog.scenarios.len()),
         render_workspace_verify_panel(),
         render_hero_diff_triage_panel(),
         themed_svg_pair(

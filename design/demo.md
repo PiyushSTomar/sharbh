@@ -3,7 +3,7 @@
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-24
 * **Version:** `0.1.0-alpha.1`
-* **Status:** Proposed (Phases 3-6 Master RFC)
+* **Status:** In Progress (Phase 3 merged; Phases 4-6 queued)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Design Index](./README.md) | [Live Showcase](./showcase.md) | [Replay RFC](./replay.md) | [Proof Design](./proof.md) | [Morph Design](./morph.md) | [Portal Design](./portal.md) | [Arcade Design](./arcade.md) | [Concept Brief](./sharbh.md) | [Business Model](./business.md) | [Go-to-Market](./gtm.md) | [Security Research](../research/security.md) | [ADR-0019](../adr/0019-licensing.md) | [Workspace Rules](../AGENTS.md)
 
@@ -200,11 +200,11 @@ flowchart LR
 
 Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/sharbh-<slug>`. Complete and verify each phase as an atomic signed commit before the next phase starts.
 
-### Phase 3 — Hero Teaser and 4 Modern Threat Scenarios
+### Phase 3 — Hero Teaser and 4 Modern Threat Scenarios *(Merged)*
 
-1. Add `#wb-5` (**Attack vs. Contain**) tab in `crates/srx-site/src/routes.rs` and `crates/srx-site/assets/tokens.css`.
-2. Add `mcp-rugpull`, `voice-spoof`, `plan-escape`, and `airgap-breakout` to `scenarios/showcase.yaml` and `scenarios/showcase.json`.
-3. Verify: `cargo test -p srx-policy --test showcase_parity` and `srx-site check` (`gh-pages` and `website`).
+1. [x] Add `#wb-5` (**Attack vs. Contain**) tab in `crates/srx-site/src/routes.rs` and `crates/srx-site/assets/tokens.css`.
+2. [x] Add `mcp-rugpull`, `voice-spoof`, `plan-escape`, and `airgap-breakout` to `scenarios/showcase.yaml` and `scenarios/showcase.json`.
+3. [x] Verify: `cargo test -p srx-policy --test showcase_parity` and `srx-site check` (`gh-pages` and `website`).
 
 ### Phase 4 — Live Terminal Theater (`--live` + `--share-url`)
 
