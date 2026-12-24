@@ -1765,9 +1765,9 @@ Two `Apache-2.0` control-plane RPCs expose tamper-evident audit exports and zero
 
 This subsection reserves `H2` wire contracts from [design/enterprise.md](../design/enterprise.md). These opcodes and DTOs are **planned only** and do not exist in `crates/srx-proto` yet.
 
-#### Reserved `SEAM-03` Opcodes (`0x00B3..=0x00B6`)
+#### Reserved `SEAM-03` Opcodes (`0x00B3..=0x00B6` — Stage 1 Wire Types Landed)
 
-All four opcodes sit inside the free `0x00B3..=0x00CF` slot (`crates/srx-proto/src/daemon_rpc.rs:101`). Range `0x00B7..=0x00CF` stays free.
+All four opcodes and strict DTOs are landed in `crates/srx-proto/src/daemon_rpc.rs` and re-exported from `rpc_kind` (`0x00B7..=0x00CF` stays free). `srxd` RPC dispatch and `srx-kernel.db` `v8` storage remain deferred to Stage 2.
 
 | Opcode | Name (Planned `H2`) | Quorum | Purpose |
 | :--- | :--- | :---: | :--- |

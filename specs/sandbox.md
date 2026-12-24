@@ -885,9 +885,9 @@ Built-in baseline `permit` policies stay default-deny unless matched explicitly.
 
 Per [ADR-0007](../adr/0007-sandbox.md), `OPA` (`OpaOverlay`, `opa_allow`) and in-process `Z3` are cut from `srx-policy`. Enterprise rules express extra denials as signed `Cedar` `forbid` policies only. They cannot overturn a baseline `Cedar` `forbid` rule. Formal invariant checks execute out-of-process via `cedar-policy-symcc` and `cvc5` (`BSD-3-Clause` `Interop`) inside `srx-verify` `VerifyLane::Lane1`.
 
-#### 3.3.1 Multi-Sig `OrgMdm`, Freeze Cap, and Rotation Rules (`H2` Planned — `SEAM-03`)
+#### 3.3.1 Multi-Sig `OrgMdm`, Freeze Cap, and Rotation Rules (`SEAM-03` — Stage 1 Policy Verifier Landed)
 
-This subsection reserves `H2` `srx-policy` verification rules from [design/enterprise.md](../design/enterprise.md). Existing single-key `MDM_SIGNATURE_DOMAIN = b"sharbh-org-mdm-v1\n"` (`crates/srx-kernel/src/mdm.rs:15`) stays unchanged for `v1` `FsMdmPolicyLoader` compatibility.
+This subsection defines `srx-policy::quorum` verification rules from [design/enterprise.md](../design/enterprise.md) (implemented in `crates/srx-policy/src/quorum.rs`; `srxd` wiring deferred to Stage 2). Existing single-key `MDM_SIGNATURE_DOMAIN = b"sharbh-org-mdm-v1\n"` (`crates/srx-kernel/src/mdm.rs:15`) stays unchanged for `v1` `FsMdmPolicyLoader` compatibility.
 
 * **Domain-separation prefixes (`H2` planned):** Use `sharbh-org-mdm-v2\n` for `OrgMdmEnvelopeV2`, `sharbh-org-freeze-v1\n` for `EmergencyFreezeFrameV1`, and `sharbh-org-quorum-v1\n` for `OrgQuorumRotateReq`. Reject cross-domain signature reuse fail-closed.
 * **Tighten-only `2-of-3` overlay:** Require at least `2` distinct pinned Ed25519 keys for `CMD_ORG_MDM_RELOAD` (`0x00B3`, [proto.md](./proto.md) §3.3.2). Accept `Cedar` `forbid` statements only; reject any `permit` statement or relaxation of baseline `forbid` and `Tier 3` rules.
