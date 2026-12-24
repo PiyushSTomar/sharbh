@@ -27,15 +27,15 @@ use srx_proto::{
     RunUpdateReq, ScheduleCreateReq, ScheduleIdReq, ScheduleRecord, ScheduleToggleReq,
     SessionForkReq, SessionForkResp, SessionKillReq, SessionReadReq, SessionReadResp,
     SessionSpawnReq, SessionWriteReq, SubagentDto, SubagentKillReq, SubagentKillResp,
-    SubagentMessageReq, SubagentMessageResp, SubagentSpawnReq,
-    SwarmEventSubscribeRequest, SwarmPushEvent, ThreadArchiveReq, ThreadCheckpointCreateReq,
-    ThreadCheckpointListReq, ThreadCheckpointRecord, ThreadCheckpointRevertReq,
-    ThreadCheckpointRevertResp, ThreadCreateReq, ThreadHandoffReq, ThreadHandoffResp,
-    ThreadQueueItem, ThreadQueueListReq, ThreadQueuePushReq, ThreadRecord, ThreadSwitchModelReq,
-    UsageSummaryResp, VerifySelfTestResp, VerifyStatusResp, VoiceSessionReq, VoiceSessionResp,
-    WorkDispatchRequest, WorkDispatchResponse, WorktreeCardUpdateReq, WorktreeCommitReq,
-    WorktreeCommitResp, WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp, WorktreePrDraftReq,
-    WorktreePrDraftResp, WorktreePushReq, WorktreePushResp, WorktreeRecord, WorktreeRemoveReq,
+    SubagentMessageReq, SubagentMessageResp, SubagentSpawnReq, SwarmEventSubscribeRequest,
+    SwarmPushEvent, ThreadArchiveReq, ThreadCheckpointCreateReq, ThreadCheckpointListReq,
+    ThreadCheckpointRecord, ThreadCheckpointRevertReq, ThreadCheckpointRevertResp, ThreadCreateReq,
+    ThreadHandoffReq, ThreadHandoffResp, ThreadQueueItem, ThreadQueueListReq, ThreadQueuePushReq,
+    ThreadRecord, ThreadSwitchModelReq, UsageSummaryResp, VerifySelfTestResp, VerifyStatusResp,
+    VoiceSessionReq, VoiceSessionResp, WorkDispatchRequest, WorkDispatchResponse,
+    WorktreeCardUpdateReq, WorktreeCommitReq, WorktreeCommitResp, WorktreeCreateReq,
+    WorktreeDiffReq, WorktreeDiffResp, WorktreePrDraftReq, WorktreePrDraftResp, WorktreePushReq,
+    WorktreePushResp, WorktreeRecord, WorktreeRemoveReq,
 };
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -1120,6 +1120,16 @@ mod unix {
             active: bool,
             #[serde(default)]
             remaining_ttl_secs: u64,
+            #[serde(default)]
+            transport_mode: Option<String>,
+            #[serde(default)]
+            spool_queued: u32,
+            #[serde(default)]
+            spool_control: u32,
+            #[serde(default)]
+            spool_bulk: u32,
+            #[serde(default)]
+            spool_tombstones: u32,
         }
         let polled_egress = serde_json::from_slice::<PingEgressWire>(&ping_bytes)
             .ok()
@@ -1371,6 +1381,13 @@ mod unix {
                     .map(|wire| {
                         if wire.active {
                             srx_kit::ProximitySurfaceView::active(wire.remaining_ttl_secs, None)
+                                .with_dtn_telemetry(
+                                    wire.transport_mode,
+                                    wire.spool_queued,
+                                    wire.spool_control,
+                                    wire.spool_bulk,
+                                    wire.spool_tombstones,
+                                )
                         } else {
                             srx_kit::ProximitySurfaceView::disabled()
                         }
@@ -1648,10 +1665,7 @@ mod unix {
             .and_then(|v| serde_json::from_value::<super::HoldReason>(v.clone()).ok());
 
         let mut peers = Vec::new();
-        if let Some(arr) = peers_val
-            .get("peers")
-            .and_then(serde_json::Value::as_array)
-        {
+        if let Some(arr) = peers_val.get("peers").and_then(serde_json::Value::as_array) {
             for p in arr.iter().take(MAX_DAEMON_ITEMS) {
                 let raw_short = p
                     .get("peer_short_id")

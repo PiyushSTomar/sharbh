@@ -61,6 +61,16 @@ struct ProximityStatusWire {
     active: bool,
     #[serde(default)]
     remaining_ttl_secs: u64,
+    #[serde(default)]
+    transport_mode: Option<String>,
+    #[serde(default)]
+    spool_queued: u32,
+    #[serde(default)]
+    spool_control: u32,
+    #[serde(default)]
+    spool_bulk: u32,
+    #[serde(default)]
+    spool_tombstones: u32,
 }
 
 #[cfg(unix)]
@@ -72,7 +82,13 @@ fn proximity_wire_to_view(
         return srx_kit::ProximitySurfaceView::for_airgap_override();
     }
     if wire.active {
-        srx_kit::ProximitySurfaceView::active(wire.remaining_ttl_secs, None)
+        srx_kit::ProximitySurfaceView::active(wire.remaining_ttl_secs, None).with_dtn_telemetry(
+            wire.transport_mode.clone(),
+            wire.spool_queued,
+            wire.spool_control,
+            wire.spool_bulk,
+            wire.spool_tombstones,
+        )
     } else {
         srx_kit::ProximitySurfaceView::disabled()
     }

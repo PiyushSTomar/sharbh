@@ -1075,9 +1075,14 @@ pub fn render_proximity_disclosure_card_html(
         return String::new();
     }
     let ttl_text = format!("TTL remaining: {}s", proximity.ttl_remaining_secs);
+    let spool_html = proximity
+        .dtn_spool_summary()
+        .map(|s| format!("<p class=\"muted\"><code>{}</code></p>", html_escape(&s)))
+        .unwrap_or_default();
     format!(
         "<div class=\"card card-spacer\">\
 <h2>Proximity Mesh Disclosures ({badge})</h2>\
+{spool}\
 <dl class=\"kv\">\
 <dt>hostname_exposure</dt><dd>{hostname}</dd>\
 <dt>controller_power</dt><dd>{power}</dd>\
@@ -1086,6 +1091,7 @@ pub fn render_proximity_disclosure_card_html(
 </dl>\
 </div>\n",
         badge = html_escape(srx_kit::PROXIMITY_BADGE_ACTIVE),
+        spool = spool_html,
         hostname = html_escape(&proximity.hostname_exposure_warning),
         power = html_escape(&proximity.controller_power_disclosure),
         ttl = html_escape(&ttl_text),
@@ -5259,12 +5265,20 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
         );
         assert!(suppressed_card.is_empty());
 
+        let active_ble_tel = daemon.proximity_view.clone().with_dtn_telemetry(
+            Some("l2cap_coc".to_owned()),
+            5,
+            2,
+            3,
+            1,
+        );
         let active_card = render_proximity_disclosure_card_html(
             EgressTier::LanVpnMesh,
             &daemon.airgap_view,
-            &daemon.proximity_view,
+            &active_ble_tel,
         );
         assert!(active_card.contains("Proximity Mesh Disclosures (BLE:ACTIVE)"));
+        assert!(active_card.contains("[BLE:L2CAP] q=5 ctrl=2 bulk=3 tomb=1"));
         assert!(active_card.contains("0x2A00"));
         assert!(active_card.contains("Bluetooth controller"));
         assert!(active_card.contains("TTL remaining: 1800s"));

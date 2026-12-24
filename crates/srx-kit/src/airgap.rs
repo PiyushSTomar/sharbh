@@ -94,6 +94,11 @@ pub struct ProximitySurfaceView {
     pub radio_active: bool,
     pub badge_label: String,
     pub ttl_remaining_secs: u64,
+    pub transport_mode: Option<String>,
+    pub spool_queued: u32,
+    pub spool_control: u32,
+    pub spool_bulk: u32,
+    pub spool_tombstones: u32,
     pub hostname_exposure_warning: String,
     pub controller_power_disclosure: String,
     pub oversize_fallback_hint: String,
@@ -114,6 +119,11 @@ impl ProximitySurfaceView {
             radio_active: false,
             badge_label: String::new(),
             ttl_remaining_secs: 0,
+            transport_mode: None,
+            spool_queued: 0,
+            spool_control: 0,
+            spool_bulk: 0,
+            spool_tombstones: 0,
             hostname_exposure_warning: PROXIMITY_HOSTNAME_EXPOSURE_WARNING.to_owned(),
             controller_power_disclosure: PROXIMITY_CONTROLLER_POWER_DISCLOSURE.to_owned(),
             oversize_fallback_hint: PROXIMITY_OVERSIZE_FALLBACK_HINT.to_owned(),
@@ -131,11 +141,59 @@ impl ProximitySurfaceView {
             radio_active: true,
             badge_label: PROXIMITY_BADGE_ACTIVE.to_owned(),
             ttl_remaining_secs,
+            transport_mode: None,
+            spool_queued: 0,
+            spool_control: 0,
+            spool_bulk: 0,
+            spool_tombstones: 0,
             hostname_exposure_warning: PROXIMITY_HOSTNAME_EXPOSURE_WARNING.to_owned(),
             controller_power_disclosure: PROXIMITY_CONTROLLER_POWER_DISCLOSURE.to_owned(),
             oversize_fallback_hint: PROXIMITY_OVERSIZE_FALLBACK_HINT.to_owned(),
             pairing_sheet,
         }
+    }
+
+    /// Attaches normalized DTN spool telemetry when radio is active (fail-closed otherwise).
+    pub fn with_dtn_telemetry(
+        mut self,
+        transport_mode: Option<String>,
+        queued: u32,
+        control: u32,
+        bulk: u32,
+        tombstones: u32,
+    ) -> Self {
+        if !self.radio_active {
+            return self;
+        }
+        let normalized = match transport_mode.as_deref() {
+            Some("l2cap_coc") => Some("l2cap_coc".to_owned()),
+            Some("gatt") | None => Some("gatt".to_owned()),
+            Some(_) => None,
+        };
+        if let Some(mode) = normalized {
+            self.transport_mode = Some(mode);
+            self.spool_control = control;
+            self.spool_bulk = bulk;
+            self.spool_queued = queued.max(control.saturating_add(bulk));
+            self.spool_tombstones = tombstones;
+        }
+        self
+    }
+
+    /// Formats a compact DTN spool HUD badge when proximity radio is active.
+    pub fn dtn_spool_summary(&self) -> Option<String> {
+        if !self.radio_active {
+            return None;
+        }
+        let label = match self.transport_mode.as_deref() {
+            Some("l2cap_coc") => "L2CAP",
+            Some("gatt") | None => "GATT",
+            Some(_) => return None,
+        };
+        Some(format!(
+            "[BLE:{label}] q={} ctrl={} bulk={} tomb={}",
+            self.spool_queued, self.spool_control, self.spool_bulk, self.spool_tombstones
+        ))
     }
 
     /// Returns the disabled view enforced when `AirgapLocal` overrides proximity.
@@ -285,5 +343,53 @@ mod tests {
             "hi\t\nok"
         );
         assert_eq!(sanitize_lane_b_display("αβγ\n\tdepot"), "αβγ\n\tdepot");
+    }
+
+    #[test]
+    fn proximity_dtn_telemetry_fails_closed_and_formats_badges() {
+        let disabled = super::ProximitySurfaceView::disabled().with_dtn_telemetry(
+            Some("l2cap_coc".to_owned()),
+            4,
+            1,
+            3,
+            2,
+        );
+        assert_eq!(disabled.transport_mode, None);
+        assert_eq!(disabled.spool_queued, 0);
+        assert_eq!(disabled.dtn_spool_summary(), None);
+
+        let gatt = super::ProximitySurfaceView::active(600, None).with_dtn_telemetry(
+            Some("gatt".to_owned()),
+            1,
+            2,
+            1,
+            4,
+        );
+        assert_eq!(
+            gatt.dtn_spool_summary().as_deref(),
+            Some("[BLE:GATT] q=3 ctrl=2 bulk=1 tomb=4")
+        );
+
+        let l2cap = super::ProximitySurfaceView::active(600, None).with_dtn_telemetry(
+            Some("l2cap_coc".to_owned()),
+            5,
+            2,
+            3,
+            1,
+        );
+        assert_eq!(
+            l2cap.dtn_spool_summary().as_deref(),
+            Some("[BLE:L2CAP] q=5 ctrl=2 bulk=3 tomb=1")
+        );
+
+        let bad = super::ProximitySurfaceView::active(600, None).with_dtn_telemetry(
+            Some("invalid".to_owned()),
+            5,
+            2,
+            3,
+            1,
+        );
+        assert_eq!(bad.transport_mode, None);
+        assert_eq!(bad.spool_queued, 0);
     }
 }
