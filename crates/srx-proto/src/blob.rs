@@ -226,6 +226,10 @@ pub struct BlobWorkerFetchRequest {
     pub peer_addr_json: String,
     pub staging_dir: String,
     pub rel_path: String,
+    #[serde(default)]
+    pub fetch_metadata_via_ut_metadata: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_fetch_bytes: Option<u64>,
 }
 
 /// One file entry inside a multi-file `CMD_BLOB_WORKER_SEED` request (`WorkerPipe`).
@@ -248,6 +252,8 @@ pub struct BlobWorkerSeedRequest {
     pub idle_timeout_s: u32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<BlobWorkerSeedFile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub torrent_meta_cas_path: Option<String>,
 }
 
 /// Request DTO for `CMD_BLOB_STATUS` (`ClientPlane`).
@@ -500,6 +506,8 @@ mod tests {
             peer_addr_json: String::from("{}"),
             staging_dir: String::from("/tmp/stage"),
             rel_path: String::from("weights.gguf"),
+            fetch_metadata_via_ut_metadata: true,
+            max_fetch_bytes: Some(16 * 1024 * 1024),
         };
         let raw = serde_json::to_vec(&w_fetch).unwrap_or_else(|e| panic!("enc w_fetch: {e}"));
         let dec: BlobWorkerFetchRequest =
@@ -514,6 +522,7 @@ mod tests {
             oneshot: true,
             idle_timeout_s: 30,
             files: Vec::new(),
+            torrent_meta_cas_path: Some(String::from("/tmp/cas/meta")),
         };
         let raw = serde_json::to_vec(&w_seed).unwrap_or_else(|e| panic!("enc w_seed: {e}"));
         let dec: BlobWorkerSeedRequest =

@@ -305,8 +305,9 @@ impl<'a> Decoder<'a> {
     }
 }
 
-/// Decodes one canonical bencode document with strict size, depth, and key-order limits.
-pub fn decode_bencode(input: &[u8]) -> Result<BencodeValue, CollabError> {
+/// Decodes one canonical bencode value from the front of `input` and returns the value plus
+/// bytes consumed, without rejecting trailing bytes (used by `BEP 9` `ut_metadata` frames).
+pub fn decode_bencode_prefix(input: &[u8]) -> Result<(BencodeValue, usize), CollabError> {
     if input.len() > MAX_BENCODE_METADATA_BYTES {
         return Err(CollabError::PointerTooLarge {
             bytes: input.len(),
@@ -319,7 +320,13 @@ pub fn decode_bencode(input: &[u8]) -> Result<BencodeValue, CollabError> {
         items_seen: 0,
     };
     let val = dec.parse_value(0)?;
-    if dec.pos != input.len() {
+    Ok((val, dec.pos))
+}
+
+/// Decodes one canonical bencode document with strict size, depth, and key-order limits.
+pub fn decode_bencode(input: &[u8]) -> Result<BencodeValue, CollabError> {
+    let (val, consumed) = decode_bencode_prefix(input)?;
+    if consumed != input.len() {
         return Err(CollabError::Transport(
             "trailing bytes after bencode value".to_owned(),
         ));
@@ -565,16 +572,10 @@ fn walk_file_tree(
     Ok(())
 }
 
-/// Parses and validates a `BEP 52` or hybrid v1+v2 `.torrent` document.
-pub fn parse_bep52_torrent(raw: &[u8]) -> Result<ParsedBep52Torrent, CollabError> {
-    let BencodeValue::Dict(root) = decode_bencode(raw)? else {
+fn parse_bep52_info_value(info_val: &BencodeValue) -> Result<ParsedBep52Torrent, CollabError> {
+    let BencodeValue::Dict(info) = info_val else {
         return Err(CollabError::Transport(
-            "torrent root must be a bencode dict".to_owned(),
-        ));
-    };
-    let Some(info_val @ BencodeValue::Dict(info)) = dict_get(&root, b"info") else {
-        return Err(CollabError::Transport(
-            "torrent missing info dict".to_owned(),
+            "torrent info must be a bencode dict".to_owned(),
         ));
     };
     let meta_version = match dict_get(info, b"meta version") {
@@ -655,7 +656,62 @@ pub fn parse_bep52_torrent(raw: &[u8]) -> Result<ParsedBep52Torrent, CollabError
         [0u8; 20]
     });
 
-    let expected_roots: BTreeSet<[u8; 32]> = files.iter().filter_map(|f| f.pieces_root).collect();
+    Ok(ParsedBep52Torrent {
+        name,
+        private,
+        piece_length: piece_length_i,
+        total_bytes,
+        btmh_sha256,
+        btih_sha1,
+        files,
+        piece_layers: BTreeMap::new(),
+    })
+}
+
+/// Parses and validates a standalone canonical `BEP 52` `info` dictionary (used by `BEP 9`
+/// `ut_metadata`).
+pub fn parse_bep52_info_dict(raw_info: &[u8]) -> Result<ParsedBep52Torrent, CollabError> {
+    let val = decode_bencode(raw_info)?;
+    if encode_bencode(&val) != raw_info {
+        return Err(CollabError::Transport(
+            "BEP 52 info dict is not canonically bencoded".to_owned(),
+        ));
+    }
+    parse_bep52_info_value(&val)
+}
+
+/// Extracts and validates the canonically encoded `info` dictionary bytes from a `.torrent` file.
+pub fn extract_bep52_raw_info_dict(raw_torrent: &[u8]) -> Result<Vec<u8>, CollabError> {
+    let BencodeValue::Dict(root) = decode_bencode(raw_torrent)? else {
+        return Err(CollabError::Transport(
+            "torrent root must be a bencode dict".to_owned(),
+        ));
+    };
+    let Some(info_val) = dict_get(&root, b"info") else {
+        return Err(CollabError::Transport(
+            "torrent missing info dict".to_owned(),
+        ));
+    };
+    let _ = parse_bep52_info_value(info_val)?;
+    Ok(encode_bencode(info_val))
+}
+
+/// Parses and validates a `BEP 52` or hybrid v1+v2 `.torrent` document.
+pub fn parse_bep52_torrent(raw: &[u8]) -> Result<ParsedBep52Torrent, CollabError> {
+    let BencodeValue::Dict(root) = decode_bencode(raw)? else {
+        return Err(CollabError::Transport(
+            "torrent root must be a bencode dict".to_owned(),
+        ));
+    };
+    let Some(info_val) = dict_get(&root, b"info") else {
+        return Err(CollabError::Transport(
+            "torrent missing info dict".to_owned(),
+        ));
+    };
+    let mut parsed = parse_bep52_info_value(info_val)?;
+
+    let expected_roots: BTreeSet<[u8; 32]> =
+        parsed.files.iter().filter_map(|f| f.pieces_root).collect();
     let mut piece_layers = BTreeMap::new();
     let mut total_layer_hashes = 0usize;
     if let Some(layers_val) = dict_get(&root, b"piece layers") {
@@ -698,16 +754,8 @@ pub fn parse_bep52_torrent(raw: &[u8]) -> Result<ParsedBep52Torrent, CollabError
         }
     }
 
-    Ok(ParsedBep52Torrent {
-        name,
-        private,
-        piece_length: piece_length_i,
-        total_bytes,
-        btmh_sha256,
-        btih_sha1,
-        files,
-        piece_layers,
-    })
+    parsed.piece_layers = piece_layers;
+    Ok(parsed)
 }
 
 fn build_bep52_root_dict(

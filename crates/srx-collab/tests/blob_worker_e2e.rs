@@ -178,6 +178,7 @@ fn two_process_iroh_seed_fetch_echoes_trace_ctx_and_soft_unloads_cleanly() {
         oneshot: true,
         idle_timeout_s: 60,
         files: Vec::new(),
+        torrent_meta_cas_path: None,
     };
     let seed_body =
         serde_json::to_vec(&seed_req).unwrap_or_else(|e| panic!("encode seed req: {e}"));
@@ -246,6 +247,8 @@ fn two_process_iroh_seed_fetch_echoes_trace_ctx_and_soft_unloads_cleanly() {
         peer_addr_json: seed_resp.endpoint_addr_json,
         staging_dir: fetch_stage.to_string_lossy().into_owned(),
         rel_path: "phase4b.bin".to_owned(),
+        fetch_metadata_via_ut_metadata: false,
+        max_fetch_bytes: None,
     };
     let fetch_body =
         serde_json::to_vec(&fetch_req).unwrap_or_else(|e| panic!("encode fetch req: {e}"));

@@ -1052,6 +1052,8 @@ async fn worker_bt_public_discovers_peer_via_checked_http_tracker_and_fetches() 
         peer_addr_json: peer_hint_json,
         staging_dir: stage_dir.to_string_lossy().into_owned(),
         rel_path: "tracked.bin".to_owned(),
+        fetch_metadata_via_ut_metadata: false,
+        max_fetch_bytes: None,
     };
     let body = serde_json::to_vec(&w_req).unwrap_or_else(|e| panic!("enc req: {e}"));
     let env = RpcEnvelope {
@@ -1419,6 +1421,8 @@ async fn worker_bt_public_bare_magnet_fetches_piece_layer_and_payload() {
         peer_addr_json: peer_hint_json,
         staging_dir: stage_dir.to_string_lossy().into_owned(),
         rel_path: "bare-magnet.bin".to_owned(),
+        fetch_metadata_via_ut_metadata: false,
+        max_fetch_bytes: None,
     };
     let body = serde_json::to_vec(&w_req).unwrap_or_else(|e| panic!("enc req: {e}"));
     let env = RpcEnvelope {
@@ -1992,6 +1996,8 @@ async fn worker_bt_public_multi_file_torrent_stages_all_files() {
         peer_addr_json: peer_hint_json,
         staging_dir: stage_dir.to_string_lossy().into_owned(),
         rel_path: "bundle".to_owned(),
+        fetch_metadata_via_ut_metadata: false,
+        max_fetch_bytes: None,
     };
     let body = serde_json::to_vec(&w_req).unwrap_or_else(|e| panic!("enc req: {e}"));
     let env = RpcEnvelope {
@@ -2397,6 +2403,7 @@ async fn worker_bt_public_seed_and_fetch_round_trip_with_soft_unload() {
         oneshot: false,
         idle_timeout_s: 30,
         files: Vec::new(),
+        torrent_meta_cas_path: None,
     };
     let s_wire = encode_worker_frame(
         FrameFlags::empty(),
@@ -2482,6 +2489,8 @@ async fn worker_bt_public_seed_and_fetch_round_trip_with_soft_unload() {
         .to_string(),
         staging_dir: fetch_stage.to_string_lossy().into_owned(),
         rel_path: "seed-fetch.bin".to_owned(),
+        fetch_metadata_via_ut_metadata: false,
+        max_fetch_bytes: None,
     };
     let f_wire = encode_worker_frame(
         FrameFlags::empty(),
@@ -2560,6 +2569,241 @@ async fn worker_bt_public_seed_and_fetch_round_trip_with_soft_unload() {
     assert_eq!(stop_prog.state, BlobStageState::Stopped);
     let s_status = seeder.wait().unwrap_or_else(|e| panic!("wait seeder: {e}"));
     assert!(s_status.success());
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn bep10_and_bep9_ut_metadata_codec_and_multi_piece_byzantine_rejection() {
+    use srx_collab::bt::{
+        BT_EXT_BIT_BEP10, UT_METADATA_EXT_ID, UT_METADATA_PIECE_BYTES, UtMetadataMsg,
+        decode_ext_handshake, decode_ut_metadata_msg, encode_ext_handshake, encode_ut_metadata_msg,
+        fetch_bep52_metadata_from_peers,
+    };
+
+    // 1. BEP 10 handshake codec round-trip and bounds checks.
+    let ext_raw = encode_ext_handshake(Some(3), Some(20_000));
+    let ext_dec = decode_ext_handshake(&ext_raw).unwrap_or_else(|e| panic!("dec ext hs: {e}"));
+    assert_eq!(ext_dec.ut_metadata_id, Some(3));
+    assert_eq!(ext_dec.metadata_size, Some(20_000));
+    assert!(decode_ext_handshake(b"i42e").is_err());
+    assert!(decode_ext_handshake(b"d1:md11:ut_metadatai999eee").is_err());
+    assert!(decode_ext_handshake(b"d13:metadata_sizei-1ee").is_err());
+
+    // 2. BEP 9 message codec round-trip and malformed input rejection.
+    let req_msg = UtMetadataMsg::Request { piece: 1 };
+    let req_raw = encode_ut_metadata_msg(&req_msg).unwrap_or_else(|e| panic!("enc req: {e}"));
+    assert_eq!(
+        decode_ut_metadata_msg(&req_raw).unwrap_or_else(|e| panic!("dec req: {e}")),
+        req_msg
+    );
+    let mut bad_req = req_raw.clone();
+    bad_req.push(b'x');
+    assert!(decode_ut_metadata_msg(&bad_req).is_err());
+
+    let rej_msg = UtMetadataMsg::Reject { piece: 2 };
+    let rej_raw = encode_ut_metadata_msg(&rej_msg).unwrap_or_else(|e| panic!("enc rej: {e}"));
+    assert_eq!(
+        decode_ut_metadata_msg(&rej_raw).unwrap_or_else(|e| panic!("dec rej: {e}")),
+        rej_msg
+    );
+
+    let data_bytes = vec![0x42u8; UT_METADATA_PIECE_BYTES];
+    let data_msg = UtMetadataMsg::Data {
+        piece: 0,
+        total_size: UT_METADATA_PIECE_BYTES as u64 + 10,
+        data: data_bytes,
+    };
+    let data_raw = encode_ut_metadata_msg(&data_msg).unwrap_or_else(|e| panic!("enc data: {e}"));
+    assert_eq!(
+        decode_ut_metadata_msg(&data_raw).unwrap_or_else(|e| panic!("dec data: {e}")),
+        data_msg
+    );
+    assert!(decode_ut_metadata_msg(&data_raw[..data_raw.len() - 1]).is_err());
+
+    // 3. Build a real multi-file BEP 52 torrent whose canonical `info` dict exceeds 16 KiB.
+    let dir = unique_temp_dir("ut-metadata-multi");
+    let piece_len = srx_proto::MIN_BLOB_PIECE_LENGTH;
+    let payload: Vec<u8> = (0..(piece_len as usize))
+        .map(|i| ((i * 11 + 5) % 251) as u8)
+        .collect();
+    let payload_path = dir.join("payload.bin");
+    let empty_path = dir.join("empty.bin");
+    assert!(fs::write(&payload_path, &payload).is_ok());
+    assert!(fs::write(&empty_path, []).is_ok());
+
+    let first_rel = "bundle/000-primary-payload.bin".to_owned();
+    let first_sf = BtSeedFile::from_local_file(first_rel.clone(), payload_path, piece_len)
+        .unwrap_or_else(|e| panic!("seed first: {e}"));
+    let mut entries = vec![Bep52FileEntry {
+        rel_path: first_rel,
+        byte_len: payload.len() as u64,
+        pieces_root: first_sf.pieces_root,
+    }];
+    let mut seed_files = vec![first_sf];
+    for idx in 1..180usize {
+        let rel = format!(
+            "bundle/metadata-padding-dir-{idx:03}/long-canonical-entry-name-{idx:03}-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bin"
+        );
+        entries.push(Bep52FileEntry {
+            rel_path: rel.clone(),
+            byte_len: 0,
+            pieces_root: None,
+        });
+        seed_files.push(BtSeedFile {
+            rel_path: rel,
+            byte_len: 0,
+            pieces_root: None,
+            piece_hashes: Vec::new(),
+            source_path: empty_path.clone(),
+        });
+    }
+
+    let raw_torrent = encode_bep52_torrent_v2(
+        "bundle",
+        false,
+        piece_len,
+        &entries,
+        &std::collections::BTreeMap::new(),
+    )
+    .unwrap_or_else(|e| panic!("encode torrent: {e}"));
+    let raw_info = srx_collab::bencode::extract_bep52_raw_info_dict(&raw_torrent)
+        .unwrap_or_else(|e| panic!("extract raw info: {e}"));
+    assert!(
+        raw_info.len() > UT_METADATA_PIECE_BYTES,
+        "expected multi-piece info dict (>16 KiB), got {}",
+        raw_info.len()
+    );
+    let parsed_ref = srx_collab::bencode::parse_bep52_info_dict(&raw_info)
+        .unwrap_or_else(|e| panic!("parse info dict: {e}"));
+    let info_hash_v2 = parsed_ref.btmh_sha256;
+
+    // 4. Verify handle_ut_metadata_request Reject on unset server and out-of-range piece.
+    let base_server = BtSeedServer::new(info_hash_v2, piece_len, seed_files)
+        .unwrap_or_else(|e| panic!("BtSeedServer::new: {e}"));
+    assert_eq!(
+        base_server.handle_ut_metadata_request(0),
+        UtMetadataMsg::Reject { piece: 0 }
+    );
+    let seed_server = Arc::new(
+        base_server
+            .with_raw_info_dict(raw_info.clone())
+            .unwrap_or_else(|e| panic!("with_raw_info_dict: {e}")),
+    );
+    assert_eq!(
+        seed_server.handle_ut_metadata_request(99),
+        UtMetadataMsg::Reject { piece: 99 }
+    );
+
+    // 5. Spawn Byzantine peer serving corrupted metadata + honest BtSeedServer.
+    let bad_listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind bad peer: {e}"));
+    let bad_addr = bad_listener
+        .local_addr()
+        .unwrap_or_else(|e| panic!("bad addr: {e}"));
+    let poisoned_len = raw_info.len();
+    let bad_task = tokio::spawn(async move {
+        let Ok((mut stream, _)) = bad_listener.accept().await else {
+            return;
+        };
+        let mut hs = [0u8; 68];
+        if stream.read_exact(&mut hs).await.is_err() {
+            return;
+        }
+        let reply = BtHandshake::new_v2(info_hash_v2, *b"-EVIL01-000000000000");
+        assert_eq!(reply.reserved[5] & BT_EXT_BIT_BEP10, BT_EXT_BIT_BEP10);
+        if stream.write_all(&reply.encode()).await.is_err() {
+            return;
+        }
+        let ext_hs = BtMessage::Extended {
+            ext_id: 0,
+            payload: encode_ext_handshake(Some(UT_METADATA_EXT_ID), Some(poisoned_len as u64)),
+        };
+        if write_bt_message(&mut stream, &ext_hs).await.is_err() {
+            return;
+        }
+        let mut peer_ut = UT_METADATA_EXT_ID;
+        for _ in 0..8 {
+            let Ok(msg) = read_bt_message(&mut stream).await else {
+                break;
+            };
+            match msg {
+                BtMessage::Extended { ext_id: 0, payload } => {
+                    if let Ok(h) = decode_ext_handshake(&payload)
+                        && let Some(id) = h.ut_metadata_id
+                    {
+                        peer_ut = id;
+                    }
+                }
+                BtMessage::Extended { payload, .. } => {
+                    if let Ok(UtMetadataMsg::Request { piece }) = decode_ut_metadata_msg(&payload) {
+                        let start = piece as usize * UT_METADATA_PIECE_BYTES;
+                        let len = (poisoned_len - start).min(UT_METADATA_PIECE_BYTES);
+                        let bad_data = vec![0xFFu8; len];
+                        let Ok(p) = encode_ut_metadata_msg(&UtMetadataMsg::Data {
+                            piece,
+                            total_size: poisoned_len as u64,
+                            data: bad_data,
+                        }) else {
+                            break;
+                        };
+                        let _ = write_bt_message(
+                            &mut stream,
+                            &BtMessage::Extended {
+                                ext_id: peer_ut,
+                                payload: p,
+                            },
+                        )
+                        .await;
+                    }
+                }
+                _ => {}
+            }
+        }
+    });
+
+    let good_listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind good peer: {e}"));
+    let good_addr = good_listener
+        .local_addr()
+        .unwrap_or_else(|e| panic!("good addr: {e}"));
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    let good_task = tokio::spawn({
+        let s = Arc::clone(&seed_server);
+        async move {
+            s.serve_listener(
+                good_listener,
+                BtSeedConfig {
+                    max_peers: 1,
+                    ..BtSeedConfig::default()
+                },
+                shutdown_rx,
+            )
+            .await
+        }
+    });
+
+    let cfg = BtSessionConfig {
+        allow_loopback_for_tests: true,
+        ..BtSessionConfig::default()
+    };
+    let outcome = fetch_bep52_metadata_from_peers(info_hash_v2, &[bad_addr, good_addr], &cfg)
+        .await
+        .unwrap_or_else(|e| panic!("fetch_bep52_metadata_from_peers: {e}"));
+    let _ = shutdown_tx.send(true);
+    let _ = bad_task.await;
+    let seed_stats = good_task
+        .await
+        .unwrap_or_else(|e| panic!("join good: {e}"))
+        .unwrap_or_else(|e| panic!("seed stats: {e}"));
+
+    assert_eq!(outcome.byzantine_metadata_drops, 1);
+    assert_eq!(outcome.raw_info, raw_info);
+    assert_eq!(outcome.parsed.btmh_sha256, info_hash_v2);
+    assert_eq!(outcome.parsed.files.len(), 180);
+    assert!(seed_stats.metadata_pieces_served >= 2);
 
     let _ = fs::remove_dir_all(&dir);
 }

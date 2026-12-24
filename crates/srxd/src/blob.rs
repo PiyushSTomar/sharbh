@@ -6,9 +6,10 @@
 
 use sha2::{Digest, Sha256};
 use srx_collab::bencode::{
-    Bep52FileEntry, MAX_TORRENT_PATH_DEPTH, ParsedBep52Torrent, compute_bep52_file_piece_hashes,
-    compute_bep52_merkle_root_from_pieces, compute_bep52_piece_hash, encode_bep52_torrent_v2,
-    parse_bep52_torrent, validate_file_list_collisions, validate_torrent_rel_path,
+    Bep52FileEntry, MAX_BENCODE_METADATA_BYTES, MAX_TORRENT_PATH_DEPTH, ParsedBep52Torrent,
+    compute_bep52_file_piece_hashes, compute_bep52_merkle_root_from_pieces,
+    compute_bep52_piece_hash, encode_bep52_torrent_v2, parse_bep52_info_dict, parse_bep52_torrent,
+    validate_file_list_collisions, validate_torrent_rel_path,
 };
 use srx_collab::{
     BlobManifestFileRow, CollabDb, blob_manifest_signing_jcs, compute_bep52_merkle_root,
@@ -1398,6 +1399,27 @@ impl BlobRuntime {
                 .map_err(|e| format!("self-verify imported dir torrent: {e}"))?;
             let info_hash_v2 = parsed.btmh_sha256;
             let meta_b3 = *blake3::hash(&torrent_bytes).as_bytes();
+            let meta_dest = cas_root.join(hex_lower(&meta_b3));
+            match fs::symlink_metadata(&meta_dest) {
+                Ok(meta) => {
+                    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                        return Err(
+                            "CAS torrent metadata destination must be a regular non-symlink file"
+                                .to_owned(),
+                        );
+                    }
+                }
+                Err(e) if e.kind() == ErrorKind::NotFound => {
+                    write_atomic_private_file(
+                        &meta_dest,
+                        &torrent_bytes,
+                        0o400,
+                        "CAS torrent metadata blob",
+                    )
+                    .map_err(|err| format!("{err:?}"))?;
+                }
+                Err(e) => return Err(format!("stat CAS torrent metadata destination: {e}")),
+            }
 
             let db_rows: Vec<BlobManifestFileRow> = file_digests
                 .into_iter()
@@ -1818,7 +1840,7 @@ impl BlobRuntime {
         ensure_non_symlink_dir(&self.blobs_dir(), "blobs dir")?;
         let cas_root = self.blobs_dir().join("blake3");
         ensure_non_symlink_dir(&cas_root, "CAS dir")?;
-        let (root_digest, iroh_blake3, cas_file_path, seed_files) =
+        let (root_digest, iroh_blake3, cas_file_path, seed_files, torrent_meta_cas_path) =
             if let Ok(root_bytes) = decode_hex_32(&req.name) {
                 let rows = self
                     .collab_db
@@ -1856,7 +1878,17 @@ impl BlobRuntime {
                     } else {
                         Vec::new()
                     };
-                    (req.name.clone(), b3_hex, path, multi_files)
+                    let meta_cas_path = if req.public
+                        && let Some(meta_b3) = first.torrent_meta_blake3
+                    {
+                        let mp = cas_root.join(hex_lower(&meta_b3));
+                        let ok = fs::symlink_metadata(&mp)
+                            .is_ok_and(|m| !m.file_type().is_symlink() && m.file_type().is_file());
+                        ok.then(|| mp.to_string_lossy().into_owned())
+                    } else {
+                        None
+                    };
+                    (req.name.clone(), b3_hex, path, multi_files, meta_cas_path)
                 } else {
                     let path = cas_root.join(&req.name);
                     let meta = fs::symlink_metadata(&path).map_err(|_| {
@@ -1867,7 +1899,7 @@ impl BlobRuntime {
                             "CAS blob must be a regular non-symlink file".to_owned(),
                         ));
                     }
-                    (req.name.clone(), req.name.clone(), path, Vec::new())
+                    (req.name.clone(), req.name.clone(), path, Vec::new(), None)
                 }
             } else {
                 return Err(BlobError::InvalidPath(
@@ -1913,6 +1945,7 @@ impl BlobRuntime {
             oneshot: req.oneshot,
             idle_timeout_s: req.idle_timeout_s,
             files: seed_files,
+            torrent_meta_cas_path,
         };
         let body = serde_json::to_vec(&w_req)
             .map_err(|e| BlobError::Io(format!("encode BlobWorkerSeedRequest: {e}")))?;
@@ -2004,6 +2037,8 @@ impl BlobRuntime {
         }
 
         let mut expected_bep52_files: Option<Vec<Bep52FileEntry>> = None;
+        let mut magnet_ut_metadata_mode = false;
+        let mut magnet_root_bytes: Option<[u8; 32]> = None;
         let manifest = if req.target.ends_with(".torrent") {
             let (parsed, meta_b3) = parse_local_torrent_for_fetch(Path::new(&req.target))?;
             let parsed_root_hex = hex_lower(&parsed.btmh_sha256);
@@ -2050,58 +2085,101 @@ impl BlobRuntime {
         } else if req.target.to_ascii_lowercase().starts_with("magnet:?") {
             let parsed = parse_magnet_v2_uri(&req.target)
                 .map_err(|e| BlobError::InvalidPath(e.to_string()))?;
-            let Some(xl) = parsed.total_bytes.filter(|&n| n > 0) else {
+            if parsed.total_bytes == Some(0) {
                 return Err(BlobError::InvalidPath(
-                    "BEP 52 magnet fetch requires positive xl length".to_owned(),
+                    "BEP 52 magnet xl length must be positive".to_owned(),
                 ));
-            };
+            }
             let root_bytes = decode_hex_32(&parsed.btmh_sha256)?;
             let clean_name =
                 validate_torrent_rel_path(parsed.display_name.as_deref().unwrap_or("magnet.bin"))
                     .map_err(|e| BlobError::InvalidPath(e.to_string()))?;
-            let m = if let Some(inline) = req.manifest.clone() {
-                if inline.digests.btmh_sha256 != parsed.btmh_sha256
-                    || inline.total_bytes != xl
-                    || inline.file_count != 1
-                    || inline.private
-                    || inline.name != clean_name
-                {
-                    return Err(BlobError::PointerEquivocation);
-                }
-                inline
+            if let Some(xl) = parsed.total_bytes {
+                let m = if let Some(inline) = req.manifest.clone() {
+                    if inline.digests.btmh_sha256 != parsed.btmh_sha256
+                        || inline.total_bytes != xl
+                        || inline.file_count != 1
+                        || inline.private
+                        || inline.name != clean_name
+                    {
+                        return Err(BlobError::PointerEquivocation);
+                    }
+                    inline
+                } else {
+                    BlobPointerManifest {
+                        schema_version: BLOB_POINTER_SCHEMA_VERSION,
+                        name: clean_name.clone(),
+                        private: false,
+                        total_bytes: xl,
+                        piece_length: MIN_BLOB_PIECE_LENGTH,
+                        file_count: 1,
+                        artifact_kind: if req.to_model {
+                            BlobArtifactKind::ModelGguf
+                        } else {
+                            BlobArtifactKind::Dataset
+                        },
+                        digests: BlobDigestSet {
+                            btmh_sha256: parsed.btmh_sha256.clone(),
+                            iroh_blake3: parsed.btmh_sha256.clone(),
+                            btih_sha1: parsed.btih_sha1,
+                            file_sha256: None,
+                        },
+                        torrent_meta_blake3: None,
+                        hints: BlobHints {
+                            trackers: parsed.trackers,
+                            webseeds: parsed.webseeds,
+                        },
+                        sshsig: None,
+                    }
+                };
+                expected_bep52_files = Some(vec![Bep52FileEntry {
+                    rel_path: clean_name,
+                    byte_len: xl,
+                    pieces_root: Some(root_bytes),
+                }]);
+                m
             } else {
-                BlobPointerManifest {
-                    schema_version: BLOB_POINTER_SCHEMA_VERSION,
-                    name: clean_name.clone(),
-                    private: false,
-                    total_bytes: xl,
-                    piece_length: MIN_BLOB_PIECE_LENGTH,
-                    file_count: 1,
-                    artifact_kind: if req.to_model {
-                        BlobArtifactKind::ModelGguf
-                    } else {
-                        BlobArtifactKind::Dataset
-                    },
-                    digests: BlobDigestSet {
-                        btmh_sha256: parsed.btmh_sha256.clone(),
-                        iroh_blake3: parsed.btmh_sha256.clone(),
-                        btih_sha1: parsed.btih_sha1,
-                        file_sha256: None,
-                    },
-                    torrent_meta_blake3: None,
-                    hints: BlobHints {
-                        trackers: parsed.trackers,
-                        webseeds: parsed.webseeds,
-                    },
-                    sshsig: None,
+                if req.to_model {
+                    return Err(BlobError::InvalidPath(
+                        "to_model requires explicit manifest or .torrent with pinned digest"
+                            .to_owned(),
+                    ));
                 }
-            };
-            expected_bep52_files = Some(vec![Bep52FileEntry {
-                rel_path: clean_name,
-                byte_len: xl,
-                pieces_root: Some(root_bytes),
-            }]);
-            m
+                magnet_ut_metadata_mode = true;
+                magnet_root_bytes = Some(root_bytes);
+                if let Some(inline) = req.manifest.clone() {
+                    if inline.digests.btmh_sha256 != parsed.btmh_sha256
+                        || inline.private
+                        || inline.total_bytes != 0
+                        || inline.file_count != 0
+                    {
+                        return Err(BlobError::PointerEquivocation);
+                    }
+                    inline
+                } else {
+                    BlobPointerManifest {
+                        schema_version: BLOB_POINTER_SCHEMA_VERSION,
+                        name: clean_name,
+                        private: false,
+                        total_bytes: 0,
+                        piece_length: MIN_BLOB_PIECE_LENGTH,
+                        file_count: 0,
+                        artifact_kind: BlobArtifactKind::Dataset,
+                        digests: BlobDigestSet {
+                            btmh_sha256: parsed.btmh_sha256.clone(),
+                            iroh_blake3: parsed.btmh_sha256.clone(),
+                            btih_sha1: parsed.btih_sha1,
+                            file_sha256: None,
+                        },
+                        torrent_meta_blake3: None,
+                        hints: BlobHints {
+                            trackers: parsed.trackers,
+                            webseeds: parsed.webseeds,
+                        },
+                        sshsig: None,
+                    }
+                }
+            }
         } else if let Some(m) = req.manifest.clone() {
             m
         } else if req.target.ends_with(".toml") {
@@ -2166,7 +2244,9 @@ impl BlobRuntime {
         };
 
         let is_model = manifest.artifact_kind == BlobArtifactKind::ModelGguf || req.to_model;
-        self.preflight_fetch(manifest.total_bytes, is_model, None, None)?;
+        if !magnet_ut_metadata_mode {
+            self.preflight_fetch(manifest.total_bytes, is_model, None, None)?;
+        }
 
         let root_digest = manifest.digests.btmh_sha256.clone();
         let summary = BlobSwarmSummary {
@@ -2224,6 +2304,8 @@ impl BlobRuntime {
                 peer_addr_json,
                 staging_dir: staging_dir.to_string_lossy().into_owned(),
                 rel_path: clean_rel.clone(),
+                fetch_metadata_via_ut_metadata: magnet_ut_metadata_mode,
+                max_fetch_bytes: Some(self.config.max_fetch_bytes.min(self.config.cas_quota_bytes)),
             };
             let body = serde_json::to_vec(&w_req)
                 .map_err(|e| BlobError::Io(format!("encode BlobWorkerFetchRequest: {e}")))?;
@@ -2290,7 +2372,57 @@ impl BlobRuntime {
                 ));
             };
             // Never let the untrusted worker substitute its own manifest digests or bounds.
-            if report.transfer_id != transfer_id
+            if magnet_ut_metadata_mode {
+                let expected_root = magnet_root_bytes.ok_or(BlobError::PointerEquivocation)?;
+                let meta_path = staging_dir.join(".ut_metadata.bencode");
+                let (mf, mmeta) = open_read_nofollow_nonblock(&meta_path, "ut_metadata staging")?;
+                if !has_single_hardlink(&mmeta)
+                    || mmeta.len() == 0
+                    || mmeta.len() > MAX_BENCODE_METADATA_BYTES as u64
+                {
+                    let _ = self.record_worker_crash(worker_id, now_ns);
+                    return Err(BlobError::PointerEquivocation);
+                }
+                let mut raw_info = Vec::with_capacity(
+                    usize::try_from(mmeta.len())
+                        .unwrap_or(0)
+                        .min(MAX_BENCODE_METADATA_BYTES),
+                );
+                mf.take(MAX_BENCODE_METADATA_BYTES as u64 + 1)
+                    .read_to_end(&mut raw_info)
+                    .map_err(|e| BlobError::Io(format!("read ut_metadata staging: {e}")))?;
+                let _ = fs::remove_file(&meta_path);
+                if raw_info.is_empty() || raw_info.len() > MAX_BENCODE_METADATA_BYTES {
+                    let _ = self.record_worker_crash(worker_id, now_ns);
+                    return Err(BlobError::PointerEquivocation);
+                }
+                let actual_hash: [u8; 32] = Sha256::digest(&raw_info).into();
+                if !ct_eq_32(&actual_hash, &expected_root) {
+                    let _ = self.record_worker_crash(worker_id, now_ns);
+                    return Err(BlobError::PointerEquivocation);
+                }
+                let parsed_info = parse_bep52_info_dict(&raw_info).map_err(|_| {
+                    let _ = self.record_worker_crash(worker_id, now_ns);
+                    BlobError::PointerEquivocation
+                })?;
+                if parsed_info.private || parsed_info.total_bytes == 0 {
+                    let _ = self.record_worker_crash(worker_id, now_ns);
+                    return Err(BlobError::PointerEquivocation);
+                }
+                self.preflight_fetch(parsed_info.total_bytes, is_model, None, None)?;
+                if report.transfer_id != transfer_id
+                    || report.manifest.digests.btmh_sha256 != manifest.digests.btmh_sha256
+                    || report.manifest.private
+                    || report.manifest.total_bytes != parsed_info.total_bytes
+                    || report.manifest.piece_length != parsed_info.piece_length
+                    || report.manifest.file_count as usize != parsed_info.files.len()
+                    || report.manifest.name != parsed_info.name
+                {
+                    let _ = self.record_worker_crash(worker_id, now_ns);
+                    return Err(BlobError::PointerEquivocation);
+                }
+                expected_bep52_files = Some(parsed_info.files);
+            } else if report.transfer_id != transfer_id
                 || report.manifest.digests != manifest.digests
                 || report.manifest.total_bytes != manifest.total_bytes
                 || report.manifest.piece_length != manifest.piece_length

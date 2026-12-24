@@ -480,10 +480,12 @@ pub fn build_bt_fetch_request_from_magnet(
 ) -> Result<BlobFetchRequest, String> {
     let parsed = srx_collab::parse_magnet_v2_uri(magnet_uri)
         .map_err(|e| format!("invalid BEP 52 magnet URI: {e}"))?;
-    let Some(total_bytes) = parsed.total_bytes.filter(|&n| n > 0) else {
-        return Err(
-            "BEP 52 bare magnet fetch requires &xl=<bytes> exact length parameter".to_owned(),
-        );
+    if parsed.total_bytes == Some(0) {
+        return Err("BEP 52 magnet &xl= length must be positive".to_owned());
+    }
+    let (total_bytes, file_count) = match parsed.total_bytes {
+        Some(xl) => (xl, 1),
+        None => (0, 0),
     };
     let clean_name =
         validate_torrent_rel_path(parsed.display_name.as_deref().unwrap_or("magnet.bin"))
@@ -505,7 +507,7 @@ pub fn build_bt_fetch_request_from_magnet(
         private: false,
         total_bytes,
         piece_length: srx_proto::MIN_BLOB_PIECE_LENGTH,
-        file_count: 1,
+        file_count,
         artifact_kind: if to_model {
             BlobArtifactKind::ModelGguf
         } else {
@@ -1820,7 +1822,16 @@ mod tests {
         );
 
         let missing_xl = format!("magnet:?xt=urn:btmh:1220{root_hex}&dn=weights.bin");
-        assert!(build_bt_fetch_request_from_magnet(&missing_xl, &[], &[], false, false).is_err());
+        let bare_req = build_bt_fetch_request_from_magnet(&missing_xl, &[], &[], false, false)
+            .unwrap_or_else(|e| panic!("bare magnet without xl should succeed: {e}"));
+        let bare_manifest = bare_req
+            .manifest
+            .unwrap_or_else(|| panic!("missing bare magnet manifest"));
+        assert_eq!(bare_manifest.total_bytes, 0);
+        assert_eq!(bare_manifest.file_count, 0);
+
+        let zero_xl = format!("magnet:?xt=urn:btmh:1220{root_hex}&dn=weights.bin&xl=0");
+        assert!(build_bt_fetch_request_from_magnet(&zero_xl, &[], &[], false, false).is_err());
 
         let v1_only = format!("magnet:?xt=urn:btih:{}&xl=16384", "cd".repeat(20));
         assert!(build_bt_fetch_request_from_magnet(&v1_only, &[], &[], false, false).is_err());

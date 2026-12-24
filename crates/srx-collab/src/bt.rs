@@ -12,17 +12,19 @@ pub use crate::bencode::{
     BEP52_BLOCK_BYTES, compute_bep52_merkle_root_from_pieces, compute_bep52_piece_hash,
 };
 use crate::bencode::{
-    BencodeValue, Bep52FileEntry, bep52_sha256_pair, decode_bencode, validate_file_list_collisions,
+    BencodeValue, Bep52FileEntry, ParsedBep52Torrent, bep52_sha256_pair, decode_bencode,
+    decode_bencode_prefix, encode_bencode, parse_bep52_info_dict, validate_file_list_collisions,
     validate_torrent_rel_path,
 };
 use crate::swarm::sanitize_url_for_audit;
+use sha2::{Digest, Sha256};
 use srx_proto::{
     BlobAuditCounters, EgressTier, MAX_BLOB_FILE_COUNT, MAX_BLOB_PIECE_COUNT,
     MAX_BLOB_PIECE_LENGTH, MIN_BLOB_PIECE_LENGTH,
 };
 use srx_sandbox::{SsrfPolicy, check_ip_with_policy};
 use srx_sandbox_sys::{apply_nocache_hint, flush_and_drop_page_cache};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
@@ -41,8 +43,24 @@ pub const BT_PROTOCOL_STRING: &[u8] = b"BitTorrent protocol";
 /// Fixed BitTorrent handshake length in bytes (`1 + 19 + 8 + 20 + 20 = 68`).
 pub const BT_HANDSHAKE_LEN: usize = 68;
 
+/// Reserved-byte bit marking `BEP 10` Extension Protocol support (`reserved[5] & 0x10`).
+pub const BT_EXT_BIT_BEP10: u8 = 0x10;
+
 /// Reserved-byte bit marking `BEP 52` BitTorrent v2 support (`reserved[7] & 0x10`).
 pub const BT_EXT_BIT_V2: u8 = 0x10;
+
+/// Local `BEP 10` extension ID assigned to `BEP 9` `ut_metadata`.
+pub const UT_METADATA_EXT_ID: u8 = 1;
+
+/// Fixed `BEP 9` `ut_metadata` piece size (`16 KiB`).
+pub const UT_METADATA_PIECE_BYTES: usize = 16 * 1024;
+
+/// Maximum permitted `BEP 9` `ut_metadata` payload size (`16 MiB`).
+pub const MAX_UT_METADATA_BYTES: usize = crate::bencode::MAX_BENCODE_METADATA_BYTES;
+
+const UT_METADATA_MSG_REQUEST: i64 = 0;
+const UT_METADATA_MSG_DATA: i64 = 1;
+const UT_METADATA_MSG_REJECT: i64 = 2;
 
 /// Maximum permitted peer-wire frame payload length (`2 MiB`).
 pub const MAX_BT_MESSAGE_BYTES: usize = 2 * 1024 * 1024;
@@ -84,6 +102,7 @@ const MSG_BITFIELD: u8 = 5;
 const MSG_REQUEST: u8 = 6;
 const MSG_PIECE: u8 = 7;
 const MSG_CANCEL: u8 = 8;
+const MSG_EXTENDED: u8 = 20;
 const MSG_HASH_REQUEST: u8 = 21;
 const MSG_HASHES: u8 = 22;
 const MSG_HASH_REJECT: u8 = 23;
@@ -97,9 +116,11 @@ pub struct BtHandshake {
 }
 
 impl BtHandshake {
-    /// Constructs a `BEP 52` v2 handshake carrying the first 20 bytes of `btmh_sha256`.
+    /// Constructs a `BEP 52` v2 handshake carrying `BEP 10` support and the first 20 bytes of
+    /// `btmh_sha256`.
     pub fn new_v2(btmh_sha256: [u8; 32], peer_id: [u8; 20]) -> Self {
         let mut reserved = [0u8; 8];
+        reserved[5] = BT_EXT_BIT_BEP10;
         reserved[7] = BT_EXT_BIT_V2;
         let mut info_hash_v2_trunc = [0u8; 20];
         info_hash_v2_trunc.copy_from_slice(&btmh_sha256[..20]);
@@ -108,6 +129,11 @@ impl BtHandshake {
             info_hash_v2_trunc,
             peer_id,
         }
+    }
+
+    /// Returns `true` when the peer advertises `BEP 10` Extension Protocol capability.
+    pub const fn supports_ext(&self) -> bool {
+        (self.reserved[5] & BT_EXT_BIT_BEP10) != 0
     }
 
     /// Returns `true` when the peer advertises `BEP 52` v2 capability.
@@ -173,6 +199,10 @@ pub enum BtMessage {
         index: u32,
         begin: u32,
         length: u32,
+    },
+    Extended {
+        ext_id: u8,
+        payload: Vec<u8>,
     },
     HashRequest {
         pieces_root: [u8; 32],
@@ -245,6 +275,11 @@ impl BtMessage {
                 out.extend_from_slice(&index.to_be_bytes());
                 out.extend_from_slice(&begin.to_be_bytes());
                 out.extend_from_slice(&length.to_be_bytes());
+            }
+            Self::Extended { ext_id, payload } => {
+                out.push(MSG_EXTENDED);
+                out.push(*ext_id);
+                out.extend_from_slice(payload);
             }
             Self::HashRequest {
                 pieces_root,
@@ -345,6 +380,10 @@ impl BtMessage {
                 index: read_u32_be(body, 0)?,
                 begin: read_u32_be(body, 4)?,
                 length: read_u32_be(body, 8)?,
+            }),
+            MSG_EXTENDED if !body.is_empty() => Ok(Self::Extended {
+                ext_id: body[0],
+                payload: body[1..].to_vec(),
             }),
             MSG_HASH_REQUEST if body.len() == 48 => {
                 let (pieces_root, base_layer, index, length, proof_layers) =
@@ -2377,6 +2416,426 @@ impl BtSeedFile {
     }
 }
 
+/// Parsed `BEP 10` extension handshake subset needed for `BEP 9` `ut_metadata`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtHandshake {
+    pub ut_metadata_id: Option<u8>,
+    pub metadata_size: Option<u64>,
+}
+
+/// Encodes a canonical `BEP 10` extension handshake advertising optional `ut_metadata` support.
+pub fn encode_ext_handshake(ut_metadata_id: Option<u8>, metadata_size: Option<u64>) -> Vec<u8> {
+    let mut m = BTreeMap::new();
+    if let Some(id) = ut_metadata_id
+        && id > 0
+    {
+        m.insert(b"ut_metadata".to_vec(), BencodeValue::Int(i64::from(id)));
+    }
+    let mut root = BTreeMap::new();
+    root.insert(b"m".to_vec(), BencodeValue::Dict(m));
+    if let Some(size) = metadata_size
+        && let Ok(size_i) = i64::try_from(size)
+    {
+        root.insert(b"metadata_size".to_vec(), BencodeValue::Int(size_i));
+    }
+    encode_bencode(&BencodeValue::Dict(root))
+}
+
+/// Decodes a `BEP 10` extension handshake payload, validating `ut_metadata` ID and size bounds.
+pub fn decode_ext_handshake(payload: &[u8]) -> Result<ExtHandshake, CollabError> {
+    let BencodeValue::Dict(root) = decode_bencode(payload)? else {
+        return Err(CollabError::Transport(
+            "BEP 10 handshake must be a bencode dict".to_owned(),
+        ));
+    };
+    let ut_metadata_id = match root.get(b"m".as_slice()) {
+        Some(BencodeValue::Dict(m)) => match m.get(b"ut_metadata".as_slice()) {
+            Some(BencodeValue::Int(0)) | None => None,
+            Some(BencodeValue::Int(v)) if (1..=255).contains(v) => Some(*v as u8),
+            Some(_) => {
+                return Err(CollabError::Transport(
+                    "invalid BEP 10 m.ut_metadata extension id".to_owned(),
+                ));
+            }
+        },
+        None => None,
+        Some(_) => {
+            return Err(CollabError::Transport(
+                "BEP 10 handshake m field must be a dict".to_owned(),
+            ));
+        }
+    };
+    let metadata_size = match root.get(b"metadata_size".as_slice()) {
+        None => None,
+        Some(BencodeValue::Int(v)) if *v >= 0 => {
+            let size = *v as u64;
+            if size > MAX_UT_METADATA_BYTES as u64 {
+                return Err(CollabError::Transport(format!(
+                    "BEP 10 metadata_size {size} exceeds {MAX_UT_METADATA_BYTES}"
+                )));
+            }
+            Some(size)
+        }
+        Some(_) => {
+            return Err(CollabError::Transport(
+                "invalid BEP 10 metadata_size".to_owned(),
+            ));
+        }
+    };
+    Ok(ExtHandshake {
+        ut_metadata_id,
+        metadata_size,
+    })
+}
+
+/// `BEP 9` `ut_metadata` extension message variants.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UtMetadataMsg {
+    Request {
+        piece: u32,
+    },
+    Data {
+        piece: u32,
+        total_size: u64,
+        data: Vec<u8>,
+    },
+    Reject {
+        piece: u32,
+    },
+}
+
+fn expected_ut_metadata_piece_len(piece: u32, total_size: u64) -> Result<usize, CollabError> {
+    if total_size == 0 || total_size > MAX_UT_METADATA_BYTES as u64 {
+        return Err(CollabError::Transport(format!(
+            "BEP 9 total_size {total_size} outside 1..={MAX_UT_METADATA_BYTES}"
+        )));
+    }
+    let offset = u64::from(piece).saturating_mul(UT_METADATA_PIECE_BYTES as u64);
+    if offset >= total_size {
+        return Err(CollabError::Transport(format!(
+            "BEP 9 piece index {piece} past metadata total_size {total_size}"
+        )));
+    }
+    Ok((total_size - offset).min(UT_METADATA_PIECE_BYTES as u64) as usize)
+}
+
+/// Encodes one `BEP 9` `ut_metadata` message with canonical bencode header.
+pub fn encode_ut_metadata_msg(msg: &UtMetadataMsg) -> Result<Vec<u8>, CollabError> {
+    let mut dict = BTreeMap::new();
+    match msg {
+        UtMetadataMsg::Request { piece } => {
+            dict.insert(
+                b"msg_type".to_vec(),
+                BencodeValue::Int(UT_METADATA_MSG_REQUEST),
+            );
+            dict.insert(b"piece".to_vec(), BencodeValue::Int(i64::from(*piece)));
+            Ok(encode_bencode(&BencodeValue::Dict(dict)))
+        }
+        UtMetadataMsg::Reject { piece } => {
+            dict.insert(
+                b"msg_type".to_vec(),
+                BencodeValue::Int(UT_METADATA_MSG_REJECT),
+            );
+            dict.insert(b"piece".to_vec(), BencodeValue::Int(i64::from(*piece)));
+            Ok(encode_bencode(&BencodeValue::Dict(dict)))
+        }
+        UtMetadataMsg::Data {
+            piece,
+            total_size,
+            data,
+        } => {
+            let expected_len = expected_ut_metadata_piece_len(*piece, *total_size)?;
+            if data.len() != expected_len {
+                return Err(CollabError::Transport(format!(
+                    "BEP 9 data length {} does not match expected {expected_len}",
+                    data.len()
+                )));
+            }
+            let total_i = i64::try_from(*total_size)
+                .map_err(|_| CollabError::Transport("BEP 9 total_size exceeds i64".to_owned()))?;
+            dict.insert(
+                b"msg_type".to_vec(),
+                BencodeValue::Int(UT_METADATA_MSG_DATA),
+            );
+            dict.insert(b"piece".to_vec(), BencodeValue::Int(i64::from(*piece)));
+            dict.insert(b"total_size".to_vec(), BencodeValue::Int(total_i));
+            let mut out = encode_bencode(&BencodeValue::Dict(dict));
+            out.extend_from_slice(data);
+            Ok(out)
+        }
+    }
+}
+
+/// Decodes one `BEP 9` `ut_metadata` message using prefix bencode decoding.
+pub fn decode_ut_metadata_msg(payload: &[u8]) -> Result<UtMetadataMsg, CollabError> {
+    let (val, consumed) = decode_bencode_prefix(payload)?;
+    let BencodeValue::Dict(dict) = val else {
+        return Err(CollabError::Transport(
+            "BEP 9 header must be a bencode dict".to_owned(),
+        ));
+    };
+    let msg_type = match dict.get(b"msg_type".as_slice()) {
+        Some(BencodeValue::Int(v)) => *v,
+        _ => {
+            return Err(CollabError::Transport(
+                "BEP 9 header missing integer msg_type".to_owned(),
+            ));
+        }
+    };
+    let piece = match dict.get(b"piece".as_slice()) {
+        Some(BencodeValue::Int(v)) => u32::try_from(*v)
+            .map_err(|_| CollabError::Transport("BEP 9 piece index out of u32 range".to_owned()))?,
+        _ => {
+            return Err(CollabError::Transport(
+                "BEP 9 header missing integer piece".to_owned(),
+            ));
+        }
+    };
+    match msg_type {
+        UT_METADATA_MSG_REQUEST => {
+            if consumed != payload.len() {
+                return Err(CollabError::Transport(
+                    "trailing bytes after BEP 9 request".to_owned(),
+                ));
+            }
+            Ok(UtMetadataMsg::Request { piece })
+        }
+        UT_METADATA_MSG_REJECT => {
+            if consumed != payload.len() {
+                return Err(CollabError::Transport(
+                    "trailing bytes after BEP 9 reject".to_owned(),
+                ));
+            }
+            Ok(UtMetadataMsg::Reject { piece })
+        }
+        UT_METADATA_MSG_DATA => {
+            let total_size = match dict.get(b"total_size".as_slice()) {
+                Some(BencodeValue::Int(v)) if *v > 0 => *v as u64,
+                _ => {
+                    return Err(CollabError::Transport(
+                        "BEP 9 data header missing positive total_size".to_owned(),
+                    ));
+                }
+            };
+            let expected_len = expected_ut_metadata_piece_len(piece, total_size)?;
+            let data = &payload[consumed..];
+            if data.len() != expected_len {
+                return Err(CollabError::Transport(format!(
+                    "BEP 9 data length {} does not match expected {expected_len}",
+                    data.len()
+                )));
+            }
+            Ok(UtMetadataMsg::Data {
+                piece,
+                total_size,
+                data: data.to_vec(),
+            })
+        }
+        other => Err(CollabError::Transport(format!(
+            "unsupported BEP 9 msg_type {other}"
+        ))),
+    }
+}
+
+/// Result of fetching and verifying a `BEP 52` `info` dict via `BEP 10`/`BEP 9` `ut_metadata`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MetadataFetchOutcome {
+    pub raw_info: Vec<u8>,
+    pub parsed: ParsedBep52Torrent,
+    pub ssrf_blocks: u64,
+    pub byzantine_metadata_drops: u64,
+}
+
+/// Fetches and SHA-256-verifies a `BEP 52` `info` dictionary from candidate peers via `BEP 10`
+/// and `BEP 9` (`ut_metadata`) for bare `magnet:?xt=urn:btmh:1220...` discovery.
+pub async fn fetch_bep52_metadata_from_peers(
+    info_hash_v2: [u8; 32],
+    peers: &[SocketAddr],
+    config: &BtSessionConfig,
+) -> Result<MetadataFetchOutcome, CollabError> {
+    config.validate()?;
+    let mut expected_trunc = [0u8; 20];
+    expected_trunc.copy_from_slice(&info_hash_v2[..20]);
+    let mut peer_id = [0u8; 20];
+    peer_id[..8].copy_from_slice(b"-SRX001-");
+
+    let mut ssrf_blocks = 0u64;
+    let mut byzantine_metadata_drops = 0u64;
+
+    for &addr in peers.iter().take(64) {
+        if validate_peer_addr(addr, config).is_err() {
+            ssrf_blocks = ssrf_blocks.saturating_add(1);
+            continue;
+        }
+        let Ok(mut stream) = connect_peer_checked(addr, config).await else {
+            continue;
+        };
+        let our_hs = BtHandshake::new_v2(info_hash_v2, peer_id);
+        if !matches!(
+            tokio::time::timeout(config.io_timeout, stream.write_all(&our_hs.encode())).await,
+            Ok(Ok(()))
+        ) {
+            let _ = stream.shutdown().await;
+            continue;
+        }
+        let mut hs_buf = [0u8; BT_HANDSHAKE_LEN];
+        if !matches!(
+            tokio::time::timeout(config.io_timeout, stream.read_exact(&mut hs_buf)).await,
+            Ok(Ok(_))
+        ) {
+            let _ = stream.shutdown().await;
+            continue;
+        }
+        let Ok(remote_hs) = BtHandshake::decode(&hs_buf) else {
+            let _ = stream.shutdown().await;
+            continue;
+        };
+        if !remote_hs.supports_v2()
+            || !remote_hs.supports_ext()
+            || !bool::from(remote_hs.info_hash_v2_trunc.ct_eq(&expected_trunc))
+        {
+            let _ = stream.shutdown().await;
+            continue;
+        }
+
+        let our_ext_hs = BtMessage::Extended {
+            ext_id: 0,
+            payload: encode_ext_handshake(Some(UT_METADATA_EXT_ID), None),
+        };
+        if !matches!(
+            tokio::time::timeout(
+                config.io_timeout,
+                write_bt_message(&mut stream, &our_ext_hs)
+            )
+            .await,
+            Ok(Ok(()))
+        ) {
+            let _ = stream.shutdown().await;
+            continue;
+        }
+
+        let mut peer_ext: Option<ExtHandshake> = None;
+        for _ in 0..16 {
+            let msg = tokio::time::timeout(config.io_timeout, read_bt_message(&mut stream)).await;
+            match msg {
+                Ok(Ok(BtMessage::Extended { ext_id: 0, payload })) => {
+                    if let Ok(hs) = decode_ext_handshake(&payload) {
+                        peer_ext = Some(hs);
+                    }
+                    break;
+                }
+                Ok(Ok(BtMessage::KeepAlive))
+                | Ok(Ok(BtMessage::Bitfield(_)))
+                | Ok(Ok(BtMessage::Have { .. }))
+                | Ok(Ok(BtMessage::Choke))
+                | Ok(Ok(BtMessage::Unchoke)) => continue,
+                _ => break,
+            }
+        }
+        let Some(ExtHandshake {
+            ut_metadata_id: Some(peer_ut_id),
+            metadata_size: Some(metadata_size),
+        }) = peer_ext
+        else {
+            let _ = stream.shutdown().await;
+            continue;
+        };
+        if peer_ut_id == 0 || metadata_size == 0 || metadata_size > MAX_UT_METADATA_BYTES as u64 {
+            let _ = stream.shutdown().await;
+            continue;
+        }
+
+        let piece_count = metadata_size.div_ceil(UT_METADATA_PIECE_BYTES as u64) as u32;
+        let mut assembled = Vec::with_capacity(metadata_size as usize);
+        let mut peer_failed = false;
+
+        for piece in 0..piece_count {
+            let Ok(req_payload) = encode_ut_metadata_msg(&UtMetadataMsg::Request { piece }) else {
+                peer_failed = true;
+                break;
+            };
+            let req_msg = BtMessage::Extended {
+                ext_id: peer_ut_id,
+                payload: req_payload,
+            };
+            if !matches!(
+                tokio::time::timeout(config.io_timeout, write_bt_message(&mut stream, &req_msg))
+                    .await,
+                Ok(Ok(()))
+            ) {
+                peer_failed = true;
+                break;
+            }
+            let mut got_piece = false;
+            for _ in 0..16 {
+                let msg =
+                    tokio::time::timeout(config.io_timeout, read_bt_message(&mut stream)).await;
+                match msg {
+                    Ok(Ok(BtMessage::Extended { ext_id, payload }))
+                        if ext_id == UT_METADATA_EXT_ID =>
+                    {
+                        match decode_ut_metadata_msg(&payload) {
+                            Ok(UtMetadataMsg::Data {
+                                piece: resp_piece,
+                                total_size,
+                                data,
+                            }) if resp_piece == piece && total_size == metadata_size => {
+                                assembled.extend_from_slice(&data);
+                                got_piece = true;
+                            }
+                            _ => {
+                                peer_failed = true;
+                            }
+                        }
+                        break;
+                    }
+                    Ok(Ok(BtMessage::KeepAlive))
+                    | Ok(Ok(BtMessage::Bitfield(_)))
+                    | Ok(Ok(BtMessage::Have { .. }))
+                    | Ok(Ok(BtMessage::Choke))
+                    | Ok(Ok(BtMessage::Unchoke)) => continue,
+                    _ => {
+                        peer_failed = true;
+                        break;
+                    }
+                }
+            }
+            if peer_failed || !got_piece {
+                peer_failed = true;
+                break;
+            }
+        }
+
+        let _ = stream.shutdown().await;
+        if peer_failed || assembled.len() != metadata_size as usize {
+            continue;
+        }
+        let actual_hash: [u8; 32] = Sha256::digest(&assembled).into();
+        if !bool::from(actual_hash.ct_eq(&info_hash_v2)) {
+            byzantine_metadata_drops = byzantine_metadata_drops.saturating_add(1);
+            continue;
+        }
+        let Ok(parsed) = parse_bep52_info_dict(&assembled) else {
+            byzantine_metadata_drops = byzantine_metadata_drops.saturating_add(1);
+            continue;
+        };
+        if !bool::from(parsed.btmh_sha256.ct_eq(&info_hash_v2)) {
+            byzantine_metadata_drops = byzantine_metadata_drops.saturating_add(1);
+            continue;
+        }
+        return Ok(MetadataFetchOutcome {
+            raw_info: assembled,
+            parsed,
+            ssrf_blocks,
+            byzantine_metadata_drops,
+        });
+    }
+
+    Err(CollabError::Transport(
+        "failed to fetch verified BEP 52 metadata via ut_metadata".to_owned(),
+    ))
+}
+
 /// Bounds and timeouts for [`BtSeedServer::serve_listener`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BtSeedConfig {
@@ -2405,6 +2864,8 @@ pub struct BtSeedStats {
     pub hash_requests_served: u64,
     pub hash_requests_rejected: u64,
     pub invalid_requests_choked: u64,
+    pub metadata_pieces_served: u64,
+    pub metadata_requests_rejected: u64,
 }
 
 struct IndexedSeedFile {
@@ -2417,13 +2878,15 @@ struct IndexedSeedFile {
 }
 
 /// Clean-room pure-Rust `BEP 52` peer-wire seeder supporting single-file and multi-file
-/// piece-aligned torrents plus dynamic `HashRequest` / `Hashes` (`proof_layers`) responses.
+/// piece-aligned torrents plus dynamic `HashRequest` / `Hashes` (`proof_layers`) and optional
+/// `BEP 10`/`BEP 9` `ut_metadata` responses.
 pub struct BtSeedServer {
     info_hash_v2: [u8; 32],
     piece_length: u32,
     base_layer: u32,
     total_pieces: u32,
     files: Vec<IndexedSeedFile>,
+    raw_info_dict: Option<Vec<u8>>,
 }
 
 impl BtSeedServer {
@@ -2507,7 +2970,49 @@ impl BtSeedServer {
             base_layer,
             total_pieces: cursor,
             files: indexed,
+            raw_info_dict: None,
         })
+    }
+
+    /// Attaches canonically encoded `BEP 52` `info` dict bytes to enable `BEP 9` `ut_metadata`
+    /// serving after verifying `SHA-256(raw_info) == info_hash_v2`.
+    pub fn with_raw_info_dict(mut self, raw_info: Vec<u8>) -> Result<Self, CollabError> {
+        if raw_info.is_empty() || raw_info.len() > MAX_UT_METADATA_BYTES {
+            return Err(CollabError::Transport(format!(
+                "raw info dict length {} outside 1..={MAX_UT_METADATA_BYTES}",
+                raw_info.len()
+            )));
+        }
+        let actual_hash: [u8; 32] = Sha256::digest(&raw_info).into();
+        if !bool::from(actual_hash.ct_eq(&self.info_hash_v2)) {
+            return Err(CollabError::Transport(
+                "raw info dict SHA-256 does not match info_hash_v2".to_owned(),
+            ));
+        }
+        let _ = parse_bep52_info_dict(&raw_info)?;
+        self.raw_info_dict = Some(raw_info);
+        Ok(self)
+    }
+
+    /// Serves one `BEP 9` `ut_metadata` piece request or returns `Reject` when unavailable.
+    pub fn handle_ut_metadata_request(&self, piece: u32) -> UtMetadataMsg {
+        let Some(raw) = &self.raw_info_dict else {
+            return UtMetadataMsg::Reject { piece };
+        };
+        let total_size = raw.len() as u64;
+        let Ok(expected_len) = expected_ut_metadata_piece_len(piece, total_size) else {
+            return UtMetadataMsg::Reject { piece };
+        };
+        let start = (piece as usize).saturating_mul(UT_METADATA_PIECE_BYTES);
+        let end = start.saturating_add(expected_len);
+        let Some(slice) = raw.get(start..end) else {
+            return UtMetadataMsg::Reject { piece };
+        };
+        UtMetadataMsg::Data {
+            piece,
+            total_size,
+            data: slice.to_vec(),
+        }
     }
 
     /// Returns the MSB-first BitTorrent `Bitfield` advertising all complete pieces.
@@ -2688,6 +3193,12 @@ impl BtSeedServer {
                 total.invalid_requests_choked = total
                     .invalid_requests_choked
                     .saturating_add(stats.invalid_requests_choked);
+                total.metadata_pieces_served = total
+                    .metadata_pieces_served
+                    .saturating_add(stats.metadata_pieces_served);
+                total.metadata_requests_rejected = total
+                    .metadata_requests_rejected
+                    .saturating_add(stats.metadata_requests_rejected);
             }
         }
         Ok(total)
@@ -2743,9 +3254,29 @@ impl BtSeedServer {
             let _ = stream.shutdown().await;
             return stats;
         }
+        if remote_hs.supports_ext()
+            && let Some(raw_info) = &self.raw_info_dict
+        {
+            let ext_hs = BtMessage::Extended {
+                ext_id: 0,
+                payload: encode_ext_handshake(
+                    Some(UT_METADATA_EXT_ID),
+                    Some(raw_info.len() as u64),
+                ),
+            };
+            if !matches!(
+                tokio::time::timeout(config.io_timeout, write_bt_message(&mut stream, &ext_hs))
+                    .await,
+                Ok(Ok(()))
+            ) {
+                let _ = stream.shutdown().await;
+                return stats;
+            }
+        }
 
         stats.peers_served = 1;
         let mut unchoked = false;
+        let mut peer_ut_metadata_id: Option<u8> = None;
         for _ in 0..config.max_messages_per_peer {
             if *shutdown.borrow() {
                 break;
@@ -2850,6 +3381,44 @@ impl BtSeedServer {
                         }
                     }
                 }
+                Ok(Ok(BtMessage::Extended { ext_id: 0, payload })) => {
+                    if let Ok(hs) = decode_ext_handshake(&payload) {
+                        peer_ut_metadata_id = hs.ut_metadata_id;
+                    }
+                }
+                Ok(Ok(BtMessage::Extended { ext_id, payload })) if ext_id == UT_METADATA_EXT_ID => {
+                    if let Ok(UtMetadataMsg::Request { piece }) = decode_ut_metadata_msg(&payload)
+                        && let Some(peer_id) = peer_ut_metadata_id
+                    {
+                        let reply = self.handle_ut_metadata_request(piece);
+                        if matches!(reply, UtMetadataMsg::Data { .. }) {
+                            stats.metadata_pieces_served =
+                                stats.metadata_pieces_served.saturating_add(1);
+                        } else {
+                            stats.metadata_requests_rejected =
+                                stats.metadata_requests_rejected.saturating_add(1);
+                        }
+                        if let Ok(reply_payload) = encode_ut_metadata_msg(&reply)
+                            && !matches!(
+                                tokio::time::timeout(
+                                    config.io_timeout,
+                                    write_bt_message(
+                                        &mut stream,
+                                        &BtMessage::Extended {
+                                            ext_id: peer_id,
+                                            payload: reply_payload,
+                                        },
+                                    ),
+                                )
+                                .await,
+                                Ok(Ok(()))
+                            )
+                        {
+                            break;
+                        }
+                    }
+                }
+                Ok(Ok(BtMessage::Extended { .. })) => continue,
                 Ok(Ok(BtMessage::KeepAlive))
                 | Ok(Ok(BtMessage::Have { .. }))
                 | Ok(Ok(BtMessage::Cancel { .. }))

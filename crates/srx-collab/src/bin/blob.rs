@@ -518,6 +518,60 @@ struct BtWorkerPeerHint {
 }
 
 #[cfg(feature = "blob-bt")]
+const DEFAULT_WORKER_MAX_FETCH_BYTES: u64 = 16 * 1024 * 1024 * 1024;
+
+#[cfg(feature = "blob-bt")]
+fn read_bounded_regular_file(
+    path: &Path,
+    max_bytes: usize,
+    label: &str,
+) -> Result<Vec<u8>, String> {
+    let meta = std::fs::symlink_metadata(path).map_err(|e| format!("stat {label}: {e}"))?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Err(format!("{label} must be a regular non-symlink file"));
+    }
+    if meta.len() > max_bytes as u64 {
+        return Err(format!(
+            "{label} exceeds maximum size ({} > {max_bytes})",
+            meta.len()
+        ));
+    }
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let file = opts.open(path).map_err(|e| format!("open {label}: {e}"))?;
+    let mut buf = Vec::with_capacity(usize::try_from(meta.len()).unwrap_or(0).min(max_bytes));
+    file.take(max_bytes as u64 + 1)
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("read {label}: {e}"))?;
+    if buf.len() > max_bytes {
+        return Err(format!("{label} exceeds maximum size ({max_bytes})"));
+    }
+    Ok(buf)
+}
+
+#[cfg(feature = "blob-bt")]
+fn write_new_private_file(path: &Path, bytes: &[u8], label: &str) -> Result<(), String> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    }
+    let mut f = opts
+        .open(path)
+        .map_err(|e| format!("create {label}: {e}"))?;
+    f.write_all(bytes)
+        .and_then(|()| f.sync_data())
+        .map_err(|e| format!("write {label}: {e}"))
+}
+
+#[cfg(feature = "blob-bt")]
 async fn run_bt_worker_pipe_loop(staging_dir: &Path) -> Result<(), String> {
     let mut rx_tracker = StreamSeqTracker::new();
     let mut next_tx_seq = 0u64;
@@ -594,14 +648,27 @@ async fn run_bt_worker_pipe_loop(staging_dir: &Path) -> Result<(), String> {
         } else {
             None
         };
-        let server = std::sync::Arc::new(
-            srx_collab::bt::BtSeedServer::new(
-                info_hash_v2,
-                srx_proto::MIN_BLOB_PIECE_LENGTH,
-                seed_files,
-            )
-            .map_err(|e| format!("init bt seed server: {e}"))?,
-        );
+        let mut raw_server = srx_collab::bt::BtSeedServer::new(
+            info_hash_v2,
+            srx_proto::MIN_BLOB_PIECE_LENGTH,
+            seed_files,
+        )
+        .map_err(|e| format!("init bt seed server: {e}"))?;
+        let mut ut_metadata_enabled = false;
+        if let Some(meta_path) = &req.torrent_meta_cas_path {
+            let raw_torrent = read_bounded_regular_file(
+                Path::new(meta_path),
+                srx_collab::bencode::MAX_BENCODE_METADATA_BYTES,
+                "torrent_meta_cas_path",
+            )?;
+            let raw_info = srx_collab::bencode::extract_bep52_raw_info_dict(&raw_torrent)
+                .map_err(|e| format!("extract BEP 52 info dict: {e}"))?;
+            raw_server = raw_server
+                .with_raw_info_dict(raw_info)
+                .map_err(|e| format!("attach ut_metadata info dict: {e}"))?;
+            ut_metadata_enabled = true;
+        }
+        let server = std::sync::Arc::new(raw_server);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .map_err(|e| format!("bind bt seed listener: {e}"))?;
@@ -613,12 +680,14 @@ async fn run_bt_worker_pipe_loop(staging_dir: &Path) -> Result<(), String> {
                 "peers": [local_addr.to_string()],
                 "info_hash_v2": req.root_digest,
                 "files": files_meta,
+                "ut_metadata": ut_metadata_enabled,
             })
             .to_string(),
             None => serde_json::json!({
                 "peers": [local_addr.to_string()],
                 "info_hash_v2": req.root_digest,
                 "pieces_root": pieces_root_hex,
+                "ut_metadata": ut_metadata_enabled,
             })
             .to_string(),
         };
@@ -754,7 +823,85 @@ async fn run_bt_worker_pipe_loop(staging_dir: &Path) -> Result<(), String> {
         }
     }
 
-    let (bytes_downloaded, staged_files, mut audit) = if !hint.files.is_empty() {
+    let mut report_manifest = req.manifest.clone();
+    let (bytes_downloaded, staged_files, mut audit) = if req.fetch_metadata_via_ut_metadata {
+        let meta_outcome = srx_collab::bt::fetch_bep52_metadata_from_peers(root, &all_peers, &cfg)
+            .await
+            .map_err(|e| format!("bt ut_metadata fetch failed: {e}"))?;
+        if meta_outcome.parsed.private {
+            return Err("ut_metadata returned private torrent for public bare magnet".to_owned());
+        }
+        let max_bytes = req
+            .max_fetch_bytes
+            .unwrap_or(DEFAULT_WORKER_MAX_FETCH_BYTES);
+        if meta_outcome.parsed.total_bytes == 0 || meta_outcome.parsed.total_bytes > max_bytes {
+            return Err(format!(
+                "ut_metadata total_bytes {} outside 1..={max_bytes}",
+                meta_outcome.parsed.total_bytes
+            ));
+        }
+        if req.manifest.total_bytes > 0
+            && meta_outcome.parsed.total_bytes != req.manifest.total_bytes
+        {
+            return Err(format!(
+                "ut_metadata total_bytes mismatch ({} != {})",
+                meta_outcome.parsed.total_bytes, req.manifest.total_bytes
+            ));
+        }
+        let meta_out_path = staging_dir.join(".ut_metadata.bencode");
+        write_new_private_file(
+            &meta_out_path,
+            &meta_outcome.raw_info,
+            "ut_metadata staging",
+        )?;
+        let specs: Vec<srx_collab::bt::BtTorrentFileSpec> = meta_outcome
+            .parsed
+            .files
+            .iter()
+            .map(|f| srx_collab::bt::BtTorrentFileSpec {
+                rel_path: f.rel_path.clone(),
+                byte_len: f.byte_len,
+                pieces_root: f.pieces_root,
+                piece_hashes: Vec::new(),
+            })
+            .collect();
+        let mut outcome = srx_collab::bt::BtLeechClient::fetch_torrent_files_to_staging_dir(
+            root,
+            meta_outcome.parsed.piece_length,
+            &specs,
+            &all_peers,
+            staging_dir,
+            &cfg,
+        )
+        .await
+        .map_err(|e| format!("bt ut_metadata multi-file fetch failed: {e}"))?;
+        extra_ssrf_blocks = extra_ssrf_blocks.saturating_add(meta_outcome.ssrf_blocks);
+        outcome.audit.byzantine_pieces_dropped = outcome
+            .audit
+            .byzantine_pieces_dropped
+            .saturating_add(meta_outcome.byzantine_metadata_drops);
+        let root_hex = hex_lower(&root);
+        let file_count = u32::try_from(meta_outcome.parsed.files.len())
+            .map_err(|_| "ut_metadata file count overflow".to_owned())?;
+        report_manifest.name = meta_outcome.parsed.name;
+        report_manifest.private = false;
+        report_manifest.total_bytes = meta_outcome.parsed.total_bytes;
+        report_manifest.piece_length = meta_outcome.parsed.piece_length;
+        report_manifest.file_count = file_count;
+        report_manifest.digests.btmh_sha256 = root_hex.clone();
+        report_manifest.digests.iroh_blake3 = root_hex;
+        let report_files = outcome
+            .files
+            .into_iter()
+            .map(|sf| StagedBlobFile {
+                file_idx: sf.file_idx,
+                rel_path: sf.rel_path,
+                byte_len: sf.byte_len,
+                staging_slot: sf.staging_slot.to_string_lossy().into_owned(),
+            })
+            .collect();
+        (outcome.bytes_downloaded, report_files, outcome.audit)
+    } else if !hint.files.is_empty() {
         if hint.files.len() != req.manifest.file_count as usize {
             return Err(format!(
                 "file hint count mismatch: expected {}, got {}",
@@ -864,7 +1011,7 @@ async fn run_bt_worker_pipe_loop(staging_dir: &Path) -> Result<(), String> {
         transfer_id: req.transfer_id,
         state: BlobStageState::Staged,
         bytes_done: bytes_downloaded,
-        total_bytes: req.manifest.total_bytes,
+        total_bytes: report_manifest.total_bytes,
         peers: all_peers.len() as u32,
     };
     let p_body = serde_json::to_vec(&progress).map_err(|e| format!("encode progress: {e}"))?;
@@ -878,7 +1025,7 @@ async fn run_bt_worker_pipe_loop(staging_dir: &Path) -> Result<(), String> {
 
     let report = StagedBlobReport {
         transfer_id: req.transfer_id,
-        manifest: req.manifest,
+        manifest: report_manifest,
         staging_dir: staging_dir.to_string_lossy().into_owned(),
         files: staged_files,
         audit,
