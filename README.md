@@ -24,6 +24,7 @@
   <a href="https://sharbh.dev/"><strong>Website</strong></a> &nbsp;·&nbsp;
   <a href="https://sharbh.dev/contain/"><strong>Attack vs. Contain</strong></a> &nbsp;·&nbsp;
   <a href="https://sharbh.dev/contain/replay/">Receipt Verifier</a> &nbsp;·&nbsp;
+  <a href="#choose-your-path">Quickstart</a> &nbsp;·&nbsp;
   <a href="#see-it-in-action">Preview</a> &nbsp;·&nbsp;
   <a href="#problem-statement">Problem</a> &nbsp;·&nbsp;
   <a href="#six-native-surfaces">Surfaces</a> &nbsp;·&nbsp;
@@ -50,6 +51,17 @@
 > [!NOTE]
 > **Release status (`VERSION 0.1.0-alpha.1`):** This repository holds architecture specs, 15 core principles, 23 accepted ADRs, and a release roadmap. **Available today:** the [Cross-ADE feature matrix](./features/matrix.md), the [712-tool audit](./dossiers/README.md), [262 papers](./research/README.md), and [10 crate specs](./specs/README.md). **Next milestone (`v0.1.0`):** a 3-OS Desktop, TUI, Mobile/Relay, Verify/Index, and full pure-Rust RSCode IDE ADE (`38` crates; `9` CLI binaries, `16` desktop binaries, `srx-mobile`, and `srx-relay`).
 <!-- srx:sync:end:readme_status -->
+
+---
+
+## Choose Your Path
+
+Start directly from the track that fits your role:
+
+| Explore Live (`0 B JS`) | Verify Locally (`v0.0.1`) | Read Specs & Architecture |
+| :--- | :--- | :--- |
+| Browse [sharbh.dev](https://sharbh.dev/) and test zero-JS drills in the browser. | Clone the repo and run pure-Rust `cargo xtask` checks right now. | Inspect trait contracts, IPC frames, Cedar rules, and 23 ADRs. |
+| [Token Lab](https://sharbh.dev/learn/play/tokens/) · [Lattice Drill](https://sharbh.dev/learn/play/lattice/) · [Undo DAG](https://sharbh.dev/learn/play/undo/) · [CEDAR: BREACH](https://sharbh.dev/learn/play/cedar/) | `cargo xtask docs check` · `cargo xtask validate` | [specs/README.md](./specs/README.md) · [design/architecture.md](./design/architecture.md) |
 
 ---
 
@@ -223,6 +235,16 @@ flowchart TD
     Kernel -->|"AuditorView Barrier"| Oracle
     Kernel -->|"Lease-Bound RPC"| Workers
     Proxy -->|"Scoped Credentials"| Ext["LLM APIs, MCP, Interop Tools"]
+    classDef client fill:#0D1117,stroke:#38BDF8,color:#F8FAFC,stroke-width:1.5px
+    classDef kernel fill:#161D29,stroke:#EA580C,color:#F8FAFC,stroke-width:2px
+    classDef helper fill:#0D1117,stroke:#4ADE80,color:#F8FAFC,stroke-width:1.5px
+    classDef worker fill:#070A0F,stroke:#7E8C9E,color:#CBD5E1,stroke-width:1.2px
+    classDef ext fill:#161D29,stroke:#F59E0B,color:#FDE68A,stroke-width:1.4px
+    class Cli,Mob,Web client
+    class Core,Pol,Sup kernel
+    class Pty,Proxy,Oracle helper
+    class W1,W2,W3 worker
+    class Ext ext
 ```
 
 ### Sharbh Trinity and Two-Track Architecture
@@ -306,6 +328,14 @@ Three orthogonal axes compile into [Cedar](https://www.cedarpolicy.com/) as the 
 | **Autonomy** | `Manual` · `PairXp` · `SupervisedWave` · `DarkFactory` | `DarkFactory` plus `Tier 3` blocks without a signed override. |
 | **Sandbox** | `Tier 1` (microVM) · `Tier 2` (OS jail) · `Tier 3` (worktree) | `Tier 3` receives zero sockets or tokens; same-UID risk recorded. |
 | **Egress** | `AirgapLocal` · `LanVpnMesh` · `InternetRelay` | Default `AirgapLocal`; tainted inputs block high-risk calls in all tiers. |
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./brand/assets/security-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="./brand/assets/security-light.svg" />
+    <img alt="Sharbh containment flow showing untrusted agent lane entering fail-closed Cedar policy gate: pinned routes pass via ScopedReverseProxy while tainted shell or secret exfil stops at deny gate and logs to srx-audit.db" src="./brand/assets/security-dark.svg" width="100%" />
+  </picture>
+</p>
 
 Five security invariants govern every session:
 

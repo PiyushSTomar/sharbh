@@ -1,0 +1,188 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 340" width="960" height="340" role="img" aria-label="Sharbh S-Enclave 4-plane local architecture (dark theme): six surfaces connect through srxd and fail-closed Cedar policy to isolated lanes, holdout verification, blocked egress, and atomic CAS undo">
+  <defs>
+    <clipPath id="hero-clip-dark">
+      <rect x="1" y="1" width="958" height="338" rx="14" />
+    </clipPath>
+    <pattern id="hero-grid-dark" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#30363D" stroke-opacity="0.34" stroke-width="1" />
+    </pattern>
+    <radialGradient id="hero-silk-a-dark" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="hero-silk-b-dark" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#EA580C" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#EA580C" stop-opacity="0" />
+    </radialGradient>
+    <style>
+      /* srx:sync:start:svg_palette_dark */
+      :root { --srx-bg: #0D1117; --srx-recessed: #070A0F; --srx-elevated: #161D29; --srx-border: #7E8C9E; --srx-fg: #F8FAFC; --srx-muted: #94A3B8; --srx-accent: #EA580C; --srx-pass: #4ADE80; --srx-warn: #F59E0B; --srx-fail: #F87171; --srx-info: #38BDF8; }
+      /* srx:sync:end:svg_palette_dark */
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+      @keyframes srx-march { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+      @keyframes srx-pulse { 0%, 100% { opacity: 0.72; } 50% { opacity: 1; } }
+      @keyframes srx-core { 0%, 100% { opacity: 0.85; } 50% { opacity: 1; } }
+      .march { stroke-dasharray: 5 5; animation: srx-march 1.8s linear infinite; }
+      .d1 { animation-delay: -0.45s; }
+      .d2 { animation-delay: -0.9s; }
+      .d3 { animation-delay: -1.35s; }
+      .pulse { animation: srx-pulse 2.2s ease-in-out infinite; }
+      .core-pulse { animation: srx-core 3.0s ease-in-out infinite; }
+      @media (prefers-reduced-motion: reduce) {
+        .march, .pulse, .core-pulse { animation: none !important; }
+      }
+    </style>
+  </defs>
+
+  <g clip-path="url(#hero-clip-dark)">
+    <rect x="0" y="0" width="960" height="340" fill="#070A0F" />
+    <rect x="0" y="42" width="960" height="256" fill="url(#hero-grid-dark)" />
+    <circle cx="496" cy="158" r="190" fill="url(#hero-silk-a-dark)" />
+    <circle cx="446" cy="196" r="145" fill="url(#hero-silk-b-dark)" />
+
+    <!-- Top chrome bar -->
+    <rect x="0" y="0" width="960" height="42" fill="#161D29" />
+    <line x1="0" y1="42" x2="960" y2="42" stroke="#30363D" stroke-width="1" />
+    <g transform="translate(20 11) scale(0.07812)"><rect x="1" y="1" width="254" height="254" rx="56" fill="#0D1117" stroke="#64748B" stroke-width="10" /><path fill="#F8FAFC" d="M76 48 H185 L203 66 L186 83 L175 72 H87 L73 86 V118 L94 139 L77 156 L48 127 V76 Z" /><path fill="#F8FAFC" d="M180 208 H71 L53 190 L70 173 L81 184 H169 L183 170 V138 L162 117 L179 100 L208 129 V180 Z" /><path fill="#EA580C" d="M128 108 L148 128 L128 148 L108 128 Z" /></g>
+    <text x="50" y="25" class="mono" font-size="11" font-weight="600" letter-spacing="0.8" fill="#94A3B8">SHARBH · PURE-RUST ADE · v0.0.1</text>
+    <rect x="658" y="10" width="282" height="22" rx="11" fill="#0D1117" stroke="#30363D" stroke-width="1" />
+    <circle cx="674" cy="21" r="3.5" fill="#4ADE80" class="pulse" />
+    <text x="686" y="24.5" class="mono" font-size="10" font-weight="600" letter-spacing="0.5" fill="#F8FAFC">ZERO DOCKER · APACHE-2.0 · 0 B JS</text>
+
+    <!-- Left-to-center Bezier connectors -->
+    <path d="M280 87 C334 87, 344 114, 398 114" fill="none" stroke="#30363D" stroke-width="1.5" />
+    <path d="M280 141 C334 141, 344 146, 398 146" fill="none" stroke="#30363D" stroke-width="1.5" />
+    <path d="M280 195 C334 195, 344 178, 398 178" fill="none" stroke="#30363D" stroke-width="1.5" />
+    <path d="M280 249 C334 249, 344 210, 398 210" fill="none" stroke="#30363D" stroke-width="1.5" />
+    <path class="march" d="M280 87 C334 87, 344 114, 398 114" fill="none" stroke="#38BDF8" stroke-width="1.8" stroke-linecap="round" />
+    <path class="march d1" d="M280 141 C334 141, 344 146, 398 146" fill="none" stroke="#EA580C" stroke-width="1.8" stroke-linecap="round" />
+    <path class="march d2" d="M280 195 C334 195, 344 178, 398 178" fill="none" stroke="#EA580C" stroke-width="1.8" stroke-linecap="round" />
+    <path class="march d3" d="M280 249 C334 249, 344 210, 398 210" fill="none" stroke="#4ADE80" stroke-width="1.8" stroke-linecap="round" />
+
+    <!-- Center-to-right Bezier connectors (Row 3 blocked at x=626) -->
+    <path d="M562 114 C614 114, 622 87, 676 87" fill="none" stroke="#30363D" stroke-width="1.5" />
+    <path d="M562 146 C614 146, 622 141, 676 141" fill="none" stroke="#30363D" stroke-width="1.5" />
+    <path d="M562 178 C594 178, 600 195, 626 195" fill="none" stroke="#F87171" stroke-width="1.5" stroke-opacity="0.55" />
+    <path d="M634 195 H676" fill="none" stroke="#30363D" stroke-width="1.2" stroke-dasharray="3 4" stroke-opacity="0.55" />
+    <path d="M562 210 C614 210, 622 249, 676 249" fill="none" stroke="#30363D" stroke-width="1.5" />
+    <path class="march" d="M562 114 C614 114, 622 87, 676 87" fill="none" stroke="#4ADE80" stroke-width="1.8" stroke-linecap="round" />
+    <path class="march d1" d="M562 146 C614 146, 622 141, 676 141" fill="none" stroke="#38BDF8" stroke-width="1.8" stroke-linecap="round" />
+    <path class="march d2" d="M562 178 C594 178, 600 195, 626 195" fill="none" stroke="#F87171" stroke-width="2" stroke-linecap="round" />
+    <path class="march d3" d="M562 210 C614 210, 622 249, 676 249" fill="none" stroke="#4ADE80" stroke-width="1.8" stroke-linecap="round" />
+    <!-- Deny gate bar -->
+    <line x1="626" y1="181" x2="626" y2="209" stroke="#F87171" stroke-width="2.5" stroke-linecap="round" />
+    <circle cx="626" cy="195" r="4.5" fill="#F87171" class="pulse" />
+
+    <!-- Center 4-plane isometric runtime stack -->
+    <!-- P1 CAS store (bottom) -->
+    <polygon points="480,226 554,200 554,210 480,236" fill="#161D29" stroke="#64748B" stroke-width="1.2" />
+    <polygon points="406,200 480,226 480,236 406,210" fill="#1E293B" stroke="#64748B" stroke-width="1.2" />
+    <polygon points="480,174 554,200 480,226 406,200" fill="#0D1117" stroke="#64748B" stroke-width="1.2" />
+
+    <!-- P2 Worktrees -->
+    <polygon points="480,194 554,168 554,178 480,204" fill="#161D29" stroke="#64748B" stroke-width="1.2" />
+    <polygon points="406,168 480,194 480,204 406,178" fill="#1E293B" stroke="#64748B" stroke-width="1.2" />
+    <polygon points="480,142 554,168 480,194 406,168" fill="#0D1117" stroke="#64748B" stroke-width="1.2" />
+
+    <!-- P3 Cedar gate (Forged Rust highlighted plane) -->
+    <g class="core-pulse">
+      <polygon points="480,162 554,136 554,148 480,174" fill="#EA580C" fill-opacity="0.14" stroke="#EA580C" stroke-width="1.4" />
+      <polygon points="406,136 480,162 480,174 406,148" fill="#EA580C" fill-opacity="0.14" stroke="#EA580C" stroke-width="1.4" />
+      <polygon points="480,110 554,136 480,162 406,136" fill="#0D1117" stroke="#EA580C" stroke-width="1.6" />
+      <polygon points="480,110 554,136 480,162 406,136" fill="#EA580C" fill-opacity="0.14" />
+      <polygon points="480,124 504,136 480,148 456,136" fill="#EA580C" />
+    </g>
+
+    <!-- P4 Surfaces (top) -->
+    <polygon points="480,129 554,103 554,113 480,139" fill="#161D29" stroke="#64748B" stroke-width="1.2" />
+    <polygon points="406,103 480,129 480,139 406,113" fill="#1E293B" stroke="#64748B" stroke-width="1.2" />
+    <polygon points="480,77 554,103 480,129 406,103" fill="#0D1117" stroke="#F8FAFC" stroke-opacity="0.7" stroke-width="1.3" />
+
+    <!-- Connector port pins on stack edges -->
+    <circle cx="398" cy="114" r="3" fill="#0D1117" stroke="#38BDF8" stroke-width="1.5" />
+    <circle cx="398" cy="146" r="3" fill="#0D1117" stroke="#EA580C" stroke-width="1.5" />
+    <circle cx="398" cy="178" r="3" fill="#0D1117" stroke="#EA580C" stroke-width="1.5" />
+    <circle cx="398" cy="210" r="3" fill="#0D1117" stroke="#4ADE80" stroke-width="1.5" />
+    <circle cx="562" cy="114" r="3" fill="#0D1117" stroke="#4ADE80" stroke-width="1.5" />
+    <circle cx="562" cy="146" r="3" fill="#0D1117" stroke="#38BDF8" stroke-width="1.5" />
+    <circle cx="562" cy="178" r="3" fill="#0D1117" stroke="#F87171" stroke-width="1.5" />
+    <circle cx="562" cy="210" r="3" fill="#0D1117" stroke="#4ADE80" stroke-width="1.5" />
+
+    <!-- 2x2 plane legend below stack -->
+    <g class="mono" font-size="10.5">
+      <circle cx="396" cy="256" r="3" fill="#38BDF8" />
+      <text x="405" y="259.5" fill="#F8FAFC" font-weight="600">P4</text>
+      <text x="424" y="259.5" fill="#94A3B8">Surfaces</text>
+
+      <circle cx="492" cy="256" r="3" fill="#EA580C" />
+      <text x="501" y="259.5" fill="#F8FAFC" font-weight="600">P3</text>
+      <text x="520" y="259.5" fill="#94A3B8">Cedar gate</text>
+
+      <circle cx="396" cy="276" r="3" fill="#64748B" />
+      <text x="405" y="279.5" fill="#F8FAFC" font-weight="600">P2</text>
+      <text x="424" y="279.5" fill="#94A3B8">Worktrees</text>
+
+      <circle cx="492" cy="276" r="3" fill="#4ADE80" />
+      <text x="501" y="279.5" fill="#F8FAFC" font-weight="600">P1</text>
+      <text x="520" y="279.5" fill="#94A3B8">CAS store</text>
+    </g>
+
+    <!-- Left column: 4 input groups -->
+    <g>
+      <rect x="28" y="66" width="252" height="42" rx="8" fill="#0D1117" stroke="#30363D" stroke-width="1.2" />
+      <text x="44" y="91" class="sans" font-size="12.5" font-weight="600" fill="#F8FAFC">CLI · TUI</text>
+      <text x="266" y="91" text-anchor="end" class="mono" font-size="10.5" fill="#94A3B8">Local UDS</text>
+      <circle cx="280" cy="87" r="3" fill="#38BDF8" />
+
+      <rect x="28" y="120" width="252" height="42" rx="8" fill="#0D1117" stroke="#30363D" stroke-width="1.2" />
+      <text x="44" y="145" class="sans" font-size="12.5" font-weight="600" fill="#F8FAFC">Desktop GUI</text>
+      <text x="266" y="145" text-anchor="end" class="mono" font-size="10.5" fill="#94A3B8">Native SHM</text>
+      <circle cx="280" cy="141" r="3" fill="#EA580C" />
+
+      <rect x="28" y="174" width="252" height="42" rx="8" fill="#0D1117" stroke="#30363D" stroke-width="1.2" />
+      <text x="44" y="199" class="sans" font-size="12.5" font-weight="600" fill="#F8FAFC">Web · Mobile</text>
+      <text x="266" y="199" text-anchor="end" class="mono" font-size="10.5" fill="#94A3B8">Zero Trust</text>
+      <circle cx="280" cy="195" r="3" fill="#EA580C" />
+
+      <rect x="28" y="228" width="252" height="42" rx="8" fill="#0D1117" stroke="#30363D" stroke-width="1.2" />
+      <text x="44" y="253" class="sans" font-size="12.5" font-weight="600" fill="#F8FAFC">TV Kiosk</text>
+      <text x="266" y="253" text-anchor="end" class="mono" font-size="10.5" fill="#94A3B8">Read-only LAN</text>
+      <circle cx="280" cy="249" r="3" fill="#4ADE80" />
+    </g>
+
+    <!-- Right column: 4 outcome cards -->
+    <g>
+      <rect x="676" y="66" width="256" height="42" rx="8" fill="#0D1117" stroke="#30363D" stroke-width="1.2" />
+      <circle cx="676" cy="87" r="3" fill="#4ADE80" />
+      <text x="692" y="91" class="sans" font-size="12.5" font-weight="600" fill="#F8FAFC">Isolated lane</text>
+      <rect x="846" y="76" width="74" height="22" rx="5" fill="#14532D" fill-opacity="0.42" stroke="#4ADE80" stroke-width="1" />
+      <text x="883" y="90.5" text-anchor="middle" class="mono" font-size="9.5" font-weight="700" fill="#4ADE80">ALLOWED</text>
+
+      <rect x="676" y="120" width="256" height="42" rx="8" fill="#0D1117" stroke="#30363D" stroke-width="1.2" />
+      <circle cx="676" cy="141" r="3" fill="#38BDF8" />
+      <text x="692" y="145" class="sans" font-size="12.5" font-weight="600" fill="#F8FAFC">Verified patch</text>
+      <rect x="846" y="130" width="74" height="22" rx="5" fill="#1E3A5F" fill-opacity="0.45" stroke="#38BDF8" stroke-width="1" />
+      <text x="883" y="144.5" text-anchor="middle" class="mono" font-size="9.5" font-weight="700" fill="#38BDF8">HOLDOUT</text>
+
+      <rect x="676" y="174" width="256" height="42" rx="8" fill="#0D1117" stroke="#F87171" stroke-opacity="0.55" stroke-width="1.2" />
+      <circle cx="676" cy="195" r="3" fill="#F87171" />
+      <text x="692" y="199" class="sans" font-size="12.5" font-weight="600" fill="#F8FAFC">Blocked egress</text>
+      <rect x="846" y="184" width="74" height="22" rx="5" fill="#7F1D1D" fill-opacity="0.42" stroke="#F87171" stroke-width="1" />
+      <text x="883" y="198.5" text-anchor="middle" class="mono" font-size="9.5" font-weight="700" fill="#F87171">DENIED</text>
+
+      <rect x="676" y="228" width="256" height="42" rx="8" fill="#0D1117" stroke="#30363D" stroke-width="1.2" />
+      <circle cx="676" cy="249" r="3" fill="#4ADE80" />
+      <text x="692" y="253" class="sans" font-size="12.5" font-weight="600" fill="#F8FAFC">Atomic /undo</text>
+      <rect x="846" y="238" width="74" height="22" rx="5" fill="#161D29" stroke="#64748B" stroke-width="1" />
+      <text x="883" y="252.5" text-anchor="middle" class="mono" font-size="9.5" font-weight="700" fill="#FDE68A">SHA-256</text>
+    </g>
+
+    <!-- Bottom summary bar -->
+    <rect x="0" y="298" width="960" height="42" fill="#161D29" />
+    <line x1="0" y1="298" x2="960" y2="298" stroke="#30363D" stroke-width="1" />
+    <text x="28" y="323" class="sans" font-size="11.5" fill="#94A3B8">One local Rust daemon isolates each agent, checks each tool call, and verifies each patch before merge.</text>
+    <text x="932" y="323" text-anchor="end" class="mono" font-size="10" font-weight="600" letter-spacing="0.5" fill="#FDE68A">PRE-GA SCAFFOLD · v0.0.1</text>
+  </g>
+  <rect x="1" y="1" width="958" height="338" rx="14" fill="none" stroke="#30363D" stroke-width="1.5" />
+</svg>
