@@ -51,6 +51,10 @@ pub use gateway::{
     AmberBackpressureController, CanaryProbeSpec, check_pack_bulk_admission,
     evaluate_canary_response, parse_gateway_response_headers,
 };
+#[cfg(feature = "local-infer")]
+pub use gqa::{
+    ArchSpec, GqaModel, GqaStage, GqaStageSession, StageWireOutput, validate_stage_plan,
+};
 pub use guard::{
     AirgapLlmGate, DEFAULT_SOFT_UNLOAD_MS, GrammarValidator, ModelResidencyRequest,
     SPIKE_RESERVE_MIB, TWO_TIER_HYSTERESIS_MS, UNIFIED_16GB_MB, VramLeaseGuard,
@@ -66,13 +70,12 @@ pub use ipc::{
     validate_worker_model_path,
 };
 #[cfg(feature = "local-infer")]
-pub use gqa::{ArchSpec, GqaModel, GqaStage, validate_stage_plan};
-#[cfg(feature = "local-infer")]
 pub use kv::KvQuant;
 pub use pipeline::{
-    ACTIVATION_WIRE_HEADER_LEN, MAX_ACTIVATION_WIRE_BYTES, PipelineRejectReason,
-    QuantizedActivationBlock, check_wired_pipeline_gate, decode_quantized_activation_wire,
-    dequantize_activation_group_i8, encode_quantized_activation_wire, plan_pipeline_stages,
+    ACTIVATION_WIRE_HEADER_LEN, FINAL_LOGITS_HEADER_LEN, MAX_ACTIVATION_WIRE_BYTES,
+    PipelineRejectReason, QuantizedActivationBlock, check_wired_pipeline_gate,
+    decode_final_logits_wire, decode_quantized_activation_wire, dequantize_activation_group_i8,
+    encode_final_logits_wire, encode_quantized_activation_wire, plan_pipeline_stages,
     quantize_activation_group_i8,
 };
 pub use pool::{

@@ -457,3 +457,254 @@ fn retry_tracker_caps_at_2_and_hop_trailer_enforces_256_bytes() -> Result<(), St
     assert!(encode_hop_trailer(&huge_trailer).is_err());
     Ok(())
 }
+
+#[test]
+fn headroom_hint_cache_enforces_24b_wire_ttl_bounds_and_ranking() {
+    use srx_proto::{DonorProfile, HEADROOM_HINT_WIRE_BYTES, HeadroomHint, PressureLevel};
+    use srx_remote::{HeadroomHintCache, MAX_MESH_PROBE_PEERS};
+
+    let mut cache = HeadroomHintCache::new(5_000);
+    let base_ts = 10_000u64;
+
+    // 1. 24-byte wire record and stale out-of-order rejection.
+    let newer = HeadroomHint {
+        peer_short_id: [1, 0, 0, 0],
+        free_ram_mib: 16_000,
+        free_vram_mib: 8_000,
+        cooldown_remaining_secs: 0,
+        donor_profile: DonorProfile::Dedicated,
+        pressure_level: PressureLevel::Nominal,
+        observed_unix_ms: base_ts + 200,
+    };
+    let wire = newer.encode_fixed();
+    assert_eq!(wire.len(), HEADROOM_HINT_WIRE_BYTES);
+    assert!(cache.record_wire(&wire));
+    assert!(!cache.record_wire(&wire[..23]));
+
+    let older = HeadroomHint {
+        free_ram_mib: 1_000,
+        observed_unix_ms: base_ts + 100,
+        ..newer
+    };
+    cache.record(older);
+    let ranked = cache.eligible_peers_ranked(base_ts + 250, 0, 0, None);
+    assert_eq!(ranked.len(), 1);
+    assert_eq!(ranked[0].free_ram_mib, 16_000);
+
+    // 2. Cap-16 eviction drops oldest peer.
+    let mut bounded = HeadroomHintCache::new(60_000);
+    for i in 0..(MAX_MESH_PROBE_PEERS + 2) {
+        bounded.record(HeadroomHint {
+            peer_short_id: (i as u32).to_le_bytes(),
+            free_ram_mib: 8_192,
+            free_vram_mib: 4_096,
+            cooldown_remaining_secs: 0,
+            donor_profile: DonorProfile::Opportunistic,
+            pressure_level: PressureLevel::Nominal,
+            observed_unix_ms: base_ts + (i as u64) * 10,
+        });
+    }
+    assert_eq!(bounded.len(), MAX_MESH_PROBE_PEERS);
+    let kept = bounded.eligible_peers_ranked(base_ts + 500, 0, 0, None);
+    assert!(kept.iter().all(|h| h.peer_short_id != 0u32.to_le_bytes()));
+    assert!(kept.iter().all(|h| h.peer_short_id != 1u32.to_le_bytes()));
+
+    // 3. Dedicated before Opportunistic, then VRAM desc, then prefix-affinity tie-break.
+    let mut rank_cache = HeadroomHintCache::new(5_000);
+    let prefix = [0x0A, 0x00, 0x00, 0x00];
+    let mut prefix_hash = [0u8; 32];
+    prefix_hash[..4].copy_from_slice(&prefix);
+    let opp_huge = HeadroomHint {
+        peer_short_id: [0x0D, 0, 0, 0],
+        free_ram_mib: 64_000,
+        free_vram_mib: 32_000,
+        cooldown_remaining_secs: 0,
+        donor_profile: DonorProfile::Opportunistic,
+        pressure_level: PressureLevel::Nominal,
+        observed_unix_ms: base_ts,
+    };
+    let ded_far = HeadroomHint {
+        peer_short_id: [0xFF, 0, 0, 0],
+        free_ram_mib: 32_000,
+        free_vram_mib: 16_000,
+        cooldown_remaining_secs: 0,
+        donor_profile: DonorProfile::Dedicated,
+        pressure_level: PressureLevel::Nominal,
+        observed_unix_ms: base_ts,
+    };
+    let ded_near = HeadroomHint {
+        peer_short_id: [0x0A, 0, 0, 0],
+        free_ram_mib: 32_000,
+        free_vram_mib: 16_000,
+        cooldown_remaining_secs: 0,
+        donor_profile: DonorProfile::Dedicated,
+        pressure_level: PressureLevel::Nominal,
+        observed_unix_ms: base_ts,
+    };
+    let future_skewed = HeadroomHint {
+        peer_short_id: [0x0B, 0, 0, 0],
+        observed_unix_ms: base_ts + 50,
+        ..ded_near
+    };
+    let cooled = HeadroomHint {
+        peer_short_id: [0x0C, 0, 0, 0],
+        cooldown_remaining_secs: 15,
+        ..ded_near
+    };
+    rank_cache.record(opp_huge);
+    rank_cache.record(ded_far);
+    rank_cache.record(ded_near);
+    rank_cache.record(future_skewed);
+    rank_cache.record(cooled);
+
+    let ordered = rank_cache.eligible_peers_ranked(base_ts + 10, 4_096, 4_096, Some(prefix_hash));
+    assert_eq!(ordered.len(), 3);
+    assert_eq!(ordered[0].peer_short_id, [0x0A, 0, 0, 0]);
+    assert_eq!(ordered[0].donor_profile, DonorProfile::Dedicated);
+    assert_eq!(ordered[1].peer_short_id, [0xFF, 0, 0, 0]);
+    assert_eq!(ordered[2].donor_profile, DonorProfile::Opportunistic);
+
+    // 4. TTL expiry clears cache cleanly (3 eligible + 1 cooled entry remaining).
+    assert_eq!(rank_cache.prune_expired(base_ts + 6_000), 4);
+    assert!(rank_cache.is_empty());
+}
+
+#[test]
+fn pipeline_gang_coordinator_commits_or_aborts_and_lists_granted_peers_to_cancel()
+-> Result<(), String> {
+    use srx_proto::{HoldReason, PipelineStagePlan};
+    use srx_remote::{DEFAULT_TENTATIVE_HOLD_TTL_MS, GangLeaseState, PipelineGangCoordinator};
+
+    let plans = vec![
+        PipelineStagePlan {
+            stage_index: 0,
+            stage_count: 3,
+            start_layer: 0,
+            end_layer: 8,
+            owns_embedding: true,
+            owns_lm_head: false,
+        },
+        PipelineStagePlan {
+            stage_index: 1,
+            stage_count: 3,
+            start_layer: 8,
+            end_layer: 16,
+            owns_embedding: false,
+            owns_lm_head: false,
+        },
+        PipelineStagePlan {
+            stage_index: 2,
+            stage_count: 3,
+            start_layer: 16,
+            end_layer: 24,
+            owns_embedding: false,
+            owns_lm_head: true,
+        },
+    ];
+    let peers = vec!["p0".to_owned(), "p1".to_owned(), "p2".to_owned()];
+    let leases = [[1u8; 16], [2u8; 16], [3u8; 16]];
+
+    // 1. Full commit path.
+    let mut ok_gang = PipelineGangCoordinator::begin_tentative_hold(
+        [0xAAu8; 16],
+        &plans,
+        &peers,
+        &leases,
+        1_000,
+        DEFAULT_TENTATIVE_HOLD_TTL_MS,
+    )
+    .map_err(|r| format!("{r:?}"))?;
+    assert_eq!(ok_gang.state(), GangLeaseState::Pending);
+    assert_eq!(
+        ok_gang.record_stage_reply(0, true, None, 1_100),
+        GangLeaseState::Pending
+    );
+    assert_eq!(
+        ok_gang.record_stage_reply(1, true, None, 1_200),
+        GangLeaseState::Pending
+    );
+    assert_eq!(
+        ok_gang.record_stage_reply(2, true, None, 1_300),
+        GangLeaseState::Committed
+    );
+    assert!(ok_gang.peers_to_cancel().is_empty());
+
+    // 2. Partial-grant abort returns exact granted peers to cancel.
+    let mut abort_gang = PipelineGangCoordinator::begin_tentative_hold(
+        [0xBBu8; 16],
+        &plans,
+        &peers,
+        &leases,
+        1_000,
+        DEFAULT_TENTATIVE_HOLD_TTL_MS,
+    )
+    .map_err(|r| format!("{r:?}"))?;
+    let _ = abort_gang.record_stage_reply(0, true, None, 1_100);
+    let _ = abort_gang.record_stage_reply(1, false, Some(HoldReason::DonorCooldown), 1_200);
+    assert_eq!(
+        abort_gang.state(),
+        GangLeaseState::Aborted {
+            reason: HoldReason::DonorCooldown
+        }
+    );
+    assert_eq!(
+        abort_gang.peers_to_cancel(),
+        vec![("p0".to_owned(), [1u8; 16])]
+    );
+
+    // 3. TTL expiry aborts and lists already-granted slots.
+    let mut exp_gang = PipelineGangCoordinator::begin_tentative_hold(
+        [0xCCu8; 16],
+        &plans,
+        &peers,
+        &leases,
+        1_000,
+        500,
+    )
+    .map_err(|r| format!("{r:?}"))?;
+    let _ = exp_gang.record_stage_reply(0, true, None, 1_100);
+    assert_eq!(
+        exp_gang.check_expiry(1_501),
+        GangLeaseState::Aborted {
+            reason: HoldReason::PoolSaturated
+        }
+    );
+    assert_eq!(
+        exp_gang.peers_to_cancel(),
+        vec![("p0".to_owned(), [1u8; 16])]
+    );
+
+    // 4. Fail-closed validation rejects zero gang_id, duplicate peers, zero leases, and gaps.
+    assert!(matches!(
+        PipelineGangCoordinator::begin_tentative_hold(
+            [0u8; 16], &plans, &peers, &leases, 1_000, 500
+        ),
+        Err(HoldReason::PolicyDenied)
+    ));
+    let dup_peers = vec!["p0".to_owned(), "p0".to_owned(), "p2".to_owned()];
+    assert!(matches!(
+        PipelineGangCoordinator::begin_tentative_hold(
+            [0xDDu8; 16],
+            &plans,
+            &dup_peers,
+            &leases,
+            1_000,
+            500
+        ),
+        Err(HoldReason::PolicyDenied)
+    ));
+    let mut gap_plans = plans;
+    gap_plans[1].start_layer = 9;
+    assert!(matches!(
+        PipelineGangCoordinator::begin_tentative_hold(
+            [0xEEu8; 16],
+            &gap_plans,
+            &peers,
+            &leases,
+            1_000,
+            500
+        ),
+        Err(HoldReason::PolicyDenied)
+    ));
+    Ok(())
+}

@@ -938,6 +938,130 @@ impl GqaStage {
             .squeeze(0)?
             .to_dtype(DType::F32)
     }
+
+    fn device(&self) -> &Device {
+        &self.device
+    }
+}
+
+/// Wire output emitted by one [`GqaStageSession`] step over `sharbh/tensor/1`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StageWireOutput {
+    NextActivation(Vec<u8>),
+    FinalLogits(Vec<u8>),
+}
+
+/// Stateful Phase 2 pipeline stage runner exchanging only quantized binary wire frames.
+#[derive(Debug)]
+pub struct GqaStageSession {
+    stage: GqaStage,
+    kv: KvSlot,
+    group_size: u16,
+}
+
+impl GqaStageSession {
+    /// Creates a wire-level stage session validating `group_size` and `KvSlot` layer geometry.
+    pub fn new(stage: GqaStage, kv: KvSlot, group_size: u16) -> Result<Self, String> {
+        if group_size == 0 {
+            return Err("group_size must be > 0".to_owned());
+        }
+        if kv.n_layers() != stage.local_layer_count() {
+            return Err(format!(
+                "KvSlot layer count {} does not match stage layer count {}",
+                kv.n_layers(),
+                stage.local_layer_count()
+            ));
+        }
+        Ok(Self {
+            stage,
+            kv,
+            group_size,
+        })
+    }
+
+    /// Returns the underlying pipeline stage.
+    pub fn stage(&self) -> &GqaStage {
+        &self.stage
+    }
+
+    /// Returns the stage's local KV cache slot.
+    pub fn kv(&self) -> &KvSlot {
+        &self.kv
+    }
+
+    /// Runs the entry stage (`owns_embedding == true`) and emits quantized wire activation bytes.
+    pub fn step_entry_tokens_to_wire(
+        &mut self,
+        tokens: &[u32],
+        index_pos: usize,
+    ) -> Result<Vec<u8>, String> {
+        let hidden = self
+            .stage
+            .forward_tokens_to_hidden(&mut self.kv, tokens, index_pos)
+            .map_err(|e| format!("entry stage forward: {e}"))?;
+        self.encode_hidden_wire(&hidden)
+    }
+
+    /// Consumes a quantized wire activation from `stage_index - 1` and emits the next wire payload.
+    pub fn step_wire_activation(
+        &mut self,
+        activation_wire: &[u8],
+        index_pos: usize,
+    ) -> Result<StageWireOutput, String> {
+        let block = crate::pipeline::decode_quantized_activation_wire(activation_wire)?;
+        let expected_stage = self.stage.stage().stage_index;
+        if block.header.stage_index.checked_add(1) != Some(expected_stage) {
+            return Err(format!(
+                "out-of-order stage activation: got stage {}, expected predecessor of {expected_stage}",
+                block.header.stage_index
+            ));
+        }
+        let seq_len = usize::try_from(block.header.seq_len)
+            .map_err(|_| "activation seq_len overflow".to_owned())?;
+        let hidden_dim = usize::try_from(block.header.hidden_dim)
+            .map_err(|_| "activation hidden_dim overflow".to_owned())?;
+        let recon = crate::pipeline::dequantize_activation_group_i8(&block)?;
+        let hidden = Tensor::from_vec(recon, (1, seq_len, hidden_dim), self.stage.device())
+            .map_err(|e| format!("build activation tensor: {e}"))?;
+        let out = self
+            .stage
+            .forward_hidden_to_hidden(&mut self.kv, &hidden, index_pos)
+            .map_err(|e| format!("stage {expected_stage} forward: {e}"))?;
+        if self.stage.stage().owns_lm_head {
+            let logits = self
+                .stage
+                .project_last_logits(&out)
+                .map_err(|e| format!("project final logits: {e}"))?
+                .to_vec1::<f32>()
+                .map_err(|e| format!("extract final logits: {e}"))?;
+            let wire = crate::pipeline::encode_final_logits_wire(expected_stage, &logits)?;
+            Ok(StageWireOutput::FinalLogits(wire))
+        } else {
+            Ok(StageWireOutput::NextActivation(
+                self.encode_hidden_wire(&out)?,
+            ))
+        }
+    }
+
+    fn encode_hidden_wire(&self, hidden: &Tensor) -> Result<Vec<u8>, String> {
+        let (_, seq_len, hidden_dim) = hidden.dims3().map_err(|e| format!("hidden dims3: {e}"))?;
+        let flat = hidden
+            .flatten_all()
+            .and_then(|t| t.to_vec1::<f32>())
+            .map_err(|e| format!("flatten hidden: {e}"))?;
+        let seq_u32 =
+            u32::try_from(seq_len).map_err(|_| "hidden seq_len exceeds u32::MAX".to_owned())?;
+        let hid_u32 =
+            u32::try_from(hidden_dim).map_err(|_| "hidden_dim exceeds u32::MAX".to_owned())?;
+        let block = crate::pipeline::quantize_activation_group_i8(
+            &flat,
+            seq_u32,
+            hid_u32,
+            self.group_size,
+            self.stage.stage().stage_index,
+        )?;
+        crate::pipeline::encode_quantized_activation_wire(&block)
+    }
 }
 
 fn load_gqa_layers<R: Read + Seek>(

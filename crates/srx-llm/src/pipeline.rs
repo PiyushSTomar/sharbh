@@ -240,7 +240,9 @@ pub const ACTIVATION_WIRE_HEADER_LEN: usize = 16;
 pub const MAX_ACTIVATION_WIRE_BYTES: usize = 32 * 1024 * 1024;
 
 /// Encodes a [`QuantizedActivationBlock`] into its compact little-endian `sharbh/tensor/1` wire bytes.
-pub fn encode_quantized_activation_wire(block: &QuantizedActivationBlock) -> Result<Vec<u8>, String> {
+pub fn encode_quantized_activation_wire(
+    block: &QuantizedActivationBlock,
+) -> Result<Vec<u8>, String> {
     let h = &block.header;
     let gs = usize::from(h.group_size);
     if gs == 0 {
@@ -248,7 +250,11 @@ pub fn encode_quantized_activation_wire(block: &QuantizedActivationBlock) -> Res
     }
     let expected_elems = usize::try_from(h.seq_len)
         .ok()
-        .and_then(|s| usize::try_from(h.hidden_dim).ok().and_then(|d| s.checked_mul(d)))
+        .and_then(|s| {
+            usize::try_from(h.hidden_dim)
+                .ok()
+                .and_then(|d| s.checked_mul(d))
+        })
         .ok_or_else(|| "activation shape overflows usize".to_owned())?;
     if block.data.len() != expected_elems {
         return Err("quantized data length mismatch".to_owned());
@@ -313,7 +319,11 @@ pub fn decode_quantized_activation_wire(bytes: &[u8]) -> Result<QuantizedActivat
     }
     let expected_elems = usize::try_from(seq_len)
         .ok()
-        .and_then(|s| usize::try_from(hidden_dim).ok().and_then(|d| s.checked_mul(d)))
+        .and_then(|s| {
+            usize::try_from(hidden_dim)
+                .ok()
+                .and_then(|d| s.checked_mul(d))
+        })
         .ok_or_else(|| "activation shape overflows usize".to_owned())?;
     let expected_groups = expected_elems.div_ceil(gs);
     if usize::try_from(scales_count).ok() != Some(expected_groups) {
@@ -356,4 +366,80 @@ pub fn decode_quantized_activation_wire(bytes: &[u8]) -> Result<QuantizedActivat
         scales,
         data,
     })
+}
+
+/// Binary header length for `sharbh/tensor/1` `FinalLogits` payloads:
+/// `[stage_index: u16 LE][vocab_len: u32 LE][reserved: u16 = 0]`.
+pub const FINAL_LOGITS_HEADER_LEN: usize = 8;
+
+/// Encodes final-stage 1D `F32` logits into compact little-endian `sharbh/tensor/1` wire bytes.
+pub fn encode_final_logits_wire(stage_index: u16, logits: &[f32]) -> Result<Vec<u8>, String> {
+    if logits.is_empty() {
+        return Err("final logits must be non-empty".to_owned());
+    }
+    let vocab_len = u32::try_from(logits.len())
+        .map_err(|_| "final logits length exceeds u32::MAX".to_owned())?;
+    let payload_bytes = logits
+        .len()
+        .checked_mul(4)
+        .and_then(|v| v.checked_add(FINAL_LOGITS_HEADER_LEN))
+        .ok_or_else(|| "final logits wire length overflow".to_owned())?;
+    if payload_bytes > MAX_ACTIVATION_WIRE_BYTES {
+        return Err(format!(
+            "final logits wire payload {payload_bytes} exceeds cap {MAX_ACTIVATION_WIRE_BYTES}"
+        ));
+    }
+    if logits.iter().any(|v| !v.is_finite()) {
+        return Err("final logits must all be finite".to_owned());
+    }
+    let mut out = Vec::with_capacity(payload_bytes);
+    out.extend_from_slice(&stage_index.to_le_bytes());
+    out.extend_from_slice(&vocab_len.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    for &val in logits {
+        out.extend_from_slice(&val.to_le_bytes());
+    }
+    Ok(out)
+}
+
+/// Decodes and validates a `sharbh/tensor/1` `FinalLogits` payload.
+pub fn decode_final_logits_wire(bytes: &[u8]) -> Result<(u16, Vec<f32>), String> {
+    if bytes.len() < FINAL_LOGITS_HEADER_LEN {
+        return Err("truncated final logits header".to_owned());
+    }
+    if bytes.len() > MAX_ACTIVATION_WIRE_BYTES {
+        return Err(format!(
+            "final logits wire payload {} exceeds cap {MAX_ACTIVATION_WIRE_BYTES}",
+            bytes.len()
+        ));
+    }
+    let stage_index = u16::from_le_bytes([bytes[0], bytes[1]]);
+    let vocab_len = u32::from_le_bytes([bytes[2], bytes[3], bytes[4], bytes[5]]);
+    let reserved = u16::from_le_bytes([bytes[6], bytes[7]]);
+    if reserved != 0 {
+        return Err(format!("non-zero final logits reserved field: {reserved}"));
+    }
+    if vocab_len == 0 {
+        return Err("final logits vocab_len must be > 0".to_owned());
+    }
+    let count = usize::try_from(vocab_len).map_err(|_| "vocab_len overflow".to_owned())?;
+    let expected_len = count
+        .checked_mul(4)
+        .and_then(|v| v.checked_add(FINAL_LOGITS_HEADER_LEN))
+        .ok_or_else(|| "final logits length overflow".to_owned())?;
+    if bytes.len() != expected_len {
+        return Err(format!(
+            "final logits wire length mismatch: expected {expected_len}, got {}",
+            bytes.len()
+        ));
+    }
+    let mut logits = Vec::with_capacity(count);
+    for &chunk in bytes[FINAL_LOGITS_HEADER_LEN..].as_chunks::<4>().0 {
+        let v = f32::from_le_bytes(chunk);
+        if !v.is_finite() {
+            return Err("final logits wire value must be finite".to_owned());
+        }
+        logits.push(v);
+    }
+    Ok((stage_index, logits))
 }

@@ -981,3 +981,254 @@ fn gqa_moe_split_experts_shared_expert_and_invalid_metadata_fail_closed()
 
     Ok(())
 }
+
+#[test]
+fn final_logits_wire_codec_round_trips_and_rejects_malformed_or_nan() -> Result<(), String> {
+    use srx_llm::{FINAL_LOGITS_HEADER_LEN, decode_final_logits_wire, encode_final_logits_wire};
+
+    let logits = [0.25f32, -1.5, 3.75, 0.0];
+    let wire = encode_final_logits_wire(2, &logits)?;
+    assert_eq!(wire.len(), FINAL_LOGITS_HEADER_LEN + logits.len() * 4);
+    let (stage_idx, decoded) = decode_final_logits_wire(&wire)?;
+    assert_eq!(stage_idx, 2);
+    assert_eq!(decoded, logits);
+
+    assert!(encode_final_logits_wire(0, &[]).is_err());
+    assert!(encode_final_logits_wire(0, &[0.1, f32::NAN]).is_err());
+    assert!(decode_final_logits_wire(&wire[..4]).is_err());
+    assert!(decode_final_logits_wire(&wire[..wire.len() - 1]).is_err());
+
+    let mut bad_reserved = wire.clone();
+    bad_reserved[6..8].copy_from_slice(&1u16.to_le_bytes());
+    assert!(decode_final_logits_wire(&bad_reserved).is_err());
+
+    let mut nan_wire = wire;
+    nan_wire[FINAL_LOGITS_HEADER_LEN..FINAL_LOGITS_HEADER_LEN + 4]
+        .copy_from_slice(&f32::INFINITY.to_le_bytes());
+    assert!(decode_final_logits_wire(&nan_wire).is_err());
+    Ok(())
+}
+
+#[cfg(feature = "local-infer")]
+#[test]
+fn gqa_stage_session_three_stage_wire_pipeline_matches_full_model_argmax()
+-> Result<(), Box<dyn std::error::Error>> {
+    use candle_core::quantized::{GgmlDType, QTensor, gguf_file};
+    use candle_core::{DType, Device, Tensor};
+    use srx_llm::{
+        GqaModel, GqaStage, GqaStageSession, StageWireOutput, decode_final_logits_wire, kv::KvSlot,
+    };
+    use std::io::Cursor;
+
+    const VOCAB: usize = 32;
+    const HEAD_DIM: usize = 32;
+    const HEADS: usize = 2;
+    const HEADS_KV: usize = 2;
+    const Q_DIM: usize = HEADS * HEAD_DIM;
+    const KV_DIM: usize = HEADS_KV * HEAD_DIM;
+    const HIDDEN: usize = 64;
+    const INTER: usize = 64;
+    const EXPERTS: usize = 4;
+    const TOP_K: usize = 2;
+    const LAYERS: usize = 3;
+    const CONTEXT: usize = 64;
+
+    let det_q8 = |rows: usize, cols: usize, seed: f32| -> Result<QTensor, candle_core::Error> {
+        let data: Vec<f32> = (0..(rows * cols))
+            .map(|i| (((i as f32) * 0.17 + seed).sin()) * 0.05)
+            .collect();
+        let t = Tensor::from_vec(data, (rows, cols), &Device::Cpu)?;
+        QTensor::quantize(&t, GgmlDType::Q8_0)
+    };
+    let det_q8_3d =
+        |exps: usize, rows: usize, cols: usize, seed: f32| -> Result<QTensor, candle_core::Error> {
+            let data: Vec<f32> = (0..(exps * rows * cols))
+                .map(|i| (((i as f32) * 0.13 + seed).sin()) * 0.04)
+                .collect();
+            let t = Tensor::from_vec(data, (exps, rows, cols), &Device::Cpu)?;
+            QTensor::quantize(&t, GgmlDType::Q8_0)
+        };
+    let norm_f32 = |len: usize, seed: f32| -> Result<QTensor, candle_core::Error> {
+        let data: Vec<f32> = (0..len)
+            .map(|i| 1.0 + (((i as f32) * 0.11 + seed).cos()) * 0.05)
+            .collect();
+        let t = Tensor::from_vec(data, len, &Device::Cpu)?;
+        QTensor::quantize(&t, GgmlDType::F32)
+    };
+    let argmax = |xs: &[f32]| -> Result<usize, Box<dyn std::error::Error>> {
+        let (idx, _) = xs
+            .iter()
+            .copied()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .ok_or("empty logits")?;
+        Ok(idx)
+    };
+
+    let metadata: Vec<(&str, gguf_file::Value)> = vec![
+        (
+            "general.architecture",
+            gguf_file::Value::String("qwen3moe".to_owned()),
+        ),
+        ("qwen3moe.block_count", gguf_file::Value::U32(LAYERS as u32)),
+        (
+            "qwen3moe.embedding_length",
+            gguf_file::Value::U32(HIDDEN as u32),
+        ),
+        (
+            "qwen3moe.attention.head_count",
+            gguf_file::Value::U32(HEADS as u32),
+        ),
+        (
+            "qwen3moe.attention.head_count_kv",
+            gguf_file::Value::U32(HEADS_KV as u32),
+        ),
+        (
+            "qwen3moe.attention.key_length",
+            gguf_file::Value::U32(HEAD_DIM as u32),
+        ),
+        (
+            "qwen3moe.context_length",
+            gguf_file::Value::U32(CONTEXT as u32),
+        ),
+        (
+            "qwen3moe.attention.layer_norm_rms_epsilon",
+            gguf_file::Value::F32(1e-5),
+        ),
+        ("qwen3moe.rope.freq_base", gguf_file::Value::F32(10_000.0)),
+        (
+            "qwen3moe.expert_count",
+            gguf_file::Value::U32(EXPERTS as u32),
+        ),
+        (
+            "qwen3moe.expert_used_count",
+            gguf_file::Value::U32(TOP_K as u32),
+        ),
+    ];
+    let metadata_refs: Vec<(&str, &gguf_file::Value)> =
+        metadata.iter().map(|(k, v)| (*k, v)).collect();
+
+    let mut owned_tensors: Vec<(String, QTensor)> = vec![
+        ("token_embd.weight".to_owned(), det_q8(VOCAB, HIDDEN, 0.2)?),
+        ("output_norm.weight".to_owned(), norm_f32(HIDDEN, 0.3)?),
+        ("output.weight".to_owned(), det_q8(VOCAB, HIDDEN, 0.25)?),
+    ];
+    for layer in 0..LAYERS {
+        let s = (layer as f32) * 2.1;
+        let p = format!("blk.{layer}");
+        owned_tensors.push((format!("{p}.attn_norm.weight"), norm_f32(HIDDEN, 0.4 + s)?));
+        owned_tensors.push((format!("{p}.ffn_norm.weight"), norm_f32(HIDDEN, 0.5 + s)?));
+        owned_tensors.push((
+            format!("{p}.attn_q_norm.weight"),
+            norm_f32(HEAD_DIM, 0.6 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.attn_k_norm.weight"),
+            norm_f32(HEAD_DIM, 0.7 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.attn_q.weight"),
+            det_q8(Q_DIM, HIDDEN, 0.8 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.attn_k.weight"),
+            det_q8(KV_DIM, HIDDEN, 0.9 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.attn_v.weight"),
+            det_q8(KV_DIM, HIDDEN, 1.0 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.attn_output.weight"),
+            det_q8(HIDDEN, Q_DIM, 1.1 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.ffn_gate_inp.weight"),
+            det_q8(EXPERTS, HIDDEN, 1.2 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.ffn_gate_exps.weight"),
+            det_q8_3d(EXPERTS, INTER, HIDDEN, 1.3 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.ffn_up_exps.weight"),
+            det_q8_3d(EXPERTS, INTER, HIDDEN, 1.4 + s)?,
+        ));
+        owned_tensors.push((
+            format!("{p}.ffn_down_exps.weight"),
+            det_q8_3d(EXPERTS, HIDDEN, INTER, 1.5 + s)?,
+        ));
+    }
+    let tensor_refs: Vec<(&str, &QTensor)> = owned_tensors
+        .iter()
+        .map(|(name, t)| (name.as_str(), t))
+        .collect();
+
+    let mut gguf_writer = Cursor::new(Vec::new());
+    gguf_file::write(&mut gguf_writer, &metadata_refs, &tensor_refs)?;
+    let gguf_bytes = gguf_writer.into_inner();
+
+    let device = Device::Cpu;
+    let mut c_full = Cursor::new(gguf_bytes.as_slice());
+    let ct_full = gguf_file::Content::read(&mut c_full)?;
+    let full = GqaModel::from_gguf("qwen3moe", &ct_full, &mut c_full, &device)?;
+    let mut kv_full = KvSlot::new(
+        LAYERS,
+        HEADS_KV,
+        HEAD_DIM,
+        CONTEXT,
+        DType::F32,
+        device.clone(),
+    );
+    let full_prefill = full
+        .forward_last_logits(&mut kv_full, &[1, 2, 3], 0)?
+        .to_vec1::<f32>()?;
+    let full_decode = full
+        .forward_last_logits(&mut kv_full, &[4], 3)?
+        .to_vec1::<f32>()?;
+
+    let plans = plan_pipeline_stages(LAYERS as u16, &[8_192, 8_192, 8_192])?;
+    let mut sessions = Vec::with_capacity(3);
+    for plan in plans {
+        let mut cursor = Cursor::new(gguf_bytes.as_slice());
+        let ct = gguf_file::Content::read(&mut cursor)?;
+        let st = GqaStage::from_gguf_stage("qwen3moe", &ct, &mut cursor, plan, &device)?;
+        let kv = KvSlot::new(1, HEADS_KV, HEAD_DIM, CONTEXT, DType::F32, device.clone());
+        sessions.push(GqaStageSession::new(st, kv, 16)?);
+    }
+
+    // Prefill over raw wire payloads: stage 0 -> stage 1 -> stage 2 -> FinalLogits.
+    let w0_pre = sessions[0].step_entry_tokens_to_wire(&[1, 2, 3], 0)?;
+    // Out-of-order stage injection (stage 0 -> stage 2) fails closed.
+    assert!(sessions[2].step_wire_activation(&w0_pre, 0).is_err());
+
+    let w1_pre = match sessions[1].step_wire_activation(&w0_pre, 0)? {
+        StageWireOutput::NextActivation(bytes) => bytes,
+        StageWireOutput::FinalLogits(_) => return Err("stage 1 emitted FinalLogits".into()),
+    };
+    let w2_pre = match sessions[2].step_wire_activation(&w1_pre, 0)? {
+        StageWireOutput::FinalLogits(bytes) => bytes,
+        StageWireOutput::NextActivation(_) => return Err("stage 2 did not emit FinalLogits".into()),
+    };
+    let (pre_stage, pre_logits) = decode_final_logits_wire(&w2_pre)?;
+    assert_eq!(pre_stage, 2);
+    assert_eq!(argmax(&pre_logits)?, argmax(&full_prefill)?);
+
+    // Decode step over raw wire payloads.
+    let w0_dec = sessions[0].step_entry_tokens_to_wire(&[4], 3)?;
+    let w1_dec = match sessions[1].step_wire_activation(&w0_dec, 3)? {
+        StageWireOutput::NextActivation(bytes) => bytes,
+        StageWireOutput::FinalLogits(_) => return Err("stage 1 emitted FinalLogits".into()),
+    };
+    let w2_dec = match sessions[2].step_wire_activation(&w1_dec, 3)? {
+        StageWireOutput::FinalLogits(bytes) => bytes,
+        StageWireOutput::NextActivation(_) => return Err("stage 2 did not emit FinalLogits".into()),
+    };
+    let (dec_stage, dec_logits) = decode_final_logits_wire(&w2_dec)?;
+    assert_eq!(dec_stage, 2);
+    assert_eq!(argmax(&dec_logits)?, argmax(&full_decode)?);
+    assert_eq!(sessions[0].kv().valid_len(), 4);
+    assert_eq!(sessions[1].kv().valid_len(), 4);
+    assert_eq!(sessions[2].kv().valid_len(), 4);
+    Ok(())
+}

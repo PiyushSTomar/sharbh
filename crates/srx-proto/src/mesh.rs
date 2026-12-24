@@ -51,6 +51,12 @@ pub const DEFAULT_MAX_MESH_RETRIES: u8 = 2;
 /// Default donor cooldown duration after eviction in seconds.
 pub const DEFAULT_DONOR_COOLDOWN_SECS: u32 = 60;
 
+/// Fixed wire size in bytes for a compact [`HeadroomHint`] probe compression payload.
+pub const HEADROOM_HINT_WIRE_BYTES: usize = 24;
+
+/// Default freshness TTL in milliseconds for cached [`HeadroomHint`] entries (`5 s`).
+pub const DEFAULT_HEADROOM_HINT_TTL_MS: u64 = 5_000;
+
 /// Frame `kind` byte inside the `sharbh/mesh/1` binary header.
 #[derive(
     Debug,
@@ -336,6 +342,113 @@ pub struct TensorShardDescriptor {
     pub byte_len: u64,
 }
 
+/// Compact `24`-byte fixed binary probe hint for Phase 1.5/2 headroom caching (`ADR-0022`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HeadroomHint {
+    pub peer_short_id: [u8; 4],
+    pub free_ram_mib: u32,
+    pub free_vram_mib: u32,
+    pub cooldown_remaining_secs: u16,
+    pub donor_profile: DonorProfile,
+    pub pressure_level: PressureLevel,
+    pub observed_unix_ms: u64,
+}
+
+impl HeadroomHint {
+    /// Encodes this hint into its fixed `24`-byte little-endian binary wire representation.
+    pub const fn encode_fixed(&self) -> [u8; HEADROOM_HINT_WIRE_BYTES] {
+        let ram = self.free_ram_mib.to_le_bytes();
+        let vram = self.free_vram_mib.to_le_bytes();
+        let cd = self.cooldown_remaining_secs.to_le_bytes();
+        let ts = self.observed_unix_ms.to_le_bytes();
+        let profile = match self.donor_profile {
+            DonorProfile::Off => 0,
+            DonorProfile::Opportunistic => 1,
+            DonorProfile::Dedicated => 2,
+        };
+        let pressure = match self.pressure_level {
+            PressureLevel::Nominal => 0,
+            PressureLevel::Elevated => 1,
+            PressureLevel::Critical => 2,
+        };
+        [
+            self.peer_short_id[0],
+            self.peer_short_id[1],
+            self.peer_short_id[2],
+            self.peer_short_id[3],
+            ram[0],
+            ram[1],
+            ram[2],
+            ram[3],
+            vram[0],
+            vram[1],
+            vram[2],
+            vram[3],
+            cd[0],
+            cd[1],
+            profile,
+            pressure,
+            ts[0],
+            ts[1],
+            ts[2],
+            ts[3],
+            ts[4],
+            ts[5],
+            ts[6],
+            ts[7],
+        ]
+    }
+
+    /// Decodes a fixed `24`-byte payload, rejecting unknown enum discriminants.
+    pub const fn decode_fixed(bytes: &[u8; HEADROOM_HINT_WIRE_BYTES]) -> Option<Self> {
+        let donor_profile = match bytes[14] {
+            0 => DonorProfile::Off,
+            1 => DonorProfile::Opportunistic,
+            2 => DonorProfile::Dedicated,
+            _ => return None,
+        };
+        let pressure_level = match bytes[15] {
+            0 => PressureLevel::Nominal,
+            1 => PressureLevel::Elevated,
+            2 => PressureLevel::Critical,
+            _ => return None,
+        };
+        Some(Self {
+            peer_short_id: [bytes[0], bytes[1], bytes[2], bytes[3]],
+            free_ram_mib: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]),
+            free_vram_mib: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]),
+            cooldown_remaining_secs: u16::from_le_bytes([bytes[12], bytes[13]]),
+            donor_profile,
+            pressure_level,
+            observed_unix_ms: u64::from_le_bytes([
+                bytes[16], bytes[17], bytes[18], bytes[19], bytes[20], bytes[21], bytes[22],
+                bytes[23],
+            ]),
+        })
+    }
+
+    /// Decodes a slice strictly matching [`HEADROOM_HINT_WIRE_BYTES`].
+    pub fn decode_slice(bytes: &[u8]) -> Option<Self> {
+        let fixed: &[u8; HEADROOM_HINT_WIRE_BYTES] = bytes.try_into().ok()?;
+        Self::decode_fixed(fixed)
+    }
+
+    /// Returns `true` when `observed_unix_ms` is within `ttl_ms` and not in the future.
+    pub const fn is_fresh(&self, now_unix_ms: u64, ttl_ms: u64) -> bool {
+        now_unix_ms >= self.observed_unix_ms
+            && now_unix_ms.saturating_sub(self.observed_unix_ms) <= ttl_ms
+    }
+
+    /// Returns `true` when this peer can accept guest mesh work immediately.
+    pub const fn is_eligible(&self) -> bool {
+        !matches!(self.donor_profile, DonorProfile::Off)
+            && !matches!(self.pressure_level, PressureLevel::Critical)
+            && self.cooldown_remaining_secs == 0
+            && self.free_ram_mib > 0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -387,5 +500,71 @@ mod tests {
         let hold_rt: HoldReason =
             serde_json::from_str(&hold_json).unwrap_or_else(|e| panic!("deserialize hold: {e}"));
         assert_eq!(hold_rt, HoldReason::DonorPreempted);
+    }
+
+    #[test]
+    fn headroom_hint_fixed_24b_round_trip_freshness_and_eligibility() {
+        let hint = HeadroomHint {
+            peer_short_id: [0xDE, 0xAD, 0xBE, 0xEF],
+            free_ram_mib: 32_768,
+            free_vram_mib: 16_384,
+            cooldown_remaining_secs: 0,
+            donor_profile: DonorProfile::Dedicated,
+            pressure_level: PressureLevel::Nominal,
+            observed_unix_ms: 1_700_000_000_000,
+        };
+        let wire = hint.encode_fixed();
+        assert_eq!(wire.len(), HEADROOM_HINT_WIRE_BYTES);
+        assert_eq!(HEADROOM_HINT_WIRE_BYTES, 24);
+        assert_eq!(HeadroomHint::decode_fixed(&wire), Some(hint));
+        assert_eq!(HeadroomHint::decode_slice(&wire), Some(hint));
+
+        // Reject wrong lengths and invalid discriminants.
+        assert!(HeadroomHint::decode_slice(&wire[..23]).is_none());
+        let mut extended = [0u8; 25];
+        extended[..24].copy_from_slice(&wire);
+        assert!(HeadroomHint::decode_slice(&extended).is_none());
+        let mut bad_profile = wire;
+        bad_profile[14] = 9;
+        assert!(HeadroomHint::decode_fixed(&bad_profile).is_none());
+        let mut bad_pressure = wire;
+        bad_pressure[15] = 7;
+        assert!(HeadroomHint::decode_fixed(&bad_pressure).is_none());
+
+        // Freshness rejects expired and future-skewed timestamps.
+        assert!(hint.is_fresh(1_700_000_005_000, DEFAULT_HEADROOM_HINT_TTL_MS));
+        assert!(!hint.is_fresh(1_700_000_005_001, DEFAULT_HEADROOM_HINT_TTL_MS));
+        assert!(!hint.is_fresh(1_699_999_999_999, DEFAULT_HEADROOM_HINT_TTL_MS));
+
+        // Eligibility checks profile, pressure, cooldown, and RAM headroom.
+        assert!(hint.is_eligible());
+        assert!(
+            !HeadroomHint {
+                donor_profile: DonorProfile::Off,
+                ..hint
+            }
+            .is_eligible()
+        );
+        assert!(
+            !HeadroomHint {
+                pressure_level: PressureLevel::Critical,
+                ..hint
+            }
+            .is_eligible()
+        );
+        assert!(
+            !HeadroomHint {
+                cooldown_remaining_secs: 1,
+                ..hint
+            }
+            .is_eligible()
+        );
+        assert!(
+            !HeadroomHint {
+                free_ram_mib: 0,
+                ..hint
+            }
+            .is_eligible()
+        );
     }
 }

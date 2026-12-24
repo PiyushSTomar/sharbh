@@ -5,9 +5,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
 use srx_proto::{
-    CapacityProbeReq, CapacityProbeResp, DEFAULT_MAX_MESH_RETRIES, DonorProfile, EgressTier,
-    HoldReason, MAX_MESH_TRAILER_BYTES, MeshHopTrailer, MeshTrustTier, PressureLevel, SandboxTier,
-    ToolchainCapabilityManifest,
+    CapacityProbeReq, CapacityProbeResp, DEFAULT_HEADROOM_HINT_TTL_MS, DEFAULT_MAX_MESH_RETRIES,
+    DonorProfile, EgressTier, HeadroomHint, HoldReason, MAX_MESH_TRAILER_BYTES, MeshHopTrailer,
+    MeshTrustTier, PipelineStagePlan, PressureLevel, SandboxTier, ToolchainCapabilityManifest,
 };
 use srx_store::CacheLedgerRecord;
 use std::collections::{BTreeMap, BTreeSet};
@@ -561,4 +561,291 @@ pub fn encode_hop_trailer(trailer: &MeshHopTrailer) -> Result<Vec<u8>, RemoteErr
         )));
     }
     Ok(encoded)
+}
+
+/// Upper bound on cached [`HeadroomHint`] freshness TTL (`60 s`).
+pub const MAX_HEADROOM_HINT_TTL_MS: u64 = 60_000;
+
+/// Bounded TTL cache of compact `24`-byte [`HeadroomHint`] probe entries (`ADR-0022`).
+#[derive(Debug, Clone)]
+pub struct HeadroomHintCache {
+    entries: BTreeMap<[u8; 4], HeadroomHint>,
+    ttl_ms: u64,
+}
+
+impl Default for HeadroomHintCache {
+    fn default() -> Self {
+        Self::new(DEFAULT_HEADROOM_HINT_TTL_MS)
+    }
+}
+
+impl HeadroomHintCache {
+    /// Creates a hint cache whose TTL is clamped to `1..=MAX_HEADROOM_HINT_TTL_MS`.
+    pub fn new(ttl_ms: u64) -> Self {
+        Self {
+            entries: BTreeMap::new(),
+            ttl_ms: ttl_ms.clamp(1, MAX_HEADROOM_HINT_TTL_MS),
+        }
+    }
+
+    /// Returns the number of cached peer hints.
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Returns whether the cache contains zero entries.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Records a hint, ignoring stale out-of-order timestamps and evicting oldest when full.
+    pub fn record(&mut self, hint: HeadroomHint) {
+        if let Some(existing) = self.entries.get(&hint.peer_short_id)
+            && existing.observed_unix_ms > hint.observed_unix_ms
+        {
+            return;
+        }
+        if !self.entries.contains_key(&hint.peer_short_id)
+            && self.entries.len() >= MAX_MESH_PROBE_PEERS
+            && let Some(oldest_key) = self
+                .entries
+                .iter()
+                .min_by_key(|(k, v)| (v.observed_unix_ms, **k))
+                .map(|(k, _)| *k)
+        {
+            self.entries.remove(&oldest_key);
+        }
+        self.entries.insert(hint.peer_short_id, hint);
+    }
+
+    /// Decodes a `24`-byte binary wire hint and inserts it if valid.
+    pub fn record_wire(&mut self, bytes: &[u8]) -> bool {
+        let Some(hint) = HeadroomHint::decode_slice(bytes) else {
+            return false;
+        };
+        self.record(hint);
+        true
+    }
+
+    /// Drops expired or future-skewed entries relative to `now_unix_ms` and returns removed count.
+    pub fn prune_expired(&mut self, now_unix_ms: u64) -> usize {
+        let before = self.entries.len();
+        let ttl = self.ttl_ms;
+        self.entries.retain(|_, h| h.is_fresh(now_unix_ms, ttl));
+        before.saturating_sub(self.entries.len())
+    }
+
+    /// Returns fresh eligible hints meeting headroom floors, deterministically ranked.
+    pub fn eligible_peers_ranked(
+        &mut self,
+        now_unix_ms: u64,
+        min_ram_mib: u32,
+        min_vram_mib: u32,
+        prefix_hash: Option<[u8; 32]>,
+    ) -> Vec<HeadroomHint> {
+        let _ = self.prune_expired(now_unix_ms);
+        let prefix_word = prefix_hash.map(|p| u32::from_le_bytes([p[0], p[1], p[2], p[3]]));
+        let mut eligible: Vec<HeadroomHint> = self
+            .entries
+            .values()
+            .copied()
+            .filter(|h| {
+                h.is_eligible() && h.free_ram_mib >= min_ram_mib && h.free_vram_mib >= min_vram_mib
+            })
+            .collect();
+        eligible.sort_by(|a, b| {
+            let a_ded = matches!(a.donor_profile, DonorProfile::Dedicated);
+            let b_ded = matches!(b.donor_profile, DonorProfile::Dedicated);
+            b_ded
+                .cmp(&a_ded)
+                .then_with(|| b.free_vram_mib.cmp(&a.free_vram_mib))
+                .then_with(|| b.free_ram_mib.cmp(&a.free_ram_mib))
+                .then_with(|| match prefix_word {
+                    Some(word) => {
+                        let a_dist = u32::from_le_bytes(a.peer_short_id) ^ word;
+                        let b_dist = u32::from_le_bytes(b.peer_short_id) ^ word;
+                        a_dist.cmp(&b_dist)
+                    }
+                    None => std::cmp::Ordering::Equal,
+                })
+                .then_with(|| a.peer_short_id.cmp(&b.peer_short_id))
+        });
+        eligible
+    }
+}
+
+/// Hard upper bound on stages allowed inside one Phase 2 pipeline gang lease.
+pub const MAX_GANG_STAGES: usize = 16;
+
+/// Default tentative-hold TTL in milliseconds for atomic Phase 2 gang admission (`2 s`).
+pub const DEFAULT_TENTATIVE_HOLD_TTL_MS: u64 = 2_000;
+
+const MAX_TENTATIVE_HOLD_TTL_MS: u64 = 30_000;
+
+/// State machine for a two-phase `TentativeHold` pipeline gang lease (`ADR-0022`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GangLeaseState {
+    Pending,
+    Committed,
+    Aborted { reason: HoldReason },
+}
+
+/// Reservation slot tracked for one stage inside [`PipelineGangCoordinator`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StageHoldSlot {
+    pub stage_index: u16,
+    pub peer_id: String,
+    pub lease_id: [u8; 16],
+    pub granted: bool,
+    pub expires_at_ms: u64,
+}
+
+/// Two-phase `TentativeHold` coordinator guaranteeing all-or-nothing gang admission.
+#[derive(Debug, Clone)]
+pub struct PipelineGangCoordinator {
+    gang_id: [u8; 16],
+    state: GangLeaseState,
+    slots: Vec<StageHoldSlot>,
+}
+
+impl PipelineGangCoordinator {
+    /// Validates contiguous stage plans and creates `Pending` hold slots for each stage.
+    pub fn begin_tentative_hold(
+        gang_id: [u8; 16],
+        plans: &[PipelineStagePlan],
+        peers: &[String],
+        lease_ids: &[[u8; 16]],
+        now_ms: u64,
+        ttl_ms: u64,
+    ) -> Result<Self, HoldReason> {
+        if gang_id == [0u8; 16]
+            || plans.is_empty()
+            || plans.len() > MAX_GANG_STAGES
+            || plans.len() != peers.len()
+            || plans.len() != lease_ids.len()
+            || ttl_ms == 0
+            || ttl_ms > MAX_TENTATIVE_HOLD_TTL_MS
+        {
+            return Err(HoldReason::PolicyDenied);
+        }
+        let stage_count = u16::try_from(plans.len()).map_err(|_| HoldReason::PolicyDenied)?;
+        let expires_at_ms = now_ms.saturating_add(ttl_ms);
+        let mut seen_peers = BTreeSet::new();
+        let mut seen_leases = BTreeSet::new();
+        let mut expected_start = 0u16;
+        let mut slots = Vec::with_capacity(plans.len());
+
+        for (idx, ((plan, peer), lease_id)) in plans
+            .iter()
+            .zip(peers.iter())
+            .zip(lease_ids.iter())
+            .enumerate()
+        {
+            let idx_u16 = u16::try_from(idx).map_err(|_| HoldReason::PolicyDenied)?;
+            if plan.stage_index != idx_u16
+                || plan.stage_count != stage_count
+                || plan.start_layer >= plan.end_layer
+                || plan.start_layer != expected_start
+                || peer.is_empty()
+                || !seen_peers.insert(peer.as_str())
+                || *lease_id == [0u8; 16]
+                || !seen_leases.insert(*lease_id)
+            {
+                return Err(HoldReason::PolicyDenied);
+            }
+            expected_start = plan.end_layer;
+            slots.push(StageHoldSlot {
+                stage_index: plan.stage_index,
+                peer_id: peer.clone(),
+                lease_id: *lease_id,
+                granted: false,
+                expires_at_ms,
+            });
+        }
+
+        Ok(Self {
+            gang_id,
+            state: GangLeaseState::Pending,
+            slots,
+        })
+    }
+
+    /// Returns the gang lease identifier.
+    pub fn gang_id(&self) -> [u8; 16] {
+        self.gang_id
+    }
+
+    /// Returns the current state machine value.
+    pub fn state(&self) -> GangLeaseState {
+        self.state
+    }
+
+    /// Returns all stage hold slots.
+    pub fn slots(&self) -> &[StageHoldSlot] {
+        &self.slots
+    }
+
+    /// Applies one donor stage reply and transitions to `Committed` or `Aborted`.
+    pub fn record_stage_reply(
+        &mut self,
+        stage_index: u16,
+        granted: bool,
+        hold_reason: Option<HoldReason>,
+        now_ms: u64,
+    ) -> GangLeaseState {
+        if !matches!(self.state, GangLeaseState::Pending) {
+            return self.state;
+        }
+        let Some(slot) = self.slots.iter_mut().find(|s| s.stage_index == stage_index) else {
+            self.state = GangLeaseState::Aborted {
+                reason: HoldReason::PolicyDenied,
+            };
+            return self.state;
+        };
+        if now_ms > slot.expires_at_ms {
+            self.state = GangLeaseState::Aborted {
+                reason: HoldReason::PoolSaturated,
+            };
+            return self.state;
+        }
+        if !granted {
+            self.state = GangLeaseState::Aborted {
+                reason: hold_reason.unwrap_or(HoldReason::PoolSaturated),
+            };
+            return self.state;
+        }
+        slot.granted = true;
+        if self
+            .slots
+            .iter()
+            .all(|s| s.granted && now_ms <= s.expires_at_ms)
+        {
+            self.state = GangLeaseState::Committed;
+        }
+        self.state
+    }
+
+    /// Checks whether any pending slot expired relative to `now_ms`.
+    pub fn check_expiry(&mut self, now_ms: u64) -> GangLeaseState {
+        if matches!(self.state, GangLeaseState::Pending)
+            && self.slots.iter().any(|s| now_ms > s.expires_at_ms)
+        {
+            self.state = GangLeaseState::Aborted {
+                reason: HoldReason::PoolSaturated,
+            };
+        }
+        self.state
+    }
+
+    /// Lists granted `(peer_id, lease_id)` pairs that must be cancelled after abort.
+    pub fn peers_to_cancel(&self) -> Vec<(String, [u8; 16])> {
+        if !matches!(self.state, GangLeaseState::Aborted { .. }) {
+            return Vec::new();
+        }
+        self.slots
+            .iter()
+            .filter(|s| s.granted)
+            .map(|s| (s.peer_id.clone(), s.lease_id))
+            .collect()
+    }
 }
