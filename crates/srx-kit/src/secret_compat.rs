@@ -11,13 +11,97 @@ pub enum ScrubStatus {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub trait SecretMatcher {
+pub trait SecretMatcher: Send + Sync {
     fn scan(&self, bytes: &[u8]) -> ScrubStatus;
+    fn redact(&self, input: &str) -> (String, u32);
 }
 
 #[cfg(target_arch = "wasm32")]
 #[derive(Debug, Default, Clone, Copy)]
 pub struct LinearSecretMatcher;
+
+#[cfg(target_arch = "wasm32")]
+const WASM_SECRET_PREFIXES: &[&[u8]] = &[
+    b"AKIA",
+    b"ASIA",
+    b"hf_",
+    b"srx_gw_",
+    b"srx_hub_",
+    b"srx_zen_",
+    b"srx_go_",
+    b"ghp_",
+    b"gho_",
+    b"ghs_",
+    b"ghu_",
+    b"ghr_",
+    b"github_pat_",
+    b"sk-ant-",
+    b"sk-proj-",
+    b"sk-",
+    b"xoxb-",
+    b"xoxp-",
+    b"xoxa-",
+    b"xoxs-",
+    b"xoxr-",
+    b"AIzaSy",
+    b"glpat-",
+    b"pypi-AgEI",
+    b"whsec_",
+    b"sk_live_",
+    b"rk_live_",
+    b"SRX-PQC-SK1:",
+    b"SRX-PQC-WRAP1:",
+    b"-----BEGIN ",
+];
+
+#[cfg(target_arch = "wasm32")]
+fn wasm_has_left_boundary(bytes: &[u8], start: usize, matched: &[u8]) -> bool {
+    if start == 0 {
+        return true;
+    }
+    let prev = bytes[start - 1];
+    if matched == b"hf_" {
+        return !prev.is_ascii_alphanumeric() && prev != b'_';
+    }
+    match matched.first() {
+        Some(first) if first.is_ascii_alphanumeric() => !prev.is_ascii_alphanumeric(),
+        _ => true,
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn wasm_is_token_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b'/' | b'+' | b'=')
+}
+
+#[cfg(target_arch = "wasm32")]
+fn wasm_find_pem_end(bytes: &[u8], start: usize) -> usize {
+    const MARKER: &[u8] = b"-----END ";
+    if let Some(rel) = bytes[start..]
+        .windows(MARKER.len())
+        .position(|w| w == MARKER)
+    {
+        let after = start + rel + MARKER.len();
+        if let Some(tail) = bytes[after..].windows(5).position(|w| w == b"-----") {
+            return after + tail + 5;
+        }
+    }
+    bytes.len()
+}
+
+#[cfg(target_arch = "wasm32")]
+fn wasm_find_next_secret(bytes: &[u8], start: usize) -> Option<(usize, usize)> {
+    let slice = &bytes[start..];
+    for offset in 0..slice.len() {
+        let rest = &slice[offset..];
+        for &prefix in WASM_SECRET_PREFIXES {
+            if rest.starts_with(prefix) {
+                return Some((start + offset, start + offset + prefix.len()));
+            }
+        }
+    }
+    None
+}
 
 #[cfg(target_arch = "wasm32")]
 impl LinearSecretMatcher {
@@ -29,18 +113,60 @@ impl LinearSecretMatcher {
 #[cfg(target_arch = "wasm32")]
 impl SecretMatcher for LinearSecretMatcher {
     fn scan(&self, bytes: &[u8]) -> ScrubStatus {
-        const PATTERNS: &[(&str, &[u8])] = &[
-            ("aws-access-key", b"AKIA"),
-            ("github-token", b"ghp_"),
-            ("api-key", b"sk-"),
-            ("private-key", b"-----BEGIN "),
-        ];
-        for &(rule, needle) in PATTERNS {
-            if bytes.windows(needle.len()).any(|w| w == needle) {
-                return ScrubStatus::SecretFound { rule };
+        let mut cursor = 0usize;
+        while cursor < bytes.len() {
+            let Some((abs_start, abs_end)) = wasm_find_next_secret(bytes, cursor) else {
+                break;
+            };
+            let matched = &bytes[abs_start..abs_end];
+            if !wasm_has_left_boundary(bytes, abs_start, matched) {
+                cursor = abs_start + 1;
+                continue;
             }
+            let rule = match matched {
+                b"AKIA" | b"ASIA" => "aws-access-key",
+                b"-----BEGIN " => "private-key",
+                p if p.starts_with(b"gh") => "github-token",
+                _ => "api-key",
+            };
+            return ScrubStatus::SecretFound { rule };
         }
         ScrubStatus::Clean
+    }
+
+    fn redact(&self, input: &str) -> (String, u32) {
+        const REDACTION_TOKEN: &str = "[REDACTED:SRX]";
+        let bytes = input.as_bytes();
+        let mut out = String::with_capacity(input.len());
+        let mut count: u32 = 0;
+        let mut cursor = 0usize;
+
+        while cursor < bytes.len() {
+            let Some((abs_start, abs_end)) = wasm_find_next_secret(bytes, cursor) else {
+                out.push_str(&input[cursor..]);
+                break;
+            };
+            let matched = &bytes[abs_start..abs_end];
+            if !wasm_has_left_boundary(bytes, abs_start, matched) {
+                out.push_str(&input[cursor..abs_start + 1]);
+                cursor = abs_start + 1;
+                continue;
+            }
+            out.push_str(&input[cursor..abs_start]);
+            out.push_str(REDACTION_TOKEN);
+            count = count.saturating_add(1);
+
+            if matched == b"-----BEGIN " {
+                cursor = wasm_find_pem_end(bytes, abs_end);
+            } else {
+                let mut end = abs_end;
+                while end < bytes.len() && wasm_is_token_byte(bytes[end]) {
+                    end += 1;
+                }
+                cursor = end.max(abs_end);
+            }
+        }
+        (out, count)
     }
 }
 
