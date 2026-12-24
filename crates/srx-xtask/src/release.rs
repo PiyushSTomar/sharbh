@@ -656,6 +656,7 @@ fn cmd_version_sync(repo_root: &Path, args: &[String]) -> Result<(), String> {
         if repo_root
             .join("shulni/crates/srx-sn/wave1/lint/runtime.c")
             .is_file()
+            && !repo_root.join("shulni/VERSION").is_file()
         {
             println!("  - shulni/crates/srx-sn/wave1/lint/runtime.c (SRX_LINT_VERSION)");
         }
@@ -850,10 +851,21 @@ pub fn check_version_consistency(repo_root: &Path) -> Result<Vec<String>, String
     if sn_lint_c.is_file() {
         let text = fs::read_to_string(&sn_lint_c)
             .map_err(|e| format!("Cannot read shulni/crates/srx-sn/wave1/lint/runtime.c: {e}"))?;
+        let shulni_ver_path = repo_root.join("shulni/VERSION");
+        let (ver_label, ver_expected) = if shulni_ver_path.is_file() {
+            let shulni_raw = fs::read_to_string(&shulni_ver_path)
+                .map_err(|e| format!("Cannot read shulni/VERSION: {e}"))?
+                .trim()
+                .to_owned();
+            let shulni_ver = parse_semver(&shulni_raw)?;
+            ("shulni/VERSION", shulni_ver.to_string())
+        } else {
+            ("VERSION", expected.clone())
+        };
         match parse_c_version_macro(&text, "SRX_LINT_VERSION") {
-            Some(found) if found == expected => {}
+            Some(found) if found == ver_expected => {}
             Some(found) => errors.push(format!(
-                "shulni/crates/srx-sn/wave1/lint/runtime.c SRX_LINT_VERSION '{found}' does not match VERSION '{expected}'."
+                "shulni/crates/srx-sn/wave1/lint/runtime.c SRX_LINT_VERSION '{found}' does not match {ver_label} '{ver_expected}'."
             )),
             None => errors.push(
                 "shulni/crates/srx-sn/wave1/lint/runtime.c missing #define SRX_LINT_VERSION."
@@ -896,7 +908,7 @@ fn sync_extra_version_files(repo_root: &Path, version: &str) -> Result<(), Strin
     }
 
     let sn_lint_c = repo_root.join("shulni/crates/srx-sn/wave1/lint/runtime.c");
-    if sn_lint_c.is_file() {
+    if sn_lint_c.is_file() && !repo_root.join("shulni/VERSION").is_file() {
         let old = fs::read_to_string(&sn_lint_c)
             .map_err(|e| format!("Cannot read shulni/crates/srx-sn/wave1/lint/runtime.c: {e}"))?;
         let new = update_c_version_macro(&old, "SRX_LINT_VERSION", version)?;
@@ -3169,6 +3181,7 @@ fn cmd_prepare(repo_root: &Path, args: &[String]) -> Result<(), String> {
         if repo_root
             .join("shulni/crates/srx-sn/wave1/lint/runtime.c")
             .is_file()
+            && !repo_root.join("shulni/VERSION").is_file()
         {
             println!("  - shulni/crates/srx-sn/wave1/lint/runtime.c (SRX_LINT_VERSION)");
         }

@@ -772,6 +772,40 @@ fn version_check_catches_workspace_and_lockfile_drift() {
 }
 
 #[test]
+fn version_check_uses_shulni_submodule_version_when_present() {
+    let dir = temp_dir("ver-shulni-submod");
+    seed_valid_repo(&dir);
+    let _ = fs::write(dir.join("VERSION"), "0.1.0-alpha.1\n");
+    let _ = fs::create_dir_all(dir.join("shulni/crates/srx-sn/wave1/lint"));
+    let _ = fs::write(dir.join("shulni/VERSION"), "0.0.1\n");
+    let lint_c = dir.join("shulni/crates/srx-sn/wave1/lint/runtime.c");
+
+    let _ = fs::write(
+        &lint_c,
+        "#ifndef SRX_LINT_VERSION\n#define SRX_LINT_VERSION \"0.0.1\"\n#endif\n",
+    );
+    let ok_errs = check_version_consistency(&dir).unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        !ok_errs.iter().any(|e| e.contains("SRX_LINT_VERSION")),
+        "expected no SRX_LINT_VERSION error when matching shulni/VERSION, got: {ok_errs:?}"
+    );
+
+    let _ = fs::write(
+        &lint_c,
+        "#ifndef SRX_LINT_VERSION\n#define SRX_LINT_VERSION \"0.7.0\"\n#endif\n",
+    );
+    let bad_errs = check_version_consistency(&dir).unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        bad_errs
+            .iter()
+            .any(|e| e.contains("SRX_LINT_VERSION '0.7.0' does not match shulni/VERSION '0.0.1'")),
+        "expected SRX_LINT_VERSION mismatch against shulni/VERSION, got: {bad_errs:?}"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn package_version_conversions_and_deb_arch_rpm_builders_work() {
     use srx_xtask::dispatch::command_exists;
     use srx_xtask::package::deb;
