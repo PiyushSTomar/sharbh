@@ -494,6 +494,32 @@ fn try_daemon_rpc<Req: Serialize, Resp: serde::de::DeserializeOwned>(
     None
 }
 
+fn format_status_summary_line(view: &StatusView) -> String {
+    let badge = crate::audit::sanitize_terminal_text(view.badge.as_deref().unwrap_or("BLE:OFF"));
+    if view.active {
+        let mode = match view.transport_mode.as_deref() {
+            Some("l2cap_coc") => "l2cap_coc",
+            _ => "gatt",
+        };
+        format!(
+            "[{badge}] active=true posture={:?} remaining_ttl_secs={} peers={} queued={} transport={mode} dtn_q={} ctrl={} bulk={} tomb={}",
+            view.posture,
+            view.remaining_ttl_secs,
+            view.paired_peers,
+            view.queued_payloads,
+            view.spool_queued,
+            view.spool_control,
+            view.spool_bulk,
+            view.spool_tombstones
+        )
+    } else {
+        format!(
+            "[{badge}] active=false posture={:?} remaining_ttl_secs={} peers={} queued={}",
+            view.posture, view.remaining_ttl_secs, view.paired_peers, view.queued_payloads
+        )
+    }
+}
+
 fn print_view(view: &StatusView, json: bool) -> ExitCode {
     if json {
         match serde_json::to_string_pretty(view) {
@@ -507,17 +533,8 @@ fn print_view(view: &StatusView, json: bool) -> ExitCode {
             }
         }
     } else {
-        let badge =
-            crate::audit::sanitize_terminal_text(view.badge.as_deref().unwrap_or("BLE:OFF"));
         let disclosure = crate::audit::sanitize_terminal_text(&view.disclosure);
-        println!(
-            "[{badge}] active={} posture={:?} remaining_ttl_secs={} peers={} queued={}",
-            view.active,
-            view.posture,
-            view.remaining_ttl_secs,
-            view.paired_peers,
-            view.queued_payloads
-        );
+        println!("{}", format_status_summary_line(view));
         println!("  {disclosure}");
         ExitCode::SUCCESS
     }
@@ -1098,5 +1115,47 @@ mod daemon_rpc_tests {
 
         let _ = fs::remove_dir_all(&dir);
         Ok(())
+    }
+
+    #[test]
+    fn format_status_summary_includes_dtn_telemetry_only_when_active() {
+        let inactive = StatusView {
+            active: false,
+            posture: ProximityPosture::Disabled,
+            session_id: None,
+            remaining_ttl_secs: 0,
+            paired_peers: 0,
+            queued_payloads: 0,
+            queued_bytes: 0,
+            transport_mode: None,
+            spool_queued: 0,
+            spool_control: 0,
+            spool_bulk: 0,
+            spool_tombstones: 0,
+            badge: None,
+            disclosure: PROXIMITY_DISCLOSURE.to_owned(),
+        };
+        let off = format_status_summary_line(&inactive);
+        assert!(off.starts_with("[BLE:OFF] active=false"));
+        assert!(!off.contains("dtn_q="));
+
+        let active = StatusView {
+            active: true,
+            posture: ProximityPosture::PairedTeamDtn,
+            session_id: Some("sess-1".to_owned()),
+            remaining_ttl_secs: 900,
+            paired_peers: 1,
+            queued_payloads: 2,
+            queued_bytes: 1_024,
+            transport_mode: Some("l2cap_coc".to_owned()),
+            spool_queued: 5,
+            spool_control: 2,
+            spool_bulk: 3,
+            spool_tombstones: 1,
+            badge: Some("BLE:ACTIVE".to_owned()),
+            disclosure: PROXIMITY_DISCLOSURE.to_owned(),
+        };
+        let on = format_status_summary_line(&active);
+        assert!(on.contains("transport=l2cap_coc dtn_q=5 ctrl=2 bulk=3 tomb=1"));
     }
 }

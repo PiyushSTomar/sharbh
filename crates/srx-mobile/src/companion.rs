@@ -1619,12 +1619,20 @@ impl MobilePostureState {
         sanitize_lane_b_display(raw)
     }
 
+    /// Returns the compact DTN spool HUD badge when proximity radio is active outside `AirgapLocal`.
+    pub fn dtn_spool_summary(&self) -> Option<String> {
+        if self.airgap.egress_tier == EgressTier::AirgapLocal || !self.proximity.radio_active {
+            return None;
+        }
+        self.proximity.dtn_spool_summary()
+    }
+
     /// Returns mandatory sanitized proximity disclosure lines while active outside `AirgapLocal`.
     pub fn proximity_disclosures(&self) -> Vec<String> {
         if self.airgap.egress_tier == EgressTier::AirgapLocal || !self.proximity.radio_active {
             return Vec::new();
         }
-        vec![
+        let mut lines = vec![
             sanitize_lane_b_display(&self.proximity.hostname_exposure_warning),
             sanitize_lane_b_display(&self.proximity.controller_power_disclosure),
             sanitize_lane_b_display(&format!(
@@ -1632,7 +1640,13 @@ impl MobilePostureState {
                 self.proximity.ttl_remaining_secs
             )),
             sanitize_lane_b_display(&self.proximity.oversize_fallback_hint),
-        ]
+        ];
+        if self.proximity.transport_mode.is_some()
+            && let Some(summary) = self.dtn_spool_summary()
+        {
+            lines.push(sanitize_lane_b_display(&summary));
+        }
+        lines
     }
 
     /// Encodes posture state as UTF-8 JSON bytes.
@@ -1731,6 +1745,20 @@ impl MobileDtnSpoolQueue {
         self.items = kept;
         self.total_bytes = new_total;
         before.saturating_sub(self.items.len())
+    }
+
+    /// Returns `(control, bulk)` counts using the `4 KiB` DTN control preemption boundary.
+    pub fn control_and_bulk_counts(&self) -> (u32, u32) {
+        let mut control = 0u32;
+        let mut bulk = 0u32;
+        for item in &self.items {
+            if item.payload.len() <= 4_096 {
+                control = control.saturating_add(1);
+            } else {
+                bulk = bulk.saturating_add(1);
+            }
+        }
+        (control, bulk)
     }
 
     /// Zeroizes and drops all buffered payloads on `AirgapLocal` transition or `SuspendNow`.
@@ -2100,8 +2128,24 @@ mod posture_tests {
         assert!(lines[2].contains("600s"));
         assert!(lines[3].contains("srx bundle export --change <id>"));
 
+        posture.apply_proximity(ProximitySurfaceView::active(600, None).with_dtn_telemetry(
+            Some("gatt".to_owned()),
+            3,
+            1,
+            2,
+            0,
+        ));
+        assert_eq!(
+            posture.dtn_spool_summary().as_deref(),
+            Some("[BLE:GATT] q=3 ctrl=1 bulk=2 tomb=0")
+        );
+        let tel_lines = posture.proximity_disclosures();
+        assert_eq!(tel_lines.len(), 5);
+        assert_eq!(tel_lines[4], "[BLE:GATT] q=3 ctrl=1 bulk=2 tomb=0");
+
         let mut spool = MobileDtnSpoolQueue::default();
         let now_ns = 1_000_000i64;
+        assert_eq!(spool.control_and_bulk_counts(), (0, 0));
         // AirgapLocal rejects enqueue.
         assert!(
             spool
@@ -2151,6 +2195,17 @@ mod posture_tests {
         spool.enqueue(item.clone(), EgressTier::LanVpnMesh, now_ns)?;
         assert_eq!(spool.len(), 1);
         assert_eq!(spool.total_bytes(), 64);
+        assert_eq!(spool.control_and_bulk_counts(), (1, 0));
+        spool.enqueue(
+            MobileDtnSpoolItem {
+                envelope_id: [9u8; 16],
+                payload: vec![0x99u8; 4_097],
+                expires_ns: now_ns + 500,
+            },
+            EgressTier::LanVpnMesh,
+            now_ns,
+        )?;
+        assert_eq!(spool.control_and_bulk_counts(), (1, 1));
         assert!(matches!(
             spool.enqueue(item, EgressTier::LanVpnMesh, now_ns),
             Err(MobileError::NonceReplayed)

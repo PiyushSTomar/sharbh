@@ -283,6 +283,16 @@ impl DesktopShell {
         badges
     }
 
+    /// Returns the compact DTN spool HUD badge when proximity radio is active outside `AirgapLocal`.
+    pub fn dtn_spool_summary(&self) -> Option<String> {
+        if self.airgap_view.egress_tier == srx_proto::EgressTier::AirgapLocal
+            || !self.proximity_view.radio_active
+        {
+            return None;
+        }
+        self.proximity_view.dtn_spool_summary()
+    }
+
     /// Returns mandatory sanitized proximity disclosure lines while active outside `AirgapLocal`.
     pub fn proximity_disclosures(&self) -> Vec<String> {
         if self.airgap_view.egress_tier == srx_proto::EgressTier::AirgapLocal
@@ -290,7 +300,7 @@ impl DesktopShell {
         {
             return Vec::new();
         }
-        vec![
+        let mut lines = vec![
             srx_kit::sanitize_lane_b_display(&self.proximity_view.hostname_exposure_warning),
             srx_kit::sanitize_lane_b_display(&self.proximity_view.controller_power_disclosure),
             srx_kit::sanitize_lane_b_display(&format!(
@@ -298,7 +308,13 @@ impl DesktopShell {
                 self.proximity_view.ttl_remaining_secs
             )),
             srx_kit::sanitize_lane_b_display(&self.proximity_view.oversize_fallback_hint),
-        ]
+        ];
+        if self.proximity_view.transport_mode.is_some()
+            && let Some(summary) = self.dtn_spool_summary()
+        {
+            lines.push(srx_kit::sanitize_lane_b_display(&summary));
+        }
+        lines
     }
 
     /// Resolves and verifies a desktop font profile against `search_dirs` (`VER-SURF-64`).

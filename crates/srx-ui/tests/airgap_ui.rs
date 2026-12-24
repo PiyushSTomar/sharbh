@@ -41,9 +41,27 @@ fn desktop_shell_enforces_posture_badges_and_airgap_override() {
     assert!(disclosures[2].contains("1200s"));
     assert!(disclosures[3].contains("srx bundle export --change <id>"));
 
+    shell.set_proximity_view(
+        ProximitySurfaceView::active(1_200, None).with_dtn_telemetry(
+            Some("l2cap_coc".to_owned()),
+            4,
+            1,
+            3,
+            2,
+        ),
+    );
+    assert_eq!(
+        shell.dtn_spool_summary().as_deref(),
+        Some("[BLE:L2CAP] q=4 ctrl=1 bulk=3 tomb=2")
+    );
+    let tel_disclosures = shell.proximity_disclosures();
+    assert_eq!(tel_disclosures.len(), 5);
+    assert_eq!(tel_disclosures[4], "[BLE:L2CAP] q=4 ctrl=1 bulk=3 tomb=2");
+
     // Reverting to AirgapLocal clears proximity immediately.
     shell.set_airgap_posture(EgressTier::AirgapLocal, HostRadioAdvisory::Active);
     assert!(!shell.proximity_view.radio_active);
+    assert_eq!(shell.dtn_spool_summary(), None);
     assert!(shell.proximity_disclosures().is_empty());
     assert_eq!(shell.posture_badges(), vec![AIRGAP_BADGE_LOCAL.to_owned()]);
 

@@ -83,6 +83,22 @@ fn tui_proximity_disclosure_line_respects_airgap_override() {
         "disclosure was: {text}"
     );
 
+    app.set_proximity_view(ProximitySurfaceView::active(900, None).with_dtn_telemetry(
+        Some("l2cap_coc".to_owned()),
+        5,
+        2,
+        3,
+        1,
+    ));
+    let tel_line = app.proximity_disclosure_line();
+    let Some(tel_text) = tel_line else {
+        panic!("expected DTN telemetry disclosure line");
+    };
+    assert!(
+        tel_text.contains("[BLE:L2CAP] q=5 ctrl=2 bulk=3 tomb=1"),
+        "disclosure was: {tel_text}"
+    );
+
     app.set_airgap_posture(EgressTier::AirgapLocal, HostRadioAdvisory::Partial);
     assert_eq!(app.proximity_disclosure_line(), None);
 }

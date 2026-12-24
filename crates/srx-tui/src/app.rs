@@ -1101,13 +1101,21 @@ impl TuiApp {
         {
             return None;
         }
-        Some(self.scrub_single_line(&format!(
+        let base = format!(
             "{} | {} | TTL: {}s | Fallback: {}",
             self.proximity_view.hostname_exposure_warning,
             self.proximity_view.controller_power_disclosure,
             self.proximity_view.ttl_remaining_secs,
             self.proximity_view.oversize_fallback_hint
-        )))
+        );
+        let full = if self.proximity_view.transport_mode.is_some()
+            && let Some(summary) = self.proximity_view.dtn_spool_summary()
+        {
+            format!("{summary} | {base}")
+        } else {
+            base
+        };
+        Some(self.scrub_single_line(&full))
     }
 
     /// Updates the displayed compute-mesh banner while enforcing `AirgapLocal` precedence.

@@ -124,6 +124,15 @@ fn build_header_line<'a>(
             format!("[{}]", app.proximity_view.badge_label),
             safety_badge_style(app.theme.spec, true, app.output_cap),
         ));
+        if app.airgap_view.egress_tier != srx_proto::EgressTier::AirgapLocal
+            && app.proximity_view.transport_mode.is_some()
+            && let Some(summary) = app.proximity_view.dtn_spool_summary()
+        {
+            badge_spans.push(Span::styled(
+                summary,
+                safety_badge_style(app.theme.spec, true, app.output_cap),
+            ));
+        }
     }
     if let Some(label) = app.mesh_banner.badge_label() {
         badge_spans.push(Span::styled(
