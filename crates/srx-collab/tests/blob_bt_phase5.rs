@@ -4,15 +4,17 @@
 //! Integration & security tests for Phase 5 clean-room `BEP 52` BitTorrent v2 engine (`ADR-0016`).
 
 use srx_collab::bencode::{
-    Bep52FileEntry, compute_bep52_file_piece_hashes, encode_bep52_torrent_v2, parse_bep52_torrent,
+    BencodeValue, Bep52FileEntry, compute_bep52_file_piece_hashes, encode_bencode,
+    encode_bep52_torrent_v2, extract_bep52_torrent_hints, parse_bep52_torrent,
 };
 use srx_collab::bt::{
-    BEP52_BLOCK_BYTES, BT_HANDSHAKE_LEN, BtHandshake, BtLeechClient, BtMessage, BtSessionConfig,
-    BtTorrentFileSpec, MAX_BT_MESSAGE_BYTES, MAX_BT_PIECE_BYTES, announce_http_tracker_checked,
-    bep52_piece_layer_index, build_bep52_merkle_proof, compute_bep52_merkle_root_from_pieces,
-    compute_bep52_piece_hash, fetch_bep52_piece_layer_chunked_from_peers,
-    fetch_bep52_piece_layer_from_peers, parse_compact_tracker_peers, read_bt_message,
-    validate_and_resolve_tracker, validate_peer_addr, write_bt_message,
+    BEP52_BLOCK_BYTES, BT_HANDSHAKE_LEN, BtHandshake, BtLeechClient, BtMessage, BtSeedConfig,
+    BtSeedFile, BtSeedServer, BtSessionConfig, BtTorrentFileSpec, MAX_BT_MESSAGE_BYTES,
+    MAX_BT_PIECE_BYTES, announce_http_tracker_checked, bep52_piece_layer_index,
+    build_bep52_merkle_proof, compute_bep52_merkle_root_from_pieces, compute_bep52_piece_hash,
+    fetch_bep52_piece_layer_chunked_from_peers, fetch_bep52_piece_layer_from_peers,
+    parse_compact_tracker_peers, read_bt_message, validate_and_resolve_tracker, validate_peer_addr,
+    write_bt_message,
 };
 use srx_sandbox::SsrfPolicy;
 use std::fs;
@@ -2068,4 +2070,226 @@ async fn worker_bt_public_multi_file_torrent_stages_all_files() {
     );
     assert_eq!(fs::read(&report.files[2].staging_slot).ok(), Some(file2));
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn bep52_seed_server_and_leech_client_multi_file_chunked_proof_round_trip() {
+    use std::collections::BTreeMap;
+
+    let dir = unique_temp_dir("seed-server-e2e");
+    let src_dir = dir.join("src");
+    let stage_dir = dir.join("stage");
+    fs::create_dir_all(src_dir.join("a")).unwrap_or_else(|e| panic!("mkdir a: {e}"));
+    fs::create_dir_all(src_dir.join("b")).unwrap_or_else(|e| panic!("mkdir b: {e}"));
+
+    let piece_len = BEP52_BLOCK_BYTES as u32;
+    let f0_bytes: Vec<u8> = (0..(BEP52_BLOCK_BYTES * 5))
+        .map(|i| ((i * 3 + 11) % 251) as u8)
+        .collect();
+    let f2_bytes: Vec<u8> = (0..(BEP52_BLOCK_BYTES * 2))
+        .map(|i| ((i * 5 + 17) % 241) as u8)
+        .collect();
+    let f0_path = src_dir.join("a/five_pieces.bin");
+    let f1_path = src_dir.join("a/empty.txt");
+    let f2_path = src_dir.join("b/two_pieces.bin");
+    fs::write(&f0_path, &f0_bytes).unwrap_or_else(|e| panic!("write f0: {e}"));
+    fs::write(&f1_path, []).unwrap_or_else(|e| panic!("write f1: {e}"));
+    fs::write(&f2_path, &f2_bytes).unwrap_or_else(|e| panic!("write f2: {e}"));
+
+    let sf0 = BtSeedFile::from_local_file("a/five_pieces.bin", f0_path, piece_len)
+        .unwrap_or_else(|e| panic!("sf0: {e}"));
+    let sf1 = BtSeedFile::from_local_file("a/empty.txt", f1_path, piece_len)
+        .unwrap_or_else(|e| panic!("sf1: {e}"));
+    let sf2 = BtSeedFile::from_local_file("b/two_pieces.bin", f2_path, piece_len)
+        .unwrap_or_else(|e| panic!("sf2: {e}"));
+    let root0 = sf0.pieces_root.unwrap_or_else(|| panic!("root0 missing"));
+    let root2 = sf2.pieces_root.unwrap_or_else(|| panic!("root2 missing"));
+    let hashes0 = sf0.piece_hashes.clone();
+    let hashes2 = sf2.piece_hashes.clone();
+
+    let mut layers = BTreeMap::new();
+    layers.insert(root0, hashes0.clone());
+    layers.insert(root2, hashes2.clone());
+    let torrent_bytes = encode_bep52_torrent_v2(
+        "seed-bundle",
+        false,
+        piece_len,
+        &[
+            Bep52FileEntry {
+                rel_path: "a/five_pieces.bin".to_owned(),
+                byte_len: f0_bytes.len() as u64,
+                pieces_root: Some(root0),
+            },
+            Bep52FileEntry {
+                rel_path: "a/empty.txt".to_owned(),
+                byte_len: 0,
+                pieces_root: None,
+            },
+            Bep52FileEntry {
+                rel_path: "b/two_pieces.bin".to_owned(),
+                byte_len: f2_bytes.len() as u64,
+                pieces_root: Some(root2),
+            },
+        ],
+        &layers,
+    )
+    .unwrap_or_else(|e| panic!("encode torrent: {e}"));
+    let parsed = parse_bep52_torrent(&torrent_bytes).unwrap_or_else(|e| panic!("parse: {e}"));
+    let info_hash_v2 = parsed.btmh_sha256;
+
+    let server = Arc::new(
+        BtSeedServer::new(info_hash_v2, piece_len, vec![sf0, sf1, sf2])
+            .unwrap_or_else(|e| panic!("BtSeedServer::new: {e}")),
+    );
+    // Reject bad pieces_root, misaligned index, and bad proof_layers.
+    assert!(matches!(
+        server.handle_hash_request([0x99u8; 32], 0, 0, 2, 2),
+        BtMessage::HashReject { .. }
+    ));
+    assert!(matches!(
+        server.handle_hash_request(root0, 0, 1, 2, 2),
+        BtMessage::HashReject { .. }
+    ));
+    assert!(matches!(
+        server.handle_hash_request(root0, 0, 0, 2, 1),
+        BtMessage::HashReject { .. }
+    ));
+
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind seeder: {e}"));
+    let addr = listener
+        .local_addr()
+        .unwrap_or_else(|e| panic!("seeder addr: {e}"));
+    let (tx, rx) = tokio::sync::watch::channel(false);
+    let srv_handle = tokio::spawn({
+        let s = Arc::clone(&server);
+        async move {
+            s.serve_listener(listener, BtSeedConfig::default(), rx)
+                .await
+        }
+    });
+
+    let cfg = BtSessionConfig {
+        private: false,
+        ssrf_policy: SsrfPolicy::InternetRelay,
+        allow_loopback_for_tests: true,
+        ..BtSessionConfig::default()
+    };
+
+    // Exercise chunked proof_layers=2 HashRequest directly against real BtSeedServer.
+    let layer_out = fetch_bep52_piece_layer_chunked_from_peers(
+        info_hash_v2,
+        root0,
+        f0_bytes.len() as u64,
+        piece_len,
+        &[addr],
+        2,
+        &cfg,
+    )
+    .await
+    .unwrap_or_else(|e| panic!("chunked layer fetch from seeder: {e}"));
+    assert_eq!(layer_out.piece_hashes, hashes0);
+
+    // Fetch entire 3-file torrent with empty piece_hashes on File 0.
+    let specs = vec![
+        BtTorrentFileSpec {
+            rel_path: "a/five_pieces.bin".to_owned(),
+            byte_len: f0_bytes.len() as u64,
+            pieces_root: Some(root0),
+            piece_hashes: Vec::new(),
+        },
+        BtTorrentFileSpec {
+            rel_path: "a/empty.txt".to_owned(),
+            byte_len: 0,
+            pieces_root: None,
+            piece_hashes: Vec::new(),
+        },
+        BtTorrentFileSpec {
+            rel_path: "b/two_pieces.bin".to_owned(),
+            byte_len: f2_bytes.len() as u64,
+            pieces_root: Some(root2),
+            piece_hashes: hashes2,
+        },
+    ];
+    let outcome = BtLeechClient::fetch_torrent_files_to_staging_dir(
+        info_hash_v2,
+        piece_len,
+        &specs,
+        &[addr],
+        &stage_dir,
+        &cfg,
+    )
+    .await
+    .unwrap_or_else(|e| panic!("fetch from seeder: {e}"));
+
+    let _ = tx.send(true);
+    let stats = srv_handle
+        .await
+        .unwrap_or_else(|e| panic!("join seeder: {e}"))
+        .unwrap_or_else(|e| panic!("seeder result: {e}"));
+
+    assert_eq!(outcome.files.len(), 3);
+    assert_eq!(
+        fs::read(stage_dir.join("0.part")).ok(),
+        Some(f0_bytes.clone())
+    );
+    assert_eq!(fs::read(stage_dir.join("1.part")).ok(), Some(Vec::new()));
+    assert_eq!(
+        fs::read(stage_dir.join("2.part")).ok(),
+        Some(f2_bytes.clone())
+    );
+    assert!(stats.peers_served >= 3);
+    assert!(stats.hash_requests_served >= 4);
+    assert_eq!(
+        stats.bytes_uploaded,
+        (f0_bytes.len() + f2_bytes.len()) as u64
+    );
+    assert_eq!(stats.invalid_requests_choked, 0);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn extract_bep52_torrent_hints_parses_bep12_bep19_and_filters_unsafe_urls() {
+    use std::collections::BTreeMap;
+
+    let mut doc = BTreeMap::new();
+    doc.insert(
+        b"announce".to_vec(),
+        BencodeValue::Bytes(b"http://t1.example/announce".to_vec()),
+    );
+    doc.insert(
+        b"announce-list".to_vec(),
+        BencodeValue::List(vec![
+            BencodeValue::List(vec![
+                BencodeValue::Bytes(b"http://t1.example/announce".to_vec()),
+                BencodeValue::Bytes(b"udp://blocked.example:6969/announce".to_vec()),
+                BencodeValue::Bytes(b"file:///etc/passwd".to_vec()),
+            ]),
+            BencodeValue::List(vec![
+                BencodeValue::Bytes(b"http://user:pw@evil.example/announce".to_vec()),
+                BencodeValue::Bytes(b"https://t2.example/announce".to_vec()),
+            ]),
+        ]),
+    );
+    doc.insert(
+        b"url-list".to_vec(),
+        BencodeValue::List(vec![
+            BencodeValue::Bytes(b"http://insecure-webseed.example/file".to_vec()),
+            BencodeValue::Bytes(b"https://cdn1.example/file".to_vec()),
+            BencodeValue::Bytes(b"https://cdn1.example/file".to_vec()),
+            BencodeValue::Bytes(b"https://cdn2.example/file#frag".to_vec()),
+        ]),
+    );
+    let raw = encode_bencode(&BencodeValue::Dict(doc));
+    let hints = extract_bep52_torrent_hints(&raw)
+        .unwrap_or_else(|e| panic!("extract_bep52_torrent_hints: {e}"));
+    assert_eq!(
+        hints.trackers,
+        vec![
+            "http://t1.example/announce".to_owned(),
+            "https://t2.example/announce".to_owned(),
+        ]
+    );
+    assert_eq!(hints.webseeds, vec!["https://cdn1.example/file".to_owned()]);
 }

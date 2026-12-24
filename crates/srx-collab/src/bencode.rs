@@ -787,3 +787,104 @@ pub fn encode_bep52_torrent_v2(
     }
     Ok(encode_bencode(&BencodeValue::Dict(root)))
 }
+
+/// Maximum number of `BEP 12` HTTP(S) tracker hints extracted from one `.torrent` file.
+pub const MAX_TORRENT_TRACKER_HINTS: usize = 32;
+/// Maximum number of `BEP 19` HTTPS WebSeed hints extracted from one `.torrent` file.
+pub const MAX_TORRENT_WEBSEED_HINTS: usize = 16;
+const MAX_TORRENT_HINT_URL_BYTES: usize = 2_048;
+
+/// Advisory `BEP 12` (`announce` / `announce-list`) and `BEP 19` (`url-list`) hints extracted
+/// from a `.torrent` file. Unsafe schemes (`udp://`, `file://`), credentials, fragments, and
+/// non-ASCII/control characters are filtered out.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Bep52TorrentHints {
+    pub trackers: Vec<String>,
+    pub webseeds: Vec<String>,
+}
+
+fn accept_hint_url(bytes: &[u8], https_only: bool) -> Option<String> {
+    if bytes.is_empty() || bytes.len() > MAX_TORRENT_HINT_URL_BYTES {
+        return None;
+    }
+    let s = std::str::from_utf8(bytes).ok()?;
+    if !s.is_ascii()
+        || s.chars()
+            .any(|c| c.is_control() || c.is_whitespace() || matches!(c, '\\' | '#'))
+    {
+        return None;
+    }
+    let lower = s.to_ascii_lowercase();
+    let rest = if let Some(r) = lower.strip_prefix("https://") {
+        r
+    } else if !https_only {
+        lower.strip_prefix("http://")?
+    } else {
+        return None;
+    };
+    let authority = rest.split(['/', '?']).next().unwrap_or(rest);
+    if authority.is_empty() || authority.contains('@') {
+        return None;
+    }
+    Some(s.to_owned())
+}
+
+fn push_unique_capped(list: &mut Vec<String>, candidate: String, cap: usize) {
+    if list.len() < cap && !list.contains(&candidate) {
+        list.push(candidate);
+    }
+}
+
+/// Extracts filtered, deduplicated `BEP 12` HTTP(S) tracker hints and `BEP 19` HTTPS WebSeed
+/// hints from a bencoded `.torrent` document.
+pub fn extract_bep52_torrent_hints(raw: &[u8]) -> Result<Bep52TorrentHints, CollabError> {
+    let BencodeValue::Dict(root) = decode_bencode(raw)? else {
+        return Err(CollabError::Transport(
+            "torrent root must be a bencode dict".to_owned(),
+        ));
+    };
+    let mut trackers = Vec::new();
+    if let Some(BencodeValue::Bytes(ann)) = dict_get(&root, b"announce")
+        && let Some(url) = accept_hint_url(ann, false)
+    {
+        push_unique_capped(&mut trackers, url, MAX_TORRENT_TRACKER_HINTS);
+    }
+    if let Some(BencodeValue::List(tiers)) = dict_get(&root, b"announce-list") {
+        for tier in tiers {
+            if trackers.len() >= MAX_TORRENT_TRACKER_HINTS {
+                break;
+            }
+            if let BencodeValue::List(urls) = tier {
+                for entry in urls {
+                    if let BencodeValue::Bytes(raw_url) = entry
+                        && let Some(url) = accept_hint_url(raw_url, false)
+                    {
+                        push_unique_capped(&mut trackers, url, MAX_TORRENT_TRACKER_HINTS);
+                    }
+                }
+            }
+        }
+    }
+    let mut webseeds = Vec::new();
+    match dict_get(&root, b"url-list") {
+        Some(BencodeValue::Bytes(single)) => {
+            if let Some(url) = accept_hint_url(single, true) {
+                push_unique_capped(&mut webseeds, url, MAX_TORRENT_WEBSEED_HINTS);
+            }
+        }
+        Some(BencodeValue::List(items)) => {
+            for item in items {
+                if webseeds.len() >= MAX_TORRENT_WEBSEED_HINTS {
+                    break;
+                }
+                if let BencodeValue::Bytes(raw_url) = item
+                    && let Some(url) = accept_hint_url(raw_url, true)
+                {
+                    push_unique_capped(&mut webseeds, url, MAX_TORRENT_WEBSEED_HINTS);
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(Bep52TorrentHints { trackers, webseeds })
+}

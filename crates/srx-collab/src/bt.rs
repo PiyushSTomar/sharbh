@@ -2248,6 +2248,622 @@ async fn handle_peer_upload_request(
     Ok(())
 }
 
+/// Specification for one local file served by [`BtSeedServer`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BtSeedFile {
+    pub rel_path: String,
+    pub byte_len: u64,
+    pub pieces_root: Option<[u8; 32]>,
+    pub piece_hashes: Vec<[u8; 32]>,
+    pub source_path: PathBuf,
+}
+
+fn open_seed_source_readonly(
+    path: &Path,
+) -> Result<(std::fs::File, std::fs::Metadata), CollabError> {
+    if path.as_os_str().is_empty()
+        || path
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+        || path.to_string_lossy().chars().any(is_unsafe_path_char)
+    {
+        return Err(CollabError::Io(
+            "seed source path is empty, traverses parent, or contains unsafe chars".to_owned(),
+        ));
+    }
+    let meta = fs::symlink_metadata(path)
+        .map_err(|e| CollabError::Io(format!("stat seed source: {e}")))?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Err(CollabError::Io(
+            "seed source must be a regular non-symlink file".to_owned(),
+        ));
+    }
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let file = opts
+        .open(path)
+        .map_err(|e| CollabError::Io(format!("open seed source: {e}")))?;
+    let fmeta = file
+        .metadata()
+        .map_err(|e| CollabError::Io(format!("fstat seed source: {e}")))?;
+    if !fmeta.is_file() {
+        return Err(CollabError::Io(
+            "seed source must be a regular file".to_owned(),
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if fmeta.nlink() != 1 {
+            return Err(CollabError::Io(
+                "seed source must not be a hardlink".to_owned(),
+            ));
+        }
+    }
+    Ok((file, fmeta))
+}
+
+impl BtSeedFile {
+    /// Streams a regular non-symlink local file in `piece_length` chunks to compute its exact
+    /// `BEP 52` `pieces_root` and piece-layer hashes.
+    pub fn from_local_file(
+        rel_path: impl Into<String>,
+        source_path: PathBuf,
+        piece_length: u32,
+    ) -> Result<Self, CollabError> {
+        let _ = bep52_piece_layer_index(piece_length)?;
+        let clean_rel = validate_torrent_rel_path(&rel_path.into())?;
+        let (mut file, meta) = open_seed_source_readonly(&source_path)?;
+        let byte_len = meta.len();
+        if byte_len == 0 {
+            return Ok(Self {
+                rel_path: clean_rel,
+                byte_len: 0,
+                pieces_root: None,
+                piece_hashes: Vec::new(),
+                source_path,
+            });
+        }
+        let expected_pieces_u64 = byte_len.div_ceil(u64::from(piece_length));
+        if expected_pieces_u64 > u64::from(MAX_BLOB_PIECE_COUNT) {
+            return Err(CollabError::Transport(format!(
+                "seed file piece count {expected_pieces_u64} exceeds {MAX_BLOB_PIECE_COUNT}"
+            )));
+        }
+        let mut piece_hashes = Vec::with_capacity(expected_pieces_u64 as usize);
+        let mut chunk = vec![0u8; piece_length as usize];
+        let mut total_read = 0u64;
+        loop {
+            let mut filled = 0usize;
+            let hit_eof = loop {
+                if filled == chunk.len() {
+                    break false;
+                }
+                match file.read(&mut chunk[filled..]) {
+                    Ok(0) => break true,
+                    Ok(n) => filled += n,
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(e) => {
+                        return Err(CollabError::Io(format!("read seed source: {e}")));
+                    }
+                }
+            };
+            if filled > 0 {
+                total_read = total_read.saturating_add(filled as u64);
+                piece_hashes.push(compute_bep52_piece_hash(&chunk[..filled]));
+            }
+            if hit_eof {
+                break;
+            }
+        }
+        if total_read != byte_len {
+            return Err(CollabError::Io(
+                "seed source size changed while hashing".to_owned(),
+            ));
+        }
+        let root = compute_bep52_merkle_root_from_pieces(&piece_hashes);
+        Ok(Self {
+            rel_path: clean_rel,
+            byte_len,
+            pieces_root: Some(root),
+            piece_hashes,
+            source_path,
+        })
+    }
+}
+
+/// Bounds and timeouts for [`BtSeedServer::serve_listener`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BtSeedConfig {
+    pub io_timeout: Duration,
+    pub max_peers: usize,
+    pub max_concurrent_peers: usize,
+    pub max_messages_per_peer: usize,
+}
+
+impl Default for BtSeedConfig {
+    fn default() -> Self {
+        Self {
+            io_timeout: Duration::from_secs(15),
+            max_peers: 64,
+            max_concurrent_peers: 8,
+            max_messages_per_peer: 4_096,
+        }
+    }
+}
+
+/// Aggregate counters returned by [`BtSeedServer::serve_listener`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BtSeedStats {
+    pub peers_served: u64,
+    pub bytes_uploaded: u64,
+    pub hash_requests_served: u64,
+    pub hash_requests_rejected: u64,
+    pub invalid_requests_choked: u64,
+}
+
+struct IndexedSeedFile {
+    start_piece: u32,
+    piece_count: u32,
+    byte_len: u64,
+    pieces_root: [u8; 32],
+    piece_hashes: Vec<[u8; 32]>,
+    source_path: PathBuf,
+}
+
+/// Clean-room pure-Rust `BEP 52` peer-wire seeder supporting single-file and multi-file
+/// piece-aligned torrents plus dynamic `HashRequest` / `Hashes` (`proof_layers`) responses.
+pub struct BtSeedServer {
+    info_hash_v2: [u8; 32],
+    piece_length: u32,
+    base_layer: u32,
+    total_pieces: u32,
+    files: Vec<IndexedSeedFile>,
+}
+
+impl BtSeedServer {
+    /// Validates all file entries, piece layers, and source file paths and constructs a seeder.
+    pub fn new(
+        info_hash_v2: [u8; 32],
+        piece_length: u32,
+        files: Vec<BtSeedFile>,
+    ) -> Result<Self, CollabError> {
+        let base_layer = bep52_piece_layer_index(piece_length)?;
+        if files.is_empty() || files.len() > MAX_BLOB_FILE_COUNT as usize {
+            return Err(CollabError::Transport(format!(
+                "seed file count {} outside 1..={MAX_BLOB_FILE_COUNT}",
+                files.len()
+            )));
+        }
+        let entries: Vec<Bep52FileEntry> = files
+            .iter()
+            .map(|f| Bep52FileEntry {
+                rel_path: f.rel_path.clone(),
+                byte_len: f.byte_len,
+                pieces_root: f.pieces_root,
+            })
+            .collect();
+        validate_file_list_collisions(&entries)?;
+
+        let mut indexed = Vec::with_capacity(files.len());
+        let mut cursor = 0u32;
+        for f in files {
+            let (file, meta) = open_seed_source_readonly(&f.source_path)?;
+            drop(file);
+            if meta.len() != f.byte_len {
+                return Err(CollabError::Io(format!(
+                    "seed source '{}' length mismatch ({} != {})",
+                    f.rel_path,
+                    meta.len(),
+                    f.byte_len
+                )));
+            }
+            if f.byte_len == 0 {
+                if f.pieces_root.is_some() || !f.piece_hashes.is_empty() {
+                    return Err(CollabError::Transport(format!(
+                        "empty seed file '{}' must not carry pieces_root or hashes",
+                        f.rel_path
+                    )));
+                }
+                continue;
+            }
+            let Some(root) = f.pieces_root else {
+                return Err(CollabError::Transport(format!(
+                    "non-empty seed file '{}' missing pieces_root",
+                    f.rel_path
+                )));
+            };
+            let count_u64 = f.byte_len.div_ceil(u64::from(piece_length));
+            if u64::from(cursor).saturating_add(count_u64) > u64::from(MAX_BLOB_PIECE_COUNT) {
+                return Err(CollabError::Transport(format!(
+                    "seed total piece count exceeds {MAX_BLOB_PIECE_COUNT}"
+                )));
+            }
+            let count_usize = usize::try_from(count_u64)
+                .map_err(|_| CollabError::Transport("seed piece count overflow".to_owned()))?;
+            verify_bep52_piece_layer(root, &f.piece_hashes, count_usize)?;
+            let piece_count = count_u64 as u32;
+            indexed.push(IndexedSeedFile {
+                start_piece: cursor,
+                piece_count,
+                byte_len: f.byte_len,
+                pieces_root: root,
+                piece_hashes: f.piece_hashes,
+                source_path: f.source_path,
+            });
+            cursor = cursor
+                .checked_add(piece_count)
+                .ok_or_else(|| CollabError::Transport("seed piece index overflow".to_owned()))?;
+        }
+
+        Ok(Self {
+            info_hash_v2,
+            piece_length,
+            base_layer,
+            total_pieces: cursor,
+            files: indexed,
+        })
+    }
+
+    /// Returns the MSB-first BitTorrent `Bitfield` advertising all complete pieces.
+    pub fn bitfield(&self) -> Vec<u8> {
+        let count = self.total_pieces as usize;
+        let byte_len = count.div_ceil(8);
+        let mut bits = vec![0xFFu8; byte_len];
+        let rem = count % 8;
+        if rem != 0
+            && let Some(last) = bits.last_mut()
+        {
+            *last = 0xFFu8 << (8 - rem);
+        }
+        bits
+    }
+
+    /// Builds a `BEP 52` `Hashes` or `HashReject` response for one `HashRequest`.
+    pub fn handle_hash_request(
+        &self,
+        pieces_root: [u8; 32],
+        base_layer: u32,
+        index: u32,
+        length: u32,
+        proof_layers: u32,
+    ) -> BtMessage {
+        let reject = || BtMessage::HashReject {
+            pieces_root,
+            base_layer,
+            index,
+            length,
+            proof_layers,
+        };
+        if base_layer != self.base_layer
+            || length == 0
+            || !length.is_power_of_two()
+            || (length as usize) > BEP52_MAX_HASH_REQUEST_LEN
+            || !index.is_multiple_of(length)
+        {
+            return reject();
+        }
+        let Some(file) = self
+            .files
+            .iter()
+            .find(|f| bool::from(f.pieces_root.ct_eq(&pieces_root)))
+        else {
+            return reject();
+        };
+        let piece_count = file.piece_hashes.len();
+        let idx_usize = index as usize;
+        let len_usize = length as usize;
+        if piece_count == 0 || idx_usize >= piece_count {
+            return reject();
+        }
+        let Some(tree_leaves) = piece_count.checked_next_power_of_two() else {
+            return reject();
+        };
+        if len_usize > tree_leaves {
+            return reject();
+        }
+        let expected_proof = tree_leaves.trailing_zeros() - len_usize.trailing_zeros();
+        if proof_layers != expected_proof {
+            return reject();
+        }
+        let Ok(proof) = build_bep52_merkle_proof(&file.piece_hashes, idx_usize, len_usize) else {
+            return reject();
+        };
+        let mut hashes = Vec::with_capacity(len_usize.saturating_add(proof.len()));
+        for i in 0..len_usize {
+            let pos = idx_usize.saturating_add(i);
+            hashes.push(if pos < piece_count {
+                file.piece_hashes[pos]
+            } else {
+                [0u8; 32]
+            });
+        }
+        hashes.extend(proof);
+        BtMessage::Hashes {
+            pieces_root,
+            base_layer,
+            index,
+            length,
+            proof_layers,
+            hashes,
+        }
+    }
+
+    /// Reads one verified block belonging to `wire_index`, rejecting cross-file and past-EOF
+    /// requests.
+    pub fn read_piece_block(
+        &self,
+        wire_index: u32,
+        begin: u32,
+        length: u32,
+    ) -> Result<Vec<u8>, CollabError> {
+        if length == 0
+            || (length as usize) > BEP52_BLOCK_BYTES * 4
+            || u64::from(begin).saturating_add(u64::from(length)) > u64::from(self.piece_length)
+        {
+            return Err(CollabError::Transport(
+                "invalid block bounds in Request".to_owned(),
+            ));
+        }
+        let file = self
+            .files
+            .iter()
+            .find(|f| {
+                wire_index >= f.start_piece
+                    && wire_index < f.start_piece.saturating_add(f.piece_count)
+            })
+            .ok_or_else(|| {
+                CollabError::Transport("requested piece index out of range".to_owned())
+            })?;
+        let local_idx = wire_index - file.start_piece;
+        let abs_off = u64::from(local_idx)
+            .saturating_mul(u64::from(self.piece_length))
+            .saturating_add(u64::from(begin));
+        if abs_off.saturating_add(u64::from(length)) > file.byte_len {
+            return Err(CollabError::Transport(
+                "requested block extends past file boundary".to_owned(),
+            ));
+        }
+        let (mut fh, _meta) = open_seed_source_readonly(&file.source_path)?;
+        fh.seek(SeekFrom::Start(abs_off))
+            .map_err(|e| CollabError::Io(format!("seek seed block: {e}")))?;
+        let mut block = vec![0u8; length as usize];
+        fh.read_exact(&mut block)
+            .map_err(|e| CollabError::Io(format!("read seed block: {e}")))?;
+        Ok(block)
+    }
+
+    /// Accepts and serves bounded concurrent `BEP 52` peers until `max_peers` is reached or
+    /// `shutdown` transitions to `true`.
+    pub async fn serve_listener(
+        self: std::sync::Arc<Self>,
+        listener: tokio::net::TcpListener,
+        config: BtSeedConfig,
+        mut shutdown: tokio::sync::watch::Receiver<bool>,
+    ) -> Result<BtSeedStats, CollabError> {
+        let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(
+            config.max_concurrent_peers.max(1),
+        ));
+        let mut tasks = tokio::task::JoinSet::new();
+        let mut accepted = 0usize;
+
+        while accepted < config.max_peers && !*shutdown.borrow() {
+            let accept_res = tokio::select! {
+                _ = shutdown.changed() => break,
+                res = listener.accept() => res,
+            };
+            let Ok((stream, _addr)) = accept_res else {
+                continue;
+            };
+            let Ok(permit) = std::sync::Arc::clone(&sem).try_acquire_owned() else {
+                drop(stream);
+                continue;
+            };
+            accepted = accepted.saturating_add(1);
+            let server = std::sync::Arc::clone(&self);
+            let cfg = config.clone();
+            let rx = shutdown.clone();
+            tasks.spawn(async move {
+                let _permit = permit;
+                server.serve_one_peer(stream, &cfg, rx).await
+            });
+        }
+
+        let mut total = BtSeedStats::default();
+        while let Some(joined) = tasks.join_next().await {
+            if let Ok(stats) = joined {
+                total.peers_served = total.peers_served.saturating_add(stats.peers_served);
+                total.bytes_uploaded = total.bytes_uploaded.saturating_add(stats.bytes_uploaded);
+                total.hash_requests_served = total
+                    .hash_requests_served
+                    .saturating_add(stats.hash_requests_served);
+                total.hash_requests_rejected = total
+                    .hash_requests_rejected
+                    .saturating_add(stats.hash_requests_rejected);
+                total.invalid_requests_choked = total
+                    .invalid_requests_choked
+                    .saturating_add(stats.invalid_requests_choked);
+            }
+        }
+        Ok(total)
+    }
+
+    async fn serve_one_peer(
+        &self,
+        mut stream: TcpStream,
+        config: &BtSeedConfig,
+        mut shutdown: tokio::sync::watch::Receiver<bool>,
+    ) -> BtSeedStats {
+        let mut stats = BtSeedStats::default();
+        let mut hs_buf = [0u8; BT_HANDSHAKE_LEN];
+        let hs_res = tokio::select! {
+            _ = shutdown.changed() => return stats,
+            res = tokio::time::timeout(config.io_timeout, stream.read_exact(&mut hs_buf)) => res,
+        };
+        if !matches!(hs_res, Ok(Ok(_))) {
+            let _ = stream.shutdown().await;
+            return stats;
+        }
+        let Ok(remote_hs) = BtHandshake::decode(&hs_buf) else {
+            let _ = stream.shutdown().await;
+            return stats;
+        };
+        let mut expected_trunc = [0u8; 20];
+        expected_trunc.copy_from_slice(&self.info_hash_v2[..20]);
+        if !remote_hs.supports_v2()
+            || !bool::from(remote_hs.info_hash_v2_trunc.ct_eq(&expected_trunc))
+        {
+            let _ = stream.shutdown().await;
+            return stats;
+        }
+
+        let mut peer_id = [0u8; 20];
+        peer_id[..8].copy_from_slice(b"-SRX001-");
+        let our_hs = BtHandshake::new_v2(self.info_hash_v2, peer_id);
+        if !matches!(
+            tokio::time::timeout(config.io_timeout, stream.write_all(&our_hs.encode())).await,
+            Ok(Ok(()))
+        ) {
+            let _ = stream.shutdown().await;
+            return stats;
+        }
+        if !matches!(
+            tokio::time::timeout(
+                config.io_timeout,
+                write_bt_message(&mut stream, &BtMessage::Bitfield(self.bitfield())),
+            )
+            .await,
+            Ok(Ok(()))
+        ) {
+            let _ = stream.shutdown().await;
+            return stats;
+        }
+
+        stats.peers_served = 1;
+        let mut unchoked = false;
+        for _ in 0..config.max_messages_per_peer {
+            if *shutdown.borrow() {
+                break;
+            }
+            let msg = tokio::select! {
+                _ = shutdown.changed() => break,
+                res = tokio::time::timeout(config.io_timeout, read_bt_message(&mut stream)) => res,
+            };
+            match msg {
+                Ok(Ok(BtMessage::Interested)) => {
+                    unchoked = true;
+                    if !matches!(
+                        tokio::time::timeout(
+                            config.io_timeout,
+                            write_bt_message(&mut stream, &BtMessage::Unchoke),
+                        )
+                        .await,
+                        Ok(Ok(()))
+                    ) {
+                        break;
+                    }
+                }
+                Ok(Ok(BtMessage::NotInterested)) => {
+                    unchoked = false;
+                }
+                Ok(Ok(BtMessage::HashRequest {
+                    pieces_root,
+                    base_layer,
+                    index,
+                    length,
+                    proof_layers,
+                })) => {
+                    let reply = self.handle_hash_request(
+                        pieces_root,
+                        base_layer,
+                        index,
+                        length,
+                        proof_layers,
+                    );
+                    if matches!(reply, BtMessage::Hashes { .. }) {
+                        stats.hash_requests_served = stats.hash_requests_served.saturating_add(1);
+                    } else {
+                        stats.hash_requests_rejected =
+                            stats.hash_requests_rejected.saturating_add(1);
+                    }
+                    if !matches!(
+                        tokio::time::timeout(
+                            config.io_timeout,
+                            write_bt_message(&mut stream, &reply)
+                        )
+                        .await,
+                        Ok(Ok(()))
+                    ) {
+                        break;
+                    }
+                }
+                Ok(Ok(BtMessage::Request {
+                    index,
+                    begin,
+                    length,
+                })) => {
+                    if !unchoked {
+                        stats.invalid_requests_choked =
+                            stats.invalid_requests_choked.saturating_add(1);
+                        let _ = tokio::time::timeout(
+                            config.io_timeout,
+                            write_bt_message(&mut stream, &BtMessage::Choke),
+                        )
+                        .await;
+                        continue;
+                    }
+                    match self.read_piece_block(index, begin, length) {
+                        Ok(block) => {
+                            let len_u64 = block.len() as u64;
+                            if !matches!(
+                                tokio::time::timeout(
+                                    config.io_timeout,
+                                    write_bt_message(
+                                        &mut stream,
+                                        &BtMessage::Piece {
+                                            index,
+                                            begin,
+                                            block,
+                                        },
+                                    ),
+                                )
+                                .await,
+                                Ok(Ok(()))
+                            ) {
+                                break;
+                            }
+                            stats.bytes_uploaded = stats.bytes_uploaded.saturating_add(len_u64);
+                        }
+                        Err(_) => {
+                            stats.invalid_requests_choked =
+                                stats.invalid_requests_choked.saturating_add(1);
+                            let _ = tokio::time::timeout(
+                                config.io_timeout,
+                                write_bt_message(&mut stream, &BtMessage::Choke),
+                            )
+                            .await;
+                        }
+                    }
+                }
+                Ok(Ok(BtMessage::KeepAlive))
+                | Ok(Ok(BtMessage::Have { .. }))
+                | Ok(Ok(BtMessage::Cancel { .. }))
+                | Ok(Ok(BtMessage::Bitfield(_)))
+                | Ok(Ok(BtMessage::Choke))
+                | Ok(Ok(BtMessage::Unchoke)) => continue,
+                Ok(Ok(_)) | Ok(Err(_)) | Err(_) => break,
+            }
+        }
+        let _ = stream.shutdown().await;
+        stats
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

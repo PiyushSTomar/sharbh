@@ -3,15 +3,19 @@
 //! Pure-Rust CLI commands for content-verified blob and torrent distribution (`ADR-0016`).
 
 use clap::{Subcommand, ValueEnum};
-use srx_collab::bencode::{parse_bep52_torrent, validate_torrent_rel_path};
+use srx_collab::bencode::{
+    MAX_TORRENT_TRACKER_HINTS, extract_bep52_torrent_hints, parse_bep52_torrent,
+    validate_torrent_rel_path,
+};
 use srx_collab::{encode_blob_pointer_toml, sanitize_url_for_audit};
 use srx_policy::{CedarPolicyEngine, PolicyContext, PolicyRequest, PolicyVerdict};
 use srx_proto::{
-    ActionRisk, AgentMode, AutonomyMode, BlobArtifactKind, BlobExplainRequest, BlobExplainResponse,
-    BlobExportRequest, BlobExportResponse, BlobFetchRequest, BlobFetchResponse, BlobImportRequest,
-    BlobPointerManifest, BlobSeedRequest, BlobSeedResponse, BlobStatusRequest, BlobStatusResponse,
-    BlobStopRequest, EgressTier, ModelImportRequest, ModelImportResponse, SandboxTier, SessionId,
-    SocketPlane, SurfaceKind, TrustRank, rpc_kind,
+    ActionRisk, AgentMode, AutonomyMode, BLOB_POINTER_SCHEMA_VERSION, BlobArtifactKind,
+    BlobDigestSet, BlobExplainRequest, BlobExplainResponse, BlobExportRequest, BlobExportResponse,
+    BlobFetchRequest, BlobFetchResponse, BlobHints, BlobImportRequest, BlobPointerManifest,
+    BlobSeedRequest, BlobSeedResponse, BlobStatusRequest, BlobStatusResponse, BlobStopRequest,
+    EgressTier, ModelImportRequest, ModelImportResponse, SandboxTier, SessionId, SocketPlane,
+    SurfaceKind, TrustRank, rpc_kind,
 };
 use srx_sys::{CowClone, NativeCowClone, SysError};
 use std::fs;
@@ -102,6 +106,12 @@ pub enum BlobCommand {
         /// Serialized `iroh::EndpointAddr` JSON for direct peer fetch.
         #[arg(long)]
         peer_addr_json: Option<String>,
+        /// Explicit BitTorrent v2 peer `ip:port` hint (repeatable).
+        #[arg(long = "peer")]
+        peers: Vec<std::net::SocketAddr>,
+        /// Explicit HTTP(S) tracker announce URL hint (repeatable).
+        #[arg(long = "tracker")]
+        trackers: Vec<String>,
         /// Override srxd state directory.
         #[arg(long)]
         state_dir: Option<PathBuf>,
@@ -189,6 +199,8 @@ pub struct TorrentInspectReport {
     pub btmh_sha256: String,
     pub btih_sha1: Option<String>,
     pub piece_layer_files: usize,
+    pub trackers: Vec<String>,
+    pub webseeds: Vec<String>,
     pub files: Vec<TorrentInspectFile>,
 }
 
@@ -250,9 +262,7 @@ pub fn write_pointer_toml_file(
     write_res
 }
 
-/// Parses and validates a local `BEP 52` `.torrent` file offline with strict size and symlink
-/// guards.
-pub fn inspect_torrent_offline(path: &Path) -> Result<TorrentInspectReport, String> {
+fn read_torrent_file_bounded(path: &Path) -> Result<Vec<u8>, String> {
     let meta = fs::symlink_metadata(path).map_err(|e| format!("stat torrent file: {e}"))?;
     if meta.file_type().is_symlink() || !meta.file_type().is_file() {
         return Err("torrent path must be a regular non-symlink file".to_owned());
@@ -275,7 +285,15 @@ pub fn inspect_torrent_offline(path: &Path) -> Result<TorrentInspectReport, Stri
             MAX_INSPECT_TORRENT_BYTES
         ));
     }
+    Ok(raw)
+}
+
+/// Parses and validates a local `BEP 52` `.torrent` file offline with strict size and symlink
+/// guards.
+pub fn inspect_torrent_offline(path: &Path) -> Result<TorrentInspectReport, String> {
+    let raw = read_torrent_file_bounded(path)?;
     let parsed = parse_bep52_torrent(&raw).map_err(|e| format!("invalid BEP 52 torrent: {e}"))?;
+    let hints = extract_bep52_torrent_hints(&raw).unwrap_or_default();
     let files = parsed
         .files
         .into_iter()
@@ -294,19 +312,133 @@ pub fn inspect_torrent_offline(path: &Path) -> Result<TorrentInspectReport, Stri
         btmh_sha256: hex_lower(&parsed.btmh_sha256),
         btih_sha1: parsed.btih_sha1.map(|h| hex_lower(&h)),
         piece_layer_files: parsed.piece_layers.len(),
+        trackers: hints
+            .trackers
+            .iter()
+            .map(|u| sanitize_url_for_audit(u))
+            .collect(),
+        webseeds: hints
+            .webseeds
+            .iter()
+            .map(|u| sanitize_url_for_audit(u))
+            .collect(),
         files,
+    })
+}
+
+/// Builds an inline [`BlobFetchRequest`] from a local `BEP 52` `.torrent` file merged with
+/// explicit `--peer` and `--tracker` CLI hints.
+pub fn build_bt_fetch_request_from_torrent(
+    torrent_path: &Path,
+    peers: &[std::net::SocketAddr],
+    trackers: &[String],
+    seed_after: bool,
+    to_model: bool,
+) -> Result<BlobFetchRequest, String> {
+    let raw = read_torrent_file_bounded(torrent_path)?;
+    let parsed = parse_bep52_torrent(&raw).map_err(|e| format!("invalid BEP 52 torrent: {e}"))?;
+    let torrent_hints =
+        extract_bep52_torrent_hints(&raw).map_err(|e| format!("invalid torrent hints: {e}"))?;
+
+    let mut merged_trackers = Vec::new();
+    for t in trackers.iter().chain(torrent_hints.trackers.iter()) {
+        if merged_trackers.len() >= MAX_TORRENT_TRACKER_HINTS {
+            break;
+        }
+        if !merged_trackers.contains(t) {
+            merged_trackers.push(t.clone());
+        }
+    }
+
+    let meta_b3 = hex_lower(blake3::hash(&raw).as_bytes());
+    let file_count = u32::try_from(parsed.files.len())
+        .map_err(|_| "torrent file count exceeds u32".to_owned())?;
+    let manifest = BlobPointerManifest {
+        schema_version: BLOB_POINTER_SCHEMA_VERSION,
+        name: parsed.name,
+        private: parsed.private,
+        total_bytes: parsed.total_bytes,
+        piece_length: parsed.piece_length,
+        file_count,
+        artifact_kind: if to_model {
+            BlobArtifactKind::ModelGguf
+        } else {
+            BlobArtifactKind::Dataset
+        },
+        digests: BlobDigestSet {
+            btmh_sha256: hex_lower(&parsed.btmh_sha256),
+            iroh_blake3: meta_b3.clone(),
+            btih_sha1: parsed.btih_sha1.map(|h| hex_lower(&h)),
+            file_sha256: None,
+        },
+        torrent_meta_blake3: Some(meta_b3),
+        hints: BlobHints {
+            trackers: merged_trackers.clone(),
+            webseeds: torrent_hints.webseeds,
+        },
+        sshsig: None,
+    };
+
+    let mut file_hints = Vec::with_capacity(parsed.files.len());
+    for f in &parsed.files {
+        let (pieces_root_hex, piece_hashes_hex) = match f.pieces_root {
+            Some(root) => {
+                let root_hex = hex_lower(&root);
+                let hashes = if let Some(layer) = parsed.piece_layers.get(&root) {
+                    layer.iter().map(|h| hex_lower(h)).collect()
+                } else if f.byte_len.div_ceil(u64::from(parsed.piece_length)) == 1 {
+                    vec![root_hex.clone()]
+                } else {
+                    Vec::new()
+                };
+                (Some(root_hex), hashes)
+            }
+            None => (None, Vec::new()),
+        };
+        let mut entry = serde_json::Map::new();
+        entry.insert("rel_path".to_owned(), serde_json::json!(f.rel_path));
+        entry.insert("byte_len".to_owned(), serde_json::json!(f.byte_len));
+        if let Some(rh) = pieces_root_hex {
+            entry.insert("pieces_root_hex".to_owned(), serde_json::json!(rh));
+        }
+        if !piece_hashes_hex.is_empty() {
+            entry.insert(
+                "piece_hashes_hex".to_owned(),
+                serde_json::json!(piece_hashes_hex),
+            );
+        }
+        file_hints.push(serde_json::Value::Object(entry));
+    }
+
+    let peer_addr_json = serde_json::json!({
+        "peers": peers.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        "trackers": merged_trackers,
+        "files": file_hints,
+        "seed_after": seed_after,
+    })
+    .to_string();
+
+    Ok(BlobFetchRequest {
+        target: torrent_path.to_string_lossy().into_owned(),
+        to_model,
+        seed_after,
+        approval_receipt_id: None,
+        peer_addr_json: Some(peer_addr_json),
+        manifest: Some(manifest),
     })
 }
 
 fn format_inspect_text(report: &TorrentInspectReport) -> String {
     format!(
-        "name={} private={} piece_length={} total_bytes={} files={} piece_layer_files={} btmh_sha256={} btih_sha1={}",
+        "name={} private={} piece_length={} total_bytes={} files={} piece_layer_files={} trackers={} webseeds={} btmh_sha256={} btih_sha1={}",
         report.name,
         report.private,
         report.piece_length,
         report.total_bytes,
         report.file_count,
         report.piece_layer_files,
+        report.trackers.len(),
+        report.webseeds.len(),
         report.btmh_sha256,
         report.btih_sha1.as_deref().unwrap_or("none")
     )
@@ -616,16 +748,47 @@ pub fn cmd_blob(cmd: BlobCommand) -> ExitCode {
             seed_after,
             out,
             peer_addr_json,
+            peers,
+            trackers,
             state_dir,
             json,
         } => {
-            let req = BlobFetchRequest {
-                target,
-                to_model,
-                seed_after,
-                approval_receipt_id: None,
-                peer_addr_json,
-                manifest: None,
+            let req = if peer_addr_json.is_none() && target.ends_with(".torrent") {
+                match build_bt_fetch_request_from_torrent(
+                    Path::new(&target),
+                    &peers,
+                    &trackers,
+                    seed_after,
+                    to_model,
+                ) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        eprintln!("error: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                }
+            } else {
+                let effective_hint =
+                    if peer_addr_json.is_none() && (!peers.is_empty() || !trackers.is_empty()) {
+                        Some(
+                            serde_json::json!({
+                                "peers": peers.iter().map(ToString::to_string).collect::<Vec<_>>(),
+                                "trackers": trackers,
+                                "seed_after": seed_after,
+                            })
+                            .to_string(),
+                        )
+                    } else {
+                        peer_addr_json
+                    };
+                BlobFetchRequest {
+                    target,
+                    to_model,
+                    seed_after,
+                    approval_receipt_id: None,
+                    peer_addr_json: effective_hint,
+                    manifest: None,
+                }
             };
             let sdir = resolve_state_dir(state_dir);
             let resp = match crate::client::rpc_call_structured::<_, BlobFetchResponse>(
@@ -853,6 +1016,18 @@ mod tests {
         ]);
         assert!(fetch.is_ok());
 
+        let fetch_torrent = Cli::try_parse_from([
+            "srx",
+            "blob",
+            "fetch",
+            "model.torrent",
+            "--peer",
+            "127.0.0.1:6881",
+            "--tracker",
+            "http://trk.example/announce",
+        ]);
+        assert!(fetch_torrent.is_ok());
+
         let seed = Cli::try_parse_from([
             "srx",
             "blob",
@@ -1024,6 +1199,107 @@ mod tests {
 
         let traversal = root.join("../escape.toml");
         assert!(write_pointer_toml_file(&traversal, &manifest).is_err());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn build_bt_fetch_request_from_torrent_extracts_files_and_trackers() {
+        use srx_collab::bencode::{BencodeValue, encode_bencode};
+        use std::collections::BTreeMap;
+
+        let root = std::env::temp_dir().join(format!(
+            "srx-blob-fetch-torrent-test-{}-{}",
+            std::process::id(),
+            now_ns()
+        ));
+        assert!(fs::create_dir_all(&root).is_ok());
+
+        let pieces_root = [0x44u8; 32];
+        let mut leaf_meta = BTreeMap::new();
+        leaf_meta.insert(b"length".to_vec(), BencodeValue::Int(32_768));
+        leaf_meta.insert(
+            b"pieces root".to_vec(),
+            BencodeValue::Bytes(pieces_root.to_vec()),
+        );
+        let mut leaf = BTreeMap::new();
+        leaf.insert(Vec::new(), BencodeValue::Dict(leaf_meta));
+        let mut tree = BTreeMap::new();
+        tree.insert(b"weights.bin".to_vec(), BencodeValue::Dict(leaf));
+        let mut info = BTreeMap::new();
+        info.insert(b"file tree".to_vec(), BencodeValue::Dict(tree));
+        info.insert(b"meta version".to_vec(), BencodeValue::Int(2));
+        info.insert(b"name".to_vec(), BencodeValue::Bytes(b"bundle".to_vec()));
+        info.insert(b"piece length".to_vec(), BencodeValue::Int(16_384));
+        let mut layers = BTreeMap::new();
+        let mut concat = Vec::with_capacity(64);
+        concat.extend_from_slice(&[0x11u8; 32]);
+        concat.extend_from_slice(&[0x22u8; 32]);
+        layers.insert(pieces_root.to_vec(), BencodeValue::Bytes(concat));
+        let mut doc = BTreeMap::new();
+        doc.insert(
+            b"announce".to_vec(),
+            BencodeValue::Bytes(b"http://trk1.example/announce?tok=s1".to_vec()),
+        );
+        doc.insert(b"info".to_vec(), BencodeValue::Dict(info));
+        doc.insert(b"piece layers".to_vec(), BencodeValue::Dict(layers));
+        doc.insert(
+            b"url-list".to_vec(),
+            BencodeValue::Bytes(b"https://cdn.example/weights".to_vec()),
+        );
+
+        let torrent_path = root.join("bundle.torrent");
+        assert!(fs::write(&torrent_path, encode_bencode(&BencodeValue::Dict(doc))).is_ok());
+
+        let report = match inspect_torrent_offline(&torrent_path) {
+            Ok(r) => r,
+            Err(e) => panic!("inspect failed: {e}"),
+        };
+        assert_eq!(report.trackers, vec!["http://trk1.example/announce"]);
+        assert_eq!(report.webseeds, vec!["https://cdn.example/weights"]);
+
+        let peer: std::net::SocketAddr = "93.184.216.34:6881"
+            .parse()
+            .unwrap_or_else(|e| panic!("parse peer: {e}"));
+        let req = match build_bt_fetch_request_from_torrent(
+            &torrent_path,
+            &[peer],
+            &["http://trk0.example/announce".to_owned()],
+            false,
+            true,
+        ) {
+            Ok(r) => r,
+            Err(e) => panic!("build_bt_fetch_request_from_torrent failed: {e}"),
+        };
+        assert!(req.to_model);
+        let manifest = req.manifest.unwrap_or_else(|| panic!("missing manifest"));
+        assert_eq!(manifest.name, "bundle");
+        assert_eq!(manifest.artifact_kind, BlobArtifactKind::ModelGguf);
+        assert_eq!(manifest.file_count, 1);
+        assert_eq!(manifest.hints.trackers.len(), 2);
+        assert_eq!(manifest.hints.webseeds, vec!["https://cdn.example/weights"]);
+        let hint_json = req
+            .peer_addr_json
+            .unwrap_or_else(|| panic!("missing peer_addr_json"));
+        let hint_val: serde_json::Value =
+            serde_json::from_str(&hint_json).unwrap_or_else(|e| panic!("json: {e}"));
+        assert_eq!(hint_val["peers"][0], "93.184.216.34:6881");
+        assert_eq!(hint_val["files"][0]["rel_path"], "weights.bin");
+        assert_eq!(
+            hint_val["files"][0]["piece_hashes_hex"]
+                .as_array()
+                .map(Vec::len),
+            Some(2)
+        );
+
+        #[cfg(unix)]
+        {
+            let link_path = root.join("bundle-link.torrent");
+            assert!(std::os::unix::fs::symlink(&torrent_path, &link_path).is_ok());
+            assert!(
+                build_bt_fetch_request_from_torrent(&link_path, &[], &[], false, false).is_err()
+            );
+        }
 
         let _ = fs::remove_dir_all(&root);
     }
