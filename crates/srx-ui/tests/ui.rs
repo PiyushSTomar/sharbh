@@ -1925,3 +1925,43 @@ fn srx_ui_smoke_render_loads_user_global_surface_config_and_respects_cli_overrid
 
     let _ = std::fs::remove_dir_all(&xdg);
 }
+
+#[test]
+fn srx_ui_headless_bench_json_reports_percentiles_and_fidelity() {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_srx-ui"))
+        .args([
+            "--headless-bench",
+            "--frames",
+            "25",
+            "--fidelity-profile",
+            "balanced",
+            "--backdrop-mode",
+            "opaque",
+            "--json",
+        ])
+        .env_remove("SRX_RENDER_PROFILE")
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx-ui bench: {e}"));
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let doc: serde_json::Value =
+        serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("invalid bench json: {e}"));
+    assert_eq!(doc["frames"], 25);
+    assert_eq!(doc["fidelity"], "balanced");
+    assert_eq!(doc["backdrop"], "opaque");
+    assert_eq!(doc["webviews"], 0);
+    let p50 = doc["p50_us"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("missing p50_us"));
+    let p95 = doc["p95_us"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("missing p95_us"));
+    let p99 = doc["p99_us"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("missing p99_us"));
+    assert!(p50 <= p95, "p50={p50} p95={p95}");
+    assert!(p95 <= p99, "p95={p95} p99={p99}");
+}

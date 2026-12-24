@@ -41,7 +41,9 @@ fn print_help() {
     println!(
         "  srx-ui --smoke-render [--kiosk-tv] [--theme <slug>] [--cvd-safe] [--font-profile <slug>] [--fidelity-profile <auto|f0..f4|flat|balanced|full>] [--backdrop-mode <auto|vibrancy|opaque>] [--state-dir <path>] [--ui-state <path>] [--srxcap-dir <path>]"
     );
-    println!("  srx-ui --headless-bench [--frames <N>] [--theme <slug>]");
+    println!(
+        "  srx-ui --headless-bench [--frames <N>] [--theme <slug>] [--json] [--fidelity-profile <auto|f0..f4|flat|balanced|full>] [--backdrop-mode <auto|vibrancy|opaque>]"
+    );
     println!("  srx-ui --live-status --state-dir <path> [--json] [--kiosk-tv]");
     println!("  srx-ui --version | --help");
     println!(
@@ -364,15 +366,55 @@ fn run() -> Result<(), String> {
 
     if headless_bench {
         let start = Instant::now();
+        let mut samples_us = Vec::with_capacity(frames.min(100_000) as usize);
         for idx in 0..frames {
+            let f_start = Instant::now();
             let _frame = shell.render_frame(idx).map_err(|e| e.to_string())?;
+            let frame_us = f_start.elapsed().as_micros().min(u128::from(u64::MAX)) as u64;
+            samples_us.push(frame_us);
+            let now_ms = start.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+            let _ = shell.record_frame_time_us(frame_us, now_ms);
         }
         let elapsed_ms = start.elapsed().as_millis();
-        println!(
-            "srx-ui bench: frames={frames} theme={} elapsed_ms={elapsed_ms} webviews={}",
-            theme_id.slug(),
-            shell.webview_count()
-        );
+        samples_us.sort_unstable();
+        let pct_us = |pct: usize| -> u64 {
+            if samples_us.is_empty() {
+                return 0;
+            }
+            let idx = ((samples_us.len().saturating_sub(1)) * pct) / 100;
+            samples_us[idx]
+        };
+        let p50_us = pct_us(50);
+        let p95_us = pct_us(95);
+        let p99_us = pct_us(99);
+        let max_us = samples_us.last().copied().unwrap_or(0);
+        let ewma_p95_us = shell.morph_engine.ewma_p95_us();
+        let transitions = shell.telemetry.morph_transitions().len();
+        let fidelity = shell.morph_engine.active_profile().as_str();
+        let backdrop = shell.host_snapshot.backdrop_mode.as_str();
+        let webviews = shell.webview_count();
+        if as_json {
+            let payload = serde_json::json!({
+                "frames": frames,
+                "theme": theme_id.slug(),
+                "fidelity": fidelity,
+                "backdrop": backdrop,
+                "elapsed_ms": elapsed_ms,
+                "p50_us": p50_us,
+                "p95_us": p95_us,
+                "p99_us": p99_us,
+                "max_us": max_us,
+                "ewma_p95_us": ewma_p95_us,
+                "transitions": transitions,
+                "webviews": webviews,
+            });
+            println!("{payload}");
+        } else {
+            println!(
+                "srx-ui bench: frames={frames} theme={} elapsed_ms={elapsed_ms} webviews={webviews} fidelity={fidelity} backdrop={backdrop} p50_us={p50_us} p95_us={p95_us} p99_us={p99_us}",
+                theme_id.slug(),
+            );
+        }
         return Ok(());
     }
 

@@ -1,7 +1,7 @@
-//! Pure-Rust `cargo xtask morph <check|probe>` runner for `VER-SURF-72..=VER-SURF-77`.
+//! Pure-Rust `cargo xtask morph <check|probe|bench>` runner for `VER-SURF-72..=VER-SURF-77`.
 //!
 //! Runs deterministic adaptive-fidelity verification gates and captures the Phase-0
-//! host probe baseline without external crate dependencies.
+//! host probe and headless benchmark baselines without external crate dependencies.
 
 use std::io::Read;
 use std::path::Path;
@@ -92,12 +92,15 @@ fn run_probe_command_bounded(cmd: &mut Command) -> Result<BoundedProbeOutput, St
     })
 }
 
-const USAGE: &str = "Usage: cargo xtask morph <check [--skip-site] | probe [--json]>";
+const USAGE: &str = "Usage: cargo xtask morph <check [--skip-site] | probe [--json] | bench [--frames <N>] [--json]>";
+const DEFAULT_BENCH_FRAMES: u64 = 120;
+const MAX_BENCH_FRAMES: u64 = 10_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum MorphCmd {
     Check { skip_site: bool },
     Probe { json: bool },
+    Bench { frames: u64, json: bool },
     Help,
 }
 
@@ -288,6 +291,29 @@ const VER_SURF_GATES: &[GateStep] = &[
         ],
     },
     GateStep {
+        gate: "VER-SURF-76",
+        label: "srx-web zero-JS FX morph popover and TV omission",
+        args: &[
+            "test",
+            "-p",
+            "srx-web",
+            "--lib",
+            "workspace_shell_renders_zero_js_fx_morph_popover_and_tv_omits_it",
+        ],
+    },
+    GateStep {
+        gate: "VER-SURF-76",
+        label: "srx-ui headless bench JSON percentiles and fidelity",
+        args: &[
+            "test",
+            "-p",
+            "srx-ui",
+            "--test",
+            "ui",
+            "srx_ui_headless_bench_json_reports_percentiles_and_fidelity",
+        ],
+    },
+    GateStep {
         gate: "VER-SURF-77",
         label: "srx-site zero-JS Layer A morph slider and /showcase/",
         args: &[
@@ -301,7 +327,7 @@ const VER_SURF_GATES: &[GateStep] = &[
     },
 ];
 
-/// Entry point for `cargo xtask morph <check|probe>`.
+/// Entry point for `cargo xtask morph <check|probe|bench>`.
 pub fn run(repo_root: &Path, args: &[String]) -> Result<(), String> {
     match parse_args(args)? {
         MorphCmd::Help => {
@@ -310,6 +336,7 @@ pub fn run(repo_root: &Path, args: &[String]) -> Result<(), String> {
         }
         MorphCmd::Check { skip_site } => run_check(repo_root, skip_site),
         MorphCmd::Probe { json } => run_probe(repo_root, json),
+        MorphCmd::Bench { frames, json } => run_bench(repo_root, frames, json),
     }
 }
 
@@ -342,6 +369,36 @@ fn parse_args(args: &[String]) -> Result<MorphCmd, String> {
                 }
             }
             Ok(MorphCmd::Probe { json })
+        }
+        "bench" => {
+            let mut frames = DEFAULT_BENCH_FRAMES;
+            let mut json = false;
+            let mut i = 1usize;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--json" => json = true,
+                    "--frames" => {
+                        let Some(raw) = args.get(i + 1) else {
+                            return Err(format!("Missing value for --frames. {USAGE}"));
+                        };
+                        let parsed = raw
+                            .parse::<u64>()
+                            .map_err(|_| format!("Invalid --frames value '{raw}'. {USAGE}"))?;
+                        if parsed == 0 || parsed > MAX_BENCH_FRAMES {
+                            return Err(format!(
+                                "--frames must be between 1 and {MAX_BENCH_FRAMES}. {USAGE}"
+                            ));
+                        }
+                        frames = parsed;
+                        i += 1;
+                    }
+                    other => {
+                        return Err(format!("Unknown morph bench flag '{other}'. {USAGE}"));
+                    }
+                }
+                i += 1;
+            }
+            Ok(MorphCmd::Bench { frames, json })
         }
         other => Err(format!("Unknown morph subcommand '{other}'. {USAGE}")),
     }
@@ -417,6 +474,100 @@ fn run_probe(repo_root: &Path, json: bool) -> Result<(), String> {
     Ok(())
 }
 
+fn run_bench(repo_root: &Path, frames: u64, json: bool) -> Result<(), String> {
+    let probe_out = Command::new("cargo")
+        .current_dir(repo_root)
+        .args(["run", "-q", "-p", "srx", "--", "doctor", "--json"])
+        .output()
+        .map_err(|e| format!("Failed to spawn srx doctor --json: {e}"))?;
+    if !probe_out.status.success() {
+        let stderr = String::from_utf8_lossy(&probe_out.stderr);
+        return Err(format!(
+            "srx doctor --json failed ({}): {}",
+            probe_out.status,
+            stderr.trim()
+        ));
+    }
+    let host_json = String::from_utf8(probe_out.stdout)
+        .map_err(|e| format!("srx doctor --json emitted invalid UTF-8: {e}"))?;
+    let host_trimmed = host_json.trim();
+    if !(host_trimmed.starts_with('{') && host_trimmed.ends_with('}')) {
+        return Err("srx doctor --json did not return a JSON object.".to_owned());
+    }
+
+    let tiers = ["flat", "balanced", "full"];
+    let mut results: Vec<(&'static str, String)> = Vec::with_capacity(tiers.len());
+    for tier in tiers {
+        let out = Command::new("cargo")
+            .current_dir(repo_root)
+            .args([
+                "run",
+                "-q",
+                "-p",
+                "srx-ui",
+                "--",
+                "--headless-bench",
+                "--frames",
+                &frames.to_string(),
+                "--fidelity-profile",
+                tier,
+                "--backdrop-mode",
+                "auto",
+                "--json",
+            ])
+            .output()
+            .map_err(|e| format!("Failed to spawn srx-ui bench ({tier}): {e}"))?;
+        if !out.status.success() {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            return Err(format!(
+                "srx-ui bench ({tier}) failed ({}): {}",
+                out.status,
+                stderr.trim()
+            ));
+        }
+        let body = String::from_utf8(out.stdout)
+            .map_err(|e| format!("srx-ui bench ({tier}) emitted invalid UTF-8: {e}"))?;
+        let trimmed = body.trim();
+        if !(trimmed.starts_with('{') && trimmed.ends_with('}')) {
+            return Err(format!(
+                "srx-ui bench ({tier}) did not return a JSON object."
+            ));
+        }
+        results.push((tier, trimmed.to_owned()));
+    }
+
+    if json {
+        let mut entries = Vec::with_capacity(results.len());
+        for (tier, payload) in &results {
+            entries.push(format!("\"{tier}\":{payload}"));
+        }
+        println!(
+            "{{\"os\":\"{}\",\"arch\":\"{}\",\"frames\":{frames},\"host_probe\":{host_trimmed},\"tiers\":{{{}}}}}",
+            std::env::consts::OS,
+            std::env::consts::ARCH,
+            entries.join(",")
+        );
+    } else {
+        println!(
+            "Phase-0 Headless Morph Benchmark (os={}, arch={}, frames={frames})",
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        );
+        println!("tier | elapsed_ms | p50_us | p95_us | p99_us | transitions");
+        for (tier, payload) in &results {
+            let elapsed = extract_json_object_field(payload, "elapsed_ms").unwrap_or("?");
+            let p50 = extract_json_object_field(payload, "p50_us").unwrap_or("?");
+            let p95 = extract_json_object_field(payload, "p95_us").unwrap_or("?");
+            let p99 = extract_json_object_field(payload, "p99_us").unwrap_or("?");
+            let transitions = extract_json_object_field(payload, "transitions").unwrap_or("?");
+            println!(
+                "{tier:<8} | {elapsed:>10} | {p50:>6} | {p95:>6} | {p99:>6} | {transitions:>11}"
+            );
+        }
+    }
+    Ok(())
+}
+
 fn extract_json_object_field<'a>(doc: &'a str, key: &str) -> Option<&'a str> {
     let needle = format!("\"{key}\"");
     let key_idx = doc.find(&needle)?;
@@ -483,6 +634,20 @@ mod tests {
             parse_args(&s(&["probe", "--json"])),
             Ok(MorphCmd::Probe { json: true })
         );
+        assert_eq!(
+            parse_args(&s(&["bench"])),
+            Ok(MorphCmd::Bench {
+                frames: DEFAULT_BENCH_FRAMES,
+                json: false,
+            })
+        );
+        assert_eq!(
+            parse_args(&s(&["bench", "--frames", "60", "--json"])),
+            Ok(MorphCmd::Bench {
+                frames: 60,
+                json: true,
+            })
+        );
         assert_eq!(parse_args(&s(&["help"])), Ok(MorphCmd::Help));
         assert_eq!(parse_args(&s(&["-h"])), Ok(MorphCmd::Help));
         assert_eq!(parse_args(&s(&["--help"])), Ok(MorphCmd::Help));
@@ -491,6 +656,10 @@ mod tests {
         assert!(parse_args(&s(&["bogus"])).is_err());
         assert!(parse_args(&s(&["check", "--bad"])).is_err());
         assert!(parse_args(&s(&["probe", "--bad"])).is_err());
+        assert!(parse_args(&s(&["bench", "--frames"])).is_err());
+        assert!(parse_args(&s(&["bench", "--frames", "0"])).is_err());
+        assert!(parse_args(&s(&["bench", "--frames", "99999"])).is_err());
+        assert!(parse_args(&s(&["bench", "--bad"])).is_err());
     }
 
     #[test]
