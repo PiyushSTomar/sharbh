@@ -12,7 +12,10 @@ use srx_editor::{
     RopeBuffer, TextBuffer, TextEdit, build_regex_replace_edits, find_regex_in_buffer,
 };
 use srx_kit::{
-    BreakpointClass, DpadDir, SurfaceError, TvFocusProfile, WebGpuFailoverState, WebRenderBackend,
+    BreakpointClass, DEFAULT_REFRESH_MHZ, DpadDir, EffectIntent, FidelityProfile, GpuAdapterKind,
+    HostCapabilitySnapshot, MorphPolicyEngine, MorphSliderState, PowerSource, ProbeHealth,
+    ProbeHealthMap, RemoteKind, SurfaceError, ThermalLevel, TierRange, TvFocusProfile,
+    WebGpuFailoverState, WebRenderBackend,
 };
 use srx_proto::{CharOffset, EgressTier};
 
@@ -600,6 +603,10 @@ pub struct WebClientRuntime {
     pub viewport_height_px: u32,
     pub breakpoint: BreakpointClass,
     pub tv_focus: Option<TvFocusProfile>,
+    pub morph_engine: MorphPolicyEngine,
+    pub morph_slider: MorphSliderState,
+    pub host_snapshot: HostCapabilitySnapshot,
+    pub effect_intent: EffectIntent,
 }
 
 impl WebClientRuntime {
@@ -619,6 +626,42 @@ impl WebClientRuntime {
         } else {
             None
         };
+        let tier_range = TierRange::new(
+            FidelityProfile::Flat,
+            if tv_mode {
+                FidelityProfile::Flat
+            } else {
+                FidelityProfile::Full
+            },
+        );
+        let mut morph_engine = MorphPolicyEngine::new(tier_range);
+        let host_snapshot = HostCapabilitySnapshot {
+            display_refresh_mhz: DEFAULT_REFRESH_MHZ,
+            gpu_kind: if webgpu_available && !tv_mode {
+                GpuAdapterKind::Discrete
+            } else {
+                GpuAdapterKind::Software
+            },
+            supports_verified_backdrop_blur: webgpu_available && !tv_mode,
+            power_source: PowerSource::Ac,
+            thermal_state: ThermalLevel::Nominal,
+            remote_session: RemoteKind::Local,
+            true_black_oled: tv_mode,
+            health: ProbeHealthMap {
+                gpu: if webgpu_available {
+                    ProbeHealth::Live
+                } else {
+                    ProbeHealth::Unsupported
+                },
+                memory: ProbeHealth::Live,
+                display: ProbeHealth::Live,
+                ..ProbeHealthMap::default()
+            },
+            ..HostCapabilitySnapshot::default()
+        };
+        let mut morph_slider = MorphSliderState::default();
+        let effect_intent = morph_engine.evaluate(&host_snapshot, &morph_slider, &[], 0);
+        morph_slider.active_profile = effect_intent.profile;
         Self {
             failover: WebGpuFailoverState::new(webgpu_available),
             grid: GlyphGrid::new(80, 24),
@@ -626,6 +669,10 @@ impl WebClientRuntime {
             viewport_height_px,
             breakpoint,
             tv_focus,
+            morph_engine,
+            morph_slider,
+            host_snapshot,
+            effect_intent,
         }
     }
 
@@ -643,7 +690,66 @@ impl WebClientRuntime {
     /// Handles `GPUDevice.lost` and returns the active render backend after failover policy runs.
     pub fn on_gpu_device_lost(&mut self, reinit_elapsed_ms: u64) -> WebRenderBackend {
         let _ = self.failover.on_device_lost(reinit_elapsed_ms);
+        if self.failover.backend != WebRenderBackend::WebGpu {
+            self.host_snapshot.gpu_kind = GpuAdapterKind::Software;
+            self.host_snapshot.supports_verified_backdrop_blur = false;
+            self.host_snapshot.health.gpu = ProbeHealth::Degraded;
+            self.effect_intent = self.morph_engine.evaluate(
+                &self.host_snapshot,
+                &self.morph_slider,
+                &[],
+                reinit_elapsed_ms,
+            );
+            self.morph_slider.active_profile = self.effect_intent.profile;
+        }
         self.failover.backend
+    }
+
+    /// Re-evaluates adaptive fidelity policy with the supplied monotonic millisecond timestamp.
+    pub fn evaluate_morph(&mut self, now_ms: u64) -> EffectIntent {
+        let intent =
+            self.morph_engine
+                .evaluate(&self.host_snapshot, &self.morph_slider, &[], now_ms);
+        self.morph_slider.active_profile = intent.profile;
+        self.effect_intent = intent;
+        intent
+    }
+
+    /// Updates the Morph Level Slider on non-TV web sessions and re-evaluates policy.
+    pub fn set_morph_slider(
+        &mut self,
+        auto: bool,
+        level_pct: u8,
+        preferred_profile: Option<FidelityProfile>,
+        now_ms: u64,
+    ) -> Result<EffectIntent, SurfaceError> {
+        self.authorize_mutation()?;
+        self.morph_slider.auto = auto;
+        self.morph_slider.level_pct = level_pct.min(100);
+        self.morph_slider.preferred_profile = if auto { None } else { preferred_profile };
+        self.morph_engine.reset_backoff();
+        Ok(self.evaluate_morph(now_ms))
+    }
+
+    /// Updates the reported display refresh rate in millihertz and re-evaluates morph policy.
+    pub fn update_web_display_refresh_mhz(
+        &mut self,
+        refresh_mhz: u32,
+        now_ms: u64,
+    ) -> EffectIntent {
+        self.host_snapshot.display_refresh_mhz = if refresh_mhz == 0 {
+            DEFAULT_REFRESH_MHZ
+        } else {
+            refresh_mhz
+        };
+        self.host_snapshot.health.display = ProbeHealth::Live;
+        self.evaluate_morph(now_ms)
+    }
+
+    /// Records one active web frame duration in microseconds and re-evaluates morph policy.
+    pub fn record_web_frame_time_us(&mut self, frame_us: u64, now_ms: u64) -> EffectIntent {
+        self.morph_engine.record_frame_time_us(frame_us, now_ms);
+        self.evaluate_morph(now_ms)
     }
 
     /// Moves 10-foot directional focus when running in TV mode.
@@ -691,5 +797,39 @@ mod editor_island_tests {
         assert!(validate_bundle_hygiene(index_html).is_ok());
         assert!(index_html.contains("href=\"/editor\""));
         assert!(!index_html.contains("unsafe-inline"));
+    }
+
+    #[test]
+    fn web_client_runtime_morph_policy_failover_and_tv_readonly() {
+        let mut rt = WebClientRuntime::new(1440, 900, true, false);
+        assert_eq!(rt.effect_intent.profile, FidelityProfile::Balanced);
+
+        // Promote to Full at 144 Hz after stability window.
+        let _ = rt.update_web_display_refresh_mhz(144_000, 0);
+        let promoted = rt.evaluate_morph(6_000);
+        assert_eq!(promoted.profile, FidelityProfile::Full);
+
+        // Sustained slow frames demote below Full.
+        let mut now_ms = 6_250u64;
+        while now_ms <= 11_250 {
+            let _ = rt.record_web_frame_time_us(30_000, now_ms);
+            now_ms += 250;
+        }
+        assert!((rt.effect_intent.profile as u8) < (FidelityProfile::Full as u8));
+
+        // GPUDevice.lost failover past reinit budget clamps immediately to Flat with zero blur.
+        let backend = rt.on_gpu_device_lost(12_000);
+        assert_eq!(backend, WebRenderBackend::Canvas2dFallback);
+        assert_eq!(rt.effect_intent.profile, FidelityProfile::Flat);
+        assert!(!rt.effect_intent.blur_enabled);
+
+        // TV kiosk mode locks to Flat and rejects slider mutation.
+        let mut tv = WebClientRuntime::new(1920, 1080, true, true);
+        assert_eq!(tv.effect_intent.profile, FidelityProfile::Flat);
+        assert!(tv.host_snapshot.true_black_oled);
+        assert_eq!(
+            tv.set_morph_slider(false, 100, Some(FidelityProfile::Full), 100),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
     }
 }
