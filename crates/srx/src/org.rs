@@ -1,16 +1,23 @@
 //! Operator CLI commands for `SEAM-03` quorum policy, sticky freeze, and `SEAM-01` advisory CAS import.
 
-use clap::Subcommand;
-use serde::Serialize;
+use clap::{Subcommand, ValueEnum};
+use ed25519_dalek::SigningKey;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use srx_policy::{OrgLeaseState, evaluate_org_lease};
+use srx_policy::{
+    MAX_ORG_MDM_V2_CEDAR_BYTES, OrgLeaseState, OrgQuorumTrustRoot, evaluate_org_lease,
+    inspect_cedar_policies, sign_org_freeze_clear_v1, sign_org_freeze_v1, sign_org_mdm_v2,
+    sign_org_quorum_rotate_v1, validate_org_quorum_trust_root, verify_org_freeze_clear_v1,
+    verify_org_freeze_v1, verify_org_mdm_v2, verify_org_quorum_rotate_v1,
+};
 use srx_proto::{
     EmergencyFreezeFrameV1, OrgFreezeClearReq, OrgFreezeStatusResp, OrgMdmEnvelopeV2,
     OrgQuorumRotateReq,
 };
 use srx_store::{KernelStore, OrgPolicyStateRow};
 use srx_sys::{ConfinedDir, NativeFs};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -21,10 +28,23 @@ use uuid::Uuid;
 const MAX_ORG_ENVELOPE_BYTES: u64 = 512 * 1024;
 /// Maximum accepted advisory database size for streaming CAS import (`512 MiB`).
 const MAX_ADVISORY_DB_BYTES: u64 = 512 * 1024 * 1024;
+/// Maximum accepted `org-quorum-roots.json` file size (`64 KiB`).
+const MAX_ORG_ROOTS_BYTES: u64 = 64 * 1024;
+/// Maximum accepted Ed25519 hex seed file size (`128` bytes).
+const MAX_SEED_FILE_BYTES: u64 = 128;
 /// Streaming copy chunk size (`64 KiB`).
 const STREAM_CHUNK_BYTES: usize = 64 * 1024;
 /// Default clock-skew budget for lease evaluation (`60 s`).
 const LEASE_SKEW_BUDGET_NS: i64 = 60_000_000_000;
+
+/// Envelope kind verified by `srx org verify`.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum OrgEnvelopeKind {
+    Reload,
+    Freeze,
+    Thaw,
+    Rotate,
+}
 
 /// Subcommands under `srx org`.
 #[derive(Debug, Subcommand)]
@@ -101,6 +121,147 @@ pub enum OrgAction {
         #[arg(long)]
         json: bool,
     },
+    /// Create and sign a 2-of-3 forbid-only OrgMdmEnvelopeV2 JSON file offline.
+    SignReload {
+        /// Organization scope identifier.
+        #[arg(long)]
+        org_scope: String,
+        /// Active signer-set epoch.
+        #[arg(long)]
+        signer_set_epoch: u64,
+        /// Monotonic policy epoch.
+        #[arg(long)]
+        policy_epoch: u64,
+        /// Wall-clock UTC expiry timestamp in nanoseconds.
+        #[arg(long)]
+        not_after_ns: i64,
+        /// Monotonic elapsed-time lease ceiling in nanoseconds.
+        #[arg(long)]
+        max_wall_ns: u64,
+        /// Path to a forbid-only Cedar policy file.
+        #[arg(long)]
+        cedar_file: PathBuf,
+        /// Repeatable signer spec formatted as key_id=seed_path.
+        #[arg(long = "key", required = true)]
+        keys: Vec<String>,
+        /// Output JSON file path (mode 0600 on Unix).
+        #[arg(long)]
+        out: PathBuf,
+        /// Emit JSON status summary.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Create and sign a 1-of-3 EmergencyFreezeFrameV1 JSON file offline.
+    SignFreeze {
+        /// Organization scope identifier.
+        #[arg(long)]
+        org_scope: String,
+        /// Active signer-set epoch.
+        #[arg(long)]
+        signer_set_epoch: u64,
+        /// Monotonic policy epoch.
+        #[arg(long)]
+        policy_epoch: u64,
+        /// Freeze selector scope (global, enclave, team, principal, repo).
+        #[arg(long, default_value = "global")]
+        selector_scope: String,
+        /// Optional selector target value.
+        #[arg(long, default_value = "")]
+        selector_value: String,
+        /// Numeric reason code.
+        #[arg(long)]
+        reason_code: u16,
+        /// Optional issued timestamp in nanoseconds (defaults to current wall time).
+        #[arg(long)]
+        issued_ns: Option<i64>,
+        /// Expiry timestamp in nanoseconds.
+        #[arg(long)]
+        expires_ns: i64,
+        /// Signer spec formatted as key_id=seed_path.
+        #[arg(long = "key")]
+        key: String,
+        /// Output JSON file path (mode 0600 on Unix).
+        #[arg(long)]
+        out: PathBuf,
+        /// Emit JSON status summary.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Create and sign a 2-of-3 OrgFreezeClearReq JSON file offline.
+    SignThaw {
+        /// Organization scope identifier.
+        #[arg(long)]
+        org_scope: String,
+        /// Active signer-set epoch.
+        #[arg(long)]
+        signer_set_epoch: u64,
+        /// Freeze epoch to clear.
+        #[arg(long)]
+        clear_epoch: u64,
+        /// Optional issued timestamp in nanoseconds (defaults to current wall time).
+        #[arg(long)]
+        issued_ns: Option<i64>,
+        /// Repeatable signer spec formatted as key_id=seed_path.
+        #[arg(long = "key", required = true)]
+        keys: Vec<String>,
+        /// Output JSON file path (mode 0600 on Unix).
+        #[arg(long)]
+        out: PathBuf,
+        /// Emit JSON status summary.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Create and sign an OrgQuorumRotateReq JSON file offline.
+    SignRotate {
+        /// Organization scope identifier.
+        #[arg(long)]
+        org_scope: String,
+        /// Target monotonic signer-set epoch.
+        #[arg(long)]
+        signer_set_epoch: u64,
+        /// Existing key ID to remove.
+        #[arg(long)]
+        remove_key_id: String,
+        /// Replacement key ID to add.
+        #[arg(long)]
+        add_key_id: String,
+        /// Replacement 64-character lowercase hex Ed25519 verifying key.
+        #[arg(long)]
+        add_verifying_key_hex: String,
+        /// Earliest activation timestamp in nanoseconds.
+        #[arg(long)]
+        effective_after_ns: i64,
+        /// Repeatable signer spec formatted as key_id=seed_path.
+        #[arg(long = "key", required = true)]
+        keys: Vec<String>,
+        /// Output JSON file path (mode 0600 on Unix).
+        #[arg(long)]
+        out: PathBuf,
+        /// Emit JSON status summary.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Verify a signed SEAM-03 org envelope offline against org-quorum-roots.json.
+    Verify {
+        /// Envelope kind to verify.
+        #[arg(long, value_enum)]
+        kind: OrgEnvelopeKind,
+        /// Path to the signed envelope JSON file.
+        #[arg(long)]
+        file: PathBuf,
+        /// Path to org-quorum-roots.json.
+        #[arg(long)]
+        roots: PathBuf,
+        /// Minimum accepted policy or freeze epoch.
+        #[arg(long, default_value_t = 0)]
+        min_epoch: u64,
+        /// Optional evaluation timestamp in nanoseconds (defaults to current wall time).
+        #[arg(long)]
+        now_ns: Option<i64>,
+        /// Emit JSON output.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Debug, Serialize)]
@@ -129,6 +290,41 @@ struct AdvisoryImportReport {
     active_path: String,
     sha256: String,
     bytes: u64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OrgQuorumRootsFile {
+    schema_ver: u32,
+    roots: BTreeMap<String, OrgQuorumRootDisk>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OrgQuorumRootDisk {
+    signer_set_epoch: u64,
+    keys: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Serialize)]
+struct OrgSignReport {
+    kind: &'static str,
+    out: String,
+    signatures: usize,
+}
+
+#[derive(Debug, Serialize)]
+struct OrgVerifyReport {
+    ok: bool,
+    kind: &'static str,
+    org_scope: String,
+    signer_set_epoch: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    policy_epoch: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    immediate: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    effective_after_ns: Option<i64>,
 }
 
 fn is_bidi_or_control(c: char) -> bool {
@@ -498,6 +694,195 @@ fn cmd_advisory_import(src: &Path, state_dir: &Path, json: bool) -> Result<(), S
     Ok(())
 }
 
+fn decode_hex_lower_32(raw: &str, label: &str) -> Result<[u8; 32], String> {
+    if raw.len() != 64 {
+        return Err(format!("{label} must be 64 lowercase hex characters"));
+    }
+    let src = raw.as_bytes();
+    let mut out = [0u8; 32];
+    for (idx, slot) in out.iter_mut().enumerate() {
+        let hi = match src[idx * 2] {
+            b'0'..=b'9' => src[idx * 2] - b'0',
+            b'a'..=b'f' => src[idx * 2] - b'a' + 10,
+            _ => return Err(format!("{label} must contain lowercase hex digits")),
+        };
+        let lo = match src[idx * 2 + 1] {
+            b'0'..=b'9' => src[idx * 2 + 1] - b'0',
+            b'a'..=b'f' => src[idx * 2 + 1] - b'a' + 10,
+            _ => return Err(format!("{label} must contain lowercase hex digits")),
+        };
+        *slot = (hi << 4) | lo;
+    }
+    Ok(out)
+}
+
+fn load_ed25519_seed_file(path: &Path) -> Result<SigningKey, String> {
+    let (file, _) = open_regular_nofollow(path, "signing key file", MAX_SEED_FILE_BYTES)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = file
+            .metadata()
+            .map_err(|e| format!("stat signing key '{}': {e}", path.display()))?
+            .permissions()
+            .mode()
+            & 0o777;
+        if mode & 0o077 != 0 {
+            return Err(format!(
+                "signing key '{}' must not allow group or other access (mode {mode:04o})",
+                path.display()
+            ));
+        }
+    }
+    let mut raw = String::new();
+    file.take(MAX_SEED_FILE_BYTES + 1)
+        .read_to_string(&mut raw)
+        .map_err(|e| format!("read signing key '{}': {e}", path.display()))?;
+    let trimmed = raw.trim();
+    let seed = decode_hex_lower_32(trimmed, "signing key seed")?;
+    Ok(SigningKey::from_bytes(&seed))
+}
+
+fn parse_key_specs(
+    specs: &[String],
+    min_count: usize,
+) -> Result<Vec<(String, SigningKey)>, String> {
+    if specs.len() < min_count {
+        return Err(format!(
+            "need at least {min_count} --key key_id=seed_path entries"
+        ));
+    }
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::with_capacity(specs.len());
+    for spec in specs {
+        let Some((key_id, seed_raw)) = spec.split_once('=') else {
+            return Err(format!("invalid --key '{spec}'; expected key_id=seed_path"));
+        };
+        if key_id.is_empty() || seed_raw.is_empty() {
+            return Err(format!(
+                "invalid --key '{spec}'; key_id and seed_path must not be empty"
+            ));
+        }
+        if !seen.insert(key_id.to_owned()) {
+            return Err(format!("duplicate signer key_id '{key_id}'"));
+        }
+        let key = load_ed25519_seed_file(Path::new(seed_raw))?;
+        out.push((key_id.to_owned(), key));
+    }
+    Ok(out)
+}
+
+fn write_json_atomic_0600<T: Serialize>(out: &Path, value: &T) -> Result<(), String> {
+    validate_path_clean(out, "output file")?;
+    match fs::symlink_metadata(out) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
+            return Err(format!(
+                "output path '{}' must not be a symlink or non-file",
+                out.display()
+            ));
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("cannot stat '{}': {e}", out.display())),
+    }
+    let parent = out
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent)
+        .map_err(|e| format!("cannot create parent dir '{}': {e}", parent.display()))?;
+    let bytes =
+        serde_json::to_vec_pretty(value).map_err(|e| format!("serialize output JSON: {e}"))?;
+    let tmp = parent.join(format!(".org-{}.tmp", Uuid::now_v7()));
+    let write_res = (|| -> Result<(), String> {
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+            .map_err(|e| format!("create temp file '{}': {e}", tmp.display()))?;
+        file.write_all(&bytes)
+            .map_err(|e| format!("write temp file: {e}"))?;
+        file.sync_all()
+            .map_err(|e| format!("sync temp file: {e}"))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            file.set_permissions(fs::Permissions::from_mode(0o600))
+                .map_err(|e| format!("chmod temp file: {e}"))?;
+        }
+        drop(file);
+        fs::rename(&tmp, out).map_err(|e| format!("rename temp file to '{}': {e}", out.display()))
+    })();
+    if write_res.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    write_res
+}
+
+fn load_quorum_roots_file(path: &Path) -> Result<BTreeMap<String, OrgQuorumTrustRoot>, String> {
+    let (file, _) = open_regular_nofollow(path, "quorum roots file", MAX_ORG_ROOTS_BYTES)?;
+    let mut raw = Vec::new();
+    file.take(MAX_ORG_ROOTS_BYTES + 1)
+        .read_to_end(&mut raw)
+        .map_err(|e| format!("cannot read '{}': {e}", path.display()))?;
+    if raw.len() as u64 > MAX_ORG_ROOTS_BYTES {
+        return Err(format!(
+            "quorum roots file '{}' exceeds {MAX_ORG_ROOTS_BYTES} byte limit",
+            path.display()
+        ));
+    }
+    let disk: OrgQuorumRootsFile =
+        serde_json::from_slice(&raw).map_err(|e| format!("invalid quorum roots JSON: {e}"))?;
+    if disk.schema_ver != 1 {
+        return Err(format!(
+            "unsupported org-quorum-roots schema_ver {}",
+            disk.schema_ver
+        ));
+    }
+    let mut out = BTreeMap::new();
+    for (scope, entry) in disk.roots {
+        let mut keys = BTreeMap::new();
+        for (kid, hex_vk) in entry.keys {
+            keys.insert(kid, decode_hex_lower_32(&hex_vk, "verifying key")?);
+        }
+        let root = OrgQuorumTrustRoot {
+            signer_set_epoch: entry.signer_set_epoch,
+            keys,
+        };
+        validate_org_quorum_trust_root(&root).map_err(|e| format!("invalid trust root: {e}"))?;
+        out.insert(scope, root);
+    }
+    Ok(out)
+}
+
+fn print_sign_report(report: &OrgSignReport, json: bool) -> Result<(), String> {
+    if json {
+        let text = serde_json::to_string_pretty(report)
+            .map_err(|e| format!("serialize sign report: {e}"))?;
+        println!("{text}");
+    } else {
+        println!(
+            "signed kind={} signatures={} out={}",
+            report.kind, report.signatures, report.out
+        );
+    }
+    Ok(())
+}
+
+fn print_verify_report(report: &OrgVerifyReport, json: bool) -> Result<(), String> {
+    if json {
+        let text = serde_json::to_string_pretty(report)
+            .map_err(|e| format!("serialize verify report: {e}"))?;
+        println!("{text}");
+    } else {
+        println!(
+            "verified ok={} kind={} org_scope={} signer_set_epoch={}",
+            report.ok, report.kind, report.org_scope, report.signer_set_epoch
+        );
+    }
+    Ok(())
+}
+
 /// Dispatches `srx org` subcommands.
 pub fn cmd_org(action: OrgAction) -> Result<(), String> {
     match action {
@@ -556,6 +941,269 @@ pub fn cmd_org(action: OrgAction) -> Result<(), String> {
         } => {
             let dir = resolve_state_dir(state_dir)?;
             cmd_advisory_import(&file, &dir, json)
+        }
+        OrgAction::SignReload {
+            org_scope,
+            signer_set_epoch,
+            policy_epoch,
+            not_after_ns,
+            max_wall_ns,
+            cedar_file,
+            keys,
+            out,
+            json,
+        } => {
+            let (file, _) = open_regular_nofollow(
+                &cedar_file,
+                "Cedar overlay file",
+                MAX_ORG_MDM_V2_CEDAR_BYTES as u64,
+            )?;
+            let mut cedar_payload = String::new();
+            file.take(MAX_ORG_MDM_V2_CEDAR_BYTES as u64 + 1)
+                .read_to_string(&mut cedar_payload)
+                .map_err(|e| format!("read Cedar overlay: {e}"))?;
+            if cedar_payload.len() > MAX_ORG_MDM_V2_CEDAR_BYTES {
+                return Err(format!(
+                    "Cedar overlay exceeds {MAX_ORG_MDM_V2_CEDAR_BYTES} bytes"
+                ));
+            }
+            let metas = inspect_cedar_policies(&cedar_payload)
+                .map_err(|e| format!("invalid Cedar overlay: {e}"))?;
+            if metas.is_empty() {
+                return Err("Cedar overlay must contain at least one forbid statement".to_owned());
+            }
+            for meta in metas {
+                if !meta.is_forbid {
+                    return Err(format!(
+                        "Cedar overlay rejects non-forbid statement '{}'",
+                        meta.id
+                    ));
+                }
+            }
+            let signers = parse_key_specs(&keys, 2)?;
+            let mut env = OrgMdmEnvelopeV2 {
+                schema_ver: 2,
+                org_scope,
+                signer_set_epoch,
+                policy_epoch,
+                not_after_ns,
+                max_wall_ns,
+                cedar_payload,
+                signatures: Vec::with_capacity(signers.len()),
+            };
+            for (kid, sk) in &signers {
+                env.signatures.push(sign_org_mdm_v2(&env, kid, sk));
+            }
+            write_json_atomic_0600(&out, &env)?;
+            print_sign_report(
+                &OrgSignReport {
+                    kind: "reload",
+                    out: out.display().to_string(),
+                    signatures: env.signatures.len(),
+                },
+                json,
+            )
+        }
+        OrgAction::SignFreeze {
+            org_scope,
+            signer_set_epoch,
+            policy_epoch,
+            selector_scope,
+            selector_value,
+            reason_code,
+            issued_ns,
+            expires_ns,
+            key,
+            out,
+            json,
+        } => {
+            let signers = parse_key_specs(&[key], 1)?;
+            let mut frame = EmergencyFreezeFrameV1 {
+                schema_ver: 1,
+                org_scope,
+                signer_set_epoch,
+                policy_epoch,
+                selector_scope,
+                selector_value,
+                reason_code,
+                issued_ns: issued_ns.unwrap_or_else(now_wall_ns),
+                expires_ns,
+                signature: srx_proto::OrgKeySig {
+                    key_id: String::new(),
+                    signature_hex: String::new(),
+                },
+            };
+            frame.signature = sign_org_freeze_v1(&frame, &signers[0].0, &signers[0].1);
+            write_json_atomic_0600(&out, &frame)?;
+            print_sign_report(
+                &OrgSignReport {
+                    kind: "freeze",
+                    out: out.display().to_string(),
+                    signatures: 1,
+                },
+                json,
+            )
+        }
+        OrgAction::SignThaw {
+            org_scope,
+            signer_set_epoch,
+            clear_epoch,
+            issued_ns,
+            keys,
+            out,
+            json,
+        } => {
+            let signers = parse_key_specs(&keys, 2)?;
+            let mut req = OrgFreezeClearReq {
+                schema_ver: 1,
+                org_scope,
+                signer_set_epoch,
+                clear_epoch,
+                issued_ns: issued_ns.unwrap_or_else(now_wall_ns),
+                signatures: Vec::with_capacity(signers.len()),
+            };
+            for (kid, sk) in &signers {
+                req.signatures.push(sign_org_freeze_clear_v1(&req, kid, sk));
+            }
+            write_json_atomic_0600(&out, &req)?;
+            print_sign_report(
+                &OrgSignReport {
+                    kind: "thaw",
+                    out: out.display().to_string(),
+                    signatures: req.signatures.len(),
+                },
+                json,
+            )
+        }
+        OrgAction::SignRotate {
+            org_scope,
+            signer_set_epoch,
+            remove_key_id,
+            add_key_id,
+            add_verifying_key_hex,
+            effective_after_ns,
+            keys,
+            out,
+            json,
+        } => {
+            let signers = parse_key_specs(&keys, 2)?;
+            let mut req = OrgQuorumRotateReq {
+                schema_ver: 1,
+                org_scope,
+                signer_set_epoch,
+                remove_key_id,
+                add_key_id,
+                add_verifying_key_hex,
+                effective_after_ns,
+                signatures: Vec::with_capacity(signers.len()),
+            };
+            for (kid, sk) in &signers {
+                req.signatures
+                    .push(sign_org_quorum_rotate_v1(&req, kid, sk));
+            }
+            write_json_atomic_0600(&out, &req)?;
+            print_sign_report(
+                &OrgSignReport {
+                    kind: "rotate",
+                    out: out.display().to_string(),
+                    signatures: req.signatures.len(),
+                },
+                json,
+            )
+        }
+        OrgAction::Verify {
+            kind,
+            file,
+            roots,
+            min_epoch,
+            now_ns,
+            json,
+        } => {
+            let root_map = load_quorum_roots_file(&roots)?;
+            let eval_ns = now_ns.unwrap_or_else(now_wall_ns);
+            match kind {
+                OrgEnvelopeKind::Reload => {
+                    let env: OrgMdmEnvelopeV2 = read_envelope_json(&file, "OrgMdmEnvelopeV2")?;
+                    let root = root_map
+                        .get(&env.org_scope)
+                        .ok_or_else(|| format!("no pinned root for '{}'", env.org_scope))?;
+                    verify_org_mdm_v2(&env, root, min_epoch)
+                        .map_err(|e| format!("verify reload failed: {e}"))?;
+                    print_verify_report(
+                        &OrgVerifyReport {
+                            ok: true,
+                            kind: "reload",
+                            org_scope: env.org_scope,
+                            signer_set_epoch: env.signer_set_epoch,
+                            policy_epoch: Some(env.policy_epoch),
+                            immediate: None,
+                            effective_after_ns: None,
+                        },
+                        json,
+                    )
+                }
+                OrgEnvelopeKind::Freeze => {
+                    let frame: EmergencyFreezeFrameV1 =
+                        read_envelope_json(&file, "EmergencyFreezeFrameV1")?;
+                    let root = root_map
+                        .get(&frame.org_scope)
+                        .ok_or_else(|| format!("no pinned root for '{}'", frame.org_scope))?;
+                    verify_org_freeze_v1(&frame, root, min_epoch)
+                        .map_err(|e| format!("verify freeze failed: {e}"))?;
+                    print_verify_report(
+                        &OrgVerifyReport {
+                            ok: true,
+                            kind: "freeze",
+                            org_scope: frame.org_scope,
+                            signer_set_epoch: frame.signer_set_epoch,
+                            policy_epoch: Some(frame.policy_epoch),
+                            immediate: None,
+                            effective_after_ns: None,
+                        },
+                        json,
+                    )
+                }
+                OrgEnvelopeKind::Thaw => {
+                    let req: OrgFreezeClearReq = read_envelope_json(&file, "OrgFreezeClearReq")?;
+                    let root = root_map
+                        .get(&req.org_scope)
+                        .ok_or_else(|| format!("no pinned root for '{}'", req.org_scope))?;
+                    verify_org_freeze_clear_v1(&req, root, min_epoch)
+                        .map_err(|e| format!("verify thaw failed: {e}"))?;
+                    print_verify_report(
+                        &OrgVerifyReport {
+                            ok: true,
+                            kind: "thaw",
+                            org_scope: req.org_scope,
+                            signer_set_epoch: req.signer_set_epoch,
+                            policy_epoch: Some(req.clear_epoch),
+                            immediate: None,
+                            effective_after_ns: None,
+                        },
+                        json,
+                    )
+                }
+                OrgEnvelopeKind::Rotate => {
+                    let req: OrgQuorumRotateReq = read_envelope_json(&file, "OrgQuorumRotateReq")?;
+                    let root = root_map
+                        .get(&req.org_scope)
+                        .ok_or_else(|| format!("no pinned root for '{}'", req.org_scope))?;
+                    let outcome = verify_org_quorum_rotate_v1(&req, root, eval_ns)
+                        .map_err(|e| format!("verify rotate failed: {e}"))?;
+                    print_verify_report(
+                        &OrgVerifyReport {
+                            ok: true,
+                            kind: "rotate",
+                            org_scope: req.org_scope,
+                            signer_set_epoch: outcome.next_root.signer_set_epoch,
+                            policy_epoch: None,
+                            immediate: Some(outcome.immediate),
+                            effective_after_ns: Some(outcome.effective_after_ns),
+                        },
+                        json,
+                    )
+                }
+            }
         }
     }
 }

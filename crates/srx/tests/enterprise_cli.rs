@@ -2296,3 +2296,356 @@ fn org_advisory_import_status_and_symlink_fail_closed() -> TestResult {
     let _ = std::fs::remove_dir_all(&base);
     Ok(())
 }
+
+#[test]
+fn org_offline_sign_and_verify_round_trip_and_hardening() -> TestResult {
+    use ed25519_dalek::SigningKey;
+    use srx_policy::ORG_QUORUM_COOLDOWN_NS;
+
+    let base = std::env::temp_dir().join(format!("srx-org-offline-{}", Uuid::now_v7()));
+    std::fs::create_dir_all(&base)?;
+
+    let k1 = SigningKey::from_bytes(&[0x11u8; 32]);
+    let k2 = SigningKey::from_bytes(&[0x22u8; 32]);
+    let k3 = SigningKey::from_bytes(&[0x33u8; 32]);
+    let k4 = SigningKey::from_bytes(&[0x44u8; 32]);
+
+    let write_seed =
+        |name: &str, byte: u8| -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
+            let p = base.join(name);
+            std::fs::write(&p, hex_lower(&[byte; 32]))?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600))?;
+            }
+            Ok(p)
+        };
+    let s1 = write_seed("k1.seed", 0x11)?;
+    let s2 = write_seed("k2.seed", 0x22)?;
+    let s3 = write_seed("k3.seed", 0x33)?;
+
+    let roots_path = base.join("org-quorum-roots.json");
+    let roots_json = serde_json::json!({
+        "schema_ver": 1,
+        "roots": {
+            "acme": {
+                "signer_set_epoch": 1,
+                "keys": {
+                    "k1": hex_lower(&k1.verifying_key().to_bytes()),
+                    "k2": hex_lower(&k2.verifying_key().to_bytes()),
+                    "k3": hex_lower(&k3.verifying_key().to_bytes()),
+                }
+            }
+        }
+    });
+    std::fs::write(&roots_path, serde_json::to_vec_pretty(&roots_json)?)?;
+
+    let forbid_cedar = base.join("forbid.cedar");
+    std::fs::write(
+        &forbid_cedar,
+        r#"forbid (principal, action == Srx::Action::"WriteFile", resource) when { principal is Srx::Agent };"#,
+    )?;
+    let permit_cedar = base.join("permit.cedar");
+    std::fs::write(
+        &permit_cedar,
+        r#"permit (principal, action == Srx::Action::"WriteFile", resource) when { principal is Srx::Agent };"#,
+    )?;
+
+    let k1_arg = format!("k1={}", s1.display());
+    let k2_arg = format!("k2={}", s2.display());
+    let k3_arg = format!("k3={}", s3.display());
+
+    // 1. sign-reload + verify round-trip.
+    let reload_out = base.join("reload.json");
+    let out = srx_bin()
+        .args([
+            "org",
+            "sign-reload",
+            "--org-scope",
+            "acme",
+            "--signer-set-epoch",
+            "1",
+            "--policy-epoch",
+            "5",
+            "--not-after-ns",
+            "999999999999999999",
+            "--max-wall-ns",
+            "86400000000000",
+            "--cedar-file",
+        ])
+        .arg(&forbid_cedar)
+        .args(["--key", &k1_arg, "--key", &k2_arg, "--out"])
+        .arg(&reload_out)
+        .arg("--json")
+        .output()?;
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let v_out = srx_bin()
+        .args(["org", "verify", "--kind", "reload", "--file"])
+        .arg(&reload_out)
+        .arg("--roots")
+        .arg(&roots_path)
+        .args(["--min-epoch", "5", "--json"])
+        .output()?;
+    assert!(
+        v_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&v_out.stderr)
+    );
+    let vj: Value = serde_json::from_slice(&v_out.stdout)?;
+    assert_eq!(vj["ok"], true);
+    assert_eq!(vj["policy_epoch"], 5);
+
+    // Tamper 1 byte -> verify fails closed.
+    let mut tampered: Value = serde_json::from_slice(&std::fs::read(&reload_out)?)?;
+    tampered["policy_epoch"] = Value::from(6);
+    let bad_reload = base.join("reload-bad.json");
+    std::fs::write(&bad_reload, serde_json::to_vec(&tampered)?)?;
+    assert!(
+        !srx_bin()
+            .args(["org", "verify", "--kind", "reload", "--file"])
+            .arg(&bad_reload)
+            .arg("--roots")
+            .arg(&roots_path)
+            .output()?
+            .status
+            .success()
+    );
+
+    // Reject permit Cedar payload.
+    assert!(
+        !srx_bin()
+            .args([
+                "org",
+                "sign-reload",
+                "--org-scope",
+                "acme",
+                "--signer-set-epoch",
+                "1",
+                "--policy-epoch",
+                "5",
+                "--not-after-ns",
+                "999999999999999999",
+                "--max-wall-ns",
+                "86400000000000",
+                "--cedar-file",
+            ])
+            .arg(&permit_cedar)
+            .args(["--key", &k1_arg, "--key", &k2_arg, "--out"])
+            .arg(base.join("bad-permit.json"))
+            .output()?
+            .status
+            .success()
+    );
+
+    // Reject permissive 0644 seed file on Unix.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let open_seed = base.join("open.seed");
+        std::fs::write(&open_seed, hex_lower(&[0x11u8; 32]))?;
+        std::fs::set_permissions(&open_seed, std::fs::Permissions::from_mode(0o644))?;
+        let open_arg = format!("k1={}", open_seed.display());
+        assert!(
+            !srx_bin()
+                .args([
+                    "org",
+                    "sign-freeze",
+                    "--org-scope",
+                    "acme",
+                    "--signer-set-epoch",
+                    "1",
+                    "--policy-epoch",
+                    "5",
+                    "--reason-code",
+                    "1",
+                    "--expires-ns",
+                    "999999999999999999",
+                    "--key",
+                    &open_arg,
+                    "--out",
+                ])
+                .arg(base.join("open-freeze.json"))
+                .output()?
+                .status
+                .success()
+        );
+    }
+
+    // 2. sign-freeze + verify.
+    let freeze_out = base.join("freeze.json");
+    let f_sign = srx_bin()
+        .args([
+            "org",
+            "sign-freeze",
+            "--org-scope",
+            "acme",
+            "--signer-set-epoch",
+            "1",
+            "--policy-epoch",
+            "5",
+            "--reason-code",
+            "9",
+            "--issued-ns",
+            "1000",
+            "--expires-ns",
+            "999999999999999999",
+            "--key",
+            &k3_arg,
+            "--out",
+        ])
+        .arg(&freeze_out)
+        .output()?;
+    assert!(f_sign.status.success());
+    assert!(
+        srx_bin()
+            .args(["org", "verify", "--kind", "freeze", "--file"])
+            .arg(&freeze_out)
+            .arg("--roots")
+            .arg(&roots_path)
+            .output()?
+            .status
+            .success()
+    );
+
+    // 3. sign-thaw + verify --min-epoch check.
+    let thaw_out = base.join("thaw.json");
+    let t_sign = srx_bin()
+        .args([
+            "org",
+            "sign-thaw",
+            "--org-scope",
+            "acme",
+            "--signer-set-epoch",
+            "1",
+            "--clear-epoch",
+            "5",
+            "--issued-ns",
+            "2000",
+            "--key",
+            &k1_arg,
+            "--key",
+            &k2_arg,
+            "--out",
+        ])
+        .arg(&thaw_out)
+        .output()?;
+    assert!(t_sign.status.success());
+    assert!(
+        srx_bin()
+            .args(["org", "verify", "--kind", "thaw", "--file"])
+            .arg(&thaw_out)
+            .arg("--roots")
+            .arg(&roots_path)
+            .args(["--min-epoch", "5"])
+            .output()?
+            .status
+            .success()
+    );
+    assert!(
+        !srx_bin()
+            .args(["org", "verify", "--kind", "thaw", "--file"])
+            .arg(&thaw_out)
+            .arg("--roots")
+            .arg(&roots_path)
+            .args(["--min-epoch", "6"])
+            .output()?
+            .status
+            .success()
+    );
+
+    // 4. sign-rotate 2-of-3 (immediate: false) vs 3-of-3 (immediate: true).
+    let k4_hex = hex_lower(&k4.verifying_key().to_bytes());
+    let effective = 1_000i64.saturating_add(ORG_QUORUM_COOLDOWN_NS);
+    let eff_str = effective.to_string();
+
+    let rot2_out = base.join("rotate2.json");
+    assert!(
+        srx_bin()
+            .args([
+                "org",
+                "sign-rotate",
+                "--org-scope",
+                "acme",
+                "--signer-set-epoch",
+                "2",
+                "--remove-key-id",
+                "k3",
+                "--add-key-id",
+                "k4",
+                "--add-verifying-key-hex",
+                &k4_hex,
+                "--effective-after-ns",
+                &eff_str,
+                "--key",
+                &k1_arg,
+                "--key",
+                &k2_arg,
+                "--out",
+            ])
+            .arg(&rot2_out)
+            .output()?
+            .status
+            .success()
+    );
+    let r2_v = srx_bin()
+        .args(["org", "verify", "--kind", "rotate", "--file"])
+        .arg(&rot2_out)
+        .arg("--roots")
+        .arg(&roots_path)
+        .args(["--now-ns", "1000", "--json"])
+        .output()?;
+    assert!(r2_v.status.success());
+    let r2_json: Value = serde_json::from_slice(&r2_v.stdout)?;
+    assert_eq!(r2_json["immediate"], false);
+
+    let rot3_out = base.join("rotate3.json");
+    assert!(
+        srx_bin()
+            .args([
+                "org",
+                "sign-rotate",
+                "--org-scope",
+                "acme",
+                "--signer-set-epoch",
+                "2",
+                "--remove-key-id",
+                "k3",
+                "--add-key-id",
+                "k4",
+                "--add-verifying-key-hex",
+                &k4_hex,
+                "--effective-after-ns",
+                "1",
+                "--key",
+                &k1_arg,
+                "--key",
+                &k2_arg,
+                "--key",
+                &k3_arg,
+                "--out",
+            ])
+            .arg(&rot3_out)
+            .output()?
+            .status
+            .success()
+    );
+    let r3_v = srx_bin()
+        .args(["org", "verify", "--kind", "rotate", "--file"])
+        .arg(&rot3_out)
+        .arg("--roots")
+        .arg(&roots_path)
+        .args(["--now-ns", "1000", "--json"])
+        .output()?;
+    assert!(r3_v.status.success());
+    let r3_json: Value = serde_json::from_slice(&r3_v.stdout)?;
+    assert_eq!(r3_json["immediate"], true);
+
+    let _ = std::fs::remove_dir_all(&base);
+    Ok(())
+}

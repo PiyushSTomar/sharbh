@@ -792,35 +792,73 @@ const PROHIBITED_ENTITLEMENT_TOKENS: &[&str] = &[
     "RegisterUsage",
 ];
 
+const ZERO_ENTITLEMENT_SUBMODULES: &[&str] = &["shulni", "prangri", "gateway", "hub", "catalog"];
+const SELF_VALIDATOR_RELPATHS: &[&str] = &[
+    "crates/srx-xtask/src/validate.rs",
+    "shulni/crates/sn-xtask/src/gates.rs",
+    "prangri/crates/pn-xtask/src/gates.rs",
+];
+
 pub fn check_zero_entitlement_boundary(repo_root: &Path, errors: &mut Vec<String>) {
-    let root_manifest = repo_root.join("Cargo.toml");
+    check_zero_entitlement_tree(repo_root, repo_root, errors);
+    for sub in ZERO_ENTITLEMENT_SUBMODULES {
+        let sub_root = repo_root.join(sub);
+        if is_non_empty_dir(&sub_root) {
+            check_zero_entitlement_tree(repo_root, &sub_root, errors);
+        }
+    }
+}
+
+fn is_non_empty_dir(path: &Path) -> bool {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return false;
+    }
+    fs::read_dir(path)
+        .ok()
+        .and_then(|mut it| it.next())
+        .is_some()
+}
+
+fn check_zero_entitlement_tree(repo_root: &Path, tree_root: &Path, errors: &mut Vec<String>) {
+    let root_manifest = tree_root.join("Cargo.toml");
     if root_manifest.is_file()
         && let Ok(text) = fs::read_to_string(&root_manifest)
         && text.contains("sharbh-enterprise")
     {
-        errors.push("Prohibited reference to 'sharbh-enterprise' in Cargo.toml.".to_string());
+        let rel = root_manifest
+            .strip_prefix(repo_root)
+            .unwrap_or(&root_manifest)
+            .display();
+        errors.push(format!(
+            "Prohibited reference to 'sharbh-enterprise' in {rel}."
+        ));
     }
 
-    let crates_dir = repo_root.join("crates");
-    if !crates_dir.is_dir() {
-        return;
-    }
-
-    for manifest in read_crate_manifests(&crates_dir) {
-        if let Ok(text) = fs::read_to_string(&manifest)
-            && text.contains("sharbh-enterprise")
-        {
-            let rel = manifest
-                .strip_prefix(repo_root)
-                .unwrap_or(&manifest)
-                .display();
-            errors.push(format!(
-                "Prohibited reference to 'sharbh-enterprise' in {rel}."
-            ));
+    let crates_dir = tree_root.join("crates");
+    if crates_dir.is_dir() {
+        for manifest in read_crate_manifests(&crates_dir) {
+            if let Ok(text) = fs::read_to_string(&manifest)
+                && text.contains("sharbh-enterprise")
+            {
+                let rel = manifest
+                    .strip_prefix(repo_root)
+                    .unwrap_or(&manifest)
+                    .display();
+                errors.push(format!(
+                    "Prohibited reference to 'sharbh-enterprise' in {rel}."
+                ));
+            }
         }
+        walk_zero_entitlement_rs(repo_root, &crates_dir, &crates_dir, false, 0, errors);
     }
 
-    walk_zero_entitlement_rs(repo_root, &crates_dir, 0, errors);
+    let root_src = tree_root.join("src");
+    if root_src.is_dir() {
+        walk_zero_entitlement_rs(repo_root, &root_src, &root_src, true, 0, errors);
+    }
 }
 
 fn read_crate_manifests(crates_dir: &Path) -> Vec<std::path::PathBuf> {
@@ -841,7 +879,20 @@ fn read_crate_manifests(crates_dir: &Path) -> Vec<std::path::PathBuf> {
     manifests
 }
 
-fn walk_zero_entitlement_rs(repo_root: &Path, dir: &Path, depth: usize, errors: &mut Vec<String>) {
+fn is_self_validator(repo_root: &Path, path: &Path) -> bool {
+    SELF_VALIDATOR_RELPATHS
+        .iter()
+        .any(|rel| path == repo_root.join(rel))
+}
+
+fn walk_zero_entitlement_rs(
+    repo_root: &Path,
+    scan_root: &Path,
+    dir: &Path,
+    already_in_src: bool,
+    depth: usize,
+    errors: &mut Vec<String>,
+) {
     if depth > MAX_WALK_DEPTH {
         return;
     }
@@ -850,8 +901,6 @@ fn walk_zero_entitlement_rs(repo_root: &Path, dir: &Path, depth: usize, errors: 
     };
     let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
     paths.sort();
-
-    let self_validator = repo_root.join("crates/srx-xtask/src/validate.rs");
 
     for path in paths {
         let Ok(meta) = fs::symlink_metadata(&path) else {
@@ -864,20 +913,29 @@ fn walk_zero_entitlement_rs(repo_root: &Path, dir: &Path, depth: usize, errors: 
             if path.file_name().and_then(|n| n.to_str()) == Some("target") {
                 continue;
             }
-            walk_zero_entitlement_rs(repo_root, &path, depth + 1, errors);
+            walk_zero_entitlement_rs(
+                repo_root,
+                scan_root,
+                &path,
+                already_in_src,
+                depth + 1,
+                errors,
+            );
             continue;
         }
         if !meta.is_file() || path.extension().and_then(|e| e.to_str()) != Some("rs") {
             continue;
         }
-        if path == self_validator {
+        if is_self_validator(repo_root, &path) {
             continue;
         }
-        let Ok(rel) = path.strip_prefix(repo_root.join("crates")) else {
-            continue;
-        };
-        if !rel.components().any(|c| c.as_os_str() == "src") {
-            continue;
+        if !already_in_src {
+            let Ok(rel) = path.strip_prefix(scan_root) else {
+                continue;
+            };
+            if !rel.components().any(|c| c.as_os_str() == "src") {
+                continue;
+            }
         }
         let Ok(text) = fs::read_to_string(&path) else {
             continue;
@@ -1031,6 +1089,34 @@ mod zero_entitlement_tests {
         let mut errs = Vec::new();
         check_zero_entitlement_boundary(&dir, &mut errs);
         assert_eq!(errs.len(), 3, "expected 3 errors, got: {errs:?}");
+
+        // Clean submodule self-validators are not flagged, while hub leaks are caught.
+        let sn_gates = dir.join("shulni/crates/sn-xtask/src");
+        let pn_gates = dir.join("prangri/crates/pn-xtask/src");
+        fs::create_dir_all(&sn_gates)?;
+        fs::create_dir_all(&pn_gates)?;
+        fs::write(
+            sn_gates.join("gates.rs"),
+            "const X: &str = \"sharbh-enterprise MeterUsage\";\n",
+        )?;
+        fs::write(
+            pn_gates.join("gates.rs"),
+            "const X: &str = \"sharbh-enterprise LicenseEnforcer\";\n",
+        )?;
+        let hub_src = dir.join("hub/crates/srx-hub/src");
+        fs::create_dir_all(&hub_src)?;
+        fs::write(
+            dir.join("hub/Cargo.toml"),
+            "[dependencies]\nsharbh-enterprise = \"0.1\"\n",
+        )?;
+        fs::write(hub_src.join("lib.rs"), "pub struct RegisterUsage;\n")?;
+        let gateway_src = dir.join("gateway/src");
+        fs::create_dir_all(&gateway_src)?;
+        fs::write(gateway_src.join("lib.rs"), "pub struct MeterUsage;\n")?;
+
+        let mut errs = Vec::new();
+        check_zero_entitlement_boundary(&dir, &mut errs);
+        assert_eq!(errs.len(), 6, "expected 6 errors, got: {errs:?}");
 
         let _ = fs::remove_dir_all(&dir);
         Ok(())
