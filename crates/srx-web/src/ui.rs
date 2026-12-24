@@ -757,7 +757,37 @@ pub fn build_app_css() -> String {
 .wt-wf-row { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; margin-top: 0.35rem; }\n\
 .thread-card { display: flex; flex-direction: column; gap: 0.45rem; padding: 0.75rem; border-radius: 10px; border: 1px solid var(--border); background: var(--elev); margin-bottom: 0.55rem; }\n\
 .ws-jump { text-decoration: none; cursor: pointer; }\n\
-.ws-jump:hover { border-color: var(--border-hi); color: var(--ink); }\n",
+.ws-jump:hover { border-color: var(--border-hi); color: var(--ink); }\n\
+/* --- Zero-JS Adaptive Fidelity FX Popover & F0-F4 Morph Transforms --- */\n\
+.morph-trigger { font-family: var(--font-mono); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.04em; background: var(--elev); color: var(--accent-hi); border: 1px solid var(--border-hi); border-radius: 999px; padding: 0.2rem 0.56rem; cursor: pointer; }\n\
+.morph-trigger:hover { background: var(--panel); color: var(--ink); }\n\
+.morph-pop { margin: 0; inset: auto 1rem auto auto; top: 56px; width: min(296px, calc(100vw - 2rem)); padding: 0.75rem; border-radius: 12px; border: 1px solid var(--border-hi); background: var(--panel); color: var(--ink); box-shadow: 0 18px 42px rgba(0, 0, 0, 0.42); }\n\
+.morph-pop::backdrop { background: transparent; }\n\
+.morph-pop-hd { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.03em; color: var(--muted); }\n\
+.morph-seg { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.22rem; padding: 0.2rem; border-radius: 8px; border: 1px solid var(--border); background: var(--elev); }\n\
+.morph-opt { display: inline-flex; align-items: center; justify-content: center; min-height: 28px; border-radius: 6px; font-family: var(--font-mono); font-size: 0.7rem; font-weight: 700; color: var(--muted); cursor: pointer; }\n\
+.morph-opt:hover { color: var(--ink); background: var(--panel); }\n\
+.morph-cap { margin: 0.48rem 0 0; font-size: 0.7rem; color: var(--muted); line-height: 1.35; }\n\
+:root:has(#morph-auto:checked) .morph-opt[for=\"morph-auto\"],\n\
+:root:has(#morph-f0:checked) .morph-opt[for=\"morph-f0\"],\n\
+:root:has(#morph-f1:checked) .morph-opt[for=\"morph-f1\"],\n\
+:root:has(#morph-f2:checked) .morph-opt[for=\"morph-f2\"],\n\
+:root:has(#morph-f3:checked) .morph-opt[for=\"morph-f3\"],\n\
+:root:has(#morph-f4:checked) .morph-opt[for=\"morph-f4\"] { background: var(--cta-bg); color: var(--cta-ink); }\n\
+:root:has(#morph-f0:checked) body, :root:has(#morph-f0:checked) .card { font-family: var(--font-mono); }\n\
+:root:has(#morph-f0:checked) .card, :root:has(#morph-f0:checked) .ws-nav, :root:has(#morph-f0:checked) .thread-card, :root:has(#morph-f0:checked) .morph-pop { border-radius: 0; box-shadow: none; backdrop-filter: none; }\n\
+:root:has(#morph-f0:checked) * { transition: none !important; animation: none !important; }\n\
+:root:has(#morph-f1:checked) .card, :root:has(#morph-f1:checked) .ws-nav, :root:has(#morph-f1:checked) .thread-card, :root:has(#morph-f1:checked) .morph-pop { border-radius: 2px; box-shadow: none; backdrop-filter: none; }\n\
+:root:has(#morph-f1:checked) * { transition: none !important; animation: none !important; }\n\
+:root:has(#morph-f2:checked) .card, :root:has(#morph-f2:checked) .ws-nav, :root:has(#morph-f2:checked) .morph-pop { border-radius: 8px; box-shadow: none; backdrop-filter: none; }\n\
+:root:has(#morph-f3:checked) .card { border-radius: 10px; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22); border-color: var(--border-hi); }\n\
+:root:has(#morph-f3:checked) .site-header, :root:has(#morph-f3:checked) .ws-nav { backdrop-filter: blur(8px) saturate(1.1); }\n\
+:root:has(#morph-f4:checked) body { background-image: radial-gradient(960px 420px at 14% -4%, color-mix(in srgb, var(--accent) 26%, transparent), transparent 64%), radial-gradient(760px 380px at 88% 8%, color-mix(in srgb, var(--accent-hi) 18%, transparent), transparent 62%); background-attachment: fixed; }\n\
+:root:has(#morph-f4:checked) .site-header, :root:has(#morph-f4:checked) .ws-nav, :root:has(#morph-f4:checked) .morph-pop { background: color-mix(in srgb, var(--panel) 78%, transparent); backdrop-filter: blur(16px) saturate(1.35); border-color: var(--border-hi); }\n\
+:root:has(#morph-f4:checked) .card { border-radius: 14px; border-color: color-mix(in srgb, var(--accent) 34%, var(--border-hi)); box-shadow: 0 16px 38px rgba(0, 0, 0, 0.34), 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent); }\n\
+:root:has(#morph-f4:checked) .approval-capsule-active, :root:has(#morph-f4:checked) .badge { backdrop-filter: none; }\n\
+:root:has(#cvd-safe:checked) .card, :root:has(#cvd-safe:checked) .morph-pop { border-color: var(--border-hi); }\n\
+@media (prefers-reduced-motion: reduce) { .ws-tab, .morph-trigger, .morph-opt, .card { transition: none !important; animation: none !important; } }\n",
     );
     out
 }
@@ -1152,6 +1182,12 @@ fn page_shell_with_mesh_posture(
 <input class=\"sr-only\" type=\"radio\" name=\"srx-density\" id=\"density-compact\">\n\
 <input class=\"sr-only\" type=\"radio\" name=\"srx-density\" id=\"density-comfortable\" checked>\n\
 <input class=\"sr-only\" type=\"radio\" name=\"srx-density\" id=\"density-spacious\">\n\
+<input class=\"sr-only\" type=\"radio\" name=\"srx-morph\" id=\"morph-auto\" checked>\n\
+<input class=\"sr-only\" type=\"radio\" name=\"srx-morph\" id=\"morph-f0\">\n\
+<input class=\"sr-only\" type=\"radio\" name=\"srx-morph\" id=\"morph-f1\">\n\
+<input class=\"sr-only\" type=\"radio\" name=\"srx-morph\" id=\"morph-f2\">\n\
+<input class=\"sr-only\" type=\"radio\" name=\"srx-morph\" id=\"morph-f3\">\n\
+<input class=\"sr-only\" type=\"radio\" name=\"srx-morph\" id=\"morph-f4\">\n\
 <input class=\"sr-only\" type=\"checkbox\" id=\"cvd-safe\">\n\
 {fams}\n\
 <header class=\"site-header\"><div class=\"header-inner\">\n\
@@ -1159,6 +1195,19 @@ fn page_shell_with_mesh_posture(
 <div class=\"pills\">\
 <a class=\"badge\" href=\"/marketplace\">{market_icon}Marketplace</a>\
 <a class=\"badge\" href=\"/?mode=tv\">{tv_icon}TV Wallboard</a>\
+<button class=\"badge morph-trigger\" type=\"button\" popovertarget=\"srx-morph-pop\" aria-label=\"Morph visual fidelity\">FX</button>\
+<div id=\"srx-morph-pop\" class=\"morph-pop\" popover=\"auto\" role=\"group\" aria-label=\"Morph visual fidelity\">\
+<div class=\"morph-pop-hd\"><span>Morph Fidelity</span><span>0 B JS</span></div>\
+<div class=\"morph-seg\">\
+<label class=\"morph-opt\" for=\"morph-auto\">Auto</label>\
+<label class=\"morph-opt\" for=\"morph-f0\">F0</label>\
+<label class=\"morph-opt\" for=\"morph-f1\">F1</label>\
+<label class=\"morph-opt\" for=\"morph-f2\">F2</label>\
+<label class=\"morph-opt\" for=\"morph-f3\">F3</label>\
+<label class=\"morph-opt\" for=\"morph-f4\">F4</label>\
+</div>\
+<p class=\"morph-cap\">Zone-0 safety badges stay opaque across all tiers.</p>\
+</div>\
 <div class=\"mode-switch\" role=\"group\" aria-label=\"Color mode\">\
 <label class=\"mode-opt\" for=\"mode-day\">Day</label>\
 <label class=\"mode-opt\" for=\"mode-auto\">Auto</label>\
@@ -4960,6 +5009,46 @@ mod wave2_ui_tests {
             panic!("hc block unclosed");
         };
         assert!(css[hc_pos..hc_pos + hc_len].contains("--shadow-card: none;"));
+    }
+
+    #[test]
+    fn workspace_shell_renders_zero_js_fx_morph_popover_and_tv_omits_it() {
+        let css = build_app_css();
+        for needle in [
+            ".morph-pop",
+            "#morph-f0:checked",
+            "#morph-f1:checked",
+            "#morph-f2:checked",
+            "#morph-f3:checked",
+            "#morph-f4:checked",
+            "prefers-reduced-motion",
+            "#cvd-safe:checked",
+        ] {
+            assert!(css.contains(needle), "missing morph CSS fragment: {needle}");
+        }
+
+        let html = render_pairing_page(EgressTier::AirgapLocal, true, "0011223344556677", None, 0);
+        assert!(html.contains("name=\"srx-morph\""));
+        assert!(html.contains("popover=\"auto\""));
+        assert!(html.contains("popovertarget=\"srx-morph-pop\""));
+        assert!(!html.to_ascii_lowercase().contains("<script"));
+        assert!(!html.contains("style=\""));
+
+        let daemon = DaemonSnapshot::default();
+        let board = WorkspacePlanBoard::default();
+        let tv_html = render_tv_wallboard(&TvWallboardView {
+            egress: EgressTier::AirgapLocal,
+            workspace_label: "sharbh",
+            active_sessions: 1,
+            plan_board: &board,
+            daemon: &daemon,
+            disconnected_secs: 0,
+            refresh_secs: None,
+            focus_tile: 1,
+            oled_minute_tick: 0,
+        });
+        assert!(!tv_html.contains("srx-morph-pop"));
+        assert!(!tv_html.contains("name=\"srx-morph\""));
     }
 
     #[test]
