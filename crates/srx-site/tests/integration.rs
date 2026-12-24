@@ -3918,11 +3918,67 @@ fn ide_parity_page_builds_cleanly_for_both_targets() {
         assert!(html.contains("Unmeasured (Pre-Receipt)"));
         assert!(html.contains("srx ide import-vscode"));
         assert!(html.contains("ver_surf_68_rscode_complete_parity_gate"));
+        assert!(html.contains("/schema/ide.json"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
+
+        let schema = fs::read_to_string(out.join("schema/ide.json"))
+            .unwrap_or_else(|e| panic!("read schema/ide.json on {target:?}: {e}"));
+        assert!(schema.contains("https://json-schema.org/draft/2020-12/schema"));
+        assert!(schema.contains("\"additionalProperties\": false"));
+        assert_eq!(
+            schema.matches('{').count(),
+            schema.matches('}').count(),
+            "unbalanced braces in schema/ide.json"
+        );
+        for key in [
+            "editor.minimap.enabled",
+            "breadcrumbs.enabled",
+            "editor.stickyScroll.enabled",
+            "editor.wordWrap",
+            "editor.tabSize",
+            "workbench.zenMode",
+            "workbench.centeredLayout",
+            "workbench.bottomDrawerTab",
+            "security.workspace.trust.enabled",
+            "tasks.autoRunDenied",
+            "i18n.locale",
+            "profile.active",
+        ] {
+            assert!(
+                schema.contains(&format!("\"{key}\"")),
+                "schema/ide.json missing property {key} on {target:?}"
+            );
+        }
+
         if target == SiteTarget::Website {
             let redirects = fs::read_to_string(out.join("_redirects"))
                 .unwrap_or_else(|e| panic!("read _redirects: {e}"));
             assert!(redirects.contains("/rscode/ /ide/ 301"));
+
+            let config_html = fs::read_to_string(out.join("config/index.html"))
+                .unwrap_or_else(|e| panic!("read config/index.html: {e}"));
+            assert!(config_html.contains("/schema/ide.json"));
+            assert!(config_html.contains("/ide/"));
+            for sub in [
+                "srx ide status",
+                "srx ide import-vscode",
+                "srx ide tasks list|plan",
+                "srx ide settings",
+                "srx ide keybindings",
+                "srx ide profiles",
+                "srx ide trust",
+                "srx ide i18n",
+            ] {
+                assert!(
+                    config_html.contains(sub),
+                    "config/index.html missing '{sub}'"
+                );
+            }
+            for rel in ["surfaces/index.html", "workflows/index.html"] {
+                let page =
+                    fs::read_to_string(out.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
+                assert!(page.contains("/ide/"), "{rel} missing /ide/ cross-link");
+            }
         }
         let _ = fs::remove_dir_all(&out);
     }

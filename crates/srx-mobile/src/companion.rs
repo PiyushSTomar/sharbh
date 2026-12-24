@@ -987,6 +987,177 @@ impl TvFocusController {
     }
 }
 
+/// Maximum serialized byte size accepted for [`MobileIdeSummary`].
+pub const MAX_MOBILE_IDE_SUMMARY_BYTES: usize = 4_096;
+/// Maximum byte length allowed for profile and locale labels in [`MobileIdeSummary`].
+pub const MAX_MOBILE_IDE_LABEL_BYTES: usize = 64;
+
+fn sanitize_ide_label(raw: &str, fallback: &str) -> String {
+    let stripped = strip_obfuscation(raw);
+    let mut cleaned = String::with_capacity(stripped.len().min(MAX_MOBILE_IDE_LABEL_BYTES));
+    for ch in stripped.chars() {
+        if ch.is_control() || crate::security::is_bidi_or_invisible_control(ch) {
+            continue;
+        }
+        if cleaned.len().saturating_add(ch.len_utf8()) > MAX_MOBILE_IDE_LABEL_BYTES {
+            break;
+        }
+        cleaned.push(ch);
+    }
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty() {
+        fallback.to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+/// Read-only companion IDE status summary synced from `srxd` (`VER-SURF-68`).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MobileIdeSummary {
+    pub workspace_trusted: bool,
+    pub tasks_auto_run_denied: bool,
+    pub active_profile: String,
+    pub active_locale: String,
+    pub problem_errors: u32,
+    pub problem_warnings: u32,
+    pub active_breakpoints: u32,
+    pub tests_passed: u32,
+    pub tests_failed: u32,
+    pub zen_mode: bool,
+}
+
+impl Default for MobileIdeSummary {
+    fn default() -> Self {
+        Self {
+            workspace_trusted: false,
+            tasks_auto_run_denied: true,
+            active_profile: "Default".to_owned(),
+            active_locale: "en".to_owned(),
+            problem_errors: 0,
+            problem_warnings: 0,
+            active_breakpoints: 0,
+            tests_passed: 0,
+            tests_failed: 0,
+            zen_mode: false,
+        }
+    }
+}
+
+impl MobileIdeSummary {
+    /// Returns a fail-closed, sanitized copy with bounded labels and safe task policy.
+    pub fn sanitized(&self) -> Self {
+        let active_profile = sanitize_ide_label(&self.active_profile, "Default");
+        let active_locale = sanitize_ide_label(&self.active_locale, "en");
+        let tasks_auto_run_denied = if self.workspace_trusted {
+            self.tasks_auto_run_denied
+        } else {
+            true
+        };
+        Self {
+            workspace_trusted: self.workspace_trusted,
+            tasks_auto_run_denied,
+            active_profile,
+            active_locale,
+            problem_errors: self.problem_errors,
+            problem_warnings: self.problem_warnings,
+            active_breakpoints: self.active_breakpoints,
+            tests_passed: self.tests_passed,
+            tests_failed: self.tests_failed,
+            zen_mode: self.zen_mode,
+        }
+    }
+
+    /// Serializes a sanitized summary to JSON bytes within [`MAX_MOBILE_IDE_SUMMARY_BYTES`].
+    pub fn to_json_bytes(&self) -> Result<Vec<u8>, MobileError> {
+        let clean = self.sanitized();
+        let bytes = serde_json::to_vec(&clean).map_err(|e| MobileError::Codec(e.to_string()))?;
+        if bytes.len() > MAX_MOBILE_IDE_SUMMARY_BYTES {
+            return Err(MobileError::Codec(
+                "mobile IDE summary exceeds size cap".to_owned(),
+            ));
+        }
+        Ok(bytes)
+    }
+
+    /// Deserializes a bounded summary JSON payload and enforces fail-closed sanitization.
+    pub fn from_json_bytes(bytes: &[u8]) -> Result<Self, MobileError> {
+        if bytes.len() > MAX_MOBILE_IDE_SUMMARY_BYTES {
+            return Err(MobileError::Codec(
+                "mobile IDE summary exceeds size cap".to_owned(),
+            ));
+        }
+        let parsed: Self =
+            serde_json::from_slice(bytes).map_err(|e| MobileError::Codec(e.to_string()))?;
+        Ok(parsed.sanitized())
+    }
+}
+
+#[cfg(test)]
+mod ide_summary_tests {
+    use super::*;
+
+    #[test]
+    fn mobile_ide_summary_enforces_fail_closed_defaults_sanitization_and_bounds() {
+        let def = MobileIdeSummary::default();
+        assert!(!def.workspace_trusted);
+        assert!(def.tasks_auto_run_denied);
+        assert_eq!(def.active_profile, "Default");
+        assert_eq!(def.active_locale, "en");
+        assert_eq!(def.problem_errors, 0);
+        assert_eq!(def.problem_warnings, 0);
+        assert_eq!(def.active_breakpoints, 0);
+        assert_eq!(def.tests_passed, 0);
+        assert_eq!(def.tests_failed, 0);
+        assert!(!def.zen_mode);
+
+        let dirty = MobileIdeSummary {
+            workspace_trusted: false,
+            tasks_auto_run_denied: false,
+            active_profile: format!("\x1b[31mDev\u{202E}Role{}", "X".repeat(120)),
+            active_locale: "\u{200B}\x07".to_owned(),
+            problem_errors: 2,
+            problem_warnings: 5,
+            active_breakpoints: 3,
+            tests_passed: 40,
+            tests_failed: 1,
+            zen_mode: true,
+        };
+        let clean = dirty.sanitized();
+        assert!(!clean.workspace_trusted);
+        assert!(clean.tasks_auto_run_denied);
+        assert!(!clean.active_profile.contains('\x1b'));
+        assert!(!clean.active_profile.contains('\u{202E}'));
+        assert!(clean.active_profile.starts_with("DevRole"));
+        assert!(clean.active_profile.len() <= MAX_MOBILE_IDE_LABEL_BYTES);
+        assert_eq!(clean.active_locale, "en");
+
+        let bytes = match dirty.to_json_bytes() {
+            Ok(b) => b,
+            Err(e) => panic!("serialize summary failed: {e}"),
+        };
+        let roundtrip = match MobileIdeSummary::from_json_bytes(&bytes) {
+            Ok(s) => s,
+            Err(e) => panic!("deserialize summary failed: {e}"),
+        };
+        assert_eq!(roundtrip, clean);
+
+        let trusted = MobileIdeSummary {
+            workspace_trusted: true,
+            tasks_auto_run_denied: false,
+            ..MobileIdeSummary::default()
+        };
+        assert!(!trusted.sanitized().tasks_auto_run_denied);
+
+        let oversized = vec![b' '; MAX_MOBILE_IDE_SUMMARY_BYTES + 1];
+        assert!(MobileIdeSummary::from_json_bytes(&oversized).is_err());
+
+        let unknown = br#"{"workspace_trusted":false,"extra":1}"#;
+        assert!(MobileIdeSummary::from_json_bytes(unknown).is_err());
+    }
+}
+
 /// Hard row and shard cap matching `HubDisplayShard` (`<= 100`).
 pub const MAX_MOBILE_MARKET_ROWS: usize = srx_proto::HUB_MAX_DISPLAY_SHARD_ROWS;
 /// Maximum UTF-8 byte length accepted for a mobile marketplace query.

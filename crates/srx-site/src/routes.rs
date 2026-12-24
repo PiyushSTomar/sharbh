@@ -2476,6 +2476,10 @@ fn build_gh_pages(
     }
     emit_contain_routes(&ctx, data, &p, pages);
     emit_showcase_route(&ctx, data, &p, pages);
+    static_files.insert(
+        "schema/ide.json".to_owned(),
+        IDE_SETTINGS_SCHEMA_JSON.to_owned(),
+    );
     pages.insert(
         "/ide/".to_owned(),
         page_shell(
@@ -2499,11 +2503,36 @@ fn build_gh_pages(
     Ok(())
 }
 
+const IDE_SETTINGS_SCHEMA_JSON: &str = "{\n\
+  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n\
+  \"title\": \"Sharbh IDE & RSCode Parity Settings\",\n\
+  \"type\": \"object\",\n\
+  \"additionalProperties\": false,\n\
+  \"properties\": {\n\
+    \"editor.minimap.enabled\": { \"type\": \"boolean\", \"default\": true },\n\
+    \"breadcrumbs.enabled\": { \"type\": \"boolean\", \"default\": true },\n\
+    \"editor.stickyScroll.enabled\": { \"type\": \"boolean\", \"default\": true },\n\
+    \"editor.wordWrap\": { \"enum\": [\"off\", \"on\", \"bounded\"], \"default\": \"off\" },\n\
+    \"editor.tabSize\": { \"type\": \"integer\", \"minimum\": 1, \"maximum\": 16, \"default\": 4 },\n\
+    \"workbench.zenMode\": { \"type\": \"boolean\", \"default\": false },\n\
+    \"workbench.centeredLayout\": { \"type\": \"boolean\", \"default\": false },\n\
+    \"workbench.bottomDrawerTab\": { \"enum\": [\"terminal\", \"problems\", \"output\", \"debug_console\", \"tasks\", \"processes\"], \"default\": \"terminal\" },\n\
+    \"security.workspace.trust.enabled\": { \"type\": \"boolean\", \"default\": true },\n\
+    \"tasks.autoRunDenied\": { \"type\": \"boolean\", \"default\": true },\n\
+    \"i18n.locale\": { \"type\": \"string\", \"default\": \"en\" },\n\
+    \"profile.active\": { \"type\": \"string\", \"default\": \"Default\" }\n\
+  }\n\
+}\n";
+
 fn render_ide_parity_body(resolver: &UrlResolver, target: SiteTarget, p: &DocPrefix) -> String {
     let links = match target {
         SiteTarget::Website => format!(
-            "<p><a class=\"btn\" href=\"{}\">VS Code &amp; RSCode Migration {}</a> <a class=\"btn\" href=\"{}\">Benchmarks {}</a> <a class=\"btn\" href=\"{}\">Downloads {}</a></p>\n",
+            "<p><a class=\"btn\" href=\"{}\">VS Code &amp; RSCode Migration {}</a> <a class=\"btn\" href=\"{}\">Settings &amp; Config {}</a> <a class=\"btn\" href=\"{}\">IDE JSON Schema {}</a> <a class=\"btn\" href=\"{}\">Benchmarks {}</a> <a class=\"btn\" href=\"{}\">Downloads {}</a></p>\n",
             resolver.href("/migrate/vscode/"),
+            icon("arrow-right"),
+            resolver.href("/config/"),
+            icon("arrow-right"),
+            resolver.href("/schema/ide.json"),
             icon("arrow-right"),
             resolver.href("/benchmarks/"),
             icon("arrow-right"),
@@ -2511,10 +2540,12 @@ fn render_ide_parity_body(resolver: &UrlResolver, target: SiteTarget, p: &DocPre
             icon("arrow-right"),
         ),
         SiteTarget::GhPages => format!(
-            "<p><a class=\"btn\" href=\"{}\">Docs {}</a> <a class=\"btn\" href=\"{}\">Audit Index {}</a></p>\n",
+            "<p><a class=\"btn\" href=\"{}\">Docs {}</a> <a class=\"btn\" href=\"{}\">Audit Index {}</a> <a class=\"btn\" href=\"{}\">IDE JSON Schema {}</a></p>\n",
             resolver.href(&format!("{}/", p.guides)),
             icon("arrow-right"),
             resolver.href("/audit/"),
+            icon("arrow-right"),
+            resolver.href("/schema/ide.json"),
             icon("arrow-right"),
         ),
     };
@@ -3080,6 +3111,7 @@ fn build_website(
 <div class=\"btn-row\">\
 <a class=\"btn\" href=\"{}\">42-Provider Models</a>\
 <a class=\"btn\" href=\"{}\">Multi-Surface Workflows</a>\
+<a class=\"btn\" href=\"{}\">Native IDE Parity</a>\
 <a class=\"btn\" href=\"{}\">Settings &amp; DX</a>\
 <a class=\"btn\" href=\"{}\">Migrate from OpenCode</a>\
 <a class=\"btn\" href=\"{}\">Migrate from T3 Code</a>\
@@ -3094,6 +3126,7 @@ fn build_website(
         icon("arrow-right"),
         resolver.href("/models/"),
         resolver.href("/workflows/"),
+        resolver.href("/ide/"),
         resolver.href("/config/"),
         resolver.href("/migrate/opencode/"),
         resolver.href("/migrate/t3code/"),
@@ -3180,7 +3213,9 @@ fn build_website(
 <article class=\"card\"><h3>Biometric Mobile Approvals &amp; Voice Gate</h3><p>Approve Tier-3 actions with P-256 hardware assertions. Destructive voice phrases always pause for confirmation.</p></article>\n\
 <article class=\"card\"><h3>Multi-Agent Thread Hub (T3 Code Parity)</h3><p>Run <code>srx up --yes</code>, swap providers mid-thread, steer or queue prompts, save guarded turn checkpoints, hand off with secret scrubbing, and draft offline PRs across Desktop, TUI, Web, iOS, and Android.</p></article>\n\
 </div>\n\
-<p><a class=\"btn\" href=\"{}\">Antigravity Parity {}</a> <a class=\"btn\" href=\"{}\">Customizations {}</a> <a class=\"btn\" href=\"{}\">ORCA Migration {}</a> <a class=\"btn\" href=\"{}\">VS Code &amp; RSCode Migration {}</a> <a class=\"btn\" href=\"{}\">OpenCode Migration {}</a> <a class=\"btn\" href=\"{}\">T3 Code Migration {}</a> <a class=\"btn\" href=\"{}\">Downloads {}</a></p>\n",
+<p><a class=\"btn\" href=\"{}\">Native IDE Parity {}</a> <a class=\"btn\" href=\"{}\">Antigravity Parity {}</a> <a class=\"btn\" href=\"{}\">Customizations {}</a> <a class=\"btn\" href=\"{}\">ORCA Migration {}</a> <a class=\"btn\" href=\"{}\">VS Code &amp; RSCode Migration {}</a> <a class=\"btn\" href=\"{}\">OpenCode Migration {}</a> <a class=\"btn\" href=\"{}\">T3 Code Migration {}</a> <a class=\"btn\" href=\"{}\">Downloads {}</a></p>\n",
+        resolver.href("/ide/"),
+        icon("arrow-right"),
         resolver.href("/antigravity/"),
         icon("arrow-right"),
         resolver.href("/customizations/"),
@@ -3228,10 +3263,14 @@ fn build_website(
 <p class=\"prose\"><code>/new</code> <code>/compact</code> <code>/undo</code> <code>/redo</code> <code>/btw</code> <code>/models</code> <code>/agent</code> <code>/themes</code> <code>/sessions</code> <code>/pins</code> <code>/review</code> <code>/machines</code> <code>/pair</code> <code>/voice</code> <code>/settings</code> <code>/export</code> <code>/thread</code> <code>/model</code> <code>/handoff</code> <code>/checkpoint</code> <code>/checkpoints</code> <code>/queue</code> <code>/revert</code> <code>/commit</code> <code>/push</code> <code>/pr</code> <code>/connect</code></p>\n\
 <h2>Parity CLI Commands</h2>\n\
 <p class=\"prose\"><code>srx pins</code> &middot; <code>srx diff-comments</code> &middot; <code>srx voice check</code> &middot; <code>srx settings catalog</code> &middot; <code>srx import-opencode</code> &middot; <code>srx sessions fork</code> &middot; <code>srx sessions interrupt</code> &middot; <code>srx sessions cancel-inbox</code> &middot; <code>srx up</code> &middot; <code>srx serve</code> &middot; <code>srx status</code> &middot; <code>srx connect --qr</code> &middot; <code>srx thread inspect</code> &middot; <code>srx thread steer</code> &middot; <code>srx import-t3</code> &middot; <code>srx settings set</code></p>\n\
+<h2>Native IDE CLI Commands</h2>\n\
+<p class=\"prose\">Inspect and manage <a href=\"{}\">Native IDE &amp; RSCode Parity</a> settings with <code>srx ide status</code>, <code>srx ide import-vscode</code>, <code>srx ide tasks list|plan</code>, <code>srx ide settings</code>, <code>srx ide keybindings</code>, <code>srx ide profiles</code>, <code>srx ide trust</code>, and <code>srx ide i18n</code>.</p>\n\
 <h2>Static JSON Schemas</h2>\n\
-<p class=\"prose\"><a href=\"{}\"><code>/schema/sharbh.json</code></a> &middot; <a href=\"{}\"><code>/schema/cli.json</code></a> &middot; <a href=\"{}\"><code>/schema/t3code.json</code></a> &middot; <a href=\"{}\"><code>/schema/antigravity-settings.json</code></a> &middot; <a href=\"{}\"><code>/schema/customizations.json</code></a> &middot; <a href=\"{}\"><code>/schema/hooks.json</code></a></p>\n",
+<p class=\"prose\"><a href=\"{}\"><code>/schema/sharbh.json</code></a> &middot; <a href=\"{}\"><code>/schema/cli.json</code></a> &middot; <a href=\"{}\"><code>/schema/ide.json</code></a> &middot; <a href=\"{}\"><code>/schema/t3code.json</code></a> &middot; <a href=\"{}\"><code>/schema/antigravity-settings.json</code></a> &middot; <a href=\"{}\"><code>/schema/customizations.json</code></a> &middot; <a href=\"{}\"><code>/schema/hooks.json</code></a></p>\n",
+        resolver.href("/ide/"),
         resolver.href("/schema/sharbh.json"),
         resolver.href("/schema/cli.json"),
+        resolver.href("/schema/ide.json"),
         resolver.href("/schema/t3code.json"),
         resolver.href("/schema/antigravity-settings.json"),
         resolver.href("/schema/customizations.json"),
@@ -3502,6 +3541,10 @@ fn build_website(
     static_files.insert(
         "schema/cli.json".to_owned(),
         "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Sharbh CLI Configuration\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"keymap_mode\": { \"enum\": [\"cua\", \"vim\", \"helix\", \"sublime\", \"vscode\"] },\n    \"diff_mode\": { \"enum\": [\"unified\", \"split\"] },\n    \"show_thinking\": { \"type\": \"boolean\", \"default\": false },\n    \"cvd_safe\": { \"type\": \"boolean\", \"default\": false },\n    \"session_commands\": { \"type\": \"array\", \"items\": { \"enum\": [\"fork\", \"interrupt\", \"cancel-inbox\", \"move\", \"delete\", \"export\", \"import\", \"stats\", \"diff-comments\"] } }\n  }\n}\n".to_owned(),
+    );
+    static_files.insert(
+        "schema/ide.json".to_owned(),
+        IDE_SETTINGS_SCHEMA_JSON.to_owned(),
     );
     static_files.insert(
         "schema/t3code.json".to_owned(),
