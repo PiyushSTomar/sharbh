@@ -1,0 +1,298 @@
+//! Pure-Rust verification gate for `ADR-0017` (air-gap) and `ADR-0018` (proximity mesh).
+//!
+//! Enforces required ADR/design artifacts, `deny.toml` BLE crate bans, frozen
+//! `srx-audit.db` / `SRX_MOBILE_ABI_VERSION` markers, and zero forbidden BLE/PQC
+//! dependencies across default package trees.
+
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+
+const REQUIRED_FILES: [&str; 5] = [
+    "adr/0017-airgap.md",
+    "adr/0018-proximity.md",
+    "design/airgap.md",
+    "design/proximity.md",
+    "deny.toml",
+];
+
+const DENY_BANNED_CRATES: [&str; 3] = ["btleplug", "bluer", "libdbus-sys"];
+
+const FORBIDDEN_DEFAULT_CRATES: [&str; 6] = [
+    "btleplug",
+    "bluer",
+    "zbus",
+    "libdbus-sys",
+    "bao-tree",
+    "srx-pqc-sys",
+];
+
+const ISOLATED_PACKAGES: [&str; 7] = [
+    "srxd",
+    "srx-ui",
+    "srx-tui",
+    "srx-kit",
+    "srx-web",
+    "srx-mobile",
+    "srx-collab",
+];
+
+fn escape_json_str(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => {
+                let code = c as u32;
+                out.push_str(&format!("\\u{code:04x}"));
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Checks that `deny.toml` declares explicit bans for disallowed BLE crates.
+pub fn check_deny_toml_bans(deny_toml: &str) -> Result<(), Vec<String>> {
+    let mut missing = Vec::new();
+    for krate in DENY_BANNED_CRATES {
+        let needle_double = format!("\"{krate}\"");
+        let needle_single = format!("'{krate}'");
+        if !deny_toml.contains(&needle_double) && !deny_toml.contains(&needle_single) {
+            missing.push(format!("deny.toml missing ban for `{krate}`"));
+        }
+    }
+    if missing.is_empty() {
+        Ok(())
+    } else {
+        Err(missing)
+    }
+}
+
+/// Checks that `cargo tree` output contains none of the forbidden BLE/PQC crates.
+pub fn check_tree_output_clean(pkg: &str, stdout: &str) -> Result<(), Vec<String>> {
+    let mut hits = Vec::new();
+    for line in stdout.lines() {
+        let trimmed =
+            line.trim_start_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-');
+        let Some(name) = trimmed.split_whitespace().next() else {
+            continue;
+        };
+        let rest = trimmed[name.len()..].trim_start();
+        if !rest.starts_with('v') {
+            continue;
+        }
+        if FORBIDDEN_DEFAULT_CRATES.contains(&name) {
+            let msg = format!("package `{pkg}` pulls forbidden default crate `{name}`");
+            if !hits.contains(&msg) {
+                hits.push(msg);
+            }
+        }
+    }
+    if hits.is_empty() { Ok(()) } else { Err(hits) }
+}
+
+/// Checks frozen `srx-audit.db` (`user_version = 1`) and `SRX_MOBILE_ABI_VERSION = 1` markers.
+pub fn check_frozen_markers(audit_db_rs: &str, mobile_types_rs: &str) -> Result<(), Vec<String>> {
+    let mut errors = Vec::new();
+    if !audit_db_rs.contains("PRAGMA user_version = 1;") {
+        errors.push("crates/srx-store/src/audit_db.rs missing `PRAGMA user_version = 1;`".into());
+    }
+    if !audit_db_rs.contains("AUDIT_EXPORT_SCHEMA_VERSION: u32 = 1;") {
+        errors.push(
+            "crates/srx-store/src/audit_db.rs missing `AUDIT_EXPORT_SCHEMA_VERSION: u32 = 1;`"
+                .into(),
+        );
+    }
+    if !mobile_types_rs.contains("pub const SRX_MOBILE_ABI_VERSION: u32 = 1;") {
+        errors.push(
+            "crates/srx-mobile/src/types.rs missing `pub const SRX_MOBILE_ABI_VERSION: u32 = 1;`"
+                .into(),
+        );
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
+}
+
+fn print_usage() {
+    println!("Usage: cargo xtask airgap <check> [--json]");
+    println!(
+        "Verifies ADR-0017/0018 docs, deny.toml BLE bans, frozen schemas, and default dependency walls."
+    );
+}
+
+/// Entrypoint for `cargo xtask airgap ...`.
+pub fn run(repo_root: &Path, args: &[String]) -> Result<(), String> {
+    let Some(sub) = args.first().map(String::as_str) else {
+        print_usage();
+        return Err("Missing airgap subcommand.".to_owned());
+    };
+    if matches!(sub, "help" | "-h" | "--help") {
+        print_usage();
+        return Ok(());
+    }
+    if sub != "check" {
+        print_usage();
+        return Err(format!("Unknown airgap subcommand '{sub}'."));
+    }
+    let mut json_out = false;
+    for flag in &args[1..] {
+        match flag.as_str() {
+            "--json" => json_out = true,
+            other => return Err(format!("Unknown airgap check flag '{other}'.")),
+        }
+    }
+    run_check(repo_root, json_out)
+}
+
+fn run_check(repo_root: &Path, json_out: bool) -> Result<(), String> {
+    let mut errors = Vec::new();
+    let mut checked_packages = Vec::new();
+
+    // 1. Required ADR, design, and policy files.
+    for rel in REQUIRED_FILES {
+        if !repo_root.join(rel).is_file() {
+            errors.push(format!("missing required artifact `{rel}`"));
+        }
+    }
+
+    // 2. deny.toml BLE crate bans.
+    let deny_path = repo_root.join("deny.toml");
+    match fs::read_to_string(&deny_path) {
+        Ok(content) => {
+            if let Err(mut errs) = check_deny_toml_bans(&content) {
+                errors.append(&mut errs);
+            }
+        }
+        Err(e) => errors.push(format!("read deny.toml: {e}")),
+    }
+
+    // 3. Frozen schema and ABI markers.
+    let audit_path = repo_root.join("crates/srx-store/src/audit_db.rs");
+    let mobile_path = repo_root.join("crates/srx-mobile/src/types.rs");
+    match (
+        fs::read_to_string(&audit_path),
+        fs::read_to_string(&mobile_path),
+    ) {
+        (Ok(audit_rs), Ok(mobile_rs)) => {
+            if let Err(mut errs) = check_frozen_markers(&audit_rs, &mobile_rs) {
+                errors.append(&mut errs);
+            }
+        }
+        (Err(e), _) => errors.push(format!("read crates/srx-store/src/audit_db.rs: {e}")),
+        (_, Err(e)) => errors.push(format!("read crates/srx-mobile/src/types.rs: {e}")),
+    }
+
+    // 4. Zero-BLE / zero-PQC default dependency wall via `cargo tree`.
+    for pkg in ISOLATED_PACKAGES {
+        let output = Command::new("cargo")
+            .current_dir(repo_root)
+            .args(["tree", "-p", pkg, "--edges", "normal"])
+            .output();
+        match output {
+            Ok(out) if out.status.success() => {
+                checked_packages.push(pkg);
+                let stdout = String::from_utf8_lossy(&out.stdout);
+                if let Err(mut errs) = check_tree_output_clean(pkg, &stdout) {
+                    errors.append(&mut errs);
+                }
+            }
+            Ok(out) => {
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                errors.push(format!(
+                    "cargo tree -p {pkg} failed: {}",
+                    stderr.trim().lines().next().unwrap_or("non-zero exit")
+                ));
+            }
+            Err(e) => errors.push(format!("run cargo tree -p {pkg}: {e}")),
+        }
+    }
+
+    let passed = errors.is_empty();
+    if json_out {
+        let pkgs_json = checked_packages
+            .iter()
+            .map(|p| format!("\"{}\"", escape_json_str(p)))
+            .collect::<Vec<_>>()
+            .join(",");
+        let errs_json = errors
+            .iter()
+            .map(|e| format!("\"{}\"", escape_json_str(e)))
+            .collect::<Vec<_>>()
+            .join(",");
+        println!(
+            "{{\"ok\":{passed},\"required_files\":{},\"checked_packages\":[{pkgs_json}],\"errors\":[{errs_json}]}}",
+            REQUIRED_FILES.len()
+        );
+    } else if passed {
+        println!(
+            "OK: airgap check passed ({} artifacts, {} deny bans, frozen audit/mobile markers, {} isolated packages)",
+            REQUIRED_FILES.len(),
+            DENY_BANNED_CRATES.len(),
+            checked_packages.len()
+        );
+    } else {
+        for err in &errors {
+            eprintln!("ERROR: {err}");
+        }
+    }
+
+    if passed {
+        Ok(())
+    } else {
+        Err(format!(
+            "airgap check failed with {} error(s).",
+            errors.len()
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deny_toml_bans_detect_present_and_missing_crates() {
+        let ok = "deny = [{ name = \"btleplug\" }, { name = 'bluer' }, { name = \"libdbus-sys\" }]";
+        assert_eq!(check_deny_toml_bans(ok), Ok(()));
+
+        let missing = "deny = [{ name = \"btleplug\" }]";
+        let errs = check_deny_toml_bans(missing).err().unwrap_or_default();
+        assert_eq!(errs.len(), 2);
+    }
+
+    #[test]
+    fn tree_output_check_accepts_clean_and_rejects_forbidden_crates() {
+        let clean = "srx-ui v0.1.0-alpha.1\n├── srx-proto v0.1.0-alpha.1\n└── serde v1.0.228\n";
+        assert_eq!(check_tree_output_clean("srx-ui", clean), Ok(()));
+
+        let dirty = "srx-collab v0.1.0-alpha.1\n├── zbus v5.19.0\n└── btleplug v0.11.0\n";
+        let errs = check_tree_output_clean("srx-collab", dirty)
+            .err()
+            .unwrap_or_default();
+        assert_eq!(errs.len(), 2);
+    }
+
+    #[test]
+    fn frozen_markers_validate_audit_db_and_mobile_abi() {
+        let audit_ok =
+            "PRAGMA user_version = 1;\npub const AUDIT_EXPORT_SCHEMA_VERSION: u32 = 1;\n";
+        let mobile_ok = "pub const SRX_MOBILE_ABI_VERSION: u32 = 1;\n";
+        assert_eq!(check_frozen_markers(audit_ok, mobile_ok), Ok(()));
+
+        let errs = check_frozen_markers(
+            "PRAGMA user_version = 2;",
+            "pub const SRX_MOBILE_ABI_VERSION: u32 = 2;",
+        )
+        .err()
+        .unwrap_or_default();
+        assert_eq!(errs.len(), 3);
+    }
+}

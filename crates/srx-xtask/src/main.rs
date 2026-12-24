@@ -1,5 +1,5 @@
 use srx_xtask::{
-    arcade, backlog, bench, dispatch, gui, hook, morph, package, pqc, release, sn, validate,
+    airgap, arcade, backlog, bench, dispatch, gui, hook, morph, package, pqc, release, sn, validate,
 };
 use std::env;
 use std::process::ExitCode;
@@ -16,6 +16,9 @@ fn print_usage() {
     println!("  site <build|check|deploy>  Delegate to srx-site (pure-HTML/CSS static portal)");
     println!(
         "  pitch <build|check|stage-fonts|script-sheet|render-media|package-release|verify-release> [args...]"
+    );
+    println!(
+        "  airgap <check> [--json]  Verify ADR-0017/0018 dependency wall, deny bans, and frozen schemas"
     );
     println!("  arcade <build|check>   Build and budget-check srx-arcade WASM and boot.js");
     println!(
@@ -93,6 +96,7 @@ fn run() -> Result<(), String> {
         "dossiers" | "design" => run_design(&repo_root, rest),
         "site" => dispatch::run_tool(&repo_root, "srx-site", "crates/srx-site", rest),
         "pitch" => dispatch::run_tool(&repo_root, "srx-pitch", "crates/srx-pitch", rest),
+        "airgap" => airgap::run(&repo_root, rest),
         "arcade" => arcade::run(&repo_root, rest),
         "font" => dispatch::run_tool(&repo_root, "srx-font", "crates/srx-font", rest),
         "icons" => {
