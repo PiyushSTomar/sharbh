@@ -348,6 +348,9 @@ fn proximity_supervisor_builds_network_denied_jail_and_supervises_child_lifecycl
     );
     assert!(plan.command.iter().any(|a| a == "--worker-sock"));
     assert!(plan.command.iter().any(|a| a == "sess-jail-1"));
+    assert!(plan.command.iter().any(|a| a == "--spool-dir"));
+    let expected_spool = dir.join("proximity-spool").to_string_lossy().into_owned();
+    assert!(plan.command.iter().any(|a| a == &expected_spool));
 
     if let Some(bin_raw) = std::env::var_os("SRX_PROXIMITY_BIN") {
         let bin_path = PathBuf::from(bin_raw);
@@ -450,6 +453,55 @@ fn proximity_supervisor_hardening_ttl_paths_queue_caps_sync_and_audit()
         Some(&audit),
     );
     assert!(!bad_sync.accepted && bad_sync.should_stop);
+
+    // record_worker_sync fails closed on unknown transport_mode and accepts l2cap_coc.
+    let bad_transport_sync = sup.record_worker_sync(
+        EgressTier::LanVpnMesh,
+        &ProximityWorkerSyncReq {
+            session_id: sid.clone(),
+            frames_sent: 1,
+            frames_received: 1,
+            bytes_synced: 10,
+            leaves_verified: 1,
+            peer_errors: 0,
+            transport_mode: Some("invalid_rf".to_owned()),
+            spool_queued: 0,
+            spool_control: 0,
+            spool_bulk: 0,
+            spool_tombstones: 0,
+        },
+        start,
+        wall0,
+        Some(&audit),
+    );
+    assert!(!bad_transport_sync.accepted && bad_transport_sync.should_stop);
+
+    let l2cap_sync = sup.record_worker_sync(
+        EgressTier::LanVpnMesh,
+        &ProximityWorkerSyncReq {
+            session_id: sid.clone(),
+            frames_sent: 2,
+            frames_received: 2,
+            bytes_synced: 64,
+            leaves_verified: 2,
+            peer_errors: 0,
+            transport_mode: Some("l2cap_coc".to_owned()),
+            spool_queued: 3,
+            spool_control: 1,
+            spool_bulk: 2,
+            spool_tombstones: 1,
+        },
+        start,
+        wall0,
+        Some(&audit),
+    );
+    assert!(l2cap_sync.accepted && !l2cap_sync.should_stop);
+    let st_l2cap = sup.status(start, wall0);
+    assert_eq!(st_l2cap.transport_mode.as_deref(), Some("l2cap_coc"));
+    assert_eq!(st_l2cap.spool_queued, 3);
+    assert_eq!(st_l2cap.spool_control, 1);
+    assert_eq!(st_l2cap.spool_bulk, 2);
+    assert_eq!(st_l2cap.spool_tombstones, 1);
 
     let zero_wall_sync = sup.record_worker_sync(
         EgressTier::LanVpnMesh,

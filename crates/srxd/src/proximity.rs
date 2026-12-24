@@ -92,6 +92,9 @@ fn sanitize_audit_reason(raw: &str) -> String {
     }
 }
 
+/// Subdirectory inside `state_dir` holding the confined `srx-proximity` DTN spool.
+pub const PROXIMITY_SPOOL_DIR_NAME: &str = "proximity-spool";
+
 /// Builds a network-denied, zero-secret-env [`JailPlan`] for `srx-proximity`.
 pub fn build_proximity_jail_plan(
     bin_path: &Path,
@@ -122,6 +125,11 @@ pub fn build_proximity_jail_plan(
             worker_sock.to_string_lossy().into_owned(),
             "--session-id".to_owned(),
             session_id.to_owned(),
+            "--spool-dir".to_owned(),
+            state_dir
+                .join(PROXIMITY_SPOOL_DIR_NAME)
+                .to_string_lossy()
+                .into_owned(),
         ],
         clean_env: BTreeMap::new(),
         deny_network: true,
@@ -435,6 +443,35 @@ impl ProximitySupervisor {
         if state_meta.file_type().is_symlink() || !state_meta.file_type().is_dir() {
             return Err("proximity state_dir must be a regular non-symlink directory".to_owned());
         }
+        let spool_dir = state_dir.join(PROXIMITY_SPOOL_DIR_NAME);
+        match fs::symlink_metadata(&spool_dir) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                    return Err(
+                        "proximity spool dir must be a regular non-symlink directory".to_owned(),
+                    );
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let mut builder = fs::DirBuilder::new();
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::DirBuilderExt;
+                    builder.mode(0o700);
+                }
+                builder
+                    .create(&spool_dir)
+                    .map_err(|err| format!("create proximity spool dir: {err}"))?;
+                let meta = fs::symlink_metadata(&spool_dir)
+                    .map_err(|err| format!("stat proximity spool dir: {err}"))?;
+                if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                    return Err(
+                        "proximity spool dir must be a regular non-symlink directory".to_owned(),
+                    );
+                }
+            }
+            Err(e) => return Err(format!("stat proximity spool dir: {e}")),
+        }
         if !srx_sys::is_safe_helper_file(bin_path) {
             return Err(format!(
                 "unsafe proximity worker binary path: {}",
@@ -683,9 +720,14 @@ impl ProximitySupervisor {
                 should_stop: true,
             };
         }
-        if let Some(mode) = req.transport_mode.as_deref()
-            && matches!(mode, "gatt" | "l2cap_coc")
-        {
+        if let Some(mode) = req.transport_mode.as_deref() {
+            if !matches!(mode, "gatt" | "l2cap_coc") {
+                return ProximityWorkerSyncResp {
+                    accepted: false,
+                    remaining_ttl_secs: 0,
+                    should_stop: true,
+                };
+            }
             sess.transport_mode = mode.to_owned();
         }
         sess.spool_control = req.spool_control;
