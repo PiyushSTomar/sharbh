@@ -176,7 +176,10 @@ mod unix_tui_opencode_tests {
         assert!(log.contains("[stage-revert]"), "{log}");
         assert!(log.contains("[clear-revert]"), "{log}");
         assert!(log.contains("[undo]"), "{log}");
-        assert!(log.contains("[redo]"), "{log}");
+        assert!(
+            log.contains("[redo] redone") && log.contains("turns=1"),
+            "expected live redo to restore 1 turn: {log}"
+        );
         assert!(log.contains("[compact]"), "{log}");
 
         // Wave 5 live slash commands: /review, /voice, /export, /pair, /auth, /interrupt.

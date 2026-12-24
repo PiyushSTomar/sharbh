@@ -183,6 +183,110 @@ pub const SLASH_COMMAND_CATALOG: &[SlashCommandSpec] = &[
         command: "/quit",
         summary: "Exit interactive TUI",
     },
+    SlashCommandSpec {
+        command: "/agent",
+        summary: "Switch active session agent mode",
+    },
+    SlashCommandSpec {
+        command: "/move",
+        summary: "Move session to target repository",
+    },
+    SlashCommandSpec {
+        command: "/delete",
+        summary: "Archive durable chat session",
+    },
+    SlashCommandSpec {
+        command: "/import",
+        summary: "Import sanitized session snapshot file",
+    },
+    SlashCommandSpec {
+        command: "/export",
+        summary: "Export sanitized session snapshot",
+    },
+    SlashCommandSpec {
+        command: "/cancel-inbox",
+        summary: "Cancel pending queued inbox item",
+    },
+    SlashCommandSpec {
+        command: "/interrupt",
+        summary: "Interrupt active turn cooperatively",
+    },
+    SlashCommandSpec {
+        command: "/review",
+        summary: "List or add hash-anchored diff review note",
+    },
+    SlashCommandSpec {
+        command: "/voice",
+        summary: "Check voice transcript safety gate",
+    },
+    SlashCommandSpec {
+        command: "/pair",
+        summary: "Create mobile pairing QR ticket",
+    },
+    SlashCommandSpec {
+        command: "/auth",
+        summary: "Manage keychain provider auth references",
+    },
+    SlashCommandSpec {
+        command: "/stats",
+        summary: "Show live OpenCode session statistics",
+    },
+    SlashCommandSpec {
+        command: "/diff-comments",
+        summary: "List hash-anchored diff comments",
+    },
+    SlashCommandSpec {
+        command: "/pins",
+        summary: "List, toggle, or reorder pinned sessions",
+    },
+    SlashCommandSpec {
+        command: "/machines",
+        summary: "List, add, or remove remote machines",
+    },
+    SlashCommandSpec {
+        command: "/sessions",
+        summary: "List or filter durable chat sessions",
+    },
+    SlashCommandSpec {
+        command: "/keybinds",
+        summary: "Show OpenCode keybinding reference",
+    },
+    SlashCommandSpec {
+        command: "/models",
+        summary: "Show available provider and model catalog",
+    },
+    SlashCommandSpec {
+        command: "/themes",
+        summary: "List built-in theme slugs",
+    },
+    SlashCommandSpec {
+        command: "/delivery",
+        summary: "Set inbox delivery mode (steer/queue)",
+    },
+    SlashCommandSpec {
+        command: "/effort",
+        summary: "Set reasoning effort level",
+    },
+    SlashCommandSpec {
+        command: "/stage-revert",
+        summary: "Stage two-phase chat turn revert",
+    },
+    SlashCommandSpec {
+        command: "/clear-revert",
+        summary: "Clear staged chat turn revert",
+    },
+    SlashCommandSpec {
+        command: "/commit-revert",
+        summary: "Commit staged chat turn revert",
+    },
+    SlashCommandSpec {
+        command: "/undo",
+        summary: "Undo latest chat turn with redo frame",
+    },
+    SlashCommandSpec {
+        command: "/redo",
+        summary: "Redo latest undone chat turn",
+    },
 ];
 
 /// Returns slash command completions matching `prefix` (case-insensitive).
@@ -384,7 +488,7 @@ mod tests {
                 .iter()
                 .map(|s| s.command)
                 .collect::<Vec<_>>(),
-            vec!["/marketplace"]
+            vec!["/marketplace", "/machines"]
         );
         assert_eq!(
             app.handle_slash_command("/add-dir libs", ctx.clone()),
@@ -594,5 +698,53 @@ mod tests {
         assert_eq!(app.answer_question(1).as_deref(), Some("auto"));
         assert!(app.pending_question.is_none());
         assert_eq!(app.overlay, TuiOverlay::None);
+    }
+
+    #[test]
+    fn opencode_slash_completions_cover_live_commands() {
+        for cmd in [
+            "/new",
+            "/agent",
+            "/move",
+            "/delete",
+            "/import",
+            "/export",
+            "/fork",
+            "/cancel-inbox",
+            "/interrupt",
+            "/review",
+            "/voice",
+            "/pair",
+            "/auth",
+            "/stats",
+            "/diff-comments",
+            "/pins",
+            "/machines",
+            "/sessions",
+            "/keybinds",
+            "/models",
+            "/themes",
+            "/delivery",
+            "/effort",
+            "/stage-revert",
+            "/clear-revert",
+            "/commit-revert",
+            "/undo",
+            "/redo",
+        ] {
+            let matches = slash_completions(cmd);
+            assert!(
+                matches.iter().any(|s| s.command == cmd),
+                "missing OpenCode slash command {cmd}"
+            );
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for spec in SLASH_COMMAND_CATALOG {
+            assert!(
+                seen.insert(spec.command),
+                "duplicate slash command {}",
+                spec.command
+            );
+        }
     }
 }
