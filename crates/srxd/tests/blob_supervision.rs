@@ -2162,3 +2162,170 @@ fn live_srxd_udp_tracker_discovers_seeder_and_fetches_bare_magnet_end_to_end() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn live_srxd_iroh_private_multi_file_directory_pointer_fetch_and_reexport() {
+    let dir = unique_temp_dir("live-iroh-multi-cuj1");
+    let alice_dir = dir.join("alice");
+    let bob_dir = dir.join("bob");
+    let bundle_dir = dir.join("eval-corpus");
+    assert!(fs::create_dir_all(&alice_dir).is_ok());
+    assert!(fs::create_dir_all(&bob_dir).is_ok());
+    assert!(fs::create_dir_all(bundle_dir.join("a")).is_ok());
+    assert!(fs::create_dir_all(bundle_dir.join("b")).is_ok());
+
+    let cfg = BlobConfig {
+        enabled: true,
+        ..BlobConfig::default()
+    };
+    let rt_alice = match BlobRuntime::open(alice_dir, cfg.clone()) {
+        Ok(r) => r,
+        Err(e) => panic!("rt_alice open: {e:?}"),
+    };
+    let rt_bob = match BlobRuntime::open(bob_dir.clone(), cfg) {
+        Ok(r) => r,
+        Err(e) => panic!("rt_bob open: {e:?}"),
+    };
+    let audit_db = Mutex::new(
+        AuditStore::open(&bob_dir.join("srx-audit.db"), BreakerConfig::default())
+            .unwrap_or_else(|e| panic!("AuditStore: {e}")),
+    );
+
+    let p1: Vec<u8> = (0..(MIN_BLOB_PIECE_LENGTH as usize * 2))
+        .map(|i| ((i * 7 + 13) % 251) as u8)
+        .collect();
+    let p2: Vec<u8> = (0..(MIN_BLOB_PIECE_LENGTH as usize + 3072))
+        .map(|i| ((i * 19 + 9) % 251) as u8)
+        .collect();
+    assert!(fs::write(bundle_dir.join("a").join("empty.txt"), []).is_ok());
+    assert!(fs::write(bundle_dir.join("a").join("part1.bin"), &p1).is_ok());
+    assert!(fs::write(bundle_dir.join("b").join("part2.bin"), &p2).is_ok());
+
+    let imported = match rt_alice.import_local_artifact(&BlobImportRequest {
+        source_path: bundle_dir.to_string_lossy().into_owned(),
+        name: "eval-corpus".to_owned(),
+        private: true,
+        artifact_kind: BlobArtifactKind::Dataset,
+        sign_sshsig: false,
+    }) {
+        Ok(m) => m,
+        Err(e) => panic!("alice import directory: {e}"),
+    };
+    assert_eq!(imported.file_count, 3);
+    assert!(imported.private);
+    let meta_b3_hex = imported
+        .torrent_meta_blake3
+        .clone()
+        .unwrap_or_else(|| panic!("missing torrent_meta_blake3"));
+
+    let pointer_toml = srx_collab::encode_blob_pointer_toml(&imported)
+        .unwrap_or_else(|e| panic!("encode_blob_pointer_toml: {e}"));
+    assert!(pointer_toml.len() <= srx_proto::MAX_BLOB_POINTER_BYTES);
+    let pointer_path = dir.join("eval-corpus.toml");
+    assert!(fs::write(&pointer_path, &pointer_toml).is_ok());
+
+    let trace_bytes = [
+        0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF,
+        0x00,
+    ];
+    let ext_bytes = srx_proto::encode_ext_tlv(&[srx_proto::ExtTlvEntry {
+        tag: srx_proto::EXT_TAG_TRACE_CTX,
+        flags: 0,
+        value: trace_bytes.to_vec(),
+    }])
+    .unwrap_or_else(|e| panic!("encode_ext_tlv: {e}"));
+
+    let seed_resp = match rt_alice.seed_via_worker(
+        &BlobSeedRequest {
+            name: imported.digests.btmh_sha256.clone(),
+            oneshot: false,
+            idle_timeout_s: 30,
+            public: false,
+        },
+        EgressTier::LanVpnMesh,
+        &ext_bytes,
+        1_000,
+        false,
+    ) {
+        Ok(r) => r,
+        Err(e) => panic!("alice iroh-private multi-file seed_via_worker: {e:?}"),
+    };
+
+    let fetch_resp = match rt_bob.fetch_via_worker(
+        &BlobFetchRequest {
+            target: pointer_path.to_string_lossy().into_owned(),
+            to_model: false,
+            seed_after: false,
+            approval_receipt_id: None,
+            peer_addr_json: Some(seed_resp.endpoint_addr_json),
+            manifest: None,
+        },
+        EgressTier::LanVpnMesh,
+        &audit_db,
+        &ext_bytes,
+        2_000,
+        false,
+    ) {
+        Ok(r) => r,
+        Err(e) => panic!("bob iroh-private pointer fetch_via_worker: {e:?}"),
+    };
+    assert!(rt_alice.soft_unload_seeder(&imported.digests.btmh_sha256, 2_000, &ext_bytes));
+
+    assert_eq!(fetch_resp.files.len(), 3);
+    assert_eq!(
+        fetch_resp.trace_ctx_hex.as_deref(),
+        Some("112233445566778899aabbccddeeff00")
+    );
+    let expected = [Vec::new(), p1, p2];
+    for (cf, exp_bytes) in fetch_resp.files.iter().zip(expected.iter()) {
+        let cas_file = Path::new(&fetch_resp.cas_dir).join(&cf.cas_digest);
+        assert_eq!(fs::read(&cas_file).ok(), Some(exp_bytes.clone()));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&cas_file)
+                .map(|m| m.permissions().mode() & 0o777)
+                .unwrap_or(0);
+            assert_eq!(mode, 0o400);
+        }
+    }
+    let bob_meta_cas = Path::new(&fetch_resp.cas_dir).join(&meta_b3_hex);
+    assert!(bob_meta_cas.is_file());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&bob_meta_cas)
+            .map(|m| m.permissions().mode() & 0o777)
+            .unwrap_or(0);
+        assert_eq!(mode, 0o400);
+    }
+
+    let export_out = dir.join("bob-export.torrent");
+    let exported = match rt_bob.export_torrent(&BlobExportRequest {
+        name: imported.digests.btmh_sha256.clone(),
+        out_path: export_out.to_string_lossy().into_owned(),
+        public: false,
+    }) {
+        Ok(r) => r,
+        Err(e) => panic!("bob export_torrent: {e}"),
+    };
+    assert_eq!(exported.btmh_sha256, imported.digests.btmh_sha256);
+    let raw_exported = fs::read(&export_out).unwrap_or_else(|e| panic!("read export: {e}"));
+    let parsed_export = srx_collab::bencode::parse_bep52_torrent(&raw_exported)
+        .unwrap_or_else(|e| panic!("parse export: {e}"));
+    assert!(parsed_export.private);
+    assert_eq!(parsed_export.files.len(), 3);
+
+    let audit_guard = audit_db.lock().unwrap_or_else(|_| panic!("audit lock"));
+    let events = audit_guard
+        .recent_events(10, Some(AuditCategory::BlobTransfer))
+        .unwrap_or_else(|e| panic!("recent_events: {e}"));
+    assert_eq!(events.len(), 1);
+    let ext = events[0].payload_jcs.as_str();
+    assert!(ext.contains("\"dht_packets_sent\":0"), "ext={ext}");
+    assert!(ext.contains("\"pex_peers_exchanged\":0"), "ext={ext}");
+    assert!(ext.contains("\"lsd_packets_sent\":0"), "ext={ext}");
+    assert_eq!(audit_guard.verify_chain(1, None), Ok(1));
+
+    let _ = fs::remove_dir_all(&dir);
+}

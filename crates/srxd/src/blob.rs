@@ -931,7 +931,7 @@ impl BlobRuntime {
         audit: &AuditStore,
         now_ns: i64,
     ) -> Result<Vec<PathBuf>, BlobError> {
-        self.promote_staged_blob_with_bep52_files(worker, report, None, audit, now_ns)
+        self.promote_staged_blob_with_bep52_files(worker, report, None, true, audit, now_ns)
     }
 
     fn promote_staged_blob_with_bep52_files(
@@ -939,6 +939,7 @@ impl BlobRuntime {
         worker: Option<&mut ChildProcessHandle>,
         report: &StagedBlobReport,
         expected_bep52_files: Option<&[Bep52FileEntry]>,
+        verify_aggregate_blake3: bool,
         audit: &AuditStore,
         now_ns: i64,
     ) -> Result<Vec<PathBuf>, BlobError> {
@@ -1225,8 +1226,7 @@ impl BlobRuntime {
             .file_sha256
             .as_deref()
             .is_some_and(|expected_sha| agg_sha != expected_sha);
-        let b3_mismatch =
-            expected_bep52_files.is_none() && agg_b3 != report.manifest.digests.iroh_blake3;
+        let b3_mismatch = verify_aggregate_blake3 && agg_b3 != report.manifest.digests.iroh_blake3;
         if total_bytes != report.manifest.total_bytes || b3_mismatch || sha_mismatch {
             for v in &verified {
                 let _ = fs::remove_file(&v.slot_path);
@@ -1856,7 +1856,7 @@ impl BlobRuntime {
                             "CAS blob must be a regular non-symlink file".to_owned(),
                         ));
                     }
-                    let multi_files = if req.public && rows.len() > 1 {
+                    let multi_files = if rows.len() > 1 {
                         let mut out = Vec::with_capacity(rows.len());
                         for r in &rows {
                             let r_hex = hex_lower(&r.cas_digest);
@@ -1878,9 +1878,7 @@ impl BlobRuntime {
                     } else {
                         Vec::new()
                     };
-                    let meta_cas_path = if req.public
-                        && let Some(meta_b3) = first.torrent_meta_blake3
-                    {
+                    let meta_cas_path = if let Some(meta_b3) = first.torrent_meta_blake3 {
                         let mp = cas_root.join(hex_lower(&meta_b3));
                         let ok = fs::symlink_metadata(&mp)
                             .is_ok_and(|m| !m.file_type().is_symlink() && m.file_type().is_file());
@@ -2039,6 +2037,8 @@ impl BlobRuntime {
         let mut expected_bep52_files: Option<Vec<Bep52FileEntry>> = None;
         let mut magnet_ut_metadata_mode = false;
         let mut magnet_root_bytes: Option<[u8; 32]> = None;
+        let verify_aggregate_blake3 = !(req.target.ends_with(".torrent")
+            || req.target.to_ascii_lowercase().starts_with("magnet:?"));
         let manifest = if req.target.ends_with(".torrent") {
             let (parsed, meta_b3) = parse_local_torrent_for_fetch(Path::new(&req.target))?;
             let parsed_root_hex = hex_lower(&parsed.btmh_sha256);
@@ -2433,6 +2433,60 @@ impl BlobRuntime {
                 return Err(BlobError::PointerEquivocation);
             }
 
+            if mode == BlobWorkerMode::IrohPrivate
+                && manifest.file_count > 1
+                && expected_bep52_files.is_none()
+                && let Some(meta_b3_hex) = &manifest.torrent_meta_blake3
+            {
+                let expected_meta_b3 = validate_hex_field(meta_b3_hex, "torrent_meta_blake3")?;
+                let expected_btmh =
+                    validate_hex_field(&manifest.digests.btmh_sha256, "btmh_sha256")?;
+                let meta_path = staging_dir.join(".torrent_meta.bencode");
+                let (mf, mmeta) = open_read_nofollow_nonblock(&meta_path, "companion torrent")?;
+                if !has_single_hardlink(&mmeta)
+                    || mmeta.len() == 0
+                    || mmeta.len() > MAX_BENCODE_METADATA_BYTES as u64
+                {
+                    let _ = self.record_worker_crash(worker_id, now_ns);
+                    return Err(BlobError::PointerEquivocation);
+                }
+                let mut raw_torrent = Vec::with_capacity(
+                    usize::try_from(mmeta.len())
+                        .unwrap_or(0)
+                        .min(MAX_BENCODE_METADATA_BYTES),
+                );
+                mf.take(MAX_BENCODE_METADATA_BYTES as u64 + 1)
+                    .read_to_end(&mut raw_torrent)
+                    .map_err(|e| BlobError::Io(format!("read companion torrent: {e}")))?;
+                if raw_torrent.is_empty() || raw_torrent.len() > MAX_BENCODE_METADATA_BYTES {
+                    let _ = self.record_worker_crash(worker_id, now_ns);
+                    return Err(BlobError::PointerEquivocation);
+                }
+                if !ct_eq_32(blake3::hash(&raw_torrent).as_bytes(), &expected_meta_b3) {
+                    let _ = self.record_worker_crash(worker_id, now_ns);
+                    return Err(BlobError::PointerEquivocation);
+                }
+                let parsed = parse_bep52_torrent(&raw_torrent).map_err(|_| {
+                    let _ = self.record_worker_crash(worker_id, now_ns);
+                    BlobError::PointerEquivocation
+                })?;
+                if !ct_eq_32(&parsed.btmh_sha256, &expected_btmh)
+                    || parsed.total_bytes != manifest.total_bytes
+                    || parsed.piece_length != manifest.piece_length
+                    || parsed.files.len() != manifest.file_count as usize
+                    || parsed.private != manifest.private
+                {
+                    let _ = self.record_worker_crash(worker_id, now_ns);
+                    return Err(BlobError::PointerEquivocation);
+                }
+                move_verified_slot_to_dest(
+                    &meta_path,
+                    &cas_root.join(meta_b3_hex),
+                    "companion torrent CAS",
+                )?;
+                expected_bep52_files = Some(parsed.files);
+            }
+
             // Acquire audit_db lock only after worker exit during fast promotion/audit append.
             let audit_guard = audit_db
                 .lock()
@@ -2458,6 +2512,7 @@ impl BlobRuntime {
                 Some(&mut handle),
                 &report,
                 expected_bep52_files.as_deref(),
+                verify_aggregate_blake3,
                 &audit_guard,
                 now_ns,
             )?;

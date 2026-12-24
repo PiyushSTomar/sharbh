@@ -262,28 +262,170 @@ fn read_worker_frame<R: Read>(
     Ok(Some(env))
 }
 
+const MAX_IROH_BUNDLE_INDEX_BYTES: usize = 4 * 1024 * 1024;
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct IrohBundleFileEntry {
+    file_idx: u32,
+    rel_path: String,
+    byte_len: u64,
+    blake3_hex: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct IrohBundleIndex {
+    schema_version: u32,
+    manifest_root: String,
+    files: Vec<IrohBundleFileEntry>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct IrohMultiFilePeerHint {
+    endpoint_addr: EndpointAddr,
+    bundle_index_blake3: String,
+    #[serde(default)]
+    #[allow(dead_code)]
+    torrent_meta_blake3: Option<String>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    file_count: Option<u32>,
+}
+
 async fn handle_worker_fetch(
     req: BlobWorkerFetchRequest,
     ext_bytes: &[u8],
     next_tx_seq: &mut u64,
 ) -> Result<(), String> {
-    let remote_addr: EndpointAddr = serde_json::from_str(&req.peer_addr_json)
-        .map_err(|e| format!("parse EndpointAddr JSON: {e}"))?;
-    let hash = decode_hex_32(&req.manifest.digests.iroh_blake3)?;
     let staging_dir = PathBuf::from(&req.staging_dir);
     let iroh_store_dir = staging_dir.join(".iroh-fetch");
-    let slot_path = staging_dir.join("0.part");
 
-    let node = IrohBlobNode::start(&iroh_store_dir)
-        .await
-        .map_err(|e| format!("start iroh fetch node: {e}"))?;
-    let fetch_res = node
-        .fetch_to_staging_slot(hash, remote_addr, &slot_path)
+    let (bytes_written, staged_files) = if req.manifest.file_count > 1 {
+        if req.manifest.file_count > srx_proto::MAX_BLOB_FILE_COUNT {
+            return Err(format!(
+                "manifest file_count {} exceeds {}",
+                req.manifest.file_count,
+                srx_proto::MAX_BLOB_FILE_COUNT
+            ));
+        }
+        let hint: IrohMultiFilePeerHint = serde_json::from_str(&req.peer_addr_json)
+            .map_err(|e| format!("parse IrohMultiFilePeerHint JSON: {e}"))?;
+        let index_hash = decode_hex_32(&hint.bundle_index_blake3)?;
+        let expected_empty_b3 = hex_lower(blake3::hash(&[]).as_bytes());
+        let node = IrohBlobNode::start(&iroh_store_dir)
+            .await
+            .map_err(|e| format!("start iroh fetch node: {e}"))?;
+        let fetch_res = async {
+            let index_slot = iroh_store_dir.join("bundle-index.json");
+            let _ = node
+                .fetch_to_staging_slot(index_hash, hint.endpoint_addr.clone(), &index_slot)
+                .await
+                .map_err(|e| format!("iroh fetch bundle index: {e}"))?;
+            let index_raw = read_bounded_regular_file(
+                &index_slot,
+                MAX_IROH_BUNDLE_INDEX_BYTES,
+                "bundle-index.json",
+            )?;
+            let index: IrohBundleIndex = serde_json::from_slice(&index_raw)
+                .map_err(|e| format!("decode IrohBundleIndex: {e}"))?;
+            if index.schema_version != 1
+                || index.manifest_root != req.manifest.digests.btmh_sha256
+                || index.files.len() != req.manifest.file_count as usize
+            {
+                return Err("iroh bundle index header mismatch".to_owned());
+            }
+            let mut total = 0u64;
+            for (idx, entry) in index.files.iter().enumerate() {
+                if entry.file_idx != idx as u32 {
+                    return Err("iroh bundle index non-contiguous file_idx".to_owned());
+                }
+                let _ = srx_collab::bencode::validate_torrent_rel_path(&entry.rel_path)
+                    .map_err(|e| format!("invalid bundle rel_path: {e}"))?;
+                let _ = decode_hex_32(&entry.blake3_hex)?;
+                total = total
+                    .checked_add(entry.byte_len)
+                    .ok_or_else(|| "iroh bundle total_bytes overflow".to_owned())?;
+            }
+            if total != req.manifest.total_bytes {
+                return Err(format!(
+                    "iroh bundle total_bytes mismatch ({total} != {})",
+                    req.manifest.total_bytes
+                ));
+            }
+            if let Some(meta_b3_hex) = &req.manifest.torrent_meta_blake3 {
+                let meta_hash = decode_hex_32(meta_b3_hex)?;
+                let meta_slot = staging_dir.join(".torrent_meta.bencode");
+                let written = node
+                    .fetch_to_staging_slot(meta_hash, hint.endpoint_addr.clone(), &meta_slot)
+                    .await
+                    .map_err(|e| format!("iroh fetch companion torrent meta: {e}"))?;
+                if written == 0 || written > srx_collab::bencode::MAX_BENCODE_METADATA_BYTES as u64
+                {
+                    return Err("companion torrent meta size out of bounds".to_owned());
+                }
+            }
+            let mut out_files = Vec::with_capacity(index.files.len());
+            for (idx, entry) in index.files.iter().enumerate() {
+                let slot_path = staging_dir.join(format!("{idx}.part"));
+                if entry.byte_len == 0 {
+                    if entry.blake3_hex != expected_empty_b3 {
+                        return Err("empty bundle entry has non-empty BLAKE3 digest".to_owned());
+                    }
+                    write_new_private_file(&slot_path, &[], "empty staging slot")?;
+                } else {
+                    let f_hash = decode_hex_32(&entry.blake3_hex)?;
+                    let written = node
+                        .fetch_to_staging_slot(f_hash, hint.endpoint_addr.clone(), &slot_path)
+                        .await
+                        .map_err(|e| format!("iroh fetch file {idx}: {e}"))?;
+                    if written != entry.byte_len {
+                        return Err(format!(
+                            "iroh file {idx} length mismatch ({written} != {})",
+                            entry.byte_len
+                        ));
+                    }
+                }
+                out_files.push(StagedBlobFile {
+                    file_idx: entry.file_idx,
+                    rel_path: entry.rel_path.clone(),
+                    byte_len: entry.byte_len,
+                    staging_slot: slot_path.to_string_lossy().into_owned(),
+                });
+            }
+            Ok::<(u64, Vec<StagedBlobFile>), String>((total, out_files))
+        }
         .await;
-    let _ = node.shutdown().await;
-    let _ = std::fs::remove_dir_all(&iroh_store_dir);
+        let _ = node.shutdown().await;
+        let _ = std::fs::remove_dir_all(&iroh_store_dir);
+        fetch_res?
+    } else {
+        let remote_addr: EndpointAddr = serde_json::from_str(&req.peer_addr_json)
+            .map_err(|e| format!("parse EndpointAddr JSON: {e}"))?;
+        let hash = decode_hex_32(&req.manifest.digests.iroh_blake3)?;
+        let slot_path = staging_dir.join("0.part");
 
-    let bytes_written = fetch_res.map_err(|e| format!("iroh fetch failed: {e}"))?;
+        let node = IrohBlobNode::start(&iroh_store_dir)
+            .await
+            .map_err(|e| format!("start iroh fetch node: {e}"))?;
+        let fetch_res = node
+            .fetch_to_staging_slot(hash, remote_addr, &slot_path)
+            .await;
+        let _ = node.shutdown().await;
+        let _ = std::fs::remove_dir_all(&iroh_store_dir);
+
+        let written = fetch_res.map_err(|e| format!("iroh fetch failed: {e}"))?;
+        (
+            written,
+            vec![StagedBlobFile {
+                file_idx: 0,
+                rel_path: req.rel_path,
+                byte_len: written,
+                staging_slot: slot_path.to_string_lossy().into_owned(),
+            }],
+        )
+    };
 
     let progress = BlobWorkerProgress {
         transfer_id: req.transfer_id,
@@ -306,12 +448,7 @@ async fn handle_worker_fetch(
         transfer_id: req.transfer_id,
         manifest: req.manifest,
         staging_dir: req.staging_dir,
-        files: vec![StagedBlobFile {
-            file_idx: 0,
-            rel_path: req.rel_path,
-            byte_len: bytes_written,
-            staging_slot: slot_path.to_string_lossy().into_owned(),
-        }],
+        files: staged_files,
         audit: BlobAuditCounters {
             dht_packets_sent: 0,
             pex_peers_exchanged: 0,
@@ -345,26 +482,118 @@ async fn handle_worker_seed(
     let node = IrohBlobNode::start(&iroh_store_dir)
         .await
         .map_err(|e| format!("start iroh seed node: {e}"))?;
-    let imported = node
-        .import_file(Path::new(&req.cas_file_path))
-        .await
-        .map_err(|e| format!("iroh import CAS file: {e}"))?;
-    let imported_hex = hex_lower(&imported);
-    if imported_hex != req.iroh_blake3 {
-        let _ = node.shutdown().await;
-        let _ = std::fs::remove_dir_all(&iroh_store_dir);
-        return Err(format!(
-            "BLAKE3 mismatch on seed import: expected {}, got {imported_hex}",
-            req.iroh_blake3
-        ));
-    }
+    let (reply_b3, endpoint_addr_json) = if !req.files.is_empty() {
+        if req.files.len() > srx_proto::MAX_BLOB_FILE_COUNT as usize {
+            let _ = node.shutdown().await;
+            let _ = std::fs::remove_dir_all(&iroh_store_dir);
+            return Err(format!(
+                "seed file count {} exceeds {}",
+                req.files.len(),
+                srx_proto::MAX_BLOB_FILE_COUNT
+            ));
+        }
+        let prep_res = async {
+            let empty_b3_hex = hex_lower(blake3::hash(&[]).as_bytes());
+            let mut entries = Vec::with_capacity(req.files.len());
+            for (idx, f) in req.files.iter().enumerate() {
+                let clean_rel = srx_collab::bencode::validate_torrent_rel_path(&f.rel_path)
+                    .map_err(|e| format!("invalid seed rel_path: {e}"))?;
+                let cas_path = Path::new(&f.cas_file_path);
+                let meta = std::fs::symlink_metadata(cas_path)
+                    .map_err(|e| format!("stat seed CAS file: {e}"))?;
+                if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                    return Err("seed CAS file must be a regular non-symlink file".to_owned());
+                }
+                if meta.len() != f.byte_len {
+                    return Err(format!(
+                        "seed CAS file '{clean_rel}' length mismatch ({} != {})",
+                        meta.len(),
+                        f.byte_len
+                    ));
+                }
+                let blake3_hex = if f.byte_len == 0 {
+                    empty_b3_hex.clone()
+                } else {
+                    let h = node
+                        .import_file(cas_path)
+                        .await
+                        .map_err(|e| format!("iroh import CAS file '{clean_rel}': {e}"))?;
+                    hex_lower(&h)
+                };
+                entries.push(IrohBundleFileEntry {
+                    file_idx: idx as u32,
+                    rel_path: clean_rel,
+                    byte_len: f.byte_len,
+                    blake3_hex,
+                });
+            }
+            let meta_b3_hex = if let Some(meta_path) = &req.torrent_meta_cas_path {
+                let mh = node
+                    .import_file(Path::new(meta_path))
+                    .await
+                    .map_err(|e| format!("iroh import companion torrent meta: {e}"))?;
+                Some(hex_lower(&mh))
+            } else {
+                None
+            };
+            let index = IrohBundleIndex {
+                schema_version: 1,
+                manifest_root: req.root_digest.clone(),
+                files: entries,
+            };
+            let index_bytes =
+                serde_json::to_vec(&index).map_err(|e| format!("encode IrohBundleIndex: {e}"))?;
+            if index_bytes.len() > MAX_IROH_BUNDLE_INDEX_BYTES {
+                return Err("iroh bundle index exceeds 4 MiB cap".to_owned());
+            }
+            let index_path = iroh_store_dir.join("bundle-index.json");
+            write_new_private_file(&index_path, &index_bytes, "bundle-index.json")?;
+            let index_hash = node
+                .import_file(&index_path)
+                .await
+                .map_err(|e| format!("iroh import bundle index: {e}"))?;
+            let bundle_index_blake3 = hex_lower(&index_hash);
+            let addr_json = serde_json::json!({
+                "endpoint_addr": node.endpoint_addr(),
+                "bundle_index_blake3": bundle_index_blake3,
+                "torrent_meta_blake3": meta_b3_hex,
+                "file_count": req.files.len() as u32,
+            })
+            .to_string();
+            Ok::<(String, String), String>((bundle_index_blake3, addr_json))
+        }
+        .await;
+        match prep_res {
+            Ok(pair) => pair,
+            Err(e) => {
+                let _ = node.shutdown().await;
+                let _ = std::fs::remove_dir_all(&iroh_store_dir);
+                return Err(e);
+            }
+        }
+    } else {
+        let imported = node
+            .import_file(Path::new(&req.cas_file_path))
+            .await
+            .map_err(|e| format!("iroh import CAS file: {e}"))?;
+        let imported_hex = hex_lower(&imported);
+        if imported_hex != req.iroh_blake3 {
+            let _ = node.shutdown().await;
+            let _ = std::fs::remove_dir_all(&iroh_store_dir);
+            return Err(format!(
+                "BLAKE3 mismatch on seed import: expected {}, got {imported_hex}",
+                req.iroh_blake3
+            ));
+        }
+        let addr_json = serde_json::to_string(&node.endpoint_addr())
+            .map_err(|e| format!("serialize EndpointAddr: {e}"))?;
+        (imported_hex, addr_json)
+    };
 
-    let endpoint_addr_json = serde_json::to_string(&node.endpoint_addr())
-        .map_err(|e| format!("serialize EndpointAddr: {e}"))?;
     let trace_ctx_hex = extract_trace_ctx_hex(ext_bytes);
     let reply = BlobSeedResponse {
         root_digest: req.root_digest.clone(),
-        iroh_blake3: imported_hex,
+        iroh_blake3: reply_b3,
         endpoint_addr_json,
         pid: std::process::id(),
         trace_ctx_hex,
@@ -520,7 +749,6 @@ struct BtWorkerPeerHint {
 #[cfg(feature = "blob-bt")]
 const DEFAULT_WORKER_MAX_FETCH_BYTES: u64 = 16 * 1024 * 1024 * 1024;
 
-#[cfg(feature = "blob-bt")]
 fn read_bounded_regular_file(
     path: &Path,
     max_bytes: usize,
@@ -554,7 +782,6 @@ fn read_bounded_regular_file(
     Ok(buf)
 }
 
-#[cfg(feature = "blob-bt")]
 fn write_new_private_file(path: &Path, bytes: &[u8], label: &str) -> Result<(), String> {
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create_new(true);
