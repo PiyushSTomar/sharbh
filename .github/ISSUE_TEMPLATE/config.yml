@@ -8,4 +8,4 @@ contact_links:
     about: Read architecture docs, feature specs, and research indices before filing an issue.
   - name: Feature Matrix
     url: https://github.com/SharbhDev/sharbh/blob/main/features/matrix.md
-    about: Check existing capabilities across all 15 domains and five surfaces.
+    about: Check existing capabilities across all 15 domains and six surfaces.

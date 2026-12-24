@@ -9,7 +9,7 @@ Read these files first:
 <!-- srx:sync:start:contributing_start -->
 * [AGENTS.md](./AGENTS.md) for license boundaries, verdict tiers, naming, and writing standards.
 * [principles/README.md](./principles/README.md) for all 15 normative core principles and conflict precedence.
-* [README.md](./README.md) for project overview, `v0.1.0` workflow, and links to all 23 accepted ADRs.
+* [README.md](./README.md) for project overview, `v0.1.0` workflow, and links to all 24 accepted ADRs.
 * [dossiers/README.md](./dossiers/README.md) for all 720 cataloged tool dossiers.
 * [specs/README.md](./specs/README.md) for all 10 normative crate specifications (44 planned crates).
 * [features/matrix.md](./features/matrix.md) for cross-ADE capabilities and subsystem owners.
@@ -33,11 +33,11 @@ Sharbh keeps all canonical agent instructions under `.agents/` (`.agents/rules/s
 * `/hyperplan` — Run read-only two-stage research and blind cold-context planning.
 * `/map` — Build a read-only codebase and dependency map.
 * `/start` — Verify local setup and create a persistent worktree.
-* `/fix` — Fetch, classify, fix, verify, and close GitHub issues.
-* `/land` — Verify changes, commit atomically, land, and remove the worktree.
+* `/fix` — Run read-only intake, PR review, or Red-First fixes on GitHub issues.
+* `/land` — Verify changes, commit with DCO, land, and remove the worktree.
 * `/promote` — Promote a verified Refinery batch with one SSH signature.
-* `/triage` — Review pending tracker items and open issues.
-* `/review` — Run a cold review against Sharbh license, safety, and style rules.
+* `/triage` — Review pending tracker items, `plan/`, and open issues.
+* `/review` — Run a read-only cold review against Sharbh license, safety, and style rules.
 * `/report` — Draft, redact, preview, and file a bug report or feature proposal.
 * `/scout` — Discover ADEs and audit dossiers for build-grade product depth.
 * `/ship` — Pick a `plan/` backlog feature, test it, and run a guarded release.

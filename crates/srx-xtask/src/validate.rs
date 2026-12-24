@@ -4,6 +4,7 @@ use std::path::Path;
 pub fn run(repo_root: &Path) -> Result<(), String> {
     let mut errors = Vec::new();
     check_no_shell_scripts(repo_root, &mut errors);
+    check_github_script_policy(repo_root, &mut errors);
     check_toml_files(repo_root, &mut errors);
     check_workspace_hygiene(repo_root, &mut errors);
     check_cleanroom_assets(repo_root, &mut errors);
@@ -1117,6 +1118,245 @@ mod zero_entitlement_tests {
         let mut errs = Vec::new();
         check_zero_entitlement_boundary(&dir, &mut errs);
         assert_eq!(errs.len(), 6, "expected 6 errors, got: {errs:?}");
+
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+}
+
+const FORBIDDEN_GITHUB_EXTS: &[&str] = &[
+    ".py", ".js", ".mjs", ".cjs", ".ts", ".sh", ".bash", ".ps1", ".rb", ".pl", ".php",
+];
+
+const FORBIDDEN_WORKFLOW_INTERPS: &[&str] = &["python", "python3", "node", "ruby", "perl", "php"];
+
+fn check_github_script_policy(repo_root: &Path, errors: &mut Vec<String>) {
+    let gh_dir = repo_root.join(".github");
+    if !gh_dir.is_dir() {
+        return;
+    }
+    let mut forbidden_files = Vec::new();
+    let mut workflow_files = Vec::new();
+    walk_github_files(
+        repo_root,
+        &gh_dir,
+        0,
+        &mut forbidden_files,
+        &mut workflow_files,
+        errors,
+    );
+    forbidden_files.sort();
+    for rel in forbidden_files {
+        errors.push(format!(
+            "Forbidden script file '{rel}' under .github/. Use pure Rust in crates/srx-xtask or crates/srx-flow."
+        ));
+    }
+    workflow_files.sort();
+    for rel in workflow_files {
+        let abs = repo_root.join(&rel);
+        let Ok(content) = fs::read_to_string(&abs) else {
+            errors.push(format!("Cannot read workflow '{rel}'."));
+            continue;
+        };
+        check_workflow_yaml(&rel, &content, errors);
+    }
+}
+
+fn walk_github_files(
+    repo_root: &Path,
+    dir: &Path,
+    depth: usize,
+    forbidden_files: &mut Vec<String>,
+    workflow_files: &mut Vec<String>,
+    errors: &mut Vec<String>,
+) {
+    if depth > MAX_WALK_DEPTH {
+        errors.push(format!(
+            "Directory nesting exceeded {MAX_WALK_DEPTH} under {}",
+            dir.display()
+        ));
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        errors.push(format!("Cannot read {}", dir.display()));
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if file_type.is_symlink() {
+            continue;
+        }
+        if file_type.is_dir() {
+            walk_github_files(
+                repo_root,
+                &path,
+                depth + 1,
+                forbidden_files,
+                workflow_files,
+                errors,
+            );
+            continue;
+        }
+        if !file_type.is_file() {
+            continue;
+        }
+        let rel = path
+            .strip_prefix(repo_root)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let lower = rel.to_ascii_lowercase();
+        if FORBIDDEN_GITHUB_EXTS.iter().any(|ext| lower.ends_with(ext)) {
+            forbidden_files.push(rel);
+        } else if lower.starts_with(".github/workflows/")
+            && (lower.ends_with(".yml") || lower.ends_with(".yaml"))
+        {
+            workflow_files.push(rel);
+        }
+    }
+}
+
+fn find_forbidden_interp(command_line: &str) -> Option<&'static str> {
+    let trimmed = command_line.trim();
+    if trimmed.is_empty() || trimmed.starts_with('#') {
+        return None;
+    }
+    for segment in trimmed.split(|c: char| {
+        c.is_whitespace()
+            || matches!(
+                c,
+                ';' | '|' | '&' | '(' | ')' | '`' | '\'' | '"' | '=' | ','
+            )
+    }) {
+        if segment.is_empty() {
+            continue;
+        }
+        let base = segment.rsplit('/').next().unwrap_or(segment);
+        if let Some(&interp) = FORBIDDEN_WORKFLOW_INTERPS.iter().find(|&&i| i == base) {
+            return Some(interp);
+        }
+    }
+    None
+}
+
+fn is_block_scalar_indicator(rhs: &str) -> bool {
+    matches!(rhs, "|" | ">" | "|-" | ">-" | "|+" | ">+")
+}
+
+fn check_workflow_yaml(rel: &str, content: &str, errors: &mut Vec<String>) {
+    let mut run_block_indent: Option<usize> = None;
+    for (idx, raw) in content.lines().enumerate() {
+        let line_no = idx + 1;
+        let indent = raw.bytes().take_while(|b| *b == b' ').count();
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if let Some(block_indent) = run_block_indent {
+            if indent > block_indent {
+                let is_pitch_uv_bootstrap = rel == ".github/workflows/pitch-release.yml"
+                    && trimmed == "python3 -m pip install --user uv";
+                if !is_pitch_uv_bootstrap && let Some(interp) = find_forbidden_interp(trimmed) {
+                    errors.push(format!(
+                        "Forbidden workflow interpreter '{interp}' in '{rel}:{line_no}' run block."
+                    ));
+                }
+                continue;
+            }
+            run_block_indent = None;
+        }
+        let active = strip_toml_comment(raw);
+        let active_trimmed = active.trim();
+        if let Some(after_uses) = active_trimmed
+            .strip_prefix("uses:")
+            .or_else(|| active_trimmed.strip_prefix("- uses:"))
+            && after_uses.contains("actions/github-script")
+        {
+            errors.push(format!(
+                "Forbidden action 'actions/github-script' in '{rel}:{line_no}'."
+            ));
+            continue;
+        }
+        if let Some(after_run) = active_trimmed
+            .strip_prefix("run:")
+            .or_else(|| active_trimmed.strip_prefix("- run:"))
+        {
+            let rhs = after_run.trim();
+            if is_block_scalar_indicator(rhs) {
+                run_block_indent = Some(indent);
+            } else if let Some(interp) = find_forbidden_interp(rhs) {
+                errors.push(format!(
+                    "Forbidden workflow interpreter '{interp}' in '{rel}:{line_no}' run step."
+                ));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod github_script_policy_tests {
+    use super::check_github_script_policy;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn enforces_github_script_policy_without_false_positives()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-gh-policy-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+        ));
+        let wf_dir = dir.join(".github/workflows");
+        fs::create_dir_all(&wf_dir)?;
+
+        fs::write(
+            wf_dir.join("clean.yml"),
+            "name: clean\njobs:\n  build:\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          python-version: \"3.12\"\n          node-version: \"22\"\n      - run: cargo test --workspace\n      - run: |\n          echo node_modules\n          # python3 comment ignored\n          cargo check\n",
+        )?;
+        fs::write(
+            wf_dir.join("pitch-release.yml"),
+            "jobs:\n  j:\n    steps:\n      - run: |\n          python3 -m pip install --user uv\n",
+        )?;
+        let mut errs = Vec::new();
+        check_github_script_policy(&dir, &mut errs);
+        assert!(errs.is_empty(), "unexpected errors: {errs:?}");
+
+        fs::write(
+            wf_dir.join("pitch-release.yml"),
+            "jobs:\n  j:\n    steps:\n      - run: |\n          python3 -c \"print(1)\"\n",
+        )?;
+        let mut pitch_errs = Vec::new();
+        check_github_script_policy(&dir, &mut pitch_errs);
+        assert!(
+            pitch_errs
+                .iter()
+                .any(|e| e.contains("pitch-release.yml") && e.contains("python3")),
+            "expected pitch-release.yml ad-hoc python3 to fail: {pitch_errs:?}"
+        );
+        fs::remove_file(wf_dir.join("pitch-release.yml"))?;
+
+        fs::create_dir_all(dir.join(".github/scripts"))?;
+        fs::write(dir.join(".github/helper.py"), "print(1)\n")?;
+        fs::write(dir.join(".github/scripts/run.sh"), "echo hi\n")?;
+        fs::write(
+            wf_dir.join("bad-action.yml"),
+            "jobs:\n  j:\n    steps:\n      - uses: actions/github-script@v7\n",
+        )?;
+        fs::write(
+            wf_dir.join("bad-run.yml"),
+            "jobs:\n  j:\n    steps:\n      - run: python3 -c \"print(1)\"\n      - run: |\n          echo ok\n          node index.js\n",
+        )?;
+        let mut errs = Vec::new();
+        check_github_script_policy(&dir, &mut errs);
+        assert!(errs.iter().any(|e| e.contains(".github/helper.py")));
+        assert!(errs.iter().any(|e| e.contains(".github/scripts/run.sh")));
+        assert!(errs.iter().any(|e| e.contains("actions/github-script")));
+        assert!(errs.iter().any(|e| e.contains("python3")));
+        assert!(errs.iter().any(|e| e.contains("'node'")));
 
         let _ = fs::remove_dir_all(&dir);
         Ok(())

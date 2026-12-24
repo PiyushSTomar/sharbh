@@ -1,8 +1,23 @@
 name: Feature Proposal
 description: Propose a pure-Rust capability or specification change for Sharbh.
 title: "[feature]: "
-labels: ["enhancement"]
+type: Feature
 body:
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Surface
+      options:
+        - cli
+        - tui
+        - gui
+        - web
+        - mobile
+        - tablet
+        - tv
+        - docs
+    validations:
+      required: true
   - type: textarea
     id: problem
     attributes:
@@ -33,3 +48,5 @@ body:
     attributes:
       label: Acceptance Criteria
       description: List clear pass criteria. You can generate this template with `/report` (`cargo xtask flow report prepare feature`).
+    validations:
+      required: true

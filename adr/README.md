@@ -3,13 +3,13 @@
 * **Author:** Sarvex (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-24
 * **Version:** `0.0.1`
-* **Status:** 22 Accepted, 1 Proposed
+* **Status:** 23 Accepted, 1 Proposed
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 
 These records lock Sharbh's foundation crates and runtime boundaries. Each record documents trade-offs, a first-party library or fork path, future enhancements, rejected options, and an exit trigger.
 
 <!-- srx:sync:start:adr_index_summary -->
-* **Accepted Records:** 23 | **Version:** `0.0.1`
+* **Accepted Records:** 24 | **Version:** `0.0.1`
 
 | ID | Title | Status | Scope |
 | :--- | :--- | :--- | :--- |
@@ -36,6 +36,7 @@ These records lock Sharbh's foundation crates and runtime boundaries. Each recor
 | [ADR-0021](./0021-morph.md) | Adaptive Fidelity and Morphing UI Architecture | **Proposed** | Canonical `F0`–`F4` adaptive fidelity profiles (`FF-213`–`FF-216`), uncapped display-native VRR pacing, dual `UiCore` and `UiEffects` resource leases, Three-Zone Optical Render Graph, `INV-SURF-02` `[surface]` lockdown, desktop/TUI/web Morph Sliders, and Stage-2 `Prangri` reuse. |
 | [ADR-0022](./0022-mesh.md) | Peer-to-Peer Compute and Inference Mesh | **Accepted** | Default-off `srx-mesh` worker (`--features compute-mesh`), 3-ALPN mux (`iroh_blobs::ALPN`, `sharbh/mesh/1`, `sharbh/tensor/1`), `KERNEL_V7_USER_VERSION = 7` (`65` tables), decoupled `srxd` preemption, `Cedar` `inv-15a`–`inv-15f`, `DaemonRuntime::handshake` cap intersection, `0x0B00..=0x0B0F` RPCs, `FF-208`–`FF-212`, Phase 1.5 speculative decoding, and Phase 2 pipeline foundations. |
 | [ADR-0023](./0023-benchmarks.md) | Independent ADE Benchmark Boundary, Phase 0 Verification Tier, and Phased Rollout | **Accepted** | Unmounted neutral benchmark repository (`<org>/<mark>`), sole `Apache-2.0` code and `CC-BY-4.0` data licenses, Phase 0 `EvidenceTier::DynamicTest` fix in `crates/srx-verify`, zero-stub CI in `.github/workflows/bench-interop.yml`, `Blocked_MissingPrereq` hooks in `crates/srx-xtask`, and zero-crypto `crates/srx-site`. |
+| [ADR-0024](./0024-fix.md) | Lean Unified /fix Workflow and Pure-Rust Issue/PR Pipeline | **Accepted** | Canonical zero-dependency `srx-flow` issue and read-only PR pipeline, multi-repo `doors.rs` and `worktree.rs` parameterization, `.github/` pure-Rust script policy, aligned Issue Forms, four upgraded front-doors (`/fix`, `/triage`, `/review`, `/land`), and preservation of `ADR-0019` Decision #6. |
 <!-- srx:sync:end:adr_index_summary -->
 
 ## First-Party Library and Fork Policy
@@ -73,6 +74,7 @@ Sharbh treats every `Foundation` crate as a replaceable dependency behind an int
 | [ADR-0021](./0021-morph.md) | Adaptive Fidelity and Morphing UI | **Proposed** | `srx-kit::morph` (`F0`–`F4`), uncapped VRR, dual `UiCore`/`UiEffects` leases, Zone 0–2 graph | `Apache-2.0` | [design/morph.md](../design/morph.md) |
 | [ADR-0022](./0022-mesh.md) | Peer-to-Peer Compute and Inference Mesh | **Accepted** | Default-off `srx-mesh` (`--features compute-mesh`), 3-ALPN mux, `v7` preemption, `Cedar` `inv-15a`–`inv-15f` | `Apache-2.0` / `MIT` deps | [design/mesh.md](../design/mesh.md) |
 | [ADR-0023](./0023-benchmarks.md) | Independent ADE Benchmark Boundary | **Accepted** | Unmounted `<org>/<mark>`, `DynamicTest` tier, zero-stub CI, `Blocked_MissingPrereq`, zero-crypto `srx-site` | `Apache-2.0` / `CC-BY-4.0` | [design/benchmarks.md](../design/benchmarks.md) |
+| [ADR-0024](./0024-fix.md) | Lean Unified /fix Workflow | **Accepted** | Canonical `srx-flow` issue/PR pipeline, multi-repo `doors.rs`, `.github/` script policy, aligned templates | `Apache-2.0` | [design/fix.md](../design/fix.md) |
 
 ## Trade-offs and Future Enhancements Matrix
 
@@ -101,6 +103,7 @@ Sharbh treats every `Foundation` crate as a replaceable dependency behind an int
 | [ADR-0021](./0021-morph.md) | Unprobed OS APIs fail closed to `<= Balanced`; backdrop changes wait for next window | `ProbeHealth::Unsupported` cap, `UiEffects` preemption, Zone 0 opaque lockdown, `INV-SURF-02` | Pure-data `srx-kit::morph` (`forbid`); Stage-2 `Prangri` reuse after `G14`/`M4` | `ShaderPassId` catalog, DXGI/Wayland tearing, `shulni.dev`/`prangri.dev` parity |
 | [ADR-0022](./0022-mesh.md) | Resident `srx-mesh` worker when enabled; preempted turns hold (`exit 75`) | Decoupled `srxd` `SIGKILL`/reap, `60 s` cooldown, `AirgapLocal` block, `16 MiB`/`256 MiB` relay caps | First-party `srx-mesh` inside `srx-collab` (`--features compute-mesh`) + pure `srx-remote` | `Tier1MicroVm` `TeamPeer` compute, wired `--dedicated` pipeline tests, MoE support |
 | [ADR-0023](./0023-benchmarks.md) | External repo waits on `OQ-B1`–`OQ-B3` and `0C`; no built-in site crypto | `DynamicTest` tier, zero-stub CI, `Blocked_MissingPrereq` hooks, `--require-interop` | Unmounted `<org>/<mark>` with sole `Apache-2.0` code and `CC-BY-4.0` data | Phase 1A Track B probes, Phase 1B/2 paper, out-of-process receipt verify |
+| [ADR-0024](./0024-fix.md) | External PRs wait on maintainer SSH-signed landing; lazy intake checks | Full-diff `Bucket D` scan, pinned `commit_id` review, static profile validator | Canonical zero-dep `crates/srx-flow` shared by `pn-xtask` and `sn-xtask` | Post-`v0.1.0` `pr merge`, `intake.yml`, Checkpoint `0C` `ForgeProvider` |
 
 ## Dependency Map to Normative Specs
 
@@ -129,6 +132,7 @@ flowchart LR
     ADR21["ADR-0021: Adaptive Fidelity (Proposed)"] --> S21["srx-kit::morph + VRR + Zone 0-2 + FF-213..216"]
     ADR22["ADR-0022: Compute and Inference Mesh"] --> S22["srx-mesh + v7 preemption + inv-15a..15f + FF-208..212"]
     ADR23["ADR-0023: Independent ADE Benchmarks"] --> S23["Unmounted external repo + DynamicTest + Zero-Stub CI"]
+    ADR24["ADR-0024: Lean Unified /fix Workflow"] --> S24["Canonical srx-flow + Read-Only PR Audit + Script Policy"]
 ```
 
 ## Cross-References

@@ -169,11 +169,11 @@ All canonical agent instructions live under `.agents/` (`.agents/rules/sharbh.md
 | Door | Purpose | EGM Goldfish Lenses | Primary `srx-flow` / `xtask` Helpers |
 | :--- | :--- | :--- | :--- |
 | `/start` | Verify host config and create a persistent worktree | `implementation-readiness`, `zoom-out` | `doctor`, `start` |
-| `/fix` | Fetch, classify, claim, fix, verify, and close issues | Pre: `codebase-details`, `design`; Post: +`readiness`, `style`, `synthesizer` | `issue fetch`, `claim`, `comment`, `ci-status`, `close` |
-| `/land` | Verify changes, commit atomically, enqueue or push, clean up | `codebase-details`, `design`, `style`, `synthesizer` | `agents check`, `enqueue`, `step`, `cleanup` |
+| `/fix` | Run read-only intake, PR review, or Red-First fixes on issues | Pre: `codebase-details`, `design`; Post: +`readiness`, `style`, `synthesizer` | `issue fetch`, `validate-intake`, `claim`, `pr inspect`, `pr review`, `ci-status`, `close` |
+| `/land` | Verify changes, commit with DCO, enqueue or push, clean up | `codebase-details`, `design`, `style`, `synthesizer` | `agents check`, `--reviewed-head`, `enqueue`, `step`, `cleanup` |
 | `/promote` | Advance `refinery/verified` and promote one SSH-signed wave | `design`, `codebase-details`, `zoom-out`, `readiness`, `synthesizer` | `status`, `step`, `promote`, `sweep` |
-| `/triage` | Review pending `srx-track`, `plan/`, and open issues | `zoom-out`, `design`, `codebase-details`, `synthesizer` | `track pending`, `backlog list`, `issue fetch` |
-| `/review` | Perform cold blind-by-attestation review against invariants | 4-to-8-lens swarm + `synthesizer` | Read-only diff inspection |
+| `/triage` | Review pending `srx-track`, `plan/`, and open issues | `zoom-out`, `design`, `codebase-details`, `synthesizer` | `track pending`, `backlog list`, `issue fetch --json` |
+| `/review` | Perform read-only cold review against invariants (incl. `--pr`) | 4-to-8-lens swarm + `synthesizer` | Read-only diff and `pr inspect --diff` |
 | `/report` | Draft, redact, preview (`body_sha256`), and file reports | `comprehension`, `codebase-details`, `style` | `report schema`, `prepare`, `validate`, `file` |
 | `/scout` | Discover ADEs and audit dossiers for build-grade product depth | `codebase-details`, `structural`, `comprehension`, `style`, `synthesizer` | `scout status`, `queue`, `discover`, `scaffold`, `sync` |
 | `/ship` | Pick a `plan/` feature, test extensively, and run a guarded release | Wave 1: 4 lenses; Wave 2: 4 lenses + `synthesizer` | `backlog next`, `pick`, `sync`, `release prepare` |

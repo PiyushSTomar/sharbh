@@ -3,18 +3,19 @@ description: Verify, run a cold EGM pre-land audit, commit, land, and clean up a
 manual: true
 ---
 
-Arguments: `$ARGUMENTS` (`<slug>`, optional `--direct` or `--refinery`).
+Arguments: `$ARGUMENTS` (`<slug>`, optional `--direct` or `--refinery`, optional `--reviewed-head <40-hex>`).
 
-1. Confirm you are inside `~/Knowledge/worktrees/sharbh-<slug>`. Do not commit on the primary checkout.
+1. Confirm you are inside `~/Knowledge/worktrees/<repo-prefix>-<slug>`. Do not commit on the primary checkout.
 2. Run deterministic `Bucket D` checks:
    - `cargo xtask docs check`, `cargo xtask track check`, `cargo xtask backlog check`
    - `cargo xtask flow agents check`, `cargo xtask validate`
    - `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` for each touched crate.
-3. Run a cold EGM pre-land audit in parallel (`egm-codebase-details`, `egm-design`, `egm-style` compiled by `egm-synthesizer`) on `git diff origin/main..HEAD`.
-   Block landing on any unresolved `DAMAGING` or high-severity `CONCERN` finding.
-   `Bucket D` governs `Bucket N`. If offline under `AirgapLocal`, log `AvailabilityHold` (`Skipped` advisory) explicitly.
+3. Run a cold EGM pre-land audit in parallel (`egm-codebase-details`, `egm-design`, `egm-style`, `egm-synthesizer`) on `git diff origin/main..HEAD`.
+   Skip this duplicate audit only when `--reviewed-head` matches live `git rev-parse HEAD`.
+   Block landing on unresolved `DAMAGING` or high-severity `CONCERN` findings.
+   `Bucket D` governs `Bucket N`. If offline under `AirgapLocal`, log `AvailabilityHold` (`Skipped` advisory).
 4. Stage only explicitly owned paths. Do not run `git add -A` or `git add .`.
-5. Commit atomic logical changes with `git commit -m "<type>(<scope>): <summary>"`.
+5. Commit atomic logical changes with `git commit -s -m "<type>(<scope>): <summary>"` (DCO 1.1).
    Do not pass `--no-verify` or `--no-gpg-sign` for maintainer commits.
 6. Choose landing mode:
    - **Parallel worker mode (default):** Run `cargo xtask flow enqueue <slug>` and `cargo xtask flow step`. Advance `refinery/verified` and hand off to `/promote`.

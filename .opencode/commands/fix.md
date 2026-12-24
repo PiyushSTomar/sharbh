@@ -1,23 +1,32 @@
 ---
-description: "Triage, diagnose via EGM, fix, verify, and close open GitHub issues."
+description: "Run read-only intake, PR review, or Red-First fixes on GitHub issues."
 ---
 
-Arguments: `$ARGUMENTS` (issue numbers, optional `--label <name>`, optional `--plan-only`).
+Arguments: `$ARGUMENTS` (optional `--issue <n>`, `--pr <n>`, `--label <name>`, `--type <Bug|Feature>`, `--plan-only`).
 
 1. Run `cargo xtask flow doctor`. Stop on failure.
-2. Run `cargo xtask flow issue fetch` with any `--issue <n>` or `--label <name>` flags.
-   Skip issues labeled `clarify` or freshly `claimed` unless requested directly.
-3. Classify each issue (`fix`, `enhancement`, `already-fixed`, `working-as-designed`, `duplicate`, `clarify`, or `blocked`).
-4. For `clarify` or `blocked`, stop under `--plan-only`. Otherwise run `cargo xtask flow issue comment <n> --body "<question>" --clarify` (or `--blocked`).
-5. Claim active work with `cargo xtask flow issue claim <n>`. Start a worktree with `cargo xtask flow start fix-<n>-<slug>`.
-6. Run a pre-fix cold EGM diagnosis in parallel (`egm-codebase-details`, `egm-design`) on root cause, invariants, and regression surface before editing code.
-7. Write a failing test first, apply the minimal pure-Rust fix, and update `specs/`, docs, or `CHANGELOG.d/`.
-   Run `cargo xtask docs check`, `cargo xtask track check`, `cargo xtask flow agents check`, and crate `fmt`/`clippy`/`test`.
-8. Run a post-fix cold EGM audit in parallel (`egm-codebase-details`, `egm-design`, `egm-implementation-readiness`, `egm-style`) compiled by `egm-synthesizer` on the diff and tests.
-   Resolve every `CONCERN` or `DAMAGING` finding. `Bucket D` checks govern `Bucket N`; log `AirgapLocal` `AvailabilityHold` if offline.
-9. Deliver through `/land`. Check `cargo xtask flow issue ci-status --commit <sha>`.
+2. Run `cargo xtask flow issue fetch --json` with any `--issue`, `--label`, or `--type` flags.
+   With no arguments or with `--plan-only`, stop read-only and print a queue summary showing stale claims (`>4h`) and linked PRs.
+3. For `--issue <n>`, run `cargo xtask flow issue validate-intake --issue <n> --json`:
+   - On exit `3` (`security_redirect`), comment the `SECURITY.md` link with `--blocked` and stop.
+   - On exit `1`, comment missing fields with `--clarify` and stop.
+4. Claim valid work with `cargo xtask flow issue claim <n>`. Pass `--reclaim` only when `claim_stale == true`.
+5. **Branch A (linked open PR, or explicit `--pr <n>`):**
+   - Stop for human choice if the PR is a draft or more than one open closing PR exists.
+   - Run read-only `cargo xtask flow pr inspect <pr> --diff`. Never check out or run `cargo` on untrusted forks.
+   - Run cold `/review` on the bounded diff slice.
+   - Post pinned `cargo xtask flow pr review <pr> --event <approve|request-changes|comment> --head-sha <40-hex> --body "<notes>"`.
+   - Never approve a self-authored PR. Add `--clarify` on `request-changes`. Hand off approved PRs for SSH-signed linear landing (`ADR-0019`).
+6. **Branch B (no valid PR):**
+   - Run `cargo xtask flow start fix-<n>-<slug>` to open a `<repo-prefix>-fix-<n>-<slug>` worktree.
+   - Run cold EGM diagnosis (`egm-codebase-details`, `egm-design`) on root cause and invariants.
+   - Write a failing Red-First test, apply the minimal pure-Rust fix, and update `specs/`, docs, or `CHANGELOG.d/`.
+   - Run `cargo xtask docs check`, `cargo xtask track check`, `cargo xtask flow agents check`, and crate `fmt`/`clippy`/`test`.
+   - Run post-fix cold EGM audit (`egm-codebase-details`, `egm-design`, `egm-implementation-readiness`, `egm-style`, `egm-synthesizer`). Resolve `CONCERN` or `DAMAGING` items.
+   - Deliver via `/land --reviewed-head <40-hex>`.
+7. Check `cargo xtask flow issue ci-status --commit <sha>`.
    Close with `cargo xtask flow issue close <n> --class <class> --commit <sha> --summary "<one line>"`.
-   If CI is not `green`, keep label `verifying` and report the blocker.
-10. Report verdict, class, commit SHA, issue URL, and EGM review status for each issue.
+   If CI is not `green`, keep label `verifying`.
+8. Report verdict, class, commit SHA, URL, and EGM status (`Bucket D` governs `Bucket N`; log `AirgapLocal` `AvailabilityHold` if offline).
 
 <!-- srx:door:generated -->
