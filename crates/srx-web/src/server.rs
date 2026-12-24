@@ -9369,6 +9369,7 @@ fn dispatch(
         | ("POST", "/workspace/daemon/fork")
         | ("POST", "/workspace/daemon/question/answer")
         | ("POST", "/workspace/daemon/settings")
+        | ("POST", "/workspace/daemon/plugins/approve")
         | ("POST", "/workspace/daemon/plugins/enable")
         | ("POST", "/workspace/daemon/plugins/disable")
         | ("POST", "/workspace/daemon/plugins/revoke")
@@ -10087,6 +10088,103 @@ fn dispatch(
                                 ),
                             ),
                             Err(e) => ("alert-bad", e.to_string()),
+                        }
+                    }
+                    "/workspace/daemon/plugins/approve" => {
+                        let plugin_id = form.get("plugin_id").map(String::as_str).unwrap_or("");
+                        let bundle_cas_digest = form
+                            .get("bundle_cas_digest")
+                            .map(String::as_str)
+                            .unwrap_or("");
+                        if !is_valid_plugin_id_param(plugin_id) {
+                            record_audit(
+                                auth,
+                                now_ns,
+                                "ssr_plugin_approve",
+                                &session.role,
+                                plugin_id,
+                                "DENY",
+                            );
+                            ("alert-bad", "Invalid plugin_id.".to_owned())
+                        } else if !bundle_cas_digest
+                            .strip_prefix("blake3:")
+                            .is_some_and(is_lower_hex_64)
+                        {
+                            record_audit(
+                                auth,
+                                now_ns,
+                                "ssr_plugin_approve",
+                                &session.role,
+                                plugin_id,
+                                "DENY",
+                            );
+                            (
+                                "alert-bad",
+                                "Invalid bundle_cas_digest; expected blake3:<64hex>.".to_owned(),
+                            )
+                        } else if let Some(ws_dir) = cfg.workspace_dir.as_deref() {
+                            let repo_root_hash_hex =
+                                sha256_lower_hex(ws_dir.to_string_lossy().as_bytes());
+                            let capability_set_sha256 = format!(
+                                "sha256:{}",
+                                sha256_lower_hex(
+                                    format!("{plugin_id}:{bundle_cas_digest}").as_bytes()
+                                )
+                            );
+                            let approve_req = srx_proto::PluginApproveReq {
+                                repo_root_hash_hex,
+                                plugin_id: plugin_id.to_owned(),
+                                bundle_cas_digest: bundle_cas_digest.to_owned(),
+                                capability_set_sha256,
+                                signer_key_pin: None,
+                                approval_surface: srx_proto::SurfaceKind::Web,
+                                approved_by: "web-operator".to_owned(),
+                                principal_kind: "User".to_owned(),
+                            };
+                            match approve_daemon_plugin(sd, &approve_req) {
+                                Ok(r) => {
+                                    record_audit(
+                                        auth,
+                                        now_ns,
+                                        "ssr_plugin_approve",
+                                        &session.role,
+                                        &r.plugin_id,
+                                        "OK",
+                                    );
+                                    (
+                                        "alert-ok",
+                                        format!(
+                                            "Approved plugin {} ({}).",
+                                            r.plugin_id,
+                                            r.state.as_str()
+                                        ),
+                                    )
+                                }
+                                Err(e) => {
+                                    record_audit(
+                                        auth,
+                                        now_ns,
+                                        "ssr_plugin_approve",
+                                        &session.role,
+                                        plugin_id,
+                                        "DENY",
+                                    );
+                                    ("alert-bad", e.to_string())
+                                }
+                            }
+                        } else {
+                            record_audit(
+                                auth,
+                                now_ns,
+                                "ssr_plugin_approve",
+                                &session.role,
+                                plugin_id,
+                                "DENY",
+                            );
+                            (
+                                "alert-bad",
+                                "No --workspace directory configured.".to_owned(),
+                            )
                         }
                     }
                     "/workspace/daemon/plugins/enable" => {
@@ -11663,6 +11761,18 @@ struct PluginApproveApiReq {
     capability_set_sha256: String,
     #[serde(default)]
     signer_key_pin: Option<String>,
+}
+
+fn sha256_lower_hex(input: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let digest = Sha256::digest(input);
+    let mut out = String::with_capacity(64);
+    for byte in digest {
+        out.push(HEX[(byte >> 4) as usize] as char);
+        out.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    out
 }
 
 fn is_lower_hex_64(s: &str) -> bool {

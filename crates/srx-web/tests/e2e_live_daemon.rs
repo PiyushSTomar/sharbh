@@ -1830,7 +1830,11 @@ done\n",
         );
         let _ = h.join();
         assert_eq!(ssr_q_ok.status, 200, "{}", ssr_q_ok.body);
-        assert!(ssr_q_ok.body.contains("Recorded answer (multi): strict, sandbox"));
+        assert!(
+            ssr_q_ok
+                .body
+                .contains("Recorded answer (multi): strict, sandbox")
+        );
         assert!(!ssr_q_ok.body.contains("<script"));
         assert!(!ssr_q_ok.body.contains("localStorage"));
 
@@ -1847,7 +1851,11 @@ done\n",
         );
         let _ = h.join();
         assert_eq!(ssr_sa_spawn.status, 200, "{}", ssr_sa_spawn.body);
-        assert!(ssr_sa_spawn.body.contains("/workspace/daemon/subagents/message"));
+        assert!(
+            ssr_sa_spawn
+                .body
+                .contains("/workspace/daemon/subagents/message")
+        );
         let h = spawn_one_shot(Arc::clone(&server));
         let ssr_sa_list = send_http(
             addr,
@@ -1897,13 +1905,15 @@ done\n",
             "POST",
             "/workspace/daemon/schedules/create",
             &[("Content-Type", "application/x-www-form-urlencoded")],
-            &format!(
-                "session_token={op_token}&dir=&cron_expr=0+9+*+*+*&prompt_text=SSR+Audit"
-            ),
+            &format!("session_token={op_token}&dir=&cron_expr=0+9+*+*+*&prompt_text=SSR+Audit"),
         );
         let _ = h.join();
         assert_eq!(ssr_sc_create.status, 200, "{}", ssr_sc_create.body);
-        assert!(ssr_sc_create.body.contains("/workspace/daemon/schedules/toggle"));
+        assert!(
+            ssr_sc_create
+                .body
+                .contains("/workspace/daemon/schedules/toggle")
+        );
 
         let h = spawn_one_shot(Arc::clone(&server));
         let ssr_sc_list = send_http(
@@ -2009,7 +2019,11 @@ done\n",
         );
         let _ = h.join();
         assert_eq!(ssr_br_open.status, 200, "{}", ssr_br_open.body);
-        assert!(ssr_br_open.body.contains("Opened isolated browser profile."));
+        assert!(
+            ssr_br_open
+                .body
+                .contains("Opened isolated browser profile.")
+        );
 
         let h = spawn_one_shot(Arc::clone(&server));
         let ssr_br_block = send_http(
@@ -2023,7 +2037,11 @@ done\n",
         );
         let _ = h.join();
         assert_eq!(ssr_br_block.status, 200, "{}", ssr_br_block.body);
-        assert!(ssr_br_block.body.contains("alert-bad"), "{}", ssr_br_block.body);
+        assert!(
+            ssr_br_block.body.contains("alert-bad"),
+            "{}",
+            ssr_br_block.body
+        );
 
         let h = spawn_one_shot(Arc::clone(&server));
         let ssr_set = send_http(
@@ -2556,20 +2574,20 @@ done\n",
         );
         let addr = server.local_addr();
 
-        // Install an active plugin directly over srxd IPC.
+        // Install a dormant plugin directly over srxd IPC so Approve is exercised first.
         let mut rpc = LocalRpcClient::connect(&sock_path, SocketPlane::Client)
             .unwrap_or_else(|e| panic!("connect srxd client.sock: {e}"));
         let digest = format!("blake3:{}", "aa".repeat(32));
         let install_body = serde_json::to_vec(&PluginInstallReq {
             plugin_id: "demo/ssr-e2e".to_owned(),
-            bundle_cas_digest: digest,
+            bundle_cas_digest: digest.clone(),
             manifest_jcs_sha256: format!("sha256:{}", "bb".repeat(32)),
             scope: "UserGlobal".to_owned(),
             trust_rank: TrustRank::VerifiedArtifact,
             license_spdx: "Apache-2.0".to_owned(),
             source_uri: "file:///tmp/ssr-e2e".to_owned(),
             tap_id: None,
-            activate: true,
+            activate: false,
         })
         .unwrap_or_default();
         rpc.call_raw(rpc_kind::PLUGIN_INSTALL, install_body)
@@ -2584,7 +2602,12 @@ done\n",
         assert!(
             op_page
                 .body
-                .contains("action=\"/workspace/daemon/plugins/disable\"")
+                .contains("action=\"/workspace/daemon/plugins/approve\"")
+        );
+        assert!(
+            op_page
+                .body
+                .contains("action=\"/workspace/daemon/plugins/enable\"")
         );
         assert!(!op_page.body.to_ascii_lowercase().contains("<script"));
         let op_token = extract_form_token(&op_page.body);
@@ -2613,26 +2636,57 @@ done\n",
         assert!(
             !obs_page
                 .body
-                .contains("action=\"/workspace/daemon/plugins/disable\"")
+                .contains("action=\"/workspace/daemon/plugins/approve\"")
+        );
+        assert!(
+            !obs_page
+                .body
+                .contains("action=\"/workspace/daemon/plugins/enable\"")
         );
         let obs_token = extract_form_token(&obs_page.body);
 
-        // Observer form POST is rejected with 403.
-        let obs_form = format!("session_token={obs_token}&plugin_id=demo%2Fssr-e2e");
+        // Observer form POST to approve is rejected with 403.
+        let digest_encoded = digest.replace(':', "%3A");
+        let obs_approve_form = format!(
+            "session_token={obs_token}&plugin_id=demo%2Fssr-e2e&bundle_cas_digest={digest_encoded}"
+        );
         let h = spawn_one_shot(Arc::clone(&server));
-        let obs_dis = send_http(
+        let obs_app = send_http(
             addr,
             "POST",
-            "/workspace/daemon/plugins/disable",
+            "/workspace/daemon/plugins/approve",
             &[("Content-Type", "application/x-www-form-urlencoded")],
-            &obs_form,
+            &obs_approve_form,
         );
         let _ = h.join();
-        assert_eq!(obs_dis.status, 403, "{}", obs_dis.body);
+        assert_eq!(obs_app.status, 403, "{}", obs_app.body);
 
-        // Operator zero-JS SSR forms drive Disable -> Enable -> Revoke -> Remove.
+        // Operator form POST to approve records repo approval while keeping Dormant state.
+        let op_approve_form = format!(
+            "session_token={op_token}&plugin_id=demo%2Fssr-e2e&bundle_cas_digest={digest_encoded}"
+        );
+        let h = spawn_one_shot(Arc::clone(&server));
+        let op_app = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/plugins/approve",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &op_approve_form,
+        );
+        let _ = h.join();
+        assert_eq!(op_app.status, 200, "{}", op_app.body);
+        assert!(
+            op_app.body.contains("Approved plugin demo/ssr-e2e"),
+            "{}",
+            op_app.body
+        );
+        assert!(op_app.body.contains("Dormant"), "{}", op_app.body);
+        assert!(!op_app.body.to_ascii_lowercase().contains("<script"));
+
+        // Operator zero-JS SSR forms drive Enable -> Disable -> Enable -> Revoke -> Remove.
         let op_form = format!("session_token={op_token}&plugin_id=demo%2Fssr-e2e");
         for (path, expected_state) in [
+            ("/workspace/daemon/plugins/enable", "Active"),
             ("/workspace/daemon/plugins/disable", "Disabled"),
             ("/workspace/daemon/plugins/enable", "Active"),
             ("/workspace/daemon/plugins/revoke", "Revoked"),
