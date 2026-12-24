@@ -291,6 +291,7 @@ These capabilities stay deferred until paid contracts justify dedicated engineer
   * Purchase `$2M+` Tech E&O and Cyber Liability certificate of insurance (`COI`) and set up reproducible source escrow for `srx-control`.
   * Complete legal counsel review for US export classification (`ECCN 5D002`), trademark registration (Class 9 / Class 42), and the four-document legal kit (Mutual NDA, `90-day` Pilot SOW, Self-Hosted MSA/SLA, Zero-Data-Access Security Addendum).
 * **Web Surface Isolation:** The six public/opt-in origins stay isolated as defined in [Web Platform](./portal.md) and [Dedicated Platforms](./platforms.md) (`sharbh.dev` keeps `0 B` JS, zero cookies, `form-action 'none'`, and zero pre-GA checkout CTAs). Post-GA `SRX-TEAM` MoR checkout links and stateless CI pull-token mirror endpoints live on a separate commercial domain outside those six public domains. Private commercial mirrors and paid `srx-advisory.db` feeds live on that separate commercial origin.
+* **Community Merchandise Boundary (`sharbh.shop`):** Phase 1 community merchandise runs off-`eTLD+1` on `sharbh.shop` (`Interop` MoR) per [shop.md](./shop.md). Sales open only after Checkpoint `0C` ships signed binaries and an operating entity incorporates with floor-protected margin. Phase 1 offers strictly `Sharbh` goods to stay aligned with Section 8 (`M4` gate for `Shulni` and `Prangri`).
 
 ### 8. Trinity Commercial Scope: Shulni and Prangri (Act-2 Gated R&D)
 

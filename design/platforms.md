@@ -53,6 +53,8 @@ Fresh Sharbh installations stay in `AirgapLocal` with zero outbound requests to 
 
 Any future `H4` `DEP-CLOUD` control-plane origin ([enterprise.md](./enterprise.md)) sits on a disjoint registrable domain outside `sharbh.dev` with `__Host-` cookies and per-tenant WebAuthn `rpId` pinning.
 
+Future community merchandise binds off-`eTLD+1` to `sharbh.shop` (`Interop` Merchant of Record, zero shared cookies or scripts with `*.sharbh.dev`) per [shop.md](./shop.md). Optional `shop.sharbh.dev` runs strictly as a `0 B JS` Cloudflare Pages `302`/`307` redirector after Checkpoint `0C`.
+
 ---
 
 ## 3. Architecture Topology

@@ -62,6 +62,7 @@ This directory contains Sharbh architecture and technical design documents. Exte
 | [ptc.md](./ptc.md) | Pure-Rust read-only `srx-ptc` `Code Mode` (`v0.1.0` `0G`, `FF-039`, proposed `adr/0025-ptc.md`), `16 B` `Provenance`/`pc_taint`, hybrid `Zone 0` discovery, and six strategic frameworks. |
 | [t3code.md](./t3code.md) | Full `v0.1.0` T3 Code parity (`FF-187`–`FF-194`) across Views, Workflows, UI, UX, DX, Settings, and `srx-site` website inside the frozen `38` `v0.1.0` (`44` total) crates. |
 | [zed.md](./zed.md) | Full `v0.1.0` Zed Editor and Zed Delta parity (`FF-155`–`FF-166`, `FF-204`–`FF-207`) across `srx-kit`, `srx-vcs`, `srxd` (`0x00B8`–`0x00BF`), GPUI, TUI, Web, Mobile, CLI, and `srx-site`. |
+| [shop.md](./shop.md) | Community merchandise design for `sharbh.shop` (off-`eTLD+1` `Interop` MoR isolation, staged `brand/shop/catalog.yaml`, Checkpoint `0C` gate, and `ADR-0020` compliance). |
 
 ## Related Directories
 

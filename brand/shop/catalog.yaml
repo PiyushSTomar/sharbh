@@ -1,0 +1,131 @@
+# Vendor-neutral staged artwork and print specification manifest for sharbh.shop.
+# Standard: ASD-STE100 Issue 9 | License: Apache-2.0 (see REUSE.toml)
+# Zero live prices, zero stock counts, zero DNS/TLS provisioning during VERSION 0.0.1.
+
+schema_version: 1
+launch_state: staged
+checkout_origin: "https://sharbh.shop"
+
+release_gate:
+  milestone: "0C"
+  manifest_sig: "SHA256SUMS.sig"
+  allowed_signers: ".srx/allowed_signers"
+  prerequisites:
+    - "OQ-S3(a) written employer IP waiver closed"
+    - "OQ-S3(b) trademark counsel review and Nice Class 16/21/25 search closed"
+    - "Operating entity incorporated (EIN and bank active)"
+    - "Gate M0 payout smoke test passed (Fourthwall or Cotton Bureau)"
+    - "Physical sample QC receipt recorded for every active SKU"
+    - "Synthetic zero-cookie and zero-ad-pixel security probe passing"
+
+margin_policy:
+  pre_entity: "blocked"
+  formula: "max((base_cost + payment_fee) * 1.10, base_cost + 2.50)"
+  target_gross_margin_pct: "25-35"
+  support_owner: "merchant_of_record"
+  billing_disclosure_required: true
+  duties_disclosure_required: true
+  made_to_order_no_size_return_required: true
+
+pillars:
+  sharbh:
+    status: "active_after_0c"
+    free_print_pack: "brand/print/README.md"
+    paid_gate: "0C"
+  shulni:
+    status: "gated_m4"
+    free_print_pack: "https://github.com/SharbhDev/shulni/blob/main/brand/print/README.md"
+    paid_gate: "M4 (G0, G2, G14 Measured)"
+  prangri:
+    status: "gated_m4"
+    free_print_pack: "https://github.com/SharbhDev/prangri/blob/main/brand/print/README.md"
+    paid_gate: "M4 (G0, G2, G14 Measured)"
+
+skus:
+  - id: "sharbh-tee-dark"
+    pillar: "sharbh"
+    title: "Sharbh Mark Heavyweight Tee (Dark)"
+    register: "Register A"
+    master_svg: "brand/print/mark-dark.svg"
+    substrate: "dark_cotton_dtg"
+    export_spec:
+      format: "png_srgb_phys"
+      min_dpi: 150
+      target_dpi: 300
+      alpha_mode: "binary_only"
+      output_dir: "dist/shop"
+    print_profile:
+      blank_color: "obsidian_or_black"
+      cmyk_tolerance: "pending_sample_qc"
+      required_disclosures:
+        - "garment_gsm"
+        - "cm_and_in_size_chart"
+    sample_qc_receipt: "pending"
+    interop_bindings: {}
+
+  - id: "sharbh-mug-ceramic"
+    pillar: "sharbh"
+    title: "Sharbh Mark Ceramic Mug (Light)"
+    register: "Register A"
+    master_svg: "brand/print/mark-light.svg"
+    substrate: "white_ceramic_sublimation"
+    export_spec:
+      format: "png_srgb_phys"
+      min_dpi: 300
+      target_dpi: 300
+      alpha_mode: "binary_only"
+      output_dir: "dist/shop"
+    print_profile:
+      blank_color: "matte_white"
+      cmyk_tolerance: "pending_sample_qc"
+      required_disclosures:
+        - "volume_ml_and_oz"
+        - "dishwasher_rating"
+    sample_qc_receipt: "pending"
+    interop_bindings: {}
+
+  - id: "sharbh-sticker-diecut"
+    pillar: "sharbh"
+    title: "Sharbh Die-Cut Vinyl Sticker Pack"
+    register: "Register A"
+    master_svg: "brand/print/sticker-diecut.svg"
+    substrate: "matte_vinyl_diecut"
+    export_spec:
+      format: "png_srgb_phys"
+      min_dpi: 300
+      target_dpi: 300
+      alpha_mode: "binary_only"
+      bleed_mm: 3
+      cut_tolerance_mm: 1
+      output_dir: "dist/shop"
+    print_profile:
+      blank_color: "white_or_obsidian_vinyl"
+      cmyk_tolerance: "pending_sample_qc"
+      required_disclosures:
+        - "dimensions_cm_and_in"
+        - "uv_and_water_rating"
+    sample_qc_receipt: "pending"
+    interop_bindings: {}
+
+  - id: "sharbh-journal-dotgrid"
+    pillar: "sharbh"
+    title: "Sharbh Dot-Grid Journal (Conditional)"
+    register: "Register A"
+    optional: true
+    condition: "Include in Phase 1 only if single-facility shipping is verified (OQ-SH4)."
+    master_svg: "brand/print/mark-dark.svg"
+    substrate: "hardcover_dotgrid_journal"
+    export_spec:
+      format: "png_srgb_phys"
+      min_dpi: 300
+      target_dpi: 300
+      alpha_mode: "binary_only"
+      output_dir: "dist/shop"
+    print_profile:
+      blank_color: "matte_black"
+      cmyk_tolerance: "pending_sample_qc"
+      required_disclosures:
+        - "dimensions_cm_and_in"
+        - "paper_gsm_and_page_count"
+    sample_qc_receipt: "pending"
+    interop_bindings: {}

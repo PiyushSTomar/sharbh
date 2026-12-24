@@ -39,7 +39,7 @@ Four defects triggered this verbal identity work across the three repositories (
 
 ## Non-Goals
 
-* Do not specify physical swag, stickers, apparel, or video scripts.
+* Do not specify video scripts inside `brand/VOICE.md`. Physical merchandise specifications live in [shop.md](./shop.md).
 * Do not add a custom manifest parser (such as `brand/voice.yaml`) or auto-sync code in Phase 1.
 * Do not include localization (`i18n` / CJK) budgets or social anti-spoofing protocols (`rel="me"`, DNS TXT) in Phase 1. Phase 1 covers `en-US` text only.
 * Do not bundle bulk `MIT` cleanup across unrelated docs in Phase 1. Track those fixes in Issues or `DEFERRED.md`.
