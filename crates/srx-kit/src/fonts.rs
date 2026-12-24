@@ -114,7 +114,7 @@ fn is_safe_font_profile_slug(s: &str) -> bool {
     !s.is_empty() && !s.chars().any(|c| c.is_control() || is_invisible_or_bidi(c))
 }
 
-fn read_regular_nofollow_capped(path: &Path, max_bytes: u64) -> Result<Vec<u8>, String> {
+pub(crate) fn read_regular_nofollow_capped(path: &Path, max_bytes: u64) -> Result<Vec<u8>, String> {
     #[cfg(unix)]
     let file = {
         use std::os::unix::fs::OpenOptionsExt;
@@ -657,7 +657,7 @@ pub fn read_user_global_font_profile() -> Option<String> {
     read_user_global_font_profile_from_text(&text)
 }
 
-fn user_global_config_path() -> Option<PathBuf> {
+pub(crate) fn user_global_config_path() -> Option<PathBuf> {
     #[cfg(windows)]
     {
         std::env::var_os("APPDATA")

@@ -932,6 +932,361 @@ pub fn canonical_golden_vectors_yaml() -> String {
     out
 }
 
+/// User-configured `[surface]` fidelity profile preference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SurfaceProfilePref {
+    Auto,
+    Fixed(FidelityProfile),
+}
+
+impl SurfaceProfilePref {
+    /// Returns the canonical TOML string representation for this preference.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Fixed(FidelityProfile::Terminal) => "terminal",
+            Self::Fixed(FidelityProfile::Embedded) => "embedded",
+            Self::Fixed(FidelityProfile::Flat) => "flat",
+            Self::Fixed(FidelityProfile::Balanced) => "balanced",
+            Self::Fixed(FidelityProfile::Full) => "full",
+        }
+    }
+
+    /// Parses a profile slug (`auto`, `f0`..`f4`, or canonical tier name), rejecting control/BiDi chars.
+    pub fn parse_loose(raw: &str) -> Option<Self> {
+        if has_control_or_bidi(raw) {
+            return None;
+        }
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "auto" => Some(Self::Auto),
+            "f0" | "terminal" => Some(Self::Fixed(FidelityProfile::Terminal)),
+            "f1" | "embedded" => Some(Self::Fixed(FidelityProfile::Embedded)),
+            "f2" | "flat" => Some(Self::Fixed(FidelityProfile::Flat)),
+            "f3" | "balanced" => Some(Self::Fixed(FidelityProfile::Balanced)),
+            "f4" | "full" => Some(Self::Fixed(FidelityProfile::Full)),
+            _ => None,
+        }
+    }
+}
+
+/// User-global `[surface]` configuration fields stored in `config.toml` (`INV-SURF-02`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct UserSurfaceConfig {
+    pub profile: Option<SurfaceProfilePref>,
+    pub level_pct: Option<u8>,
+    pub backdrop_mode: Option<BackdropMode>,
+}
+
+fn has_control_or_bidi(s: &str) -> bool {
+    s.chars().any(|c| {
+        c.is_control()
+            || matches!(
+                c,
+                '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+            )
+    })
+}
+
+fn parse_backdrop_mode_loose(raw: &str) -> Option<BackdropMode> {
+    if has_control_or_bidi(raw) {
+        return None;
+    }
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "auto" => Some(BackdropMode::Auto),
+        "vibrancy" => Some(BackdropMode::Vibrancy),
+        "opaque" => Some(BackdropMode::Opaque),
+        _ => None,
+    }
+}
+
+fn strip_toml_quotes(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    if trimmed.len() >= 2
+        && ((trimmed.starts_with('"') && trimmed.ends_with('"'))
+            || (trimmed.starts_with('\'') && trimmed.ends_with('\'')))
+    {
+        &trimmed[1..trimmed.len() - 1]
+    } else {
+        trimmed
+    }
+}
+
+/// Parses `[surface]` keys (`profile`, `level_pct`, `backdrop_mode`) from user-global TOML text.
+#[must_use]
+pub fn read_user_global_surface_config_from_text(toml_text: &str) -> UserSurfaceConfig {
+    let mut cfg = UserSurfaceConfig::default();
+    let mut in_surface = false;
+    for raw in toml_text.lines() {
+        let line = raw.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            in_surface = line[1..line.len() - 1].trim() == "surface";
+            continue;
+        }
+        if !in_surface {
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        let key = k.trim();
+        let val = strip_toml_quotes(v);
+        if has_control_or_bidi(val) {
+            continue;
+        }
+        match key {
+            "profile" => {
+                if let Some(parsed) = SurfaceProfilePref::parse_loose(val) {
+                    cfg.profile = Some(parsed);
+                }
+            }
+            "level_pct" => {
+                if let Ok(pct) = val.trim().parse::<u8>()
+                    && pct <= 100
+                {
+                    cfg.level_pct = Some(pct);
+                }
+            }
+            "backdrop_mode" => {
+                if let Some(mode) = parse_backdrop_mode_loose(val) {
+                    cfg.backdrop_mode = Some(mode);
+                }
+            }
+            _ => {}
+        }
+    }
+    cfg
+}
+
+/// Updates `[surface]` keys in TOML text while preserving comments, indentation, and other sections.
+#[must_use]
+pub fn update_surface_config_toml(existing: &str, cfg: UserSurfaceConfig) -> String {
+    if cfg.profile.is_none() && cfg.level_pct.is_none() && cfg.backdrop_mode.is_none() {
+        return existing.to_owned();
+    }
+
+    let mut out_lines: Vec<String> = Vec::new();
+    let mut in_surface = false;
+    let mut saw_surface = false;
+    let mut wrote_profile = false;
+    let mut wrote_level_pct = false;
+    let mut wrote_backdrop = false;
+
+    let flush_missing = |lines: &mut Vec<String>, wp: &mut bool, wl: &mut bool, wb: &mut bool| {
+        if !*wp && let Some(profile) = cfg.profile {
+            lines.push(format!("profile = \"{}\"", profile.as_str()));
+            *wp = true;
+        }
+        if !*wl && let Some(pct) = cfg.level_pct {
+            lines.push(format!("level_pct = {}", pct.min(100)));
+            *wl = true;
+        }
+        if !*wb && let Some(mode) = cfg.backdrop_mode {
+            lines.push(format!("backdrop_mode = \"{}\"", mode.as_str()));
+            *wb = true;
+        }
+    };
+
+    let format_kv = |raw_line: &str, key: &str, rendered_val: &str| -> String {
+        let indent_len = raw_line.len().saturating_sub(raw_line.trim_start().len());
+        let indent = &raw_line[..indent_len];
+        let comment = raw_line
+            .find('#')
+            .map(|idx| format!(" {}", raw_line[idx..].trim_end()))
+            .unwrap_or_default();
+        format!("{indent}{key} = {rendered_val}{comment}")
+    };
+
+    for raw_line in existing.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            if in_surface {
+                flush_missing(
+                    &mut out_lines,
+                    &mut wrote_profile,
+                    &mut wrote_level_pct,
+                    &mut wrote_backdrop,
+                );
+            }
+            in_surface = trimmed[1..trimmed.len() - 1].trim() == "surface";
+            if in_surface {
+                saw_surface = true;
+            }
+            out_lines.push(raw_line.to_owned());
+            continue;
+        }
+        if in_surface {
+            let uncommented = trimmed.split('#').next().unwrap_or("").trim();
+            if let Some((k, _)) = uncommented.split_once('=') {
+                match k.trim() {
+                    "profile" if cfg.profile.is_some() => {
+                        if let Some(profile) = cfg.profile {
+                            out_lines.push(format_kv(
+                                raw_line,
+                                "profile",
+                                &format!("\"{}\"", profile.as_str()),
+                            ));
+                            wrote_profile = true;
+                            continue;
+                        }
+                    }
+                    "level_pct" if cfg.level_pct.is_some() => {
+                        if let Some(pct) = cfg.level_pct {
+                            out_lines.push(format_kv(
+                                raw_line,
+                                "level_pct",
+                                &pct.min(100).to_string(),
+                            ));
+                            wrote_level_pct = true;
+                            continue;
+                        }
+                    }
+                    "backdrop_mode" if cfg.backdrop_mode.is_some() => {
+                        if let Some(mode) = cfg.backdrop_mode {
+                            out_lines.push(format_kv(
+                                raw_line,
+                                "backdrop_mode",
+                                &format!("\"{}\"", mode.as_str()),
+                            ));
+                            wrote_backdrop = true;
+                            continue;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        out_lines.push(raw_line.to_owned());
+    }
+
+    if in_surface {
+        flush_missing(
+            &mut out_lines,
+            &mut wrote_profile,
+            &mut wrote_level_pct,
+            &mut wrote_backdrop,
+        );
+    } else if !saw_surface {
+        if !out_lines.is_empty() && out_lines.last().is_some_and(|l| !l.is_empty()) {
+            out_lines.push(String::new());
+        }
+        out_lines.push("[surface]".to_owned());
+        flush_missing(
+            &mut out_lines,
+            &mut wrote_profile,
+            &mut wrote_level_pct,
+            &mut wrote_backdrop,
+        );
+    }
+    format!("{}\n", out_lines.join("\n"))
+}
+
+/// Returns the user-global `config.toml` path (`$XDG_CONFIG_HOME/srx/config.toml` or OS equivalent).
+#[cfg(not(target_arch = "wasm32"))]
+#[must_use]
+pub fn user_global_surface_config_path() -> Option<std::path::PathBuf> {
+    crate::fonts::user_global_config_path()
+}
+
+/// Reads `[surface]` preferences strictly from user-global `config.toml` (`INV-SURF-02`).
+#[cfg(not(target_arch = "wasm32"))]
+#[must_use]
+pub fn read_user_global_surface_config() -> UserSurfaceConfig {
+    let Some(config_path) = user_global_surface_config_path() else {
+        return UserSurfaceConfig::default();
+    };
+    let Ok(raw) = crate::fonts::read_regular_nofollow_capped(
+        &config_path,
+        crate::fonts::MAX_USER_CONFIG_BYTES,
+    ) else {
+        return UserSurfaceConfig::default();
+    };
+    let Ok(text) = String::from_utf8(raw) else {
+        return UserSurfaceConfig::default();
+    };
+    read_user_global_surface_config_from_text(&text)
+}
+
+/// Atomically updates `[surface]` fields in `path`, refusing symlinks and setting `0o600` on Unix.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn write_user_surface_config(
+    path: &std::path::Path,
+    cfg: UserSurfaceConfig,
+) -> Result<(), String> {
+    if let Ok(meta) = std::fs::symlink_metadata(path)
+        && meta.file_type().is_symlink()
+    {
+        return Err("refusing to write symlink config path".to_owned());
+    }
+    let existing = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("read config failed: {e}")),
+    };
+    let rendered = update_surface_config_toml(&existing, cfg);
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent).map_err(|e| format!("create config dir failed: {e}"))?;
+    }
+    let tmp_name = format!(
+        ".{}.srx-tmp-{}",
+        path.file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("config.toml"),
+        std::process::id()
+    );
+    let tmp_path = path.with_file_name(tmp_name);
+    if let Ok(meta) = std::fs::symlink_metadata(&tmp_path)
+        && meta.file_type().is_symlink()
+    {
+        return Err("refusing to overwrite symlink temp path".to_owned());
+    }
+    let write_res = (|| -> Result<(), String> {
+        use std::io::Write;
+        #[cfg(unix)]
+        let mut f = {
+            use std::os::unix::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(&tmp_path)
+                .map_err(|e| format!("open temp config failed: {e}"))?
+        };
+        #[cfg(not(unix))]
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&tmp_path)
+            .map_err(|e| format!("open temp config failed: {e}"))?;
+        f.write_all(rendered.as_bytes())
+            .map_err(|e| format!("write temp config failed: {e}"))?;
+        f.sync_all()
+            .map_err(|e| format!("sync temp config failed: {e}"))?;
+        std::fs::rename(&tmp_path, path).map_err(|e| format!("rename config failed: {e}"))
+    })();
+    if write_res.is_err() {
+        let _ = std::fs::remove_file(&tmp_path);
+    }
+    write_res
+}
+
+/// Writes `[surface]` preferences atomically to the user-global `config.toml` path.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn write_user_global_surface_config(
+    cfg: UserSurfaceConfig,
+) -> Result<std::path::PathBuf, String> {
+    let path = user_global_surface_config_path()
+        .ok_or_else(|| "cannot resolve user-global config.toml path".to_owned())?;
+    write_user_surface_config(&path, cfg)?;
+    Ok(path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

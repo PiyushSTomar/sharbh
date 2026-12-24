@@ -1627,3 +1627,120 @@ fn density_profile_maps_workspace_modes_to_4px_grid() {
     assert_eq!(compact.card_pad_px(), 8.0);
     assert_eq!(compact.section_gap_px(), 8.0);
 }
+
+#[test]
+fn user_surface_config_parses_updates_comments_and_refuses_symlinks() {
+    use srx_kit::{
+        BackdropMode, FidelityProfile, SurfaceProfilePref, UserSurfaceConfig,
+        read_user_global_surface_config_from_text, update_surface_config_toml,
+        write_user_surface_config,
+    };
+
+    let sample = "\
+[fonts]
+font_profile = \"sharbh-nf\"
+profile = \"full\"
+
+[surface]
+profile = \"flat\" # keep comment
+level_pct = 40
+backdrop_mode = \"vibrancy\"
+
+[theme]
+profile = \"full\"
+";
+    let parsed = read_user_global_surface_config_from_text(sample);
+    assert_eq!(
+        parsed.profile,
+        Some(SurfaceProfilePref::Fixed(FidelityProfile::Flat))
+    );
+    assert_eq!(parsed.level_pct, Some(40));
+    assert_eq!(parsed.backdrop_mode, Some(BackdropMode::Vibrancy));
+
+    // Reject control characters and BiDi overrides.
+    let hostile = "\
+[surface]
+profile = \"full\u{202E}\"
+level_pct = 150
+backdrop_mode = \"opaque\x07\"
+";
+    let hostile_parsed = read_user_global_surface_config_from_text(hostile);
+    assert_eq!(hostile_parsed, UserSurfaceConfig::default());
+
+    // Update preserves comments and other sections without duplicating [surface].
+    let updated = update_surface_config_toml(
+        sample,
+        UserSurfaceConfig {
+            profile: Some(SurfaceProfilePref::Fixed(FidelityProfile::Balanced)),
+            level_pct: Some(60),
+            backdrop_mode: Some(BackdropMode::Opaque),
+        },
+    );
+    assert_eq!(updated.matches("[surface]").count(), 1);
+    assert!(updated.contains("profile = \"balanced\" # keep comment"));
+    assert!(updated.contains("level_pct = 60"));
+    assert!(updated.contains("backdrop_mode = \"opaque\""));
+    assert!(updated.contains("font_profile = \"sharbh-nf\""));
+    assert!(updated.contains("[theme]\nprofile = \"full\""));
+
+    // Append [surface] when absent without duplicating on repeated update.
+    let base = "[fonts]\nfont_profile = \"system-native\"\n";
+    let appended = update_surface_config_toml(
+        base,
+        UserSurfaceConfig {
+            profile: Some(SurfaceProfilePref::Auto),
+            level_pct: Some(100),
+            backdrop_mode: None,
+        },
+    );
+    assert_eq!(appended.matches("[surface]").count(), 1);
+    assert!(appended.contains("[surface]\nprofile = \"auto\"\nlevel_pct = 100"));
+
+    // Atomic round-trip write, 0o600 permissions, and symlink refusal.
+    let dir = std::env::temp_dir().join(format!("srx-kit-surface-cfg-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+    let cfg_path = dir.join("config.toml");
+    write_user_surface_config(
+        &cfg_path,
+        UserSurfaceConfig {
+            profile: Some(SurfaceProfilePref::Fixed(FidelityProfile::Full)),
+            level_pct: Some(100),
+            backdrop_mode: Some(BackdropMode::Opaque),
+        },
+    )
+    .unwrap_or_else(|e| panic!("write cfg: {e}"));
+    let text = std::fs::read_to_string(&cfg_path).unwrap_or_else(|e| panic!("read cfg: {e}"));
+    let round_trip = read_user_global_surface_config_from_text(&text);
+    assert_eq!(
+        round_trip.profile,
+        Some(SurfaceProfilePref::Fixed(FidelityProfile::Full))
+    );
+    assert_eq!(round_trip.level_pct, Some(100));
+    assert_eq!(round_trip.backdrop_mode, Some(BackdropMode::Opaque));
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let mode = std::fs::symlink_metadata(&cfg_path)
+            .unwrap_or_else(|e| panic!("stat: {e}"))
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
+        let link = dir.join("link.toml");
+        symlink(&cfg_path, &link).unwrap_or_else(|e| panic!("symlink: {e}"));
+        assert!(
+            write_user_surface_config(
+                &link,
+                UserSurfaceConfig {
+                    profile: Some(SurfaceProfilePref::Auto),
+                    level_pct: None,
+                    backdrop_mode: None,
+                },
+            )
+            .is_err()
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

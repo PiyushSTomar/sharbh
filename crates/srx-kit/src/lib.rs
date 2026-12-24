@@ -74,9 +74,15 @@ pub use morph::{
     EffectIntent, ExternalPressureEvent, FidelityProfile, GpuAdapterKind, HostCapabilitySnapshot,
     MAX_MORPH_TRANSITION_RECORDS, MAX_MOTION_HORIZON_MS, MorphPolicyEngine, MorphSliderState,
     MorphTransitionRecord, NON_CRITICAL_RATE_LIMIT_MS, PowerSource, ProbeHealth, ProbeHealthMap,
-    RemoteKind, SOFT_FADE_MS, STABILITY_STEP_UP_MS, SUSTAINED_MISS_MS, ShaderPassId, ThermalLevel,
-    TierRange, WINDOW_MS, YieldSignal, format_golden_vectors_yaml, resolve_backdrop_vibrancy,
-    target_budget_us,
+    RemoteKind, SOFT_FADE_MS, STABILITY_STEP_UP_MS, SUSTAINED_MISS_MS, ShaderPassId,
+    SurfaceProfilePref, ThermalLevel, TierRange, UserSurfaceConfig, WINDOW_MS, YieldSignal,
+    format_golden_vectors_yaml, read_user_global_surface_config_from_text,
+    resolve_backdrop_vibrancy, target_budget_us, update_surface_config_toml,
+};
+#[cfg(not(target_arch = "wasm32"))]
+pub use morph::{
+    read_user_global_surface_config, user_global_surface_config_path,
+    write_user_global_surface_config, write_user_surface_config,
 };
 #[cfg(feature = "editor")]
 pub use overlay::{
