@@ -4797,3 +4797,92 @@ fn phase6_unified_funnel_bridge_preserves_isolation_and_links() {
     assert!(!gh_showcase.contains("/learn/play/"));
     let _ = fs::remove_dir_all(&gh_out);
 }
+
+#[test]
+fn website_parity_hubs_cover_all_parity_and_migration_routes_with_escaped_html() {
+    let root = repo_root();
+    let out = temp_dir("parity-hubs-escaped");
+    build_site(&BuildOptions {
+        target: SiteTarget::Website,
+        repo: root,
+        out: out.clone(),
+        origin: "https://sharbh.dev".to_owned(),
+        base_path: "/".to_owned(),
+        mode: BuildMode::Slim,
+        release_manifest: None,
+        bench_receipt: None,
+        attack_proof: None,
+        arcade_dir: None,
+        island_dir: None,
+        pitch_media_dir: None,
+        fonts_dir: None,
+    })
+    .unwrap_or_else(|e| panic!("website build failed: {e}"));
+
+    let canonical_routes = [
+        "/models/",
+        "/workflows/",
+        "/config/",
+        "/customizations/",
+        "/ide/",
+        "/editor/",
+        "/zed/",
+        "/antigravity/",
+        "/migrate/opencode/",
+        "/migrate/t3code/",
+        "/migrate/zed/",
+        "/migrate/sublime/",
+        "/migrate/orca/",
+        "/migrate/vscode/",
+        "/migrate/antigravity/",
+        "/enterprise/",
+    ];
+
+    for rel in [
+        "index.html",
+        "docs/index.html",
+        "surfaces/index.html",
+        "workflows/index.html",
+    ] {
+        let html =
+            fs::read_to_string(out.join(rel)).unwrap_or_else(|e| panic!("read {rel} failed: {e}"));
+        assert!(
+            !html.to_ascii_lowercase().contains("<script"),
+            "{rel} must contain zero <script>"
+        );
+        assert!(
+            !html.to_ascii_lowercase().contains("style=\""),
+            "{rel} must contain zero inline styles"
+        );
+        for route in canonical_routes {
+            assert!(
+                html.contains(&format!("href=\"{route}\"")),
+                "{rel} missing canonical parity hub link '{route}'"
+            );
+        }
+        if rel == "index.html" {
+            assert!(
+                html.contains("href=\"/investors/\""),
+                "index.html missing /investors/ hub link"
+            );
+        }
+        if rel == "workflows/index.html" {
+            assert!(
+                html.contains("href=\"/downloads/\""),
+                "workflows/index.html missing /downloads/ hub link"
+            );
+        }
+    }
+
+    let docs_html = fs::read_to_string(out.join("docs/index.html"))
+        .unwrap_or_else(|e| panic!("read docs/index.html failed: {e}"));
+    assert!(docs_html.contains("Guide &middot; Zed &amp; Delta Parity"));
+    assert!(!docs_html.contains("Guide &middot; Zed & Delta Parity"));
+
+    let search_html = fs::read_to_string(out.join("docs/search/index.html"))
+        .unwrap_or_else(|e| panic!("read docs/search/index.html failed: {e}"));
+    assert!(search_html.contains("Guides &amp; Principles"));
+    assert!(!search_html.contains("Guides & Principles"));
+
+    let _ = fs::remove_dir_all(&out);
+}

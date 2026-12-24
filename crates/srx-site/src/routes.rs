@@ -1704,29 +1704,41 @@ fn render_docs_hub(
         s.push_str(&format!(
             "<section class=\"card card-spacer\"><h2>Product &amp; Parity Hub</h2>\
 <p class=\"muted\">Explore offline provider catalogs, cross-surface workflows, settings schemas, migration guides, and enterprise security controls.</p>\
-<div class=\"btn-row\">\
-<a class=\"btn\" href=\"{}\">42-Provider Models</a>\
-<a class=\"btn\" href=\"{}\">Multi-Surface Workflows</a>\
-<a class=\"btn\" href=\"{}\">Settings &amp; DX</a>\
-<a class=\"btn\" href=\"{}\">Migrate from OpenCode</a>\
-<a class=\"btn\" href=\"{}\">Migrate from T3 Code</a>\
-<a class=\"btn\" href=\"{}\">Native IDE &amp; RSCode</a>\
-<a class=\"btn\" href=\"{}\">Native Editor</a>\
-<a class=\"btn\" href=\"{}\">Migrate from Sublime</a>\
-<a class=\"btn\" href=\"{}\">Enterprise Security</a>\
-</div></section>\n",
-            resolver.href("/models/"),
-            resolver.href("/workflows/"),
-            resolver.href("/config/"),
-            resolver.href("/migrate/opencode/"),
-            resolver.href("/migrate/t3code/"),
-            resolver.href("/ide/"),
-            resolver.href("/editor/"),
-            resolver.href("/migrate/sublime/"),
-            resolver.href("/enterprise/"),
+<div class=\"btn-row\">{}</div></section>\n",
+            render_parity_hub_buttons(resolver, &[]),
         ));
     }
     s
+}
+
+pub(crate) const PARITY_HUB_LINKS: &[(&str, &str)] = &[
+    ("/models/", "42-Provider Models"),
+    ("/workflows/", "Multi-Surface Workflows"),
+    ("/config/", "Settings &amp; DX"),
+    ("/customizations/", "Customizations"),
+    ("/ide/", "Native IDE &amp; RSCode"),
+    ("/editor/", "Native Editor"),
+    ("/zed/", "Zed &amp; Delta Parity"),
+    ("/antigravity/", "Antigravity Parity"),
+    ("/migrate/opencode/", "Migrate from OpenCode"),
+    ("/migrate/t3code/", "Migrate from T3 Code"),
+    ("/migrate/zed/", "Migrate from Zed"),
+    ("/migrate/sublime/", "Migrate from Sublime"),
+    ("/migrate/orca/", "Migrate from ORCA"),
+    ("/migrate/vscode/", "Migrate from VS Code"),
+    ("/migrate/antigravity/", "Migrate from Antigravity"),
+    ("/enterprise/", "Enterprise Security"),
+];
+
+fn render_parity_hub_buttons(resolver: &UrlResolver, extra: &[(&str, &str)]) -> String {
+    let mut out = String::new();
+    for &(route, label) in PARITY_HUB_LINKS.iter().chain(extra.iter()) {
+        out.push_str(&format!(
+            "<a class=\"btn\" href=\"{}\">{label}</a>",
+            html_escape(&resolver.href(route)),
+        ));
+    }
+    out
 }
 
 pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
@@ -1764,7 +1776,7 @@ pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
         "morph" => Some("Guide &middot; Morphing UI"),
         "voice" => Some("Guide &middot; Verbal Identity"),
         "t3code" => Some("Guide &middot; T3 Code Parity"),
-        "zed" => Some("Guide &middot; Zed & Delta Parity"),
+        "zed" => Some("Guide &middot; Zed &amp; Delta Parity"),
         "showcase" => Some("Guide &middot; Live Showcase"),
         "replay" => Some("Guide &middot; Receipt Replay RFC"),
         "demo" => Some("Guide &middot; Demo Funnel RFC"),
@@ -3004,17 +3016,8 @@ fn build_website(
 {nx_sections}\
 <section id=\"parity-hub\" class=\"reveal-card\">\n\
 <div class=\"card span-12 reveal-item\">\
-<div class=\"section-head\"><div><div class=\"eyebrow\">PRODUCT &amp; PARITY HUB</div><h2>Full Feature Parity Across CLI, TUI, Desktop, Web, and Mobile</h2><p class=\"muted\">Inspect the 42-provider offline catalog, cross-surface workflows, 14-category settings schema, OpenCode migration guide, and enterprise security posture.</p></div></div>\
-<div class=\"btn-row\">\
-<a class=\"btn\" href=\"{}\">42-Provider Models</a>\
-<a class=\"btn\" href=\"{}\">Multi-Surface Workflows</a>\
-<a class=\"btn\" href=\"{}\">Settings &amp; DX</a>\
-<a class=\"btn\" href=\"{}\">Migrate from OpenCode</a>\
-<a class=\"btn\" href=\"{}\">Migrate from T3 Code</a>\
-<a class=\"btn\" href=\"{}\">Native IDE &amp; RSCode</a>\
-<a class=\"btn\" href=\"{}\">Enterprise Security</a>\
-<a class=\"btn\" href=\"{}\">Investor Brief</a>\
-</div></div>\n\
+<div class=\"section-head\"><div><div class=\"eyebrow\">PRODUCT &amp; PARITY HUB</div><h2>Full Feature Parity Across CLI, TUI, Desktop, Web, and Mobile</h2><p class=\"muted\">Inspect the 42-provider offline catalog, cross-surface workflows, 14-category settings schema, migration guides, and enterprise security posture.</p></div></div>\
+<div class=\"btn-row\">{}</div></div>\n\
 </section>\n\
 <section class=\"reveal-card\">\n\
 <div class=\"section-head\"><div><div class=\"eyebrow\">SHARBH TRINITY &middot; 10% SECONDARY SECTION</div><h2>{}</h2><p class=\"muted\">{}</p></div><a class=\"btn\" href=\"{}\">Brand &amp; Tokens {}</a></div>\n\
@@ -3092,14 +3095,7 @@ fn build_website(
         resolver.href("/learn/play/"),
         icon("arrow-right"),
         render_home_micro_playground(&|r| resolver.href(r)),
-        resolver.href("/models/"),
-        resolver.href("/workflows/"),
-        resolver.href("/config/"),
-        resolver.href("/migrate/opencode/"),
-        resolver.href("/migrate/t3code/"),
-        resolver.href("/ide/"),
-        resolver.href("/enterprise/"),
-        resolver.href("/investors/"),
+        render_parity_hub_buttons(resolver, &[("/investors/", "Investor Brief")]),
         html_escape(&nar.trinity.section_heading),
         html_escape(&nar.trinity.decoupling_note),
         resolver.href("/brand/"),
@@ -3224,15 +3220,7 @@ fn build_website(
 <tr><td>TV Kiosk</td><td>Read-only LAN stream</td><td>Zero write authority</td></tr>\n\
 </tbody></table></div>\n\
 <section class=\"card card-spacer\"><h2>Product &amp; Parity Hub</h2>\
-<div class=\"btn-row\">\
-<a class=\"btn\" href=\"{}\">42-Provider Models</a>\
-<a class=\"btn\" href=\"{}\">Multi-Surface Workflows</a>\
-<a class=\"btn\" href=\"{}\">Native IDE Parity</a>\
-<a class=\"btn\" href=\"{}\">Settings &amp; DX</a>\
-<a class=\"btn\" href=\"{}\">Migrate from OpenCode</a>\
-<a class=\"btn\" href=\"{}\">Migrate from T3 Code</a>\
-<a class=\"btn\" href=\"{}\">Enterprise Security</a>\
-</div></section>\n",
+<div class=\"btn-row\">{}</div></section>\n",
         render_ipc_topology_svg(),
         resolver.href(&format!("{}/surfaces/", p.specs)),
         icon("arrow-right"),
@@ -3240,13 +3228,7 @@ fn build_website(
         icon("arrow-right"),
         resolver.href("/migrate/vscode/"),
         icon("arrow-right"),
-        resolver.href("/models/"),
-        resolver.href("/workflows/"),
-        resolver.href("/ide/"),
-        resolver.href("/config/"),
-        resolver.href("/migrate/opencode/"),
-        resolver.href("/migrate/t3code/"),
-        resolver.href("/enterprise/"),
+        render_parity_hub_buttons(resolver, &[]),
     );
     insert(
         "/surfaces/",
@@ -3329,25 +3311,8 @@ fn build_website(
 <article class=\"card\"><h3>Biometric Mobile Approvals &amp; Voice Gate</h3><p>Approve Tier-3 actions with P-256 hardware assertions. Destructive voice phrases always pause for confirmation.</p></article>\n\
 <article class=\"card\"><h3>Multi-Agent Thread Hub (T3 Code Parity)</h3><p>Run <code>srx up --yes</code>, swap providers mid-thread, steer or queue prompts, save guarded turn checkpoints, hand off with secret scrubbing, and draft offline PRs across Desktop, TUI, Web, iOS, and Android.</p></article>\n\
 </div>\n\
-<p><a class=\"btn\" href=\"{}\">Native IDE Parity {}</a> <a class=\"btn\" href=\"{}\">Antigravity Parity {}</a> <a class=\"btn\" href=\"{}\">Customizations {}</a> <a class=\"btn\" href=\"{}\">ORCA Migration {}</a> <a class=\"btn\" href=\"{}\">VS Code &amp; RSCode Migration {}</a> <a class=\"btn\" href=\"{}\">OpenCode Migration {}</a> <a class=\"btn\" href=\"{}\">T3 Code Migration {}</a> <a class=\"btn\" href=\"{}\">Zed &amp; Delta Migration {}</a> <a class=\"btn\" href=\"{}\">Downloads {}</a></p>\n",
-        resolver.href("/ide/"),
-        icon("arrow-right"),
-        resolver.href("/antigravity/"),
-        icon("arrow-right"),
-        resolver.href("/customizations/"),
-        icon("arrow-right"),
-        resolver.href("/migrate/orca/"),
-        icon("arrow-right"),
-        resolver.href("/migrate/vscode/"),
-        icon("arrow-right"),
-        resolver.href("/migrate/opencode/"),
-        icon("arrow-right"),
-        resolver.href("/migrate/t3code/"),
-        icon("arrow-right"),
-        resolver.href("/migrate/zed/"),
-        icon("arrow-right"),
-        resolver.href("/downloads/"),
-        icon("arrow-right"),
+<div class=\"btn-row\">{}</div>\n",
+        render_parity_hub_buttons(resolver, &[("/downloads/", "Downloads")]),
     );
     insert(
         "/workflows/",
@@ -4610,7 +4575,7 @@ fn render_search_directory(
         ("spc", "Specs", data.specs_docs.len()),
         (
             "gui",
-            "Guides & Principles",
+            "Guides &amp; Principles",
             data.guide_docs.len() + data.principles_docs.len(),
         ),
         ("fea", "Features", data.feature_docs.len()),

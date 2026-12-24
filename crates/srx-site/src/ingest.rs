@@ -2309,14 +2309,23 @@ mod tests {
         let docs =
             super::load_guide_docs(&root).unwrap_or_else(|e| panic!("load_guide_docs failed: {e}"));
         let mut missing = Vec::new();
+        let mut unescaped = Vec::new();
         for doc in &docs {
-            if crate::routes::guide_eyebrow(doc.slug.as_str()).is_none() {
-                missing.push(doc.slug.clone());
+            match crate::routes::guide_eyebrow(doc.slug.as_str()) {
+                None => missing.push(doc.slug.clone()),
+                Some(eyebrow) if eyebrow.contains(" & ") => {
+                    unescaped.push((doc.slug.clone(), eyebrow));
+                }
+                Some(_) => {}
             }
         }
         assert!(
             missing.is_empty(),
             "curated guide slugs missing dedicated docs hub eyebrow in routes::guide_eyebrow: {missing:?}"
+        );
+        assert!(
+            unescaped.is_empty(),
+            "curated guide eyebrows contain unescaped ampersands: {unescaped:?}"
         );
     }
 
