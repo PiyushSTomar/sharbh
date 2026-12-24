@@ -1767,7 +1767,7 @@ This subsection defines the wire contracts from [design/enterprise.md](../design
 
 #### `SEAM-03` Opcodes (`0x00B3..=0x00B6` — Stage 1, Stage 2, and Stage 3 Landed)
 
-All four opcodes and strict DTOs live in `crates/srx-proto/src/daemon_rpc.rs` and re-export from `rpc_kind` (`0x00B7..=0x00CF` stays free). `srxd` requires `SocketPlane::Admin` on all four opcodes (rejects `SocketPlane::Worker` and `SocketPlane::Client`), persists verified state in `srx-kernel.db` `v8` (`org_policy_state`), and persists immediate `3-of-3` trust-root rotations atomically to `state_dir/org-quorum-roots.json` (`0600`, `O_NOFOLLOW`, `<= 64 KiB`). Operator CLI commands live under `srx org` (`reload`, `freeze`, `thaw`, `rotate`, `status`, `advisory-import`).
+All four opcodes and strict DTOs live in `crates/srx-proto/src/daemon_rpc.rs` and re-export from `rpc_kind` (`0x00B7..=0x00CF` stays free). `srxd` requires `SocketPlane::Admin` on all four opcodes (rejects `SocketPlane::Worker` and `SocketPlane::Client`), persists verified state in `srx-kernel.db` `v8` (`org_policy_state`), persists immediate `3-of-3` trust-root rotations atomically to `state_dir/org-quorum-roots.json` (`0600`, `O_NOFOLLOW`, `<= 64 KiB`), persists pending `2-of-3` cooldown rotations to `state_dir/org-quorum-pending.json` (`0600`, `O_NOFOLLOW`, `<= 64 KiB`) with automatic promotion when due, and enforces active freezes and lease-grace tightening across `CMD_POLICY_EVAL`, `CallMcp`, `ApproveRepoPlugin`, `PluginExplain`, `CMD_BLOB_FETCH`, and `CMD_BLOB_SEED`. Operator CLI commands live under `srx org` (`reload`, `freeze`, `thaw`, `rotate`, `status`, `advisory-import`).
 
 | Opcode | Name | Quorum | Purpose |
 | :--- | :--- | :---: | :--- |
