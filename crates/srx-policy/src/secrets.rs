@@ -72,6 +72,7 @@ const SECRET_PREFIXES: &[&str] = &[
     "rk_live_",
     "SRX-PQC-SK1:",
     "SRX-PQC-WRAP1:",
+    "SRX-RK1-",
     "-----BEGIN ",
 ];
 

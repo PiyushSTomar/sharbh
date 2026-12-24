@@ -5,6 +5,7 @@
 
 mod audit_db;
 mod ddl;
+mod identity_db;
 mod kernel_db;
 mod outbox;
 
@@ -21,6 +22,10 @@ pub use ddl::{
     KERNEL_V5_USER_VERSION, KERNEL_V6_DDL, KERNEL_V6_TABLE_COUNT, KERNEL_V6_USER_VERSION,
     KERNEL_V7_DDL, KERNEL_V7_TABLE_COUNT, KERNEL_V7_USER_VERSION, KERNEL_V8_DDL,
     KERNEL_V8_TABLE_COUNT, KERNEL_V8_USER_VERSION,
+};
+pub use identity_db::{
+    IDENTITY_V1_DDL, IDENTITY_V1_USER_VERSION, IdentityRootRow, IdentityStore, VaultDekWrapRow,
+    VaultEpochRow,
 };
 pub use kernel_db::{
     BotMemoryIndexRecord, BotTriggerRecord, CacheLedgerRecord, CloudLeaseRecord,

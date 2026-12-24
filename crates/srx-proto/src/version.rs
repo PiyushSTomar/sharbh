@@ -204,6 +204,7 @@ bitflags! {
         const MORPH_FIDELITY_V1     = 1 << 23;
         const COMPUTE_MESH_V1       = 1 << 24;
         const PIPELINE_INFER_V1     = 1 << 25;
+        const IDENTITY_V1           = 1 << 26;
     }
 }
 
@@ -221,6 +222,9 @@ pub const EXT_TAG_PROXIMITY_SESSION: u16 = 0x0004;
 
 /// Non-critical extension TLV tag identifying a compute-mesh job context (`design/mesh.md`).
 pub const EXT_TAG_MESH_JOB_CTX: u16 = 0x0005;
+
+/// Non-critical extension TLV tag carrying 40 raw bytes (`srx_id[32]` then `vault_epoch: u64` LE).
+pub const EXT_TAG_IDENTITY_CTX: u16 = 0x0006;
 
 /// Typed exit code emitted when a job or turn ends in `AvailabilityHold` (`specs/compute.md`).
 pub const HOLD_EXIT_CODE: i32 = 75;

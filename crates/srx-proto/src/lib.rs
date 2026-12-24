@@ -12,6 +12,7 @@ pub mod codec;
 pub mod daemon_rpc;
 pub mod gateway;
 pub mod hub;
+pub mod identity;
 pub mod ids;
 #[cfg(feature = "std")]
 pub mod ipc;
@@ -38,6 +39,7 @@ pub use codec::{
 pub use daemon_rpc::*;
 pub use gateway::*;
 pub use hub::*;
+pub use identity::*;
 pub use ids::*;
 #[cfg(feature = "std")]
 pub use ipc::{

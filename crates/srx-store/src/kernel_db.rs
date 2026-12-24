@@ -2982,6 +2982,7 @@ fn audit_category_name(cat: srx_kernel::AuditCategory) -> &'static str {
         AuditCategory::ProximityDtn => "ProximityDtn",
         AuditCategory::MeshEvent => "MeshEvent",
         AuditCategory::ProtectedHumanSave => "ProtectedHumanSave",
+        AuditCategory::IdentityEvent => "IdentityEvent",
     }
 }
 
@@ -3006,6 +3007,7 @@ fn parse_audit_category(s: &str) -> Result<srx_kernel::AuditCategory, KernelErro
         "ProximityDtn" => Ok(AuditCategory::ProximityDtn),
         "MeshEvent" => Ok(AuditCategory::MeshEvent),
         "ProtectedHumanSave" => Ok(AuditCategory::ProtectedHumanSave),
+        "IdentityEvent" => Ok(AuditCategory::IdentityEvent),
         other => Err(KernelError::Storage(format!(
             "unknown AuditCategory `{other}`"
         ))),

@@ -156,6 +156,19 @@ impl Default for MeshPolicyContext {
     }
 }
 
+/// Typed identity and two-vault sync attributes (`design/identity.md`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdentityPolicyContext {
+    pub sync_vault_id: Option<String>,
+    pub sync_vault_kind: Option<String>,
+    pub target_peer_id: Option<String>,
+    pub target_peer_surface_kind: Option<String>,
+    pub target_peer_role: Option<String>,
+    pub target_peer_verified: bool,
+    pub target_peer_revoked: bool,
+}
+
 impl Default for AirgapEvalAttrs {
     fn default() -> Self {
         Self {
@@ -542,6 +555,7 @@ impl CedarPolicyEngine {
         req: &PolicyRequest,
         plugin_attrs: Option<&PluginEntityAttrs>,
         mesh: &MeshPolicyContext,
+        identity: Option<&IdentityPolicyContext>,
     ) -> Result<Entities, PolicyError> {
         let mut list = Vec::with_capacity(2);
         let p_uid = make_uid(&req.principal_type, &req.principal_id)?;
@@ -623,18 +637,27 @@ impl CedarPolicyEngine {
                     .map_err(|e| PolicyError::EntityParse(e.to_string()))?,
             );
         } else if r_type_name == "Srx::Peer" {
-            let peer_id = mesh
-                .target_peer_id
-                .clone()
+            let peer_id = identity
+                .and_then(|id| id.target_peer_id.clone())
+                .or_else(|| mesh.target_peer_id.clone())
                 .unwrap_or_else(|| req.resource_id.clone());
-            let surface_kind = mesh
-                .target_peer_surface_kind
-                .clone()
+            let surface_kind = identity
+                .and_then(|id| id.target_peer_surface_kind.clone())
+                .or_else(|| mesh.target_peer_surface_kind.clone())
                 .unwrap_or_else(|| "Desktop".to_owned());
-            let role = match mesh.target_peer_role.as_deref() {
+            let role = match identity
+                .and_then(|id| id.target_peer_role.as_deref())
+                .or(mesh.target_peer_role.as_deref())
+            {
                 Some(raw) => canonicalize_peer_role(raw)?,
                 None => "Member".to_owned(),
             };
+            let verified = identity
+                .map(|id| id.target_peer_verified)
+                .unwrap_or(mesh.target_peer_verified);
+            let revoked = identity
+                .map(|id| id.target_peer_revoked)
+                .unwrap_or(mesh.target_peer_revoked);
             let trust_tier = mesh
                 .target_peer_trust_tier
                 .clone()
@@ -651,15 +674,40 @@ impl CedarPolicyEngine {
             m.insert("role".to_owned(), RestrictedExpression::new_string(role));
             m.insert(
                 "verified".to_owned(),
-                RestrictedExpression::new_bool(mesh.target_peer_verified),
+                RestrictedExpression::new_bool(verified),
             );
             m.insert(
                 "revoked".to_owned(),
-                RestrictedExpression::new_bool(mesh.target_peer_revoked),
+                RestrictedExpression::new_bool(revoked),
             );
             m.insert(
                 "trustTier".to_owned(),
                 RestrictedExpression::new_string(trust_tier),
+            );
+            list.push(
+                Entity::new(r_uid, m, HashSet::new())
+                    .map_err(|e| PolicyError::EntityParse(e.to_string()))?,
+            );
+        } else if r_type_name == "Srx::SyncVault" {
+            let vault_id = identity
+                .and_then(|id| id.sync_vault_id.clone())
+                .unwrap_or_else(|| req.resource_id.clone());
+            let vault_kind = identity
+                .and_then(|id| id.sync_vault_kind.as_deref())
+                .unwrap_or("Workspace");
+            if !matches!(vault_kind, "AppearanceWallboard" | "Workspace") {
+                return Err(PolicyError::EntityParse(format!(
+                    "unsupported SyncVault kind `{vault_kind}`"
+                )));
+            }
+            let mut m = HashMap::new();
+            m.insert(
+                "vaultId".to_owned(),
+                RestrictedExpression::new_string(vault_id),
+            );
+            m.insert(
+                "vaultKind".to_owned(),
+                RestrictedExpression::new_string(vault_kind.to_owned()),
             );
             list.push(
                 Entity::new(r_uid, m, HashSet::new())
@@ -914,6 +962,7 @@ impl CedarPolicyEngine {
             false,
             AirgapEvalAttrs::default(),
             &MeshPolicyContext::default(),
+            None,
             now_ns,
         )
     }
@@ -932,6 +981,7 @@ impl CedarPolicyEngine {
             blob_is_public,
             AirgapEvalAttrs::default(),
             &MeshPolicyContext::default(),
+            None,
             now_ns,
         )
     }
@@ -950,6 +1000,7 @@ impl CedarPolicyEngine {
             false,
             airgap_attrs,
             &MeshPolicyContext::default(),
+            None,
             now_ns,
         )
     }
@@ -971,6 +1022,7 @@ impl CedarPolicyEngine {
                 ..AirgapEvalAttrs::default()
             },
             &MeshPolicyContext::default(),
+            None,
             now_ns,
         )
     }
@@ -989,6 +1041,26 @@ impl CedarPolicyEngine {
             false,
             AirgapEvalAttrs::default(),
             mesh,
+            None,
+            now_ns,
+        )
+    }
+
+    /// Evaluates a policy request with Sharbh Identity and two-vault attributes (`design/identity.md`).
+    pub fn evaluate_with_identity_attrs(
+        &self,
+        request: &PolicyRequest,
+        identity: &IdentityPolicyContext,
+        now_ns: i64,
+    ) -> Result<PolicyDecision, PolicyError> {
+        self.evaluate_internal(
+            request,
+            None,
+            PluginCrlState::UnboundLocal,
+            false,
+            AirgapEvalAttrs::default(),
+            &MeshPolicyContext::default(),
+            Some(identity),
             now_ns,
         )
     }
@@ -1002,6 +1074,7 @@ impl CedarPolicyEngine {
         blob_is_public: bool,
         airgap_attrs: AirgapEvalAttrs,
         mesh: &MeshPolicyContext,
+        identity: Option<&IdentityPolicyContext>,
         now_ns: i64,
     ) -> Result<PolicyDecision, PolicyError> {
         validate_mesh_context(mesh)?;
@@ -1028,7 +1101,7 @@ impl CedarPolicyEngine {
         let p_uid = make_uid(&request.principal_type, &request.principal_id)?;
         let a_uid = make_uid("Action", &request.action)?;
         let r_uid = make_uid(&request.resource_type, &request.resource_id)?;
-        let entities = self.build_entities(request, plugin_attrs, mesh)?;
+        let entities = self.build_entities(request, plugin_attrs, mesh, identity)?;
         let context = self.build_context(
             request,
             declassified,

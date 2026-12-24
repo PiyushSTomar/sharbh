@@ -13,6 +13,11 @@ pub const MIN_KDF_ITERATIONS: u32 = 3;
 /// Maximum `Argon2id` memory cost in KiB (`512 MiB`).
 pub const MAX_KDF_MEMORY_KIB: u32 = 512 * 1024;
 
+/// Pinned `Argon2id` memory cost for optional Recovery Kit passphrase export (`64 MiB`).
+///
+/// With `MAX_CONCURRENT_KDF = 2`, peak memory stays at or below `128 MiB`.
+pub const RECOVERY_KDF_MEMORY_KIB: u32 = 65_536;
+
 /// Maximum `Argon2id` iteration count.
 pub const MAX_KDF_ITERATIONS: u32 = 16;
 

@@ -29,6 +29,7 @@ pub enum SpanBucket {
     OfflineTransferIo = 6,
     ProximityRadio = 7,
     MeshOffload = 8,
+    IdentitySync = 9,
 }
 
 /// Typed internal telemetry span mapped by `srx-telemetry` only.
@@ -439,6 +440,7 @@ pub enum PushEventKind {
     Turn = 3,
     Plugin = 4,
     Clear = 5,
+    IdentitySync = 6,
 }
 
 /// Authenticated E2E-encrypted push box (`<= 2,600 B`).

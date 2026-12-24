@@ -194,7 +194,7 @@ permit (
     context.axes.egressTier != "AirgapLocal"
 };
 
-// Invariant 6: Restrict TvKiosk peers strictly to ReadWallboard.
+// Invariant 6: Restrict TvKiosk peers strictly to ReadWallboard and Vault 0 SyncVaultRead.
 @id("inv-6-tv-kiosk-wallboard-only")
 forbid (
     principal is Srx::Peer,
@@ -202,7 +202,10 @@ forbid (
     resource
 ) when {
     principal.surfaceKind == "TvKiosk" &&
-    action != Srx::Action::"ReadWallboard"
+    action != Srx::Action::"ReadWallboard" &&
+    !(action == Srx::Action::"SyncVaultRead" &&
+      resource is Srx::SyncVault &&
+      resource.vaultKind == "AppearanceWallboard")
 };
 
 // Invariant 7: Universal deny for revoked peers.
@@ -579,6 +582,53 @@ forbid (
     resource
 ) when {
     resource is Srx::Peer && (resource.revoked || !resource.verified)
+};
+
+// Invariant 16a (design/identity.md): Restrict TvKiosk vault access to AppearanceWallboard only.
+@id("inv-16a-identity-tv-vault0-only")
+forbid (
+    principal is Srx::Peer,
+    action in [
+        Srx::Action::"SyncVaultRead",
+        Srx::Action::"SyncVaultWrite"
+    ],
+    resource
+) when {
+    principal.surfaceKind == "TvKiosk" &&
+    !(resource is Srx::SyncVault && resource.vaultKind == "AppearanceWallboard")
+};
+
+// Invariant 16b (design/identity.md): Deny all SyncVaultWrite calls from TvKiosk peers.
+@id("inv-16b-identity-tv-readonly")
+forbid (
+    principal is Srx::Peer,
+    action == Srx::Action::"SyncVaultWrite",
+    resource
+) when {
+    principal.surfaceKind == "TvKiosk"
+};
+
+// Invariant 16c (design/identity.md): Block vault sync actions under AirgapLocal.
+@id("inv-16c-identity-airgap-block")
+forbid (
+    principal,
+    action in [
+        Srx::Action::"SyncVaultRead",
+        Srx::Action::"SyncVaultWrite"
+    ],
+    resource
+) when {
+    context.axes.egressTier == "AirgapLocal"
+};
+
+// Invariant 16d (design/identity.md): Block BindIdentity from untrusted repository contexts.
+@id("inv-16d-identity-bind-trust-rank")
+forbid (
+    principal,
+    action == Srx::Action::"BindIdentity",
+    resource
+) when {
+    context.sourceTrustRank < 4
 };
 
 // Baseline permit allowing safe operations unless a forbid invariant fires.

@@ -153,6 +153,17 @@ pub const CMD_VERIFY_STATUS: u16 = 0x0901;
 pub const CMD_RELAY_STATUS: u16 = 0x0D60;
 pub const CMD_RELAY_PROBE: u16 = 0x0D61;
 
+// Sharbh Identity core and two-vault sync opcodes (`0x0D79..=0x0D8F` reserved).
+pub const CMD_ID_INIT: u16 = 0x0D70;
+pub const CMD_ID_STATUS: u16 = 0x0D71;
+pub const CMD_ID_UNLINK: u16 = 0x0D72;
+pub const CMD_ID_DEVICE_LIST: u16 = 0x0D73;
+pub const CMD_ID_DEVICE_ADD: u16 = 0x0D74;
+pub const CMD_ID_DEVICE_REVOKE: u16 = 0x0D75;
+pub const CMD_ID_LINK_TV: u16 = 0x0D76;
+pub const CMD_ID_RECOVERY_EXPORT: u16 = 0x0D77;
+pub const CMD_ID_VAULT_SYNC: u16 = 0x0D78;
+
 /// Structured error body returned on `FrameFlags::ERROR` responses.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

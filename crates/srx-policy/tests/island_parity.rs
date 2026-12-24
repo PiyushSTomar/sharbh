@@ -117,14 +117,7 @@ fn to_policy_request(
     let declassified = (flags & FLAG_DECLASSIFIED) != 0;
 
     let (resource_type, resource_id) = match action {
-        1 | 6 => (
-            "File",
-            if protected {
-                "AGENTS.md"
-            } else {
-                "src/lib.rs"
-            },
-        ),
+        1 | 6 => ("File", if protected { "AGENTS.md" } else { "src/lib.rs" }),
         2 => ("Repo", "main"),
         _ => ("Endpoint", "api.example.com"),
     };
@@ -217,27 +210,91 @@ fn studio_micro_evaluator_matches_cedar_policy_engine_exactly() {
         ("preset-1-inv3b-tainted-exec", 0, 0, 0, 1, 1, FLAG_TAINTED),
         ("preset-2-inv1-agent-force-push", 0, 2, 0, 1, 1, 0),
         ("preset-3-inv5a-airgap-egress", 0, 3, 0, 1, 0, 0),
-        ("preset-4-inv4-voice-only", 5, 8, 0, 1, 1, FLAG_VOICE_CONFIRMED),
-        ("preset-5-clean-write-allow", 0, 1, 0, 1, 1, FLAG_PINNED_ALLOWLIST),
+        (
+            "preset-4-inv4-voice-only",
+            5,
+            8,
+            0,
+            1,
+            1,
+            FLAG_VOICE_CONFIRMED,
+        ),
+        (
+            "preset-5-clean-write-allow",
+            0,
+            1,
+            0,
+            1,
+            1,
+            FLAG_PINNED_ALLOWLIST,
+        ),
         // inv-1 across non-human principals
         ("inv1-worker", 1, 2, 0, 1, 1, 0),
         ("inv1-plugin", 2, 2, 0, 1, 1, 0),
         ("inv1-peer-with-bio", 3, 2, 0, 1, 1, FLAG_BIOMETRIC),
         // inv-3 tainted egress & secret injection
         ("inv3-tainted-egress", 0, 3, 0, 1, 1, FLAG_TAINTED),
-        ("inv3-tainted-secret-pinned", 0, 4, 0, 1, 1, FLAG_TAINTED | FLAG_PINNED_ALLOWLIST),
-        ("inv3-tainted-egress-declass", 0, 3, 0, 1, 1, FLAG_TAINTED | FLAG_DECLASSIFIED),
+        (
+            "inv3-tainted-secret-pinned",
+            0,
+            4,
+            0,
+            1,
+            1,
+            FLAG_TAINTED | FLAG_PINNED_ALLOWLIST,
+        ),
+        (
+            "inv3-tainted-egress-declass",
+            0,
+            3,
+            0,
+            1,
+            1,
+            FLAG_TAINTED | FLAG_DECLASSIFIED,
+        ),
         // inv-3a unpinned secret inject
         ("inv3a-unpinned-secret-airgap", 0, 4, 0, 1, 0, 0),
         ("inv3a-unpinned-secret-lan", 0, 4, 0, 1, 1, 0),
         // inv-3b tainted install plugin
         ("inv3b-tainted-install", 0, 5, 0, 1, 1, FLAG_TAINTED),
-        ("inv3b-tainted-exec-approved", 0, 0, 0, 1, 1, FLAG_TAINTED | FLAG_HUMAN_APPROVED),
+        (
+            "inv3b-tainted-exec-approved",
+            0,
+            0,
+            0,
+            1,
+            1,
+            FLAG_TAINTED | FLAG_HUMAN_APPROVED,
+        ),
         // inv-3c protected path write & mutate plan
-        ("inv3c-write-protected", 0, 1, 0, 1, 1, FLAG_TAINTED | FLAG_PROTECTED_PATH),
-        ("inv3c-mutate-protected", 0, 6, 0, 1, 1, FLAG_TAINTED | FLAG_PROTECTED_PATH),
+        (
+            "inv3c-write-protected",
+            0,
+            1,
+            0,
+            1,
+            1,
+            FLAG_TAINTED | FLAG_PROTECTED_PATH,
+        ),
+        (
+            "inv3c-mutate-protected",
+            0,
+            6,
+            0,
+            1,
+            1,
+            FLAG_TAINTED | FLAG_PROTECTED_PATH,
+        ),
         ("inv3c-write-unprotected", 0, 1, 0, 1, 1, FLAG_TAINTED),
-        ("inv3c-write-protected-declass", 0, 1, 0, 1, 1, FLAG_TAINTED | FLAG_PROTECTED_PATH | FLAG_DECLASSIFIED),
+        (
+            "inv3c-write-protected-declass",
+            0,
+            1,
+            0,
+            1,
+            1,
+            FLAG_TAINTED | FLAG_PROTECTED_PATH | FLAG_DECLASSIFIED,
+        ),
         // inv-3e plan dispatch non-human & receipt
         ("inv3e-agent-no-receipt", 0, 7, 0, 1, 1, 0),
         ("inv3e-agent-with-receipt", 0, 7, 0, 1, 1, FLAG_DECLASSIFIED),
@@ -245,11 +302,27 @@ fn studio_micro_evaluator_matches_cedar_policy_engine_exactly() {
         ("inv3e-human-with-receipt", 5, 7, 0, 1, 1, FLAG_DECLASSIFIED),
         // inv-4 voice-only mutation
         ("inv4-voice-exec", 0, 0, 0, 1, 1, FLAG_VOICE_CONFIRMED),
-        ("inv4-voice-approved-allow", 5, 8, 0, 1, 1, FLAG_VOICE_CONFIRMED | FLAG_HUMAN_APPROVED),
+        (
+            "inv4-voice-approved-allow",
+            5,
+            8,
+            0,
+            1,
+            1,
+            FLAG_VOICE_CONFIRMED | FLAG_HUMAN_APPROVED,
+        ),
         // inv-5 egress require approval & inv-5a airgap
         ("inv5-egress-lan-ask", 0, 3, 0, 1, 1, 0),
         ("inv5-egress-internet-ask", 1, 3, 0, 1, 2, 0),
-        ("inv5-egress-approved-allow", 0, 3, 0, 1, 1, FLAG_HUMAN_APPROVED),
+        (
+            "inv5-egress-approved-allow",
+            0,
+            3,
+            0,
+            1,
+            1,
+            FLAG_HUMAN_APPROVED,
+        ),
         ("inv5a-airgap-install", 2, 5, 0, 1, 0, 0),
         // inv-6 TvKiosk wallboard only
         ("inv6-tv-exec-deny", 4, 0, 0, 1, 1, 0),
@@ -262,8 +335,24 @@ fn studio_micro_evaluator_matches_cedar_policy_engine_exactly() {
         ("inv9-plan-write-deny", 0, 1, 2, 1, 1, 0),
         ("inv9-plan-exec-deny", 0, 0, 2, 1, 1, 0),
         ("inv9b-plan-egress-deny", 0, 3, 2, 1, 1, 0),
-        ("inv9b-plan-egress-pinned-approved-allow", 0, 3, 2, 1, 1, FLAG_PINNED_ALLOWLIST | FLAG_HUMAN_APPROVED),
-        ("inv9b-plan-secret-deny", 0, 4, 2, 1, 1, FLAG_PINNED_ALLOWLIST),
+        (
+            "inv9b-plan-egress-pinned-approved-allow",
+            0,
+            3,
+            2,
+            1,
+            1,
+            FLAG_PINNED_ALLOWLIST | FLAG_HUMAN_APPROVED,
+        ),
+        (
+            "inv9b-plan-secret-deny",
+            0,
+            4,
+            2,
+            1,
+            1,
+            FLAG_PINNED_ALLOWLIST,
+        ),
         // Clean allow cases
         ("clean-human-force-push", 5, 2, 0, 1, 1, 0),
         ("clean-dark-tier2", 0, 1, 1, 1, 1, 0),

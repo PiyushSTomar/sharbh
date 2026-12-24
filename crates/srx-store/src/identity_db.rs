@@ -1,0 +1,578 @@
+//! Non-rewindable SQLite WAL store for `srx-identity.db` (`design/identity.md`).
+
+use crate::ddl::{apply_pragmas, chmod_sidecars_0600_nofollow, open_db_nofollow};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use srx_kernel::KernelError;
+use srx_proto::{IdLogEntry, IdLogKind, SignerRole, VaultId};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+/// Schema version (`PRAGMA user_version`) for `srx-identity.db`.
+pub const IDENTITY_V1_USER_VERSION: u32 = 1;
+
+/// Non-rewindable `STRICT` DDL for `srx-identity.db` (`4` tables, `2` `ABORT` triggers).
+pub const IDENTITY_V1_DDL: &str = r#"
+CREATE TABLE IF NOT EXISTS identity_root (
+    srx_id BLOB PRIMARY KEY CHECK(length(srx_id) = 32),
+    genesis_pk BLOB NOT NULL,
+    pk_rec_x25519 BLOB NOT NULL CHECK(length(pk_rec_x25519) = 32),
+    min_envelope_ver INTEGER NOT NULL DEFAULT 1,
+    created_ns INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS id_log_entries (
+    entry_hash BLOB PRIMARY KEY CHECK(length(entry_hash) = 32),
+    parent_hashes_jcs TEXT NOT NULL,
+    kind INTEGER NOT NULL,
+    signer_role INTEGER NOT NULL,
+    signer_pk BLOB NOT NULL,
+    payload_jcs TEXT NOT NULL,
+    sig BLOB NOT NULL
+) STRICT;
+
+CREATE TRIGGER IF NOT EXISTS trg_id_log_no_update
+BEFORE UPDATE ON id_log_entries
+BEGIN
+    SELECT RAISE(ABORT, 'srx-identity.db id_log_entries is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_id_log_no_delete
+BEFORE DELETE ON id_log_entries
+BEGIN
+    SELECT RAISE(ABORT, 'srx-identity.db id_log_entries is append-only');
+END;
+
+CREATE TABLE IF NOT EXISTS vault_epochs (
+    vault_id INTEGER PRIMARY KEY CHECK(vault_id IN (0, 1)),
+    current_epoch INTEGER NOT NULL,
+    envelope_ver INTEGER NOT NULL,
+    last_head_hash BLOB NOT NULL,
+    updated_ns INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS vault_dek_wraps (
+    vault_id INTEGER NOT NULL,
+    vault_epoch INTEGER NOT NULL,
+    recipient_id BLOB NOT NULL CHECK(length(recipient_id) = 32),
+    stanza_bytes BLOB NOT NULL,
+    PRIMARY KEY (vault_id, vault_epoch, recipient_id)
+) STRICT;
+"#;
+
+/// Row stored in `identity_root`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdentityRootRow {
+    pub srx_id: [u8; 32],
+    pub genesis_pk: Vec<u8>,
+    pub pk_rec_x25519: [u8; 32],
+    pub min_envelope_ver: u16,
+    pub created_ns: i64,
+}
+
+/// Row stored in `vault_epochs`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VaultEpochRow {
+    pub vault_id: VaultId,
+    pub current_epoch: u64,
+    pub envelope_ver: u16,
+    pub last_head_hash: [u8; 32],
+    pub updated_ns: i64,
+}
+
+/// Row stored in `vault_dek_wraps`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VaultDekWrapRow {
+    pub vault_id: VaultId,
+    pub vault_epoch: u64,
+    pub recipient_id: [u8; 32],
+    pub stanza_bytes: Vec<u8>,
+}
+
+/// Single-writer SQLite WAL store for `srx-identity.db` (outside `HolisticCheckpoint`).
+pub struct IdentityStore {
+    conn: Mutex<Connection>,
+    path: Option<PathBuf>,
+}
+
+impl IdentityStore {
+    /// Opens or initializes an on-disk `srx-identity.db` with `O_NOFOLLOW` and mode `0600`.
+    pub fn open(path: &Path) -> Result<Self, KernelError> {
+        let conn = open_db_nofollow(path)?;
+        let store = Self::init(conn, false, Some(path.to_path_buf()))?;
+        chmod_sidecars_0600_nofollow(path)?;
+        Ok(store)
+    }
+
+    /// Opens an in-memory `srx-identity.db` for isolated unit tests.
+    pub fn open_in_memory() -> Result<Self, KernelError> {
+        let conn = Connection::open_in_memory()
+            .map_err(|e| KernelError::Storage(format!("open in-memory identity db: {e}")))?;
+        Self::init(conn, true, None)
+    }
+
+    fn init(conn: Connection, is_memory: bool, path: Option<PathBuf>) -> Result<Self, KernelError> {
+        apply_pragmas(&conn, 4_096, is_memory)?;
+        let ver: u32 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .map_err(|e| KernelError::Storage(format!("read identity user_version: {e}")))?;
+        if ver > IDENTITY_V1_USER_VERSION {
+            return Err(KernelError::Storage(format!(
+                "unsupported identity user_version {ver}; max supported is {IDENTITY_V1_USER_VERSION}"
+            )));
+        }
+        conn.execute_batch(IDENTITY_V1_DDL)
+            .map_err(|e| KernelError::Storage(format!("apply identity ddl: {e}")))?;
+        if ver == 0 {
+            conn.pragma_update(None, "user_version", IDENTITY_V1_USER_VERSION)
+                .map_err(|e| KernelError::Storage(format!("set identity user_version: {e}")))?;
+        }
+        Ok(Self {
+            conn: Mutex::new(conn),
+            path,
+        })
+    }
+
+    fn lock(&self) -> Result<std::sync::MutexGuard<'_, Connection>, KernelError> {
+        self.conn
+            .lock()
+            .map_err(|_| KernelError::Storage("identity db mutex poisoned".to_owned()))
+    }
+
+    /// Initializes the single `identity_root` row if absent; rejects conflicting roots.
+    pub fn init_root(&self, row: &IdentityRootRow) -> Result<(), KernelError> {
+        if row.genesis_pk.is_empty() {
+            return Err(KernelError::Storage(
+                "identity genesis_pk must not be empty".to_owned(),
+            ));
+        }
+        let conn = self.lock()?;
+        let existing: Option<(Vec<u8>, Vec<u8>, Vec<u8>)> = conn
+            .query_row(
+                "SELECT srx_id, genesis_pk, pk_rec_x25519 FROM identity_root LIMIT 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("query identity_root: {e}")))?;
+        if let Some((srx_id, genesis_pk, pk_rec)) = existing {
+            if srx_id.as_slice() == row.srx_id
+                && genesis_pk == row.genesis_pk
+                && pk_rec.as_slice() == row.pk_rec_x25519
+            {
+                return Ok(());
+            }
+            return Err(KernelError::Storage(
+                "identity_root already initialized with different key material".to_owned(),
+            ));
+        }
+        conn.execute(
+            "INSERT INTO identity_root (srx_id, genesis_pk, pk_rec_x25519, min_envelope_ver, created_ns)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                row.srx_id.as_slice(),
+                row.genesis_pk.as_slice(),
+                row.pk_rec_x25519.as_slice(),
+                i64::from(row.min_envelope_ver),
+                row.created_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("insert identity_root: {e}")))?;
+        Ok(())
+    }
+
+    /// Reads the stored `identity_root` row, if initialized.
+    pub fn root(&self) -> Result<Option<IdentityRootRow>, KernelError> {
+        let conn = self.lock()?;
+        let row = conn
+            .query_row(
+                "SELECT srx_id, genesis_pk, pk_rec_x25519, min_envelope_ver, created_ns
+                 FROM identity_root LIMIT 1",
+                [],
+                |r| {
+                    Ok((
+                        r.get::<_, Vec<u8>>(0)?,
+                        r.get::<_, Vec<u8>>(1)?,
+                        r.get::<_, Vec<u8>>(2)?,
+                        r.get::<_, i64>(3)?,
+                        r.get::<_, i64>(4)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("select identity_root: {e}")))?;
+        let Some((srx_b, genesis_pk, pk_rec_b, min_ver, created_ns)) = row else {
+            return Ok(None);
+        };
+        Ok(Some(IdentityRootRow {
+            srx_id: vec_to_32(&srx_b)?,
+            genesis_pk,
+            pk_rec_x25519: vec_to_32(&pk_rec_b)?,
+            min_envelope_ver: u16::try_from(min_ver)
+                .map_err(|_| KernelError::Storage("invalid min_envelope_ver".to_owned()))?,
+            created_ns,
+        }))
+    }
+
+    /// Appends one signed entry to `id_log_entries` (idempotent on exact duplicate hash).
+    pub fn append_id_log(&self, entry: &IdLogEntry) -> Result<(), KernelError> {
+        let parent_hashes_hex: Vec<String> =
+            entry.parent_hashes.iter().map(encode_hex_32).collect();
+        let parent_hashes_jcs = serde_json::to_string(&parent_hashes_hex)
+            .map_err(|e| KernelError::Storage(format!("encode parent_hashes_jcs: {e}")))?;
+        let conn = self.lock()?;
+        type ExistingIdLogRow = (String, i64, i64, Vec<u8>, String, Vec<u8>);
+        let existing: Option<ExistingIdLogRow> = conn
+            .query_row(
+                "SELECT parent_hashes_jcs, kind, signer_role, signer_pk, payload_jcs, sig
+                 FROM id_log_entries WHERE entry_hash = ?1",
+                params![entry.entry_hash.as_slice()],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("check id_log_entries: {e}")))?;
+        if let Some((p_jcs, kind, role, pk, payload, sig)) = existing {
+            if p_jcs == parent_hashes_jcs
+                && kind == i64::from(entry.kind as u8)
+                && role == i64::from(entry.signer_role as u8)
+                && pk == entry.signer_pk
+                && payload == entry.payload_jcs
+                && sig == entry.sig
+            {
+                return Ok(());
+            }
+            return Err(KernelError::Storage(
+                "conflicting id_log_entries row for identical entry_hash".to_owned(),
+            ));
+        }
+        conn.execute(
+            "INSERT INTO id_log_entries
+             (entry_hash, parent_hashes_jcs, kind, signer_role, signer_pk, payload_jcs, sig)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                entry.entry_hash.as_slice(),
+                parent_hashes_jcs,
+                i64::from(entry.kind as u8),
+                i64::from(entry.signer_role as u8),
+                entry.signer_pk.as_slice(),
+                entry.payload_jcs,
+                entry.sig.as_slice(),
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("insert id_log_entries: {e}")))?;
+        Ok(())
+    }
+
+    /// Lists all `id_log_entries` rows ordered by `entry_hash`.
+    pub fn list_id_log(&self) -> Result<Vec<IdLogEntry>, KernelError> {
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT entry_hash, parent_hashes_jcs, kind, signer_role, signer_pk, payload_jcs, sig
+                 FROM id_log_entries ORDER BY entry_hash ASC",
+            )
+            .map_err(|e| KernelError::Storage(format!("prepare list_id_log: {e}")))?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, Vec<u8>>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, i64>(3)?,
+                    r.get::<_, Vec<u8>>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, Vec<u8>>(6)?,
+                ))
+            })
+            .map_err(|e| KernelError::Storage(format!("query list_id_log: {e}")))?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (hash_b, parents_jcs, kind_i, role_i, signer_pk, payload_jcs, sig) =
+                row.map_err(|e| KernelError::Storage(format!("read id_log row: {e}")))?;
+            let parent_hex: Vec<String> = serde_json::from_str(&parents_jcs)
+                .map_err(|e| KernelError::Storage(format!("decode parent_hashes_jcs: {e}")))?;
+            let mut parent_hashes = Vec::with_capacity(parent_hex.len());
+            for h in &parent_hex {
+                parent_hashes.push(decode_hex_32(h)?);
+            }
+            let kind_u8 = u8::try_from(kind_i)
+                .map_err(|_| KernelError::Storage("invalid id_log kind".to_owned()))?;
+            let role_u8 = u8::try_from(role_i)
+                .map_err(|_| KernelError::Storage("invalid id_log signer_role".to_owned()))?;
+            out.push(IdLogEntry {
+                entry_hash: vec_to_32(&hash_b)?,
+                parent_hashes,
+                kind: IdLogKind::from_wire(kind_u8)
+                    .ok_or_else(|| KernelError::Storage(format!("unknown IdLogKind {kind_u8}")))?,
+                signer_role: SignerRole::from_wire(role_u8)
+                    .ok_or_else(|| KernelError::Storage(format!("unknown SignerRole {role_u8}")))?,
+                signer_pk,
+                payload_jcs,
+                sig,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Reads the current epoch row for one vault.
+    pub fn vault_epoch(&self, vault_id: VaultId) -> Result<Option<VaultEpochRow>, KernelError> {
+        let conn = self.lock()?;
+        let row = conn
+            .query_row(
+                "SELECT current_epoch, envelope_ver, last_head_hash, updated_ns
+                 FROM vault_epochs WHERE vault_id = ?1",
+                params![i64::from(vault_id as u8)],
+                |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, Vec<u8>>(2)?,
+                        r.get::<_, i64>(3)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("query vault_epochs: {e}")))?;
+        let Some((cur_epoch, env_ver, head_b, updated_ns)) = row else {
+            return Ok(None);
+        };
+        Ok(Some(VaultEpochRow {
+            vault_id,
+            current_epoch: u64::try_from(cur_epoch)
+                .map_err(|_| KernelError::Storage("invalid current_epoch".to_owned()))?,
+            envelope_ver: u16::try_from(env_ver)
+                .map_err(|_| KernelError::Storage("invalid envelope_ver".to_owned()))?,
+            last_head_hash: vec_to_32(&head_b)?,
+            updated_ns,
+        }))
+    }
+
+    /// Monotonically advances a vault epoch and stores its recipient DEK stanzas atomically.
+    pub fn rotate_vault_epoch(
+        &self,
+        vault_id: VaultId,
+        new_epoch: u64,
+        envelope_ver: u16,
+        last_head_hash: [u8; 32],
+        updated_ns: i64,
+        wraps: &[([u8; 32], Vec<u8>)],
+    ) -> Result<(), KernelError> {
+        let new_epoch_i64 = i64::try_from(new_epoch)
+            .map_err(|_| KernelError::Storage("vault_epoch overflows i64".to_owned()))?;
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| KernelError::Storage(format!("begin vault epoch tx: {e}")))?;
+        let existing: Option<i64> = tx
+            .query_row(
+                "SELECT current_epoch FROM vault_epochs WHERE vault_id = ?1",
+                params![i64::from(vault_id as u8)],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("read current vault epoch: {e}")))?;
+        if let Some(prev) = existing
+            && new_epoch_i64 <= prev
+        {
+            return Err(KernelError::Storage(format!(
+                "ID_EPOCH_ROLLBACK_REJECTED: new_epoch {new_epoch} must exceed {prev}"
+            )));
+        }
+        tx.execute(
+            "INSERT INTO vault_epochs (vault_id, current_epoch, envelope_ver, last_head_hash, updated_ns)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(vault_id) DO UPDATE SET
+               current_epoch = excluded.current_epoch,
+               envelope_ver = excluded.envelope_ver,
+               last_head_hash = excluded.last_head_hash,
+               updated_ns = excluded.updated_ns",
+            params![
+                i64::from(vault_id as u8),
+                new_epoch_i64,
+                i64::from(envelope_ver),
+                last_head_hash.as_slice(),
+                updated_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("upsert vault_epochs: {e}")))?;
+        for (recipient_id, stanza_bytes) in wraps {
+            tx.execute(
+                "INSERT INTO vault_dek_wraps (vault_id, vault_epoch, recipient_id, stanza_bytes)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![
+                    i64::from(vault_id as u8),
+                    new_epoch_i64,
+                    recipient_id.as_slice(),
+                    stanza_bytes.as_slice(),
+                ],
+            )
+            .map_err(|e| KernelError::Storage(format!("insert vault_dek_wraps: {e}")))?;
+        }
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("commit vault epoch tx: {e}")))?;
+        Ok(())
+    }
+
+    /// Reads one recipient DEK stanza for `(vault_id, vault_epoch, recipient_id)`.
+    pub fn get_dek_wrap(
+        &self,
+        vault_id: VaultId,
+        vault_epoch: u64,
+        recipient_id: [u8; 32],
+    ) -> Result<Option<Vec<u8>>, KernelError> {
+        let epoch_i64 = i64::try_from(vault_epoch)
+            .map_err(|_| KernelError::Storage("vault_epoch overflows i64".to_owned()))?;
+        let conn = self.lock()?;
+        let bytes: Option<Vec<u8>> = conn
+            .query_row(
+                "SELECT stanza_bytes FROM vault_dek_wraps
+                 WHERE vault_id = ?1 AND vault_epoch = ?2 AND recipient_id = ?3",
+                params![
+                    i64::from(vault_id as u8),
+                    epoch_i64,
+                    recipient_id.as_slice()
+                ],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("query vault_dek_wraps: {e}")))?;
+        Ok(bytes)
+    }
+
+    /// Lists all recipient DEK wrap rows for `(vault_id, vault_epoch)`.
+    pub fn list_dek_wraps(
+        &self,
+        vault_id: VaultId,
+        vault_epoch: u64,
+    ) -> Result<Vec<VaultDekWrapRow>, KernelError> {
+        let epoch_i64 = i64::try_from(vault_epoch)
+            .map_err(|_| KernelError::Storage("vault_epoch overflows i64".to_owned()))?;
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT recipient_id, stanza_bytes FROM vault_dek_wraps
+                 WHERE vault_id = ?1 AND vault_epoch = ?2 ORDER BY recipient_id ASC",
+            )
+            .map_err(|e| KernelError::Storage(format!("prepare list_dek_wraps: {e}")))?;
+        let rows = stmt
+            .query_map(params![i64::from(vault_id as u8), epoch_i64], |r| {
+                Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, Vec<u8>>(1)?))
+            })
+            .map_err(|e| KernelError::Storage(format!("query list_dek_wraps: {e}")))?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (rec_b, stanza_bytes) =
+                row.map_err(|e| KernelError::Storage(format!("read vault_dek_wrap row: {e}")))?;
+            out.push(VaultDekWrapRow {
+                vault_id,
+                vault_epoch,
+                recipient_id: vec_to_32(&rec_b)?,
+                stanza_bytes,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Unlinks the local identity by removing `srx-identity.db` and SQLite sidecars.
+    ///
+    /// Live SQL `DELETE` statements on `id_log_entries` stay blocked by `ABORT` triggers.
+    pub fn clear_unlink(path: &Path) -> Result<(), KernelError> {
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            let target = if suffix.is_empty() {
+                path.to_path_buf()
+            } else {
+                let mut os = path.as_os_str().to_os_string();
+                os.push(suffix);
+                PathBuf::from(os)
+            };
+            match fs::symlink_metadata(&target) {
+                Ok(meta) => {
+                    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                        return Err(KernelError::Storage(format!(
+                            "refusing to unlink non-regular file '{}'",
+                            target.display()
+                        )));
+                    }
+                    fs::remove_file(&target).map_err(|e| {
+                        KernelError::Storage(format!("remove '{}' failed: {e}", target.display()))
+                    })?;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => {
+                    return Err(KernelError::Storage(format!(
+                        "stat '{}' failed: {e}",
+                        target.display()
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Returns the backing file path when opened on disk.
+    pub fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+
+    /// Executes raw SQL solely for trigger-enforcement tests.
+    #[doc(hidden)]
+    pub fn raw_exec_for_test(&self, sql: &str) -> Result<usize, KernelError> {
+        let conn = self.lock()?;
+        conn.execute(sql, [])
+            .map_err(|e| KernelError::Storage(e.to_string()))
+    }
+}
+
+fn vec_to_32(bytes: &[u8]) -> Result<[u8; 32], KernelError> {
+    bytes
+        .try_into()
+        .map_err(|_| KernelError::Storage(format!("expected 32-byte blob, found {}", bytes.len())))
+}
+
+fn encode_hex_32(bytes: &[u8; 32]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(64);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
+}
+
+fn decode_hex_32(hex: &str) -> Result<[u8; 32], KernelError> {
+    let raw = hex.as_bytes();
+    if raw.len() != 64 {
+        return Err(KernelError::Storage(
+            "expected 64 lowercase hex chars".to_owned(),
+        ));
+    }
+    let mut out = [0u8; 32];
+    for (idx, slot) in out.iter_mut().enumerate() {
+        let hi = nibble(raw[idx * 2])?;
+        let lo = nibble(raw[idx * 2 + 1])?;
+        *slot = (hi << 4) | lo;
+    }
+    Ok(out)
+}
+
+fn nibble(b: u8) -> Result<u8, KernelError> {
+    match b {
+        b'0'..=b'9' => Ok(b - b'0'),
+        b'a'..=b'f' => Ok(b - b'a' + 10),
+        b'A'..=b'F' => Ok(b - b'A' + 10),
+        _ => Err(KernelError::Storage("invalid hex digit".to_owned())),
+    }
+}

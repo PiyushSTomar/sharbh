@@ -83,6 +83,11 @@ namespace Srx {
         bandwidthMbps: Long,
     };
 
+    entity SyncVault = {
+        vaultId: String,
+        vaultKind: String,
+    };
+
     entity Repo;
     entity File;
     entity Tool;
@@ -129,6 +134,18 @@ namespace Srx {
     action ServeInferenceShard appliesTo {
         principal: [User, Agent, Worker, Plugin, Peer],
         resource: [InferenceShard],
+        context: SecurityContext
+    };
+
+    action SyncVaultRead, SyncVaultWrite appliesTo {
+        principal: [User, Peer],
+        resource: [SyncVault],
+        context: SecurityContext
+    };
+
+    action BindIdentity appliesTo {
+        principal: [User],
+        resource: [Peer],
         context: SecurityContext
     };
 }
