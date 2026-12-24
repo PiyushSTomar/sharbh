@@ -5,7 +5,7 @@ Sharbh is at version `0.1.0-alpha.1` (usable-ADE prerelease). Read the documenta
 ## Documentation
 
 <!-- srx:sync:start:support_docs -->
-* **Project overview (`0.1.0-alpha.1`):** [README.md](./README.md)
+* **Project overview (`0.0.1`):** [README.md](./README.md)
 * **Core principles (15 principles):** [principles/README.md](./principles/README.md)
 * **Release roadmap (44 crates):** [design/roadmap.md](./design/roadmap.md)
 * **Master system architecture:** [design/architecture.md](./design/architecture.md)

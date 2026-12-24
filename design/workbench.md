@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`@sarvex`)
 * **Date:** 2026-12-23
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Draft RFC (Team Feedback)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Brand Design](../brand/DESIGN.md) | [Iconography](../brand/ICONOGRAPHY.md) | [Icons Spec](./icons.md) | [Surfaces Spec](../specs/surfaces.md) | [ADR-0001](../adr/0001-ui.md) | [ADR-0005](../adr/0005-vt.md) | [Zed Dossier](../dossiers/zed/README.md) | [Zed Delta Dossier](../dossiers/zed-delta/README.md) | [Google Antigravity Dossier](../dossiers/google-antigravity/README.md) | [Design Index](./README.md)

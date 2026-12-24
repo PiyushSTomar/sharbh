@@ -1,7 +1,7 @@
 # ADR-0018: Orthogonal BLE 5 Proximity Mesh
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Accepted
 * **Standard:** ASD-STE100 Issue 9
 * **Date:** `2026-12-23`

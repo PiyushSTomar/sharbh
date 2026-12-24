@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-23
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Active
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [Narrative Playbook](./narrative.md) | [Brand Design System](../brand/DESIGN.md) | [Iconography](../brand/ICONOGRAPHY.md) | [Social Kit](../brand/social/README.md) | [Trademark Policy](../TRADEMARKS.md) | [ADR-0019](../adr/0019-licensing.md) | [Sovereignty](./sovereignty.md) | [Landscape](./landscape.md) | [Workspace Rules](../AGENTS.md)

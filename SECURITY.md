@@ -3,11 +3,11 @@
 ## Supported Versions
 
 <!-- srx:sync:start:security_versions -->
-Sharbh is at version `0.1.0-alpha.1`. Security reports apply to `0.1.0-alpha.1`, `main`, and active architecture specifications.
+Sharbh is at version `0.0.1`. Security reports apply to `0.0.1`, `main`, and active architecture specifications.
 
 | Version | Supported |
 | :--- | :--- |
-| `main` (`0.1.0-alpha.1`) | Yes |
+| `main` (`0.0.1`) | Yes |
 <!-- srx:sync:end:security_versions -->
 
 ## Report a Vulnerability

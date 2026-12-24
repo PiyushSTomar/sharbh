@@ -1,7 +1,7 @@
 # ADR-0021: Adaptive Fidelity and Morphing UI Architecture
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Proposed
 * **Standard:** ASD-STE100 Issue 9
 * **Date:** `2026-12-24`

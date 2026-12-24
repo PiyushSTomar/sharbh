@@ -1,7 +1,7 @@
 # Sharbh Technical Design Index
 
 * **Author:** Sarvex
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Active Design Index
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Dossier Catalog](../dossiers/README.md) | [Core Principles](../principles/README.md) | [Normative Specs](../specs/README.md) | [ADR Index](../adr/README.md) | [Features Index](../features/README.md) | [Workspace Rules](../AGENTS.md)

@@ -1,7 +1,7 @@
 # Sharbh Feature Backlog
 
 * **Author:** Sarvex (`sarvex.jatasra@gmail.com`)
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Active Backlog (generated at merge boundary)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Plan Spec](../features/plan.md) | [Feature Freeze](../features/freeze.md) | [Release Roadmap](../design/roadmap.md)

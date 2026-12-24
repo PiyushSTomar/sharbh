@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex
 * **Date:** 2026-12-19
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Active Specification
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Features Index](./README.md) | [Feature Freeze](./freeze.md) | [Unified Matrix](./unified.md) | [Wishlist](./wishlist.md) | [README](../README.md) | [Design Matrix](../design/landscape.md) | [Design Index](../dossiers/README.md) | [ADR Index](../adr/README.md)

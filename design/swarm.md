@@ -1,7 +1,7 @@
 # Sharbh Swarm Command Lifecycle and Functional Role Architecture
 
 * **Author:** Sarvex ☠ Jatasra
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Date:** 2026-12-21
 * **Status:** Resolved (Audited with `/egm-review` and `/egm-resolve`; Ready for Phase 1)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)

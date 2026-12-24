@@ -1,7 +1,7 @@
 # Sharbh Marketplace: Federated Catalog and Static Discovery
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Date:** `2026-12-23`
 * **Status:** Resolved
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)

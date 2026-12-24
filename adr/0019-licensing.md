@@ -1,7 +1,7 @@
 # ADR-0019: Sole Apache-2.0 Licensing, DCO, and Sovereignty Boundary
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Accepted
 * **Standard:** ASD-STE100 Issue 9
 * **Date:** `2026-12-23`

@@ -48,7 +48,7 @@
 
 <!-- srx:sync:start:readme_status -->
 > [!NOTE]
-> **Release status (`VERSION 0.1.0-alpha.1`):** This repository holds architecture specs, 15 core principles, 23 accepted ADRs, and a release roadmap. **Available today:** the [Cross-ADE feature matrix](./features/matrix.md), the [712-tool audit](./dossiers/README.md), [262 papers](./research/README.md), and [10 crate specs](./specs/README.md). **Next milestone (`v0.1.0`):** a 3-OS Desktop, TUI, Mobile/Relay, Verify/Index, and full pure-Rust RSCode IDE ADE (`38` crates; `9` CLI binaries, `16` desktop binaries, `srx-mobile`, and `srx-relay`).
+> **Release status (`VERSION 0.0.1`):** This repository holds architecture specs, 15 core principles, 23 accepted ADRs, and a release roadmap. **Available today:** the [Cross-ADE feature matrix](./features/matrix.md), the [712-tool audit](./dossiers/README.md), [262 papers](./research/README.md), and [10 crate specs](./specs/README.md). **Next milestone (`v0.1.0`):** a 3-OS Desktop, TUI, Mobile/Relay, Verify/Index, and full pure-Rust RSCode IDE ADE (`38` crates; `9` CLI binaries, `16` desktop binaries, `srx-mobile`, and `srx-relay`).
 <!-- srx:sync:end:readme_status -->
 
 ---
@@ -143,7 +143,7 @@ Core `v0.1.0` scope and guardrails:
 </details>
 
 <!-- srx:sync:start:readme_pitch -->
-* **Presentation video, audio, and thesis deck (informational only):** Pre-revenue and pre-incorporation at `0.1.0-alpha.1`. Signed release [`pitch-v0.0.1-r3`](https://github.com/SharbhDev/sharbh/releases/tag/pitch-v0.0.1-r3) · Audio provenance: Kokoro-82M INT8 (Apache-2.0) local neural narration.
+* **Presentation video, audio, and thesis deck (informational only):** Pre-revenue and pre-incorporation at `0.0.1`. Signed release [`pitch-v0.0.1-r3`](https://github.com/SharbhDev/sharbh/releases/tag/pitch-v0.0.1-r3) · Audio provenance: Kokoro-82M INT8 (Apache-2.0) local neural narration.
 
 https://github.com/user-attachments/assets/a74b1fca-83eb-479a-aa9c-077fb11d7cf0
 

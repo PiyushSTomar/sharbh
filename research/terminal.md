@@ -1,7 +1,7 @@
 # Terminal Emulation, Escape Security, and CLI Agents
 
 * **Author:** Sarvex (`sarvex.jatasra@gmail.com`)
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Verified Literature Brief (20 papers)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Sharbh Components:** `srx-pty, srx-pty-sys, srx-oracle`

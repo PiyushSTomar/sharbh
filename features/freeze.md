@@ -1,7 +1,7 @@
 # Sharbh Full Feature Freeze Ledger (ORCA + RSCode + OpenCode + Zed + T3 Code)
 
 * **Author:** Sarvex (`sarvex.jatasra@gmail.com`)
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Feature Freeze Reconciled (5-lens cold `/egm-review` resolved)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Features Index](./README.md) | [Feature Matrix](./matrix.md) | [Plan Spec](./plan.md) | [Unified Tracker](./unified.md) | [Normative Specs](../specs/README.md) | [Release Roadmap](../design/roadmap.md)

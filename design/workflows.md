@@ -1,7 +1,7 @@
 # Massively Parallel Agentic Development Workflows
 
 * **Author:** Sarvex (`sarvex.jatasra@gmail.com`)
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Date:** 2026-12-20
 * **Status:** Brainstorm Finalized (Pass 2 — 7-Goldfish Reviewed)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)

@@ -3,7 +3,7 @@
 ## Governance Model
 
 <!-- srx:sync:start:governance_status -->
-Sharbh operates under a lead maintainer model at version `0.1.0-alpha.1` (`44` workspace crate(s); `44` planned crates). As runtime crates mature, governance expands into a Core Maintainers team.
+Sharbh operates under a lead maintainer model at version `0.0.1` (`44` workspace crate(s); `44` planned crates). As runtime crates mature, governance expands into a Core Maintainers team.
 <!-- srx:sync:end:governance_status -->
 
 ## Roles

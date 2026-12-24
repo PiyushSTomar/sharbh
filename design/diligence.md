@@ -1,7 +1,7 @@
 # Sharbh M0 CISO Discovery Guide and 90-Second Angel Diligence Brief
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Active (M0 Buyer Discovery and Technical Diligence)
 * **Date:** 2026-12-23
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)

@@ -1,7 +1,7 @@
 # Local-First Hybrid LLM Inference for Sharbh
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Accepted
 * **Date:** 2026-12-20
 * **Standard:** ASD-STE100 Issue 9

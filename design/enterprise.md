@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-24
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Proposed (Pre-Revenue; Remediated After Stages 5–9 Review)
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [Business Model](./business.md) | [Dedicated Platforms](./platforms.md) | [Release Roadmap](./roadmap.md) | [Venture Readiness](./venture.md) | [GTM Strategy](./gtm.md) | [ADR-0008](../adr/0008-microvm.md) | [ADR-0010](../adr/0010-pqc.md) | [ADR-0014](../adr/0014-platforms.md) | [ADR-0019](../adr/0019-licensing.md) | [ADR-0020](../adr/0020-commercial.md) | [Shulni Business Model](https://github.com/SharbhDev/shulni/blob/main/design/business.md) | [Prangri Business Model](https://github.com/SharbhDev/prangri/blob/main/design/business.md) | [Prangri ADR-0003](https://github.com/SharbhDev/prangri/blob/main/adr/0003-shulni-exclusive.md) | [TRADEMARKS.md](../TRADEMARKS.md)

@@ -1,7 +1,7 @@
 # Sharbh Go-to-Market (GTM) Strategy
 
 * **Author:** Sarvex
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Active Strategic Specification
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Concept Brief](./sharbh.md) | [Business Model](./business.md) | [Enterprise Architecture](./enterprise.md) | [Containment Proof](./proof.md) | [Venture Readiness](./venture.md) | [Dedicated Platforms](./platforms.md) | [ADE Landscape Matrix](./landscape.md) | [Release Roadmap](./roadmap.md) | [Web Portal Design](./portal.md) | [Font Specification](./font.md) | [Brand Specification](./brand.md) | [ADR-0019](../adr/0019-licensing.md) | [ADR-0020](../adr/0020-commercial.md) | [Dossier Catalog](../dossiers/README.md) | [Design Index](./README.md)

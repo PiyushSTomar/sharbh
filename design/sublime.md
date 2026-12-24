@@ -1,7 +1,7 @@
 # Sharbh v0.1.0 Sublime Text Full Multi-Surface Parity
 
 * **Author:** Sarvex ☠ Jatasra
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Proposed
 * **Date:** 2026-12-23
 * **Standard:** ASD-STE100 Issue 9

@@ -9697,7 +9697,7 @@ dependencies = [
 
 [[package]]
 name = "srx"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "blake3",
  "clap",
@@ -9727,7 +9727,7 @@ dependencies = [
 
 [[package]]
 name = "srx-agent"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "async-trait",
  "libc",
@@ -9747,7 +9747,7 @@ dependencies = [
 
 [[package]]
 name = "srx-bots"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "ed25519-dalek 2.2.0",
  "hmac 0.12.1",
@@ -9769,7 +9769,7 @@ dependencies = [
 
 [[package]]
 name = "srx-cluster"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -9783,7 +9783,7 @@ dependencies = [
 
 [[package]]
 name = "srx-collab"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "bao-tree",
  "blake3",
@@ -9814,7 +9814,7 @@ dependencies = [
 
 [[package]]
 name = "srx-computer"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "async-trait",
  "ed25519-dalek 2.2.0",
@@ -9830,7 +9830,7 @@ dependencies = [
 
 [[package]]
 name = "srx-debug"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "async-trait",
  "blake3",
@@ -9850,7 +9850,7 @@ dependencies = [
 
 [[package]]
 name = "srx-design"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -9863,7 +9863,7 @@ dependencies = [
 
 [[package]]
 name = "srx-dream"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -9878,7 +9878,7 @@ dependencies = [
 
 [[package]]
 name = "srx-drive"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "ed25519-dalek 2.2.0",
  "postcard",
@@ -9901,7 +9901,7 @@ dependencies = [
 
 [[package]]
 name = "srx-editor"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "blake3",
  "proptest",
@@ -9917,18 +9917,18 @@ dependencies = [
 
 [[package]]
 name = "srx-font"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 
 [[package]]
 name = "srx-icons"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "srx-index"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "async-trait",
  "proptest",
@@ -9947,14 +9947,14 @@ dependencies = [
 
 [[package]]
 name = "srx-index-sys"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "srx-kernel"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "blake3",
  "ed25519-dalek 2.2.0",
@@ -9973,7 +9973,7 @@ dependencies = [
 
 [[package]]
 name = "srx-kit"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "blake3",
  "postcard",
@@ -9990,7 +9990,7 @@ dependencies = [
 
 [[package]]
 name = "srx-lint"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -10003,7 +10003,7 @@ dependencies = [
 
 [[package]]
 name = "srx-llm"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "async-trait",
  "bytes",
@@ -10029,7 +10029,7 @@ dependencies = [
 
 [[package]]
 name = "srx-mcp"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "async-trait",
  "blake3",
@@ -10047,7 +10047,7 @@ dependencies = [
 
 [[package]]
 name = "srx-mobile"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "ed25519-dalek 2.2.0",
  "postcard",
@@ -10065,7 +10065,7 @@ dependencies = [
 
 [[package]]
 name = "srx-onnx"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "serde",
  "sha2 0.10.9",
@@ -10075,7 +10075,7 @@ dependencies = [
 
 [[package]]
 name = "srx-oracle"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "rusqlite",
  "rustix",
@@ -10089,7 +10089,7 @@ dependencies = [
 
 [[package]]
 name = "srx-policy"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "aho-corasick",
  "blake3",
@@ -10107,7 +10107,7 @@ dependencies = [
 
 [[package]]
 name = "srx-proto"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "bitflags 2.13.2",
  "blake3",
@@ -10128,7 +10128,7 @@ dependencies = [
 
 [[package]]
 name = "srx-proto-sys"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "libc",
  "windows-sys 0.59.0",
@@ -10136,7 +10136,7 @@ dependencies = [
 
 [[package]]
 name = "srx-pty"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "alacritty_terminal",
  "hmac 0.12.1",
@@ -10155,7 +10155,7 @@ dependencies = [
 
 [[package]]
 name = "srx-pty-sys"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "libc",
  "thiserror 2.0.21",
@@ -10164,7 +10164,7 @@ dependencies = [
 
 [[package]]
 name = "srx-relay"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "async-trait",
  "ed25519-dalek 2.2.0",
@@ -10183,7 +10183,7 @@ dependencies = [
 
 [[package]]
 name = "srx-remote"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "async-trait",
  "ed25519-dalek 2.2.0",
@@ -10204,7 +10204,7 @@ dependencies = [
 
 [[package]]
 name = "srx-sandbox"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "argon2",
  "blake3",
@@ -10231,7 +10231,7 @@ dependencies = [
 
 [[package]]
 name = "srx-sandbox-sys"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "landlock",
  "libc",
@@ -10243,7 +10243,7 @@ dependencies = [
 
 [[package]]
 name = "srx-store"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "ed25519-dalek 2.2.0",
  "libc",
@@ -10263,7 +10263,7 @@ dependencies = [
 
 [[package]]
 name = "srx-sys"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "blake3",
  "rustix",
@@ -10275,7 +10275,7 @@ dependencies = [
 
 [[package]]
 name = "srx-telemetry"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -10287,7 +10287,7 @@ dependencies = [
 
 [[package]]
 name = "srx-tui"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "crossterm",
  "ratatui",
@@ -10306,7 +10306,7 @@ dependencies = [
 
 [[package]]
 name = "srx-ui"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "alacritty_terminal",
  "blake3",
@@ -10331,7 +10331,7 @@ dependencies = [
 
 [[package]]
 name = "srx-vcs"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "blake3",
  "gix",
@@ -10346,7 +10346,7 @@ dependencies = [
 
 [[package]]
 name = "srx-verify"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "blake3",
  "ed25519-dalek 2.2.0",
@@ -10365,7 +10365,7 @@ dependencies = [
 
 [[package]]
 name = "srx-voice"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "serde",
  "srx-onnx",
@@ -10376,7 +10376,7 @@ dependencies = [
 
 [[package]]
 name = "srx-wasm"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "ed25519-dalek 2.2.0",
  "serde",
@@ -10391,7 +10391,7 @@ dependencies = [
 
 [[package]]
 name = "srx-web"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "ed25519-dalek 2.2.0",
  "serde",
@@ -10408,7 +10408,7 @@ dependencies = [
 
 [[package]]
 name = "srx-webview"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "async-trait",
  "blake3",
@@ -10425,7 +10425,7 @@ dependencies = [
 
 [[package]]
 name = "srx-wit"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "ed25519-dalek 2.2.0",
  "serde",
@@ -10437,7 +10437,7 @@ dependencies = [
 
 [[package]]
 name = "srxd"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "blake3",
  "ed25519-dalek 2.2.0",

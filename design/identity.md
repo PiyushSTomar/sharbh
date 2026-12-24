@@ -1,7 +1,7 @@
 # Sharbh Identity Core and Two-Vault Sync (`v0.2.0`)
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Draft (Post-5-Stage Review Revision)
 * **Date:** `2026-12-24`
 * **Standard:** ASD-STE100 Issue 9

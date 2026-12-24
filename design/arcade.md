@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-23
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Implemented
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [Concept Brief](./sharbh.md) | [Web Platform Design](./portal.md) | [Master Architecture](./architecture.md) | [Brand System](./brand.md) | [Iconography](../brand/ICONOGRAPHY.md) | [Sandbox Spec](../specs/sandbox.md) | [Kernel Spec](../specs/kernel.md) | [Collab Spec](../specs/collab.md) | [Surfaces Spec](../specs/surfaces.md) | [Workspace Rules](../AGENTS.md)

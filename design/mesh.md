@@ -1,7 +1,7 @@
 # Compute and Inference Mesh for Sharbh
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Accepted (Phase 1, Phase 1.5, and Phase 2 Core Implemented; ADR-0022)
 * **Date:** `2026-12-23`
 * **Standard:** ASD-STE100 Issue 9

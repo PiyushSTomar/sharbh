@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-21
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Active Specification
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [ADR-0012](../adr/0012-font.md) | [Icon Spec](./icons.md) | [Brand Design](./brand.md) | [Design System](../brand/DESIGN.md) | [Iconography](../brand/ICONOGRAPHY.md) | [Font Guide](../brand/fonts/README.md) | [Surfaces Spec](../specs/surfaces.md)

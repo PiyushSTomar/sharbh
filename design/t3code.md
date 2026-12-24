@@ -1,7 +1,7 @@
 # Sharbh 0.1.0 T3 Code Parity
 
 * **Author:** Sarvex ☠ Jatasra
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Implemented
 * **Date:** 2026-12-24
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)

@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-24
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Accepted (`ADR-0019`, `0.0.1` Minimal Viable Defense Set + Centralized CI Hub)
 * **Snapshot:** `origin/main` at `5c92a449`
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)

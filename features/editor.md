@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex
 * **Date:** 2026-12-19
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Active Specification
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Owners:** `srx-ui`, `srx-kit`, `srx-tui`, `srx-editor`, `srx-icons`, `srx-index`

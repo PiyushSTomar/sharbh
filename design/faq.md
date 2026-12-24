@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-24
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Active (M0 Enterprise Security and Pilot FAQ)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Business Model](./business.md) | [Diligence Guide](./diligence.md) | [Pilot Kit](./pilot.md) | [Venture Readiness](./venture.md) | [Sovereignty Defense](./sovereignty.md) | [Containment Proof](./proof.md) | [Dedicated Platforms](./platforms.md) | [Air-Gap Design](./airgap.md) | [ADR-0009](../adr/0009-shulini.md) | [ADR-0010](../adr/0010-pqc.md) | [ADR-0014](../adr/0014-platforms.md) | [ADR-0019](../adr/0019-licensing.md) | [ADR-0020](../adr/0020-commercial.md) | [Trademarks](../TRADEMARKS.md) | [Governance](../GOVERNANCE.md) | [Workspace Rules](../AGENTS.md)

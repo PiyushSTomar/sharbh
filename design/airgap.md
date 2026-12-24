@@ -1,7 +1,7 @@
 # Zero-RF Air-Gap Operation and Offline Transfer Bundles
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Proposed (Post-Review Revision)
 * **Date:** 2026-12-23
 * **Standard:** ASD-STE100 Issue 9

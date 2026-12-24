@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-20
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Approved Brainstorm Brief (Normative rules live in [principles/](../principles/README.md))
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Principles Index](../principles/README.md) | [Master Architecture](./architecture.md) | [ADR Index](../adr/README.md) | [Research Index](../research/README.md)

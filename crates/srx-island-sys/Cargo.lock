@@ -4,11 +4,11 @@ version = 4
 
 [[package]]
 name = "srx-island"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 
 [[package]]
 name = "srx-island-sys"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "srx-island",
 ]

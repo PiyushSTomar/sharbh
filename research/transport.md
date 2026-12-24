@@ -1,7 +1,7 @@
 # QUIC, NAT Traversal, HTTP/3, and End-to-End Messaging
 
 * **Author:** Sarvex (`sarvex.jatasra@gmail.com`)
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Verified Literature Brief (23 papers)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Sharbh Components:** `srx-collab, srx-relay, iroh`

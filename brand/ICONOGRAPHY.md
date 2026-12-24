@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-21
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Active Standard
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Verbal Identity Kit](./VOICE.md) | [Design System](./DESIGN.md) | [Font Guide](./fonts/README.md) | [Font Spec](../design/font.md) | [Icon Spec](../design/icons.md) | [Design Spec](../design/brand.md) | [Surfaces Spec](../specs/surfaces.md) | [Design Index](../dossiers/README.md) | [Concept Brief](../design/sharbh.md) | [Plan Spec](../features/plan.md) | [ADR Index](../adr/README.md) | [Workspace Rules](../AGENTS.md) | [README](../README.md)

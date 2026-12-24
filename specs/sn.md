@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-21
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Active Pointer
 * **Standard:** ASD-STE100 Issue 9
 * **Frozen ADRs:** [ADR-0009: Two-Track Architecture](../adr/0009-shulini.md)

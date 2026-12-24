@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-21
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Implemented (Wave 0–2 next-gen overhaul live: canonical Precision Foundry tokens, bilateral symmetry, 3-depth pure-CSS parallax, `studio.css` split, and single-origin `sharbh.dev` consolidation; Phase 3 `app.sharbh.dev` staged for `v0.3.0`)
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [Concept Brief](./sharbh.md) | [Showcase Design](./showcase.md) | [Adaptive Fidelity Design](./morph.md) | [Venture Readiness](./venture.md) | [Master Architecture](./architecture.md) | [GUI and Web Renderer](./renderer.md) | [Dedicated Platforms](./platforms.md) | [Marketplace Design](./marketplace.md) | [Release Roadmap](./roadmap.md) | [Brand System](./brand.md) | [Design Index](../dossiers/README.md) | [Surfaces Spec](../specs/surfaces.md) | [Collab and Relay Spec](../specs/collab.md) | [Iconography](../brand/ICONOGRAPHY.md) | [Workspace Rules](../AGENTS.md)

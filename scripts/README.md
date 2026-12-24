@@ -2,13 +2,13 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-20
-* **Version:** `0.1.0-alpha.1` (SemVer `MAJOR.MINOR.BUGFIX`, source: [VERSION](../VERSION))
+* **Version:** `0.0.1` (SemVer `MAJOR.MINOR.BUGFIX`, source: [VERSION](../VERSION))
 * **Status:** Active (Pre-Code Design Freeze)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Surfaces Spec](../features/surfaces.md) | [README](../README.md) | [ADRs](../adr/README.md)
 
 <!-- srx:sync:start:scripts_index_summary -->
-* **Version:** `0.1.0-alpha.1` | **Pure-Rust Tooling and Manifests:** 2 (`crates/srx-xtask`, `sharbh.wxs`)
+* **Version:** `0.0.1` | **Pure-Rust Tooling and Manifests:** 2 (`crates/srx-xtask`, `sharbh.wxs`)
 <!-- srx:sync:end:scripts_index_summary -->
 
 Sharbh runs all repository automation and packaging through pure Rust in `crates/srx-xtask` (`cargo xtask`). Shell and PowerShell scripts are forbidden under `scripts/`. Only the WiX XML manifest [sharbh.wxs](./sharbh.wxs) remains in this directory.

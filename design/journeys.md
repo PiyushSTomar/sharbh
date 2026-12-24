@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-23
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Active Synthesis Reference
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Cross-References:** [Design Directory Index](../dossiers/README.md) | [Cross-ADE Settings Matrix](./settings.md) | [Parallel Workflows](./workflows.md) | [Sharbh Concept Brief](./sharbh.md) | [Roadmap](./roadmap.md)

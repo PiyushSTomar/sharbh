@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-20
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** All 15 Normative
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Design Brief](../design/principles.md) | [Master Architecture](../design/architecture.md) | [ADR Index](../adr/README.md) | [Specs Index](../specs/README.md) | [Research Index](../research/README.md) | [Governance](../GOVERNANCE.md)
@@ -26,7 +26,7 @@ This directory is the single normative constitution of Sharbh. Each principle go
 ## 2. Normative Principles Index
 
 <!-- srx:sync:start:principles_index_summary -->
-* **Normative Principles:** 15 | **Version:** `0.1.0-alpha.1`
+* **Normative Principles:** 15 | **Version:** `0.0.1`
 
 | ID | Title | Precedence | Status | Scope |
 | :--- | :--- | :--- | :--- | :--- |

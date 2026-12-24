@@ -4,11 +4,11 @@ version = 4
 
 [[package]]
 name = "srx-arcade"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 
 [[package]]
 name = "srx-arcade-sys"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "srx-arcade",
 ]

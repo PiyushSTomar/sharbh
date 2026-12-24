@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-20
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Active Specification
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Features Index](./README.md) | [Feature Freeze](./freeze.md) | [Collaboration Spec](./collaboration.md) | [Proto Spec](../specs/proto.md) | [Kernel Spec](../specs/kernel.md) | [Sandbox Spec](../specs/sandbox.md) | [Surfaces Spec](../specs/surfaces.md) | [Collab Spec](../specs/collab.md) | [Iconography](../brand/ICONOGRAPHY.md) | [Release Roadmap](../design/roadmap.md)

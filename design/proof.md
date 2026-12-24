@@ -1,7 +1,7 @@
 # Sharbh 4-Layer Offline Security Containment Proof (`sharbh.attack-proof/v1`)
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Accepted (Implemented — Waves 1–5)
 * **Date:** 2026-12-23
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)

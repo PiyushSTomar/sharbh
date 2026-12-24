@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex
 * **Date:** 2026-12-19
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Active Landscape Matrix
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Product Posture (`AGENTS.md`):** Clean-room reverse-engineer and supersede competing ADEs, terminals, multiplexers, editors, orchestrators, CLI coding agents, review bots, and local voice tools with first-party pure-Rust implementations inside Sharbh (`Apache-2.0` core). Reuse commodity permissive Rust crates, open wire specifications, Git repository format and wire protocol, OCI, and CNCF/Kubernetes infrastructure where they are not product differentiators. Never copy code, prompts, templates, or verbatim schemas from proprietary, copyleft, source-available, `BSD-4-Clause`, or all-rights-reserved repositories. All Sharbh prose follows ASD-STE100 Issue 9 rules (with zero bundled copyrighted ASD dictionary files).

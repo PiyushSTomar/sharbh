@@ -7,8 +7,6 @@ This project follows SemVer (`MAJOR.MINOR.BUGFIX`). It starts at `0.0.1` in `VER
 
 ## [Unreleased]
 
-## [0.1.0-alpha.1] - 2026-12-24
-
 ### Added
 
 * Added `cargo xtask version {show,check,sync}`, root/workspace/lockfile/backlog drift checks, `VERSION_INVALID` validation in `srx-docgen`, and the hard Usable ADE Readiness Gate blocking `>= 0.1.0-alpha.1` until core Desktop/TUI ADE crates and backlog tasks complete.

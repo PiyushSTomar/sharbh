@@ -1,7 +1,7 @@
 # Sharbh Trinity Venture Readiness and Proof Gates
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Accepted (M0 Hygiene, K-INV-15 Wall, Wave 0 Tri-State, and M1 Signed Receipt Pipeline Landed; M1 Outreach and M2–M4 Active)
 * **Date:** 2026-12-23
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)

@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-23
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Active
 * **Snapshot:** `origin/main` at `2955f994`
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)

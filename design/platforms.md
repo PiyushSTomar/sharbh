@@ -1,7 +1,7 @@
 # Sharbh Dedicated Platforms (`hub.sharbh.dev`, `api.sharbh.dev`, and Aggregator Interop)
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Accepted (Phases 0–4 landed; `SharbhDev/hub`, `SharbhDev/gateway`, and `SharbhDev/catalog` linked; hosted SaaS post-`v0.1.0` GA)
 * **Date:** 2026-12-23
 * **Standard:** ASD-STE100 Issue 9

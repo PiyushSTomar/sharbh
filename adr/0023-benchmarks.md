@@ -1,7 +1,7 @@
 # ADR-0023: Independent ADE Benchmark Boundary, Phase 0 Verification Tier, and Phased Rollout
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
-* **Version:** `0.1.0-alpha.1`
+* **Version:** `0.0.1`
 * **Status:** Accepted
 * **Standard:** ASD-STE100 Issue 9
 * **Date:** `2026-12-24`
