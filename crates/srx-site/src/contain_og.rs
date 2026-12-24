@@ -510,7 +510,13 @@ pub fn render_contain_og_png(
             );
         }
         None => {
-            c.draw_text(left_x + 28, card_y + 74, "EIGHT ATTACK SCENARIOS:", 2, MUTED);
+            c.draw_text(
+                left_x + 28,
+                card_y + 74,
+                "EIGHT ATTACK SCENARIOS:",
+                2,
+                MUTED,
+            );
             let mut ly = card_y + 102;
             for sc in &catalog.scenarios {
                 c.fill_rounded_rect(left_x + 28, ly, card_w - 56, 24, 5, BG_INSET);

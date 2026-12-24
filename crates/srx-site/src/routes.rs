@@ -308,7 +308,8 @@ fn theme_color_meta(data: &SiteData) -> String {
         .map(|c| c.rgb.to_hex())
         .unwrap_or_else(|| "#FFFFFF".to_owned());
     format!(
-        "<meta name=\"theme-color\" media=\"(prefers-color-scheme: dark)\" content=\"{}\">\n\
+        "<meta name=\"color-scheme\" content=\"dark light\">\n\
+<meta name=\"theme-color\" media=\"(prefers-color-scheme: dark)\" content=\"{}\">\n\
 <meta name=\"theme-color\" media=\"(prefers-color-scheme: light)\" content=\"{}\">\n",
         html_escape(&dark),
         html_escape(&light),
@@ -460,6 +461,8 @@ fn page_shell_compact_with_meta(
         resolver.origin,
         resolver.asset(meta.og_image.unwrap_or("brand/social-banner.jpg"))
     ));
+    let og_alt = html_escape(meta.og_title.unwrap_or(&page_title));
+    let rss_href = html_escape(&resolver.href("/rss.xml"));
     format!(
         "<!doctype html>\n<html lang=\"en\">\n<head>\n\
 <meta charset=\"utf-8\">\n\
@@ -468,6 +471,7 @@ fn page_shell_compact_with_meta(
 <meta name=\"description\" content=\"{}\">\n\
 <link rel=\"canonical\" href=\"{}\">\n\
 {csp_meta}\
+<meta property=\"og:site_name\" content=\"Sharbh\">\n\
 <meta property=\"og:title\" content=\"{}\">\n\
 <meta property=\"og:description\" content=\"{}\">\n\
 <meta property=\"og:url\" content=\"{}\">\n\
@@ -475,8 +479,10 @@ fn page_shell_compact_with_meta(
 <meta property=\"og:image\" content=\"{og_image_url}\">\n\
 <meta property=\"og:image:width\" content=\"1200\">\n\
 <meta property=\"og:image:height\" content=\"630\">\n\
+<meta property=\"og:image:alt\" content=\"{og_alt}\">\n\
 <meta name=\"twitter:card\" content=\"summary_large_image\">\n\
 <meta name=\"twitter:image\" content=\"{og_image_url}\">\n\
+<link rel=\"alternate\" type=\"application/rss+xml\" title=\"Sharbh Changelog\" href=\"{rss_href}\">\n\
 <link rel=\"icon\" type=\"image/svg+xml\" href=\"{}\">\n\
 <link rel=\"stylesheet\" href=\"{}\">\n\
 </head>\n<body class=\"{body_cls}\">\n\
@@ -881,6 +887,8 @@ fn page_shell_with_meta(
         resolver.origin,
         resolver.asset(meta.og_image.unwrap_or("brand/social-banner.jpg"))
     ));
+    let og_alt = html_escape(meta.og_title.unwrap_or(&page_title));
+    let rss_href = html_escape(&resolver.href("/rss.xml"));
     format!(
         "<!doctype html>\n\
 <html lang=\"en\">\n\
@@ -890,6 +898,7 @@ fn page_shell_with_meta(
 {theme_meta}{csp_meta}<title>{}</title>\n\
 <meta name=\"description\" content=\"{}\">\n\
 <link rel=\"canonical\" href=\"{}\">\n\
+<meta property=\"og:site_name\" content=\"Sharbh\">\n\
 <meta property=\"og:title\" content=\"{}\">\n\
 <meta property=\"og:description\" content=\"{}\">\n\
 <meta property=\"og:url\" content=\"{}\">\n\
@@ -897,8 +906,10 @@ fn page_shell_with_meta(
 <meta property=\"og:image\" content=\"{og_image_url}\">\n\
 <meta property=\"og:image:width\" content=\"1200\">\n\
 <meta property=\"og:image:height\" content=\"630\">\n\
+<meta property=\"og:image:alt\" content=\"{og_alt}\">\n\
 <meta name=\"twitter:card\" content=\"summary_large_image\">\n\
 <meta name=\"twitter:image\" content=\"{og_image_url}\">\n\
+<link rel=\"alternate\" type=\"application/rss+xml\" title=\"Sharbh Changelog\" href=\"{rss_href}\">\n\
 <link rel=\"icon\" type=\"image/svg+xml\" href=\"{}\">\n\
 <link rel=\"stylesheet\" href=\"{}\">\n\
 {studio_css_link}{pitch_css_link}{arcade_css_link}</head>\n\
@@ -1879,6 +1890,7 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
         ("/models/", "42-Provider Model Catalog"),
         ("/workflows/", "Multi-Surface Workflows"),
         ("/showcase/", "Morph Fidelity Showcase"),
+        ("/learn/studio/", "Cedar Policy Live Studio (WASM)"),
         ("/config/", "Settings & DX Reference"),
         ("/migrate/opencode/", "OpenCode Migration Guide"),
         ("/migrate/t3code/", "T3 Code Migration Guide"),
