@@ -17,6 +17,8 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 /// Maximum JSON-RPC 2.0 LSP frame body size (`8 MiB`).
 pub const MAX_LSP_FRAME_BYTES: usize = 8 * 1024 * 1024;
+const LSP_READ_CHUNK_BYTES: usize = 64 * 1024;
+const LSP_STACK_CHUNK_BYTES: usize = 16 * 1024;
 
 /// Maximum byte length for one HTTP-style LSP header line.
 pub const MAX_LSP_HEADER_LINE_BYTES: usize = 4_096;
@@ -236,7 +238,12 @@ pub fn decode_lsp_frame<R: BufRead>(reader: &mut R) -> Result<Option<Value>, Ind
                 "malformed LSP header without colon".to_owned(),
             ));
         };
-        if name.trim().eq_ignore_ascii_case("content-length") {
+        if name.is_empty() || name.bytes().any(|b| b <= 0x20 || b == 0x7F) {
+            return Err(IndexError::InvalidInput(
+                "invalid LSP header name".to_owned(),
+            ));
+        }
+        if name.eq_ignore_ascii_case("content-length") {
             if content_length.is_some() {
                 return Err(IndexError::InvalidInput(
                     "duplicate Content-Length header".to_owned(),
@@ -262,10 +269,23 @@ pub fn decode_lsp_frame<R: BufRead>(reader: &mut R) -> Result<Option<Value>, Ind
 
     let len = content_length
         .ok_or_else(|| IndexError::InvalidInput("missing Content-Length header".to_owned()))?;
-    let mut body = vec![0u8; len];
-    reader
-        .read_exact(&mut body)
-        .map_err(|e| IndexError::InvalidInput(format!("truncated LSP body: {e}")))?;
+    let mut body = Vec::with_capacity(len.min(LSP_READ_CHUNK_BYTES));
+    let mut chunk = [0u8; LSP_STACK_CHUNK_BYTES];
+    while body.len() < len {
+        let want = (len - body.len()).min(chunk.len());
+        match reader.read(&mut chunk[..want]) {
+            Ok(0) => {
+                return Err(IndexError::InvalidInput(
+                    "truncated LSP body: unexpected EOF".to_owned(),
+                ));
+            }
+            Ok(n) => body.extend_from_slice(&chunk[..n]),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => {
+                return Err(IndexError::InvalidInput(format!("truncated LSP body: {e}")));
+            }
+        }
+    }
     let parsed: Value = serde_json::from_slice(&body)
         .map_err(|e| IndexError::InvalidInput(format!("invalid LSP JSON body: {e}")))?;
     Ok(Some(parsed))
@@ -275,7 +295,10 @@ fn contains_ctrl_or_bidi(s: &str) -> bool {
     s.chars().any(|c| {
         c.is_control()
             || is_bidi_override(c)
-            || matches!(c, '\u{00AD}' | '\u{200B}'..='\u{200D}' | '\u{FEFF}')
+            || matches!(
+                c,
+                '\u{00AD}' | '\u{200B}'..='\u{200D}' | '\u{FEFF}' | '\u{E0000}'..='\u{E007F}'
+            )
     })
 }
 
@@ -341,6 +364,15 @@ impl LspServerSpec {
         {
             return Err(IndexError::InvalidInput(
                 "LSP command must be non-empty, bounded, not start with '-', and free of control/BiDi characters".to_owned(),
+            ));
+        }
+        let lower_cmd = self.command.to_ascii_lowercase();
+        if [".bat", ".cmd", ".ps1", ".vbs", ".com"]
+            .iter()
+            .any(|ext| lower_cmd.ends_with(ext))
+        {
+            return Err(IndexError::InvalidInput(
+                "LSP script wrapper execution blocked (CVE-2024-24576)".to_owned(),
             ));
         }
         if self.args.len() > MAX_LSP_ARGS {
@@ -1759,4 +1791,54 @@ fn parse_hierarchy_items(v: &Value) -> Vec<LspHierarchyItem> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod batch_ah_tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn decode_lsp_frame_reads_incrementally_and_rejects_bad_headers() {
+        // Advertise 8 MiB payload with only 2 bytes -> errors cleanly without OOM.
+        let truncated = format!("Content-Length: {MAX_LSP_FRAME_BYTES}\r\n\r\n{{}}");
+        let mut cursor = Cursor::new(truncated.into_bytes());
+        assert!(decode_lsp_frame(&mut cursor).is_err());
+
+        // Trailing space inside header name rejected.
+        let mut bad_name = Cursor::new(b"Content-Length : 2\r\n\r\n{}".to_vec());
+        assert!(decode_lsp_frame(&mut bad_name).is_err());
+
+        // Valid multi-chunk (> 64 KiB) frame decodes intact.
+        let msg = json!({
+            "jsonrpc": "2.0",
+            "method": "test/large",
+            "params": { "blob": "a".repeat(LSP_READ_CHUNK_BYTES + 2048) }
+        });
+        let wire = encode_lsp_frame(&msg).unwrap_or_else(|e| panic!("encode: {e}"));
+        let mut ok_cursor = Cursor::new(wire);
+        let decoded = decode_lsp_frame(&mut ok_cursor).unwrap_or_else(|e| panic!("decode: {e}"));
+        assert_eq!(decoded, Some(msg));
+    }
+
+    #[test]
+    fn lsp_server_spec_blocks_script_wrappers_and_tag_chars() {
+        for cmd in [
+            "server.bat",
+            "lsp.CMD",
+            "run.ps1",
+            "x.vbs",
+            "y.com",
+            "lsp\u{E0001}",
+        ] {
+            let spec = LspServerSpec {
+                language_id: "rust".to_owned(),
+                command: cmd.to_owned(),
+                args: Vec::new(),
+                workspace_root: PathBuf::from("."),
+                env_allowlist: BTreeMap::new(),
+            };
+            assert!(spec.validate().is_err(), "expected rejection for {cmd:?}");
+        }
+    }
 }
