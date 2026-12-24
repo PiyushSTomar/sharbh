@@ -779,3 +779,364 @@ pub mod native_ts {
         pt
     }
 }
+
+/// Maximum raw byte size of one declarative plugin `.scm` query overlay (`256 KiB`).
+pub const MAX_SCM_OVERLAY_BYTES: usize = 256 * 1024;
+/// Maximum combined node-kind and literal rules accepted in one [`PluginScmOverlay`].
+pub const MAX_SCM_OVERLAY_RULES: usize = 2_048;
+
+/// Errors returned by [`PluginScmOverlay::parse`].
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ScmOverlayError {
+    #[error("SCM overlay size {bytes} exceeds maximum {max_bytes} bytes")]
+    TooLarge { bytes: usize, max_bytes: usize },
+    #[error("SCM overlay rule count {rules} exceeds maximum {max_rules}")]
+    TooManyRules { rules: usize, max_rules: usize },
+    #[error("invalid declarative SCM overlay: {0}")]
+    InvalidSyntax(String),
+}
+
+/// Pure-Rust declarative `.scm` query overlay for plugin language contributions (`NG-7`, `INV-SURF-15`).
+///
+/// Maps `(node_kind) @scope.name` and `"literal" @scope.name` capture pairs to deterministic
+/// `u16` scope IDs without loading compiled native grammars or `wasmtime`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PluginScmOverlay {
+    node_kind_scopes: std::collections::BTreeMap<String, u16>,
+    literal_scopes: std::collections::BTreeMap<String, u16>,
+}
+
+fn is_forbidden_overlay_char(ch: char) -> bool {
+    ch == '\0'
+        || matches!(
+            ch,
+            '\u{061C}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{FEFF}'
+        )
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ScmAtom {
+    NodeKind(String),
+    Literal(String),
+    Capture(String),
+    Other,
+}
+
+impl PluginScmOverlay {
+    /// Parses a bounded, balanced declarative `.scm` query overlay document.
+    pub fn parse(raw: &str) -> Result<Self, ScmOverlayError> {
+        if raw.len() > MAX_SCM_OVERLAY_BYTES {
+            return Err(ScmOverlayError::TooLarge {
+                bytes: raw.len(),
+                max_bytes: MAX_SCM_OVERLAY_BYTES,
+            });
+        }
+        if raw.chars().any(is_forbidden_overlay_char) {
+            return Err(ScmOverlayError::InvalidSyntax(
+                "forbidden NUL, BiDi, or invisible character".to_owned(),
+            ));
+        }
+
+        let mut atoms: Vec<ScmAtom> = Vec::new();
+        let mut chars = raw.chars().peekable();
+        let mut depth: i64 = 0;
+
+        while let Some(ch) = chars.next() {
+            if ch == ';' {
+                for c in chars.by_ref() {
+                    if c == '\n' {
+                        break;
+                    }
+                }
+                continue;
+            }
+            if ch.is_whitespace() {
+                continue;
+            }
+            match ch {
+                '(' => {
+                    depth += 1;
+                    let mut inner = String::new();
+                    let mut ws_only = true;
+                    while let Some(&next) = chars.peek() {
+                        if next.is_whitespace() {
+                            let _ = chars.next();
+                            continue;
+                        }
+                        if next == ')' || next == '(' || next == ';' || next == '"' {
+                            break;
+                        }
+                        ws_only = false;
+                        inner.push(next);
+                        let _ = chars.next();
+                    }
+                    if !ws_only
+                        && depth == 1
+                        && !inner.is_empty()
+                        && inner.len() <= 64
+                        && inner
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+                    {
+                        // Peek past trailing whitespace for immediate closing ')' of a simple `(node_kind)`.
+                        let mut look = chars.clone();
+                        while let Some(&p) = look.peek() {
+                            if p.is_whitespace() {
+                                let _ = look.next();
+                            } else {
+                                break;
+                            }
+                        }
+                        if look.peek() == Some(&')') {
+                            let _ = look.next();
+                            chars = look;
+                            depth -= 1;
+                            atoms.push(ScmAtom::NodeKind(inner));
+                            continue;
+                        }
+                    }
+                    atoms.push(ScmAtom::Other);
+                }
+                ')' => {
+                    depth -= 1;
+                    if depth < 0 {
+                        return Err(ScmOverlayError::InvalidSyntax(
+                            "unbalanced closing ')'".to_owned(),
+                        ));
+                    }
+                    atoms.push(ScmAtom::Other);
+                }
+                '"' => {
+                    let mut lit = String::new();
+                    let mut escaped = false;
+                    let mut closed = false;
+                    for c in chars.by_ref() {
+                        if escaped {
+                            lit.push(c);
+                            escaped = false;
+                        } else if c == '\\' {
+                            escaped = true;
+                        } else if c == '"' {
+                            closed = true;
+                            break;
+                        } else {
+                            lit.push(c);
+                        }
+                    }
+                    if !closed {
+                        return Err(ScmOverlayError::InvalidSyntax(
+                            "unterminated string literal".to_owned(),
+                        ));
+                    }
+                    if depth == 0 && !lit.is_empty() && lit.len() <= 64 {
+                        atoms.push(ScmAtom::Literal(lit));
+                    } else {
+                        atoms.push(ScmAtom::Other);
+                    }
+                }
+                '@' => {
+                    let mut name = String::new();
+                    while let Some(&next) = chars.peek() {
+                        if next.is_ascii_alphanumeric() || next == '_' || next == '-' || next == '.'
+                        {
+                            name.push(next);
+                            let _ = chars.next();
+                        } else {
+                            break;
+                        }
+                    }
+                    if !name.is_empty() {
+                        atoms.push(ScmAtom::Capture(name));
+                    }
+                }
+                _ => {
+                    atoms.push(ScmAtom::Other);
+                }
+            }
+        }
+
+        if depth != 0 {
+            return Err(ScmOverlayError::InvalidSyntax(
+                "unbalanced parentheses".to_owned(),
+            ));
+        }
+
+        let mut overlay = Self::default();
+        for pair in atoms.windows(2) {
+            let ScmAtom::Capture(scope_name) = &pair[1] else {
+                continue;
+            };
+            let scope_id = scope_id_for_name(scope_name);
+            if scope_id == 0 {
+                continue;
+            }
+            match &pair[0] {
+                ScmAtom::NodeKind(kind) => {
+                    overlay.node_kind_scopes.insert(kind.clone(), scope_id);
+                }
+                ScmAtom::Literal(lit) => {
+                    overlay.literal_scopes.insert(lit.clone(), scope_id);
+                }
+                ScmAtom::Capture(_) | ScmAtom::Other => {}
+            }
+            let total = overlay.rule_count();
+            if total > MAX_SCM_OVERLAY_RULES {
+                return Err(ScmOverlayError::TooManyRules {
+                    rules: total,
+                    max_rules: MAX_SCM_OVERLAY_RULES,
+                });
+            }
+        }
+        Ok(overlay)
+    }
+
+    /// Returns the total number of mapped node-kind and literal rules.
+    pub fn rule_count(&self) -> usize {
+        self.node_kind_scopes.len() + self.literal_scopes.len()
+    }
+
+    /// Resolves a Tree-sitter node kind via overlay rules, falling back to [`scope_id_for_name`].
+    pub fn scope_for_kind(&self, node_kind: &str) -> u16 {
+        self.node_kind_scopes
+            .get(node_kind)
+            .copied()
+            .unwrap_or_else(|| scope_id_for_name(node_kind))
+    }
+
+    /// Resolves a literal token declared via `"token" @scope.name` rules.
+    pub fn scope_for_literal(&self, token: &str) -> Option<u16> {
+        self.literal_scopes.get(token).copied()
+    }
+
+    /// Highlights one line using [`BoundedFallbackHighlighter`] plus overlay literal rules (`INV-SURF-15`).
+    pub fn highlight_fallback_line(&self, text: &str, max_line_bytes: usize) -> Vec<TokenSpan> {
+        let cap = max_line_bytes.min(DEFAULT_SYNTECT_MAX_LINE_BYTES);
+        if text.is_empty() || text.len() > cap {
+            return Vec::new();
+        }
+        let base = BoundedFallbackHighlighter::default().highlight_line(0, text, max_line_bytes);
+        let mut out: Vec<TokenSpan> = base
+            .into_iter()
+            .filter_map(|(range, name)| {
+                let scope_id = scope_id_for_name(&name);
+                (scope_id != 0).then_some(TokenSpan {
+                    range,
+                    scope_id,
+                    quality: TokenQuality::Heuristic,
+                })
+            })
+            .collect();
+
+        let bytes = text.as_bytes();
+        let mut idx = 0usize;
+        while idx < bytes.len() {
+            if bytes[idx] == b'"' {
+                idx += 1;
+                while idx < bytes.len() {
+                    if bytes[idx] == b'\\' && idx + 1 < bytes.len() {
+                        idx += 2;
+                    } else if bytes[idx] == b'"' {
+                        idx += 1;
+                        break;
+                    } else {
+                        idx += 1;
+                    }
+                }
+                continue;
+            }
+            if bytes[idx] == b'/' && idx + 1 < bytes.len() && bytes[idx + 1] == b'/' {
+                break;
+            }
+            if bytes[idx].is_ascii_alphabetic() || bytes[idx] == b'_' {
+                let start = idx;
+                while idx < bytes.len()
+                    && (bytes[idx].is_ascii_alphanumeric() || bytes[idx] == b'_')
+                {
+                    idx += 1;
+                }
+                let word = &text[start..idx];
+                if let Some(scope_id) = self.scope_for_literal(word) {
+                    let s = ByteOffset(start as u64);
+                    let e = ByteOffset(idx as u64);
+                    let overlaps = out.iter().any(|sp| sp.range.start < e && s < sp.range.end);
+                    if !overlaps {
+                        out.push(TokenSpan {
+                            range: s..e,
+                            scope_id,
+                            quality: TokenQuality::Heuristic,
+                        });
+                    }
+                }
+            } else {
+                idx += 1;
+            }
+        }
+        out.sort_by_key(|sp| (sp.range.start, sp.range.end));
+        out
+    }
+}
+
+#[cfg(test)]
+mod overlay_tests {
+    use super::*;
+
+    #[test]
+    fn plugin_scm_overlay_parses_resolves_and_enforces_bounds() {
+        let scm = r#"
+; (unbalanced comment ignored
+(custom_decl) @keyword.control
+(doc_block) @comment.documentation
+"workflow" @keyword
+"#;
+        let overlay = match PluginScmOverlay::parse(scm) {
+            Ok(o) => o,
+            Err(e) => panic!("parse valid scm overlay failed: {e}"),
+        };
+        assert_eq!(overlay.rule_count(), 3);
+        assert_eq!(overlay.scope_for_kind("custom_decl"), 2);
+        assert_eq!(overlay.scope_for_kind("doc_block"), 1);
+        assert_eq!(overlay.scope_for_kind("string_literal"), 3);
+
+        let syntax = vec![SyntaxNodeSpan {
+            range: ByteOffset(0)..ByteOffset(4),
+            kind: "custom_decl",
+            is_leaf: true,
+        }];
+        let extracted = extract_syntax_tokens(syntax, ByteOffset(0)..ByteOffset(10), 64, 64, |k| {
+            Some(overlay.scope_for_kind(k))
+        });
+        assert_eq!(extracted.len(), 1);
+        assert_eq!(extracted[0].scope_id, 2);
+
+        let line = "workflow run \"ok\"";
+        let spans = overlay.highlight_fallback_line(line, 4_096);
+        assert!(
+            spans
+                .iter()
+                .any(|s| s.range == (ByteOffset(0)..ByteOffset(8)) && s.scope_id == 2)
+        );
+        assert!(spans.iter().any(|s| s.scope_id == 3));
+
+        // Minified line > 4,096 B skipped (INV-SURF-15).
+        let huge_line = "workflow ".repeat(600);
+        assert!(
+            overlay
+                .highlight_fallback_line(&huge_line, 4_096)
+                .is_empty()
+        );
+
+        // Malformed inputs fail closed.
+        assert!(PluginScmOverlay::parse("(unclosed").is_err());
+        assert!(PluginScmOverlay::parse("\"unterminated").is_err());
+        assert!(PluginScmOverlay::parse("(ok) @keyword ; \u{202E}").is_err());
+        let oversized = "a".repeat(MAX_SCM_OVERLAY_BYTES + 1);
+        assert!(matches!(
+            PluginScmOverlay::parse(&oversized),
+            Err(ScmOverlayError::TooLarge { .. })
+        ));
+    }
+}

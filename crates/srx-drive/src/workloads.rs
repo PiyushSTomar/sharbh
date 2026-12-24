@@ -6063,11 +6063,22 @@ pub fn run_ver_plug_01_plugin_ecosystem() -> PluginEcosystemReport {
     }];
     let catalog_html =
         srx_web::render_plugin_catalog_html(false, &plugins, std::slice::from_ref(&tree));
+    let scm_overlay_ok =
+        srx_editor::PluginScmOverlay::parse("(custom_rule) @keyword\n\"workflow\" @keyword\n")
+            .is_ok_and(|ov| {
+                ov.scope_for_kind("custom_rule") == 2
+                    && ov
+                        .highlight_fallback_line("workflow x", 4_096)
+                        .iter()
+                        .any(|sp| sp.scope_id == 2)
+                    && srx_editor::PluginScmOverlay::parse("(unclosed").is_err()
+            });
     let ui_slot_and_web_xss_ok = validate_ui_slot_tree(&tree).is_ok()
         && slot_html.contains("&lt;script&gt;x&lt;/script&gt;")
         && !slot_html.contains("<script>")
         && catalog_html.contains("acme/drive")
-        && !catalog_html.contains("<script>");
+        && !catalog_html.contains("<script>")
+        && scm_overlay_ok;
 
     let prompt = PluginApprovalPrompt {
         plugin_id: "acme/drive".to_owned(),

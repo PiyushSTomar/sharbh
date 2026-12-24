@@ -140,8 +140,9 @@ pub use test_explorer::{
 };
 pub use tokens::{
     BoundedFallbackHighlighter, DEFAULT_SYNTECT_MAX_LINE_BYTES, DEFAULT_TOKENIZE_BUDGET,
-    MirrorText, SyntaxFallback, SyntaxNodeSpan, TokenQuality, TokenSpan, TokenStore,
-    TokenizeCursor, extract_syntax_tokens, scope_id_for_name,
+    MAX_SCM_OVERLAY_BYTES, MAX_SCM_OVERLAY_RULES, MirrorText, PluginScmOverlay, ScmOverlayError,
+    SyntaxFallback, SyntaxNodeSpan, TokenQuality, TokenSpan, TokenStore, TokenizeCursor,
+    extract_syntax_tokens, scope_id_for_name,
 };
 pub use undo_tree::{
     DEFAULT_COALESCE_WINDOW_MS, EditTransaction, MAX_UNDO_NODES, UndoTree, compute_inverse_edits,
