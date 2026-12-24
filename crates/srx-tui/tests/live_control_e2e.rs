@@ -737,6 +737,35 @@ done\n",
             "chat_after_slots={chat_after_slots}"
         );
 
+        let digest = format!("blake3:{}", "aa".repeat(32));
+        let before = app.chat_lines.len();
+        dispatch_submitted_line(
+            &mut app,
+            &format!("/plugin approve acme/tui-live {digest} {}", "11".repeat(32)),
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        let after_approve = app.chat_lines[before..].join("\n");
+        assert!(
+            after_approve.contains("[plugin] approved id=acme/tui-live state=Active"),
+            "after_approve={after_approve}"
+        );
+
+        let before = app.chat_lines.len();
+        dispatch_submitted_line(
+            &mut app,
+            "/plugin approve acme/tui-live bad-digest nothex",
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        let after_bad_approve = app.chat_lines[before..].join("\n");
+        assert!(
+            after_bad_approve.contains("Usage: /plugin approve"),
+            "after_bad_approve={after_bad_approve}"
+        );
+
         let before = app.chat_lines.len();
         dispatch_submitted_line(
             &mut app,

@@ -1738,6 +1738,62 @@ pub fn dispatch_submitted_line(
                                 app.push_chat_line(&format!("[plugin] {}", app.scrub_text(&e)))
                             }
                         }
+                    } else if let Some(rest_args) = arg
+                        .as_deref()
+                        .and_then(|s| s.strip_prefix("approve "))
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    {
+                        let mut parts = rest_args.split_whitespace();
+                        let id = parts.next();
+                        let digest = parts.next();
+                        let repo_hex = parts.next();
+                        let cap_sha_opt = parts.next();
+                        let is_hex64 = |s: &str| {
+                            s.len() == 64
+                                && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+                        };
+                        let valid_digest = digest
+                            .is_some_and(|d| d.starts_with("blake3:") || d.starts_with("sha256:"));
+                        let valid_repo = repo_hex.is_some_and(is_hex64);
+                        let valid_cap = cap_sha_opt
+                            .is_none_or(|c| c.strip_prefix("sha256:").is_some_and(is_hex64));
+                        if let (Some(id), Some(digest), Some(repo_hex)) = (id, digest, repo_hex)
+                            && valid_digest
+                            && valid_repo
+                            && valid_cap
+                            && parts.next().is_none()
+                        {
+                            let cap_sha = cap_sha_opt
+                                .map(str::to_owned)
+                                .unwrap_or_else(|| format!("sha256:{}", "00".repeat(32)));
+                            let req = srx_proto::PluginApproveReq {
+                                repo_root_hash_hex: repo_hex.to_owned(),
+                                plugin_id: id.to_owned(),
+                                bundle_cas_digest: digest.to_owned(),
+                                capability_set_sha256: cap_sha,
+                                signer_key_pin: None,
+                                approval_surface: srx_proto::SurfaceKind::Tui,
+                                approved_by: "operator".to_owned(),
+                                principal_kind: "User".to_owned(),
+                            };
+                            match b.approve_plugin(&req) {
+                                Ok(resp) => {
+                                    let pid = app.scrub_text(&resp.plugin_id);
+                                    app.push_chat_line(&format!(
+                                        "[plugin] approved id={pid} state={}",
+                                        resp.state.as_str()
+                                    ));
+                                }
+                                Err(e) => {
+                                    app.push_chat_line(&format!("[plugin] {}", app.scrub_text(&e)))
+                                }
+                            }
+                        } else {
+                            app.push_chat_line(
+                                "[plugin] Usage: /plugin approve <id> <blake3:digest> <repo_hash_64hex> [sha256:<64hex>]",
+                            );
+                        }
                     } else if let Some(id) = arg
                         .as_deref()
                         .and_then(|s| s.strip_prefix("remove "))

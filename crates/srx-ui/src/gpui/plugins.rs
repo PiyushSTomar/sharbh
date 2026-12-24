@@ -256,8 +256,84 @@ pub fn render_live_daemon_plugins_section(
                             );
                 } else if matches!(
                     p.state,
-                    PluginLifecycleState::Disabled | PluginLifecycleState::Dormant
+                    PluginLifecycleState::Disabled
+                        | PluginLifecycleState::Dormant
+                        | PluginLifecycleState::PendingApproval
                 ) {
+                    if !safe_mode
+                        && matches!(
+                            p.state,
+                            PluginLifecycleState::Dormant | PluginLifecycleState::PendingApproval
+                        )
+                    {
+                        let pid_app = p.plugin_id.clone();
+                        let digest_app = p.bundle_cas_digest.clone();
+                        actions = actions.child(
+                            div()
+                                .id(SharedString::from(format!("plug-app-{idx}")))
+                                .px_2()
+                                .py(gpui::px(2.0))
+                                .rounded_sm()
+                                .bg(rgba8(chrome.bg_recessed))
+                                .border_1()
+                                .border_color(rgba8(chrome.accent_primary))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .text_color(rgba8(chrome.accent_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if let Some(dir) = this.shell.daemon_state_dir() {
+                                        let Some(root) = this.workspace.root.as_ref() else {
+                                            this.status_message =
+                                                "Approve plugin failed: no active workspace root"
+                                                    .to_owned();
+                                            cx.notify();
+                                            return;
+                                        };
+                                        let repo_root_hash_hex =
+                                            blake3::hash(root.to_string_lossy().as_bytes())
+                                                .to_hex()
+                                                .to_string();
+                                        let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
+                                        sha2::Digest::update(
+                                            &mut hasher,
+                                            format!("{pid_app}:{digest_app}").as_bytes(),
+                                        );
+                                        let cap_hex: String = sha2::Digest::finalize(hasher)
+                                            .iter()
+                                            .map(|b| format!("{b:02x}"))
+                                            .collect();
+                                        let req = srx_proto::PluginApproveReq {
+                                            repo_root_hash_hex,
+                                            plugin_id: pid_app.clone(),
+                                            bundle_cas_digest: digest_app.clone(),
+                                            capability_set_sha256: format!("sha256:{cap_hex}"),
+                                            signer_key_pin: None,
+                                            approval_surface: srx_proto::SurfaceKind::DesktopGui,
+                                            approved_by: "operator".to_owned(),
+                                            principal_kind: "User".to_owned(),
+                                        };
+                                        match crate::daemon::UiDaemonBridge::new(dir)
+                                            .approve_plugin(&req)
+                                        {
+                                            Ok(r) => {
+                                                this.status_message = format!(
+                                                    "Approved plugin {} ({})",
+                                                    r.plugin_id,
+                                                    r.state.as_str()
+                                                );
+                                            }
+                                            Err(e) => {
+                                                this.status_message =
+                                                    format!("Approve plugin failed: {e}");
+                                            }
+                                        }
+                                        this.refresh_daemon();
+                                        cx.notify();
+                                    }
+                                }))
+                                .child("Approve"),
+                        );
+                    }
                     if !safe_mode {
                         let pid_en = p.plugin_id.clone();
                         actions = actions.child(
