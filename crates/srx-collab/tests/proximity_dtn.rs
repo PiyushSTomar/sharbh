@@ -1925,3 +1925,191 @@ fn dtn_persistence_tombstones_rle_l2cap_and_kdisc_hardening()
     let _ = std::fs::remove_dir_all(&base);
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn srx_proximity_cli_transport_l2cap_self_test_and_worker_sync_with_spool()
+-> Result<(), Box<dyn std::error::Error>> {
+    use srx_collab::dtn::{
+        DTN_MAX_HOPS, DtnSpoolBundle, ProximityDtnSpool, compute_dtn_bundle_id,
+        pad_proximity_envelope, sign_delivery_tombstone,
+    };
+    use srx_proto::{
+        CapFlags, ClientHello, FRAME_HEADER_LEN, FrameFlags, ProtoVersion, Ready, RpcEnvelope,
+        ServerHandshakeReply, ServerHello, StreamSeqTracker, decode_handshake_msg,
+        decode_worker_frame, decode_worker_frame_header, encode_handshake_msg, encode_worker_frame,
+        rpc_kind,
+    };
+    use std::io::{Read, Write};
+    use std::os::unix::net::UnixListener;
+    use std::process::Command;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let bin = env!("CARGO_BIN_EXE_srx-proximity");
+
+    // 1. --self-test --transport l2cap --json emits l2cap_coc.
+    let self_out = Command::new(bin)
+        .args(["--self-test", "--transport", "l2cap", "--json"])
+        .output()?;
+    assert!(
+        self_out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&self_out.stderr)
+    );
+    let self_json: serde_json::Value = serde_json::from_slice(&self_out.stdout)?;
+    assert_eq!(self_json["transport_mode"], "l2cap_coc");
+
+    // 2. --transport invalid fails closed.
+    let bad_out = Command::new(bin)
+        .args(["--self-test", "--transport", "invalid"])
+        .output()?;
+    assert!(!bad_out.status.success());
+
+    // 3. Populate spool dir (1 control + 1 bulk + 1 tombstone) and stream via worker sync.
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+    let dir = std::path::PathBuf::from(format!(
+        "/tmp/sp-w10-{}-{}",
+        std::process::id(),
+        nanos % 1_000_000
+    ));
+    let spool_dir = dir.join("spool");
+    std::fs::create_dir_all(&spool_dir)?;
+    let now_ns = i64::try_from(nanos)?;
+    let ctrl_wire = pad_proximity_envelope(b"w10-ctrl")?;
+    let bulk_wire = pad_proximity_envelope(&vec![0xABu8; 8_192])?;
+    let tomb_wire = pad_proximity_envelope(b"w10-tomb")?;
+    let ctrl_id = compute_dtn_bundle_id(&ctrl_wire);
+    let bulk_id = compute_dtn_bundle_id(&bulk_wire);
+    let tomb_id = compute_dtn_bundle_id(&tomb_wire);
+    let mut spool = ProximityDtnSpool::new();
+    for (id, wire) in [
+        (ctrl_id, ctrl_wire),
+        (bulk_id, bulk_wire),
+        (tomb_id, tomb_wire),
+    ] {
+        assert!(spool.insert(
+            DtnSpoolBundle {
+                bundle_id: id,
+                hop_count: 0,
+                max_hops: DTN_MAX_HOPS,
+                expires_ns: now_ns + 60_000_000_000,
+                local_origin: true,
+                padded_wire: wire,
+            },
+            now_ns
+        )?);
+    }
+    let sk = SigningKey::from_bytes(&[0x71u8; 32]);
+    spool.register_tombstone_key(tomb_id, sk.verifying_key().to_bytes());
+    let tomb = sign_delivery_tombstone(tomb_id, now_ns + 100, &sk);
+    assert!(spool.apply_tombstone(&tomb)?);
+    let _ = spool.save_to_dir(&spool_dir)?;
+
+    let sock = dir.join("worker.sock");
+    let listener = UnixListener::bind(&sock)?;
+    let server = std::thread::spawn(move || -> Result<serde_json::Value, String> {
+        let (mut stream, _) = listener.accept().map_err(|e| format!("accept: {e}"))?;
+        let read_hs = |s: &mut std::os::unix::net::UnixStream| -> Result<Vec<u8>, String> {
+            let mut len_buf = [0u8; 4];
+            s.read_exact(&mut len_buf)
+                .map_err(|e| format!("hs len: {e}"))?;
+            let len = u32::from_le_bytes(len_buf) as usize;
+            let mut buf = vec![0u8; 4 + len];
+            buf[..4].copy_from_slice(&len_buf);
+            s.read_exact(&mut buf[4..])
+                .map_err(|e| format!("hs body: {e}"))?;
+            Ok(buf)
+        };
+        let hello_raw = read_hs(&mut stream)?;
+        let _hello: ClientHello =
+            decode_handshake_msg(&hello_raw).map_err(|e| format!("hello: {e}"))?;
+        let sh = ServerHandshakeReply::Ok(ServerHello {
+            negotiated: ProtoVersion::CURRENT,
+            daemon_nonce: [9u8; 32],
+            requires_reconnect_mac: false,
+            session_caps: CapFlags::PROXIMITY_V1.bits(),
+        });
+        let sh_raw = encode_handshake_msg(&sh).map_err(|e| format!("enc sh: {e}"))?;
+        stream
+            .write_all(&sh_raw)
+            .and_then(|()| stream.flush())
+            .map_err(|e| format!("write sh: {e}"))?;
+        let ready_raw = read_hs(&mut stream)?;
+        let _ready: Ready = decode_handshake_msg(&ready_raw).map_err(|e| format!("ready: {e}"))?;
+
+        let mut hdr_buf = [0u8; FRAME_HEADER_LEN];
+        stream
+            .read_exact(&mut hdr_buf)
+            .map_err(|e| format!("read hdr: {e}"))?;
+        let hdr = decode_worker_frame_header(&hdr_buf).map_err(|e| format!("dec hdr: {e}"))?;
+        let mut frame = vec![0u8; FRAME_HEADER_LEN + hdr.payload_len as usize];
+        frame[..FRAME_HEADER_LEN].copy_from_slice(&hdr_buf);
+        stream
+            .read_exact(&mut frame[FRAME_HEADER_LEN..])
+            .map_err(|e| format!("read body: {e}"))?;
+        let mut rx = StreamSeqTracker::new();
+        let (_hdr, req) =
+            decode_worker_frame(&frame, &mut rx).map_err(|e| format!("dec frame: {e}"))?;
+        if req.kind != rpc_kind::CMD_PROXIMITY_WORKER_SYNC {
+            return Err(format!("unexpected opcode {}", req.kind));
+        }
+        let parsed: serde_json::Value =
+            serde_json::from_slice(&req.body_bytes).map_err(|e| format!("json: {e}"))?;
+        let resp_body = serde_json::to_vec(&serde_json::json!({
+            "accepted": true,
+            "remaining_ttl_secs": 3599,
+            "should_stop": false,
+        }))
+        .map_err(|e| e.to_string())?;
+        let resp = RpcEnvelope {
+            proto_version: ProtoVersion::CURRENT,
+            kind: rpc_kind::CMD_PROXIMITY_WORKER_SYNC,
+            body_bytes: resp_body,
+            ext_bytes: Vec::new(),
+        };
+        let wire = encode_worker_frame(FrameFlags::RESPONSE, 0, &resp)
+            .map_err(|e| format!("enc resp: {e}"))?;
+        stream
+            .write_all(&wire)
+            .and_then(|()| stream.flush())
+            .map_err(|e| format!("write resp: {e}"))?;
+        Ok(parsed)
+    });
+
+    let sync_out = Command::new(bin)
+        .args([
+            "--worker-sock",
+            &sock.to_string_lossy(),
+            "--session-id",
+            "sess-l2cap-1",
+            "--spool-dir",
+            &spool_dir.to_string_lossy(),
+            "--transport",
+            "l2cap",
+            "--sync-once",
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        sync_out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&sync_out.stderr)
+    );
+    let cli_json: serde_json::Value = serde_json::from_slice(&sync_out.stdout)?;
+    assert_eq!(cli_json["transport_mode"], "l2cap_coc");
+    assert_eq!(cli_json["spool_entries"], 2);
+
+    let received = server
+        .join()
+        .map_err(|_| "mock worker server panicked")?
+        .map_err(std::io::Error::other)?;
+    assert_eq!(received["session_id"], "sess-l2cap-1");
+    assert_eq!(received["transport_mode"], "l2cap_coc");
+    assert_eq!(received["spool_queued"], 2);
+    assert_eq!(received["spool_control"], 1);
+    assert_eq!(received["spool_bulk"], 1);
+    assert_eq!(received["spool_tombstones"], 1);
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
