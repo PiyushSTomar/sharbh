@@ -1343,11 +1343,10 @@ impl DaemonRuntime {
         let ag_settings = antigravity::load_persisted_settings(&config.state_dir);
         let org_quorum_roots = load_org_quorum_roots(&config.state_dir)?;
         let org_quorum_pending = load_org_quorum_pending(&config.state_dir)?;
+        let delta_state = delta::DeltaDaemonState::load_or_init(&config.state_dir)?;
         Ok(Self {
             config,
-            delta_state: Mutex::new(delta::DeltaDaemonState::new(
-                uuid::Uuid::now_v7().as_bytes(),
-            )),
+            delta_state: Mutex::new(delta_state),
             axes,
             client_sock,
             worker_sock,
@@ -2392,7 +2391,9 @@ impl DaemonRuntime {
                     .delta_state
                     .lock()
                     .map_err(|_| DaemonError::Io("delta state lock poisoned".to_owned()))?;
-                encode_json(&st.record_op(&req)?)
+                let resp = st.record_op(&req)?;
+                st.save(&self.config.state_dir)?;
+                encode_json(&resp)
             }
             CMD_DELTA_WORKTREE_FORK => {
                 if plane == SocketPlane::Worker {
@@ -2403,7 +2404,9 @@ impl DaemonRuntime {
                     .delta_state
                     .lock()
                     .map_err(|_| DaemonError::Io("delta state lock poisoned".to_owned()))?;
-                encode_json(&st.fork_worktree(&req)?)
+                let resp = st.fork_worktree(&req)?;
+                st.save(&self.config.state_dir)?;
+                encode_json(&resp)
             }
             CMD_DELTA_WORKTREE_SWITCH => {
                 if plane == SocketPlane::Worker {
@@ -2414,7 +2417,9 @@ impl DaemonRuntime {
                     .delta_state
                     .lock()
                     .map_err(|_| DaemonError::Io("delta state lock poisoned".to_owned()))?;
-                encode_json(&st.switch_worktree(&req)?)
+                let resp = st.switch_worktree(&req)?;
+                st.save(&self.config.state_dir)?;
+                encode_json(&resp)
             }
             CMD_DELTA_REWIND => {
                 if plane == SocketPlane::Worker {
@@ -2425,7 +2430,9 @@ impl DaemonRuntime {
                     .delta_state
                     .lock()
                     .map_err(|_| DaemonError::Io("delta state lock poisoned".to_owned()))?;
-                encode_json(&st.rewind(&req)?)
+                let resp = st.rewind(&req)?;
+                st.save(&self.config.state_dir)?;
+                encode_json(&resp)
             }
             CMD_DELTA_COMMENT => {
                 if plane == SocketPlane::Worker {
@@ -2436,7 +2443,9 @@ impl DaemonRuntime {
                     .delta_state
                     .lock()
                     .map_err(|_| DaemonError::Io("delta state lock poisoned".to_owned()))?;
-                encode_json(&st.comment(&req)?)
+                let resp = st.comment(&req)?;
+                st.save(&self.config.state_dir)?;
+                encode_json(&resp)
             }
             CMD_DELTA_SHARE => {
                 if plane == SocketPlane::Worker {

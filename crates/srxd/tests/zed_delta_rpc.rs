@@ -388,3 +388,132 @@ fn delta_daemon_state_rejects_relay_bypasses_parent_flood_and_redacts_bearer_cre
             .is_err()
     );
 }
+
+#[test]
+fn delta_daemon_state_persists_atomically_redacts_disk_and_rejects_symlinks() {
+    let dir = std::env::temp_dir().join(format!(
+        "srxd-delta-persist-{}",
+        uuid::Uuid::now_v7().simple()
+    ));
+    std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir failed: {e}"));
+
+    let mut st = match DeltaDaemonState::load_or_init(&dir) {
+        Ok(s) => s,
+        Err(e) => panic!("load_or_init failed: {e}"),
+    };
+    let op1 = match st.record_op(&DeltaRecordOpReq {
+        parent_op_ids: Vec::new(),
+        thread_id: "thread-main".to_owned(),
+        turn_id: 1,
+        worktree_id: "vwt-main".to_owned(),
+        author_kind: "agent".to_owned(),
+        author_label: "local".to_owned(),
+        acp_source: Some("srx".to_owned()),
+        change_id_hex: "aa".repeat(16),
+        diff_bytes_b64: "K2ZuIGEoKSB7fQ==".to_owned(),
+        prompt_text: "raw-prompt-must-never-touch-disk sk-live-secret".to_owned(),
+        file_path: "src/lib.rs".to_owned(),
+        line_start: 1,
+        line_end: 5,
+        line_delta: 2,
+        summary: "Added helper with sk-live-secret".to_owned(),
+        timestamp_ns: 100,
+    }) {
+        Ok(r) => r,
+        Err(e) => panic!("record_op failed: {e}"),
+    };
+    let wt = match st.fork_worktree(&DeltaForkReq {
+        name: "alt".to_owned(),
+        from_op_id: op1.op_id,
+        thread_id: "thread-alt".to_owned(),
+    }) {
+        Ok(w) => w,
+        Err(e) => panic!("fork failed: {e}"),
+    };
+    if let Err(e) = st.switch_worktree(&DeltaSwitchReq {
+        worktree_id: wt.id.clone(),
+    }) {
+        panic!("switch failed: {e}");
+    }
+    if let Err(e) = st.comment(&DeltaCommentReq {
+        action: "add".to_owned(),
+        comment_id: None,
+        thread_id: "thread-alt".to_owned(),
+        file_path: "src/lib.rs".to_owned(),
+        line_1based: 3,
+        op_id: op1.op_id,
+        author: "reviewer".to_owned(),
+        body: "Keep clean".to_owned(),
+        resolved: false,
+    }) {
+        panic!("comment failed: {e}");
+    }
+    if let Err(e) = st.save(&dir) {
+        panic!("save failed: {e}");
+    }
+
+    let disk_path = dir.join(srxd::delta::DELTA_STATE_FILENAME);
+    let raw = std::fs::read_to_string(&disk_path).unwrap_or_else(|e| panic!("read disk: {e}"));
+    assert!(!raw.contains("raw-prompt-must-never-touch-disk"));
+    assert!(!raw.contains("sk-live-secret"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&disk_path)
+            .unwrap_or_else(|e| panic!("stat disk: {e}"))
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+
+    // Re-load simulates daemon restart.
+    let mut reloaded = match DeltaDaemonState::load_or_init(&dir) {
+        Ok(s) => s,
+        Err(e) => panic!("reload failed: {e}"),
+    };
+    let snap = reloaded.snapshot();
+    assert_eq!(snap.active_worktree_id, wt.id);
+    assert_eq!(snap.ops.len(), 1);
+    assert_eq!(snap.worktrees.len(), 2);
+    assert_eq!(snap.comments.len(), 1);
+    assert_eq!(snap.ops[0].prompt_digest_hex, op1.prompt_digest_hex);
+
+    // Same HMAC key produces identical prompt digest after restart.
+    let op2 = match reloaded.record_op(&DeltaRecordOpReq {
+        parent_op_ids: vec![op1.op_id],
+        thread_id: "thread-alt".to_owned(),
+        turn_id: 2,
+        worktree_id: wt.id,
+        author_kind: "agent".to_owned(),
+        author_label: "local".to_owned(),
+        acp_source: Some("srx".to_owned()),
+        change_id_hex: "bb".repeat(16),
+        diff_bytes_b64: String::new(),
+        prompt_text: "raw-prompt-must-never-touch-disk sk-live-secret".to_owned(),
+        file_path: "src/lib.rs".to_owned(),
+        line_start: 1,
+        line_end: 5,
+        line_delta: 0,
+        summary: "Second op".to_owned(),
+        timestamp_ns: 200,
+    }) {
+        Ok(r) => r,
+        Err(e) => panic!("record op2 failed: {e}"),
+    };
+    assert_eq!(op2.op_id, 2);
+    assert_eq!(op2.prompt_digest_hex, op1.prompt_digest_hex);
+
+    // Symlink attack is refused.
+    #[cfg(unix)]
+    {
+        let target = dir.join("decoy.json");
+        std::fs::write(&target, b"{}").unwrap_or_else(|e| panic!("write decoy: {e}"));
+        std::fs::remove_file(&disk_path).unwrap_or_else(|e| panic!("rm disk: {e}"));
+        std::os::unix::fs::symlink(&target, &disk_path)
+            .unwrap_or_else(|e| panic!("symlink failed: {e}"));
+        assert!(DeltaDaemonState::load_or_init(&dir).is_err());
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

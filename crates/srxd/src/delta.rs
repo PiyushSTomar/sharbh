@@ -10,6 +10,15 @@ use srx_proto::{
     DeltaSnapshotResp, DeltaSwitchReq, DeltaWorktreeDto,
 };
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::io::{ErrorKind, Read, Write};
+use std::path::Path;
+
+/// Filename for persisted Zed Delta state under `srxd`'s `state_dir`.
+pub const DELTA_STATE_FILENAME: &str = "delta_state.json";
+/// Maximum bytes allowed when reading or writing `delta_state.json`.
+pub const MAX_PERSISTED_DELTA_BYTES: u64 = 4 * 1024 * 1024;
+const DELTA_STATE_SCHEMA_VER: u32 = 1;
 
 /// Maximum causal operations retained inside one daemon process.
 pub const MAX_DAEMON_DELTA_OPS: usize = 16_384;
@@ -175,6 +184,110 @@ fn hex_encode(bytes: &[u8]) -> String {
         out.push(HEX[(b & 0x0f) as usize] as char);
     }
     out
+}
+
+fn hex_decode_32(raw: &str) -> Result<[u8; 32], DaemonError> {
+    if raw.len() != 64 || !raw.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(DaemonError::BadRequest(
+            "invalid persisted delta hmac key".to_owned(),
+        ));
+    }
+    let mut out = [0u8; 32];
+    let bytes = raw.as_bytes();
+    for (i, slot) in out.iter_mut().enumerate() {
+        let hi = (bytes[i * 2] as char)
+            .to_digit(16)
+            .ok_or_else(|| DaemonError::BadRequest("invalid hex nibble".to_owned()))?;
+        let lo = (bytes[i * 2 + 1] as char)
+            .to_digit(16)
+            .ok_or_else(|| DaemonError::BadRequest("invalid hex nibble".to_owned()))?;
+        *slot = u8::try_from((hi << 4) | lo)
+            .map_err(|_| DaemonError::BadRequest("invalid hex byte".to_owned()))?;
+    }
+    Ok(out)
+}
+
+#[cfg(unix)]
+const fn unix_o_nofollow() -> i32 {
+    #[cfg(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly"
+    ))]
+    {
+        0x0100
+    }
+    #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
+    {
+        0o100000
+    }
+    #[cfg(all(
+        target_os = "linux",
+        not(any(target_arch = "aarch64", target_arch = "arm"))
+    ))]
+    {
+        0o400000
+    }
+    #[cfg(not(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly",
+        target_os = "linux"
+    )))]
+    {
+        0
+    }
+}
+
+#[cfg(unix)]
+const fn unix_o_nonblock() -> i32 {
+    #[cfg(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly"
+    ))]
+    {
+        0x0004
+    }
+    #[cfg(target_os = "linux")]
+    {
+        0o4000
+    }
+    #[cfg(not(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly",
+        target_os = "linux"
+    )))]
+    {
+        0
+    }
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PersistedDeltaState {
+    schema_ver: u32,
+    prompt_hmac_key_hex: String,
+    next_op_id: u64,
+    next_vwt_seq: u64,
+    next_comment_id: u64,
+    active_worktree_id: String,
+    ops: Vec<DeltaOpDto>,
+    worktrees: Vec<DeltaWorktreeDto>,
+    comments: Vec<DeltaCommentDto>,
 }
 
 fn parse_relay_host(authority: &str) -> Result<&str, DaemonError> {
@@ -352,6 +465,225 @@ impl DeltaDaemonState {
             worktrees,
             comments: Vec::new(),
         }
+    }
+
+    /// Loads `delta_state.json` with symlink/size/mode guards, or initializes a fresh state.
+    pub fn load_or_init(state_dir: &Path) -> Result<Self, DaemonError> {
+        let path = state_dir.join(DELTA_STATE_FILENAME);
+        let pre_meta = match fs::symlink_metadata(&path) {
+            Ok(meta) => meta,
+            Err(err) if err.kind() == ErrorKind::NotFound => {
+                return Ok(Self::new(uuid::Uuid::now_v7().as_bytes()));
+            }
+            Err(err) => return Err(DaemonError::Io(err.to_string())),
+        };
+        if pre_meta.file_type().is_symlink() || !pre_meta.file_type().is_file() {
+            return Err(DaemonError::Io(
+                "delta_state.json must be a regular non-symlink file".to_owned(),
+            ));
+        }
+        if pre_meta.len() > MAX_PERSISTED_DELTA_BYTES {
+            return Err(DaemonError::Io(
+                "delta_state.json exceeds 4 MiB cap".to_owned(),
+            ));
+        }
+        let mut opts = fs::OpenOptions::new();
+        opts.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.custom_flags(unix_o_nofollow() | unix_o_nonblock());
+        }
+        let file = opts.open(&path).map_err(|e| DaemonError::Io(e.to_string()))?;
+        let meta = file.metadata().map_err(|e| DaemonError::Io(e.to_string()))?;
+        if !meta.file_type().is_file() || meta.len() > MAX_PERSISTED_DELTA_BYTES {
+            return Err(DaemonError::Io(
+                "delta_state.json failed regular-file or size check".to_owned(),
+            ));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if (meta.dev(), meta.ino()) != (pre_meta.dev(), pre_meta.ino()) {
+                return Err(DaemonError::Io(
+                    "delta_state.json changed during open".to_owned(),
+                ));
+            }
+        }
+        let mut buf = Vec::new();
+        file.take(MAX_PERSISTED_DELTA_BYTES.saturating_add(1))
+            .read_to_end(&mut buf)
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
+        if (buf.len() as u64) > MAX_PERSISTED_DELTA_BYTES {
+            return Err(DaemonError::Io(
+                "delta_state.json exceeds 4 MiB cap".to_owned(),
+            ));
+        }
+        let persisted: PersistedDeltaState =
+            serde_json::from_slice(&buf).map_err(|e| DaemonError::Io(e.to_string()))?;
+        if persisted.schema_ver != DELTA_STATE_SCHEMA_VER {
+            return Err(DaemonError::Io(format!(
+                "unsupported delta_state.json schema_ver: {}",
+                persisted.schema_ver
+            )));
+        }
+        if persisted.ops.len() > MAX_DAEMON_DELTA_OPS
+            || persisted.worktrees.len() > MAX_DAEMON_DELTA_WORKTREES
+            || persisted.comments.len() > MAX_DAEMON_DELTA_COMMENTS
+        {
+            return Err(DaemonError::Io(
+                "delta_state.json exceeds retention caps".to_owned(),
+            ));
+        }
+        let prompt_hmac_key = hex_decode_32(&persisted.prompt_hmac_key_hex)?;
+
+        let mut worktrees = BTreeMap::new();
+        let mut max_vwt_seq = 1u64;
+        for wt in persisted.worktrees {
+            validate_clean_id(&wt.id, "worktree_id")?;
+            validate_clean_id(&wt.thread_id, "thread_id")?;
+            let clean_name = scrub_text(&wt.name, 64);
+            if clean_name.is_empty() {
+                return Err(DaemonError::Io(
+                    "persisted virtual worktree name is empty".to_owned(),
+                ));
+            }
+            if let Some(seq_s) = wt.id.strip_prefix("vwt-")
+                && let Ok(seq) = seq_s.parse::<u64>()
+            {
+                max_vwt_seq = max_vwt_seq.max(seq);
+            }
+            let mut active_files = BTreeSet::new();
+            for fp in wt.active_files.into_iter().take(MAX_DAEMON_DELTA_ACTIVE_FILES) {
+                validate_rel_path(&fp)?;
+                active_files.insert(fp);
+            }
+            worktrees.insert(
+                wt.id.clone(),
+                DaemonWorktree {
+                    id: wt.id,
+                    name: clean_name,
+                    base_op_id: wt.base_op_id,
+                    head_op_id: wt.head_op_id,
+                    parent_worktree_id: wt.parent_worktree_id,
+                    thread_id: wt.thread_id,
+                    active_files,
+                    materialized_git_branch: wt.materialized_git_branch,
+                },
+            );
+        }
+        worktrees.entry("vwt-main".to_owned()).or_insert_with(|| {
+            DaemonWorktree {
+                id: "vwt-main".to_owned(),
+                name: "main".to_owned(),
+                base_op_id: 0,
+                head_op_id: 0,
+                parent_worktree_id: None,
+                thread_id: "thread-main".to_owned(),
+                active_files: BTreeSet::new(),
+                materialized_git_branch: None,
+            }
+        });
+
+        let mut ops = Vec::with_capacity(persisted.ops.len());
+        let mut max_op_id = 0u64;
+        for mut op in persisted.ops {
+            validate_clean_id(&op.thread_id, "thread_id")?;
+            validate_clean_id(&op.worktree_id, "worktree_id")?;
+            validate_rel_path(&op.file_path)?;
+            op.author_label = scrub_text(&op.author_label, 64);
+            op.acp_source = op.acp_source.as_deref().map(|s| scrub_text(s, 64));
+            op.summary = scrub_text(&op.summary, MAX_DAEMON_DELTA_TEXT_BYTES);
+            max_op_id = max_op_id.max(op.op_id);
+            ops.push(op);
+        }
+
+        let mut comments = Vec::with_capacity(persisted.comments.len());
+        let mut max_comment_id = 0u64;
+        for mut c in persisted.comments {
+            validate_clean_id(&c.thread_id, "thread_id")?;
+            validate_rel_path(&c.file_path)?;
+            c.author = scrub_text(&c.author, 64);
+            c.body = scrub_text(&c.body, MAX_DAEMON_DELTA_TEXT_BYTES);
+            max_comment_id = max_comment_id.max(c.id);
+            comments.push(c);
+        }
+
+        let active_worktree_id = if worktrees.contains_key(&persisted.active_worktree_id) {
+            persisted.active_worktree_id
+        } else {
+            "vwt-main".to_owned()
+        };
+
+        Ok(Self {
+            prompt_hmac_key,
+            next_op_id: persisted.next_op_id.max(max_op_id.saturating_add(1)),
+            next_vwt_seq: persisted.next_vwt_seq.max(max_vwt_seq),
+            next_comment_id: persisted
+                .next_comment_id
+                .max(max_comment_id.saturating_add(1)),
+            active_worktree_id,
+            ops,
+            worktrees,
+            comments,
+        })
+    }
+
+    /// Atomically persists scrubbed causal provenance state to `delta_state.json` (`0600`).
+    pub fn save(&self, state_dir: &Path) -> Result<(), DaemonError> {
+        let persisted = PersistedDeltaState {
+            schema_ver: DELTA_STATE_SCHEMA_VER,
+            prompt_hmac_key_hex: hex_encode(&self.prompt_hmac_key),
+            next_op_id: self.next_op_id,
+            next_vwt_seq: self.next_vwt_seq,
+            next_comment_id: self.next_comment_id,
+            active_worktree_id: self.active_worktree_id.clone(),
+            ops: self.ops.clone(),
+            worktrees: self
+                .worktrees
+                .values()
+                .map(DaemonWorktree::to_dto)
+                .collect(),
+            comments: self.comments.clone(),
+        };
+        let bytes = serde_json::to_vec(&persisted).map_err(|e| DaemonError::Io(e.to_string()))?;
+        if (bytes.len() as u64) > MAX_PERSISTED_DELTA_BYTES {
+            return Err(DaemonError::Io(
+                "delta_state.json exceeds 4 MiB cap".to_owned(),
+            ));
+        }
+        let target = state_dir.join(DELTA_STATE_FILENAME);
+        let tmp = state_dir.join(format!(
+            ".{DELTA_STATE_FILENAME}.tmp.{}",
+            uuid::Uuid::now_v7().simple()
+        ));
+        let mut opts = fs::OpenOptions::new();
+        opts.create_new(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600)
+                .custom_flags(unix_o_nofollow() | unix_o_nonblock());
+        }
+        let mut file = opts.open(&tmp).map_err(|e| DaemonError::Io(e.to_string()))?;
+        if let Err(err) = file
+            .write_all(&bytes)
+            .and_then(|()| file.sync_all())
+        {
+            let _ = fs::remove_file(&tmp);
+            return Err(DaemonError::Io(err.to_string()));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = file.set_permissions(fs::Permissions::from_mode(0o600));
+        }
+        drop(file);
+        if let Err(err) = fs::rename(&tmp, &target) {
+            let _ = fs::remove_file(&tmp);
+            return Err(DaemonError::Io(err.to_string()));
+        }
+        Ok(())
     }
 
     /// Returns a bounded full snapshot (`CMD_DELTA_SNAPSHOT`).
