@@ -1627,4 +1627,272 @@ permit (
         let _ = fs::remove_dir_all(&base);
         Ok(())
     }
+
+    #[test]
+    fn org_seam03_blocks_blob_fetch_seed_under_freeze_and_grace() -> TestResult {
+        use srx_proto::{BlobFetchRequest, BlobSeedRequest, rpc_kind};
+
+        let base = make_temp_dir("blob-gates")?;
+        let state_dir = base.join("state");
+        let work_dir = base.join("work");
+        fs::create_dir_all(&state_dir)?;
+        fs::create_dir_all(&work_dir)?;
+
+        let k1 = SigningKey::from_bytes(&[0x11u8; 32]);
+        let k2 = SigningKey::from_bytes(&[0x22u8; 32]);
+        let k3 = SigningKey::from_bytes(&[0x33u8; 32]);
+        let mut keys = BTreeMap::new();
+        keys.insert("k1".to_owned(), k1.verifying_key().to_bytes());
+        keys.insert("k2".to_owned(), k2.verifying_key().to_bytes());
+        keys.insert("k3".to_owned(), k3.verifying_key().to_bytes());
+        let root = OrgQuorumTrustRoot {
+            signer_set_epoch: 1,
+            keys,
+        };
+
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(
+            state_dir.clone(),
+            work_dir.clone(),
+        ))?;
+        rt.register_org_quorum_root("acme", root)?;
+
+        let fetch_req = BlobFetchRequest {
+            target: "hf://example/model".to_owned(),
+            to_model: false,
+            seed_after: false,
+            approval_receipt_id: None,
+            peer_addr_json: None,
+            manifest: None,
+        };
+        let seed_req = BlobSeedRequest {
+            name: "demo-seed".to_owned(),
+            oneshot: true,
+            idle_timeout_s: 10,
+            public: false,
+        };
+
+        // 1-of-3 freeze blocks both FetchBlob and SeedBlob before worker dispatch.
+        let future_ns = i64::MAX / 4;
+        let mut freeze = EmergencyFreezeFrameV1 {
+            schema_ver: 1,
+            org_scope: "acme".to_owned(),
+            signer_set_epoch: 1,
+            policy_epoch: 1,
+            selector_scope: "global".to_owned(),
+            selector_value: String::new(),
+            reason_code: 12,
+            issued_ns: 1_000,
+            expires_ns: future_ns,
+            signature: OrgKeySig {
+                key_id: String::new(),
+                signature_hex: String::new(),
+            },
+        };
+        freeze.signature = sign_org_freeze_v1(&freeze, "k3", &k3);
+        rt.handle_rpc(SocketPlane::Admin, &env_json(CMD_ORG_FREEZE, &freeze)?)?;
+
+        let fetch_err = rt.handle_rpc(
+            SocketPlane::Admin,
+            &env_json(rpc_kind::CMD_BLOB_FETCH, &fetch_req)?,
+        );
+        assert!(matches!(
+            fetch_err,
+            Err(DaemonError::Policy(msg)) if msg.contains("emergency freeze")
+        ));
+        let seed_err = rt.handle_rpc(
+            SocketPlane::Admin,
+            &env_json(rpc_kind::CMD_BLOB_SEED, &seed_req)?,
+        );
+        assert!(matches!(
+            seed_err,
+            Err(DaemonError::Policy(msg)) if msg.contains("emergency freeze")
+        ));
+
+        // Thaw, then expire lease: FetchBlob and SeedBlob stay blocked under GraceTightened.
+        let mut clear = OrgFreezeClearReq {
+            schema_ver: 1,
+            org_scope: "acme".to_owned(),
+            signer_set_epoch: 1,
+            clear_epoch: 1,
+            issued_ns: 2_000,
+            signatures: Vec::new(),
+        };
+        clear.signatures = vec![
+            sign_org_freeze_clear_v1(&clear, "k1", &k1),
+            sign_org_freeze_clear_v1(&clear, "k2", &k2),
+        ];
+        rt.handle_rpc(SocketPlane::Admin, &env_json(CMD_ORG_FREEZE_CLEAR, &clear)?)?;
+
+        let mut expired = OrgMdmEnvelopeV2 {
+            schema_ver: 2,
+            org_scope: "acme".to_owned(),
+            signer_set_epoch: 1,
+            policy_epoch: 2,
+            not_after_ns: 1,
+            max_wall_ns: 86_400_000_000_000,
+            cedar_payload: FORBID_CEDAR.to_owned(),
+            signatures: Vec::new(),
+        };
+        expired.signatures = vec![
+            sign_org_mdm_v2(&expired, "k1", &k1),
+            sign_org_mdm_v2(&expired, "k2", &k2),
+        ];
+        rt.handle_rpc(SocketPlane::Admin, &env_json(CMD_ORG_MDM_RELOAD, &expired)?)?;
+
+        let fetch_grace = rt.handle_rpc(
+            SocketPlane::Admin,
+            &env_json(rpc_kind::CMD_BLOB_FETCH, &fetch_req)?,
+        );
+        assert!(matches!(
+            fetch_grace,
+            Err(DaemonError::Policy(msg)) if msg.contains("lease expired")
+        ));
+        let seed_grace = rt.handle_rpc(
+            SocketPlane::Admin,
+            &env_json(rpc_kind::CMD_BLOB_SEED, &seed_req)?,
+        );
+        assert!(matches!(
+            seed_grace,
+            Err(DaemonError::Policy(msg)) if msg.contains("lease expired")
+        ));
+
+        let _ = fs::remove_dir_all(&base);
+        Ok(())
+    }
+
+    #[test]
+    fn org_quorum_2of3_cooldown_persists_across_restart_and_activates_at_deadline() -> TestResult {
+        use srx_policy::ORG_QUORUM_COOLDOWN_NS;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let base = make_temp_dir("cooldown")?;
+        let state_dir = base.join("state");
+        let work_dir = base.join("work");
+        fs::create_dir_all(&state_dir)?;
+        fs::create_dir_all(&work_dir)?;
+
+        let k1 = SigningKey::from_bytes(&[0x11u8; 32]);
+        let k2 = SigningKey::from_bytes(&[0x22u8; 32]);
+        let k3 = SigningKey::from_bytes(&[0x33u8; 32]);
+        let k4 = SigningKey::from_bytes(&[0x44u8; 32]);
+        let mut keys = BTreeMap::new();
+        keys.insert("k1".to_owned(), k1.verifying_key().to_bytes());
+        keys.insert("k2".to_owned(), k2.verifying_key().to_bytes());
+        keys.insert("k3".to_owned(), k3.verifying_key().to_bytes());
+        let root = OrgQuorumTrustRoot {
+            signer_set_epoch: 1,
+            keys,
+        };
+
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(
+            state_dir.clone(),
+            work_dir.clone(),
+        ))?;
+        rt.register_org_quorum_root("acme", root.clone())?;
+        // Persist epoch-1 root so reopening starts from the pinned trust root.
+        let roots_json = serde_json::json!({
+            "schema_ver": 1,
+            "roots": {
+                "acme": {
+                    "signer_set_epoch": 1,
+                    "keys": {
+                        "k1": hex_lower(&k1.verifying_key().to_bytes()),
+                        "k2": hex_lower(&k2.verifying_key().to_bytes()),
+                        "k3": hex_lower(&k3.verifying_key().to_bytes()),
+                    }
+                }
+            }
+        });
+        fs::write(
+            state_dir.join("org-quorum-roots.json"),
+            serde_json::to_vec(&roots_json)?,
+        )?;
+
+        let now_ns = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos() as i64;
+        let deadline_ns = now_ns
+            .saturating_add(ORG_QUORUM_COOLDOWN_NS)
+            .saturating_add(60_000_000_000);
+        let mut rotate = OrgQuorumRotateReq {
+            schema_ver: 1,
+            org_scope: "acme".to_owned(),
+            signer_set_epoch: 2,
+            remove_key_id: "k3".to_owned(),
+            add_key_id: "k4".to_owned(),
+            add_verifying_key_hex: hex_lower(&k4.verifying_key().to_bytes()),
+            effective_after_ns: deadline_ns,
+            signatures: Vec::new(),
+        };
+        rotate.signatures = vec![
+            sign_org_quorum_rotate_v1(&rotate, "k1", &k1),
+            sign_org_quorum_rotate_v1(&rotate, "k2", &k2),
+        ];
+        let (rot_bytes, _) = rt.handle_rpc(
+            SocketPlane::Admin,
+            &env_json(CMD_ORG_QUORUM_ROTATE, &rotate)?,
+        )?;
+        let rot_status: OrgFreezeStatusResp = serde_json::from_slice(&rot_bytes)?;
+        assert_eq!(rot_status.signer_set_epoch, 1);
+        drop(rt);
+
+        let rt2 = DaemonRuntime::open(DaemonConfig::zero_config(
+            state_dir.clone(),
+            work_dir.clone(),
+        ))?;
+        assert_eq!(rt2.activate_due_org_rotations(deadline_ns - 1)?, 0);
+        assert_eq!(rt2.activate_due_org_rotations(deadline_ns)?, 1);
+
+        let future_ns = i64::MAX / 4;
+        let mut stale = OrgMdmEnvelopeV2 {
+            schema_ver: 2,
+            org_scope: "acme".to_owned(),
+            signer_set_epoch: 2,
+            policy_epoch: 1,
+            not_after_ns: future_ns,
+            max_wall_ns: 86_400_000_000_000,
+            cedar_payload: FORBID_CEDAR.to_owned(),
+            signatures: Vec::new(),
+        };
+        stale.signatures = vec![
+            sign_org_mdm_v2(&stale, "k1", &k1),
+            sign_org_mdm_v2(&stale, "k3", &k3),
+        ];
+        assert!(
+            rt2.handle_rpc(SocketPlane::Admin, &env_json(CMD_ORG_MDM_RELOAD, &stale)?)
+                .is_err()
+        );
+
+        let mut valid = stale;
+        valid.signatures = vec![
+            sign_org_mdm_v2(&valid, "k1", &k1),
+            sign_org_mdm_v2(&valid, "k4", &k4),
+        ];
+        let (ok_bytes, _) =
+            rt2.handle_rpc(SocketPlane::Admin, &env_json(CMD_ORG_MDM_RELOAD, &valid)?)?;
+        let ok_status: OrgFreezeStatusResp = serde_json::from_slice(&ok_bytes)?;
+        assert_eq!(ok_status.signer_set_epoch, 2);
+        drop(rt2);
+
+        let _ = fs::remove_dir_all(&base);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn org_quorum_pending_symlink_fails_closed_on_open() -> TestResult {
+        let base = make_temp_dir("symlink-pending")?;
+        let state_dir = base.join("state");
+        let work_dir = base.join("work");
+        fs::create_dir_all(&state_dir)?;
+        fs::create_dir_all(&work_dir)?;
+        let target = base.join("outside.json");
+        fs::write(&target, br#"{"schema_ver":1,"pending":{}}"#)?;
+        std::os::unix::fs::symlink(&target, state_dir.join("org-quorum-pending.json"))?;
+
+        assert!(
+            DaemonRuntime::open(DaemonConfig::zero_config(state_dir, work_dir)).is_err(),
+            "symlinked org-quorum-pending.json must fail closed"
+        );
+        let _ = fs::remove_dir_all(&base);
+        Ok(())
+    }
 }

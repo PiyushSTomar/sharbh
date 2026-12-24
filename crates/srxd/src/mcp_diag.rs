@@ -1353,14 +1353,17 @@ impl DaemonRuntime {
                 declassification: None,
             },
         };
-        let decision = {
-            let pol = self
-                .policy
-                .read()
-                .map_err(|_| DaemonError::Io("policy lock poisoned".to_owned()))?;
-            pol.evaluate(&policy_req, now_ns)
-                .map_err(|e| DaemonError::Policy(e.to_string()))?
-        };
+        let decision =
+            if let Some(org_deny) = self.evaluate_org_runtime_gate_action("CallMcp", now_ns) {
+                org_deny
+            } else {
+                let pol = self
+                    .policy
+                    .read()
+                    .map_err(|_| DaemonError::Io("policy lock poisoned".to_owned()))?;
+                pol.evaluate(&policy_req, now_ns)
+                    .map_err(|e| DaemonError::Policy(e.to_string()))?
+            };
         if decision.verdict != PolicyVerdict::Permit {
             let _ = self.append_worker_audit(
                 "srx-mcp",

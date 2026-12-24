@@ -158,7 +158,179 @@ const MAX_ORG_OVERLAYS_FILE_BYTES: u64 = MAX_COMBINED_OVERLAY_BYTES as u64;
 /// Maximum number of `org_scope` entries stored in `org-quorum-roots.json` / `org-overlays.json`.
 const MAX_ORG_QUORUM_ROOTS_ENTRIES: usize = 64;
 const ORG_QUORUM_ROOTS_FILE: &str = "org-quorum-roots.json";
+const ORG_QUORUM_PENDING_FILE: &str = "org-quorum-pending.json";
 const ORG_OVERLAYS_FILE: &str = "org-overlays.json";
+
+#[derive(Debug, Clone)]
+struct PendingOrgRotation {
+    effective_after_ns: i64,
+    next_root: OrgQuorumTrustRoot,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OrgQuorumPendingFile {
+    schema_ver: u32,
+    pending: BTreeMap<String, OrgQuorumPendingDisk>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OrgQuorumPendingDisk {
+    effective_after_ns: i64,
+    next_root: OrgQuorumRootDisk,
+}
+
+fn load_org_quorum_pending(
+    state_dir: &Path,
+) -> Result<BTreeMap<String, PendingOrgRotation>, DaemonError> {
+    use std::io::Read;
+
+    let path = state_dir.join(ORG_QUORUM_PENDING_FILE);
+    let meta = match std::fs::symlink_metadata(&path) {
+        Ok(m) => m,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(err) => return Err(DaemonError::Io(err.to_string())),
+    };
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Err(DaemonError::Io(
+            "org-quorum-pending.json must be a regular non-symlink file".to_owned(),
+        ));
+    }
+    if meta.len() > MAX_ORG_QUORUM_ROOTS_BYTES {
+        return Err(DaemonError::Config(format!(
+            "org-quorum-pending.json exceeds {MAX_ORG_QUORUM_ROOTS_BYTES} byte limit"
+        )));
+    }
+    let confined = ConfinedDir::open(state_dir).map_err(|e| DaemonError::Io(e.to_string()))?;
+    let file = NativeFs
+        .open_read_nofollow_under(&confined, ORG_QUORUM_PENDING_FILE)
+        .map_err(|e| DaemonError::Io(e.to_string()))?;
+    let mut raw = Vec::new();
+    file.take(MAX_ORG_QUORUM_ROOTS_BYTES + 1)
+        .read_to_end(&mut raw)
+        .map_err(|e| DaemonError::Io(e.to_string()))?;
+    if raw.len() as u64 > MAX_ORG_QUORUM_ROOTS_BYTES {
+        return Err(DaemonError::Config(format!(
+            "org-quorum-pending.json exceeds {MAX_ORG_QUORUM_ROOTS_BYTES} byte limit"
+        )));
+    }
+    let disk: OrgQuorumPendingFile =
+        serde_json::from_slice(&raw).map_err(|e| DaemonError::Config(e.to_string()))?;
+    if disk.schema_ver != 1 {
+        return Err(DaemonError::Config(format!(
+            "unsupported org-quorum-pending schema_ver {}",
+            disk.schema_ver
+        )));
+    }
+    if disk.pending.len() > MAX_ORG_QUORUM_ROOTS_ENTRIES {
+        return Err(DaemonError::Config(format!(
+            "org-quorum-pending.json exceeds {MAX_ORG_QUORUM_ROOTS_ENTRIES} entries"
+        )));
+    }
+    let mut out = BTreeMap::new();
+    for (scope, entry) in disk.pending {
+        validate_org_scope(&scope)?;
+        let mut keys = BTreeMap::new();
+        for (key_id, hex_key) in entry.next_root.keys {
+            keys.insert(key_id, decode_hex_lower_32(&hex_key)?);
+        }
+        let next_root = OrgQuorumTrustRoot {
+            signer_set_epoch: entry.next_root.signer_set_epoch,
+            keys,
+        };
+        validate_org_quorum_trust_root(&next_root)
+            .map_err(|e| DaemonError::Policy(e.to_string()))?;
+        out.insert(
+            scope,
+            PendingOrgRotation {
+                effective_after_ns: entry.effective_after_ns,
+                next_root,
+            },
+        );
+    }
+    Ok(out)
+}
+
+fn persist_org_quorum_pending(
+    state_dir: &Path,
+    pending: &BTreeMap<String, PendingOrgRotation>,
+) -> Result<(), DaemonError> {
+    use std::io::Write;
+
+    if pending.len() > MAX_ORG_QUORUM_ROOTS_ENTRIES {
+        return Err(DaemonError::Config(format!(
+            "org-quorum-pending.json exceeds {MAX_ORG_QUORUM_ROOTS_ENTRIES} entries"
+        )));
+    }
+    let dest = state_dir.join(ORG_QUORUM_PENDING_FILE);
+    match std::fs::symlink_metadata(&dest) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
+            return Err(DaemonError::Io(
+                "org-quorum-pending.json destination must not be a symlink".to_owned(),
+            ));
+        }
+        Ok(_) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(DaemonError::Io(err.to_string())),
+    }
+    let mut disk_pending = BTreeMap::new();
+    for (scope, entry) in pending {
+        validate_org_scope(scope)?;
+        validate_org_quorum_trust_root(&entry.next_root)
+            .map_err(|e| DaemonError::Policy(e.to_string()))?;
+        let mut keys = BTreeMap::new();
+        for (key_id, bytes) in &entry.next_root.keys {
+            keys.insert(key_id.clone(), hex_lower_bytes(bytes));
+        }
+        disk_pending.insert(
+            scope.clone(),
+            OrgQuorumPendingDisk {
+                effective_after_ns: entry.effective_after_ns,
+                next_root: OrgQuorumRootDisk {
+                    signer_set_epoch: entry.next_root.signer_set_epoch,
+                    keys,
+                },
+            },
+        );
+    }
+    let payload = serde_json::to_vec(&OrgQuorumPendingFile {
+        schema_ver: 1,
+        pending: disk_pending,
+    })
+    .map_err(|e| DaemonError::Config(e.to_string()))?;
+    if payload.len() as u64 > MAX_ORG_QUORUM_ROOTS_BYTES {
+        return Err(DaemonError::Config(format!(
+            "org-quorum-pending.json exceeds {MAX_ORG_QUORUM_ROOTS_BYTES} byte limit"
+        )));
+    }
+    let tmp_path = state_dir.join(format!(".org-quorum-pending.{}.tmp", uuid::Uuid::now_v7()));
+    let write_res = (|| -> Result<(), DaemonError> {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp_path)
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
+        file.write_all(&payload)
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
+        file.sync_all()
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let perms = std::fs::Permissions::from_mode(0o600);
+            file.set_permissions(perms)
+                .map_err(|e| DaemonError::Io(e.to_string()))?;
+        }
+        drop(file);
+        std::fs::rename(&tmp_path, &dest).map_err(|e| DaemonError::Io(e.to_string()))?;
+        Ok(())
+    })();
+    if write_res.is_err() {
+        let _ = std::fs::remove_file(&tmp_path);
+    }
+    write_res
+}
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -839,6 +1011,7 @@ pub struct DaemonRuntime {
     pub(crate) delta_state: Mutex<delta::DeltaDaemonState>,
     wait_broker: Mutex<WaitHandleBroker>,
     org_quorum_roots: Mutex<BTreeMap<String, OrgQuorumTrustRoot>>,
+    org_quorum_pending: Mutex<BTreeMap<String, PendingOrgRotation>>,
     org_overlays: Mutex<BTreeMap<String, String>>,
     org_states: Mutex<BTreeMap<String, OrgPolicyStateRow>>,
     org_wall_clock: Mutex<Instant>,
@@ -1164,6 +1337,7 @@ impl DaemonRuntime {
         let (swarm_tx, _) = tokio::sync::broadcast::channel(256);
         let ag_settings = antigravity::load_persisted_settings(&config.state_dir);
         let org_quorum_roots = load_org_quorum_roots(&config.state_dir)?;
+        let org_quorum_pending = load_org_quorum_pending(&config.state_dir)?;
         Ok(Self {
             config,
             delta_state: Mutex::new(delta::DeltaDaemonState::new(
@@ -1206,6 +1380,7 @@ impl DaemonRuntime {
             ag_settings: Mutex::new(ag_settings),
             wait_broker: Mutex::new(WaitHandleBroker::new()),
             org_quorum_roots: Mutex::new(org_quorum_roots),
+            org_quorum_pending: Mutex::new(org_quorum_pending),
             org_overlays: Mutex::new(org_overlays),
             org_states: Mutex::new(org_states),
             org_wall_clock: Mutex::new(Instant::now()),
@@ -1292,7 +1467,104 @@ impl DaemonRuntime {
         Ok(())
     }
 
+    /// Promotes any persisted `2-of-3` cooldown quorum rotations whose deadline has passed.
+    pub fn activate_due_org_rotations(&self, now_ns: i64) -> Result<usize, DaemonError> {
+        let due: Vec<(String, PendingOrgRotation)> = {
+            let guard = self
+                .org_quorum_pending
+                .lock()
+                .map_err(|_| DaemonError::Io("org_quorum_pending lock poisoned".to_owned()))?;
+            guard
+                .iter()
+                .filter(|(_, entry)| now_ns >= entry.effective_after_ns)
+                .map(|(scope, entry)| (scope.clone(), entry.clone()))
+                .collect()
+        };
+        if due.is_empty() {
+            return Ok(0);
+        }
+
+        let mut activated = 0usize;
+        for (scope, entry) in due {
+            {
+                let mut roots = self
+                    .org_quorum_roots
+                    .lock()
+                    .map_err(|_| DaemonError::Io("org_quorum_roots lock poisoned".to_owned()))?;
+                let prev = roots.insert(scope.clone(), entry.next_root.clone());
+                if let Err(err) = persist_org_quorum_roots(&self.config.state_dir, &roots) {
+                    match prev {
+                        Some(old) => {
+                            roots.insert(scope.clone(), old);
+                        }
+                        None => {
+                            roots.remove(&scope);
+                        }
+                    }
+                    return Err(err);
+                }
+            }
+            {
+                let mut pending = self
+                    .org_quorum_pending
+                    .lock()
+                    .map_err(|_| DaemonError::Io("org_quorum_pending lock poisoned".to_owned()))?;
+                let prev = pending.remove(&scope);
+                if let Err(err) = persist_org_quorum_pending(&self.config.state_dir, &pending) {
+                    if let Some(old) = prev {
+                        pending.insert(scope.clone(), old);
+                    }
+                    return Err(err);
+                }
+            }
+            let existing = self
+                .kernel_db
+                .lock()
+                .map_err(|_| DaemonError::Io("kernel_db lock poisoned".to_owned()))?
+                .get_org_policy_state(&scope)
+                .map_err(|e| DaemonError::Store(e.to_string()))?;
+            let next = OrgPolicyStateRow {
+                org_scope: scope.clone(),
+                signer_set_epoch: entry.next_root.signer_set_epoch,
+                policy_epoch: existing.as_ref().map_or(0, |r| r.policy_epoch),
+                not_after_ns: existing
+                    .as_ref()
+                    .map_or(now_ns.saturating_add(86_400_000_000_000), |r| {
+                        r.not_after_ns
+                    }),
+                max_wall_ns: existing
+                    .as_ref()
+                    .map_or(86_400_000_000_000, |r| r.max_wall_ns),
+                elapsed_wall_ns: existing.as_ref().map_or(0, |r| r.elapsed_wall_ns),
+                freeze_active: existing.as_ref().is_some_and(|r| r.freeze_active),
+                freeze_epoch: existing.as_ref().map_or(0, |r| r.freeze_epoch),
+                updated_ns: now_ns,
+            };
+            self.kernel_db
+                .lock()
+                .map_err(|_| DaemonError::Io("kernel_db lock poisoned".to_owned()))?
+                .upsert_org_policy_state(&next)
+                .map_err(|e| DaemonError::Store(e.to_string()))?;
+            if let Ok(mut states) = self.org_states.lock() {
+                states.insert(next.org_scope.clone(), next.clone());
+            }
+            self.append_org_audit(
+                "org_quorum_rotate_activated",
+                serde_json::json!({
+                    "effective_after_ns": entry.effective_after_ns,
+                    "org_scope": next.org_scope,
+                    "signer_set_epoch": next.signer_set_epoch,
+                })
+                .to_string(),
+                now_ns,
+            );
+            activated = activated.saturating_add(1);
+        }
+        Ok(activated)
+    }
+
     fn org_quorum_root(&self, org_scope: &str) -> Result<OrgQuorumTrustRoot, DaemonError> {
+        let _ = self.activate_due_org_rotations(OsClock::now_ns(&SystemClock));
         let guard = self
             .org_quorum_roots
             .lock()
@@ -1576,6 +1848,21 @@ impl DaemonRuntime {
             if let Ok(mut states) = self.org_states.lock() {
                 states.insert(next.org_scope.clone(), next.clone());
             }
+            {
+                let mut pending = self
+                    .org_quorum_pending
+                    .lock()
+                    .map_err(|_| DaemonError::Io("org_quorum_pending lock poisoned".to_owned()))?;
+                if pending.contains_key(&req.org_scope) {
+                    let prev = pending.remove(&req.org_scope);
+                    if let Err(err) = persist_org_quorum_pending(&self.config.state_dir, &pending) {
+                        if let Some(old) = prev {
+                            pending.insert(req.org_scope.clone(), old);
+                        }
+                        return Err(err);
+                    }
+                }
+            }
             self.append_org_audit(
                 "org_quorum_rotate_immediate",
                 serde_json::json!({
@@ -1589,6 +1876,30 @@ impl DaemonRuntime {
             return Ok(self.org_status_from_row(&next, now_ns));
         }
 
+        {
+            let mut pending = self
+                .org_quorum_pending
+                .lock()
+                .map_err(|_| DaemonError::Io("org_quorum_pending lock poisoned".to_owned()))?;
+            let prev = pending.insert(
+                req.org_scope.clone(),
+                PendingOrgRotation {
+                    effective_after_ns: outcome.effective_after_ns,
+                    next_root: outcome.next_root.clone(),
+                },
+            );
+            if let Err(err) = persist_org_quorum_pending(&self.config.state_dir, &pending) {
+                match prev {
+                    Some(old) => {
+                        pending.insert(req.org_scope.clone(), old);
+                    }
+                    None => {
+                        pending.remove(&req.org_scope);
+                    }
+                }
+                return Err(err);
+            }
+        }
         self.append_org_audit(
             "org_quorum_rotate_cooldown",
             serde_json::json!({
@@ -2491,6 +2802,15 @@ impl DaemonRuntime {
                     return Err(DaemonError::UnauthorizedPlane(rpc_kind::CMD_BLOB_FETCH));
                 }
                 let req: srx_proto::BlobFetchRequest = decode_json(&env.body_bytes)?;
+                if let Some(org_deny) =
+                    self.evaluate_org_runtime_gate_action("FetchBlob", SystemClock.now_ns())
+                {
+                    return Err(DaemonError::Policy(
+                        org_deny
+                            .deny_reason
+                            .unwrap_or_else(|| format!("{:?}", org_deny.verdict)),
+                    ));
+                }
                 let explain = {
                     let pol = self
                         .policy
@@ -2528,6 +2848,15 @@ impl DaemonRuntime {
                     return Err(DaemonError::UnauthorizedPlane(rpc_kind::CMD_BLOB_SEED));
                 }
                 let req: srx_proto::BlobSeedRequest = decode_json(&env.body_bytes)?;
+                if let Some(org_deny) =
+                    self.evaluate_org_runtime_gate_action("SeedBlob", SystemClock.now_ns())
+                {
+                    return Err(DaemonError::Policy(
+                        org_deny
+                            .deny_reason
+                            .unwrap_or_else(|| format!("{:?}", org_deny.verdict)),
+                    ));
+                }
                 let explain = {
                     let pol = self
                         .policy
@@ -5534,9 +5863,9 @@ impl DaemonRuntime {
         Ok(())
     }
 
-    fn evaluate_org_runtime_gate(
+    pub(crate) fn evaluate_org_runtime_gate_action(
         &self,
-        req: &PolicyRequest,
+        action: &str,
         now_ns: i64,
     ) -> Option<PolicyDecision> {
         let rows: Vec<OrgPolicyStateRow> = self
@@ -5610,7 +5939,7 @@ impl DaemonRuntime {
             }
         }
         if let Some(scope) = tightened_scope
-            && is_org_grace_tightened_action(&req.action)
+            && is_org_grace_tightened_action(action)
         {
             let rule_id = format!("org_lease_grace_tightened:{scope}");
             return Some(PolicyDecision {
@@ -5622,8 +5951,7 @@ impl DaemonRuntime {
                 advice_tags: std::collections::BTreeSet::new(),
                 determining_policy_ids: vec![rule_id],
                 deny_reason: Some(format!(
-                    "organization scope '{scope}' lease expired; action '{}' is restricted",
-                    req.action
+                    "organization scope '{scope}' lease expired; action '{action}' is restricted"
                 )),
             });
         }
@@ -5633,27 +5961,28 @@ impl DaemonRuntime {
     /// Evaluates one `PolicyRequest` and appends an immutable row to `srx-audit.db`.
     pub fn evaluate_and_audit(&self, req: &PolicyRequest) -> Result<PolicyDecision, DaemonError> {
         let now_ns = SystemClock.now_ns();
-        let decision = if let Some(org_deny) = self.evaluate_org_runtime_gate(req, now_ns) {
-            org_deny
-        } else {
-            let pol = self
-                .policy
-                .read()
-                .map_err(|_| DaemonError::Io("policy lock poisoned".to_owned()))?;
-            match pol.evaluate(req, now_ns) {
-                Ok(d) => d,
-                Err(err) => PolicyDecision {
-                    verdict: PolicyVerdict::Forbid {
-                        rule_id: format!("policy_error:{err}"),
+        let decision =
+            if let Some(org_deny) = self.evaluate_org_runtime_gate_action(&req.action, now_ns) {
+                org_deny
+            } else {
+                let pol = self
+                    .policy
+                    .read()
+                    .map_err(|_| DaemonError::Io("policy lock poisoned".to_owned()))?;
+                match pol.evaluate(req, now_ns) {
+                    Ok(d) => d,
+                    Err(err) => PolicyDecision {
+                        verdict: PolicyVerdict::Forbid {
+                            rule_id: format!("policy_error:{err}"),
+                        },
+                        cedar_allow: false,
+                        cedar_forbid: true,
+                        advice_tags: std::collections::BTreeSet::new(),
+                        determining_policy_ids: Vec::new(),
+                        deny_reason: Some(err.to_string()),
                     },
-                    cedar_allow: false,
-                    cedar_forbid: true,
-                    advice_tags: std::collections::BTreeSet::new(),
-                    determining_policy_ids: Vec::new(),
-                    deny_reason: Some(err.to_string()),
-                },
-            }
-        };
+                }
+            };
         let payload = serde_json::json!({
             "action": req.action,
             "principal_type": req.principal_type,
@@ -6477,7 +6806,11 @@ impl DaemonRuntime {
                 declassification: None,
             },
         };
-        let decision = {
+        let decision = if let Some(org_deny) =
+            self.evaluate_org_runtime_gate_action("ApproveRepoPlugin", now_ns)
+        {
+            org_deny
+        } else {
             let pol = self
                 .policy
                 .read()
@@ -6669,7 +7002,11 @@ impl DaemonRuntime {
                 declassification: None,
             },
         };
-        let decision = {
+        let decision = if let Some(org_deny) =
+            self.evaluate_org_runtime_gate_action(&policy_req.action, now_ns)
+        {
+            org_deny
+        } else {
             let pol = self
                 .policy
                 .read()
