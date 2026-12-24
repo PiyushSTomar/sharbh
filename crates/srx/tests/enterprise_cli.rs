@@ -1848,3 +1848,184 @@ fn pr_receipt_rejects_tamper_unknown_fields_wrong_commit_and_fail_verdict() -> T
     let _ = std::fs::remove_dir_all(&base);
     Ok(())
 }
+
+#[test]
+fn audit_roi_aggregates_seam04_finops_buckets_cost_centers_and_filter() -> TestResult {
+    use srx_kernel::{FinOpsBucket, FinOpsExtV1};
+    use std::collections::BTreeMap;
+
+    let base = std::env::temp_dir().join(format!("srx-audit-roi-seam04-{}", Uuid::now_v7()));
+    let state_dir = base.join("state");
+    std::fs::create_dir_all(&state_dir)?;
+    let db_path = state_dir.join("srx-audit.db");
+    let change_id = ChangeId([0x77; 16]);
+
+    {
+        let store = AuditStore::open(&db_path, BreakerConfig::default())?;
+        let ext_llm = FinOpsExtV1 {
+            schema_ver: srx_kernel::FINOPS_EXT_SCHEMA_VER,
+            bucket: FinOpsBucket::Llm,
+            estimated: false,
+            cost_center: Some("eng-101".to_owned()),
+            pricing_rev: None,
+            route_attestation_sha256: Some("b".repeat(64)),
+            spend_lease_id: None,
+            traceparent: Some("00-01010101010101010101010101010101-0a0b0c0d0e0f1011-01".to_owned()),
+            billing_tags: BTreeMap::new(),
+        }
+        .merge_into_ext_jcs(
+            r#"{"finops":{"mesh_local_offloaded_input_tokens":2000,"spend_lease_halts":1}}"#,
+        )?;
+        let ext_oracle = FinOpsExtV1 {
+            schema_ver: srx_kernel::FINOPS_EXT_SCHEMA_VER,
+            bucket: FinOpsBucket::Oracle,
+            estimated: true,
+            cost_center: Some("sec-202".to_owned()),
+            pricing_rev: None,
+            route_attestation_sha256: None,
+            spend_lease_id: None,
+            traceparent: Some("00-02020202020202020202020202020202-1a1b1c1d1e1f2021-01".to_owned()),
+            billing_tags: BTreeMap::new(),
+        }
+        .merge_into_ext_jcs("{}")?;
+        let ext_compute = FinOpsExtV1 {
+            schema_ver: srx_kernel::FINOPS_EXT_SCHEMA_VER,
+            bucket: FinOpsBucket::Compute,
+            estimated: false,
+            cost_center: Some("eng-101".to_owned()),
+            pricing_rev: None,
+            route_attestation_sha256: None,
+            spend_lease_id: None,
+            traceparent: None,
+            billing_tags: BTreeMap::new(),
+        }
+        .merge_into_ext_jcs("{}")?;
+
+        for (idx, (leg, target, kind, cost, ext_jcs)) in [
+            ("llm-leg", "frontier", "RemoteApi", 30_000u64, ext_llm),
+            ("oracle-leg", "oracle-1", "Oracle", 15_000u64, ext_oracle),
+            ("comp-leg", "mesh-peer", "MeshPeer", 5_000u64, ext_compute),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let tag = u8::try_from(idx + 1)?;
+            store.record_compute_receipt(&SwarmComputeReceiptInput {
+                receipt_id: Uuid::now_v7(),
+                idempotency_key: IdempotencyKey([tag; 16]),
+                leg_id: leg.to_owned(),
+                request_digest: Sha256Digest([tag; 32]),
+                change_id,
+                class: "llm".to_owned(),
+                target_id: target.to_owned(),
+                target_kind: kind.to_owned(),
+                platform_os: "macos".to_owned(),
+                platform_arch: "aarch64".to_owned(),
+                input_digest: Sha256Digest([tag + 0x10; 32]),
+                output_digest: Some(Sha256Digest([tag + 0x20; 32])),
+                exit_code: Some(0),
+                availability_hold: false,
+                duration_ms: 50,
+                llm_ms: 40,
+                remote_compute_ms: 10,
+                queue_ms: 0,
+                human_wait_ms: 0,
+                local_tool_ms: 0,
+                cost_micro_usd: MicroUsd(cost),
+                ext_jcs,
+                created_ns: i64::from(tag) * 1_000,
+            })?;
+        }
+    }
+
+    // 1. Unfiltered SEAM-04 aggregation across all three buckets and two cost centers.
+    let all_out = srx_bin()
+        .args(["audit", "roi", "--state-dir"])
+        .arg(&state_dir)
+        .arg("--json")
+        .output()?;
+    assert!(
+        all_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&all_out.stderr)
+    );
+    let all_json: Value = serde_json::from_slice(&all_out.stdout)?;
+    assert_eq!(all_json["compute_receipts_rows"], 3);
+    assert!(all_json["cost_center_filter"].is_null());
+    assert_eq!(all_json["actual_cost_micro_usd"], 50_000);
+    assert_eq!(
+        all_json["measured_direct_api_avoidance"]["offloaded_input_tokens"],
+        2_000
+    );
+    assert_eq!(
+        all_json["prevented_runaway_events_unpriced"]["spend_lease_halts"],
+        1
+    );
+    let s4 = &all_json["seam04_finops"];
+    assert_eq!(s4["tagged_rows"], 3);
+    assert_eq!(s4["estimated_rows"], 1);
+    assert_eq!(s4["traceparent_rows"], 2);
+    assert_eq!(s4["route_attested_rows"], 1);
+    assert_eq!(s4["buckets"]["llm"]["rows"], 1);
+    assert_eq!(s4["buckets"]["llm"]["actual_cost_micro_usd"], 30_000);
+    assert_eq!(s4["buckets"]["compute"]["rows"], 1);
+    assert_eq!(s4["buckets"]["compute"]["actual_cost_micro_usd"], 5_000);
+    assert_eq!(s4["buckets"]["oracle"]["rows"], 1);
+    assert_eq!(s4["buckets"]["oracle"]["actual_cost_micro_usd"], 15_000);
+    assert_eq!(s4["cost_centers"]["eng-101"]["rows"], 2);
+    assert_eq!(
+        s4["cost_centers"]["eng-101"]["actual_cost_micro_usd"],
+        35_000
+    );
+    assert_eq!(s4["cost_centers"]["sec-202"]["rows"], 1);
+    assert_eq!(
+        s4["cost_centers"]["sec-202"]["actual_cost_micro_usd"],
+        15_000
+    );
+
+    // 2. Filtered by --cost-center eng-101.
+    let cc_out = srx_bin()
+        .args(["audit", "roi", "--state-dir"])
+        .arg(&state_dir)
+        .args(["--cost-center", "eng-101", "--json"])
+        .output()?;
+    assert!(
+        cc_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&cc_out.stderr)
+    );
+    let cc_json: Value = serde_json::from_slice(&cc_out.stdout)?;
+    assert_eq!(cc_json["cost_center_filter"], "eng-101");
+    assert_eq!(cc_json["compute_receipts_rows"], 2);
+    assert_eq!(cc_json["actual_cost_micro_usd"], 35_000);
+    assert_eq!(cc_json["seam04_finops"]["buckets"]["oracle"]["rows"], 0);
+    let cc_map = cc_json["seam04_finops"]["cost_centers"]
+        .as_object()
+        .ok_or("cost_centers must be object")?;
+    assert_eq!(cc_map.len(), 1);
+    assert!(cc_map.contains_key("eng-101"));
+
+    // 3. Invalid --cost-center values fail closed.
+    assert!(
+        !srx_bin()
+            .args(["audit", "roi", "--state-dir"])
+            .arg(&state_dir)
+            .args(["--cost-center", ""])
+            .output()?
+            .status
+            .success()
+    );
+    let too_long = "c".repeat(65);
+    assert!(
+        !srx_bin()
+            .args(["audit", "roi", "--state-dir"])
+            .arg(&state_dir)
+            .args(["--cost-center", &too_long])
+            .output()?
+            .status
+            .success()
+    );
+
+    let _ = std::fs::remove_dir_all(&base);
+    Ok(())
+}

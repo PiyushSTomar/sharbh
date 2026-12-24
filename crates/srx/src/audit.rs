@@ -5,8 +5,8 @@ use clap::Subcommand;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use srx_kernel::{
-    AuditCategory, AuditLedger, ConfigResolver, DefaultConfigResolver, FsMdmPolicyLoader,
-    MdmPolicyLoader, to_jcs,
+    AuditCategory, AuditLedger, ConfigResolver, DefaultConfigResolver, FinOpsBucket, FinOpsExtV1,
+    FsMdmPolicyLoader, MAX_FINOPS_COST_CENTER_BYTES, MdmPolicyLoader, to_jcs,
 };
 use srx_policy::{
     CEDAR_BASELINE_POLICIES_SRC, CEDAR_SCHEMA_SRC, LinearSecretMatcher, SecretMatcher,
@@ -257,6 +257,9 @@ pub struct AuditPrReceiptArgs {
     /// Optional output path (mode 0600 on Unix).
     #[arg(long)]
     pub out: Option<PathBuf>,
+    /// Optional SEAM-04 cost_center filter (1..=64 bytes, no control or BiDi chars).
+    #[arg(long)]
+    pub cost_center: Option<String>,
     #[arg(long)]
     pub json: bool,
 }
@@ -531,6 +534,15 @@ fn cmd_audit_pr_receipt(args: AuditPrReceiptArgs) -> Result<(), String> {
         || args.key_id.chars().any(is_unsafe_path_char)
     {
         return Err("--key-id must be 1..=128 characters without control or BiDi chars".to_owned());
+    }
+    if let Some(ref cc) = args.cost_center
+        && (cc.is_empty()
+            || cc.len() > MAX_FINOPS_COST_CENTER_BYTES
+            || cc.chars().any(is_unsafe_path_char))
+    {
+        return Err(format!(
+            "--cost-center must be 1..={MAX_FINOPS_COST_CENTER_BYTES} bytes without control or BiDi chars"
+        ));
     }
     let mut mcp_set = BTreeSet::new();
     for digest in &args.mcp_digests {
@@ -850,6 +862,9 @@ pub struct AuditRoiArgs {
     /// Optional output path (mode 0600 on Unix).
     #[arg(long)]
     pub out: Option<PathBuf>,
+    /// Optional SEAM-04 cost_center filter (1..=64 bytes, no control or BiDi chars).
+    #[arg(long)]
+    pub cost_center: Option<String>,
     #[arg(long)]
     pub json: bool,
 }
@@ -944,6 +959,15 @@ fn cmd_audit_roi(args: AuditRoiArgs) -> Result<(), String> {
     {
         return Err("--key-id must be 1..=128 characters without control or BiDi chars".to_owned());
     }
+    if let Some(ref cc) = args.cost_center
+        && (cc.is_empty()
+            || cc.len() > MAX_FINOPS_COST_CENTER_BYTES
+            || cc.chars().any(is_unsafe_path_char))
+    {
+        return Err(format!(
+            "--cost-center must be 1..={MAX_FINOPS_COST_CENTER_BYTES} bytes without control or BiDi chars"
+        ));
+    }
     let (card, rate_card_sha256) = match args.rate_card.as_deref() {
         Some(path) => parse_rate_card(path)?,
         None => (FinopsRateCard::default(), "default-zero-rate".to_owned()),
@@ -970,6 +994,7 @@ fn cmd_audit_roi(args: AuditRoiArgs) -> Result<(), String> {
         })
         .map_err(|e| format!("export verified compute_receipts failed: {e}"))?;
 
+    let mut matched_rows: u64 = 0;
     let mut actual_cost_micro_usd: u128 = 0;
     let mut local_mesh_turns: u64 = 0;
     let mut offloaded_in_tokens: u128 = 0;
@@ -977,19 +1002,63 @@ fn cmd_audit_roi(args: AuditRoiArgs) -> Result<(), String> {
     let mut pruned_context_tokens: u128 = 0;
     let mut prefix_cache_hit_tokens: u128 = 0;
     let mut spend_lease_halts: u64 = 0;
+    let mut seam04_tagged_rows: u64 = 0;
+    let mut seam04_estimated_rows: u64 = 0;
+    let mut seam04_traceparent_rows: u64 = 0;
+    let mut seam04_route_attested_rows: u64 = 0;
+    let mut llm_bucket: (u64, u128) = (0, 0);
+    let mut compute_bucket: (u64, u128) = (0, 0);
+    let mut oracle_bucket: (u64, u128) = (0, 0);
+    let mut cost_centers: BTreeMap<String, (u64, u128)> = BTreeMap::new();
 
     for row in &report.rows {
         let Some(rec) = row.record.as_object() else {
             continue;
         };
-        actual_cost_micro_usd =
-            actual_cost_micro_usd.saturating_add(u128::from(json_u64_field(rec, "cost_micro_usd")));
+        let ext_raw_opt = rec.get("ext_jcs").and_then(Value::as_str);
+        let seam04 = match ext_raw_opt {
+            Some(ext_raw) => FinOpsExtV1::extract_from_ext_jcs(ext_raw)
+                .map_err(|e| format!("invalid SEAM-04 srx_finops_v1 in compute_receipts: {e}"))?,
+            None => None,
+        };
+        if let Some(ref want) = args.cost_center
+            && seam04.as_ref().and_then(|f| f.cost_center.as_deref()) != Some(want.as_str())
+        {
+            continue;
+        }
+        matched_rows = matched_rows.saturating_add(1);
+        let row_cost = u128::from(json_u64_field(rec, "cost_micro_usd"));
+        actual_cost_micro_usd = actual_cost_micro_usd.saturating_add(row_cost);
+        if let Some(finops) = seam04 {
+            seam04_tagged_rows = seam04_tagged_rows.saturating_add(1);
+            if finops.estimated {
+                seam04_estimated_rows = seam04_estimated_rows.saturating_add(1);
+            }
+            if finops.traceparent.is_some() {
+                seam04_traceparent_rows = seam04_traceparent_rows.saturating_add(1);
+            }
+            if finops.route_attestation_sha256.is_some() {
+                seam04_route_attested_rows = seam04_route_attested_rows.saturating_add(1);
+            }
+            let bucket_slot = match finops.bucket {
+                FinOpsBucket::Llm => &mut llm_bucket,
+                FinOpsBucket::Compute => &mut compute_bucket,
+                FinOpsBucket::Oracle => &mut oracle_bucket,
+            };
+            bucket_slot.0 = bucket_slot.0.saturating_add(1);
+            bucket_slot.1 = bucket_slot.1.saturating_add(row_cost);
+            if let Some(cc) = finops.cost_center {
+                let entry = cost_centers.entry(cc).or_insert((0, 0));
+                entry.0 = entry.0.saturating_add(1);
+                entry.1 = entry.1.saturating_add(row_cost);
+            }
+        }
         if let Some(tk) = rec.get("target_kind").and_then(Value::as_str)
             && matches!(tk, "MeshPeer" | "Local" | "local")
         {
             local_mesh_turns = local_mesh_turns.saturating_add(1);
         }
-        if let Some(ext_raw) = rec.get("ext_jcs").and_then(Value::as_str)
+        if let Some(ext_raw) = ext_raw_opt
             && let Ok(ext_val) = serde_json::from_str::<Value>(ext_raw)
             && let Some(ext_obj) = ext_val.as_object()
         {
@@ -1017,6 +1086,19 @@ fn cmd_audit_roi(args: AuditRoiArgs) -> Result<(), String> {
                 spend_lease_halts.saturating_add(json_u64_field(finops_obj, "spend_lease_halts"));
         }
     }
+
+    let cost_centers_json: serde_json::Map<String, Value> = cost_centers
+        .into_iter()
+        .map(|(cc, (rows, cost))| {
+            (
+                cc,
+                json!({
+                    "rows": rows,
+                    "actual_cost_micro_usd": u64::try_from(cost).unwrap_or(u64::MAX),
+                }),
+            )
+        })
+        .collect();
 
     let in_rate = u128::from(card.frontier_input_micro_usd_per_1k);
     let out_rate = u128::from(card.frontier_output_micro_usd_per_1k);
@@ -1047,7 +1129,8 @@ fn cmd_audit_roi(args: AuditRoiArgs) -> Result<(), String> {
     let receipt = json!({
         "schema": "sharbh.audit-roi/v1",
         "audit_chain_verified": true,
-        "compute_receipts_rows": report.rows.len(),
+        "compute_receipts_rows": matched_rows,
+        "cost_center_filter": args.cost_center,
         "compute_receipts_head_hash": compute_receipts_head_hash,
         "truncated": report.truncated,
         "local_mesh_turns": local_mesh_turns,
@@ -1057,6 +1140,27 @@ fn cmd_audit_roi(args: AuditRoiArgs) -> Result<(), String> {
         "total_measured_avoided_micro_usd": u64::try_from(total_measured_avoided_micro_usd).unwrap_or(u64::MAX),
         "zero_byok_markup": true,
         "telemetry_sent": false,
+        "seam04_finops": {
+            "tagged_rows": seam04_tagged_rows,
+            "estimated_rows": seam04_estimated_rows,
+            "traceparent_rows": seam04_traceparent_rows,
+            "route_attested_rows": seam04_route_attested_rows,
+            "buckets": {
+                "llm": {
+                    "rows": llm_bucket.0,
+                    "actual_cost_micro_usd": u64::try_from(llm_bucket.1).unwrap_or(u64::MAX),
+                },
+                "compute": {
+                    "rows": compute_bucket.0,
+                    "actual_cost_micro_usd": u64::try_from(compute_bucket.1).unwrap_or(u64::MAX),
+                },
+                "oracle": {
+                    "rows": oracle_bucket.0,
+                    "actual_cost_micro_usd": u64::try_from(oracle_bucket.1).unwrap_or(u64::MAX),
+                },
+            },
+            "cost_centers": cost_centers_json,
+        },
         "measured_direct_api_avoidance": {
             "offloaded_input_tokens": u64::try_from(offloaded_in_tokens).unwrap_or(u64::MAX),
             "offloaded_output_tokens": u64::try_from(offloaded_out_tokens).unwrap_or(u64::MAX),
@@ -1127,7 +1231,7 @@ fn cmd_audit_roi(args: AuditRoiArgs) -> Result<(), String> {
     } else {
         println!(
             "OK: local FinOps ROI receipt (rows={} local_mesh_turns={} actual_micro_usd={} avoided_micro_usd={} spend_lease_halts={})",
-            report.rows.len(),
+            matched_rows,
             local_mesh_turns,
             actual_cost_micro_usd,
             total_measured_avoided_micro_usd,
