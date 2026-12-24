@@ -12,10 +12,10 @@ description = "Headless-testable Ratatui terminal UI library linked into the uni
 workspace = true
 
 [dependencies]
-srx-proto.workspace = true
+srx-proto = { workspace = true, features = ["std"] }
 srx-policy.workspace = true
 srx-kernel.workspace = true
-srx-kit.workspace = true
+srx-kit = { workspace = true, features = ["std", "editor"] }
 srx-mcp.workspace = true
 srx-editor = { workspace = true, default-features = false }
 srx-icons = { workspace = true, default-features = false }

@@ -23,7 +23,7 @@ gpui-native = ["srx-ui/gpui-native"]
 
 [dependencies]
 srx-proto = { workspace = true, features = ["std"] }
-srx-kit = { workspace = true }
+srx-kit = { workspace = true, features = ["std", "editor"] }
 srx-ui = { workspace = true }
 srx-tui = { workspace = true }
 srx-editor = { workspace = true, default-features = false }
