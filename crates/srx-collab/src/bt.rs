@@ -32,7 +32,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use subtle::ConstantTimeEq;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::net::{TcpStream, lookup_host};
+use tokio::net::{TcpStream, UdpSocket, lookup_host};
+use uuid::Uuid;
 
 /// Maximum `BEP 52` `HashRequest` chunk length per message (`512` hashes).
 pub const BEP52_MAX_HASH_REQUEST_LEN: usize = 512;
@@ -89,6 +90,16 @@ const MAX_TRACKER_CHUNKS: usize = 4_096;
 const MAX_TRACKER_PEERS: usize = 2_048;
 const MAX_TRACKER_FAILURE_REASON_BYTES: usize = 256;
 const MAX_TRACKER_HEADER_LINES: usize = 128;
+
+/// Standard `BEP 15` UDP tracker protocol magic ID (`0x0000_0417_2710_1980`).
+pub const BEP15_PROTOCOL_ID: u64 = 0x0000_0417_2710_1980;
+const BEP15_ACTION_CONNECT: u32 = 0;
+const BEP15_ACTION_ANNOUNCE: u32 = 1;
+const BEP15_ACTION_ERROR: u32 = 3;
+const BEP15_EVENT_STARTED: u32 = 2;
+
+/// Maximum accepted `BEP 15` UDP tracker response packet size (`16 KiB`).
+pub const MAX_UDP_TRACKER_PACKET_BYTES: usize = 16 * 1024;
 
 /// Default public leech-then-stop upload ratio ceiling (`1.0x` = `10_000` bps).
 pub const DEFAULT_PUBLIC_UPLOAD_RATIO_BPS: u32 = 10_000;
@@ -542,6 +553,7 @@ pub struct BtSessionConfig {
     pub dht_enabled: bool,
     pub lsd_enabled: bool,
     pub pex_enabled: bool,
+    pub udp_trackers_enabled: bool,
     pub seed_after: bool,
     pub public_inflight_upload_ratio_bps: u32,
     pub connect_timeout: Duration,
@@ -557,6 +569,7 @@ impl Default for BtSessionConfig {
             dht_enabled: false,
             lsd_enabled: false,
             pex_enabled: false,
+            udp_trackers_enabled: false,
             seed_after: false,
             public_inflight_upload_ratio_bps: DEFAULT_PUBLIC_UPLOAD_RATIO_BPS,
             connect_timeout: Duration::from_secs(10),
@@ -566,9 +579,15 @@ impl Default for BtSessionConfig {
 }
 
 impl BtSessionConfig {
-    /// Fails closed when private swarms attempt DHT/LSD/PEX or when `AirgapLocal` dials remotely.
+    /// Fails closed when private swarms attempt DHT/LSD/PEX/UDP trackers or when `AirgapLocal`
+    /// dials remotely.
     pub fn validate(&self) -> Result<(), CollabError> {
-        if self.private && (self.dht_enabled || self.lsd_enabled || self.pex_enabled) {
+        if self.private
+            && (self.dht_enabled
+                || self.lsd_enabled
+                || self.pex_enabled
+                || self.udp_trackers_enabled)
+        {
             return Err(CollabError::PublicDhtDenied {
                 tier: EgressTier::LanVpnMesh,
             });
@@ -627,18 +646,20 @@ pub async fn validate_and_resolve_tracker(
         ));
     }
     let lower = url.to_ascii_lowercase();
-    if lower.starts_with("udp://") {
-        return Err(CollabError::Transport(
-            "udp trackers disabled: socket-verified UDP tracker not enabled".to_owned(),
-        ));
-    }
-    let (rest, default_port) = if let Some(r) = url.strip_prefix("https://") {
-        (r, 443u16)
+    let (rest, default_port, is_udp) = if lower.starts_with("udp://") {
+        if config.private || !config.udp_trackers_enabled {
+            return Err(CollabError::Transport(
+                "udp trackers disabled: socket-verified UDP tracker not enabled".to_owned(),
+            ));
+        }
+        (&url[6..], None, true)
+    } else if let Some(r) = url.strip_prefix("https://") {
+        (r, Some(443u16), false)
     } else if let Some(r) = url.strip_prefix("http://") {
-        (r, 80u16)
+        (r, Some(80u16), false)
     } else {
         return Err(CollabError::Transport(
-            "unsupported tracker scheme (expected http:// or https://)".to_owned(),
+            "unsupported tracker scheme (expected http://, https://, or udp://)".to_owned(),
         ));
     };
     if matches!(config.ssrf_policy, SsrfPolicy::AirgapLocal) && !config.allow_loopback_for_tests {
@@ -652,7 +673,11 @@ pub async fn validate_and_resolve_tracker(
             "embedded credentials rejected in tracker URL".to_owned(),
         ));
     }
-    let (host, port) = parse_host_and_port(authority, default_port)?;
+    let (host, port) = if is_udp {
+        parse_host_and_required_port(authority)?
+    } else {
+        parse_host_and_port(authority, default_port.unwrap_or(80))?
+    };
     let addrs: Vec<SocketAddr> =
         tokio::time::timeout(config.connect_timeout, lookup_host((host, port)))
             .await
@@ -685,6 +710,37 @@ fn parse_tracker_port(p_str: &str) -> Result<u16, CollabError> {
         ));
     }
     Ok(port)
+}
+
+fn parse_host_and_required_port(host_port: &str) -> Result<(&str, u16), CollabError> {
+    if host_port.is_empty() {
+        return Err(CollabError::Transport("empty tracker host".to_owned()));
+    }
+    if let Some(after_open) = host_port.strip_prefix('[') {
+        let (ip_str, rest) = after_open
+            .split_once(']')
+            .ok_or_else(|| CollabError::Transport("unclosed IPv6 bracket in tracker".to_owned()))?;
+        if ip_str.is_empty() {
+            return Err(CollabError::Transport("empty IPv6 tracker host".to_owned()));
+        }
+        let Some(p_str) = rest.strip_prefix(':') else {
+            return Err(CollabError::Transport(
+                "udp tracker URL requires explicit port".to_owned(),
+            ));
+        };
+        let port = parse_tracker_port(p_str)?;
+        return Ok((ip_str, port));
+    }
+    let Some((h, p_str)) = host_port.rsplit_once(':') else {
+        return Err(CollabError::Transport(
+            "udp tracker URL requires explicit port".to_owned(),
+        ));
+    };
+    if h.is_empty() {
+        return Err(CollabError::Transport("empty tracker host".to_owned()));
+    }
+    let port = parse_tracker_port(p_str)?;
+    Ok((h, port))
 }
 
 fn parse_host_and_port(host_port: &str, default_port: u16) -> Result<(&str, u16), CollabError> {
@@ -1115,6 +1171,322 @@ pub async fn announce_http_tracker_checked(
         peers,
         ssrf_peers_blocked,
     })
+}
+
+/// Encodes a 16-byte `BEP 15` UDP tracker connect request.
+pub fn encode_udp_connect_request(transaction_id: u32) -> [u8; 16] {
+    let mut out = [0u8; 16];
+    out[0..8].copy_from_slice(&BEP15_PROTOCOL_ID.to_be_bytes());
+    out[8..12].copy_from_slice(&BEP15_ACTION_CONNECT.to_be_bytes());
+    out[12..16].copy_from_slice(&transaction_id.to_be_bytes());
+    out
+}
+
+/// Decodes a `BEP 15` UDP tracker connect response, verifying action and transaction ID.
+pub fn decode_udp_connect_response(buf: &[u8], expected_tx_id: u32) -> Result<u64, CollabError> {
+    if buf.len() < 8 {
+        return Err(CollabError::Transport(
+            "truncated BEP 15 connect response".to_owned(),
+        ));
+    }
+    let action = read_u32_be(buf, 0)?;
+    let tx_id = read_u32_be(buf, 4)?;
+    if tx_id != expected_tx_id {
+        return Err(CollabError::Transport(
+            "BEP 15 connect response transaction_id mismatch".to_owned(),
+        ));
+    }
+    if action == BEP15_ACTION_ERROR {
+        return Err(CollabError::Transport(format!(
+            "udp tracker failure: {}",
+            sanitize_failure_reason(&buf[8..])
+        )));
+    }
+    if action != BEP15_ACTION_CONNECT || buf.len() < 16 {
+        return Err(CollabError::Transport(
+            "invalid BEP 15 connect response action or length".to_owned(),
+        ));
+    }
+    let mut cid = [0u8; 8];
+    cid.copy_from_slice(&buf[8..16]);
+    Ok(u64::from_be_bytes(cid))
+}
+
+/// Encodes a 98-byte `BEP 15` UDP tracker announce request (`event=started`, `num_want=-1`).
+pub fn encode_udp_announce_request(
+    connection_id: u64,
+    transaction_id: u32,
+    info_hash_v2_trunc: [u8; 20],
+    peer_id: [u8; 20],
+    left: u64,
+    port: u16,
+    key: u32,
+) -> [u8; 98] {
+    let mut out = [0u8; 98];
+    out[0..8].copy_from_slice(&connection_id.to_be_bytes());
+    out[8..12].copy_from_slice(&BEP15_ACTION_ANNOUNCE.to_be_bytes());
+    out[12..16].copy_from_slice(&transaction_id.to_be_bytes());
+    out[16..36].copy_from_slice(&info_hash_v2_trunc);
+    out[36..56].copy_from_slice(&peer_id);
+    // downloaded (56..64) = 0
+    out[64..72].copy_from_slice(&left.to_be_bytes());
+    // uploaded (72..80) = 0
+    out[80..84].copy_from_slice(&BEP15_EVENT_STARTED.to_be_bytes());
+    // ip address (84..88) = 0 (default)
+    out[88..92].copy_from_slice(&key.to_be_bytes());
+    out[92..96].copy_from_slice(&0xFFFF_FFFFu32.to_be_bytes()); // num_want = -1
+    out[96..98].copy_from_slice(&port.to_be_bytes());
+    out
+}
+
+/// Decodes a `BEP 15` UDP tracker announce response into raw candidate peer addresses.
+pub fn decode_udp_announce_response(
+    buf: &[u8],
+    expected_tx_id: u32,
+    is_ipv6: bool,
+) -> Result<Vec<SocketAddr>, CollabError> {
+    if buf.len() < 8 {
+        return Err(CollabError::Transport(
+            "truncated BEP 15 announce response".to_owned(),
+        ));
+    }
+    let action = read_u32_be(buf, 0)?;
+    let tx_id = read_u32_be(buf, 4)?;
+    if tx_id != expected_tx_id {
+        return Err(CollabError::Transport(
+            "BEP 15 announce response transaction_id mismatch".to_owned(),
+        ));
+    }
+    if action == BEP15_ACTION_ERROR {
+        return Err(CollabError::Transport(format!(
+            "udp tracker failure: {}",
+            sanitize_failure_reason(&buf[8..])
+        )));
+    }
+    if action != BEP15_ACTION_ANNOUNCE || buf.len() < 20 {
+        return Err(CollabError::Transport(
+            "invalid BEP 15 announce response action or length".to_owned(),
+        ));
+    }
+    let peer_bytes = &buf[20..];
+    if is_ipv6 {
+        if !peer_bytes.len().is_multiple_of(18) {
+            return Err(CollabError::Transport(
+                "BEP 15 IPv6 peer list length is not a multiple of 18".to_owned(),
+            ));
+        }
+        if peer_bytes.len() / 18 > MAX_TRACKER_PEERS {
+            return Err(CollabError::Transport(format!(
+                "tracker peer count exceeds {MAX_TRACKER_PEERS}"
+            )));
+        }
+        let mut out = Vec::with_capacity(peer_bytes.len() / 18);
+        for chunk in peer_bytes.as_chunks::<18>().0 {
+            let octets: [u8; 16] = chunk[..16]
+                .try_into()
+                .map_err(|_| CollabError::Transport("invalid IPv6 peer entry".to_owned()))?;
+            let ip = IpAddr::V6(Ipv6Addr::from(octets));
+            let port = u16::from_be_bytes([chunk[16], chunk[17]]);
+            out.push(SocketAddr::new(ip, port));
+        }
+        Ok(out)
+    } else {
+        if !peer_bytes.len().is_multiple_of(6) {
+            return Err(CollabError::Transport(
+                "BEP 15 IPv4 peer list length is not a multiple of 6".to_owned(),
+            ));
+        }
+        if peer_bytes.len() / 6 > MAX_TRACKER_PEERS {
+            return Err(CollabError::Transport(format!(
+                "tracker peer count exceeds {MAX_TRACKER_PEERS}"
+            )));
+        }
+        let mut out = Vec::with_capacity(peer_bytes.len() / 6);
+        for chunk in peer_bytes.as_chunks::<6>().0 {
+            let ip = IpAddr::V4(Ipv4Addr::new(chunk[0], chunk[1], chunk[2], chunk[3]));
+            let port = u16::from_be_bytes([chunk[4], chunk[5]]);
+            out.push(SocketAddr::new(ip, port));
+        }
+        Ok(out)
+    }
+}
+
+/// Announces to a `udp://` `BEP 15` BitTorrent tracker through a connected, post-DNS
+/// SSRF-checked UDP socket, rejecting private swarms, `AirgapLocal`, and un-opted-in configs.
+pub async fn announce_udp_tracker_checked(
+    url: &str,
+    btmh_sha256: [u8; 32],
+    peer_id: [u8; 20],
+    port: u16,
+    left: u64,
+    config: &BtSessionConfig,
+) -> Result<TrackerAnnounceOutcome, CollabError> {
+    config.validate()?;
+    if config.private || !config.udp_trackers_enabled {
+        return Err(CollabError::Transport(
+            "udp trackers disabled: socket-verified UDP tracker not enabled".to_owned(),
+        ));
+    }
+    if !url.to_ascii_lowercase().starts_with("udp://") {
+        return Err(CollabError::Transport(
+            "expected udp:// scheme for BEP 15 tracker announce".to_owned(),
+        ));
+    }
+    let (sanitized_url, addrs) = validate_and_resolve_tracker(url, config).await?;
+    let mut info_hash_trunc = [0u8; 20];
+    info_hash_trunc.copy_from_slice(&btmh_sha256[..20]);
+
+    let mut last_err: Option<CollabError> = None;
+    for addr in addrs {
+        if let Err(e) = validate_peer_addr(addr, config) {
+            last_err = Some(e);
+            continue;
+        }
+        let bind_addr = if addr.is_ipv6() {
+            "[::]:0"
+        } else {
+            "0.0.0.0:0"
+        };
+        let Ok(sock) = UdpSocket::bind(bind_addr).await else {
+            last_err = Some(CollabError::Io("bind ephemeral UDP socket".to_owned()));
+            continue;
+        };
+        if sock.connect(addr).await.is_err() {
+            last_err = Some(CollabError::Io(format!("connect UDP tracker {addr}")));
+            continue;
+        }
+
+        let r1 = *Uuid::now_v7().as_bytes();
+        let r2 = *Uuid::now_v7().as_bytes();
+        let tx_connect = u32::from_be_bytes([r1[12], r1[13], r1[14], r1[15]]);
+        let tx_announce = u32::from_be_bytes([r2[12], r2[13], r2[14], r2[15]]);
+        let key = u32::from_be_bytes([r2[8], r2[9], r2[10], r2[11]]);
+
+        let connect_pkt = encode_udp_connect_request(tx_connect);
+        if !matches!(
+            tokio::time::timeout(config.io_timeout, sock.send(&connect_pkt)).await,
+            Ok(Ok(16))
+        ) {
+            last_err = Some(CollabError::Transport(format!(
+                "UDP tracker connect send failed: {addr}"
+            )));
+            continue;
+        }
+
+        let mut recv_buf = vec![0u8; MAX_UDP_TRACKER_PACKET_BYTES];
+        let connect_len =
+            match tokio::time::timeout(config.io_timeout, sock.recv(&mut recv_buf)).await {
+                Ok(Ok(n)) => n,
+                Ok(Err(e)) => {
+                    last_err = Some(CollabError::Io(format!("UDP tracker connect recv: {e}")));
+                    continue;
+                }
+                Err(_) => {
+                    last_err = Some(CollabError::Transport(format!(
+                        "UDP tracker connect timed out: {addr}"
+                    )));
+                    continue;
+                }
+            };
+        let connection_id = match decode_udp_connect_response(&recv_buf[..connect_len], tx_connect)
+        {
+            Ok(cid) => cid,
+            Err(e) => {
+                last_err = Some(e);
+                continue;
+            }
+        };
+
+        let announce_pkt = encode_udp_announce_request(
+            connection_id,
+            tx_announce,
+            info_hash_trunc,
+            peer_id,
+            left,
+            port,
+            key,
+        );
+        if !matches!(
+            tokio::time::timeout(config.io_timeout, sock.send(&announce_pkt)).await,
+            Ok(Ok(98))
+        ) {
+            last_err = Some(CollabError::Transport(format!(
+                "UDP tracker announce send failed: {addr}"
+            )));
+            continue;
+        }
+
+        let announce_len =
+            match tokio::time::timeout(config.io_timeout, sock.recv(&mut recv_buf)).await {
+                Ok(Ok(n)) => n,
+                Ok(Err(e)) => {
+                    last_err = Some(CollabError::Io(format!("UDP tracker announce recv: {e}")));
+                    continue;
+                }
+                Err(_) => {
+                    last_err = Some(CollabError::Transport(format!(
+                        "UDP tracker announce timed out: {addr}"
+                    )));
+                    continue;
+                }
+            };
+        let candidate_peers = match decode_udp_announce_response(
+            &recv_buf[..announce_len],
+            tx_announce,
+            addr.is_ipv6(),
+        ) {
+            Ok(list) => list,
+            Err(e) => {
+                last_err = Some(e);
+                continue;
+            }
+        };
+
+        let mut peers = Vec::with_capacity(candidate_peers.len());
+        let mut ssrf_peers_blocked = 0u64;
+        for peer in candidate_peers {
+            if validate_peer_addr(peer, config).is_ok() {
+                if !peers.contains(&peer) {
+                    peers.push(peer);
+                }
+            } else {
+                ssrf_peers_blocked = ssrf_peers_blocked.saturating_add(1);
+            }
+        }
+        return Ok(TrackerAnnounceOutcome {
+            sanitized_url,
+            peers,
+            ssrf_peers_blocked,
+        });
+    }
+
+    Err(last_err.unwrap_or_else(|| CollabError::Transport("udp tracker unreachable".to_owned())))
+}
+
+/// Unified SSRF-checked tracker announce dispatcher routing `http://` to
+/// [`announce_http_tracker_checked`] and `udp://` to [`announce_udp_tracker_checked`].
+pub async fn announce_tracker_checked(
+    url: &str,
+    btmh_sha256: [u8; 32],
+    peer_id: [u8; 20],
+    port: u16,
+    left: u64,
+    config: &BtSessionConfig,
+) -> Result<TrackerAnnounceOutcome, CollabError> {
+    let lower = url.to_ascii_lowercase();
+    if lower.starts_with("http://") {
+        announce_http_tracker_checked(url, btmh_sha256, peer_id, port, left, config).await
+    } else if lower.starts_with("udp://") {
+        announce_udp_tracker_checked(url, btmh_sha256, peer_id, port, left, config).await
+    } else if lower.starts_with("https://") {
+        Err(CollabError::Transport(
+            "https trackers must route via srx-proxy egress".to_owned(),
+        ))
+    } else {
+        Err(CollabError::Transport(
+            "unsupported tracker scheme (expected http://, https://, or udp://)".to_owned(),
+        ))
+    }
 }
 
 /// Computes the `BEP 52` `base_layer` index (`log2(piece_length / 16 KiB)`).

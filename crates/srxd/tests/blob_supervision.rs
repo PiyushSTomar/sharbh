@@ -1983,3 +1983,182 @@ fn live_srxd_bare_magnet_without_xl_fetches_multi_file_directory_via_ut_metadata
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn live_srxd_udp_tracker_discovers_seeder_and_fetches_bare_magnet_end_to_end() {
+    let dir = unique_temp_dir("live-udp-tracker-magnet");
+    let seed_dir = dir.join("seed");
+    let fetch_dir = dir.join("fetch");
+    let bundle_dir = dir.join("bundle");
+    assert!(fs::create_dir_all(&seed_dir).is_ok());
+    assert!(fs::create_dir_all(&fetch_dir).is_ok());
+    assert!(fs::create_dir_all(bundle_dir.join("a")).is_ok());
+    assert!(fs::create_dir_all(bundle_dir.join("b")).is_ok());
+
+    let cfg = BlobConfig {
+        enabled: true,
+        ..BlobConfig::default()
+    };
+    let rt_seed = match BlobRuntime::open(seed_dir, cfg.clone()) {
+        Ok(r) => r,
+        Err(e) => panic!("rt_seed open: {e:?}"),
+    };
+    let rt_fetch = match BlobRuntime::open(fetch_dir.clone(), cfg) {
+        Ok(r) => r,
+        Err(e) => panic!("rt_fetch open: {e:?}"),
+    };
+    let audit_db = Mutex::new(
+        AuditStore::open(&fetch_dir.join("srx-audit.db"), BreakerConfig::default())
+            .unwrap_or_else(|e| panic!("AuditStore: {e}")),
+    );
+
+    let p1: Vec<u8> = (0..(MIN_BLOB_PIECE_LENGTH as usize * 2))
+        .map(|i| ((i * 3 + 11) % 251) as u8)
+        .collect();
+    let p2: Vec<u8> = (0..(MIN_BLOB_PIECE_LENGTH as usize + 2048))
+        .map(|i| ((i * 17 + 5) % 251) as u8)
+        .collect();
+    assert!(fs::write(bundle_dir.join("a").join("empty.txt"), []).is_ok());
+    assert!(fs::write(bundle_dir.join("a").join("part1.bin"), &p1).is_ok());
+    assert!(fs::write(bundle_dir.join("b").join("part2.bin"), &p2).is_ok());
+
+    let imported = match rt_seed.import_local_artifact(&BlobImportRequest {
+        source_path: bundle_dir.to_string_lossy().into_owned(),
+        name: "bundle".to_owned(),
+        private: false,
+        artifact_kind: BlobArtifactKind::Dataset,
+        sign_sshsig: false,
+    }) {
+        Ok(m) => m,
+        Err(e) => panic!("import directory: {e}"),
+    };
+    let seed_resp = match rt_seed.seed_via_worker(
+        &BlobSeedRequest {
+            name: imported.digests.btmh_sha256.clone(),
+            oneshot: false,
+            idle_timeout_s: 30,
+            public: true,
+        },
+        EgressTier::InternetRelay,
+        &[],
+        1_000,
+        false,
+    ) {
+        Ok(r) => r,
+        Err(e) => panic!("public seed_via_worker: {e:?}"),
+    };
+    let ep_val: serde_json::Value =
+        serde_json::from_str(&seed_resp.endpoint_addr_json).unwrap_or_else(|e| panic!("ep: {e}"));
+    assert_eq!(ep_val["ut_metadata"], serde_json::json!(true));
+    let seeder_addr: std::net::SocketAddr = ep_val["peers"][0]
+        .as_str()
+        .unwrap_or_else(|| panic!("missing peer"))
+        .parse()
+        .unwrap_or_else(|e| panic!("parse seeder addr: {e}"));
+
+    // Spawn mock BEP 15 UDP tracker returning [seeder_addr, 169.254.169.254:6881].
+    let udp_sock =
+        std::net::UdpSocket::bind("127.0.0.1:0").unwrap_or_else(|e| panic!("bind udp: {e}"));
+    let _ = udp_sock.set_read_timeout(Some(Duration::from_secs(5)));
+    let tracker_addr = udp_sock
+        .local_addr()
+        .unwrap_or_else(|e| panic!("addr: {e}"));
+    let seeder_octets = match seeder_addr.ip() {
+        std::net::IpAddr::V4(v4) => v4.octets(),
+        std::net::IpAddr::V6(_) => panic!("expected IPv4 loopback seeder"),
+    };
+    let seeder_port = seeder_addr.port();
+    let tracker_thread = std::thread::spawn(move || {
+        let mut buf = [0u8; 256];
+        let Ok((n, src)) = udp_sock.recv_from(&mut buf) else {
+            return;
+        };
+        if n != 16 {
+            return;
+        }
+        let mut cresp = [0u8; 16];
+        cresp[0..4].copy_from_slice(&0u32.to_be_bytes());
+        cresp[4..8].copy_from_slice(&buf[12..16]);
+        cresp[8..16].copy_from_slice(&0x1111_2222_3333_4444u64.to_be_bytes());
+        let _ = udp_sock.send_to(&cresp, src);
+
+        let Ok((n2, src2)) = udp_sock.recv_from(&mut buf) else {
+            return;
+        };
+        if n2 != 98 {
+            return;
+        }
+        let mut aresp = vec![0u8; 20];
+        aresp[0..4].copy_from_slice(&1u32.to_be_bytes());
+        aresp[4..8].copy_from_slice(&buf[12..16]);
+        aresp[8..12].copy_from_slice(&60u32.to_be_bytes());
+        aresp.extend_from_slice(&seeder_octets);
+        aresp.extend_from_slice(&seeder_port.to_be_bytes());
+        aresp.extend_from_slice(&[169, 254, 169, 254]);
+        aresp.extend_from_slice(&6881u16.to_be_bytes());
+        let _ = udp_sock.send_to(&aresp, src2);
+    });
+
+    // Zero hardcoded peers: discovery must flow UDP tracker -> ut_metadata -> BEP 52 pieces.
+    let magnet_uri = format!("magnet:?xt=urn:btmh:1220{}", imported.digests.btmh_sha256);
+    let hint_json = serde_json::json!({
+        "peers": [],
+        "trackers": [format!("udp://{tracker_addr}/announce?token=secret")],
+        "piece_hashes_hex": [],
+        "seed_after": false,
+        "allow_loopback_for_tests": true
+    })
+    .to_string();
+
+    let fetch_resp = match rt_fetch.fetch_via_worker(
+        &BlobFetchRequest {
+            target: magnet_uri,
+            to_model: false,
+            seed_after: false,
+            approval_receipt_id: None,
+            peer_addr_json: Some(hint_json),
+            manifest: None,
+        },
+        EgressTier::InternetRelay,
+        &audit_db,
+        &[],
+        2_000,
+        false,
+    ) {
+        Ok(r) => r,
+        Err(e) => panic!("udp tracker bare magnet fetch_via_worker: {e:?}"),
+    };
+    let _ = tracker_thread.join();
+    assert!(rt_seed.soft_unload_seeder(&imported.digests.btmh_sha256, 2_000, &[]));
+
+    assert_eq!(fetch_resp.files.len(), 3);
+    assert_eq!(fetch_resp.manifest.name, "bundle");
+    assert_eq!(
+        fetch_resp.manifest.total_bytes,
+        (p1.len() + p2.len()) as u64
+    );
+    let expected = [Vec::new(), p1, p2];
+    for (cf, exp_bytes) in fetch_resp.files.iter().zip(expected.iter()) {
+        let cas_file = Path::new(&fetch_resp.cas_dir).join(&cf.cas_digest);
+        assert_eq!(fs::read(&cas_file).ok(), Some(exp_bytes.clone()));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&cas_file)
+                .map(|m| m.permissions().mode() & 0o777)
+                .unwrap_or(0);
+            assert_eq!(mode, 0o400);
+        }
+    }
+    let audit_guard = audit_db.lock().unwrap_or_else(|_| panic!("audit lock"));
+    let events = audit_guard
+        .recent_events(10, Some(AuditCategory::BlobTransfer))
+        .unwrap_or_else(|e| panic!("recent_events: {e}"));
+    assert_eq!(events.len(), 1);
+    let ext = events[0].payload_jcs.as_str();
+    assert!(ext.contains("\"ssrf_tracker_blocks\":1"), "ext={ext}");
+    assert!(!ext.contains("token=secret"), "ext leaked secret: {ext}");
+    assert_eq!(audit_guard.verify_chain(1, None), Ok(1));
+
+    let _ = fs::remove_dir_all(&dir);
+}

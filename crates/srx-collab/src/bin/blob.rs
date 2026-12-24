@@ -789,6 +789,7 @@ async fn run_bt_worker_pipe_loop(staging_dir: &Path) -> Result<(), String> {
         private: req.manifest.private,
         ssrf_policy: srx_sandbox::SsrfPolicy::InternetRelay,
         allow_loopback_for_tests: hint.allow_loopback_for_tests,
+        udp_trackers_enabled: !req.manifest.private,
         seed_after: hint.seed_after,
         ..srx_collab::bt::BtSessionConfig::default()
     };
@@ -797,7 +798,7 @@ async fn run_bt_worker_pipe_loop(staging_dir: &Path) -> Result<(), String> {
     let mut extra_ssrf_blocks = 0u64;
     let mut sanitized_trackers = Vec::new();
     for tracker_url in &hint.trackers {
-        match srx_collab::bt::announce_http_tracker_checked(
+        match srx_collab::bt::announce_tracker_checked(
             tracker_url,
             root,
             *b"-SRX001-000000000000",

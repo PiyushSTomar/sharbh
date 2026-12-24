@@ -2807,3 +2807,218 @@ async fn bep10_and_bep9_ut_metadata_codec_and_multi_piece_byzantine_rejection() 
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn bep15_udp_tracker_codec_ssrf_and_live_announce_round_trip() {
+    use srx_collab::bt::{
+        BEP15_PROTOCOL_ID, announce_tracker_checked, decode_udp_announce_response,
+        decode_udp_connect_response, encode_udp_announce_request, encode_udp_connect_request,
+    };
+
+    // 1. Connect codec round-trip and error/tamper rejection.
+    let creq = encode_udp_connect_request(0x1122_3344);
+    assert_eq!(&creq[0..8], &BEP15_PROTOCOL_ID.to_be_bytes());
+    assert_eq!(&creq[8..12], &0u32.to_be_bytes());
+    assert_eq!(&creq[12..16], &0x1122_3344u32.to_be_bytes());
+
+    let mut cresp = [0u8; 16];
+    cresp[0..4].copy_from_slice(&0u32.to_be_bytes());
+    cresp[4..8].copy_from_slice(&0x1122_3344u32.to_be_bytes());
+    cresp[8..16].copy_from_slice(&0xDEAD_BEEF_CAFE_BABEu64.to_be_bytes());
+    assert_eq!(
+        decode_udp_connect_response(&cresp, 0x1122_3344).unwrap_or_else(|e| panic!("cresp: {e}")),
+        0xDEAD_BEEF_CAFE_BABE
+    );
+    assert!(decode_udp_connect_response(&cresp, 0x9999_9999).is_err());
+    assert!(decode_udp_connect_response(&cresp[..7], 0x1122_3344).is_err());
+
+    let mut cerr = Vec::new();
+    cerr.extend_from_slice(&3u32.to_be_bytes());
+    cerr.extend_from_slice(&0x1122_3344u32.to_be_bytes());
+    cerr.extend_from_slice(b"bad\x07host");
+    let err_msg = decode_udp_connect_response(&cerr, 0x1122_3344)
+        .err()
+        .map(|e| e.to_string())
+        .unwrap_or_default();
+    assert!(err_msg.contains("badhost"));
+
+    // 2. Announce codec round-trip (IPv4 + IPv6) and stride/tx_id guards.
+    let info_hash = [0xABu8; 32];
+    let mut trunc = [0u8; 20];
+    trunc.copy_from_slice(&info_hash[..20]);
+    let areq = encode_udp_announce_request(
+        0xDEAD_BEEF_CAFE_BABE,
+        0x5566_7788,
+        trunc,
+        *b"-SRX001-000000000000",
+        8192,
+        6881,
+        0xCAFE,
+    );
+    assert_eq!(areq.len(), 98);
+    assert_eq!(&areq[8..12], &1u32.to_be_bytes());
+
+    let mut aresp_v4 = vec![0u8; 20];
+    aresp_v4[0..4].copy_from_slice(&1u32.to_be_bytes());
+    aresp_v4[4..8].copy_from_slice(&0x5566_7788u32.to_be_bytes());
+    aresp_v4.extend_from_slice(&[198, 51, 100, 7, 0x1A, 0xE1]);
+    let v4_peers = decode_udp_announce_response(&aresp_v4, 0x5566_7788, false)
+        .unwrap_or_else(|e| panic!("aresp v4: {e}"));
+    assert_eq!(
+        v4_peers,
+        vec![SocketAddr::new(
+            IpAddr::V4(Ipv4Addr::new(198, 51, 100, 7)),
+            6881
+        )]
+    );
+    assert!(decode_udp_announce_response(&aresp_v4, 0x1234, false).is_err());
+    aresp_v4.push(0x01);
+    assert!(decode_udp_announce_response(&aresp_v4, 0x5566_7788, false).is_err());
+
+    let mut aresp_v6 = vec![0u8; 20];
+    aresp_v6[0..4].copy_from_slice(&1u32.to_be_bytes());
+    aresp_v6[4..8].copy_from_slice(&0x5566_7788u32.to_be_bytes());
+    aresp_v6.extend_from_slice(&Ipv6Addr::new(0x2001, 0x0db8, 0, 0, 0, 0, 0, 1).octets());
+    aresp_v6.extend_from_slice(&6882u16.to_be_bytes());
+    let v6_peers = decode_udp_announce_response(&aresp_v6, 0x5566_7788, true)
+        .unwrap_or_else(|e| panic!("aresp v6: {e}"));
+    assert_eq!(
+        v6_peers,
+        vec![SocketAddr::new(
+            IpAddr::V6(Ipv6Addr::new(0x2001, 0x0db8, 0, 0, 0, 0, 0, 1)),
+            6882
+        )]
+    );
+
+    // 3. Fail-closed guards.
+    let bad_private = BtSessionConfig {
+        private: true,
+        udp_trackers_enabled: true,
+        ..BtSessionConfig::default()
+    };
+    assert!(bad_private.validate().is_err());
+
+    let disabled = BtSessionConfig {
+        private: false,
+        udp_trackers_enabled: false,
+        ..BtSessionConfig::default()
+    };
+    assert!(
+        validate_and_resolve_tracker("udp://93.184.216.34:6969/announce", &disabled)
+            .await
+            .is_err()
+    );
+
+    let airgap = BtSessionConfig {
+        private: false,
+        ssrf_policy: SsrfPolicy::AirgapLocal,
+        udp_trackers_enabled: true,
+        ..BtSessionConfig::default()
+    };
+    assert!(
+        validate_and_resolve_tracker("udp://93.184.216.34:6969/announce", &airgap)
+            .await
+            .is_err()
+    );
+
+    let enabled_internet = BtSessionConfig {
+        private: false,
+        ssrf_policy: SsrfPolicy::InternetRelay,
+        udp_trackers_enabled: true,
+        allow_loopback_for_tests: true,
+        ..BtSessionConfig::default()
+    };
+    assert!(
+        validate_and_resolve_tracker("udp://tracker.example/announce", &enabled_internet)
+            .await
+            .is_err()
+    );
+    assert!(
+        validate_and_resolve_tracker("udp://user:pass@127.0.0.1:6969/announce", &enabled_internet)
+            .await
+            .is_err()
+    );
+
+    // 4. Live mock BEP 15 UDP tracker filtering SSRF + zero-port peers and redacting passkey.
+    let tracker_sock = tokio::net::UdpSocket::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind udp tracker: {e}"));
+    let tracker_addr = tracker_sock
+        .local_addr()
+        .unwrap_or_else(|e| panic!("tracker addr: {e}"));
+    let expected_trunc = trunc;
+    let tracker_task = tokio::spawn(async move {
+        let mut buf = [0u8; 256];
+        let (n, src) = tracker_sock
+            .recv_from(&mut buf)
+            .await
+            .unwrap_or_else(|e| panic!("recv connect: {e}"));
+        assert_eq!(n, 16);
+        assert_eq!(&buf[0..8], &BEP15_PROTOCOL_ID.to_be_bytes());
+        assert_eq!(&buf[8..12], &0u32.to_be_bytes());
+        let tx1 = &buf[12..16].to_vec();
+        let mut cresp = [0u8; 16];
+        cresp[0..4].copy_from_slice(&0u32.to_be_bytes());
+        cresp[4..8].copy_from_slice(tx1);
+        cresp[8..16].copy_from_slice(&0x0102_0304_0506_0708u64.to_be_bytes());
+        tracker_sock
+            .send_to(&cresp, src)
+            .await
+            .unwrap_or_else(|e| panic!("send connect resp: {e}"));
+
+        let (n2, src2) = tracker_sock
+            .recv_from(&mut buf)
+            .await
+            .unwrap_or_else(|e| panic!("recv announce: {e}"));
+        assert_eq!(n2, 98);
+        assert_eq!(&buf[0..8], &0x0102_0304_0506_0708u64.to_be_bytes());
+        assert_eq!(&buf[8..12], &1u32.to_be_bytes());
+        assert_eq!(&buf[16..36], &expected_trunc);
+        let mut aresp = vec![0u8; 20];
+        aresp[0..4].copy_from_slice(&1u32.to_be_bytes());
+        aresp[4..8].copy_from_slice(&buf[12..16]);
+        aresp[8..12].copy_from_slice(&60u32.to_be_bytes());
+        // Valid loopback peer (test override enabled) + 2 SSRF peers + 1 zero-port peer.
+        aresp.extend_from_slice(&[127, 0, 0, 1]);
+        aresp.extend_from_slice(&42001u16.to_be_bytes());
+        aresp.extend_from_slice(&[169, 254, 169, 254]);
+        aresp.extend_from_slice(&6881u16.to_be_bytes());
+        aresp.extend_from_slice(&[10, 0, 0, 1]);
+        aresp.extend_from_slice(&6881u16.to_be_bytes());
+        aresp.extend_from_slice(&[127, 0, 0, 1]);
+        aresp.extend_from_slice(&0u16.to_be_bytes());
+        tracker_sock
+            .send_to(&aresp, src2)
+            .await
+            .unwrap_or_else(|e| panic!("send announce resp: {e}"));
+    });
+
+    let url = format!("udp://{tracker_addr}/announce?passkey=secret");
+    let outcome = announce_tracker_checked(
+        &url,
+        info_hash,
+        *b"-SRX001-000000000000",
+        6881,
+        16_384,
+        &enabled_internet,
+    )
+    .await
+    .unwrap_or_else(|e| panic!("announce_tracker_checked udp: {e}"));
+    tracker_task
+        .await
+        .unwrap_or_else(|e| panic!("tracker task: {e}"));
+
+    assert_eq!(
+        outcome.sanitized_url,
+        format!("udp://{tracker_addr}/announce")
+    );
+    assert!(!outcome.sanitized_url.contains("passkey"));
+    assert_eq!(
+        outcome.peers,
+        vec![SocketAddr::new(
+            IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)),
+            42001
+        )]
+    );
+    assert_eq!(outcome.ssrf_peers_blocked, 3);
+}
