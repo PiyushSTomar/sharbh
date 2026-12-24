@@ -1555,7 +1555,7 @@ impl TuiApp {
                     Err(err) => format!("[delta] error: {err}"),
                 };
                 self.push_chat_line(&msg);
-                SlashCommandResult::DeltaCmd(msg)
+                SlashCommandResult::DeltaCmd(rest.to_owned())
             }
             "/clear" | "/new" => {
                 self.chat_lines.clear();

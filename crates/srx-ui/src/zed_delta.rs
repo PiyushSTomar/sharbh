@@ -447,6 +447,21 @@ impl ZedDeltaWorkbench {
         Ok(id)
     }
 
+    /// Switches the active virtual worktree to an existing `id`.
+    pub fn switch_virtual_worktree(&mut self, id: &str, kiosk_tv: bool) -> Result<(), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let thread_id = self
+            .worktrees
+            .get(id)
+            .map(|wt| wt.thread_id.clone())
+            .ok_or_else(|| SurfaceError::Platform(format!("unknown virtual worktree: {id}")))?;
+        self.active_worktree_id = id.to_owned();
+        self.active_thread_id = thread_id;
+        Ok(())
+    }
+
     /// Rewinds the active virtual worktree's head pointer while preserving immutable `ops`.
     pub fn rewind_active_worktree(
         &mut self,

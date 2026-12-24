@@ -96,6 +96,11 @@ fn zed_delta_workbench_loads_configs_gates_tasks_and_tracks_provenance() -> Resu
     assert_eq!(wb.agent_blame_at("src/lib.rs", 4).map(|o| o.op_id), Some(2));
     let vwt = wb.fork_virtual_worktree("experiment", false)?;
     assert_eq!(wb.active_worktree_id, vwt);
+    wb.switch_virtual_worktree("vwt-main", false)?;
+    assert_eq!(wb.active_worktree_id, "vwt-main");
+    assert!(wb.switch_virtual_worktree("vwt-missing", false).is_err());
+    wb.switch_virtual_worktree(&vwt, false)?;
+    assert_eq!(wb.active_worktree_id, vwt);
     wb.rewind_active_worktree(op1, false)?;
     assert_eq!(wb.worktrees()[&vwt].head_op_id, op1);
     assert_eq!(wb.ops().len(), 2);
@@ -120,6 +125,10 @@ fn zed_delta_workbench_loads_configs_gates_tasks_and_tracks_provenance() -> Resu
     );
     assert_eq!(
         wb.fork_virtual_worktree("blocked", true),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        wb.switch_virtual_worktree("vwt-main", true),
         Err(SurfaceError::TvKioskReadOnly)
     );
     assert_eq!(

@@ -255,6 +255,150 @@ impl DaemonBridge {
         Err("UDS daemon bridge is only available on Unix".to_owned())
     }
 
+    /// Forks a virtual worktree inside `srxd` (`CMD_DELTA_WORKTREE_FORK`).
+    #[cfg(unix)]
+    pub fn fork_delta_worktree(
+        &self,
+        req: &srx_proto::DeltaForkReq,
+    ) -> Result<srx_proto::DeltaWorktreeDto, String> {
+        let sock = self.state_dir.join("client.sock");
+        let mut client =
+            LocalRpcClient::connect(&sock, SocketPlane::Client).map_err(|e| e.to_string())?;
+        let body = serde_json::to_vec(req).map_err(|e| e.to_string())?;
+        let raw = client
+            .call_raw(srx_proto::CMD_DELTA_WORKTREE_FORK, body)
+            .map_err(|e| e.to_string())?;
+        serde_json::from_slice(&raw).map_err(|e| e.to_string())
+    }
+
+    #[cfg(not(unix))]
+    pub fn fork_delta_worktree(
+        &self,
+        _req: &srx_proto::DeltaForkReq,
+    ) -> Result<srx_proto::DeltaWorktreeDto, String> {
+        Err("UDS daemon bridge is only available on Unix".to_owned())
+    }
+
+    /// Switches the active virtual worktree inside `srxd` (`CMD_DELTA_WORKTREE_SWITCH`).
+    #[cfg(unix)]
+    pub fn switch_delta_worktree(
+        &self,
+        req: &srx_proto::DeltaSwitchReq,
+    ) -> Result<srx_proto::DeltaWorktreeDto, String> {
+        let sock = self.state_dir.join("client.sock");
+        let mut client =
+            LocalRpcClient::connect(&sock, SocketPlane::Client).map_err(|e| e.to_string())?;
+        let body = serde_json::to_vec(req).map_err(|e| e.to_string())?;
+        let raw = client
+            .call_raw(srx_proto::CMD_DELTA_WORKTREE_SWITCH, body)
+            .map_err(|e| e.to_string())?;
+        serde_json::from_slice(&raw).map_err(|e| e.to_string())
+    }
+
+    #[cfg(not(unix))]
+    pub fn switch_delta_worktree(
+        &self,
+        _req: &srx_proto::DeltaSwitchReq,
+    ) -> Result<srx_proto::DeltaWorktreeDto, String> {
+        Err("UDS daemon bridge is only available on Unix".to_owned())
+    }
+
+    /// Rewinds a virtual worktree head pointer immutably inside `srxd` (`CMD_DELTA_REWIND`).
+    #[cfg(unix)]
+    pub fn rewind_delta(
+        &self,
+        req: &srx_proto::DeltaRewindReq,
+    ) -> Result<srx_proto::DeltaWorktreeDto, String> {
+        let sock = self.state_dir.join("client.sock");
+        let mut client =
+            LocalRpcClient::connect(&sock, SocketPlane::Client).map_err(|e| e.to_string())?;
+        let body = serde_json::to_vec(req).map_err(|e| e.to_string())?;
+        let raw = client
+            .call_raw(srx_proto::CMD_DELTA_REWIND, body)
+            .map_err(|e| e.to_string())?;
+        serde_json::from_slice(&raw).map_err(|e| e.to_string())
+    }
+
+    #[cfg(not(unix))]
+    pub fn rewind_delta(
+        &self,
+        _req: &srx_proto::DeltaRewindReq,
+    ) -> Result<srx_proto::DeltaWorktreeDto, String> {
+        Err("UDS daemon bridge is only available on Unix".to_owned())
+    }
+
+    /// Queries line-level Agent Blame inside `srxd` (`CMD_DELTA_BLAME`).
+    #[cfg(unix)]
+    pub fn blame_delta(
+        &self,
+        req: &srx_proto::DeltaBlameReq,
+    ) -> Result<srx_proto::DeltaBlameResp, String> {
+        let sock = self.state_dir.join("client.sock");
+        let mut client =
+            LocalRpcClient::connect(&sock, SocketPlane::Client).map_err(|e| e.to_string())?;
+        let body = serde_json::to_vec(req).map_err(|e| e.to_string())?;
+        let raw = client
+            .call_raw(srx_proto::CMD_DELTA_BLAME, body)
+            .map_err(|e| e.to_string())?;
+        serde_json::from_slice(&raw).map_err(|e| e.to_string())
+    }
+
+    #[cfg(not(unix))]
+    pub fn blame_delta(
+        &self,
+        _req: &srx_proto::DeltaBlameReq,
+    ) -> Result<srx_proto::DeltaBlameResp, String> {
+        Err("UDS daemon bridge is only available on Unix".to_owned())
+    }
+
+    /// Adds or resolves an anchored review comment inside `srxd` (`CMD_DELTA_COMMENT`).
+    #[cfg(unix)]
+    pub fn comment_delta(
+        &self,
+        req: &srx_proto::DeltaCommentReq,
+    ) -> Result<srx_proto::DeltaCommentDto, String> {
+        let sock = self.state_dir.join("client.sock");
+        let mut client =
+            LocalRpcClient::connect(&sock, SocketPlane::Client).map_err(|e| e.to_string())?;
+        let body = serde_json::to_vec(req).map_err(|e| e.to_string())?;
+        let raw = client
+            .call_raw(srx_proto::CMD_DELTA_COMMENT, body)
+            .map_err(|e| e.to_string())?;
+        serde_json::from_slice(&raw).map_err(|e| e.to_string())
+    }
+
+    #[cfg(not(unix))]
+    pub fn comment_delta(
+        &self,
+        _req: &srx_proto::DeltaCommentReq,
+    ) -> Result<srx_proto::DeltaCommentDto, String> {
+        Err("UDS daemon bridge is only available on Unix".to_owned())
+    }
+
+    /// Validates and generates a self-hosted thread link inside `srxd` (`CMD_DELTA_SHARE`).
+    #[cfg(unix)]
+    pub fn share_delta(
+        &self,
+        req: &srx_proto::DeltaShareReq,
+    ) -> Result<srx_proto::DeltaShareResp, String> {
+        let sock = self.state_dir.join("client.sock");
+        let mut client =
+            LocalRpcClient::connect(&sock, SocketPlane::Client).map_err(|e| e.to_string())?;
+        let body = serde_json::to_vec(req).map_err(|e| e.to_string())?;
+        let raw = client
+            .call_raw(srx_proto::CMD_DELTA_SHARE, body)
+            .map_err(|e| e.to_string())?;
+        serde_json::from_slice(&raw).map_err(|e| e.to_string())
+    }
+
+    #[cfg(not(unix))]
+    pub fn share_delta(
+        &self,
+        _req: &srx_proto::DeltaShareReq,
+    ) -> Result<srx_proto::DeltaShareResp, String> {
+        Err("UDS daemon bridge is only available on Unix".to_owned())
+    }
+
     #[cfg(not(unix))]
     pub fn list_chat_sessions(&self) -> Result<Vec<srx_proto::ChatSessionRecord>, String> {
         Err("UDS daemon bridge is only available on Unix".to_owned())

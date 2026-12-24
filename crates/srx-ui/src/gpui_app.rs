@@ -2845,6 +2845,8 @@ impl SharbhDesktopView {
             ("Editor: Inline Assistant Reject", "AI", "x"),
             ("Edit Prediction: Accept Next Word", "Tab", "check"),
             ("Delta: Fork Virtual Worktree", "Delta", "fork"),
+            ("Delta: Switch Virtual Worktree", "Delta", "git-branch"),
+            ("Delta: Rewind Virtual Worktree", "Delta", "history"),
             ("Delta: Inspect Agent Blame", "Delta", "git-branch"),
             ("Delta: Add Review Comment", "Delta", "chat"),
             ("Delta: Share Self-Hosted Thread Link", "Delta", "globe"),
@@ -3496,6 +3498,14 @@ impl SharbhDesktopView {
                 let res = self.execute_palette_action("delta: fork worktree");
                 self.apply_action_status(res);
             }
+            "Delta: Switch Virtual Worktree" => {
+                let res = self.execute_palette_action("delta: switch worktree");
+                self.apply_action_status(res);
+            }
+            "Delta: Rewind Virtual Worktree" => {
+                let res = self.execute_palette_action("delta: rewind worktree");
+                self.apply_action_status(res);
+            }
             "Delta: Inspect Agent Blame" => {
                 let res = self.execute_palette_action("delta: inspect blame");
                 self.apply_action_status(res);
@@ -4131,6 +4141,64 @@ impl SharbhDesktopView {
                 }
                 self.status_message = format!("Forked virtual worktree {id}.");
             }
+            "delta: switch worktree" => {
+                if kiosk {
+                    return Err(SurfaceError::TvKioskReadOnly);
+                }
+                let ids: Vec<String> = self.zed_delta.worktrees().keys().cloned().collect();
+                if ids.is_empty() {
+                    return Err(SurfaceError::Platform(
+                        "no virtual worktrees available".to_owned(),
+                    ));
+                }
+                let cur_idx = ids
+                    .iter()
+                    .position(|id| id == &self.zed_delta.active_worktree_id)
+                    .unwrap_or(0);
+                let next_id = ids[(cur_idx + 1) % ids.len()].clone();
+                self.zed_delta.switch_virtual_worktree(&next_id, kiosk)?;
+                #[cfg(unix)]
+                if let Some(sd) = self.shell.daemon_state_dir() {
+                    let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_switch_worktree(
+                        &srx_proto::DeltaSwitchReq {
+                            worktree_id: next_id.clone(),
+                        },
+                    );
+                }
+                self.status_message = format!("Switched virtual worktree to {next_id}.");
+            }
+            "delta: rewind worktree" => {
+                if kiosk {
+                    return Err(SurfaceError::TvKioskReadOnly);
+                }
+                let cur_head = self
+                    .zed_delta
+                    .worktrees()
+                    .get(&self.zed_delta.active_worktree_id)
+                    .map_or(0, |wt| wt.head_op_id);
+                let target_op_id = self
+                    .zed_delta
+                    .ops()
+                    .iter()
+                    .rev()
+                    .find(|op| op.op_id < cur_head)
+                    .map_or(0, |op| op.op_id);
+                self.zed_delta
+                    .rewind_active_worktree(target_op_id, kiosk)?;
+                #[cfg(unix)]
+                if let Some(sd) = self.shell.daemon_state_dir() {
+                    let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_rewind(
+                        &srx_proto::DeltaRewindReq {
+                            worktree_id: self.zed_delta.active_worktree_id.clone(),
+                            target_op_id,
+                        },
+                    );
+                }
+                self.status_message = format!(
+                    "Rewound virtual worktree {} to op #{target_op_id}.",
+                    self.zed_delta.active_worktree_id
+                );
+            }
             "delta: inspect blame" => {
                 let Some((rel, ln)) = self
                     .workspace
@@ -4150,7 +4218,27 @@ impl SharbhDesktopView {
                         op.summary
                     );
                 } else {
-                    self.status_message = format!("No Delta provenance recorded for {rel}:{ln}.");
+                    #[cfg(unix)]
+                    let remote_op = self.shell.daemon_state_dir().and_then(|sd| {
+                        crate::daemon::DesktopDaemonClient::new(sd)
+                            .delta_blame(&srx_proto::DeltaBlameReq {
+                                file_path: rel.clone(),
+                                line_1based: ln,
+                            })
+                            .ok()
+                            .and_then(|resp| resp.op)
+                    });
+                    #[cfg(not(unix))]
+                    let remote_op: Option<srx_proto::DeltaOpDto> = None;
+                    if let Some(op) = remote_op {
+                        self.status_message = format!(
+                            "Blame {rel}:{ln} -> {} ({}): {}",
+                            op.author_label, op.change_id_hex, op.summary
+                        );
+                    } else {
+                        self.status_message =
+                            format!("No Delta provenance recorded for {rel}:{ln}.");
+                    }
                 }
             }
             "delta: add comment" => {
@@ -15837,6 +15925,8 @@ diff --git a/src/net.rs b/src/net.rs
             "editor: inline assistant accept",
             "prediction: accept next word",
             "delta: fork worktree",
+            "delta: switch worktree",
+            "delta: rewind worktree",
             "delta: add comment",
             "delta: share thread link",
             "delta: toggle preview",

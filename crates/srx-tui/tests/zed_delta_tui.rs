@@ -307,3 +307,113 @@ fn tui_zed_hardening_rejects_symlinks_relay_bypasses_traversal_and_redacts_beare
 
     let _ = fs::remove_dir_all(&root);
 }
+
+#[cfg(unix)]
+mod unix_tui_live_delta_tests {
+    use srx_kernel::PathRedactionContext;
+    use srx_tui::{DaemonBridge, TuiApp, dispatch_submitted_line};
+    use std::fs;
+    use std::path::PathBuf;
+    use std::process::{Child, Command};
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+    struct ChildGuard(Child);
+
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    fn find_srxd() -> Option<PathBuf> {
+        let exe = std::env::current_exe().ok()?;
+        exe.ancestors()
+            .map(|a| a.join("srxd"))
+            .find(|c| c.is_file())
+    }
+
+    #[test]
+    fn live_srxd_tui_delta_write_through_roundtrip() {
+        let Some(srxd_bin) = find_srxd() else {
+            eprintln!("skipping live TUI delta test: sibling srxd binary not built");
+            return;
+        };
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let state_dir = std::env::temp_dir().join(format!("srx-tui-delta-state-{nanos}"));
+        let work_dir = std::env::temp_dir().join(format!("srx-tui-delta-work-{nanos}"));
+        let _ = fs::create_dir_all(&state_dir);
+        let _ = fs::create_dir_all(&work_dir);
+
+        let child = Command::new(&srxd_bin)
+            .args([
+                "--state-dir",
+                &state_dir.to_string_lossy(),
+                "--workspace",
+                &work_dir.to_string_lossy(),
+            ])
+            .spawn()
+            .unwrap_or_else(|e| panic!("spawn srxd: {e}"));
+        let _guard = ChildGuard(child);
+
+        let sock = state_dir.join("client.sock");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline && !sock.exists() {
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        assert!(sock.exists(), "srxd did not bind client.sock");
+
+        let bridge = DaemonBridge::new(state_dir.clone());
+        let mut app = TuiApp::new();
+        let ctx = PathRedactionContext::default();
+
+        dispatch_submitted_line(&mut app, "/delta fork exp-tui", &ctx, None, Some(&bridge));
+        assert_eq!(app.zed_delta.active_worktree_id, "vwt-2");
+        assert!(app.zed_delta.worktrees.contains_key("vwt-2"));
+
+        dispatch_submitted_line(
+            &mut app,
+            "/delta switch vwt-main",
+            &ctx,
+            None,
+            Some(&bridge),
+        );
+        assert_eq!(app.zed_delta.active_worktree_id, "vwt-main");
+
+        dispatch_submitted_line(
+            &mut app,
+            "/delta comment src/lib.rs:5 Check invariants",
+            &ctx,
+            None,
+            Some(&bridge),
+        );
+        assert_eq!(app.zed_delta.comments.len(), 1);
+
+        dispatch_submitted_line(&mut app, "/delta resolve 1", &ctx, None, Some(&bridge));
+        assert!(app.zed_delta.comments[0].resolved);
+
+        dispatch_submitted_line(&mut app, "/delta rewind 0", &ctx, None, Some(&bridge));
+        dispatch_submitted_line(
+            &mut app,
+            "/delta blame src/lib.rs:5",
+            &ctx,
+            None,
+            Some(&bridge),
+        );
+        dispatch_submitted_line(&mut app, "/delta status", &ctx, None, Some(&bridge));
+
+        let snap = bridge
+            .fetch_delta_snapshot()
+            .unwrap_or_else(|e| panic!("fetch_delta_snapshot: {e}"));
+        assert_eq!(snap.active_worktree_id, "vwt-main");
+        assert_eq!(snap.worktrees.len(), 2);
+        assert_eq!(snap.comments.len(), 1);
+        assert!(snap.comments[0].resolved);
+
+        let _ = fs::remove_dir_all(&state_dir);
+        let _ = fs::remove_dir_all(&work_dir);
+    }
+}

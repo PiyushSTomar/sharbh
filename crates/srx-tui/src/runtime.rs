@@ -2726,7 +2726,197 @@ pub fn dispatch_submitted_line(
                     app.pending_device_approvals
                 ));
             }
-            SlashCommandResult::ZedCmd(_) | SlashCommandResult::DeltaCmd(_) => {}
+            SlashCommandResult::ZedCmd(_) => {}
+            SlashCommandResult::DeltaCmd(arg) => {
+                #[cfg(unix)]
+                if let Some(b) = bridge {
+                    let mut parts = arg.split_whitespace();
+                    let sub = parts.next().unwrap_or("status");
+                    match sub {
+                        "status" | "ops" => {
+                            if let Ok(snap) = b.fetch_delta_snapshot() {
+                                app.zed_delta.apply_daemon_snapshot(&snap);
+                                app.push_chat_line(&format!(
+                                    "[delta] (srxd) worktree={} ops={} worktrees={} comments={}",
+                                    snap.active_worktree_id,
+                                    snap.ops.len(),
+                                    snap.worktrees.len(),
+                                    snap.comments.len()
+                                ));
+                            }
+                        }
+                        "fork" => {
+                            let name = parts.next().unwrap_or("branch").to_owned();
+                            let from_op_id = app
+                                .zed_delta
+                                .worktrees
+                                .get(&app.zed_delta.active_worktree_id)
+                                .map_or(0, |w| w.head_op_id);
+                            match b.fork_delta_worktree(&srx_proto::DeltaForkReq {
+                                name,
+                                from_op_id,
+                                thread_id: app.zed_delta.active_thread_id.clone(),
+                            }) {
+                                Ok(wt) => {
+                                    let _ = b.switch_delta_worktree(&srx_proto::DeltaSwitchReq {
+                                        worktree_id: wt.id.clone(),
+                                    });
+                                    if let Ok(snap) = b.fetch_delta_snapshot() {
+                                        app.zed_delta.apply_daemon_snapshot(&snap);
+                                    }
+                                    app.push_chat_line(&format!(
+                                        "[delta] (srxd) forked virtual worktree {} ({})",
+                                        wt.id, wt.name
+                                    ));
+                                }
+                                Err(e) => app.push_chat_line(&format!("[delta] (srxd) {e}")),
+                            }
+                        }
+                        "switch" => {
+                            if let Some(wt_id) = parts.next() {
+                                match b.switch_delta_worktree(&srx_proto::DeltaSwitchReq {
+                                    worktree_id: wt_id.to_owned(),
+                                }) {
+                                    Ok(wt) => {
+                                        if let Ok(snap) = b.fetch_delta_snapshot() {
+                                            app.zed_delta.apply_daemon_snapshot(&snap);
+                                        }
+                                        app.push_chat_line(&format!(
+                                            "[delta] (srxd) active worktree={}",
+                                            wt.id
+                                        ));
+                                    }
+                                    Err(e) => app.push_chat_line(&format!("[delta] (srxd) {e}")),
+                                }
+                            }
+                        }
+                        "rewind" => {
+                            if let Some(op_s) = parts.next()
+                                && let Ok(target_op_id) = op_s.parse::<u64>()
+                            {
+                                match b.rewind_delta(&srx_proto::DeltaRewindReq {
+                                    worktree_id: app.zed_delta.active_worktree_id.clone(),
+                                    target_op_id,
+                                }) {
+                                    Ok(wt) => {
+                                        if let Ok(snap) = b.fetch_delta_snapshot() {
+                                            app.zed_delta.apply_daemon_snapshot(&snap);
+                                        }
+                                        app.push_chat_line(&format!(
+                                            "[delta] (srxd) rewound {} to op {}",
+                                            wt.id, wt.head_op_id
+                                        ));
+                                    }
+                                    Err(e) => app.push_chat_line(&format!("[delta] (srxd) {e}")),
+                                }
+                            }
+                        }
+                        "blame" => {
+                            if let Some(target) = parts.next()
+                                && let Some((file, line_s)) = target.rsplit_once(':')
+                                && let Ok(line_1based) = line_s.parse::<usize>()
+                            {
+                                match b.blame_delta(&srx_proto::DeltaBlameReq {
+                                    file_path: file.to_owned(),
+                                    line_1based,
+                                }) {
+                                    Ok(resp) => {
+                                        if let Some(op) = resp.op {
+                                            app.push_chat_line(&format!(
+                                                "[delta] (srxd) blame {file}:{line_1based} -> {} (#{}): {}",
+                                                op.author_label, op.op_id, op.summary
+                                            ));
+                                        } else {
+                                            app.push_chat_line(&format!(
+                                                "[delta] (srxd) no provenance at {file}:{line_1based}"
+                                            ));
+                                        }
+                                    }
+                                    Err(e) => app.push_chat_line(&format!("[delta] (srxd) {e}")),
+                                }
+                            }
+                        }
+                        "comment" => {
+                            if let Some(target) = parts.next()
+                                && let Some((file, line_s)) = target.rsplit_once(':')
+                                && let Ok(line_1based) = line_s.parse::<usize>()
+                            {
+                                let body = parts.collect::<Vec<_>>().join(" ");
+                                if !body.is_empty() {
+                                    match b.comment_delta(&srx_proto::DeltaCommentReq {
+                                        action: "add".to_owned(),
+                                        comment_id: None,
+                                        thread_id: app.zed_delta.active_thread_id.clone(),
+                                        file_path: file.to_owned(),
+                                        line_1based,
+                                        op_id: 0,
+                                        author: "tui".to_owned(),
+                                        body,
+                                        resolved: false,
+                                    }) {
+                                        Ok(c) => {
+                                            if let Ok(snap) = b.fetch_delta_snapshot() {
+                                                app.zed_delta.apply_daemon_snapshot(&snap);
+                                            }
+                                            app.push_chat_line(&format!(
+                                                "[delta] (srxd) added comment #{} at {}:{}",
+                                                c.id, c.file_path, c.line_1based
+                                            ));
+                                        }
+                                        Err(e) => {
+                                            app.push_chat_line(&format!("[delta] (srxd) {e}"))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        "resolve" => {
+                            if let Some(id_s) = parts.next()
+                                && let Ok(comment_id) = id_s.parse::<u64>()
+                            {
+                                match b.comment_delta(&srx_proto::DeltaCommentReq {
+                                    action: "resolve".to_owned(),
+                                    comment_id: Some(comment_id),
+                                    thread_id: String::new(),
+                                    file_path: String::new(),
+                                    line_1based: 0,
+                                    op_id: 0,
+                                    author: String::new(),
+                                    body: String::new(),
+                                    resolved: true,
+                                }) {
+                                    Ok(c) => {
+                                        if let Ok(snap) = b.fetch_delta_snapshot() {
+                                            app.zed_delta.apply_daemon_snapshot(&snap);
+                                        }
+                                        app.push_chat_line(&format!(
+                                            "[delta] (srxd) comment #{} resolved={}",
+                                            c.id, c.resolved
+                                        ));
+                                    }
+                                    Err(e) => app.push_chat_line(&format!("[delta] (srxd) {e}")),
+                                }
+                            }
+                        }
+                        "share" => {
+                            if let (Some(thread_id), Some(relay_url)) =
+                                (parts.next(), parts.next())
+                            {
+                                match b.share_delta(&srx_proto::DeltaShareReq {
+                                    thread_id: thread_id.to_owned(),
+                                    relay_url: relay_url.to_owned(),
+                                }) {
+                                    Ok(r) => {
+                                        app.push_chat_line(&format!("[delta] (srxd) {}", r.link))
+                                    }
+                                    Err(e) => app.push_chat_line(&format!("[delta] (srxd) {e}")),
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
             SlashCommandResult::ScheduleCmd(arg) =>
             {
                 #[cfg(unix)]
