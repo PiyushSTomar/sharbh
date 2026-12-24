@@ -2680,3 +2680,90 @@ fn plugin_cli_init_starter_template_validates_and_dev_watch_reloads_and_recovers
     let _ = std::fs::remove_dir_all(&base);
     Ok(())
 }
+
+#[test]
+fn plugin_cli_init_and_lock_reject_symlink_targets_and_traversal()
+-> Result<(), Box<dyn std::error::Error>> {
+    let base = temp_dir("hardening-sym");
+    let escape_out = Command::new(srx_bin())
+        .args(["plugin", "init", "acme/bad", "--dir", "../escape"])
+        .output()?;
+    assert!(!escape_out.status.success());
+
+    let valid_dir = base.join("valid");
+    let init_ok = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "init",
+            "acme/valid-demo",
+            "--dir",
+            valid_dir.to_str().unwrap_or(""),
+        ])
+        .output()?;
+    assert!(init_ok.status.success());
+
+    #[cfg(unix)]
+    {
+        let victim = base.join("victim.txt");
+        std::fs::write(&victim, "untouched")?;
+
+        let sym_manifest_dir = base.join("sym-manifest");
+        std::fs::create_dir_all(&sym_manifest_dir)?;
+        std::os::unix::fs::symlink(&victim, sym_manifest_dir.join("plugin.toml"))?;
+        let out1 = Command::new(srx_bin())
+            .args([
+                "plugin",
+                "init",
+                "acme/bad",
+                "--template",
+                "starter",
+                "--dir",
+                sym_manifest_dir.to_str().unwrap_or(""),
+            ])
+            .output()?;
+        assert!(!out1.status.success());
+        assert_eq!(std::fs::read_to_string(&victim)?, "untouched");
+
+        let real_rules = base.join("real-rules");
+        std::fs::create_dir_all(&real_rules)?;
+        let sym_rules_dir = base.join("sym-rules");
+        std::fs::create_dir_all(&sym_rules_dir)?;
+        std::os::unix::fs::symlink(&real_rules, sym_rules_dir.join("rules"))?;
+        let out2 = Command::new(srx_bin())
+            .args([
+                "plugin",
+                "init",
+                "acme/bad",
+                "--template",
+                "starter",
+                "--dir",
+                sym_rules_dir.to_str().unwrap_or(""),
+            ])
+            .output()?;
+        assert!(!out2.status.success());
+
+        let sym_lock = base.join("plugins.lock");
+        std::os::unix::fs::symlink(&victim, &sym_lock)?;
+        let lock_out = Command::new(srx_bin())
+            .args([
+                "plugin",
+                "lock",
+                valid_dir.to_str().unwrap_or(""),
+                "--out",
+                sym_lock.to_str().unwrap_or(""),
+            ])
+            .output()?;
+        assert!(!lock_out.status.success());
+        assert_eq!(std::fs::read_to_string(&victim)?, "untouched");
+
+        let sym_dev = base.join("dev-sym");
+        std::os::unix::fs::symlink(&valid_dir, &sym_dev)?;
+        let dev_out = Command::new(srx_bin())
+            .args(["plugin", "dev", sym_dev.to_str().unwrap_or("")])
+            .output()?;
+        assert!(!dev_out.status.success());
+    }
+
+    let _ = std::fs::remove_dir_all(&base);
+    Ok(())
+}

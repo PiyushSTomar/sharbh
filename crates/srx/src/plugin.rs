@@ -25,9 +25,124 @@ use srx_store::{
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::io::{Read as _, Write as _};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Command, ExitCode};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+static NEXT_PLUGIN_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+fn is_unsafe_plugin_path_char(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{061C}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{FEFF}'
+        )
+}
+
+fn validate_plugin_parent_not_symlink(parent: &Path, label: &str) -> Result<(), String> {
+    if parent != Path::new(".")
+        && let Ok(meta) = fs::symlink_metadata(parent)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_dir())
+    {
+        return Err(format!(
+            "{label} parent directory must be a non-symlink directory"
+        ));
+    }
+    Ok(())
+}
+
+fn ensure_plugin_dir_no_symlink(dir: &Path, label: &str) -> Result<(), String> {
+    if dir.as_os_str().is_empty()
+        || dir.components().any(|c| matches!(c, Component::ParentDir))
+        || dir
+            .to_string_lossy()
+            .chars()
+            .any(is_unsafe_plugin_path_char)
+    {
+        return Err(format!(
+            "{label} path must be non-empty, safe, and must not contain '..'"
+        ));
+    }
+    if let Ok(meta) = fs::symlink_metadata(dir)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_dir())
+    {
+        return Err(format!("{label} must be a non-symlink directory"));
+    }
+    if let Some(parent) = dir.parent().filter(|p| !p.as_os_str().is_empty()) {
+        validate_plugin_parent_not_symlink(parent, label)?;
+    }
+    fs::create_dir_all(dir).map_err(|e| format!("create {label} failed: {e}"))?;
+    let post = fs::symlink_metadata(dir).map_err(|e| format!("stat {label} failed: {e}"))?;
+    if post.file_type().is_symlink() || !post.file_type().is_dir() {
+        return Err(format!("{label} must be a non-symlink directory"));
+    }
+    Ok(())
+}
+
+fn write_plugin_file_atomic_nofollow(path: &Path, bytes: &[u8], label: &str) -> Result<(), String> {
+    if path.as_os_str().is_empty()
+        || path.components().any(|c| matches!(c, Component::ParentDir))
+        || path
+            .to_string_lossy()
+            .chars()
+            .any(is_unsafe_plugin_path_char)
+    {
+        return Err(format!(
+            "{label} path must be non-empty, safe, and must not contain '..'"
+        ));
+    }
+    if let Ok(meta) = fs::symlink_metadata(path)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_file())
+    {
+        return Err(format!("{label} must be a regular non-symlink file"));
+    }
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    validate_plugin_parent_not_symlink(parent, label)?;
+    fs::create_dir_all(parent).map_err(|e| format!("create {label} parent failed: {e}"))?;
+    validate_plugin_parent_not_symlink(parent, label)?;
+    let seq = NEXT_PLUGIN_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp_path = parent.join(format!(
+        ".srx-plugin-tmp-{}-{}-{seq}",
+        std::process::id(),
+        now_unix_ns()
+    ));
+    let write_res = (|| -> Result<(), String> {
+        let mut opts = OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            opts.custom_flags(crate::audit::unix_o_nofollow() | crate::audit::unix_o_nonblock());
+        }
+        let mut f = opts
+            .open(&tmp_path)
+            .map_err(|e| format!("create temp {label} failed: {e}"))?;
+        f.write_all(bytes)
+            .map_err(|e| format!("write temp {label} failed: {e}"))?;
+        f.sync_all()
+            .map_err(|e| format!("sync temp {label} failed: {e}"))?;
+        drop(f);
+        if let Ok(meta) = fs::symlink_metadata(path)
+            && (meta.file_type().is_symlink() || !meta.file_type().is_file())
+        {
+            return Err(format!("{label} target changed to non-regular file"));
+        }
+        fs::rename(&tmp_path, path).map_err(|e| format!("rename {label} failed: {e}"))?;
+        Ok(())
+    })();
+    if write_res.is_err() {
+        let _ = fs::remove_file(&tmp_path);
+    }
+    write_res
+}
 
 /// Scaffold template selector for `srx plugin init --template <template>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -1277,21 +1392,23 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
             validate_plugin_id(&plugin_id, false).map_err(|e| format!("{e}"))?;
             let short = plugin_id.split('/').nth(1).unwrap_or("plugin");
             let target = dir.unwrap_or_else(|| PathBuf::from(short));
-            fs::create_dir_all(&target).map_err(|e| format!("create dir failed: {e}"))?;
+            ensure_plugin_dir_no_symlink(&target, "plugin init dir")?;
             let manifest_path = target.join("plugin.toml");
             let (template_name, created_files) = match template {
                 InitTemplateArg::Minimal => {
                     let toml_body = format!(
                         "schema_version = 1\nid = \"{plugin_id}\"\nname = \"{short}\"\nversion = \"0.1.0\"\nspdx_license = \"MIT\"\ndescription = \"Local Sharbh plugin\"\n"
                     );
-                    fs::write(&manifest_path, toml_body)
-                        .map_err(|e| format!("write plugin.toml failed: {e}"))?;
+                    write_plugin_file_atomic_nofollow(
+                        &manifest_path,
+                        toml_body.as_bytes(),
+                        "plugin.toml",
+                    )?;
                     ("minimal", vec!["plugin.toml"])
                 }
                 InitTemplateArg::Starter => {
                     for sub in ["rules", "ui", "queries"] {
-                        fs::create_dir_all(target.join(sub))
-                            .map_err(|e| format!("create {sub} dir failed: {e}"))?;
+                        ensure_plugin_dir_no_symlink(&target.join(sub), sub)?;
                     }
                     let toml_body = format!(
                         "schema_version = 1\nid = \"{plugin_id}\"\nname = \"{short}\"\nversion = \"0.1.0\"\nspdx_license = \"Apache-2.0\"\ndescription = \"Starter Sharbh plugin\"\nskills = [\"SKILL.md\"]\nrules = [\"rules/conventions.md\"]\nui_slots = [\"ui/status.json\"]\nlanguages = [\"queries/highlights.scm\"]\n"
@@ -1305,16 +1422,31 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                         "{{\"schema_version\":1,\"plugin_id\":\"{plugin_id}\",\"slot_id\":\"status\",\"title\":\"{short}\",\"nodes\":[{{\"Text\":\"Ready\"}}]}}\n"
                     );
                     let query_body = "(identifier) @variable\n";
-                    fs::write(&manifest_path, toml_body)
-                        .map_err(|e| format!("write plugin.toml failed: {e}"))?;
-                    fs::write(target.join("SKILL.md"), skill_body)
-                        .map_err(|e| format!("write SKILL.md failed: {e}"))?;
-                    fs::write(target.join("rules/conventions.md"), rule_body)
-                        .map_err(|e| format!("write rules/conventions.md failed: {e}"))?;
-                    fs::write(target.join("ui/status.json"), slot_body)
-                        .map_err(|e| format!("write ui/status.json failed: {e}"))?;
-                    fs::write(target.join("queries/highlights.scm"), query_body)
-                        .map_err(|e| format!("write queries/highlights.scm failed: {e}"))?;
+                    write_plugin_file_atomic_nofollow(
+                        &manifest_path,
+                        toml_body.as_bytes(),
+                        "plugin.toml",
+                    )?;
+                    write_plugin_file_atomic_nofollow(
+                        &target.join("SKILL.md"),
+                        skill_body.as_bytes(),
+                        "SKILL.md",
+                    )?;
+                    write_plugin_file_atomic_nofollow(
+                        &target.join("rules/conventions.md"),
+                        rule_body.as_bytes(),
+                        "rules/conventions.md",
+                    )?;
+                    write_plugin_file_atomic_nofollow(
+                        &target.join("ui/status.json"),
+                        slot_body.as_bytes(),
+                        "ui/status.json",
+                    )?;
+                    write_plugin_file_atomic_nofollow(
+                        &target.join("queries/highlights.scm"),
+                        query_body.as_bytes(),
+                        "queries/highlights.scm",
+                    )?;
                     (
                         "starter",
                         vec![
@@ -2553,14 +2685,7 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
             lock.plugins.insert(plugin_id.clone(), entry.clone());
             let rendered = serialize_plugins_lock(&lock).map_err(|e| format!("{e}"))?;
             if let Some(out_path) = out.as_deref() {
-                if let Some(parent) = out_path.parent()
-                    && !parent.as_os_str().is_empty()
-                {
-                    fs::create_dir_all(parent)
-                        .map_err(|e| format!("create plugins.lock parent failed: {e}"))?;
-                }
-                fs::write(out_path, rendered.as_bytes())
-                    .map_err(|e| format!("write plugins.lock failed: {e}"))?;
+                write_plugin_file_atomic_nofollow(out_path, rendered.as_bytes(), "plugins.lock")?;
             }
             if json {
                 emit_json(&serde_json::json!({
@@ -2704,6 +2829,19 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
             max_reloads,
             json,
         } => {
+            if path.as_os_str().is_empty()
+                || path
+                    .to_string_lossy()
+                    .chars()
+                    .any(is_unsafe_plugin_path_char)
+            {
+                return Err("plugin dev path is empty or contains unsafe characters".to_owned());
+            }
+            let root_meta =
+                fs::symlink_metadata(&path).map_err(|e| format!("stat plugin dev dir: {e}"))?;
+            if root_meta.file_type().is_symlink() || !root_meta.file_type().is_dir() {
+                return Err("plugin dev path must be a non-symlink directory".to_owned());
+            }
             if !watch {
                 let (parsed, merkle) = load_and_verify_bundle(&path)?;
                 if json {
