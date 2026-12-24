@@ -29,6 +29,15 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// Scaffold template selector for `srx plugin init --template <template>`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum InitTemplateArg {
+    /// Write a minimal plugin.toml manifest only.
+    Minimal,
+    /// Write plugin.toml plus starter skill, rule, UI slot, and language query files.
+    Starter,
+}
+
 /// Foreign vendor selector for `srx plugin import --from <vendor>`.
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum VendorArg {
@@ -157,13 +166,16 @@ pub enum TapAction {
 /// Subcommands under `srx plugin`.
 #[derive(Debug, Subcommand)]
 pub enum PluginAction {
-    /// Scaffold a minimal plugin.toml bundle locally.
+    /// Scaffold a local plugin bundle.
     Init {
         /// Plugin identifier in `<namespace>/<name>` format.
         plugin_id: String,
         /// Target directory (defaults to `./<name>`).
         #[arg(long)]
         dir: Option<PathBuf>,
+        /// Scaffold template to generate.
+        #[arg(long, value_enum, default_value_t = InitTemplateArg::Minimal)]
+        template: InitTemplateArg,
         /// Emit machine-readable JSON output.
         #[arg(long)]
         json: bool,
@@ -436,7 +448,16 @@ pub enum PluginAction {
     Dev {
         /// Path to the plugin bundle directory.
         path: PathBuf,
-        /// Emit machine-readable JSON output.
+        /// Poll the bundle directory and re-verify on BLAKE3 Merkle changes.
+        #[arg(long)]
+        watch: bool,
+        /// Polling interval in milliseconds for --watch (clamped to 50..=60000).
+        #[arg(long, default_value_t = 500)]
+        poll_ms: u64,
+        /// Stop after this many reload or error transitions in --watch mode.
+        #[arg(long)]
+        max_reloads: Option<u32>,
+        /// Emit machine-readable JSON (NDJSON stream when --watch is set).
         #[arg(long)]
         json: bool,
     },
@@ -808,6 +829,101 @@ fn open_kernel_store(state_dir: Option<PathBuf>) -> Result<KernelStore, String> 
     KernelStore::open(&dir.join("srx-kernel.db")).map_err(|e| format!("open kernel db failed: {e}"))
 }
 
+fn build_dev_json_payload(
+    parsed: &srx_mcp::ParsedPluginManifest,
+    merkle: &str,
+    event: Option<&str>,
+    reload_count: Option<u32>,
+) -> serde_json::Value {
+    let m = &parsed.manifest;
+    let mut obj = serde_json::json!({
+        "mode": "DEV-UNSIGNED",
+        "plugin_id": m.id,
+        "version": m.version,
+        "spdx_license": m.spdx_license,
+        "spdx_allowlisted": parsed.spdx_allowlisted,
+        "bundle_merkle_blake3": merkle,
+        "manifest_jcs_sha256": parsed.manifest_jcs_sha256,
+        "contributions": {
+            "skills": m.skills.len(),
+            "rules": m.rules.len(),
+            "subagents": m.subagents.len(),
+            "hooks": m.hooks.len(),
+            "mcp_servers": m.mcp_servers.len(),
+            "themes": m.themes.len(),
+            "languages": m.languages.len(),
+            "ui_slots": m.ui_slots.len(),
+            "wasm_components": m.wasm_components.len(),
+        },
+        "warnings": parsed.upgrade_warnings,
+    });
+    if let (Some(ev), Some(count), Some(map)) = (event, reload_count, obj.as_object_mut()) {
+        map.insert("event".to_owned(), serde_json::json!(ev));
+        map.insert("reload_count".to_owned(), serde_json::json!(count));
+        map.insert("valid".to_owned(), serde_json::json!(true));
+    }
+    obj
+}
+
+fn print_dev_summary(label: &str, parsed: &srx_mcp::ParsedPluginManifest, merkle: &str) {
+    let m = &parsed.manifest;
+    println!(
+        "{label} {}@{} spdx={} allowlisted={} merkle={merkle}",
+        m.id, m.version, m.spdx_license, parsed.spdx_allowlisted
+    );
+    println!("  manifest_jcs_sha256={}", parsed.manifest_jcs_sha256);
+    for w in &parsed.upgrade_warnings {
+        println!("  warning: {w}");
+    }
+}
+
+fn emit_dev_watch_ok(
+    json: bool,
+    event: &str,
+    reload_count: u32,
+    parsed: &srx_mcp::ParsedPluginManifest,
+    merkle: &str,
+) -> Result<(), String> {
+    if json {
+        let line = serde_json::to_string(&build_dev_json_payload(
+            parsed,
+            merkle,
+            Some(event),
+            Some(reload_count),
+        ))
+        .map_err(|e| format!("serialize dev event failed: {e}"))?;
+        println!("{line}");
+    } else {
+        print_dev_summary(
+            &format!("DEV-UNSIGNED [{event} #{reload_count}]"),
+            parsed,
+            merkle,
+        );
+    }
+    std::io::stdout()
+        .flush()
+        .map_err(|e| format!("flush stdout failed: {e}"))
+}
+
+fn emit_dev_watch_err(json: bool, event: &str, reload_count: u32, err: &str) -> Result<(), String> {
+    if json {
+        let line = serde_json::to_string(&serde_json::json!({
+            "mode": "DEV-UNSIGNED",
+            "event": event,
+            "reload_count": reload_count,
+            "valid": false,
+            "error": err,
+        }))
+        .map_err(|e| format!("serialize dev error failed: {e}"))?;
+        println!("{line}");
+    } else {
+        println!("DEV-UNSIGNED [{event} #{reload_count}] ERROR: {err}");
+    }
+    std::io::stdout()
+        .flush()
+        .map_err(|e| format!("flush stdout failed: {e}"))
+}
+
 fn load_and_verify_bundle(path: &Path) -> Result<(srx_mcp::ParsedPluginManifest, String), String> {
     let toml_path = path.join("plugin.toml");
     let json_path = path.join("plugin.json");
@@ -1155,26 +1271,75 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
         PluginAction::Init {
             plugin_id,
             dir,
+            template,
             json,
         } => {
             validate_plugin_id(&plugin_id, false).map_err(|e| format!("{e}"))?;
             let short = plugin_id.split('/').nth(1).unwrap_or("plugin");
             let target = dir.unwrap_or_else(|| PathBuf::from(short));
             fs::create_dir_all(&target).map_err(|e| format!("create dir failed: {e}"))?;
-            let toml_body = format!(
-                "schema_version = 1\nid = \"{plugin_id}\"\nname = \"{short}\"\nversion = \"0.1.0\"\nspdx_license = \"MIT\"\ndescription = \"Local Sharbh plugin\"\n"
-            );
             let manifest_path = target.join("plugin.toml");
-            fs::write(&manifest_path, toml_body)
-                .map_err(|e| format!("write plugin.toml failed: {e}"))?;
+            let (template_name, created_files) = match template {
+                InitTemplateArg::Minimal => {
+                    let toml_body = format!(
+                        "schema_version = 1\nid = \"{plugin_id}\"\nname = \"{short}\"\nversion = \"0.1.0\"\nspdx_license = \"MIT\"\ndescription = \"Local Sharbh plugin\"\n"
+                    );
+                    fs::write(&manifest_path, toml_body)
+                        .map_err(|e| format!("write plugin.toml failed: {e}"))?;
+                    ("minimal", vec!["plugin.toml"])
+                }
+                InitTemplateArg::Starter => {
+                    for sub in ["rules", "ui", "queries"] {
+                        fs::create_dir_all(target.join(sub))
+                            .map_err(|e| format!("create {sub} dir failed: {e}"))?;
+                    }
+                    let toml_body = format!(
+                        "schema_version = 1\nid = \"{plugin_id}\"\nname = \"{short}\"\nversion = \"0.1.0\"\nspdx_license = \"Apache-2.0\"\ndescription = \"Starter Sharbh plugin\"\nskills = [\"SKILL.md\"]\nrules = [\"rules/conventions.md\"]\nui_slots = [\"ui/status.json\"]\nlanguages = [\"queries/highlights.scm\"]\n"
+                    );
+                    let skill_body = format!(
+                        "---\nname: {short}-helper\ndescription: Run manual starter workflow.\n---\n\n# {short} Helper\n\nRun this skill manually when the task matches this plugin.\n"
+                    );
+                    let rule_body =
+                        "# Conventions\n\nKeep functions short and avoid unsafe code.\n";
+                    let slot_body = format!(
+                        "{{\"schema_version\":1,\"plugin_id\":\"{plugin_id}\",\"slot_id\":\"status\",\"title\":\"{short}\",\"nodes\":[{{\"Text\":\"Ready\"}}]}}\n"
+                    );
+                    let query_body = "(identifier) @variable\n";
+                    fs::write(&manifest_path, toml_body)
+                        .map_err(|e| format!("write plugin.toml failed: {e}"))?;
+                    fs::write(target.join("SKILL.md"), skill_body)
+                        .map_err(|e| format!("write SKILL.md failed: {e}"))?;
+                    fs::write(target.join("rules/conventions.md"), rule_body)
+                        .map_err(|e| format!("write rules/conventions.md failed: {e}"))?;
+                    fs::write(target.join("ui/status.json"), slot_body)
+                        .map_err(|e| format!("write ui/status.json failed: {e}"))?;
+                    fs::write(target.join("queries/highlights.scm"), query_body)
+                        .map_err(|e| format!("write queries/highlights.scm failed: {e}"))?;
+                    (
+                        "starter",
+                        vec![
+                            "plugin.toml",
+                            "SKILL.md",
+                            "rules/conventions.md",
+                            "ui/status.json",
+                            "queries/highlights.scm",
+                        ],
+                    )
+                }
+            };
             if json {
                 emit_json(&serde_json::json!({
                     "plugin_id": plugin_id,
                     "path": manifest_path.display().to_string(),
                     "schema_version": 1,
+                    "template": template_name,
+                    "files": created_files,
                 }))?;
             } else {
-                println!("Initialized {plugin_id} at {}", manifest_path.display());
+                println!(
+                    "Initialized {plugin_id} ({template_name}) at {}",
+                    manifest_path.display()
+                );
             }
             Ok(())
         }
@@ -2532,39 +2697,60 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
             }
             Ok(())
         }
-        PluginAction::Dev { path, json } => {
-            let (parsed, merkle) = load_and_verify_bundle(&path)?;
-            let m = &parsed.manifest;
-            if json {
-                emit_json(&serde_json::json!({
-                    "mode": "DEV-UNSIGNED",
-                    "plugin_id": m.id,
-                    "version": m.version,
-                    "spdx_license": m.spdx_license,
-                    "spdx_allowlisted": parsed.spdx_allowlisted,
-                    "bundle_merkle_blake3": merkle,
-                    "manifest_jcs_sha256": parsed.manifest_jcs_sha256,
-                    "contributions": {
-                        "skills": m.skills.len(),
-                        "rules": m.rules.len(),
-                        "subagents": m.subagents.len(),
-                        "hooks": m.hooks.len(),
-                        "mcp_servers": m.mcp_servers.len(),
-                        "themes": m.themes.len(),
-                        "languages": m.languages.len(),
-                        "ui_slots": m.ui_slots.len(),
-                        "wasm_components": m.wasm_components.len(),
-                    },
-                    "warnings": parsed.upgrade_warnings,
-                }))?;
-            } else {
-                println!(
-                    "DEV-UNSIGNED {}@{} spdx={} allowlisted={} merkle={merkle}",
-                    m.id, m.version, m.spdx_license, parsed.spdx_allowlisted
-                );
-                println!("  manifest_jcs_sha256={}", parsed.manifest_jcs_sha256);
-                for w in &parsed.upgrade_warnings {
-                    println!("  warning: {w}");
+        PluginAction::Dev {
+            path,
+            watch,
+            poll_ms,
+            max_reloads,
+            json,
+        } => {
+            if !watch {
+                let (parsed, merkle) = load_and_verify_bundle(&path)?;
+                if json {
+                    emit_json(&build_dev_json_payload(&parsed, &merkle, None, None))?;
+                } else {
+                    print_dev_summary("DEV-UNSIGNED", &parsed, &merkle);
+                }
+                return Ok(());
+            }
+            let interval = std::time::Duration::from_millis(poll_ms.clamp(50, 60_000));
+            let mut last_merkle: Option<String> = None;
+            let mut last_error: Option<String> = None;
+            let mut reloads = 0u32;
+            match load_and_verify_bundle(&path) {
+                Ok((parsed, merkle)) => {
+                    emit_dev_watch_ok(json, "initial", reloads, &parsed, &merkle)?;
+                    last_merkle = Some(merkle);
+                }
+                Err(err) => {
+                    emit_dev_watch_err(json, "initial_error", reloads, &err)?;
+                    last_error = Some(err);
+                }
+            }
+            if max_reloads == Some(0) {
+                return Ok(());
+            }
+            loop {
+                std::thread::sleep(interval);
+                match load_and_verify_bundle(&path) {
+                    Ok((parsed, merkle)) => {
+                        if last_merkle.as_deref() != Some(merkle.as_str()) || last_error.is_some() {
+                            reloads = reloads.saturating_add(1);
+                            emit_dev_watch_ok(json, "reload", reloads, &parsed, &merkle)?;
+                            last_merkle = Some(merkle);
+                            last_error = None;
+                        }
+                    }
+                    Err(err) => {
+                        if last_error.as_deref() != Some(err.as_str()) {
+                            reloads = reloads.saturating_add(1);
+                            emit_dev_watch_err(json, "error", reloads, &err)?;
+                            last_error = Some(err);
+                        }
+                    }
+                }
+                if max_reloads.is_some_and(|limit| reloads >= limit) {
+                    break;
                 }
             }
             Ok(())

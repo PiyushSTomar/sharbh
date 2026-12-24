@@ -2564,3 +2564,119 @@ ui_slots = ["ui/chip.json"]
     let _ = std::fs::remove_dir_all(&base);
     Ok(())
 }
+
+#[test]
+fn plugin_cli_init_starter_template_validates_and_dev_watch_reloads_and_recovers()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::io::{BufRead as _, BufReader};
+    use std::process::Stdio;
+
+    let base = temp_dir("starter-watch");
+    let dir = base.join("starter");
+
+    let init = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "init",
+            "acme/starter-demo",
+            "--template",
+            "starter",
+            "--dir",
+            dir.to_str().unwrap_or(""),
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        init.status.success(),
+        "init --template starter failed: {}",
+        String::from_utf8_lossy(&init.stderr)
+    );
+    let init_json: serde_json::Value = serde_json::from_slice(&init.stdout)?;
+    assert_eq!(init_json["template"], "starter");
+    for rel in [
+        "plugin.toml",
+        "SKILL.md",
+        "rules/conventions.md",
+        "ui/status.json",
+        "queries/highlights.scm",
+    ] {
+        assert!(dir.join(rel).is_file(), "missing starter file: {rel}");
+    }
+
+    let validate = Command::new(srx_bin())
+        .args(["plugin", "validate", dir.to_str().unwrap_or(""), "--json"])
+        .output()?;
+    assert!(
+        validate.status.success(),
+        "validate starter failed: {}",
+        String::from_utf8_lossy(&validate.stderr)
+    );
+    let val_json: serde_json::Value = serde_json::from_slice(&validate.stdout)?;
+    assert_eq!(val_json["valid"], true);
+
+    let preview = Command::new(srx_bin())
+        .args(["plugin", "preview", dir.to_str().unwrap_or(""), "--json"])
+        .output()?;
+    assert!(
+        preview.status.success(),
+        "preview starter failed: {}",
+        String::from_utf8_lossy(&preview.stderr)
+    );
+
+    let mut child = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "dev",
+            dir.to_str().unwrap_or(""),
+            "--watch",
+            "--poll-ms",
+            "50",
+            "--max-reloads",
+            "2",
+            "--json",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let stdout = child.stdout.take().ok_or("missing piped stdout")?;
+    let mut reader = BufReader::new(stdout);
+
+    let mut line0 = String::new();
+    reader.read_line(&mut line0)?;
+    let ev0: serde_json::Value = serde_json::from_str(&line0)?;
+    assert_eq!(ev0["mode"], "DEV-UNSIGNED");
+    assert_eq!(ev0["event"], "initial");
+    assert_eq!(ev0["valid"], true);
+
+    std::fs::write(
+        dir.join("rules/conventions.md"),
+        "token = ghp_1234567890abcdefghijklmnop\n",
+    )?;
+    let mut line1 = String::new();
+    reader.read_line(&mut line1)?;
+    let ev1: serde_json::Value = serde_json::from_str(&line1)?;
+    assert_eq!(ev1["event"], "error");
+    assert_eq!(ev1["valid"], false);
+    assert!(
+        ev1["error"].as_str().unwrap_or("").contains("K-INV-12"),
+        "expected K-INV-12 error, got {ev1}"
+    );
+
+    std::fs::write(
+        dir.join("rules/conventions.md"),
+        "# Conventions\n\nKeep functions concise and pure.\n",
+    )?;
+    let mut line2 = String::new();
+    reader.read_line(&mut line2)?;
+    let ev2: serde_json::Value = serde_json::from_str(&line2)?;
+    assert_eq!(ev2["event"], "reload");
+    assert_eq!(ev2["valid"], true);
+    assert_eq!(ev2["reload_count"], 2);
+    assert_ne!(ev2["bundle_merkle_blake3"], ev0["bundle_merkle_blake3"]);
+
+    let status = child.wait()?;
+    assert!(status.success(), "dev --watch exited with {status}");
+
+    let _ = std::fs::remove_dir_all(&base);
+    Ok(())
+}
