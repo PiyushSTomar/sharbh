@@ -1964,6 +1964,57 @@ fn open_calibration_nofollow(path: &Path) -> Result<File, LlmError> {
     open_regular_nofollow_readonly(path, "calibration")
 }
 
+/// Opens a regular non-symlink file read-only with `O_NOFOLLOW | O_NONBLOCK` and `fstat` identity checks.
+pub fn open_verified_regular_readonly(
+    path: &Path,
+    label: &str,
+) -> Result<(File, std::fs::Metadata), LlmError> {
+    if path.as_os_str().is_empty() {
+        return Err(LlmError::TransportFailed {
+            detail: format!("{label} path must not be empty"),
+        });
+    }
+    if path
+        .to_string_lossy()
+        .chars()
+        .any(|c| c.is_control() || crate::http::is_bidi_override(c))
+    {
+        return Err(LlmError::TransportFailed {
+            detail: format!("{label} path contains control or BiDi override characters"),
+        });
+    }
+    let link_meta = std::fs::symlink_metadata(path).map_err(|e| LlmError::TransportFailed {
+        detail: format!("stat {label} {}: {e}", path.display()),
+    })?;
+    if link_meta.file_type().is_symlink() || !link_meta.file_type().is_file() {
+        return Err(LlmError::TransportFailed {
+            detail: format!(
+                "{label} {} must be a regular non-symlink file",
+                path.display()
+            ),
+        });
+    }
+    let file = open_regular_nofollow_readonly(path, label)?;
+    let file_meta = file.metadata().map_err(|e| LlmError::TransportFailed {
+        detail: format!("metadata {label} {}: {e}", path.display()),
+    })?;
+    if !file_meta.file_type().is_file() {
+        return Err(LlmError::TransportFailed {
+            detail: format!("opened {label} {} is not a regular file", path.display()),
+        });
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if (file_meta.dev(), file_meta.ino()) != (link_meta.dev(), link_meta.ino()) {
+            return Err(LlmError::TransportFailed {
+                detail: format!("{label} {} changed between stat and open", path.display()),
+            });
+        }
+    }
+    Ok((file, file_meta))
+}
+
 /// Maps standard GGML `LLAMA_FTYPE` IDs to human-readable quantization labels.
 pub fn quant_label(file_type: u32) -> &'static str {
     match file_type {
@@ -2003,46 +2054,7 @@ pub fn quant_label(file_type: u32) -> &'static str {
 
 /// Parses a GGUF v2/v3 file header safely without loading weights or large tokenizer arrays.
 pub fn parse_gguf_header(path: &Path) -> Result<GgufHeaderSummary, LlmError> {
-    if path.as_os_str().is_empty() {
-        return Err(LlmError::TransportFailed {
-            detail: "gguf path must not be empty".to_owned(),
-        });
-    }
-    if path
-        .to_string_lossy()
-        .chars()
-        .any(|c| c.is_control() || crate::http::is_bidi_override(c))
-    {
-        return Err(LlmError::TransportFailed {
-            detail: "gguf path contains control or BiDi override characters".to_owned(),
-        });
-    }
-    let link_meta = std::fs::symlink_metadata(path).map_err(|e| LlmError::TransportFailed {
-        detail: format!("stat gguf {}: {e}", path.display()),
-    })?;
-    if link_meta.file_type().is_symlink() || !link_meta.file_type().is_file() {
-        return Err(LlmError::TransportFailed {
-            detail: format!("gguf {} must be a regular non-symlink file", path.display()),
-        });
-    }
-    let file = open_regular_nofollow_readonly(path, "gguf")?;
-    let file_meta = file.metadata().map_err(|e| LlmError::TransportFailed {
-        detail: format!("metadata gguf {}: {e}", path.display()),
-    })?;
-    if !file_meta.file_type().is_file() {
-        return Err(LlmError::TransportFailed {
-            detail: format!("opened gguf {} is not a regular file", path.display()),
-        });
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if (file_meta.dev(), file_meta.ino()) != (link_meta.dev(), link_meta.ino()) {
-            return Err(LlmError::TransportFailed {
-                detail: format!("gguf {} changed between stat and open", path.display()),
-            });
-        }
-    }
+    let (file, file_meta) = open_verified_regular_readonly(path, "gguf")?;
     let file_size_bytes = file_meta.len();
     let mut reader = BufReader::new(file);
 
@@ -3385,5 +3397,34 @@ mod tests {
             elapsed < Duration::from_secs(5),
             "probe timeout took too long: {elapsed:?}"
         );
+    }
+
+    #[test]
+    fn open_verified_regular_readonly_enforces_regular_non_symlink_files() {
+        let p = tmp_path("verified-open");
+        std::fs::write(&p, b"GGUFtest").unwrap_or_else(|e| panic!("write temp file: {e}"));
+        let (_, meta) = super::open_verified_regular_readonly(&p, "gguf")
+            .unwrap_or_else(|e| panic!("open regular file: {e}"));
+        assert_eq!(meta.len(), 8);
+
+        assert!(super::open_verified_regular_readonly(Path::new(""), "gguf").is_err());
+        assert!(
+            super::open_verified_regular_readonly(Path::new("/tmp/bad\nname"), "gguf").is_err()
+        );
+        assert!(
+            super::open_verified_regular_readonly(std::env::temp_dir().as_path(), "gguf").is_err()
+        );
+
+        #[cfg(unix)]
+        {
+            let link = tmp_path("verified-open-link");
+            let _ = std::fs::remove_file(&link);
+            std::os::unix::fs::symlink(&p, &link).unwrap_or_else(|e| panic!("create symlink: {e}"));
+            let res = super::open_verified_regular_readonly(&link, "gguf");
+            let _ = std::fs::remove_file(&link);
+            assert!(res.is_err(), "symlink must fail closed");
+        }
+
+        let _ = std::fs::remove_file(&p);
     }
 }

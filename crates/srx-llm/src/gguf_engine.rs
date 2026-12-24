@@ -174,39 +174,7 @@ impl LoadedGgufModel {
         backend: KvBackend,
         quant: KvQuant,
     ) -> Result<Self, LlmError> {
-        if path.to_string_lossy().chars().any(char::is_control) {
-            return Err(LlmError::TransportFailed {
-                detail: "gguf path contains control characters".to_owned(),
-            });
-        }
-        let link_meta = std::fs::symlink_metadata(path).map_err(|e| LlmError::TransportFailed {
-            detail: format!("stat gguf {}: {e}", path.display()),
-        })?;
-        if link_meta.file_type().is_symlink() || !link_meta.file_type().is_file() {
-            return Err(LlmError::TransportFailed {
-                detail: format!("gguf {} must be a regular non-symlink file", path.display()),
-            });
-        }
-        let mut file = File::open(path).map_err(|e| LlmError::TransportFailed {
-            detail: format!("open gguf {}: {e}", path.display()),
-        })?;
-        let file_meta = file.metadata().map_err(|e| LlmError::TransportFailed {
-            detail: format!("metadata gguf {}: {e}", path.display()),
-        })?;
-        if !file_meta.file_type().is_file() {
-            return Err(LlmError::TransportFailed {
-                detail: format!("opened gguf {} is not a regular file", path.display()),
-            });
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            if (file_meta.dev(), file_meta.ino()) != (link_meta.dev(), link_meta.ino()) {
-                return Err(LlmError::TransportFailed {
-                    detail: format!("gguf {} changed between stat and open", path.display()),
-                });
-            }
-        }
+        let (mut file, file_meta) = crate::fit::open_verified_regular_readonly(path, "gguf")?;
         let weight_bytes = file_meta.len();
         let ct = gguf_file::Content::read(&mut file).map_err(|e| LlmError::TransportFailed {
             detail: format!("parse gguf header {}: {e}", path.display()),

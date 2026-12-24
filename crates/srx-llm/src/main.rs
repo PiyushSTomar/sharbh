@@ -38,10 +38,10 @@ fn print_help() {
         "  srx-llm serve --worker-sock <path> --weight-cache-quota-gib <n> --engine <interop|local-infer> --standard-profile <local-only|hybrid> --egress-tier <airgap-local|lan-vpn-mesh|internet-relay> [--kv-quant <f16|q8_0|q4_0>]"
     );
     println!(
-        "  srx-llm serve-stage --gguf <path> --stage-index <n> --stage-count <n> --start-layer <n> --end-layer <n> --tensor-sock <path> [--group-size <n>] [--device <cpu|metal>] [--max-ctx <n>]"
+        "  srx-llm serve-stage --gguf <path> --stage-index <n> --stage-count <n> --start-layer <n> --end-layer <n> --tensor-sock <path> [--group-size <n>] [--device <cpu|metal>] [--max-ctx <n>] [--kv-quant <f16|q8_0|q4_0>]"
     );
     println!(
-        "  srx-llm pipe-run --gguf <path> --stage-spec <start:end:sock>... --tokens <t0,t1,...> [--steps <n>] [--group-size <n>] [--device <cpu|metal>] [--max-ctx <n>] [--verify-full] [--json]"
+        "  srx-llm pipe-run --gguf <path> --stage-spec <start:end:sock>... --tokens <t0,t1,...> [--steps <n>] [--group-size <n>] [--device <cpu|metal>] [--max-ctx <n>] [--kv-quant <f16|q8_0|q4_0>] [--verify-full] [--json]"
     );
     println!(
         "  srx-llm bench-pipe --model <path> [--worker-bin <path>] [--kv-quant <f16|q8_0|q4_0>]"
@@ -3406,6 +3406,58 @@ mod serve_impl {
                 Some(srx_llm::CacheMissReason::AccountRotated)
             );
         }
+
+        #[test]
+        fn parse_strict_kv_quant_flag_validates_modes_and_rejects_unknown() {
+            assert_eq!(super::super::parse_strict_kv_quant_flag(&[]), Ok(None));
+            assert_eq!(
+                super::super::parse_strict_kv_quant_flag(&[
+                    "--kv-quant".to_owned(),
+                    "q8_0".to_owned()
+                ]),
+                Ok(Some(srx_llm::KvQuantMode::Q8_0))
+            );
+            assert_eq!(
+                super::super::parse_strict_kv_quant_flag(&["--kv-quant=q4_0".to_owned()]),
+                Ok(Some(srx_llm::KvQuantMode::Q4_0))
+            );
+            assert_eq!(
+                super::super::parse_strict_kv_quant_flag(&["--kv-quant=f16".to_owned()]),
+                Ok(Some(srx_llm::KvQuantMode::F16))
+            );
+            assert!(
+                super::super::parse_strict_kv_quant_flag(&["--kv-quant=fp8".to_owned()]).is_err()
+            );
+            assert!(
+                super::super::parse_strict_kv_quant_flag(&["--kv-quant=q8_0\n".to_owned()])
+                    .is_err()
+            );
+        }
+    }
+}
+
+#[cfg(any(all(feature = "local-infer", unix), test))]
+fn parse_strict_kv_quant_flag(args: &[String]) -> Result<Option<srx_llm::KvQuantMode>, String> {
+    match parse_flag_val(args, "--kv-quant")? {
+        Some(raw) => {
+            reject_cli_control(raw, "--kv-quant")?;
+            srx_llm::KvQuantMode::parse(raw)
+                .map(Some)
+                .map_err(|e| e.to_string())
+        }
+        None => Ok(None),
+    }
+}
+
+#[cfg(all(feature = "local-infer", unix))]
+fn resolve_stage_kv_quant(args: &[String]) -> Result<srx_llm::kv::KvQuant, String> {
+    use srx_llm::KvQuantMode;
+    use srx_llm::kv::KvQuant;
+    match parse_strict_kv_quant_flag(args)? {
+        Some(KvQuantMode::F16) => Ok(KvQuant::Uncompressed),
+        Some(KvQuantMode::Q8_0) => Ok(KvQuant::Q8_0),
+        Some(KvQuantMode::Q4_0) => Ok(KvQuant::Q4_0),
+        None => Ok(srx_llm::kv::parse_kv_quant_env()),
     }
 }
 
@@ -3436,14 +3488,9 @@ fn run_serve_stage(args: &[String]) -> Result<(), String> {
     {
         return Err("--gguf must not contain parent traversal".to_owned());
     }
-    let gguf_meta = fs::symlink_metadata(&gguf_path)
-        .map_err(|e| format!("stat --gguf {}: {e}", gguf_path.display()))?;
-    if gguf_meta.file_type().is_symlink() || !gguf_meta.file_type().is_file() {
-        return Err(format!(
-            "--gguf must be a regular non-symlink file: {}",
-            gguf_path.display()
-        ));
-    }
+    let kv_quant = resolve_stage_kv_quant(args)?;
+    let (file, _) =
+        srx_llm::open_verified_regular_readonly(&gguf_path, "--gguf").map_err(|e| e.to_string())?;
 
     let parse_req_u16 = |flag: &str| -> Result<u16, String> {
         let raw = parse_flag_val(args, flag)?.ok_or_else(|| format!("missing required {flag}"))?;
@@ -3540,13 +3587,11 @@ fn run_serve_stage(args: &[String]) -> Result<(), String> {
         None => None,
     };
 
-    let file = fs::File::open(&gguf_path)
-        .map_err(|e| format!("open --gguf {}: {e}", gguf_path.display()))?;
     let mut reader = BufReader::new(file);
     let ct = gguf_file::Content::read(&mut reader)
         .map_err(|e| format!("read gguf header {}: {e}", gguf_path.display()))?;
     let arch = match ct.metadata.get("general.architecture") {
-        Some(gguf_file::Value::String(s)) if !s.is_empty() => s.clone(),
+        Some(gguf_file::Value::String(s)) if !s.is_empty() => s.to_ascii_lowercase(),
         _ => return Err("missing or invalid general.architecture in gguf metadata".to_owned()),
     };
 
@@ -3563,18 +3608,20 @@ fn run_serve_stage(args: &[String]) -> Result<(), String> {
     let eff_ctx = max_ctx
         .unwrap_or_else(|| stage.spec().context_length.min(4_096))
         .min(stage.spec().context_length)
+        .min(stage.max_rope_len())
         .max(1);
     let kv_dtype = if device.is_metal() {
         DType::F16
     } else {
         DType::F32
     };
-    let kv = KvSlot::new(
+    let kv = KvSlot::new_with_quant(
         stage.local_layer_count(),
         stage.spec().head_count_kv,
         stage.spec().head_dim,
         eff_ctx,
         kv_dtype,
+        kv_quant,
         device.clone(),
     );
     let mut session = GqaStageSession::new(stage, kv, group_size)?;
@@ -3588,6 +3635,7 @@ fn run_serve_stage(args: &[String]) -> Result<(), String> {
             "stage_count": stage_count,
             "start_layer": start_layer,
             "end_layer": end_layer,
+            "kv_quant": session.kv().quant_label(),
             "tensor_sock": tensor_sock.to_string_lossy(),
         })
     );
@@ -3636,14 +3684,9 @@ fn run_pipe_run(args: &[String]) -> Result<(), String> {
     {
         return Err("--gguf must not contain parent traversal".to_owned());
     }
-    let gguf_meta = fs::symlink_metadata(&gguf_path)
-        .map_err(|e| format!("stat --gguf {}: {e}", gguf_path.display()))?;
-    if gguf_meta.file_type().is_symlink() || !gguf_meta.file_type().is_file() {
-        return Err(format!(
-            "--gguf must be a regular non-symlink file: {}",
-            gguf_path.display()
-        ));
-    }
+    let kv_quant = resolve_stage_kv_quant(args)?;
+    let (file, _) =
+        srx_llm::open_verified_regular_readonly(&gguf_path, "--gguf").map_err(|e| e.to_string())?;
 
     let mut stage_specs: Vec<(u16, u16, PathBuf)> = Vec::new();
     let mut i = 0;
@@ -3794,13 +3837,11 @@ fn run_pipe_run(args: &[String]) -> Result<(), String> {
     let verify_full = args.iter().any(|a| a == "--verify-full");
     let as_json = args.iter().any(|a| a == "--json");
 
-    let file = fs::File::open(&gguf_path)
-        .map_err(|e| format!("open --gguf {}: {e}", gguf_path.display()))?;
     let mut reader = BufReader::new(file);
     let ct = gguf_file::Content::read(&mut reader)
         .map_err(|e| format!("read gguf header {}: {e}", gguf_path.display()))?;
     let arch = match ct.metadata.get("general.architecture") {
-        Some(gguf_file::Value::String(s)) if !s.is_empty() => s.clone(),
+        Some(gguf_file::Value::String(s)) if !s.is_empty() => s.to_ascii_lowercase(),
         _ => return Err("missing or invalid general.architecture in gguf metadata".to_owned()),
     };
     let spec = ArchSpec::from_gguf(&arch, &ct).map_err(|e| format!("parse arch spec: {e}"))?;
@@ -3854,18 +3895,20 @@ fn run_pipe_run(args: &[String]) -> Result<(), String> {
     let eff_ctx = max_ctx
         .unwrap_or_else(|| spec.context_length.min(4_096))
         .min(spec.context_length)
+        .min(stage0.max_rope_len())
         .max(1);
     let kv_dtype = if device.is_metal() {
         DType::F16
     } else {
         DType::F32
     };
-    let kv0 = KvSlot::new(
+    let kv0 = KvSlot::new_with_quant(
         stage0.local_layer_count(),
         spec.head_count_kv,
         spec.head_dim,
         eff_ctx,
         kv_dtype,
+        kv_quant,
         device.clone(),
     );
     let mut s0 = GqaStageSession::new(stage0, kv0, group_size)?;
@@ -3979,19 +4022,21 @@ fn run_pipe_run(args: &[String]) -> Result<(), String> {
 
     let mut verified_full_match: Option<bool> = None;
     if verify_full {
-        let full_file =
-            fs::File::open(&gguf_path).map_err(|e| format!("reopen --gguf for verify: {e}"))?;
+        let (full_file, _) = srx_llm::open_verified_regular_readonly(&gguf_path, "--gguf")
+            .map_err(|e| format!("reopen --gguf for verify: {e}"))?;
         let mut full_reader = BufReader::new(full_file);
         let full_ct = gguf_file::Content::read(&mut full_reader)
             .map_err(|e| format!("reread gguf for verify: {e}"))?;
         let full = GqaModel::from_gguf(&arch, &full_ct, &mut full_reader, &device)
             .map_err(|e| format!("load full model for verify: {e}"))?;
-        let mut kv_full = KvSlot::new(
+        let full_ctx = eff_ctx.min(full.max_rope_len()).max(1);
+        let mut kv_full = KvSlot::new_with_quant(
             spec.block_count,
             spec.head_count_kv,
             spec.head_dim,
-            eff_ctx,
+            full_ctx,
             kv_dtype,
+            kv_quant,
             device,
         );
         let full_pre = full

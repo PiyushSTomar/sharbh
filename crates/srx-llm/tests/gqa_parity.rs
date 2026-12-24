@@ -1634,3 +1634,32 @@ fn gqa_qwen2moe_1d_shared_expert_gate_and_stacked_block_guard() {
         "unexpected error: {err}"
     );
 }
+
+#[test]
+fn gguf_load_rejects_symlink_and_directory_fail_closed() {
+    let dir = temp_dir("open-guard");
+    let gguf_path = dir.join("llama.gguf");
+    write_synthetic_gguf(&gguf_path, "llama");
+
+    let dir_res = LoadedGgufModel::load(&dir);
+    assert!(
+        matches!(dir_res, Err(LlmError::TransportFailed { .. })),
+        "directory load must fail closed, got {:?}",
+        dir_res.err()
+    );
+
+    #[cfg(unix)]
+    {
+        let link_path = dir.join("llama-link.gguf");
+        std::os::unix::fs::symlink(&gguf_path, &link_path)
+            .unwrap_or_else(|e| panic!("symlink gguf: {e}"));
+        let sym_res = LoadedGgufModel::load(&link_path);
+        assert!(
+            matches!(sym_res, Err(LlmError::TransportFailed { .. })),
+            "symlink gguf load must fail closed, got {:?}",
+            sym_res.err()
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
