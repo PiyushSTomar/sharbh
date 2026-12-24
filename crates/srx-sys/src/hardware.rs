@@ -7,10 +7,10 @@
 const PROBE_CMD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 #[cfg(target_os = "macos")]
 const MAX_PROBE_STDOUT_BYTES: usize = 256 * 1024;
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
 const PROBE_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(10);
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
 fn drain_bounded_stdout<R: std::io::Read>(mut reader: R, max_bytes: usize) -> Vec<u8> {
     let mut out = Vec::with_capacity(max_bytes.min(8 * 1024));
     let mut chunk = [0u8; 8 * 1024];
@@ -29,7 +29,7 @@ fn drain_bounded_stdout<R: std::io::Read>(mut reader: R, max_bytes: usize) -> Ve
     out
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
 fn run_cmd_stdout_bounded(
     bin: &str,
     args: &[&str],
@@ -283,6 +283,29 @@ pub fn parse_ps_rss_kib_bytes(stdout: &str) -> Option<u64> {
     token.parse::<u64>().ok()?.checked_mul(1_024)
 }
 
+/// Parses Windows `tasklist /FI "PID eq <pid>" /FO CSV /NH` Mem Usage (KiB) into bytes.
+pub fn parse_windows_tasklist_rss_bytes(stdout: &str) -> Option<u64> {
+    let line = stdout
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty() && line.starts_with('"'))?;
+    let mut fields: Vec<&str> = Vec::with_capacity(5);
+    let mut rest = line;
+    while !rest.is_empty() && fields.len() < 5 {
+        let after_open = rest.strip_prefix('"')?;
+        let close_idx = after_open.find('"')?;
+        fields.push(&after_open[..close_idx]);
+        let tail = &after_open[close_idx + 1..];
+        rest = tail.strip_prefix(',').unwrap_or("");
+    }
+    let mem_field = *fields.get(4)?;
+    let digits: String = mem_field.chars().filter(char::is_ascii_digit).collect();
+    if digits.is_empty() {
+        return None;
+    }
+    digits.parse::<u64>().ok()?.checked_mul(1_024)
+}
+
 /// Samples the current process resident set size (RSS) in bytes without `unsafe`.
 pub fn detect_self_rss_bytes() -> Option<u64> {
     #[cfg(target_os = "linux")]
@@ -304,7 +327,20 @@ pub fn detect_self_rss_bytes() -> Option<u64> {
         )?;
         parse_ps_rss_kib_bytes(&out)
     }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    #[cfg(target_os = "windows")]
+    {
+        let sys_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_owned());
+        let bin = format!(r"{sys_root}\System32\tasklist.exe");
+        let filter = format!("PID eq {}", std::process::id());
+        let out = run_cmd_stdout_bounded(
+            &bin,
+            &["/FI", &filter, "/FO", "CSV", "/NH"],
+            std::time::Duration::from_millis(1_000),
+            512,
+        )?;
+        parse_windows_tasklist_rss_bytes(&out)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     {
         None
     }
@@ -725,7 +761,28 @@ Pages purgeable:                                 240.
         assert_eq!(parse_proc_status_vm_rss_bytes("Name:\tsrx\n"), None);
         assert_eq!(parse_ps_rss_kib_bytes("  18432 \n"), Some(18_432 * 1_024));
         assert_eq!(parse_ps_rss_kib_bytes("bad"), None);
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        assert_eq!(
+            parse_windows_tasklist_rss_bytes(
+                "\"srx-ui.exe\",\"1234\",\"Console\",\"1\",\"12,340 K\"\r\n"
+            ),
+            Some(12_340 * 1_024)
+        );
+        assert_eq!(
+            parse_windows_tasklist_rss_bytes("\"srx.exe\",\"42\",\"Console\",\"1\",\"8 192 KB\""),
+            Some(8_192 * 1_024)
+        );
+        assert_eq!(
+            parse_windows_tasklist_rss_bytes("\"srx.exe\",\"42\",\"Console\",\"1\",\"4.096 K\""),
+            Some(4_096 * 1_024)
+        );
+        assert_eq!(
+            parse_windows_tasklist_rss_bytes(
+                "INFO: No tasks are running which match the specified criteria.\r\n"
+            ),
+            None
+        );
+        assert_eq!(parse_windows_tasklist_rss_bytes("\"only\",\"two\""), None);
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
         {
             assert!(detect_self_rss_bytes().is_some_and(|b| b > 0));
         }
