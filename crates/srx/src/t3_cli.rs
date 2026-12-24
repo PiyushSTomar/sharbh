@@ -273,12 +273,12 @@ pub enum ThreadAction {
     /// Create a Multi-Agent Thread Hub thread.
     Create {
         title: String,
-        #[arg(long, default_value = "claude")]
-        provider: String,
+        #[arg(long)]
+        provider: Option<String>,
         #[arg(long, default_value = "default")]
         model: String,
-        #[arg(long, default_value = "worktree")]
-        env: String,
+        #[arg(long)]
+        env: Option<String>,
         #[arg(long)]
         worktree: Option<String>,
         #[arg(long)]
@@ -330,8 +330,8 @@ pub enum ThreadAction {
     Queue {
         id: String,
         prompt: String,
-        #[arg(long, default_value = "queue")]
-        mode: String,
+        #[arg(long)]
+        mode: Option<String>,
         #[arg(long)]
         state_dir: Option<PathBuf>,
         #[arg(long)]
@@ -690,6 +690,36 @@ pub fn cmd_connect(
     print_or_json(&val, json, &human)
 }
 
+fn fetch_persisted_settings(state_dir: &Path) -> Option<srx_proto::AntigravitySettingsDto> {
+    rpc_call_empty(state_dir, SocketPlane::Client, srx_proto::CMD_SETTINGS_GET).ok()
+}
+
+fn resolve_thread_env_mode(
+    cli_env: Option<&str>,
+    persisted_env: Option<&str>,
+) -> Result<ThreadEnvMode, String> {
+    if let Some(raw) = cli_env {
+        return ThreadEnvMode::parse_slug(raw)
+            .ok_or_else(|| format!("invalid env mode '{raw}' (expected local|worktree)"));
+    }
+    Ok(persisted_env
+        .and_then(ThreadEnvMode::parse_slug)
+        .unwrap_or(ThreadEnvMode::Worktree))
+}
+
+fn resolve_thread_queue_mode(
+    cli_mode: Option<&str>,
+    persisted_mode: Option<&str>,
+) -> Result<ThreadQueueMode, String> {
+    if let Some(raw) = cli_mode {
+        return ThreadQueueMode::parse_slug(raw)
+            .ok_or_else(|| format!("invalid mode '{raw}' (expected steer|queue)"));
+    }
+    Ok(persisted_mode
+        .and_then(ThreadQueueMode::parse_slug)
+        .unwrap_or(ThreadQueueMode::Queue))
+}
+
 /// Executes `srx thread ...`.
 pub fn cmd_thread(action: ThreadAction) -> Result<(), String> {
     match action {
@@ -703,9 +733,14 @@ pub fn cmd_thread(action: ThreadAction) -> Result<(), String> {
             state_dir,
             json,
         } => {
-            let env_mode = ThreadEnvMode::parse_slug(&env)
-                .ok_or_else(|| format!("invalid env mode '{env}' (expected local|worktree)"))?;
             let dir = state_dir.unwrap_or_else(default_state_dir);
+            let provider = provider.unwrap_or_else(|| "default".to_owned());
+            let persisted_env = if env.is_none() {
+                fetch_persisted_settings(&dir).map(|s| s.default_thread_env_mode)
+            } else {
+                None
+            };
+            let env_mode = resolve_thread_env_mode(env.as_deref(), persisted_env.as_deref())?;
             let rec: ThreadRecord = rpc_call(
                 &dir,
                 SocketPlane::Client,
@@ -857,9 +892,13 @@ pub fn cmd_thread(action: ThreadAction) -> Result<(), String> {
             state_dir,
             json,
         } => {
-            let q_mode = ThreadQueueMode::parse_slug(&mode)
-                .ok_or_else(|| format!("invalid queue mode '{mode}' (expected steer|queue)"))?;
             let dir = state_dir.unwrap_or_else(default_state_dir);
+            let persisted_mode = if mode.is_none() {
+                fetch_persisted_settings(&dir).map(|s| s.default_prompt_delivery)
+            } else {
+                None
+            };
+            let q_mode = resolve_thread_queue_mode(mode.as_deref(), persisted_mode.as_deref())?;
             let item: ThreadQueueItem = rpc_call(
                 &dir,
                 SocketPlane::Client,
@@ -1312,5 +1351,36 @@ mod tests {
         }
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn thread_cli_resolves_persisted_env_and_queue_defaults() {
+        assert_eq!(
+            resolve_thread_env_mode(Some("local"), Some("worktree")).ok(),
+            Some(ThreadEnvMode::Local)
+        );
+        assert_eq!(
+            resolve_thread_env_mode(None, Some("local")).ok(),
+            Some(ThreadEnvMode::Local)
+        );
+        assert_eq!(
+            resolve_thread_env_mode(None, None).ok(),
+            Some(ThreadEnvMode::Worktree)
+        );
+        assert!(resolve_thread_env_mode(Some("bogus"), Some("local")).is_err());
+
+        assert_eq!(
+            resolve_thread_queue_mode(Some("queue"), Some("steer")).ok(),
+            Some(ThreadQueueMode::Queue)
+        );
+        assert_eq!(
+            resolve_thread_queue_mode(None, Some("steer")).ok(),
+            Some(ThreadQueueMode::Steer)
+        );
+        assert_eq!(
+            resolve_thread_queue_mode(None, None).ok(),
+            Some(ThreadQueueMode::Queue)
+        );
+        assert!(resolve_thread_queue_mode(Some("bogus"), Some("steer")).is_err());
     }
 }

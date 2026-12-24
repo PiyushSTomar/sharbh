@@ -1040,7 +1040,9 @@ struct ChatScreen: View {
                     if !store.client.tvKiosk && store.activeThreadId != nil {
                         HStack {
                             Button("Swap") { Task { await store.cycleActiveThreadProvider() } }
-                            Button("Steer") { Task { await store.sendThreadPrompt(mode: "steer", prompt: promptText.isEmpty ? "Continue" : promptText) } }
+                            Button(store.settings.defaultPromptDelivery == "queue" ? "Queue" : "Steer") {
+                                Task { await store.sendThreadPrompt(prompt: promptText.isEmpty ? "Continue" : promptText) }
+                            }
                             Button("Handoff") { Task { await store.handoffActiveThread() } }
                             Button("Ckpt") { Task { await store.saveActiveThreadCheckpoint() } }
                             Button("Archive") { Task { await store.archiveActiveThread() } }

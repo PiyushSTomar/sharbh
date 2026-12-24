@@ -917,6 +917,8 @@ data class MobileSettingsState(
     val defaultThreadProvider: String = "claude",
     val defaultThreadEnvMode: String = "worktree",
     val defaultPromptDelivery: String = "steer",
+    val autoCheckpointPerTurn: Boolean = true,
+    val defaultPrBaseBranch: String = "main",
     val controlPlanePort: Int = 3773,
     val requireApprovalForNewDevices: Boolean = true,
     val t3UntrustedHooksBlocked: Boolean = true,

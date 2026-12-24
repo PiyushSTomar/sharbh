@@ -1703,10 +1703,10 @@ private fun ChatScreen(
                             OutlinedButton(onClick = {
                                 val text = promptText.trim().ifEmpty { "Continue" }
                                 Thread {
-                                    runCatching { client.queueThreadPrompt(curTid, "steer", text) }
+                                    runCatching { client.queueThreadPrompt(curTid, settings.defaultPromptDelivery, text) }
                                     mainHandler.post { refreshChat() }
                                 }.start()
-                            }) { Text("Steer") }
+                            }) { Text(if (settings.defaultPromptDelivery == "queue") "Queue" else "Steer") }
                             OutlinedButton(onClick = {
                                 Thread {
                                     runCatching { client.handoffThread(curTid, nextProv) }
@@ -1744,7 +1744,7 @@ private fun ChatScreen(
                                 }) { Text("Push") }
                                 OutlinedButton(onClick = {
                                     Thread {
-                                        val res = runCatching { client.draftWorktreePr(wtId, "main") }
+                                        val res = runCatching { client.draftWorktreePr(wtId, settings.defaultPrBaseBranch) }
                                         mainHandler.post {
                                             res.onSuccess { prDraft = it }
                                                 .onFailure { status = it.message ?: "PR draft failed" }
@@ -2205,6 +2205,8 @@ private fun SettingsScreen(
                                 defaultThreadProvider = settings.defaultThreadProvider,
                                 defaultThreadEnvMode = settings.defaultThreadEnvMode,
                                 defaultPromptDelivery = settings.defaultPromptDelivery,
+                                autoCheckpointPerTurn = settings.autoCheckpointPerTurn,
+                                defaultPrBaseBranch = settings.defaultPrBaseBranch,
                                 controlPlanePort = settings.controlPlanePort,
                                 t3UntrustedHooksBlocked = settings.t3UntrustedHooksBlocked,
                                 requireApprovalForNewDevices = settings.requireApprovalForNewDevices,
@@ -2218,6 +2220,8 @@ private fun SettingsScreen(
                                                 defaultThreadProvider = saved.defaultThreadProvider,
                                                 defaultThreadEnvMode = saved.defaultThreadEnvMode,
                                                 defaultPromptDelivery = saved.defaultPromptDelivery,
+                                                autoCheckpointPerTurn = saved.autoCheckpointPerTurn,
+                                                defaultPrBaseBranch = saved.defaultPrBaseBranch,
                                                 controlPlanePort = saved.controlPlanePort,
                                                 t3UntrustedHooksBlocked = saved.t3UntrustedHooksBlocked,
                                                 requireApprovalForNewDevices = saved.requireApprovalForNewDevices,

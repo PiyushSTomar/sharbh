@@ -540,10 +540,11 @@ public final class SharbhStore: ObservableObject {
         }
     }
 
-    public func sendThreadPrompt(mode: String, prompt: String) async {
+    public func sendThreadPrompt(mode: String? = nil, prompt: String) async {
         guard let tid = activeThreadId else { return }
+        let resolvedMode = mode ?? settings.defaultPromptDelivery
         do {
-            _ = try await client.queueThreadPrompt(threadId: tid, mode: mode, prompt: prompt)
+            _ = try await client.queueThreadPrompt(threadId: tid, mode: resolvedMode, prompt: prompt)
             await refreshThreads()
         } catch {
             lastErrorMessage = error.localizedDescription
@@ -603,7 +604,10 @@ public final class SharbhStore: ObservableObject {
 
     public func draftWorktreePr(worktreeId: String) async {
         do {
-            lastPrDraft = try await client.draftWorktreePr(worktreeId: worktreeId)
+            lastPrDraft = try await client.draftWorktreePr(
+                worktreeId: worktreeId,
+                baseBranch: settings.defaultPrBaseBranch
+            )
         } catch {
             lastErrorMessage = error.localizedDescription
         }
@@ -674,6 +678,8 @@ public final class SharbhStore: ObservableObject {
         settings.defaultThreadProvider = s.defaultThreadProvider
         settings.defaultThreadEnvMode = s.defaultThreadEnvMode
         settings.defaultPromptDelivery = s.defaultPromptDelivery
+        settings.autoCheckpointPerTurn = s.autoCheckpointPerTurn
+        settings.defaultPrBaseBranch = s.defaultPrBaseBranch
         settings.t3UntrustedHooksBlocked = s.t3UntrustedHooksBlocked
         settings.requireApprovalForNewDevices = s.requireApprovalForNewDevices
         settings.controlPlanePort = s.controlPlanePort
@@ -683,6 +689,8 @@ public final class SharbhStore: ObservableObject {
         antigravitySettings.defaultThreadProvider = settings.defaultThreadProvider
         antigravitySettings.defaultThreadEnvMode = settings.defaultThreadEnvMode
         antigravitySettings.defaultPromptDelivery = settings.defaultPromptDelivery
+        antigravitySettings.autoCheckpointPerTurn = settings.autoCheckpointPerTurn
+        antigravitySettings.defaultPrBaseBranch = settings.defaultPrBaseBranch
         antigravitySettings.t3UntrustedHooksBlocked = settings.t3UntrustedHooksBlocked
         antigravitySettings.requireApprovalForNewDevices = settings.requireApprovalForNewDevices
         antigravitySettings.controlPlanePort = settings.controlPlanePort

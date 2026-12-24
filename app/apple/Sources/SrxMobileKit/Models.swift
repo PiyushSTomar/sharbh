@@ -1053,6 +1053,8 @@ public struct MobileSettingsState: Equatable, Sendable {
     public var defaultThreadProvider: String = "claude"
     public var defaultThreadEnvMode: String = "worktree"
     public var defaultPromptDelivery: String = "steer"
+    public var autoCheckpointPerTurn: Bool = true
+    public var defaultPrBaseBranch: String = "main"
     public var requireApprovalForNewDevices: Bool = true
     public var t3UntrustedHooksBlocked: Bool = true
     public var controlPlanePort: Int = 3773

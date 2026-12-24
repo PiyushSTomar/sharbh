@@ -608,11 +608,13 @@ class GatewayAndThemeTest {
         assertEquals("ask", loosened.nonWorkspaceFileAccess)
 
         val decodedT3 = AntigravitySettings.fromJson(
-            JSONObject("""{"default_thread_provider":"codex","default_thread_env_mode":"local","default_prompt_delivery":"queue","control_plane_port":4773,"t3_untrusted_hooks_blocked":true,"require_approval_for_new_devices":true}"""),
+            JSONObject("""{"default_thread_provider":"codex","default_thread_env_mode":"local","default_prompt_delivery":"queue","auto_checkpoint_per_turn":false,"default_pr_base_branch":"develop","control_plane_port":4773,"t3_untrusted_hooks_blocked":true,"require_approval_for_new_devices":true}"""),
         )
         assertEquals("codex", decodedT3.defaultThreadProvider)
         assertEquals("local", decodedT3.defaultThreadEnvMode)
         assertEquals("queue", decodedT3.defaultPromptDelivery)
+        assertEquals(false, decodedT3.autoCheckpointPerTurn)
+        assertEquals("develop", decodedT3.defaultPrBaseBranch)
         assertEquals(4773, decodedT3.controlPlanePort)
         val t3Clamped = base.applyClamped(
             base.copy(
