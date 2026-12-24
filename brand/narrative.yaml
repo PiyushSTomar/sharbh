@@ -18,10 +18,10 @@ maturity:
 
 cta:
   pre_ga:
-    primary_label: "Verify Locally"
-    primary_href: "#verify-locally"
-    secondary_label: "Try Containment Demos"
-    secondary_href: "#live-playground"
+    primary_label: "Attack vs. Contain"
+    primary_href: "/contain/"
+    secondary_label: "Verify Locally"
+    secondary_href: "#verify-locally"
     tertiary_label: "Read Architecture Docs"
     tertiary_href: "/docs/"
   ga:
@@ -101,3 +101,5 @@ lint_rules:
     - "Shulini"
   banned_stale_claims:
     - "30 + 4 + 2 + 8"
+    - "Z3-checked"
+    - "Z3-verified"

@@ -4429,3 +4429,172 @@ fn sublime_editor_routes_redirect_and_drill_verify_cleanly() {
     let _ = fs::remove_dir_all(&web_out);
     let _ = fs::remove_dir_all(&gh_out);
 }
+
+#[test]
+fn home_migrate_and_readme_surface_capabilities_and_block_stale_drift() {
+    let root = repo_root();
+
+    // 1. Default slim website build (no island, no replay).
+    let web_out = temp_dir("parity-slim-website");
+    build_site(&BuildOptions {
+        target: SiteTarget::Website,
+        repo: root.clone(),
+        out: web_out.clone(),
+        origin: "https://sharbh.dev".to_owned(),
+        base_path: "/".to_owned(),
+        mode: BuildMode::Slim,
+        release_manifest: None,
+        bench_receipt: None,
+        attack_proof: None,
+        arcade_dir: None,
+        island_dir: None,
+        pitch_media_dir: None,
+        fonts_dir: None,
+    })
+    .unwrap_or_else(|e| panic!("slim website build failed: {e}"));
+
+    let home = fs::read_to_string(web_out.join("index.html"))
+        .unwrap_or_else(|e| panic!("read index.html failed: {e}"));
+    let opencode = fs::read_to_string(web_out.join("migrate/opencode/index.html"))
+        .unwrap_or_else(|e| panic!("read migrate/opencode failed: {e}"));
+    let orca = fs::read_to_string(web_out.join("migrate/orca/index.html"))
+        .unwrap_or_else(|e| panic!("read migrate/orca failed: {e}"));
+    let vscode = fs::read_to_string(web_out.join("migrate/vscode/index.html"))
+        .unwrap_or_else(|e| panic!("read migrate/vscode failed: {e}"));
+    let enterprise = fs::read_to_string(web_out.join("enterprise/index.html"))
+        .unwrap_or_else(|e| panic!("read enterprise failed: {e}"));
+    let showcase = fs::read_to_string(web_out.join("showcase/index.html"))
+        .unwrap_or_else(|e| panic!("read showcase failed: {e}"));
+    let llms = fs::read_to_string(web_out.join("llms.txt"))
+        .unwrap_or_else(|e| panic!("read llms.txt failed: {e}"));
+
+    assert!(home.contains("btn-primary\" href=\"/contain/\""));
+    for expected in [
+        "srx scan",
+        "srx wrap",
+        "srx audit roi",
+        "verify-repro",
+        "srx sessions fork",
+        "3-Way Merge",
+        "BEP 52",
+        "ADR-0010",
+    ] {
+        assert!(home.contains(expected), "home missing '{expected}'");
+    }
+    assert!(!home.to_ascii_lowercase().contains("<script"));
+    assert!(!home.contains("style=\""));
+    assert!(!home.contains("Launch Live Policy Studio"));
+    assert!(!home.contains("Offline Receipt Verifier"));
+
+    if let Some((_, nav_rest)) = home.split_once("<nav")
+        && let Some((nav_body, _)) = nav_rest.split_once("</nav>")
+    {
+        assert!(
+            !nav_body.contains("market.sharbh.dev"),
+            "top nav leaked unlaunched market.sharbh.dev"
+        );
+    }
+
+    for (name, html) in [
+        ("/", home.as_str()),
+        ("/migrate/opencode/", opencode.as_str()),
+        ("/migrate/orca/", orca.as_str()),
+        ("/migrate/vscode/", vscode.as_str()),
+        ("/enterprise/", enterprise.as_str()),
+        ("/showcase/", showcase.as_str()),
+    ] {
+        for banned in [
+            "next-gen",
+            "Z3-checked",
+            "Z3-verified",
+            "srx request",
+            "srx /undo --stage",
+            "srx config import",
+            "srx ui --window",
+            "ADR-0021 (Proposed)",
+        ] {
+            assert!(
+                !html.contains(banned),
+                "route {name} contains banned drift '{banned}'"
+            );
+        }
+    }
+    assert!(llms.contains("https://sharbh.dev/"));
+    assert!(llms.contains("https://prangri.dev/"));
+    assert!(llms.contains("https://shulni.dev/"));
+    for leaked in ["hub.shulni.dev", "market.sharbh.dev", "app.prangri.dev"] {
+        assert!(
+            !llms.contains(leaked),
+            "llms.txt leaked unlaunched subdomain '{leaked}'"
+        );
+    }
+    let _ = fs::remove_dir_all(&web_out);
+
+    // 2. Opt-in website build with island_dir + enable_replay activates studio and replay CTAs.
+    let stage = temp_dir("parity-island-stage");
+    fs::create_dir_all(&stage).unwrap_or_else(|e| panic!("mkdir stage: {e}"));
+    fs::write(stage.join("srx_island.wasm"), b"\0asm\x01\0\0\0")
+        .unwrap_or_else(|e| panic!("write wasm: {e}"));
+    fs::write(stage.join("boot.js"), b"export const ok=1;\n")
+        .unwrap_or_else(|e| panic!("write boot: {e}"));
+    let opt_out = temp_dir("parity-optin-website");
+    srx_site::build_site_with_replay(
+        &BuildOptions {
+            target: SiteTarget::Website,
+            repo: root.clone(),
+            out: opt_out.clone(),
+            origin: "https://sharbh.dev".to_owned(),
+            base_path: "/".to_owned(),
+            mode: BuildMode::Slim,
+            release_manifest: None,
+            bench_receipt: None,
+            attack_proof: None,
+            arcade_dir: None,
+            island_dir: Some(stage.clone()),
+            pitch_media_dir: None,
+            fonts_dir: None,
+        },
+        true,
+    )
+    .unwrap_or_else(|e| panic!("opt-in website build failed: {e}"));
+    let opt_home = fs::read_to_string(opt_out.join("index.html"))
+        .unwrap_or_else(|e| panic!("read opt-in index.html failed: {e}"));
+    assert!(opt_home.contains("Launch Live Policy Studio"));
+    assert!(opt_home.contains("Offline Receipt Verifier"));
+    assert!(!opt_home.to_ascii_lowercase().contains("<script"));
+    let _ = fs::remove_dir_all(&stage);
+    let _ = fs::remove_dir_all(&opt_out);
+
+    // 3. README parity checks (incl. left/right Trinity wing order).
+    let readme = fs::read_to_string(root.join("README.md"))
+        .unwrap_or_else(|e| panic!("read README.md failed: {e}"));
+    for expected in [
+        "https://sharbh.dev/learn/studio/",
+        "srx scan",
+        "srx wrap",
+        "srx audit roi",
+        "verify-repro",
+        "srx sessions fork",
+        "3-Way Merge",
+        "BEP 52",
+        "ADR-0010",
+        "`sn` / `.sn`, left wing",
+        "`pn`, right wing",
+    ] {
+        assert!(readme.contains(expected), "README missing '{expected}'");
+    }
+    for banned in [
+        "srx --ui",
+        "srx --tui",
+        "Z3-checked",
+        "Z3-verified",
+        "next-gen",
+        "`pn`, left wing",
+        "`sn` / `.sn`, right wing",
+    ] {
+        assert!(
+            !readme.contains(banned),
+            "README contains banned drift '{banned}'"
+        );
+    }
+}

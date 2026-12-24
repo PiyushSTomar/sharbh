@@ -401,13 +401,8 @@ fn page_shell_compact_with_meta(
             "<a href=\"https://sharbh.dev/investors/\" rel=\"noopener noreferrer\">Investors</a>",
         );
     }
-    nav_links
-        .push_str("<a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">Market</a>");
     mobile_links.push_str(
-        "<a href=\"https://hub.sharbh.dev/\" rel=\"noopener noreferrer\">Sharbh Hub</a>\
-<a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">Sharbh Marketplace</a>\
-<a href=\"https://app.sharbh.dev/\" rel=\"noopener noreferrer\">Sharbh App</a>\
-<a href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">Prangri (GUI)</a>\
+        "<a href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">Prangri (GUI)</a>\
 <a href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">Shulni (.sn)</a>",
     );
     mobile_links.push_str(
@@ -643,13 +638,8 @@ fn page_shell_with_meta(
             "<a href=\"https://sharbh.dev/investors/\" rel=\"noopener noreferrer\">Investors</a>",
         );
     }
-    nav_links
-        .push_str("<a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">Market</a>");
     mobile_links.push_str(
-        "<a href=\"https://hub.sharbh.dev/\" rel=\"noopener noreferrer\">Sharbh Hub</a>\
-<a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">Sharbh Marketplace</a>\
-<a href=\"https://app.sharbh.dev/\" rel=\"noopener noreferrer\">Sharbh App</a>\
-<a href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">Prangri (GUI)</a>\
+        "<a href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">Prangri (GUI)</a>\
 <a href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">Shulni (.sn)</a>",
     );
     mobile_links.push_str(
@@ -1191,7 +1181,7 @@ fn render_sharbh_nx_sections(target: SiteTarget, resolver: &UrlResolver) -> Stri
                 eyebrow: "Step 01 · Input Normalization",
                 title: "Capture Typed Agent Intent",
                 body: "Every prompt, file edit, and shell request enters srxd as a typed record scoped to the active worktree.",
-                code: Some("srx request --worktree main --tool shell --cmd \"cargo test\""),
+                code: Some("srx wrap -- cargo test"),
                 badges: &[
                     NxBadge {
                         label: "Typed RPC",
@@ -1244,7 +1234,9 @@ fn render_sharbh_nx_sections(target: SiteTarget, resolver: &UrlResolver) -> Stri
                 eyebrow: "Step 04 · Shadow Rollback",
                 title: "Revert Files Without History Loss",
                 body: "Shadow-Git checkpoints restore workspace files cleanly while preserving immutable audit receipts.",
-                code: Some("srx /undo --stage   # preview diff -> commit rollback"),
+                code: Some(
+                    "srx demo --json   # offline 4-layer proof; TUI: /stage-revert -> /commit-revert",
+                ),
                 badges: &[
                     NxBadge {
                         label: "Two-Phase Revert",
@@ -1380,10 +1372,28 @@ fn render_sharbh_nx_sections(target: SiteTarget, resolver: &UrlResolver) -> Stri
             "Browse Docs Hub",
         ),
     };
+    let island_body = match (
+        target,
+        resolver.island_assets.is_some(),
+        resolver.replay_sri.is_some(),
+    ) {
+        (SiteTarget::Website, true, true) => {
+            "Core docs ship 0 B JavaScript and 0 B WebAssembly. Opt-in /learn/studio/ uses SHA-256 SRI with script-src 'self' 'wasm-unsafe-eval' and connect-src 'self'; /contain/replay/ runs offline with connect-src 'none'."
+        }
+        (SiteTarget::Website, true, false) => {
+            "Core docs ship 0 B JavaScript and 0 B WebAssembly. Opt-in /learn/studio/ uses SHA-256 SRI with script-src 'self' 'wasm-unsafe-eval' and connect-src 'self'."
+        }
+        (SiteTarget::Website, false, true) => {
+            "Core docs ship 0 B JavaScript and 0 B WebAssembly. Opt-in /contain/replay/ verifies receipts offline with SHA-256 SRI and connect-src 'none'."
+        }
+        _ => {
+            "This build ships 0 B JavaScript and 0 B WebAssembly. Core walkthroughs and containment drills run with zero client scripts."
+        }
+    };
     let island = render_island_cta(&NxIslandCta {
-        eyebrow: "Airlocked Interactive Labs",
-        title: "Test Containment Rules Inside Scoped Sandboxes",
-        body: "Core docs stay strictly zero-JS. When you want live interactive drills, open the containment walkthrough or launch the six SRI-pinned arcade labs under strict CSP airlocks.",
+        eyebrow: "Sandboxed Interactive Labs",
+        title: "Test Containment Rules Inside Scoped Browser Sandboxes",
+        body: island_body,
         primary_href: &primary_href,
         primary_label,
         secondary_href: Some(&secondary_href),
@@ -1398,7 +1408,7 @@ fn render_sharbh_nx_sections(target: SiteTarget, resolver: &UrlResolver) -> Stri
                 tone: NxTone::Info,
             },
             NxBadge {
-                label: "Airlocked Route",
+                label: "Scoped CSP",
                 tone: NxTone::Accent,
             },
         ],
@@ -1406,7 +1416,7 @@ fn render_sharbh_nx_sections(target: SiteTarget, resolver: &UrlResolver) -> Stri
 
     format!(
         "<section class=\"reveal-card nx-section\">\n\
-<div class=\"section-head\"><div><div class=\"eyebrow\">STANDARDIZED REQUEST LIFECYCLE</div><h2>Trace One Agent Action From Intent to /undo</h2><p class=\"muted\">Shared Trinity next-gen stepper across sharbh.dev, prangri.dev, and shulni.dev — zero JavaScript.</p></div></div>\n\
+<div class=\"section-head\"><div><div class=\"eyebrow\">STANDARDIZED REQUEST LIFECYCLE</div><h2>Trace One Agent Action From Intent to /undo</h2><p class=\"muted\">Shared Trinity zero-JavaScript lifecycle stepper across sharbh.dev, prangri.dev, and shulni.dev.</p></div></div>\n\
 {stepper}\n</section>\n\
 <section class=\"reveal-card nx-section\">\n\
 <div class=\"section-head\"><div><div class=\"eyebrow\">HEAD-TO-HEAD COMPARISON</div><h2>Uncontained Baseline vs. Sharbh Containment</h2><p class=\"muted\">Toggle Split, Baseline, or Sharbh Target to compare memory, policy, and runtime posture.</p></div></div>\n\
@@ -1909,7 +1919,7 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
     ] {
         llms.push_str(&format!("- [{label}]({})\n", resolver.canonical(route)));
     }
-    llms.push_str("\n## Sharbh Trinity Websites\n- [Sharbh (sharbh.dev)](https://sharbh.dev/)\n- [Prangri (prangri.dev)](https://prangri.dev/)\n- [Shulni (shulni.dev)](https://shulni.dev/)\n- [Sharbh Hub (hub.sharbh.dev)](https://hub.sharbh.dev/)\n- [Sharbh Marketplace (market.sharbh.dev)](https://market.sharbh.dev/)\n- [Sharbh App (app.sharbh.dev)](https://app.sharbh.dev/)\n- [Shulni Hub (hub.shulni.dev)](https://hub.shulni.dev/)\n- [Shulni Marketplace (market.shulni.dev)](https://market.shulni.dev/)\n- [Shulni App (app.shulni.dev)](https://app.shulni.dev/)\n- [Prangri Hub (hub.prangri.dev)](https://hub.prangri.dev/)\n- [Prangri Marketplace (market.prangri.dev)](https://market.prangri.dev/)\n- [Prangri App (app.prangri.dev)](https://app.prangri.dev/)\n");
+    llms.push_str("\n## Sharbh Trinity Websites\n- [Sharbh (sharbh.dev)](https://sharbh.dev/)\n- [Prangri (prangri.dev)](https://prangri.dev/)\n- [Shulni (shulni.dev)](https://shulni.dev/)\n");
     llms
 }
 
@@ -2762,6 +2772,15 @@ fn build_website(
         );
     }
 
+    let verify_studio_btn = if resolver.island_assets.is_some() {
+        format!(
+            " <a class=\"btn\" href=\"{}\">Launch Live Policy Studio {}</a>",
+            resolver.href("/learn/studio/"),
+            icon("arrow-right"),
+        )
+    } else {
+        String::new()
+    };
     let verify_replay_btn = if resolver.replay_sri.is_some() {
         format!(
             " <a class=\"btn\" href=\"{}\">Offline Receipt Verifier {}</a>",
@@ -2772,7 +2791,7 @@ fn build_website(
         String::new()
     };
     let verify_links = format!(
-        "<div class=\"btn-row\"><a class=\"btn\" href=\"{}\">Attack vs. Contain {}</a>{verify_replay_btn}</div>",
+        "<div class=\"btn-row\"><a class=\"btn\" href=\"{}\">Attack vs. Contain {}</a>{verify_studio_btn}{verify_replay_btn}</div>",
         resolver.href("/contain/"),
         icon("arrow-right"),
     );
@@ -2871,6 +2890,13 @@ fn build_website(
 <a class=\"audit-row\" href=\"{}\"><span class=\"audit-row-l\"><span class=\"legend-dot legend-dot--fnd\"></span><span><strong>Go-to-Market Strategy</strong> &mdash; {}/{} tools with 6 frameworks</span></span><span class=\"audit-row-count\">GTM {}</span></a>\
 </div></div>\
 </div>\n\
+<div class=\"section-head\"><div><div class=\"eyebrow\">VERIFIED RUNTIME CAPABILITIES</div><h2>Four Pillars Shipping on main</h2><p class=\"muted\">Run these commands locally from this repository with zero cloud accounts or Docker.</p></div></div>\
+<div class=\"grid grid-2 reveal-item\">\
+<div class=\"card\"><div class=\"eyebrow\">CONTAINMENT &amp; WRAPPER</div><h3>Offline Exposure Audit &amp; Wrapper</h3><p class=\"muted\"><code>srx scan</code> audits ambient keys, MCP configs, dotenv files, and sandbox state offline. <code>srx wrap -- &lt;cmd&gt;</code> runs any command or agent with ambient secrets stripped.</p></div>\
+<div class=\"card\"><div class=\"eyebrow\">FINOPS &amp; REPRODUCIBILITY</div><h3>Offline ROI &amp; Reproducible Builds</h3><p class=\"muted\"><code>srx audit roi</code> emits locally signed offline FinOps audit receipts. <code>cargo xtask release verify-repro</code> checks signature-stripped cross-OS binary parity.</p></div>\
+<div class=\"card\"><div class=\"eyebrow\">ORCHESTRATION &amp; UI</div><h3>Session Control, 3-Way Merge &amp; Zero-JS Forms</h3><p class=\"muted\"><code>srx sessions fork</code>, <code>interrupt</code>, and <code>cancel-inbox</code> pair with the GPUI 3-Way Merge conflict resolver and zero-JS SSR <code>srx-web</code> plugin forms.</p></div>\
+<div class=\"card\"><div class=\"eyebrow\">ARTIFACTS &amp; PQC</div><h3>BEP 52 Inspection &amp; Cross-Track PQC</h3><p class=\"muted\"><code>srx blob</code> inspects content-verified <code>BEP 52</code> Magnet v2 / <code>HashRequest</code> artifacts offline. <code>cargo xtask pqc cross-track</code> verifies <code>ADR-0010</code> <code>ML-KEM-768 + X25519</code> parity.</p></div>\
+</div>\
 <div class=\"section-head\"><div><div class=\"eyebrow\">BUILD MATURITY LEDGER</div><h2>Built Today vs. Spec &amp; Planned Capabilities</h2></div><a class=\"btn\" href=\"{}\">Release Roadmap {}</a></div>\
 <div class=\"table-scroll reveal-item\" tabindex=\"0\"><table><thead><tr><th>Capability</th><th>Status</th><th>Evidence / Target</th></tr></thead><tbody>\
 <tr><td>Pure-Rust workspace crates</td><td><span class=\"status-pill status-pill--ok\">Built Today</span></td><td>{} workspace crates in <code>Cargo.toml</code> (<code>unsafe_code = &quot;forbid&quot;</code> default; audited FFI/<code>-sys</code> quarantine)</td></tr>\
@@ -2930,7 +2956,8 @@ fn build_website(
 <div class=\"section-head\"><div><div class=\"eyebrow\">VERIFY LOCALLY &amp; CONTRIBUTE</div><h2>Reproduce Checks on Your Own Machine</h2><p class=\"muted\">Clone the repository and run the policy tests and sandbox doctor with zero Node/npm toolchain.</p></div><a class=\"btn btn-primary\" href=\"https://github.com/SharbhDev/sharbh\" rel=\"noopener noreferrer\">GitHub Source {}</a></div>\
 <div class=\"code-frame cli-card\"><div class=\"code-head\"><span class=\"code-lang\">shell</span><span class=\"cli-hint\">Click command to select</span></div>\
 <pre><code><span class=\"cli-line\"><span class=\"cli-cmd\">git clone https://github.com/SharbhDev/sharbh.git &amp;&amp; cd sharbh</span></span>\n\
-<span class=\"cli-line\"><span class=\"cli-cmd\">{}</span></span></code></pre></div>\
+<span class=\"cli-line\"><span class=\"cli-cmd\">{}</span></span>\n\
+<span class=\"cli-line\"><span class=\"cli-cmd\">cargo run -p srx -- scan &amp;&amp; cargo run -p srx -- demo --json</span></span></code></pre></div>\
 {verify_links}\n\
 </div>\n\
 </section>\n",
@@ -3313,7 +3340,7 @@ fn build_website(
 <tr><td>Mobile Core</td><td>Separate Swift and Kotlin parsers</td><td>Frozen 8-symbol <code>libsrx_mobile</code> C-ABI (<code>postcard</code>)</td></tr>\
 <tr><td>Remote Tunnel</td><td>Plaintext XDG PEMs + CT-log leaks</td><td>OS keyring Ed25519 NodeID + Iroh QUIC P2P</td></tr>\
 <tr><td>Push Relay</td><td>Cloudflare Workers / Bun lock-in</td><td>Pure-Rust E2EE ChaCha20-Poly1305 push boxes</td></tr>\
-<tr><td>Policy Engine</td><td>Prompt rules (unsandboxed plugins)</td><td>Z3-checked Cedar + Landlock / microVM</td></tr>\
+<tr><td>Policy Engine</td><td>Prompt rules (unsandboxed plugins)</td><td>cvc5-checked Cedar + Landlock / microVM</td></tr>\
 <tr><td>Migration Bridge</td><td><code>opencode acp</code></td><td>Optional BYO-subscription ACP interop</td></tr>\
 </tbody></table></div>\n\
 <h2>Quick Migration Checklist</h2>\n\
@@ -3464,7 +3491,7 @@ fn build_website(
 <tr><td>Worktrees &amp; PTYs</td><td>Worktree panes and terminal deck</td><td>Worktree DAG, multi-PTY <code>alacritty_terminal</code> deck, drag-resize splits, and session fork</td></tr>\
 <tr><td>Browser &amp; Preview</td><td>Embedded webview inside main shell</td><td>Isolated <code>srx-webview</code> worker with <code>@eN</code> accessibility refs and zero cookies</td></tr>\
 <tr><td>Mobile Companion</td><td>Hosted companion sync path</td><td>Unified <code>srx-mobile</code> core, single-use QR pairing, biometric Tier-3 approvals, and <code>AirgapLocal</code> default</td></tr>\
-<tr><td>Policy &amp; License</td><td>External runtime permissions</td><td>Z3-verified Cedar fail-closed policy and clean-room <code>Apache-2.0</code> core (<code>ADR-0019</code>)</td></tr>\
+<tr><td>Policy &amp; License</td><td>External runtime permissions</td><td>cvc5-verified Cedar fail-closed policy and clean-room <code>Apache-2.0</code> core (<code>ADR-0019</code>)</td></tr>\
 </tbody></table></div>\n\
 <h2>Quick Migration Checklist</h2>\n\
 <ol class=\"prose\">\
@@ -3503,9 +3530,9 @@ fn build_website(
 <h2>Quick Migration Checklist</h2>\n\
 <ol class=\"prose\">\
 <li>Verify local tooling and plugin health: <code>srx doctor</code></li>\
-<li>Import workspace settings safely in restricted mode: <code>srx config import</code></li>\
+<li>Import workspace settings safely in restricted mode: <code>srx ide import-vscode</code></li>\
 <li>Install signed WASI extensions from the verified catalog: <code>srx plugin install &lt;ref&gt;</code></li>\
-<li>Launch the native GPUI workbench: <code>srx ui --window</code></li>\
+<li>Resolve the native GPUI workbench surface: <code>srx surface --ui</code></li>\
 </ol>\n\
 <p><a class=\"btn\" href=\"{}\">Workflows {}</a> <a class=\"btn\" href=\"{}\">Settings &amp; Config {}</a> <a class=\"btn\" href=\"{}\">Enterprise Security {}</a> <a class=\"btn\" href=\"{}\">Downloads {}</a></p>\n",
         resolver.href("/workflows/"),
@@ -3549,7 +3576,7 @@ fn build_website(
         "<h1>Enterprise Security &amp; Governance</h1>\n\
 <p class=\"lead\">Enforce fail-closed rules across every agent, tool, MCP server, and companion device.</p>\n\
 <div class=\"grid grid-2\">\n\
-<article class=\"card\"><h3>Managed Policy Hierarchy</h3><p>Evaluate tighten-only rules across <code>repo -&gt; user -&gt; org</code> with Z3-verified Cedar policies.</p></article>\n\
+<article class=\"card\"><h3>Managed Policy Hierarchy</h3><p>Evaluate tighten-only rules across <code>repo -&gt; user -&gt; org</code> with cvc5-verified Cedar policies.</p></article>\n\
 <article class=\"card\"><h3>OS Confinement</h3><p>Isolate untrusted commands and WASI 0.3 plugins inside Landlock, namespaces, or microVMs.</p></article>\n\
 <article class=\"card\"><h3>OS Keyring Secret Injection</h3><p>Block raw API keys in SQLite. Reference credentials strictly via <code>keychain://</code> pointers.</p></article>\n\
 <article class=\"card\"><h3>Air-Gapped Local Weights</h3><p>Default to <code>AirgapLocal</code> egress with local <code>ollama</code>, <code>llama-cpp</code>, <code>mlx-lm</code>, <code>lm-studio</code>, and <code>vllm</code>.</p></article>\n\
@@ -5529,29 +5556,55 @@ fn render_investors_page(
 {gate_stepper}\n</section>\n"
     ));
 
-    let island_cta = render_island_cta(&NxIslandCta {
-        eyebrow: "Interactive Proof Sandbox",
-        title: "Test Live Cedar Policies in Your Browser",
-        body: "Core investor pages ship 0 B JavaScript. Open the airlocked Rust-WASM Policy Studio to test baseline containment rules live, or step through simulated attack traces.",
-        primary_href: &studio_href,
-        primary_label: "Launch Cedar Policy Studio",
-        secondary_href: Some(&contain_href),
-        secondary_label: Some("Attack vs. Contain Traces"),
-        badges: &[
-            NxBadge {
-                label: "SHA-256 SRI",
-                tone: NxTone::Ok,
-            },
-            NxBadge {
-                label: "0 Hz Idle",
-                tone: NxTone::Info,
-            },
-            NxBadge {
-                label: "Airlocked Route",
-                tone: NxTone::Accent,
-            },
-        ],
-    });
+    let island_cta = if resolver.island_assets.is_some() {
+        render_island_cta(&NxIslandCta {
+            eyebrow: "Interactive Proof Sandbox",
+            title: "Test Live Cedar Policies in Your Browser",
+            body: "Core investor pages ship 0 B JavaScript. Open the sandboxed Rust-WASM Policy Studio (script-src 'self' 'wasm-unsafe-eval', connect-src 'self') to test baseline containment rules live, or step through simulated attack traces.",
+            primary_href: &studio_href,
+            primary_label: "Launch Cedar Policy Studio",
+            secondary_href: Some(&contain_href),
+            secondary_label: Some("Attack vs. Contain Traces"),
+            badges: &[
+                NxBadge {
+                    label: "SHA-256 SRI",
+                    tone: NxTone::Ok,
+                },
+                NxBadge {
+                    label: "0 Hz Idle",
+                    tone: NxTone::Info,
+                },
+                NxBadge {
+                    label: "Scoped CSP",
+                    tone: NxTone::Accent,
+                },
+            ],
+        })
+    } else {
+        render_island_cta(&NxIslandCta {
+            eyebrow: "Zero-JS Proof Walkthrough",
+            title: "Inspect Containment Traces (0 B JS)",
+            body: "This build ships 0 B JavaScript and 0 B WebAssembly. Open the zero-JS Attack vs. Contain walkthrough to inspect Cedar policy decisions, or reproduce checks locally with cargo run -p srx -- demo --json.",
+            primary_href: &contain_href,
+            primary_label: "Open Attack vs. Contain",
+            secondary_href: Some(&resolver.href("/docs/")),
+            secondary_label: Some("Read Architecture Docs"),
+            badges: &[
+                NxBadge {
+                    label: "0 B JS",
+                    tone: NxTone::Ok,
+                },
+                NxBadge {
+                    label: "0 B WASM",
+                    tone: NxTone::Info,
+                },
+                NxBadge {
+                    label: "Offline Proof",
+                    tone: NxTone::Accent,
+                },
+            ],
+        })
+    };
 
     let faq = render_accordion(
         "inv-diligence-faq",

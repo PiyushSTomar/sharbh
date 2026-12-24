@@ -82,7 +82,7 @@ pub fn render_showcase_page(
 <h2>Trinity Portal Parity &amp; References</h2>\n\
 <div class=\"btn-row\">\n\
 <a class=\"btn btn-primary\" href=\"{morph_doc}\">Adaptive Fidelity Design</a>\n\
-<a class=\"btn\" href=\"{adr}\">ADR-0021 (Proposed)</a>\n\
+<a class=\"btn\" href=\"{adr}\">ADR-0021</a>\n\
 <a class=\"btn\" href=\"{surfaces}\">Surfaces Spec</a>\n\
 </div>\n\
 <p class=\"muted\">Same zero-JS Layer A morph engine across <a href=\"https://sharbh.dev/\">sharbh.dev</a>, <a href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">shulni.dev</a>, and <a href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">prangri.dev</a>.</p>\n\

@@ -23,6 +23,7 @@
 <p align="center">
   <a href="https://sharbh.dev/"><strong>Website</strong></a> &nbsp;·&nbsp;
   <a href="https://sharbh.dev/contain/"><strong>Attack vs. Contain</strong></a> &nbsp;·&nbsp;
+  <a href="https://sharbh.dev/learn/studio/">Live Studio</a> &nbsp;·&nbsp;
   <a href="https://sharbh.dev/contain/replay/">Receipt Verifier</a> &nbsp;·&nbsp;
   <a href="#see-it-in-action">Preview</a> &nbsp;·&nbsp;
   <a href="#problem-statement">Problem</a> &nbsp;·&nbsp;
@@ -65,7 +66,7 @@ Inspect sandbox status with `srx doctor`, check hidden holdouts with `srx-oracle
   </picture>
 </p>
 
-<p align="center"><sub>Planned <code>v0.1.0</code> workflow preview — active scaffold (<code>VERSION 0.0.1</code>). Web workspace (<code>app.sharbh.dev</code>) is <code>v0.3.0</code> staged — Access-Gated.</sub></p>
+<p align="center"><sub>Planned <code>v0.1.0</code> workflow preview — active scaffold (<code>VERSION 0.0.1</code>). Local <code>srx-web</code> SSR forms ship in <code>v0.1.0</code> (<code>0I</code>); public <code>app.sharbh.dev</code> blind-relay web access is <code>v0.3.0</code> staged (Access-Gated).</sub></p>
 
 ---
 
@@ -110,7 +111,7 @@ Every surface connects to the same resident `srxd` kernel over authenticated IPC
 | **Terminal** | `ratatui` over `srx-pty` | `v0.1.0` | Low-RSS client for local shells, tmux replacement, and SSH hosts. |
 | **Mobile & Tablet** | `libsrx_mobile` + `srx-relay` | `v0.1.0` | Encrypted iOS and Android companion approvals and session handoff. |
 | **CLI & Daemon** | `srx` + `srxd` | `v0.1.0` | Scriptable automation, policy checks, audit export, and headless CI. |
-| **Web** | `wasm32` DOM + Canvas2D PTY | `v0.3.0` | Thin browser client (`<= 2.0 MiB` gzip core; `app.sharbh.dev` — `v0.3.0` staged — Access-Gated). |
+| **Web** | `wasm32` DOM + Canvas2D PTY | `v0.1.0` / `v0.3.0` | `srx-web` zero-JS SSR + operator plugin forms in `v0.1.0` (`0I`); public `app.sharbh.dev` blind-relay access in `v0.3.0` (`<= 2.0 MiB` gzip core, Access-Gated). |
 | **TV Kiosk** | `srx-kit::tv` (10-foot read-only UI) | `v0.3.0` | D-pad wallboard (`<= 2 Hz` redraw) with phone step-up approvals. |
 
 <details>
@@ -122,8 +123,12 @@ Every surface connects to the same resident `srxd` kernel over authenticated IPC
 # Planned v0.1.0 workflow (no install package exists yet)
 srx doctor                    # Check OS sandbox, Cedar rules, and audit chain
 srx config show --defaults    # Show built-in fail-closed defaults and layers
-srx --ui                      # Start gpui desktop on macOS, Linux, or Windows
-srx --tui                     # Start local TUI on SSH or headless hosts
+srx surface --ui              # Resolve gpui desktop surface (or launch srx-ui)
+srx surface --tui             # Resolve local TUI surface (or run srx on a TTY)
+srx scan                      # Audit local AI key, MCP, dotenv, and sandbox exposure offline
+srx wrap -- cargo test        # Run any command or agent with ambient secrets stripped
+srx audit roi                 # Emit offline signed 3-bucket FinOps audit receipt
+srx demo --json               # Run offline 4-layer containment proof (8 scenarios)
 
 # In-session commands (planned v0.1.0)
 :setup                        # Select a local loopback, BYOK, or BYO CLI agent
@@ -196,7 +201,7 @@ flowchart TD
     subgraph Clients["Clients (Framed UDS / Named Pipe RPC)"]
         Cli["srx CLI, Ratatui TUI, gpui Desktop (v0.1.0)"]
         Mob["srx-mobile Phone, Tablet, TV + srx-relay (v0.1.0)"]
-        Web["srx-web wasm32 Thin Client (v0.3.0)"]
+        Web["srx-web SSR (0I) / Relay (v0.3.0)"]
     end
 
     subgraph Kernel["Trusted Kernel (srxd, under 50 MB)"]
@@ -252,7 +257,7 @@ A host **Resource Lease Broker** tracks CPU RSS, GPU VRAM, codec slots, and prio
 | `srx-relay`, `srx-mobile` | `<25 MB` (`0 MB` idle) / `<80–140 MB` | `v0.1.0` | Lazy `srx-relay bridge` + push; iOS/Android `libsrx_mobile.{a,so}`. |
 | `srx-oracle`, `srx-verify`, `srx-index` | `<30 MB` / `<40 MB` / `<30 MB` | `v0.1.0` | Hidden holdouts; `VerifyLane 0/1/2` + `cvc5`; LRU LSP pool. |
 | `srx-webview`, `srx-bots`, `srx-dream` | Lazy (`0 MB`) / `<30 MB` / Lazy | `v0.2.0` | Out-of-process browser/PDF (`srx-design`); self-hosted webhooks. |
-| `srx-collab`, `srx-web` | `<40 MB` / `<= 2.0 MiB` gzip | `v0.3.0` | `loro`, `iroh`, `BEP 52` COBs/A-V; DOM + Canvas2D PTY client. |
+| `srx-collab`, `srx-web` | `<40 MB` / `<= 2.0 MiB` gzip | `v0.3.0` / `0I` | `loro`, `iroh`, `BEP 52`; `srx-web` loopback SSR in `v0.1.0` (`0I`), public relay in `v0.3.0`. |
 | `srx-voice`, `srx-computer` | `10–15 MB` VAD / Lazy (`0 MB`) | `v0.4.0` | `Parakeet` wakes on speech; pure-Rust 3-OS AX + emulator pane. |
 | `srx-wasm`, `srx-cluster` | `<25 MB` / `<50 MB` idle | `v0.4.0` | AOT `WASI 0.3`; K8s crates stay walled inside `srx-cluster`. |
 
@@ -315,6 +320,16 @@ Five security invariants govern every session:
 4. **Honest OS sandbox limits:** macOS `Seatbelt` and older Linux kernels cannot enforce strict kernel airgap alone. `srx doctor` reports `BestEffort` instead of silent downgrade.
 5. **Hash-chained local audit ledgers:** Isolated SQLite databases separate kernel state, append-only hash-chained audit logs, search indexes, and rebuildable caches. Details live in [specs/sandbox.md](./specs/sandbox.md).
 
+### Verified Runtime Capabilities
+
+| Area | Maturity | Details |
+| :--- | :--- | :--- |
+| **Exposure audit and wrapper** | `Ships Today` | `srx scan`, `srx wrap -- <cmd>`, `srx demo --json` (`8` `CedarPolicyEngine`-verified scenarios), and zero-JS [`/contain/`](https://sharbh.dev/contain/). |
+| **Audit, repro, and PQC** | `Ships Today` | `srx audit roi`, `cargo xtask release verify-repro`, `srx blob` (`BEP 52` Magnet v2 / `HashRequest`), and `cargo xtask pqc cross-track` (`ADR-0010` `ML-KEM-768 + X25519` parity). |
+| **Sessions, 3-Way Merge, and Web SSR** | `Ships Today` | `srx sessions fork`, `interrupt`, `cancel-inbox`; GPUI 3-Way Merge conflict resolver (`crates/srx-ui/src/gpui/code.rs`); zero-JS SSR `srx-web` operator plugin lifecycle forms. |
+| **Sandboxed browser labs** | `Opt-In Island` | [`/learn/studio/`](https://sharbh.dev/learn/studio/) (`srx-island`, SHA-256 SRI, `script-src 'self' 'wasm-unsafe-eval'`, `connect-src 'self'`) and [`/contain/replay/`](https://sharbh.dev/contain/replay/) (SHA-256 SRI, `connect-src 'none'`). Core `sharbh.dev` routes and `gh-pages` ship `0 B` JS and `0 B` WASM. |
+| **Installers and public relay** | `Planned` | Signed `v0.1.0` multi-OS installers and `v0.3.0` public Access-Gated `app.sharbh.dev` blind-relay web workspace. |
+
 ---
 
 ## Verify Locally
@@ -359,7 +374,7 @@ All `44` crates map across four releases (`38 + 3 + 0 + 3 = 44`). Sharbh self-ho
 | :--- | ---: | :--- | :--- |
 | **`v0.1.0`** *(Next)* | `38` | Desktop, TUI, Mobile/Relay, Verify (`cvc5`), Oracle, Index, RSCode, Zed, OpenCode, Web & Voice parity. | macOS, Linux, Windows, iOS, Android, Web |
 | **`v0.2.0`** | `+3` (`41`) | Design preview, webhook bots, and dream consolidation. | macOS, Linux, Windows |
-| **`v0.3.0`** | `+0` (`41`) | TV and Web marketplace parity (`srx-web` promoted to `v0.1.0` `0I`). | Web, TV |
+| **`v0.3.0`** | `+0` (`41`) | TV and public blind-relay web marketplace parity (`srx-web` local SSR promoted to `v0.1.0` `0I`; `app.sharbh.dev` staged in `v0.3.0`). | Web, TV |
 | **`v0.4.0`** | `+3` (`44`) | 3-OS accessibility automation, remote compute, optional K8s, and OTLP telemetry. | AX, SSH, optional K8s |
 | **`v1.0.0`** | `44` frozen | Frozen wire and SQLite schemas, `10M` fuzz runs, Miri, `72 h` soak, SBOM, and `sigstore`. | All supported targets |
 
@@ -387,7 +402,7 @@ In classical Indian iconography, **Sharabha** is an eight-armed winged guardian 
   <img src="./brand/assets/social-preview.png" alt="Sharbh (srx) social preview card: Run agents locally. Keep secrets contained. Circular winged emerald-sapphire Sharabha emblem on obsidian grid canvas." width="100%" />
 </p>
 
-The **Sharbh Trinity** pairs [**Sharbh**](https://sharbh.dev/) (`sr` / `srx`, center) with two wing repositories: [**Prangri**](https://prangri.dev/) ([GitHub](https://github.com/SharbhDev/prangri), `pn`, left wing), a security-hardened Apache-2.0 Shulni (`.sn`) UI toolkit for every screen per `ADR-0003`, and [**Shulni**](https://shulni.dev/) ([GitHub](https://github.com/SharbhDev/shulni), `sn` / `.sn`, right wing), a systems and UI language emitting strict ISO C11 and `WASI 0.3`. See [brand/ICONOGRAPHY.md](./brand/ICONOGRAPHY.md) for asset standards and [brand/social/README.md](./brand/social/README.md) for platform brand kits.
+The **Sharbh Trinity** pairs [**Sharbh**](https://sharbh.dev/) (`sr` / `srx`, center) with two wing repositories: [**Shulni**](https://shulni.dev/) ([GitHub](https://github.com/SharbhDev/shulni), `sn` / `.sn`, left wing), a systems and UI language emitting strict ISO C11 and `WASI 0.3`, and [**Prangri**](https://prangri.dev/) ([GitHub](https://github.com/SharbhDev/prangri), `pn`, right wing), a security-hardened Apache-2.0 Shulni (`.sn`) UI toolkit for every screen per `ADR-0003`. See [brand/ICONOGRAPHY.md](./brand/ICONOGRAPHY.md) for asset standards and [brand/social/README.md](./brand/social/README.md) for platform brand kits.
 
 ---
 

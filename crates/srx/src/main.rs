@@ -5724,3 +5724,90 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod cli_docs_parity_tests {
+    use super::Cli;
+    use clap::{CommandFactory, Parser};
+    use std::path::Path;
+
+    #[test]
+    fn documented_srx_commands_parse_and_fake_drift_fails() -> std::io::Result<()> {
+        Cli::command().debug_assert();
+
+        let valid_cmds: &[&[&str]] = &[
+            &["srx", "doctor"],
+            &["srx", "config", "show", "--defaults"],
+            &["srx", "surface", "--ui"],
+            &["srx", "surface", "--tui"],
+            &["srx", "scan"],
+            &["srx", "wrap", "--", "cargo", "test"],
+            &["srx", "audit", "roi"],
+            &["srx", "demo", "--json"],
+            &["srx", "sessions", "fork", "s-1"],
+            &["srx", "sessions", "interrupt", "s-1"],
+            &["srx", "sessions", "cancel-inbox", "s-1", "1"],
+            &["srx", "ide", "import-vscode"],
+            &["srx", "edit", "-w", "README.md"],
+            &["srx", "import", "sublime", "keys.sublime-keymap"],
+            &["srx", "plugin", "install", "demo"],
+        ];
+        for argv in valid_cmds {
+            assert!(
+                Cli::try_parse_from(*argv).is_ok(),
+                "documented CLI command failed to parse: {argv:?}"
+            );
+        }
+
+        let cmd = Cli::command();
+        for missing_sub in ["request", "/undo", "ui"] {
+            assert!(
+                cmd.find_subcommand(missing_sub).is_none(),
+                "fake subcommand unexpectedly exists: {missing_sub}"
+            );
+        }
+
+        let fake_cmds: &[&[&str]] = &[
+            &[
+                "srx",
+                "request",
+                "--worktree",
+                "main",
+                "--tool",
+                "shell",
+                "--cmd",
+                "cargo test",
+            ],
+            &["srx", "/undo", "--stage"],
+            &["srx", "config", "import"],
+            &["srx", "ui", "--window"],
+            &["srx", "--ui"],
+            &["srx", "--tui"],
+        ];
+        for argv in fake_cmds {
+            assert!(
+                Cli::try_parse_from(*argv).is_err(),
+                "fake CLI command unexpectedly parsed: {argv:?}"
+            );
+        }
+
+        let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let readme = std::fs::read_to_string(manifest_dir.join("../../README.md"))?;
+        let routes = std::fs::read_to_string(manifest_dir.join("../srx-site/src/routes.rs"))?;
+        for banned in [
+            "srx request",
+            "srx /undo --stage",
+            "srx config import",
+            "srx ui --window",
+            "srx --ui",
+            "srx --tui",
+        ] {
+            assert!(!readme.contains(banned), "README.md contains '{banned}'");
+            assert!(
+                !routes.contains(banned),
+                "srx-site routes.rs contains '{banned}'"
+            );
+        }
+        Ok(())
+    }
+}

@@ -17,7 +17,7 @@ pub fn render_editor_page(resolver: &UrlResolver) -> String {
 
     format!(
         "<h1>Native Editor Parity Across Six Surfaces</h1>\n\
-<p class=\"lead\">Fast, fail-closed editing built in pure Rust without embedded Python, Oniguruma, or unsafe memory maps. Open the live web workbench at <a href=\"https://app.sharbh.dev/editor\" rel=\"noopener noreferrer\"><code>app.sharbh.dev/editor</code> {ext_icon}</a> or build the native binary locally.</p>\n\
+<p class=\"lead\">Fast, fail-closed editing built in pure Rust without embedded Python, Oniguruma, or unsafe memory maps. Run the native binary locally with <code>srx edit</code>, or preview the hosted web workbench (<a href=\"https://app.sharbh.dev/editor\" rel=\"noopener noreferrer\"><code>app.sharbh.dev/editor</code> {ext_icon}</a>, <code>v0.3.0</code> staged &mdash; Access-Gated).</p>\n\
 <div class=\"grid grid-2\">\n\
 <article class=\"card\"><h3>Core Speed &amp; Workflows</h3><p class=\"muted\">Multi-cursor editing, column selection, compound <code>Goto Anything</code> (<code>file@symbol:line#term</code>), bounded regex find and replace, bookmarks, macros, and atomic undo groups share one headless <code>EditorSession</code>.</p></article>\n\
 <article class=\"card\"><h3>Large-File Safety</h3><p class=\"muted\">Files above the editable threshold open in read-only <code>LargeFileMode</code> with an <code>8 MiB</code> LRU pager on desktop (<code>2 MiB</code> on SSH TUI). External truncation raises a conflict banner.</p></article>\n\
@@ -34,7 +34,7 @@ pub fn render_editor_page(resolver: &UrlResolver) -> String {
 <tr><td>TV Kiosk</td><td><code>srx-kit::tv</code></td><td>Read-only wallboard status with 5% overscan safe area</td><td>No mutable editor input or unsafe confirms</td></tr>\
 </tbody></table></div>\n\
 <h2>Launch &amp; Explore</h2>\n\
-<p><a class=\"btn btn-primary\" href=\"https://app.sharbh.dev/editor\" rel=\"noopener noreferrer\">Open app.sharbh.dev/editor {ext_icon}</a> \
+<p><a class=\"btn btn-primary\" href=\"https://app.sharbh.dev/editor\" rel=\"noopener noreferrer\">Web Editor (v0.3.0 Access-Gated) {ext_icon}</a> \
 <a class=\"btn\" href=\"{migrate_href}\">Migrate from Sublime Text {arrow}</a> \
 <a class=\"btn\" href=\"{drill_href}\">Editor Drill (0 B JS) {arrow}</a> \
 <a class=\"btn\" href=\"{ide_href}\">Native IDE Parity {arrow}</a> \
