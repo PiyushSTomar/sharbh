@@ -53,7 +53,9 @@ This domain covers linear-complexity conformer encoders, token-and-duration tran
 * **Assessment:** Tier `T1` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`imprecision`) | Relation `threat`
 * **Summary:** Presents Cloak, showing that transferable acoustic perturbations bypass test-time defenses across multiple large audio-language models.
 * **Claim C1:** Untrusted acoustic inputs can bypass test-time safety defenses in audio-language models. **Evidence:** Black-box transfer evaluation across four test-time defenses and three large audio-language models. **Sharbh Implication:** Tag voice transcripts as low-trust input and require `AgentPolicyGate` confirmation before mutating actions. ([`specs/sandbox.md`](../specs/sandbox.md))
+* **Claim C2:** Acoustic jailbreak transfer depends strongly on perturbation space, with log-Mel feature perturbations retaining high attack success across defended models. **Evidence:** Across four defenses, Cloak (log-Mel) reached 64.5% ASR on Qwen2-Audio, 79.4% on Kimi-Audio, and 40.1% on Qwen2.5-Omni (+11.4 to +42.2 points over prior baselines). **Sharbh Implication:** Block direct untrusted log-Mel feature injection and isolate raw audio ingress from policy-privileged srx-voice commands. ([`specs/sandbox.md`](../specs/sandbox.md))
 * **Limitations:** Evaluates general audio-language models rather than local IDE push-to-talk dictation pipelines.
+* **Local Cache Verification:** PDF SHA-256 `3575d3b5357155e2` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2612.05869v1`](https://arxiv.org/abs/2612.05869v1) — TurnBench (v1) Can Be Solved Without Predicting Turn-Taking: Lessons for Turn-Taking Benchmarks
 

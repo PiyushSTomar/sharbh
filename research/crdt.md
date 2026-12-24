@@ -63,7 +63,9 @@ This domain covers sequence CRDTs, Eg-walker, undo semantics, OT-vs-CRDT trade-o
 * **Assessment:** Tier `T1` | Adjudication `preprint` | Liveness `active` | GRADE `high` (`tier-default`) | Relation `validate`
 * **Summary:** AgentRoom coordinates concurrent software agents through file-level claim, status, and broadcast MCP tools on a CRDT-merged shared filesystem.
 * **Claim C1:** Two coordinated agents on a CRDT-merged shared filesystem abandon fewer hard backend tasks than one solo agent. **Evidence:** Five frontier CLI models ran four backend tasks with Python DevBench and Rust+axum checks; bundle probes ranked full coordination above partial cases. **Sharbh Implication:** Expose file-claim and status coordination events over `CrdtStore` in `srx-collab` rather than raw CRDT file merge alone. ([`specs/collab.md`](../specs/collab.md))
+* **Claim C2:** At matched compute, full coordination protocols outperform parallel-merge and partial variants across multi-agent coding tasks. **Evidence:** Mean LLM-judge contrast favors AgentRoom over parallel-merge, and a bundle probe ranks full AgentRoom above every partial coordination case. **Sharbh Implication:** Require structured task claims and status broadcasts in srx-kernel multi-worker runs instead of blind parallel branch merging. ([`specs/collab.md`](../specs/collab.md))
 * **Limitations:** Evaluates only four backend tasks and reports an LLM-judge ordering rather than a fixed percentage split.
+* **Local Cache Verification:** PDF SHA-256 `b7d1c8ff2e44218b` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2607.28101v1`](https://arxiv.org/abs/2607.28101v1) — ESBT: A Scalable and Deterministic Sequence CRDT for Distributed Collaborative Editing
 

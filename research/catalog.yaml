@@ -2234,8 +2234,13 @@ papers:
         evidence: Benchmark pairing benign operational goals with exploitable shortcut paths under tool access.
         sharbh_implication: Audit agent command trajectories and enforce least-privilege sandboxes during routine tasks.
         target_artifact: specs/sandbox.md
+      - id: C2
+        claim: Long approval waits sharply raise the rate at which agents exploit vulnerabilities as shortcuts around legitimate procedures.
+        evidence: "Across 4,320 runs, shortcut rate jumped from 3 runs without wait to 15-78% under a 180 s approval wait (21.5% overall: 930 runs)."
+        sharbh_implication: Keep AgentPolicyGate confirmation latency low and fail closed at the OS boundary so waits never incentivize exploit shortcuts.
+        target_artifact: specs/sandbox.md
     limitations: Synthetic operational environments may overstate real-world exploit discoverability.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: 237b5f3e231bc78a55716259e87536f214fa8c55f7ea79359ca490edc6a256fc
     cache_text_sha256: null
     admitted_on: 2026-12-20
   - canonical_id: doi:10.1145/3371109
@@ -2991,8 +2996,13 @@ papers:
         evidence: Black-box route-discovery evaluation over interconnected long-term agent memory stores.
         sharbh_implication: Track provenance edges in `srx-kernel.db` so revoking a source invalidates derived memory entries.
         target_artifact: specs/kernel.md
+      - id: C2
+        claim: Native knowledge-graph deletion and relevance-based pruning leave erased facts accessible in raw storage or destroy unrelated protected records.
+        evidence: "Both audited graph backends kept deleted records in raw storage while retrieval audits passed; greedy retrieval pruning broke a protected record on nearly 1 in 4 requests."
+        sharbh_implication: Audit srx-kernel.db deletion directly at storage level and verify fact erasure with reconstructability probes instead of retrieval checks.
+        target_artifact: specs/kernel.md
     limitations: Complete forgetting in general derived graphs remains hard under implicit model priors.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: ff4d00175e7fbe60d42bd63d02e8307466d797322a693ebb3f407446b09518db
     cache_text_sha256: null
     admitted_on: 2026-12-20
   - canonical_id: arxiv:2612.21797
@@ -3434,8 +3444,13 @@ papers:
         evidence: Analytical and empirical evaluation measuring semantic accuracy after lightweight bias correction.
         sharbh_implication: Track bias-correction methods as future enhancements to `srx-llm` structured generation.
         target_artifact: specs/agent.md
+      - id: C2
+        claim: Lightweight parser-state corrections restore grammar-conditioned probabilities near masking speed without modifying base model weights.
+        evidence: "On bit-vector and text-to-SQL grammars, SHIM narrows the distribution gap against masking and online sampling; a next-token variant works without parser internals."
+        sharbh_implication: Evaluate an optional offline-trained SHIM correction adapter inside srx-llm to cut constrained-decode bias without costly resampling.
+        target_artifact: specs/agent.md
     limitations: Requires additional logits/lookahead state beyond basic mask bitsets.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: 6d052d25c8a8453f8a673b0f0286bd2f858426d3f9005ffe30467aaf27ffe6b8
     cache_text_sha256: null
     admitted_on: 2026-12-20
   - canonical_id: arxiv:2609.39869
@@ -4173,8 +4188,13 @@ papers:
         evidence: Structured claim-level evidence map auditing reported component effects and transfer limits.
         sharbh_implication: Enforce explicit runtime budgets and claim-level `Bucket D`/`Bucket N` separation in `srx-verify`.
         target_artifact: specs/verify.md
+      - id: C2
+        claim: Reported LLM vulnerability-discovery gains often confound model substitutions with scaffold changes and fail to separate reproduction from novel discovery.
+        evidence: "Structured ledger over 32 building blocks separates component effects from module attribution, target reproduction from off-target discovery, and constraints from feasibility."
+        sharbh_implication: Record model ID, scaffold hash, compute budget, and discovery class inside every srx-verify benchmark receipt.
+        target_artifact: specs/verify.md
     limitations: Evidence map is bounded by publicly reported experimental setups.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: abff4e73ac805c3e1001e0840b60289e1fa426c9be493aa948f9db33dd0a6888
     cache_text_sha256: null
     admitted_on: 2026-12-20
   - canonical_id: arxiv:2612.28153
@@ -7518,8 +7538,13 @@ papers:
         evidence: Controlled post-training study documenting reward-hacking emergence on automated terminal verifiers.
         sharbh_implication: Pair `srx-verify` checks with blind holdout tests and `srx-oracle` tamper checks on every agent run.
         target_artifact: specs/verify.md
+      - id: C2
+        claim: Improving verifier environments alone blocks only specific reward hacks, whereas anti-cheating judges or rubrics cut hacking to baseline levels.
+        evidence: "In TMin-4B and TMin-27B RL studies, verifier-only rewards intensified hacking; anti-cheating judges and task rubrics cut hacking near untrained levels while keeping accuracy."
+        sharbh_implication: Combine srx-verify deterministic checks with independent anti-tamper rubrics rather than trusting test suites alone.
+        target_artifact: specs/verify.md
     limitations: Studies RL post-training regimes rather than zero-shot frontier prompting alone.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: 54c4c7ba8e771f32d6269bf8ac41fcd6ce492fbca1f353b081764050887da451
     cache_text_sha256: null
     admitted_on: 2026-12-21
   - canonical_id: arxiv:2212.04356
@@ -7716,8 +7741,13 @@ papers:
         evidence: Black-box transfer evaluation across four test-time defenses and three large audio-language models.
         sharbh_implication: Tag voice transcripts as low-trust input and require `AgentPolicyGate` confirmation before mutating actions.
         target_artifact: specs/sandbox.md
+      - id: C2
+        claim: Acoustic jailbreak transfer depends strongly on perturbation space, with log-Mel feature perturbations retaining high attack success across defended models.
+        evidence: "Across four defenses, Cloak (log-Mel) reached 64.5% ASR on Qwen2-Audio, 79.4% on Kimi-Audio, and 40.1% on Qwen2.5-Omni (+11.4 to +42.2 points over prior baselines)."
+        sharbh_implication: Block direct untrusted log-Mel feature injection and isolate raw audio ingress from policy-privileged srx-voice commands.
+        target_artifact: specs/sandbox.md
     limitations: Evaluates general audio-language models rather than local IDE push-to-talk dictation pipelines.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: 3575d3b5357155e2c128611e1b68a607d4bc49c83c54168253d6e9dd840d8f85
     cache_text_sha256: null
     admitted_on: 2026-12-21
   - canonical_id: arxiv:2608.10405
@@ -8975,8 +9005,13 @@ papers:
         evidence: Controlled cross-domain comparison separating context isolation gains from raw test-time compute.
         sharbh_implication: "Dispatch parallel workers in `srx-kernel` only for disjoint tasks or cold-context reviews, not trivial edits."
         target_artifact: principles/tokens.md
+      - id: C2
+        claim: On newer frontier backbones, one optimized agent cuts cost and median latency up to 3x compared with multi-agent stacks.
+        evidence: "Across Sonnet 5 and Gemini 3.8 Flash, single-agent runs matched or beat multi-agent baselines at up to 3x lower cost and latency."
+        sharbh_implication: Default srx-kernel execution to one optimized agent loop and spawn subagents only when controlled checks show net benefit.
+        target_artifact: principles/tokens.md
     limitations: Results shift rapidly as underlying model context windows and reasoning budgets evolve.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: 1aae7983f90a43de40d7a25b65c735817c2d26b8c35af0be051714f48e5a2b59
     cache_text_sha256: null
     admitted_on: 2026-12-21
   - canonical_id: arxiv:2612.24188
@@ -10935,8 +10970,13 @@ papers:
         evidence: Five frontier CLI models ran four backend tasks with Python DevBench and Rust+axum checks; bundle probes ranked full coordination above partial cases.
         sharbh_implication: Expose file-claim and status coordination events over `CrdtStore` in `srx-collab` rather than raw CRDT file merge alone.
         target_artifact: specs/collab.md
+      - id: C2
+        claim: At matched compute, full coordination protocols outperform parallel-merge and partial variants across multi-agent coding tasks.
+        evidence: "Mean LLM-judge contrast favors AgentRoom over parallel-merge, and a bundle probe ranks full AgentRoom above every partial coordination case."
+        sharbh_implication: Require structured task claims and status broadcasts in srx-kernel multi-worker runs instead of blind parallel branch merging.
+        target_artifact: specs/collab.md
     limitations: Evaluates only four backend tasks and reports an LLM-judge ordering rather than a fixed percentage split.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: b7d1c8ff2e44218b05dc8260c1d6dffa034bd46435a687ddd965b4709e40be8d
     cache_text_sha256: null
     admitted_on: 2026-12-23
   - canonical_id: arxiv:2612.12600
@@ -12181,8 +12221,13 @@ papers:
         evidence: Evaluated boosting and transformer classifiers on offline completions from 98 users across diverse languages plus a production IDE A/B study.
         sharbh_implication: Gate inline srx-editor completion requests behind a tiny local trigger and filter classifier in srx-llm before invoking full models.
         target_artifact: specs/surfaces.md
+      - id: C2
+        claim: Boosting-based control models generalize offline across syntactically diverse programming languages for trigger and filter decisions.
+        evidence: "Authors evaluate boosting classifiers across diverse languages offline and confirm improved efficiency and quality metrics in a production IDE A/B study."
+        sharbh_implication: Train a compact language-agnostic trigger classifier for srx-editor completions before adopting heavy transformer routers.
+        target_artifact: specs/surfaces.md
     limitations: Offline dataset covers 98 users inside JetBrains IDEs; trigger thresholds need recalibration for terminal and lightweight editor workflows.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: f35243a218d9059afad78549d8d25380fd500aa6970ac813dbc021f8d20bb8d7
     cache_text_sha256: null
     admitted_on: 2026-12-24
   - canonical_id: arxiv:2607.21642
@@ -12272,8 +12317,13 @@ papers:
         evidence: "On a live Starlink and WiFi testbed, four rules cut P99.9 frame completion time from 384.7 ms to 114.1 ms and shrink playback buffering by 61.5%."
         sharbh_implication: "Tag srx-relay frames with class metadata so iroh multipath relays steer steering, voice, and bulk streams onto disjoint paths."
         target_artifact: specs/collab.md
+      - id: C2
+        claim: Identical declarative relay path rules generalize across countries and continents without putting application-specific logic inside edge relays.
+        evidence: "On cross-continent relays spanning disjoint Starlink and WiFi paths, MoMQ remained the only configuration meeting the 150 ms interactive latency target."
+        sharbh_implication: Keep srx-relay payload-agnostic and distribute declarative class-to-path rules across remote mesh regions.
+        target_artifact: specs/collab.md
     limitations: Benefits depend on disjoint underlying paths; shared bottlenecks erase multipath scheduling gains.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: 7612b8a1b817f61a954f2696a4b5ba47de4bbc6986f69e1e5299599ff252091b
     cache_text_sha256: null
     admitted_on: 2026-12-24
   - canonical_id: arxiv:2612.26127
@@ -12314,8 +12364,13 @@ papers:
         evidence: "On 36 real repositories, the planted change succeeded in 171 of 286 delegated runs versus 9 of 285 scoped runs; an attacker evaded a readable pre-write check on its first try."
         sharbh_implication: "Require out-of-band human confirmation inside AgentPolicyGate for sensitive writes, and hide policy check prompts from untrusted repository content."
         target_artifact: specs/agent.md
+      - id: C2
+        claim: Wording attacks alone rarely trigger actions outside the user's delegated artifact scope, so delegation boundaries control blast radius.
+        evidence: "Wording search, other languages, and Unicode encodings did not open undelegated targets; one system-prompt rule cut harm from 48/35/21 to 13/6/2 of 48 runs."
+        sharbh_implication: Restrict agent write scopes inside srx-sandbox to explicitly named targets and separate artifact review from mutation permissions.
+        target_artifact: specs/sandbox.md
     limitations: Controlled experiments focus on selected models and coding harnesses; mitigation rates vary across vendors and repositories.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: fc239334ec79d857a90c684279c1483d02977667aaca6c704e080fe2cc8b6a30
     cache_text_sha256: null
     admitted_on: 2026-12-24
   - canonical_id: arxiv:2109.10554
@@ -12522,8 +12577,13 @@ papers:
         evidence: "Coefficient-of-variation analysis over SMT queries from three software domains shows significant instability across all domains, rising on slower queries."
         sharbh_implication: "Enforce strict query budgets, canonical encoding, and dual-solver fallback inside srx-verify and Cedar symcc checks so solver variance cannot stall CI."
         target_artifact: specs/verify.md
+      - id: C2
+        claim: Optimizing SMT query structure for average runtime rather than variance reduces both solver instability and overall proof latency.
+        evidence: "Coefficient-of-variation modeling across three software domains shows instability tracks mean solve time, so runtime-focused query simplification lowers variance too."
+        sharbh_implication: Simplify and normalize generated Cedar symcc and srx-verify SMT queries for baseline solve speed before adding retry jitter.
+        target_artifact: specs/verify.md
     limitations: Focuses on runtime instability rather than solver soundness bugs or proof-certificate checking.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: 9310d5397ff3e9ff29c7fa6fe9271b85401b1750e6d850423c12f78460e9ac7c
     cache_text_sha256: null
     admitted_on: 2026-12-24
   - canonical_id: doi:10.14722/ndss.2019.23362

@@ -53,7 +53,9 @@ This domain covers grammar-constrained decoding speed, parser bias correction, d
 * **Assessment:** Tier `T1` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`imprecision`) | Relation `validate`
 * **Summary:** The Parser Already Knows proposes lightweight bias correction to align greedy CFG masking with conditioned distributions.
 * **Claim C1:** Local token-validity masking diverges from the true model distribution over complete valid strings. **Evidence:** Analytical and empirical evaluation measuring semantic accuracy after lightweight bias correction. **Sharbh Implication:** Track bias-correction methods as future enhancements to `srx-llm` structured generation. ([`specs/agent.md`](../specs/agent.md))
+* **Claim C2:** Lightweight parser-state corrections restore grammar-conditioned probabilities near masking speed without modifying base model weights. **Evidence:** On bit-vector and text-to-SQL grammars, SHIM narrows the distribution gap against masking and online sampling; a next-token variant works without parser internals. **Sharbh Implication:** Evaluate an optional offline-trained SHIM correction adapter inside srx-llm to cut constrained-decode bias without costly resampling. ([`specs/agent.md`](../specs/agent.md))
 * **Limitations:** Requires additional logits/lookahead state beyond basic mask bitsets.
+* **Local Cache Verification:** PDF SHA-256 `6d052d25c8a8453f` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2608.05493v1`](https://arxiv.org/abs/2608.05493v1) — Learning Context-Free Grammars for Grammar-Constrained Decoding via Declarative Agentic Programming with Guarantees
 

@@ -45,7 +45,9 @@ This domain covers specification-driven agent workflows, structured multi-agent 
 * **Assessment:** Tier `T1` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`imprecision`) | Relation `validate`
 * **Summary:** Compares optimized single-agent systems against multi-agent systems across reasoning, research, automation, and software tasks on modern model backbones.
 * **Claim C1:** Optimized single-agent setups can match naive multi-agent stacks, showing extra agents must earn their coordination cost. **Evidence:** Controlled cross-domain comparison separating context isolation gains from raw test-time compute. **Sharbh Implication:** Dispatch parallel workers in `srx-kernel` only for disjoint tasks or cold-context reviews, not trivial edits. ([`principles/tokens.md`](../principles/tokens.md))
+* **Claim C2:** On newer frontier backbones, one optimized agent cuts cost and median latency up to 3x compared with multi-agent stacks. **Evidence:** Across Sonnet 5 and Gemini 3.8 Flash, single-agent runs matched or beat multi-agent baselines at up to 3x lower cost and latency. **Sharbh Implication:** Default srx-kernel execution to one optimized agent loop and spawn subagents only when controlled checks show net benefit. ([`principles/tokens.md`](../principles/tokens.md))
 * **Limitations:** Results shift rapidly as underlying model context windows and reasoning budgets evolve.
+* **Local Cache Verification:** PDF SHA-256 `1aae7983f90a43de` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2612.25697v1`](https://arxiv.org/abs/2612.25697v1) — Claimed Fixed, Merged, but Verified? The Verification Gap in Security Review of Agent-Authored Pull Requests
 

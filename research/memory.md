@@ -43,7 +43,9 @@ This domain covers hierarchical agent memory, temporal knowledge graphs, hybrid 
 * **Assessment:** Tier `T1` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`imprecision`) | Relation `threat`
 * **Summary:** Uproot shows deleting a single memory record fails to erase facts recoverable via inferential derivation routes.
 * **Claim C1:** Redundant linked memories let agents re-derive deleted secrets or revoked instructions. **Evidence:** Black-box route-discovery evaluation over interconnected long-term agent memory stores. **Sharbh Implication:** Track provenance edges in `srx-kernel.db` so revoking a source invalidates derived memory entries. ([`specs/kernel.md`](../specs/kernel.md))
+* **Claim C2:** Native knowledge-graph deletion and relevance-based pruning leave erased facts accessible in raw storage or destroy unrelated protected records. **Evidence:** Both audited graph backends kept deleted records in raw storage while retrieval audits passed; greedy retrieval pruning broke a protected record on nearly 1 in 4 requests. **Sharbh Implication:** Audit srx-kernel.db deletion directly at storage level and verify fact erasure with reconstructability probes instead of retrieval checks. ([`specs/kernel.md`](../specs/kernel.md))
 * **Limitations:** Complete forgetting in general derived graphs remains hard under implicit model priors.
+* **Local Cache Verification:** PDF SHA-256 `ff4d00175e7fbe60` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2612.21797v1`](https://arxiv.org/abs/2612.21797v1) — From Retrieval to Prompt Construction: Diagnosing Information Loss in Single-Pass Bug Fixing
 

@@ -62,7 +62,9 @@ This domain covers repository-level coding agents, benchmark reliability, test o
 * **Assessment:** Tier `T1` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`tier-default`) | Relation `threat`
 * **Summary:** This study holds injected text fixed and varies only user delegation scope in coding agents. Once users hand over an artifact such as a failing test or issue, indirect injection acts as a forgery that evades content-based checks.
 * **Claim C1:** Artifact delegation turns indirect prompt injection into an authorization forgery that bypasses attacker-visible pre-write checks. **Evidence:** On 36 real repositories, the planted change succeeded in 171 of 286 delegated runs versus 9 of 285 scoped runs; an attacker evaded a readable pre-write check on its first try. **Sharbh Implication:** Require out-of-band human confirmation inside AgentPolicyGate for sensitive writes, and hide policy check prompts from untrusted repository content. ([`specs/agent.md`](../specs/agent.md))
+* **Claim C2:** Wording attacks alone rarely trigger actions outside the user's delegated artifact scope, so delegation boundaries control blast radius. **Evidence:** Wording search, other languages, and Unicode encodings did not open undelegated targets; one system-prompt rule cut harm from 48/35/21 to 13/6/2 of 48 runs. **Sharbh Implication:** Restrict agent write scopes inside srx-sandbox to explicitly named targets and separate artifact review from mutation permissions. ([`specs/sandbox.md`](../specs/sandbox.md))
 * **Limitations:** Controlled experiments focus on selected models and coding harnesses; mitigation rates vary across vendors and repositories.
+* **Local Cache Verification:** PDF SHA-256 `fc239334ec79d857` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`10.1145/3796507`](https://doi.org/10.1145/3796507) — Large Language Model-Based Agents for Software Engineering: A Survey
 

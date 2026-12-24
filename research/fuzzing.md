@@ -51,7 +51,9 @@ This domain covers automated penetration testing, coverage-guided property-based
 * **Assessment:** Tier `T1` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`imprecision`) | Relation `validate`
 * **Summary:** This SoK maps claim-level evidence for LLM-assisted vulnerability discovery under constrained compute budgets.
 * **Claim C1:** Most published LLM vulnerability systems lack evaluation under tight deadlines and rate-limited shared compute. **Evidence:** Structured claim-level evidence map auditing reported component effects and transfer limits. **Sharbh Implication:** Enforce explicit runtime budgets and claim-level `Bucket D`/`Bucket N` separation in `srx-verify`. ([`specs/verify.md`](../specs/verify.md))
+* **Claim C2:** Reported LLM vulnerability-discovery gains often confound model substitutions with scaffold changes and fail to separate reproduction from novel discovery. **Evidence:** Structured ledger over 32 building blocks separates component effects from module attribution, target reproduction from off-target discovery, and constraints from feasibility. **Sharbh Implication:** Record model ID, scaffold hash, compute budget, and discovery class inside every srx-verify benchmark receipt. ([`specs/verify.md`](../specs/verify.md))
 * **Limitations:** Evidence map is bounded by publicly reported experimental setups.
+* **Local Cache Verification:** PDF SHA-256 `abff4e73ac805c3e` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2612.18102v1`](https://arxiv.org/abs/2612.18102v1) — CyberPlayground: A Controllable Benchmark for Repository-Level Agentic Vulnerability Discovery
 

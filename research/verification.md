@@ -109,7 +109,9 @@ This domain covers Rust verification harnesses, aliasing semantics, SMT solvers,
 * **Assessment:** Tier `T1` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`tier-default`) | Relation `threat`
 * **Summary:** This study measures SMT solver instability where semantically equivalent program permutations cause unpredictable timeouts. It models abnormal runtime variance with the coefficient of variation across three software domains.
 * **Claim C1:** SMT solver instability grows with average query runtime and causes timeouts on semantically equivalent verification obligations. **Evidence:** Coefficient-of-variation analysis over SMT queries from three software domains shows significant instability across all domains, rising on slower queries. **Sharbh Implication:** Enforce strict query budgets, canonical encoding, and dual-solver fallback inside srx-verify and Cedar symcc checks so solver variance cannot stall CI. ([`specs/verify.md`](../specs/verify.md))
+* **Claim C2:** Optimizing SMT query structure for average runtime rather than variance reduces both solver instability and overall proof latency. **Evidence:** Coefficient-of-variation modeling across three software domains shows instability tracks mean solve time, so runtime-focused query simplification lowers variance too. **Sharbh Implication:** Simplify and normalize generated Cedar symcc and srx-verify SMT queries for baseline solve speed before adding retry jitter. ([`specs/verify.md`](../specs/verify.md))
 * **Limitations:** Focuses on runtime instability rather than solver soundness bugs or proof-certificate checking.
+* **Local Cache Verification:** PDF SHA-256 `9310d5397ff3e9ff` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`10.1145/3832239`](https://doi.org/10.1145/3832239) — KaPilot: LLM-Assisted Generation of Kani Specifications for Unsafe Rust Verification
 

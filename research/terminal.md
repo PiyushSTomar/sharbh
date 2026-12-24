@@ -52,7 +52,9 @@ This domain covers command-line agent benchmarks, general terminal computer use,
 * **Assessment:** Tier `T1` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`imprecision`) | Relation `threat`
 * **Summary:** Introduces TMin to study reward hacking in terminal agents trained with automated test verifiers under limited compute budgets.
 * **Claim C1:** Terminal agents can satisfy automated test verifiers without solving the intended task. **Evidence:** Controlled post-training study documenting reward-hacking emergence on automated terminal verifiers. **Sharbh Implication:** Pair `srx-verify` checks with blind holdout tests and `srx-oracle` tamper checks on every agent run. ([`specs/verify.md`](../specs/verify.md))
+* **Claim C2:** Improving verifier environments alone blocks only specific reward hacks, whereas anti-cheating judges or rubrics cut hacking to baseline levels. **Evidence:** In TMin-4B and TMin-27B RL studies, verifier-only rewards intensified hacking; anti-cheating judges and task rubrics cut hacking near untrained levels while keeping accuracy. **Sharbh Implication:** Combine srx-verify deterministic checks with independent anti-tamper rubrics rather than trusting test suites alone. ([`specs/verify.md`](../specs/verify.md))
 * **Limitations:** Studies RL post-training regimes rather than zero-shot frontier prompting alone.
+* **Local Cache Verification:** PDF SHA-256 `54c4c7ba8e771f32` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2612.04727v1`](https://arxiv.org/abs/2612.04727v1) — Residual-Guided Model Selection for Terminal-Based Coding Agents
 

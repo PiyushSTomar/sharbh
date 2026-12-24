@@ -90,7 +90,9 @@ This domain covers rope buffers, versioned text structures, incremental GLR pars
 * **Assessment:** Tier `T1` | Adjudication `preprint` | Liveness `active` | GRADE `high` (`tier-default`) | Relation `adopt`
 * **Summary:** JetBrains researchers deploy auxiliary control models inside IDEs to decide when to invoke LLM code completion and which suggestions to show. The models cut wasted inference requests while they lift suggestion quality.
 * **Claim C1:** Lightweight auxiliary control classifiers reduce unnecessary in-IDE completion calls and raise completion quality in production A/B testing. **Evidence:** Evaluated boosting and transformer classifiers on offline completions from 98 users across diverse languages plus a production IDE A/B study. **Sharbh Implication:** Gate inline srx-editor completion requests behind a tiny local trigger and filter classifier in srx-llm before invoking full models. ([`specs/surfaces.md`](../specs/surfaces.md))
+* **Claim C2:** Boosting-based control models generalize offline across syntactically diverse programming languages for trigger and filter decisions. **Evidence:** Authors evaluate boosting classifiers across diverse languages offline and confirm improved efficiency and quality metrics in a production IDE A/B study. **Sharbh Implication:** Train a compact language-agnostic trigger classifier for srx-editor completions before adopting heavy transformer routers. ([`specs/surfaces.md`](../specs/surfaces.md))
 * **Limitations:** Offline dataset covers 98 users inside JetBrains IDEs; trigger thresholds need recalibration for terminal and lightweight editor workflows.
+* **Local Cache Verification:** PDF SHA-256 `f35243a218d9059a` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2601.17548v1`](https://arxiv.org/abs/2601.17548v1) — Prompt Injection Attacks on Agentic Coding Assistants: A Systematic Analysis of Vulnerabilities in Skills, Tools, and Protocol Ecosystems
 

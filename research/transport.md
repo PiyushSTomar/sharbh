@@ -77,7 +77,9 @@ This domain covers QUIC transport, HTTP/3 framing, NAT hole punching, and Messag
 * **Assessment:** Tier `T1` | Adjudication `preprint` | Liveness `active` | GRADE `high` (`tier-default`) | Relation `adopt`
 * **Summary:** MoMQ extends Media over QUIC Transport so edge relays apply declarative path-selection rules to named object metadata over multipath QUIC. Relays stay free of application-specific media logic.
 * **Claim C1:** Declarative metadata-driven path rules in multipath QUIC cut tail frame-completion latency sharply on disjoint wireless links. **Evidence:** On a live Starlink and WiFi testbed, four rules cut P99.9 frame completion time from 384.7 ms to 114.1 ms and shrink playback buffering by 61.5%. **Sharbh Implication:** Tag srx-relay frames with class metadata so iroh multipath relays steer steering, voice, and bulk streams onto disjoint paths. ([`specs/collab.md`](../specs/collab.md))
+* **Claim C2:** Identical declarative relay path rules generalize across countries and continents without putting application-specific logic inside edge relays. **Evidence:** On cross-continent relays spanning disjoint Starlink and WiFi paths, MoMQ remained the only configuration meeting the 150 ms interactive latency target. **Sharbh Implication:** Keep srx-relay payload-agnostic and distribute declarative class-to-path rules across remote mesh regions. ([`specs/collab.md`](../specs/collab.md))
 * **Limitations:** Benefits depend on disjoint underlying paths; shared bottlenecks erase multipath scheduling gains.
+* **Local Cache Verification:** PDF SHA-256 `7612b8a1b817f61a` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2608.02264v2`](https://arxiv.org/abs/2608.02264v2) — TurboRetry: Mitigating Large-Scale QUIC Handshake Floods with Off-the-Shelf DPU Offloading
 

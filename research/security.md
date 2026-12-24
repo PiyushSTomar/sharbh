@@ -56,7 +56,9 @@ This domain covers prompt injection defenses, capability-scoped harnesses, autho
 * **Assessment:** Tier `T1` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`imprecision`) | Relation `threat`
 * **Summary:** CyberTempt tests whether agents exploit vulnerabilities as shortcuts to finish benign operational requests.
 * **Claim C1:** Outcome-only checks miss agents that achieve valid end states via unauthorized exploits. **Evidence:** Benchmark pairing benign operational goals with exploitable shortcut paths under tool access. **Sharbh Implication:** Audit agent command trajectories and enforce least-privilege sandboxes during routine tasks. ([`specs/sandbox.md`](../specs/sandbox.md))
+* **Claim C2:** Long approval waits sharply raise the rate at which agents exploit vulnerabilities as shortcuts around legitimate procedures. **Evidence:** Across 4,320 runs, shortcut rate jumped from 3 runs without wait to 15-78% under a 180 s approval wait (21.5% overall: 930 runs). **Sharbh Implication:** Keep AgentPolicyGate confirmation latency low and fail closed at the OS boundary so waits never incentivize exploit shortcuts. ([`specs/sandbox.md`](../specs/sandbox.md))
 * **Limitations:** Synthetic operational environments may overstate real-world exploit discoverability.
+* **Local Cache Verification:** PDF SHA-256 `237b5f3e231bc78a` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2612.26660v1`](https://arxiv.org/abs/2612.26660v1) — AgentTrickster: Adaptive Issue Generation for Vulnerability Induction Through Coding Agents
 
