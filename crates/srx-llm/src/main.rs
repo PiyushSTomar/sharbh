@@ -2531,7 +2531,7 @@ mod serve_impl {
                     match item {
                         Ok(chunk) => {
                             if let Some(ref u) = chunk.usage {
-                                last_usage = Some(u.clone());
+                                accumulate_stream_usage(&mut last_usage, u);
                             }
                             if chunk.done {
                                 if state
@@ -2722,7 +2722,7 @@ mod serve_impl {
                                         break;
                                     };
                                     if let Some(ref u) = chunk.usage {
-                                        last_usage = Some(u.clone());
+                                        accumulate_stream_usage(&mut last_usage, u);
                                     }
                                     if chunk.done {
                                         if let Ok(mut b) = state.local_crash_breaker.lock() {
@@ -2831,6 +2831,14 @@ mod serve_impl {
         }
         if flush_now {
             flush_receipts(&state).await;
+        }
+    }
+
+    fn accumulate_stream_usage(acc: &mut Option<srx_llm::LlmUsage>, delta: &srx_llm::LlmUsage) {
+        if let Some(existing) = acc {
+            srx_llm::merge_stream_usage(existing, delta);
+        } else {
+            *acc = Some(delta.clone());
         }
     }
 
@@ -3359,6 +3367,38 @@ mod serve_impl {
             assert!(tok2.is_cancelled());
             assert!(tok3.is_cancelled());
             assert!(fg_cancels.lock().ok().is_some_and(|m| m.is_empty()));
+        }
+
+        #[test]
+        fn accumulate_stream_usage_merges_usage_and_timings_chunks() {
+            let mut acc: Option<srx_llm::LlmUsage> = None;
+            let first = srx_llm::LlmUsage {
+                input_tokens: 1_200,
+                cached_input_tokens: 900,
+                cache_creation_input_tokens: 200,
+                output_tokens: 0,
+                cache_miss_reason: Some(srx_llm::CacheMissReason::AccountRotated),
+                estimated_usd_micros: 0,
+            };
+            let second = srx_llm::LlmUsage {
+                input_tokens: 0,
+                cached_input_tokens: 0,
+                cache_creation_input_tokens: 0,
+                output_tokens: 48,
+                cache_miss_reason: None,
+                estimated_usd_micros: 0,
+            };
+            accumulate_stream_usage(&mut acc, &first);
+            accumulate_stream_usage(&mut acc, &second);
+            let merged = acc.unwrap_or_else(|| panic!("expected merged usage"));
+            assert_eq!(merged.input_tokens, 1_200);
+            assert_eq!(merged.cached_input_tokens, 900);
+            assert_eq!(merged.cache_creation_input_tokens, 200);
+            assert_eq!(merged.output_tokens, 48);
+            assert_eq!(
+                merged.cache_miss_reason,
+                Some(srx_llm::CacheMissReason::AccountRotated)
+            );
         }
     }
 }

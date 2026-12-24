@@ -1300,15 +1300,8 @@ fn run_gqa_layers(
             v
         };
 
-        let (k_view, v_view) = kv.append_layer(layer_idx, &k_kv, &v_kv, index_pos)?;
-        let (k_view, v_view) = if k_start > 0 {
-            (
-                k_view.narrow(2, k_start, eff_kv_len)?,
-                v_view.narrow(2, k_start, eff_kv_len)?,
-            )
-        } else {
-            (k_view, v_view)
-        };
+        let (k_view, v_view) =
+            kv.append_layer_window(layer_idx, &k_kv, &v_kv, index_pos, k_start)?;
 
         let attn_out = if use_metal_sdpa {
             let q_sdpa = if q.dtype() != kv_dtype {

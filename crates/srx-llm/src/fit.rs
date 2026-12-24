@@ -2196,7 +2196,10 @@ pub fn predict_fit_from_summary_with_kv_quant(
         used_header_kv_formula,
         recommended_max_ctx,
         verdict,
-        estimated_tok_per_s: estimate_tok_per_s(summary.file_size_bytes, DEFAULT_BANDWIDTH_GB_S),
+        estimated_tok_per_s: estimate_tok_per_s(
+            effective_active_weight_bytes(summary),
+            DEFAULT_BANDWIDTH_GB_S,
+        ),
         calibrated_rss_mib: None,
         calibrated_device: None,
         kv_quant: (kv_quant != KvQuantMode::F16).then(|| kv_quant.as_str().to_owned()),
@@ -2242,7 +2245,8 @@ pub fn predict_fit_calibrated_with_kv_quant(
     let summary = parse_gguf_header(path)?;
     let mut est =
         predict_fit_from_summary_with_kv_quant(&summary, ctx_tokens, budget_mib, kv_quant);
-    est.estimated_tok_per_s = estimate_tok_per_s(summary.file_size_bytes, bandwidth_gb_s);
+    est.estimated_tok_per_s =
+        estimate_tok_per_s(effective_active_weight_bytes(&summary), bandwidth_gb_s);
     if let Some(cal) = store {
         let key = model_key(path, summary.file_size_bytes);
         if let Some(rec) = cal.find_for_kv_quant(&key, device, ctx_tokens, kv_quant) {
@@ -2255,6 +2259,21 @@ pub fn predict_fit_calibrated_with_kv_quant(
         }
     }
     Ok(est)
+}
+
+fn effective_active_weight_bytes(summary: &GgufHeaderSummary) -> u64 {
+    if let (Some(total), Some(used)) = (summary.expert_count, summary.expert_used_count)
+        && total > 1
+        && used > 0
+        && used < total
+    {
+        // Reserve ~10% for shared embeddings, attention, norms, and router weights.
+        let active_ratio = 0.10 + 0.90 * (f64::from(used) / f64::from(total));
+        return ((summary.file_size_bytes as f64) * active_ratio)
+            .ceil()
+            .max(1.0) as u64;
+    }
+    summary.file_size_bytes
 }
 
 fn compute_footprint_with_kv_quant(
@@ -2618,6 +2637,97 @@ mod tests {
         let est = predict_fit_from_summary(&summary, 2_048, 8_192);
         assert!(est.used_header_kv_formula);
         assert_eq!(est.overhead_mib, 512);
+    }
+
+    #[test]
+    fn moe_header_estimates_active_weight_decode_speed() {
+        let size_bytes = 16u64 * 1024 * 1024 * 1024;
+        let dense = GgufHeaderSummary {
+            version: 3,
+            tensor_count: 291,
+            file_size_bytes: size_bytes,
+            architecture: "llama".to_owned(),
+            name: None,
+            file_type: Some(15),
+            quant_label: "Q4_K_M".to_owned(),
+            block_count: Some(32),
+            embedding_length: Some(4096),
+            head_count: Some(32),
+            head_count_kv: Some(8),
+            key_length: Some(128),
+            context_length: Some(32_768),
+            expert_count: None,
+            expert_used_count: None,
+            sliding_window: None,
+        };
+        let mut moe = dense.clone();
+        moe.architecture = "qwen2moe".to_owned();
+        moe.expert_count = Some(8);
+        moe.expert_used_count = Some(2);
+
+        let est_dense = predict_fit_from_summary(&dense, 4_096, 24_576);
+        let est_moe = predict_fit_from_summary(&moe, 4_096, 24_576);
+        assert_eq!(est_moe.weights_mib, est_dense.weights_mib);
+        assert_eq!(est_dense.overhead_mib, 256);
+        assert_eq!(est_moe.overhead_mib, 512);
+        let dense_tps = est_dense
+            .estimated_tok_per_s
+            .unwrap_or_else(|| panic!("dense tok/s missing"));
+        let moe_tps = est_moe
+            .estimated_tok_per_s
+            .unwrap_or_else(|| panic!("moe tok/s missing"));
+        assert!(
+            moe_tps > dense_tps * 2.5 && moe_tps < dense_tps * 3.5,
+            "expected MoE speed ~3.08x dense, got moe={moe_tps} dense={dense_tps}"
+        );
+
+        let mut all_active = moe.clone();
+        all_active.expert_used_count = Some(8);
+        assert_eq!(
+            predict_fit_from_summary(&all_active, 4_096, 24_576).estimated_tok_per_s,
+            est_dense.estimated_tok_per_s
+        );
+
+        let p_dense = tmp_path("dense-bw");
+        let p_moe = tmp_path("moe-bw");
+        let dense_kvs = [
+            ("general.architecture", KvVal::Str("qwen2moe")),
+            ("general.file_type", KvVal::U32(14)),
+            ("qwen2moe.block_count", KvVal::U32(24)),
+            ("qwen2moe.embedding_length", KvVal::U32(2048)),
+            ("qwen2moe.attention.head_count", KvVal::U32(16)),
+            ("qwen2moe.attention.head_count_kv", KvVal::U32(4)),
+            ("qwen2moe.expert_count", KvVal::U32(8)),
+            ("qwen2moe.expert_used_count", KvVal::U32(8)),
+        ];
+        let moe_kvs = [
+            ("general.architecture", KvVal::Str("qwen2moe")),
+            ("general.file_type", KvVal::U32(14)),
+            ("qwen2moe.block_count", KvVal::U32(24)),
+            ("qwen2moe.embedding_length", KvVal::U32(2048)),
+            ("qwen2moe.attention.head_count", KvVal::U32(16)),
+            ("qwen2moe.attention.head_count_kv", KvVal::U32(4)),
+            ("qwen2moe.expert_count", KvVal::U32(8)),
+            ("qwen2moe.expert_used_count", KvVal::U32(2)),
+        ];
+        write_synthetic_gguf(&p_dense, 2, 10_000, &dense_kvs);
+        write_synthetic_gguf(&p_moe, 2, 10_000, &moe_kvs);
+        let cal_dense = predict_fit_calibrated(&p_dense, 2_048, 8_192, 0.0001, Some("metal"), None)
+            .unwrap_or_else(|e| panic!("cal dense: {e}"));
+        let cal_moe = predict_fit_calibrated(&p_moe, 2_048, 8_192, 0.0001, Some("metal"), None)
+            .unwrap_or_else(|e| panic!("cal moe: {e}"));
+        let _ = std::fs::remove_file(&p_dense);
+        let _ = std::fs::remove_file(&p_moe);
+        let cd_tps = cal_dense
+            .estimated_tok_per_s
+            .unwrap_or_else(|| panic!("cal dense tok/s missing"));
+        let cm_tps = cal_moe
+            .estimated_tok_per_s
+            .unwrap_or_else(|| panic!("cal moe tok/s missing"));
+        assert!(
+            cm_tps > cd_tps * 2.5 && cm_tps < cd_tps * 3.5,
+            "expected calibrated-path MoE speed ~3.08x dense, got moe={cm_tps} dense={cd_tps}"
+        );
     }
 
     #[test]

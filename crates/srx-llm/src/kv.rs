@@ -452,6 +452,20 @@ impl KvSlot {
         v: &Tensor,
         offset: usize,
     ) -> candle_core::Result<(Tensor, Tensor)> {
+        self.append_layer_window(layer_idx, k, v, offset, 0)
+    }
+
+    /// Writes `k` and `v` at `offset` and returns views over `[view_start..offset + seq_len]`.
+    ///
+    /// Narrows quantized buffers before dequantizing so out-of-window prefix tokens are skipped.
+    pub fn append_layer_window(
+        &mut self,
+        layer_idx: usize,
+        k: &Tensor,
+        v: &Tensor,
+        offset: usize,
+        view_start: usize,
+    ) -> candle_core::Result<(Tensor, Tensor)> {
         if k.dtype() != self.dtype || v.dtype() != self.dtype {
             candle_core::bail!(
                 "kv dtype mismatch: expected {:?}, got k={:?} v={:?}",
@@ -486,6 +500,10 @@ impl KvSlot {
                 self.capacity
             );
         }
+        if view_start > end {
+            candle_core::bail!("kv view_start {view_start} exceeds write end {end}");
+        }
+        let view_len = end - view_start;
         let Some(layer) = self.layers.get(layer_idx) else {
             candle_core::bail!("kv layer index {layer_idx} out of range");
         };
@@ -495,8 +513,8 @@ impl KvSlot {
                 let v_src = v.contiguous()?;
                 layer.k.slice_set(&k_src, 2, offset)?;
                 layer.v.slice_set(&v_src, 2, offset)?;
-                let k_view = layer.k.narrow(2, 0, end)?;
-                let v_view = layer.v.narrow(2, 0, end)?;
+                let k_view = layer.k.narrow(2, view_start, view_len)?;
+                let v_view = layer.v.narrow(2, view_start, view_len)?;
                 Ok((k_view, v_view))
             }
             KvQuant::Q8_0 => {
@@ -510,10 +528,10 @@ impl KvSlot {
                 layer.v.slice_set(&q_v, 2, offset)?;
                 k_scale_buf.slice_set(&s_k, 2, offset)?;
                 v_scale_buf.slice_set(&s_v, 2, offset)?;
-                let k_q_view = layer.k.narrow(2, 0, end)?;
-                let v_q_view = layer.v.narrow(2, 0, end)?;
-                let k_s_view = k_scale_buf.narrow(2, 0, end)?;
-                let v_s_view = v_scale_buf.narrow(2, 0, end)?;
+                let k_q_view = layer.k.narrow(2, view_start, view_len)?;
+                let v_q_view = layer.v.narrow(2, view_start, view_len)?;
+                let k_s_view = k_scale_buf.narrow(2, view_start, view_len)?;
+                let v_s_view = v_scale_buf.narrow(2, view_start, view_len)?;
                 Ok((
                     dequantize_q8_0(&k_q_view, &k_s_view, self.dtype)?,
                     dequantize_q8_0(&v_q_view, &v_s_view, self.dtype)?,
@@ -530,10 +548,10 @@ impl KvSlot {
                 layer.v.slice_set(&q_v, 2, offset)?;
                 k_scale_buf.slice_set(&s_k, 2, offset)?;
                 v_scale_buf.slice_set(&s_v, 2, offset)?;
-                let k_q_view = layer.k.narrow(2, 0, end)?;
-                let v_q_view = layer.v.narrow(2, 0, end)?;
-                let k_s_view = k_scale_buf.narrow(2, 0, end)?;
-                let v_s_view = v_scale_buf.narrow(2, 0, end)?;
+                let k_q_view = layer.k.narrow(2, view_start, view_len)?;
+                let v_q_view = layer.v.narrow(2, view_start, view_len)?;
+                let k_s_view = k_scale_buf.narrow(2, view_start, view_len)?;
+                let v_s_view = v_scale_buf.narrow(2, view_start, view_len)?;
                 Ok((
                     dequantize_q4_0(&k_q_view, &k_s_view, self.dtype)?,
                     dequantize_q4_0(&v_q_view, &v_s_view, self.dtype)?,
@@ -1121,5 +1139,64 @@ mod tests {
         let eph = arena.new_ephemeral_slot(64);
         assert_eq!(eph.quant(), super::KvQuant::Q4_0);
         assert_eq!(eph.quant_label(), "Q4_0");
+    }
+
+    #[test]
+    fn append_layer_window_narrows_before_dequant_for_all_quants() {
+        let dev = Device::Cpu;
+        let dtype = DType::F32;
+        for quant in [
+            super::KvQuant::Uncompressed,
+            super::KvQuant::Q8_0,
+            super::KvQuant::Q4_0,
+        ] {
+            let mut slot = KvSlot::new_with_quant(1, 2, 4, 64, dtype, quant, dev.clone());
+            slot.ensure_capacity(5)
+                .unwrap_or_else(|e| panic!("ensure_capacity {quant:?}: {e}"));
+            let vals: Vec<f32> = (0..40).map(|i| (i as f32 - 19.5) * 0.125).collect();
+            let k_all =
+                Tensor::from_vec(vals, (1, 2, 5, 4), &dev).unwrap_or_else(|e| panic!("k_all: {e}"));
+            let v_all = (&k_all * -0.5).unwrap_or_else(|e| panic!("v_all: {e}"));
+
+            let (k_full, v_full) = slot
+                .append_layer(0, &k_all, &v_all, 0)
+                .unwrap_or_else(|e| panic!("append full {quant:?}: {e}"));
+            let k_ref = k_full
+                .narrow(2, 2, 3)
+                .and_then(|t| t.contiguous()?.flatten_all()?.to_vec1::<f32>())
+                .unwrap_or_else(|e| panic!("k_ref {quant:?}: {e}"));
+            let v_ref = v_full
+                .narrow(2, 2, 3)
+                .and_then(|t| t.contiguous()?.flatten_all()?.to_vec1::<f32>())
+                .unwrap_or_else(|e| panic!("v_ref {quant:?}: {e}"));
+
+            let k_tail = k_all
+                .narrow(2, 4, 1)
+                .unwrap_or_else(|e| panic!("k_tail: {e}"));
+            let v_tail = v_all
+                .narrow(2, 4, 1)
+                .unwrap_or_else(|e| panic!("v_tail: {e}"));
+            let (k_win, v_win) = slot
+                .append_layer_window(0, &k_tail, &v_tail, 4, 2)
+                .unwrap_or_else(|e| panic!("append win {quant:?}: {e}"));
+            assert_eq!(k_win.dims4().ok(), Some((1, 2, 3, 4)));
+            assert_eq!(v_win.dims4().ok(), Some((1, 2, 3, 4)));
+
+            let k_got = k_win
+                .contiguous()
+                .and_then(|t| t.flatten_all()?.to_vec1::<f32>())
+                .unwrap_or_else(|e| panic!("k_got {quant:?}: {e}"));
+            let v_got = v_win
+                .contiguous()
+                .and_then(|t| t.flatten_all()?.to_vec1::<f32>())
+                .unwrap_or_else(|e| panic!("v_got {quant:?}: {e}"));
+            for (idx, (a, b)) in k_ref.iter().zip(k_got.iter()).enumerate() {
+                assert_eq!(*a, *b, "{quant:?} k idx {idx}: {a} vs {b}");
+            }
+            for (idx, (a, b)) in v_ref.iter().zip(v_got.iter()).enumerate() {
+                assert_eq!(*a, *b, "{quant:?} v idx {idx}: {a} vs {b}");
+            }
+            assert!(slot.append_layer_window(0, &k_tail, &v_tail, 4, 6).is_err());
+        }
     }
 }

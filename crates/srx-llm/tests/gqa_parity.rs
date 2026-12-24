@@ -893,6 +893,88 @@ fn gqa_sliding_window_masks_tokens_outside_window_and_matches_chunked_decode() {
 }
 
 #[test]
+fn gqa_sliding_window_quantized_kv_matches_single_and_chunked() {
+    use srx_llm::gqa::GqaModel;
+    use srx_llm::kv::KvSlot;
+
+    let dir = temp_dir("sliding-window-quant");
+    let swa_path = dir.join("mistral-swa.gguf");
+    write_synthetic_gguf_with_swa(&swa_path, "mistral", Some(3), 0.015);
+
+    #[cfg(feature = "local-infer-metal")]
+    let device = Device::new_metal(0).unwrap_or(Device::Cpu);
+    #[cfg(not(feature = "local-infer-metal"))]
+    let device = Device::Cpu;
+    let kv_dtype = if device.is_metal() {
+        DType::F16
+    } else {
+        DType::F32
+    };
+
+    let mut f = std::fs::File::open(&swa_path).unwrap_or_else(|e| panic!("open swa: {e}"));
+    let ct = gguf_file::Content::read(&mut f).unwrap_or_else(|e| panic!("read swa gguf: {e}"));
+    let swa_model = GqaModel::from_gguf("mistral", &ct, &mut f, &device)
+        .unwrap_or_else(|e| panic!("load swa GqaModel: {e}"));
+
+    let seq_a = [2u32, 3, 4, 5, 6, 7];
+    let seq_b = [12u32, 3, 4, 5, 6, 7];
+
+    for quant in [KvQuant::Q8_0, KvQuant::Q4_0] {
+        let new_slot = || {
+            let s = swa_model.spec();
+            KvSlot::new_with_quant(
+                s.block_count,
+                s.head_count_kv,
+                s.head_dim,
+                32,
+                kv_dtype,
+                quant,
+                device.clone(),
+            )
+        };
+
+        let mut slot_single_a = new_slot();
+        let logits_single_a = swa_model
+            .forward_last_logits(&mut slot_single_a, &seq_a, 0)
+            .and_then(|t| t.to_vec1::<f32>())
+            .unwrap_or_else(|e| panic!("swa {quant:?} single a: {e}"));
+
+        let mut slot_chunked_a = new_slot();
+        swa_model
+            .forward_prefill_chunk(&mut slot_chunked_a, &seq_a[..4], 0)
+            .unwrap_or_else(|e| panic!("swa {quant:?} chunk a[..4]: {e}"));
+        let _ = swa_model
+            .forward_last_logits(&mut slot_chunked_a, &seq_a[4..5], 4)
+            .unwrap_or_else(|e| panic!("swa {quant:?} chunk a[4..5]: {e}"));
+        let logits_chunked_a = swa_model
+            .forward_last_logits(&mut slot_chunked_a, &seq_a[5..6], 5)
+            .and_then(|t| t.to_vec1::<f32>())
+            .unwrap_or_else(|e| panic!("swa {quant:?} chunk a[5..6]: {e}"));
+
+        // Q4_0 + F16 Metal matmul ordering adds ~2e-3 rounding noise across chunk splits.
+        let tol = if quant == KvQuant::Q4_0 { 4e-3 } else { 2e-3 };
+        let diff_chunk = max_abs_diff(&logits_single_a, &logits_chunked_a);
+        assert!(
+            diff_chunk < tol,
+            "SWA {quant:?} single vs chunked max_abs_diff too large: {diff_chunk} (tol {tol})"
+        );
+
+        let mut slot_single_b = new_slot();
+        let logits_single_b = swa_model
+            .forward_last_logits(&mut slot_single_b, &seq_b, 0)
+            .and_then(|t| t.to_vec1::<f32>())
+            .unwrap_or_else(|e| panic!("swa {quant:?} single b: {e}"));
+        let diff_inv = max_abs_diff(&logits_single_a, &logits_single_b);
+        assert!(
+            diff_inv < tol,
+            "SWA {quant:?} failed out-of-window prefix invariance: {diff_inv} (tol {tol})"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn gqa_mha_defaults_head_count_kv_when_omitted() {
     use srx_llm::gqa::GqaModel;
     use srx_llm::kv::KvSlot;
