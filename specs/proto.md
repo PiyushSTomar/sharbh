@@ -1763,11 +1763,11 @@ Two `Apache-2.0` control-plane RPCs expose tamper-evident audit exports and zero
 
 ### 3.3.2 Enterprise Overlay, Freeze, and FinOps Wire Extensions (`SEAM-03`, `SEAM-04` — Implemented)
 
-This subsection defines the wire contracts from [design/enterprise.md](../design/enterprise.md). Stage 1 (`crates/srx-proto` opcodes and strict DTOs, `crates/srx-policy/src/quorum.rs`) and Stage 2 (`crates/srxd/src/lib.rs` RPC dispatch and `srx-kernel.db` `v8` storage) are implemented.
+This subsection defines the wire contracts from [design/enterprise.md](../design/enterprise.md). Stage 1 (`crates/srx-proto` opcodes and strict DTOs, `crates/srx-policy/src/quorum.rs`), Stage 2 (`crates/srxd/src/lib.rs` RPC dispatch and `srx-kernel.db` `v8` storage), and Stage 3 (admin-plane wall, `org-quorum-roots.json` persistence, and `srx org` CLI) are implemented.
 
-#### `SEAM-03` Opcodes (`0x00B3..=0x00B6` — Stage 1 and Stage 2 Landed)
+#### `SEAM-03` Opcodes (`0x00B3..=0x00B6` — Stage 1, Stage 2, and Stage 3 Landed)
 
-All four opcodes and strict DTOs live in `crates/srx-proto/src/daemon_rpc.rs` and re-export from `rpc_kind` (`0x00B7..=0x00CF` stays free). `srxd` rejects `SocketPlane::Worker` on all four opcodes and persists verified state in `srx-kernel.db` `v8` (`org_policy_state`).
+All four opcodes and strict DTOs live in `crates/srx-proto/src/daemon_rpc.rs` and re-export from `rpc_kind` (`0x00B7..=0x00CF` stays free). `srxd` requires `SocketPlane::Admin` on all four opcodes (rejects `SocketPlane::Worker` and `SocketPlane::Client`), persists verified state in `srx-kernel.db` `v8` (`org_policy_state`), and persists immediate `3-of-3` trust-root rotations atomically to `state_dir/org-quorum-roots.json` (`0600`, `O_NOFOLLOW`, `<= 64 KiB`). Operator CLI commands live under `srx org` (`reload`, `freeze`, `thaw`, `rotate`, `status`, `advisory-import`).
 
 | Opcode | Name | Quorum | Purpose |
 | :--- | :--- | :---: | :--- |
