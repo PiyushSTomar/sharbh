@@ -60,6 +60,16 @@ jobs:
       - name: Check srx-kit pure-Rust wasm32-clean build
         run: cargo check --no-default-features -p srx-kit
 
+      - name: Check wasm32-unknown-unknown builds for srx-proto, srx-editor, srx-kit, and srx-web
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo check --lib --target wasm32-unknown-unknown -p srx-proto
+          cargo check --lib --target wasm32-unknown-unknown --no-default-features -p srx-editor
+          cargo check --lib --target wasm32-unknown-unknown -p srx-kit
+          cargo check --lib --target wasm32-unknown-unknown --no-default-features --features editor -p srx-kit
+          cargo check --lib --target wasm32-unknown-unknown -p srx-web
+
       - name: Build srxd without optional proxy or jail crates
         run: cargo build -p srxd --no-default-features
 
@@ -86,6 +96,9 @@ jobs:
           cargo run -p srx-drive -- workloads --json
           cargo run -p srx-drive -- def005 --json
           cargo run -p srx-drive -- ver-plug-01 --json
+
+      - name: Smoke-test Phase-0 Adaptive Fidelity benchmark (cargo xtask morph bench)
+        run: cargo xtask morph bench --frames 25 --json
 
       - name: Smoke-test srx-relay serve and bridge dry-runs
         run: |
