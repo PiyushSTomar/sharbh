@@ -1637,6 +1637,26 @@ impl DesktopDaemonClient {
         )
     }
 
+    /// Marks a hash-anchored diff comment resolved or reopened (`CMD_DIFF_COMMENT_RESOLVE`).
+    #[cfg(unix)]
+    pub fn resolve_diff_comment(
+        &self,
+        req: &srx_proto::DiffCommentResolveReq,
+    ) -> Result<srx_proto::DiffCommentResolveResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_DIFF_COMMENT_RESOLVE, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn resolve_diff_comment(
+        &self,
+        _req: &srx_proto::DiffCommentResolveReq,
+    ) -> Result<srx_proto::DiffCommentResolveResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
     /// Evaluates a voice-log dictation request through `srxd`'s voice safety gate (`CMD_VOICE_SESSION`).
     #[cfg(unix)]
     pub fn voice_session(

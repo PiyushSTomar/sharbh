@@ -23,14 +23,15 @@ use crate::daemon::{
     push_daemon_thread_queue, push_daemon_worktree, query_daemon_mcp_grants,
     query_daemon_mcp_status, query_daemon_mesh_banner, query_daemon_snapshot,
     query_daemon_swarm_events, read_daemon_session, remove_daemon_plugin, remove_daemon_worktree,
-    resolve_daemon_gate, revert_daemon_chat, revert_daemon_thread_checkpoint,
-    revoke_daemon_mcp_tool, revoke_daemon_pair, revoke_daemon_plugin, rewind_daemon_delta,
-    run_daemon_mcp_probe, run_daemon_relay_probe, run_daemon_schedule_now,
-    run_daemon_verify_self_test, sanitize_terminal_output, search_daemon_marketplace,
-    send_daemon_chat_prompt, share_daemon_delta, spawn_daemon_session, spawn_daemon_subagent,
-    start_daemon_loop, stream_daemon_swarm_events, switch_daemon_thread_model, sync_daemon_pins,
-    toggle_daemon_schedule, update_daemon_run, update_daemon_settings, update_daemon_worktree_card,
-    validate_mesh_intent, voice_daemon_session, write_daemon_session,
+    resolve_daemon_diff_comment, resolve_daemon_gate, revert_daemon_chat,
+    revert_daemon_thread_checkpoint, revoke_daemon_mcp_tool, revoke_daemon_pair,
+    revoke_daemon_plugin, rewind_daemon_delta, run_daemon_mcp_probe, run_daemon_relay_probe,
+    run_daemon_schedule_now, run_daemon_verify_self_test, sanitize_terminal_output,
+    search_daemon_marketplace, send_daemon_chat_prompt, share_daemon_delta, spawn_daemon_session,
+    spawn_daemon_subagent, start_daemon_loop, stream_daemon_swarm_events,
+    switch_daemon_thread_model, sync_daemon_pins, toggle_daemon_schedule, update_daemon_run,
+    update_daemon_settings, update_daemon_worktree_card, validate_mesh_intent,
+    voice_daemon_session, write_daemon_session,
 };
 use crate::error::WebError;
 use crate::market::{
@@ -65,19 +66,20 @@ use srx_proto::{
     BrowserActReq, BrowserAddToChatReq, BrowserLogsReq, BrowserNavigateReq, BrowserOpenReq,
     BrowserSnapshotReq, ChatCompactReq, ChatInboxCancelReq, ChatPromptReq, ChatRevertReq,
     ChatSessionCreateReq, ChatSessionExportResp, ChatSessionIdReq, ChatSessionMoveReq,
-    DiffCommentAddReq, DiffCommentListReq, EgressTier, GateResolveReq, InboxDeliveryMode,
-    LearnApplyReq, LearnDraftReq, LoopConfigDto, LoopStartRequest, MachineManageReq, McpCallReq,
-    McpGrantReq, McpGrantsListReq, McpProbeReq, McpRevokeReq, PairApproveReq, PairCreateReq,
-    PairRevokeReq, PairingTicket, PeerRole, PinSyncAction, PinSyncReq, PlanMutationOp,
-    RevertPhaseDto, RunCreateReq, RunUpdateReq, SandboxTier, ScheduleCreateReq, ScheduleIdReq,
-    ScheduleToggleReq, SessionForkReq, SessionId, SessionKillReq, SessionReadReq, SessionReadResp,
-    SessionSpawnReq, SessionWriteReq, SubagentKillReq, SubagentMessageReq, SubagentSpawnReq,
-    SurfaceKind, SwarmEventSubscribeRequest, ThreadArchiveReq, ThreadCheckpointCreateReq,
-    ThreadCheckpointListReq, ThreadCheckpointRevertReq, ThreadCreateReq, ThreadEnvMode,
-    ThreadHandoffReq, ThreadQueueListReq, ThreadQueuePushReq, ThreadSwitchModelReq, TrustRank,
-    WorkDispatchManifest, WorkDispatchRequest, WorkTaskSpec, WorktreeCardState,
-    WorktreeCardUpdateReq, WorktreeCommitReq, WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp,
-    WorktreePrDraftReq, WorktreePushReq, WorktreeRemoveReq,
+    DiffCommentAddReq, DiffCommentListReq, DiffCommentResolveReq, EgressTier, GateResolveReq,
+    InboxDeliveryMode, LearnApplyReq, LearnDraftReq, LoopConfigDto, LoopStartRequest,
+    MachineManageReq, McpCallReq, McpGrantReq, McpGrantsListReq, McpProbeReq, McpRevokeReq,
+    PairApproveReq, PairCreateReq, PairRevokeReq, PairingTicket, PeerRole, PinSyncAction,
+    PinSyncReq, PlanMutationOp, RevertPhaseDto, RunCreateReq, RunUpdateReq, SandboxTier,
+    ScheduleCreateReq, ScheduleIdReq, ScheduleToggleReq, SessionForkReq, SessionId, SessionKillReq,
+    SessionReadReq, SessionReadResp, SessionSpawnReq, SessionWriteReq, SubagentKillReq,
+    SubagentMessageReq, SubagentSpawnReq, SurfaceKind, SwarmEventSubscribeRequest,
+    ThreadArchiveReq, ThreadCheckpointCreateReq, ThreadCheckpointListReq,
+    ThreadCheckpointRevertReq, ThreadCreateReq, ThreadEnvMode, ThreadHandoffReq,
+    ThreadQueueListReq, ThreadQueuePushReq, ThreadSwitchModelReq, TrustRank, WorkDispatchManifest,
+    WorkDispatchRequest, WorkTaskSpec, WorktreeCardState, WorktreeCardUpdateReq, WorktreeCommitReq,
+    WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp, WorktreePrDraftReq, WorktreePushReq,
+    WorktreeRemoveReq,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -9321,6 +9323,62 @@ fn dispatch(
                 Err(err) => HttpResponse::err_json(&err),
             }
         }
+        ("POST", "/api/v1/daemon/diffs/comments/resolve") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "diff_comment_resolve",
+                    &session.role,
+                    "/api/v1/daemon/diffs/comments/resolve",
+                    "DENY",
+                );
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "Operator role required.".to_owned(),
+                ));
+            }
+            let Some(sd) = cfg.state_dir.as_deref() else {
+                return HttpResponse::err_json(&WebError::BadRequest(
+                    "No --state-dir configured.".to_owned(),
+                ));
+            };
+            let payload: DiffCommentResolveReq = match serde_json::from_slice(&req.body) {
+                Ok(v) => v,
+                Err(e) => {
+                    return HttpResponse::err_json(&WebError::BadRequest(format!(
+                        "Invalid diff comment resolve JSON: {e}"
+                    )));
+                }
+            };
+            match resolve_daemon_diff_comment(sd, &payload) {
+                Ok(resp) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "diff_comment_resolve",
+                        &session.role,
+                        "/api/v1/daemon/diffs/comments/resolve",
+                        "OK",
+                    );
+                    HttpResponse::json(200, json!(resp))
+                }
+                Err(err) => HttpResponse::err_json(&err),
+            }
+        }
         ("GET", "/api/v1/daemon/models") => {
             let Some(token) = bearer_token(&req.headers) else {
                 return HttpResponse::err_json(&WebError::Unauthorized(
@@ -9555,6 +9613,7 @@ fn dispatch(
         | ("POST", "/workspace/daemon/chat/inbox/cancel")
         | ("POST", "/workspace/daemon/pins/sync")
         | ("POST", "/workspace/daemon/diff-comments/add")
+        | ("POST", "/workspace/daemon/diff-comments/resolve")
         | ("POST", "/workspace/daemon/machines/manage")
         | ("POST", "/workspace/daemon/voice/session")
         | ("POST", "/workspace/daemon/auth/provider")
@@ -9764,6 +9823,29 @@ fn dispatch(
                                 "alert-ok",
                                 format!("Added diff comment {}.", c.annotation_id),
                             ),
+                            Err(e) => ("alert-bad", e.to_string()),
+                        }
+                    }
+                    "/workspace/daemon/diff-comments/resolve" => {
+                        let annotation_id = form.get("annotation_id").cloned().unwrap_or_default();
+                        let resolved = matches!(
+                            form.get("resolved").map(String::as_str),
+                            Some("true") | Some("1")
+                        );
+                        match resolve_daemon_diff_comment(
+                            sd,
+                            &DiffCommentResolveReq {
+                                annotation_id: annotation_id.clone(),
+                                resolved,
+                            },
+                        ) {
+                            Ok(r) => {
+                                let verb = if r.resolved { "Resolved" } else { "Reopened" };
+                                (
+                                    "alert-ok",
+                                    format!("{verb} diff comment {}.", r.annotation_id),
+                                )
+                            }
                             Err(e) => ("alert-bad", e.to_string()),
                         }
                     }

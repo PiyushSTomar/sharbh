@@ -1214,6 +1214,7 @@ impl SharbhDesktopView {
                     }
                     if let Ok(comments) = client.list_diff_comments(None) {
                         self.oc.diff_comments = comments;
+                        self.sync_resolved_comments_from_records();
                     }
                     if let Ok(machines) = client.list_machines() {
                         self.oc.machines = machines;
@@ -1225,6 +1226,41 @@ impl SharbhDesktopView {
             }
             Err(err) => {
                 self.status_message = format!("Sync failed: {err}");
+            }
+        }
+    }
+
+    fn sync_resolved_comments_from_records(&mut self) {
+        self.oc.resolved_comment_ids = self
+            .oc
+            .diff_comments
+            .iter()
+            .filter(|c| c.resolved)
+            .map(|c| c.annotation_id.clone())
+            .collect();
+    }
+
+    pub(crate) fn oc_toggle_resolve_comment(&mut self, annotation_id: String) {
+        let next = self.oc.toggle_resolve_comment(&annotation_id);
+        #[cfg(unix)]
+        if let Some(sd) = self.shell.daemon_state_dir() {
+            let client = DesktopDaemonClient::new(sd);
+            match client.resolve_diff_comment(&srx_proto::DiffCommentResolveReq {
+                annotation_id: annotation_id.clone(),
+                resolved: next,
+            }) {
+                Ok(_) => {
+                    if let Ok(comments) = client.list_diff_comments(None) {
+                        self.oc.diff_comments = comments;
+                        self.sync_resolved_comments_from_records();
+                    }
+                    let state = if next { "Resolved" } else { "Reopened" };
+                    self.status_message = format!("{state} diff comment {annotation_id}.");
+                }
+                Err(e) => {
+                    let _ = self.oc.toggle_resolve_comment(&annotation_id);
+                    self.status_message = format!("Resolve comment failed: {e}");
+                }
             }
         }
     }
@@ -1241,6 +1277,7 @@ impl SharbhDesktopView {
             }
             if let Ok(comments) = client.list_diff_comments(None) {
                 self.oc.diff_comments = comments;
+                self.sync_resolved_comments_from_records();
             }
             if let Ok(machines) = client.list_machines() {
                 self.oc.machines = machines;
@@ -1750,6 +1787,7 @@ impl SharbhDesktopView {
                 Ok(c) => {
                     if let Ok(comments) = client.list_diff_comments(None) {
                         self.oc.diff_comments = comments;
+                        self.sync_resolved_comments_from_records();
                     }
                     self.status_message = format!("Added diff comment {}.", c.annotation_id);
                 }
@@ -11738,7 +11776,7 @@ impl SharbhDesktopView {
                                         .text_color(rgba8_to_gpui(chrome.fg_primary))
                                         .cursor_pointer()
                                         .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.oc.toggle_resolve_comment(&cid);
+                                            this.oc_toggle_resolve_comment(cid.clone());
                                             cx.notify();
                                         }))
                                         .child(if resolved { "Reopen" } else { "Resolve" }),

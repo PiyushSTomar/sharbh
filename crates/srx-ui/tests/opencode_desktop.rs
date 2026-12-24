@@ -174,6 +174,33 @@ mod unix_ui_opencode_tests {
             .unwrap_or_else(|e| panic!("list_diff_comments: {e}"));
         assert_eq!(comments.len(), 1);
         assert_eq!(comments[0].annotation_id, comment.annotation_id);
+        assert!(!comments[0].resolved);
+        let res_ok = client
+            .resolve_diff_comment(&srx_proto::DiffCommentResolveReq {
+                annotation_id: comment.annotation_id.clone(),
+                resolved: true,
+            })
+            .unwrap_or_else(|e| panic!("resolve_diff_comment true: {e}"));
+        assert!(res_ok.resolved && res_ok.updated);
+        assert!(
+            client
+                .list_diff_comments(Some("src/lib.rs".to_owned()))
+                .unwrap_or_default()[0]
+                .resolved
+        );
+        let reopen_ok = client
+            .resolve_diff_comment(&srx_proto::DiffCommentResolveReq {
+                annotation_id: comment.annotation_id.clone(),
+                resolved: false,
+            })
+            .unwrap_or_else(|e| panic!("resolve_diff_comment false: {e}"));
+        assert!(!reopen_ok.resolved && reopen_ok.updated);
+        assert!(
+            !client
+                .list_diff_comments(Some("src/lib.rs".to_owned()))
+                .unwrap_or_default()[0]
+                .resolved
+        );
 
         // Voice safety gate blocks destructive voice confirmation.
         let voice = client

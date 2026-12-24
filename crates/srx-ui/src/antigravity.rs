@@ -2334,7 +2334,7 @@ mod gpui_views {
                                             .text_color(rgba8_to_gpui(chrome.fg_primary))
                                             .cursor_pointer()
                                             .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.oc.toggle_resolve_comment(&cid);
+                                                this.oc_toggle_resolve_comment(cid.clone());
                                                 cx.notify();
                                             }))
                                             .child(if resolved { "Reopen" } else { "Resolve" }),

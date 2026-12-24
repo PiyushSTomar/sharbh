@@ -16,26 +16,26 @@ use srx_proto::{
     ChatInboxCancelReq, ChatPromptReq, ChatPromptResp, ChatRevertReq, ChatRevertResp,
     ChatSessionCreateReq, ChatSessionDetailResp, ChatSessionExportResp, ChatSessionIdReq,
     ChatSessionMoveReq, ChatSessionRecord, CustomizationEntryDto, CustomizationListResp,
-    DiffCommentAddReq, DiffCommentListReq, DiffCommentRecord, EgressTier, GateRecord,
-    GateResolveReq, GateResolveResp, HoldReason, IndexStatusResp, LearnApplyReq, LearnApplyResp,
-    LearnDraftReq, LearnDraftResp, LiveSessionInfo, LoopStartRequest, LoopStartResponse,
-    MachineManageReq, MachineRecord, McpCallReq, McpCallResp, McpGrantDto, McpGrantReq,
-    McpGrantsListReq, McpGrantsListResp, McpProbeReq, McpProbeResp, McpRevokeReq, McpRevokeResp,
-    McpStatusResp, MeshTrustTier, PairApproveReq, PairCreateReq, PairRevokeReq, PairedDeviceRecord,
-    PendingApprovalRecord, PinSyncReq, PinSyncResp, PlanGetResponse, PlanListResponse,
-    PlanMutationOp, PlanMutationResponse, RelayProbeResp, RelayStatusResp, RunCreateReq, RunRecord,
-    RunUpdateReq, ScheduleCreateReq, ScheduleIdReq, ScheduleRecord, ScheduleToggleReq,
-    SessionForkReq, SessionForkResp, SessionKillReq, SessionReadReq, SessionReadResp,
-    SessionSpawnReq, SessionWriteReq, SubagentDto, SubagentKillReq, SubagentKillResp,
-    SubagentMessageReq, SubagentMessageResp, SubagentSpawnReq, SwarmEventSubscribeRequest,
-    SwarmPushEvent, ThreadArchiveReq, ThreadCheckpointCreateReq, ThreadCheckpointListReq,
-    ThreadCheckpointRecord, ThreadCheckpointRevertReq, ThreadCheckpointRevertResp, ThreadCreateReq,
-    ThreadHandoffReq, ThreadHandoffResp, ThreadQueueItem, ThreadQueueListReq, ThreadQueuePushReq,
-    ThreadRecord, ThreadSwitchModelReq, UsageSummaryResp, VerifySelfTestResp, VerifyStatusResp,
-    VoiceSessionReq, VoiceSessionResp, WorkDispatchRequest, WorkDispatchResponse,
-    WorktreeCardUpdateReq, WorktreeCommitReq, WorktreeCommitResp, WorktreeCreateReq,
-    WorktreeDiffReq, WorktreeDiffResp, WorktreePrDraftReq, WorktreePrDraftResp, WorktreePushReq,
-    WorktreePushResp, WorktreeRecord, WorktreeRemoveReq,
+    DiffCommentAddReq, DiffCommentListReq, DiffCommentRecord, DiffCommentResolveReq,
+    DiffCommentResolveResp, EgressTier, GateRecord, GateResolveReq, GateResolveResp, HoldReason,
+    IndexStatusResp, LearnApplyReq, LearnApplyResp, LearnDraftReq, LearnDraftResp, LiveSessionInfo,
+    LoopStartRequest, LoopStartResponse, MachineManageReq, MachineRecord, McpCallReq, McpCallResp,
+    McpGrantDto, McpGrantReq, McpGrantsListReq, McpGrantsListResp, McpProbeReq, McpProbeResp,
+    McpRevokeReq, McpRevokeResp, McpStatusResp, MeshTrustTier, PairApproveReq, PairCreateReq,
+    PairRevokeReq, PairedDeviceRecord, PendingApprovalRecord, PinSyncReq, PinSyncResp,
+    PlanGetResponse, PlanListResponse, PlanMutationOp, PlanMutationResponse, RelayProbeResp,
+    RelayStatusResp, RunCreateReq, RunRecord, RunUpdateReq, ScheduleCreateReq, ScheduleIdReq,
+    ScheduleRecord, ScheduleToggleReq, SessionForkReq, SessionForkResp, SessionKillReq,
+    SessionReadReq, SessionReadResp, SessionSpawnReq, SessionWriteReq, SubagentDto,
+    SubagentKillReq, SubagentKillResp, SubagentMessageReq, SubagentMessageResp, SubagentSpawnReq,
+    SwarmEventSubscribeRequest, SwarmPushEvent, ThreadArchiveReq, ThreadCheckpointCreateReq,
+    ThreadCheckpointListReq, ThreadCheckpointRecord, ThreadCheckpointRevertReq,
+    ThreadCheckpointRevertResp, ThreadCreateReq, ThreadHandoffReq, ThreadHandoffResp,
+    ThreadQueueItem, ThreadQueueListReq, ThreadQueuePushReq, ThreadRecord, ThreadSwitchModelReq,
+    UsageSummaryResp, VerifySelfTestResp, VerifyStatusResp, VoiceSessionReq, VoiceSessionResp,
+    WorkDispatchRequest, WorkDispatchResponse, WorktreeCardUpdateReq, WorktreeCommitReq,
+    WorktreeCommitResp, WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp, WorktreePrDraftReq,
+    WorktreePrDraftResp, WorktreePushReq, WorktreePushResp, WorktreeRecord, WorktreeRemoveReq,
 };
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -1015,18 +1015,19 @@ mod unix {
         ChatPromptReq, ChatPromptResp, ChatRevertReq, ChatRevertResp, ChatSessionCreateReq,
         ChatSessionDetailResp, ChatSessionExportResp, ChatSessionIdReq, ChatSessionMoveReq,
         ChatSessionRecord, CustomizationListResp, DiffCommentAddReq, DiffCommentListReq,
-        DiffCommentRecord, GateListReq, GateRecord, GateResolveReq, GateResolveResp,
-        IndexStatusResp, LearnApplyReq, LearnApplyResp, LearnDraftReq, LearnDraftResp,
-        LiveSessionInfo, LocalRpcClient, MachineManageReq, MachineRecord, McpCallReq, McpCallResp,
-        McpGrantDto, McpGrantReq, McpGrantsListReq, McpGrantsListResp, McpProbeReq, McpProbeResp,
-        McpRevokeReq, McpRevokeResp, McpStatusResp, PairApproveReq, PairCreateReq, PairRevokeReq,
-        PairedDeviceRecord, PendingApprovalRecord, PinSyncReq, PinSyncResp, PlanGetRequest,
-        PlanGetResponse, PlanListResponse, PlanMutationOp, PlanMutationResponse, RelayProbeResp,
-        RelayStatusResp, RunCreateReq, RunRecord, RunUpdateReq, ScheduleCreateReq, ScheduleIdReq,
-        ScheduleRecord, ScheduleToggleReq, SessionForkReq, SessionForkResp, SessionKillReq,
-        SessionReadReq, SessionReadResp, SessionSpawnReq, SessionWriteReq, SocketPlane,
-        SubagentDto, SubagentKillReq, SubagentKillResp, SubagentMessageReq, SubagentMessageResp,
-        SubagentSpawnReq, ThreadArchiveReq, ThreadCheckpointCreateReq, ThreadCheckpointListReq,
+        DiffCommentRecord, DiffCommentResolveReq, DiffCommentResolveResp, GateListReq, GateRecord,
+        GateResolveReq, GateResolveResp, IndexStatusResp, LearnApplyReq, LearnApplyResp,
+        LearnDraftReq, LearnDraftResp, LiveSessionInfo, LocalRpcClient, MachineManageReq,
+        MachineRecord, McpCallReq, McpCallResp, McpGrantDto, McpGrantReq, McpGrantsListReq,
+        McpGrantsListResp, McpProbeReq, McpProbeResp, McpRevokeReq, McpRevokeResp, McpStatusResp,
+        PairApproveReq, PairCreateReq, PairRevokeReq, PairedDeviceRecord, PendingApprovalRecord,
+        PinSyncReq, PinSyncResp, PlanGetRequest, PlanGetResponse, PlanListResponse, PlanMutationOp,
+        PlanMutationResponse, RelayProbeResp, RelayStatusResp, RunCreateReq, RunRecord,
+        RunUpdateReq, ScheduleCreateReq, ScheduleIdReq, ScheduleRecord, ScheduleToggleReq,
+        SessionForkReq, SessionForkResp, SessionKillReq, SessionReadReq, SessionReadResp,
+        SessionSpawnReq, SessionWriteReq, SocketPlane, SubagentDto, SubagentKillReq,
+        SubagentKillResp, SubagentMessageReq, SubagentMessageResp, SubagentSpawnReq,
+        ThreadArchiveReq, ThreadCheckpointCreateReq, ThreadCheckpointListReq,
         ThreadCheckpointRecord, ThreadCheckpointRevertReq, ThreadCheckpointRevertResp,
         ThreadCreateReq, ThreadHandoffReq, ThreadHandoffResp, ThreadQueueItem, ThreadQueueListReq,
         ThreadQueuePushReq, ThreadRecord, ThreadSwitchModelReq, UsageSummaryResp,
@@ -2744,6 +2745,17 @@ mod unix {
         let body = serde_json::to_vec(&clean)
             .map_err(|e| WebError::BadRequest(format!("Invalid diff comment payload: {e}")))?;
         call_json(&mut client, srx_proto::CMD_DIFF_COMMENT_ADD, &body)
+    }
+
+    pub fn resolve_diff_comment(
+        state_dir: &Path,
+        req: &DiffCommentResolveReq,
+    ) -> Result<DiffCommentResolveResp, WebError> {
+        let mut client = connect(state_dir)?;
+        let body = serde_json::to_vec(req).map_err(|e| {
+            WebError::BadRequest(format!("Invalid diff comment resolve payload: {e}"))
+        })?;
+        call_json(&mut client, srx_proto::CMD_DIFF_COMMENT_RESOLVE, &body)
     }
 
     pub fn list_machines(state_dir: &Path) -> Result<Vec<MachineRecord>, WebError> {
@@ -4516,6 +4528,24 @@ pub fn add_daemon_diff_comment(
     #[cfg(unix)]
     {
         unix::add_diff_comment(state_dir, req)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, req);
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+/// Marks one hash-anchored diff comment resolved or reopened (`0x0097`).
+pub fn resolve_daemon_diff_comment(
+    state_dir: &Path,
+    req: &DiffCommentResolveReq,
+) -> Result<DiffCommentResolveResp, WebError> {
+    #[cfg(unix)]
+    {
+        unix::resolve_diff_comment(state_dir, req)
     }
     #[cfg(not(unix))]
     {

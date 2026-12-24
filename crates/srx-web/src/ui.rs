@@ -4089,8 +4089,19 @@ pub fn render_opencode_hub_live(
 
     let mut comments_html = String::new();
     for c in &daemon.diff_comments {
+        let res_tag = if c.resolved { " [resolved]" } else { "" };
+        let toggle_btn = if is_operator {
+            let next_val = if c.resolved { "false" } else { "true" };
+            let next_lbl = if c.resolved { "Reopen" } else { "Resolve" };
+            format!(
+                "<form class=\"file-form\" method=\"post\" action=\"/workspace/daemon/diff-comments/resolve\"><input type=\"hidden\" name=\"session_token\" value=\"{tok}\"><input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\"><input type=\"hidden\" name=\"annotation_id\" value=\"{}\"><input type=\"hidden\" name=\"resolved\" value=\"{next_val}\"><button class=\"btn\" type=\"submit\">{next_lbl}</button></form>",
+                html_escape(&c.annotation_id),
+            )
+        } else {
+            String::new()
+        };
         comments_html.push_str(&format!(
-            "<div class=\"plan-row\"><span class=\"plan-meta\"><span class=\"plan-key\">{}:{}-{}</span><span class=\"plan-title\">[{}] {}</span></span></div>",
+            "<div class=\"plan-row\"><span class=\"plan-meta\"><span class=\"plan-key\">{}:{}-{}{res_tag}</span><span class=\"plan-title\">[{}] {}</span></span>{toggle_btn}</div>",
             html_escape(&c.file_path),
             c.line_start,
             c.line_end,

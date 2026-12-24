@@ -3333,6 +3333,10 @@ done\n",
                 r#"{"file_path":"a.rs","content_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","line_start":1,"line_end":1,"author":"u","body":"x"}"#,
             ),
             (
+                "/api/v1/daemon/diffs/comments/resolve",
+                r#"{"annotation_id":"00000000-0000-0000-0000-000000000001","resolved":true}"#,
+            ),
+            (
                 "/api/v1/daemon/machines",
                 r#"{"action":"add","label":"m1","transport":"ssh","host":"m1.local"}"#,
             ),
@@ -3657,6 +3661,78 @@ done\n",
         assert!(move_ok.body.contains("Reordered pins"));
         assert!(move_ok.body.contains("Inline Diff Comments (1)"));
         assert!(move_ok.body.contains("Remote Machines (1)"));
+
+        // Wave 11: persistent diff comment resolve & reopen via JSON API and SSR form.
+        let h = spawn_one_shot(Arc::clone(&server));
+        let dc_list_r = send_http(
+            addr,
+            "GET",
+            "/api/v1/daemon/diffs/comments",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        let _ = h.join();
+        assert_eq!(dc_list_r.status, 200, "{}", dc_list_r.body);
+        let dc_list_v: Value =
+            serde_json::from_str(&dc_list_r.body).unwrap_or_else(|e| panic!("dc list json: {e}"));
+        let ann_id = dc_list_v[0]["annotation_id"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        assert!(!ann_id.is_empty());
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let dc_res_deny = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/diff-comments/resolve",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!("session_token={obs_tok}&dir=&annotation_id={ann_id}&resolved=true"),
+        );
+        let _ = h.join();
+        assert_eq!(dc_res_deny.status, 403, "{}", dc_res_deny.body);
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let dc_res_api = send_http(
+            addr,
+            "POST",
+            "/api/v1/daemon/diffs/comments/resolve",
+            &[("Authorization", &op_bearer)],
+            &json!({ "annotation_id": ann_id, "resolved": true }).to_string(),
+        );
+        let _ = h.join();
+        assert_eq!(dc_res_api.status, 200, "{}", dc_res_api.body);
+        assert!(dc_res_api.body.contains("\"resolved\":true"));
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let dc_res_ssr = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/diff-comments/resolve",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!("session_token={op_tok}&dir=&annotation_id={ann_id}&resolved=true"),
+        );
+        let _ = h.join();
+        assert_eq!(dc_res_ssr.status, 200, "{}", dc_res_ssr.body);
+        assert!(
+            dc_res_ssr.body.contains("[resolved]"),
+            "{}",
+            dc_res_ssr.body
+        );
+        assert!(dc_res_ssr.body.contains("Reopen"), "{}", dc_res_ssr.body);
+        assert!(!dc_res_ssr.body.contains("localStorage"));
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let dc_reopen_ssr = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/diff-comments/resolve",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!("session_token={op_tok}&dir=&annotation_id={ann_id}&resolved=false"),
+        );
+        let _ = h.join();
+        assert_eq!(dc_reopen_ssr.status, 200, "{}", dc_reopen_ssr.body);
+        assert!(dc_reopen_ssr.body.contains("Reopened diff comment"));
 
         // Wave 5 SSR routes: interrupt, export, voice gate, keyring auth, and delete.
         for (path, body) in [
