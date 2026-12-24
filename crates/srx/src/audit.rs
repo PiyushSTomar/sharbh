@@ -214,6 +214,9 @@ pub enum AuditAction {
         verifying_key_hex: Option<String>,
         #[arg(long)]
         json: bool,
+        /// Print a sanitized GitHub-Flavored Markdown summary table (conflicts with --json).
+        #[arg(long, conflicts_with = "json")]
+        markdown: bool,
     },
     /// Print a read-only confinement and audit integrity summary report.
     Report {
@@ -280,6 +283,9 @@ pub struct VerifyPrReceiptArgs {
     pub require_pass: bool,
     #[arg(long)]
     pub json: bool,
+    /// Print a sanitized GitHub-Flavored Markdown summary table (conflicts with --json).
+    #[arg(long, conflicts_with = "json")]
+    pub markdown: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -841,8 +847,75 @@ pub fn cmd_verify_pr_receipt(args: VerifyPrReceiptArgs) -> Result<ExitCode, Stri
         statement.predicate.oracle_verdict,
         actual_sha256
     );
+    if args.markdown {
+        let md = format!(
+            "### Sharbh V-INV-21 PR Provenance Receipt\n\n\
+| Field | Value |\n\
+| :--- | :--- |\n\
+| Status | `VERIFIED` |\n\
+| Spec | `V-INV-21` (`{SHARBH_AGENT_SESSION_PREDICATE_V1}`) |\n\
+| Commit OID | `{}` |\n\
+| Oracle Verdict | `{}` (oracle={}, verify={}) |\n\
+| Confinement Axes | `autonomy={} sandbox={} egress={} backend={}` |\n\
+| Pinned Key Verified | `{pinned_key_verified}` (key_id=`{}`) |\n\
+| Policy Bundle SHA-256 | `{}` |\n\
+| OrgMdm SHA-256 | `{}` |\n\
+| Advisory DB SHA-256 | `{}` |\n\
+| Pinned MCP Digests | `{}` |\n\
+| Audit Chain Heads | `{}/{}` verified |\n\
+| Predicate SHA-256 | `{actual_sha256}` |\n\
+| Privacy & Telemetry | `zero_raw_prompts=true`, `telemetry_sent=false` |",
+            escape_md_cell(&statement.predicate.commit_oid),
+            escape_md_cell(&statement.predicate.oracle_verdict),
+            statement.predicate.oracle_receipts_count,
+            statement.predicate.verify_receipts_count,
+            escape_md_cell(&statement.predicate.confinement_axes.autonomy_mode),
+            escape_md_cell(&statement.predicate.confinement_axes.sandbox_tier),
+            escape_md_cell(&statement.predicate.confinement_axes.egress_tier),
+            escape_md_cell(&statement.predicate.confinement_axes.sandbox_backend),
+            escape_md_cell(&bundle.key_id),
+            escape_md_cell(&statement.predicate.policy_bundle_sha256),
+            escape_md_cell(
+                statement
+                    .predicate
+                    .org_mdm_sha256
+                    .as_deref()
+                    .unwrap_or("none")
+            ),
+            escape_md_cell(
+                statement
+                    .predicate
+                    .advisory_db_sha256
+                    .as_deref()
+                    .unwrap_or("none")
+            ),
+            statement.predicate.mcp_server_digests.len(),
+            statement.predicate.audit_chain_heads.len(),
+            AuditTable::ALL.len(),
+        );
+        println!("{md}");
+        return Ok(ExitCode::SUCCESS);
+    }
     print_or_json(&payload, args.json, &human)?;
     Ok(ExitCode::SUCCESS)
+}
+
+fn escape_md_cell(raw: &str) -> String {
+    let clean = sanitize_terminal_text(raw);
+    let mut out = String::with_capacity(clean.len());
+    for ch in clean.chars() {
+        match ch {
+            '|' | '`' | '<' | '>' | '[' | ']' | '\\' => out.push(' '),
+            c => out.push(c),
+        }
+    }
+    out.trim().to_owned()
+}
+
+fn format_micro_usd_dollars(micro: u64) -> String {
+    let dollars = micro / 1_000_000;
+    let frac = micro % 1_000_000;
+    format!("${dollars}.{frac:06}")
 }
 
 /// CLI arguments for `srx audit roi` (offline, zero telemetry, zero BYOK markup).
@@ -1970,6 +2043,7 @@ pub fn cmd_audit(action: AuditAction) -> Result<(), String> {
             path,
             verifying_key_hex,
             json,
+            markdown,
         } => {
             let bytes = read_bounded_nofollow(&path, MAX_BUNDLE_FILE_BYTES, false, "audit bundle")?;
             let bundle: AuditProofBundleV1 = serde_json::from_slice(&bytes)
@@ -2075,6 +2149,29 @@ pub fn cmd_audit(action: AuditAction) -> Result<(), String> {
                         exported_row_count,
                         actual_sha256
                     );
+                    if markdown {
+                        let md = format!(
+                            "### Sharbh Audit Export Proof Bundle\n\n\
+| Field | Value |\n\
+| :--- | :--- |\n\
+| Status | `VERIFIED` |\n\
+| Predicate Type | `{SHARBH_AUDIT_EXPORT_PREDICATE_V1}` |\n\
+| Subject | `{}` |\n\
+| Exported Rows | `{exported_row_count}` |\n\
+| Rows SHA-256 | `{actual_sha256}` |\n\
+| Pinned Key Verified | `{pinned_key_verified}` (key_id=`{}`) |\n\
+| Policy Bundle SHA-256 | `{}` |\n\
+| OrgMdm SHA-256 | `{}` |\n\
+| Advisory DB SHA-256 | `{}` |",
+                            escape_md_cell(subject_name),
+                            escape_md_cell(&bundle.key_id),
+                            escape_md_cell(policy_bundle_sha256.unwrap_or("none")),
+                            escape_md_cell(org_mdm_sha256.unwrap_or("none")),
+                            escape_md_cell(advisory_db_sha256.unwrap_or("none")),
+                        );
+                        println!("{md}");
+                        return Ok(());
+                    }
                     print_or_json(&payload, json, &human)
                 }
                 Some(SHARBH_AUDIT_ROI_PREDICATE_V1) => {
@@ -2148,6 +2245,39 @@ pub fn cmd_audit(action: AuditAction) -> Result<(), String> {
                         avoided,
                         actual_sha256
                     );
+                    if markdown {
+                        let cost_center = predicate
+                            .get("cost_center_filter")
+                            .and_then(Value::as_str)
+                            .unwrap_or("all");
+                        let rate_card_sha = predicate
+                            .get("rate_card_sha256")
+                            .and_then(Value::as_str)
+                            .unwrap_or("unknown");
+                        let md = format!(
+                            "### Sharbh Offline FinOps ROI Receipt\n\n\
+| Field | Value |\n\
+| :--- | :--- |\n\
+| Status | `VERIFIED` |\n\
+| Predicate Type | `{SHARBH_AUDIT_ROI_PREDICATE_V1}` |\n\
+| Compute Receipt Rows | `{rows}` |\n\
+| Cost Center Filter | `{}` |\n\
+| Actual Cost | `{}` (`{actual_cost}` micro-USD) |\n\
+| Measured Avoided Spend | `{}` (`{avoided}` micro-USD) |\n\
+| Rate Card SHA-256 | `{}` |\n\
+| Pinned Key Verified | `{pinned_key_verified}` (key_id=`{}`) |\n\
+| Predicate SHA-256 | `{actual_sha256}` |\n\
+| Commercial Boundary | `zero_byok_markup=true`, `telemetry_sent=false` |\n\
+| Disclosure | {ROI_DISCLOSURE} |",
+                            escape_md_cell(cost_center),
+                            format_micro_usd_dollars(actual_cost),
+                            format_micro_usd_dollars(avoided),
+                            escape_md_cell(rate_card_sha),
+                            escape_md_cell(&bundle.key_id),
+                        );
+                        println!("{md}");
+                        return Ok(());
+                    }
                     print_or_json(&payload, json, &human)
                 }
                 _ => Err("unexpected in-toto predicateType".to_owned()),

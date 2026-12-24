@@ -136,6 +136,17 @@ srx audit pr-receipt --commit-oid "$COMMIT_OID" --signing-key ./org-audit.seed -
 srx verify pr-receipt pr-receipt.dsse.json --verifying-key-hex "$ORG_PK_HEX" --expected-commit "$COMMIT_OID" --require-pass --json
 ```
 
+In GitHub Actions, post a sanitized summary table to pull requests:
+
+```yaml
+- name: Verify Sharbh PR receipt
+  run: |
+    srx verify pr-receipt pr-receipt.dsse.json \
+      --verifying-key-hex "${{ vars.SHARBH_ORG_PK_HEX }}" \
+      --expected-commit "${{ github.event.pull_request.head.sha }}" \
+      --require-pass --markdown >> "$GITHUB_STEP_SUMMARY"
+```
+
 The `https://sharbh.dev/attestation/agent-session/v1` predicate records only `commit_oid`, confinement axes, policy, advisory, and `MCP` SHA-256 digests, `oracle_verdict`, and `7`-table chain heads. It contains zero prompts, zero file paths, and zero personal data.
 
 #### Compute a Local 3-Bucket FinOps ROI Receipt
@@ -147,7 +158,7 @@ srx audit roi --rate-card ./srx-pricing.yaml --signing-key ./org-audit.seed --ke
 srx audit verify-bundle roi.dsse.json --verifying-key-hex "$ORG_PK_HEX" --json
 ```
 
-Add `--cost-center <id>` to filter `SEAM-04` `srx_finops_v1` rows locally before you sign the receipt. The signed receipt separates three buckets: `measured_direct_api_avoidance` (`API-Only Avoided Spend; Excludes Local Hardware/Power`), `measured_context_pruning_delta`, and unpriced `prevented_runaway_events_unpriced` (`spend_lease_halts`). Omit `--rate-card` to emit exact token and turn counts at zero assumed price (`P-06`).
+Add `--cost-center <id>` to filter `SEAM-04` `srx_finops_v1` rows locally before you sign the receipt. Pass `--markdown` to `srx audit verify-bundle` to emit a sanitized FinOps summary table for CI or CFO review. The signed receipt separates three buckets: `measured_direct_api_avoidance` (`API-Only Avoided Spend; Excludes Local Hardware/Power`), `measured_context_pruning_delta`, and unpriced `prevented_runaway_events_unpriced` (`spend_lease_halts`). Omit `--rate-card` to emit exact token and turn counts at zero assumed price (`P-06`).
 
 ---
 

@@ -408,6 +408,22 @@ fn audit_dsse_bundle_sign_verify_and_tamper_rejection() -> TestResult {
     assert_eq!(verify_json["advisory_db_sha256"], expected_adv_sha);
     assert_eq!(verify_json["org_mdm_sha256"], Value::Null);
 
+    // Markdown summary mode succeeds without HTML tags.
+    let verify_md = srx_bin()
+        .args(["audit", "verify-bundle"])
+        .arg(&bundle_path)
+        .args(["--verifying-key-hex", &vk_hex, "--markdown"])
+        .output()?;
+    assert!(
+        verify_md.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&verify_md.stderr)
+    );
+    let md_text = String::from_utf8(verify_md.stdout)?;
+    assert!(md_text.contains("### Sharbh Audit Export Proof Bundle"));
+    assert!(md_text.contains("| Status | `VERIFIED` |"));
+    assert!(!md_text.contains('<'));
+
     // Wrong pinned key fails closed.
     let wrong_vk = "00".repeat(32);
     let verify_wrong = srx_bin()
@@ -1335,6 +1351,35 @@ fn audit_roi_computes_three_buckets_and_signs_dsse_with_rate_card() -> TestResul
     assert_eq!(vb_json["zero_byok_markup"], true);
     assert_eq!(vb_json["telemetry_sent"], false);
 
+    // Markdown summary mode emits integer USD table and conflicts with --json.
+    let vb_md = srx_bin()
+        .args(["audit", "verify-bundle"])
+        .arg(&bundle_path)
+        .args(["--verifying-key-hex", &vk_hex, "--markdown"])
+        .output()?;
+    assert!(
+        vb_md.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&vb_md.stderr)
+    );
+    let vb_md_text = String::from_utf8(vb_md.stdout)?;
+    assert!(vb_md_text.contains("### Sharbh Offline FinOps ROI Receipt"));
+    assert!(vb_md_text.contains("$0.050000"));
+    assert!(vb_md_text.contains("$0.085500"));
+    assert!(vb_md_text.contains("zero_byok_markup=true"));
+    assert!(vb_md_text.contains("telemetry_sent=false"));
+    assert!(vb_md_text.contains("API-Only Avoided Spend; Excludes Local Hardware/Power"));
+    assert!(!vb_md_text.contains('<'));
+    assert!(
+        !srx_bin()
+            .args(["audit", "verify-bundle"])
+            .arg(&bundle_path)
+            .args(["--json", "--markdown"])
+            .output()?
+            .status
+            .success()
+    );
+
     // 4. Reject wrong pinned key.
     assert!(
         !srx_bin()
@@ -1630,6 +1675,40 @@ fn pr_receipt_emits_strict_allowlist_and_verifies_round_trip() -> TestResult {
     assert_eq!(verified["pinned_key_verified"], true);
     assert_eq!(verified["commit_oid"], commit_oid);
     assert_eq!(verified["oracle_verdict"], "pass");
+
+    // Markdown summary mode emits sanitized PR card and conflicts with --json.
+    let md_out = srx_bin()
+        .args(["verify", "pr-receipt"])
+        .arg(&receipt_path)
+        .args(["--verifying-key-hex", &vk_hex])
+        .args(["--expected-commit", commit_oid])
+        .args(["--require-pass", "--markdown"])
+        .output()?;
+    assert!(
+        md_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&md_out.stderr)
+    );
+    let md_text = String::from_utf8(md_out.stdout)?;
+    assert!(md_text.contains("### Sharbh V-INV-21 PR Provenance Receipt"));
+    assert!(md_text.contains("| Status | `VERIFIED` |"));
+    assert!(md_text.contains(commit_oid));
+    assert!(md_text.contains("7/7"));
+    assert!(md_text.contains("zero_raw_prompts=true"));
+    assert!(md_text.contains("telemetry_sent=false"));
+    assert!(!md_text.contains('<'));
+    for canary in [CANARY_OPENAI, CANARY_GITHUB, CANARY_PATH, CANARY_PROMPT] {
+        assert!(!md_text.contains(canary), "markdown leaked canary {canary}");
+    }
+    assert!(
+        !srx_bin()
+            .args(["verify", "pr-receipt"])
+            .arg(&receipt_path)
+            .args(["--json", "--markdown"])
+            .output()?
+            .status
+            .success()
+    );
 
     // Append a failing verify receipt for change_b: unfiltered becomes "mixed", change_a stays "pass".
     {
