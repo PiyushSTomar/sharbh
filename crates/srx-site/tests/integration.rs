@@ -4070,6 +4070,19 @@ fn antigravity_parity_pages_and_schemas_build_zero_js() {
             assert!(llms.contains("/antigravity/"));
             assert!(llms.contains("/migrate/antigravity/"));
             assert!(llms.contains("/customizations/"));
+            for hub in ["index.html", "docs/index.html", "surfaces/index.html"] {
+                let html = fs::read_to_string(out.join(hub))
+                    .unwrap_or_else(|e| panic!("read {hub}: {e}"));
+                assert!(html.contains("/antigravity/"), "{hub} missing /antigravity/");
+                assert!(
+                    html.contains("/migrate/antigravity/"),
+                    "{hub} missing /migrate/antigravity/"
+                );
+                assert!(
+                    html.contains("/customizations/"),
+                    "{hub} missing /customizations/"
+                );
+            }
         }
         let _ = fs::remove_dir_all(&out);
     }
