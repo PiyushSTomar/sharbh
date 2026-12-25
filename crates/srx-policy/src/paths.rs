@@ -117,6 +117,68 @@ pub fn is_protected_path(rel_path: &str) -> bool {
     )
 }
 
+/// Returns `true` when `rel_path` is a safe relative path confined inside a File Graph vault.
+///
+/// Rejects traversal (`..`), absolute paths, backslashes, drive prefixes, control/Bidi chars,
+/// Windows reserved device names, and `.srx`/`.git` internal directories.
+pub fn is_safe_vault_rel_path(rel_path: &str) -> bool {
+    if rel_path
+        .chars()
+        .any(|c| c.is_control() || crate::is_invisible_format(c))
+    {
+        return false;
+    }
+    let trimmed = rel_path.trim();
+    if trimmed.is_empty()
+        || trimmed.starts_with('/')
+        || trimmed.contains('\0')
+        || trimmed.contains('\\')
+        || trimmed.contains(':')
+    {
+        return false;
+    }
+    let segments: Vec<&str> = trimmed.split('/').collect();
+    for seg in &segments {
+        if seg.is_empty() || *seg == "." || *seg == ".." || seg.ends_with('.') || seg.ends_with(' ')
+        {
+            return false;
+        }
+        let lower = seg.to_ascii_lowercase();
+        if matches!(lower.as_str(), ".git" | ".srx" | "plan" | ".ssh" | ".gnupg") {
+            return false;
+        }
+        let stem = lower.split('.').next().unwrap_or(&lower);
+        if matches!(
+            stem,
+            "con"
+                | "prn"
+                | "aux"
+                | "nul"
+                | "com1"
+                | "com2"
+                | "com3"
+                | "com4"
+                | "com5"
+                | "com6"
+                | "com7"
+                | "com8"
+                | "com9"
+                | "lpt1"
+                | "lpt2"
+                | "lpt3"
+                | "lpt4"
+                | "lpt5"
+                | "lpt6"
+                | "lpt7"
+                | "lpt8"
+                | "lpt9"
+        ) {
+            return false;
+        }
+    }
+    true
+}
+
 /// Returns `true` when `rel_path` targets `.srx/blobs` (or contains `.srx` + `blobs` with
 /// unsafe canonicalization characters/segments). Leaves unrelated paths as `false`.
 pub fn is_blob_pointer_path(rel_path: &str) -> bool {
@@ -506,5 +568,17 @@ mod tests {
             files: spoof_files,
         };
         assert!(validate_linked_worktree_gitfile(&spoof_fs, &dot_git, "COMMIT_EDITMSG").is_err());
+    }
+
+    #[test]
+    fn vault_rel_path_blocks_traversal_reserved_names_and_protected_dirs() {
+        assert!(is_safe_vault_rel_path("journals/2026_12_26.md"));
+        assert!(is_safe_vault_rel_path("pages/arch___v1.md"));
+        assert!(!is_safe_vault_rel_path("../secret.md"));
+        assert!(!is_safe_vault_rel_path("/etc/passwd"));
+        assert!(!is_safe_vault_rel_path("pages/CON.md"));
+        assert!(!is_safe_vault_rel_path("plan/tasks/t-01.md"));
+        assert!(!is_safe_vault_rel_path(".srx/vault.toml"));
+        assert!(!is_safe_vault_rel_path("pages\\evil.md"));
     }
 }

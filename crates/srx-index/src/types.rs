@@ -6,7 +6,7 @@ use srx_proto::{ContentDigest, Oid, TrustRank};
 use thiserror::Error;
 
 /// Current `srx-index.db` schema version stamped in `index_meta`.
-pub const INDEX_SCHEMA_VERSION: u32 = 1;
+pub const INDEX_SCHEMA_VERSION: u32 = 2;
 /// Reciprocal Rank Fusion constant (`k = 60`).
 pub const RRF_K: f32 = 60.0;
 /// Maximum inline token budget for `CodeGraph` responses before `CAS` overflow.

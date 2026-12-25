@@ -9938,11 +9938,13 @@ name = "srx-index"
 version = "0.0.1"
 dependencies = [
  "async-trait",
+ "blake3",
  "proptest",
  "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "srx-editor",
  "srx-index-sys",
  "srx-onnx",
  "srx-policy",

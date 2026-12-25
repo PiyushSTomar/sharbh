@@ -304,11 +304,69 @@ CREATE TABLE IF NOT EXISTS cas_blobs (
     byte_len INTEGER NOT NULL CHECK (byte_len >= 0),
     body     BLOB NOT NULL
 ) STRICT;
+
+CREATE TABLE IF NOT EXISTS graph_pages (
+    vault_id    BLOB NOT NULL CHECK (length(vault_id) = 32),
+    page_id     INTEGER PRIMARY KEY,
+    slug        TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    namespace   TEXT,
+    grammar     INTEGER NOT NULL CHECK (grammar IN (0, 1)),
+    rel_path    TEXT NOT NULL,
+    mtime_ns    INTEGER NOT NULL,
+    blake3      BLOB NOT NULL CHECK (length(blake3) = 32),
+    trust_rank  INTEGER NOT NULL CHECK (trust_rank BETWEEN 0 AND 4),
+    UNIQUE (vault_id, slug)
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS graph_blocks (
+    vault_id      BLOB NOT NULL CHECK (length(vault_id) = 32),
+    block_id      INTEGER PRIMARY KEY,
+    page_id       INTEGER NOT NULL REFERENCES graph_pages(page_id) ON DELETE CASCADE,
+    parent_id     INTEGER,
+    ord           INTEGER NOT NULL,
+    explicit_uuid TEXT,
+    body_redacted TEXT NOT NULL,
+    task_state    TEXT,
+    priority      INTEGER,
+    due_ns        INTEGER,
+    trust_rank    INTEGER NOT NULL CHECK (trust_rank BETWEEN 0 AND 4)
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_graph_blocks_page_ord
+    ON graph_blocks (page_id, ord);
+CREATE INDEX IF NOT EXISTS idx_graph_blocks_uuid
+    ON graph_blocks (vault_id, explicit_uuid);
+
+CREATE TABLE IF NOT EXISTS graph_links (
+    vault_id     BLOB NOT NULL CHECK (length(vault_id) = 32),
+    src_block_id INTEGER NOT NULL REFERENCES graph_blocks(block_id) ON DELETE CASCADE,
+    dst_kind     TEXT NOT NULL CHECK (dst_kind IN ('page','tag','alias','block','plan')),
+    dst_key      TEXT NOT NULL,
+    PRIMARY KEY (src_block_id, dst_kind, dst_key)
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_graph_links_dst
+    ON graph_links (vault_id, dst_kind, dst_key);
+
+CREATE TABLE IF NOT EXISTS graph_props (
+    vault_id  BLOB NOT NULL CHECK (length(vault_id) = 32),
+    block_id  INTEGER NOT NULL REFERENCES graph_blocks(block_id) ON DELETE CASCADE,
+    prop_key  TEXT NOT NULL,
+    prop_type TEXT NOT NULL CHECK (prop_type IN ('text','number','date','bool','url','ref')),
+    text_val  TEXT,
+    num_val   REAL,
+    PRIMARY KEY (block_id, prop_key)
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_graph_props_lookup
+    ON graph_props (vault_id, prop_key, prop_type, text_val);
 "#;
 
 /// Thread-safe SQLite FTS5 + vector RRF search index (`srx-index.db`).
 pub struct SqliteSearchIndex {
     conn: Mutex<Connection>,
+    db_path: Option<std::path::PathBuf>,
     embedder: Arc<dyn EmbeddingProvider>,
     indexed_tree_oid: Mutex<Oid>,
     completeness: Mutex<GraphCompleteness>,
@@ -320,7 +378,7 @@ impl SqliteSearchIndex {
         let _ = ensure_vec_registered();
         #[cfg_attr(not(unix), allow(unused_variables))]
         let (conn, resolved) = open_sqlite_nofollow_0600(path)?;
-        let idx = Self::init(conn, false, embedder)?;
+        let idx = Self::init(conn, false, Some(resolved.clone()), embedder)?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -425,12 +483,43 @@ impl SqliteSearchIndex {
     pub fn open_in_memory(embedder: Arc<dyn EmbeddingProvider>) -> Result<Self, IndexError> {
         let _ = ensure_vec_registered();
         let conn = Connection::open_in_memory().map_err(storage_err)?;
-        Self::init(conn, true, embedder)
+        Self::init(conn, true, None, embedder)
+    }
+
+    /// Returns the resolved on-disk database path when not opened in memory.
+    pub fn db_path(&self) -> Option<&Path> {
+        self.db_path.as_deref()
+    }
+
+    pub(crate) fn lock_conn(&self) -> Result<std::sync::MutexGuard<'_, Connection>, IndexError> {
+        self.conn.lock().map_err(|_| IndexError::Storage {
+            detail: "sqlite mutex poisoned".to_owned(),
+        })
+    }
+
+    /// Opens a dedicated read-only query connection for on-disk flat `{{query ...}}` execution.
+    pub(crate) fn open_readonly_query_conn(&self) -> Result<Option<Connection>, IndexError> {
+        let Some(path) = self.db_path.as_deref() else {
+            return Ok(None);
+        };
+        let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
+            | OpenFlags::SQLITE_OPEN_NOFOLLOW
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let conn = Connection::open_with_flags(path, flags).map_err(storage_err)?;
+        conn.execute_batch(
+            "PRAGMA query_only = ON;\n\
+             PRAGMA temp_store = FILE;\n\
+             PRAGMA busy_timeout = 2000;\n\
+             PRAGMA trusted_schema = OFF;",
+        )
+        .map_err(storage_err)?;
+        Ok(Some(conn))
     }
 
     fn init(
         conn: Connection,
         is_memory: bool,
+        db_path: Option<std::path::PathBuf>,
         embedder: Arc<dyn EmbeddingProvider>,
     ) -> Result<Self, IndexError> {
         let mut pragmas = String::from(
@@ -489,6 +578,7 @@ impl SqliteSearchIndex {
         }
         Ok(Self {
             conn: Mutex::new(conn),
+            db_path,
             embedder,
             indexed_tree_oid: Mutex::new(Oid {
                 algo: RepoHashAlgo::Sha256,

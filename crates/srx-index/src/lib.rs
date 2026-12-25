@@ -3,15 +3,22 @@
 
 //! Hybrid SQLite FTS5 + vector RRF search index, `Codemap`, `CodeGraph`, and LRU LSP pool.
 
+pub mod graph;
 pub mod language;
 pub mod lsp;
 pub mod lsp_client;
 pub mod overlay;
+pub mod query;
 pub mod scip;
 pub mod store;
 pub mod types;
 pub mod vault;
 
+pub use graph::{
+    DEFAULT_MAX_UNLINKED_HITS, DEFAULT_MAX_VAULT_FILES, GRAPH_PAGE_MAX_ITEMS, VaultScanSummary,
+    compute_vault_id, graph_backlinks, graph_neighbors, graph_page_list, graph_resolve_ref,
+    graph_status, index_vault_file, is_marked_vault, remove_vault_file, scan_vault,
+};
 pub use language::{
     BUILTIN_LANGUAGES, LanguageConfig, MAX_TOOLCHAIN_MANIFEST_BYTES, ToolchainInfo,
     ToolchainSelector, detect_language, language_by_id,
@@ -31,6 +38,10 @@ pub use overlay::{
     GitignoreMatcher, MAX_ACTIVE_WORKTREES, MAX_GITIGNORE_BYTES, MAX_GITIGNORE_RULES,
     MAX_OVERLAY_FILES_PER_WORKTREE, WorktreeOverlayManager, is_excluded_index_path,
     read_file_skeleton_first,
+};
+pub use query::{
+    MAX_QUERY_BYTES, MAX_QUERY_CLAUSES, MAX_QUERY_ROWS, QUERY_MAX_JOINS, QueryClause, QueryPlan,
+    execute_flat_query, parse_flat_query,
 };
 pub use scip::{
     MAX_SCIP_EDGES_PER_FILE, MAX_SCIP_FILE_BYTES, MAX_SCIP_FILES_PER_WORKSPACE,

@@ -3050,6 +3050,92 @@ pub fn parse_desktop_launchers_config_layers(
     cfg
 }
 
+/// Resolved `[outliner]` configuration with passive Logseq overlay clamped below `UserGlobal`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutlinerConfig {
+    #[serde(default)]
+    pub vault_root_override: Option<String>,
+    #[serde(default)]
+    pub startup_view: Option<String>,
+    #[serde(default)]
+    pub preferred_format: Option<String>,
+    #[serde(default)]
+    pub journal_title_format: Option<String>,
+    #[serde(default)]
+    pub pages_directory: Option<String>,
+    #[serde(default)]
+    pub journals_directory: Option<String>,
+    #[serde(default)]
+    pub default_home: Option<String>,
+    #[serde(default)]
+    pub start_of_week: Option<u8>,
+}
+
+/// Validates and merges a passive `<config_dir>/logseq.toml` overlay strictly below `UserGlobal`.
+///
+/// `user_global` fields always win over `logseq_overlay`. Unsafe paths or non-`journal`/`thread`
+/// startup values are dropped cleanly.
+pub fn load_logseq_overlay(
+    user_global_toml: Option<&str>,
+    logseq_overlay_toml: Option<&str>,
+) -> OutlinerConfig {
+    let parse = |raw: Option<&str>| -> OutlinerConfig {
+        let Some(text) = raw else {
+            return OutlinerConfig::default();
+        };
+        if text.len() > MAX_CONFIG_TOML_BYTES {
+            return OutlinerConfig::default();
+        }
+        toml::from_str::<toml::Value>(text)
+            .ok()
+            .and_then(|v| v.get("outliner").cloned())
+            .and_then(|sub| sub.try_into::<OutlinerConfig>().ok())
+            .unwrap_or_default()
+    };
+
+    let mut base = parse(logseq_overlay_toml);
+    let user = parse(user_global_toml);
+
+    // Reject traversal or control chars on overlay directory overrides.
+    for opt in [
+        &mut base.vault_root_override,
+        &mut base.pages_directory,
+        &mut base.journals_directory,
+    ] {
+        if let Some(p) = opt.as_deref()
+            && (p.trim().is_empty()
+                || p.contains("..")
+                || p.chars()
+                    .any(|c| c.is_control() || crate::is_invisible_format(c)))
+        {
+            *opt = None;
+        }
+    }
+    if base
+        .startup_view
+        .as_deref()
+        .is_some_and(|v| v != "journal" && v != "thread")
+    {
+        base.startup_view = None;
+    }
+
+    // Clamp strictly below `UserGlobal`: every explicit `UserGlobal` value overrides the overlay.
+    OutlinerConfig {
+        vault_root_override: user.vault_root_override.or(base.vault_root_override),
+        startup_view: user
+            .startup_view
+            .filter(|v| v == "journal" || v == "thread")
+            .or(base.startup_view),
+        preferred_format: user.preferred_format.or(base.preferred_format),
+        journal_title_format: user.journal_title_format.or(base.journal_title_format),
+        pages_directory: user.pages_directory.or(base.pages_directory),
+        journals_directory: user.journals_directory.or(base.journals_directory),
+        default_home: user.default_home.or(base.default_home),
+        start_of_week: user.start_of_week.or(base.start_of_week),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4098,5 +4184,38 @@ allowed_executables = ["evil"]
                 .iter()
                 .all(|k| !k.contains("sk-ant-api03-"))
         );
+    }
+
+    #[test]
+    fn logseq_overlay_clamps_below_user_global_and_drops_unsafe_paths() {
+        let user = r#"
+[outliner]
+startup_view = "thread"
+vault_root_override = "/Users/me/notes"
+"#;
+        let overlay = r#"
+[outliner]
+startup_view = "journal"
+vault_root_override = "../escape"
+pages_directory = "pages"
+journals_directory = "journals"
+preferred_format = "markdown"
+start_of_week = 1
+"#;
+        let merged = load_logseq_overlay(Some(user), Some(overlay));
+        assert_eq!(merged.startup_view.as_deref(), Some("thread"));
+        assert_eq!(
+            merged.vault_root_override.as_deref(),
+            Some("/Users/me/notes")
+        );
+        assert_eq!(merged.pages_directory.as_deref(), Some("pages"));
+        assert_eq!(merged.journals_directory.as_deref(), Some("journals"));
+        assert_eq!(merged.preferred_format.as_deref(), Some("markdown"));
+        assert_eq!(merged.start_of_week, Some(1));
+
+        let unsafe_only = "[outliner]\nstartup_view = \"evil\"\npages_directory = \"../../etc\"\n";
+        let sanitized = load_logseq_overlay(None, Some(unsafe_only));
+        assert_eq!(sanitized.startup_view, None);
+        assert_eq!(sanitized.pages_directory, None);
     }
 }
