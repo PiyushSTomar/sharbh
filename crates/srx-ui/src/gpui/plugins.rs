@@ -572,6 +572,7 @@ pub fn render_live_daemon_plugins_section(
                     kiosk,
                     chrome,
                     border,
+                    card_r,
                     chip_r,
                     cx,
                 ));
@@ -592,6 +593,7 @@ fn render_slot_node(
     kiosk: bool,
     chrome: &srx_icons::theme::ChromeTokens,
     border: srx_icons::theme::Rgba8,
+    card_r: f32,
     chip_r: f32,
     cx: &mut Context<'_, SharbhDesktopView>,
 ) -> gpui::AnyElement {
@@ -655,7 +657,7 @@ fn render_slot_node(
                 .flex_col()
                 .gap_1()
                 .p_1()
-                .rounded_sm()
+                .rounded(px(card_r))
                 .bg(rgba8(chrome.bg_recessed))
                 .border_1()
                 .border_color(rgba8(border));

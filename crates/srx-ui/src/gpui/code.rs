@@ -564,6 +564,7 @@ pub fn render_code_pane(
                     let spec = this.shell.active_theme();
                     let chrome = spec.chrome();
                     let syn = spec.syntax();
+                    let peer_chip_r = morph_chip_radius_px(this.shell.active_effect_intent());
                     let rel_path = doc.rel_path.clone();
                     let cursor_line = doc.cursor_line;
                     let row_kiosk = this.shell.is_kiosk_tv();
@@ -773,7 +774,7 @@ pub fn render_code_pane(
                                             el.child(
                                                 div()
                                                     .px_1()
-                                                    .rounded_sm()
+                                                    .rounded(px(peer_chip_r))
                                                     .bg(rgba8(col))
                                                     .text_xs()
                                                     .text_color(rgba8(chrome.accent_on_primary))
@@ -1234,7 +1235,7 @@ pub fn render_code_pane(
                                         div()
                                             .id(SharedString::from(format!("merge-{lbl}")))
                                             .px_2()
-                                            .rounded_sm()
+                                            .rounded(px(chip_r))
                                             .bg(rgba8(chrome.bg_canvas))
                                             .text_color(rgba8(chrome.accent_primary))
                                             .cursor_pointer()

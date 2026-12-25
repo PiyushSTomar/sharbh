@@ -168,7 +168,7 @@ pub fn render_terminal_pane(
                             .gap_1()
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8(chrome.bg_elevated))
                             .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                             .text_xs()
@@ -188,7 +188,7 @@ pub fn render_terminal_pane(
                     div()
                         .id("pty-btn-clear")
                         .p_1()
-                        .rounded_sm()
+                        .rounded(px(chip_r))
                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -202,7 +202,7 @@ pub fn render_terminal_pane(
                         div()
                             .id("pty-btn-kill")
                             .p_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -328,7 +328,7 @@ pub fn render_terminal_pane(
                             .id("pty-empty-spawn")
                             .px_3()
                             .py_2()
-                            .rounded_md()
+                            .rounded(px(card_r.min(10.0)))
                             .bg(rgba8(chrome.accent_primary))
                             .text_xs()
                             .text_color(rgba8(chrome.accent_on_primary))
@@ -458,7 +458,7 @@ pub fn render_terminal_pane(
                     .gap_1()
                     .px_2()
                     .py_1()
-                    .rounded_md()
+                    .rounded(px(card_r.min(10.0)))
                     .bg(rgba8(chrome.accent_primary))
                     .text_xs()
                     .text_color(rgba8(chrome.accent_on_primary))
@@ -625,7 +625,7 @@ pub fn render_terminal_pane(
                         div()
                             .id(SharedString::from(format!("out-ch-{ch}")))
                             .px_2()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8(if active {
                                 chrome.bg_selection
                             } else {
@@ -658,7 +658,7 @@ pub fn render_terminal_pane(
                         div()
                             .id(SharedString::from(format!("out-lvl-{lbl}")))
                             .px_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .text_color(rgba8(if active {
                                 chrome.accent_primary
                             } else {
@@ -757,7 +757,7 @@ pub fn render_terminal_pane(
                                     div()
                                         .id(SharedString::from(format!("task-run-{idx}")))
                                         .px_2()
-                                        .rounded_sm()
+                                        .rounded(px(chip_r))
                                         .bg(rgba8(chrome.bg_elevated))
                                         .text_color(rgba8(chrome.accent_primary))
                                         .cursor_pointer()
@@ -804,7 +804,7 @@ pub fn render_terminal_pane(
                                         div()
                                             .id(SharedString::from(format!("proc-stop-{pid}")))
                                             .px_2()
-                                            .rounded_sm()
+                                            .rounded(px(chip_r))
                                             .bg(rgba8(chrome.bg_elevated))
                                             .text_color(rgba8(chrome.status_fail))
                                             .cursor_pointer()
