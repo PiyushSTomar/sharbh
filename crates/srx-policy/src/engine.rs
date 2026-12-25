@@ -380,6 +380,9 @@ fn verify_ed25519(
     }
     let key =
         VerifyingKey::from_bytes(key_bytes).map_err(|_| PolicyError::ReceiptInvalidSignature)?;
+    if key.is_weak() {
+        return Err(PolicyError::ReceiptInvalidSignature);
+    }
     let sig = Signature::from_bytes(sig_bytes);
     key.verify_strict(msg, &sig)
         .map_err(|_| PolicyError::ReceiptInvalidSignature)
@@ -1516,5 +1519,33 @@ permit (
             Err(PolicyError::SchemaValidation(_))
         ));
         Ok(())
+    }
+
+    #[test]
+    fn verify_declassification_receipt_rejects_weak_ed25519_keys() {
+        let digest = ContentDigest([7u8; 32]);
+        let receipt = DeclassificationReceipt {
+            receipt_id: [1u8; 16],
+            source_digest: digest,
+            destination_scope: "https://api.sharbh.dev/v1/chat/completions".to_owned(),
+            action_risk: ActionRisk::ExternalMutation,
+            approved_by: "sarvex".to_owned(),
+            expires_ns: 2_000,
+            signature: [0u8; 64],
+        };
+        let mut weak_key = [0u8; 32];
+        weak_key[0] = 1;
+        for key in [[0u8; 32], weak_key] {
+            assert!(matches!(
+                verify_declassification_receipt(
+                    &receipt,
+                    &key,
+                    &digest,
+                    "https://api.sharbh.dev/v1/chat/completions",
+                    1_000,
+                ),
+                Err(PolicyError::ReceiptInvalidSignature)
+            ));
+        }
     }
 }
