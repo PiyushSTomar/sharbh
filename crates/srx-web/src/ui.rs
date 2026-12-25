@@ -277,6 +277,10 @@ body {
   min-width: 240px; padding: 0.75rem 0.9rem; border-radius: 12px;
   border: 1px solid var(--border-hi); background: var(--panel); box-shadow: var(--shadow-card);
 }
+.ws-tools-pop {
+  display: flex; flex-direction: column; gap: 0.35rem; min-width: 210px;
+}
+.ws-tools-pop .btn { width: 100%; justify-content: flex-start; text-align: left; }
 h1 { font-size: clamp(1.65rem, 3.2vw, 2.25rem); letter-spacing: -0.03em; margin: 0.35rem 0 0.45rem; line-height: 1.12; }
 h2 { font-size: 1.02rem; margin: 0 0 0.5rem; letter-spacing: -0.015em; display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
 h3 { font-size: 0.88rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0 0 0.45rem; display: flex; align-items: center; gap: 0.38rem; flex-wrap: wrap; }
@@ -3169,10 +3173,17 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
                     } else {
                         "badge"
                     },
-                    format!("Quota: {} windows (rev {})", q.windows.len(), q.quota_revision),
+                    format!(
+                        "Quota: {} windows (rev {})",
+                        q.windows.len(),
+                        q.quota_revision
+                    ),
                 )
             };
-            format!("<span class=\"{cls}\" data-quota-pill=\"true\">{}</span>", html_escape(&text))
+            format!(
+                "<span class=\"{cls}\" data-quota-pill=\"true\">{}</span>",
+                html_escape(&text)
+            )
         }
         None => String::new(),
     };
@@ -3288,6 +3299,7 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
 <button class=\"btn\" type=\"button\" popovertarget=\"srx-pop-diffs\">Diffs</button>\
 <button class=\"btn\" type=\"button\" popovertarget=\"srx-pop-term\">Terminal ({live_pty_count})</button>\
 <button class=\"btn\" type=\"button\" popovertarget=\"srx-pop-inspector\">Inspector</button>\
+<details class=\"ws-kbd-drawer ws-tools-drawer\"><summary class=\"btn\" aria-label=\"Internal tools\">Tools (7)</summary><div class=\"ws-kbd-pop ws-tools-pop\"><a class=\"btn\" href=\"/ide\">Open File</a><label class=\"btn\" for=\"view-diff\">Review</label><button class=\"btn\" type=\"button\" popovertarget=\"srx-pop-term\">Terminal ({live_pty_count})</button><label class=\"btn\" for=\"view-workflows\">Browser</label><label class=\"btn\" for=\"view-workbench\">Media</label><label class=\"btn\" for=\"view-plugins\">Plugins ({plugin_count})</label><label class=\"btn\" for=\"view-control\">Background Tasks</label></div></details>\
 <details class=\"ws-kbd-drawer\"><summary class=\"btn\" aria-label=\"Keyboard shortcuts\">Keys</summary><div class=\"ws-kbd-pop\"><dl class=\"kv\"><dt><kbd class=\"dx-kbd\">Alt+1</kbd></dt><dd>Workbench</dd><dt><kbd class=\"dx-kbd\">Alt+2</kbd></dt><dd>Threads</dd><dt><kbd class=\"dx-kbd\">Alt+3</kbd></dt><dd>Workflows</dd><dt><kbd class=\"dx-kbd\">Alt+4</kbd></dt><dd>Diff &amp; Policy</dd><dt><kbd class=\"dx-kbd\">Alt+5</kbd></dt><dd>Control</dd><dt><kbd class=\"dx-kbd\">Alt+6</kbd></dt><dd>Plugins</dd><dt><kbd class=\"dx-kbd\">Alt+7</kbd></dt><dd>Settings</dd><dt><kbd class=\"dx-kbd\">Alt+0</kbd></dt><dd>All Views</dd></dl></div></details>\
 <form class=\"file-form\" method=\"post\" action=\"/workspace/browse\">\
 <input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\

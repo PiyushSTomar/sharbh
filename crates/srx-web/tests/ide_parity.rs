@@ -11,13 +11,13 @@ use std::net::{SocketAddr, TcpStream};
 use std::sync::Arc;
 use std::thread;
 
-fn send_http(
+fn send_http_raw(
     addr: SocketAddr,
     method: &str,
     path: &str,
     body: &str,
     bearer: Option<&str>,
-) -> (u16, String) {
+) -> (u16, String, String) {
     let mut stream = TcpStream::connect(addr).unwrap_or_else(|e| panic!("connect: {e}"));
     let auth = bearer
         .map(|t| format!("Authorization: Bearer {t}\r\n"))
@@ -42,7 +42,34 @@ fn send_http(
         .nth(1)
         .and_then(|s| s.parse::<u16>().ok())
         .unwrap_or(0);
-    (status, body_part.to_owned())
+    (status, head.to_owned(), body_part.to_owned())
+}
+
+fn send_http(
+    addr: SocketAddr,
+    method: &str,
+    path: &str,
+    body: &str,
+    bearer: Option<&str>,
+) -> (u16, String) {
+    let (status, _head, body_part) = send_http_raw(addr, method, path, body, bearer);
+    (status, body_part)
+}
+
+fn call_once_raw(
+    server: &Arc<WebServer>,
+    method: &str,
+    path: &str,
+    body: &str,
+    bearer: Option<&str>,
+) -> (u16, String, String) {
+    let srv = Arc::clone(server);
+    let h = thread::spawn(move || {
+        let _ = srv.serve_once();
+    });
+    let resp = send_http_raw(server.local_addr(), method, path, body, bearer);
+    let _ = h.join();
+    resp
 }
 
 fn call_once(
@@ -225,4 +252,265 @@ fn web_ide_state_import_vscode_and_workspace_html() {
     assert!(html.contains("Restricted Mode (fail-closed)"));
     assert!(html.contains("srx ide import-vscode"));
     assert!(!html.to_ascii_lowercase().contains("<script"));
+}
+
+#[test]
+fn web_stage3_ide_route_shell_drawer_endpoints_and_tools_drawer() {
+    // Valid 1x1 PNG header + minimal chunk fixture for confined media stat check.
+    const TINY_PNG: &[u8] = &[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F,
+        0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00,
+        0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+        0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ];
+
+    let dir = std::env::temp_dir().join(format!("srx-web-stage3-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+    fs::write(dir.join("pixel.png"), TINY_PNG).unwrap_or_else(|e| panic!("write png: {e}"));
+
+    let cfg = WebSecurityConfig {
+        bind: "127.0.0.1:0".to_owned(),
+        egress: EgressTier::AirgapLocal,
+        workspace_dir: Some(dir.clone()),
+        ..WebSecurityConfig::default()
+    };
+    let server = Arc::new(WebServer::bind(cfg).unwrap_or_else(|e| panic!("bind: {e}")));
+
+    // GET /ide serves the strict-CSP workbench island matching GET /editor.
+    let (ed_status, ed_head, ed_body) = call_once_raw(&server, "GET", "/editor", "", None);
+    let (ide_status, ide_head, ide_body) = call_once_raw(&server, "GET", "/ide", "", None);
+    assert_eq!(ed_status, 200);
+    assert_eq!(ide_status, 200);
+    assert_eq!(ide_body, ed_body);
+    assert!(
+        ide_head
+            .to_ascii_lowercase()
+            .contains("content-security-policy:"),
+        "missing CSP on /ide: {ide_head}"
+    );
+    assert_eq!(
+        ed_head.lines().find(|l| l
+            .to_ascii_lowercase()
+            .starts_with("content-security-policy:")),
+        ide_head.lines().find(|l| l
+            .to_ascii_lowercase()
+            .starts_with("content-security-policy:"))
+    );
+    for forbidden in ["localStorage", "sessionStorage", "indexedDB"] {
+        assert!(!ide_body.contains(forbidden), "unexpected {forbidden}");
+    }
+
+    // Unauthenticated reads fail closed (401).
+    let (u1, _) = call_once(&server, "GET", "/api/v1/tasks/summary", "", None);
+    let (u2, _) = call_once(&server, "GET", "/api/v1/workers/health", "", None);
+    assert_eq!(u1, 401);
+    assert_eq!(u2, 401);
+
+    // Mint Operator and KioskViewer sessions.
+    let (mint_status, mint_body) = call_once(
+        &server,
+        "POST",
+        "/api/v1/pair/mint",
+        "{\"role\":\"Operator\"}",
+        None,
+    );
+    assert_eq!(mint_status, 200, "mint: {mint_body}");
+    let mint_json: serde_json::Value =
+        serde_json::from_str(&mint_body).unwrap_or_else(|e| panic!("mint json: {e}"));
+    let claim_req = serde_json::json!({ "ticket": mint_json["ticket"] }).to_string();
+    let (claim_status, claim_body) =
+        call_once(&server, "POST", "/api/v1/pair/claim", &claim_req, None);
+    assert_eq!(claim_status, 200, "claim: {claim_body}");
+    let claim_json: serde_json::Value =
+        serde_json::from_str(&claim_body).unwrap_or_else(|e| panic!("claim json: {e}"));
+    let op_bearer = claim_json["session_token"]
+        .as_str()
+        .unwrap_or_else(|| panic!("missing session_token: {claim_body}"));
+
+    let (inv_status, inv_body) = call_once(
+        &server,
+        "POST",
+        "/api/v1/workspace/invite",
+        "{\"role\":\"KioskViewer\",\"ttl_secs\":60}",
+        Some(op_bearer),
+    );
+    assert_eq!(inv_status, 200, "invite: {inv_body}");
+    let inv_json: serde_json::Value =
+        serde_json::from_str(&inv_body).unwrap_or_else(|e| panic!("invite json: {e}"));
+    let handoff = inv_json["handoff_path"]
+        .as_str()
+        .unwrap_or_else(|| panic!("missing handoff_path: {inv_body}"));
+    let (k_status, k_html) = call_once(&server, "POST", handoff, "", None);
+    assert_eq!(k_status, 200);
+    let marker = "name=\"session_token\" value=\"";
+    let start = k_html
+        .find(marker)
+        .unwrap_or_else(|| panic!("missing kiosk session_token"))
+        + marker.len();
+    let end = k_html[start..]
+        .find('"')
+        .unwrap_or_else(|| panic!("unterminated kiosk session_token"))
+        + start;
+    let kiosk_bearer = &k_html[start..end];
+
+    // Both Operator and KioskViewer can read summary and dormant worker health.
+    for tok in [op_bearer, kiosk_bearer] {
+        let (ts, tb) = call_once(&server, "GET", "/api/v1/tasks/summary", "", Some(tok));
+        assert_eq!(ts, 200, "tasks summary: {tb}");
+        let tj: serde_json::Value =
+            serde_json::from_str(&tb).unwrap_or_else(|e| panic!("tasks json: {e}"));
+        assert_eq!(tj["active_count"], 0);
+
+        let (ws, wb) = call_once(&server, "GET", "/api/v1/workers/health", "", Some(tok));
+        assert_eq!(ws, 200, "workers health: {wb}");
+        let wj: serde_json::Value =
+            serde_json::from_str(&wb).unwrap_or_else(|e| panic!("workers json: {e}"));
+        assert_eq!(wj["state"], "Dormant");
+    }
+
+    // KioskViewer is blocked on all mutating Stage 3 POST endpoints (403).
+    let (kr, _) = call_once(
+        &server,
+        "POST",
+        "/api/v1/workers/restart",
+        "{}",
+        Some(kiosk_bearer),
+    );
+    let (km, _) = call_once(
+        &server,
+        "POST",
+        "/api/v1/media/open",
+        "{\"worktree_id\":\"main\",\"rel_path\":\"pixel.png\"}",
+        Some(kiosk_bearer),
+    );
+    let (kp, _) = call_once(
+        &server,
+        "POST",
+        "/api/v1/plugins/slot-action",
+        "{\"plugin_id\":\"acme/lint\",\"slot_id\":\"s1\",\"action_id\":\"run\"}",
+        Some(kiosk_bearer),
+    );
+    assert_eq!(kr, 403);
+    assert_eq!(km, 403);
+    assert_eq!(kp, 403);
+
+    // Operator POST checks.
+    let (or_status, or_body) = call_once(
+        &server,
+        "POST",
+        "/api/v1/workers/restart",
+        "",
+        Some(op_bearer),
+    );
+    assert_eq!(or_status, 400, "restart body: {or_body}");
+    assert!(or_body.contains("No --state-dir configured"));
+
+    let (om_status, om_body) = call_once(
+        &server,
+        "POST",
+        "/api/v1/media/open",
+        "{\"worktree_id\":\"main\",\"rel_path\":\"pixel.png\"}",
+        Some(op_bearer),
+    );
+    assert_eq!(om_status, 200, "media open body: {om_body}");
+    let om_json: serde_json::Value =
+        serde_json::from_str(&om_body).unwrap_or_else(|e| panic!("media json: {e}"));
+    assert_eq!(om_json["mime_type"], "image/png");
+    assert_eq!(om_json["inline_preview_allowed"], true);
+
+    let (bad_m_status, _) = call_once(
+        &server,
+        "POST",
+        "/api/v1/media/open",
+        "{\"worktree_id\":\"main\",\"rel_path\":\"../escape.png\"}",
+        Some(op_bearer),
+    );
+    assert!(
+        bad_m_status == 400 || bad_m_status == 403,
+        "expected 400/403 for traversal, got {bad_m_status}"
+    );
+
+    let (bad_p_status, bad_p_body) = call_once(
+        &server,
+        "POST",
+        "/api/v1/plugins/slot-action",
+        "{\"plugin_id\":\"../evil\",\"slot_id\":\"s1\",\"action_id\":\"run\"}",
+        Some(op_bearer),
+    );
+    assert_eq!(bad_p_status, 400, "bad plugin_id body: {bad_p_body}");
+
+    let (miss_sd_status, miss_sd_body) = call_once(
+        &server,
+        "POST",
+        "/api/v1/plugins/slot-action",
+        "{\"plugin_id\":\"acme/lint\",\"slot_id\":\"s1\",\"action_id\":\"run\"}",
+        Some(op_bearer),
+    );
+    assert_eq!(
+        miss_sd_status, 400,
+        "missing state_dir body: {miss_sd_body}"
+    );
+    assert!(miss_sd_body.contains("No --state-dir configured"));
+
+    let _ = fs::remove_dir_all(&dir);
+
+    // 0 B JS 7-tool CSS drawer checks.
+    let session = WebSessionSummary {
+        session_token: "tok".to_owned(),
+        sas_code: "123-456".to_owned(),
+        role: "Operator".to_owned(),
+        expires_ns: 1_000_000_000,
+        gpu_backend: "webgpu-glyph-grid".to_owned(),
+        theme_family: "sharbh".to_owned(),
+        theme_slug: "sharbh-dark".to_owned(),
+        cvd_safe: false,
+        ui_density: srx_kit::UiDensity::Normal,
+        morph_profile: "f2".to_owned(),
+    };
+    let board = WorkspacePlanBoard::default();
+    let daemon = DaemonSnapshot::default();
+    let probe = PolicyProbeInput::default();
+    let html = render_workspace_page(&WorkspaceView {
+        egress: EgressTier::AirgapLocal,
+        session: &session,
+        active_sessions: 1,
+        workspace_label: "sharbh",
+        current_dir: "",
+        entries: &[],
+        open_file: None,
+        highlight_line: None,
+        diff_view: None,
+        search_query: "",
+        search_scope_dir: false,
+        search_hits: &[],
+        plan_board: &board,
+        daemon: &daemon,
+        active_session_output: None,
+        worktree_diff: None,
+        audit_events: &[],
+        probe_form: &probe,
+        decision: None,
+        minted_invite: None,
+        notice: None,
+    });
+    assert!(html.contains("ws-tools-drawer"));
+    assert!(html.contains("href=\"/ide\""));
+    for label in [
+        "Open File",
+        "Review",
+        "Terminal",
+        "Browser",
+        "Media",
+        "Plugins",
+        "Background Tasks",
+    ] {
+        assert!(html.contains(label), "missing tool label {label}");
+    }
+    assert!(!html.to_ascii_lowercase().contains("<script"));
+    assert!(!html.contains("style=\""));
+    for forbidden in ["localStorage", "sessionStorage", "indexedDB"] {
+        assert!(!html.contains(forbidden), "unexpected {forbidden}");
+    }
 }

@@ -15,27 +15,29 @@ use crate::daemon::{
     fetch_daemon_delta_snapshot, fetch_daemon_pool_status, fetch_daemon_quota_summary,
     fetch_daemon_usage, fetch_daemon_worktree_diff, fork_daemon_delta_worktree,
     fork_daemon_session, get_daemon_chat_session, get_daemon_plan_item, get_daemon_settings,
-    grant_daemon_mcp_tool, handoff_daemon_thread, import_daemon_chat, interrupt_daemon_chat,
-    kill_daemon_session, kill_daemon_subagent, list_daemon_chat_sessions_with_archived,
-    list_daemon_customizations, list_daemon_diff_comments, list_daemon_gates,
-    list_daemon_identity_devices, list_daemon_machines, list_daemon_marketplace_shards,
-    list_daemon_pairs, list_daemon_plan_items, list_daemon_plugin_slots, list_daemon_plugins,
-    list_daemon_schedules, list_daemon_subagents, list_daemon_thread_checkpoints,
-    list_daemon_thread_queue, list_daemon_threads, manage_daemon_machine, message_daemon_subagent,
-    move_daemon_chat, mutate_daemon_plan, push_daemon_thread_queue, push_daemon_worktree,
-    query_daemon_identity_status, query_daemon_mcp_grants, query_daemon_mcp_status,
-    query_daemon_mesh_banner, query_daemon_proximity_view, query_daemon_snapshot,
-    query_daemon_swarm_events, read_daemon_session, record_daemon_delta_op, remove_daemon_plugin,
-    remove_daemon_worktree, resolve_daemon_diff_comment, resolve_daemon_gate, revert_daemon_chat,
+    get_daemon_tasks_summary, get_daemon_webview_health, grant_daemon_mcp_tool,
+    handoff_daemon_thread, import_daemon_chat, interrupt_daemon_chat,
+    invoke_daemon_plugin_slot_action, kill_daemon_session, kill_daemon_subagent,
+    list_daemon_chat_sessions_with_archived, list_daemon_customizations, list_daemon_diff_comments,
+    list_daemon_gates, list_daemon_identity_devices, list_daemon_machines,
+    list_daemon_marketplace_shards, list_daemon_pairs, list_daemon_plan_items,
+    list_daemon_plugin_slots, list_daemon_plugins, list_daemon_schedules, list_daemon_subagents,
+    list_daemon_thread_checkpoints, list_daemon_thread_queue, list_daemon_threads,
+    manage_daemon_machine, message_daemon_subagent, move_daemon_chat, mutate_daemon_plan,
+    push_daemon_thread_queue, push_daemon_worktree, query_daemon_identity_status,
+    query_daemon_mcp_grants, query_daemon_mcp_status, query_daemon_mesh_banner,
+    query_daemon_proximity_view, query_daemon_snapshot, query_daemon_swarm_events,
+    read_daemon_session, record_daemon_delta_op, remove_daemon_plugin, remove_daemon_worktree,
+    resolve_daemon_diff_comment, resolve_daemon_gate, restart_daemon_webview, revert_daemon_chat,
     revert_daemon_thread_checkpoint, revoke_daemon_mcp_tool, revoke_daemon_pair,
     revoke_daemon_plugin, rewind_daemon_delta, run_daemon_mcp_probe, run_daemon_pool_action,
     run_daemon_relay_probe, run_daemon_schedule_now, run_daemon_verify_self_test,
     sanitize_terminal_output, search_daemon_marketplace, send_daemon_chat_prompt,
     share_daemon_delta, spawn_daemon_session, spawn_daemon_subagent, start_daemon_loop,
-    stream_daemon_swarm_events, switch_daemon_delta_worktree, switch_daemon_thread_model,
-    sync_daemon_pins, toggle_daemon_schedule, update_daemon_chat_session, update_daemon_run,
-    update_daemon_settings, update_daemon_worktree_card, validate_mesh_intent,
-    voice_daemon_session, write_daemon_session,
+    stat_daemon_media_range, stream_daemon_swarm_events, switch_daemon_delta_worktree,
+    switch_daemon_thread_model, sync_daemon_pins, toggle_daemon_schedule,
+    update_daemon_chat_session, update_daemon_run, update_daemon_settings,
+    update_daemon_worktree_card, validate_mesh_intent, voice_daemon_session, write_daemon_session,
 };
 use crate::error::WebError;
 use crate::market::{
@@ -1359,7 +1361,7 @@ fn dispatch(
                 render_pairing_page(cfg.egress, loopback, &node_hex, None, cfg.relay_urls.len()),
             )
         }
-        ("GET", "/editor") => {
+        ("GET", "/editor" | "/ide") => {
             let rel_path = req.query.get("path").map(String::as_str);
             HttpResponse {
                 status: 200,
@@ -5253,6 +5255,290 @@ fn dispatch(
                     "keybindings_imported": keybindings_imported,
                 }),
             )
+        }
+        ("GET", "/api/v1/tasks/summary") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            let include_completed = req
+                .query
+                .get("include_completed")
+                .is_some_and(|v| v.eq_ignore_ascii_case("true") || v == "1");
+            let limit = req
+                .query
+                .get("limit")
+                .and_then(|s| s.parse::<u16>().ok())
+                .unwrap_or(64)
+                .clamp(1, 512);
+            let rpc_req = srx_proto::BgTasksSummaryReq {
+                include_completed,
+                limit,
+            };
+            let resp = cfg
+                .state_dir
+                .as_deref()
+                .and_then(|sd| get_daemon_tasks_summary(sd, &rpc_req).ok())
+                .unwrap_or(srx_proto::BgTasksSummaryResp {
+                    active_count: 0,
+                    failed_count: 0,
+                    entries: Vec::new(),
+                    truncated: false,
+                });
+            record_audit(auth, now_ns, "tasks_summary", &session.role, "api", "OK");
+            HttpResponse::json(200, json!(resp))
+        }
+        ("GET", "/api/v1/workers/health" | "/api/v1/webview/health") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            let resp = cfg
+                .state_dir
+                .as_deref()
+                .and_then(|sd| get_daemon_webview_health(sd).ok())
+                .unwrap_or(srx_proto::WebviewHealthResp {
+                    state: srx_proto::WebviewHealthState::Dormant,
+                    pid: None,
+                    last_heartbeat_ms: 0,
+                    crash_trips: 0,
+                    pss_kib: 0,
+                    available_in_build: false,
+                });
+            record_audit(auth, now_ns, "workers_health", &session.role, "api", "OK");
+            HttpResponse::json(200, json!(resp))
+        }
+        ("POST", "/api/v1/workers/restart" | "/api/v1/webview/restart") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "workers_restart",
+                    &session.role,
+                    "tv_kiosk_blocked",
+                    "DENY",
+                );
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "TV kiosk mode is strictly read-only (INV-SURF-10).".to_owned(),
+                ));
+            }
+            let parsed: Result<srx_proto::WebviewRestartReq, WebError> =
+                if req.body.iter().all(u8::is_ascii_whitespace) {
+                    Ok(srx_proto::WebviewRestartReq::default())
+                } else {
+                    serde_json::from_slice(&req.body)
+                        .map_err(|e| WebError::BadRequest(format!("Invalid restart JSON: {e}")))
+                };
+            match parsed.and_then(|body| {
+                let sd = cfg
+                    .state_dir
+                    .as_deref()
+                    .ok_or_else(|| WebError::BadRequest("No --state-dir configured.".to_owned()))?;
+                restart_daemon_webview(sd, &body)
+            }) {
+                Ok(resp) => {
+                    record_audit(auth, now_ns, "workers_restart", &session.role, "api", "OK");
+                    HttpResponse::json(200, json!(resp))
+                }
+                Err(err) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "workers_restart",
+                        &session.role,
+                        "api",
+                        "DENY",
+                    );
+                    HttpResponse::err_json(&err)
+                }
+            }
+        }
+        ("POST", "/api/v1/media/open") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "media_open",
+                    &session.role,
+                    "tv_kiosk_blocked",
+                    "DENY",
+                );
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "TV kiosk mode is strictly read-only (INV-SURF-10).".to_owned(),
+                ));
+            }
+            let parsed: Result<srx_proto::MediaStatRangeReq, WebError> =
+                serde_json::from_slice(&req.body)
+                    .map_err(|e| WebError::BadRequest(format!("Invalid media open JSON: {e}")));
+            let res = parsed.and_then(|body| {
+                if body.rel_path.trim().is_empty()
+                    || body.rel_path.chars().any(char::is_control)
+                    || body.worktree_id.chars().any(char::is_control)
+                {
+                    return Err(WebError::BadRequest("Invalid media rel_path.".to_owned()));
+                }
+                if let Some(sd) = cfg.state_dir.as_deref()
+                    && let Ok(resp) = stat_daemon_media_range(sd, &body)
+                {
+                    return Ok(resp);
+                }
+                let root = cfg
+                    .workspace_dir
+                    .as_deref()
+                    .ok_or_else(|| WebError::Forbidden("No workspace directory set.".to_owned()))?;
+                let blob = read_workspace_media_blob(root, &body.rel_path, cfg.egress)?;
+                Ok(srx_proto::MediaStatRangeResp {
+                    rel_path: blob.rel_path,
+                    mime_type: blob.content_type.to_owned(),
+                    size_bytes: blob.bytes.len() as u64,
+                    inline_preview_allowed: true,
+                    os_handoff_required: false,
+                    token_id: None,
+                })
+            });
+            match res {
+                Ok(resp) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "media_open",
+                        &session.role,
+                        &resp.rel_path,
+                        "OK",
+                    );
+                    HttpResponse::json(200, json!(resp))
+                }
+                Err(err) => {
+                    record_audit(auth, now_ns, "media_open", &session.role, "api", "DENY");
+                    HttpResponse::err_json(&err)
+                }
+            }
+        }
+        ("POST", "/api/v1/plugins/slot-action") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "plugin_slot_action",
+                    &session.role,
+                    "tv_kiosk_blocked",
+                    "DENY",
+                );
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "TV kiosk mode is strictly read-only (INV-SURF-10).".to_owned(),
+                ));
+            }
+            let parsed: Result<srx_proto::PluginUiSlotActionReq, WebError> =
+                serde_json::from_slice(&req.body).map_err(|e| {
+                    WebError::BadRequest(format!("Invalid plugin slot action JSON: {e}"))
+                });
+            match parsed.and_then(|body| {
+                if !is_valid_plugin_id_param(&body.plugin_id) {
+                    return Err(WebError::BadRequest("Invalid plugin_id.".to_owned()));
+                }
+                if body.slot_id.trim().is_empty()
+                    || body.slot_id.len() > 128
+                    || body.slot_id.chars().any(char::is_control)
+                {
+                    return Err(WebError::BadRequest("Invalid slot_id.".to_owned()));
+                }
+                if body.action_id.trim().is_empty()
+                    || body.action_id.len() > 128
+                    || body.action_id.chars().any(char::is_control)
+                {
+                    return Err(WebError::BadRequest("Invalid action_id.".to_owned()));
+                }
+                let sd = cfg
+                    .state_dir
+                    .as_deref()
+                    .ok_or_else(|| WebError::BadRequest("No --state-dir configured.".to_owned()))?;
+                invoke_daemon_plugin_slot_action(sd, &body)
+            }) {
+                Ok(resp) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "plugin_slot_action",
+                        &session.role,
+                        &resp.plugin_id,
+                        "OK",
+                    );
+                    HttpResponse::json(200, json!(resp))
+                }
+                Err(err) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "plugin_slot_action",
+                        &session.role,
+                        "api",
+                        "DENY",
+                    );
+                    HttpResponse::err_json(&err)
+                }
+            }
         }
         ("GET", "/api/v1/daemon/snapshot") => {
             let Some(token) = bearer_token(&req.headers) else {
