@@ -65,8 +65,8 @@ impl ResearchCheckOptions {
     pub fn strict() -> Self {
         Self {
             min_domain_papers: Some(21),
-            min_peer_reviewed_per_domain: Some(9),
-            min_recent_per_domain: Some(8),
+            min_peer_reviewed_per_domain: Some(10),
+            min_recent_per_domain: Some(9),
             min_adopt_per_domain: Some(7),
             min_validate_per_domain: Some(4),
             min_baseline_per_domain: Some(4),
