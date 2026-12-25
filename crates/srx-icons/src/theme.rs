@@ -10,6 +10,11 @@ mod generated {
     include!("../../../brand/generated/tokens.rs");
 }
 
+pub use crate::community::{
+    ALL_CATALOG, COMMUNITY_COUNT, COMMUNITY_FAMILY_COUNT, COMMUNITY_SCHEMA_SHA256, COMMUNITY_SEEDS,
+    COMMUNITY_TABLE_BYTES, CVD_SEMANTIC_OVERLAY, CommunitySeed, CommunityThemeId,
+    CvdSemanticOverlay, ResolvedThemeRef, ThemePalette, ThemeRef, palette_for,
+};
 pub use generated::{
     ANSI, AnsiColor, AnsiTokens, CHROME, ChromeColor, ChromeTokens, DIFF, DiffTokens, FAMILY_COUNT,
     MOTION, MotionSpec, OutputCapability, ResolveInput, ResolvedTheme, Rgba8, SAFETY_CAPSULE_COUNT,
@@ -17,6 +22,14 @@ pub use generated::{
     SafetyCapsuleVariant, SyntaxTokens, THEME_COUNT, THEMES, TOKENS_SCHEMA_SHA256, ThemeFamily,
     ThemeId, ThemePolarity, ThemeResolver, ThemeSelection, ThemeSource, ThemeSpec, spec_for,
 };
+
+impl ThemeResolver {
+    /// Resolves a `ThemeRef` across built-in (`22`) and community themes using 3-axis precedence.
+    #[must_use]
+    pub fn resolve_ref(input: ResolveInput<'_>) -> ResolvedThemeRef {
+        crate::community::resolve_ref(input)
+    }
+}
 
 /// Projects one canonical 10-variant `ColorToken` onto the active `ThemeSpec`.
 pub const fn resolve_color_token(token: ColorToken, spec: &ThemeSpec) -> Rgba8 {

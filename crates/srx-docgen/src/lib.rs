@@ -1,4 +1,5 @@
 pub mod check;
+pub mod community;
 pub mod deferred;
 pub mod glossary;
 pub mod narrative;
@@ -181,6 +182,38 @@ pub fn sync_repo(root: &Path) -> io::Result<(RepoFacts, Vec<String>)> {
             modified.push("brand/generated/tokens.rs".to_owned());
         }
 
+        if let Some(community_res) = community::load_community_catalog(root, Some(tokens))? {
+            let catalog = community_res.map_err(|errs| {
+                let first = errs
+                    .first()
+                    .map(|e| format!("{}:{} [{}] {}", e.file, e.line, e.code, e.message))
+                    .unwrap_or_else(|| "community theme validation failed".to_owned());
+                io::Error::new(io::ErrorKind::InvalidData, first)
+            })?;
+            let comm_rs_path = gen_dir.join("community.rs");
+            let expected_comm = catalog.render_community_rs();
+            let needs_comm_write = match fs::symlink_metadata(&comm_rs_path) {
+                Ok(m) if m.file_type().is_symlink() || !m.file_type().is_file() => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!(
+                            "brand/generated/community.rs '{}' must be a regular non-symlink file",
+                            comm_rs_path.display()
+                        ),
+                    ));
+                }
+                Ok(_) => {
+                    read_regular_utf8_capped(&comm_rs_path, MAX_DOC_FILE_BYTES)? != expected_comm
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => true,
+                Err(e) => return Err(e),
+            };
+            if needs_comm_write {
+                write_regular_atomic(&comm_rs_path, &expected_comm)?;
+                modified.push("brand/generated/community.rs".to_owned());
+            }
+        }
+
         let assets_dir = root.join("brand/assets");
         if fs::symlink_metadata(&assets_dir)
             .is_ok_and(|m| !m.file_type().is_symlink() && m.file_type().is_dir())
@@ -216,6 +249,8 @@ pub fn sync_repo(root: &Path) -> io::Result<(RepoFacts, Vec<String>)> {
 
 pub fn check_all(root: &Path) -> io::Result<(RepoFacts, Vec<Violation>)> {
     let facts = scan_repo(root)?;
-    let violations = check::check_repo(root, &facts)?;
+    let mut violations = check::check_repo(root, &facts)?;
+    let brand_tokens = facts.tokens.as_ref().and_then(|r| r.as_ref().ok());
+    community::check_community_themes(root, brand_tokens, &mut violations)?;
     Ok((facts, violations))
 }

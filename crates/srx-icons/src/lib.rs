@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 #![deny(rust_2018_idioms)]
 
+pub mod community;
 pub mod file_icons;
 pub mod glyphs;
 pub mod ir;
@@ -17,6 +18,11 @@ pub mod theme;
 pub mod trinity_vectors;
 pub mod ui_icons;
 
+pub use community::{
+    ALL_CATALOG, COMMUNITY_COUNT, COMMUNITY_FAMILY_COUNT, COMMUNITY_SCHEMA_SHA256, COMMUNITY_SEEDS,
+    COMMUNITY_TABLE_BYTES, CVD_SEMANTIC_OVERLAY, CommunitySeed, CommunityThemeId,
+    CvdSemanticOverlay, ResolvedThemeRef, ThemePalette, ThemeRef, palette_for,
+};
 pub use file_icons::{
     FILE_ICON_SPECS, FileIcon, FileIconSpec, FileTint, MAX_FILE_ICON_PATH_BYTES, ResolvedFileIcon,
     lookup_file_icon, resolve_file_icon, total_file_vector_bytes,

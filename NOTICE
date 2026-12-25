@@ -52,5 +52,48 @@ Selective upstream attribution (clean-room / permissive ports):
   CDLA-Permissive-2.0): transitive root certificates pulled by iroh
   and rustls-platform-verifier under deny.toml crate-scoped exception.
 
+Community Theme Palettes (brand/community/*.toml, all MIT License):
+- Ayu (https://github.com/ayu-theme/ayu-colors):
+  Copyright (c) 2016 Ike Ku (MIT).
+- Catppuccin (https://github.com/catppuccin/palette):
+  Copyright (c) 2021 Catppuccin (MIT).
+- Dracula (https://github.com/dracula/dracula-theme):
+  Copyright (c) 2013 Dracula Theme (MIT).
+- Everforest (https://github.com/sainnhe/everforest):
+  Copyright (c) 2019-2023 Sainnhe Park (MIT).
+- Flexoki (https://stephango.com/flexoki, https://github.com/kepano/flexoki):
+  Copyright (c) 2023 Steph Ango (MIT).
+- GitHub Primer Primitives (https://github.com/primer/primitives):
+  Copyright (c) 2018 GitHub Inc. (MIT).
+- Gruvbox (https://github.com/morhetz/gruvbox):
+  Copyright (c) 2012 Pavel Pertsev (MIT).
+- Kanagawa (https://github.com/rebelot/kanagawa.nvim):
+  Copyright (c) 2021 Tommaso Laurenzi (MIT).
+- Monokai Classic (clean-room palette, zero Monokai Pro tokens):
+  Copyright (c) 2026 Sarvex Jatasra (MIT).
+- Nightfox (https://github.com/EdenEast/nightfox.nvim):
+  Copyright (c) 2021 EdenEast (MIT).
+- Night Owl (https://github.com/sdras/night-owl-vscode-theme):
+  Copyright (c) 2018 Sarah Drasner (MIT).
+- Nord (https://github.com/nordtheme/nord):
+  Copyright (c) 2016-present Sven Greb (Arctic Ice Studio) (MIT).
+- One Dark / One Light (https://github.com/joshdick/onedark.vim,
+  https://github.com/navarasu/onedark.nvim):
+  Copyright (c) 2015 Josh Dick; light palette navarasu (MIT).
+- Oxocarbon (https://github.com/nyoom-engineering/oxocarbon.nvim):
+  Copyright (c) 2022 Nyoom Engineering (MIT).
+- Poimandres (https://github.com/drcmda/poimandres-theme):
+  Copyright (c) 2021 Paul Henschel (MIT).
+- Rose Pine (https://github.com/rose-pine/palette):
+  Copyright (c) 2024 Rose Pine (MIT).
+- Solarized (https://github.com/altercation/solarized):
+  Copyright (c) 2011 Ethan Schoonover (MIT).
+- SynthWave 84 (https://github.com/robb0wen/synthwave-vscode):
+  Copyright (c) 2019 Robb Owen (MIT).
+- Tokyo Night (https://github.com/folke/tokyonight.nvim):
+  Copyright (c) 2021 Folke Lemaitre (MIT).
+- Vesper (https://github.com/raunofreiberg/vesper):
+  Copyright (c) 2023 Rauno Freiberg (MIT).
+
 No copyrighted ASD-STE100 Issue 9 specification text or official ASD
 dictionary files are bundled or redistributed with this repository.

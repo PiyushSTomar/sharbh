@@ -118,3 +118,123 @@ path = "vendor/zed-font-kit/**"
 precedence = "override"
 SPDX-FileCopyrightText = "2018 The Pathfinder Project Developers and 2026 Sarvex Jatasra"
 SPDX-License-Identifier = "MIT OR Apache-2.0"
+
+[[annotations]]
+path = "brand/community/ayu.toml"
+precedence = "override"
+SPDX-FileCopyrightText = "2016 Ike Ku"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "brand/community/catppuccin.toml"
+precedence = "override"
+SPDX-FileCopyrightText = "2021 Catppuccin"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "brand/community/dracula.toml"
+precedence = "override"
+SPDX-FileCopyrightText = "2013 Dracula Theme"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "brand/community/everforest.toml"
+precedence = "override"
+SPDX-FileCopyrightText = "2019-2023 Sainnhe Park"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "brand/community/flexoki.toml"
+precedence = "override"
+SPDX-FileCopyrightText = "2023 Steph Ango"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "brand/community/github.toml"
+precedence = "override"
+SPDX-FileCopyrightText = "2018 GitHub Inc."
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "brand/community/gruvbox.toml"
+precedence = "override"
+SPDX-FileCopyrightText = "2012 Pavel Pertsev (morhetz)"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "brand/community/kanagawa.toml"
+precedence = "override"
+SPDX-FileCopyrightText = "2021 Tommaso Laurenzi (rebelot)"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "brand/community/monokai.toml"
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Sarvex Jatasra"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "brand/community/nightfox.toml"
+precedence = "override"
+SPDX-FileCopyrightText = "2021 EdenEast"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "brand/community/nightowl.toml"
+precedence = "override"
+SPDX-FileCopyrightText = "2018 Sarah Drasner"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "brand/community/nord.toml"
+precedence = "override"
+SPDX-FileCopyrightText = "2016-present Sven Greb (Arctic Ice Studio)"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "brand/community/onedark.toml"
+precedence = "override"
+SPDX-FileCopyrightText = "2015 Josh Dick and navarasu"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "brand/community/oxocarbon.toml"
+precedence = "override"
+SPDX-FileCopyrightText = "2022 Nyoom Engineering"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "brand/community/poimandres.toml"
+precedence = "override"
+SPDX-FileCopyrightText = "2021 Paul Henschel"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "brand/community/rosepine.toml"
+precedence = "override"
+SPDX-FileCopyrightText = "2024 Rose Pine"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "brand/community/solarized.toml"
+precedence = "override"
+SPDX-FileCopyrightText = "2011 Ethan Schoonover"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "brand/community/synthwave.toml"
+precedence = "override"
+SPDX-FileCopyrightText = "2019 Robb Owen"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "brand/community/tokyonight.toml"
+precedence = "override"
+SPDX-FileCopyrightText = "2021 Folke Lemaitre"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "brand/community/vesper.toml"
+precedence = "override"
+SPDX-FileCopyrightText = "2023 Rauno Freiberg"
+SPDX-License-Identifier = "MIT"
