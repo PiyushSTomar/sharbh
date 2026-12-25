@@ -1,11 +1,11 @@
-# Sharbh 0.1.0 Minimal OpenCode Surfaces and Isolated Internal Tools
+# Sharbh 0.1.0 OpenCode Session Surfaces, Hot-Path Execution, and Mobile Sync
 
-* **Author:** Sarvex ☠ Jatasra
+* **Author:** Sarvex ☠ Jatasra (`@sarvex`)
 * **Version:** `0.0.1`
 * **Status:** Proposed
 * **Date:** 2026-12-25
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
-* **References:** [Design Index](./README.md) | [Desktop Workbench RFC](./workbench.md) | [Adaptive Fidelity Spec](./morph.md) | [Surfaces Spec](../specs/surfaces.md) | [Feature Freeze](../features/freeze.md) | [OpenCode Desktop Dossier](../dossiers/opencode-desktop/README.md) | [OpenCode Mobile Dossier](../dossiers/opencode-mobile/README.md)
+* **References:** [Design Index](./README.md) | [Minimal 2-Zone Shell](./shell.md) | [Desktop Workbench RFC](./workbench.md) | [Sublime Parity](./sublime.md) | [Adaptive Fidelity Spec](./morph.md) | [Surfaces Spec](../specs/surfaces.md) | [Feature Freeze](../features/freeze.md) | [OpenCode Desktop Dossier](../dossiers/opencode-desktop/README.md) | [OpenCode Mobile Dossier](../dossiers/opencode-mobile/README.md)
 
 ---
 
@@ -14,213 +14,288 @@
 
 ## Overview
 
-This design defines the minimal, session-first Desktop and Mobile surfaces for Sharbh `v0.1.0` Checkpoint `0I` (`FF-179`–`FF-186`). It refines [workbench.md](./workbench.md) Wave 2 (`WorkspaceMode::ThreadFirst <-> IdeFull`) and introduces five isolated internal tools: `Preview Browser`, `Review`, `Terminal`, `Media`, and `Open File`.
+This document is an additive refinement on top of [shell.md](./shell.md). It does not create a second shell or a second layout file. It adopts `shell.md` rules for unconditional `srx-kit::tools`, `shell-layout.v2.json`, opcodes `0x00C2..=0x00C5`, and the `60 s` lazy `srx-webview` reap TTL. It also adopts the centered `MainStage` (`StageMode::Editor` and `StageMode::Split`) for `Open File`, plus `Cmd+K` and `KeymapPreset::Sublime` precedence.
 
-On Desktop, the default workspace replaces cluttered tab chrome with one six-region `PartRegion` canvas: collapsible left session and pin rail, focused center conversation and composer powered by `self.oc`, collapsible right `ToolDrawer`, `Cmd+J` bottom `TerminalDock`, and a permanent Zone 0 Approval Beacon (`Alt+A`). Secondary views (`Board`, `Roadmap`, `Proposals`, `ADE`, `Schedules`, `Plugins`, `Pairing`, `Report`) move behind `Cmd+K`, searchable `Cmd+,` Settings, and a `Focus` / `Workbench` mode switch (`WorkspaceMode::IdeFull` as an `O(1)` visibility preset over the same six entities).
+`OpenCode` refers to both the upstream rival product analyzed in [opencode-desktop](../dossiers/opencode-desktop/README.md) and Sharbh's clean-room backend module (`srxd/src/opencode.rs`). Sharbh ships `38` `v0.1.0` runtime crates (`44` total through `v0.4.0`). Seven crates form the surface stack: `srxd` (local daemon), `srx` (CLI), `srx-tui` (SSH client), `srx-ui` (Desktop GUI), `srx-web` (Web client), `srx-relay` (HTTP/SSE/WS gateway), and `srx-mobile` (shared mobile library).
 
-On Mobile, the default shell replaces the nine-tab bar with a left session drawer, a first-run `Pair` CTA, a focused conversation screen, a Zone 0 Approval Beacon, and five session-bound chat-header sheets (`Review`, `Terminal`, `Open File`, `Media`, `Preview Browser`) fed by opt-in incremental SSE v2 and an append-only `libsrx_mobile` reducer. All core runtime code stays pure Rust (`Apache-2.0`, `#![forbid(unsafe_code)]`, zero WebKit/Chromium in core binaries, frozen 8-symbol `srx_mobile.h` C-ABI, and zero new workspace crates beyond the frozen `38` `v0.1.0` / `44` total partition).
+On Desktop, this design unifies chat on `self.oc` inside six `PartRegion` entities: `TopBar`, `WorkspaceRail`, `MainStage`, `ToolDrawer`, `TerminalDock`, and `StatusBar`. `TopBar` hosts the `Zone 0` Approval Beacon (`Alt+A`), which stays permanently immune to `Esc` dismissal for `Tier-3` `Cedar` policy approvals. Secondary views move behind `Cmd+K` and `Cmd+,` Settings. Those secondary views include `Board`, `Roadmap`, `Proposals`, `ADE` (Agent Development Environment status), `Schedules`, `Plugins`, `Pairing`, and `Report`.
+
+On Mobile, a left session drawer replaces the nine-tab bar. The default screen holds a direct `Pair` button, focused chat, the `Zone 0` Approval Beacon, and five chat-header sheets. Those sheets cover `Review`, `Terminal`, `Open File`, `Media`, and `Preview Browser`. An opt-in SSE v2 stream (`/api/v1/events/sse?protocol=v2`) feeds an append-only `libsrx_mobile` reducer across the frozen eight-symbol C-ABI.
+
+Key Sharbh terms used in this document:
+
+* **`AirgapLocal`:** Default network policy that denies outbound internet hosts and allows only loopback preview routes.
+* **`Interop`:** Optional external-ecosystem target invoked out-of-process rather than linked into core binaries.
+* **`Track B Prangri` and `StranglerSeam`:** Excluded GUI toolkit repository (`SharbhDev/prangri`) bound strictly through trait seams in `srx-kit`.
+* **`Shadow Git`:** Isolated Git repository snapshot layer used for turn diffs and safe revert checks.
+* **`SrxCapRing`:** Bounded in-memory telemetry ring buffer exported in redacted `.srxcap` diagnostic bundles.
+* **`@eN` (`FF-097`):** Indexed accessibility and DOM node handles emitted by `srx-webview` for text-safe browser inspection.
+* **`Compute Mesh` and `Sovereign Identity`:** Optional remote-compute and cryptographic device-identity views guarded on Mobile and TV.
+
+---
 
 ## The Problem
 
-Sharbh's OpenCode backend RPCs, provider catalog, and settings persistence already exist across `srxd`, `srx`, `srx-tui`, `srx-ui`, `srx-web`, `srx-relay`, and `srx-mobile`, yet the interactive Desktop and Mobile surfaces fail user expectations on minimalism, responsiveness, and internal tooling:
+1. **Excess top-level tabs and duplicate chat models:** `crates/srx-ui/src/gpui_app.rs` contains `15` `DesktopTab` variants, `8` `InspectorTab` variants, and three separate models for chat state (`self.ag` mock cards, live `self.oc` sessions, and `self.zed_agent`). iOS and Android place `9` tabs on the main navigation bar.
+2. **Main-thread stalls and duplicate terminal buffers:** `gpui_app.rs` executes font hashes, workspace scans, PTY spawns, and synchronous UDS connects on the UI thread. `DesktopDaemonClient::spawn_worker()` sits unused. Terminal paint allocates per-row objects and copies `10,000`-line scrollbacks across three fields (about `288 MiB` for `10` PTYs). `50 ms` timers prevent `Dormant0Hz` idle.
+3. **High-frequency Mobile UDS polling and drop risk:** `srx-relay` polls `srxd` `6` to `7` times per second per SSE client and every `40 ms` per PTY WebSocket. Those snapshots omit chat nodes and diff comments. Native apps pass `?token=` in query strings, and `srx-relay` stores P-256 verification pins in ephemeral RAM maps. Inside `libsrx_mobile`, `pop_front()` on a single bounded queue can drop `ApprovalReady` events under token bursts.
+4. **Incomplete or unsafe internal tools:** `srx-webview` drops child handles without supervision. `handle_browser_navigate` calls `to_socket_addrs()` inside `srxd` and allows any host when `browser_allowlist` is empty. `srx-webview/src/pdf.rs` emits synthetic hash stripes. `srxd` and `srx-relay` expose zero confined file-read or bounded media-blob endpoints for Mobile.
+5. **Client-side diff hashing and absent benchmarks:** Clients compute hunk hashes locally instead of reading canonical hashes from `srxd`. `ChatSessionRecord` lacks worktree, terminal, and browser bindings. No automated gate measures cold start, session switch, keystroke latency, OS PSS, or dormant wakeups.
 
-1. **Chrome sprawl and split-brain state:** `crates/srx-ui/src/gpui_app.rs` (`11,752` lines) carries `15` legacy `DesktopTab` variants, `8` `InspectorTab`s, and three disconnected chat state models (`self.ag` mock cards, live `self.oc` sessions, and `self.zed_agent`). On Mobile, `SharbhRootView.swift` and `SharbhApp.kt` expose `9` top-level tabs that overflow iOS's 5-tab bar into `"More"` and crowd Android bottom navigation.
-2. **UI-thread blocking and repaint waste break native speed budgets:** Desktop startup runs font hashing, `12+` synchronous UDS RPCs (`shell.sync_daemon()`), a `2,048`-file workspace scan, and PTY spawn before Frame 0. Every OpenCode click, terminal keystroke (`CMD_SESSION_WRITE` + `CMD_SESSION_READ`), editor `Enter`, and terminal prepaint resize opens fresh blocking Unix sockets on the GPUI main thread (`DaemonWorker` is unused). Terminal rendering allocates per-row `div()`/`StyledText` objects while triplicating `10,000`-line scrollbacks across three fields (`~288 MiB` across `10` PTYs), `PartRegion` dirty tracking never skips clean panes, and `50 ms` polling prevents `Dormant0Hz` idling.
-3. **Mobile polling storms and C-ABI drop risk:** `srx-relay`'s SSE handler fires `6-7` sequential blocking UDS connects per second per client (`build_snapshot`), omits `chat_sessions`, `chat_nodes`, `pinned_ids`, and `diff_comments`, and polls PTY WebSockets every `40 ms` (`155+` UDS connects/s at `5` clients). `Store.swift` never updates `lastSseEventId`, Android spawns uncancellable raw threads and renders unparsed terminal strings, `?token=` leaks credentials into query strings, and `libsrx_mobile`'s bounded `pop_front()` queue can silently drop `ApprovalReady` events during token bursts.
-4. **Incomplete or unsafe internal tools:** `srx-webview` currently holds an SSRF/vault state machine with zero browser renderer and drops its spawned child process without supervision; `handle_browser_navigate` resolves DNS inside `srxd` and permits any host when `browser_allowlist` is empty; `srx-webview/src/pdf.rs` paints synthetic hash stripes; `srx-ui` lacks bounded image/SVG decoding and `"Open in..."` handoff; and `srxd`/`srx-relay` expose zero file-read or `206 Partial Content` media endpoints for Mobile.
-5. **Unbound tool lifetimes and missing telemetry:** `ChatSessionRecord` has no `worktree_id`, `terminal_session_id`, or `browser_profile_id`; diff comments ignore `worktree_id`; hunk hashes are computed client-side; and no benchmark harness verifies cold start, session switch, keystroke latency, OS PSS, or `0 Hz` dormant wakeups.
+---
 
 ## Goals
 
-* **Minimal session-first chrome:** Ship one unified six-region `PartRegion` Desktop shell (`ThreadFirst` default + `IdeFull` `O(1)` preset, retired legacy `DesktopTab`s) and one drawer-plus-sheets Mobile shell (Left Session Drawer, First-Run `Pair` CTA, Focused Chat, Zone 0 Approval Beacon, and five chat-header sheets).
-* **Verified native performance and memory budgets:**
-  * Warm Desktop cold start to Frame 0 `< 100 ms` (`FF-176`; `srxd` startup `< 150 ms`).
-  * Session switch paint `< 16 ms` (`< 4 ms` from warm MRU snapshots).
-  * Terminal and composer keystroke-to-glass `< 8 ms` with zero synchronous UI-thread UDS IPC.
-  * Uncapped VRR (`PacingTier::InteractiveNative { refresh_mhz }` per [morph.md](./morph.md)) active and `0` wakeups/min in `Dormant0Hz` idle.
-  * Desktop OS PSS `<= 180 MiB` (`<= 16 MiB` active decoded media budget; `< 12 MiB` preemptible warm session cache) and `srxd` idle RSS `< 50 MB`.
-* **Five isolated, session-aware internal tools:**
-  * `Preview Browser`: lazy `Interop` sandboxed system Chromium/Edge/Brave (`0 B` boot RSS, `--remote-debugging-pipe`, fail-closed `LoopbackPreviewProxy`), Desktop `PackedRasterFrameV1` SHM ring, Mobile `2-5 FPS` (`<= 128 KiB`) binary WS frames, and `"Open in System Browser"`.
-  * `Review`: lazy `CMD_WORKTREE_DIFF_SUMMARY` + per-file `CMD_WORKTREE_DIFF_FILE`, real unified/split views, canonical `srxd` hunk hashes, session/worktree-filtered inline comments, and drift-checked two-phase revert.
-  * `Terminal`: batched GPUI `Element` (`alacritty_terminal`, `2,000`-line active scrollback, debounced `50-75 ms` resize) on Desktop; shared `libsrx_mobile` VT cell grid + quick keys on Mobile.
-  * `Media`: unified `<= 10 MiB` cap; Desktop pure-Rust bounded raster (`PNG`/`JPEG`/`WebP`/static-`GIF`) + safe SVG subset in out-of-process worker with fail-closed OS `"Open in..."` for PDF/audio/video; Mobile OS-native `ImageIO`/`PDFKit`/`AVPlayer` and `Coil`/`PdfRenderer`/`Media3` over authenticated HTTP `206 Partial Content`.
-  * `Open File`: single `srx-editor::EditorSession` (`BufferRev` CAS) quick-edit drawer with `"Open in Full Workbench"` and `"Open in..."` on Desktop; confined read-only syntax viewer + jump-to-line via `CMD_WORKSPACE_FILE_READ` on Mobile.
-* **Incremental Mobile sync without breaking the frozen C-ABI:** Ship opt-in SSE v2 (`/api/v1/events?protocol=v2`) with push-driven `srx-relay` fanout, `Authorization: Bearer` headers, persisted P-256 device keys/nonces, and append-only `libsrx_mobile` delta/VT reducers with a non-droppable Control/Approval lane.
-* **End-to-end observability and rollback safety:** Propagate 128-bit `trace_id`, supervise helper PIDs/stderr, persist new layout state additively in `workbench-layout.v2.json` (preserving `ui-state.v1.json` and `workbench-layout.v1.json`), and gate regressions with `cargo xtask bench surface --json`.
+* **Minimal session-first defaults:** Show the `shell.md` resting canvas (`WorkspaceRail`, `MainStage`, slim `TopBar`) on Desktop. Show a left drawer, `Pair` button, focused chat, and five header sheets on Mobile.
+* **Benchmark-gated performance and memory:** Target Frame 0 under `100 ms` (`FF-176`), `srxd` cold start under `150 ms`, and session switch under `16 ms` (`< 4 ms` warm). Target keystroke-to-glass under `8 ms`, `0` dormant wakeups/min, Desktop base PSS `<= 180 MiB`, and `srxd` idle RSS `< 50 MiB`.
+* **Five isolated tools on one `shell.md` contract:**
+  * `Preview Browser`: lazy `0600` UDS `srx-webview` (`60 s` reap) with `@eN` DOM, console/network logs, `AirgapLocal` deny, and `ExternalLauncher` `"Open in System Browser"`.
+  * `Review`: lazy `0x00C8` diff summaries and pages (`<= 48 KiB`), canonical `srxd` `hunk_hash` anchors, AI-attribution risk sort, and drift-checked two-phase revert.
+  * `Terminal`: session-scoped `alacritty_terminal` batched `Element` on Desktop (`2,000`-line cap); daemon-projected bounded VT cell snapshots on Mobile.
+  * `Media`: single `srxd`-owned `MediaStreamRegistry` (`512 MiB` range cap via `0x00C5`). Desktop renders inline `PNG`/`JPEG`/`WebP` (`<= 10 MiB` file, `<= 16 MiB` RGBA) and routes SVG/PDF/audio/video to `ExternalLauncher`. Mobile fetches `GET /api/v1/media/blob` (`<= 10 MiB`) into `0600` temp files for native viewers.
+  * `Open File`: Desktop opens in centered `MainStage` (`StageMode::Editor` or `Split`, `Cmd+P`, `BufferRev` CAS). Mobile renders confined read-only syntax pages via `0x00C7` (`<= 48 KiB`, zero `srx-editor`).
+* **Incremental Mobile sync on the frozen C-ABI:** Ship opt-in `/api/v1/events/sse?protocol=v2` with one push broker in `srx-relay`, `Authorization: Bearer` headers, and a non-droppable Approval lane in `libsrx_mobile`.
+* **Rollback safety and correlation:** Reuse `EXT_TAG_TRACE_CTX` (`0x0001`) and `EXT_TAG_REQ_ID` (`0x0002`). Reuse `shell-layout.v2.json` and gate new RPCs behind `CapFlags::OPENCODE_SYNC_V1 = 1 << 30`.
+
+---
 
 ## Non-Goals
 
-* Bundling WebKit, Chromium/CEF, `mupdf`, `ffmpeg`, `symphonia` (`MPL-2.0`), or `resvg`/`usvg` (`MPL-2.0`) inside core `srxd`, `srx-ui`, or `srx-web` binaries.
-* Streaming `30-60 FPS` browser video through `srxd` JSON IPC or passing `> 1 MiB` blobs through `srx_mobile_send_frame`.
-* Breaking the frozen 8-symbol `srx_mobile.h` C-ABI (`SRX_MOBILE_ABI_VERSION = 1`), `srx-web`'s `0 B JS` / zero-browser-storage invariant, or the `38` `v0.1.0` (`44` total) workspace crate ceiling.
-* Turning Mobile into a local LLM runtime or full multi-buffer code IDE.
-* Mutating TV Kiosk (`--kiosk-tv`, `srx-web?mode=tv`) away from its read-only `<= 2 Hz` wallboard posture (`INV-SURF-10`).
-* Implementing Track B `Prangri` widgets inside `sharbh` (routed to `SharbhDev/prangri` via `srx-kit::StranglerSeam`).
+* **No bundled browser or banned codecs:** Exclude WebKit, Chromium/CEF, `mupdf`, `ffmpeg`, `symphonia` (`MPL-2.0`), and `resvg`/`usvg` (`MPL-2.0`) from `srxd`, `srx-ui`, and `srx-web`.
+* **No Chromium CDP pixel remoting or SHM mapping:** Do not stream `PackedRasterFrameV1` SHM into `srx-ui` (`INV-GUI-12`) or `2-5 FPS` pixel WebSockets to Mobile in `v0.1.0`.
+* **No bespoke SVG rasterizer or Mobile VT parser:** Exclude custom SVG rasterizers from `srx-webview` and bespoke VT state machines from `srx-mobile`.
+* **No C-ABI, storage, or crate-cap breaks:** Keep the eight-symbol `srx_mobile.h` C-ABI (`SRX_MOBILE_ABI_VERSION = 1`), zero browser storage in `srx-web`, and the `38` `v0.1.0` (`44` total) crate cap.
+* **No on-device Mobile LLM or multi-buffer IDE:** Keep Mobile as a companion client.
+* **No TV Kiosk write paths:** Keep TV Kiosk (`--kiosk-tv`, `srx-web?mode=tv`) read-only at `<= 2 Hz` (`INV-SURF-10`).
+* **No Track B widgets in `sharbh`:** Route `Prangri` widgets to `SharbhDev/prangri` via `srx-kit::StranglerSeam`.
+
+---
 
 ## Open Questions
 
-None. All four Goldfish-identified blockers (`Preview Browser` backend, `0.1.0` hybrid Media license/codec boundary, Desktop shell consolidation, and Mobile five-sheet scope) were resolved during EGM brainstorming prior to drafting.
+None. All architectural questions resolved before this revision: `shell.md` convergence, lazy `@eN` browser scope, inline raster Media limits, and Mobile five-sheet scope.
+
+---
 
 ## Critical User Journeys (CUJs)
 
-### CUJ 1: Sub-100 ms Desktop Cold Start and Sub-16 ms Session Switching
+### CUJ 1: Desktop Cold Start Under 100 ms and Session Switch Under 16 ms
 
-* **Given**: A developer launches `srx-ui` on a workspace with `50` persisted sessions, `2,000` repository files, and `srxd` running locally.
-* **When**: The window opens, and the developer clicks between four recent sessions in the left rail and types into the composer or `Cmd+J` terminal dock.
-* **Then**: Frame 0 paints in `< 100 ms` with cached session chrome and OS native monospace text before background daemon hydration completes; session switches render in `< 16 ms` (`< 4 ms` from warm snapshots) with zero UI-thread socket calls; keystrokes appear in `< 8 ms`; mutating actions stay gated until the session's fresh `ChangeId` hydrates; and an idle occluded window enters `Dormant0Hz` with `0` wakeups/min.
+* **Given:** A developer launches `srx-ui` on a workspace with `50` persisted sessions, `2,000` files, and local `srxd`.
+* **When:** The window opens, the user clicks four recent sessions in `WorkspaceRail`, and types into the composer or `TerminalDock`.
+* **Then:** Frame 0 paints under `100 ms` from cached headers and OS monospace text before daemon hydration finishes. Session switches paint under `16 ms` (`< 4 ms` from the `4`-entry LRU) with zero UI-thread socket calls. Keystrokes appear under `8 ms`. Mutating actions stay locked until the fresh session `ChangeId` arrives. An occluded idle window enters `Dormant0Hz` with `0` wakeups/min.
 
-### CUJ 2: Desktop Minimal Focus Flow Across All Five Tools and `IdeFull` Promotion
+### CUJ 2: Desktop Focus Flow Across Tools and `IdeFull` Promotion
 
-* **Given**: The developer is in default `Focus` (`WorkspaceMode::ThreadFirst`) mode on an active session bound to a Git worktree.
-* **When**: The developer opens `Review` in the right `ToolDrawer`, toggles split diff, resolves an inline comment, clicks a file to quick-edit in `Open File`, promotes it to `Workbench` (`WorkspaceMode::IdeFull`), opens `Cmd+J` `TerminalDock`, inspects a `4 MiB` PNG in `Media`, and clicks a pending `Alt+A` Zone 0 Approval Beacon.
-* **Then**: Every tool opens without replacing the active session thread or losing cursor, PTY, or `ChangeId` state (`VER-SURF-26`); `Esc` closes overlays in LIFO order without ever dismissing the sealed `SafetyCapsule`; and `IdeFull` reveals the full multi-pane layout over the same six `PartRegion` entities.
+* **Given:** The developer works in default `Focus` (`WorkspaceMode::ThreadFirst`) on an active session bound to a Git worktree.
+* **When:** The developer opens `Review` in `ToolDrawer`, toggles side-by-side split diff, resolves a comment, opens a file with `Cmd+P` in `MainStage`, toggles `Workbench` (`WorkspaceMode::IdeFull`), opens `TerminalDock`, previews a `4 MiB` PNG in `Media`, and clicks a `Zone 0` Approval Beacon.
+* **Then:** Each tool opens without loss of active thread, cursor, PTY, or `ChangeId` state (`VER-SURF-26`). `Esc` closes overlays in LIFO order and never dismisses the sealed `SafetyCapsule`. `IdeFull` updates visibility presets over the same six `PartRegion` entities.
 
-### CUJ 3: Airgapped Preview Browser and Hybrid Media Handoff
+### CUJ 3: Airgap Preview Browser and Hybrid Media Handoff
 
-* **Given**: `srxd` runs under default `AirgapLocal` with an empty `browser_allowlist` and a registered `<branch>-<hash>.localhost` dev server, plus workspace files containing a `6 MiB` PNG, a `14 MiB` screen recording, and a `.env` secret file.
-* **When**: The developer opens `Preview Browser` to the local preview URL, attempts to navigate to an external public host, opens the `6 MiB` PNG in `Media`, and opens the `14 MiB` video.
-* **Then**: `Preview Browser` starts the sandboxed `Interop` helper lazily (`0 B` prior RSS), streams interactive frames via `PackedRasterFrameV1` SHM, blocks the external host fail-closed, and reaps the helper `120 s` after closing; the `6 MiB` PNG renders bounded to `<= 16 MiB` RGBA; the `14 MiB` video shows the exact size limit plus a fail-closed `"Open in..."` handoff button; and `.env` is blocked from external handoff without explicit Cedar approval.
+* **Given:** `srxd` runs under `AirgapLocal` with an empty `browser_allowlist`. The workspace contains a `6 MiB` PNG, a `.svg` diagram, and a `14 MiB` PDF.
+* **When:** The developer navigates `Preview Browser` to `https://example.com`, opens the PNG, SVG, and PDF in `Media`, and clicks `"Open in..."` on the PDF.
+* **Then:** `srxd` rejects `https://example.com` with zero DNS resolution (`0 B` boot RSS before first open). The PNG renders out-of-process inside `srx-webview` (`<= 16 MiB` RGBA) and stays evicted on drawer close. The SVG shows sanitized source in `Open File` plus `"Open in..."`. The PDF displays metadata and calls `ExternalLauncher` with argv after `--` against the user-global allowlist.
 
-### CUJ 4: Mobile First-Run Pairing, Incremental SSE v2 Sync, and Five-Sheet Supervision
+### CUJ 4: Minimal Mobile Companion With Incremental Sync and Five Sheets
 
-* **Given**: A developer installs Sharbh Mobile (iOS or Android) with no paired hosts and then pairs via QR code against a desktop `srxd` + `srx-relay` instance.
-* **When**: The app opens unpaired, scans the QR ticket, receives streaming agent turns alongside a pending Tier-3 `Cedar` approval, and opens `Review`, `Terminal`, `Open File`, `Media` (a `5 MiB` PDF), and `Preview Browser` sheets from the chat header.
-* **Then**: The unpaired state shows a direct `Pair` CTA without navigating into Settings; incremental deltas arrive over `/api/v1/events?protocol=v2` (`Authorization: Bearer`, never `?token=`) through `libsrx_mobile`'s append-only reducer without dropping `ApprovalReady`; the Zone 0 Approval Beacon opens biometric P-256 confirmation directly; `Terminal` renders a shared VT grid and pauses on `BackgroundGrace`; `Open File` loads confined lines via `/api/v1/files/read`; `Media` streams via HTTP `206` into native `PDFKit`/`PdfRenderer`; and `Preview Browser` shows console logs plus `2-5 FPS` (`<= 128 KiB`) snapshots.
+* **Given:** The developer opens Sharbh Mobile on a phone (`< 600 pt`) or tablet (`>= 600 pt`) paired to `srxd` through `srx-relay`.
+* **When:** The user inspects the default screen, switches sessions in the left drawer, opens all five chat-header sheets while tokens stream, and approves a `Tier-3` `Cedar` command.
+* **Then:** Unpaired state displays a direct `Pair` button. Incremental deltas arrive on `/api/v1/events/sse?protocol=v2` with `Authorization: Bearer` headers (never `?token=`). `libsrx_mobile` processes frames in an append-only reducer and keeps `ApprovalReady` in a non-droppable lane. The `Zone 0` Approval Beacon opens P-256 biometric confirmation. `Terminal` shows daemon-projected VT cells, `Open File` calls `/api/v1/files/read`, `Media` downloads `GET /api/v1/media/blob` (`<= 10 MiB`) into `0600` temp files, and `Preview Browser` shows `@eN` trees plus logs.
 
-### CUJ 5: Fail-Closed TV Kiosk Wallboard Isolation
+### CUJ 5: Correlation Trace and Failure Recovery
 
-* **Given**: Desktop (`--kiosk-tv`), Mobile (`tvKiosk`), or Web (`?mode=tv`) runs in 10-foot wallboard mode.
-* **When**: Any input or route attempts to open `Terminal`, `Preview Browser`, `Open File` quick-edit, `"Open in..."`, or mutating `Review` / approval actions.
-* **Then**: The surface remains strictly on the read-only `<= 2 Hz` wallboard (`INV-SURF-10`), denies all five interactive tool mutations fail-closed, redacts secrets/PTY output, and directs protected approvals to a paired phone or desktop.
+* **Given:** A Mobile `Open File` request or `srx-webview` navigation fails due to path traversal or a worker crash.
+* **When:** The developer views the status banner and exports `.srxcap`.
+* **Then:** The client surfaces a non-fatal status banner with a redacted reason and trace ID (`EXT_TAG_TRACE_CTX`). No silent error discard occurs. `srxd` restarts crashed workers inside the `shell.md` circuit-breaker limit (`3` crashes in `60 s`).
+
+---
 
 ## Technical Plan (Architecture)
 
-### 1. System Topology and Control-Plane / Data-Plane Split
+### 1. System Topology and Lifecycle Flows
 
-All six surfaces share one daemon control plane (`srxd`), while heavy pixel and binary media streams bypass `srxd`'s `64 KiB` inline RPC cap and `srx-webview`'s `1 MiB` JSON-lines cap:
+All six surfaces share one `srxd` control plane and one unconditional `srx-kit::tools` contract from [shell.md](./shell.md):
 
 ```mermaid
 flowchart LR
-  UI["srx-ui Desktop (6 PartRegion Entities)"] -->|"Persistent UDS Worker (no tokio)"| SRXD["srxd Control Plane (under 50 MB RSS)"]
-  UI <-->|"PackedRasterFrameV1 SHM Ring"| WV["srx-webview + Sandboxed Chromium Interop"]
-  SRXD -->|"Lifecycle, Cedar, PreviewProxy"| WV
-  SRXD -->|"SQLite STRICT + Worktree Git"| STORE["srx-store & Shadow Git"]
-  SRXD -->|"Persistent Push Broker"| RLY["srx-relay (SSE v2 + HTTP 206 + Bin WS)"]
-  RLY -->|"SSE v2 Bytes & Control"| ABI["libsrx_mobile (Frozen 8-Symbol C-ABI)"]
-  ABI --> MOB["iOS SwiftUI & Android Compose (5 Header Sheets)"]
-  RLY -->|"HTTP 206 Media & 2-5 FPS WS"| MOB
+  UI["srx-ui Desktop (6 PartRegion Entities)"] -->|"1 DaemonWorker + bg executor"| SRXD["srxd Control Plane (under 50 MiB RSS)"]
+  WEB["srx-web (0 B JS SSR + editor WASM)"] --> SRXD
+  TUI["srx-tui (under 30 MiB RSS)"] --> SRXD
+  TV["TV Kiosk (read-only wallboard)"] --> SRXD
+  SRXD -->|"Lazy 0600 UDS (60 s reap)"| WV["srx-webview (@eN, logs, raster)"]
+  SRXD -->|"SQLite STRICT v10 + Shadow Git"| STORE["srx-store & Worktrees"]
+  SRXD -->|"0x00C9 Push Stream"| RLY["srx-relay (SSE v2 + Media Blob)"]
+  RLY -->|"SSE v2 + Bearer Auth"| ABI["libsrx_mobile (8-Symbol C-ABI)"]
+  ABI --> MOB["iOS SwiftUI & Android Compose"]
+  RLY -->|"GET /api/v1/media/blob"| MOB
 ```
 
-### 2. Desktop Six-Region Entity Graph and Hot-Path Execution
+Lazy worker supervision and the dual-lane Mobile SSE v2 flow operate as follows:
 
-* **One unified six-region `PartRegion` shell:** `SharbhDesktopView` splits its monolithic `Render` tree into six long-lived GPUI child `Entity<T>` views (`TopBar`, `WorkspaceRail`, `MainStage`, `ToolDrawer`, `TerminalDock`, `StatusBar`) coordinated by `WorkbenchController` and `PartViewHost::flush_dirty`.
-  * `WorkspaceMode::ThreadFirst` (labeled `Focus`) shows `WorkspaceRail` (pinned + recent sessions from `self.oc`), `MainStage` (virtualized conversation + composer from `self.oc`), on-demand right `ToolDrawer { Review, OpenFile, Media, Browser }`, and `Cmd+J` bottom `TerminalDock`.
-  * `WorkspaceMode::IdeFull` (labeled `Workbench`) flips visibility and density presets over the exact same six entities in `O(1)` (`VER-SURF-26`), revealing the full file tree and code/terminal split with zero lost cursors, PTYs, or `ChangeId`s.
-  * Legacy `15`-tab `DesktopTab` renderers and duplicate `self.ag` mock cards are retired. Secondary views (`Board`, `Roadmap`, `Proposals`, `ADE`, `Schedules`, `Plugins`, `Pairing`, `Report`) open via `Cmd+K` or the single searchable `Cmd+,` Settings overlay routed through `OverlayDispatcher`.
-  * **Zone 0 Approval Beacon:** Pending `Cedar` approvals stay permanently visible in `TopBar` (`Alt+A`) without stealing keyboard focus (`VER-SURF-27`); opening the sealed `SafetyCapsule` keeps `Esc` blocked until the operator chooses `Allow`, `Deny`, or `Alt+A` minimize.
-* **Zero-blocking startup (`< 100 ms` warm `srx-ui`):** `run_native_window_with_morph_level` paints Frame 0 from cached session headers and pre-resolved OS native monospace fonts (`Menlo`/`SF Mono`, `DejaVu Sans Mono`, `Consolas`). Font digest checks, `shell.sync_daemon()`, `workspace.rescan()`, and initial PTY attach run after Frame 0 on background tasks while composer keystrokes buffer in memory.
-* **`tokio`-free persistent IPC worker (`< 8 ms` keystroke-to-glass):** Because `crates/srx-xtask/src/gui.rs` forbids `tokio` in `srx-ui`, `DaemonWorker` (`crates/srx-ui/src/daemon.rs`) owns one persistent multiplexed `UnixStream` on a dedicated `std::thread` fed by bounded `crossbeam`/`std::sync::mpsc` queues and notifies only affected child `Entity<T>` views via `WeakEntity::update`. All `oc_*`, `CMD_SESSION_WRITE`, `CMD_SESSION_READ`, debounced (`50-75 ms`) `CMD_SESSION_RESIZE`, and `CMD_DELTA_RECORD_OP` calls route through `DaemonWorker`; direct `LocalRpcClient::connect` calls on the UI thread are banned.
-* **Batched terminal `Element` and PSS caps (`<= 180 MiB`):** `gpui/pty.rs` renders each terminal grid via one custom `gpui::Element` (`paint_quad` background runs + cached `shape_line` foreground runs keyed by `TerminalScreen::generation()`). Duplicate `session_output` and `session_scrollbacks` fields are deleted; active scrollback caps at `2,000` lines per live PTY (background/exited PTYs keep `0 B` in `srx-ui` and page from `srxd` on demand). `Rail`, `MainStage`, and `Review` adopt virtualized lists (`uniform_list`).
-* **Hot / Warm / Cold session tiers (`< 16 ms` switch) and `Dormant0Hz`:**
-  * *Hot (`N = 1` active):* live PTY, active `EditorSession`, live `Review` hunks, and active SHM slot if open.
-  * *Warm (`N <= 4` MRU, `< 12 MiB` total under preemptible `UiEffects` lease):* visible `ThreadCard` window, `~64 KiB` `PackedViewportFrameV1` snapshot, `Review` summary, and `<= 128 KiB` preview thumbnail. Clicking a warm session paints in `< 4 ms` while background hydration refreshes live state (mutating approvals and hunk actions stay locked until the fresh `ChangeId` arrives).
-  * *Cold (`0 B` in `srx-ui`):* persisted solely in `srxd` SQLite WAL.
-  * Subscribe `set_window_dormant()` to GPUI window activation, occlusion, and minimize callbacks so idle windows halt at `0 Hz` (`PacingTier::Dormant0Hz`) and active windows pace at `PacingTier::InteractiveNative { refresh_mhz }` (`design/morph.md`).
-* **Additive layout persistence:** Leave `ui-state.v1.json` and `workbench-layout.v1.json` (`#[serde(deny_unknown_fields)]`) untouched. Persist `ToolDrawer` tab, split ratios, and `TerminalDock` height in sibling `workbench-layout.v2.json` (`0o600`, `O_NOFOLLOW`, read-upgrade from v1 on first boot so rollback to v1 stays lossless).
+```mermaid
+flowchart LR
+  D["Dormant (0 B RSS)"] -->|"First open"| S["Spawning"]
+  S -->|"0600 UDS ready"| R["Ready"]
+  R -->|"60 s idle"| P["Reap to Dormant"]
+  R -->|"Crash or stall"| F["Failed (3 in 60 s breaker)"]
+  F -->|"Manual restart"| S
+  SSE["SSE v2 (id: seq, 256-ring)"] -->|"Evicted cursor"| RS["event: resync_required"]
+  SSE -->|"Control / Approval"| CL["Control Lane (non-droppable)"]
+  SSE -->|"Stream Delta"| DL["Delta Lane (coalesced, cap 64)"]
+```
 
-### 3. Five Isolated Internal Tools and Ownership Matrix
+---
 
-| Tool | Scope / Lifetime | Desktop Mechanism | Mobile Mechanism | Hard Security / Budget Boundary |
+### 2. Desktop Session Unification and Hot-Path Execution
+
+* **Six-region `PartRegion` entities and `self.oc` unification:** `IdeWorkbenchController` (`crates/srx-ui/src/shell.rs`) coordinates six child `Entity<T>` views: `TopBar`, `WorkspaceRail`, `MainStage`, `ToolDrawer`, `TerminalDock`, and `StatusBar`. `WorkspaceMode::ThreadFirst` (`Focus`) and `WorkspaceMode::IdeFull` (`Workbench`) flip visibility presets over the same six entities in `O(1)` (`VER-SURF-26`). Shared model state resides in one `Entity<DesktopModel>` observed by child views; action callbacks dispatch via `WeakEntity<SharbhDesktopView>`.
+  * **Retirement of duplicate chat models:** This design retires the `15` legacy `DesktopTab` renderers, `self.ag` mock cards, and the duplicate `self.zed_agent` chat panel. Zed Delta provenance actions route through `self.oc` and `CMD_DELTA_*` (`CMD_DELTA_RECORD_OP` records turn operations).
+* **Deferred Frame-0 boot (`FirstFrameBootState`):** `srx-ui` paints Frame 0 with OS monospace fonts and cached session headers stored at `$XDG_STATE_HOME/srx/session-headers.v1.json` (`0600`, `<= 64 KiB`, secret-scrubbed). Font hash checks, `shell.sync_daemon()`, `workspace.rescan()`, and PTY spawns run after Frame 0.
+* **Sequential `DaemonWorker` plus `cx.background_executor()`:** `crates/srx-ui/src/daemon.rs` stays `gpui`-free, `tokio`-free, and `crossbeam`-free. It reuses `DesktopDaemonClient::spawn_worker()` with `std::sync::mpsc::sync_channel` and an injected `Box<dyn Fn() + Send + Sync>` wakeup callback. One persistent sequential `DaemonWorker` thread handles latency-sensitive interactive RPCs (PTY I/O, composer turns, approvals). Infrequent bulk reads (files, diffs, workspace rescans) run on GPUI's `cx.background_executor()`. `gpui_app.rs` invokes `WeakEntity::update` strictly under `#[cfg(any(feature = "gpui-native", feature = "gpui-headless"))]`.
+* **Batched terminal `Element` and scrollback cap:** `gpui/pty.rs` paints each terminal grid in one custom GPUI `Element` keyed by `TerminalScreen::generation()`. Duplicate `session_output` and `session_scrollbacks` mirrors disappear. Active scrollback caps at `2,000` lines in `crates/srx-ui/src/terminal.rs`; background PTYs keep `0 B` in `srx-ui`. `CMD_SESSION_RESIZE` debounces by `50-75 ms`.
+* **Bounded `4`-entry LRU cache and `Dormant0Hz`:** `IdeWorkbenchController` keeps a plain `<= 4`-entry in-memory LRU of `ChatNode` and `ReviewSummary` structs (zero `PackedViewportFrameV1` cache, zero `UiEffects` lease). Clicking a cached session paints under `4 ms`. Mutating actions stay locked until async hydration returns the fresh session `ChangeId`. `Window::observe_window_activation`, occlusion, and minimize callbacks call `set_window_dormant()` so idle windows stop at `0 Hz` (`PacingTier::Dormant0Hz`, [morph.md](./morph.md)).
+* **Layout persistence and launchers:** `srx-ui` leaves `ui-state.v1.json` and `workbench-layout.v1.json` untouched because `#[serde(deny_unknown_fields)]` triggers `.bak` rotation on unknown fields during rollback. It stores geometry in `shell-layout.v2.json` (`0600`, `O_NOFOLLOW`, `<= 16 KiB`) per [shell.md](./shell.md). `v1 -> v2` migration maps `inspector_tab` slugs (`"approvals"|"diff"|"browser"|"media"`) into `ToolId` while forcing `tool_drawer = Closed` on cold boot. User-global `[desktop.launchers]` allowlists live in `~/.config/srx/config.toml`; `srx-kernel` rejects repo-local launcher overrides under `INV-SURF-02`.
+
+---
+
+### 3. Five Internal Tools Boundary (Aligned with `shell.md`)
+
+| Tool | Scope and Lifetime | Desktop Mechanism | Mobile Mechanism | Security and Budget Boundary |
 | :--- | :--- | :--- | :--- | :--- |
-| **Preview Browser** | Session-scoped profile (`120 s` idle reap) | Lazy `srx-webview` + sandboxed `Interop` Chromium/Edge/Brave (`--remote-debugging-pipe` + `LoopbackPreviewProxy`) streaming via `PackedRasterFrameV1` SHM (`"SRXR"`) + `"Open in System Browser"` | Chat-header sheet: DOM/console/network logs + dedicated binary WS (`opcode 0x2`) capped at on-demand or `2-5 FPS` (`<= 128 KiB/frame`, 1-in-flight ACK) + system browser handoff | `0 B` boot RSS; zero WebKit/Chromium in core; fail-closed `AirgapLocal` (empty allowlist allows only `<branch>-<hash>.localhost`); zero DNS lookup in `srxd`; supervised child PID/stderr |
-| **Review** | Worktree-scoped (`session.worktree_id`) | Virtualized unified and split diff in `ToolDrawer`, lazy `CMD_WORKTREE_DIFF_SUMMARY` + `CMD_WORKTREE_DIFF_FILE`, hash-anchored comments, drift-checked two-phase revert | Chat-header sheet: unified diff, inline comment add/resolve/reopen, Zone 0 biometric P-256 approvals | Canonical hunk hashes computed strictly in `srxd`; `RevertPhaseDto::Commit` fails closed if worktree dirty digest drifted since `Stage` |
-| **Terminal** | Session-scoped (`session.terminal_session_id`, stays alive in background) | `Cmd+J` `TerminalDock` (`Ctrl+Shift+J` on Linux/Windows when terminal focused); batched `alacritty_terminal` `Element`; debounced `50-75 ms` `CMD_SESSION_RESIZE` | Chat-header sheet: bounded VT cell grid projected by `libsrx_mobile` + soft-key toolbar; `150 ms` resize debounce; pauses WS on `BackgroundGrace` | `OSC 52` hard-dropped; `OSC 8` gated by `Osc8LinkGuard`; pastes scrubbed via `DropPasteGuard`; `2,000`-line active scrollback cap |
-| **Media** | Session-scoped ephemeral (evicted on drawer close) | Out-of-process pure-Rust `image` (`MIT`/`Apache-2.0`) for `PNG`/`JPEG`/`WebP`/static-`GIF` + safe offline SVG subset (`<= 16 MiB` decoded RGBA, auto-downscaled `<= 2048x2048`); PDF/audio/video/`> 10 MiB` via fail-closed OS `"Open in..."` | Chat-header sheet: authenticated `GET /api/v1/media/blob` HTTP `206 Partial Content` (`<= 10 MiB`, `<= 4 MiB` chunks, `nosniff`) rendered by native `ImageIO`/`PDFKit`/`AVPlayer` and `Coil`/`PdfRenderer`/`Media3` | Unified `<= 10 MiB` inline cap; zero `MPL-2.0`/`LGPL`/`AGPL` codecs; `0600` temp-file wipe on `SuspendNow`/`DeviceRevoked`; `"Open in..."` blocks `.env`/`.ssh`/`*.pem` and uses user-global allowlist + argv after `--` |
-| **Open File** | Worktree-scoped (`session.worktree_id`) | Single `srx-editor::EditorSession` (`BufferRev` CAS + `uniform_list` syntax highlight) in `ToolDrawer` with dirty badge, external-change detection, `"Open in Full Workbench"`, and `"Open in..."` | Chat-header sheet: read-only syntax viewer + jump-to-line fed by `POST /api/v1/files/read` (`CMD_WORKSPACE_FILE_READ`) | `O_NOFOLLOW | O_NONBLOCK` + `(dev, ino)` confinement; `<= 400` lines / `<= 256 KiB` per read; `is_sensitive_search_path` + `LinearSecretMatcher` redaction; zero `srx-editor` linkage in `libsrx_mobile` |
+| **Preview Browser** | Session-scoped (`60 s` idle reap) | Lazy `0600` UDS `srx-webview` (`@eN` DOM, console/network logs) plus `ExternalLauncher` `"Open in System Browser"` | Chat-header sheet: `@eN` tree, console/network logs, plus system browser handoff | `0 B` boot RSS; zero Chromium CDP or SHM (`INV-GUI-12`); fail-closed `AirgapLocal`; zero DNS in `srxd` |
+| **Review** | Worktree-scoped (`session.worktree_id`) | Virtualized unified and split diff via `0x00C8` (`<= 48 KiB`), canonical `hunk_hash`, AI-attribution risk sort ([SmartLens](https://arxiv.org/abs/2611.34377v1)), two-phase revert | Chat-header sheet: unified diff, inline comment add/resolve/reopen, `Zone 0` P-256 approvals | `srxd` computes `hunk_hash`; `RevertPhaseDto::Commit` fails closed on dirty-digest drift ([SWE-bench](https://arxiv.org/abs/2310.06770)) |
+| **Terminal** | Session-scoped (`session.terminal_session_id`) | `TerminalDock` (`Cmd+J`), batched `alacritty_terminal` `Element`, `50-75 ms` resize debounce | Chat-header sheet: daemon-projected bounded VT cell grid from `srxd`/`srx-pty` + soft keys; `150 ms` debounce | `OSC 52` dropped; `OSC 8` gated; BiDi/control scrub ([Trojan Source](https://arxiv.org/abs/2111.00169v2)); `2,000`-line cap; pause WS on `BackgroundGrace` |
+| **Media** | Session-scoped (evicted on close) | `srxd` `MediaStreamRegistry` (`512 MiB` cap, `0x00C5`); inline `PNG`/`JPEG`/`WebP` via `image` (`<= 10 MiB` file, `<= 16 MiB` RGBA); `ExternalLauncher` for SVG/PDF/A/V | `GET /api/v1/media/blob` (`<= 10 MiB`, `Bearer`, `nosniff`) into `0600` temp file for `ImageIO`/`PDFKit`/`AVPlayer` or `Coil`/`PdfRenderer`/`Media3` | Zero bespoke SVG rasterizer; zero `MPL-2.0` codecs; temp files deleted on `SuspendNow`/`DeviceRevoked` |
+| **Open File** | Worktree-scoped | Centered `MainStage` (`StageMode::Editor` / `Split`, `Cmd+P`, `BufferRev` CAS against concurrent agent writes) | Read-only syntax sheet via `0x00C7` (`<= 48 KiB`), token spans from `srxd` keyword tokenizer | Confined `O_NOFOLLOW \| O_NONBLOCK` `(dev, ino)` on Unix; `FILE_FLAG_OPEN_REPARSE_POINT` + `BY_HANDLE_FILE_INFORMATION` on Windows; `LinearSecretMatcher` |
 
-### 4. Wire Protocols, `srx-relay` SSE v2, and Frozen 8-Symbol `libsrx_mobile` C-ABI
+* **`ChangeId` vs. `hunk_hash`:** Session `ChangeId` identifies the latest committed turn state and gates mutations after session switches. Per-hunk `hunk_hash` is a BLAKE3 prefix computed by `srxd` over normalized hunk lines to anchor diff comments.
+* **Two-phase revert semantics:** `RevertPhaseDto::Stage` snapshots the turn patch and current worktree dirty digest without modifying files. `RevertPhaseDto::Commit` verifies `expected_worktree_digest` matches the live worktree before applying the reverse patch; any drift aborts the revert.
+* **P-256 biometric signing protocol:** QR pairing stores the device P-256 public key in `paired_devices.bio_p256_spki`. For each `Tier-3` approval, `srxd` issues a single-use nonce in `approval_nonces`. The phone signs canonical approval bytes with its biometric-gated P-256 key, and `srx-relay` checks key and nonce via `CMD_DEVICE_APPROVAL_CHECK` (`0x00CA`).
 
-* **Additive `srx-proto` opcodes (`0x00C2..=0x00CA`, inside free `0x00C2..=0x00CF` block):**
-  * `CMD_WORKSPACE_FILE_LIST = 0x00C2` — confined worktree file listing (bounded entries, sensitive paths filtered).
-  * `CMD_WORKSPACE_FILE_READ = 0x00C3` — confined line-window read (`worktree_id`, `rel_path`, `start_line`, `max_lines <= 400`, `max_bytes <= 256 KiB`).
-  * `CMD_WORKTREE_DIFF_SUMMARY = 0x00C4` — file list, stats, and canonical `srxd` hunk `ChangeId`s.
-  * `CMD_WORKTREE_DIFF_FILE = 0x00C5` — single-file diff payload for virtualized Review panes.
-  * `CMD_BROWSER_RESIZE = 0x00C6`, `CMD_BROWSER_INPUT = 0x00C7`, `CMD_BROWSER_HISTORY = 0x00C8`, `CMD_BROWSER_CLOSE = 0x00C9` — `Preview Browser` control-plane opcodes (`<= 1 MiB` JSON; zero inline pixels).
-  * `CMD_MEDIA_STAT_RANGE = 0x00CA` — confined `MediaStreamRegistry` metadata and bounded byte-range lookup (`<= 10 MiB` total).
-  * Additive `#[serde(default)]` session-binding fields on `ChatSessionRecord` (`worktree_id`, `terminal_session_id`, `browser_profile_id`) and `DiffCommentListReq` (`session_id`, `worktree_id`), plus `expected_worktree_digest` on `ChatRevertReq`.
-* **Push-driven `srx-relay` broker and opt-in SSE v2:**
-  * Replace per-client 1 Hz `build_snapshot` polling and 25 Hz PTY UDS polling with one shared persistent push broker subscribed to `srxd` change events (`chat.session`, `chat.node`, `chat.stream_chunk`, `pins`, `diff.comment`, `session.pty`, `approval`).
-  * Gate incremental streaming behind `/api/v1/events?protocol=v2` (leaving legacy `event: snapshot` untouched for backward compatibility and rollback). Emit monotonic `id: <seq>` on every SSE frame, honor `Last-Event-ID` (updating `Store.swift`), and emit `event: resync_required` when a client cursor is evicted.
-  * Move iOS and Android SSE/WS authentication from `?token=` query parameters to `Authorization: Bearer` headers. Persist P-256 device public keys and bounded-TTL replay nonces in `srxd` instead of ephemeral relay RAM.
-  * Add `POST /api/v1/files/list`, `POST /api/v1/files/read`, `GET /api/v1/media/blob` (`206 Partial Content`), and binary browser preview WS (`/api/v1/browser/frames/ws`, `opcode 0x2`, `<= 128 KiB/frame`, 1-in-flight ACK).
-* **Frozen 8-symbol `libsrx_mobile` C-ABI (`SRX_MOBILE_ABI_VERSION = 1`):**
-  * Preserve the exact eight exported C symbols in `crates/srx-mobile/include/srx_mobile.h`.
-  * Append new `postcard` variants strictly at the tail of `MobileRequest`, `MobileResponse`, and `MobileEvent` (`IngestDeltaChunk { seq, bytes }`, `SessionDeltaBatch`, `TerminalGridPatch`) so existing positional discriminants never shift.
-  * Split `MobileSession::events` into a **non-droppable Control/Approval lane** (`ApprovalReady`, `LifecycleChanged`, `NetworkResetRequired`) and a **coalescing Delta lane** so rapid streaming chunks merge in place instead of evicting approvals via `pop_front()`.
-  * Migrate Android UI actions in `SharbhApp.kt` from raw `Thread { ... }.start()` to lifecycle-scoped coroutines (`rememberCoroutineScope`).
+---
 
-### 5. Six-Surface Symmetry and Track B `Prangri` Alignment
+### 4. Protocol, Wire Contracts, `srx-relay` SSE v2, and Frozen C-ABI
 
-| Surface | Shell & Navigation | Five Internal Tools Behavior | Hard Invariant |
+`CapFlags::QUOTA_POOL_V1 = 1 << 28` already exists in `crates/srx-proto/src/version.rs`. `shell.md` reserves `SHELL_DRAWER_V1 = 1 << 29`, and this RFC reserves `OPENCODE_SYNC_V1 = 1 << 30`. Trace and request correlation reuse wire `EXT_TAG_TRACE_CTX` (`0x0001`, `24` bytes) and `EXT_TAG_REQ_ID` (`0x0002`, `8` bytes) inside `RpcEnvelope::ext_bytes` — zero DTO correlation fields added.
+
+Every payload on `SocketPlane::Client` (`client.sock`) obeys `INLINE_PAYLOAD_CAP = 64 KiB` by capping inline RPC pages at `<= 48 KiB`. `CMD_MEDIA_OPEN` (`0x00C5`) passes media bytes via `FrameFlags::HAS_FD` sealed FD handoff or `<= 48 KiB` chunked reads.
+
+| Opcode | Name | Request DTO (Key Fields) | Response DTO (Key Fields) | Cap / Error Behavior |
+| :--- | :--- | :--- | :--- | :--- |
+| `0x00C6` | `CMD_WORKSPACE_FILE_LIST` | `WorkspaceFileListReq { worktree_id, rel_dir, cursor: Option<String>, limit: u16 }` | `WorkspaceFileListResp { entries: Vec<FileEntryDto>, next_cursor: Option<String> }` | `limit <= 200`, `<= 48 KiB`; rejects traversal |
+| `0x00C7` | `CMD_WORKSPACE_FILE_READ` | `WorkspaceFileReadReq { worktree_id, rel_path, start_line: u32, max_lines: u16, include_tokens: bool }` | `WorkspaceFileReadResp { text, tokens: Vec<SyntaxSpanDto>, next_line: Option<u32>, truncated: bool }` | `<= 48 KiB` UTF-8 per page; `O_NOFOLLOW` + secret scrub |
+| `0x00C8` | `CMD_WORKTREE_DIFF_V2` | `WorktreeDiffV2Req { worktree_id, summary_only: bool, rel_path: Option<String>, cursor: Option<String> }` | `WorktreeDiffV2Resp { files: Vec<DiffFileSummaryDto>, hunks: Vec<DiffHunkDto>, next_cursor: Option<String> }` | `<= 48 KiB` per page; `Lane::Git`; `0x0025` kept intact |
+| `0x00C9` | `CMD_EVENTS_SUBSCRIBE` | `EventsSubscribeReq { last_seq: u64, topics: Vec<String> }` | Persistent stream of `DaemonEventFrame { seq: u64, topic: String, payload_json: String }` | `<= 48 KiB` frame; `256`-event ring; slow-client drop |
+| `0x00CA` | `CMD_DEVICE_APPROVAL_CHECK` | `DeviceApprovalCheckReq { device_id: [u8; 16], request_id: [u8; 16], nonce: [u8; 32], sig_der: Vec<u8> }` | `DeviceApprovalCheckResp { accepted: bool, reason: Option<String> }` | Atomic `paired_devices` + `approval_nonces` check |
+
+* **Rollback-safe DTO evolution:** On `#[serde(deny_unknown_fields)]` structs (`ChatSessionRecord`, `DiffCommentListReq`, `DiffCommentAddReq`, `DiffCommentRecord`, `ChatRevertReq`), every new `Option<T>` field uses `#[serde(default, skip_serializing_if = "Option::is_none")]`. `srxd` emits those fields only when the peer negotiates `CapFlags::OPENCODE_SYNC_V1`. `DiffCommentAddReq` and `DiffCommentRecord` gain `session_id: Option<[u8; 16]>` and `worktree_id: Option<String>` to match the new SQLite index.
+* **Single `srx-relay` push broker and `/api/v1/events/sse?protocol=v2`:** `srx-relay` holds one `0x00C9` subscription to `srxd`. It serves one priority-framed SSE v2 stream at `/api/v1/events/sse?protocol=v2` with `Authorization: Bearer` headers (deprecating `?token=` for native clients). Control and Approval events emit ahead of coalesced Delta chunks. Every frame carries monotonic `id: <seq>`. `Last-Event-ID` replays from a `256`-event ring buffer (`event: resync_required` if evicted). Slow consumers drop at `FF-065` byte bounds. Legacy v1 clients without `?protocol=v2` receive `event: snapshot` synthesized from the shared broker cache at `<= 1 Hz` (zero per-client `srxd` polling).
+* **New `srx-relay` HTTP routes:**
+  * `POST /api/v1/files/list`: JSON proxy to `0x00C6` (`Authorization: Bearer`, `400`/`403` on traversal).
+  * `POST /api/v1/files/read`: JSON proxy to `0x00C7` (`<= 48 KiB` pages, `include_tokens: true` for Mobile syntax view).
+  * `GET /api/v1/media/blob?worktree_id=<id>&path=<rel>`: authenticated download (`Authorization: Bearer`, `<= 10 MiB`, `413` above cap, `Content-Type` allowlist, `X-Content-Type-Options: nosniff`). Downloading `<= 10 MiB` into `0600` app-sandbox temp files satisfies `PDFKit`, `AVPlayer`, `PdfRenderer`, and `Media3` without custom `AVAssetResourceLoaderDelegate` auth shims.
+* **Frozen eight-symbol `libsrx_mobile` C-ABI (`SRX_MOBILE_ABI_VERSION = 1`):** `crates/srx-mobile/include/srx_mobile.h` keeps its exact eight C symbols (`unsafe_code = "deny"` on the FFI shim). Hosts encode `postcard` `MobileRequest` frames into `srx_mobile_send_frame`, decode `MobileResponse` replies, and drain `MobileEvent` frames via `srx_mobile_poll_event`. New variants append strictly at the enum tails *after* `shell.md`'s three variants (`BgTasksSummary`, `MediaMeta`, `WorkerHealth`):
+  * `MobileRequest::IngestSseChunk { seq: u64, frame_bytes: Vec<u8> }`
+  * `MobileResponse::SseChunkApplied { last_seq: u64, resync_required: bool }`
+  * `MobileEvent::SessionDeltaBatch { session_id: [u8; 16], seq: u64, ops_json: Vec<u8> }`
+  * `MobileEvent::TerminalGridPatch { session_id: [u8; 16], rows: Vec<TerminalGridRow> }` (daemon-projected cells; `OSC 52` absent)
+* **Dual-lane `MobileSession::events`:** One non-droppable Control/Approval lane holds `ApprovalReady`, `LifecycleChanged`, and `NetworkResetRequired`. One bounded Delta lane (cap `64`) merges rapid `SessionDeltaBatch` and `TerminalGridPatch` frames in place.
+
+---
+
+### 5. Six-Surface Symmetry and Layered Input Precedence
+
+| Surface | Shell and Navigation | Five Internal Tools Behavior | Hard Invariant |
 | :--- | :--- | :--- | :--- |
-| **Desktop (`srx-ui`)** | Six-region `PartRegion` (`Focus` / `Workbench` toggle, `Cmd+K`, `Cmd+,`, Zone 0 Beacon) | Right `ToolDrawer` (`Review`, `Open File`, `Media`, `Preview Browser`) + `Cmd+J` `TerminalDock` | `< 100 ms` boot, `<= 180 MiB` PSS, `0 Hz` dormant, zero `tokio`/WebKit |
-| **Mobile (`< 600 pt`)** | Left session drawer, First-Run `Pair` CTA, Focused Chat, Zone 0 Beacon | Five session-bound chat-header sheets over SSE v2 + HTTP `206` + binary WS | Frozen 8-symbol C-ABI, zero `srx-editor` dep, P-256 biometric step-up |
-| **Tablet (`>= 600 pt`)** | `NavigationSplitView` / `NavigationRail` session list + chat + side sheet | Right-aligned sheet for active tool; same SSE v2 + `libsrx_mobile` core | Same C-ABI and `Compute Mesh`/`Identity`/Settings parity (`abi_parity.rs`) |
-| **Web (`srx-web`)** | Zero-JS SSR workbench (`script-src 'none'`, zero browser storage) | Static SSR diffs, syntax-highlighted files, bounded image thumbnails, read-only terminal/browser snapshots | `0 B JS`, `0` browser storage (`INV-SURF-06`), Operator RBAC `401`/`403` |
-| **TUI (`srx-tui`)** | Ratatui SSH panes + slash commands (`80x24` minimum) | Native Review/Terminal/Open File; `@eN` text fallback for Browser (`FF-097`); metadata + bounded Kitty/ASCII peek for Media | `< 30 MiB` RSS, `TERM=dumb`/`NO_COLOR` clean |
-| **TV Kiosk (`--kiosk-tv`)** | Dedicated 10-foot read-only wallboard (`5%` overscan, `<= 2 Hz`) | Hard-denies all five interactive tools and `"Open in..."`; displays read-only KPIs + Mobile QR handoff | `INV-SURF-10` fail-closed `TvKioskReadOnly`, zero secret/PTY output |
+| **Desktop (`srx-ui`)** | Six `PartRegion` entities (`shell.md`), `Focus` / `Workbench`, `Cmd+K`, `Cmd+,`, `Zone 0` Beacon | `MainStage` (`Open File`) + `ToolDrawer` (`Review`, `Media`, `Browser`) + `Cmd+J` `TerminalDock` | `< 100 ms` boot, `<= 180 MiB` base PSS, `0 Hz` dormant, zero `tokio`/WebKit |
+| **Mobile (`< 600 pt`)** | Left session drawer, `Pair` button, focused chat, `Zone 0` Beacon | Five chat-header sheets over `/api/v1/events/sse?protocol=v2` + `GET /api/v1/media/blob` | Eight-symbol C-ABI, zero `srx-editor`, P-256 biometric step-up |
+| **Tablet (`>= 600 pt`)** | `NavigationSplitView` / `NavigationRail` + chat + side sheet | Right-aligned sheet for active tool; same SSE v2 + `libsrx_mobile` | Same C-ABI, `Compute Mesh`, `Sovereign Identity`, `abi_parity.rs` |
+| **Web (`srx-web`)** | Zero-storage SSR shell (`0 B JS` on SSR/TV) + `/editor` `wasm32` island (`<= 2.0 MiB` gzip) | Static SSR diffs/files/thumbnails/snapshots; `script-src 'self' 'wasm-unsafe-eval'` strictly on `/editor` | Zero browser storage (`INV-SURF-06`, `specs/surfaces.md` §6.8), RBAC `401`/`403` |
+| **TUI (`srx-tui`)** | Ratatui SSH panes + slash commands (`80x24` minimum) | Native Review/Terminal/Open File; `@eN` text Browser (`FF-097`); EXIF/Kitty Media | `< 30 MiB` RSS, `TERM=dumb`/`NO_COLOR` clean |
+| **TV Kiosk (`--kiosk-tv`)** | Read-only 10-foot wallboard (`5%` overscan, `<= 2 Hz`) | Denies all five interactive tools and `"Open in..."`; KPIs + QR handoff | `INV-SURF-10` `TvKioskReadOnly`, zero secret/PTY output |
 
-Track B `Prangri` (`./prangri/`) receives zero direct edits or Cargo coupling from this design; any future `pn-widgets`/`pn-shell` implementation of `ToolDrawer` or `PackedRasterFrameV1` binds strictly through `srx-kit`'s `StranglerSeam` in `SharbhDev/prangri`.
+Input precedence resolves strictly in four layers (matching [shell.md](./shell.md)): `SafetyCapsuleLock` > Active Modal or Palette > `PTY Raw Lock` or `KeymapPreset::Sublime` two-stroke chord (`Primary+K Primary+D/B`) > Global Chrome (`Cmd+K` / `Cmd+Shift+P` / `Cmd+E`).
 
-### 6. Observability, Tracing, and SLO Benchmark Gate
+---
 
-* **Distributed trace correlation:** Propagate a 128-bit `trace_id` and 64-bit `req_id` across `X-Srx-Trace-Id` (HTTP/SSE/WS), `LocalRpcClient` frames, and `WebviewIpcRequest`, logging them in `srxd` audit/error entries and `SrxCapRing`.
-* **Worker supervision and visible errors:** `srxd` retains child handles for `srx-webview` and `Interop` browser helpers, recording PID, exit status, restart count, and a bounded stderr ring in `CMD_DIAG_BUNDLE`. Replace silent `if let Ok` / `try?` swallows in `gpui_app.rs` and `Store.swift` with non-fatal status banners and structured drop counters (`uds_connects_total`, `kernel_db_lock_wait_us` p99, `sse_dropped_events_total`).
-* **SLO telemetry and CI benchmark harness:** Extend `SrxCapRing` to emit secret-scrubbed `.srxcap` / OTLP timings (`t_window_open`, `t_frame_0`, `session_switch_ms`, `keystroke_to_glass_ms`, `dormant_wakeups_per_min`, per-process OS PSS via macOS `phys_footprint` / Linux `smaps_rollup` / Windows `PrivateWorkingSetSize`). Add `cargo xtask bench surface --json` running deterministic `gpui-headless` latency checks in CI plus native OS PSS/VRR/dormant verification.
+### 6. Subsystem Memory Budget and Benchmark Architecture
+
+Per [specs/surfaces.md](../specs/surfaces.md) (`INV-SURF-14`), Desktop targets `<= 180 MiB` base PSS (`+60 MiB` at `4K`, `<= 320 MiB` active PSS), `srxd` targets `< 50 MiB` idle RSS, and `srx-tui` targets `< 30 MiB` RSS. Baseline numbers must be recorded in `srx-drive` before claiming optimization wins.
+
+| Subsystem | Base Budget (`MiB`) | Active Ceiling (`MiB`) | Measurement Source |
+| :--- | :---: | :---: | :--- |
+| `srx-ui` shell, fonts, and GPU atlas | `<= 96` | `<= 140` | Native HIL (`smaps_rollup` / `phys_footprint`) |
+| `alacritty_terminal` (`2,000`-line active PTYs) | `<= 20` | `<= 64` | `srx-drive` unit + native HIL |
+| `4`-entry `ChatNode`/`ReviewSummary` LRU | `<= 12` | `<= 24` | `srx-drive` deterministic test |
+| `Media` inline RGBA decode (`srx-webview`) | `0` | `<= 16` | Lazy worker PSS check (evicted on close) |
+| `srx-webview` `@eN` idle/active helper | `0` | `<= 76` | Lazy worker PSS check (`60 s` reap) |
+| **Total Desktop Multi-Process PSS** | **`<= 180`** | **`<= 320`** | Native HIL (`+60 MiB` allowance at `4K`) |
+
+Deterministic `gpui-headless` CI tests live inside `crates/srx-drive/src/gates.rs` (zero duplicate benchmark harness in `srx-xtask`). Real Metal, Vulkan, and D3D11 Frame-0, VRR, `Dormant0Hz`, and OS PSS assertions run in native-GPU hardware-in-the-loop (HIL) benchmark runs.
+
+---
 
 ## Alternatives Considered
 
 ### Alternative A: Strict OpenCode Minimalism Without Dual-Mode Switch
 
-* **Pros:** Minimizes desktop chrome permanently and removes `WorkspaceMode::IdeFull` preset code paths.
-* **Cons:** Forces power users who need multi-pane code editing, worktree boards, and full file trees to run an external editor alongside Sharbh.
-* **Reason for Rejection:** Rejected by author: keeping `WorkspaceMode::IdeFull` as an `O(1)` visibility preset over the same six `PartRegion` entities preserves minimal default chrome without sacrificing multi-pane IDE workflows.
+* **Pros:** Minimizes desktop chrome permanently and removes `WorkspaceMode::IdeFull` code paths.
+* **Cons:** Forces developers who need multi-pane code editing and worktree boards to open an external editor.
+* **Reason for Rejection:** `WorkspaceMode::IdeFull` acts as an `O(1)` visibility preset over the same six `PartRegion` entities. It keeps default chrome minimal and preserves multi-pane IDE workflows.
 
 ### Alternative B: Compact Four-Tab Bar (`Chat`, `Review`, `Terminal`, `Board`)
 
-* **Pros:** Surfaces primary destinations with one click and keeps a familiar tabbed layout on Desktop and Mobile.
-* **Cons:** Forces context switches away from the active conversation when inspecting diffs or running terminal commands, and wastes vertical chrome on narrow phone screens.
-* **Reason for Rejection:** Rejected by author: session-first canvases with collapsible Desktop drawers (`ToolDrawer` + `Cmd+J` `TerminalDock`) and Mobile chat-header sheets preserve conversation context while removing permanent tab bars.
+* **Pros:** Displays four top-level destinations with one click.
+* **Cons:** Forces context switches away from the active thread and consumes vertical height on narrow phone screens.
+* **Reason for Rejection:** Session-first canvases with `shell.md` drawers and Mobile chat-header sheets preserve conversation context and remove permanent tab bars.
 
-### Alternative C: Retaining Fifteen Legacy `DesktopTab` Renderers Behind `WorkspaceMode::IdeFull`
+### Alternative C: Retain Fifteen Legacy `DesktopTab` Renderers and Duplicate Chat Models
 
-* **Pros:** Avoids updating ~20 legacy `Board`-default unit assertions in `crates/srx-ui/src/gpui/tests.rs` during `v0.1.0`.
-* **Cons:** Keeps three competing chat models (`self.ag`, `self.oc`, `self.zed_agent`), duplicates focus and keybinding arbitration, and increases long-term maintenance cost inside `gpui_app.rs`.
-* **Reason for Rejection:** Rejected by author: retiring legacy `DesktopTab` renderers onto one six-region `PartRegion` graph unified on `self.oc` eliminates split-brain state and shrinks `gpui_app.rs`.
+* **Pros:** Avoids updates to legacy `Board`-default assertions in `crates/srx-ui/src/gpui/tests.rs`.
+* **Cons:** Keeps three separate chat state models (`self.ag`, `self.oc`, `self.zed_agent`) and duplicates focus arbitration inside `gpui_app.rs`.
+* **Reason for Rejection:** Retiring legacy `DesktopTab` renderers, `self.ag`, and `self.zed_agent` chat panels onto `self.oc` removes split state and shrinks `gpui_app.rs`.
 
-### Alternative D: Bundled CEF / OS WebView Sidecar or Zero-Browser-Engine Inspector Only
+### Alternative D: External Chromium CDP SHM Streaming or Bundled OS WebView
 
-* **Pros:** Bundled CEF/WebView gives 60 FPS native browser rendering with minimal custom frame code; inspector-only removes all browser-process supervision in `0.1.0`.
-* **Cons:** Bundled CEF adds heavy binary weight, high CVE patch churn, and conflicts with Sharbh's zero-WebKit/zero-Chromium core boundary; inspector-only leaves developers without live interactive localhost previews inside the drawer.
-* **Reason for Rejection:** Rejected by author: a lazy `Interop` system Chromium/Edge/Brave helper inside `srx-sandbox` (`--remote-debugging-pipe` + `LoopbackPreviewProxy`) keeps core binaries at `0 B` browser overhead while delivering live SHM viewport frames on Desktop and throttled `2-5 FPS` (`<= 128 KiB`) binary WS previews on Mobile.
+* **Pros:** Delivers live interactive HTML/CSS rendering inside the drawer.
+* **Cons:** Bundled WebKit/CEF adds heavy binary weight and CVE churn. System Chromium CDP remoting violates `INV-GUI-12` (untrusted SHM mapping), conflicts with `#![forbid(unsafe_code)]`, adds `150–300 MiB` RSS, and opens WebRTC/DNS/QUIC airgap bypasses.
+* **Reason for Rejection:** Lazy `0600` UDS `srx-webview` (`@eN` DOM, console/network logs, `AirgapLocal`) plus `ExternalLauncher` `"Open in System Browser"` satisfies `v0.1.0` security, PSS, and `INV-GUI-12` rules. Live interactive pixel previews stay deferred to `v0.2.0` (`srx-design`, `FF-098`).
 
-### Alternative E: In-Process Media Codecs or Raster/SVG-Only Across All Surfaces
+### Alternative E: Bespoke Pure-Rust SVG Rasterizer or In-Process Audio/Video Codecs
 
-* **Pros:** Linking full PDF/audio/video codecs directly into `srx-ui` gives uniform in-process playback; restricting both Desktop and Mobile to raster images + SVG eliminates HTTP `206` streaming.
-* **Cons:** Mature Rust audio/video/SVG/PDF crates (`symphonia`, `resvg`/`usvg`, `mupdf`, `ffmpeg`) violate `deny.toml`'s `MPL-2.0`/`LGPL`/`AGPL` bans and threaten `<= 180 MiB` PSS via decompression bombs; dropping native Mobile PDF/audio/video viewers weakens phone triage when OS frameworks (`PDFKit`, `AVPlayer`, `PdfRenderer`, `Media3`) are already available.
-* **Reason for Rejection:** Rejected by author: the hybrid `0.1.0` boundary satisfies `deny.toml` and PSS caps on Desktop (out-of-process pure-Rust raster + safe SVG subset `<= 16 MiB` RGBA + fail-closed OS `"Open in..."`) while giving Mobile native OS viewers over authenticated HTTP `206 Partial Content`.
+* **Pros:** Provides inline rendering for arbitrary SVGs, PDFs, audio, and video without external viewers.
+* **Cons:** Mature Rust PDF/A/V/SVG crates (`symphonia`, `resvg`/`usvg`, `mupdf`, `ffmpeg`) violate `deny.toml` (`MPL-2.0`/`LGPL`/`AGPL`). A bespoke SVG subset rasterizer adds parser attack surface and breaks on `<text>`, CSS `<style>`, `<defs>`, and `<use>`.
+* **Reason for Rejection:** Desktop decodes bounded raster `PNG`/`JPEG`/`WebP` (`<= 10 MiB`, `<= 16 MiB` RGBA) and routes SVG/PDF/A/V to `ExternalLauncher`. Mobile uses native OS viewers over `GET /api/v1/media/blob`.
 
-### Alternative F: Ultra-Lean (`< 80 ms` / `<= 120 MiB`) or Balanced (`< 250 ms` / `<= 250 MiB`) Budgets
+### Alternative F: Two-Lane Full-Duplex `DaemonWorker` or `cx.background_executor()` Only
 
-* **Pros:** Ultra-lean minimizes memory further by deferring indexing completely; balanced budgets relax hot-path optimization work in `0.1.0`.
-* **Cons:** Ultra-lean adds cold-latency spikes when opening files or search; balanced budgets exceed `specs/surfaces.md` (`INV-SURF-14`, `FF-176`) and fail the responsiveness target of OpenCode Desktop.
-* **Reason for Rejection:** Rejected by author: strict native budgets (`< 100 ms` warm `srx-ui` cold start, `< 16 ms` session switch, `< 8 ms` keystroke-to-glass, uncapped VRR + `Dormant0Hz`, `<= 180 MiB` PSS, `< 50 MB` `srxd` RSS) align directly with `design/morph.md` and `specs/surfaces.md`.
+* **Pros:** A custom two-lane four-thread UDS demuxer isolates bulk reads on persistent sockets; executor-only removes `DaemonWorker` completely.
+* **Cons:** A custom four-thread full-duplex demuxer adds reconnect and correlation complexity. Executor-only loses persistent ordering for interactive PTY keystrokes.
+* **Reason for Rejection:** One persistent sequential `DaemonWorker` thread (reusing `DesktopDaemonClient::spawn_worker()` + `std::sync::mpsc`) handles interactive RPCs, while `cx.background_executor()` runs infrequent bulk reads.
 
-### Alternative G: Trimming Mobile `0.1.0` to Three Sheets, Horizontal Pager, or Read-Only Preview
+### Alternative G: Separate `workbench-layout.v2.json` and Colliding Opcodes (`0x00C2..=0x00C5`)
 
-* **Pros:** Fewer mobile sheets shorten initial SwiftUI/Compose build scope; a horizontal pager allows swipe switching.
-* **Cons:** Omitting `Media` and `Preview Browser` leaves gaps against Desktop tool parity; horizontal pagers conflict with iOS/Android system back-swipe gestures and accidental horizontal scroll inside code/diff views.
-* **Reason for Rejection:** Rejected by author: five session-bound chat-header sheets over opt-in SSE v2 preserve gesture safety and deliver full five-tool parity on narrow screens without overloading bottom tabs.
+* **Pros:** Isolates this RFC from `design/shell.md` changes.
+* **Cons:** Creates four competing layout files, hard opcode collisions on `0x00C2..=0x00C5`, and conflicting `postcard` tail enum discriminants in `srx-mobile`.
+* **Reason for Rejection:** Converging on `shell.md` (`shell-layout.v2.json`, `srx-kit::tools`, `0x00C2..=0x00C5` kept by `shell.md`, `0x00C6..=0x00CA` for `opencode.md`) enforces single-authority architecture.
+
+---
+
+## Risks and Mitigations
+
+| Risk / Failure Mode | Impact | Likelihood | Concrete Mitigation |
+| :--- | :--- | :--- | :--- |
+| **`srx-webview` worker crash or stall** | Browser/Media drawer stalls | Medium | `shell.md` watchdog (`2 s` heartbeat, `5 s` warn, `15 s` hard stall, `3`-crash/`60 s` circuit breaker), redacted `.srxcap`, manual restart button. |
+| **Client rollback with extended DTOs** | `#[serde(deny_unknown_fields)]` parse failure | High if unguarded | Gate on `CapFlags::OPENCODE_SYNC_V1 = 1 << 30`; mark fields `#[serde(default, skip_serializing_if = "Option::is_none")]`; omit when peer lacks flag. |
+| **Slow Mobile SSE consumer / ring overflow** | Relay RAM spike or dropped approvals | Medium | `256`-event replay ring emits `event: resync_required`; drop slow clients at `FF-065` byte limit; non-droppable Control lane in `libsrx_mobile`. |
+| **iOS `PDFKit`/`AVPlayer` auth header gap** | `401` on authenticated media stream | High if streamed directly | Download `GET /api/v1/media/blob` (`<= 10 MiB`, `Authorization: Bearer`) to `0600` app-sandbox temp file; delete on `SuspendNow`/`DeviceRevoked`. |
+| **SQLite WAL contention on concurrent writes** | Daemon latency spikes | Low | Keep reads on WAL snapshot connections; track `kernel_db_lock_wait_us` in `DiagBundleDto`; cap `srx-relay` to one `0x00C9` push stream. |
+| **Oversized inline RPC reply on `client.sock`** | `ProtoError::InlineCapExceeded` (`> 64 KiB`) | High if unpaged | Enforce `<= 48 KiB` cursor pagination on `0x00C6..=0x00C8`; use `FrameFlags::HAS_FD` or `<= 48 KiB` chunks on `0x00C5`. |
+| **Untrusted repo config hijacks `"Open in..."`** | Arbitrary binary execution | Low | `srx-kernel` rejects repo-local `[desktop.launchers]` (`INV-SURF-02`); `ExternalLauncher` enforces user-global allowlist, argv after `--`, and sensitive-path denial. |
+| **Decompression bomb in `image` decoder** | Worker OOM crash | Medium | Decode out-of-process in `srx-webview`; enforce `<= 10 MiB` file cap and `<= 16 MiB` RGBA allocation limit before decode. |
+| **Regression from `gpui_app.rs` decomposition** | Broken tabs, focus, or shortcuts | High | Update `gpui/tests.rs` and add `opencode_desktop` E2E tests in Phase 3; keep `WorkspaceMode::IdeFull` preset tests green. |
+| **Scale ceiling (concurrent sessions / PTYs)** | Memory exceeds `180 MiB` base PSS | Medium | Cap active PTY scrollback at `2,000` lines, LRU at `4` sessions, and reap idle `srx-webview` after `60 s`. |
 
 ---
 
@@ -228,130 +303,213 @@ Track B `Prangri` (`./prangri/`) receives zero direct edits or Cargo coupling fr
 
 ### Security and Privacy
 
-* **Core binary isolation:** `srxd`, `srx-ui`, and `srx-web` link zero WebKit, Chromium, `libgtk`, `libssl`, `mupdf`, `ffmpeg`, `symphonia` (`MPL-2.0`), or `resvg`/`usvg` (`MPL-2.0`). `srx-ui` keeps `#![forbid(unsafe_code)]`, zero `tokio`, and passes `cargo xtask gui wall`, `cargo xtask gui linked-libs`, and `cargo deny check --features srx-ui/gpui-native`.
-* **Airgap and SSRF confinement:** `srxd::handle_browser_navigate` performs zero DNS lookups. Under `AirgapLocal`, an empty `browser_allowlist` permits only registered `<branch>-<hash>.localhost` routes. Sandboxed Chromium/Edge/Brave launches exclusively via `--remote-debugging-pipe` with `--proxy-server` bound to `LoopbackPreviewProxy`.
-* **File, media, and launcher confinement:** `CMD_WORKSPACE_FILE_READ` and `CMD_MEDIA_STAT_RANGE` open files with `O_NOFOLLOW | O_NONBLOCK`, verify `(dev, ino)` containment, filter `is_sensitive_search_path`, and scrub secrets via `LinearSecretMatcher`. `"Open in..."` rejects `.env`, `.ssh`, `.git`, `*.pem`, and `*.key`, allows only user-global configured launchers, and passes canonical paths after `--`. Mobile media temp files use `0600` permissions and wipe on `SuspendNow` or `DeviceRevoked`.
-* **Mobile transport and authentication:** Native iOS and Android clients authenticate SSE and WebSocket connections via `Authorization: Bearer` headers (zero `?token=` query leaks). P-256 device public keys and bounded-TTL replay nonces persist in `srxd` instead of ephemeral relay memory.
-* **Non-stealing approvals and TV Kiosk wall:** Zone 0 Approval Beacons stay visible on Desktop (`Alt+A`) and Mobile without stealing focus (`VER-SURF-27`); `TvKioskReadOnly` hard-denies all five interactive tools and `"Open in..."` (`INV-SURF-10`).
+* `srx-ui` and `srx-webview` must preserve `#![forbid(unsafe_code)]`; `srx-mobile` keeps `unsafe_code = "deny"` on its FFI shim. `srx-ui` must pass `cargo xtask gui wall`, `cargo xtask gui linked-libs <binary>`, and `cargo deny check`.
+* `ExternalLauncher` must reject `.env`, `.ssh`, `.git/config`, and `*.pem` paths and run allowlisted executables with argv after `--`.
+* `srxd` must confine file reads with `O_NOFOLLOW | O_NONBLOCK` and `(dev, ino)` checks on Unix, and `FILE_FLAG_OPEN_REPARSE_POINT` plus `BY_HANDLE_FILE_INFORMATION` on Windows. `srxd` must fail closed under `AirgapLocal` with zero DNS resolution.
+* Mobile clients must send `Authorization: Bearer` headers (never `?token=` for native apps). `srxd` must check `paired_devices` and consume `approval_nonces` atomically via `0x00CA`. Temporary media files on Mobile must use mode `0600` and delete on `SuspendNow` or `DeviceRevoked`.
 
 ### Performance and Latency
 
-* **Cold start:** Warm `srx-ui` Frame 0 `< 100 ms` (`FF-176`); `srxd` boot `< 150 ms`; `0 B` browser and media worker RSS at startup.
-* **Interactive responsiveness:** Session switch paint `< 16 ms` (`< 4 ms` from warm MRU snapshots); composer and terminal keystroke-to-glass `< 8 ms`; zero synchronous UDS connects on the GPUI main thread.
-* **Frame pacing and idle power:** Active windows pace via `PacingTier::InteractiveNative { refresh_mhz }` (uncapped VRR per [morph.md](./morph.md)); occluded or minimized windows halt at `Dormant0Hz` (`0` wakeups/min). Mobile PTY WebSockets pause immediately on `SRX_LIFECYCLE_BACKGROUND_GRACE`.
-* **Memory and bandwidth:** Desktop OS PSS `<= 180 MiB` (`<= 16 MiB` decoded RGBA media budget, `< 12 MiB` preemptible warm session cache, `2,000`-line active terminal scrollback); `srxd` idle RSS `< 50 MB`; `srx-relay` push broker eliminates `155+` UDS connects/s polling storms; Mobile browser preview caps at `2-5 FPS` (`<= 128 KiB/frame`, 1-in-flight ACK).
+* Desktop must reach Frame 0 under `100 ms` (`FF-176`), `srxd` cold start under `150 ms`, session switch under `16 ms` (`< 4 ms` warm), keystroke-to-glass under `8 ms`, and `0` dormant wakeups/min.
+* Multi-process Desktop PSS must stay `<= 180 MiB` base (`+60 MiB` at `4K`, `<= 320 MiB` active). `srxd` idle RSS must stay `< 50 MiB`. `srx-tui` RSS must stay `< 30 MiB`. `srx-webview` must keep `0 B boot RSS`.
 
 ### Rollout and Rollback
 
-* **Additive persistence rollback:** `workbench-layout.v2.json` upgrades from `workbench-layout.v1.json` on first read while keeping `workbench-layout.v1.json` and `ui-state.v1.json` untouched on disk. Rolling back to an older `srx-ui` binary restores v1 layouts with zero `.bak` rotation loss.
-* **Opt-in SSE v2 rollback:** `srx-relay` serves incremental deltas only when clients request `/api/v1/events?protocol=v2`; legacy clients continue receiving `event: snapshot` until upgraded, and downgrading Mobile clients immediately falls back to v1 snapshots with zero server reconfiguration.
-* **C-ABI backward compatibility:** `libsrx_mobile` keeps the frozen 8-symbol `srx_mobile.h` (`SRX_MOBILE_ABI_VERSION = 1`) and appends new `postcard` enum variants strictly at the tail of `MobileRequest`, `MobileResponse`, and `MobileEvent`.
+* **Additive schema and layout:** `KERNEL_V10_DDL` adds nullable columns and one index without mutating existing rows. `shell-layout.v2.json` leaves `ui-state.v1.json` and `workbench-layout.v1.json` untouched on disk for lossless rollback.
+* **Capability-gated wire changes:** `CapFlags::OPENCODE_SYNC_V1 = 1 << 30` gates `0x00C6..=0x00CA` and optional DTO fields. Old clients receive zero unknown JSON fields.
+* **Opt-in SSE v2:** `/api/v1/events/sse?protocol=v2` activates incremental deltas only on opt-in; legacy clients keep receiving `event: snapshot` from the shared push-broker cache.
+* **C-ABI stability:** `srx_mobile.h` keeps its eight frozen symbols (`SRX_MOBILE_ABI_VERSION = 1`). All new `postcard` variants append strictly at enum tails after `shell.md`.
 
 ---
 
-### Additional Resources
+## Additional Resources
 
-* [Desktop Workbench RFC](./workbench.md) — Six-region `PartRegion` entity model, `WorkspaceMode`, and `alacritty_terminal` adapter.
-* [Adaptive Fidelity Spec](./morph.md) — `PacingTier::InteractiveNative`, `Dormant0Hz`, Zone 0 `SafetyCapsule`, and `UiEffects` lease preemption.
-* [Surfaces Spec](../specs/surfaces.md) — `INV-SURF-02`, `INV-SURF-06`, `INV-SURF-10`, `INV-SURF-14`, `VER-SURF-*`.
-* [Feature Freeze](../features/freeze.md) — Checkpoint `0I` (`FF-179`–`FF-186`) and `FF-176`.
-* [OpenCode Desktop Dossier](../dossiers/opencode-desktop/README.md) and [OpenCode Mobile Dossier](../dossiers/opencode-mobile/README.md).
+* [Minimal 2-Zone Shell](./shell.md) — Canonical `srx-kit::tools`, `shell-layout.v2.json`, `0x00C2..=0x00C5`, and `60 s` worker reap TTL.
+* [Desktop Workbench RFC](./workbench.md) — Six-region `PartRegion` model, `WorkspaceMode`, and `alacritty_terminal` adapter.
+* [Sublime Parity](./sublime.md) — `FF-176` boot budget, `FirstFrameBootState`, and `KeymapPreset::Sublime` two-stroke chords.
+* [Adaptive Fidelity Spec](./morph.md) — `PacingTier::Dormant0Hz`, `Zone 0` `SafetyCapsule`, and optical rules.
+* [Surfaces Spec](../specs/surfaces.md) — `INV-SURF-02`, `INV-SURF-06`, `INV-SURF-10`, `INV-SURF-14`, `INV-GUI-12`, and `VER-SURF-*`.
 
-### Future Improvements
+---
 
-* **Track B `Prangri` native widget parity:** Mirror `ToolDrawer` and `PackedRasterFrameV1` in `SharbhDev/prangri` via `srx-kit::StranglerSeam` once Track B reaches visual parity.
-* **Pure-Rust PDF and audio/video workers (`v0.2.0+`):** Evaluate clean-room `Apache-2.0` PDF/audio decoders inside isolated sandbox workers if desktop inline playback becomes required.
-* **Windows thin-launcher DLL split (`srx-xtask`):** Split `srx-ui` on Windows into a thin launcher plus signed DLL to reduce Defender scan latency on cold launch.
+## Future Improvements
+
+* **Interactive live browser preview (`v0.2.0`):** Design `srx-design` (`FF-098`) with an approved transport amendment if live DOM/pixel preview becomes required.
+* **Pure-Rust PDF and audio/video workers (`v0.2.0+`):** Evaluate clean-room `Apache-2.0` decoders inside isolated sandbox workers.
+* **Track B `Prangri` widget parity:** Mirror `ToolDrawer` and minimal session views in `SharbhDev/prangri` via `srx-kit::StranglerSeam`.
+* **Windows thin-launcher DLL split:** Split `srx-ui` into a thin launcher plus signed DLL to reduce Defender cold-start scan delay.
 
 ---
 
 ## Detailed Implementation Plan
 
-### Target Files to Create/Modify
+### Phase 1: Shared Kit, Wire Protocol, SQLite v10, and Config Lockdown
 
-#### 1. `crates/srx-kit/src/overlay.rs` and `crates/srx-kit/src/part.rs` (Modify)
-* **Type / Scope:** Shared headless surface kit (`srx-kit`).
-* **Proposed Changes:** Generalize `PartRegion::DiffDrawer` into `PartRegion::ToolDrawer` with typed `InternalToolKind::{Review, OpenFile, Media, Browser}` and per-surface capability matrix (`Desktop`, `Mobile`, `Tablet`, `Web`, `Tui`, `TvKiosk`). Add explicit `OverlayDispatcher::dismiss(kind)` and `pop_protected()` helpers so `Esc` never dismisses Zone 0 approvals. Wire `Hot`/`Warm`/`Cold` session cache accounting under the preemptible `UiEffects` lease.
+**Target Files:**
+* `crates/srx-kit/src/lib.rs` and `crates/srx-kit/src/tools.rs` (Modify / Create per `shell.md`)
+* `crates/srx-proto/src/version.rs`, `crates/srx-proto/src/daemon_rpc.rs`, `crates/srx-proto/src/codec.rs`, and `crates/srx-proto/src/surfaces.rs` (Modify)
+* `crates/srx-store/src/ddl.rs`, `crates/srx-store/src/kernel_db.rs`, and `crates/srx-store/src/lib.rs` (Modify)
+* `crates/srx-kernel/src/config.rs` (Modify)
 
-#### 2. `crates/srx-proto/src/daemon_rpc.rs` (Modify)
-* **Type / Scope:** Shared wire protocol and RPC opcodes (`srx-proto`).
-* **Proposed Changes:** Allocate opcodes `0x00C2..=0x00CA` (`CMD_WORKSPACE_FILE_LIST`, `CMD_WORKSPACE_FILE_READ`, `CMD_WORKTREE_DIFF_SUMMARY`, `CMD_WORKTREE_DIFF_FILE`, `CMD_BROWSER_RESIZE`, `CMD_BROWSER_INPUT`, `CMD_BROWSER_HISTORY`, `CMD_BROWSER_CLOSE`, `CMD_MEDIA_STAT_RANGE`) and their request/response DTOs. Add `#[serde(default)]` `worktree_id`, `terminal_session_id`, and `browser_profile_id` to `ChatSessionRecord`, `session_id`/`worktree_id` filters to `DiffCommentListReq`, `expected_worktree_digest` to `ChatRevertReq`, and optional `trace_id`/`req_id` correlation fields.
+**Changes:**
+1. Export unconditional `srx-kit::tools` outside `#[cfg(feature = "editor")]`. Reuse existing `OverlayDispatcher::dismiss(kind)` and `pop_protected()`.
+2. Reserve `CapFlags::SHELL_DRAWER_V1 = 1 << 29` and `CapFlags::OPENCODE_SYNC_V1 = 1 << 30` in `version.rs`.
+3. Add opcodes `0x00C6..=0x00CA` and their `<= 48 KiB` DTOs in `daemon_rpc.rs`.
+4. Add `#[serde(default, skip_serializing_if = "Option::is_none")]` fields to `ChatSessionRecord`, `DiffCommentListReq`, `DiffCommentAddReq`, `DiffCommentRecord`, and `ChatRevertReq`.
+5. Add `uds_connects_total`, `kernel_db_lock_wait_us`, and worker health fields to `DiagBundleDto` (`daemon_rpc.rs:1244`).
+6. Reuse `EXT_TAG_TRACE_CTX` (`0x0001`) and `EXT_TAG_REQ_ID` (`0x0002`) in `codec.rs`.
+7. Add `KERNEL_V10_USER_VERSION = 10` and `KERNEL_V10_DDL` in `ddl.rs` and migration code in `kernel_db.rs`. Add nullable `worktree_id`, `terminal_session_id`, and `browser_profile_id` columns to `sessions`. Add nullable `session_id` and `worktree_id` columns plus an index to `diff_annotations`. Reuse existing `paired_devices` and `approval_nonces` tables.
+8. Add `[desktop.launchers]` parsing in `srx-kernel/src/config.rs`. Reject repo-local `[desktop.launchers]` keys under `INV-SURF-02`.
 
-#### 3. `crates/srx-store/src/lib.rs` (Modify)
-* **Type / Scope:** SQLite STRICT persistence layer (`srx-store`).
-* **Proposed Changes:** Add additive columns (`worktree_id`, `terminal_session_id`, `browser_profile_id`) to chat session tables, index diff comments by `(session_id, worktree_id)`, and add persistent storage for paired P-256 device public keys and bounded-TTL replay nonces.
-
-#### 4. `crates/srxd/src/opencode.rs`, `crates/srxd/src/antigravity.rs`, and `crates/srxd/src/lib.rs` (Modify)
-* **Type / Scope:** Core local control-plane daemon (`srxd`).
-* **Proposed Changes:** Register and handle opcodes `0x00C2..=0x00CA`. Implement confined `O_NOFOLLOW | O_NONBLOCK` file list/read (`<= 400` lines / `<= 256 KiB` + `LinearSecretMatcher`), lazy diff summary/file handlers with canonical `srxd` hunk `ChangeId` hashing, drift-checked `RevertPhaseDto::Commit`, and daemon-owned `MediaStreamRegistry` (`<= 10 MiB` unified cap). Remove `to_socket_addrs()` from `handle_browser_navigate` and fail closed to `<branch>-<hash>.localhost` when `browser_allowlist` is empty under `AirgapLocal`. Retain `srx-webview` child handles for PID/restart/stderr supervision and `120 s` idle reap. Emit internal change notifications for the `srx-relay` push broker and expose `uds_connects_total`, `kernel_db_lock_wait_us`, and worker health in `CMD_DIAG_BUNDLE`.
-
-#### 5. `crates/srx-webview/Cargo.toml`, `crates/srx-webview/src/ipc.rs`, `crates/srx-webview/src/profile.rs`, and `crates/srx-webview/src/pdf.rs` (Modify)
-* **Type / Scope:** Out-of-process isolated browser and media helper (`srx-webview`).
-* **Proposed Changes:** Add `MIT`/`Apache-2.0` `image` decoder (for bounded `PNG`/`JPEG`/`WebP`/static-`GIF` `<= 16 MiB` RGBA, auto-downscaled `<= 2048x2048`) and a pure-Rust safe SVG subset sanitizer/rasterizer (zero `<script>`, zero external `href`). Implement supervised `Interop` system Chromium/Edge/Brave launch via `--remote-debugging-pipe` + `--proxy-server` bound to `LoopbackPreviewProxy`. Split `WebviewIpcRequest` control messages (`resize`, `input`, `history`, `close`, `trace_id`) from binary frame data by writing rendered viewport/media frames to a double-buffered `PackedRasterFrameV1` (`"SRXR"`) SHM ring (unlinked after FD handoff) and compressed `<= 128 KiB` snapshots for Mobile. Align `MAX_PDF_BYTES` to `10 MiB` and replace placeholder stripe claims with honest metadata + `"Open in..."` signaling on Desktop.
-
-#### 6. `crates/srx-ui/src/shm.rs`, `crates/srx-ui/src/daemon.rs`, `crates/srx-ui/src/state.rs`, and `crates/srx-ui/src/media.rs` (Modify)
-* **Type / Scope:** Desktop transport, layout persistence, and media registry client (`srx-ui`).
-* **Proposed Changes:** Extend `shm.rs` with `#![forbid(unsafe_code)]` `PackedRasterFrameV1` seqlock reader (`MAX_SEQLOCK_RETRIES = 4`). Upgrade `DaemonWorker` in `daemon.rs` to one `tokio`-free persistent multiplexed UDS thread handling all RPCs (including `oc_*`, PTY I/O, debounced resize, and delta ops) via bounded channels and `WeakEntity::update`. Add additive `WorkbenchLayoutV2` (`workbench-layout.v2.json`, read-upgrade from v1) in `state.rs`. Unify `media.rs` cap to `10 MiB` and add fail-closed OS `"Open in..."` launcher helper (`Command::new` argv after `--`, user-global allowlist, sensitive-path block).
-
-#### 7. `crates/srx-ui/src/gpui_app.rs` and `crates/srx-ui/src/gpui/{chrome,rail,thread,inspector,pty,code,palette,kiosk,tests}.rs` (Modify)
-* **Type / Scope:** Native GPUI desktop shell (`srx-ui`).
-* **Proposed Changes:** Split `SharbhDesktopView` rendering into six child `Entity<T>` views (`TopBar`, `WorkspaceRail`, `MainStage`, `ToolDrawer`, `TerminalDock`, `StatusBar`) coordinated by `PartViewHost::flush_dirty`. Defer font hashing, `sync_daemon()`, `workspace.rescan()`, and PTY spawn after Frame 0 (`FirstFrameBootState`). Unify Chat on `self.oc`, retire legacy `15`-tab `DesktopTab` renderers and duplicate `self.ag` mock cards, render `TerminalDock` in both `ThreadFirst` (`Focus`) and `IdeFull` (`Workbench`), and move secondary views behind `Cmd+K` and searchable `Cmd+,` Settings. Convert `gpui/pty.rs` to one batched GPUI `Element`, delete `session_output`/`session_scrollbacks` duplicates, cap scrollback at `2,000` lines, and debounce resize by `50-75 ms`. Virtualize Rail, Chat, and Review (`uniform_list`), implement real split diff view, wire `srx-editor::EditorSession` into `ToolDrawer::OpenFile` with `"Open in Full Workbench"`, wire `PackedRasterFrameV1` into `ToolDrawer::Browser`/`Media`, add Hot/Warm/Cold session tiers, subscribe `set_window_dormant()` to OS window lifecycle hooks, and update legacy `Board`-default assertions in `gpui/tests.rs`.
-
-#### 8. `crates/srx-relay/src/gateway.rs` and `crates/srx-relay/tests/e2e_live_daemon.rs` (Modify)
-* **Type / Scope:** Authenticated HTTP/SSE/WS gateway (`srx-relay`).
-* **Proposed Changes:** Replace per-client 1 Hz `build_snapshot` and 25 Hz PTY polling loops with one shared persistent push broker over `srxd`. Add opt-in `/api/v1/events?protocol=v2` with monotonic `id:`, `Last-Event-ID` catch-up, and `event: resync_required`, leaving legacy `event: snapshot` intact. Accept `Authorization: Bearer` on SSE/WS and deprecate `?token=` for native clients; validate P-256 keys/nonces via `srxd`. Add `POST /api/v1/files/list`, `POST /api/v1/files/read`, `GET /api/v1/media/blob` (`206 Partial Content`, `<= 10 MiB`, `nosniff`), and `/api/v1/browser/frames/ws` (`opcode 0x2`, `2-5 FPS`, `<= 128 KiB`, 1-in-flight ACK). Propagate `X-Srx-Trace-Id`.
-
-#### 9. `crates/srx-mobile/src/{types,ffi,companion}.rs` and `crates/srx-mobile/tests/abi_parity.rs` (Modify)
-* **Type / Scope:** Shared mobile Rust core and C-ABI parity tests (`srx-mobile`).
-* **Proposed Changes:** Keep `crates/srx-mobile/include/srx_mobile.h` unchanged (8 frozen symbols, `SRX_MOBILE_ABI_VERSION = 1`). Append tail-only `postcard` variants (`IngestDeltaChunk`, `SessionDeltaBatch`, `TerminalGridPatch`) in `types.rs`. Split `MobileSession::events` into a non-droppable Control/Approval lane and a coalescing Delta lane in `ffi.rs`. Add bounded VT cell-grid projection (`OSC 52` dropped) in `companion.rs`. Update `abi_parity.rs` to verify the new `/api/v1/files/*`, `/api/v1/media/blob`, and `/api/v1/browser/frames/ws` routes across Swift and Kotlin.
-
-#### 10. `app/apple/Package.swift`, `app/apple/Sources/SrxMobileKit/{Gateway,Store,Models}.swift`, and `app/apple/Sources/SrxMobileUI/{SharbhRootView,Screens}.swift` (Modify)
-* **Type / Scope:** Native iOS/iPadOS companion (`app/apple`).
-* **Proposed Changes:** Link `PDFKit` and `AVKit` in `Package.swift`. Switch SSE/WS auth to `Authorization: Bearer`, opt into `/api/v1/events?protocol=v2`, advance `lastSseEventId`, pump raw SSE chunks into `libsrx_mobile`, and surface visible error banners instead of silent `try?`. Replace the 9-tab `TabView` in `SharbhRootView.swift` with a left session drawer (`NavigationSplitView` on `>= 600 pt` iPad), First-Run `Pair` CTA, Focused Chat, Zone 0 Approval Beacon, and five chat-header sheets (`Review`, `Terminal` VT grid, `Open File` read-only + jump-to-line, `Media` via `ImageIO`/`PDFKit`/`AVPlayer` over HTTP `206`, `Preview Browser` logs + throttled WS snapshot), keeping `Compute Mesh`, `Sovereign Identity`, `Plugins`, and `TvWallboardView` guards intact.
-
-#### 11. `app/android/app/build.gradle.kts`, `app/android/app/src/main/kotlin/dev/sharbh/app/net/{GatewayClient,Models}.kt`, `app/android/app/src/main/kotlin/dev/sharbh/app/ui/SharbhApp.kt`, and `app/android/app/src/test/kotlin/dev/sharbh/app/GatewayAndThemeTest.kt` (Modify)
-* **Type / Scope:** Native Android companion (`app/android`).
-* **Proposed Changes:** Add `Apache-2.0` `coil-compose` (raster/SVG/GIF) and `media3-exoplayer` in `build.gradle.kts` (with `0600` temp-file cleanup for `PdfRenderer` on `SuspendNow`/`DeviceRevoked`). Migrate `SharbhApp.kt` from raw `Thread { ... }.start()` to lifecycle-scoped coroutines, unify `ensureWritable()` guards in `GatewayClient.kt`, switch SSE/WS auth to `Authorization: Bearer` + `protocol=v2`, pause PTY WS on `BackgroundGrace`, and replace the 9-item bottom bar with the left session drawer, First-Run `Pair` CTA, Focused Chat, Zone 0 Approval Beacon, and five chat-header sheets while preserving `TvKiosk` and `abi_parity.rs` invariants.
-
-#### 12. `crates/srx-web/src/ui.rs`, `crates/srx-tui/src/runtime.rs`, and `crates/srx-site/src/routes.rs` (Modify)
-* **Type / Scope:** Cross-surface symmetry (`srx-web`, `srx-tui`) and docs website (`srx-site`).
-* **Proposed Changes:** Add `0 B JS` SSR static representations for `Open File`, bounded `Media` thumbnails, and read-only `Preview Browser` snapshots in `srx-web` (`script-src 'none'`); add TUI `@eN` browser fallback and metadata/Kitty media peek in `srx-tui`; update `/migrate/opencode/` and JSON schemas in `srx-site` (`js=0 wasm=0`).
-
-#### 13. `crates/srx-xtask/src/{bench,main}.rs` (Modify)
-* **Type / Scope:** Pure-Rust automation and benchmark harness (`srx-xtask`).
-* **Proposed Changes:** Add `cargo xtask bench surface --json` to measure and assert `t_frame_0 < 100 ms`, `session_switch_ms < 16 ms`, `keystroke_to_glass_ms < 8 ms`, `dormant_wakeups_per_min == 0`, Desktop OS PSS `<= 180 MiB`, and `srxd` idle RSS `< 50 MB`.
-
-#### 14. `design/opencode.md` (Create), `design/README.md`, `design/workbench.md`, `specs/surfaces.md`, and `features/freeze.md` (Modify)
-* **Type / Scope:** Design documentation and normative surface contracts.
-* **Proposed Changes:** Save finalized design to `design/opencode.md`, register it in `design/README.md`, cross-link the `ToolDrawer` refinement in `design/workbench.md` Wave 2, reconcile `srx-webview` milestone placement (`v0.1.0` `0F`) and `VER-SURF-79+` / `FF-223+` IDs (resolving existing `VER-SURF-69..77` and duplicate `### 6.5` collisions) in `specs/surfaces.md` and `features/freeze.md`.
-
-### Verification Plan
-
-* **Compilation & Build:**
-  * `cargo check -p srx-kit -p srx-proto -p srx-store -p srxd -p srx-webview -p srx-ui -p srx-relay -p srx-mobile -p srx-web -p srx-tui -p srx-xtask`
-  * `cargo check -p srx-ui --features gpui-native`
-  * `swift build --package-path app/apple --target SrxMobileKit && swift build --package-path app/apple --target SrxNotificationService && swiftc -parse app/apple/Sources/SrxMobileUI/SharbhRootView.swift app/apple/Sources/SrxMobileUI/Screens.swift`
-  * Android Gradle compile and unit suite (`./gradlew :app:testDebugUnitTest` in Android CI)
-* **Unit & Property Tests:**
-  * `cargo test -p srx-kit -p srx-proto -p srx-store -p srxd -p srx-webview -p srx-ui -p srx-relay -p srx-mobile -p srx-web -p srx-tui`
-  * Verify `WorkbenchLayoutV2` read-upgrade from v1 and lossless v1 rollback; verify `libsrx_mobile` non-droppable Approval lane under 10,000-event delta bursts; verify fail-closed `AirgapLocal` browser allowlist, `O_NOFOLLOW` confinement, and `TvKioskReadOnly` refusals.
-* **Static Analysis, License & Isolation Gates:**
-  * `cargo clippy --workspace --all-targets -- -D warnings`
-  * `cargo deny check --features srx-ui/gpui-native`
-  * `cargo xtask gui wall && cargo xtask gui linked-libs`
-  * `cargo tree -p srxd --no-default-features` confirms zero `rustls`, `iroh`, `wasmtime`, `libwebkit*`, or `openssl-sys`
-  * `cargo xtask docs check && cargo xtask track check && cargo xtask validate`
-* **E2E, Parity & Surface Benchmarks:**
-  * `cargo test -p srx-ui --test opencode_desktop && cargo test -p srx-web --test e2e_live_daemon && cargo test -p srx-relay --test e2e_live_daemon && cargo test -p srx-mobile --test abi_parity`
-  * `cargo run --manifest-path crates/srx-site/Cargo.toml -- check` (`js=0 wasm=0` on non-arcade routes)
-  * `cargo xtask bench surface --json` passes all latency (`< 100 ms` / `< 16 ms` / `< 8 ms`), dormancy (`0` wakeups/min), and memory (`<= 180 MiB` PSS / `< 50 MB` `srxd` RSS) gates (`VER-SURF-79+`).
-
-## Research Evidence Base
-
-* Agent change review and risk signals inform `Review` hunk prioritization and anchored inline comments ([SmartLens](https://arxiv.org/abs/2611.34377v1)).
-* Invisible Unicode and BiDi attack research mandates control-character scrubbing across terminal, file, and mobile views ([Trojan Source](https://arxiv.org/abs/2111.00169v2)).
-* Multi-agent repository patch evaluation informs session-bound diff review and revert verification ([SWE-bench](https://arxiv.org/abs/2310.06770)).
+**Exit Gate:** `cargo test -p srx-kit -p srx-proto -p srx-store -p srx-kernel`
 
 ---
 
-*Drafted with EGM*
+### Phase 2: Daemon Handlers, `srx-webview` Raster Worker, and `ExternalLauncher`
+
+**Target Files:**
+* `crates/srxd/src/opencode.rs`, `crates/srxd/src/antigravity.rs`, `crates/srxd/src/lib.rs`, `crates/srxd/src/server.rs`, and `crates/srxd/src/rpc_lanes.rs` (Modify)
+* `crates/srx-webview/Cargo.toml`, `crates/srx-webview/src/ipc.rs`, `crates/srx-webview/src/main.rs`, `crates/srx-webview/src/lib.rs`, `crates/srx-webview/src/types.rs`, `crates/srx-webview/src/profile.rs`, and `crates/srx-webview/src/pdf.rs` (Modify)
+* `crates/srx-sys/src/desktop.rs` (Modify)
+* `Cargo.toml`, `Cargo.lock`, and `deny.toml` (Modify)
+
+**Changes:**
+1. Route `0x00C8` (`CMD_WORKTREE_DIFF_V2`) onto `Lane::Git` in `rpc_lanes.rs`.
+2. Register `0x00C6..=0x00CA` in `srxd/src/opencode.rs`, `lib.rs`, and `server.rs`. Emit optional DTO fields only when `OPENCODE_SYNC_V1` is negotiated.
+3. Confine `0x00C6`/`0x00C7` reads with `O_NOFOLLOW | O_NONBLOCK` `(dev, ino)` checks on Unix and `FILE_FLAG_OPEN_REPARSE_POINT` on Windows. Scrub secrets with `LinearSecretMatcher`. Add lightweight keyword token spans for `include_tokens: true`.
+4. Compute canonical `hunk_hash` values in `srxd`. Add AI-attribution risk sort fields from `ai_blame_spans`. Enforce dirty-digest drift checks inside `RevertPhaseDto::Commit`.
+5. Host `MediaStreamRegistry` (`512 MiB` cap, `0x00C5`) in `srxd`. Serve bytes via `FrameFlags::HAS_FD` or `<= 48 KiB` chunks.
+6. Remove `to_socket_addrs()` from `handle_browser_navigate` in `antigravity.rs`. Fail closed to `<branch>-<hash>.localhost` under `AirgapLocal`. Retain `srx-webview` child handles with `60 s` idle reap.
+7. Add `0x00C9` push stream (`256`-event ring) in `server.rs`. Expose `uds_connects_total` and `kernel_db_lock_wait_us` in `DiagBundleDto`.
+8. Implement `0x00CA` (`CMD_DEVICE_APPROVAL_CHECK`) using existing `paired_devices.bio_p256_spki` and `approval_nonces` CRUD in `srxd`.
+9. Pin `image = "0.25"` with `default-features = false` and `features = ["png", "jpeg", "webp"]` in `Cargo.toml` and `srx-webview/Cargo.toml`. Audit transitive licenses against `deny.toml`.
+10. Decode bounded `PNG`/`JPEG`/`WebP` (`<= 10 MiB` file, `<= 16 MiB` RGBA) inside `srx-webview`. Replace synthetic hash stripes in `pdf.rs` with PDF metadata and an `"Open in..."` signal.
+11. Extend `srx_sys::desktop::ExternalLauncher` with `--` argv separation, user-global allowlist checks, and sensitive-path denial.
+
+**Exit Gate:** `cargo test -p srxd -p srx-webview -p srx-sys && cargo deny check`
+
+---
+
+### Phase 3: Desktop `srx-ui` Six-Region Shell, Persistent IPC, and `Dormant0Hz`
+
+**Target Files:**
+* `crates/srx-ui/src/daemon.rs`, `crates/srx-ui/src/state.rs`, `crates/srx-ui/src/media.rs`, `crates/srx-ui/src/shell.rs`, `crates/srx-ui/src/terminal.rs`, `crates/srx-ui/src/antigravity.rs`, and `crates/srx-ui/src/gpui_app.rs` (Modify)
+* `crates/srx-ui/src/gpui/mod.rs`, `assets.rs`, `capsule.rs`, `chrome.rs`, `code.rs`, `input.rs`, `inspector.rs`, `pty.rs`, `splits.rs`, `tokens.rs`, and `tests.rs` (Modify; note `tests.rs` loads via `#[path = "gpui/tests.rs"]` in `gpui_app.rs`)
+* `crates/srx-ui/tests/live_desktop.rs` (Modify) and `crates/srx-ui/tests/opencode_desktop.rs` (Create)
+
+**Changes:**
+1. Keep `srx-ui/src/daemon.rs` `gpui`-free. Reuse `DesktopDaemonClient::spawn_worker()` with `std::sync::mpsc::sync_channel` and a `Box<dyn Fn() + Send + Sync>` wakeup callback.
+2. Dispatch bulk file, diff, and rescan RPCs via `cx.background_executor()`. Wire `WeakEntity::update` strictly inside `gpui_app.rs` under `#[cfg(any(feature = "gpui-native", feature = "gpui-headless"))]`.
+3. Reuse `shell-layout.v2.json` in `state.rs`. Persist Frame-0 session headers at `$XDG_STATE_HOME/srx/session-headers.v1.json` (`0600`, `<= 64 KiB`, scrubbed).
+4. Split `SharbhDesktopView` into six `Entity<T>` views owned by `IdeWorkbenchController` (`shell.rs`). Share state via `Entity<DesktopModel>`.
+5. Retire `15` legacy `DesktopTab` renderers, `self.ag` mock cards, and the duplicate `self.zed_agent` chat panel. Route Zed Delta actions through `self.oc` and `CMD_DELTA_*`.
+6. Convert `gpui/pty.rs` to one batched GPUI `Element`. Set `MAX_TERM_SCROLLBACK_LINES = 2_000` in `terminal.rs`. Delete `session_output` and `session_scrollbacks`.
+7. Add a `4`-entry in-memory LRU of `ChatNode` and `ReviewSummary`. Lock mutations until async refresh returns the fresh session `ChangeId`.
+8. Call `set_window_dormant()` from `Window::observe_window_activation`, occlusion, and minimize callbacks.
+9. Route `Open File` (`Cmd+P`) to `MainStage` per `shell.md`. Render bounded raster previews in `ToolDrawer::Media` and delegate SVG/PDF/A/V to `srx_sys::desktop::ExternalLauncher`.
+10. Update legacy `Board`-default assertions in `gpui/tests.rs` and add `tests/opencode_desktop.rs`.
+
+**Exit Gate:** `cargo test -p srx-ui --features gpui-headless && cargo build -p srx-ui --features gpui-native`
+
+---
+
+### Phase 4: `srx-relay` Push Broker, SSE v2, and `libsrx_mobile` Core
+
+**Target Files:**
+* `crates/srx-relay/src/gateway.rs` and `crates/srx-relay/tests/e2e_live_daemon.rs` (Modify)
+* `crates/srx-mobile/src/types.rs`, `crates/srx-mobile/src/ffi.rs`, `crates/srx-mobile/src/companion.rs`, and `crates/srx-mobile/tests/abi_parity.rs` (Modify)
+
+**Changes:**
+1. Replace per-client `1 Hz` and `25 Hz` polling loops with one `0x00C9` push broker in `gateway.rs`.
+2. Serve opt-in `/api/v1/events/sse?protocol=v2` with monotonic `id:`, `Last-Event-ID`, `256`-event ring, priority Control/Approval framing, `event: resync_required`, and `FF-065` slow-client drops.
+3. Synthesize legacy v1 `event: snapshot` from the shared broker cache at `<= 1 Hz` with zero per-client `srxd` polling.
+4. Accept `Authorization: Bearer` on SSE/WS and deprecate `?token=` for native apps. Validate P-256 approvals through `0x00CA` instead of `OnceLock` RAM maps.
+5. Add `POST /api/v1/files/list`, `POST /api/v1/files/read`, and `GET /api/v1/media/blob` (`<= 10 MiB`, `413` above cap, `nosniff`).
+6. Keep `crates/srx-mobile/include/srx_mobile.h` unchanged (eight frozen symbols). Append `IngestSseChunk`, `SseChunkApplied`, `SessionDeltaBatch`, and `TerminalGridPatch` *after* `shell.md`'s three tail variants in `types.rs`.
+7. Split `MobileSession::events` in `ffi.rs` into a non-droppable Control/Approval lane and a coalesced Delta lane (cap `64`). Render daemon-projected VT rows in `companion.rs` with `OSC 52` dropped.
+8. Update `abi_parity.rs` for `/api/v1/events/sse?protocol=v2`, `/api/v1/files/*`, and `/api/v1/media/blob`.
+
+**Exit Gate:** `cargo test -p srx-relay -p srx-mobile && cargo build -p srx-mobile`
+
+---
+
+### Phase 5: Native iOS and Android Companion Shells
+
+**Target Files:**
+* `app/apple/Package.swift` (Modify: link `PDFKit`, `AVKit`, `AVFoundation`, `ImageIO` on `SrxMobileUI`)
+* `app/apple/Sources/SrxMobileKit/{Bridge,Gateway,Store,Models}.swift` and `app/apple/Tests/SrxMobileKitTests/*` (Modify)
+* `app/apple/Sources/SrxMobileUI/{SharbhRootView,Screens}.swift` (Modify)
+* `app/android/app/build.gradle.kts` (Modify: pin `io.coil-kt.coil3:{coil-compose,coil-svg,coil-gif,coil-network-okhttp}:3.0.4` and `androidx.media3:{media3-exoplayer,media3-ui,media3-datasource-okhttp}:1.5.1`)
+* `app/android/app/src/main/kotlin/dev/sharbh/app/ffi/SrxMobileBridge.kt`, `net/{GatewayClient,Models}.kt`, `ui/SharbhApp.kt`, and `test/kotlin/dev/sharbh/app/GatewayAndThemeTest.kt` (Modify)
+
+**Changes:**
+1. Update `Bridge.swift` and `SrxMobileBridge.kt` to encode and decode the new tail-only `postcard` variants after `shell.md`.
+2. Switch SSE/WS auth to `Authorization: Bearer` and opt into `/api/v1/events/sse?protocol=v2`. Advance `lastSseEventId` and forward raw chunks to `libsrx_mobile`.
+3. Replace silent `try?` discards on iOS with status banners. Replace raw `Thread { ... }.start()` on Android with lifecycle-scoped coroutines. Unify `ensureWritable()` in `GatewayClient.kt`.
+4. Replace the nine-tab bar on both apps with a left session drawer (`NavigationSplitView` / `NavigationRail` on `>= 600 pt`), `Pair` button, focused chat, `Zone 0` Approval Beacon, and five chat-header sheets.
+5. Download `GET /api/v1/media/blob` (`<= 10 MiB`) into `0600` app-sandbox temp files for `ImageIO`/`PDFKit`/`AVPlayer` and `Coil`/`PdfRenderer`/`Media3`. Delete those temp files inside `SharbhApp.kt` and `Store.swift` on `SuspendNow` or `DeviceRevoked`.
+6. Pause PTY WS on `BackgroundGrace`. Keep `Compute Mesh`, `Sovereign Identity`, `Plugins`, and `TvWallboardView`/`TvKiosk` guards intact.
+
+**Exit Gate:** `swift build --package-path app/apple --target SrxMobileKit && swift build --package-path app/apple --target SrxMobileUI` and `./gradlew :app:testDebugUnitTest` (Android CI)
+
+---
+
+### Phase 6: Cross-Surface Symmetry, `srx-drive` Gates, and Spec Reconciliation
+
+**Target Files:**
+* `crates/srx-web/src/{ui,server,daemon,workspace}.rs` (Modify)
+* `crates/srx-tui/src/{app,render,daemon,runtime}.rs` (Modify)
+* `crates/srx-site/src/routes.rs` (Modify)
+* `crates/srx-drive/src/gates.rs` (Modify)
+* `design/shell.md`, `design/workbench.md`, `design/README.md`, `specs/surfaces.md`, `features/freeze.md`, and `features/ledger.yaml` (Modify)
+
+**Changes:**
+1. Add `0 B JS` SSR static views for `Open File`, bounded `Media` thumbnails, and `@eN` `Preview Browser` snapshots in `srx-web`. Preserve `/editor` `wasm32` island (`<= 2.0 MiB` gzip) and zero browser storage.
+2. Add `@eN` text Browser fallback (`FF-097`) and EXIF/Kitty `Media` previews in `srx-tui`.
+3. Update `/migrate/opencode/` routes in `srx-site` (`js=0 wasm=0` on non-arcade routes — static docs/marketing pages outside `srx-arcade`).
+4. Add cold-start, session-switch, keystroke-to-glass, `Dormant0Hz`, and PSS assertions in `crates/srx-drive/src/gates.rs`.
+5. Assign exact IDs in `features/freeze.md` and `features/ledger.yaml`: `FF-223` (Desktop `self.oc` unification and `DaemonWorker`), `FF-224` (confined `0x00C6..=0x00C8` file/diff RPCs), `FF-225` (`srx-relay` `0x00C9` push broker and SSE v2), `FF-226` (`0x00CA` P-256 relay check and dual-lane `libsrx_mobile`).
+6. Assign `VER-SURF-79..=VER-SURF-84` in `specs/surfaces.md`: `79` (cold start `< 100 ms`), `80` (session switch `< 16 ms`), `81` (keystroke `< 8 ms`), `82` (`Dormant0Hz` `0` wakeups/min), `83` (base PSS `<= 180 MiB`), `84` (SSE v2 + non-droppable Approval lane). Renumber duplicate `### 6.5 Sharbh Identity` (`specs/surfaces.md:1388`) to `### 6.13`.
+7. Align `srx-webview` milestone text to `v0.1.0` `0F` across `specs/surfaces.md` and `features/freeze.md`. Cross-link `shell.md` and `workbench.md`.
+
+**Exit Gate:** `cargo xtask docs check && cargo xtask research check && cargo xtask track check` (`track check` validates `features/ledger.yaml` parity with `features/freeze.md`)
+
+---
+
+### Verification Plan
+
+* **Compilation & Mobile Build:**
+  * Run `cargo check --workspace --all-targets`.
+  * Run `cargo check --manifest-path crates/srx-xtask/Cargo.toml`.
+  * Run `cargo build -p srx-mobile`.
+  * Run `swift build --package-path app/apple --target SrxMobileKit`.
+  * Run `swift build --package-path app/apple --target SrxMobileUI`.
+  * Run `./gradlew :app:testDebugUnitTest` in Android CI.
+* **Named Unit & Property Tests:**
+  * `srxd`: Test `0x00C7` symlink (`O_NOFOLLOW`), FIFO (`O_NONBLOCK`), `> 48 KiB` paging, sensitive-path denial, and `LinearSecretMatcher`. Test `RevertPhaseDto::Commit` drift abort. Test `AirgapLocal` empty-allowlist deny with zero DNS lookup. Test `60 s` reap and `3`-crash breaker. Test `0x00CA` atomic nonce replay denial.
+  * `srx-webview`: Test `PNG`/`JPEG`/`WebP` `<= 10 MiB` file cap, `<= 16 MiB` RGBA cap, and `pdf.rs` metadata-only output.
+  * `srx-ui`: Test `shell-layout.v2.json` upgrade and lossless v1 rollback. Test `Board`-default migration in `gpui/tests.rs`. Test `Esc` LIFO preserving `Zone 0` `SafetyCapsule`. Test `ExternalLauncher` rejecting `.env`, `.ssh`, and `*.pem`.
+  * `srx-relay`: Test `/api/v1/events/sse?protocol=v2` `Last-Event-ID` replay, `256`-event ring `resync_required`, priority Control framing, `FF-065` drop limit, legacy v1 broker-cache `event: snapshot`, `Authorization: Bearer`, and `GET /api/v1/media/blob` (`413` above `10 MiB`, `nosniff`).
+  * `srx-mobile`: Run golden `postcard` wire-compatibility tests proving `shell.md` and pre-existing discriminants stay intact. Test `ApprovalReady` retention under `10,000`-chunk delta bursts. Test `OSC 52` drop. Test `0600` temp-file wipe on `SuspendNow`/`DeviceRevoked` and PTY WS pause on `BackgroundGrace`.
+* **Static Analysis, License & Isolation Gates:**
+  * Run `cargo clippy --workspace --all-targets -- -D warnings`.
+  * Run `cargo deny check`.
+  * Run `cargo xtask gui wall`.
+  * Run `cargo build -p srx-ui --features gpui-native && cargo xtask gui linked-libs target/debug/srx-ui`.
+  * Run `cargo tree -p srxd --no-default-features`. Confirm zero `rustls`, `iroh`, `wasmtime`, `libwebkit*`, or `openssl-sys` dependencies.
+  * Run `cargo xtask docs check && cargo xtask research check && cargo xtask track check && cargo xtask validate`.
+* **E2E, Parity & Surface Gates:**
+  * Run `cargo test -p srx-ui --test opencode_desktop`.
+  * Run `cargo test -p srx-web --test e2e_live_daemon`.
+  * Run `cargo test -p srx-relay --test e2e_live_daemon`.
+  * Run `cargo test -p srx-mobile --test abi_parity`.
+  * Run `cargo run --manifest-path crates/srx-site/Cargo.toml -- check`. Confirm `js=0 wasm=0` on non-arcade routes.
+  * Run `cargo test -p srx-drive --release --test drive` plus native-GPU HIL runs. Confirm Frame 0 `< 100 ms`, session switch `< 16 ms`, keystroke `< 8 ms`, `0` dormant wakeups/min, Desktop base PSS `<= 180 MiB`, and `srxd` idle RSS `< 50 MiB` (`VER-SURF-79..=84`).
+
+---
+
+## Research Evidence Base
+
+* Agent change-review and risk signals guide `Review` hunk priority, AI-attribution sort order, and anchored comments ([SmartLens](https://arxiv.org/abs/2611.34377v1)).
+* Research on invisible Unicode and BiDi attacks requires all surfaces to scrub unsafe control characters ([Trojan Source](https://arxiv.org/abs/2111.00169v2)).
+* Patch benchmarks for multi-agent repositories define session-bound diff review and revert verification ([SWE-bench](https://arxiv.org/abs/2310.06770)).
