@@ -346,7 +346,7 @@ Verification tool coverage in this repository:
 * **`cargo xtask docs check`:** Checks headers, links, Mermaid blocks, arXiv links, and sync markers (`STYLE_STRICT_DOCS` covers `design/README.md` only; `glossary.rs` ignores `technical_names`).
 * **`cargo xtask design check`:** Runs `srx-dossier check` against `dossiers/`.
 * **`cargo xtask track check`:** Checks dossier/track consistency.
-* **`cargo xtask validate`:** Validates repo layout, TOML, workspace hygiene, `brand/assets/*.svg`, hooks, and zero-entitlement boundary (it does not invoke `reuse lint`, scan general secrets, or ban `.png`/`.jpg` files).
+* **`cargo xtask validate`:** Validates repo layout, TOML, workspace hygiene, `brand/assets/*.svg`, `brand/print/*.svg`, `brand/shop/catalog.yaml`, hooks, and zero-entitlement boundary (it does not invoke `reuse lint`, scan general secrets, or ban `.png`/`.jpg` files).
 * **`REUSE.toml` and `srx-lint`:** CI runs `reuse lint` for SPDX coverage (`brand/**` covers `brand/shop/catalog.yaml`); `srx-lint` checks `technical_names` and ASD-STE100 rules.
 
 ---

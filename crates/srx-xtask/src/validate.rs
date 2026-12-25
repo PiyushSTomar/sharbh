@@ -10,6 +10,7 @@ pub fn run(repo_root: &Path) -> Result<(), String> {
     check_cleanroom_assets(repo_root, &mut errors);
     check_wxs_manifest(repo_root, &mut errors);
     check_brand_svgs(repo_root, &mut errors);
+    check_shop_catalog(repo_root, &mut errors);
     check_git_hooks(repo_root, &mut errors);
     check_allowed_signers(repo_root, &mut errors);
     check_gitmodules_allowlist(repo_root, &mut errors);
@@ -27,7 +28,7 @@ pub fn run(repo_root: &Path) -> Result<(), String> {
         return Err(format!("Validation failed with {} error(s).", errors.len()));
     }
     println!(
-        "OK: pure-Rust layout, TOML configs, workspace hygiene, clean-room assets, WiX manifest, brand SVGs, hooks, and zero-entitlement boundary validated."
+        "OK: pure-Rust layout, TOML configs, workspace hygiene, clean-room assets, WiX manifest, brand SVGs, shop catalog, hooks, and zero-entitlement boundary validated."
     );
     Ok(())
 }
@@ -532,35 +533,56 @@ fn check_wxs_manifest(repo_root: &Path, errors: &mut Vec<String>) {
     }
 }
 
+const MAX_SHOP_CATALOG_BYTES: u64 = 64 * 1024;
+
 fn check_brand_svgs(repo_root: &Path, errors: &mut Vec<String>) {
-    let dir = repo_root.join("brand/assets");
+    check_svg_dir(repo_root, "brand/assets", true, errors);
+    check_svg_dir(repo_root, "brand/print", false, errors);
+}
+
+fn check_svg_dir(repo_root: &Path, rel_dir: &str, require_dir: bool, errors: &mut Vec<String>) {
+    let dir = repo_root.join(rel_dir);
     if !dir.is_dir() {
-        errors.push("Missing brand/assets directory.".to_owned());
+        if require_dir {
+            errors.push(format!("Missing {rel_dir} directory."));
+        }
         return;
     }
     let Ok(entries) = fs::read_dir(&dir) else {
-        errors.push("Cannot read brand/assets directory.".to_owned());
+        errors.push(format!("Cannot read {rel_dir} directory."));
         return;
     };
     let mut svgs = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.is_file() && path.extension().and_then(|e| e.to_str()) == Some("svg") {
-            svgs.push(path);
+        if path.extension().and_then(|e| e.to_str()) != Some("svg") {
+            continue;
         }
-    }
-    svgs.sort();
-    if svgs.is_empty() {
-        errors.push("No SVG files found in brand/assets.".to_owned());
-        return;
-    }
-    for path in svgs {
         let name = path
             .file_name()
             .and_then(|n| n.to_str())
-            .unwrap_or("unknown.svg");
+            .unwrap_or("unknown.svg")
+            .to_owned();
+        match fs::symlink_metadata(&path) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                errors.push(format!("Symlinked SVG is forbidden in {rel_dir}/{name}."));
+            }
+            Ok(meta) if meta.is_file() => {
+                svgs.push((name, path));
+            }
+            _ => {
+                errors.push(format!("Cannot inspect {rel_dir}/{name}."));
+            }
+        }
+    }
+    svgs.sort_by(|a, b| a.0.cmp(&b.0));
+    if require_dir && svgs.is_empty() {
+        errors.push(format!("No SVG files found in {rel_dir}."));
+        return;
+    }
+    for (name, path) in svgs {
         let Ok(content) = fs::read_to_string(&path) else {
-            errors.push(format!("Cannot read brand/assets/{name}."));
+            errors.push(format!("Cannot read {rel_dir}/{name}."));
             continue;
         };
         let trimmed = content.trim();
@@ -569,7 +591,7 @@ fn check_brand_svgs(repo_root: &Path, errors: &mut Vec<String>) {
         let has_close = trimmed.ends_with("</svg>");
         if !has_open || !has_close {
             errors.push(format!(
-                "Invalid SVG wrapper in brand/assets/{name} (expected <svg ...>...</svg>)."
+                "Invalid SVG wrapper in {rel_dir}/{name} (expected <svg ...>...</svg>)."
             ));
             continue;
         }
@@ -587,15 +609,304 @@ fn check_brand_svgs(repo_root: &Path, errors: &mut Vec<String>) {
         ] {
             if lower.contains(forbidden) {
                 errors.push(format!(
-                    "Forbidden SVG construct '{forbidden}' in brand/assets/{name}."
+                    "Forbidden SVG construct '{forbidden}' in {rel_dir}/{name}."
                 ));
             }
         }
         if has_inline_svg_event_handler(&lower) {
             errors.push(format!(
-                "Forbidden inline SVG event handler in brand/assets/{name}."
+                "Forbidden inline SVG event handler in {rel_dir}/{name}."
             ));
         }
+    }
+}
+
+fn unquote_yaml_scalar(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    if trimmed.len() >= 2
+        && ((trimmed.starts_with('"') && trimmed.ends_with('"'))
+            || (trimmed.starts_with('\'') && trimmed.ends_with('\'')))
+    {
+        &trimmed[1..trimmed.len() - 1]
+    } else {
+        trimmed
+    }
+}
+
+fn contains_forbidden_shop_prefix(title: &str) -> Option<&'static str> {
+    const FORBIDDEN: &[&str] = &["srx", "srxd", "sn", "pn", "prx", "pg"];
+    for token in title.split(|c: char| !c.is_ascii_alphanumeric()) {
+        if token.is_empty() {
+            continue;
+        }
+        let lower = token.to_ascii_lowercase();
+        if let Some(&hit) = FORBIDDEN.iter().find(|&&p| lower == p) {
+            return Some(hit);
+        }
+    }
+    None
+}
+
+#[derive(Default)]
+struct ShopSku {
+    id: String,
+    pillar: String,
+    title: String,
+    register: String,
+    master_svg: String,
+}
+
+fn validate_shop_sku(
+    repo_root: &Path,
+    sku: &ShopSku,
+    seen_ids: &mut std::collections::BTreeSet<String>,
+    pillar_statuses: &std::collections::BTreeMap<String, String>,
+    errors: &mut Vec<String>,
+) {
+    if sku.id.is_empty() {
+        errors.push("brand/shop/catalog.yaml SKU is missing non-empty id.".to_owned());
+        return;
+    }
+    if !seen_ids.insert(sku.id.clone()) {
+        errors.push(format!(
+            "brand/shop/catalog.yaml has duplicate SKU id '{}'.",
+            sku.id
+        ));
+    }
+    if sku.pillar.is_empty() {
+        errors.push(format!(
+            "brand/shop/catalog.yaml SKU '{}' is missing pillar.",
+            sku.id
+        ));
+    } else if matches!(sku.pillar.as_str(), "shulni" | "prangri")
+        && pillar_statuses.get(&sku.pillar).map(String::as_str) == Some("gated_m4")
+    {
+        errors.push(format!(
+            "brand/shop/catalog.yaml SKU '{}' targets '{}' while pillar status is 'gated_m4' (ADR-0020).",
+            sku.id, sku.pillar
+        ));
+    }
+    if sku.register != "Register A" {
+        errors.push(format!(
+            "brand/shop/catalog.yaml SKU '{}' must use register 'Register A' (got '{}').",
+            sku.id, sku.register
+        ));
+    }
+    if let Some(prefix) = contains_forbidden_shop_prefix(&sku.title) {
+        errors.push(format!(
+            "brand/shop/catalog.yaml SKU '{}' title contains forbidden prefix token '{prefix}'.",
+            sku.id
+        ));
+    }
+    let svg = sku.master_svg.as_str();
+    if !svg.starts_with("brand/print/")
+        || !svg.ends_with(".svg")
+        || svg.contains("..")
+        || svg.contains('\\')
+    {
+        errors.push(format!(
+            "brand/shop/catalog.yaml SKU '{}' master_svg '{svg}' must be a clean relative brand/print/*.svg path.",
+            sku.id
+        ));
+    } else {
+        let svg_path = repo_root.join(svg);
+        match fs::symlink_metadata(&svg_path) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                errors.push(format!(
+                    "brand/shop/catalog.yaml SKU '{}' master_svg '{svg}' must not be a symlink.",
+                    sku.id
+                ));
+            }
+            Ok(meta) if meta.is_file() => {}
+            _ => {
+                errors.push(format!(
+                    "brand/shop/catalog.yaml SKU '{}' master_svg '{svg}' does not exist as a regular file.",
+                    sku.id
+                ));
+            }
+        }
+    }
+}
+
+fn check_shop_catalog(repo_root: &Path, errors: &mut Vec<String>) {
+    let shop_dir = repo_root.join("brand/shop");
+    if !shop_dir.exists() {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(&shop_dir) else {
+        errors.push("Cannot read brand/shop directory.".to_owned());
+        return;
+    };
+    let mut found_catalog = false;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name == "catalog.yaml" {
+            found_catalog = true;
+        } else {
+            errors.push(format!(
+                "Unexpected entry 'brand/shop/{name}'; brand/shop/ may contain only catalog.yaml."
+            ));
+        }
+    }
+    if !found_catalog {
+        errors.push("Missing brand/shop/catalog.yaml.".to_owned());
+        return;
+    }
+
+    let catalog_path = shop_dir.join("catalog.yaml");
+    let Ok(meta) = fs::symlink_metadata(&catalog_path) else {
+        errors.push("Cannot inspect brand/shop/catalog.yaml.".to_owned());
+        return;
+    };
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        errors.push("brand/shop/catalog.yaml must be a regular non-symlink file.".to_owned());
+        return;
+    }
+    if meta.len() > MAX_SHOP_CATALOG_BYTES {
+        errors.push(format!(
+            "brand/shop/catalog.yaml exceeds size cap ({} > {MAX_SHOP_CATALOG_BYTES} bytes).",
+            meta.len()
+        ));
+        return;
+    }
+    let Ok(text) = fs::read_to_string(&catalog_path) else {
+        errors.push("Cannot read brand/shop/catalog.yaml as UTF-8.".to_owned());
+        return;
+    };
+
+    const BANNED_KEYS: &[&str] = &[
+        "price",
+        "price_usd",
+        "price_inr",
+        "price_eur",
+        "unit_price",
+        "stock",
+        "stock_count",
+        "inventory",
+        "qty",
+        "quantity",
+    ];
+    let mut schema_version: Option<String> = None;
+    let mut launch_state: Option<String> = None;
+    let mut checkout_origin: Option<String> = None;
+    let mut section = String::new();
+    let mut active_pillar: Option<String> = None;
+    let mut pillar_statuses: std::collections::BTreeMap<String, String> =
+        std::collections::BTreeMap::new();
+    let mut skus: Vec<ShopSku> = Vec::new();
+    let mut current_sku: Option<ShopSku> = None;
+
+    for (idx, raw_line) in text.lines().enumerate() {
+        let line_no = idx + 1;
+        if raw_line.contains('\t') {
+            errors.push(format!(
+                "brand/shop/catalog.yaml:{line_no} contains forbidden tab indentation."
+            ));
+        }
+        if raw_line.chars().any(is_bidi_control) {
+            errors.push(format!(
+                "brand/shop/catalog.yaml:{line_no} contains forbidden BiDi control character."
+            ));
+        }
+        let code = strip_toml_comment(raw_line).trim_end();
+        if code.trim().is_empty() {
+            continue;
+        }
+        for currency in ['$', '₹', '€', '£'] {
+            if code.contains(currency) {
+                errors.push(format!(
+                    "brand/shop/catalog.yaml:{line_no} contains forbidden currency symbol '{currency}'."
+                ));
+            }
+        }
+        let indent = code.len() - code.trim_start_matches(' ').len();
+        let trimmed = code.trim();
+        let kv_line = trimmed.strip_prefix("- ").unwrap_or(trimmed);
+        if let Some((raw_key, raw_val)) = kv_line.split_once(':') {
+            let key = raw_key.trim();
+            if BANNED_KEYS.contains(&key) {
+                errors.push(format!(
+                    "brand/shop/catalog.yaml:{line_no} contains forbidden live commerce key '{key}'."
+                ));
+            }
+            let val = unquote_yaml_scalar(raw_val).to_owned();
+            if indent == 0 {
+                if let Some(sku) = current_sku.take() {
+                    skus.push(sku);
+                }
+                section = key.to_owned();
+                active_pillar = None;
+                match key {
+                    "schema_version" => schema_version = Some(val),
+                    "launch_state" => launch_state = Some(val),
+                    "checkout_origin" => checkout_origin = Some(val),
+                    _ => {}
+                }
+            } else if section == "pillars" {
+                if indent == 2 {
+                    active_pillar = Some(key.to_owned());
+                } else if indent == 4
+                    && key == "status"
+                    && let Some(pillar) = active_pillar.as_ref()
+                {
+                    pillar_statuses.insert(pillar.clone(), val);
+                }
+            } else if section == "skus" {
+                if indent == 2 && trimmed.starts_with("- ") && key == "id" {
+                    if let Some(sku) = current_sku.take() {
+                        skus.push(sku);
+                    }
+                    current_sku = Some(ShopSku {
+                        id: val,
+                        ..ShopSku::default()
+                    });
+                } else if indent == 4
+                    && let Some(sku) = current_sku.as_mut()
+                {
+                    match key {
+                        "id" => sku.id = val,
+                        "pillar" => sku.pillar = val,
+                        "title" => sku.title = val,
+                        "register" => sku.register = val,
+                        "master_svg" => sku.master_svg = val,
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    if let Some(sku) = current_sku.take() {
+        skus.push(sku);
+    }
+
+    if schema_version.as_deref() != Some("1") {
+        errors.push(format!(
+            "brand/shop/catalog.yaml must set schema_version: 1 (got {:?}).",
+            schema_version
+        ));
+    }
+    if checkout_origin.as_deref() != Some("https://sharbh.shop") {
+        errors.push(format!(
+            "brand/shop/catalog.yaml checkout_origin must be 'https://sharbh.shop' (got {:?}).",
+            checkout_origin
+        ));
+    }
+    let version = fs::read_to_string(repo_root.join("VERSION"))
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .unwrap_or_default();
+    if version.starts_with("0.0.") && launch_state.as_deref() != Some("staged") {
+        errors.push(format!(
+            "brand/shop/catalog.yaml must keep launch_state: staged during VERSION {version} (got {:?}).",
+            launch_state
+        ));
+    }
+    if skus.is_empty() {
+        errors.push("brand/shop/catalog.yaml must declare at least one SKU.".to_owned());
+    }
+    let mut seen_ids = std::collections::BTreeSet::new();
+    for sku in &skus {
+        validate_shop_sku(repo_root, sku, &mut seen_ids, &pillar_statuses, errors);
     }
 }
 
@@ -1357,6 +1668,100 @@ mod github_script_policy_tests {
         assert!(errs.iter().any(|e| e.contains("actions/github-script")));
         assert!(errs.iter().any(|e| e.contains("python3")));
         assert!(errs.iter().any(|e| e.contains("'node'")));
+
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod shop_catalog_tests {
+    use super::{check_brand_svgs, check_shop_catalog};
+    use std::fs;
+    use std::path::Path;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn live_shop_catalog_and_print_svgs_validate_cleanly() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut errors = Vec::new();
+        check_brand_svgs(&root, &mut errors);
+        check_shop_catalog(&root, &mut errors);
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+    }
+
+    #[test]
+    fn shop_catalog_and_print_svg_guards_reject_policy_violations()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-shop-val-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+        ));
+        fs::create_dir_all(dir.join("brand/assets"))?;
+        fs::create_dir_all(dir.join("brand/print"))?;
+        fs::create_dir_all(dir.join("brand/shop"))?;
+        fs::write(dir.join("VERSION"), "0.0.1\n")?;
+        fs::write(
+            dir.join("brand/assets/mark.svg"),
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>\n",
+        )?;
+        fs::write(
+            dir.join("brand/print/mark-dark.svg"),
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>\n",
+        )?;
+        fs::write(
+            dir.join("brand/print/bad.svg"),
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>\n",
+        )?;
+        fs::write(dir.join("brand/shop/sample.png"), b"not-allowed")?;
+        fs::write(
+            dir.join("brand/shop/catalog.yaml"),
+            r#"schema_version: 1
+launch_state: live
+checkout_origin: "https://shop.sharbh.dev"
+pillars:
+  sharbh:
+    status: "active_after_0c"
+  shulni:
+    status: "gated_m4"
+skus:
+  - id: "bad-missing"
+    pillar: "shulni"
+    title: "SRX Sticker"
+    register: "Register A"
+    master_svg: "brand/print/missing.svg"
+    price_usd: 29
+    stock: 10
+  - id: "bad-escape"
+    pillar: "sharbh"
+    title: "Clean Tee"
+    register: "Register A"
+    master_svg: "../brand/assets/mark.svg"
+"#,
+        )?;
+
+        let mut errors = Vec::new();
+        check_brand_svgs(&dir, &mut errors);
+        check_shop_catalog(&dir, &mut errors);
+
+        for needle in [
+            "brand/print/bad.svg",
+            "brand/shop/sample.png",
+            "launch_state: staged",
+            "checkout_origin",
+            "price_usd",
+            "stock",
+            "gated_m4",
+            "forbidden prefix token 'srx'",
+            "brand/print/missing.svg",
+            "../brand/assets/mark.svg",
+        ] {
+            assert!(
+                errors.iter().any(|e| e.contains(needle)),
+                "expected error containing '{needle}', got: {errors:?}"
+            );
+        }
 
         let _ = fs::remove_dir_all(&dir);
         Ok(())
