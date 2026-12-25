@@ -8663,7 +8663,8 @@ impl SharbhDesktopView {
     }
 
     fn render_preview_tab(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let chrome = self.shell.active_theme().chrome();
+        let chrome = self.shell.active_palette();
+        let chrome = chrome.chrome();
         let Some(payload) = &self.workspace.active_preview else {
             return div()
                 .flex()
@@ -8874,7 +8875,8 @@ impl SharbhDesktopView {
     }
 
     fn render_board_tab(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let chrome = self.shell.active_theme().chrome();
+        let chrome = self.shell.active_palette();
+        let chrome = chrome.chrome();
         let worktrees = &self.shell.live_state().worktrees;
         let kiosk = self.shell.is_kiosk_tv();
         let selected_wt = self.selected_worktree.clone();
@@ -9366,7 +9368,8 @@ impl SharbhDesktopView {
     }
 
     fn render_roadmap_tab(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let chrome = self.shell.active_theme().chrome();
+        let chrome = self.shell.active_palette();
+        let chrome = chrome.chrome();
         let kiosk = self.shell.is_kiosk_tv();
         let node_count = self.shell.plan_board.nodes.len();
         let edge_count = self.shell.plan_board.edges.len();
@@ -9907,8 +9910,9 @@ impl SharbhDesktopView {
     }
 
     fn render_diff_tab(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let chrome = self.shell.active_theme().chrome();
-        let diff_tokens = self.shell.active_theme().diff();
+        let palette = self.shell.active_palette();
+        let chrome = palette.chrome();
+        let diff_tokens = palette.diff();
         let kiosk = self.shell.is_kiosk_tv();
         let hunks = &self.shell.diff_review.hunks;
         let selected_idx = self.selected_hunk_index;
@@ -10321,7 +10325,8 @@ impl SharbhDesktopView {
     }
 
     fn render_approvals_tab(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let chrome = self.shell.active_theme().chrome();
+        let chrome = self.shell.active_palette();
+        let chrome = chrome.chrome();
         let approvals = &self.shell.live_state().approvals;
         let kiosk = self.shell.is_kiosk_tv();
 
@@ -10507,7 +10512,8 @@ impl SharbhDesktopView {
     }
 
     fn render_pairing_tab(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let chrome = self.shell.active_theme().chrome();
+        let chrome = self.shell.active_palette();
+        let chrome = chrome.chrome();
         let devices = &self.shell.live_state().paired_devices;
         let kiosk = self.shell.is_kiosk_tv();
 
@@ -10723,7 +10729,8 @@ impl SharbhDesktopView {
     }
 
     fn render_proposals_tab(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let chrome = self.shell.active_theme().chrome();
+        let chrome = self.shell.active_palette();
+        let chrome = chrome.chrome();
         let kiosk = self.shell.is_kiosk_tv();
         let has_proposal = self.shell.proposal_review.is_some();
 
@@ -11155,7 +11162,8 @@ impl SharbhDesktopView {
     }
 
     fn render_report_tab(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let chrome = self.shell.active_theme().chrome();
+        let chrome = self.shell.active_palette();
+        let chrome = chrome.chrome();
         let kiosk = self.shell.is_kiosk_tv();
         let has_draft = self.active_report_draft.is_some();
 
@@ -11188,7 +11196,7 @@ impl SharbhDesktopView {
                         let body = format!(
                             "backend={} theme={} cvd_safe={} wt={} sess={} appr={} repo={} home={}",
                             native_backend_label(),
-                            this.shell.active_theme().id.slug(),
+                            this.shell.theme_ref().slug(),
                             this.shell.is_cvd_safe(),
                             live.worktrees.len(),
                             live.sessions.len(),
@@ -11698,9 +11706,10 @@ impl Render for SharbhDesktopView {
         }
         let frame_start = std::time::Instant::now();
         let prev_profile = self.shell.morph_engine.active_profile();
-        let theme_id = self.shell.theme_id();
-        let chrome = self.shell.active_theme().chrome();
-        let sash_line = crate::gpui::tokens::chrome_border(theme_id, chrome);
+        let theme_id = self.shell.theme_ref();
+        let chrome = self.shell.active_palette();
+        let chrome = chrome.chrome();
+        let sash_line = crate::gpui::tokens::chrome_border_ref(theme_id, chrome);
         let center = match self.active_tab {
             DesktopTab::Editor | DesktopTab::Sessions
                 if self.shell.layout.mode == WorkspaceMode::ThreadFirst =>

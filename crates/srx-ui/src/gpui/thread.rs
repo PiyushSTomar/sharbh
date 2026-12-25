@@ -4,8 +4,8 @@
 use crate::antigravity::{ThreadCard, format_short_change_id};
 use crate::gpui::assets::icon;
 use crate::gpui::tokens::{
-    chrome_border, morph_card_radius_px, morph_chip_radius_px, morph_chrome_bg, pane_border, rgba8,
-    zone1_accent_border,
+    chrome_border_ref, morph_card_radius_px, morph_chip_radius_px, morph_chrome_bg_palette,
+    pane_border_ref, rgba8, zone1_accent_border_ref,
 };
 use crate::gpui_app::{InputTarget, InspectorTab, SharbhDesktopView};
 use gpui::{
@@ -30,10 +30,11 @@ pub fn render_thread_stage(
     view: &SharbhDesktopView,
     cx: &mut Context<'_, SharbhDesktopView>,
 ) -> impl IntoElement {
-    let theme_id = view.shell.theme_id();
-    let spec = view.shell.active_theme();
+    let theme_id = view.shell.theme_ref();
+    let spec = view.shell.active_palette();
+    let spec = &spec;
     let chrome = spec.chrome();
-    let border = chrome_border(theme_id, chrome);
+    let border = chrome_border_ref(theme_id, chrome);
     let intent = view.shell.active_effect_intent();
     let card_r = morph_card_radius_px(intent);
     let chip_r = morph_chip_radius_px(intent);
@@ -354,9 +355,9 @@ pub fn render_thread_stage(
         .px_2()
         .py_1()
         .rounded(px(chip_r))
-        .bg(morph_chrome_bg(theme_id, spec, intent))
+        .bg(morph_chrome_bg_palette(spec, intent))
         .border_1()
-        .border_color(rgba8(zone1_accent_border(theme_id, chrome, intent)))
+        .border_color(rgba8(zone1_accent_border_ref(theme_id, chrome, intent)))
         .text_xs()
         .child(div().text_color(rgba8(chrome.fg_secondary)).child(format!(
             "Delta · {} · {} ops · {} open comments",
@@ -550,7 +551,7 @@ pub fn render_thread_stage(
                     .rounded(px(card_r))
                     .bg(rgba8(chrome.bg_elevated))
                     .border_1()
-                    .border_color(rgba8(pane_border(composer_focused, theme_id, chrome)))
+                    .border_color(rgba8(pane_border_ref(composer_focused, theme_id, chrome)))
                     .child(
                         div()
                             .id("thread-composer-mode")
@@ -618,9 +619,10 @@ fn render_thread_card(
     pad: f32,
     cx: &mut Context<'_, SharbhDesktopView>,
 ) -> impl IntoElement {
-    let theme_id = view.shell.theme_id();
-    let chrome = view.shell.active_theme().chrome();
-    let border = chrome_border(theme_id, chrome);
+    let theme_id = view.shell.theme_ref();
+    let chrome = view.shell.active_palette();
+    let chrome = chrome.chrome();
+    let border = chrome_border_ref(theme_id, chrome);
     let intent = view.shell.active_effect_intent();
     let card_r = morph_card_radius_px(intent);
     let chip_r = morph_chip_radius_px(intent);
@@ -671,7 +673,7 @@ fn render_thread_card(
             chrome.bg_elevated
         }))
         .border_1()
-        .border_color(rgba8(pane_border(selected, theme_id, chrome)))
+        .border_color(rgba8(pane_border_ref(selected, theme_id, chrome)))
         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
         .child(
             div()

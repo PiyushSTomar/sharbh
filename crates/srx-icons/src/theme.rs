@@ -208,7 +208,7 @@ fn contrast_ratio_lum(l1: f64, l2: f64) -> f64 {
     (hi + 0.05) / (lo + 0.05)
 }
 
-fn solve_scrim_alpha_min_rgb(fg: Rgba8, pane: Rgba8, target_contrast: f64) -> f64 {
+pub(crate) fn solve_scrim_alpha_min_rgb(fg: Rgba8, pane: Rgba8, target_contrast: f64) -> f64 {
     let fg_lum = linear_to_luminance([
         srgb_channel_to_linear(fg.r),
         srgb_channel_to_linear(fg.g),

@@ -3,6 +3,7 @@
 use crate::fonts::{DesktopFontProfile, ResolvedFontProfile};
 use gpui::{Hsla, Rgba, SharedString};
 use srx_icons::FileTint;
+use srx_icons::community::{ThemePalette, ThemeRef};
 use srx_icons::theme::{ChromeTokens, Rgba8, SafetyCapsuleStyle, SyntaxTokens, ThemeId, ThemeSpec};
 #[allow(deprecated)]
 pub use srx_kit::DensityProfile;
@@ -81,15 +82,35 @@ pub fn cedar_capsule(spec: &ThemeSpec) -> SafetyCapsuleStyle {
     spec.safety().cedar
 }
 
+/// Returns the sealed `Cedar` approval Safety Capsule style for any [`ThemePalette`].
+pub fn cedar_capsule_palette(palette: &ThemePalette) -> SafetyCapsuleStyle {
+    palette.safety().cedar
+}
+
 /// Returns the sealed `TV Read-Only` Safety Capsule style for the active theme.
 pub fn tv_capsule(spec: &ThemeSpec) -> SafetyCapsuleStyle {
     spec.safety().tv_readonly
+}
+
+/// Returns the sealed `TV Read-Only` Safety Capsule style for any [`ThemePalette`].
+pub fn tv_capsule_palette(palette: &ThemePalette) -> SafetyCapsuleStyle {
+    palette.safety().tv_readonly
 }
 
 /// Returns the contrast-checked border token for the active theme (`hc-*` uses `border_default`).
 #[must_use]
 pub const fn chrome_border(theme_id: ThemeId, chrome: &ChromeTokens) -> Rgba8 {
     if theme_id.is_high_contrast() {
+        chrome.border_default
+    } else {
+        chrome.border_subtle
+    }
+}
+
+/// Returns the contrast-checked border token for any [`ThemeRef`].
+#[must_use]
+pub const fn chrome_border_ref(theme_ref: ThemeRef, chrome: &ChromeTokens) -> Rgba8 {
+    if theme_ref.is_high_contrast() {
         chrome.border_default
     } else {
         chrome.border_subtle
@@ -106,10 +127,26 @@ pub const fn pane_border(focused: bool, theme_id: ThemeId, chrome: &ChromeTokens
     }
 }
 
+/// Returns the outer border token for a pane on any [`ThemeRef`].
+#[must_use]
+pub const fn pane_border_ref(focused: bool, theme_ref: ThemeRef, chrome: &ChromeTokens) -> Rgba8 {
+    if focused {
+        chrome.focus_ring
+    } else {
+        chrome_border_ref(theme_ref, chrome)
+    }
+}
+
 /// Returns `false` for true-black OLED themes (`shunya-dark`), which forbid elevation shadows.
 #[must_use]
 pub const fn allows_elevation_shadow(theme_id: ThemeId) -> bool {
     !theme_id.true_black_canvas()
+}
+
+/// Returns `false` for true-black OLED themes on any [`ThemeRef`].
+#[must_use]
+pub const fn allows_elevation_shadow_ref(theme_ref: ThemeRef) -> bool {
+    !theme_ref.true_black_canvas()
 }
 
 /// Returns `true` only when both theme and active [`srx_kit::EffectIntent`] permit shadows.
@@ -119,6 +156,15 @@ pub const fn allows_elevation_shadow_for_intent(
     intent: srx_kit::EffectIntent,
 ) -> bool {
     allows_elevation_shadow(theme_id) && intent.shadow_enabled
+}
+
+/// Returns `true` only when both [`ThemeRef`] and active [`srx_kit::EffectIntent`] permit shadows.
+#[must_use]
+pub const fn allows_elevation_shadow_for_intent_ref(
+    theme_ref: ThemeRef,
+    intent: srx_kit::EffectIntent,
+) -> bool {
+    allows_elevation_shadow_ref(theme_ref) && intent.shadow_enabled
 }
 
 /// Computes Zone-1 overlay background fill with linear-light WCAG scrim clamping.
@@ -138,6 +184,17 @@ pub fn zone1_overlay_bg(
     with_alpha(base, alpha_u8)
 }
 
+/// Computes Zone-1 overlay background fill for any [`ThemePalette`].
+pub fn zone1_overlay_bg_palette(palette: &ThemePalette, intent: srx_kit::EffectIntent) -> Rgba {
+    let base = palette.chrome().bg_overlay;
+    if !intent.blur_enabled || palette.is_high_contrast || palette.theme_ref.true_black_canvas() {
+        return rgba8(base);
+    }
+    let alpha_f = srx_icons::community::zone1_scrim_alpha_min_palette(palette, 4.5);
+    let alpha_u8 = (alpha_f * 255.0).ceil().clamp(0.0, 255.0) as u8;
+    with_alpha(base, alpha_u8)
+}
+
 /// Highlights active Zone-1 popover frames in `F4 Full` without weakening `hc-*` borders.
 #[must_use]
 pub const fn zone1_accent_border(
@@ -149,6 +206,20 @@ pub const fn zone1_accent_border(
         chrome.accent_primary
     } else {
         chrome_border(theme_id, chrome)
+    }
+}
+
+/// Highlights active Zone-1 popover frames in `F4 Full` for any [`ThemeRef`].
+#[must_use]
+pub const fn zone1_accent_border_ref(
+    theme_ref: ThemeRef,
+    chrome: &ChromeTokens,
+    intent: srx_kit::EffectIntent,
+) -> Rgba8 {
+    if matches!(intent.profile, srx_proto::FidelityProfile::Full) && !theme_ref.is_high_contrast() {
+        chrome.accent_primary
+    } else {
+        chrome_border_ref(theme_ref, chrome)
     }
 }
 
@@ -184,6 +255,17 @@ pub fn morph_chrome_bg(theme_id: ThemeId, spec: &ThemeSpec, intent: srx_kit::Eff
         return rgba8(base);
     }
     let alpha_f = srx_icons::theme::zone1_scrim_alpha_min(spec, 4.5);
+    let alpha_u8 = (alpha_f * 255.0).ceil().clamp(0.0, 255.0) as u8;
+    with_alpha(base, alpha_u8)
+}
+
+/// Computes Zone-1 chrome bar background fill for any [`ThemePalette`].
+pub fn morph_chrome_bg_palette(palette: &ThemePalette, intent: srx_kit::EffectIntent) -> Rgba {
+    let base = palette.chrome().bg_recessed;
+    if !intent.blur_enabled || palette.is_high_contrast || palette.theme_ref.true_black_canvas() {
+        return rgba8(base);
+    }
+    let alpha_f = srx_icons::community::zone1_scrim_alpha_min_palette(palette, 4.5);
     let alpha_u8 = (alpha_f * 255.0).ceil().clamp(0.0, 255.0) as u8;
     with_alpha(base, alpha_u8)
 }

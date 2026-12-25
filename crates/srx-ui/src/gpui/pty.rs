@@ -7,8 +7,8 @@
 use crate::gpui::assets::icon;
 use crate::gpui::tokens::{
     TERM_CELL_W_APPROX, TERM_FONT_PX, TERM_LINE_H, hsla8, morph_card_radius_px,
-    morph_chip_radius_px, morph_chrome_bg, pane_border, pty_padding_insets_px, resolve_mono_font,
-    rgba8, zone1_accent_border,
+    morph_chip_radius_px, morph_chrome_bg_palette, pane_border_ref, pty_padding_insets_px,
+    resolve_mono_font, rgba8, zone1_accent_border_ref,
 };
 use crate::gpui_app::{BottomDrawerTab, InputTarget, SharbhDesktopView};
 use crate::terminal::{
@@ -548,16 +548,17 @@ pub fn render_terminal_pane(
     view: &SharbhDesktopView,
     cx: &mut Context<'_, SharbhDesktopView>,
 ) -> impl IntoElement {
-    let theme_id = view.shell.theme_id();
+    let theme_id = view.shell.theme_ref();
     let cvd_safe = view.shell.is_cvd_safe();
-    let spec = view.shell.active_theme();
+    let spec = view.shell.active_palette();
+    let spec = &spec;
     let chrome = spec.chrome();
     let ansi = spec.ansi();
     let intent = view.shell.active_effect_intent();
     let card_r = morph_card_radius_px(intent);
     let chip_r = morph_chip_radius_px(intent);
-    let chrome_bg = morph_chrome_bg(theme_id, spec, intent);
-    let z1_border = zone1_accent_border(theme_id, chrome, intent);
+    let chrome_bg = morph_chrome_bg_palette(spec, intent);
+    let z1_border = zone1_accent_border_ref(theme_id, chrome, intent);
     let kiosk = view.shell.is_kiosk_tv();
     let is_focused = view.active_input == InputTarget::TerminalLive;
     let sessions = &view.shell.live_state().sessions;
@@ -752,7 +753,7 @@ pub fn render_terminal_pane(
             let key = TerminalCacheKey {
                 session_id: sid.clone(),
                 font_profile_epoch,
-                theme_id,
+                theme_id: view.shell.theme_id(),
                 cvd_safe,
                 is_focused,
                 sel_norm,
@@ -1288,7 +1289,7 @@ pub fn render_terminal_pane(
             .rounded(px(card_r))
             .bg(rgba8(chrome.bg_canvas))
             .border_1()
-            .border_color(rgba8(pane_border(is_focused, theme_id, chrome)))
+            .border_color(rgba8(pane_border_ref(is_focused, theme_id, chrome)))
             .overflow_hidden()
             .child(drawer_bar)
             .child(body);
@@ -1303,7 +1304,7 @@ pub fn render_terminal_pane(
         .rounded(px(card_r))
         .bg(rgba8(ansi.terminal_bg))
         .border_1()
-        .border_color(rgba8(pane_border(is_focused, theme_id, chrome)))
+        .border_color(rgba8(pane_border_ref(is_focused, theme_id, chrome)))
         .overflow_hidden()
         .child(drawer_bar)
         .child(header)

@@ -261,6 +261,18 @@ pub const fn idx256_for_role(spec: &ThemeSpec, role_idx: i8) -> u8 {
     }
 }
 
+/// Looks up the precomputed ANSI-256 index for a signed role index on any [`srx_icons::community::ThemePalette`].
+pub const fn idx256_for_palette_role(
+    palette: &srx_icons::community::ThemePalette,
+    role_idx: i8,
+) -> u8 {
+    if role_idx >= 0 && (role_idx as usize) < palette.ansi().palette256_indices.len() {
+        palette.ansi().palette256_indices[role_idx as usize]
+    } else {
+        0
+    }
+}
+
 /// Returns a foreground [`Style`], or [`Style::default`] under [`OutputCapability::NoColor`].
 pub fn fg_style(role_idx: i8, rgb: Rgba8, idx256: u8, cap: OutputCapability) -> Style {
     if cap == OutputCapability::NoColor {
@@ -289,6 +301,28 @@ pub fn safety_border_style(spec: &ThemeSpec, cap: OutputCapability) -> Style {
     }
 }
 
+/// Returns the Safety Capsule modal border style for any [`srx_icons::community::ThemePalette`].
+///
+/// Emits only [`Modifier::BOLD`] under [`OutputCapability::NoColor`].
+pub fn safety_border_style_for_palette(
+    palette: &srx_icons::community::ThemePalette,
+    cap: OutputCapability,
+) -> Style {
+    if cap == OutputCapability::NoColor {
+        Style::default().add_modifier(Modifier::BOLD)
+    } else {
+        let role = palette.ansi().role_warn;
+        Style::default()
+            .fg(project_color(
+                role,
+                palette.safety().cedar.border(),
+                idx256_for_palette_role(palette, role),
+                cap,
+            ))
+            .add_modifier(Modifier::BOLD)
+    }
+}
+
 /// Returns the Safety Capsule badge style for critical and non-critical markers.
 ///
 /// Emits only [`Modifier::BOLD`] and [`Modifier::REVERSED`] under [`OutputCapability::NoColor`].
@@ -303,6 +337,36 @@ pub fn safety_badge_style(spec: &ThemeSpec, critical: bool, cap: OutputCapabilit
         };
         Style::default()
             .fg(project_color(role, rgb, idx256_for_role(spec, role), cap))
+            .add_modifier(Modifier::BOLD)
+    }
+}
+
+/// Returns the Safety Capsule badge style for any [`srx_icons::community::ThemePalette`].
+///
+/// Emits only [`Modifier::BOLD`] and [`Modifier::REVERSED`] under [`OutputCapability::NoColor`].
+pub fn safety_badge_style_for_palette(
+    palette: &srx_icons::community::ThemePalette,
+    critical: bool,
+    cap: OutputCapability,
+) -> Style {
+    if cap == OutputCapability::NoColor {
+        Style::default().add_modifier(Modifier::BOLD | Modifier::REVERSED)
+    } else {
+        let (role, rgb) = if critical {
+            (
+                palette.ansi().role_fail,
+                palette.safety().cedar_non_reversible,
+            )
+        } else {
+            (palette.ansi().role_pass, palette.safety().cedar_allow)
+        };
+        Style::default()
+            .fg(project_color(
+                role,
+                rgb,
+                idx256_for_palette_role(palette, role),
+                cap,
+            ))
             .add_modifier(Modifier::BOLD)
     }
 }

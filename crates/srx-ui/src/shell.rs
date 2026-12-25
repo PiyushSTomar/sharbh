@@ -1067,9 +1067,9 @@ impl DesktopShell {
 
     /// Returns the high-contrast border token when an HC theme is active.
     pub fn high_contrast_border(&self) -> Option<Rgba8> {
-        self.theme_id
+        self.theme_ref
             .is_high_contrast()
-            .then(|| self.active_theme().chrome().border_default)
+            .then(|| self.active_palette().chrome().border_default)
     }
 
     /// Synchronizes workspace mode, pane visibility, parts, and focus ring. Does not increment `morph_count`.
@@ -1281,6 +1281,16 @@ impl DesktopShell {
     pub fn apply_resolved_theme(&mut self, input: ResolveInput<'_>) -> ResolvedTheme {
         let resolved = ThemeResolver::resolve(input);
         self.set_theme(resolved.selection.id, resolved.selection.cvd_safe);
+        resolved
+    }
+
+    /// Resolves and applies a unified 3-axis theme request (`INV-SURF-02`, all 62 themes).
+    pub fn apply_resolved_theme_ref(
+        &mut self,
+        input: ResolveInput<'_>,
+    ) -> srx_icons::community::ResolvedThemeRef {
+        let resolved = srx_icons::community::resolve_ref(input);
+        self.set_theme_ref(resolved.theme_ref, resolved.cvd_safe);
         resolved
     }
 

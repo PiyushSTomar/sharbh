@@ -413,3 +413,26 @@ fn aliases_catalog_uniqueness_and_resolve_ref_precedence() {
     assert_eq!(unk.theme_ref, ThemeRef::Builtin(ThemeId::SharbhLight));
     assert_eq!(unk.fallback_reason, Some("unknown_theme_slug"));
 }
+
+#[test]
+fn zone1_scrim_alpha_min_palette_preserves_hc_oled_and_bounds_community() {
+    use srx_icons::community::zone1_scrim_alpha_min_palette;
+
+    for id in [ThemeId::HcDark, ThemeId::HcLight, ThemeId::ShunyaDark] {
+        let pal = palette_for(ThemeRef::Builtin(id), false);
+        assert_eq!(zone1_scrim_alpha_min_palette(&pal, 4.5), 1.0);
+        assert_eq!(zone1_scrim_alpha_min_palette(&pal, 7.0), 1.0);
+    }
+    assert!(ThemeRef::Builtin(ThemeId::ShunyaDark).true_black_canvas());
+    assert!(!ThemeRef::Community(CommunityThemeId::CatppuccinMocha).true_black_canvas());
+
+    for cid in [CommunityThemeId::CatppuccinMocha, CommunityThemeId::Nord] {
+        let pal = palette_for(ThemeRef::Community(cid), false);
+        let a = zone1_scrim_alpha_min_palette(&pal, 4.5);
+        assert!(
+            (0.0..=1.0).contains(&a),
+            "out-of-range scrim alpha for {}: {a}",
+            cid.slug()
+        );
+    }
+}

@@ -2,7 +2,7 @@
 //! `VER-SURF-27`). Uses strictly hoisted `SAFETY_CAPSULES` colors and blocks `Esc`.
 
 use crate::gpui::assets::icon;
-use crate::gpui::tokens::{allows_elevation_shadow_for_intent, cedar_capsule, rgba8};
+use crate::gpui::tokens::{allows_elevation_shadow_for_intent_ref, cedar_capsule_palette, rgba8};
 use crate::gpui_app::SharbhDesktopView;
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Rgba, SharedString,
@@ -18,13 +18,13 @@ pub fn render_approval_capsule(
     view: &SharbhDesktopView,
     cx: &mut Context<'_, SharbhDesktopView>,
 ) -> impl IntoElement {
-    let theme_id = view.shell.theme_id();
-    let spec = view.shell.active_theme();
-    let cap = cedar_capsule(spec);
+    let theme_id = view.shell.theme_ref();
+    let spec = view.shell.active_palette();
+    let cap = cedar_capsule_palette(&spec);
     let dm = view.effective_density_metrics();
     let hc = theme_id.is_high_contrast();
     let shadows_allowed =
-        allows_elevation_shadow_for_intent(theme_id, view.shell.active_effect_intent());
+        allows_elevation_shadow_for_intent_ref(theme_id, view.shell.active_effect_intent());
     let live = view.shell.live_state();
     let kiosk = view.shell.is_kiosk_tv();
     let scrim_alpha = (f32::from(cap.scrim_min_alpha()) / 255.0).max(0.55);

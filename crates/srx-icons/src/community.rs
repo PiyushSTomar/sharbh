@@ -99,6 +99,15 @@ impl ThemeRef {
         }
     }
 
+    /// Returns `true` only for built-in true-black OLED themes (`shunya-dark`).
+    #[must_use]
+    pub const fn true_black_canvas(self) -> bool {
+        match self {
+            Self::Builtin(id) => id.true_black_canvas(),
+            Self::Community(_) => false,
+        }
+    }
+
     /// Returns the OS day/night counterpart theme.
     #[must_use]
     pub const fn counterpart(self) -> Self {
@@ -493,6 +502,17 @@ pub const fn palette_for(theme_ref: ThemeRef, cvd_safe: bool) -> ThemePalette {
             }
         }
     }
+}
+
+/// Computes the minimum linear-light Zone-1 scrim alpha guaranteeing `target_contrast`
+/// against both `#000000` and `#FFFFFF` backdrops for any built-in or community palette.
+#[must_use]
+pub fn zone1_scrim_alpha_min_palette(palette: &ThemePalette, target_contrast: f64) -> f64 {
+    if palette.is_high_contrast || palette.theme_ref.true_black_canvas() {
+        return 1.0;
+    }
+    let chrome = palette.chrome();
+    crate::theme::solve_scrim_alpha_min_rgb(chrome.fg_primary, chrome.bg_elevated, target_contrast)
 }
 
 /// Resolved unified theme output spanning built-in and community catalogs.

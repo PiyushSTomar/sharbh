@@ -1053,7 +1053,8 @@ mod gpui_views {
 
     impl SharbhDesktopView {
         pub(crate) fn render_chat_tab(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
-            let chrome = self.shell.active_theme().chrome();
+            let chrome = self.shell.active_palette();
+            let chrome = chrome.chrome();
             let dm = self.effective_density_metrics();
             let composer_active = self.active_input == InputTarget::ChatComposer;
             let show_starters = self.turn_zero_starter_chips_visible() && !self.shell.is_kiosk_tv();
@@ -2434,7 +2435,8 @@ mod gpui_views {
         }
 
         pub(crate) fn render_schedules_tab(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
-            let chrome = self.shell.active_theme().chrome();
+            let chrome = self.shell.active_palette();
+            let chrome = chrome.chrome();
             let prompt_active = self.active_input == InputTarget::SchedulePrompt;
             let mut list = div().flex().flex_col().gap_1();
             if self.ag.schedules.is_empty() {
@@ -2734,7 +2736,8 @@ mod gpui_views {
         }
 
         pub(crate) fn render_plugins_tab(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
-            let chrome = self.shell.active_theme().chrome();
+            let chrome = self.shell.active_palette();
+            let chrome = chrome.chrome();
             let c = &self.ag.customizations;
             let mut list = div().flex().flex_col().gap_1();
             if self.ag.plugins_marketplace_view {
@@ -2986,7 +2989,8 @@ mod gpui_views {
         }
 
         pub(crate) fn render_browser_tab(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
-            let chrome = self.shell.active_theme().chrome();
+            let chrome = self.shell.active_palette();
+            let chrome = chrome.chrome();
             let url_active = self.active_input == InputTarget::BrowserUrl;
             let mut refs = div().flex().flex_col().gap_1();
             if self.ag.browser_refs.is_empty() {
@@ -3259,7 +3263,8 @@ mod gpui_views {
         }
 
         pub(crate) fn render_settings_tab(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
-            let chrome = self.shell.active_theme().chrome();
+            let chrome = self.shell.active_palette();
+            let chrome = chrome.chrome();
             let search_active = self.active_input == InputTarget::SettingsSearch;
             let mut section_row = div().flex().flex_row().gap_2();
             for sec in [
@@ -4022,7 +4027,8 @@ mod gpui_views {
         }
 
         pub(crate) fn render_aux_pane(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
-            let chrome = self.shell.active_theme().chrome();
+            let chrome = self.shell.active_palette();
+            let chrome = chrome.chrome();
             let mut tabs = div().flex().flex_row().flex_wrap().gap_1();
             for tab in AuxPaneTab::ALL {
                 let active = self.ag.aux_tab == tab;
@@ -4538,7 +4544,8 @@ mod gpui_views {
             &self,
             cx: &mut Context<'_, Self>,
         ) -> impl IntoElement {
-            let chrome = self.shell.active_theme().chrome();
+            let chrome = self.shell.active_palette();
+            let chrome = chrome.chrome();
             let mut row = div()
                 .flex()
                 .flex_row()

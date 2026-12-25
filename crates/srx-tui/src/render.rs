@@ -2,7 +2,10 @@
 
 use crate::app::{composer_newline_hint, density_clamp_notice, effective_density_for_tui_layout};
 use crate::report::ReportComposerModal;
-use crate::theme::{fg_style, idx256_for_role, safety_badge_style, safety_border_style};
+use crate::theme::{
+    fg_style, idx256_for_palette_role, safety_badge_style_for_palette,
+    safety_border_style_for_palette,
+};
 use crate::{ApprovalDecisionOption, LayoutMode, LeaderGroup, TuiApp, TuiError, TuiPane};
 use ratatui::Frame;
 use ratatui::Terminal;
@@ -180,19 +183,20 @@ fn build_header_line<'a>(
     prefix_candidates: Vec<String>,
     include_usage: bool,
 ) -> Line<'a> {
-    let spec = app.theme.spec;
+    let spec = app.active_palette();
+    let spec = &spec;
     let muted_role = spec.ansi().role_muted;
     let muted_style = fg_style(
         muted_role,
         spec.chrome().fg_muted,
-        idx256_for_role(spec, muted_role),
+        idx256_for_palette_role(spec, muted_role),
         app.output_cap,
     );
     let accent_role = spec.ansi().role_accent;
     let mode_style = fg_style(
         accent_role,
         spec.chrome().accent_primary,
-        idx256_for_role(spec, accent_role),
+        idx256_for_palette_role(spec, accent_role),
         app.output_cap,
     )
     .add_modifier(Modifier::BOLD);
@@ -201,13 +205,13 @@ fn build_header_line<'a>(
     if app.has_pending_approval() {
         p1_approval.push((
             "[APPROVAL PENDING (Alt+A)]".to_owned(),
-            safety_badge_style(spec, true, app.output_cap),
+            safety_badge_style_for_palette(spec, true, app.output_cap),
         ));
     }
     if app.pending_device_approvals > 0 {
         p1_approval.push((
             format!("[Pending Devices: {}]", app.pending_device_approvals),
-            safety_badge_style(spec, false, app.output_cap),
+            safety_badge_style_for_palette(spec, false, app.output_cap),
         ));
     }
 
@@ -215,37 +219,44 @@ fn build_header_line<'a>(
     if app.cli_sandbox_override {
         p2_warnings.push((
             "[UNSANDBOXED]".to_owned(),
-            safety_badge_style(spec, true, app.output_cap),
+            safety_badge_style_for_palette(spec, true, app.output_cap),
         ));
     }
     if app.airgap_view.egress_tier == srx_proto::EgressTier::AirgapLocal {
         p2_warnings.push((
             "[AIRGAP:LOCAL]".to_owned(),
-            safety_badge_style(spec, false, app.output_cap),
+            safety_badge_style_for_palette(spec, false, app.output_cap),
         ));
     }
     if app.proximity_view.radio_active && !app.proximity_view.badge_label.is_empty() {
         p2_warnings.push((
             format!("[{}]", app.proximity_view.badge_label),
-            safety_badge_style(spec, true, app.output_cap),
+            safety_badge_style_for_palette(spec, true, app.output_cap),
         ));
         if app.airgap_view.egress_tier != srx_proto::EgressTier::AirgapLocal
             && app.proximity_view.transport_mode.is_some()
             && let Some(summary) = app.proximity_view.dtn_spool_summary()
         {
-            p2_warnings.push((summary, safety_badge_style(spec, true, app.output_cap)));
+            p2_warnings.push((
+                summary,
+                safety_badge_style_for_palette(spec, true, app.output_cap),
+            ));
         }
     }
     if let Some(label) = app.mesh_banner.badge_label() {
         p2_warnings.push((
             format!("[{label}]"),
-            safety_badge_style(spec, !app.mesh_banner.is_alert(), app.output_cap),
+            safety_badge_style_for_palette(spec, !app.mesh_banner.is_alert(), app.output_cap),
         ));
     }
     if let Some(label) = app.identity_view.badge_label() {
         p2_warnings.push((
             format!("[{label}]"),
-            safety_badge_style(spec, !app.identity_view.is_airgap_paused(), app.output_cap),
+            safety_badge_style_for_palette(
+                spec,
+                !app.identity_view.is_airgap_paused(),
+                app.output_cap,
+            ),
         ));
     }
 
@@ -259,7 +270,7 @@ fn build_header_line<'a>(
             &u.circuit_breaker_state,
         );
         let style = if alert {
-            safety_badge_style(spec, false, app.output_cap)
+            safety_badge_style_for_palette(spec, false, app.output_cap)
         } else {
             muted_style
         };
@@ -349,24 +360,26 @@ fn composer_height_for_buffer(area_height: u16, buffer: &str, min_height: u16) -
 }
 
 fn render_clamp_notice(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, notice: &str) {
-    let spec = app.theme.spec;
+    let spec = app.active_palette();
+    let spec = &spec;
     let role = spec.ansi().role_warn;
     let style = fg_style(
         role,
         spec.chrome().status_warn,
-        idx256_for_role(spec, role),
+        idx256_for_palette_role(spec, role),
         app.output_cap,
     );
     frame.render_widget(Paragraph::new(Span::styled(notice.to_owned(), style)), area);
 }
 
 fn render_hint_bar(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
-    let spec = app.theme.spec;
+    let spec = app.active_palette();
+    let spec = &spec;
     let role = spec.ansi().role_muted;
     let style = fg_style(
         role,
         spec.chrome().fg_muted,
-        idx256_for_role(spec, role),
+        idx256_for_palette_role(spec, role),
         app.output_cap,
     );
     frame.render_widget(Paragraph::new(Span::styled(BOTTOM_HINT_BAR, style)), area);
@@ -386,19 +399,20 @@ fn centered_column(area: Rect, max_width: u16) -> Rect {
 }
 
 fn render_composer_box(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
-    let spec = app.theme.spec;
+    let spec = app.active_palette();
+    let spec = &spec;
     let accent_role = spec.ansi().role_accent;
     let border_style = fg_style(
         accent_role,
         spec.chrome().focus_ring,
-        idx256_for_role(spec, accent_role),
+        idx256_for_palette_role(spec, accent_role),
         app.output_cap,
     );
     let muted_role = spec.ansi().role_muted;
     let hint_style = fg_style(
         muted_role,
         spec.chrome().fg_muted,
-        idx256_for_role(spec, muted_role),
+        idx256_for_palette_role(spec, muted_role),
         app.output_cap,
     );
     let title = format!(
@@ -573,13 +587,14 @@ fn render_mini_layout(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
 }
 
 fn pane_block(pane: TuiPane, app: &TuiApp) -> Block<'static> {
-    let spec = app.theme.spec;
+    let spec = app.active_palette();
+    let spec = &spec;
     let style = if pane == app.active_pane {
         let role = spec.ansi().role_accent;
         fg_style(
             role,
             spec.chrome().focus_ring,
-            idx256_for_role(spec, role),
+            idx256_for_palette_role(spec, role),
             app.output_cap,
         )
         .add_modifier(Modifier::BOLD)
@@ -588,7 +603,7 @@ fn pane_block(pane: TuiPane, app: &TuiApp) -> Block<'static> {
         fg_style(
             role,
             spec.chrome().border_default,
-            idx256_for_role(spec, role),
+            idx256_for_palette_role(spec, role),
             app.output_cap,
         )
     };
@@ -605,7 +620,7 @@ fn pane_block(pane: TuiPane, app: &TuiApp) -> Block<'static> {
 }
 
 fn theme_header_label(app: &TuiApp) -> String {
-    let slug = app.theme.selection.id.slug();
+    let slug = app.theme_ref.slug();
     if app.theme.selection.cvd_safe {
         format!("{slug}+cvd")
     } else {
@@ -659,12 +674,13 @@ fn render_header(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
     frame.render_widget(bar, cols[0]);
 
     if let Some(sp) = &app.sparkline {
-        let spec = app.theme.spec;
+        let spec = app.active_palette();
+        let spec = &spec;
         let role = spec.ansi().role_pass;
         let spark_style = fg_style(
             role,
             spec.chrome().status_pass,
-            idx256_for_role(spec, role),
+            idx256_for_palette_role(spec, role),
             app.output_cap,
         );
         let start = sp.samples.len().saturating_sub(sp.max_samples);
@@ -735,32 +751,33 @@ fn render_chat(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
 }
 
 fn render_dag(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
-    let spec = app.theme.spec;
+    let spec = app.active_palette();
+    let spec = &spec;
     let mut lines: Vec<Line<'_>> = Vec::new();
     if let Some(review) = &app.proposal_review {
         let accent_style = fg_style(
             spec.ansi().role_accent,
             spec.chrome().accent_primary,
-            idx256_for_role(spec, spec.ansi().role_accent),
+            idx256_for_palette_role(spec, spec.ansi().role_accent),
             app.output_cap,
         )
         .add_modifier(Modifier::BOLD);
         let pass_style = fg_style(
             spec.ansi().role_pass,
             spec.chrome().status_pass,
-            idx256_for_role(spec, spec.ansi().role_pass),
+            idx256_for_palette_role(spec, spec.ansi().role_pass),
             app.output_cap,
         );
         let muted_style = fg_style(
             spec.ansi().role_muted,
             spec.chrome().fg_muted,
-            idx256_for_role(spec, spec.ansi().role_muted),
+            idx256_for_palette_role(spec, spec.ansi().role_muted),
             app.output_cap,
         );
         for raw in review.render_checklist_lines() {
             let clean = app.scrub_text(&raw);
             let style = if review.has_tainted_sources() && clean.contains("tainted_sources=") {
-                safety_badge_style(spec, false, app.output_cap)
+                safety_badge_style_for_palette(spec, false, app.output_cap)
             } else if raw.starts_with('>') {
                 accent_style
             } else if clean.contains("[x]") {
@@ -819,7 +836,8 @@ fn render_dag(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
 }
 
 fn render_diff(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
-    let spec = app.theme.spec;
+    let spec = app.active_palette();
+    let spec = &spec;
     let mut lines: Vec<Line<'_>> = Vec::new();
     let sections = app.diff_review.prioritized_sections();
     if sections.is_empty() {
@@ -848,7 +866,7 @@ fn render_diff(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
         let muted_style = fg_style(
             spec.ansi().role_muted,
             spec.chrome().fg_muted,
-            idx256_for_role(spec, spec.ansi().role_muted),
+            idx256_for_palette_role(spec, spec.ansi().role_muted),
             app.output_cap,
         );
         for section in &sections {
@@ -860,7 +878,7 @@ fn render_diff(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                     srx_kit::DiffHunkRisk::High => {
                         lines.push(Line::from(Span::styled(
                             format!("[HIGH] {path_clean} ({count} lines)"),
-                            safety_badge_style(spec, false, app.output_cap),
+                            safety_badge_style_for_palette(spec, false, app.output_cap),
                         )));
                     }
                     srx_kit::DiffHunkRisk::Normal => {
@@ -895,7 +913,7 @@ fn render_diff(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                         fg_style(
                             role,
                             spec.diff().hunk_fg,
-                            idx256_for_role(spec, role),
+                            idx256_for_palette_role(spec, role),
                             app.output_cap,
                         ),
                     )));
@@ -906,7 +924,7 @@ fn render_diff(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                         fg_style(
                             role,
                             spec.diff().add_fg,
-                            idx256_for_role(spec, role),
+                            idx256_for_palette_role(spec, role),
                             app.output_cap,
                         ),
                     )));
@@ -917,7 +935,7 @@ fn render_diff(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                         fg_style(
                             role,
                             spec.diff().del_fg,
-                            idx256_for_role(spec, role),
+                            idx256_for_palette_role(spec, role),
                             app.output_cap,
                         ),
                     )));
@@ -932,7 +950,7 @@ fn render_diff(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
         let toast_style = fg_style(
             role,
             spec.chrome().status_warn,
-            idx256_for_role(spec, role),
+            idx256_for_palette_role(spec, role),
             app.output_cap,
         )
         .add_modifier(Modifier::BOLD);
@@ -1107,18 +1125,19 @@ fn render_picker_modal(
     let filtered = picker.filtered();
     let max_rows = usize::from(popup.height.saturating_sub(4)).max(1);
     let start = picker.selected.saturating_sub(max_rows.saturating_sub(1));
-    let spec = app.theme.spec;
+    let spec = app.active_palette();
+    let spec = &spec;
     let accent_style = fg_style(
         spec.ansi().role_accent,
         spec.chrome().accent_primary,
-        idx256_for_role(spec, spec.ansi().role_accent),
+        idx256_for_palette_role(spec, spec.ansi().role_accent),
         app.output_cap,
     )
     .add_modifier(Modifier::BOLD);
     let muted_style = fg_style(
         spec.ansi().role_muted,
         spec.chrome().fg_muted,
-        idx256_for_role(spec, spec.ansi().role_muted),
+        idx256_for_palette_role(spec, spec.ansi().role_muted),
         app.output_cap,
     );
 
@@ -1386,21 +1405,22 @@ fn render_approval_modal(
     let popup = centered_rect(64, 48, area);
     frame.render_widget(Clear, popup);
 
-    let spec = app.theme.spec;
+    let spec = app.active_palette();
+    let spec = &spec;
     let icons = DefaultIconRegistry::new();
     let mut lines: Vec<Line<'_>> = Vec::new();
     if !modal.card.reversible {
         let sym = icons.text_symbol("non-reversible", app.icon_mode);
         lines.push(Line::from(Span::styled(
             format!("[NON-REVERSIBLE] {sym}"),
-            safety_badge_style(spec, true, app.output_cap),
+            safety_badge_style_for_palette(spec, true, app.output_cap),
         )));
     }
     if modal.card.tainted {
         let sym = icons.text_symbol("context-tainted", app.icon_mode);
         lines.push(Line::from(Span::styled(
             format!("[TAINTED] {sym}"),
-            safety_badge_style(spec, true, app.output_cap),
+            safety_badge_style_for_palette(spec, true, app.output_cap),
         )));
     }
     lines.extend([
@@ -1432,14 +1452,14 @@ fn render_approval_modal(
     if modal.esc_hint_visible {
         lines.push(Line::from(Span::styled(
             srx_kit::APPROVAL_ESC_MICRO_HINT,
-            safety_badge_style(spec, false, app.output_cap),
+            safety_badge_style_for_palette(spec, false, app.output_cap),
         )));
     }
 
     let block = Block::default()
         .title("Approval Required")
         .borders(Borders::ALL)
-        .border_style(safety_border_style(spec, app.output_cap));
+        .border_style(safety_border_style_for_palette(spec, app.output_cap));
     let widget = Paragraph::new(lines).block(block).wrap(Wrap { trim: true });
     frame.render_widget(widget, popup);
 }

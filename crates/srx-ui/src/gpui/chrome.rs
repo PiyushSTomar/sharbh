@@ -2,9 +2,9 @@
 
 use crate::gpui::assets::{icon, icon_id_styled, resolve_icon_id};
 use crate::gpui::tokens::{
-    MACOS_TRAFFIC_LIGHT_INSET, STATUSBAR_H, TITLEBAR_H, cedar_capsule, chrome_border,
-    morph_card_radius_px, morph_chip_radius_px, morph_chrome_bg, rgba8, tv_capsule,
-    zone1_accent_border,
+    MACOS_TRAFFIC_LIGHT_INSET, STATUSBAR_H, TITLEBAR_H, cedar_capsule_palette, chrome_border_ref,
+    morph_card_radius_px, morph_chip_radius_px, morph_chrome_bg_palette, rgba8, tv_capsule_palette,
+    zone1_accent_border_ref,
 };
 use crate::gpui_app::{
     CenterSplitMode, DesktopTab, InspectorTab, SettingsSection, SharbhDesktopView,
@@ -25,10 +25,11 @@ pub fn render_titlebar(
     is_fullscreen: bool,
     cx: &mut Context<'_, SharbhDesktopView>,
 ) -> impl IntoElement {
-    let theme_id = view.shell.theme_id();
-    let spec = view.shell.active_theme();
+    let theme_id = view.shell.theme_ref();
+    let spec = view.shell.active_palette();
+    let spec = &spec;
     let chrome = spec.chrome();
-    let border = chrome_border(theme_id, chrome);
+    let border = chrome_border_ref(theme_id, chrome);
     let intent = view.shell.active_effect_intent();
     let chip_r = morph_chip_radius_px(intent);
     let pill_r = morph_card_radius_px(intent).min(8.0);
@@ -76,9 +77,9 @@ pub fn render_titlebar(
         .h(px(TITLEBAR_H))
         .pl(px(left_pad))
         .pr_3()
-        .bg(morph_chrome_bg(theme_id, spec, intent))
+        .bg(morph_chrome_bg_palette(spec, intent))
         .border_b_1()
-        .border_color(rgba8(zone1_accent_border(theme_id, chrome, intent)))
+        .border_color(rgba8(zone1_accent_border_ref(theme_id, chrome, intent)))
         .window_control_area(WindowControlArea::Drag)
         .child(
             div()
@@ -118,7 +119,7 @@ pub fn render_titlebar(
                         .bg(rgba8(conn_col)),
                 )
                 .when(kiosk, |el| {
-                    let cap = tv_capsule(spec);
+                    let cap = tv_capsule_palette(spec);
                     el.child(
                         div()
                             .flex()
@@ -305,7 +306,7 @@ pub fn render_titlebar(
                 })
                 .child({
                     let active_pending = pending > 0;
-                    let cap = cedar_capsule(spec);
+                    let cap = cedar_capsule_palette(spec);
                     let (bg, border_col, fg, label) = if active_pending {
                         (
                             cap.bg(),
@@ -521,10 +522,11 @@ pub fn render_status_bar(
     narrow_desktop: bool,
     cx: &mut Context<'_, SharbhDesktopView>,
 ) -> impl IntoElement {
-    let theme_id = view.shell.theme_id();
-    let spec = view.shell.active_theme();
+    let theme_id = view.shell.theme_ref();
+    let spec = view.shell.active_palette();
+    let spec = &spec;
     let chrome = spec.chrome();
-    let border = chrome_border(theme_id, chrome);
+    let border = chrome_border_ref(theme_id, chrome);
     let status_intent = view.shell.active_effect_intent();
     let status_chip_r = morph_chip_radius_px(status_intent);
     let live = view.shell.live_state();
@@ -949,7 +951,7 @@ pub fn render_status_bar(
                             view.zed_delta.ops().len()
                         )),
                 )
-                .child(view.shell.theme_id().slug())
+                .child(view.shell.theme_ref().slug())
                 .child(if cfg!(target_os = "macos") {
                     "Cmd+K  Cmd+\\"
                 } else {

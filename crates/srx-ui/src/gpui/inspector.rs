@@ -3,8 +3,8 @@
 use crate::antigravity::format_short_change_id;
 use crate::gpui::assets::{file_icon, icon, icon_id_styled, resolve_icon_id};
 use crate::gpui::tokens::{
-    cedar_capsule, chrome_border, morph_card_radius_px, morph_chip_radius_px, morph_chrome_bg,
-    rgba8, zone1_accent_border,
+    cedar_capsule_palette, chrome_border_ref, morph_card_radius_px, morph_chip_radius_px,
+    morph_chrome_bg_palette, rgba8, zone1_accent_border_ref,
 };
 use crate::gpui_app::{InspectorTab, SharbhDesktopView};
 use gpui::{
@@ -20,8 +20,9 @@ pub fn render_inspector(
     view: &SharbhDesktopView,
     cx: &mut Context<'_, SharbhDesktopView>,
 ) -> impl IntoElement {
-    let theme_id = view.shell.theme_id();
-    let spec = view.shell.active_theme();
+    let theme_id = view.shell.theme_ref();
+    let spec = view.shell.active_palette();
+    let spec = &spec;
     let chrome = spec.chrome();
     let intent = view.shell.active_effect_intent();
     let dm = view.effective_density_metrics();
@@ -49,7 +50,7 @@ pub fn render_inspector(
         .gap(px(item_gap))
         .p(px(item_gap))
         .border_b_1()
-        .border_color(rgba8(zone1_accent_border(theme_id, chrome, intent)));
+        .border_color(rgba8(zone1_accent_border_ref(theme_id, chrome, intent)));
     for (tab, glyph, label) in tabs {
         let active = view.inspector_tab == tab;
         seg = seg.child(
@@ -115,7 +116,7 @@ pub fn render_inspector(
         .w(px(view.inspector_width_px))
         .flex_shrink_0()
         .min_h_0()
-        .bg(morph_chrome_bg(theme_id, spec, intent))
+        .bg(morph_chrome_bg_palette(spec, intent))
         .child(seg)
         .child(
             div()
@@ -136,10 +137,11 @@ fn render_approvals_body(
     view: &SharbhDesktopView,
     cx: &mut Context<'_, SharbhDesktopView>,
 ) -> impl IntoElement {
-    let theme_id = view.shell.theme_id();
-    let spec = view.shell.active_theme();
+    let theme_id = view.shell.theme_ref();
+    let spec = view.shell.active_palette();
+    let spec = &spec;
     let chrome = spec.chrome();
-    let cap = cedar_capsule(spec);
+    let cap = cedar_capsule_palette(spec);
     let hc = theme_id.is_high_contrast();
     let live = view.shell.live_state();
     let kiosk = view.shell.is_kiosk_tv();
@@ -279,12 +281,13 @@ fn render_diff_body(
     view: &SharbhDesktopView,
     cx: &mut Context<'_, SharbhDesktopView>,
 ) -> impl IntoElement {
-    let theme_id = view.shell.theme_id();
-    let spec = view.shell.active_theme();
+    let theme_id = view.shell.theme_ref();
+    let spec = view.shell.active_palette();
+    let spec = &spec;
     let chrome = spec.chrome();
     let syn = spec.syntax();
     let diff = spec.diff();
-    let border = chrome_border(theme_id, chrome);
+    let border = chrome_border_ref(theme_id, chrome);
     let intent = view.shell.active_effect_intent();
     let card_r = morph_card_radius_px(intent);
     let chip_r = morph_chip_radius_px(intent);
@@ -531,10 +534,11 @@ fn render_plan_body(
     view: &SharbhDesktopView,
     cx: &mut Context<'_, SharbhDesktopView>,
 ) -> impl IntoElement {
-    let theme_id = view.shell.theme_id();
-    let spec = view.shell.active_theme();
+    let theme_id = view.shell.theme_ref();
+    let spec = view.shell.active_palette();
+    let spec = &spec;
     let chrome = spec.chrome();
-    let border = chrome_border(theme_id, chrome);
+    let border = chrome_border_ref(theme_id, chrome);
     let intent = view.shell.active_effect_intent();
     let card_r = morph_card_radius_px(intent);
     let chip_r = morph_chip_radius_px(intent);
@@ -571,7 +575,7 @@ fn render_plan_body(
                     .when(tainted, |el| {
                         el.child(
                             div()
-                                .text_color(rgba8(cedar_capsule(spec).border()))
+                                .text_color(rgba8(cedar_capsule_palette(spec).border()))
                                 .child("[TAINTED]"),
                         )
                     }),
@@ -763,7 +767,8 @@ fn render_agents_body(
     view: &SharbhDesktopView,
     cx: &mut Context<'_, SharbhDesktopView>,
 ) -> impl IntoElement {
-    let chrome = view.shell.active_theme().chrome();
+    let chrome = view.shell.active_palette();
+    let chrome = chrome.chrome();
     let intent = view.shell.active_effect_intent();
     let card_r = morph_card_radius_px(intent);
     let chip_r = morph_chip_radius_px(intent);
@@ -1235,7 +1240,8 @@ fn render_debug_body(
     view: &SharbhDesktopView,
     cx: &mut Context<'_, SharbhDesktopView>,
 ) -> impl IntoElement {
-    let chrome = view.shell.active_theme().chrome();
+    let chrome = view.shell.active_palette();
+    let chrome = chrome.chrome();
     let chip_r = morph_chip_radius_px(view.shell.active_effect_intent());
     let kiosk = view.shell.is_kiosk_tv();
     let dbg = &view.shell.subsystems().debug;
@@ -1381,7 +1387,8 @@ fn render_tests_body(
     view: &SharbhDesktopView,
     cx: &mut Context<'_, SharbhDesktopView>,
 ) -> impl IntoElement {
-    let chrome = view.shell.active_theme().chrome();
+    let chrome = view.shell.active_palette();
+    let chrome = chrome.chrome();
     let intent = view.shell.active_effect_intent();
     let card_r = morph_card_radius_px(intent);
     let chip_r = morph_chip_radius_px(intent);
@@ -1506,7 +1513,8 @@ fn render_notebooks_body(
     view: &SharbhDesktopView,
     _cx: &mut Context<'_, SharbhDesktopView>,
 ) -> impl IntoElement {
-    let chrome = view.shell.active_theme().chrome();
+    let chrome = view.shell.active_palette();
+    let chrome = chrome.chrome();
     let intent = view.shell.active_effect_intent();
     let card_r = morph_card_radius_px(intent);
     let chip_r = morph_chip_radius_px(intent);
@@ -1586,7 +1594,8 @@ fn render_plugins_body(
     view: &SharbhDesktopView,
     cx: &mut Context<'_, SharbhDesktopView>,
 ) -> impl IntoElement {
-    let chrome = view.shell.active_theme().chrome();
+    let chrome = view.shell.active_palette();
+    let chrome = chrome.chrome();
     let intent = view.shell.active_effect_intent();
     let card_r = morph_card_radius_px(intent);
     let chip_r = morph_chip_radius_px(intent);

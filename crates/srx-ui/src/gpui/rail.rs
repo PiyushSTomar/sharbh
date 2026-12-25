@@ -2,7 +2,7 @@
 
 use crate::gpui::assets::{file_icon, icon};
 use crate::gpui::tokens::{
-    chrome_border, morph_card_radius_px, morph_chip_radius_px, morph_chrome_bg, rgba8,
+    chrome_border_ref, morph_card_radius_px, morph_chip_radius_px, morph_chrome_bg_palette, rgba8,
 };
 use crate::gpui_app::SharbhDesktopView;
 use gpui::{
@@ -120,11 +120,12 @@ pub fn render_rail(
     view: &SharbhDesktopView,
     cx: &mut Context<'_, SharbhDesktopView>,
 ) -> impl IntoElement {
-    let theme_id = view.shell.theme_id();
-    let spec = view.shell.active_theme();
+    let theme_id = view.shell.theme_ref();
+    let spec = view.shell.active_palette();
+    let spec = &spec;
     let chrome = spec.chrome();
     let syn = spec.syntax();
-    let border = chrome_border(theme_id, chrome);
+    let border = chrome_border_ref(theme_id, chrome);
     let intent = view.shell.active_effect_intent();
     let chip_r = morph_chip_radius_px(intent);
     let row_r = chip_r.min(6.0);
@@ -552,7 +553,7 @@ pub fn render_rail(
         .w(px(view.rail_width_px))
         .flex_shrink_0()
         .min_h_0()
-        .bg(morph_chrome_bg(theme_id, spec, intent))
+        .bg(morph_chrome_bg_palette(spec, intent))
         .child(scroll_body)
         .child(footer)
 }

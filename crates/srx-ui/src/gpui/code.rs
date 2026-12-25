@@ -2,8 +2,9 @@
 
 use crate::gpui::assets::{file_icon, icon};
 use crate::gpui::tokens::{
-    TERM_FONT_PX, TERM_LINE_H, chrome_border, hsla8, morph_card_radius_px, morph_chip_radius_px,
-    morph_chrome_bg, pane_border, resolve_mono_font, rgba8, zone1_accent_border,
+    TERM_FONT_PX, TERM_LINE_H, chrome_border_ref, hsla8, morph_card_radius_px,
+    morph_chip_radius_px, morph_chrome_bg_palette, pane_border_ref, resolve_mono_font, rgba8,
+    zone1_accent_border_ref,
 };
 use crate::gpui_app::{InputTarget, SharbhDesktopView};
 use crate::syntax::tokenize_line;
@@ -21,16 +22,17 @@ pub fn render_code_pane(
     view: &SharbhDesktopView,
     cx: &mut Context<'_, SharbhDesktopView>,
 ) -> impl IntoElement {
-    let theme_id = view.shell.theme_id();
-    let spec = view.shell.active_theme();
+    let theme_id = view.shell.theme_ref();
+    let spec = view.shell.active_palette();
+    let spec = &spec;
     let chrome = spec.chrome();
     let syn = spec.syntax();
-    let border = chrome_border(theme_id, chrome);
+    let border = chrome_border_ref(theme_id, chrome);
     let intent = view.shell.active_effect_intent();
     let card_r = morph_card_radius_px(intent);
     let chip_r = morph_chip_radius_px(intent);
-    let chrome_bg = morph_chrome_bg(theme_id, spec, intent);
-    let z1_border = zone1_accent_border(theme_id, chrome, intent);
+    let chrome_bg = morph_chrome_bg_palette(spec, intent);
+    let z1_border = zone1_accent_border_ref(theme_id, chrome, intent);
     let is_code_focused = matches!(
         view.active_input,
         InputTarget::EditorCanvas | InputTarget::EditorLine | InputTarget::EditorFind
@@ -561,7 +563,7 @@ pub fn render_code_pane(
                     let Some(doc) = this.workspace.active_doc.as_ref() else {
                         return Vec::new();
                     };
-                    let spec = this.shell.active_theme();
+                    let spec = this.shell.active_palette();
                     let chrome = spec.chrome();
                     let syn = spec.syntax();
                     let peer_chip_r = morph_chip_radius_px(this.shell.active_effect_intent());
@@ -1325,7 +1327,7 @@ pub fn render_code_pane(
         .rounded(px(card_r))
         .bg(rgba8(chrome.bg_canvas))
         .border_1()
-        .border_color(rgba8(pane_border(is_code_focused, theme_id, chrome)))
+        .border_color(rgba8(pane_border_ref(is_code_focused, theme_id, chrome)))
         .overflow_hidden()
         .child(tab_strip)
         .child(body)

@@ -481,3 +481,68 @@ fn tab_context_local_shift_tab_safe_mode_palette_help_and_theme_picker_swatches(
     );
     assert_eq!(app.theme_ref.slug(), "catppuccin-mocha");
 }
+
+#[test]
+fn community_theme_renders_distinct_rgb_cells_and_header_slug() {
+    use ratatui::style::Color;
+    use srx_icons::community::{CommunityThemeId, ThemeRef, palette_for};
+    use srx_icons::theme::OutputCapability;
+
+    let ctx = PathRedactionContext::default();
+    let mut app = TuiApp::new();
+    app.output_cap = OutputCapability::TrueColor;
+    app.diff_review
+        .hunks
+        .push("@@ -1 +1 @@\n-old\n+added".to_owned());
+
+    let _ = app.handle_slash_command("/theme sharbh-dark", ctx.clone());
+    let sharbh_term = render_to_term(&app, 100, 30);
+    let _ = app.handle_slash_command("/theme catppuccin-mocha", ctx.clone());
+    let cat_term = render_to_term(&app, 100, 30);
+    let cat_screen = buffer_text(&cat_term);
+    assert!(
+        cat_screen.contains("catppuccin-mocha"),
+        "header missing catppuccin-mocha: {cat_screen}"
+    );
+
+    let cat_pal = palette_for(
+        ThemeRef::Community(CommunityThemeId::CatppuccinMocha),
+        false,
+    );
+    let cat_accent = Color::Rgb(
+        cat_pal.chrome().accent_primary.r,
+        cat_pal.chrome().accent_primary.g,
+        cat_pal.chrome().accent_primary.b,
+    );
+    let sharbh_pal = palette_for(
+        ThemeRef::Builtin(srx_icons::theme::ThemeId::SharbhDark),
+        false,
+    );
+    let sharbh_accent = Color::Rgb(
+        sharbh_pal.chrome().accent_primary.r,
+        sharbh_pal.chrome().accent_primary.g,
+        sharbh_pal.chrome().accent_primary.b,
+    );
+    assert_ne!(cat_accent, sharbh_accent);
+    assert!(
+        cat_term
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .any(|c| c.fg == cat_accent),
+        "expected catppuccin-mocha accent RGB in rendered cells"
+    );
+    assert!(
+        sharbh_term
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .any(|c| c.fg == sharbh_accent)
+    );
+
+    let _ = app.handle_slash_command("/theme nord", ctx);
+    let nord_term = render_to_term(&app, 100, 30);
+    assert!(buffer_text(&nord_term).contains("nord"));
+}

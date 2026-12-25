@@ -2751,3 +2751,48 @@ fn single_scrollback_active_session_text_and_eviction() {
     assert!(!view.last_term_dims.contains_key("s-1"));
     assert!(view.terminal_emulators.contains_key("s-2"));
 }
+
+#[test]
+fn community_theme_ref_materializes_distinct_palette_and_preserves_opaque_floors() {
+    use crate::gpui::tokens::{morph_chrome_bg_palette, rgba8, zone1_overlay_bg_palette};
+    use srx_icons::community::{CommunityThemeId, ThemeRef};
+    use srx_kit::{EffectIntent, ShaderPassId};
+    use srx_proto::FidelityProfile;
+
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    let sharbh_bg = view.shell.active_palette().chrome().bg_canvas;
+    let sharbh_accent = view.shell.active_palette().chrome().accent_primary;
+
+    view.shell.set_theme_ref(
+        ThemeRef::Community(CommunityThemeId::CatppuccinMocha),
+        false,
+    );
+    assert_eq!(view.shell.theme_ref().slug(), "catppuccin-mocha");
+    let cat_pal = view.shell.active_palette();
+    assert_ne!(cat_pal.chrome().bg_canvas, sharbh_bg);
+    assert_ne!(cat_pal.chrome().accent_primary, sharbh_accent);
+
+    view.shell
+        .set_theme_ref(ThemeRef::Community(CommunityThemeId::Nord), false);
+    let nord_pal = view.shell.active_palette();
+    assert_ne!(nord_pal.chrome().bg_canvas, cat_pal.chrome().bg_canvas);
+
+    let full_blur = EffectIntent {
+        profile: FidelityProfile::Full,
+        effect_mix_bps: 10_000,
+        blur_enabled: true,
+        shadow_enabled: true,
+        motion_horizon_ms: 200,
+        shader_pass: ShaderPassId::None,
+    };
+    for id in [ThemeId::HcDark, ThemeId::HcLight, ThemeId::ShunyaDark] {
+        view.shell.set_theme(id, false);
+        let pal = view.shell.active_palette();
+        assert_eq!(morph_chrome_bg_palette(&pal, full_blur).a, 1.0);
+        assert_eq!(zone1_overlay_bg_palette(&pal, full_blur).a, 1.0);
+        assert_eq!(
+            zone1_overlay_bg_palette(&pal, full_blur),
+            rgba8(pal.chrome().bg_overlay)
+        );
+    }
+}

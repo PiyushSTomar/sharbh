@@ -1,7 +1,7 @@
 //! Read-only ten-foot TV kiosk wallboard presenter (`INV-SURF-10`, `INV-SURF-11`, `VER-SURF-49`).
 
 use crate::gpui::assets::icon;
-use crate::gpui::tokens::{chrome_border, morph_card_radius_px, morph_chip_radius_px, rgba8};
+use crate::gpui::tokens::{chrome_border_ref, morph_card_radius_px, morph_chip_radius_px, rgba8};
 use crate::gpui_app::SharbhDesktopView;
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
@@ -115,7 +115,7 @@ pub fn build_tv_wallboard_model(
                 "Daemon & Health",
                 if live.connected { "LIVE" } else { "OFFLINE" },
                 format!("{sessions_count} sessions · {TV_KIOSK_MAX_HZ} Hz"),
-                format!("Theme {} · safe view", view.shell.theme_id().slug()),
+                format!("Theme {} · safe view", view.shell.theme_ref().slug()),
             ),
         };
         let sanitized = TvSanitizedView::new(
@@ -165,9 +165,10 @@ pub fn render_tv_wallboard(
     window_size_px: (f32, f32),
     cx: &mut Context<'_, SharbhDesktopView>,
 ) -> impl IntoElement {
-    let theme_id = view.shell.theme_id();
-    let chrome = view.shell.active_theme().chrome();
-    let border = chrome_border(theme_id, chrome);
+    let theme_id = view.shell.theme_ref();
+    let chrome = view.shell.active_palette();
+    let chrome = chrome.chrome();
+    let border = chrome_border_ref(theme_id, chrome);
     let intent = view.shell.active_effect_intent();
     let card_r = morph_card_radius_px(intent);
     let chip_r = morph_chip_radius_px(intent);
