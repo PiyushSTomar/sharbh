@@ -5,6 +5,21 @@ use gpui::{Hsla, Rgba, SharedString};
 use srx_icons::FileTint;
 use srx_icons::theme::{ChromeTokens, Rgba8, SafetyCapsuleStyle, SyntaxTokens, ThemeId, ThemeSpec};
 pub use srx_kit::DensityProfile;
+pub use srx_kit::density::{
+    DensityClampReason, DensityMetrics, DensityResolution, DensitySource, UiDensity,
+    density_metrics, resolve_effective_density,
+};
+
+/// Derives terminal viewport `(pad_x, pad_y, inset_w, inset_h)` from [`DensityMetrics`].
+///
+/// At `Normal` (`item_gap_px = 8`), matches `(8.0, 8.0, 20.0, 16.0)`.
+/// Font metrics (`TERM_FONT_PX`, `TERM_LINE_H`) remain fixed across density modes.
+#[must_use]
+pub const fn pty_padding_insets_px(metrics: DensityMetrics) -> (f32, f32, f32, f32) {
+    let pad_x = metrics.item_gap_px as f32;
+    let pad_y = metrics.item_gap_px as f32;
+    (pad_x, pad_y, pad_x * 2.0 + 4.0, pad_y * 2.0)
+}
 
 /// 4 px spacing grid constants (`brand/DESIGN.md`).
 pub const SP_1: f32 = 4.0;
@@ -289,5 +304,19 @@ mod tests {
             intent_for(FidelityProfile::Full, true),
         );
         assert!((full_bg.a - f32::from(expected_alpha) / 255.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn pty_padding_insets_follow_density_metrics_and_capsule_stays_clamped() {
+        let c = density_metrics(UiDensity::Compact);
+        let n = density_metrics(UiDensity::Normal);
+        let f = density_metrics(UiDensity::Comfortable);
+        assert_eq!(pty_padding_insets_px(c), (4.0, 4.0, 12.0, 8.0));
+        assert_eq!(pty_padding_insets_px(n), (8.0, 8.0, 20.0, 16.0));
+        assert_eq!(pty_padding_insets_px(f), (12.0, 12.0, 28.0, 24.0));
+        assert!(c.capsule_pad_px >= n.capsule_pad_px);
+        assert!(c.capsule_gap_px >= n.capsule_gap_px);
+        assert_eq!(TERM_FONT_PX, 13.0);
+        assert_eq!(TERM_LINE_H, 18.0);
     }
 }

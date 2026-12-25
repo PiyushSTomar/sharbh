@@ -3,8 +3,8 @@
 use crate::gpui::assets::icon;
 use crate::gpui::tokens::{
     TERM_CELL_W_APPROX, TERM_FONT_PX, TERM_LINE_H, hsla8, morph_card_radius_px,
-    morph_chip_radius_px, morph_chrome_bg, pane_border, resolve_mono_font, rgba8,
-    zone1_accent_border,
+    morph_chip_radius_px, morph_chrome_bg, pane_border, pty_padding_insets_px, resolve_mono_font,
+    rgba8, zone1_accent_border,
 };
 use crate::gpui_app::{BottomDrawerTab, InputTarget, SharbhDesktopView};
 use crate::terminal::{MAX_TERM_COLS, MAX_TERM_ROWS, MIN_TERM_COLS, MIN_TERM_ROWS, TerminalScreen};
@@ -344,15 +344,17 @@ pub fn render_terminal_pane(
     }
 
     let entity = cx.entity().clone();
+    let dm = view.effective_density_metrics();
+    let (pad_x, pad_y, inset_w, inset_h) = pty_padding_insets_px(dm);
     let bounds_probe = canvas(
         move |bounds, _, cx| {
             let w: f32 = bounds.size.width.into();
             let h: f32 = bounds.size.height.into();
-            let target_cols = ((w - 20.0) / TERM_CELL_W_APPROX)
+            let target_cols = ((w - inset_w) / TERM_CELL_W_APPROX)
                 .floor()
                 .clamp(MIN_TERM_COLS as f32, MAX_TERM_COLS as f32)
                 as u16;
-            let target_rows = ((h - 16.0) / TERM_LINE_H)
+            let target_rows = ((h - inset_h) / TERM_LINE_H)
                 .floor()
                 .clamp(MIN_TERM_ROWS as f32, MAX_TERM_ROWS as f32)
                 as u16;
@@ -378,7 +380,8 @@ pub fn render_terminal_pane(
         .flex_1()
         .min_h_0()
         .min_w_0()
-        .p_2()
+        .px(px(pad_x))
+        .py(px(pad_y))
         .bg(rgba8(ansi.terminal_bg))
         .font_family(mono)
         .text_size(px(TERM_FONT_PX))

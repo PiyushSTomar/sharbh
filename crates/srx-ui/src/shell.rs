@@ -159,7 +159,10 @@ impl DesktopShell {
             timestamp_ms: 0,
         });
         let mut morph_slider = MorphSliderState {
-            active_profile: startup_profile,
+            auto: false,
+            level_pct: 0,
+            preferred_profile: Some(FidelityProfile::Flat),
+            active_profile: FidelityProfile::Flat,
             ..MorphSliderState::default()
         };
         let last_effect_intent = morph_engine.evaluate(&host_snapshot, &morph_slider, &[], 0);
@@ -505,6 +508,22 @@ impl DesktopShell {
     ) -> Result<EffectIntent, SurfaceError> {
         if self.kiosk_tv {
             return Err(SurfaceError::TvKioskReadOnly);
+        }
+        // When explicitly opting into Auto/Balanced/Full at startup (t = 0) from the
+        // minimal F2 Flat default, re-seed MorphPolicyEngine so CLI overrides take effect
+        // immediately while preserving conservative Balanced startup clamping.
+        if now_ms == 0
+            && (auto
+                || matches!(
+                    preferred_profile,
+                    Some(FidelityProfile::Balanced | FidelityProfile::Full)
+                ))
+            && self.morph_engine.active_profile() == FidelityProfile::Flat
+        {
+            self.morph_engine = MorphPolicyEngine::new(TierRange::new(
+                FidelityProfile::Flat,
+                FidelityProfile::Full,
+            ));
         }
         self.morph_slider.auto = auto;
         self.morph_slider.level_pct = level_pct.min(100);

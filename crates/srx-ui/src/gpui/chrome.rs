@@ -34,6 +34,9 @@ pub fn render_titlebar(
     let pill_r = morph_card_radius_px(intent).min(8.0);
     let live = view.shell.live_state();
     let kiosk = view.shell.is_kiosk_tv();
+    let dm = view.effective_density_metrics();
+    let (diff_add, diff_del) = view.diff_line_counts();
+    let term_count = live.sessions.len();
     let pending = live
         .pending_approval_count
         .saturating_add(live.open_gate_count);
@@ -186,7 +189,7 @@ pub fn render_titlebar(
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap_1()
+                .gap(px(dm.item_gap_px as f32))
                 .when(!kiosk, |el| {
                     let thread_active = view.shell.layout.mode == WorkspaceMode::ThreadFirst;
                     let ide_active = !thread_active;
@@ -300,46 +303,96 @@ pub fn render_titlebar(
                             )),
                     )
                 })
-                .when(pending > 0, |el| {
+                .child({
+                    let active_pending = pending > 0;
                     let cap = cedar_capsule(spec);
-                    el.child(
-                        div()
-                            .id("btn-titlebar-approval-beacon")
-                            .debug_selector(|| "btn-titlebar-approval-beacon".to_owned())
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_1()
-                            .h(px(28.0))
-                            .px_2()
-                            .rounded_md()
-                            .bg(rgba8(cap.bg()))
-                            .border_1()
-                            .border_color(rgba8(cap.border()))
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgba8(cap.fg()))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.open_approval_capsule();
-                                cx.notify();
-                            }))
-                            .child(icon("shield", 12.0, cap.fg()))
-                            .child(format!("{pending} pending · Alt+A")),
-                    )
+                    let (bg, border_col, fg, label) = if active_pending {
+                        (
+                            cap.bg(),
+                            cap.border(),
+                            cap.fg(),
+                            format!("{pending} pending · Alt+A"),
+                        )
+                    } else {
+                        (
+                            chrome.bg_elevated,
+                            border,
+                            chrome.fg_muted,
+                            "0 pending".to_owned(),
+                        )
+                    };
+                    div()
+                        .id("btn-titlebar-approval-beacon")
+                        .debug_selector(|| "btn-titlebar-approval-beacon".to_owned())
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(dm.capsule_gap_px as f32))
+                        .h(px(28.0))
+                        .px(px(dm.capsule_pad_px as f32))
+                        .rounded(px(pill_r))
+                        .bg(rgba8(bg))
+                        .border_1()
+                        .border_color(rgba8(border_col))
+                        .text_xs()
+                        .when(active_pending, |b| b.font_weight(FontWeight::SEMIBOLD))
+                        .text_color(rgba8(fg))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.open_approval_capsule();
+                            cx.notify();
+                        }))
+                        .child(icon("shield", 12.0, fg))
+                        .child(label)
                 })
-                .child(icon_btn(
+                .child(drawer_pill(
                     "btn-rail-toggle",
                     "panel-left",
+                    "Files",
                     !view.sidebar_collapsed,
                     pill_r,
+                    dm.row_px as f32,
+                    dm.row_py as f32,
                     chrome,
+                    border,
                     cx.listener(|this, _, _, cx| {
                         this.sidebar_collapsed = !this.sidebar_collapsed;
                         this.persist_workbench_layout();
                         cx.notify();
                     }),
                 ))
+                .child(drawer_pill(
+                    "btn-inspector-toggle",
+                    "diff",
+                    &format!("Diff +{diff_add}/-{diff_del}"),
+                    view.inspector_open && view.inspector_tab == InspectorTab::Diff,
+                    pill_r,
+                    dm.row_px as f32,
+                    dm.row_py as f32,
+                    chrome,
+                    border,
+                    cx.listener(|this, _, _, cx| {
+                        this.toggle_inspector(Some(InspectorTab::Diff));
+                        cx.notify();
+                    }),
+                ))
+                .when(!kiosk, |el| {
+                    el.child(drawer_pill(
+                        "btn-new-pty",
+                        "terminal",
+                        &format!("Term ({term_count})"),
+                        view.terminal_drawer_open,
+                        pill_r,
+                        dm.row_px as f32,
+                        dm.row_py as f32,
+                        chrome,
+                        border,
+                        cx.listener(|this, _, _, cx| {
+                            this.toggle_terminal_drawer_pill();
+                            cx.notify();
+                        }),
+                    ))
+                })
                 .child(icon_btn(
                     "btn-split-cycle",
                     split_icon,
@@ -351,74 +404,6 @@ pub fn render_titlebar(
                         cx.notify();
                     }),
                 ))
-                .when(!kiosk, |el| {
-                    el.child(icon_btn(
-                        "btn-new-pty",
-                        "terminal",
-                        false,
-                        pill_r,
-                        chrome,
-                        cx.listener(|this, _, _, cx| {
-                            this.new_terminal_and_focus();
-                            cx.notify();
-                        }),
-                    ))
-                })
-                .child({
-                    let active = view.inspector_open;
-                    let col = if pending > 0 {
-                        cedar_capsule(spec).border()
-                    } else if active {
-                        chrome.accent_primary
-                    } else {
-                        chrome.fg_secondary
-                    };
-                    div()
-                        .id("btn-inspector-toggle")
-                        .debug_selector(|| "btn-inspector-toggle".to_owned())
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap_1()
-                        .h(px(28.0))
-                        .px_2()
-                        .rounded(px(pill_r))
-                        .bg(if active {
-                            rgba8(chrome.bg_selection)
-                        } else {
-                            rgba8(chrome.bg_recessed)
-                        })
-                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.toggle_inspector(None);
-                            cx.notify();
-                        }))
-                        .child(icon_id_styled(
-                            resolve_icon_id("panel-right"),
-                            15.0,
-                            if active {
-                                IconStyle::Filled
-                            } else {
-                                IconStyle::Outline
-                            },
-                            col,
-                        ))
-                        .when(pending > 0, |b| {
-                            let cap = cedar_capsule(spec);
-                            b.child(
-                                div()
-                                    .px_1()
-                                    .rounded_sm()
-                                    .bg(rgba8(cap.bg()))
-                                    .border_1()
-                                    .border_color(rgba8(cap.border()))
-                                    .text_xs()
-                                    .text_color(rgba8(cap.fg()))
-                                    .child(format!("{pending}")),
-                            )
-                        })
-                })
                 .child(icon_btn(
                     "btn-settings-toggle",
                     "settings",
@@ -431,6 +416,61 @@ pub fn render_titlebar(
                     }),
                 )),
         )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn drawer_pill(
+    id: &'static str,
+    glyph: &'static str,
+    label: &str,
+    active: bool,
+    radius_px: f32,
+    pad_x: f32,
+    pad_y: f32,
+    chrome: &srx_icons::theme::ChromeTokens,
+    border: srx_icons::theme::Rgba8,
+    handler: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
+) -> impl IntoElement {
+    let fg = if active {
+        chrome.accent_primary
+    } else {
+        chrome.fg_secondary
+    };
+    div()
+        .id(id)
+        .debug_selector(move || id.to_owned())
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_1()
+        .h(px(28.0))
+        .px(px(pad_x))
+        .py(px(pad_y.min(4.0)))
+        .rounded(px(radius_px))
+        .bg(if active {
+            rgba8(chrome.bg_selection)
+        } else {
+            rgba8(chrome.bg_elevated)
+        })
+        .border_1()
+        .border_color(rgba8(border))
+        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+        .text_xs()
+        .when(active, |el| el.font_weight(FontWeight::SEMIBOLD))
+        .text_color(rgba8(fg))
+        .cursor_pointer()
+        .on_click(handler)
+        .child(icon_id_styled(
+            resolve_icon_id(glyph),
+            13.0,
+            if active {
+                IconStyle::Filled
+            } else {
+                IconStyle::Outline
+            },
+            fg,
+        ))
+        .child(label.to_owned())
 }
 
 fn icon_btn(
@@ -488,13 +528,11 @@ pub fn render_status_bar(
     let status_intent = view.shell.active_effect_intent();
     let status_chip_r = morph_chip_radius_px(status_intent);
     let live = view.shell.live_state();
+    let dm = view.effective_density_metrics();
     let mesh_badge = view.shell.mesh_banner.badge_label();
     let mesh_alert = view.shell.mesh_banner.is_alert();
     let id_badge = view.shell.identity_view.badge_label();
     let id_airgap = view.shell.identity_view.is_airgap_paused();
-    let pending = live
-        .pending_approval_count
-        .saturating_add(live.open_gate_count);
     let valid_slot_count = crate::gpui::plugins::validated_plugin_slots(&live.plugin_slots).len();
     let trust_trusted = view.shell.subsystems().workspace_trust.trusted;
     let active_profile = view
@@ -647,31 +685,7 @@ pub fn render_status_bar(
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap_3()
-                .when(pending > 0, |el| {
-                    let cap = cedar_capsule(spec);
-                    el.child(
-                        div()
-                            .id("status-pending-approvals")
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_1()
-                            .px_2()
-                            .rounded_sm()
-                            .bg(rgba8(cap.bg()))
-                            .border_1()
-                            .border_color(rgba8(cap.border()))
-                            .text_color(rgba8(cap.fg()))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.open_approval_capsule();
-                                cx.notify();
-                            }))
-                            .child(icon("shield", 11.0, cap.fg()))
-                            .child(format!("{pending} pending")),
-                    )
-                })
+                .gap(px(dm.item_gap_px as f32))
                 .when(live.plugins_safe_mode, |el| {
                     el.child(
                         div()

@@ -24,10 +24,11 @@ pub fn render_inspector(
     let spec = view.shell.active_theme();
     let chrome = spec.chrome();
     let intent = view.shell.active_effect_intent();
-    let live = view.shell.live_state();
-    let pending = live
-        .pending_approval_count
-        .saturating_add(live.open_gate_count);
+    let dm = view.effective_density_metrics();
+    let row_px = dm.row_px as f32;
+    let row_py = dm.row_py as f32;
+    let item_gap = dm.item_gap_px as f32;
+    let card_pad = dm.card_pad_px as f32;
 
     let tabs: [(InspectorTab, &str, &str); 8] = [
         (InspectorTab::Approvals, "shield", "Approvals"),
@@ -45,18 +46,12 @@ pub fn render_inspector(
         .flex_row()
         .flex_wrap()
         .items_center()
-        .gap_1()
-        .p_2()
+        .gap(px(item_gap))
+        .p(px(item_gap))
         .border_b_1()
         .border_color(rgba8(zone1_accent_border(theme_id, chrome, intent)));
     for (tab, glyph, label) in tabs {
         let active = view.inspector_tab == tab;
-        let show_cnt = tab == InspectorTab::Approvals && pending > 0;
-        let txt = if show_cnt {
-            format!("{label} ({pending})")
-        } else {
-            label.to_owned()
-        };
         seg = seg.child(
             div()
                 .id(SharedString::from(format!("insp-tab-{label}")))
@@ -64,8 +59,8 @@ pub fn render_inspector(
                 .flex_row()
                 .items_center()
                 .gap_1()
-                .px_2()
-                .py_1()
+                .px(px(row_px))
+                .py(px(row_py))
                 .rounded(px(morph_chip_radius_px(intent)))
                 .bg(rgba8(if active {
                     chrome.bg_selection
@@ -93,15 +88,13 @@ pub fn render_inspector(
                     } else {
                         IconStyle::Outline
                     },
-                    if show_cnt {
-                        cedar_capsule(spec).border()
-                    } else if active {
+                    if active {
                         chrome.accent_primary
                     } else {
                         chrome.fg_muted
                     },
                 ))
-                .child(txt),
+                .child(label),
         );
     }
 
@@ -131,8 +124,8 @@ pub fn render_inspector(
                 .flex_col()
                 .flex_1()
                 .min_h_0()
-                .p_3()
-                .gap_2()
+                .p(px(card_pad))
+                .gap(px(item_gap))
                 .overflow_y_scroll()
                 .track_scroll(&view.inspector_scroll)
                 .child(body),

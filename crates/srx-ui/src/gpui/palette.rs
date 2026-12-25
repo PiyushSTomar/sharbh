@@ -3,8 +3,8 @@
 use crate::fonts::default_sidecar_font_dirs;
 use crate::gpui::assets::icon;
 use crate::gpui::tokens::{
-    allows_elevation_shadow_for_intent, chrome_border, morph_card_radius_px, morph_chip_radius_px,
-    rgba8, zone1_accent_border, zone1_overlay_bg,
+    UiDensity, allows_elevation_shadow_for_intent, chrome_border, morph_card_radius_px,
+    morph_chip_radius_px, rgba8, zone1_accent_border, zone1_overlay_bg,
 };
 use crate::gpui_app::{DesktopTab, SettingsSection, SharbhDesktopView};
 use gpui::{
@@ -25,12 +25,17 @@ pub fn render_palette(
     let chrome = spec.chrome();
     let intent = view.shell.active_effect_intent();
     let row_r = morph_card_radius_px(intent).min(8.0);
+    let dm = view.effective_density_metrics();
     let shadows_allowed = allows_elevation_shadow_for_intent(theme_id, intent);
     let hc = theme_id.is_high_contrast();
     let pal_display = view.ime_state.display_with_preedit(&view.palette_query);
     let entries = view.filtered_palette_entries();
 
-    let mut list = div().flex().flex_col().gap_1().p_2();
+    let mut list = div()
+        .flex()
+        .flex_col()
+        .gap(px((dm.item_gap_px / 2).max(2) as f32))
+        .p(px(dm.item_gap_px as f32));
     for (idx, (label, hint, glyph)) in entries.iter().take(12).enumerate() {
         let is_sel = idx == view.palette_selected;
         list = list.child(
@@ -164,6 +169,7 @@ pub fn render_settings(
     let intent = view.shell.active_effect_intent();
     let card_r = morph_card_radius_px(intent).min(10.0);
     let chip_r = morph_chip_radius_px(intent);
+    let dm = view.effective_density_metrics();
     let shadows_allowed = allows_elevation_shadow_for_intent(theme_id, intent);
     let hc = theme_id.is_high_contrast();
     let sections: [(SettingsSection, &str); 10] = [
@@ -1369,6 +1375,103 @@ pub fn render_settings(
                                 row
                             }),
                     )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_muted))
+                                    .child("UI DENSITY"),
+                            )
+                            .child({
+                                let kiosk = view.shell.is_kiosk_tv();
+                                let eff = view.effective_density().effective;
+                                let mut row =
+                                    div().flex().flex_row().gap(px(dm.item_gap_px as f32));
+                                for (id, label, preset) in [
+                                    ("set-density-compact", "Compact", UiDensity::Compact),
+                                    ("set-density-normal", "Normal", UiDensity::Normal),
+                                    (
+                                        "set-density-comfortable",
+                                        "Comfortable",
+                                        UiDensity::Comfortable,
+                                    ),
+                                ] {
+                                    let active = eff == preset;
+                                    row = row.child(
+                                        div()
+                                            .id(id)
+                                            .px(px(dm.row_px as f32))
+                                            .py(px(dm.row_py as f32))
+                                            .rounded_sm()
+                                            .bg(rgba8(if active {
+                                                chrome.accent_primary
+                                            } else {
+                                                chrome.bg_elevated
+                                            }))
+                                            .border_1()
+                                            .border_color(rgba8(border))
+                                            .text_xs()
+                                            .when(active, |b| b.font_weight(FontWeight::SEMIBOLD))
+                                            .text_color(rgba8(if active {
+                                                chrome.accent_on_primary
+                                            } else if kiosk {
+                                                chrome.fg_muted
+                                            } else {
+                                                chrome.fg_primary
+                                            }))
+                                            .when(!kiosk, |b| {
+                                                b.cursor_pointer().on_click(cx.listener(
+                                                    move |this, _, _, cx| {
+                                                        let res =
+                                                            this.set_ui_density(preset).map(|_| ());
+                                                        this.apply_action_status(res);
+                                                        cx.notify();
+                                                    },
+                                                ))
+                                            })
+                                            .child(label),
+                                    );
+                                }
+                                row
+                            })
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_muted))
+                                    .child(if view.shell.is_kiosk_tv() {
+                                        "TV kiosk locks spacing to Comfortable."
+                                    } else {
+                                        "Changes spacing between panels and rows. Font size stays the same."
+                                    }),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("set-content-width-toggle")
+                            .px(px(dm.row_px as f32))
+                            .py(px(dm.row_py as f32))
+                            .rounded_md()
+                            .bg(rgba8(chrome.bg_elevated))
+                            .border_1()
+                            .border_color(rgba8(border))
+                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.ag.settings_compact_width = !this.ag.settings_compact_width;
+                                cx.notify();
+                            }))
+                            .child(if view.ag.settings_compact_width {
+                                "Content Width: Narrow"
+                            } else {
+                                "Content Width: Wide"
+                            }),
+                    )
                     .into_any_element()
             }
             SettingsSection::Pairing => {
@@ -2135,13 +2238,17 @@ pub fn render_settings(
                         ),
                 )
                 .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .flex_1()
-                        .min_h_0()
-                        .child(nav)
-                        .child(div().flex().flex_col().flex_1().p_4().child(body)),
+                    div().flex().flex_row().flex_1().min_h_0().child(nav).child(
+                        div()
+                            .id("settings-body-scroll")
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .p(px(dm.card_pad_px as f32))
+                            .child(body),
+                    ),
                 ),
         )
 }

@@ -417,6 +417,8 @@ pub struct SharbhDesktopView {
     pub vscode_import_summary: Option<VsCodeImportUiSummary>,
     pub problems_filter_severity: u8,
     pub centered_layout_enabled: bool,
+    pub ui_density: srx_kit::density::UiDensity,
+    pending_deferred_sync: bool,
     pub approval_capsule_open: bool,
     pub approval_esc_hint_visible: bool,
     pub approval_selected: usize,
@@ -509,19 +511,59 @@ impl SharbhDesktopView {
         theme_id: ThemeId,
         cvd_safe: bool,
     ) -> Self {
+        Self::with_workspace_inner(
+            state_dir,
+            workspace_root,
+            kiosk_tv,
+            theme_id,
+            cvd_safe,
+            false,
+        )
+    }
+
+    /// Creates a desktop view that defers `sync_daemon()` and `workspace.rescan()` off frame 0 (`FF-175`).
+    pub fn with_workspace_deferred(
+        state_dir: Option<PathBuf>,
+        workspace_root: Option<PathBuf>,
+        kiosk_tv: bool,
+        theme_id: ThemeId,
+        cvd_safe: bool,
+    ) -> Self {
+        Self::with_workspace_inner(
+            state_dir,
+            workspace_root,
+            kiosk_tv,
+            theme_id,
+            cvd_safe,
+            true,
+        )
+    }
+
+    fn with_workspace_inner(
+        state_dir: Option<PathBuf>,
+        workspace_root: Option<PathBuf>,
+        kiosk_tv: bool,
+        theme_id: ThemeId,
+        cvd_safe: bool,
+        defer_initial_sync: bool,
+    ) -> Self {
         let backend = Box::new(GpuiSurfaceBackend::for_os(std::env::consts::OS, kiosk_tv));
         let mut shell = DesktopShell::new(backend, kiosk_tv, theme_id);
         shell.set_theme(theme_id, cvd_safe);
         let has_state_dir = state_dir.is_some();
         let mut status_message = if let Some(dir) = state_dir {
             shell.attach_daemon(dir);
-            match shell.sync_daemon() {
-                Ok(state) => format!(
-                    "Synced srxd: {} worktrees, {} sessions.",
-                    state.worktrees.len(),
-                    state.sessions.len()
-                ),
-                Err(_) => "Daemon offline. Click Refresh to retry.".to_owned(),
+            if defer_initial_sync {
+                "Connecting to srxd...".to_owned()
+            } else {
+                match shell.sync_daemon() {
+                    Ok(state) => format!(
+                        "Synced srxd: {} worktrees, {} sessions.",
+                        state.worktrees.len(),
+                        state.sessions.len()
+                    ),
+                    Err(_) => "Daemon offline. Click Refresh to retry.".to_owned(),
+                }
             }
         } else {
             "No daemon path set. Pass --state-dir to connect.".to_owned()
@@ -531,14 +573,16 @@ impl SharbhDesktopView {
         let mut zed_delta = ZedDeltaWorkbench::default();
         if let Some(root) = workspace.root.clone() {
             let _ = zed_delta.load_workspace_zed_configs(&root);
-            match workspace.rescan() {
-                Ok(count) => {
-                    if status_message.starts_with("No daemon path set.") {
-                        status_message = format!("Indexed {count} workspace files.");
+            if !defer_initial_sync {
+                match workspace.rescan() {
+                    Ok(count) => {
+                        if status_message.starts_with("No daemon path set.") {
+                            status_message = format!("Indexed {count} workspace files.");
+                        }
                     }
-                }
-                Err(err) => {
-                    status_message = format!("Workspace scan failed: {err}");
+                    Err(err) => {
+                        status_message = format!("Workspace scan failed: {err}");
+                    }
                 }
             }
         }
@@ -673,7 +717,7 @@ impl SharbhDesktopView {
 
         Self {
             shell,
-            active_tab: DesktopTab::Board,
+            active_tab: DesktopTab::Chat,
             selected_worktree,
             selected_run,
             selected_session,
@@ -681,7 +725,7 @@ impl SharbhDesktopView {
             session_cursors: BTreeMap::new(),
             session_scrollbacks: BTreeMap::new(),
             terminal_emulators: BTreeMap::new(),
-            terminal_drawer_open: !kiosk_tv && center_split != CenterSplitMode::CodeOnly,
+            terminal_drawer_open: false,
             terminal_drawer_expanded: false,
             sidebar_collapsed: layout.rail_collapsed,
             rail_width_px: layout.rail_width_px,
@@ -717,6 +761,12 @@ impl SharbhDesktopView {
             vscode_import_summary: None,
             problems_filter_severity: 0,
             centered_layout_enabled: false,
+            ui_density: if kiosk_tv {
+                srx_kit::density::UiDensity::Comfortable
+            } else {
+                srx_kit::density::UiDensity::Normal
+            },
+            pending_deferred_sync: defer_initial_sync,
             approval_capsule_open: false,
             approval_esc_hint_visible: false,
             approval_selected: 0,
@@ -816,8 +866,60 @@ impl SharbhDesktopView {
         font_profile: Option<&str>,
         font_dirs: &[PathBuf],
     ) -> Self {
-        let mut view =
-            Self::with_workspace(state_dir, workspace_root, kiosk_tv, theme_id, cvd_safe);
+        Self::with_workspace_and_fonts_inner(
+            state_dir,
+            workspace_root,
+            kiosk_tv,
+            theme_id,
+            cvd_safe,
+            font_profile,
+            font_dirs,
+            false,
+        )
+    }
+
+    /// Creates a desktop view with sidecar fonts while deferring daemon and workspace scans off frame 0 (`FF-175`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn with_workspace_and_fonts_deferred(
+        state_dir: Option<PathBuf>,
+        workspace_root: Option<PathBuf>,
+        kiosk_tv: bool,
+        theme_id: ThemeId,
+        cvd_safe: bool,
+        font_profile: Option<&str>,
+        font_dirs: &[PathBuf],
+    ) -> Self {
+        Self::with_workspace_and_fonts_inner(
+            state_dir,
+            workspace_root,
+            kiosk_tv,
+            theme_id,
+            cvd_safe,
+            font_profile,
+            font_dirs,
+            true,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn with_workspace_and_fonts_inner(
+        state_dir: Option<PathBuf>,
+        workspace_root: Option<PathBuf>,
+        kiosk_tv: bool,
+        theme_id: ThemeId,
+        cvd_safe: bool,
+        font_profile: Option<&str>,
+        font_dirs: &[PathBuf],
+        defer_initial_sync: bool,
+    ) -> Self {
+        let mut view = Self::with_workspace_inner(
+            state_dir,
+            workspace_root,
+            kiosk_tv,
+            theme_id,
+            cvd_safe,
+            defer_initial_sync,
+        );
         if let Some(slug) = font_profile {
             let fp = view.shell.apply_font_profile(slug, font_dirs);
             view.status_message = match fp.fallback_reason {
@@ -834,6 +936,189 @@ impl SharbhDesktopView {
             };
         }
         view
+    }
+
+    /// Runs deferred initial `sync_daemon()` and `workspace.rescan()` after frame 0 (`FF-175`).
+    pub fn run_deferred_initial_sync(&mut self) {
+        if !self.pending_deferred_sync {
+            return;
+        }
+        self.pending_deferred_sync = false;
+        if self.shell.daemon_state_dir().is_some() {
+            match self.shell.sync_daemon() {
+                Ok(state) => {
+                    self.selected_worktree = state.worktrees.first().map(|w| w.id.clone());
+                    self.selected_run = state.runs.first().map(|r| r.id.clone());
+                    self.selected_session = state.sessions.first().map(|s| s.session_id.clone());
+                    self.status_message = format!(
+                        "Synced srxd: {} worktrees, {} sessions.",
+                        state.worktrees.len(),
+                        state.sessions.len()
+                    );
+                }
+                Err(_) => {
+                    self.status_message = "Daemon offline. Click Refresh to retry.".to_owned();
+                }
+            }
+        }
+        if self.workspace.root.is_some() {
+            match self.workspace.rescan() {
+                Ok(count) => {
+                    if self.status_message.starts_with("No daemon path set.")
+                        || self.status_message.starts_with("Connecting")
+                    {
+                        self.status_message = format!("Indexed {count} workspace files.");
+                    }
+                }
+                Err(err) => {
+                    self.status_message = format!("Workspace scan failed: {err}");
+                }
+            }
+        }
+        self.mark_region_dirty(PartRegion::TopBar);
+        self.mark_region_dirty(PartRegion::MainStage);
+        self.mark_region_dirty(PartRegion::StatusBar);
+    }
+
+    /// Returns the effective [`srx_kit::density::DensityResolution`] (TV kiosk locked to `Comfortable`).
+    #[must_use]
+    pub fn effective_density(&self) -> srx_kit::density::DensityResolution {
+        srx_kit::density::resolve_effective_density(
+            self.ui_density,
+            srx_kit::density::DensitySource::UserGlobal,
+            self.shell.is_kiosk_tv(),
+            None,
+        )
+    }
+
+    /// Returns the effective [`srx_kit::density::DensityMetrics`] for layout spacing.
+    #[must_use]
+    pub fn effective_density_metrics(&self) -> srx_kit::density::DensityMetrics {
+        self.effective_density().metrics
+    }
+
+    /// Updates [`srx_kit::density::UiDensity`], persists `[surface].density`, and marks layout dirty.
+    pub fn set_ui_density(
+        &mut self,
+        density: srx_kit::density::UiDensity,
+    ) -> Result<srx_kit::density::DensityResolution, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.ui_density = density;
+        let resolved = srx_kit::density::resolve_effective_density(
+            density,
+            srx_kit::density::DensitySource::Interactive,
+            false,
+            None,
+        );
+        self.persist_surface_preferences();
+        self.status_message = format!("Density: {}", resolved.effective.as_str());
+        self.mark_region_dirty(PartRegion::TopBar);
+        self.mark_region_dirty(PartRegion::MainStage);
+        self.mark_region_dirty(PartRegion::StatusBar);
+        Ok(resolved)
+    }
+
+    /// Restores user-global `[surface].density` on boot, locking TV kiosk to `Comfortable`.
+    pub fn restore_surface_preferences(&mut self, cfg: srx_kit::UserSurfaceConfig) {
+        let requested = cfg.density.unwrap_or(srx_kit::density::UiDensity::Normal);
+        let resolved = srx_kit::density::resolve_effective_density(
+            requested,
+            if cfg.density.is_some() {
+                srx_kit::density::DensitySource::UserGlobal
+            } else {
+                srx_kit::density::DensitySource::Default
+            },
+            self.shell.is_kiosk_tv(),
+            None,
+        );
+        self.ui_density = resolved.effective;
+    }
+
+    /// Returns `(added_lines, removed_lines)` across all loaded review diff hunks.
+    #[must_use]
+    pub fn diff_line_counts(&self) -> (usize, usize) {
+        let mut added = 0usize;
+        let mut removed = 0usize;
+        for hunk in &self.shell.diff_review.hunks {
+            for line in hunk.text.lines() {
+                if line.starts_with("+++") || line.starts_with("---") {
+                    continue;
+                }
+                if line.starts_with('+') {
+                    added = added.saturating_add(1);
+                } else if line.starts_with('-') {
+                    removed = removed.saturating_add(1);
+                }
+            }
+        }
+        (added, removed)
+    }
+
+    /// Returns `true` when the turn-0 self-disappearing starter chips should display.
+    #[must_use]
+    pub fn turn_zero_starter_chips_visible(&self) -> bool {
+        self.ag.thread_cards.len() <= 1 && self.ag.chat_messages.len() <= 1
+    }
+
+    /// Handles clicks on the turn-0 starter chips near the centered composer.
+    pub fn run_starter_chip_action(&mut self, action: &str) {
+        match action {
+            "files" => {
+                self.sidebar_collapsed = false;
+                self.persist_workbench_layout();
+                self.status_message = "Opened file explorer.".to_owned();
+            }
+            "terminal" => {
+                self.toggle_terminal_drawer_pill();
+            }
+            "diff" => {
+                self.inspector_open = true;
+                self.inspector_tab = InspectorTab::Diff;
+                self.persist_workbench_layout();
+                self.status_message = "Opened diff review.".to_owned();
+            }
+            "ide" => {
+                self.set_workspace_mode(WorkspaceMode::IdeFull);
+                self.select_tab(DesktopTab::Editor);
+                self.status_message = "Switched to IDE mode.".to_owned();
+            }
+            _ => {}
+        }
+    }
+
+    /// Toggles the terminal drawer from the self-labeled `Term (N)` pill.
+    pub fn toggle_terminal_drawer_pill(&mut self) {
+        if self.shell.is_kiosk_tv() {
+            self.status_message = "Read-only TV kiosk blocks terminal spawn.".to_owned();
+            return;
+        }
+        if self.terminal_drawer_open
+            && matches!(self.active_tab, DesktopTab::Editor | DesktopTab::Sessions)
+            && self.center_split != CenterSplitMode::CodeOnly
+        {
+            self.terminal_drawer_open = false;
+            self.center_split = CenterSplitMode::CodeOnly;
+            self.persist_workbench_layout();
+            self.status_message = "Closed terminal drawer.".to_owned();
+            return;
+        }
+        if self.shell.live_state().connected && self.shell.live_state().sessions.is_empty() {
+            let _ = self.spawn_shell_session();
+        }
+        self.terminal_drawer_open = true;
+        if self.center_split == CenterSplitMode::CodeOnly {
+            self.center_split = CenterSplitMode::SideBySide;
+        }
+        if self.shell.layout.mode == WorkspaceMode::ThreadFirst {
+            self.set_workspace_mode(WorkspaceMode::IdeFull);
+        }
+        self.active_tab = DesktopTab::Editor;
+        if self.selected_session.is_some() {
+            self.active_input = InputTarget::TerminalLive;
+        }
+        self.persist_workbench_layout();
     }
 
     /// Cycles through built-in desktop font profiles using only privacy-safe enum slugs.
@@ -969,6 +1254,9 @@ impl SharbhDesktopView {
     }
 
     fn persist_surface_preferences(&self) {
+        if self.shell.is_kiosk_tv() {
+            return;
+        }
         let Some(path) = self.surface_config_path.as_deref() else {
             return;
         };
@@ -984,7 +1272,7 @@ impl SharbhDesktopView {
             profile: Some(profile),
             level_pct: Some(self.shell.morph_slider.level_pct),
             backdrop_mode: Some(self.shell.host_snapshot.backdrop_mode),
-            density: None,
+            density: Some(self.ui_density),
         };
         let _ = srx_kit::write_user_surface_config(path, cfg);
     }
@@ -1545,6 +1833,7 @@ impl SharbhDesktopView {
         self.status_message = "Offline: select a live session to rename.".to_owned();
     }
 
+    #[allow(dead_code)]
     pub(crate) fn oc_unarchive_session(&mut self, session_id: String) {
         #[cfg(unix)]
         if let Some(sd) = self.shell.daemon_state_dir() {
@@ -1571,11 +1860,13 @@ impl SharbhDesktopView {
         self.status_message = "Offline: connect with --state-dir to restore sessions.".to_owned();
     }
 
+    #[allow(dead_code)]
     pub(crate) fn oc_toggle_show_archived(&mut self) {
         self.oc.show_archived = !self.oc.show_archived;
         self.oc_refresh_all();
     }
 
+    #[allow(dead_code)]
     pub(crate) fn oc_import_session(&mut self, snapshot_json: String) {
         #[cfg(unix)]
         if let Some(sd) = self.shell.daemon_state_dir() {
@@ -2352,47 +2643,18 @@ impl SharbhDesktopView {
         }
     }
 
-    /// Prepares a live interactive desktop window by opening a default file and spawning a shell.
+    /// Keeps the initial desktop window minimal-by-default (`Chat`, collapsed drawers, `F2 Flat`).
     pub fn bootstrap_interactive_window(&mut self) {
         if self.shell.is_kiosk_tv() {
             return;
         }
-        if self.workspace.active_doc.is_none() && !self.workspace.files.is_empty() {
-            let candidate = self
-                .workspace
-                .files
-                .iter()
-                .find(|f| f.rel_path == "README.md")
-                .or_else(|| {
-                    self.workspace
-                        .files
-                        .iter()
-                        .find(|f| f.rel_path == "Cargo.toml")
-                })
-                .or_else(|| {
-                    self.workspace.files.iter().find(|f| {
-                        matches!(
-                            f.preview_kind,
-                            FilePreviewKind::Code | FilePreviewKind::Markdown
-                        )
-                    })
-                })
-                .map(|f| f.rel_path.clone());
-            if let Some(rel) = candidate {
-                let _ = self.open_workspace_file(&rel);
-            }
-        }
-        if self.shell.live_state().connected && self.shell.live_state().sessions.is_empty() {
-            let _ = self.spawn_shell_session();
-            let _ = self.poll_selected_session_incremental();
-        }
-        self.terminal_drawer_open = true;
-        self.center_split = CenterSplitMode::SideBySide;
-        self.active_tab = DesktopTab::Editor;
-        if self.selected_session.is_some() {
-            self.active_input = InputTarget::TerminalLive;
-            self.status_message = "Terminal ready. Type directly in the shell.".to_owned();
-        }
+        self.terminal_drawer_open = false;
+        self.sidebar_collapsed = true;
+        self.inspector_open = false;
+        self.center_split = CenterSplitMode::CodeOnly;
+        self.active_tab = DesktopTab::Chat;
+        self.active_input = InputTarget::ChatComposer;
+        self.status_message = "Ready. Use / for commands or @ for context.".to_owned();
     }
 
     /// Selects a session and focuses the live terminal pane (read-only on TV kiosks).
@@ -5043,8 +5305,10 @@ impl SharbhDesktopView {
         let bounds = self.last_term_bounds?;
         let x: f32 = (pos.x - bounds.origin.x).into();
         let y: f32 = (pos.y - bounds.origin.y).into();
-        let col = ((x - 8.0).max(0.0) / crate::gpui::tokens::TERM_CELL_W_APPROX).floor() as usize;
-        let row = ((y - 8.0).max(0.0) / crate::gpui::tokens::TERM_LINE_H).floor() as usize;
+        let (pad_x, pad_y, _, _) =
+            crate::gpui::tokens::pty_padding_insets_px(self.effective_density_metrics());
+        let col = ((x - pad_x).max(0.0) / crate::gpui::tokens::TERM_CELL_W_APPROX).floor() as usize;
+        let row = ((y - pad_y).max(0.0) / crate::gpui::tokens::TERM_LINE_H).floor() as usize;
         let sid = self.selected_session.as_deref()?;
         let term = self.terminal_emulators.get(sid)?;
         Some((
@@ -11656,7 +11920,7 @@ pub fn resolve_native_window_background(
     if kiosk_tv || theme_id.is_high_contrast() || theme_id == ThemeId::ShunyaDark {
         return WindowBackgroundAppearance::Opaque;
     }
-    let profile = requested_profile.unwrap_or(srx_proto::FidelityProfile::Full);
+    let profile = requested_profile.unwrap_or(srx_proto::FidelityProfile::Flat);
     if srx_kit::resolve_backdrop_vibrancy(
         backdrop_mode,
         refresh_mhz,
@@ -11773,7 +12037,7 @@ pub fn run_native_window_with_morph_level(
                 move |window, cx| {
                     cx.new(|cx| {
                         let handle = cx.focus_handle();
-                        let mut view = SharbhDesktopView::with_workspace_and_fonts(
+                        let mut view = SharbhDesktopView::with_workspace_and_fonts_deferred(
                             dir,
                             ws,
                             kiosk_tv,
@@ -11782,6 +12046,7 @@ pub fn run_native_window_with_morph_level(
                             active_profile.as_deref(),
                             &font_dirs,
                         );
+                        view.restore_surface_preferences(srx_kit::read_user_global_surface_config());
                         if !kiosk_tv {
                             view.set_surface_config_path(
                                 srx_kit::user_global_surface_config_path(),
@@ -11804,7 +12069,14 @@ pub fn run_native_window_with_morph_level(
                         view.set_focus_handle(handle.clone());
                         view.bootstrap_interactive_window();
                         window.focus(&handle, cx);
-                        view.start_live_stream_loop(cx);
+                        cx.spawn(async move |this: WeakEntity<SharbhDesktopView>, cx: &mut AsyncApp| {
+                            let _ = this.update(cx, |this, cx| {
+                                this.run_deferred_initial_sync();
+                                this.start_live_stream_loop(cx);
+                                cx.notify();
+                            });
+                        })
+                        .detach();
                         view
                     })
                 },

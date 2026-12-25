@@ -557,16 +557,17 @@ fn desktop_view_cycles_font_profiles_with_safe_fallback() {
 #[test]
 fn desktop_view_live_terminal_drawer_shortcuts_and_kiosk_guard() {
     let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
-    assert!(view.terminal_drawer_open);
-    assert!(!view.sidebar_collapsed);
+    assert!(!view.terminal_drawer_open);
+    assert!(view.sidebar_collapsed);
+    assert_eq!(view.active_tab, DesktopTab::Chat);
 
     // Cmd/Ctrl+B toggles the sidebar cleanly.
     assert!(view.handle_key_input_with_modifiers("b", Some("b"), true, false, false));
-    assert!(view.sidebar_collapsed);
-    assert!(view.handle_key_input_with_modifiers("b", Some("b"), true, false, false));
     assert!(!view.sidebar_collapsed);
+    assert!(view.handle_key_input_with_modifiers("b", Some("b"), true, false, false));
+    assert!(view.sidebar_collapsed);
 
-    // Ctrl+` focuses TerminalLive when open & unfocused; Cmd+` / Ctrl+Shift+` hides it.
+    // Ctrl+` opens & focuses TerminalLive when closed; Cmd+` hides it; Ctrl+J reopens it.
     assert!(view.handle_key_input_with_modifiers("`", Some("`"), true, false, false));
     assert_eq!(view.active_input, InputTarget::TerminalLive);
     assert!(view.terminal_drawer_open);
@@ -597,7 +598,7 @@ fn desktop_view_live_terminal_drawer_shortcuts_and_kiosk_guard() {
 #[test]
 fn desktop_workbench_palette_settings_splits_and_raw_ctrl_pty() {
     let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
-    assert_eq!(view.center_split, CenterSplitMode::SideBySide);
+    assert_eq!(view.center_split, CenterSplitMode::CodeOnly);
     assert!(!view.inspector_open);
 
     // Cmd+K opens palette, filters entries, and Escape restores prior focus.
@@ -621,12 +622,12 @@ fn desktop_workbench_palette_settings_splits_and_raw_ctrl_pty() {
     assert!(view.handle_key_input_with_modifiers("p", Some("p"), true, false, false));
     assert_eq!(view.active_input, InputTarget::TerminalLive);
 
-    // Cmd+\ cycles center split modes cleanly.
+    // Cmd+\ cycles center split modes cleanly from CodeOnly.
     assert!(view.handle_key_input_with_modifiers("\\", Some("\\"), false, true, false));
-    assert_eq!(view.center_split, CenterSplitMode::Stacked);
+    assert_eq!(view.center_split, CenterSplitMode::SideBySide);
+    assert_eq!(view.cycle_center_split(), CenterSplitMode::Stacked);
     assert_eq!(view.cycle_center_split(), CenterSplitMode::TerminalOnly);
     assert_eq!(view.cycle_center_split(), CenterSplitMode::CodeOnly);
-    assert_eq!(view.cycle_center_split(), CenterSplitMode::SideBySide);
 
     // Cmd+, opens Settings and Escape closes it.
     assert!(view.handle_key_input_with_modifiers(",", Some(","), false, true, false));
@@ -781,7 +782,7 @@ fn workbench_layout_persists_resizes_and_hides_legacy_aux_by_default() {
         (DEFAULT_INSPECTOR_WIDTH_PX + 100.0).min(MAX_INSPECTOR_WIDTH_PX)
     );
     assert!((reloaded.split_ratio - 0.65).abs() < 0.001);
-    assert_eq!(reloaded.center_split, CenterSplitMode::Stacked);
+    assert_eq!(reloaded.center_split, CenterSplitMode::SideBySide);
     assert!(reloaded.inspector_open);
     assert_eq!(reloaded.inspector_tab, InspectorTab::Diff);
 
@@ -1975,7 +1976,14 @@ fn morph_popover_steps_levels_cycles_backdrop_and_restores_focus() {
     assert!(view.shell.overlays.contains(OverlayKind::MorphPopover));
     assert_eq!(view.active_input, InputTarget::None);
 
-    // Step right: Auto -> F0, left: F0 -> Auto, direct key "2" -> F2, "a" -> Auto, "b" -> Vibrancy.
+    // Boot defaults to F2 Flat; Home -> Auto, Right -> F0, Left -> Auto, "2" -> F2, "a" -> Auto, "b" -> Vibrancy.
+    assert!(!view.shell.morph_slider.auto);
+    assert_eq!(
+        view.shell.morph_slider.preferred_profile,
+        Some(srx_proto::FidelityProfile::Flat)
+    );
+    assert!(view.handle_key_input_full("home", None, false, false, false, false));
+    assert!(view.shell.morph_slider.auto);
     assert!(view.handle_key_input_full("right", None, false, false, false, false));
     assert!(!view.shell.morph_slider.auto);
     assert_eq!(
@@ -2173,13 +2181,24 @@ fn native_window_background_latches_opaque_above_144hz_and_for_hc_or_kiosk() {
             ThemeId::SharbhDark,
             true,
         ),
+        WindowBackgroundAppearance::Opaque
+    );
+    assert_eq!(
+        resolve_native_window_background(
+            srx_kit::BackdropMode::Auto,
+            144_000,
+            Some(srx_proto::FidelityProfile::Full),
+            false,
+            ThemeId::SharbhDark,
+            true,
+        ),
         WindowBackgroundAppearance::Blurred
     );
     assert_eq!(
         resolve_native_window_background(
             srx_kit::BackdropMode::Auto,
             240_000,
-            None,
+            Some(srx_proto::FidelityProfile::Full),
             false,
             ThemeId::SharbhDark,
             true,
@@ -2498,4 +2517,196 @@ fn sort_diff_by_risk_manifest_retains_auth_hunk_ahead_of_oversized_lockfile() {
     assert!(sorted.contains("crates/srx-policy/src/auth.rs"));
     assert!(!sorted.contains("Cargo.lock"));
     assert!(sorted.len() <= MAX_WORKTREE_DIFF_BYTES);
+}
+
+#[test]
+fn minimal_boot_defaults_f2_flat_and_collapsed_drawers() {
+    let layout = WorkbenchLayoutV1::default();
+    assert!(layout.rail_collapsed);
+    assert!(!layout.inspector_open);
+    assert_eq!(layout.center_split, "code_only");
+
+    let view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    assert_eq!(view.active_tab, DesktopTab::Chat);
+    assert!(view.sidebar_collapsed);
+    assert!(!view.inspector_open);
+    assert!(!view.terminal_drawer_open);
+    assert_eq!(view.center_split, CenterSplitMode::CodeOnly);
+    assert!(!view.shell.morph_slider.auto);
+    assert_eq!(
+        view.shell.morph_slider.preferred_profile,
+        Some(srx_proto::FidelityProfile::Flat)
+    );
+    assert_eq!(view.shell.morph_slider.level_pct, 0);
+    assert_eq!(
+        view.shell.morph_slider.active_profile,
+        srx_proto::FidelityProfile::Flat
+    );
+    assert_eq!(
+        view.shell.active_effect_intent().profile,
+        srx_proto::FidelityProfile::Flat
+    );
+    assert_eq!(
+        resolve_native_window_background(
+            srx_kit::BackdropMode::Auto,
+            120_000,
+            None,
+            false,
+            ThemeId::SharbhDark,
+            true,
+        ),
+        WindowBackgroundAppearance::Opaque
+    );
+    assert_eq!(view.ui_density, srx_kit::density::UiDensity::Normal);
+
+    // Kiosk stays read-only and locked to Comfortable.
+    let kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+    assert_eq!(kiosk.ui_density, srx_kit::density::UiDensity::Comfortable);
+    assert_eq!(
+        kiosk.effective_density().effective,
+        srx_kit::density::UiDensity::Comfortable
+    );
+}
+
+#[test]
+fn ui_density_persists_restores_locks_kiosk_and_clamps_safety_capsule() {
+    use srx_kit::density::{DensityClampReason, UiDensity, density_metrics};
+
+    let dir = std::env::temp_dir().join(format!("srx-ui-density-persist-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+    let cfg_path = dir.join("config.toml");
+
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    view.set_surface_config_path(Some(cfg_path.clone()));
+    let res = view
+        .set_ui_density(UiDensity::Compact)
+        .unwrap_or_else(|e| panic!("set_ui_density Compact: {e}"));
+    assert_eq!(res.effective, UiDensity::Compact);
+    assert_eq!(view.ui_density, UiDensity::Compact);
+    assert_eq!(view.effective_density_metrics().card_pad_px, 8);
+    // Zone-0 SafetyCapsule stays clamped >= Normal even in Compact mode.
+    assert_eq!(
+        density_metrics(UiDensity::Compact).capsule_pad_px,
+        density_metrics(UiDensity::Normal).capsule_pad_px
+    );
+    assert_eq!(
+        density_metrics(UiDensity::Compact).capsule_gap_px,
+        density_metrics(UiDensity::Normal).capsule_gap_px
+    );
+    // Terminal font metrics remain fixed across density modes.
+    assert_eq!(crate::gpui::tokens::TERM_FONT_PX, 13.0);
+    assert_eq!(crate::gpui::tokens::TERM_LINE_H, 18.0);
+
+    let text = std::fs::read_to_string(&cfg_path).unwrap_or_else(|e| panic!("read cfg: {e}"));
+    let parsed = srx_kit::read_user_global_surface_config_from_text(&text);
+    assert_eq!(parsed.density, Some(UiDensity::Compact));
+
+    // Fresh desktop view restores UiDensity from UserGlobal [surface].density.
+    let mut restored = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    restored.restore_surface_preferences(parsed);
+    assert_eq!(restored.ui_density, UiDensity::Compact);
+    assert_eq!(restored.effective_density().effective, UiDensity::Compact);
+
+    // Morph/backdrop persistence preserves density rather than wiping it to None.
+    view.apply_backdrop_mode_change(srx_kit::BackdropMode::Opaque);
+    let after_backdrop =
+        std::fs::read_to_string(&cfg_path).unwrap_or_else(|e| panic!("read cfg 2: {e}"));
+    assert_eq!(
+        srx_kit::read_user_global_surface_config_from_text(&after_backdrop).density,
+        Some(UiDensity::Compact)
+    );
+
+    // TV Kiosk refuses density mutation and unconditionally clamps restored Compact -> Comfortable.
+    let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+    kiosk.set_surface_config_path(Some(cfg_path.clone()));
+    assert_eq!(
+        kiosk.set_ui_density(UiDensity::Compact),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    kiosk.restore_surface_preferences(parsed);
+    assert_eq!(kiosk.ui_density, UiDensity::Comfortable);
+    assert_eq!(kiosk.effective_density().effective, UiDensity::Comfortable);
+    assert_eq!(
+        srx_kit::density::resolve_effective_density(
+            UiDensity::Compact,
+            srx_kit::density::DensitySource::UserGlobal,
+            true,
+            None
+        )
+        .clamp_reason,
+        Some(DensityClampReason::TvKioskLocked)
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn turn_zero_starter_chips_disappear_after_first_turn_and_diff_counts_match() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    assert!(view.turn_zero_starter_chips_visible());
+
+    view.run_starter_chip_action("files");
+    assert!(!view.sidebar_collapsed);
+    view.run_starter_chip_action("diff");
+    assert!(view.inspector_open);
+    assert_eq!(view.inspector_tab, InspectorTab::Diff);
+
+    let sample = "\
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1,2 +1,3 @@
+-let a = 1;
++let a = 2;
++let b = 3;
+";
+    assert_eq!(view.load_unified_diff(sample), 1);
+    assert_eq!(view.diff_line_counts(), (2, 1));
+
+    view.ag.chat_composer.input = "hello sharbh".to_owned();
+    let _ = view.ag.submit_chat_composer();
+    assert!(!view.turn_zero_starter_chips_visible());
+}
+
+#[test]
+fn workspace_zed_config_strips_theme_and_density_keys_inv_surf_02() {
+    let dir = std::env::temp_dir().join(format!("srx-ui-zed-strip-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join(".zed")).unwrap_or_else(|e| panic!("mkdir .zed: {e}"));
+    std::fs::write(
+        dir.join(".zed/settings.json"),
+        r#"{
+            "theme": { "mode": "light", "dark": "EvilDark", "light": "EvilLight" },
+            "ui_density": "compact",
+            "density": "compact",
+            "icon_theme": "evil-icons",
+            "surface": { "density": "compact", "profile": "full" },
+            "tab_size": 2
+        }"#,
+    )
+    .unwrap_or_else(|e| panic!("write settings.json: {e}"));
+
+    let mut delta = ZedDeltaWorkbench::default();
+    let orig_theme = delta.settings.theme.clone();
+    let loaded = delta.load_workspace_zed_configs(&dir);
+    assert_eq!(loaded, 1);
+    assert_eq!(delta.settings.theme, orig_theme);
+    assert_eq!(delta.settings.tab_size, 2);
+    for key in [
+        "theme",
+        "ui_density",
+        "density",
+        "icon_theme",
+        "surface.density",
+        "surface.profile",
+    ] {
+        assert!(
+            delta.ignored_unsafe_keys.iter().any(|k| k == key),
+            "expected stripped key '{key}' in {:?}",
+            delta.ignored_unsafe_keys
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

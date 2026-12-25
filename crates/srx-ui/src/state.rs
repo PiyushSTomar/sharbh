@@ -533,11 +533,11 @@ impl Default for WorkbenchLayoutV1 {
         Self {
             schema_ver: WORKBENCH_LAYOUT_SCHEMA_VER,
             rail_width_px: DEFAULT_RAIL_WIDTH_PX,
-            rail_collapsed: false,
+            rail_collapsed: true,
             inspector_width_px: DEFAULT_INSPECTOR_WIDTH_PX,
             inspector_open: false,
             inspector_tab: "approvals".to_owned(),
-            center_split: "side_by_side".to_owned(),
+            center_split: "code_only".to_owned(),
             split_ratio: DEFAULT_SPLIT_RATIO,
             bottom_drawer_tab: default_bottom_drawer_tab(),
         }

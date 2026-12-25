@@ -1056,8 +1056,14 @@ mod gpui_views {
     impl SharbhDesktopView {
         pub(crate) fn render_chat_tab(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
             let chrome = self.shell.active_theme().chrome();
+            let dm = self.effective_density_metrics();
             let composer_active = self.active_input == InputTarget::ChatComposer;
-            let mut list = div().flex().flex_col().gap_1().flex_1();
+            let show_starters = self.turn_zero_starter_chips_visible() && !self.shell.is_kiosk_tv();
+            let mut list = div()
+                .flex()
+                .flex_col()
+                .gap(px((dm.item_gap_px / 2).max(2) as f32))
+                .flex_1();
             for msg in self.ag.chat_messages.iter().rev().take(24).rev() {
                 list = list.child(
                     div()
@@ -1244,10 +1250,48 @@ mod gpui_views {
             let mut col = div()
                 .flex()
                 .flex_col()
-                .gap_2()
+                .gap(px(dm.item_gap_px as f32))
                 .flex_1()
                 .child(header)
                 .child(list);
+
+            if show_starters {
+                let mut starter_row = div()
+                    .id("chat-starter-chips")
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(dm.item_gap_px as f32));
+                for (id, label, action) in [
+                    ("starter-chip-files", "Browse Files", "files"),
+                    ("starter-chip-terminal", "Open Terminal", "terminal"),
+                    ("starter-chip-diff", "Review Diff", "diff"),
+                    ("starter-chip-ide", "Switch to IDE", "ide"),
+                ] {
+                    starter_row = starter_row.child(
+                        div()
+                            .id(id)
+                            .px(px(dm.row_px as f32))
+                            .py(px(dm.row_py as f32))
+                            .rounded_md()
+                            .bg(rgba8_to_gpui(chrome.bg_elevated))
+                            .border_1()
+                            .border_color(rgba8_to_gpui(chrome.border_subtle))
+                            .hover(|s| s.bg(rgba8_to_gpui(chrome.bg_hover)))
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.fg_secondary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.run_starter_chip_action(action);
+                                cx.notify();
+                            }))
+                            .child(label),
+                    );
+                }
+                col = col.child(starter_row);
+            }
 
             if let Some(ref draft) = self.ag.pending_learn {
                 let d_kind = draft.kind.clone();
@@ -3303,9 +3347,9 @@ mod gpui_views {
                             cx.notify();
                         }))
                         .child(if self.ag.settings_compact_width {
-                            "Width: Compact"
+                            "Content Width: Narrow"
                         } else {
-                            "Width: Wide"
+                            "Content Width: Wide"
                         }),
                 )
                 .child(

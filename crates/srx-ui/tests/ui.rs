@@ -1647,8 +1647,8 @@ fn desktop_shell_morph_policy_slider_pressure_and_status_chip() {
         ThemeId::SharbhDark,
     );
     assert!(shell.telemetry.morph_startup_verdict().is_some());
-    assert_eq!(shell.morph_status_chip(false), "FX: Auto (Balanced)");
-    assert_eq!(shell.morph_status_chip(true), "FX: A-F3");
+    assert_eq!(shell.morph_status_chip(false), "FX: Flat");
+    assert_eq!(shell.morph_status_chip(true), "FX: F2");
 
     // Simulate a live desktop host capable of Full fidelity at 240 Hz VRR.
     shell.host_snapshot.gpu_kind = GpuAdapterKind::Discrete;
@@ -1669,6 +1669,10 @@ fn desktop_shell_morph_policy_slider_pressure_and_status_chip() {
     assert_eq!(backend.native_tick_hz(false, 240_000), 0);
     assert_eq!(backend.native_tick_hz(true, 240_000), 240);
 
+    // Opt into Auto at t = 0 so Balanced -> Flat demotion records a transition.
+    let _ = shell
+        .set_morph_slider(true, 100, None, 0)
+        .unwrap_or_else(|e| panic!("slider auto: {e}"));
     // Manual slider pin to Flat drops immediately; manual pin to Full steps up on stability.
     let flat_intent = shell
         .set_morph_slider(false, 0, Some(FidelityProfile::Flat), 1_000)
@@ -1837,7 +1841,10 @@ fn desktop_shell_record_frame_time_us_triggers_hysteresis_step_down() {
     shell.host_snapshot.health = ProbeHealthMap::all_live();
     shell.morph_engine.reset_backoff();
 
-    // Allow stability step-up to Full first.
+    // Opt into Auto before testing stability step-up to Full.
+    let _ = shell
+        .set_morph_slider(true, 100, None, 0)
+        .unwrap_or_else(|e| panic!("slider auto: {e}"));
     let _ = shell.evaluate_morph(0);
     let promoted = shell.evaluate_morph(6_000);
     assert_eq!(promoted.profile, FidelityProfile::Full);

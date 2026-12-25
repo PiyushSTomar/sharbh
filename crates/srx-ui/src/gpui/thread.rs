@@ -4,8 +4,8 @@
 use crate::antigravity::{ThreadCard, format_short_change_id};
 use crate::gpui::assets::icon;
 use crate::gpui::tokens::{
-    DensityProfile, cedar_capsule, chrome_border, morph_card_radius_px, morph_chip_radius_px,
-    morph_chrome_bg, pane_border, rgba8, zone1_accent_border,
+    chrome_border, morph_card_radius_px, morph_chip_radius_px, morph_chrome_bg, pane_border, rgba8,
+    zone1_accent_border,
 };
 use crate::gpui_app::{InputTarget, InspectorTab, SharbhDesktopView};
 use gpui::{
@@ -37,9 +37,12 @@ pub fn render_thread_stage(
     let intent = view.shell.active_effect_intent();
     let card_r = morph_card_radius_px(intent);
     let chip_r = morph_chip_radius_px(intent);
-    let density = DensityProfile::for_mode(view.shell.layout.mode);
-    let pad = density.card_pad_px();
-    let gap = density.section_gap_px();
+    let dm = view.effective_density_metrics();
+    let pad = dm.card_pad_px as f32;
+    let gap = dm.section_gap_px as f32;
+    let item_gap = dm.item_gap_px as f32;
+    let row_px = dm.row_px as f32;
+    let row_py = dm.row_py as f32;
     let kiosk = view.shell.is_kiosk_tv();
     let live = view.shell.live_state();
     let pending = live
@@ -111,34 +114,7 @@ pub fn render_thread_stage(
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap_2()
-                .when(pending > 0, |el| {
-                    let cap = cedar_capsule(spec);
-                    el.child(
-                        div()
-                            .id("thread-pending-beacon")
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_1()
-                            .px_2()
-                            .py_1()
-                            .rounded_sm()
-                            .bg(rgba8(cap.bg()))
-                            .border_1()
-                            .border_color(rgba8(cap.border()))
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgba8(cap.fg()))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.toggle_inspector(Some(InspectorTab::Approvals));
-                                cx.notify();
-                            }))
-                            .child(icon("shield", 12.0, cap.fg()))
-                            .child(format!("{pending} pending")),
-                    )
-                })
+                .gap(px(item_gap))
                 .child(
                     div()
                         .id("thread-btn-refresh-diff")
@@ -146,8 +122,8 @@ pub fn render_thread_stage(
                         .flex_row()
                         .items_center()
                         .gap_1()
-                        .px_2()
-                        .py_1()
+                        .px(px(row_px))
+                        .py(px(row_py))
                         .rounded(px(chip_r))
                         .bg(rgba8(chrome.bg_recessed))
                         .border_1()
@@ -528,6 +504,41 @@ pub fn render_thread_stage(
                 .track_scroll(&view.thread_scroll)
                 .child(feed),
         )
+        .when(view.turn_zero_starter_chips_visible() && !kiosk, |el| {
+            let mut starter_row = div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap(px(item_gap));
+            for (id, label, action) in [
+                ("thread-starter-files", "Browse Files", "files"),
+                ("thread-starter-terminal", "Open Terminal", "terminal"),
+                ("thread-starter-diff", "Review Diff", "diff"),
+                ("thread-starter-ide", "Switch to IDE", "ide"),
+            ] {
+                starter_row = starter_row.child(
+                    div()
+                        .id(id)
+                        .px(px(row_px))
+                        .py(px(row_py))
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_elevated))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_secondary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.run_starter_chip_action(action);
+                            cx.notify();
+                        }))
+                        .child(label),
+                );
+            }
+            el.child(starter_row)
+        })
         .when(!kiosk, |el| {
             el.child(
                 div()

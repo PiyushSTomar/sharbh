@@ -128,6 +128,11 @@ pub fn render_rail(
     let intent = view.shell.active_effect_intent();
     let chip_r = morph_chip_radius_px(intent);
     let row_r = chip_r.min(6.0);
+    let dm = view.effective_density_metrics();
+    let row_px = dm.row_px as f32;
+    let row_py = dm.row_py as f32;
+    let item_gap = dm.item_gap_px as f32;
+    let section_gap = dm.section_gap_px as f32;
     let live = view.shell.live_state();
     let kiosk = view.shell.is_kiosk_tv();
     let selected_wt = view.selected_worktree.clone();
@@ -163,9 +168,9 @@ pub fn render_rail(
                     .flex_row()
                     .items_center()
                     .justify_between()
-                    .gap_2()
-                    .px_2()
-                    .py_1()
+                    .gap(px(item_gap))
+                    .px(px(row_px))
+                    .py(px(row_py))
                     .rounded(px(morph_card_radius_px(intent).min(8.0)))
                     .bg(rgba8(bg))
                     .when(is_sel, |el| {
@@ -292,8 +297,8 @@ pub fn render_rail(
                         .items_center()
                         .gap_1()
                         .pl(px(pad_left))
-                        .pr_2()
-                        .py_1()
+                        .pr(px(row_px))
+                        .py(px(row_py))
                         .rounded(px(row_r))
                         .bg(rgba8(chrome.bg_recessed))
                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
@@ -332,8 +337,8 @@ pub fn render_rail(
                         .items_center()
                         .gap_2()
                         .pl(px(pad_left))
-                        .pr_2()
-                        .py_1()
+                        .pr(px(row_px))
+                        .py(px(row_py))
                         .rounded(px(row_r))
                         .bg(rgba8(if is_active {
                             chrome.bg_selection
@@ -374,8 +379,8 @@ pub fn render_rail(
         .flex_col()
         .flex_1()
         .min_h_0()
-        .gap_4()
-        .p_2()
+        .gap(px(section_gap))
+        .p(px(item_gap))
         .overflow_y_scroll()
         .track_scroll(&view.rail_scroll)
         .child(

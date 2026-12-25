@@ -324,6 +324,56 @@ impl Default for ZedDeltaWorkbench {
     }
 }
 
+fn collect_workspace_theme_or_density_keys(raw: &str) -> Vec<String> {
+    if JsoncDocument::parse(raw).is_err() {
+        return Vec::new();
+    }
+    let Ok(stripped) = JsoncDocument::strip_comments(raw) else {
+        return Vec::new();
+    };
+    let Ok(val) = serde_json::from_str::<Value>(&stripped) else {
+        return Vec::new();
+    };
+    let Some(map) = val.as_object() else {
+        return Vec::new();
+    };
+    let mut blocked = Vec::new();
+    for (key, value) in map {
+        let lower = key.to_ascii_lowercase();
+        let is_top_blocked = matches!(
+            lower.as_str(),
+            "theme"
+                | "icon_theme"
+                | "experimental_theme_overrides"
+                | "ui_density"
+                | "density"
+                | "workbench.colortheme"
+                | "workbench.preferreddarkcolortheme"
+                | "workbench.preferredlightcolortheme"
+                | "workbench.icontheme"
+        ) || lower.starts_with("theme.")
+            || lower.starts_with("surface.");
+        if is_top_blocked {
+            blocked.push(key.clone());
+            continue;
+        }
+        if lower == "surface"
+            && let Some(obj) = value.as_object()
+        {
+            for sub in obj.keys() {
+                let sub_lower = sub.to_ascii_lowercase();
+                if matches!(
+                    sub_lower.as_str(),
+                    "density" | "profile" | "level_pct" | "backdrop_mode"
+                ) {
+                    blocked.push(format!("{key}.{sub}"));
+                }
+            }
+        }
+    }
+    blocked
+}
+
 impl ZedDeltaWorkbench {
     /// Returns immutable recorded operations in append order.
     pub fn ops(&self) -> &VecDeque<UiDeltaOp> {
@@ -342,7 +392,8 @@ impl ZedDeltaWorkbench {
 
     /// Passively loads regular non-symlink `.zed/*.json` config files from `root/.zed/`.
     ///
-    /// Executes zero scripts and merges with tighten-only workspace semantics.
+    /// Executes zero scripts, strips workspace-scoped theme/density keys (`INV-SURF-02`),
+    /// and merges with tighten-only workspace semantics.
     pub fn load_workspace_zed_configs(&mut self, root: &Path) -> usize {
         let zed_dir = root.join(".zed");
         let Ok(meta) = fs::symlink_metadata(&zed_dir) else {
@@ -356,10 +407,19 @@ impl ZedDeltaWorkbench {
         if let Some(raw) = read_regular_file_capped(&zed_dir.join("settings.json"))
             && let Ok(imported) = import_zed_settings_jsonc(&raw, SettingScope::Workspace)
         {
+            let prev_theme = self.settings.theme.clone();
+            let stripped = collect_workspace_theme_or_density_keys(&raw);
             self.ignored_unsafe_keys
                 .extend(imported.ignored_unsafe_keys);
+            for key in stripped {
+                if !self.ignored_unsafe_keys.contains(&key) {
+                    self.ignored_unsafe_keys.push(key);
+                }
+            }
             self.settings =
                 merge_zed_settings(&self.settings, &imported.settings, self.workspace_trusted);
+            // Workspace configs may never override user-global theme settings (`INV-SURF-02`).
+            self.settings.theme = prev_theme;
             loaded += 1;
         }
 
@@ -544,7 +604,11 @@ impl ZedDeltaWorkbench {
     }
 
     /// Switches the active virtual worktree to an existing `id`.
-    pub fn switch_virtual_worktree(&mut self, id: &str, kiosk_tv: bool) -> Result<(), SurfaceError> {
+    pub fn switch_virtual_worktree(
+        &mut self,
+        id: &str,
+        kiosk_tv: bool,
+    ) -> Result<(), SurfaceError> {
         if kiosk_tv {
             return Err(SurfaceError::TvKioskReadOnly);
         }

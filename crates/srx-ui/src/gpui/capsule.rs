@@ -21,6 +21,7 @@ pub fn render_approval_capsule(
     let theme_id = view.shell.theme_id();
     let spec = view.shell.active_theme();
     let cap = cedar_capsule(spec);
+    let dm = view.effective_density_metrics();
     let hc = theme_id.is_high_contrast();
     let shadows_allowed =
         allows_elevation_shadow_for_intent(theme_id, view.shell.active_effect_intent());
@@ -208,8 +209,8 @@ pub fn render_approval_capsule(
                 .flex()
                 .flex_col()
                 .w(px(560.0))
-                .gap_3()
-                .p_4()
+                .gap(px(dm.capsule_gap_px as f32))
+                .p(px(dm.capsule_pad_px as f32))
                 .rounded_lg()
                 .bg(rgba8(cap.bg()))
                 .when(hc, |el| el.border_2())
