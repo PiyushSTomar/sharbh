@@ -2,22 +2,32 @@ package dev.sharbh.app.ui
 
 import android.os.Handler
 import android.os.Looper
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
@@ -25,9 +35,13 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -74,8 +88,19 @@ import dev.sharbh.app.net.WorktreeDiffResp
 import dev.sharbh.app.net.WorktreeRecord
 import dev.sharbh.app.net.movePinDown
 import dev.sharbh.app.net.movePinUp
+import dev.sharbh.app.ffi.MobileAppearanceDto
+import dev.sharbh.app.ffi.MobileThemeEntry
+import dev.sharbh.app.ffi.SrxMobileBridge
+import dev.sharbh.app.ffi.SrxThemeGroupFilter
+import dev.sharbh.app.ffi.SrxThemePolarityFilter
+import dev.sharbh.app.ffi.SrxUiDensity
+import dev.sharbh.app.ffi.getAppearance
+import dev.sharbh.app.ffi.listThemes
+import dev.sharbh.app.ffi.setAppearance
+import dev.sharbh.app.ffi.setSurface
 import dev.sharbh.app.theme.SrxPalette
 import dev.sharbh.app.theme.SrxThemeId
+import dev.sharbh.app.theme.rgbaToComposeColor
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -99,6 +124,7 @@ private fun nextWorktreeState(current: String): String = when (current) {
     else -> "todo"
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SharbhApp(
     client: GatewayClient,
@@ -115,48 +141,87 @@ fun SharbhApp(
     onConnectionSaved: (String, String) -> Unit = { _, _ -> },
     onRefresh: () -> Unit = {},
 ) {
-    var themeId by remember { mutableStateOf(SrxThemeId.SHARBH_DARK) }
-    var cvdSafe by remember { mutableStateOf(false) }
-    var settings by remember { mutableStateOf(MobileSettingsState()) }
-    var selectedTab by remember { mutableIntStateOf(0) }
-    val labels = listOf("Board", "Chat", "Terminal", "Diff", "Roadmap", "Approvals", "ADE", "Pair", "Settings")
+    val bridge = remember { runCatching { SrxMobileBridge() }.getOrNull() }
+    var appearance by remember {
+        mutableStateOf<MobileAppearanceDto?>(
+            runCatching {
+                bridge?.setSurface(client.tvKiosk)
+                bridge?.getAppearance()
+            }.getOrNull(),
+        )
+    }
+    var themeCatalog by remember {
+        mutableStateOf<List<MobileThemeEntry>>(
+            runCatching { bridge?.listThemes().orEmpty() }.getOrDefault(emptyList()),
+        )
+    }
+    DisposableEffect(bridge) {
+        onDispose { bridge?.close() }
+    }
 
-    MaterialTheme(colorScheme = SrxPalette.colorScheme(themeId, cvdSafe)) {
+    var themeId by remember {
+        mutableStateOf(appearance?.let { SrxThemeId.fromSlug(it.themeSlug) } ?: SrxThemeId.SHARBH_DARK)
+    }
+    var cvdSafe by remember { mutableStateOf(appearance?.cvdSafe ?: false) }
+    var density by remember { mutableStateOf(appearance?.density ?: SrxUiDensity.NORMAL) }
+    var settings by remember { mutableStateOf(MobileSettingsState()) }
+    // Minimal <= 4-tab shell booting directly into Chat.
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var workspaceSheetRoute by remember { mutableStateOf<String?>(null) }
+    val labels = listOf("Chat", "Approvals", "Workspace", "Settings")
+
+    fun applyAppearance(
+        nextSlug: String = themeId.slug,
+        nextCvd: Boolean = cvdSafe,
+        nextDensity: SrxUiDensity = density,
+    ) {
+        if (client.tvKiosk) return
+        val updated = runCatching {
+            bridge?.setAppearance(nextSlug, nextCvd, nextDensity)
+        }.getOrNull()
+        if (updated != null) {
+            appearance = updated
+            themeId = SrxThemeId.fromSlug(updated.themeSlug)
+            cvdSafe = updated.cvdSafe
+            density = updated.density
+        } else {
+            themeId = SrxThemeId.fromSlug(nextSlug)
+            cvdSafe = nextCvd
+            density = nextDensity
+        }
+    }
+
+    val colorScheme = appearance?.let { SrxPalette.fromAppearance(it) }
+        ?: SrxPalette.colorScheme(themeId, cvdSafe)
+
+    MaterialTheme(colorScheme = colorScheme) {
         if (client.tvKiosk) {
-            TvWallboardScreen(worktrees, runs, approvals, daemonConnected)
+            TvWallboardScreen(worktrees, runs, approvals, daemonConnected, appearance)
             return@MaterialTheme
         }
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isWide = maxWidth >= 600.dp
             val content: @Composable (Modifier) -> Unit = { mod ->
                 when (selectedTab) {
-                    0 -> BoardScreen(mod, client, worktrees, runs, onRefresh)
-                    1 -> ChatScreen(mod, client, settings)
-                    2 -> TerminalScreen(mod, client, sessions, onRefresh)
-                    3 -> DiffScreen(mod, client, worktrees)
-                    4 -> RoadmapScreen(mod, client, planItems, planMermaid, swarmEvents)
-                    5 -> ApprovalsScreen(mod, client, approvals, runs, onApproveBiometric, onRefresh)
-                    6 -> AdeScreen(mod, client)
-                    7 -> PairScreen(
+                    0 -> ChatScreen(mod, client, settings)
+                    1 -> ApprovalsScreen(mod, client, approvals, runs, onApproveBiometric, onRefresh)
+                    2 -> WorkspaceScreen(
                         modifier = mod,
-                        client = client,
-                        daemonConnected = daemonConnected,
-                        pairs = pairs,
-                        themeId = themeId,
-                        cvdSafe = cvdSafe,
-                        onThemeChange = { themeId = it },
-                        onCvdChange = { cvdSafe = it },
-                        onConnectionSaved = onConnectionSaved,
-                        onRefresh = onRefresh,
+                        minTouchDp = (appearance?.touchTargetAndroidDp ?: 48).coerceAtLeast(48),
+                        onOpen = { workspaceSheetRoute = it },
                     )
                     else -> SettingsScreen(
                         modifier = mod,
                         client = client,
                         themeId = themeId,
                         cvdSafe = cvdSafe,
+                        density = density,
+                        appearance = appearance,
+                        themeCatalog = themeCatalog,
                         settings = settings,
-                        onThemeChange = { themeId = it },
-                        onCvdChange = { cvdSafe = it },
+                        onThemeChange = { applyAppearance(nextSlug = it.slug) },
+                        onCvdChange = { applyAppearance(nextCvd = it) },
+                        onDensityChange = { applyAppearance(nextDensity = it) },
                         onSettingsChange = { settings = it },
                     )
                 }
@@ -194,6 +259,78 @@ fun SharbhApp(
                 }
             }
         }
+
+        val activeRoute = workspaceSheetRoute
+        if (activeRoute != null) {
+            ModalBottomSheet(onDismissRequest = { workspaceSheetRoute = null }) {
+                Column(modifier = Modifier.fillMaxWidth().heightIn(min = 360.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(activeRoute, style = MaterialTheme.typography.titleMedium)
+                        TextButton(
+                            modifier = Modifier.minimumInteractiveComponentSize(),
+                            onClick = { workspaceSheetRoute = null },
+                        ) { Text("Close") }
+                    }
+                    val sheetMod = Modifier.fillMaxWidth().weight(1f, fill = false)
+                    when (activeRoute) {
+                        "Board" -> BoardScreen(sheetMod, client, worktrees, runs, onRefresh)
+                        "Diff" -> DiffScreen(sheetMod, client, worktrees)
+                        "Terminal" -> TerminalScreen(sheetMod, client, sessions, onRefresh)
+                        "Roadmap" -> RoadmapScreen(sheetMod, client, planItems, planMermaid, swarmEvents)
+                        "ADE" -> AdeScreen(sheetMod, client)
+                        "Pair" -> PairScreen(
+                            modifier = sheetMod,
+                            client = client,
+                            daemonConnected = daemonConnected,
+                            pairs = pairs,
+                            themeId = themeId,
+                            cvdSafe = cvdSafe,
+                            onThemeChange = { applyAppearance(nextSlug = it.slug) },
+                            onCvdChange = { applyAppearance(nextCvd = it) },
+                            onConnectionSaved = onConnectionSaved,
+                            onRefresh = onRefresh,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkspaceScreen(
+    modifier: Modifier,
+    minTouchDp: Int,
+    onOpen: (String) -> Unit,
+) {
+    val items = listOf(
+        "Board" to "Worktrees, runs, and MCP diagnostics",
+        "Diff" to "Unified diffs and inline review",
+        "Terminal" to "Live PTY sessions",
+        "Roadmap" to "Plan DAG and task list",
+        "ADE" to "Plugins, mesh, and identity",
+        "Pair" to "Device pairing and host link",
+    )
+    LazyColumn(modifier = modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { Text("Workspace", style = MaterialTheme.typography.titleLarge) }
+        items(items) { (title, subtitle) ->
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = minTouchDp.dp)
+                    .minimumInteractiveComponentSize()
+                    .clickable { onOpen(title) },
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleMedium)
+                    Text(subtitle, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
     }
 }
 
@@ -203,17 +340,36 @@ private fun TvWallboardScreen(
     runs: List<RunRecord>,
     approvals: List<PendingApprovalRecord>,
     connected: Boolean,
+    appearance: MobileAppearanceDto? = null,
 ) {
     // Enforce >= 5% overscan safe area margin for 10-foot Android TV displays.
+    val minTarget = (appearance?.tvTouchTargetPt ?: 64).coerceAtLeast(64).dp
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 48.dp, vertical = 28.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Row(modifier = Modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Sharbh Wallboard", fontSize = 40.sp)
             Spacer(Modifier.weight(1f))
+            if (appearance != null) {
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = minTarget)
+                        .background(rgbaToComposeColor(appearance.capsuleTvBgRgba), RoundedCornerShape(50))
+                        .border(1.dp, rgbaToComposeColor(appearance.capsuleTvBorderRgba), RoundedCornerShape(50))
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "READ-ONLY KIOSK",
+                        color = rgbaToComposeColor(appearance.capsuleTvFgRgba),
+                        fontSize = 18.sp,
+                    )
+                }
+                Spacer(Modifier.size(12.dp))
+            }
             Text(if (connected) "LIVE" else "STALE", fontSize = 24.sp)
         }
         Text(
@@ -2208,18 +2364,28 @@ private fun ChatScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsScreen(
     modifier: Modifier,
     client: GatewayClient,
     themeId: SrxThemeId,
     cvdSafe: Boolean,
+    density: SrxUiDensity,
+    appearance: MobileAppearanceDto?,
+    themeCatalog: List<MobileThemeEntry>,
     settings: MobileSettingsState,
     onThemeChange: (SrxThemeId) -> Unit,
     onCvdChange: (Boolean) -> Unit,
+    onDensityChange: (SrxUiDensity) -> Unit,
     onSettingsChange: (MobileSettingsState) -> Unit,
 ) {
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    var showThemePicker by remember { mutableStateOf(false) }
+    var themeQuery by remember { mutableStateOf("") }
+    var groupFilter by remember { mutableStateOf(SrxThemeGroupFilter.ALL) }
+    var polarityFilter by remember { mutableStateOf(SrxThemePolarityFilter.ALL) }
+    val minTouchDp = (appearance?.touchTargetAndroidDp ?: 48).coerceAtLeast(48)
     var machines by remember { mutableStateOf<List<MachineRecord>>(emptyList()) }
     var providerCount by remember { mutableIntStateOf(42) }
     var runtimeSettings by remember { mutableStateOf<GatewaySettingsResp?>(null) }
@@ -2258,20 +2424,140 @@ private fun SettingsScreen(
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Appearance (22 Schema v2 Themes)", style = MaterialTheme.typography.titleMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Theme: ${themeId.slug}")
-                        Button(onClick = {
-                            onThemeChange(SrxThemeId.entries[(themeId.ordinal + 1) % SrxThemeId.entries.size])
-                        }) { Text("Cycle") }
+                    Text("Appearance", style = MaterialTheme.typography.titleMedium)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = minTouchDp.dp)
+                            .minimumInteractiveComponentSize(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Theme: ${appearance?.themeSlug ?: themeId.slug}")
+                        Button(
+                            enabled = !client.tvKiosk,
+                            modifier = Modifier.minimumInteractiveComponentSize(),
+                            onClick = { showThemePicker = true },
+                        ) { Text("Choose") }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Density", style = MaterialTheme.typography.labelLarge)
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        SrxUiDensity.entries.forEachIndexed { idx, preset ->
+                            SegmentedButton(
+                                selected = density == preset,
+                                enabled = !client.tvKiosk,
+                                modifier = Modifier
+                                    .heightIn(min = minTouchDp.dp)
+                                    .minimumInteractiveComponentSize(),
+                                onClick = { onDensityChange(preset) },
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = idx,
+                                    count = SrxUiDensity.entries.size,
+                                ),
+                                label = { Text(preset.label) },
+                            )
+                        }
+                    }
+                    appearance?.clampReason?.let { reason ->
+                        Text("Clamped: $reason", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = minTouchDp.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text("CVD-Safe Mode")
-                        Switch(checked = cvdSafe, onCheckedChange = onCvdChange)
+                        Switch(
+                            checked = cvdSafe,
+                            enabled = !client.tvKiosk,
+                            onCheckedChange = onCvdChange,
+                        )
                     }
-                    OutlinedButton(onClick = {
-                        onSettingsChange(settings.copy(diffStyle = if (settings.diffStyle == "unified") "split" else "unified"))
-                    }) { Text("Diff Style: ${settings.diffStyle}") }
+                    OutlinedButton(
+                        modifier = Modifier.minimumInteractiveComponentSize(),
+                        onClick = {
+                            onSettingsChange(settings.copy(diffStyle = if (settings.diffStyle == "unified") "split" else "unified"))
+                        },
+                    ) { Text("Diff Style: ${settings.diffStyle}") }
+                }
+            }
+            if (showThemePicker) {
+                val filtered = themeCatalog.filter {
+                    it.matches(themeQuery, groupFilter, polarityFilter)
+                }
+                val trinity = filtered.filter { it.group.equals("trinity", ignoreCase = true) }
+                val community = filtered.filter { it.group.equals("community", ignoreCase = true) }
+                ModalBottomSheet(onDismissRequest = { showThemePicker = false }) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Themes", style = MaterialTheme.typography.titleMedium)
+                            TextButton(
+                                modifier = Modifier.minimumInteractiveComponentSize(),
+                                onClick = { showThemePicker = false },
+                            ) { Text("Done") }
+                        }
+                        OutlinedTextField(
+                            value = themeQuery,
+                            onValueChange = { themeQuery = it },
+                            label = { Text("Search themes") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(SrxThemeGroupFilter.entries) { chip ->
+                                FilterChip(
+                                    selected = groupFilter == chip,
+                                    onClick = { groupFilter = chip },
+                                    label = { Text(chip.label) },
+                                    modifier = Modifier.minimumInteractiveComponentSize(),
+                                )
+                            }
+                        }
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(SrxThemePolarityFilter.entries) { chip ->
+                                FilterChip(
+                                    selected = polarityFilter == chip,
+                                    onClick = { polarityFilter = chip },
+                                    label = { Text(chip.label) },
+                                    modifier = Modifier.minimumInteractiveComponentSize(),
+                                )
+                            }
+                        }
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (trinity.isNotEmpty()) {
+                                item { Text("Trinity", style = MaterialTheme.typography.labelLarge) }
+                                items(trinity) { entry ->
+                                    ThemePickerRow(entry, entry.slug == (appearance?.themeSlug ?: themeId.slug), minTouchDp) {
+                                        onThemeChange(SrxThemeId.fromSlug(entry.slug))
+                                        showThemePicker = false
+                                    }
+                                }
+                            }
+                            if (community.isNotEmpty()) {
+                                item { Text("Community", style = MaterialTheme.typography.labelLarge) }
+                                items(community) { entry ->
+                                    ThemePickerRow(entry, entry.slug == (appearance?.themeSlug ?: themeId.slug), minTouchDp) {
+                                        onThemeChange(SrxThemeId.fromSlug(entry.slug))
+                                        showThemePicker = false
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -3451,6 +3737,51 @@ private fun AdeScreen(
                         Text("TV kiosk mode is read-only.", style = MaterialTheme.typography.bodySmall)
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemePickerRow(
+    entry: MobileThemeEntry,
+    selected: Boolean,
+    minTouchDp: Int,
+    onClick: () -> Unit,
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = minTouchDp.dp)
+            .minimumInteractiveComponentSize()
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .background(rgbaToComposeColor(entry.swatchBgRgba), RoundedCornerShape(6.dp))
+                    .border(1.dp, rgbaToComposeColor(entry.swatchFgRgba).copy(alpha = 0.35f), RoundedCornerShape(6.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(12.dp)
+                        .background(rgbaToComposeColor(entry.swatchAccentRgba), CircleShape),
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(entry.displayName, style = MaterialTheme.typography.bodyLarge)
+                val hcSuffix = if (entry.isHighContrast) " · HC" else ""
+                val mode = if (entry.isDark) "Dark" else "Light"
+                Text("${entry.slug} · $mode$hcSuffix", style = MaterialTheme.typography.bodySmall)
+            }
+            if (selected) {
+                Text("Active", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
             }
         }
     }

@@ -54,6 +54,8 @@ struct MobileSession {
     editor_frames: crate::frames::MobileEditorFrameState,
     plugins: crate::MobilePluginState,
     posture: crate::MobilePostureState,
+    surface: crate::SurfaceKind,
+    appearance: crate::MobileAppearanceState,
     control_events: VecDeque<MobileEvent>,
     delta_events: VecDeque<MobileEvent>,
     last_error: Option<String>,
@@ -78,6 +80,8 @@ impl MobileSession {
             editor_frames: crate::frames::MobileEditorFrameState::new(),
             plugins: crate::MobilePluginState::default(),
             posture: crate::MobilePostureState::default(),
+            surface: crate::SurfaceKind::Mobile,
+            appearance: crate::MobileAppearanceState::default(),
             control_events: VecDeque::new(),
             delta_events: VecDeque::new(),
             last_error: None,
@@ -302,7 +306,11 @@ pub unsafe extern "C" fn srx_mobile_send_frame(
                         .map(|count| MobileResponse::DraftQueued { count })
                 }
             }
-            MobileRequest::SurfaceInfo { surface } => Ok(MobileResponse::SurfaceAck { surface }),
+            MobileRequest::SurfaceInfo { surface } => {
+                session.surface = surface;
+                session.appearance.set_surface(surface);
+                Ok(MobileResponse::SurfaceAck { surface })
+            }
             MobileRequest::DecryptPushBox {
                 sealed_box,
                 recipient_secret_key,
@@ -488,6 +496,21 @@ pub unsafe extern "C" fn srx_mobile_send_frame(
                 is_alert: session.posture.mesh.is_alert(),
                 banner: session.posture.mesh.clone(),
             }),
+            MobileRequest::GetAppearance => Ok(MobileResponse::AppearanceSnapshot(
+                session.appearance.snapshot(),
+            )),
+            MobileRequest::SetAppearance {
+                theme_slug,
+                cvd_safe,
+                density_u8,
+                fidelity_u8,
+            } => session
+                .appearance
+                .apply(&theme_slug, cvd_safe, density_u8, fidelity_u8)
+                .map(MobileResponse::AppearanceSnapshot),
+            MobileRequest::ListThemes => Ok(MobileResponse::ThemeCatalog(
+                crate::MobileAppearanceState::theme_catalog(),
+            )),
         };
 
         match resp_res {

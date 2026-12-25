@@ -193,6 +193,73 @@ pub struct MobilePluginSnapshot {
     pub rejected_slot_count: u32,
 }
 
+/// One theme catalog entry returned by `MobileRequest::ListThemes`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MobileThemeEntry {
+    pub slug: String,
+    pub display_name: String,
+    pub family: String,
+    /// `"trinity"` or `"community"`.
+    pub group: String,
+    pub is_dark: bool,
+    pub is_high_contrast: bool,
+    /// Packed `0xRRGGBBAA` canvas background preview color.
+    pub swatch_bg_rgba: u32,
+    /// Packed `0xRRGGBBAA` primary accent preview color.
+    pub swatch_accent_rgba: u32,
+    /// Packed `0xRRGGBBAA` foreground preview color.
+    pub swatch_fg_rgba: u32,
+}
+
+/// Resolved appearance snapshot returned over the frozen 8-symbol C-ABI.
+///
+/// Colors are packed `0xRRGGBBAA` sourced from `srx_icons::theme::spec_for`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MobileAppearanceDto {
+    pub theme_slug: String,
+    pub is_dark: bool,
+    pub cvd_safe: bool,
+    /// `0 = Compact`, `1 = Normal`, `2 = Comfortable`.
+    pub density_u8: u8,
+    pub density_card_pad_px: u16,
+    pub density_section_gap_px: u16,
+    pub density_item_gap_px: u16,
+    pub density_row_h_px: u16,
+    /// Effective iOS/macOS touch target floor (`>= 44 pt`).
+    pub touch_target_ios_pt: u16,
+    /// Effective Android touch target floor (`>= 48 dp`).
+    pub touch_target_android_dp: u16,
+    /// Effective 10-foot TV touch target floor (`>= 64 pt`).
+    pub tv_touch_target_pt: u16,
+    /// Resolved `FidelityProfile` byte (`0=F0..4=F4`, default `F2 Flat = 2`).
+    pub fidelity_u8: u8,
+    pub clamp_reason: Option<String>,
+    // Chrome tokens (`0xRRGGBBAA`) from `spec.chrome()`.
+    pub bg_canvas_rgba: u32,
+    pub bg_elevated_rgba: u32,
+    pub bg_recessed_rgba: u32,
+    pub fg_primary_rgba: u32,
+    pub fg_muted_rgba: u32,
+    pub border_default_rgba: u32,
+    pub accent_primary_rgba: u32,
+    pub status_pass_rgba: u32,
+    pub status_warn_rgba: u32,
+    pub status_fail_rgba: u32,
+    pub status_info_rgba: u32,
+    // Sealed Zone-0 SafetyCapsule tokens (`0xRRGGBBAA`) from `spec.safety()`.
+    pub capsule_cedar_bg_rgba: u32,
+    pub capsule_cedar_fg_rgba: u32,
+    pub capsule_cedar_border_rgba: u32,
+    pub capsule_tainted_bg_rgba: u32,
+    pub capsule_tainted_fg_rgba: u32,
+    pub capsule_tainted_border_rgba: u32,
+    pub capsule_tv_bg_rgba: u32,
+    pub capsule_tv_fg_rgba: u32,
+    pub capsule_tv_border_rgba: u32,
+}
+
 /// Coarse request envelope decoded by `srx_mobile_send_frame`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -269,6 +336,14 @@ pub enum MobileRequest {
         egress_tier: srx_proto::EgressTier,
     },
     GetMeshBanner,
+    GetAppearance,
+    SetAppearance {
+        theme_slug: String,
+        cvd_safe: bool,
+        density_u8: u8,
+        fidelity_u8: Option<u8>,
+    },
+    ListThemes,
 }
 
 /// Coarse response envelope returned by `srx_mobile_send_frame`.
@@ -337,6 +412,8 @@ pub enum MobileResponse {
         badge_label: Option<String>,
         is_alert: bool,
     },
+    AppearanceSnapshot(MobileAppearanceDto),
+    ThemeCatalog(Vec<MobileThemeEntry>),
 }
 
 /// Event emitted to host UIs via `srx_mobile_poll_event`.

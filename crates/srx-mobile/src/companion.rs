@@ -3898,3 +3898,241 @@ mod morph_tests {
         ));
     }
 }
+
+/// Packs an `srx_icons::theme::Rgba8` color into `0xRRGGBBAA` order.
+const fn pack_rgba8(c: srx_icons::theme::Rgba8) -> u32 {
+    ((c.r as u32) << 24) | ((c.g as u32) << 16) | ((c.b as u32) << 8) | (c.a as u32)
+}
+
+/// Converts a `FidelityProfile` byte (`0..=4`) into the typed enum.
+const fn fidelity_from_u8(raw: u8) -> Option<FidelityProfile> {
+    match raw {
+        0 => Some(FidelityProfile::Terminal),
+        1 => Some(FidelityProfile::Embedded),
+        2 => Some(FidelityProfile::Flat),
+        3 => Some(FidelityProfile::Balanced),
+        4 => Some(FidelityProfile::Full),
+        _ => None,
+    }
+}
+
+/// Returns the human-readable display name for one built-in `ThemeId`.
+const fn theme_display_name(id: srx_icons::theme::ThemeId) -> &'static str {
+    use srx_icons::theme::ThemeId;
+    match id {
+        ThemeId::SharbhDark => "Sharbh Dark",
+        ThemeId::SharbhLight => "Sharbh Light",
+        ThemeId::PatraDark => "Patra Dark",
+        ThemeId::PatraLight => "Patra Light",
+        ThemeId::SandhyaDark => "Sandhya Dark",
+        ThemeId::SandhyaLight => "Sandhya Light",
+        ThemeId::ShunyaDark => "Shunya Dark",
+        ThemeId::ShunyaLight => "Shunya Light",
+        ThemeId::SutraDark => "Sutra Dark",
+        ThemeId::SutraLight => "Sutra Light",
+        ThemeId::AranyaDark => "Aranya Dark",
+        ThemeId::AranyaLight => "Aranya Light",
+        ThemeId::NalandaDark => "Nalanda Dark",
+        ThemeId::NalandaLight => "Nalanda Light",
+        ThemeId::YantraDark => "Yantra Dark",
+        ThemeId::YantraLight => "Yantra Light",
+        ThemeId::ShulniDark => "Shulni Dark",
+        ThemeId::ShulniLight => "Shulni Light",
+        ThemeId::PrangriDark => "Prangri Dark",
+        ThemeId::PrangriLight => "Prangri Light",
+        ThemeId::HcDark => "High Contrast Dark",
+        ThemeId::HcLight => "High Contrast Light",
+    }
+}
+
+/// Single-source appearance state backing the frozen ABI-v1 appearance bridge.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MobileAppearanceState {
+    surface_kind: SurfaceKind,
+    theme_id: srx_icons::theme::ThemeId,
+    cvd_safe: bool,
+    density: srx_kit::density::UiDensity,
+    fidelity: FidelityProfile,
+    fallback_clamp_reason: Option<String>,
+}
+
+impl Default for MobileAppearanceState {
+    fn default() -> Self {
+        Self::new(SurfaceKind::Mobile)
+    }
+}
+
+impl MobileAppearanceState {
+    /// Creates appearance state initialized to `sharbh-dark`, `Normal`, and `F2 Flat`.
+    pub fn new(surface_kind: SurfaceKind) -> Self {
+        let is_tv = surface_kind == SurfaceKind::TvKiosk;
+        Self {
+            surface_kind,
+            theme_id: srx_icons::theme::ThemeId::SharbhDark,
+            cvd_safe: false,
+            density: if is_tv {
+                srx_kit::density::UiDensity::Comfortable
+            } else {
+                srx_kit::density::UiDensity::Normal
+            },
+            fidelity: FidelityProfile::Flat,
+            fallback_clamp_reason: None,
+        }
+    }
+
+    /// Updates the host surface kind, applying the read-only `Comfortable` + `F2 Flat` lock on TV kiosks.
+    pub fn set_surface(&mut self, surface_kind: SurfaceKind) {
+        self.surface_kind = surface_kind;
+        if surface_kind == SurfaceKind::TvKiosk {
+            if self.density != srx_kit::density::UiDensity::Comfortable {
+                self.fallback_clamp_reason = Some("tv_kiosk_locked".to_owned());
+            }
+            self.density = srx_kit::density::UiDensity::Comfortable;
+            self.fidelity = FidelityProfile::Flat;
+        }
+    }
+
+    /// Returns the resolved appearance snapshot with packed `0xRRGGBBAA` tokens from `srx-icons`.
+    pub fn snapshot(&self) -> crate::MobileAppearanceDto {
+        let is_tv = self.surface_kind == SurfaceKind::TvKiosk;
+        let density_res = srx_kit::density::resolve_effective_density(
+            self.density,
+            srx_kit::density::DensitySource::Interactive,
+            is_tv,
+            None,
+        );
+        let touch_target_ios_pt = srx_kit::density::effective_touch_target_pt(
+            density_res.effective,
+            srx_kit::BreakpointClass::Compact,
+        );
+        let touch_target_android_dp = srx_kit::density::effective_touch_target_android_dp(
+            density_res.effective,
+            srx_kit::BreakpointClass::Compact,
+        );
+        let tv_touch_target_pt = srx_kit::density::effective_touch_target_pt(
+            srx_kit::density::UiDensity::Comfortable,
+            srx_kit::BreakpointClass::TenFoot,
+        );
+        let spec = srx_icons::theme::spec_for(self.theme_id, self.cvd_safe);
+        let chrome = spec.chrome();
+        let safety = spec.safety();
+        let effective_fidelity = if is_tv {
+            FidelityProfile::Flat
+        } else {
+            self.fidelity
+        };
+        let clamp_reason = density_res
+            .clamp_reason
+            .map(|r| r.as_str().to_owned())
+            .or_else(|| self.fallback_clamp_reason.clone());
+
+        crate::MobileAppearanceDto {
+            theme_slug: self.theme_id.slug().to_owned(),
+            is_dark: spec.is_dark(),
+            cvd_safe: self.cvd_safe,
+            density_u8: density_res.effective.to_u8(),
+            density_card_pad_px: density_res.metrics.card_pad_px,
+            density_section_gap_px: density_res.metrics.section_gap_px,
+            density_item_gap_px: density_res.metrics.item_gap_px,
+            density_row_h_px: density_res.metrics.row_h_px,
+            touch_target_ios_pt,
+            touch_target_android_dp,
+            tv_touch_target_pt,
+            fidelity_u8: effective_fidelity as u8,
+            clamp_reason,
+            bg_canvas_rgba: pack_rgba8(chrome.bg_canvas),
+            bg_elevated_rgba: pack_rgba8(chrome.bg_elevated),
+            bg_recessed_rgba: pack_rgba8(chrome.bg_recessed),
+            fg_primary_rgba: pack_rgba8(chrome.fg_primary),
+            fg_muted_rgba: pack_rgba8(chrome.fg_muted),
+            border_default_rgba: pack_rgba8(chrome.border_default),
+            accent_primary_rgba: pack_rgba8(chrome.accent_primary),
+            status_pass_rgba: pack_rgba8(chrome.status_pass),
+            status_warn_rgba: pack_rgba8(chrome.status_warn),
+            status_fail_rgba: pack_rgba8(chrome.status_fail),
+            status_info_rgba: pack_rgba8(chrome.status_info),
+            capsule_cedar_bg_rgba: pack_rgba8(safety.cedar.bg()),
+            capsule_cedar_fg_rgba: pack_rgba8(safety.cedar.fg()),
+            capsule_cedar_border_rgba: pack_rgba8(safety.cedar.border()),
+            capsule_tainted_bg_rgba: pack_rgba8(safety.tainted.bg()),
+            capsule_tainted_fg_rgba: pack_rgba8(safety.tainted.fg()),
+            capsule_tainted_border_rgba: pack_rgba8(safety.tainted.border()),
+            capsule_tv_bg_rgba: pack_rgba8(safety.tv_readonly.bg()),
+            capsule_tv_fg_rgba: pack_rgba8(safety.tv_readonly.fg()),
+            capsule_tv_border_rgba: pack_rgba8(safety.tv_readonly.border()),
+        }
+    }
+
+    /// Applies an appearance mutation, rejecting TV kiosk mutations (`INV-SURF-10`).
+    pub fn apply(
+        &mut self,
+        theme_slug: &str,
+        cvd_safe: bool,
+        density_u8: u8,
+        fidelity_u8: Option<u8>,
+    ) -> Result<crate::MobileAppearanceDto, MobileError> {
+        if self.surface_kind == SurfaceKind::TvKiosk {
+            return Err(MobileError::TvRemoteConfirmRejected);
+        }
+        let trimmed = theme_slug.trim();
+        if trimmed.len() > 128
+            || trimmed
+                .chars()
+                .any(|c| c.is_control() || crate::security::is_bidi_or_invisible_control(c))
+        {
+            return Err(MobileError::Codec("invalid theme slug".to_owned()));
+        }
+        let density = srx_kit::density::UiDensity::from_u8(density_u8)
+            .ok_or_else(|| MobileError::Codec(format!("invalid density code: {density_u8}")))?;
+        let fidelity = match fidelity_u8 {
+            Some(raw) => fidelity_from_u8(raw)
+                .ok_or_else(|| MobileError::Codec(format!("invalid fidelity code: {raw}")))?,
+            None => self.fidelity,
+        };
+        let normalized = trimmed.to_ascii_lowercase();
+        let (parsed_id, _deprecated, is_cvd_preset, _auto, _alias) =
+            srx_icons::theme::ThemeResolver::parse_slug_detailed(&normalized, true);
+        let mut clamp_reason = None;
+        let next_theme = match parsed_id {
+            Some(id) => id,
+            None => {
+                if !is_cvd_preset {
+                    clamp_reason = Some("unknown_theme_fallback".to_owned());
+                }
+                srx_icons::theme::ThemeId::SharbhDark
+            }
+        };
+        self.theme_id = next_theme;
+        self.cvd_safe = cvd_safe || is_cvd_preset;
+        self.density = density;
+        self.fidelity = fidelity;
+        self.fallback_clamp_reason = clamp_reason;
+        Ok(self.snapshot())
+    }
+
+    /// Returns the static catalog of all 22 compiled themes with packed `0xRRGGBBAA` swatches.
+    ///
+    /// Hook point for `ThemeRef` + community theme packs once `srx-icons` exposes them.
+    pub fn theme_catalog() -> Vec<crate::MobileThemeEntry> {
+        srx_icons::theme::ThemeId::ALL
+            .iter()
+            .copied()
+            .map(|id| {
+                let spec = srx_icons::theme::spec_for(id, false);
+                let chrome = spec.chrome();
+                let family = id.family().map(|f| f.slug()).unwrap_or("accessibility");
+                crate::MobileThemeEntry {
+                    slug: id.slug().to_owned(),
+                    display_name: theme_display_name(id).to_owned(),
+                    family: family.to_owned(),
+                    group: "trinity".to_owned(),
+                    is_dark: spec.is_dark(),
+                    is_high_contrast: id.is_high_contrast(),
+                    swatch_bg_rgba: pack_rgba8(chrome.bg_canvas),
+                    swatch_accent_rgba: pack_rgba8(chrome.accent_primary),
+                    swatch_fg_rgba: pack_rgba8(chrome.fg_primary),
+                }
+            })
+            .collect()
+    }
+}

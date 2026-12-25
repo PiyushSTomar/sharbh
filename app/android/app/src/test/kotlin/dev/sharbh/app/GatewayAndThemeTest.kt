@@ -887,4 +887,45 @@ class GatewayAndThemeTest {
         assertThrows(IllegalStateException::class.java) { kiosk.linkTvDevice("123456", "TV") }
         assertThrows(IllegalStateException::class.java) { kiosk.syncIdentityVaults() }
     }
+
+    @Test
+    fun appearanceDensityFiltersAndRgbaUnpack() {
+        assertEquals(dev.sharbh.app.ffi.SrxUiDensity.COMPACT, dev.sharbh.app.ffi.SrxUiDensity.fromWire(0))
+        assertEquals(dev.sharbh.app.ffi.SrxUiDensity.NORMAL, dev.sharbh.app.ffi.SrxUiDensity.fromWire(1))
+        assertEquals(dev.sharbh.app.ffi.SrxUiDensity.COMFORTABLE, dev.sharbh.app.ffi.SrxUiDensity.fromWire(2))
+        assertEquals(dev.sharbh.app.ffi.SrxUiDensity.NORMAL, dev.sharbh.app.ffi.SrxUiDensity.fromWire(99))
+
+        val entry = dev.sharbh.app.ffi.MobileThemeEntry(
+            slug = "hc-dark",
+            displayName = "High Contrast Dark",
+            family = "accessibility",
+            group = "trinity",
+            isDark = true,
+            isHighContrast = true,
+            swatchBgRgba = 0x000000FFu,
+            swatchAccentRgba = 0xFF9248FFu,
+            swatchFgRgba = 0xFFFFFFFFu,
+        )
+        assertTrue(
+            entry.matches(
+                query = "contrast",
+                groupFilter = dev.sharbh.app.ffi.SrxThemeGroupFilter.TRINITY,
+                polarityFilter = dev.sharbh.app.ffi.SrxThemePolarityFilter.HC,
+            ),
+        )
+        assertFalse(
+            entry.matches(
+                query = "",
+                groupFilter = dev.sharbh.app.ffi.SrxThemeGroupFilter.COMMUNITY,
+                polarityFilter = dev.sharbh.app.ffi.SrxThemePolarityFilter.ALL,
+            ),
+        )
+        assertFalse(
+            entry.matches(
+                query = "",
+                groupFilter = dev.sharbh.app.ffi.SrxThemeGroupFilter.ALL,
+                polarityFilter = dev.sharbh.app.ffi.SrxThemePolarityFilter.LIGHT,
+            ),
+        )
+    }
 }

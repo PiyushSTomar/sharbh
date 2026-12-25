@@ -26,6 +26,7 @@ undocumented_unsafe_blocks = "deny"
 srx-proto = { workspace = true, features = ["std"] }
 srx-policy.workspace = true
 srx-kit = { workspace = true, default-features = false, features = ["std"] }
+srx-icons = { workspace = true, default-features = false }
 ed25519-dalek.workspace = true
 ring = "0.17"
 serde = { workspace = true, features = ["std"] }

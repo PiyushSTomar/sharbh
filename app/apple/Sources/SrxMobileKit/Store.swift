@@ -11,6 +11,9 @@ public final class SharbhStore: ObservableObject {
 
     @Published public var themeId: SrxThemeId = .sharbhDark
     @Published public var cvdSafe: Bool = false
+    @Published public var density: SrxUiDensity = .normal
+    @Published public var appearance: SrxMobileAppearanceDto
+    @Published public var themeCatalog: [SrxMobileThemeEntry] = []
     @Published public var morphMode: SrxMorphSliderMode = .auto
     @Published public var morphTelemetry: SrxMorphTelemetry
     @Published public var daemonConnected: Bool = false
@@ -89,6 +92,78 @@ public final class SharbhStore: ObservableObject {
         self.keychain = keychain
         self.morphTelemetry = SrxMorphTelemetry.currentHost(tvKiosk: tvKiosk)
         self.client = GatewayClient(baseUrl: baseUrl, token: token, tvKiosk: tvKiosk)
+        try? bridge.setSurface(tvKiosk: tvKiosk)
+        if let initial = try? bridge.getAppearance() {
+            self.appearance = initial
+            self.themeId = SrxThemeId.fromSlug(initial.themeSlug)
+            self.cvdSafe = initial.cvdSafe
+            self.density = initial.density
+        } else {
+            self.appearance = SrxMobileAppearanceDto(
+                themeSlug: SrxThemeId.sharbhDark.slug,
+                isDark: true,
+                cvdSafe: false,
+                densityU8: tvKiosk ? SrxUiDensity.comfortable.rawValue : SrxUiDensity.normal.rawValue,
+                densityCardPadPx: tvKiosk ? 16 : 12,
+                densitySectionGapPx: tvKiosk ? 16 : 12,
+                densityItemGapPx: tvKiosk ? 12 : 8,
+                densityRowHPx: tvKiosk ? 44 : 36,
+                touchTargetIosPt: 44,
+                touchTargetAndroidDp: 48,
+                tvTouchTargetPt: 64,
+                fidelityU8: 2,
+                clampReason: tvKiosk ? "tv_kiosk_locked" : nil,
+                bgCanvasRgba: 0,
+                bgElevatedRgba: 0,
+                bgRecessedRgba: 0,
+                fgPrimaryRgba: 0xFFFFFFFF,
+                fgMutedRgba: 0xFFFFFFFF,
+                borderDefaultRgba: 0xFFFFFFFF,
+                accentPrimaryRgba: 0xFFFFFFFF,
+                statusPassRgba: 0xFFFFFFFF,
+                statusWarnRgba: 0xFFFFFFFF,
+                statusFailRgba: 0xFFFFFFFF,
+                statusInfoRgba: 0xFFFFFFFF,
+                capsuleCedarBgRgba: 0,
+                capsuleCedarFgRgba: 0xFFFFFFFF,
+                capsuleCedarBorderRgba: 0xFFFFFFFF,
+                capsuleTaintedBgRgba: 0,
+                capsuleTaintedFgRgba: 0xFFFFFFFF,
+                capsuleTaintedBorderRgba: 0xFFFFFFFF,
+                capsuleTvBgRgba: 0,
+                capsuleTvFgRgba: 0xFFFFFFFF,
+                capsuleTvBorderRgba: 0xFFFFFFFF
+            )
+        }
+        if let catalog = try? bridge.listThemes() {
+            self.themeCatalog = catalog
+        }
+    }
+
+    public func applyAppearance(
+        themeSlug: String? = nil,
+        cvdSafe: Bool? = nil,
+        density: SrxUiDensity? = nil,
+        fidelityU8: UInt8? = nil
+    ) {
+        let nextSlug = themeSlug ?? appearance.themeSlug
+        let nextCvd = cvdSafe ?? self.cvdSafe
+        let nextDensity = density ?? self.density
+        do {
+            let updated = try bridge.setAppearance(
+                themeSlug: nextSlug,
+                cvdSafe: nextCvd,
+                density: nextDensity,
+                fidelityU8: fidelityU8
+            )
+            appearance = updated
+            themeId = SrxThemeId.fromSlug(updated.themeSlug)
+            self.cvdSafe = updated.cvdSafe
+            self.density = updated.density
+            lastErrorMessage = nil
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
     }
 
     public var activeMorphIntent: SrxMorphEffectIntent {

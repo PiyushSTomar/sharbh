@@ -4,6 +4,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
+import dev.sharbh.app.ffi.MobileAppearanceDto
 
 /** Compiled Sharbh schema v2 theme identifiers matching `brand/generated/tokens.rs`. */
 enum class SrxThemeId(val slug: String, val isDark: Boolean) {
@@ -53,55 +54,51 @@ enum class SrxThemeId(val slug: String, val isDark: Boolean) {
     }
 }
 
+/** Converts a Rust-packed `0xRRGGBBAA` color into a Compose `Color`. */
+fun rgbaToComposeColor(rgba: UInt): Color {
+    val r = ((rgba shr 24) and 0xFFu).toInt()
+    val g = ((rgba shr 16) and 0xFFu).toInt()
+    val b = ((rgba shr 8) and 0xFFu).toInt()
+    val a = (rgba and 0xFFu).toInt()
+    return Color(r, g, b, a)
+}
+
+/** Zero-duplication palette adapter consuming Rust `MobileAppearanceDto` tokens. */
 object SrxPalette {
-    fun colorScheme(id: SrxThemeId, cvdSafe: Boolean = false): ColorScheme {
-        val (bg, surface) = when (id) {
-            SrxThemeId.SHARBH_DARK -> 0xFF0D1117L to 0xFF161D29L
-            SrxThemeId.SHARBH_LIGHT -> 0xFFFFFFFFL to 0xFFEEF2F6L
-            SrxThemeId.PATRA_DARK -> 0xFF181512L to 0xFF221D18L
-            SrxThemeId.PATRA_LIGHT -> 0xFFFAF6EEL to 0xFFF1EADAL
-            SrxThemeId.SANDHYA_DARK -> 0xFF121526L to 0xFF1C213AL
-            SrxThemeId.SANDHYA_LIGHT -> 0xFFF4F1FAL to 0xFFE9E4F5L
-            SrxThemeId.SHUNYA_DARK -> 0xFF000000L to 0xFF070A0FL
-            SrxThemeId.SHUNYA_LIGHT -> 0xFFFFFFFFL to 0xFFF3F4F6L
-            SrxThemeId.SUTRA_DARK -> 0xFF111318L to 0xFF1A1E26L
-            SrxThemeId.SUTRA_LIGHT -> 0xFFF7F8FAL to 0xFFECEFF4L
-            SrxThemeId.ARANYA_DARK -> 0xFF101815L to 0xFF182420L
-            SrxThemeId.ARANYA_LIGHT -> 0xFFF2F7F4L to 0xFFE5EFE9L
-            SrxThemeId.NALANDA_DARK -> 0xFF14131DL to 0xFF1E1C2BL
-            SrxThemeId.NALANDA_LIGHT -> 0xFFF7F5FBL to 0xFFECE8F4L
-            SrxThemeId.YANTRA_DARK -> 0xFF12161CL to 0xFF1B212AL
-            SrxThemeId.YANTRA_LIGHT -> 0xFFF3F6FAL to 0xFFE7ECF2L
-            SrxThemeId.SHULNI_DARK -> 0xFF0F1419L to 0xFF171E26L
-            SrxThemeId.SHULNI_LIGHT -> 0xFFF5F7F9L to 0xFFE9EEF2L
-            SrxThemeId.PRANGRI_DARK -> 0xFF161318L to 0xFF211C24L
-            SrxThemeId.PRANGRI_LIGHT -> 0xFFF9F4F6L to 0xFFF0E8ECL
-            SrxThemeId.HC_DARK -> 0xFF000000L to 0xFF0D1117L
-            SrxThemeId.HC_LIGHT -> 0xFFFFFFFFL to 0xFFF2F4F8L
-        }
-        val primary = Color(if (cvdSafe) 0xFF38BDF8L else if (id.isDark) 0xFFEA580CL else 0xFFC2410CL)
-        val secondary = Color(if (cvdSafe) 0xFFF59E0BL else 0xFF38BDF8L)
-        val error = Color(if (cvdSafe) 0xFFE69F00L else 0xFFF87171L)
-        return if (id.isDark) {
+    fun fromAppearance(dto: MobileAppearanceDto): ColorScheme {
+        val primary = rgbaToComposeColor(dto.accentPrimaryRgba)
+        val secondary = rgbaToComposeColor(dto.statusInfoRgba)
+        val error = rgbaToComposeColor(dto.statusFailRgba)
+        val background = rgbaToComposeColor(dto.bgCanvasRgba)
+        val surface = rgbaToComposeColor(dto.bgElevatedRgba)
+        val onBg = rgbaToComposeColor(dto.fgPrimaryRgba)
+        val outline = rgbaToComposeColor(dto.borderDefaultRgba)
+        return if (dto.isDark) {
             darkColorScheme(
                 primary = primary,
                 secondary = secondary,
                 error = error,
-                background = Color(bg),
-                surface = Color(surface),
-                onBackground = Color(0xFFF8FAFCL),
-                onSurface = Color(0xFFF8FAFCL),
+                background = background,
+                surface = surface,
+                onBackground = onBg,
+                onSurface = onBg,
+                outline = outline,
             )
         } else {
             lightColorScheme(
                 primary = primary,
                 secondary = secondary,
                 error = error,
-                background = Color(bg),
-                surface = Color(surface),
-                onBackground = Color(0xFF0F172AL),
-                onSurface = Color(0xFF0F172AL),
+                background = background,
+                surface = surface,
+                onBackground = onBg,
+                onSurface = onBg,
+                outline = outline,
             )
         }
     }
+
+    /** Minimal polarity fallback used only when the native `srx_mobile` bridge is unavailable. */
+    fun colorScheme(id: SrxThemeId, cvdSafe: Boolean = false): ColorScheme =
+        if (id.isDark) darkColorScheme() else lightColorScheme()
 }

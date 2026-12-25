@@ -1332,10 +1332,177 @@ struct ChatScreen: View {
     }
 }
 
+struct WorkspaceScreen: View {
+    @ObservedObject var store: SharbhStore
+    let palette: SrxThemeColors
+    let onOpen: (WorkspaceDestination) -> Void
+
+    var body: some View {
+        let minTarget = CGFloat(max(44, Int(store.appearance.touchTargetIosPt)))
+        NavigationStack {
+            List {
+                Section("Secondary Views") {
+                    ForEach(WorkspaceDestination.allCases) { dest in
+                        Button {
+                            onOpen(dest)
+                        } label: {
+                            HStack(spacing: CGFloat(store.appearance.densityItemGapPx) + 4) {
+                                Image(systemName: dest.systemImage)
+                                    .foregroundStyle(Color(srxHex: palette.primaryHex))
+                                    .frame(width: 28)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(dest.title).font(.headline)
+                                    Text(dest.subtitle)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: minTarget, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .navigationTitle("Workspace")
+        }
+    }
+}
+
+struct ThemePickerSheet: View {
+    @ObservedObject var store: SharbhStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @State private var groupFilter: SrxThemeGroupFilter = .all
+    @State private var polarityFilter: SrxThemePolarityFilter = .all
+
+    private var filteredThemes: [SrxMobileThemeEntry] {
+        store.themeCatalog.filter {
+            $0.matches(query: query, groupFilter: groupFilter, polarityFilter: polarityFilter)
+        }
+    }
+
+    private var trinityThemes: [SrxMobileThemeEntry] {
+        filteredThemes.filter { $0.group.lowercased() == "trinity" }
+    }
+
+    private var communityThemes: [SrxMobileThemeEntry] {
+        filteredThemes.filter { $0.group.lowercased() == "community" }
+    }
+
+    var body: some View {
+        let minTarget = CGFloat(max(44, Int(store.appearance.touchTargetIosPt)))
+        NavigationStack {
+            List {
+                Section {
+                    Picker("Group", selection: $groupFilter) {
+                        ForEach(SrxThemeGroupFilter.allCases) { item in
+                            Text(item.rawValue).tag(item)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(minHeight: minTarget)
+                    .contentShape(Rectangle())
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(SrxThemePolarityFilter.allCases) { chip in
+                                Button(chip.rawValue) {
+                                    polarityFilter = chip
+                                }
+                                .buttonStyle(.bordered)
+                                .tint(polarityFilter == chip ? Color(srxRgba: store.appearance.accentPrimaryRgba) : .secondary)
+                                .frame(minHeight: minTarget)
+                                .contentShape(Rectangle())
+                            }
+                        }
+                    }
+                }
+
+                if !trinityThemes.isEmpty {
+                    Section("Trinity") {
+                        ForEach(trinityThemes) { entry in
+                            themeRow(entry, minTarget: minTarget)
+                        }
+                    }
+                }
+
+                if !communityThemes.isEmpty {
+                    Section("Community") {
+                        ForEach(communityThemes) { entry in
+                            themeRow(entry, minTarget: minTarget)
+                        }
+                    }
+                }
+
+                if trinityThemes.isEmpty && communityThemes.isEmpty {
+                    Section {
+                        Text("No themes match the filter.")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .searchable(text: $query, prompt: "Search themes")
+            .navigationTitle("Themes")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") {
+                        dismiss()
+                    }
+                    .frame(minHeight: minTarget)
+                    .contentShape(Rectangle())
+                }
+            }
+        }
+    }
+
+    private func themeRow(_ entry: SrxMobileThemeEntry, minTarget: CGFloat) -> some View {
+        let selected = store.appearance.themeSlug == entry.slug
+        return Button {
+            store.applyAppearance(themeSlug: entry.slug)
+            dismiss()
+        } label: {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(Color(srxRgba: entry.swatchBgRgba))
+                        .frame(width: 32, height: 32)
+                    Circle()
+                        .fill(Color(srxRgba: entry.swatchAccentRgba))
+                        .frame(width: 12, height: 12)
+                }
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6)
+                        .stroke(Color(srxRgba: entry.swatchFgRgba).opacity(0.35), lineWidth: 1)
+                )
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(entry.displayName).font(.body)
+                    Text("\(entry.slug) · \(entry.isDark ? "Dark" : "Light")\(entry.isHighContrast ? " · HC" : "")")
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if selected {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(Color(srxRgba: store.appearance.accentPrimaryRgba))
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: minTarget, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 struct SettingsScreen: View {
     @ObservedObject var store: SharbhStore
     let palette: SrxThemeColors
 
+    @State private var showThemePicker = false
     @State private var newMachineLabel = ""
     @State private var newMachineHost = ""
     @State private var newMachineTransport = "ssh"
@@ -1349,13 +1516,61 @@ struct SettingsScreen: View {
     private let modes = ["Build", "Plan", "General", "Explore"]
 
     var body: some View {
+        let minTarget = CGFloat(max(44, Int(store.appearance.touchTargetIosPt)))
         NavigationStack {
             Form {
-                Section("Appearance (22 Schema v2 Themes)") {
-                    Picker("Theme", selection: $store.themeId) {
-                        ForEach(SrxThemeId.allCases) { Text($0.slug).tag($0) }
+                Section("Appearance") {
+                    Button {
+                        showThemePicker = true
+                    } label: {
+                        HStack {
+                            Text("Theme")
+                            Spacer()
+                            Text(store.appearance.themeSlug)
+                                .font(.caption.monospaced())
+                                .foregroundStyle(.secondary)
+                            Image(systemName: "chevron.right")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: minTarget, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
-                    Toggle("CVD-Safe Signal Colors", isOn: $store.cvdSafe)
+                    .buttonStyle(.plain)
+                    .disabled(store.client.tvKiosk)
+
+                    Picker(
+                        "Density",
+                        selection: Binding(
+                            get: { store.density },
+                            set: { store.applyAppearance(density: $0) }
+                        )
+                    ) {
+                        ForEach(SrxUiDensity.allCases) { preset in
+                            Text(preset.label).tag(preset)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(minHeight: minTarget)
+                    .contentShape(Rectangle())
+                    .disabled(store.client.tvKiosk)
+
+                    if let reason = store.appearance.clampReason {
+                        Text("Clamped: \(reason)")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Toggle(
+                        "CVD-Safe Signal Colors",
+                        isOn: Binding(
+                            get: { store.cvdSafe },
+                            set: { store.applyAppearance(cvdSafe: $0) }
+                        )
+                    )
+                    .disabled(store.client.tvKiosk)
+                    .frame(minHeight: minTarget)
+
                     Picker("Diff Style", selection: $store.settings.diffStyle) {
                         Text("Unified").tag("unified")
                         Text("Split").tag("split")
@@ -1384,7 +1599,7 @@ struct SettingsScreen: View {
                                 .foregroundStyle(.secondary)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(10)
+                        .padding(CGFloat(store.appearance.densityCardPadPx))
                         .modifier(SrxMorphSurfaceModifier(intent: intent, palette: palette))
                         .padding(.vertical, 4)
                     }
@@ -1660,6 +1875,9 @@ struct SettingsScreen: View {
                 }
             }
             .navigationTitle("Settings")
+            .sheet(isPresented: $showThemePicker) {
+                ThemePickerSheet(store: store)
+            }
         }
     }
 }

@@ -1011,4 +1011,63 @@ final class SrxMobileKitTests: XCTestCase {
             XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
         }
     }
+
+    func testAppearanceBridgeRoundTripDensityTvLockAndThemeCatalog() throws {
+        let bridge = SrxMobileBridge()
+        let initial = try bridge.getAppearance()
+        XCTAssertEqual(initial.themeSlug, "sharbh-dark")
+        XCTAssertTrue(initial.isDark)
+        XCTAssertFalse(initial.cvdSafe)
+        XCTAssertEqual(initial.density, .normal)
+        XCTAssertEqual(initial.fidelityU8, 2)
+        XCTAssertGreaterThanOrEqual(initial.touchTargetIosPt, 44)
+        XCTAssertGreaterThanOrEqual(initial.touchTargetAndroidDp, 48)
+        XCTAssertGreaterThanOrEqual(initial.tvTouchTargetPt, 64)
+
+        let compact = try bridge.setAppearance(
+            themeSlug: "patra-light",
+            cvdSafe: true,
+            density: .compact,
+            fidelityU8: nil
+        )
+        XCTAssertEqual(compact.themeSlug, "patra-light")
+        XCTAssertFalse(compact.isDark)
+        XCTAssertTrue(compact.cvdSafe)
+        XCTAssertEqual(compact.density, .compact)
+        XCTAssertEqual(compact.fidelityU8, 2)
+        XCTAssertLessThan(compact.densityCardPadPx, initial.densityCardPadPx)
+        XCTAssertGreaterThanOrEqual(compact.touchTargetIosPt, 44)
+
+        let colors = SrxThemeColors.fromAppearance(compact)
+        XCTAssertFalse(colors.isDark)
+        XCTAssertEqual(colors.backgroundHex, compact.bgCanvasRgba >> 8)
+        XCTAssertEqual(colors.capsuleCedarBgRgba, compact.capsuleCedarBgRgba)
+
+        let themes = try bridge.listThemes()
+        XCTAssertEqual(themes.count, 22)
+        let hcMatches = themes.filter {
+            $0.matches(query: "", groupFilter: .trinity, polarityFilter: .highContrast)
+        }
+        XCTAssertEqual(hcMatches.count, 2)
+        let communityMatches = themes.filter {
+            $0.matches(query: "", groupFilter: .community, polarityFilter: .all)
+        }
+        XCTAssertTrue(communityMatches.isEmpty)
+
+        // TV kiosk locks Comfortable density and rejects mutation.
+        let tvBridge = SrxMobileBridge()
+        try tvBridge.setSurface(tvKiosk: true)
+        let tvInitial = try tvBridge.getAppearance()
+        XCTAssertEqual(tvInitial.density, .comfortable)
+        XCTAssertEqual(tvInitial.fidelityU8, 2)
+        XCTAssertEqual(tvInitial.tvTouchTargetPt, 64)
+        XCTAssertThrowsError(
+            try tvBridge.setAppearance(
+                themeSlug: "patra-light",
+                cvdSafe: true,
+                density: .compact,
+                fidelityU8: 4
+            )
+        )
+    }
 }

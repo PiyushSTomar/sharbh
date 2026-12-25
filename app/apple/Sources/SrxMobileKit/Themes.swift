@@ -56,7 +56,9 @@ public enum SrxThemeId: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Platform-neutral RGB hex colors derived from `brand/tokens.toml`.
+/// Platform-neutral palette unpacked strictly from Rust `SrxMobileAppearanceDto` tokens.
+///
+/// Zero duplicated palette tables live in Swift.
 public struct SrxThemeColors: Equatable, Sendable {
     public let backgroundHex: UInt32
     public let surfaceHex: UInt32
@@ -67,46 +69,67 @@ public struct SrxThemeColors: Equatable, Sendable {
     public let foregroundHex: UInt32
     public let isDark: Bool
 
+    public let capsuleCedarBgRgba: UInt32
+    public let capsuleCedarFgRgba: UInt32
+    public let capsuleCedarBorderRgba: UInt32
+    public let capsuleTaintedBgRgba: UInt32
+    public let capsuleTaintedFgRgba: UInt32
+    public let capsuleTaintedBorderRgba: UInt32
+    public let capsuleTvBgRgba: UInt32
+    public let capsuleTvFgRgba: UInt32
+    public let capsuleTvBorderRgba: UInt32
+
+    public static func fromAppearance(_ dto: SrxMobileAppearanceDto) -> SrxThemeColors {
+        SrxThemeColors(
+            backgroundHex: dto.bgCanvasRgba >> 8,
+            surfaceHex: dto.bgElevatedRgba >> 8,
+            borderHex: dto.borderDefaultRgba >> 8,
+            primaryHex: dto.accentPrimaryRgba >> 8,
+            secondaryHex: dto.statusInfoRgba >> 8,
+            errorHex: dto.statusFailRgba >> 8,
+            foregroundHex: dto.fgPrimaryRgba >> 8,
+            isDark: dto.isDark,
+            capsuleCedarBgRgba: dto.capsuleCedarBgRgba,
+            capsuleCedarFgRgba: dto.capsuleCedarFgRgba,
+            capsuleCedarBorderRgba: dto.capsuleCedarBorderRgba,
+            capsuleTaintedBgRgba: dto.capsuleTaintedBgRgba,
+            capsuleTaintedFgRgba: dto.capsuleTaintedFgRgba,
+            capsuleTaintedBorderRgba: dto.capsuleTaintedBorderRgba,
+            capsuleTvBgRgba: dto.capsuleTvBgRgba,
+            capsuleTvFgRgba: dto.capsuleTvFgRgba,
+            capsuleTvBorderRgba: dto.capsuleTvBorderRgba
+        )
+    }
+
+    /// Resolves canonical colors by querying the Rust `srx_mobile` core over the frozen C-ABI.
     public static func resolve(_ id: SrxThemeId, cvdSafe: Bool = false) -> SrxThemeColors {
-        let bg: UInt32
-        let surface: UInt32
-        switch id {
-        case .sharbhDark: (bg, surface) = (0x0D1117, 0x161D29)
-        case .sharbhLight: (bg, surface) = (0xFFFFFF, 0xEEF2F6)
-        case .patraDark: (bg, surface) = (0x181512, 0x221D18)
-        case .patraLight: (bg, surface) = (0xFAF6EE, 0xF1EADA)
-        case .sandhyaDark: (bg, surface) = (0x121526, 0x1C213A)
-        case .sandhyaLight: (bg, surface) = (0xF4F1FA, 0xE9E4F5)
-        case .shunyaDark: (bg, surface) = (0x000000, 0x070A0F)
-        case .shunyaLight: (bg, surface) = (0xFFFFFF, 0xF3F4F6)
-        case .sutraDark: (bg, surface) = (0x111318, 0x1A1E26)
-        case .sutraLight: (bg, surface) = (0xF7F8FA, 0xECEFF4)
-        case .aranyaDark: (bg, surface) = (0x101815, 0x182420)
-        case .aranyaLight: (bg, surface) = (0xF2F7F4, 0xE5EFE9)
-        case .nalandaDark: (bg, surface) = (0x14131D, 0x1E1C2B)
-        case .nalandaLight: (bg, surface) = (0xF7F5FB, 0xECE8F4)
-        case .yantraDark: (bg, surface) = (0x12161C, 0x1B212A)
-        case .yantraLight: (bg, surface) = (0xF3F6FA, 0xE7ECF2)
-        case .shulniDark: (bg, surface) = (0x0F1419, 0x171E26)
-        case .shulniLight: (bg, surface) = (0xF5F7F9, 0xE9EEF2)
-        case .prangriDark: (bg, surface) = (0x161318, 0x211C24)
-        case .prangriLight: (bg, surface) = (0xF9F4F6, 0xF0E8EC)
-        case .hcDark: (bg, surface) = (0x000000, 0x0D1117)
-        case .hcLight: (bg, surface) = (0xFFFFFF, 0xF2F4F8)
+        let bridge = SrxMobileBridge()
+        if let dto = try? bridge.setAppearance(
+            themeSlug: id.slug,
+            cvdSafe: cvdSafe,
+            density: .normal,
+            fidelityU8: nil
+        ) {
+            return fromAppearance(dto)
         }
-        let isDark = id.isDark
-        let primary: UInt32 = cvdSafe ? 0x38BDF8 : (isDark ? 0xEA580C : 0xC2410C)
-        let secondary: UInt32 = cvdSafe ? 0xF59E0B : 0x38BDF8
-        let error: UInt32 = cvdSafe ? 0xE69F00 : 0xF87171
         return SrxThemeColors(
-            backgroundHex: bg,
-            surfaceHex: surface,
-            borderHex: isDark ? 0x30363D : 0xD0D7DE,
-            primaryHex: primary,
-            secondaryHex: secondary,
-            errorHex: error,
-            foregroundHex: isDark ? 0xF8FAFC : 0x0F172A,
-            isDark: isDark
+            backgroundHex: 0,
+            surfaceHex: 0,
+            borderHex: 0,
+            primaryHex: 0,
+            secondaryHex: 0,
+            errorHex: 0,
+            foregroundHex: id.isDark ? 0xFFFFFF : 0x000000,
+            isDark: id.isDark,
+            capsuleCedarBgRgba: 0,
+            capsuleCedarFgRgba: 0,
+            capsuleCedarBorderRgba: 0,
+            capsuleTaintedBgRgba: 0,
+            capsuleTaintedFgRgba: 0,
+            capsuleTaintedBorderRgba: 0,
+            capsuleTvBgRgba: 0,
+            capsuleTvFgRgba: 0,
+            capsuleTvBorderRgba: 0
         )
     }
 }

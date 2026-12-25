@@ -1,44 +1,75 @@
 import SrxMobileKit
 import SwiftUI
 
+/// Primary mobile navigation destinations (`<= 4` tabs, booting directly into Chat).
 public enum SharbhTab: Int, CaseIterable, Identifiable {
-    case board = 0
-    case chat = 1
-    case terminal = 2
-    case diff = 3
-    case roadmap = 4
-    case approvals = 5
-    case ade = 6
-    case pair = 7
-    case settings = 8
+    case chat = 0
+    case approvals = 1
+    case workspace = 2
+    case settings = 3
 
     public var id: Int { rawValue }
 
     public var title: String {
         switch self {
-        case .board: return "Board"
         case .chat: return "Chat"
-        case .terminal: return "Terminal"
-        case .diff: return "Diff"
-        case .roadmap: return "Roadmap"
         case .approvals: return "Approvals"
-        case .ade: return "ADE"
-        case .pair: return "Pair"
+        case .workspace: return "Workspace"
         case .settings: return "Settings"
         }
     }
 
     public var systemImage: String {
         switch self {
-        case .board: return "square.grid.2x2"
         case .chat: return "bubble.left.and.text.bubble.right"
-        case .terminal: return "terminal"
-        case .diff: return "doc.text.magnifyingglass"
-        case .roadmap: return "point.3.connected.trianglepath.dotted"
         case .approvals: return "checkmark.shield"
+        case .workspace: return "square.grid.2x2"
+        case .settings: return "gearshape"
+        }
+    }
+}
+
+/// Secondary views opened inside the compact Workspace sheet.
+public enum WorkspaceDestination: String, CaseIterable, Identifiable {
+    case board
+    case diff
+    case terminal
+    case roadmap
+    case ade
+    case pair
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .board: return "Board"
+        case .diff: return "Diff"
+        case .terminal: return "Terminal"
+        case .roadmap: return "Roadmap"
+        case .ade: return "ADE"
+        case .pair: return "Pair"
+        }
+    }
+
+    public var subtitle: String {
+        switch self {
+        case .board: return "Worktrees, runs, and MCP diagnostics"
+        case .diff: return "Unified diffs and inline review"
+        case .terminal: return "Live PTY sessions"
+        case .roadmap: return "Plan DAG and task list"
+        case .ade: return "Plugins, mesh, and identity"
+        case .pair: return "Device pairing and host link"
+        }
+    }
+
+    public var systemImage: String {
+        switch self {
+        case .board: return "rectangle.split.3x1"
+        case .diff: return "doc.text.magnifyingglass"
+        case .terminal: return "terminal"
+        case .roadmap: return "point.3.connected.trianglepath.dotted"
         case .ade: return "sparkles.rectangle.stack"
         case .pair: return "qrcode"
-        case .settings: return "gearshape"
         }
     }
 }
@@ -50,6 +81,14 @@ public extension Color {
         let b = Double(hex & 0xFF) / 255.0
         self.init(red: r, green: g, blue: b)
     }
+
+    init(srxRgba rgba: UInt32) {
+        let r = Double((rgba >> 24) & 0xFF) / 255.0
+        let g = Double((rgba >> 16) & 0xFF) / 255.0
+        let b = Double((rgba >> 8) & 0xFF) / 255.0
+        let a = Double(rgba & 0xFF) / 255.0
+        self.init(red: r, green: g, blue: b, opacity: a)
+    }
 }
 
 /// Adaptive SwiftUI root shell for iPhone, iPad, macOS, and read-only TV kiosk.
@@ -57,14 +96,15 @@ public struct SharbhRootView: View {
     @ObservedObject private var store: SharbhStore
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var selectedTab: SharbhTab = .board
+    @State private var selectedTab: SharbhTab = .chat
+    @State private var workspaceSheet: WorkspaceDestination?
 
     public init(store: SharbhStore) {
         self.store = store
     }
 
     private var palette: SrxThemeColors {
-        SrxThemeColors.resolve(store.themeId, cvdSafe: store.cvdSafe)
+        SrxThemeColors.fromAppearance(store.appearance)
     }
 
     public var body: some View {
@@ -81,6 +121,8 @@ public struct SharbhRootView: View {
                                 set: { if let next = $0 { selectedTab = next } }
                             )) { tab in
                                 Label(tab.title, systemImage: tab.systemImage)
+                                    .frame(minHeight: CGFloat(store.appearance.touchTargetIosPt), alignment: .leading)
+                                    .contentShape(Rectangle())
                                     .tag(tab)
                             }
                             .navigationTitle("Sharbh")
@@ -103,6 +145,22 @@ public struct SharbhRootView: View {
         }
         .preferredColorScheme(palette.isDark ? .dark : .light)
         .tint(Color(srxHex: palette.primaryHex))
+        .sheet(item: $workspaceSheet) { dest in
+            NavigationStack {
+                workspaceContent(dest)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Close") {
+                                workspaceSheet = nil
+                            }
+                            .frame(minHeight: CGFloat(store.appearance.touchTargetIosPt))
+                            .contentShape(Rectangle())
+                        }
+                    }
+            }
+            .preferredColorScheme(palette.isDark ? .dark : .light)
+            .tint(Color(srxHex: palette.primaryHex))
+        }
         .onChange(of: scenePhase) { _, next in
             switch next {
             case .active:
@@ -129,27 +187,37 @@ public struct SharbhRootView: View {
     @ViewBuilder
     private func tabContent(_ tab: SharbhTab) -> some View {
         switch tab {
+        case .chat:
+            ChatScreen(store: store, palette: palette)
+        case .approvals:
+            ApprovalsScreen(store: store, palette: palette)
+        case .workspace:
+            WorkspaceScreen(store: store, palette: palette) { destination in
+                workspaceSheet = destination
+            }
+        case .settings:
+            SettingsScreen(store: store, palette: palette)
+        }
+    }
+
+    @ViewBuilder
+    private func workspaceContent(_ dest: WorkspaceDestination) -> some View {
+        switch dest {
         case .board:
             BoardScreen(store: store, palette: palette) { id in
                 store.selectedDiffWorktreeId = id
-                selectedTab = .diff
+                workspaceSheet = .diff
             }
-        case .chat:
-            ChatScreen(store: store, palette: palette)
-        case .terminal:
-            TerminalScreen(store: store, palette: palette)
         case .diff:
             DiffScreen(store: store, palette: palette)
+        case .terminal:
+            TerminalScreen(store: store, palette: palette)
         case .roadmap:
             RoadmapScreen(store: store, palette: palette)
-        case .approvals:
-            ApprovalsScreen(store: store, palette: palette)
         case .ade:
             AdeScreen(store: store, palette: palette)
         case .pair:
             PairScreen(store: store, palette: palette)
-        case .settings:
-            SettingsScreen(store: store, palette: palette)
         }
     }
 }
@@ -161,14 +229,25 @@ struct TvWallboardView: View {
 
     var body: some View {
         let morphIntent = store.activeMorphIntent
+        let minTarget = CGFloat(max(64, Int(store.appearance.tvTouchTargetPt)))
         GeometryReader { proxy in
             let insetX = proxy.size.width * 0.05
             let insetY = proxy.size.height * 0.05
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: CGFloat(store.appearance.densitySectionGapPx) + 4) {
                 HStack {
                     Text("Sharbh Wallboard")
                         .font(.system(size: 40, weight: .bold))
                     Spacer()
+                    Text("READ-ONLY KIOSK")
+                        .font(.system(size: 20, weight: .semibold, design: .monospaced))
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: minTarget)
+                        .background(Color(srxRgba: palette.capsuleTvBgRgba))
+                        .foregroundStyle(Color(srxRgba: palette.capsuleTvFgRgba))
+                        .overlay(
+                            Capsule().stroke(Color(srxRgba: palette.capsuleTvBorderRgba), lineWidth: 1.5)
+                        )
+                        .clipShape(Capsule())
                     Text("FX \(morphIntent.profile.shortLabel)")
                         .font(.system(size: 20, weight: .semibold, design: .monospaced))
                         .padding(.horizontal, 12)
