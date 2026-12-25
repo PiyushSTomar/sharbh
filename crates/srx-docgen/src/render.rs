@@ -83,8 +83,10 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * [design/marketplace.md](./design/marketplace.md) — Federated marketplace catalog, static discovery, and verified distribution.\n\
              * [design/plugins.md](./design/plugins.md) — Unified plugin ecosystem (`ADR-0015`), `plugin.toml`, and `O(1)` `Cedar` templates.\n\
              * [design/ptc.md](./design/ptc.md) — Pure-Rust read-only `srx-ptc` Code Mode (`v0.1.0` `0G`, `FF-039`), hybrid discovery, and VM taint tracking.\n\
+             * [design/codemode.md](./design/codemode.md) — Code Mode `v0.2.0` extensions (`ADR-0029`, proposed `ADR-0031`): sequential mutations, AEAD resume, trace UI, and BYO MCP.\n\
              * [design/blobs.md](./design/blobs.md) — Content-verified blob and BitTorrent distribution (`srx-blob`, `ADR-0016`).\n\
              * [design/inference.md](./design/inference.md) — Local-first hybrid LLM inference (`ADR-0011`), `WeightCasStore`, and KV telemetry.\n\
+             * [design/quota.md](./design/quota.md) — Subscription quota tracking (`31 d`), sticky multi-account rotation, `TrustRing` policy, and `v0.1` minimal 3-tool canvas (`ADR-0030`).\n\
              * [design/sovereignty.md](./design/sovereignty.md) — Hostile-takeover and copyright-claim defense across Sharbh, Shulni, and Prangri.\n\
              * [design/airgap.md](./design/airgap.md) — Zero-RF air-gap operation and offline transfer bundles.\n\
              * [design/proximity.md](./design/proximity.md) — Orthogonal BLE 5 proximity mesh DTN for offline sync.\n\
@@ -108,6 +110,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * [design/identity.md](./design/identity.md) — P2P-first cryptographic identity (`SrxId`), zero-knowledge multi-surface vaults, and external OIDC/JWKS federation.\n\
              * [design/pitch.md](./design/pitch.md) — Trika pitch deck and `/investors/` structure.\n\
              * [design/sublime.md](./design/sublime.md) — `0.1.0` Sublime Text core editing parity specification.\n\
+             * [design/outliner.md](./design/outliner.md) — Clean-room `v0.1.0` Logseq Outliner Core (`FF-227`–`FF-230`), peer `MainStage` view, dual-grammar parser, and multi-surface parity.\n\
              * [design/morph.md](./design/morph.md) — Core auto-detected Morphing UI (`F0`–`F4`), uncapped VRR refresh, and dual `UiCore`/`UiGlamour` leases.\n\
              * [design/voice.md](./design/voice.md) — Trika verbal identity kit (`brand/VOICE.md`), locked taglines, phonetics, and `Apache-2.0` copy rules.\n\
              * [design/t3code.md](./design/t3code.md) — `0.1.0` T3 Code parity and minimal thread-first workbench delta (seven internal tools).\n\
@@ -171,8 +174,10 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * **Federated marketplace:** [design/marketplace.md](./design/marketplace.md)\n\
              * **Unified plugin ecosystem (`ADR-0015`):** [design/plugins.md](./design/plugins.md)\n\
              * **Programmatic Tool Calling (Code Mode):** [design/ptc.md](./design/ptc.md)\n\
+             * **Code Mode `v0.2.0` extensions:** [design/codemode.md](./design/codemode.md)\n\
              * **Content-verified blobs (`ADR-0016`):** [design/blobs.md](./design/blobs.md)\n\
              * **Local-first hybrid inference (`ADR-0011`):** [design/inference.md](./design/inference.md)\n\
+             * **Subscription quota and multi-account rotation (`ADR-0030`):** [design/quota.md](./design/quota.md)\n\
              * **Sovereignty and clean-room defense:** [design/sovereignty.md](./design/sovereignty.md)\n\
              * **Zero-RF air-gap bundles:** [design/airgap.md](./design/airgap.md)\n\
              * **BLE 5 proximity mesh:** [design/proximity.md](./design/proximity.md)\n\
@@ -196,6 +201,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * **Cryptographic identity and zero-knowledge sync:** [design/identity.md](./design/identity.md)\n\
              * **Trika pitch deck specification:** [design/pitch.md](./design/pitch.md)\n\
              * **Sublime Text core editing parity:** [design/sublime.md](./design/sublime.md)\n\
+             * **Clean-room Logseq Outliner Core (`FF-227`–`FF-230`):** [design/outliner.md](./design/outliner.md)\n\
              * **Auto-detected Morphing UI (`F0`–`F4`):** [design/morph.md](./design/morph.md)\n\
              * **Trika verbal identity kit (`brand/VOICE.md`):** [design/voice.md](./design/voice.md)\n\
              * **T3 Code parity and minimal workbench:** [design/t3code.md](./design/t3code.md)\n\

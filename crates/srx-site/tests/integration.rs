@@ -5356,7 +5356,13 @@ fn dual_targets_emit_ptc_and_shop_guides_and_escape_brand_subtitles() {
     })
     .unwrap_or_else(|e| panic!("gh-pages build failed: {e}"));
 
-    for rel in ["guides/ptc/index.html", "guides/shop/index.html"] {
+    for rel in [
+        "guides/ptc/index.html",
+        "guides/codemode/index.html",
+        "guides/quota/index.html",
+        "guides/outliner/index.html",
+        "guides/shop/index.html",
+    ] {
         let html = fs::read_to_string(gh_out.join(rel))
             .unwrap_or_else(|e| panic!("read gh-pages {rel} failed: {e}"));
         assert!(
@@ -5371,6 +5377,9 @@ fn dual_targets_emit_ptc_and_shop_guides_and_escape_brand_subtitles() {
     let gh_docs = fs::read_to_string(gh_out.join("docs/index.html"))
         .unwrap_or_else(|e| panic!("read gh-pages docs/index.html failed: {e}"));
     assert!(gh_docs.contains("Guide &middot; Code Mode (PTC)"));
+    assert!(gh_docs.contains("Guide &middot; Code Mode v0.2.0"));
+    assert!(gh_docs.contains("Guide &middot; Quota &amp; Rotation"));
+    assert!(gh_docs.contains("Guide &middot; Logseq Outliner"));
     assert!(gh_docs.contains("Guide &middot; Community Shop"));
     let _ = fs::remove_dir_all(&gh_out);
 
@@ -5393,7 +5402,13 @@ fn dual_targets_emit_ptc_and_shop_guides_and_escape_brand_subtitles() {
     })
     .unwrap_or_else(|e| panic!("website build failed: {e}"));
 
-    for rel in ["docs/guides/ptc/index.html", "docs/guides/shop/index.html"] {
+    for rel in [
+        "docs/guides/ptc/index.html",
+        "docs/guides/codemode/index.html",
+        "docs/guides/quota/index.html",
+        "docs/guides/outliner/index.html",
+        "docs/guides/shop/index.html",
+    ] {
         let html = fs::read_to_string(web_out.join(rel))
             .unwrap_or_else(|e| panic!("read website {rel} failed: {e}"));
         assert!(
@@ -5408,6 +5423,9 @@ fn dual_targets_emit_ptc_and_shop_guides_and_escape_brand_subtitles() {
     let web_docs = fs::read_to_string(web_out.join("docs/index.html"))
         .unwrap_or_else(|e| panic!("read website docs/index.html failed: {e}"));
     assert!(web_docs.contains("Guide &middot; Code Mode (PTC)"));
+    assert!(web_docs.contains("Guide &middot; Code Mode v0.2.0"));
+    assert!(web_docs.contains("Guide &middot; Quota &amp; Rotation"));
+    assert!(web_docs.contains("Guide &middot; Logseq Outliner"));
     assert!(web_docs.contains("Guide &middot; Community Shop"));
 
     let brand_html = fs::read_to_string(web_out.join("brand/index.html"))
