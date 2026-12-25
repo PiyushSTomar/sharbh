@@ -5,14 +5,15 @@ use crate::security::{MAX_MARKDOWN_PREVIEW_BYTES, PreviewRenderOutput, PreviewRe
 use srx_editor::search_workspace_fs;
 use srx_editor::{
     BoundedFallbackHighlighter, ByteOffset, CursorSelection, DEFAULT_SYNTECT_MAX_LINE_BYTES,
-    DefaultModalEngine, DiffOp, EditorDiagnostic, EditorSession, FoldIndex, GitIgnoreRules,
-    KeymapMode, LineEnding, MAX_MULTI_CURSOR_LIMIT, MAX_UNDO_BYTES, ModalEngine, ModalKey,
-    ModalOutcome, ModelineSettings, MultiBuffer, MultiCursorState, ReplaceOptions, ReplaceReport,
-    RopeBuffer, SearchMatch, SearchQuery, SyntaxFallback, TextBuffer, TextEdit, TokenQuality,
-    TokenSpan, TokenStore, UndoTree, WorkspaceSearchConfig, WorkspaceSearchMatch,
-    WorkspaceSearchStats, auto_close_pair, compute_auto_indent, compute_line_diff,
-    find_matching_bracket, is_likely_binary, parse_modeline, scope_id_for_name, score_fuzzy,
-    search_buffer,
+    DeclarativeMacro, DefaultModalEngine, DeleteDir, DiffOp, EditorDiagnostic, EditorMacroOp,
+    EditorSession, FoldIndex, GitIgnoreRules, KeymapMode, LineEnding, MAX_MACRO_FUEL_MS,
+    MAX_MULTI_CURSOR_LIMIT, MAX_UNDO_BYTES, MacroRecorder, MacroReplayError, ModalEngine, ModalKey,
+    ModalOutcome, ModelineSettings, MonotonicClock, MotionUnit, MultiBuffer, MultiCursorState,
+    ReplaceOptions, ReplaceReport, RopeBuffer, SearchMatch, SearchQuery, SoftUndoStack,
+    SyntaxFallback, TextBuffer, TextEdit, TokenQuality, TokenSpan, TokenStore, UndoTree,
+    WorkspaceSearchConfig, WorkspaceSearchMatch, WorkspaceSearchStats, auto_close_pair,
+    compute_auto_indent, compute_line_diff, find_matching_bracket, is_likely_binary,
+    parse_modeline, scope_id_for_name, score_fuzzy, search_buffer,
 };
 use srx_kit::{SurfaceError, WorkspaceSplitState};
 use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
@@ -589,6 +590,10 @@ pub struct EditorDocument {
     pub session: EditorSession,
     pub expected_blake3: [u8; 32],
     edit_ts_seq: u64,
+    soft_undo_stack: SoftUndoStack,
+    macro_recorder: MacroRecorder,
+    pub last_macro: Option<DeclarativeMacro>,
+    replaying_macro: bool,
 }
 
 impl EditorDocument {
@@ -640,6 +645,10 @@ impl EditorDocument {
             session,
             expected_blake3,
             edit_ts_seq: 1,
+            soft_undo_stack: SoftUndoStack::new(),
+            macro_recorder: MacroRecorder::default(),
+            last_macro: None,
+            replaying_macro: false,
         };
         doc.refresh_derived();
         Ok(doc)
@@ -860,6 +869,7 @@ impl EditorDocument {
             ));
         }
         let pos = self.cursor_byte_offset();
+        self.push_soft_undo();
         let before = self.cursors.clone();
         let (payload, advance_chars) = if text.chars().count() == 1
             && let Some(ch) = text.chars().next()
@@ -880,20 +890,27 @@ impl EditorDocument {
         )));
         let ts = self.next_edit_ts();
         let coalesce = advance_chars == 1 && !payload.contains('\n');
+        let edits = vec![TextEdit {
+            range: pos..pos,
+            replacement: payload,
+        }];
         self.undo_tree
             .apply_and_record(
                 &mut self.buffer,
                 "editor.insert",
-                vec![TextEdit {
-                    range: pos..pos,
-                    replacement: payload,
-                }],
+                edits.clone(),
                 before,
                 after.clone(),
                 ts,
                 coalesce,
             )
             .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        self.session.bookmarks.adjust_for_edits(&edits);
+        if !self.replaying_macro && self.macro_recorder.is_recording() {
+            let _ = self.macro_recorder.record(EditorMacroOp::InsertText {
+                text: text.to_owned(),
+            });
+        }
         self.cursors = after;
         self.sync_cursor_line_col_from_state();
         self.dirty = !self.undo_tree.is_at_saved_checkpoint();
@@ -907,6 +924,7 @@ impl EditorDocument {
             return Err(SurfaceError::TvKioskReadOnly);
         }
         let pos = self.cursor_byte_offset();
+        self.push_soft_undo();
         let line_text = self
             .buffer
             .line_utf8(self.cursor_line as u64)
@@ -931,20 +949,27 @@ impl EditorDocument {
             head_char.saturating_add(payload.chars().count() as u64),
         )));
         let ts = self.next_edit_ts();
+        let edits = vec![TextEdit {
+            range: pos..pos,
+            replacement: payload,
+        }];
         self.undo_tree
             .apply_and_record(
                 &mut self.buffer,
                 "editor.newline",
-                vec![TextEdit {
-                    range: pos..pos,
-                    replacement: payload,
-                }],
+                edits.clone(),
                 before,
                 after.clone(),
                 ts,
                 false,
             )
             .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        self.session.bookmarks.adjust_for_edits(&edits);
+        if !self.replaying_macro && self.macro_recorder.is_recording() {
+            let _ = self.macro_recorder.record(EditorMacroOp::InsertText {
+                text: "\n".to_owned(),
+            });
+        }
         self.cursors = after;
         self.sync_cursor_line_col_from_state();
         self.dirty = !self.undo_tree.is_at_saved_checkpoint();
@@ -958,6 +983,7 @@ impl EditorDocument {
             return Err(SurfaceError::TvKioskReadOnly);
         }
         let end_b = self.cursor_byte_offset();
+        self.push_soft_undo();
         let head_c = self
             .cursors
             .selections
@@ -975,20 +1001,28 @@ impl EditorDocument {
         let before = self.cursors.clone();
         let after = MultiCursorState::new(CursorSelection::caret(start_c));
         let ts = self.next_edit_ts();
+        let edits = vec![TextEdit {
+            range: start_b..end_b,
+            replacement: String::new(),
+        }];
         self.undo_tree
             .apply_and_record(
                 &mut self.buffer,
                 "editor.backspace",
-                vec![TextEdit {
-                    range: start_b..end_b,
-                    replacement: String::new(),
-                }],
+                edits.clone(),
                 before,
                 after.clone(),
                 ts,
                 true,
             )
             .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        self.session.bookmarks.adjust_for_edits(&edits);
+        if !self.replaying_macro && self.macro_recorder.is_recording() {
+            let _ = self.macro_recorder.record(EditorMacroOp::DeleteRange {
+                direction: DeleteDir::Backward,
+                unit: MotionUnit::Char,
+            });
+        }
         self.cursors = after;
         self.sync_cursor_line_col_from_state();
         self.dirty = !self.undo_tree.is_at_saved_checkpoint();
@@ -1002,6 +1036,7 @@ impl EditorDocument {
             return Err(SurfaceError::TvKioskReadOnly);
         }
         let start_b = self.cursor_byte_offset();
+        self.push_soft_undo();
         let head_c = self
             .cursors
             .selections
@@ -1018,24 +1053,225 @@ impl EditorDocument {
         let before = self.cursors.clone();
         let after = before.clone();
         let ts = self.next_edit_ts();
+        let edits = vec![TextEdit {
+            range: start_b..end_b,
+            replacement: String::new(),
+        }];
         self.undo_tree
             .apply_and_record(
                 &mut self.buffer,
                 "editor.delete",
-                vec![TextEdit {
-                    range: start_b..end_b,
-                    replacement: String::new(),
-                }],
+                edits.clone(),
                 before,
                 after,
                 ts,
                 false,
             )
             .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        self.session.bookmarks.adjust_for_edits(&edits);
+        if !self.replaying_macro && self.macro_recorder.is_recording() {
+            let _ = self.macro_recorder.record(EditorMacroOp::DeleteRange {
+                direction: DeleteDir::Forward,
+                unit: MotionUnit::Char,
+            });
+        }
         self.sync_cursor_line_col_from_state();
         self.dirty = !self.undo_tree.is_at_saved_checkpoint();
         self.refresh_derived();
         Ok(())
+    }
+
+    /// Records the current selection snapshot in [`SoftUndoStack`].
+    pub fn push_soft_undo(&mut self) {
+        self.soft_undo_stack.push(self.cursors.clone());
+    }
+
+    /// Steps backward one cursor selection snapshot without changing buffer text.
+    pub fn soft_undo(&mut self) -> bool {
+        if let Some(prev) = self.soft_undo_stack.undo(&self.cursors) {
+            self.cursors = prev;
+            self.sync_cursor_line_col_from_state();
+            return true;
+        }
+        false
+    }
+
+    /// Steps forward one cursor selection snapshot without changing buffer text.
+    pub fn soft_redo(&mut self) -> bool {
+        if let Some(next) = self.soft_undo_stack.redo(&self.cursors) {
+            self.cursors = next;
+            self.sync_cursor_line_col_from_state();
+            return true;
+        }
+        false
+    }
+
+    /// Toggles a bookmark on a 0-based line index and returns `true` when added.
+    pub fn toggle_bookmark_line(&mut self, line_0based: usize) -> bool {
+        let byte = self
+            .buffer
+            .line_byte_range(line_0based as u64)
+            .map(|r| r.start)
+            .unwrap_or(ByteOffset(0));
+        let added = self.session.bookmarks.toggle(byte);
+        if !self.replaying_macro && self.macro_recorder.is_recording() {
+            let _ = self.macro_recorder.record(EditorMacroOp::ToggleBookmark);
+        }
+        added
+    }
+
+    /// Toggles a bookmark on the current cursor line.
+    pub fn toggle_bookmark_at_cursor(&mut self) -> bool {
+        self.toggle_bookmark_line(self.cursor_line)
+    }
+
+    /// Returns `true` when `line_1based` has an active bookmark anchor.
+    pub fn is_line_bookmarked(&self, line_1based: usize) -> bool {
+        let target = line_1based.saturating_sub(1) as u64;
+        self.session
+            .bookmarks
+            .list()
+            .into_iter()
+            .any(|anchor| self.buffer.byte_to_line(anchor.offset).ok() == Some(target))
+    }
+
+    /// Returns sorted 0-based line indices for all bookmark anchors in this document.
+    pub fn bookmarked_lines(&self) -> Vec<usize> {
+        let mut lines: Vec<usize> = self
+            .session
+            .bookmarks
+            .list()
+            .into_iter()
+            .filter_map(|anchor| {
+                self.buffer
+                    .byte_to_line(anchor.offset)
+                    .ok()
+                    .and_then(|ln| usize::try_from(ln).ok())
+            })
+            .collect();
+        lines.sort_unstable();
+        lines.dedup();
+        lines
+    }
+
+    /// Returns the next bookmarked 0-based line after the current cursor line, wrapping around.
+    pub fn next_bookmark(&self) -> Option<usize> {
+        let cur_byte = self
+            .buffer
+            .line_byte_range(self.cursor_line as u64)
+            .map(|r| r.start)
+            .unwrap_or(ByteOffset(0));
+        let anchor = self.session.bookmarks.next_after(cur_byte)?;
+        self.buffer
+            .byte_to_line(anchor.offset)
+            .ok()
+            .and_then(|ln| usize::try_from(ln).ok())
+    }
+
+    /// Returns the previous bookmarked 0-based line before the current cursor line, wrapping around.
+    pub fn prev_bookmark(&self) -> Option<usize> {
+        let cur_byte = self
+            .buffer
+            .line_byte_range(self.cursor_line as u64)
+            .map(|r| r.start)
+            .unwrap_or(ByteOffset(0));
+        let anchor = self.session.bookmarks.prev_before(cur_byte)?;
+        self.buffer
+            .byte_to_line(anchor.offset)
+            .ok()
+            .and_then(|ln| usize::try_from(ln).ok())
+    }
+
+    /// Removes all bookmarks from this document.
+    pub fn clear_bookmarks(&mut self) {
+        self.session.bookmarks.clear();
+    }
+
+    /// Returns `true` when declarative macro recording is active.
+    pub const fn is_macro_recording(&self) -> bool {
+        self.macro_recorder.is_recording()
+    }
+
+    /// Starts or stops macro recording, saving the recorded macro into `last_macro`.
+    pub fn toggle_macro_recording(&mut self) -> bool {
+        if self.macro_recorder.is_recording() {
+            self.last_macro = Some(self.macro_recorder.stop("recorded"));
+            false
+        } else {
+            self.macro_recorder.start();
+            true
+        }
+    }
+
+    /// Installs a declarative macro as the active replay target.
+    pub fn load_macro(&mut self, macro_def: DeclarativeMacro) {
+        self.last_macro = Some(macro_def);
+    }
+
+    /// Replays `last_macro` within the bounded step and fuel budget.
+    pub fn play_last_macro(&mut self, kiosk_tv: bool) -> Result<usize, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some(macro_def) = self.last_macro.clone() else {
+            return Ok(0);
+        };
+        struct StdClock(std::time::Instant);
+        impl MonotonicClock for StdClock {
+            fn elapsed_ms(&self) -> u64 {
+                u64::try_from(self.0.elapsed().as_millis()).unwrap_or(u64::MAX)
+            }
+        }
+        let clock = StdClock(std::time::Instant::now());
+        let prev_replaying = self.replaying_macro;
+        self.replaying_macro = true;
+        let res = macro_def.execute_bounded(&clock, MAX_MACRO_FUEL_MS, |op| match op {
+            EditorMacroOp::InsertText { text } => {
+                if text == "\n" {
+                    self.newline_with_auto_indent(false)
+                } else {
+                    self.insert_text_at_cursor(text, false)
+                }
+            }
+            EditorMacroOp::DeleteRange {
+                direction: DeleteDir::Backward,
+                ..
+            } => self.backspace_at_cursor(false),
+            EditorMacroOp::DeleteRange {
+                direction: DeleteDir::Forward,
+                ..
+            } => self.delete_at_cursor(false),
+            EditorMacroOp::ToggleBookmark => {
+                let _ = self.toggle_bookmark_at_cursor();
+                Ok(())
+            }
+            EditorMacroOp::MoveCursor { unit, .. } => {
+                match unit {
+                    MotionUnit::Char => self.move_cursor_col(1),
+                    MotionUnit::Word => self.move_cursor_col(4),
+                    MotionUnit::Line => self.move_cursor_line(1),
+                    MotionUnit::LineBoundary => {
+                        self.cursor_col = 0;
+                        self.sync_cursor_state_from_line_col();
+                    }
+                }
+                Ok(())
+            }
+            EditorMacroOp::AddNextMatch
+            | EditorMacroOp::SkipNextMatch
+            | EditorMacroOp::SelectAllMatches
+            | EditorMacroOp::FindNext
+            | EditorMacroOp::FindPrev
+            | EditorMacroOp::Reindent => Ok(()),
+        });
+        self.replaying_macro = prev_replaying;
+        match res {
+            Ok(executed) => Ok(executed),
+            Err(MacroReplayError::Macro(err)) => Err(SurfaceError::Platform(format!(
+                "macro replay failed: {err}"
+            ))),
+            Err(MacroReplayError::Handler(err)) => Err(err),
+        }
     }
 
     /// Moves cursor horizontally by `delta` characters within the active line.
@@ -1279,6 +1515,10 @@ impl EditorDocument {
         self.cursors = MultiCursorState::new(CursorSelection::caret(CharOffset(0)));
         self.undo_tree = UndoTree::new();
         self.search_matches.clear();
+        self.soft_undo_stack = SoftUndoStack::new();
+        self.macro_recorder = MacroRecorder::default();
+        self.replaying_macro = false;
+        self.session.bookmarks.clear();
         self.refresh_derived();
         Ok(())
     }
@@ -2015,6 +2255,10 @@ impl WorkspaceWorkbenchState {
                 session,
                 expected_blake3,
                 edit_ts_seq: 1,
+                soft_undo_stack: SoftUndoStack::new(),
+                macro_recorder: MacroRecorder::default(),
+                last_macro: None,
+                replaying_macro: false,
             };
             self.open_docs.insert(rel_path, doc);
             restored = restored.saturating_add(1);
@@ -2151,6 +2395,10 @@ mod tests {
             session,
             expected_blake3: expected_hash,
             edit_ts_seq: 1,
+            soft_undo_stack: SoftUndoStack::new(),
+            macro_recorder: MacroRecorder::default(),
+            last_macro: None,
+            replaying_macro: false,
         };
         let (_bytes, audit) =
             match git_doc.save_confined_with_audit(&dir, false, true, 1_700_000_000_123) {

@@ -431,6 +431,10 @@ pub struct SharbhDesktopView {
     pub vscode_import_summary: Option<VsCodeImportUiSummary>,
     pub problems_filter_severity: u8,
     pub centered_layout_enabled: bool,
+    pub distraction_free: bool,
+    pub keymap_preset: srx_kit::KeymapPreset,
+    pub imported_sublime_rules: Vec<srx_kit::KeybindingRule>,
+    pub last_sublime_import_report: Option<srx_kit::ImportReport>,
     pub ui_density: srx_kit::density::UiDensity,
     pending_deferred_sync: bool,
     pub approval_capsule_open: bool,
@@ -512,6 +516,7 @@ pub struct SharbhDesktopView {
     run_counter: u32,
     plan_task_counter: u32,
     zen_saved_sidebar_collapsed: Option<bool>,
+    df_saved_chrome: Option<(bool, bool, bool)>,
     #[allow(dead_code)]
     platform_subscriptions: Vec<Subscription>,
 }
@@ -783,6 +788,10 @@ impl SharbhDesktopView {
             vscode_import_summary: None,
             problems_filter_severity: 0,
             centered_layout_enabled: false,
+            distraction_free: false,
+            keymap_preset: srx_kit::KeymapPreset::Cua,
+            imported_sublime_rules: Vec::new(),
+            last_sublime_import_report: None,
             ui_density: if kiosk_tv {
                 srx_kit::density::UiDensity::Comfortable
             } else {
@@ -871,6 +880,7 @@ impl SharbhDesktopView {
             run_counter: 1,
             plan_task_counter: 1,
             zen_saved_sidebar_collapsed: None,
+            df_saved_chrome: None,
             platform_subscriptions: Vec::new(),
         }
     }
@@ -3175,6 +3185,365 @@ impl SharbhDesktopView {
         Ok(active)
     }
 
+    /// Toggles Sublime Distraction-Free Mode while preserving `SafetyCapsuleLock` overlays.
+    pub fn toggle_distraction_free(&mut self) -> Result<bool, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        if !self.distraction_free {
+            self.df_saved_chrome = Some((
+                self.sidebar_collapsed,
+                self.inspector_open,
+                self.terminal_drawer_open,
+            ));
+            self.distraction_free = true;
+            self.sidebar_collapsed = true;
+            self.inspector_open = false;
+            self.terminal_drawer_open = false;
+            self.shell.distraction_free = true;
+            self.shell.ide_mut().distraction_free = true;
+            self.status_message = "Entered Distraction-Free Mode.".to_owned();
+        } else {
+            self.distraction_free = false;
+            let (sb, insp, term) = self.df_saved_chrome.take().unwrap_or((false, false, false));
+            self.sidebar_collapsed = sb;
+            self.inspector_open = insp;
+            self.terminal_drawer_open = term;
+            self.shell.distraction_free = false;
+            self.shell.ide_mut().distraction_free = false;
+            self.status_message = "Exited Distraction-Free Mode.".to_owned();
+        }
+        Ok(self.distraction_free)
+    }
+
+    /// Toggles a bookmark on the active cursor line.
+    pub fn toggle_bookmark(&mut self) -> Result<bool, SurfaceError> {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let added = doc.toggle_bookmark_at_cursor();
+        let line_no = doc.cursor_line + 1;
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = if added {
+            format!("Bookmark added on line {line_no}.")
+        } else {
+            format!("Bookmark removed from line {line_no}.")
+        };
+        Ok(added)
+    }
+
+    /// Jumps to the next bookmarked line in the active document, wrapping around.
+    pub fn next_bookmark(&mut self) -> Result<Option<usize>, SurfaceError> {
+        let target = {
+            let Some(doc) = self.workspace.active_doc.as_ref() else {
+                return Err(SurfaceError::Platform(
+                    "no active editor document".to_owned(),
+                ));
+            };
+            doc.next_bookmark()
+        };
+        if let Some(line_idx) = target {
+            if let Some(doc) = self.workspace.active_doc.as_mut() {
+                doc.push_soft_undo();
+            }
+            self.select_editor_line(line_idx)?;
+            if let Some(doc) = self.workspace.active_doc.as_mut() {
+                doc.sync_cursor_state_from_line_col();
+            }
+            self.workspace.editor_scroll_line =
+                line_idx.saturating_sub(DEFAULT_EDITOR_PAGE_LINES / 2);
+            self.workspace.sync_active_doc_into_map();
+            self.status_message = format!("Jumped to bookmark on line {}.", line_idx + 1);
+        } else {
+            self.status_message = "No bookmarks in active document.".to_owned();
+        }
+        Ok(target)
+    }
+
+    /// Jumps to the previous bookmarked line in the active document, wrapping around.
+    pub fn prev_bookmark(&mut self) -> Result<Option<usize>, SurfaceError> {
+        let target = {
+            let Some(doc) = self.workspace.active_doc.as_ref() else {
+                return Err(SurfaceError::Platform(
+                    "no active editor document".to_owned(),
+                ));
+            };
+            doc.prev_bookmark()
+        };
+        if let Some(line_idx) = target {
+            if let Some(doc) = self.workspace.active_doc.as_mut() {
+                doc.push_soft_undo();
+            }
+            self.select_editor_line(line_idx)?;
+            if let Some(doc) = self.workspace.active_doc.as_mut() {
+                doc.sync_cursor_state_from_line_col();
+            }
+            self.workspace.editor_scroll_line =
+                line_idx.saturating_sub(DEFAULT_EDITOR_PAGE_LINES / 2);
+            self.workspace.sync_active_doc_into_map();
+            self.status_message = format!("Jumped to bookmark on line {}.", line_idx + 1);
+        } else {
+            self.status_message = "No bookmarks in active document.".to_owned();
+        }
+        Ok(target)
+    }
+
+    /// Clears all bookmarks in the active document.
+    pub fn clear_bookmarks(&mut self) -> Result<(), SurfaceError> {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        doc.clear_bookmarks();
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = "Cleared all bookmarks.".to_owned();
+        Ok(())
+    }
+
+    /// Steps backward one cursor selection snapshot without modifying buffer text.
+    pub fn soft_undo(&mut self) -> Result<bool, SurfaceError> {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let changed = doc.soft_undo();
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = if changed {
+            "Soft undo restored prior cursor.".to_owned()
+        } else {
+            "Nothing to soft undo.".to_owned()
+        };
+        Ok(changed)
+    }
+
+    /// Steps forward one cursor selection snapshot without modifying buffer text.
+    pub fn soft_redo(&mut self) -> Result<bool, SurfaceError> {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let changed = doc.soft_redo();
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = if changed {
+            "Soft redo restored cursor.".to_owned()
+        } else {
+            "Nothing to soft redo.".to_owned()
+        };
+        Ok(changed)
+    }
+
+    /// Starts or stops declarative macro recording on the active document.
+    pub fn toggle_macro_recording(&mut self) -> Result<bool, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let recording = doc.toggle_macro_recording();
+        let step_count = doc.last_macro.as_ref().map(|m| m.steps.len()).unwrap_or(0);
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = if recording {
+            "Macro recording started.".to_owned()
+        } else {
+            format!("Macro recording stopped ({step_count} step(s)).")
+        };
+        Ok(recording)
+    }
+
+    /// Replays the most recently recorded declarative macro on the active document.
+    pub fn play_last_macro(&mut self) -> Result<usize, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let executed = doc.play_last_macro(kiosk)?;
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = format!("Replayed macro ({executed} step(s)).");
+        Ok(executed)
+    }
+
+    /// Evaluates a compound Sublime Goto Anything query (`file@sym:line:col`, `#word`, `##word`).
+    pub fn run_compound_goto(&mut self, raw: &str) -> Result<(), SurfaceError> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return Ok(());
+        }
+        let parsed = srx_editor::CompoundGotoQuery::parse(trimmed, |candidate| {
+            self.workspace.files.iter().any(|f| f.rel_path == candidate)
+        });
+        if !parsed.file_query.is_empty() {
+            let exact = self
+                .workspace
+                .files
+                .iter()
+                .find(|f| f.rel_path == parsed.file_query)
+                .map(|f| f.rel_path.clone());
+            let target_rel = exact.or_else(|| {
+                self.workspace
+                    .files
+                    .iter()
+                    .filter_map(|f| {
+                        srx_editor::score_fuzzy(&parsed.file_query, &f.rel_path)
+                            .map(|m| (m.score, f.rel_path.clone()))
+                    })
+                    .max_by_key(|(score, _)| *score)
+                    .map(|(_, rel)| rel)
+            });
+            if let Some(rel) = target_rel {
+                self.open_workspace_file(&rel)?;
+            } else {
+                self.status_message = format!("No file matching '{}'.", parsed.file_query);
+                return Ok(());
+            }
+        }
+        self.active_tab = DesktopTab::Editor;
+        if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.push_soft_undo();
+        }
+        if let Some(line_1based) = parsed.line {
+            let target_line = usize::try_from(line_1based.saturating_sub(1)).unwrap_or(0);
+            self.select_editor_line(target_line)?;
+            if let Some(col_1based) = parsed.col
+                && let Some(doc) = self.workspace.active_doc.as_mut()
+            {
+                doc.cursor_col = usize::try_from(col_1based.saturating_sub(1)).unwrap_or(0);
+                doc.sync_cursor_state_from_line_col();
+            }
+            let max_start = self
+                .workspace
+                .active_doc
+                .as_ref()
+                .map(|d| d.line_count().saturating_sub(1))
+                .unwrap_or(0);
+            self.workspace.editor_scroll_line = target_line
+                .saturating_sub(DEFAULT_EDITOR_PAGE_LINES / 2)
+                .min(max_start);
+            self.workspace.sync_active_doc_into_map();
+            self.status_message = if let Some(col) = parsed.col {
+                format!("Goto line {line_1based}, col {col}.")
+            } else {
+                format!("Goto line {line_1based}.")
+            };
+        } else if let Some(sym) = parsed.symbol {
+            let sym_lower = sym.to_ascii_lowercase();
+            let decl_prefixes = [
+                "fn ",
+                "struct ",
+                "enum ",
+                "trait ",
+                "impl ",
+                "mod ",
+                "const ",
+                "type ",
+                "class ",
+                "def ",
+                "function ",
+            ];
+            let matched = self.workspace.active_doc.as_ref().and_then(|doc| {
+                let mut fallback = None;
+                for (ln_1, text) in doc.visible_lines(0, doc.line_count()) {
+                    let lower = text.trim_start().to_ascii_lowercase();
+                    if lower.contains(&sym_lower) {
+                        if decl_prefixes.iter().any(|p| lower.contains(p)) {
+                            return Some(ln_1.saturating_sub(1));
+                        }
+                        if fallback.is_none() {
+                            fallback = Some(ln_1.saturating_sub(1));
+                        }
+                    }
+                }
+                fallback
+            });
+            if let Some(target_line) = matched {
+                self.select_editor_line(target_line)?;
+                if let Some(doc) = self.workspace.active_doc.as_mut() {
+                    doc.sync_cursor_state_from_line_col();
+                }
+                self.workspace.editor_scroll_line =
+                    target_line.saturating_sub(DEFAULT_EDITOR_PAGE_LINES / 2);
+                self.workspace.sync_active_doc_into_map();
+                self.status_message = format!("Goto symbol '@{sym}' at line {}.", target_line + 1);
+            } else {
+                self.status_message = format!("Symbol '@{sym}' not found.");
+            }
+        } else if let Some(word) = parsed.word {
+            if parsed.workspace_word {
+                self.workspace.workspace_search_query = word;
+                let _ = self.run_workspace_search()?;
+            } else {
+                let hits = self.search_active_document(&word);
+                if hits > 0
+                    && let Some(first) = self
+                        .workspace
+                        .active_doc
+                        .as_ref()
+                        .and_then(|d| d.search_matches.first().cloned())
+                    && let Some(line_idx) = self
+                        .workspace
+                        .active_doc
+                        .as_ref()
+                        .and_then(|d| d.buffer.byte_to_line(first.range.start).ok())
+                        .and_then(|ln| usize::try_from(ln).ok())
+                {
+                    self.select_editor_line(line_idx)?;
+                    if let Some(doc) = self.workspace.active_doc.as_mut() {
+                        doc.sync_cursor_state_from_line_col();
+                    }
+                    self.workspace.editor_scroll_line =
+                        line_idx.saturating_sub(DEFAULT_EDITOR_PAGE_LINES / 2);
+                    self.workspace.sync_active_doc_into_map();
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Passively imports a `.sublime-keymap` JSONC document into `imported_sublime_rules`.
+    pub fn import_sublime_keymap_text(
+        &mut self,
+        raw_jsonc: &str,
+    ) -> Result<srx_kit::ImportReport, SurfaceError> {
+        let (rules, report) = srx_kit::import_sublime_keymap_jsonc(raw_jsonc)
+            .map_err(|e| SurfaceError::Platform(format!("sublime keymap import failed: {e}")))?;
+        self.imported_sublime_rules = rules;
+        self.last_sublime_import_report = Some(report.clone());
+        self.status_message = format!(
+            "Sublime keymap: {} imported, {} skipped, {} blocked.",
+            report.imported_count,
+            report.skipped_commands.len(),
+            report.blocked_safety_chords.len()
+        );
+        Ok(report)
+    }
+
+    /// Selects the active non-modal keymap preset (`Cua` or `Sublime`).
+    pub fn set_keymap_preset(&mut self, preset: srx_kit::KeymapPreset) {
+        self.keymap_preset = preset;
+        if preset == srx_kit::KeymapPreset::Sublime
+            && let Some(doc) = self.workspace.active_doc.as_mut()
+        {
+            doc.set_keymap_mode(KeymapMode::Cua);
+        }
+        self.status_message = match preset {
+            srx_kit::KeymapPreset::Cua => "Keymap set to Standard (CUA).".to_owned(),
+            srx_kit::KeymapPreset::Sublime => "Keymap set to Sublime.".to_owned(),
+        };
+    }
+
     /// Hydrates `self.zed_delta` from a live `srxd` daemon snapshot when connected (`CMD_DELTA_SNAPSHOT`).
     pub fn sync_delta_from_daemon(&mut self) -> Result<usize, SurfaceError> {
         #[cfg(unix)]
@@ -3398,8 +3767,22 @@ impl SharbhDesktopView {
             ("Editor: Fold All", "Fold", "chevron-right"),
             ("Editor: Unfold All", "Fold", "chevron-down"),
             ("Editor: Keymap Standard", "Keymap", "code"),
+            ("Editor: Keymap Sublime", "Keymap", "code"),
             ("Editor: Keymap Vim", "Keymap", "code"),
             ("Editor: Keymap Helix", "Keymap", "code"),
+            (
+                "View: Toggle Distraction-Free Mode",
+                "Shift+F11",
+                "maximize",
+            ),
+            ("Editor: Toggle Bookmark", "Cmd+F2", "layers"),
+            ("Editor: Next Bookmark", "F2", "chevron-down"),
+            ("Editor: Previous Bookmark", "Shift+F2", "chevron-up"),
+            ("Editor: Clear Bookmarks", "Cmd+Shift+F2", "x"),
+            ("Editor: Soft Undo", "Cmd+U", "undo"),
+            ("Editor: Soft Redo", "Cmd+Shift+U", "redo"),
+            ("Editor: Toggle Macro Recording", "Ctrl+Q", "play"),
+            ("Editor: Play Last Macro", "Ctrl+Shift+Q", "play"),
             ("Workspace: Split Pane Right", "Split", "split-h"),
             ("Workspace: Split Pane Down", "Split", "split-v"),
             ("Workspace: Close Pane", "Split", "x"),
@@ -3830,12 +4213,52 @@ impl SharbhDesktopView {
                 let res = self.execute_palette_action("editor: keymap standard");
                 self.apply_action_status(res);
             }
+            "Editor: Keymap Sublime" => {
+                let res = self.execute_palette_action("editor: keymap sublime");
+                self.apply_action_status(res);
+            }
             "Editor: Keymap Vim" => {
                 let res = self.execute_palette_action("editor: keymap vim");
                 self.apply_action_status(res);
             }
             "Editor: Keymap Helix" => {
                 let res = self.execute_palette_action("editor: keymap helix");
+                self.apply_action_status(res);
+            }
+            "View: Toggle Distraction-Free Mode" => {
+                let res = self.execute_palette_action("view: toggle distraction-free");
+                self.apply_action_status(res);
+            }
+            "Editor: Toggle Bookmark" => {
+                let res = self.execute_palette_action("editor: toggle bookmark");
+                self.apply_action_status(res);
+            }
+            "Editor: Next Bookmark" => {
+                let res = self.execute_palette_action("editor: next bookmark");
+                self.apply_action_status(res);
+            }
+            "Editor: Previous Bookmark" => {
+                let res = self.execute_palette_action("editor: prev bookmark");
+                self.apply_action_status(res);
+            }
+            "Editor: Clear Bookmarks" => {
+                let res = self.execute_palette_action("editor: clear bookmarks");
+                self.apply_action_status(res);
+            }
+            "Editor: Soft Undo" => {
+                let res = self.execute_palette_action("editor: soft undo");
+                self.apply_action_status(res);
+            }
+            "Editor: Soft Redo" => {
+                let res = self.execute_palette_action("editor: soft redo");
+                self.apply_action_status(res);
+            }
+            "Editor: Toggle Macro Recording" => {
+                let res = self.execute_palette_action("editor: record macro");
+                self.apply_action_status(res);
+            }
+            "Editor: Play Last Macro" => {
+                let res = self.execute_palette_action("editor: play macro");
                 self.apply_action_status(res);
             }
             "Workspace: Split Pane Right" => {
@@ -4210,10 +4633,41 @@ impl SharbhDesktopView {
                 }
             }
             "editor: keymap standard" => {
+                self.keymap_preset = srx_kit::KeymapPreset::Cua;
                 if let Some(doc) = self.workspace.active_doc.as_mut() {
                     doc.set_keymap_mode(KeymapMode::Cua);
                 }
                 self.status_message = "Keymap set to Standard (CUA).".to_owned();
+            }
+            "editor: keymap sublime" => {
+                self.set_keymap_preset(srx_kit::KeymapPreset::Sublime);
+            }
+            "view: toggle distraction-free" => {
+                let _ = self.toggle_distraction_free()?;
+            }
+            "editor: toggle bookmark" => {
+                let _ = self.toggle_bookmark()?;
+            }
+            "editor: next bookmark" => {
+                let _ = self.next_bookmark()?;
+            }
+            "editor: prev bookmark" => {
+                let _ = self.prev_bookmark()?;
+            }
+            "editor: clear bookmarks" => {
+                self.clear_bookmarks()?;
+            }
+            "editor: soft undo" => {
+                let _ = self.soft_undo()?;
+            }
+            "editor: soft redo" => {
+                let _ = self.soft_redo()?;
+            }
+            "editor: record macro" => {
+                let _ = self.toggle_macro_recording()?;
+            }
+            "editor: play macro" => {
+                let _ = self.play_last_macro()?;
             }
             "editor: keymap vim" => {
                 if let Some(doc) = self.workspace.active_doc.as_mut() {
@@ -7552,6 +8006,12 @@ impl SharbhDesktopView {
 
     /// Opens the top fuzzy-matched file for the current Jump Anywhere query.
     pub fn submit_quick_open(&mut self) -> Result<(), SurfaceError> {
+        let query = self.workspace.quick_open_query.clone();
+        if query.contains(':') || query.contains('@') || query.contains('#') {
+            self.run_compound_goto(&query)?;
+            self.active_input = InputTarget::None;
+            return Ok(());
+        }
         let Some((entry, _)) = self.workspace.quick_open_results(1).into_iter().next() else {
             self.status_message = "No matching file for quick-open query.".to_owned();
             return Ok(());
@@ -8282,6 +8742,11 @@ impl SharbhDesktopView {
 
         let mod_primary = ctrl || platform;
 
+        if shift && !mod_primary && lower_key == "f11" {
+            let res = self.toggle_distraction_free().map(|_| ());
+            self.apply_action_status(res);
+            return true;
+        }
         if mod_primary
             && (lower_key == "`" || lower_key == "backquote" || (!shift && lower_key == "j"))
         {
@@ -8381,6 +8846,46 @@ impl SharbhDesktopView {
             }
             if mod_primary && lower_key == "s" {
                 let res = self.save_active_document().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if mod_primary && !shift && lower_key == "u" {
+                let res = self.soft_undo().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if mod_primary && shift && lower_key == "u" {
+                let res = self.soft_redo().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if mod_primary && !shift && lower_key == "f2" {
+                let res = self.toggle_bookmark().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if !mod_primary && !shift && lower_key == "f2" {
+                let res = self.next_bookmark().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if !mod_primary && shift && lower_key == "f2" {
+                let res = self.prev_bookmark().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if mod_primary && shift && lower_key == "f2" {
+                let res = self.clear_bookmarks();
+                self.apply_action_status(res);
+                return true;
+            }
+            if ctrl && !platform && !shift && lower_key == "q" {
+                let res = self.toggle_macro_recording().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if ctrl && !platform && shift && lower_key == "q" {
+                let res = self.play_last_macro().map(|_| ());
                 self.apply_action_status(res);
                 return true;
             }
@@ -12129,18 +12634,21 @@ impl Render for SharbhDesktopView {
         }
 
         let narrow_desktop = f32::from(window.bounds().size.width) < 768.0;
-        root = root
-            .child(crate::gpui::chrome::render_titlebar(
+        if !self.distraction_free {
+            root = root.child(crate::gpui::chrome::render_titlebar(
                 self,
                 window.is_fullscreen(),
                 cx,
-            ))
-            .child(middle)
-            .child(crate::gpui::chrome::render_status_bar(
+            ));
+        }
+        root = root.child(middle);
+        if !self.distraction_free {
+            root = root.child(crate::gpui::chrome::render_status_bar(
                 self,
                 narrow_desktop,
                 cx,
             ));
+        }
 
         if let Some(handle) = self.focus_handle.clone() {
             let entity = cx.entity();

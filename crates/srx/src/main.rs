@@ -3901,10 +3901,7 @@ fn cmd_doctor(
         "  theme:              {}",
         theme_ctx.resolved_ref.theme_ref.slug()
     );
-    println!(
-        "  cvd_safe:           {}",
-        theme_ctx.resolved_ref.cvd_safe
-    );
+    println!("  cvd_safe:           {}", theme_ctx.resolved_ref.cvd_safe);
     println!("  output_capability:  {:?}", theme_ctx.output_cap);
     println!("  tokens_sha256:      {}", TOKENS_SCHEMA_SHA256);
     println!(
@@ -6361,6 +6358,79 @@ mod tests {
             .is_ok(),
             "import sublime must parse on default thread stack"
         );
+    }
+
+    #[test]
+    fn import_sublime_multi_flag_keymap_project_macro_and_write() {
+        let parsed = Cli::try_parse_from([
+            "srx",
+            "import",
+            "sublime",
+            "--keymap",
+            "a.sublime-keymap",
+            "--project",
+            "b.sublime-project",
+            "--macro",
+            "c.sublime-macro",
+            "--write",
+            "--config-dir",
+            "/tmp/out",
+            "--json",
+        ]);
+        assert!(parsed.is_ok(), "multi-flag import sublime must parse");
+
+        let dir = std::env::temp_dir().join(format!("srx-cli-sublime-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let out_dir = dir.join("out");
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let km = dir.join("a.sublime-keymap");
+        let proj = dir.join("b.sublime-project");
+        let mac = dir.join("c.sublime-macro");
+        std::fs::write(
+            &km,
+            r#"[
+                { "keys": ["ctrl+d"], "command": "find_under_expand" },
+                { "keys": ["alt+a"], "command": "cancel_approval" }
+            ]"#,
+        )
+        .unwrap_or_else(|e| panic!("write keymap: {e}"));
+        std::fs::write(
+            &proj,
+            r#"{
+                "folders": [{ "path": "." }],
+                "settings": { "tab_size": 2 }
+            }"#,
+        )
+        .unwrap_or_else(|e| panic!("write project: {e}"));
+        std::fs::write(
+            &mac,
+            r#"[
+                { "command": "insert", "args": { "characters": "hello" } }
+            ]"#,
+        )
+        .unwrap_or_else(|e| panic!("write macro: {e}"));
+
+        let ok = cmd_import_sublime(
+            None,
+            Some(&km),
+            Some(&proj),
+            Some(&mac),
+            true,
+            Some(out_dir.clone()),
+            false,
+            true,
+        );
+        assert!(ok.is_ok(), "cmd_import_sublime failed: {ok:?}");
+        let rendered = std::fs::read_to_string(out_dir.join("sublime.toml"))
+            .unwrap_or_else(|e| panic!("read sublime.toml: {e}"));
+        assert!(
+            rendered.contains("tab_size"),
+            "expected project setting in sublime.toml: {rendered}"
+        );
+
+        assert!(cmd_import_sublime(None, None, None, None, false, None, false, false).is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

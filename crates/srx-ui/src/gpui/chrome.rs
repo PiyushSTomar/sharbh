@@ -906,12 +906,22 @@ pub fn render_status_bar(
                 )
                 .when_some(view.workspace.active_doc.as_ref(), |el, doc| {
                     let km = match doc.modal.mode() {
+                        srx_editor::KeymapMode::Cua
+                            if view.keymap_preset == srx_kit::KeymapPreset::Sublime =>
+                        {
+                            "Sublime"
+                        }
                         srx_editor::KeymapMode::Cua => "Std",
                         srx_editor::KeymapMode::Vim => "Vim",
                         srx_editor::KeymapMode::Helix => "Helix",
                     };
+                    let rec = if doc.is_macro_recording() {
+                        " · [REC]"
+                    } else {
+                        ""
+                    };
                     el.child(div().text_color(rgba8(chrome.fg_secondary)).child(format!(
-                        "Ln {}, Col {} · {km}",
+                        "Ln {}, Col {} · {km}{rec}",
                         doc.cursor_line + 1,
                         doc.cursor_col + 1
                     )))

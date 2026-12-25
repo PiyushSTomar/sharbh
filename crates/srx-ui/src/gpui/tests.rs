@@ -2883,3 +2883,199 @@ fn virtual_diff_triage_unbounded_per_hunk_actions_and_undo_toast() {
         Err(SurfaceError::TvKioskReadOnly)
     );
 }
+
+#[test]
+fn gpui_sublime_post_wave4_errata_workflows() {
+    let dir = std::env::temp_dir().join(format!("srx-ui-sublime-errata-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+    let file_path = dir.join("sample.rs");
+    std::fs::write(
+        &file_path,
+        "fn alpha() {\n    let count = 1;\n}\nfn target_sym() {\n    let marker = 2;\n}\n",
+    )
+    .unwrap_or_else(|e| panic!("write sample.rs: {e}"));
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    view.open_workspace_file("sample.rs")
+        .unwrap_or_else(|e| panic!("open sample.rs: {e}"));
+
+    // 1. Distraction-Free Mode saves and restores chrome state.
+    view.sidebar_collapsed = false;
+    view.inspector_open = true;
+    view.terminal_drawer_open = true;
+    assert!(view.toggle_distraction_free().unwrap_or(false));
+    assert!(view.distraction_free);
+    assert!(view.sidebar_collapsed);
+    assert!(!view.inspector_open);
+    assert!(!view.terminal_drawer_open);
+    assert!(!view.toggle_distraction_free().unwrap_or(true));
+    assert!(!view.sidebar_collapsed);
+    assert!(view.inspector_open);
+    assert!(view.terminal_drawer_open);
+
+    // Kiosk TV rejects Distraction-Free Mode.
+    let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+    assert!(matches!(
+        kiosk.toggle_distraction_free(),
+        Err(srx_kit::SurfaceError::TvKioskReadOnly)
+    ));
+
+    // 2. Bookmarks toggle, navigate, and clear.
+    view.select_editor_line(0)
+        .unwrap_or_else(|e| panic!("select line 0: {e}"));
+    assert!(
+        view.execute_palette_action("editor: toggle bookmark")
+            .is_ok()
+    );
+    view.select_editor_line(3)
+        .unwrap_or_else(|e| panic!("select line 3: {e}"));
+    assert!(view.toggle_bookmark().unwrap_or(false));
+    assert!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .is_some_and(|d| d.is_line_bookmarked(1) && d.is_line_bookmarked(4))
+    );
+    assert_eq!(view.next_bookmark().unwrap_or(None), Some(0));
+    assert!(view.execute_palette_action("editor: next bookmark").is_ok());
+    assert_eq!(
+        view.workspace.active_doc.as_ref().map(|d| d.cursor_line),
+        Some(3)
+    );
+    assert_eq!(view.prev_bookmark().unwrap_or(None), Some(0));
+    assert!(view.clear_bookmarks().is_ok());
+    assert!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .is_some_and(|d| d.bookmarked_lines().is_empty())
+    );
+
+    // 3. Soft undo / redo restores cursor without editing text.
+    let before_text = view
+        .workspace
+        .active_doc
+        .as_ref()
+        .map(|d| d.buffer.to_bytes())
+        .unwrap_or_default();
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursor_line = 0;
+        doc.cursor_col = 0;
+        doc.sync_cursor_state_from_line_col();
+        doc.push_soft_undo();
+        doc.cursor_line = 2;
+        doc.cursor_col = 1;
+        doc.sync_cursor_state_from_line_col();
+    }
+    assert!(view.soft_undo().unwrap_or(false));
+    assert_eq!(
+        view.workspace.active_doc.as_ref().map(|d| d.cursor_line),
+        Some(0)
+    );
+    assert!(view.soft_redo().unwrap_or(false));
+    assert_eq!(
+        view.workspace.active_doc.as_ref().map(|d| d.cursor_line),
+        Some(2)
+    );
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.buffer.to_bytes())
+            .unwrap_or_default(),
+        before_text
+    );
+
+    // 4. Declarative macro recording and bounded playback via EditorCanvas.
+    view.active_input = InputTarget::EditorCanvas;
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursor_line = 0;
+        doc.cursor_col = 0;
+        doc.sync_cursor_state_from_line_col();
+    }
+    assert!(view.handle_key_input_full("q", None, true, false, false, false));
+    assert!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .is_some_and(|d| d.is_macro_recording())
+    );
+    assert!(view.handle_key_input_full("x", Some("x"), false, false, false, false));
+    assert!(view.handle_key_input_full("y", Some("y"), false, false, false, false));
+    assert!(view.handle_key_input_full("q", None, true, false, false, false));
+    assert!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .is_some_and(|d| !d.is_macro_recording())
+    );
+    assert_eq!(view.play_last_macro().unwrap_or(0), 2);
+    let line0 = view
+        .workspace
+        .active_doc
+        .as_ref()
+        .and_then(|d| d.visible_lines(0, 1).into_iter().next())
+        .map(|(_, t)| t)
+        .unwrap_or_default();
+    assert!(
+        line0.starts_with("xyxyfn alpha"),
+        "unexpected line0: {line0}"
+    );
+
+    // 5. Compound Goto Anything across file:line:col, @symbol, #word, ##word, and QuickOpen.
+    assert!(view.run_compound_goto("sample.rs:2:5").is_ok());
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| (d.cursor_line, d.cursor_col)),
+        Some((1, 4))
+    );
+    assert!(view.run_compound_goto("@target_sym").is_ok());
+    assert_eq!(
+        view.workspace.active_doc.as_ref().map(|d| d.cursor_line),
+        Some(3)
+    );
+    assert!(view.run_compound_goto("#marker").is_ok());
+    assert_eq!(
+        view.workspace.active_doc.as_ref().map(|d| d.cursor_line),
+        Some(4)
+    );
+    assert!(view.run_compound_goto("##count").is_ok());
+    assert_eq!(view.workspace.workspace_search_query, "count");
+    view.workspace.quick_open_query = "sample.rs:3:1".to_owned();
+    assert!(view.submit_quick_open().is_ok());
+    assert_eq!(
+        view.workspace.active_doc.as_ref().map(|d| d.cursor_line),
+        Some(2)
+    );
+
+    // 6. Sublime keymap import blocks SafetyCapsuleLock chords.
+    let rep = view
+        .import_sublime_keymap_text(
+            r#"[
+                { "keys": ["ctrl+d"], "command": "find_under_expand" },
+                { "keys": ["alt+a"], "command": "cancel_approval" }
+            ]"#,
+        )
+        .unwrap_or_else(|e| panic!("import sublime keymap: {e}"));
+    assert_eq!(rep.imported_count, 1);
+    assert_eq!(rep.blocked_safety_chords.len(), 1);
+    assert_eq!(view.imported_sublime_rules.len(), 1);
+
+    // 7. Keymap preset Sublime selection.
+    assert!(
+        view.execute_palette_action("editor: keymap sublime")
+            .is_ok()
+    );
+    assert_eq!(view.keymap_preset, srx_kit::KeymapPreset::Sublime);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -619,9 +619,11 @@ pub fn render_code_pane(
                             .iter()
                             .find(|bp| bp.rel_path == rel_path && bp.line_1based == line_no)
                             .map(|bp| bp.enabled);
+                        let has_bookmark = doc.is_line_bookmarked(line_no);
                         let (bp_glyph, bp_color) = match bp_state {
                             Some(true) => ("●", chrome.status_fail),
                             Some(false) => ("○", chrome.fg_muted),
+                            None if has_bookmark => ("◆", chrome.accent_primary),
                             None if has_open_comment => ("◆", chrome.accent_primary),
                             None => (" ", chrome.fg_muted),
                         };
