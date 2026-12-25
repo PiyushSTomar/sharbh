@@ -13,6 +13,10 @@ use std::time::{Duration, Instant};
 
 const SN_PROBE_TIMEOUT: Duration = Duration::from_secs(15);
 const SN_RUN_TIMEOUT: Duration = Duration::from_secs(120);
+const SN_HW_PROBE_TIMEOUT: Duration = Duration::from_secs(600);
+const SN_G2_DEFAULT_TIMEOUT_SECS: u64 = 7_200;
+const SN_G2_MIN_TIMEOUT_SECS: u64 = 60;
+const SN_G2_MAX_TIMEOUT_SECS: u64 = 14_400;
 const MAX_SN_STDOUT_BYTES: usize = 8 * 1024 * 1024;
 const MAX_SN_STDERR_BYTES: usize = 512 * 1024;
 const SN_POLL_INTERVAL: Duration = Duration::from_millis(10);
@@ -289,7 +293,11 @@ fn evaluate_gate_status(
 
 fn collect_probe_hardware_prereqs() -> Vec<String> {
     let mut missing = Vec::new();
-    for tool in ["arm-none-eabi-gcc", "riscv32-unknown-elf-gcc"] {
+    for tool in [
+        "arm-none-eabi-gcc",
+        "arm-none-eabi-nm",
+        "riscv32-unknown-elf-gcc",
+    ] {
         if resolve_in_path(tool).is_none() {
             missing.push(format!(
                 "{tool} not installed (RP2350 cross-compile gate deferred to hardware)"
@@ -326,6 +334,79 @@ fn check_bench_model_prereq(model_url: Option<&str>) -> Vec<String> {
         }
         _ => vec!["local 7B/14B model endpoint (SRX_BENCH_MODEL_URL) not configured".to_owned()],
     }
+}
+
+fn parse_g2_timeout(raw: Option<&str>) -> Result<Duration, String> {
+    let Some(trimmed) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(Duration::from_secs(SN_G2_DEFAULT_TIMEOUT_SECS));
+    };
+    let secs = trimmed
+        .parse::<u64>()
+        .map_err(|e| format!("Invalid SRX_BENCH_G2_TIMEOUT_SECS '{trimmed}': {e}"))?;
+    if !(SN_G2_MIN_TIMEOUT_SECS..=SN_G2_MAX_TIMEOUT_SECS).contains(&secs) {
+        return Err(format!(
+            "SRX_BENCH_G2_TIMEOUT_SECS '{secs}' must be in {SN_G2_MIN_TIMEOUT_SECS}..={SN_G2_MAX_TIMEOUT_SECS}."
+        ));
+    }
+    Ok(Duration::from_secs(secs))
+}
+
+fn resolve_repo_output_path(repo_root: &Path, raw: &str) -> PathBuf {
+    let path = PathBuf::from(raw);
+    if path.is_absolute() {
+        path
+    } else {
+        repo_root.join(path)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_g2_runner_args(
+    repo_root: &Path,
+    endpoint: &str,
+    model: Option<&str>,
+    backend: Option<&str>,
+    arms: Option<&str>,
+    seeds: Option<&str>,
+    grammar_sn: bool,
+    out_json: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let mut args = vec![
+        "g2".to_owned(),
+        "--endpoint".to_owned(),
+        endpoint.to_owned(),
+    ];
+    if let Some(m) = model.map(str::trim).filter(|s| !s.is_empty()) {
+        args.push("--model".to_owned());
+        args.push(m.to_owned());
+    }
+    if let Some(b) = backend.map(str::trim).filter(|s| !s.is_empty()) {
+        args.push("--backend".to_owned());
+        args.push(b.to_owned());
+    }
+    if let Some(a) = arms.map(str::trim).filter(|s| !s.is_empty()) {
+        args.push("--arms".to_owned());
+        args.push(a.to_owned());
+    }
+    if let Some(s) = seeds.map(str::trim).filter(|s| !s.is_empty()) {
+        let parsed = s
+            .parse::<usize>()
+            .map_err(|e| format!("Invalid SRX_BENCH_SEEDS '{s}': {e}"))?;
+        if parsed == 0 {
+            return Err("SRX_BENCH_SEEDS must be >= 1.".to_owned());
+        }
+        args.push("--seeds".to_owned());
+        args.push(parsed.to_string());
+    }
+    if grammar_sn {
+        args.push("--grammar-sn".to_owned());
+    }
+    if let Some(out) = out_json.map(str::trim).filter(|s| !s.is_empty()) {
+        let resolved = resolve_repo_output_path(repo_root, out);
+        args.push("--out-json".to_owned());
+        args.push(resolved.display().to_string());
+    }
+    Ok(args)
 }
 
 fn print_usage() {
@@ -552,10 +633,117 @@ fn run_probe(repo_root: &Path, args: &[String]) -> Result<(), String> {
     for reason in &missing_prereqs {
         println!("Blocked_MissingPrereq: {reason}.");
     }
+    if missing_prereqs.is_empty()
+        && let Err(err) = run_probe_hardware_checks(repo_root)
+    {
+        println!("STATUS: probe={}", GateStatus::Failed.as_str());
+        return Err(err);
+    }
     let (status, outcome) =
         evaluate_gate_status("probe", true, &missing_prereqs, flags.require_hardware);
     println!("STATUS: probe={}", status.as_str());
     outcome
+}
+
+fn run_probe_hardware_checks(repo_root: &Path) -> Result<(), String> {
+    let shulni_dir = repo_root.join("shulni");
+    let sn_xtask_manifest = repo_root.join("shulni/crates/sn-xtask/Cargo.toml");
+    if !sn_xtask_manifest.is_file() {
+        return Err("Missing shulni/crates/sn-xtask/Cargo.toml for hardware probes.".to_owned());
+    }
+    let sn_bin = sn_bin_path(repo_root);
+    if !sn_bin.is_file() {
+        return Err(format!(
+            "Built srx-sn binary not found at '{}'.",
+            sn_bin.display()
+        ));
+    }
+    let rp2350_sn = require_submodule_file(
+        repo_root,
+        "shulni/crates/srx-sn/probes/rp2350/main.sn",
+        "shulni",
+    )?;
+
+    let tmp_root = repo_root.join("target/sn-probe-hw-tmp");
+    let _ = fs::remove_dir_all(&tmp_root);
+    let out_dir = tmp_root.join("out");
+    let abi_dir = tmp_root.join("abi");
+    fs::create_dir_all(&out_dir)
+        .map_err(|e| format!("Failed creating '{}': {e}", out_dir.display()))?;
+    fs::create_dir_all(&abi_dir)
+        .map_err(|e| format!("Failed creating '{}': {e}", abi_dir.display()))?;
+
+    let sram_res = (|| -> Result<(), String> {
+        run_cmd(
+            Command::new(&sn_bin)
+                .args(["emit-c11", "--out-dir"])
+                .arg(&out_dir)
+                .args(["--abi-dir"])
+                .arg(&abi_dir)
+                .arg(&rp2350_sn),
+            "srx-sn emit-c11 rp2350 hardware SRAM probe",
+        )?;
+
+        let mut sram_cmd = Command::new(crate::dispatch::resolved_cargo_program());
+        sram_cmd
+            .current_dir(&shulni_dir)
+            .args(["run", "--quiet", "--manifest-path"])
+            .arg(&sn_xtask_manifest)
+            .args(["--", "bench", "sram", "--c-file"])
+            .arg(out_dir.join("main.c"))
+            .args(["--abi-dir"])
+            .arg(&abi_dir);
+        let sram_out = run_sn_command_bounded(&mut sram_cmd, SN_HW_PROBE_TIMEOUT)
+            .map_err(|e| format!("Failed invoking sn-xtask bench sram: {e}"))?;
+        let sram_stdout = String::from_utf8_lossy(&sram_out.stdout);
+        let sram_trimmed = sram_stdout.trim();
+        if !sram_trimmed.is_empty() {
+            println!("{sram_trimmed}");
+        }
+        if !sram_out.status.success() || sram_trimmed.contains("\"status\": \"unmeasured\"") {
+            return Err(format!(
+                "sn-xtask bench sram failed ({}): {} {}",
+                sram_out.status,
+                sram_trimmed,
+                String::from_utf8_lossy(&sram_out.stderr).trim()
+            ));
+        }
+        Ok(())
+    })();
+    let _ = fs::remove_dir_all(&tmp_root);
+    sram_res?;
+
+    let mut g0_cmd = Command::new(crate::dispatch::resolved_cargo_program());
+    g0_cmd
+        .current_dir(&shulni_dir)
+        .args(["run", "--quiet", "--manifest-path"])
+        .arg(&sn_xtask_manifest)
+        .args(["--", "bench", "g0", "--srx-sn"])
+        .arg(&sn_bin);
+    if let Ok(raw_out) = std::env::var("SRX_BENCH_G0_OUT") {
+        let trimmed = raw_out.trim();
+        if !trimmed.is_empty() {
+            let resolved = resolve_repo_output_path(repo_root, trimmed);
+            g0_cmd.args(["--json-out"]).arg(resolved);
+        }
+    }
+    let g0_out = run_sn_command_bounded(&mut g0_cmd, SN_HW_PROBE_TIMEOUT)
+        .map_err(|e| format!("Failed invoking sn-xtask bench g0: {e}"))?;
+    let g0_stdout = String::from_utf8_lossy(&g0_out.stdout);
+    let g0_trimmed = g0_stdout.trim();
+    if !g0_trimmed.is_empty() {
+        println!("{g0_trimmed}");
+    }
+    if !g0_out.status.success() {
+        return Err(format!(
+            "sn-xtask bench g0 failed ({}): {} {}",
+            g0_out.status,
+            g0_trimmed,
+            String::from_utf8_lossy(&g0_out.stderr).trim()
+        ));
+    }
+
+    Ok(())
 }
 
 fn run_probe_host_checks(repo_root: &Path) -> Result<(), String> {
@@ -2375,30 +2563,61 @@ fn run_bench(repo_root: &Path, args: &[String]) -> Result<(), String> {
             println!("STATUS: bench={}", GateStatus::Failed.as_str());
             return Err("Missing shulni/crates/sn-xtask/Cargo.toml for G2 runner.".to_owned());
         }
+        let g2_timeout =
+            match parse_g2_timeout(std::env::var("SRX_BENCH_G2_TIMEOUT_SECS").ok().as_deref()) {
+                Ok(t) => t,
+                Err(err) => {
+                    println!("STATUS: bench={}", GateStatus::Failed.as_str());
+                    return Err(err);
+                }
+            };
+        let model = std::env::var("SRX_BENCH_MODEL_NAME").ok();
+        let backend = std::env::var("SRX_BENCH_BACKEND").ok();
+        let arms = std::env::var("SRX_BENCH_ARMS").ok();
+        let seeds = std::env::var("SRX_BENCH_SEEDS").ok();
+        let grammar_sn = std::env::var("SRX_BENCH_GRAMMAR_SN")
+            .ok()
+            .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true"));
+        let out_json = std::env::var("SRX_BENCH_OUT_JSON").ok();
+        let g2_args = match build_g2_runner_args(
+            repo_root,
+            url,
+            model.as_deref(),
+            backend.as_deref(),
+            arms.as_deref(),
+            seeds.as_deref(),
+            grammar_sn,
+            out_json.as_deref(),
+        ) {
+            Ok(a) => a,
+            Err(err) => {
+                println!("STATUS: bench={}", GateStatus::Failed.as_str());
+                return Err(err);
+            }
+        };
         let mut g2_cmd = Command::new(crate::dispatch::resolved_cargo_program());
         g2_cmd
-            .current_dir(repo_root)
+            .current_dir(repo_root.join("shulni"))
             .args(["run", "--quiet", "--manifest-path"])
             .arg(&sn_xtask_manifest)
-            .args(["--", "g2", "--endpoint", url]);
-        if let Ok(model) = std::env::var("SRX_BENCH_MODEL_NAME")
-            && !model.trim().is_empty()
-        {
-            g2_cmd.args(["--model", model.trim()]);
+            .arg("--")
+            .args(&g2_args);
+        let g2_out = run_sn_command_bounded(&mut g2_cmd, g2_timeout).map_err(|e| {
+            println!("STATUS: bench={}", GateStatus::Failed.as_str());
+            format!("Failed invoking sn-xtask g2 runner: {e}")
+        })?;
+        let g2_stdout = String::from_utf8_lossy(&g2_out.stdout);
+        let g2_trimmed = g2_stdout.trim();
+        if !g2_trimmed.is_empty() {
+            println!("{g2_trimmed}");
         }
-        if let Ok(backend) = std::env::var("SRX_BENCH_BACKEND")
-            && !backend.trim().is_empty()
-        {
-            g2_cmd.args(["--backend", backend.trim()]);
-        }
-        let g2_out = run_sn_command_bounded(&mut g2_cmd, SN_RUN_TIMEOUT)
-            .map_err(|e| format!("Failed invoking sn-xtask g2 runner: {e}"))?;
         if !g2_out.status.success() {
             println!("STATUS: bench={}", GateStatus::Failed.as_str());
             return Err(format!(
-                "sn-xtask g2 runner failed ({}): {}",
+                "sn-xtask g2 runner failed ({}): {} {}",
                 g2_out.status,
-                String::from_utf8_lossy(&g2_out.stderr)
+                g2_trimmed,
+                String::from_utf8_lossy(&g2_out.stderr).trim()
             ));
         }
     }
@@ -2520,7 +2739,7 @@ fn run_bench_validation(repo_root: &Path) -> Result<(), String> {
     if sn_xtask_manifest.is_file() {
         let mut verify_cmd = Command::new(crate::dispatch::resolved_cargo_program());
         verify_cmd
-            .current_dir(repo_root)
+            .current_dir(repo_root.join("shulni"))
             .args(["run", "--quiet", "--manifest-path"])
             .arg(&sn_xtask_manifest)
             .args([
@@ -2529,7 +2748,7 @@ fn run_bench_validation(repo_root: &Path) -> Result<(), String> {
                 "verify",
                 "--self-test",
                 "--check-tasks",
-                "shulni/crates/srx-sn/bench/llm/tasks.yaml",
+                "crates/srx-sn/bench/llm/tasks.yaml",
             ]);
         let verify_out = run_sn_command_bounded(&mut verify_cmd, SN_RUN_TIMEOUT)
             .map_err(|e| format!("Failed running sn-xtask bench verify: {e}"))?;
@@ -3100,6 +3319,131 @@ srx_lint\tsrx-lint\ttrack_b\tSRX_BACKEND_SRX_LINT
         verify_ade_rollback_list(valid_ade)?;
         let missing_srxd = valid_ade.replacen("srxd\tsrxd\ttrack_a\tSRX_BACKEND_SRXD\n", "", 1);
         assert!(verify_ade_rollback_list(&missing_srxd).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn parse_g2_timeout_defaults_and_enforces_bounds() -> Result<(), String> {
+        assert_eq!(
+            parse_g2_timeout(None)?,
+            Duration::from_secs(SN_G2_DEFAULT_TIMEOUT_SECS)
+        );
+        assert_eq!(
+            parse_g2_timeout(Some("   "))?,
+            Duration::from_secs(SN_G2_DEFAULT_TIMEOUT_SECS)
+        );
+        assert_eq!(parse_g2_timeout(Some("3600"))?, Duration::from_secs(3600));
+        assert!(parse_g2_timeout(Some("10")).is_err());
+        assert!(parse_g2_timeout(Some("99999")).is_err());
+        assert!(parse_g2_timeout(Some("abc")).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn resolve_repo_output_path_joins_relative_and_preserves_absolute() {
+        let root = Path::new("/tmp/sharbh-root");
+        assert_eq!(
+            resolve_repo_output_path(root, "m4-g2.json"),
+            PathBuf::from("/tmp/sharbh-root/m4-g2.json")
+        );
+        assert_eq!(
+            resolve_repo_output_path(root, "/var/tmp/m4-g2.json"),
+            PathBuf::from("/var/tmp/m4-g2.json")
+        );
+    }
+
+    #[test]
+    fn build_g2_runner_args_handles_minimal_full_and_invalid_seeds() -> Result<(), String> {
+        let root = Path::new("/tmp/sharbh-root");
+        let minimal = build_g2_runner_args(
+            root,
+            "http://127.0.0.1:11434",
+            None,
+            None,
+            None,
+            None,
+            false,
+            None,
+        )?;
+        assert_eq!(minimal, vec!["g2", "--endpoint", "http://127.0.0.1:11434"]);
+
+        let full = build_g2_runner_args(
+            root,
+            "http://127.0.0.1:11434",
+            Some("qwen2.5-coder:14b"),
+            Some("llama-server"),
+            Some("constrained_rust,shulni_with_guide_pull"),
+            Some("3"),
+            true,
+            Some("m4-g2-results.json"),
+        )?;
+        assert_eq!(
+            full,
+            vec![
+                "g2",
+                "--endpoint",
+                "http://127.0.0.1:11434",
+                "--model",
+                "qwen2.5-coder:14b",
+                "--backend",
+                "llama-server",
+                "--arms",
+                "constrained_rust,shulni_with_guide_pull",
+                "--seeds",
+                "3",
+                "--grammar-sn",
+                "--out-json",
+                "/tmp/sharbh-root/m4-g2-results.json",
+            ]
+        );
+
+        let abs = build_g2_runner_args(
+            root,
+            "http://127.0.0.1:11434",
+            None,
+            None,
+            None,
+            None,
+            false,
+            Some("/var/tmp/g2.json"),
+        )?;
+        assert_eq!(
+            abs,
+            vec![
+                "g2",
+                "--endpoint",
+                "http://127.0.0.1:11434",
+                "--out-json",
+                "/var/tmp/g2.json",
+            ]
+        );
+
+        assert!(
+            build_g2_runner_args(
+                root,
+                "http://127.0.0.1:11434",
+                None,
+                None,
+                None,
+                Some("0"),
+                false,
+                None,
+            )
+            .is_err()
+        );
+        assert!(
+            build_g2_runner_args(
+                root,
+                "http://127.0.0.1:11434",
+                None,
+                None,
+                None,
+                Some("abc"),
+                false,
+                None,
+            )
+            .is_err()
+        );
         Ok(())
     }
 }

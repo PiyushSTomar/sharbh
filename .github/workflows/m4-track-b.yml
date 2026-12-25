@@ -21,6 +21,21 @@ on:
         options:
           - ubuntu-24.04
           - self-hosted-m4
+      model_url:
+        description: 'Optional local loopback G2 endpoint override (e.g. http://127.0.0.1:11434)'
+        required: false
+        default: ''
+        type: string
+      model_name:
+        description: 'Optional G2 model override (e.g. qwen2.5-coder:14b)'
+        required: false
+        default: ''
+        type: string
+      backend:
+        description: 'Optional G2 backend override (ollama or llama-server)'
+        required: false
+        default: ''
+        type: string
 
 concurrency:
   group: m4-track-b
@@ -33,7 +48,7 @@ jobs:
   m4-wave0:
     name: M4 Wave 0 (${{ github.event_name == 'schedule' && 'strict-m4' || inputs.mode }})
     runs-on: ${{ github.event_name == 'schedule' && 'srx-m4' || (inputs.runner_profile == 'self-hosted-m4' && 'srx-m4' || 'ubuntu-24.04') }}
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -51,8 +66,33 @@ jobs:
 
       - name: Run M4 Wave 0 G0/G14 hardware probes and G2 benchmark
         shell: bash
+        env:
+          SRX_BENCH_G0_OUT: m4-g0-results.json
+          SRX_BENCH_OUT_JSON: m4-g2-results.json
+          INPUT_MODEL_URL: ${{ inputs.model_url }}
+          VAR_MODEL_URL: ${{ vars.SRX_BENCH_MODEL_URL }}
+          INPUT_MODEL_NAME: ${{ inputs.model_name }}
+          VAR_MODEL_NAME: ${{ vars.SRX_BENCH_MODEL_NAME }}
+          INPUT_BACKEND: ${{ inputs.backend }}
+          VAR_BACKEND: ${{ vars.SRX_BENCH_BACKEND }}
         run: |
           set -o pipefail
+          if [[ -n "${INPUT_MODEL_URL}" ]]; then
+            export SRX_BENCH_MODEL_URL="${INPUT_MODEL_URL}"
+          elif [[ -z "${SRX_BENCH_MODEL_URL:-}" && -n "${VAR_MODEL_URL}" ]]; then
+            export SRX_BENCH_MODEL_URL="${VAR_MODEL_URL}"
+          fi
+          if [[ -n "${INPUT_MODEL_NAME}" ]]; then
+            export SRX_BENCH_MODEL_NAME="${INPUT_MODEL_NAME}"
+          elif [[ -z "${SRX_BENCH_MODEL_NAME:-}" && -n "${VAR_MODEL_NAME}" ]]; then
+            export SRX_BENCH_MODEL_NAME="${VAR_MODEL_NAME}"
+          fi
+          if [[ -n "${INPUT_BACKEND}" ]]; then
+            export SRX_BENCH_BACKEND="${INPUT_BACKEND}"
+          elif [[ -z "${SRX_BENCH_BACKEND:-}" && -n "${VAR_BACKEND}" ]]; then
+            export SRX_BENCH_BACKEND="${VAR_BACKEND}"
+          fi
+
           STRICT=false
           if [[ "${GITHUB_EVENT_NAME}" == "schedule" || "${{ inputs.mode }}" == "strict-m4" ]]; then
             STRICT=true
@@ -77,11 +117,27 @@ jobs:
             exit 1
           fi
 
+      - name: Run Prangri headless SBC G14 and G13 probe harnesses
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo run --release --manifest-path prangri/probes/sbc/Cargo.toml --bin pn-sbc-g14-bench -- --frames 300 2>&1 | tee m4-prangri-sbc.log
+          cargo run --release --manifest-path prangri/probes/sbc/Cargo.toml --bin pn-sbc-g13-soak -- --frames 1000 2>&1 | tee -a m4-prangri-sbc.log
+
+      - name: Capture Act-2 enterprise gate ledger snapshot
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo xtask enterprise gates --json | tee m4-enterprise-gates.json
+
       - name: Upload M4 Wave 0 evidence logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: m4-track-b-logs
-          path: m4-*.log
+          path: |
+            m4-*.log
+            m4-*.json
           retention-days: 90
           if-no-files-found: warn
