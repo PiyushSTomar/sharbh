@@ -5,6 +5,7 @@
 
 pub mod antigravity;
 pub mod blob;
+pub mod collab;
 pub mod delta;
 pub mod identity;
 pub mod market;
@@ -86,43 +87,45 @@ pub use srx_proto::{
     CMD_CHAT_INBOX_CANCEL, CMD_CHAT_INTERRUPT, CMD_CHAT_PROMPT, CMD_CHAT_REVERT,
     CMD_CHAT_SESSION_CREATE, CMD_CHAT_SESSION_DELETE, CMD_CHAT_SESSION_EXPORT,
     CMD_CHAT_SESSION_GET, CMD_CHAT_SESSION_IMPORT, CMD_CHAT_SESSION_LIST, CMD_CHAT_SESSION_MOVE,
-    CMD_CHAT_SESSION_UPDATE, CMD_CONFIG_SHOW, CMD_CUSTOMIZATION_LIST, CMD_DELTA_BLAME,
-    CMD_DELTA_COMMENT, CMD_DELTA_RECORD_OP, CMD_DELTA_REWIND, CMD_DELTA_SHARE, CMD_DELTA_SNAPSHOT,
-    CMD_DELTA_WORKTREE_FORK, CMD_DELTA_WORKTREE_SWITCH, CMD_DEVICE_APPROVAL_CHECK, CMD_DIAG_BUNDLE,
-    CMD_DIFF_COMMENT_ADD, CMD_DIFF_COMMENT_LIST, CMD_DIFF_COMMENT_RESOLVE, CMD_DOCTOR,
-    CMD_EDITOR_AUDIT_SAVE, CMD_EDITOR_OPEN, CMD_EDITOR_WAIT_EVENT, CMD_GATE_CREATE, CMD_GATE_LIST,
-    CMD_GATE_RESOLVE, CMD_HOOK_STATUS, CMD_ID_DEVICE_ADD, CMD_ID_DEVICE_LIST, CMD_ID_DEVICE_REVOKE,
-    CMD_ID_INIT, CMD_ID_LINK_TV, CMD_ID_POLICY_APPLY, CMD_ID_RECOVERY_EXPORT,
-    CMD_ID_RECOVERY_ROTATE, CMD_ID_STATUS, CMD_ID_UNLINK, CMD_ID_VAULT_PURGE_CHUNK,
-    CMD_ID_VAULT_SYNC, CMD_IDE_IMPORT_VSCODE, CMD_IDE_STATE, CMD_INDEX_STATUS, CMD_LEARN_APPLY,
-    CMD_LEARN_DRAFT, CMD_MACHINE_LIST, CMD_MACHINE_MANAGE, CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND,
-    CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE,
-    CMD_MCP_STATUS, CMD_MEDIA_STAT_RANGE, CMD_ORG_FREEZE, CMD_ORG_FREEZE_CLEAR, CMD_ORG_MDM_RELOAD,
-    CMD_ORG_QUORUM_ROTATE, CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_EXCHANGE, CMD_PAIR_LIST,
-    CMD_PAIR_REVOKE, CMD_PIN_SYNC, CMD_PING, CMD_PLAN_GRAPH, CMD_POLICY_EVAL, CMD_PUSH_CLEAR,
-    CMD_PUSH_REGISTER, CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST,
-    CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST,
-    CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SESSION_KILL,
-    CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_RESIZE, CMD_SESSION_SPAWN, CMD_SESSION_WRITE,
-    CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SHUTDOWN, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST,
-    CMD_SUBAGENT_MESSAGE, CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE,
-    CMD_THREAD_ARCHIVE, CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST,
-    CMD_THREAD_CHECKPOINT_REVERT, CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST,
-    CMD_THREAD_QUEUE_LIST, CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY,
-    CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS, CMD_VOICE_SESSION, CMD_WEBVIEW_HEALTH,
-    CMD_WEBVIEW_RESTART, CMD_WORKER_DONE, CMD_WORKER_START, CMD_WORKSPACE_FILE_LIST,
-    CMD_WORKSPACE_FILE_READ, CMD_WORKTREE_APPLY_PATCH, CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE,
-    CMD_WORKTREE_DIFF, CMD_WORKTREE_DIFF_FILE, CMD_WORKTREE_DIFF_SUMMARY, CMD_WORKTREE_LIST,
-    CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE, CMD_WORKTREE_STATUS,
-    CMD_WORKTREE_UPDATE_CARD, ChatSessionListReq, ChatSessionUpdateReq, DiagBundleDto,
-    EDITOR_ACTOR_AGENT_OR_SCAN, EDITOR_ACTOR_HUMAN_EXPLICIT_CLI, EDITOR_ACTOR_HUMAN_INTERACTIVE_UI,
-    EDITOR_EXIT_CLEAN_CLOSE, EDITOR_EXIT_CRASHED, EDITOR_EXIT_DISCARDED, EDITOR_EXIT_SIGNALED,
-    EditorOpenRequest, EditorOpenResponse, EditorWaitEventRequest, EditorWaitEventResponse,
-    EmergencyFreezeFrameV1, IdeImportVsCodeResp, IdeStateResp, IndexStatusResp,
-    MAX_ACTIVE_WAIT_FDS, MAX_EDITOR_OPEN_PATH_BYTES, MAX_EDITOR_OPEN_PATHS, OrgFreezeClearReq,
-    OrgFreezeStatusResp, OrgMdmEnvelopeV2, OrgQuorumRotateReq, ProtectedSaveAuditRequest,
-    ProtectedSaveAuditResponse, RelayProbeResp, RelayStatusResp, VerifySelfTestResp,
-    VerifyStatusResp, WAIT_ATTACH_TIMEOUT_MS, WaitHandleId,
+    CMD_CHAT_SESSION_UPDATE, CMD_COLLAB_FOLLOW, CMD_COLLAB_JOIN, CMD_COLLAB_LEAVE,
+    CMD_COLLAB_PEER_CURSORS, CMD_COLLAB_VOICE_STATE, CMD_CONFIG_SHOW, CMD_CUSTOMIZATION_LIST,
+    CMD_DELTA_BLAME, CMD_DELTA_COMMENT, CMD_DELTA_RECORD_OP, CMD_DELTA_REWIND, CMD_DELTA_SHARE,
+    CMD_DELTA_SNAPSHOT, CMD_DELTA_WORKTREE_FORK, CMD_DELTA_WORKTREE_SWITCH,
+    CMD_DEVICE_APPROVAL_CHECK, CMD_DIAG_BUNDLE, CMD_DIFF_COMMENT_ADD, CMD_DIFF_COMMENT_LIST,
+    CMD_DIFF_COMMENT_RESOLVE, CMD_DOCTOR, CMD_EDITOR_AUDIT_SAVE, CMD_EDITOR_OPEN,
+    CMD_EDITOR_WAIT_EVENT, CMD_GATE_CREATE, CMD_GATE_LIST, CMD_GATE_RESOLVE, CMD_HOOK_STATUS,
+    CMD_ID_DEVICE_ADD, CMD_ID_DEVICE_LIST, CMD_ID_DEVICE_REVOKE, CMD_ID_INIT, CMD_ID_LINK_TV,
+    CMD_ID_POLICY_APPLY, CMD_ID_RECOVERY_EXPORT, CMD_ID_RECOVERY_ROTATE, CMD_ID_STATUS,
+    CMD_ID_UNLINK, CMD_ID_VAULT_PURGE_CHUNK, CMD_ID_VAULT_SYNC, CMD_IDE_IMPORT_VSCODE,
+    CMD_IDE_STATE, CMD_INDEX_STATUS, CMD_LEARN_APPLY, CMD_LEARN_DRAFT, CMD_MACHINE_LIST,
+    CMD_MACHINE_MANAGE, CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND, CMD_MCP_CALL, CMD_MCP_GRANT,
+    CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS, CMD_MEDIA_STAT_RANGE,
+    CMD_ORG_FREEZE, CMD_ORG_FREEZE_CLEAR, CMD_ORG_MDM_RELOAD, CMD_ORG_QUORUM_ROTATE,
+    CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_EXCHANGE, CMD_PAIR_LIST, CMD_PAIR_REVOKE,
+    CMD_PIN_SYNC, CMD_PING, CMD_PLAN_GRAPH, CMD_POLICY_EVAL, CMD_PUSH_CLEAR, CMD_PUSH_REGISTER,
+    CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE,
+    CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW,
+    CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ,
+    CMD_SESSION_RESIZE, CMD_SESSION_SPAWN, CMD_SESSION_WRITE, CMD_SETTINGS_GET,
+    CMD_SETTINGS_UPDATE, CMD_SHUTDOWN, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST, CMD_SUBAGENT_MESSAGE,
+    CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE, CMD_THREAD_ARCHIVE,
+    CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST, CMD_THREAD_CHECKPOINT_REVERT,
+    CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST, CMD_THREAD_QUEUE_LIST,
+    CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY, CMD_VERIFY_SELF_TEST,
+    CMD_VERIFY_STATUS, CMD_VOICE_SESSION, CMD_WEBVIEW_HEALTH, CMD_WEBVIEW_RESTART, CMD_WORKER_DONE,
+    CMD_WORKER_START, CMD_WORKSPACE_FILE_LIST, CMD_WORKSPACE_FILE_READ, CMD_WORKTREE_APPLY_PATCH,
+    CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF, CMD_WORKTREE_DIFF_FILE,
+    CMD_WORKTREE_DIFF_SUMMARY, CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH,
+    CMD_WORKTREE_REMOVE, CMD_WORKTREE_STATUS, CMD_WORKTREE_UPDATE_CARD, ChatSessionListReq,
+    ChatSessionUpdateReq, DiagBundleDto, EDITOR_ACTOR_AGENT_OR_SCAN,
+    EDITOR_ACTOR_HUMAN_EXPLICIT_CLI, EDITOR_ACTOR_HUMAN_INTERACTIVE_UI, EDITOR_EXIT_CLEAN_CLOSE,
+    EDITOR_EXIT_CRASHED, EDITOR_EXIT_DISCARDED, EDITOR_EXIT_SIGNALED, EditorOpenRequest,
+    EditorOpenResponse, EditorWaitEventRequest, EditorWaitEventResponse, EmergencyFreezeFrameV1,
+    IdeImportVsCodeResp, IdeStateResp, IndexStatusResp, MAX_ACTIVE_WAIT_FDS,
+    MAX_EDITOR_OPEN_PATH_BYTES, MAX_EDITOR_OPEN_PATHS, OrgFreezeClearReq, OrgFreezeStatusResp,
+    OrgMdmEnvelopeV2, OrgQuorumRotateReq, ProtectedSaveAuditRequest, ProtectedSaveAuditResponse,
+    RelayProbeResp, RelayStatusResp, VerifySelfTestResp, VerifyStatusResp, WAIT_ATTACH_TIMEOUT_MS,
+    WaitHandleId,
 };
 use srx_sandbox::{DoctorReport, LocalSandboxProvider, run_doctor_probes};
 use srx_store::{
@@ -1101,6 +1104,7 @@ pub struct DaemonRuntime {
     pub(crate) ptc: Arc<ptc::PtcSupervisor>,
     pub(crate) ag_settings: Mutex<srx_proto::AntigravitySettingsDto>,
     pub(crate) delta_state: Mutex<delta::DeltaDaemonState>,
+    pub(crate) collab_state: Mutex<collab::CollabDaemonState>,
     wait_broker: Mutex<WaitHandleBroker>,
     org_quorum_roots: Mutex<BTreeMap<String, OrgQuorumTrustRoot>>,
     org_quorum_pending: Mutex<BTreeMap<String, PendingOrgRotation>>,
@@ -1446,6 +1450,7 @@ impl DaemonRuntime {
         Ok(Self {
             config,
             delta_state: Mutex::new(delta_state),
+            collab_state: Mutex::new(collab::CollabDaemonState::default()),
             axes,
             client_sock,
             worker_sock,
@@ -2134,7 +2139,8 @@ impl DaemonRuntime {
             | CapFlags::IDENTITY_V1.bits()
             | CapFlags::PTC_V1.bits()
             | CapFlags::QUOTA_POOL_V1.bits()
-            | CapFlags::SHELL_DRAWER_V1.bits(),
+            | CapFlags::SHELL_DRAWER_V1.bits()
+            | CapFlags::COLLAB_LIVE_V1.bits(),
     );
 
     /// Evaluates the two-step greeting for local IPC connections using [`Self::DAEMON_SUPPORTED_CAPS`].
@@ -2635,6 +2641,58 @@ impl DaemonRuntime {
                     .lock()
                     .map_err(|_| DaemonError::Io("delta state lock poisoned".to_owned()))?;
                 encode_json(&st.share(&req)?)
+            }
+            CMD_COLLAB_JOIN => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_COLLAB_JOIN));
+                }
+                let req: srx_proto::CollabJoinReq = decode_json(&env.body_bytes)?;
+                let mut st = self
+                    .collab_state
+                    .lock()
+                    .map_err(|_| DaemonError::Io("collab state lock poisoned".to_owned()))?;
+                encode_json(&st.join(&req)?)
+            }
+            CMD_COLLAB_LEAVE => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_COLLAB_LEAVE));
+                }
+                let req: srx_proto::CollabLeaveReq = decode_json(&env.body_bytes)?;
+                let mut st = self
+                    .collab_state
+                    .lock()
+                    .map_err(|_| DaemonError::Io("collab state lock poisoned".to_owned()))?;
+                encode_json(&st.leave(&req)?)
+            }
+            CMD_COLLAB_FOLLOW => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_COLLAB_FOLLOW));
+                }
+                let req: srx_proto::CollabFollowReq = decode_json(&env.body_bytes)?;
+                let mut st = self
+                    .collab_state
+                    .lock()
+                    .map_err(|_| DaemonError::Io("collab state lock poisoned".to_owned()))?;
+                encode_json(&st.follow(&req)?)
+            }
+            CMD_COLLAB_VOICE_STATE => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_COLLAB_VOICE_STATE));
+                }
+                let req: srx_proto::CollabVoiceStateReq = decode_json(&env.body_bytes)?;
+                let mut st = self
+                    .collab_state
+                    .lock()
+                    .map_err(|_| DaemonError::Io("collab state lock poisoned".to_owned()))?;
+                encode_json(&st.voice_state(&req)?)
+            }
+            CMD_COLLAB_PEER_CURSORS => {
+                let req: srx_proto::CollabPeerCursorsReq = decode_json(&env.body_bytes)?;
+                let st = self
+                    .collab_state
+                    .lock()
+                    .map_err(|_| DaemonError::Io("collab state lock poisoned".to_owned()))?;
+                encode_json(&st.peer_cursors(&req)?)
             }
             CMD_THREAD_SWITCH_MODEL => {
                 if plane == SocketPlane::Worker {

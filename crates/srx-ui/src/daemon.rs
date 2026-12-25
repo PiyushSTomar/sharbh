@@ -2822,6 +2822,106 @@ impl DesktopDaemonClient {
         call_json(&mut client, srx_proto::CMD_DELTA_SHARE, req)
     }
 
+    /// Joins a live collaboration room inside `srxd` (`CMD_COLLAB_JOIN`, `0x00D0`).
+    #[cfg(unix)]
+    pub fn collab_join(
+        &self,
+        req: &srx_proto::CollabJoinReq,
+    ) -> Result<srx_proto::CollabJoinResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_COLLAB_JOIN, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn collab_join(
+        &self,
+        _req: &srx_proto::CollabJoinReq,
+    ) -> Result<srx_proto::CollabJoinResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Leaves the active collaboration room inside `srxd` (`CMD_COLLAB_LEAVE`, `0x00D1`).
+    #[cfg(unix)]
+    pub fn collab_leave(
+        &self,
+        req: &srx_proto::CollabLeaveReq,
+    ) -> Result<srx_proto::CollabLeaveResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_COLLAB_LEAVE, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn collab_leave(
+        &self,
+        _req: &srx_proto::CollabLeaveReq,
+    ) -> Result<srx_proto::CollabLeaveResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Updates the followed peer inside `srxd` (`CMD_COLLAB_FOLLOW`, `0x00D2`).
+    #[cfg(unix)]
+    pub fn collab_follow(
+        &self,
+        req: &srx_proto::CollabFollowReq,
+    ) -> Result<srx_proto::CollabFollowResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_COLLAB_FOLLOW, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn collab_follow(
+        &self,
+        _req: &srx_proto::CollabFollowReq,
+    ) -> Result<srx_proto::CollabFollowResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Updates mute/deafen voice state inside `srxd` (`CMD_COLLAB_VOICE_STATE`, `0x00D3`).
+    #[cfg(unix)]
+    pub fn collab_voice_state(
+        &self,
+        req: &srx_proto::CollabVoiceStateReq,
+    ) -> Result<srx_proto::CollabVoiceStateResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_COLLAB_VOICE_STATE, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn collab_voice_state(
+        &self,
+        _req: &srx_proto::CollabVoiceStateReq,
+    ) -> Result<srx_proto::CollabVoiceStateResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Queries bounded remote peer cursors from `srxd` (`CMD_COLLAB_PEER_CURSORS`, `0x00D4`).
+    #[cfg(unix)]
+    pub fn collab_peer_cursors(
+        &self,
+        req: &srx_proto::CollabPeerCursorsReq,
+    ) -> Result<srx_proto::CollabPeerCursorsResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_COLLAB_PEER_CURSORS, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn collab_peer_cursors(
+        &self,
+        _req: &srx_proto::CollabPeerCursorsReq,
+    ) -> Result<srx_proto::CollabPeerCursorsResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
     #[cfg(not(unix))]
     pub fn auth_provider(
         &self,

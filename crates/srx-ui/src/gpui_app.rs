@@ -5291,6 +5291,13 @@ impl SharbhDesktopView {
             "collab: toggle follow" => {
                 if self.zed_collab.following_peer.is_some() {
                     self.zed_collab.unfollow();
+                    if let Some(dir) = self.shell.daemon_state_dir() {
+                        let _ = DesktopDaemonClient::new(dir).collab_follow(
+                            &srx_proto::CollabFollowReq {
+                                target_node_id: None,
+                            },
+                        );
+                    }
                     self.status_message = "Unfollowed P2P peer.".to_owned();
                 } else if let Some(peer_id) = self.zed_collab.peers().keys().next().cloned() {
                     self.zed_collab.follow_peer(&peer_id)?;
@@ -5306,11 +5313,39 @@ impl SharbhDesktopView {
             }
             "collab: toggle mute" => {
                 let muted = self.zed_collab.toggle_mute(kiosk)?;
+                if self.zed_collab.in_call
+                    && let Some(dir) = self.shell.daemon_state_dir()
+                {
+                    let _ = DesktopDaemonClient::new(dir).collab_voice_state(
+                        &srx_proto::CollabVoiceStateReq {
+                            room_id: self.zed_delta.active_worktree_id.clone(),
+                            muted,
+                            deafened: self.zed_collab.local_deafened,
+                        },
+                    );
+                }
                 self.status_message = if muted {
                     "P2P call muted.".to_owned()
                 } else {
                     "P2P call unmuted.".to_owned()
                 };
+            }
+            "collab: leave room" => {
+                if kiosk {
+                    return Err(SurfaceError::TvKioskReadOnly);
+                }
+                if let Some(dir) = self.shell.daemon_state_dir() {
+                    let _ =
+                        DesktopDaemonClient::new(dir).collab_leave(&srx_proto::CollabLeaveReq {
+                            room_id: self.zed_delta.active_worktree_id.clone(),
+                        });
+                }
+                self.zed_collab.in_call = false;
+                self.zed_collab.local_muted = false;
+                self.zed_collab.local_deafened = false;
+                self.zed_collab.following_peer = None;
+                self.zed_collab.relay_url = None;
+                self.status_message = "Left collaboration room.".to_owned();
             }
             "view: toggle minimap" => {
                 self.minimap_visible = !self.minimap_visible;
