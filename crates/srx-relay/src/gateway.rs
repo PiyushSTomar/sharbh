@@ -75,6 +75,23 @@ fn sanitize_gateway_error(raw: &str) -> String {
     out
 }
 
+const MAX_MESH_PAUSE_SECS: u64 = 86_400;
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MeshPauseReq {
+    duration_secs: u64,
+}
+
+fn validate_mesh_pause_body(body: &[u8]) -> Result<u64, &'static str> {
+    let req: MeshPauseReq =
+        serde_json::from_slice(body).map_err(|_| "invalid mesh pause payload")?;
+    if req.duration_secs == 0 || req.duration_secs > MAX_MESH_PAUSE_SECS {
+        return Err("duration_secs must be between 1 and 86400");
+    }
+    Ok(req.duration_secs)
+}
+
 fn is_valid_plugin_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 128
@@ -845,6 +862,14 @@ async fn handle_client(
         };
     }
 
+    if req.method == "POST"
+        && req.path == "/api/v1/mesh/pause"
+        && let Err(msg) = validate_mesh_pause_body(&req.body)
+    {
+        let err = serde_json::json!({ "error": msg });
+        return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+    }
+
     let (cmd, payload) = match route_rest(&req) {
         Some(pair) => pair,
         None => {
@@ -1089,6 +1114,30 @@ fn route_rest(req: &HttpRequest) -> Option<(u16, Vec<u8>)> {
         ("POST", "/api/v1/plugins/revoke") => Some((rpc_kind::PLUGIN_REVOKE, req.body.clone())),
         ("POST", "/api/v1/plugins/crl-gossip") => {
             Some((rpc_kind::PLUGIN_CRL_GOSSIP_INGEST, req.body.clone()))
+        }
+        ("GET", "/api/v1/mesh/status") => Some((rpc_kind::CMD_MESH_STATUS, Vec::new())),
+        ("GET", "/api/v1/mesh/peers") => Some((rpc_kind::CMD_MESH_LIST_PEERS, Vec::new())),
+        ("POST", "/api/v1/mesh/enable") => Some((rpc_kind::CMD_MESH_ENABLE, req.body.clone())),
+        ("POST", "/api/v1/mesh/disable") => Some((rpc_kind::CMD_MESH_DISABLE, Vec::new())),
+        ("POST", "/api/v1/mesh/pause") => Some((rpc_kind::CMD_MESH_PAUSE, req.body.clone())),
+        ("GET", "/api/v1/daemon/delta") => Some((srx_proto::CMD_DELTA_SNAPSHOT, Vec::new())),
+        ("POST", "/api/v1/daemon/delta/fork") => {
+            Some((srx_proto::CMD_DELTA_WORKTREE_FORK, req.body.clone()))
+        }
+        ("POST", "/api/v1/daemon/delta/switch") => {
+            Some((srx_proto::CMD_DELTA_WORKTREE_SWITCH, req.body.clone()))
+        }
+        ("POST", "/api/v1/daemon/delta/rewind") => {
+            Some((srx_proto::CMD_DELTA_REWIND, req.body.clone()))
+        }
+        ("POST", "/api/v1/daemon/delta/blame") => {
+            Some((srx_proto::CMD_DELTA_BLAME, req.body.clone()))
+        }
+        ("POST", "/api/v1/daemon/delta/comment") => {
+            Some((srx_proto::CMD_DELTA_COMMENT, req.body.clone()))
+        }
+        ("POST", "/api/v1/daemon/delta/share") => {
+            Some((srx_proto::CMD_DELTA_SHARE, req.body.clone()))
         }
         ("GET", "/api/v1/index/status") => Some((CMD_INDEX_STATUS, Vec::new())),
         ("GET", "/api/v1/verify/status") => Some((CMD_VERIFY_STATUS, Vec::new())),
@@ -2209,6 +2258,83 @@ mod opencode_tests {
             assert!(
                 route_rest(&bad_req).is_none(),
                 "expected rejection for plugin id {bad_id:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn route_rest_maps_compute_mesh_routes() {
+        let cases = [
+            ("GET", "/api/v1/mesh/status", rpc_kind::CMD_MESH_STATUS),
+            ("GET", "/api/v1/mesh/peers", rpc_kind::CMD_MESH_LIST_PEERS),
+            ("POST", "/api/v1/mesh/enable", rpc_kind::CMD_MESH_ENABLE),
+            ("POST", "/api/v1/mesh/disable", rpc_kind::CMD_MESH_DISABLE),
+            ("POST", "/api/v1/mesh/pause", rpc_kind::CMD_MESH_PAUSE),
+        ];
+        for (method, path, expected_cmd) in cases {
+            let mapped = route_rest(&make_req(method, path, Vec::new()));
+            assert_eq!(
+                mapped.map(|(c, _)| c),
+                Some(expected_cmd),
+                "{method} {path}"
+            );
+        }
+
+        assert_eq!(
+            validate_mesh_pause_body(br#"{"duration_secs":900}"#),
+            Ok(900)
+        );
+        assert_eq!(
+            validate_mesh_pause_body(br#"{"duration_secs":86400}"#),
+            Ok(86_400)
+        );
+        assert!(validate_mesh_pause_body(br#"{"duration_secs":0}"#).is_err());
+        assert!(validate_mesh_pause_body(br#"{"duration_secs":86401}"#).is_err());
+        assert!(validate_mesh_pause_body(br#"{"duration_secs":900,"extra":1}"#).is_err());
+        assert!(validate_mesh_pause_body(b"not-json").is_err());
+    }
+
+    #[test]
+    fn route_rest_maps_delta_routes() {
+        let cases = [
+            ("GET", "/api/v1/daemon/delta", srx_proto::CMD_DELTA_SNAPSHOT),
+            (
+                "POST",
+                "/api/v1/daemon/delta/fork",
+                srx_proto::CMD_DELTA_WORKTREE_FORK,
+            ),
+            (
+                "POST",
+                "/api/v1/daemon/delta/switch",
+                srx_proto::CMD_DELTA_WORKTREE_SWITCH,
+            ),
+            (
+                "POST",
+                "/api/v1/daemon/delta/rewind",
+                srx_proto::CMD_DELTA_REWIND,
+            ),
+            (
+                "POST",
+                "/api/v1/daemon/delta/blame",
+                srx_proto::CMD_DELTA_BLAME,
+            ),
+            (
+                "POST",
+                "/api/v1/daemon/delta/comment",
+                srx_proto::CMD_DELTA_COMMENT,
+            ),
+            (
+                "POST",
+                "/api/v1/daemon/delta/share",
+                srx_proto::CMD_DELTA_SHARE,
+            ),
+        ];
+        for (method, path, expected_cmd) in cases {
+            let mapped = route_rest(&make_req(method, path, Vec::new()));
+            assert_eq!(
+                mapped.map(|(c, _)| c),
+                Some(expected_cmd),
+                "{method} {path}"
             );
         }
     }
