@@ -1028,7 +1028,8 @@ fn render_agents_body(
                                         .text_color(rgba8(chrome.accent_primary))
                                         .cursor_pointer()
                                         .on_click(cx.listener(|this, _, _, cx| {
-                                            let res = this.zed_delta.grant_workspace_trust(false);
+                                            let k = this.shell.is_kiosk_tv();
+                                            let res = this.zed_delta.grant_workspace_trust(k);
                                             this.apply_action_status(res);
                                             cx.notify();
                                         }))
@@ -1068,6 +1069,43 @@ fn render_agents_body(
                         )
                     }),
             )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        div()
+                            .id("insp-delta-blame")
+                            .px_1()
+                            .rounded_sm()
+                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                            .text_color(rgba8(chrome.accent_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let res = this.execute_palette_action("delta: inspect blame");
+                                this.apply_action_status(res);
+                                cx.notify();
+                            }))
+                            .child("Blame"),
+                    )
+                    .child(
+                        div()
+                            .id("insp-delta-sync")
+                            .px_1()
+                            .rounded_sm()
+                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                            .text_color(rgba8(chrome.accent_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let res = this.sync_delta_from_daemon().map(|_| ());
+                                this.apply_action_status(res);
+                                cx.notify();
+                            }))
+                            .child("Sync"),
+                    ),
+            )
             .when(!kiosk, |el| {
                 el.child(
                     div()
@@ -1089,6 +1127,36 @@ fn render_agents_body(
                                     cx.notify();
                                 }))
                                 .child("Fork"),
+                        )
+                        .child(
+                            div()
+                                .id("insp-delta-switch")
+                                .px_1()
+                                .rounded_sm()
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .text_color(rgba8(chrome.accent_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let res = this.execute_palette_action("delta: switch worktree");
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                                .child("Switch"),
+                        )
+                        .child(
+                            div()
+                                .id("insp-delta-rewind")
+                                .px_1()
+                                .rounded_sm()
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .text_color(rgba8(chrome.accent_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let res = this.execute_palette_action("delta: rewind worktree");
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                                .child("Rewind"),
                         )
                         .child(
                             div()
@@ -1122,7 +1190,35 @@ fn render_agents_body(
                                 .child("Share"),
                         ),
                 )
-            }),
+            })
+            .children(view.zed_delta.worktrees().values().take(4).map(|wt| {
+                let active_mark = if wt.id == view.zed_delta.active_worktree_id {
+                    "*"
+                } else {
+                    " "
+                };
+                div()
+                    .text_color(rgba8(if wt.id == view.zed_delta.active_worktree_id {
+                        chrome.accent_primary
+                    } else {
+                        chrome.fg_muted
+                    }))
+                    .child(format!(
+                        "{active_mark} {} ({}) head={}",
+                        wt.id, wt.name, wt.head_op_id
+                    ))
+            }))
+            .children(
+                view.zed_delta
+                    .open_comments_for_active_thread()
+                    .into_iter()
+                    .take(4)
+                    .map(|c| {
+                        div()
+                            .text_color(rgba8(chrome.fg_muted))
+                            .child(format!("{}:{} {}", c.file_path, c.line_1based, c.body))
+                    }),
+            ),
     );
     col
 }
