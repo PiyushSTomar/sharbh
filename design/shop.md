@@ -15,7 +15,7 @@ The **Sharbh Trinity** contains three repositories: **Sharbh** (Act-1 core agent
 
 This document defines the architecture, legal boundaries, launch gates, and catalog rules for **Sharbh** community merchandise on **`sharbh.shop`**. It places third-party checkout scripts and cookies on a separate registrable domain (`eTLD+1`), away from static documentation, marketing, and redirector routes on `sharbh.dev`, `shulni.dev`, and `prangri.dev`.
 
-During `VERSION 0.0.1`, this design deploys zero DNS records, zero TLS certificates, and zero live checkout pages. Developers already download free personal-use Register A (clean geometric) vector masters from `brand/print/` across all three repositories.
+During `VERSION 0.0.1`, Sharbh reserves and parks `sharbh.shop` with registrar lock and DNSSEC, with zero `A`, `CNAME`, or `MX` records. Live DNS, TLS certificates, and checkout pages stay unprovisioned until launch. Developers already download free personal-use Register A (clean geometric) vector masters from `brand/print/` across all three repositories.
 
 Paid public sales open only after **Checkpoint `0C`** (or `v0.1.0` per [Web Platform](./portal.md) Phase 2B) ships signed binaries, legal reviews close, and samples pass checks. Merchandise piggybacks on the legal entity incorporated for Enterprise Pilot `#1` ([Business Model](./business.md) §7). It does not trigger incorporation or multi-class trademark filings on its own. Phase 1 offers `3–4` **Sharbh** items to stay aligned with [ADR-0020](../adr/0020-commercial.md) Decision 5.
 
@@ -54,7 +54,7 @@ Six constraints shape a community merchandise store for Sharbh:
 * Sharbh does not use Printful, Printify, or Shopify in Phase 1 because Sharbh would become the legal Seller of Record.
 * Sharbh does not print Register B mythic artwork, prohibited technical prefixes listed in [Trademark Policy](../TRADEMARKS.md) §2 ([Workspace Rules](../AGENTS.md) §3), `topology-*.svg`, `typography-*.svg`, or unmeasured `budgets-*.svg` diagrams.
 * Sharbh does not commit new `300 DPI` PNGs, PDF proofs, or mockup JPEGs for the store. It does not add runtime crates to the frozen `44`-crate workspace.
-* Sharbh does not provision live `sharbh.shop` DNS records, TLS certificates, or a public MoR storefront during `VERSION 0.0.1`.
+* Sharbh does not provision live `sharbh.shop` `A`, `CNAME`, or `MX` records, TLS certificates, or a public MoR storefront during `VERSION 0.0.1`. Defensive registrar parking with DNSSEC and registrar lock prevents squatting.
 
 ---
 
@@ -214,7 +214,7 @@ Larger batches of free contributor thank-you codes wait until store margin or sp
 
 | Category | Threat | Mitigation |
 | :--- | :--- | :--- |
-| **Spoofing** | Lookalike store phishing buyers. | Link `sharbh.shop` only from `sharbh.dev` (`rel="noopener noreferrer"`) and list the canonical URL in `TRADEMARKS.md`. |
+| **Spoofing** | Lookalike store or pre-launch domain squatting. | Reserve and park `sharbh.shop` with registrar lock and DNSSEC; link only from `sharbh.dev` (`rel="noopener noreferrer"`) and list the canonical URL in `TRADEMARKS.md`. |
 | **Tampering** | Altered artwork uploaded to MoR or edited `checkout_origin`. | Pin `checkout_origin` and PNG upload-receipt SHA-256 values in SSH-signed commits on `main`. |
 | **Repudiation** | Disputed card charges or unclear bank statement descriptors. | Show exact MoR billing descriptor, duties rule, and return policy before checkout; keep records in MoR. |
 | **Information Disclosure** | Third-party checkout trackers exposed to `sharbh.dev`. | Separate `eTLD+1`; `rel="noopener noreferrer"` suppresses `Referer`; disclose third-party scripts before exit. |
