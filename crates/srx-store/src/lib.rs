@@ -25,21 +25,20 @@ pub use ddl::{
     KERNEL_V9_USER_VERSION,
 };
 pub use identity_db::{
-    IDENTITY_V1_DDL, IDENTITY_V1_USER_VERSION, IdentityRootRow, IdentityStore, VaultDekWrapRow,
-    VaultEpochRow,
+    IDENTITY_V1_DDL, IDENTITY_V1_USER_VERSION, IDENTITY_V2_DDL, IDENTITY_V2_USER_VERSION,
+    IdentityRootRow, IdentityStore, VaultDekWrapRow, VaultEpochRow, VaultPurgeTombstoneRow,
 };
 pub use kernel_db::{
     BotMemoryIndexRecord, BotTriggerRecord, CacheLedgerRecord, CloudLeaseRecord,
     ConsumedReceiptRecord, DebugHypothesisRecord, DebugProbeRecord, DiffAnnotationRow,
     FileEditIntentRecord, HYPERPLAN_CAS_PIN_TTL_NS, HubTapSyncReport,
     ImportedTranscriptManifestRecord, KernelStore, LlmAccountQuotaRow, LlmAccountRefRow,
-    LlmPoolHydrationRow, LocalAutomationRecord,
-    LocalUsageEventRecord, LocalUsageTotals, MIGRATION_BACKUP_HOLD_NS, OrgPolicyStateRow,
-    PairedDeviceRow, PlanExecLinkRecord, PluginHealthRecord, PluginInstalledRecord,
-    PluginReconcileReport, PluginRepoApprovalRecord, PluginRevocationRecord, PluginTapRecord,
-    QuarantineImportRecord, ResourceGrantRow, STAGING_ORPHAN_TTL_NS, SessionInboxRow,
-    SessionNodeRow, SessionRow, ThreadPinRow, UnifiedLoopRunRecord, migration_backup_path,
-    migration_backup_path_for,
+    LlmPoolHydrationRow, LocalAutomationRecord, LocalUsageEventRecord, LocalUsageTotals,
+    MIGRATION_BACKUP_HOLD_NS, OrgPolicyStateRow, PairedDeviceRow, PlanExecLinkRecord,
+    PluginHealthRecord, PluginInstalledRecord, PluginReconcileReport, PluginRepoApprovalRecord,
+    PluginRevocationRecord, PluginTapRecord, QuarantineImportRecord, ResourceGrantRow,
+    STAGING_ORPHAN_TTL_NS, SessionInboxRow, SessionNodeRow, SessionRow, ThreadPinRow,
+    UnifiedLoopRunRecord, migration_backup_path, migration_backup_path_for,
 };
 pub use outbox::{MAX_OUTBOX_DRAIN_BATCH, SqliteOutboxRelay};
 pub use srx_kernel::{SyncQueueEnqueueOutcome, SyncQueueEntry, SyncQueueState, SyncQueueStore};

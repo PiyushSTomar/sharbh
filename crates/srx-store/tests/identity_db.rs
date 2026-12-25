@@ -7,7 +7,8 @@ use srx_kernel::{
 };
 use srx_proto::{IdLogEntry, IdLogKind, RepoHashAlgo, SignerRole, VaultId};
 use srx_store::{
-    AuditStore, IDENTITY_V1_USER_VERSION, IdentityRootRow, IdentityStore, KernelStore,
+    AuditStore, IDENTITY_V1_DDL, IDENTITY_V1_USER_VERSION, IDENTITY_V2_USER_VERSION,
+    IdentityRootRow, IdentityStore, KernelStore,
 };
 use std::fs;
 use std::path::PathBuf;
@@ -205,5 +206,106 @@ fn vault_epochs_reject_rollback_and_isolate_from_kernel_checkpoint() {
         .unwrap_or_else(|| panic!("expected epoch row"));
     assert_eq!(still_there.current_epoch, 2);
 
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn identity_db_migrates_v1_to_v2_and_enforces_tombstones_and_rotation() {
+    let dir = temp_dir("v2-migration");
+    let path = dir.join("srx-identity.db");
+
+    {
+        let conn =
+            rusqlite::Connection::open(&path).unwrap_or_else(|e| panic!("seed v1 sqlite db: {e}"));
+        conn.execute_batch(IDENTITY_V1_DDL)
+            .unwrap_or_else(|e| panic!("apply v1 ddl: {e}"));
+        conn.pragma_update(None, "user_version", IDENTITY_V1_USER_VERSION)
+            .unwrap_or_else(|e| panic!("set v1 user_version: {e}"));
+        conn.execute(
+            "INSERT INTO identity_root (srx_id, genesis_pk, pk_rec_x25519, min_envelope_ver, created_ns)
+             VALUES (?1, ?2, ?3, 1, 10)",
+            rusqlite::params![[1u8; 32].as_slice(), [2u8; 32].as_slice(), [3u8; 32].as_slice()],
+        )
+        .unwrap_or_else(|e| panic!("seed v1 root: {e}"));
+        conn.execute(
+            "INSERT INTO vault_epochs (vault_id, current_epoch, envelope_ver, last_head_hash, updated_ns)
+             VALUES (0, 2, 1, ?1, 20)",
+            rusqlite::params![[4u8; 32].as_slice()],
+        )
+        .unwrap_or_else(|e| panic!("seed v1 vault 0: {e}"));
+    }
+
+    let store = IdentityStore::open(&path).unwrap_or_else(|e| panic!("migrate v1->v2: {e}"));
+    let root = store
+        .root()
+        .unwrap_or_else(|e| panic!("read migrated root: {e}"))
+        .unwrap_or_else(|| panic!("migrated root missing"));
+    assert_eq!(root.srx_id, [1u8; 32]);
+    assert_eq!(root.pk_rec_x25519, [3u8; 32]);
+    assert_eq!(
+        store
+            .vault_epoch(VaultId::AppearanceWallboard)
+            .unwrap_or_else(|e| panic!("read v0 epoch: {e}"))
+            .map(|r| r.current_epoch),
+        Some(2)
+    );
+
+    for v in [
+        VaultId::SecurityPolicy,
+        VaultId::Secrets,
+        VaultId::HistoryMemory,
+    ] {
+        store
+            .rotate_vault_epoch(v, 1, IDENTITY_V2_USER_VERSION as u16, [5u8; 32], 30, &[])
+            .unwrap_or_else(|e| panic!("rotate {v:?}: {e}"));
+    }
+
+    assert!(store.update_recovery_key([0u8; 32], 2).is_err());
+    store
+        .update_recovery_key([7u8; 32], 2)
+        .unwrap_or_else(|e| panic!("update recovery key: {e}"));
+    assert!(store.update_recovery_key([8u8; 32], 1).is_err());
+    let updated = store
+        .root()
+        .unwrap_or_else(|e| panic!("read updated root: {e}"))
+        .unwrap_or_else(|| panic!("missing root"));
+    assert_eq!(updated.pk_rec_x25519, [7u8; 32]);
+    assert_eq!(updated.min_envelope_ver, 2);
+
+    assert!(store.record_purge_tombstone([0u8; 32], 1, 50).is_err());
+    assert!(store.record_purge_tombstone([9u8; 32], 0, 50).is_err());
+    store
+        .record_purge_tombstone([9u8; 32], 1, 50)
+        .unwrap_or_else(|e| panic!("record tombstone: {e}"));
+    store
+        .record_purge_tombstone([9u8; 32], 1, 55)
+        .unwrap_or_else(|e| panic!("idempotent tombstone: {e}"));
+    assert!(
+        store
+            .is_chunk_purged([9u8; 32])
+            .unwrap_or_else(|e| panic!("is_chunk_purged: {e}"))
+    );
+    assert!(
+        !store
+            .is_chunk_purged([10u8; 32])
+            .unwrap_or_else(|e| panic!("is_chunk_purged false: {e}"))
+    );
+    assert!(
+        store
+            .raw_exec_for_test("UPDATE vault_purge_tombstones SET vault_epoch = 2")
+            .is_err()
+    );
+    assert!(
+        store
+            .raw_exec_for_test("DELETE FROM vault_purge_tombstones")
+            .is_err()
+    );
+    let tombstones = store
+        .list_purge_tombstones()
+        .unwrap_or_else(|e| panic!("list tombstones: {e}"));
+    assert_eq!(tombstones.len(), 1);
+    assert_eq!(tombstones[0].chunk_hash, [9u8; 32]);
+
+    drop(store);
     let _ = fs::remove_dir_all(&dir);
 }

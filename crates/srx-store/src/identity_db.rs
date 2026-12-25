@@ -9,8 +9,107 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// Schema version (`PRAGMA user_version`) for `srx-identity.db`.
+/// Schema version (`PRAGMA user_version`) for `srx-identity.db` (`ADR-0025`).
 pub const IDENTITY_V1_USER_VERSION: u32 = 1;
+
+/// Schema version (`PRAGMA user_version`) for `srx-identity.db` (`ADR-0027`, Vaults `0..=4` + tombstones).
+pub const IDENTITY_V2_USER_VERSION: u32 = 2;
+
+/// Non-rewindable `STRICT` DDL for `srx-identity.db` `v2` (`5` tables, `4` `ABORT` triggers).
+pub const IDENTITY_V2_DDL: &str = r#"
+CREATE TABLE IF NOT EXISTS identity_root (
+    srx_id BLOB PRIMARY KEY CHECK(length(srx_id) = 32),
+    genesis_pk BLOB NOT NULL,
+    pk_rec_x25519 BLOB NOT NULL CHECK(length(pk_rec_x25519) = 32),
+    min_envelope_ver INTEGER NOT NULL DEFAULT 1,
+    created_ns INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS id_log_entries (
+    entry_hash BLOB PRIMARY KEY CHECK(length(entry_hash) = 32),
+    parent_hashes_jcs TEXT NOT NULL,
+    kind INTEGER NOT NULL,
+    signer_role INTEGER NOT NULL,
+    signer_pk BLOB NOT NULL,
+    payload_jcs TEXT NOT NULL,
+    sig BLOB NOT NULL
+) STRICT;
+
+CREATE TRIGGER IF NOT EXISTS trg_id_log_no_update
+BEFORE UPDATE ON id_log_entries
+BEGIN
+    SELECT RAISE(ABORT, 'srx-identity.db id_log_entries is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_id_log_no_delete
+BEFORE DELETE ON id_log_entries
+BEGIN
+    SELECT RAISE(ABORT, 'srx-identity.db id_log_entries is append-only');
+END;
+
+CREATE TABLE IF NOT EXISTS vault_epochs (
+    vault_id INTEGER PRIMARY KEY CHECK(vault_id IN (0, 1, 2, 3, 4)),
+    current_epoch INTEGER NOT NULL,
+    envelope_ver INTEGER NOT NULL,
+    last_head_hash BLOB NOT NULL,
+    updated_ns INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS vault_dek_wraps (
+    vault_id INTEGER NOT NULL,
+    vault_epoch INTEGER NOT NULL,
+    recipient_id BLOB NOT NULL CHECK(length(recipient_id) = 32),
+    stanza_bytes BLOB NOT NULL,
+    PRIMARY KEY (vault_id, vault_epoch, recipient_id)
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS vault_purge_tombstones (
+    chunk_hash BLOB PRIMARY KEY CHECK(length(chunk_hash) = 32),
+    vault_epoch INTEGER NOT NULL,
+    purged_ns INTEGER NOT NULL
+) STRICT;
+
+CREATE TRIGGER IF NOT EXISTS trg_purge_tombstones_no_update
+BEFORE UPDATE ON vault_purge_tombstones
+BEGIN
+    SELECT RAISE(ABORT, 'srx-identity.db vault_purge_tombstones is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_purge_tombstones_no_delete
+BEFORE DELETE ON vault_purge_tombstones
+BEGIN
+    SELECT RAISE(ABORT, 'srx-identity.db vault_purge_tombstones is append-only');
+END;
+"#;
+
+const IDENTITY_V1_TO_V2_MIGRATION: &str = r#"
+CREATE TABLE vault_epochs_v2 (
+    vault_id INTEGER PRIMARY KEY CHECK(vault_id IN (0, 1, 2, 3, 4)),
+    current_epoch INTEGER NOT NULL,
+    envelope_ver INTEGER NOT NULL,
+    last_head_hash BLOB NOT NULL,
+    updated_ns INTEGER NOT NULL
+) STRICT;
+INSERT INTO vault_epochs_v2 (vault_id, current_epoch, envelope_ver, last_head_hash, updated_ns)
+SELECT vault_id, current_epoch, envelope_ver, last_head_hash, updated_ns FROM vault_epochs;
+DROP TABLE vault_epochs;
+ALTER TABLE vault_epochs_v2 RENAME TO vault_epochs;
+CREATE TABLE IF NOT EXISTS vault_purge_tombstones (
+    chunk_hash BLOB PRIMARY KEY CHECK(length(chunk_hash) = 32),
+    vault_epoch INTEGER NOT NULL,
+    purged_ns INTEGER NOT NULL
+) STRICT;
+CREATE TRIGGER IF NOT EXISTS trg_purge_tombstones_no_update
+BEFORE UPDATE ON vault_purge_tombstones
+BEGIN
+    SELECT RAISE(ABORT, 'srx-identity.db vault_purge_tombstones is append-only');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_purge_tombstones_no_delete
+BEFORE DELETE ON vault_purge_tombstones
+BEGIN
+    SELECT RAISE(ABORT, 'srx-identity.db vault_purge_tombstones is append-only');
+END;
+"#;
 
 /// Non-rewindable `STRICT` DDL for `srx-identity.db` (`4` tables, `2` `ABORT` triggers).
 pub const IDENTITY_V1_DDL: &str = r#"
@@ -93,6 +192,15 @@ pub struct VaultDekWrapRow {
     pub stanza_bytes: Vec<u8>,
 }
 
+/// Row stored in `vault_purge_tombstones` (`ADR-0027`, Vault `4`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VaultPurgeTombstoneRow {
+    pub chunk_hash: [u8; 32],
+    pub vault_epoch: u64,
+    pub purged_ns: i64,
+}
+
 /// Single-writer SQLite WAL store for `srx-identity.db` (outside `HolisticCheckpoint`).
 pub struct IdentityStore {
     conn: Mutex<Connection>,
@@ -120,16 +228,29 @@ impl IdentityStore {
         let ver: u32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .map_err(|e| KernelError::Storage(format!("read identity user_version: {e}")))?;
-        if ver > IDENTITY_V1_USER_VERSION {
+        if ver > IDENTITY_V2_USER_VERSION {
             return Err(KernelError::Storage(format!(
-                "unsupported identity user_version {ver}; max supported is {IDENTITY_V1_USER_VERSION}"
+                "unsupported identity user_version {ver}; max supported is {IDENTITY_V2_USER_VERSION}"
             )));
         }
-        conn.execute_batch(IDENTITY_V1_DDL)
-            .map_err(|e| KernelError::Storage(format!("apply identity ddl: {e}")))?;
         if ver == 0 {
-            conn.pragma_update(None, "user_version", IDENTITY_V1_USER_VERSION)
+            conn.execute_batch(IDENTITY_V2_DDL)
+                .map_err(|e| KernelError::Storage(format!("apply identity v2 ddl: {e}")))?;
+            conn.pragma_update(None, "user_version", IDENTITY_V2_USER_VERSION)
                 .map_err(|e| KernelError::Storage(format!("set identity user_version: {e}")))?;
+        } else if ver == IDENTITY_V1_USER_VERSION {
+            let tx = conn
+                .unchecked_transaction()
+                .map_err(|e| KernelError::Storage(format!("begin identity v1->v2 tx: {e}")))?;
+            tx.execute_batch(IDENTITY_V1_TO_V2_MIGRATION)
+                .map_err(|e| KernelError::Storage(format!("migrate identity v1->v2: {e}")))?;
+            tx.pragma_update(None, "user_version", IDENTITY_V2_USER_VERSION)
+                .map_err(|e| KernelError::Storage(format!("set identity v2 user_version: {e}")))?;
+            tx.commit()
+                .map_err(|e| KernelError::Storage(format!("commit identity v1->v2 tx: {e}")))?;
+        } else {
+            conn.execute_batch(IDENTITY_V2_DDL)
+                .map_err(|e| KernelError::Storage(format!("ensure identity v2 ddl: {e}")))?;
         }
         Ok(Self {
             conn: Mutex::new(conn),
@@ -481,6 +602,119 @@ impl IdentityStore {
                 vault_epoch,
                 recipient_id: vec_to_32(&rec_b)?,
                 stanza_bytes,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Rotates `pk_rec_x25519` and enforces monotonic `min_envelope_ver` (`ADR-0027`).
+    pub fn update_recovery_key(
+        &self,
+        pk_rec_x25519: [u8; 32],
+        min_envelope_ver: u16,
+    ) -> Result<(), KernelError> {
+        if pk_rec_x25519 == [0u8; 32] {
+            return Err(KernelError::Storage(
+                "pk_rec_x25519 must not be all-zero".to_owned(),
+            ));
+        }
+        let conn = self.lock()?;
+        let current_ver: Option<i64> = conn
+            .query_row(
+                "SELECT min_envelope_ver FROM identity_root LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("read min_envelope_ver: {e}")))?;
+        let Some(cur) = current_ver else {
+            return Err(KernelError::Storage(
+                "identity_root is not initialized".to_owned(),
+            ));
+        };
+        if i64::from(min_envelope_ver) < cur {
+            return Err(KernelError::Storage(format!(
+                "refusing to downgrade min_envelope_ver from {cur} to {min_envelope_ver}"
+            )));
+        }
+        conn.execute(
+            "UPDATE identity_root SET pk_rec_x25519 = ?1, min_envelope_ver = ?2",
+            params![pk_rec_x25519.as_slice(), i64::from(min_envelope_ver)],
+        )
+        .map_err(|e| KernelError::Storage(format!("update recovery key: {e}")))?;
+        Ok(())
+    }
+
+    /// Records an immutable Vault `4` chunk purge tombstone (idempotent).
+    pub fn record_purge_tombstone(
+        &self,
+        chunk_hash: [u8; 32],
+        vault_epoch: u64,
+        purged_ns: i64,
+    ) -> Result<(), KernelError> {
+        if chunk_hash == [0u8; 32] {
+            return Err(KernelError::Storage(
+                "purge tombstone chunk_hash must not be all-zero".to_owned(),
+            ));
+        }
+        if vault_epoch == 0 {
+            return Err(KernelError::Storage(
+                "purge tombstone vault_epoch must be positive".to_owned(),
+            ));
+        }
+        let epoch_i64 = i64::try_from(vault_epoch)
+            .map_err(|_| KernelError::Storage("vault_epoch overflows i64".to_owned()))?;
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT OR IGNORE INTO vault_purge_tombstones (chunk_hash, vault_epoch, purged_ns)
+             VALUES (?1, ?2, ?3)",
+            params![chunk_hash.as_slice(), epoch_i64, purged_ns],
+        )
+        .map_err(|e| KernelError::Storage(format!("insert purge tombstone: {e}")))?;
+        Ok(())
+    }
+
+    /// Returns `true` if `chunk_hash` has an immutable purge tombstone.
+    pub fn is_chunk_purged(&self, chunk_hash: [u8; 32]) -> Result<bool, KernelError> {
+        let conn = self.lock()?;
+        let found: Option<i64> = conn
+            .query_row(
+                "SELECT 1 FROM vault_purge_tombstones WHERE chunk_hash = ?1 LIMIT 1",
+                params![chunk_hash.as_slice()],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("query purge tombstone: {e}")))?;
+        Ok(found.is_some())
+    }
+
+    /// Lists all recorded Vault `4` purge tombstones ordered by `purged_ns`.
+    pub fn list_purge_tombstones(&self) -> Result<Vec<VaultPurgeTombstoneRow>, KernelError> {
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT chunk_hash, vault_epoch, purged_ns
+                 FROM vault_purge_tombstones ORDER BY purged_ns ASC, chunk_hash ASC",
+            )
+            .map_err(|e| KernelError::Storage(format!("prepare list_purge_tombstones: {e}")))?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, Vec<u8>>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
+            })
+            .map_err(|e| KernelError::Storage(format!("query list_purge_tombstones: {e}")))?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (hash_b, epoch_i64, purged_ns) =
+                row.map_err(|e| KernelError::Storage(format!("read tombstone row: {e}")))?;
+            out.push(VaultPurgeTombstoneRow {
+                chunk_hash: vec_to_32(&hash_b)?,
+                vault_epoch: u64::try_from(epoch_i64)
+                    .map_err(|_| KernelError::Storage("negative tombstone epoch".to_owned()))?,
+                purged_ns,
             });
         }
         Ok(out)
