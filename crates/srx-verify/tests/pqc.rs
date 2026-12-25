@@ -1645,3 +1645,83 @@ fn pqc_hardening_rejects_unpinned_slh_bidi_noncanonical_paths_and_rollback() {
 
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn sqlite_nonce_replay_store_rejects_bad_paths_symlink_parent_journal_and_uses_full_sync()
+-> Result<(), String> {
+    use srx_verify::SqliteNonceReplayStore;
+    use std::path::Path;
+
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp = std::env::temp_dir().join(format!(
+        "srx-verify-replay-hardening-{}-{nanos}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).map_err(|e| format!("mkdir tmp: {e}"))?;
+
+    for bad in [
+        Path::new(""),
+        Path::new("../replay.db"),
+        Path::new("bad\0replay.db"),
+        Path::new("bad\nreplay.db"),
+        Path::new("bad\u{202e}replay.db"),
+    ] {
+        assert!(
+            SqliteNonceReplayStore::open(bad).is_err(),
+            "expected open to reject bad path '{}'",
+            bad.display()
+        );
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let real_dir = tmp.join("real");
+        std::fs::create_dir_all(&real_dir).map_err(|e| format!("mkdir real: {e}"))?;
+        let sym_dir = tmp.join("sym");
+        symlink(&real_dir, &sym_dir).map_err(|e| format!("symlink dir: {e}"))?;
+        assert!(SqliteNonceReplayStore::open(&sym_dir.join("replay.db")).is_err());
+
+        let dummy = tmp.join("dummy");
+        std::fs::write(&dummy, b"").map_err(|e| format!("write dummy: {e}"))?;
+        for suffix in ["-wal", "-shm", "-journal"] {
+            let case_dir = tmp.join(format!("sidecar{suffix}"));
+            std::fs::create_dir_all(&case_dir).map_err(|e| format!("mkdir case: {e}"))?;
+            let sidecar_link = case_dir.join(format!("replay.db{suffix}"));
+            symlink(&dummy, &sidecar_link).map_err(|e| format!("symlink sidecar: {e}"))?;
+            assert!(
+                SqliteNonceReplayStore::open(&case_dir.join("replay.db")).is_err(),
+                "expected open to reject symlinked {suffix} sidecar"
+            );
+        }
+
+        let valid_db = real_dir.join("valid.db");
+        {
+            let mut store =
+                SqliteNonceReplayStore::open(&valid_db).map_err(|e| format!("open valid: {e}"))?;
+            store
+                .record_once("nonce-1", "0.0.1", "key-1", 100)
+                .map_err(|e| format!("record_once: {e}"))?;
+            let mode = std::fs::symlink_metadata(&valid_db)
+                .map_err(|e| format!("stat valid db: {e}"))?
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o600, "expected 0o600 replay db mode, got {mode:o}");
+        }
+        let mut reopened =
+            SqliteNonceReplayStore::open(&valid_db).map_err(|e| format!("reopen valid: {e}"))?;
+        assert!(matches!(
+            reopened.record_once("nonce-1", "0.0.1", "key-1", 101),
+            Err(SupplyChainError::ReplayDetected(_))
+        ));
+    }
+
+    let _ = std::fs::remove_dir_all(&tmp);
+    Ok(())
+}

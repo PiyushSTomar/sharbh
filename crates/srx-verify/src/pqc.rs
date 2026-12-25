@@ -20,7 +20,7 @@ use srx_proto::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// Schema identifier for detached hybrid PQC release manifests (`ADR-0010`).
 pub const PQC_RELEASE_MANIFEST_SCHEMA_V1: &str = "sharbh.pqc-release-manifest/v1";
@@ -650,6 +650,50 @@ fn replay_sidecar_path(base: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(os)
 }
 
+fn is_bidi_override(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+    )
+}
+
+fn validate_replay_db_path(path: &Path) -> Result<(), SupplyChainError> {
+    let raw = path.to_string_lossy();
+    if raw.is_empty()
+        || raw
+            .chars()
+            .any(|ch| ch == '\0' || (ch as u32) < 0x20 || ch == '\x7f' || is_bidi_override(ch))
+    {
+        return Err(SupplyChainError::SignatureInvalid(format!(
+            "replay db path is empty or contains forbidden control/BiDi characters: {}",
+            path.display()
+        )));
+    }
+    if path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err(SupplyChainError::SignatureInvalid(format!(
+            "replay db path must not contain parent traversal ('..'): {}",
+            path.display()
+        )));
+    }
+    if path.file_name().is_none() {
+        return Err(SupplyChainError::SignatureInvalid(format!(
+            "replay db path must name a file: {}",
+            path.display()
+        )));
+    }
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+        && let Ok(meta) = std::fs::symlink_metadata(parent)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_dir())
+    {
+        return Err(SupplyChainError::SignatureInvalid(format!(
+            "replay db parent directory must not be a symlink or non-directory: {}",
+            parent.display()
+        )));
+    }
+    Ok(())
+}
+
 fn reject_if_replay_symlink_or_nonfile(path: &Path) -> Result<(), SupplyChainError> {
     if let Ok(meta) = std::fs::symlink_metadata(path)
         && (meta.file_type().is_symlink() || !meta.file_type().is_file())
@@ -705,13 +749,19 @@ impl SqliteNonceReplayStore {
 
     /// Opens or creates an on-disk SQLite nonce replay store rejecting symlinks and non-regular files.
     pub fn open(path: &Path) -> Result<Self, SupplyChainError> {
-        let wal_path = replay_sidecar_path(path, "-wal");
-        let shm_path = replay_sidecar_path(path, "-shm");
+        validate_replay_db_path(path)?;
         reject_if_replay_symlink_or_nonfile(path)?;
-        reject_if_replay_symlink_or_nonfile(&wal_path)?;
-        reject_if_replay_symlink_or_nonfile(&shm_path)?;
+        for suffix in ["-wal", "-shm", "-journal"] {
+            reject_if_replay_symlink_or_nonfile(&replay_sidecar_path(path, suffix))?;
+        }
 
         let resolved = resolve_replay_nofollow_db_path(path);
+        if resolved != path {
+            reject_if_replay_symlink_or_nonfile(&resolved)?;
+            for suffix in ["-wal", "-shm", "-journal"] {
+                reject_if_replay_symlink_or_nonfile(&replay_sidecar_path(&resolved, suffix))?;
+            }
+        }
         let conn = Connection::open_with_flags(
             &resolved,
             OpenFlags::SQLITE_OPEN_READ_WRITE
@@ -744,7 +794,7 @@ impl SqliteNonceReplayStore {
              PRAGMA temp_store = MEMORY;\n\
              PRAGMA mmap_size = 0;\n\
              PRAGMA trusted_schema = OFF;\n\
-             PRAGMA synchronous = NORMAL;\n",
+             PRAGMA synchronous = FULL;\n",
         )
         .map_err(|e| SupplyChainError::SignatureInvalid(format!("replay db pragma setup: {e}")))?;
         conn.execute_batch(PQC_REPLAY_DDL).map_err(|e| {
@@ -753,10 +803,8 @@ impl SqliteNonceReplayStore {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            for sidecar in [
-                replay_sidecar_path(&resolved, "-wal"),
-                replay_sidecar_path(&resolved, "-shm"),
-            ] {
+            for suffix in ["-wal", "-shm", "-journal"] {
+                let sidecar = replay_sidecar_path(&resolved, suffix);
                 if let Ok(meta) = std::fs::symlink_metadata(&sidecar)
                     && meta.file_type().is_file()
                 {
