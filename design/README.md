@@ -49,7 +49,8 @@ This directory contains Sharbh architecture and technical design documents. Exte
 | [plugins.md](./plugins.md) | Unified plugin ecosystem design (`v0.1.0`–`v0.4.0`), five strategic frameworks, and `WASI 0.3` staging. |
 | [marketplace.md](./marketplace.md) | Layer 3 federated catalog and `0 B JS` static discovery (`hub.sharbh.dev/marketplace/`) over `Sharbh Hub` (`ADR-0014`) and `ADR-0015` plugins. |
 | [arcade.md](./arcade.md) | Procedural 3D WebGPU/WebGL2 developer arcade (`srx-arcade`) and Trika game-ownership architecture. |
-| [workbench.md](./workbench.md) | Native GPUI desktop workbench redesign RFC (ORCA + Zed + Zed Delta + Antigravity 2.0 hybrid, `alacritty_terminal`, `ThreadFirst` / `IdeFull` morph, Wave 2 polish). |
+| [workbench.md](./workbench.md) | Native GPUI desktop workbench redesign RFC (ORCA + Zed + Zed Delta + Antigravity 2.0 hybrid, `alacritty_terminal`, `ThreadFirst` / `IdeFull` morph, Wave 2 polish; resting preset refined by [shell.md](./shell.md)). |
+| [shell.md](./shell.md) | Minimal 2-zone Antigravity resting shell, unconditional `srx-kit::tools` contract, lazy out-of-process `srx-webview` supervision, progressive editor tabs, and 5-surface tool parity inside the frozen `38` `v0.1.0` crates. |
 | [morph.md](./morph.md) | Core auto-detected adaptive fidelity (`FidelityProfile` `F0`–`F4`, uncapped VRR, Three-Zone Optical Graph, `BackdropMode`, `MorphSliderState`, dual `UiCore`/`UiEffects` leases, Two-Tier Trika Web Morph, Sharbh-first -> Stage-2 `Prangri` migration, Phase 0/A/B staging, proposed `adr/0021-morph.md`, `FF-203`–`FF-207`). |
 | [platforms.md](./platforms.md) | Opt-in sibling-repo `Sharbh Hub`, `Sharbh Gateway` (`metered`/`pack`), and Hugging Face / OpenCode Zen & Go `Interop`. |
 | [sovereignty.md](./sovereignty.md) | Hostile-takeover and copyright-claim defense (`Apache-2.0`, `sn-base` `LLVM-exception`, DCO-only, Zone 1/2 clean-room, custody, and CI). |
