@@ -395,6 +395,8 @@ pub struct DaemonSnapshot {
     pub usage_model: String,
     pub circuit_breaker_state: String,
     pub usage_summary: Option<UsageSummaryResp>,
+    pub quota_summary: Option<srx_proto::QuotaSummaryResp>,
+    pub pool_status: Option<srx_proto::PoolStatusResp>,
     pub schedule_count: usize,
     pub subagent_count: usize,
     pub customization_count: usize,
@@ -856,6 +858,42 @@ fn sanitize_usage_summary(usage: &mut UsageSummaryResp) {
 }
 
 #[cfg(unix)]
+fn sanitize_quota_summary(q: &mut srx_proto::QuotaSummaryResp) {
+    q.active_provider = q
+        .active_provider
+        .take()
+        .map(|s| sanitize_inline_label(&s, 64));
+    q.active_account_fp = q
+        .active_account_fp
+        .take()
+        .map(|s| sanitize_inline_label(&s, 32));
+    q.windows.truncate(MAX_DAEMON_ITEMS);
+    for w in &mut q.windows {
+        w.account_fp = sanitize_inline_label(&w.account_fp, 32);
+        w.provider = sanitize_inline_label(&w.provider, 64);
+        w.handle_label = sanitize_inline_label(&w.handle_label, 64);
+        w.window_kind = sanitize_inline_label(&w.window_kind, 32);
+        w.billing_class = sanitize_inline_label(&w.billing_class, 32);
+        w.trust_ring = sanitize_inline_label(&w.trust_ring, 32);
+        w.source = sanitize_inline_label(&w.source, 32);
+    }
+}
+
+#[cfg(unix)]
+fn sanitize_pool_status(p: &mut srx_proto::PoolStatusResp) {
+    p.accounts.truncate(MAX_DAEMON_ITEMS);
+    for a in &mut p.accounts {
+        a.account_fp = sanitize_inline_label(&a.account_fp, 32);
+        a.provider = sanitize_inline_label(&a.provider, 64);
+        a.handle_label = sanitize_inline_label(&a.handle_label, 64);
+        a.auth_kind = sanitize_inline_label(&a.auth_kind, 32);
+        a.trust_ring = sanitize_inline_label(&a.trust_ring, 32);
+        a.status = sanitize_inline_label(&a.status, 32);
+        a.reason_code = a.reason_code.take().map(|s| sanitize_inline_label(&s, 64));
+    }
+}
+
+#[cfg(unix)]
 fn sanitize_customization_entries(entries: &mut Vec<CustomizationEntryDto>) {
     entries.truncate(MAX_DAEMON_ITEMS);
     for entry in entries {
@@ -993,6 +1031,7 @@ mod unix {
         sanitize_mcp_call, sanitize_mcp_grant, sanitize_mcp_grants_list, sanitize_mcp_probe,
         sanitize_mcp_status, sanitize_pair_record, sanitize_schedule_record, sanitize_session_fork,
         sanitize_subagent_dto, sanitize_terminal_output, sanitize_usage_summary,
+        sanitize_pool_status, sanitize_quota_summary,
         truncate_utf8_bytes, validate_identifier,
     };
     use crate::error::WebError;
@@ -1246,6 +1285,23 @@ mod unix {
             circuit_breaker_state = usage.circuit_breaker_state.clone();
             usage_summary = Some(usage);
         }
+        let quota_summary = call_json::<srx_proto::QuotaSummaryResp>(
+            &mut client,
+            rpc_kind::CMD_QUOTA_SUMMARY,
+            &[],
+        )
+        .ok()
+        .map(|mut q| {
+            sanitize_quota_summary(&mut q);
+            q
+        });
+        let pool_status =
+            call_json::<srx_proto::PoolStatusResp>(&mut client, rpc_kind::CMD_POOL_STATUS, &[])
+                .ok()
+                .map(|mut p| {
+                    sanitize_pool_status(&mut p);
+                    p
+                });
         let schedules = call_json::<Vec<ScheduleRecord>>(&mut client, CMD_SCHEDULE_LIST, &[])
             .unwrap_or_default();
         let schedule_count = schedules.len();
@@ -1439,6 +1495,8 @@ mod unix {
             usage_model,
             circuit_breaker_state,
             usage_summary,
+            quota_summary,
+            pool_status,
             schedule_count,
             subagent_count,
             customization_count,
@@ -2316,6 +2374,32 @@ mod unix {
         let mut resp: UsageSummaryResp = call_json(&mut client, CMD_USAGE_SUMMARY, &[])?;
         sanitize_usage_summary(&mut resp);
         Ok(resp)
+    }
+
+    pub fn fetch_quota_summary(state_dir: &Path) -> Result<srx_proto::QuotaSummaryResp, WebError> {
+        let mut client = connect(state_dir)?;
+        let mut resp: srx_proto::QuotaSummaryResp =
+            call_json(&mut client, rpc_kind::CMD_QUOTA_SUMMARY, &[])?;
+        sanitize_quota_summary(&mut resp);
+        Ok(resp)
+    }
+
+    pub fn fetch_pool_status(state_dir: &Path) -> Result<srx_proto::PoolStatusResp, WebError> {
+        let mut client = connect(state_dir)?;
+        let mut resp: srx_proto::PoolStatusResp =
+            call_json(&mut client, rpc_kind::CMD_POOL_STATUS, &[])?;
+        sanitize_pool_status(&mut resp);
+        Ok(resp)
+    }
+
+    pub fn run_pool_action(
+        state_dir: &Path,
+        req: &srx_proto::PoolActionReq,
+    ) -> Result<srx_proto::PoolActionResp, WebError> {
+        let mut client = connect(state_dir)?;
+        let body = serde_json::to_vec(req)
+            .map_err(|e| WebError::BadRequest(format!("Invalid pool action payload: {e}")))?;
+        call_json(&mut client, rpc_kind::CMD_POOL_ACTION, &body)
     }
 
     pub fn list_schedules(state_dir: &Path) -> Result<Vec<ScheduleRecord>, WebError> {
@@ -4218,6 +4302,56 @@ pub fn fetch_daemon_usage(state_dir: &Path) -> Result<UsageSummaryResp, WebError
     #[cfg(not(unix))]
     {
         let _ = state_dir;
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+/// Fetches rolling-window subscription quota summary from `srxd` (`0x032C`).
+pub fn fetch_daemon_quota_summary(
+    state_dir: &Path,
+) -> Result<srx_proto::QuotaSummaryResp, WebError> {
+    #[cfg(unix)]
+    {
+        unix::fetch_quota_summary(state_dir)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = state_dir;
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+/// Fetches non-PII credential pool status from `srxd` (`0x032D`).
+pub fn fetch_daemon_pool_status(state_dir: &Path) -> Result<srx_proto::PoolStatusResp, WebError> {
+    #[cfg(unix)]
+    {
+        unix::fetch_pool_status(state_dir)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = state_dir;
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+/// Dispatches an Operator-gated credential pool action to `srxd` (`0x032E`).
+pub fn run_daemon_pool_action(
+    state_dir: &Path,
+    req: &srx_proto::PoolActionReq,
+) -> Result<srx_proto::PoolActionResp, WebError> {
+    #[cfg(unix)]
+    {
+        unix::run_pool_action(state_dir, req)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, req);
         Err(WebError::Forbidden(
             "Local Unix IPC unavailable on this target.".to_owned(),
         ))

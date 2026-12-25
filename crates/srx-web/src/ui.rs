@@ -3116,6 +3116,66 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
         }
         None => String::new(),
     };
+    let quota_pill_html = match &view.daemon.quota_summary {
+        Some(q) => {
+            let active_win = q
+                .windows
+                .iter()
+                .find(|w| {
+                    q.active_account_fp.as_deref() == Some(w.account_fp.as_str())
+                        && q.active_provider.as_deref() == Some(w.provider.as_str())
+                })
+                .or_else(|| q.windows.first());
+            let (cls, text) = if q.quarantined_accounts > 0 {
+                (
+                    "badge badge-bad",
+                    format!(
+                        "Quota Alert: {} quarantined / {} draining",
+                        q.quarantined_accounts, q.draining_accounts
+                    ),
+                )
+            } else if let Some(w) = active_win {
+                let pct_part = match (w.remaining_requests, w.limit_requests) {
+                    (Some(rem), Some(lim)) if lim > 0 => {
+                        let pct = (rem.saturating_mul(100)) / lim;
+                        format!("{pct}% left")
+                    }
+                    _ => match (w.remaining_tokens, w.limit_tokens) {
+                        (Some(rem), Some(lim)) if lim > 0 => {
+                            let pct = (rem.saturating_mul(100)) / lim;
+                            format!("{pct}% tok")
+                        }
+                        _ => "tracking".to_owned(),
+                    },
+                };
+                let src = match w.source.as_str() {
+                    "official_header" => "Measured",
+                    "reconciled" => "Reconciled",
+                    _ => "Estimated",
+                };
+                let badge_cls = if w.draining || q.draining_accounts > 0 {
+                    "badge badge-warn"
+                } else {
+                    "badge"
+                };
+                (
+                    badge_cls,
+                    format!("Quota {}: {} ({src})", w.handle_label, pct_part),
+                )
+            } else {
+                (
+                    if q.draining_accounts > 0 {
+                        "badge badge-warn"
+                    } else {
+                        "badge"
+                    },
+                    format!("Quota: {} windows (rev {})", q.windows.len(), q.quota_revision),
+                )
+            };
+            format!("<span class=\"{cls}\" data-quota-pill=\"true\">{}</span>", html_escape(&text))
+        }
+        None => String::new(),
+    };
     let ic_pkg_cta = render_icon_use("package", OpticalSize::Size16, "srx-icon-accent");
     let ic_palette = render_icon_use("palette", OpticalSize::Size20, "srx-icon-accent");
     let ic_kbd = render_icon_use("command-palette", OpticalSize::Size20, "srx-icon-accent");
@@ -3217,6 +3277,7 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
 <span class=\"badge\">GPU: {gpu_esc}</span>\
 <span class=\"badge\">Workspace: {ws_label_esc}</span>\
 {usage_badge_html}\
+{quota_pill_html}\
 {safe_mode_badge}\
 {approval_beacon_html}\
 </div>\
@@ -4430,6 +4491,7 @@ pub fn render_antigravity_workbench_html(
     } else {
         String::new()
     };
+    let pool_card_html = render_quota_pool_card(daemon, tok, cur_dir_esc, is_operator);
 
     let selected = |cur: &str, opt: &str| if cur == opt { " selected" } else { "" };
     let checked = |on: bool| if on { " checked" } else { "" };
@@ -4586,6 +4648,7 @@ pub fn render_antigravity_workbench_html(
 <span class=\"badge\">Subagents: {}/16</span>\
 <span class=\"badge\">Customizations: {}</span>\
 </div>\
+{pool_card_html}
 {custom_summary}\
 </div>\
 <div class=\"grid grid-2 card-spacer\">\
@@ -6653,6 +6716,152 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
         assert!(!tv_html.contains("style=\""));
         assert!(!tv_html.contains("SRX-RK1-"));
     }
+
+    #[test]
+    fn workspace_renders_zero_js_quota_pill_and_pool_card() {
+        let sess = sample_session();
+        let board = WorkspacePlanBoard::default();
+        let probe = PolicyProbeInput::default();
+        let daemon = DaemonSnapshot {
+            connected: true,
+            quota_summary: Some(srx_proto::QuotaSummaryResp {
+                quota_revision: 7,
+                active_provider: Some("openai".to_owned()),
+                active_account_fp: Some("a1b2c3d4e5f6".to_owned()),
+                quarantined_accounts: 0,
+                draining_accounts: 1,
+                windows: vec![srx_proto::QuotaWindowStatusDto {
+                    account_fp: "a1b2c3d4e5f6".to_owned(),
+                    provider: "openai".to_owned(),
+                    handle_label: "work-seat".to_owned(),
+                    window_kind: "rolling_5h".to_owned(),
+                    billing_class: "quota_pack".to_owned(),
+                    trust_ring: "org_zdr".to_owned(),
+                    source: "official_header".to_owned(),
+                    draining: true,
+                    limit_requests: Some(100),
+                    remaining_requests: Some(25),
+                    limit_tokens: Some(100_000),
+                    remaining_tokens: Some(25_000),
+                    reset_at_ns: None,
+                    staleness_ms: 42,
+                    updated_ns: 1_000,
+                }],
+            }),
+            pool_status: Some(srx_proto::PoolStatusResp {
+                quota_revision: 7,
+                accounts: vec![srx_proto::PoolAccountStatusDto {
+                    account_fp: "a1b2c3d4e5f6".to_owned(),
+                    provider: "openai".to_owned(),
+                    handle_label: "work-seat".to_owned(),
+                    auth_kind: "oauth".to_owned(),
+                    trust_ring: "org_zdr".to_owned(),
+                    status: "active".to_owned(),
+                    draining: true,
+                    reason_code: None,
+                    consecutive_faults: 1,
+                    weight: 100,
+                    token_epoch: 3,
+                    cooldown_until_ns: None,
+                    updated_ns: 1_000,
+                }],
+            }),
+            ..DaemonSnapshot::default()
+        };
+        let html = render_workspace_page(&WorkspaceView {
+            egress: EgressTier::LanVpnMesh,
+            session: &sess,
+            active_sessions: 1,
+            workspace_label: "sharbh",
+            current_dir: "",
+            entries: &[],
+            open_file: None,
+            highlight_line: None,
+            diff_view: None,
+            search_query: "",
+            search_scope_dir: false,
+            search_hits: &[],
+            plan_board: &board,
+            daemon: &daemon,
+            active_session_output: None,
+            worktree_diff: None,
+            audit_events: &[],
+            probe_form: &probe,
+            decision: None,
+            minted_invite: None,
+            notice: None,
+        });
+        assert!(html.contains("data-quota-pill=\"true\""));
+        assert!(html.contains("Measured"));
+        assert!(html.contains("25% left"));
+        assert!(html.contains("Subscription Quota &amp; Account Pool"));
+        assert!(html.contains("/workspace/daemon/pool/action"));
+        assert!(html.contains("a1b2c3d4e5f6"));
+        assert!(!html.contains("<script"));
+        assert!(!html.contains("style=\""));
+    }
+}
+
+fn render_quota_pool_card(
+    daemon: &DaemonSnapshot,
+    tok: &str,
+    cur_dir_esc: &str,
+    is_operator: bool,
+) -> String {
+    let Some(pool) = daemon.pool_status.as_ref() else {
+        return String::new();
+    };
+    let mut rows = String::new();
+    for acct in &pool.accounts {
+        let prov = html_escape(&acct.provider);
+        let label = html_escape(&acct.handle_label);
+        let fp = html_escape(&acct.account_fp);
+        let ring = html_escape(&acct.trust_ring);
+        let status = html_escape(&acct.status);
+        let drain_lbl = if acct.draining { "draining" } else { "nominal" };
+        let status_cls = match acct.status.as_str() {
+            "quarantined" => "badge badge-bad",
+            "cooldown" | "reauth_required" => "badge badge-warn",
+            _ if acct.draining => "badge badge-warn",
+            _ => "badge badge-ok",
+        };
+        let actions = if is_operator {
+            format!(
+                "<form class=\"btn-row\" method=\"post\" action=\"/workspace/daemon/pool/action\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<input type=\"hidden\" name=\"provider\" value=\"{prov}\">\
+<input type=\"hidden\" name=\"account_fp\" value=\"{fp}\">\
+<button class=\"btn\" type=\"submit\" name=\"action\" value=\"drain\">Drain</button>\
+<button class=\"btn\" type=\"submit\" name=\"action\" value=\"reset\">Reset</button>\
+<button class=\"btn\" type=\"submit\" name=\"action\" value=\"switch\">Switch</button>\
+</form>"
+            )
+        } else {
+            String::new()
+        };
+        rows.push_str(&format!(
+            "<div class=\"audit-row\">\
+<span class=\"badge\">{prov}</span>\
+<span class=\"badge\">{label} ({fp})</span>\
+<span class=\"badge\">Ring: {ring}</span>\
+<span class=\"{status_cls}\">{status} / {drain_lbl}</span>\
+<span class=\"badge\">Faults: {}</span>\
+{actions}\
+</div>",
+            acct.consecutive_faults
+        ));
+    }
+    if rows.is_empty() {
+        rows.push_str("<p class=\"badge\">No accounts registered in pool.</p>");
+    }
+    format!(
+        "<section class=\"card card-spacer\" aria-label=\"Subscription Quota and Account Pool\">\
+<h3>Subscription Quota &amp; Account Pool <span class=\"badge\">rev {}</span></h3>\
+<div class=\"audit-list\">{rows}</div>\
+</section>",
+        pool.quota_revision
+    )
 }
 
 /// Renders the `/editor` shell that mounts the `wasm32` editor island with zero browser storage.

@@ -37,9 +37,10 @@ use srx_proto::{
     CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE, CMD_WORKTREE_STATUS, CMD_WORKTREE_UPDATE_CARD,
     ChatSessionListReq, DiffCommentListReq, GateListReq, McpGrantsListReq, MediaStatRangeReq,
     PairedDeviceRecord, PinSyncReq, PlanGetRequest, PluginActionReq, PluginApproveReq,
-    SessionReadReq, SessionReadResp, SessionResizeReq, SessionWriteReq, SurfaceKind,
-    SwarmPushEvent, TaskListReq, ThreadCheckpointListReq, ThreadQueueListReq, WorkspaceFileListReq,
-    WorkspaceFileReadReq, WorktreeDiffFileReq, WorktreeDiffSummaryReq, rpc_kind,
+    QuotaSummaryResp, SessionReadReq, SessionReadResp, SessionResizeReq, SessionWriteReq,
+    SurfaceKind, SwarmPushEvent, TaskListReq, ThreadCheckpointListReq, ThreadQueueListReq,
+    WorkspaceFileListReq, WorkspaceFileReadReq, WorktreeDiffFileReq, WorktreeDiffSummaryReq,
+    WorktreeRecord, rpc_kind,
 };
 #[cfg(unix)]
 use srx_proto::{LocalRpcClient, SocketPlane, SwarmEventSubscribeRequest};
@@ -60,6 +61,16 @@ const MAX_HTTP_HEADERS: usize = 128;
 const MAX_HTTP_QUERY_PARAMS: usize = 64;
 const MAX_HTTP_BODY_BYTES: usize = 1024 * 1024;
 const MAX_PLAN_MUTATE_BODY_BYTES: usize = 64 * 1024;
+const MAX_POOL_ACTION_BODY_BYTES: usize = 16 * 1024;
+const MAX_FILE_READ_BYTES: usize = 256 * 1024;
+const MAX_FILE_DIR_ENTRIES: usize = 256;
+const MAX_MEDIA_FILE_BYTES: u64 = 512 * 1024 * 1024;
+const MAX_MEDIA_CHUNK_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_PATCH_BODY_BYTES: usize = 256 * 1024;
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
+const UNIX_O_NOFOLLOW: i32 = 0x0100;
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))))]
+const UNIX_O_NOFOLLOW: i32 = 0o400000;
 const MAX_IDENTITY_BODY_BYTES: usize = 64 * 1024;
 const MAX_MAILBOX_HTTP_BODY_BYTES: usize = 160 * 1024;
 const MAX_MAILBOX_TTL_SECS: u64 = 86_400;
@@ -556,10 +567,16 @@ async fn handle_client(
         let err = serde_json::json!({ "error": "unauthorized" });
         return write_json(&mut stream, 401, "Unauthorized", &err, origin.as_deref()).await;
     };
-    let Some(principal) = authorize_token(&config, &token).await else {
+    let Some(mut principal) = authorize_token(&config, &token).await else {
         let err = serde_json::json!({ "error": "unauthorized" });
         return write_json(&mut stream, 401, "Unauthorized", &err, origin.as_deref()).await;
     };
+    if let Some(surf) = req.headers.get("x-srx-surface") {
+        let s = surf.trim().to_ascii_lowercase();
+        if s == "tv" || s == "tv_kiosk" {
+            principal = AuthPrincipal::ReadOnlyKiosk;
+        }
+    }
 
     if req.method == "GET" && req.path == "/api/v1/models" {
         let providers: Vec<serde_json::Value> = [
@@ -739,9 +756,65 @@ async fn handle_client(
         return write_json(&mut stream, 403, "Forbidden", &err, None).await;
     }
 
+    if req.method == "GET"
+        && (req.path == "/api/v1/files"
+            || (req.path.starts_with("/api/v1/files/")
+                && req.path != "/api/v1/files/list"
+                && req.path != "/api/v1/files/read"))
+    {
+        let rel = req
+            .path
+            .strip_prefix("/api/v1/files/")
+            .unwrap_or("")
+            .to_owned();
+        let wt_hint = req.query.get("worktree_id").map(String::as_str);
+        return handle_files_request(&mut stream, &config, &rel, wt_hint, origin.as_deref()).await;
+    }
+
+    if req.method == "GET"
+        && (req.path == "/api/v1/media"
+            || (req.path.starts_with("/api/v1/media/") && req.path != "/api/v1/media/stat"))
+    {
+        let rel = req
+            .path
+            .strip_prefix("/api/v1/media/")
+            .unwrap_or("")
+            .to_owned();
+        let wt_hint = req.query.get("worktree_id").map(String::as_str);
+        let range_hdr = req.headers.get("range").map(String::as_str);
+        return handle_media_request(
+            &mut stream,
+            &config,
+            &rel,
+            wt_hint,
+            range_hdr,
+            origin.as_deref(),
+        )
+        .await;
+    }
+
     if req.method != "GET" && req.method != "HEAD" && principal == AuthPrincipal::ReadOnlyKiosk {
         let err = serde_json::json!({ "error": "kiosk token is read-only" });
         return write_json(&mut stream, 403, "Forbidden", &err, origin.as_deref()).await;
+    }
+
+    if req.method == "POST"
+        && req.path == "/api/v1/auth/pool/action"
+        && req.body.len() > MAX_POOL_ACTION_BODY_BYTES
+    {
+        let err = serde_json::json!({ "error": "pool action payload exceeds 16 KiB cap" });
+        return write_json(
+            &mut stream,
+            413,
+            "Payload Too Large",
+            &err,
+            origin.as_deref(),
+        )
+        .await;
+    }
+
+    if req.method == "POST" && req.path == "/api/v1/worktrees/apply-patch" {
+        return handle_apply_patch_request(&mut stream, &config, &req.body, origin.as_deref()).await;
     }
 
     if req.method == "GET" && req.path == "/api/v1/plan/graph" {
@@ -1315,6 +1388,9 @@ fn route_rest(req: &HttpRequest) -> Option<(u16, Vec<u8>)> {
         ("POST", "/api/v1/push/clear") => Some((CMD_PUSH_CLEAR, req.body.clone())),
         ("POST", "/api/v1/voice/session") => Some((CMD_VOICE_SESSION, req.body.clone())),
         ("POST", "/api/v1/auth/provider") => Some((CMD_AUTH_PROVIDER, req.body.clone())),
+        ("GET", "/api/v1/quota/summary") => Some((rpc_kind::CMD_QUOTA_SUMMARY, Vec::new())),
+        ("GET", "/api/v1/auth/pool") => Some((rpc_kind::CMD_POOL_STATUS, Vec::new())),
+        ("POST", "/api/v1/auth/pool/action") => Some((rpc_kind::CMD_POOL_ACTION, req.body.clone())),
         ("GET", "/api/v1/machines") => Some((CMD_MACHINE_LIST, Vec::new())),
         ("POST", "/api/v1/machines") => Some((CMD_MACHINE_MANAGE, req.body.clone())),
         ("GET", "/api/v1/usage") => Some((CMD_USAGE_SUMMARY, Vec::new())),
@@ -1886,7 +1962,9 @@ async fn handle_sse(
         }
     }
 
-    let mut last_snapshot = build_snapshot(&config.state_dir, &swarm_ring).await;
+    let (mut last_quota_revision, initial_quota_json) =
+        fetch_quota_summary(&config.state_dir).await;
+    let mut last_snapshot = build_snapshot(&config.state_dir, &swarm_ring, initial_quota_json.as_ref()).await;
     let first = format!("event: snapshot\ndata: {last_snapshot}\n\n");
     write_all_timeout(&mut stream, first.as_bytes()).await?;
 
@@ -1928,7 +2006,17 @@ async fn handle_sse(
                             }
                         }
                         if saw_new {
-                            let snap = build_snapshot(&config.state_dir, &swarm_ring).await;
+                            let (rev, qjson) = fetch_quota_summary(&config.state_dir).await;
+                            if rev != last_quota_revision
+                                && let Some(ref qv) = qjson
+                            {
+                                last_quota_revision = rev;
+                                let qframe = format!("event: quota\ndata: {qv}\n\n");
+                                if write_all_timeout(&mut stream, qframe.as_bytes()).await.is_err() {
+                                    break;
+                                }
+                            }
+                            let snap = build_snapshot(&config.state_dir, &swarm_ring, qjson.as_ref()).await;
                             if snap != last_snapshot {
                                 let frame = format!("event: snapshot\ndata: {snap}\n\n");
                                 if write_all_timeout(&mut stream, frame.as_bytes()).await.is_err() {
@@ -1945,13 +2033,26 @@ async fn handle_sse(
                 if tick_count.is_multiple_of(15) && authorize_token(&config, &token).await.is_none() {
                     break;
                 }
-                let snap = build_snapshot(&config.state_dir, &swarm_ring).await;
-                if snap != last_snapshot {
-                    let frame = format!("event: snapshot\ndata: {snap}\n\n");
-                    if write_all_timeout(&mut stream, frame.as_bytes()).await.is_err() {
-                        break;
+                let (rev, qjson) = fetch_quota_summary(&config.state_dir).await;
+                let quota_changed = rev != last_quota_revision;
+                if quota_changed {
+                    last_quota_revision = rev;
+                    if let Some(ref qv) = qjson {
+                        let qframe = format!("event: quota\ndata: {qv}\n\n");
+                        if write_all_timeout(&mut stream, qframe.as_bytes()).await.is_err() {
+                            break;
+                        }
                     }
-                    last_snapshot = snap;
+                }
+                if quota_changed || tick_count.is_multiple_of(5) {
+                    let snap = build_snapshot(&config.state_dir, &swarm_ring, qjson.as_ref()).await;
+                    if snap != last_snapshot {
+                        let frame = format!("event: snapshot\ndata: {snap}\n\n");
+                        if write_all_timeout(&mut stream, frame.as_bytes()).await.is_err() {
+                            break;
+                        }
+                        last_snapshot = snap;
+                    }
                 } else if tick_count.is_multiple_of(15)
                     && write_all_timeout(&mut stream, b"event: heartbeat\ndata: {}\n\n").await.is_err()
                 {
@@ -1963,7 +2064,29 @@ async fn handle_sse(
     Ok(())
 }
 
-async fn build_snapshot(state_dir: &Path, swarm_events: &VecDeque<SwarmPushEvent>) -> String {
+async fn fetch_quota_summary(state_dir: &Path) -> (u64, Option<serde_json::Value>) {
+    let Ok(bytes) = daemon_rpc(
+        state_dir.to_path_buf(),
+        rpc_kind::CMD_QUOTA_SUMMARY,
+        Vec::new(),
+    )
+    .await
+    else {
+        return (0, None);
+    };
+    let Ok(parsed) = serde_json::from_slice::<QuotaSummaryResp>(&bytes) else {
+        return (0, None);
+    };
+    let rev = parsed.quota_revision;
+    let val = serde_json::to_value(&parsed).ok();
+    (rev, val)
+}
+
+async fn build_snapshot(
+    state_dir: &Path,
+    swarm_events: &VecDeque<SwarmPushEvent>,
+    quota_json: Option<&serde_json::Value>,
+) -> String {
     let worktrees = daemon_rpc(state_dir.to_path_buf(), CMD_WORKTREE_LIST, Vec::new())
         .await
         .ok()
@@ -2012,6 +2135,7 @@ async fn build_snapshot(state_dir: &Path, swarm_events: &VecDeque<SwarmPushEvent
         "plan_items": plan_items,
         "plan_mermaid": plan_mermaid,
         "swarm_events": swarm_json,
+        "quota": quota_json.cloned().unwrap_or(serde_json::Value::Null),
     })
     .to_string()
 }
@@ -2438,6 +2562,600 @@ async fn write_raw_json(
     );
     write_all_timeout(stream, header.as_bytes()).await?;
     write_all_timeout(stream, body).await
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ApplyPatchHttpReq {
+    worktree_id: String,
+    patch: String,
+    #[serde(default)]
+    check_only: bool,
+}
+
+fn is_sensitive_filename(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower == ".env"
+        || lower.starts_with(".env.")
+        || lower.ends_with(".pem")
+        || lower.ends_with(".key")
+        || lower == "id_rsa"
+        || lower == "id_ed25519"
+        || lower == "credentials.json"
+}
+
+fn validate_confined_rel_path(raw: &str) -> Result<Vec<String>, &'static str> {
+    let decoded = percent_decode(raw);
+    if decoded.starts_with('/')
+        || decoded.contains('\\')
+        || decoded.contains('\0')
+        || decoded
+            .chars()
+            .any(|c| c.is_control() || crate::is_invisible_format(c))
+    {
+        return Err("invalid relative path");
+    }
+    let mut parts = Vec::new();
+    for seg in decoded.split('/') {
+        if seg.is_empty() || seg == "." {
+            continue;
+        }
+        if seg == ".." || seg == ".git" || is_sensitive_filename(seg) {
+            return Err("path escapes worktree or references restricted file");
+        }
+        parts.push(seg.to_owned());
+    }
+    Ok(parts)
+}
+
+fn resolve_confined_existing_path(
+    root: &Path,
+    segments: &[String],
+) -> Result<(PathBuf, std::fs::Metadata), (u16, &'static str, &'static str)> {
+    let canonical_root = std::fs::canonicalize(root)
+        .map_err(|_| (404, "Not Found", "worktree root unavailable"))?;
+    let mut cur = canonical_root.clone();
+    for seg in segments {
+        cur.push(seg);
+        let meta = std::fs::symlink_metadata(&cur)
+            .map_err(|_| (404, "Not Found", "path not found"))?;
+        if meta.file_type().is_symlink() {
+            return Err((403, "Forbidden", "symlink traversal refused"));
+        }
+    }
+    let meta = std::fs::symlink_metadata(&cur)
+        .map_err(|_| (404, "Not Found", "path not found"))?;
+    if meta.file_type().is_symlink() {
+        return Err((403, "Forbidden", "symlink traversal refused"));
+    }
+    let canonical_target = std::fs::canonicalize(&cur)
+        .map_err(|_| (404, "Not Found", "path unavailable"))?;
+    if !canonical_target.starts_with(&canonical_root) {
+        return Err((403, "Forbidden", "path escaped worktree root"));
+    }
+    Ok((canonical_target, meta))
+}
+
+fn open_regular_nofollow(
+    path: &Path,
+) -> Result<(std::fs::File, std::fs::Metadata), (u16, &'static str, &'static str)> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(UNIX_O_NOFOLLOW);
+    }
+    let file = opts.open(path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            (404, "Not Found", "file not found")
+        } else {
+            (403, "Forbidden", "refusing to open file")
+        }
+    })?;
+    let meta = file
+        .metadata()
+        .map_err(|_| (500, "Internal Server Error", "failed stating opened file"))?;
+    if !meta.file_type().is_file() {
+        return Err((403, "Forbidden", "target is not a regular file"));
+    }
+    Ok((file, meta))
+}
+
+fn media_content_type(path: &Path) -> &'static str {
+    match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("webp") => "image/webp",
+        Some("gif") => "image/gif",
+        Some("svg") => "image/svg+xml",
+        Some("pdf") => "application/pdf",
+        Some("mp4") => "video/mp4",
+        Some("webm") => "video/webm",
+        Some("mp3") => "audio/mpeg",
+        Some("wav") => "audio/wav",
+        Some("txt" | "md" | "rs" | "toml" | "yaml" | "yml" | "json") => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}
+
+fn is_safe_svg(bytes: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return false;
+    };
+    let lower = text
+        .to_ascii_lowercase()
+        .replace("xmlns=\"http://www.w3.org/2000/svg\"", "")
+        .replace("xmlns='http://www.w3.org/2000/svg'", "")
+        .replace("xmlns:xlink=\"http://www.w3.org/1999/xlink\"", "")
+        .replace("xmlns:xlink='http://www.w3.org/1999/xlink'", "");
+    const FORBIDDEN: &[&str] = &[
+        "<script",
+        "<foreignobject",
+        "javascript:",
+        "vbscript:",
+        "data:text/html",
+        "http://",
+        "https://",
+        "<iframe",
+        "<object",
+        "<embed",
+    ];
+    if FORBIDDEN.iter().any(|needle| lower.contains(needle)) {
+        return false;
+    }
+    for attr in [
+        "onload=",
+        "onerror=",
+        "onclick=",
+        "onmouseover=",
+        "onfocus=",
+        "onanimationstart=",
+    ] {
+        if lower.contains(attr) {
+            return false;
+        }
+    }
+    true
+}
+
+fn parse_http_byte_range(
+    raw: Option<&str>,
+    total_len: u64,
+    max_chunk: u64,
+) -> Result<(u64, u64, bool), (u16, &'static str, &'static str)> {
+    if total_len == 0 {
+        return match raw {
+            Some(_) => Err((416, "Range Not Satisfiable", "empty file")),
+            None => Ok((0, 0, false)),
+        };
+    }
+    let Some(hdr) = raw else {
+        let end = total_len.saturating_sub(1).min(max_chunk.saturating_sub(1));
+        return Ok((0, end, false));
+    };
+    let Some(spec) = hdr.trim().strip_prefix("bytes=") else {
+        return Err((416, "Range Not Satisfiable", "unsupported range unit"));
+    };
+    if spec.contains(',') {
+        return Err((416, "Range Not Satisfiable", "multiple ranges unsupported"));
+    }
+    let Some((s_str, e_str)) = spec.split_once('-') else {
+        return Err((416, "Range Not Satisfiable", "malformed range header"));
+    };
+    let start: u64 = s_str
+        .trim()
+        .parse()
+        .map_err(|_| (416, "Range Not Satisfiable", "invalid range start"))?;
+    if start >= total_len {
+        return Err((416, "Range Not Satisfiable", "range start past EOF"));
+    }
+    let end = if e_str.trim().is_empty() {
+        total_len
+            .saturating_sub(1)
+            .min(start.saturating_add(max_chunk.saturating_sub(1)))
+    } else {
+        let requested_end: u64 = e_str
+            .trim()
+            .parse()
+            .map_err(|_| (416, "Range Not Satisfiable", "invalid range end"))?;
+        if requested_end < start {
+            return Err((416, "Range Not Satisfiable", "range end before start"));
+        }
+        requested_end.min(total_len.saturating_sub(1))
+    };
+    if end.saturating_sub(start).saturating_add(1) > max_chunk {
+        return Err((413, "Payload Too Large", "range chunk exceeds 4 MiB limit"));
+    }
+    Ok((start, end, true))
+}
+
+fn read_file_slice_pread(
+    file: &std::fs::File,
+    start: u64,
+    len: usize,
+) -> Result<Vec<u8>, (u16, &'static str, &'static str)> {
+    if len == 0 {
+        return Ok(Vec::new());
+    }
+    let mut buf = vec![0u8; len];
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileExt;
+        file.read_exact_at(&mut buf, start)
+            .map_err(|_| (500, "Internal Server Error", "failed reading file slice"))?;
+    }
+    #[cfg(not(unix))]
+    {
+        use std::io::{Read, Seek, SeekFrom};
+        let mut reader = file
+            .try_clone()
+            .map_err(|_| (500, "Internal Server Error", "failed cloning file handle"))?;
+        reader
+            .seek(SeekFrom::Start(start))
+            .map_err(|_| (500, "Internal Server Error", "failed seeking file"))?;
+        reader
+            .read_exact(&mut buf)
+            .map_err(|_| (500, "Internal Server Error", "failed reading file slice"))?;
+    }
+    Ok(buf)
+}
+
+async fn resolve_worktree_root(
+    state_dir: &Path,
+    hint: Option<&str>,
+) -> Result<(WorktreeRecord, PathBuf), (u16, &'static str, String)> {
+    let bytes = daemon_rpc(state_dir.to_path_buf(), CMD_WORKTREE_LIST, Vec::new())
+        .await
+        .map_err(|e| (502, "Bad Gateway", sanitize_gateway_error(&e.to_string())))?;
+    let worktrees: Vec<WorktreeRecord> = serde_json::from_slice(&bytes)
+        .map_err(|_| (502, "Bad Gateway", "invalid worktree list payload".to_owned()))?;
+    let chosen = match hint {
+        Some(h) if !h.is_empty() => worktrees
+            .into_iter()
+            .find(|w| w.id == h || w.slug == h)
+            .ok_or_else(|| (404, "Not Found", "worktree not found".to_owned()))?,
+        _ => worktrees
+            .into_iter()
+            .next()
+            .ok_or_else(|| (404, "Not Found", "no active worktrees".to_owned()))?,
+    };
+    let root = PathBuf::from(&chosen.path);
+    Ok((chosen, root))
+}
+
+async fn handle_files_request(
+    stream: &mut TcpStream,
+    config: &GatewayConfig,
+    rel_raw: &str,
+    worktree_hint: Option<&str>,
+    origin: Option<&str>,
+) -> Result<(), RelayError> {
+    let segments = match validate_confined_rel_path(rel_raw) {
+        Ok(s) => s,
+        Err(msg) => {
+            let err = serde_json::json!({ "error": msg });
+            return write_json(stream, 403, "Forbidden", &err, origin).await;
+        }
+    };
+    let (wt, root) = match resolve_worktree_root(&config.state_dir, worktree_hint).await {
+        Ok(v) => v,
+        Err((code, reason, msg)) => {
+            let err = serde_json::json!({ "error": msg });
+            return write_json(stream, code, reason, &err, origin).await;
+        }
+    };
+    let joined_rel = segments.join("/");
+    let (target, meta) = match resolve_confined_existing_path(&root, &segments) {
+        Ok(v) => v,
+        Err((code, reason, msg)) => {
+            let err = serde_json::json!({ "error": msg });
+            return write_json(stream, code, reason, &err, origin).await;
+        }
+    };
+    if meta.is_dir() {
+        let mut entries = Vec::new();
+        let rd = match std::fs::read_dir(&target) {
+            Ok(r) => r,
+            Err(_) => {
+                let err = serde_json::json!({ "error": "failed reading directory" });
+                return write_json(stream, 500, "Internal Server Error", &err, origin).await;
+            }
+        };
+        for item in rd.flatten() {
+            if entries.len() >= MAX_FILE_DIR_ENTRIES {
+                break;
+            }
+            let name = item.file_name().to_string_lossy().into_owned();
+            if name == ".git" || is_sensitive_filename(&name) {
+                continue;
+            }
+            let Ok(ft) = item.file_type() else {
+                continue;
+            };
+            if ft.is_symlink() {
+                continue;
+            }
+            let size_bytes = item.metadata().map(|m| m.len()).unwrap_or(0);
+            entries.push(serde_json::json!({
+                "name": name,
+                "is_dir": ft.is_dir(),
+                "size_bytes": size_bytes,
+            }));
+        }
+        let body = serde_json::json!({
+            "worktree_id": wt.id,
+            "path": joined_rel,
+            "is_dir": true,
+            "entries": entries,
+        });
+        return write_json(stream, 200, "OK", &body, origin).await;
+    }
+    let (file, fmeta) = match open_regular_nofollow(&target) {
+        Ok(v) => v,
+        Err((code, reason, msg)) => {
+            let err = serde_json::json!({ "error": msg });
+            return write_json(stream, code, reason, &err, origin).await;
+        }
+    };
+    let size_bytes = fmeta.len();
+    let to_read = usize::try_from(size_bytes.min(MAX_FILE_READ_BYTES as u64)).unwrap_or(0);
+    let truncated = size_bytes > MAX_FILE_READ_BYTES as u64;
+    let slice = match read_file_slice_pread(&file, 0, to_read) {
+        Ok(b) => b,
+        Err((code, reason, msg)) => {
+            let err = serde_json::json!({ "error": msg });
+            return write_json(stream, code, reason, &err, origin).await;
+        }
+    };
+    let (is_binary, content) = match std::str::from_utf8(&slice) {
+        Ok(s) => (false, s.to_owned()),
+        Err(_) => (true, base64_encode(&slice)),
+    };
+    let body = serde_json::json!({
+        "worktree_id": wt.id,
+        "path": joined_rel,
+        "is_dir": false,
+        "size_bytes": size_bytes,
+        "truncated": truncated,
+        "encoding": if is_binary { "base64" } else { "utf8" },
+        "content": content,
+    });
+    write_json(stream, 200, "OK", &body, origin).await
+}
+
+async fn handle_media_request(
+    stream: &mut TcpStream,
+    config: &GatewayConfig,
+    rel_raw: &str,
+    worktree_hint: Option<&str>,
+    range_hdr: Option<&str>,
+    origin: Option<&str>,
+) -> Result<(), RelayError> {
+    let segments = match validate_confined_rel_path(rel_raw) {
+        Ok(s) if !s.is_empty() => s,
+        _ => {
+            let err = serde_json::json!({ "error": "invalid media path" });
+            return write_json(stream, 403, "Forbidden", &err, origin).await;
+        }
+    };
+    let (_wt, root) = match resolve_worktree_root(&config.state_dir, worktree_hint).await {
+        Ok(v) => v,
+        Err((code, reason, msg)) => {
+            let err = serde_json::json!({ "error": msg });
+            return write_json(stream, code, reason, &err, origin).await;
+        }
+    };
+    let (target, _meta) = match resolve_confined_existing_path(&root, &segments) {
+        Ok(v) => v,
+        Err((code, reason, msg)) => {
+            let err = serde_json::json!({ "error": msg });
+            return write_json(stream, code, reason, &err, origin).await;
+        }
+    };
+    let (file, fmeta) = match open_regular_nofollow(&target) {
+        Ok(v) => v,
+        Err((code, reason, msg)) => {
+            let err = serde_json::json!({ "error": msg });
+            return write_json(stream, code, reason, &err, origin).await;
+        }
+    };
+    let total_len = fmeta.len();
+    if total_len > MAX_MEDIA_FILE_BYTES {
+        let err = serde_json::json!({ "error": "media file exceeds 512 MiB cap" });
+        return write_json(stream, 413, "Payload Too Large", &err, origin).await;
+    }
+    let content_type = media_content_type(&target);
+    if content_type == "image/svg+xml" {
+        if total_len > 1024 * 1024 {
+            let err = serde_json::json!({ "error": "SVG exceeds 1 MiB validation cap" });
+            return write_json(stream, 413, "Payload Too Large", &err, origin).await;
+        }
+        let full_len = usize::try_from(total_len).unwrap_or(0);
+        let full_svg = match read_file_slice_pread(&file, 0, full_len) {
+            Ok(b) => b,
+            Err((code, reason, msg)) => {
+                let err = serde_json::json!({ "error": msg });
+                return write_json(stream, code, reason, &err, origin).await;
+            }
+        };
+        if !is_safe_svg(&full_svg) {
+            let err = serde_json::json!({ "error": "unsafe SVG content rejected" });
+            return write_json(stream, 415, "Unsupported Media Type", &err, origin).await;
+        }
+    }
+    let (start, end, is_partial) =
+        match parse_http_byte_range(range_hdr, total_len, MAX_MEDIA_CHUNK_BYTES) {
+            Ok(v) => v,
+            Err((code, reason, msg)) => {
+                let err = serde_json::json!({ "error": msg });
+                return write_json(stream, code, reason, &err, origin).await;
+            }
+        };
+    let slice_len = if total_len == 0 {
+        0usize
+    } else {
+        usize::try_from(end.saturating_sub(start).saturating_add(1)).unwrap_or(0)
+    };
+    let bytes = match read_file_slice_pread(&file, start, slice_len) {
+        Ok(b) => b,
+        Err((code, reason, msg)) => {
+            let err = serde_json::json!({ "error": msg });
+            return write_json(stream, code, reason, &err, origin).await;
+        }
+    };
+    let (code, reason) = if is_partial {
+        (206u16, "Partial Content")
+    } else {
+        (200u16, "OK")
+    };
+    let origin_hdr = origin
+        .map(|o| format!("Access-Control-Allow-Origin: {o}\r\nVary: Origin\r\n"))
+        .unwrap_or_default();
+    let range_resp_hdr = if total_len > 0 && is_partial {
+        format!("Content-Range: bytes {start}-{end}/{total_len}\r\n")
+    } else {
+        String::new()
+    };
+    let header = format!(
+        "HTTP/1.1 {code} {reason}\r\nContent-Type: {content_type}\r\nAccept-Ranges: bytes\r\n{range_resp_hdr}Content-Security-Policy: default-src 'none'; sandbox\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\n{origin_hdr}Content-Length: {}\r\nConnection: close\r\n\r\n",
+        bytes.len()
+    );
+    write_all_timeout(stream, header.as_bytes()).await?;
+    write_all_timeout(stream, &bytes).await
+}
+
+fn validate_unified_patch_paths(patch: &str) -> Result<(), &'static str> {
+    if patch.trim().is_empty() || patch.contains('\0') {
+        return Err("patch is empty or contains NUL bytes");
+    }
+    for line in patch.lines() {
+        let path_part = if let Some(p) = line.strip_prefix("--- ") {
+            Some(p)
+        } else {
+            line.strip_prefix("+++ ")
+        };
+        if let Some(raw) = path_part {
+            let trimmed = raw.split('\t').next().unwrap_or(raw).trim();
+            if trimmed == "/dev/null" {
+                continue;
+            }
+            let stripped = trimmed
+                .strip_prefix("a/")
+                .or_else(|| trimmed.strip_prefix("b/"))
+                .unwrap_or(trimmed);
+            if stripped.starts_with('/')
+                || stripped.contains('\\')
+                || stripped.split('/').any(|seg| seg == ".." || seg == ".git")
+            {
+                return Err("patch references forbidden path");
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn handle_apply_patch_request(
+    stream: &mut TcpStream,
+    config: &GatewayConfig,
+    body: &[u8],
+    origin: Option<&str>,
+) -> Result<(), RelayError> {
+    if body.len() > MAX_PATCH_BODY_BYTES {
+        let err = serde_json::json!({ "error": "patch payload exceeds 256 KiB cap" });
+        return write_json(stream, 413, "Payload Too Large", &err, origin).await;
+    }
+    let req: ApplyPatchHttpReq = match serde_json::from_slice(body) {
+        Ok(v) => v,
+        Err(_) => {
+            let err = serde_json::json!({ "error": "invalid apply-patch payload" });
+            return write_json(stream, 400, "Bad Request", &err, origin).await;
+        }
+    };
+    if let Err(msg) = validate_unified_patch_paths(&req.patch) {
+        let err = serde_json::json!({ "error": msg });
+        return write_json(stream, 400, "Bad Request", &err, origin).await;
+    }
+    let (wt, root) = match resolve_worktree_root(&config.state_dir, Some(&req.worktree_id)).await {
+        Ok(v) => v,
+        Err((code, reason, msg)) => {
+            let err = serde_json::json!({ "error": msg });
+            return write_json(stream, code, reason, &err, origin).await;
+        }
+    };
+    let canonical_root = match std::fs::canonicalize(&root) {
+        Ok(p) => p,
+        Err(_) => {
+            let err = serde_json::json!({ "error": "worktree root unavailable" });
+            return write_json(stream, 404, "Not Found", &err, origin).await;
+        }
+    };
+    let run_result = tokio::task::spawn_blocking(move || -> Result<Result<bool, String>, String> {
+        use std::io::Write;
+        let run_git = |check_only: bool| -> Result<std::process::Output, String> {
+            let mut cmd = std::process::Command::new("git");
+            cmd.arg("-C").arg(&canonical_root).arg("apply");
+            if check_only {
+                cmd.arg("--check");
+            }
+            cmd.arg("-")
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped());
+            let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(req.patch.as_bytes());
+            }
+            child.wait_with_output().map_err(|e| e.to_string())
+        };
+        let check_out = run_git(true)?;
+        if !check_out.status.success() {
+            return Ok(Err(
+                String::from_utf8_lossy(&check_out.stderr).trim().to_owned(),
+            ));
+        }
+        if !req.check_only {
+            let apply_out = run_git(false)?;
+            if !apply_out.status.success() {
+                return Ok(Err(
+                    String::from_utf8_lossy(&apply_out.stderr).trim().to_owned(),
+                ));
+            }
+        }
+        Ok(Ok(!req.check_only))
+    })
+    .await;
+    match run_result {
+        Ok(Ok(Ok(applied))) => {
+            let resp = serde_json::json!({
+                "ok": true,
+                "applied": applied,
+                "worktree_id": wt.id,
+            });
+            write_json(stream, 200, "OK", &resp, origin).await
+        }
+        Ok(Ok(Err(stderr))) => {
+            let err = serde_json::json!({
+                "ok": false,
+                "applied": false,
+                "error": sanitize_gateway_error(&stderr),
+            });
+            write_json(stream, 422, "Unprocessable Entity", &err, origin).await
+        }
+        Ok(Err(e)) => {
+            let err = serde_json::json!({ "error": sanitize_gateway_error(&e) });
+            write_json(stream, 500, "Internal Server Error", &err, origin).await
+        }
+        Err(e) => {
+            let err = serde_json::json!({ "error": sanitize_gateway_error(&e.to_string()) });
+            write_json(stream, 500, "Internal Server Error", &err, origin).await
+        }
+    }
 }
 
 fn percent_decode(raw: &str) -> String {
@@ -2944,6 +3662,146 @@ mod opencode_tests {
         assert!(verify_p256_approval(&req_b).is_ok());
         assert!(verify_p256_approval(&req_a).is_err());
         assert!(verify_p256_approval(&req_b).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn route_rest_maps_quota_and_pool_routes() {
+        let cases = [
+            ("GET", "/api/v1/quota/summary", rpc_kind::CMD_QUOTA_SUMMARY),
+            ("GET", "/api/v1/auth/pool", rpc_kind::CMD_POOL_STATUS),
+            ("POST", "/api/v1/auth/pool/action", rpc_kind::CMD_POOL_ACTION),
+        ];
+        for (method, path, expected_cmd) in cases {
+            let mapped = route_rest(&make_req(method, path, Vec::new()));
+            assert_eq!(
+                mapped.map(|(c, _)| c),
+                Some(expected_cmd),
+                "{method} {path}"
+            );
+        }
+    }
+
+    #[test]
+    fn confined_paths_range_svg_and_patch_validation_enforce_security() {
+        assert!(validate_confined_rel_path("src/lib.rs").is_ok());
+        assert!(validate_confined_rel_path("../etc/passwd").is_err());
+        assert!(validate_confined_rel_path("/etc/passwd").is_err());
+        assert!(validate_confined_rel_path(".env").is_err());
+        assert!(validate_confined_rel_path("nested/.env.local").is_err());
+        assert!(validate_confined_rel_path(".git/config").is_err());
+        assert!(validate_confined_rel_path("keys/server.pem").is_err());
+
+        assert_eq!(
+            parse_http_byte_range(Some("bytes=2-5"), 10, 4096),
+            Ok((2, 5, true))
+        );
+        assert_eq!(
+            parse_http_byte_range(Some("bytes=5-"), 10, 3),
+            Ok((5, 7, true))
+        );
+        assert!(parse_http_byte_range(Some("bytes=10-12"), 10, 4096).is_err());
+        assert!(parse_http_byte_range(Some("bytes=0-100"), 200, 10).is_err());
+
+        assert!(is_safe_svg(
+            br#"<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>"#
+        ));
+        assert!(!is_safe_svg(br#"<svg><script>alert(1)</script></svg>"#));
+        assert!(!is_safe_svg(br#"<svg><foreignObject/></svg>"#));
+        assert!(!is_safe_svg(br#"<svg onload="alert(1)"/>"#));
+
+        assert!(
+            validate_unified_patch_paths(
+                "--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1 +1 @@\n-a\n+b\n"
+            )
+            .is_ok()
+        );
+        assert!(validate_unified_patch_paths("--- a/../evil\n+++ b/../evil\n").is_err());
+        assert!(validate_unified_patch_paths("--- a/.git/HEAD\n+++ b/.git/HEAD\n").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn open_regular_nofollow_and_confined_path_reject_symlinks_and_read_pread_slice() {
+        let dir = std::env::temp_dir().join(format!("srx-relay-media-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::create_dir_all(&dir);
+        let data = dir.join("sample.bin");
+        std::fs::write(&data, b"0123456789abcdef").unwrap_or_else(|e| panic!("write: {e}"));
+        let link = dir.join("link.bin");
+        std::os::unix::fs::symlink(&data, &link).unwrap_or_else(|e| panic!("symlink: {e}"));
+
+        let (resolved, _) = resolve_confined_existing_path(&dir, &["sample.bin".to_owned()])
+            .unwrap_or_else(|e| panic!("resolve: {e:?}"));
+        let (file, _) = open_regular_nofollow(&resolved).unwrap_or_else(|e| panic!("open: {e:?}"));
+        let slice = read_file_slice_pread(&file, 4, 4).unwrap_or_else(|e| panic!("pread: {e:?}"));
+        assert_eq!(slice, b"4567");
+
+        assert!(resolve_confined_existing_path(&dir, &["link.bin".to_owned()]).is_err());
+        assert!(open_regular_nofollow(&link).is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn readonly_kiosk_receives_403_on_pool_action_and_apply_patch() -> Result<(), RelayError> {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        let addr = listener
+            .local_addr()
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        let dir = std::env::temp_dir().join(format!("srx-relay-kiosk-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::create_dir_all(&dir);
+        let cfg = GatewayConfig {
+            listen_addr: addr.to_string(),
+            state_dir: dir.clone(),
+            bearer_token: Some("kiosk-token-placeholder".to_owned()),
+            allow_lan: false,
+            allowed_origin: None,
+        };
+        let shutdown = Arc::new(Notify::new());
+        let shutdown_srv = Arc::clone(&shutdown);
+        let _srv = tokio::spawn(async move {
+            let _ = serve_gateway(cfg, listener, shutdown_srv).await;
+        });
+
+        for (path, body) in [
+            (
+                "/api/v1/auth/pool/action",
+                r#"{"action":"drain","provider":"openai","account_fp":"a1b2c3d4e5f6"}"#,
+            ),
+            (
+                "/api/v1/worktrees/apply-patch",
+                r#"{"worktree_id":"wt1","patch":"--- a/x\n+++ b/x\n"}"#,
+            ),
+        ] {
+            let mut client = TcpStream::connect(addr)
+                .await
+                .map_err(|e| RelayError::Io(e.to_string()))?;
+            let req = format!(
+                "POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer kiosk-token-placeholder\r\nX-Srx-Surface: tv_kiosk\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            client
+                .write_all(req.as_bytes())
+                .await
+                .map_err(|e| RelayError::Io(e.to_string()))?;
+            let mut resp = Vec::new();
+            client
+                .read_to_end(&mut resp)
+                .await
+                .map_err(|e| RelayError::Io(e.to_string()))?;
+            let text = String::from_utf8_lossy(&resp);
+            assert!(
+                text.starts_with("HTTP/1.1 403"),
+                "expected 403 on {path}, got: {text}"
+            );
+        }
+
+        shutdown.notify_waiters();
+        let _ = std::fs::remove_dir_all(&dir);
         Ok(())
     }
 }

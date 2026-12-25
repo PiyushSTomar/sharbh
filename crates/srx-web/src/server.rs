@@ -12,7 +12,8 @@ use crate::daemon::{
     disable_daemon_plugin, disable_daemon_proximity, dispatch_daemon_mesh_intent,
     dispatch_daemon_work, draft_daemon_learn, draft_daemon_worktree_pr, enable_daemon_plugin,
     enable_daemon_proximity, explain_daemon_plugin, export_daemon_chat,
-    fetch_daemon_delta_snapshot, fetch_daemon_usage, fetch_daemon_worktree_diff,
+    fetch_daemon_delta_snapshot, fetch_daemon_pool_status, fetch_daemon_quota_summary,
+    fetch_daemon_usage, fetch_daemon_worktree_diff,
     fork_daemon_delta_worktree, fork_daemon_session, get_daemon_chat_session, get_daemon_plan_item,
     get_daemon_settings, grant_daemon_mcp_tool, handoff_daemon_thread, import_daemon_chat,
     interrupt_daemon_chat, kill_daemon_session, kill_daemon_subagent,
@@ -28,6 +29,7 @@ use crate::daemon::{
     read_daemon_session, record_daemon_delta_op, remove_daemon_plugin, remove_daemon_worktree,
     resolve_daemon_diff_comment, resolve_daemon_gate, revert_daemon_chat,
     revert_daemon_thread_checkpoint, revoke_daemon_mcp_tool, revoke_daemon_pair,
+    run_daemon_pool_action,
     revoke_daemon_plugin, rewind_daemon_delta, run_daemon_mcp_probe, run_daemon_relay_probe,
     run_daemon_schedule_now, run_daemon_verify_self_test, sanitize_terminal_output,
     search_daemon_marketplace, send_daemon_chat_prompt, share_daemon_delta, spawn_daemon_session,
@@ -9381,6 +9383,58 @@ fn dispatch(
                 Err(err) => HttpResponse::err_json(&err),
             }
         }
+        ("GET", "/api/v1/daemon/quota") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            if auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+                .is_none()
+            {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            }
+            let Some(sd) = cfg.state_dir.as_deref() else {
+                return HttpResponse::err_json(&WebError::BadRequest(
+                    "No --state-dir configured.".to_owned(),
+                ));
+            };
+            match fetch_daemon_quota_summary(sd) {
+                Ok(quota) => HttpResponse::json(200, json!(quota)),
+                Err(err) => HttpResponse::err_json(&err),
+            }
+        }
+        ("GET", "/api/v1/daemon/pool") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            if auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+                .is_none()
+            {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            }
+            let Some(sd) = cfg.state_dir.as_deref() else {
+                return HttpResponse::err_json(&WebError::BadRequest(
+                    "No --state-dir configured.".to_owned(),
+                ));
+            };
+            match fetch_daemon_pool_status(sd) {
+                Ok(pool) => HttpResponse::json(200, json!(pool)),
+                Err(err) => HttpResponse::err_json(&err),
+            }
+        }
         ("GET", "/api/v1/daemon/schedules") => {
             let Some(token) = bearer_token(&req.headers) else {
                 return HttpResponse::err_json(&WebError::Unauthorized(
@@ -10548,6 +10602,7 @@ fn dispatch(
         | ("POST", "/workspace/daemon/fork")
         | ("POST", "/workspace/daemon/question/answer")
         | ("POST", "/workspace/daemon/settings")
+        | ("POST", "/workspace/daemon/pool/action")
         | ("POST", "/workspace/daemon/plugins/approve")
         | ("POST", "/workspace/daemon/plugins/enable")
         | ("POST", "/workspace/daemon/plugins/disable")
@@ -11405,6 +11460,62 @@ fn dispatch(
                                 ),
                             ),
                             Err(e) => ("alert-bad", e.to_string()),
+                        }
+                    }
+                    "/workspace/daemon/pool/action" => {
+                        let action = form
+                            .get("action")
+                            .map(|s| s.trim().to_ascii_lowercase())
+                            .unwrap_or_default();
+                        let provider = form
+                            .get("provider")
+                            .map(|s| s.trim().to_owned())
+                            .unwrap_or_default();
+                        let account_fp = form
+                            .get("account_fp")
+                            .map(|s| s.trim().to_owned())
+                            .unwrap_or_default();
+                        let trust_ring = form
+                            .get("trust_ring")
+                            .map(|s| s.trim().to_owned())
+                            .filter(|s| !s.is_empty());
+                        let pool_req = srx_proto::PoolActionReq {
+                            action,
+                            provider,
+                            account_fp,
+                            trust_ring,
+                            expected_token_epoch: None,
+                            surface_kind: Some("web".to_owned()),
+                        };
+                        match run_daemon_pool_action(sd, &pool_req) {
+                            Ok(r) => {
+                                record_audit(
+                                    auth,
+                                    now_ns,
+                                    "ssr_pool_action",
+                                    &session.role,
+                                    &r.account_fp,
+                                    "OK",
+                                );
+                                (
+                                    "alert-ok",
+                                    format!(
+                                        "Pool action '{}' applied to {} (epoch={}, rev={}).",
+                                        r.action, r.account_fp, r.token_epoch, r.quota_revision
+                                    ),
+                                )
+                            }
+                            Err(e) => {
+                                record_audit(
+                                    auth,
+                                    now_ns,
+                                    "ssr_pool_action",
+                                    &session.role,
+                                    "pool",
+                                    "DENY",
+                                );
+                                ("alert-bad", e.to_string())
+                            }
                         }
                     }
                     "/workspace/daemon/plugins/approve" => {
