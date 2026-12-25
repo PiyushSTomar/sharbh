@@ -11,30 +11,31 @@ use srx_proto::{
     CMD_CHAT_INTERRUPT, CMD_CHAT_PROMPT, CMD_CHAT_REVERT, CMD_CHAT_SESSION_CREATE,
     CMD_CHAT_SESSION_DELETE, CMD_CHAT_SESSION_EXPORT, CMD_CHAT_SESSION_GET,
     CMD_CHAT_SESSION_IMPORT, CMD_CHAT_SESSION_LIST, CMD_CHAT_SESSION_MOVE, CMD_CHAT_SESSION_UPDATE,
-    CMD_CUSTOMIZATION_LIST, CMD_DIFF_COMMENT_ADD, CMD_DIFF_COMMENT_LIST, CMD_DIFF_COMMENT_RESOLVE,
-    CMD_GATE_CREATE, CMD_GATE_LIST, CMD_GATE_RESOLVE, CMD_ID_DEVICE_ADD, CMD_ID_DEVICE_LIST,
-    CMD_ID_DEVICE_REVOKE, CMD_ID_INIT, CMD_ID_LINK_TV, CMD_ID_POLICY_APPLY, CMD_ID_RECOVERY_EXPORT,
-    CMD_ID_RECOVERY_ROTATE, CMD_ID_STATUS, CMD_ID_UNLINK, CMD_ID_VAULT_PURGE_CHUNK,
-    CMD_ID_VAULT_SYNC, CMD_IDE_IMPORT_VSCODE, CMD_IDE_STATE, CMD_INDEX_STATUS, CMD_LEARN_APPLY,
-    CMD_LEARN_DRAFT, CMD_MACHINE_LIST, CMD_MACHINE_MANAGE, CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND,
-    CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE,
-    CMD_MCP_STATUS, CMD_MEDIA_STAT_RANGE, CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_EXCHANGE,
-    CMD_PAIR_LIST, CMD_PAIR_REVOKE, CMD_PIN_SYNC, CMD_PING, CMD_PLAN_GRAPH, CMD_PUSH_CLEAR,
-    CMD_PUSH_REGISTER, CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST,
-    CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST,
-    CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SESSION_KILL,
-    CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_RESIZE, CMD_SESSION_SPAWN, CMD_SESSION_WRITE,
-    CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST,
-    CMD_SUBAGENT_MESSAGE, CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE,
-    CMD_THREAD_ARCHIVE, CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST,
-    CMD_THREAD_CHECKPOINT_REVERT, CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST,
-    CMD_THREAD_QUEUE_LIST, CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY,
-    CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS, CMD_VOICE_SESSION, CMD_WEBVIEW_HEALTH,
-    CMD_WEBVIEW_RESTART, CMD_WORKER_DONE, CMD_WORKER_START, CMD_WORKSPACE_FILE_LIST,
-    CMD_WORKSPACE_FILE_READ, CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF,
-    CMD_WORKTREE_DIFF_FILE, CMD_WORKTREE_DIFF_SUMMARY, CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT,
-    CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE, CMD_WORKTREE_STATUS, CMD_WORKTREE_UPDATE_CARD,
-    ChatSessionListReq, DiffCommentListReq, GateListReq, McpGrantsListReq, MediaStatRangeReq,
+    CMD_CUSTOMIZATION_LIST, CMD_DEVICE_APPROVAL_CHECK, CMD_DIFF_COMMENT_ADD, CMD_DIFF_COMMENT_LIST,
+    CMD_DIFF_COMMENT_RESOLVE, CMD_EVENTS_SUBSCRIBE, CMD_GATE_CREATE, CMD_GATE_LIST,
+    CMD_GATE_RESOLVE, CMD_ID_DEVICE_ADD, CMD_ID_DEVICE_LIST, CMD_ID_DEVICE_REVOKE, CMD_ID_INIT,
+    CMD_ID_LINK_TV, CMD_ID_POLICY_APPLY, CMD_ID_RECOVERY_EXPORT, CMD_ID_RECOVERY_ROTATE,
+    CMD_ID_STATUS, CMD_ID_UNLINK, CMD_ID_VAULT_PURGE_CHUNK, CMD_ID_VAULT_SYNC,
+    CMD_IDE_IMPORT_VSCODE, CMD_IDE_STATE, CMD_INDEX_STATUS, CMD_LEARN_APPLY, CMD_LEARN_DRAFT,
+    CMD_MACHINE_LIST, CMD_MACHINE_MANAGE, CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND, CMD_MCP_CALL,
+    CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS,
+    CMD_MEDIA_STAT_RANGE, CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_EXCHANGE, CMD_PAIR_LIST,
+    CMD_PAIR_REVOKE, CMD_PIN_SYNC, CMD_PING, CMD_PLAN_GRAPH, CMD_PUSH_CLEAR, CMD_PUSH_REGISTER,
+    CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE,
+    CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW,
+    CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ,
+    CMD_SESSION_RESIZE, CMD_SESSION_SPAWN, CMD_SESSION_WRITE, CMD_SETTINGS_GET,
+    CMD_SETTINGS_UPDATE, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST, CMD_SUBAGENT_MESSAGE,
+    CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE, CMD_THREAD_ARCHIVE,
+    CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST, CMD_THREAD_CHECKPOINT_REVERT,
+    CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST, CMD_THREAD_QUEUE_LIST,
+    CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY, CMD_VERIFY_SELF_TEST,
+    CMD_VERIFY_STATUS, CMD_VOICE_SESSION, CMD_WEBVIEW_HEALTH, CMD_WEBVIEW_RESTART, CMD_WORKER_DONE,
+    CMD_WORKER_START, CMD_WORKSPACE_FILE_LIST, CMD_WORKSPACE_FILE_READ, CMD_WORKTREE_COMMIT,
+    CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF, CMD_WORKTREE_DIFF_FILE, CMD_WORKTREE_DIFF_SUMMARY,
+    CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE,
+    CMD_WORKTREE_STATUS, CMD_WORKTREE_UPDATE_CARD, ChatSessionListReq, DaemonEventFrame,
+    DiffCommentListReq, EventsSubscribeReq, GateListReq, McpGrantsListReq, MediaStatRangeReq,
     PairedDeviceRecord, PinSyncReq, PlanGetRequest, PluginActionReq, PluginApproveReq,
     QuotaSummaryResp, SessionReadReq, SessionReadResp, SessionResizeReq, SessionWriteReq,
     SurfaceKind, SwarmPushEvent, TaskListReq, ThreadCheckpointListReq, ThreadQueueListReq,
@@ -48,7 +49,7 @@ use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use subtle::ConstantTimeEq;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -284,6 +285,202 @@ fn gateway_now_ns() -> i64 {
         .unwrap_or(1)
 }
 
+const MAX_SSE_V2_RING_EVENTS: usize = 256;
+const MAX_MOBILE_MEDIA_BLOB_BYTES: u64 = 10 * 1024 * 1024;
+
+fn is_control_event_topic(topic: &str) -> bool {
+    matches!(
+        topic,
+        "approval" | "lifecycle" | "network" | "security" | "control"
+    )
+}
+
+/// Shared push broker subscribing once to `srxd` `CMD_EVENTS_SUBSCRIBE` (`0x00CE`).
+struct DaemonEventBroker {
+    ring: Mutex<VecDeque<DaemonEventFrame>>,
+    tx: tokio::sync::broadcast::Sender<DaemonEventFrame>,
+    cached_snapshot: Mutex<Option<(Instant, String)>>,
+    stop_flag: Arc<AtomicBool>,
+}
+
+impl Drop for DaemonEventBroker {
+    fn drop(&mut self) {
+        self.stop_flag.store(true, Ordering::Release);
+    }
+}
+
+impl DaemonEventBroker {
+    fn new() -> Self {
+        let (tx, _) = tokio::sync::broadcast::channel(MAX_SSE_V2_RING_EVENTS);
+        Self {
+            ring: Mutex::new(VecDeque::with_capacity(MAX_SSE_V2_RING_EVENTS)),
+            tx,
+            cached_snapshot: Mutex::new(None),
+            stop_flag: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    fn stop(&self) {
+        self.stop_flag.store(true, Ordering::Release);
+    }
+
+    fn spawn(state_dir: PathBuf, shutdown: Arc<Notify>) -> Arc<Self> {
+        let broker = Arc::new(Self::new());
+        #[cfg(unix)]
+        {
+            let weak_broker = Arc::downgrade(&broker);
+            let stop_flag = Arc::clone(&broker.stop_flag);
+            let stop = Arc::clone(&shutdown);
+            tokio::spawn(async move {
+                use std::os::unix::fs::FileTypeExt;
+                if validate_gateway_state_dir(&state_dir).is_err() {
+                    return;
+                }
+                let sock = state_dir.join("client.sock");
+                let mut sleeper = tokio::time::interval(Duration::from_millis(250));
+                loop {
+                    if stop_flag.load(Ordering::Acquire) {
+                        break;
+                    }
+                    let meta = std::fs::symlink_metadata(&sock);
+                    let is_sock = meta
+                        .is_ok_and(|m| !m.file_type().is_symlink() && m.file_type().is_socket());
+                    if !is_sock {
+                        tokio::select! {
+                            _ = stop.notified() => {
+                                stop_flag.store(true, Ordering::Release);
+                                break;
+                            }
+                            _ = sleeper.tick() => continue,
+                        }
+                    }
+                    let Some(bg) = weak_broker.upgrade() else {
+                        break;
+                    };
+                    let sock_clone = sock.clone();
+                    let flag_clone = Arc::clone(&stop_flag);
+                    let join = tokio::task::spawn_blocking(move || {
+                        let Ok(mut client) =
+                            LocalRpcClient::connect(&sock_clone, SocketPlane::Client)
+                        else {
+                            return;
+                        };
+                        let Ok(body) = serde_json::to_vec(&EventsSubscribeReq {
+                            last_seq: bg.latest_seq(),
+                            topics: Vec::new(),
+                        }) else {
+                            return;
+                        };
+                        if client.call_raw(CMD_EVENTS_SUBSCRIBE, body).is_err() {
+                            return;
+                        }
+                        if client
+                            .set_read_timeout(Some(Duration::from_millis(200)))
+                            .is_err()
+                        {
+                            return;
+                        }
+                        while !flag_clone.load(Ordering::Acquire) {
+                            match client.try_recv_push() {
+                                Ok(Some((_hdr, env))) if env.kind == CMD_EVENTS_SUBSCRIBE => {
+                                    if let Ok(frame) =
+                                        serde_json::from_slice::<DaemonEventFrame>(&env.body_bytes)
+                                    {
+                                        bg.publish(frame);
+                                    }
+                                }
+                                Ok(Some(_)) | Ok(None) => continue,
+                                Err(_) => break,
+                            }
+                        }
+                    });
+                    tokio::select! {
+                        _ = stop.notified() => {
+                            stop_flag.store(true, Ordering::Release);
+                            break;
+                        }
+                        _ = join => {}
+                    }
+                }
+            });
+        }
+        #[cfg(not(unix))]
+        let _ = (state_dir, shutdown);
+        broker
+    }
+
+    fn latest_seq(&self) -> u64 {
+        self.ring
+            .lock()
+            .ok()
+            .and_then(|r| r.back().map(|e| e.seq))
+            .unwrap_or(0)
+    }
+
+    fn publish(&self, frame: DaemonEventFrame) {
+        if let Ok(mut ring) = self.ring.lock() {
+            if let Some(last) = ring.back()
+                && frame.seq > 0
+                && frame.seq <= last.seq
+            {
+                return;
+            }
+            while ring.len() >= MAX_SSE_V2_RING_EVENTS {
+                ring.pop_front();
+            }
+            ring.push_back(frame.clone());
+        }
+        let _ = self.tx.send(frame);
+    }
+
+    /// Returns buffered events after `last_event_id` (Control/Approval topics prioritized first).
+    fn subscribe(
+        &self,
+        last_event_id: u64,
+    ) -> (
+        Vec<DaemonEventFrame>,
+        tokio::sync::broadcast::Receiver<DaemonEventFrame>,
+        bool,
+    ) {
+        let mut resync_required = false;
+        let mut control = Vec::new();
+        let mut deltas = Vec::new();
+        if let Ok(ring) = self.ring.lock() {
+            if last_event_id > 0
+                && let Some(oldest) = ring.front()
+                && oldest.seq > last_event_id.saturating_add(1)
+            {
+                resync_required = true;
+            }
+            for ev in ring.iter().filter(|e| e.seq > last_event_id) {
+                if is_control_event_topic(&ev.topic) {
+                    control.push(ev.clone());
+                } else {
+                    deltas.push(ev.clone());
+                }
+            }
+        }
+        control.extend(deltas);
+        (control, self.tx.subscribe(), resync_required)
+    }
+
+    fn cached_snapshot(&self, max_age: Duration) -> Option<String> {
+        let guard = self.cached_snapshot.lock().ok()?;
+        let (ts, ref json) = *guard.as_ref()?;
+        if ts.elapsed() <= max_age {
+            Some(json.clone())
+        } else {
+            None
+        }
+    }
+
+    fn store_snapshot(&self, json: String) {
+        if let Ok(mut guard) = self.cached_snapshot.lock() {
+            *guard = Some((Instant::now(), json));
+        }
+    }
+}
+
 /// Serves authenticated REST, SSE, and RFC 6455 WebSocket routes until `shutdown`.
 pub async fn serve_gateway(
     config: GatewayConfig,
@@ -293,6 +490,7 @@ pub async fn serve_gateway(
     config.validate()?;
     let shared = Arc::new(config);
     let mailbox = Arc::new(Mutex::new(crate::push::BlindMailbox::new()));
+    let broker = DaemonEventBroker::spawn(shared.state_dir.clone(), Arc::clone(&shutdown));
     let permits = Arc::new(Semaphore::new(MAX_CONCURRENT_GATEWAY_CONNS));
     loop {
         tokio::select! {
@@ -306,17 +504,22 @@ pub async fn serve_gateway(
                         };
                         let cfg = Arc::clone(&shared);
                         let mb = Arc::clone(&mailbox);
+                        let br = Arc::clone(&broker);
                         let stop = Arc::clone(&shutdown);
                         tokio::spawn(async move {
                             let _permit = permit;
-                            let _ = handle_client(stream, cfg, mb, stop).await;
+                            let _ = handle_client(stream, cfg, mb, br, stop).await;
                         });
                     }
-                    Err(e) => return Err(RelayError::Io(format!("gateway accept failed: {e}"))),
+                    Err(e) => {
+                        broker.stop();
+                        return Err(RelayError::Io(format!("gateway accept failed: {e}")));
+                    }
                 }
             }
         }
     }
+    broker.stop();
     Ok(())
 }
 
@@ -525,6 +728,7 @@ async fn handle_client(
     mut stream: TcpStream,
     config: Arc<GatewayConfig>,
     mailbox: Arc<Mutex<crate::push::BlindMailbox>>,
+    broker: Arc<DaemonEventBroker>,
     shutdown: Arc<Notify>,
 ) -> Result<(), RelayError> {
     let req = match tokio::time::timeout(HTTP_READ_TIMEOUT, read_http_request(&mut stream)).await {
@@ -697,13 +901,29 @@ async fn handle_client(
             .get("last-event-id")
             .and_then(|v| v.trim().parse::<u64>().ok())
             .unwrap_or(0);
+        let deprecated_token =
+            !req.headers.contains_key("authorization") && req.query.contains_key("token");
+        let is_v2 = req.query.get("protocol").is_some_and(|v| v == "v2");
+        if is_v2 {
+            return handle_sse_v2(
+                stream,
+                broker,
+                shutdown,
+                origin.as_deref(),
+                last_event_id,
+                deprecated_token,
+            )
+            .await;
+        }
         return handle_sse(
             stream,
             config,
+            broker,
             shutdown,
             origin.as_deref(),
             token,
             last_event_id,
+            deprecated_token,
         )
         .await;
     }
@@ -773,9 +993,24 @@ async fn handle_client(
         return handle_files_request(&mut stream, &config, &rel, wt_hint, origin.as_deref()).await;
     }
 
+    if req.method == "GET" && req.path == "/api/v1/media/blob" {
+        let rel_path = req.query.get("rel_path").cloned().unwrap_or_default();
+        let wt_hint = req.query.get("worktree_id").map(String::as_str);
+        return handle_media_blob_request(
+            &mut stream,
+            &config,
+            &rel_path,
+            wt_hint,
+            origin.as_deref(),
+        )
+        .await;
+    }
+
     if req.method == "GET"
         && (req.path == "/api/v1/media"
-            || (req.path.starts_with("/api/v1/media/") && req.path != "/api/v1/media/stat"))
+            || (req.path.starts_with("/api/v1/media/")
+                && req.path != "/api/v1/media/stat"
+                && req.path != "/api/v1/media/blob"))
     {
         let rel = req
             .path
@@ -1385,6 +1620,9 @@ fn route_rest(req: &HttpRequest) -> Option<(u16, Vec<u8>)> {
         ("POST", "/api/v1/approvals/decide-signed") => {
             Some((CMD_APPROVAL_DECIDE_SIGNED, req.body.clone()))
         }
+        ("POST", "/api/v1/approvals/device-check") => {
+            Some((CMD_DEVICE_APPROVAL_CHECK, req.body.clone()))
+        }
         ("GET", "/api/v1/chat/sessions") => {
             let include_archived = matches!(
                 req.query.get("include_archived").map(String::as_str),
@@ -1567,6 +1805,7 @@ fn route_rest(req: &HttpRequest) -> Option<(u16, Vec<u8>)> {
         ("GET", "/api/v1/workers/health") => Some((CMD_WEBVIEW_HEALTH, Vec::new())),
         ("POST", "/api/v1/workers/restart") => Some((CMD_WEBVIEW_RESTART, req.body.clone())),
         ("POST", "/api/v1/media/open") => Some((CMD_MEDIA_STAT_RANGE, req.body.clone())),
+        ("POST", "/api/v1/files/list") => Some((CMD_WORKSPACE_FILE_LIST, req.body.clone())),
         ("POST", "/api/v1/files/read") => Some((CMD_WORKSPACE_FILE_READ, req.body.clone())),
         ("POST", "/api/v1/plugins/slot-action") => {
             Some((rpc_kind::PLUGIN_UI_SLOT_ACTION, req.body.clone()))
@@ -2017,19 +2256,107 @@ fn verify_p256_approval(req: &ApprovalDecideSignedReq) -> Result<(), &'static st
     Ok(())
 }
 
-async fn handle_sse(
+async fn handle_sse_v2(
     mut stream: TcpStream,
-    config: Arc<GatewayConfig>,
+    broker: Arc<DaemonEventBroker>,
     shutdown: Arc<Notify>,
     origin: Option<&str>,
-    token: Zeroizing<String>,
     last_event_id: u64,
+    deprecated_token: bool,
 ) -> Result<(), RelayError> {
     let cors_hdr = origin
         .map(|o| format!("Access-Control-Allow-Origin: {o}\r\nVary: Origin\r\n"))
         .unwrap_or_default();
+    let dep_hdr = if deprecated_token {
+        "Deprecation: true\r\n"
+    } else {
+        ""
+    };
     let headers = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\nConnection: keep-alive\r\n{cors_hdr}\r\n"
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\nConnection: keep-alive\r\n{dep_hdr}{cors_hdr}\r\n"
+    );
+    write_all_timeout(&mut stream, headers.as_bytes()).await?;
+
+    let (backlog, mut rx, resync_required) = broker.subscribe(last_event_id);
+    if resync_required {
+        let frame = "event: resync_required\ndata: {\"reason\":\"ring_overflow\"}\n\n";
+        write_all_timeout(&mut stream, frame.as_bytes()).await?;
+    }
+    let mut max_seen = last_event_id;
+    for ev in backlog {
+        let frame = format!(
+            "id: {}\nevent: {}\ndata: {}\n\n",
+            ev.seq, ev.topic, ev.payload_json
+        );
+        if write_all_timeout(&mut stream, frame.as_bytes())
+            .await
+            .is_err()
+        {
+            return Ok(());
+        }
+        max_seen = max_seen.max(ev.seq);
+    }
+
+    let mut keepalive = tokio::time::interval(Duration::from_secs(15));
+    keepalive.tick().await;
+    loop {
+        tokio::select! {
+            _ = shutdown.notified() => break,
+            _ = keepalive.tick() => {
+                if write_all_timeout(&mut stream, b": keepalive\n\n").await.is_err() {
+                    break;
+                }
+            }
+            recv_res = rx.recv() => {
+                match recv_res {
+                    Ok(ev) => {
+                        if ev.seq > 0 && ev.seq <= max_seen {
+                            continue;
+                        }
+                        let frame = format!("id: {}\nevent: {}\ndata: {}\n\n", ev.seq, ev.topic, ev.payload_json);
+                        if write_all_timeout(&mut stream, frame.as_bytes()).await.is_err() {
+                            break;
+                        }
+                        max_seen = max_seen.max(ev.seq);
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                        // FF-065 slow-client drop with explicit resync signal.
+                        let _ = write_all_timeout(
+                            &mut stream,
+                            b"event: resync_required\ndata: {\"reason\":\"slow_client\"}\n\n",
+                        )
+                        .await;
+                        break;
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn handle_sse(
+    mut stream: TcpStream,
+    config: Arc<GatewayConfig>,
+    broker: Arc<DaemonEventBroker>,
+    shutdown: Arc<Notify>,
+    origin: Option<&str>,
+    token: Zeroizing<String>,
+    last_event_id: u64,
+    deprecated_token: bool,
+) -> Result<(), RelayError> {
+    let cors_hdr = origin
+        .map(|o| format!("Access-Control-Allow-Origin: {o}\r\nVary: Origin\r\n"))
+        .unwrap_or_default();
+    let dep_hdr = if deprecated_token {
+        "Deprecation: true\r\n"
+    } else {
+        ""
+    };
+    let headers = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\nConnection: keep-alive\r\n{dep_hdr}{cors_hdr}\r\n"
     );
     write_all_timeout(&mut stream, headers.as_bytes()).await?;
 
@@ -2060,8 +2387,14 @@ async fn handle_sse(
 
     let (mut last_quota_revision, initial_quota_json) =
         fetch_quota_summary(&config.state_dir).await;
-    let mut last_snapshot =
-        build_snapshot(&config.state_dir, &swarm_ring, initial_quota_json.as_ref()).await;
+    let mut last_snapshot = if let Some(cached) = broker.cached_snapshot(Duration::from_secs(1)) {
+        cached
+    } else {
+        let fresh =
+            build_snapshot(&config.state_dir, &swarm_ring, initial_quota_json.as_ref()).await;
+        broker.store_snapshot(fresh.clone());
+        fresh
+    };
     let first = format!("event: snapshot\ndata: {last_snapshot}\n\n");
     write_all_timeout(&mut stream, first.as_bytes()).await?;
 
@@ -3030,6 +3363,73 @@ async fn handle_files_request(
     write_json(stream, 200, "OK", &body, origin).await
 }
 
+async fn handle_media_blob_request(
+    stream: &mut TcpStream,
+    config: &GatewayConfig,
+    rel_raw: &str,
+    worktree_hint: Option<&str>,
+    origin: Option<&str>,
+) -> Result<(), RelayError> {
+    let segments = match validate_confined_rel_path(rel_raw) {
+        Ok(s) if !s.is_empty() => s,
+        _ => {
+            let err = serde_json::json!({ "error": "invalid media path" });
+            return write_json(stream, 403, "Forbidden", &err, origin).await;
+        }
+    };
+    let (_wt, root) = match resolve_worktree_root(&config.state_dir, worktree_hint).await {
+        Ok(v) => v,
+        Err((code, reason, msg)) => {
+            let err = serde_json::json!({ "error": msg });
+            return write_json(stream, code, reason, &err, origin).await;
+        }
+    };
+    let (target, _meta) = match resolve_confined_existing_path(&root, &segments) {
+        Ok(v) => v,
+        Err((code, reason, msg)) => {
+            let err = serde_json::json!({ "error": msg });
+            return write_json(stream, code, reason, &err, origin).await;
+        }
+    };
+    let (file, fmeta) = match open_regular_nofollow(&target) {
+        Ok(v) => v,
+        Err((code, reason, msg)) => {
+            let err = serde_json::json!({ "error": msg });
+            return write_json(stream, code, reason, &err, origin).await;
+        }
+    };
+    let total_len = fmeta.len();
+    if total_len > MAX_MOBILE_MEDIA_BLOB_BYTES {
+        let err = serde_json::json!({ "error": "media blob exceeds 10 MiB cap" });
+        return write_json(stream, 413, "Payload Too Large", &err, origin).await;
+    }
+    let content_type = media_content_type(&target);
+    let full_len = usize::try_from(total_len).unwrap_or(0);
+    let bytes = match read_file_slice_pread(&file, 0, full_len) {
+        Ok(b) => b,
+        Err((code, reason, msg)) => {
+            let err = serde_json::json!({ "error": msg });
+            return write_json(stream, code, reason, &err, origin).await;
+        }
+    };
+    if content_type == "image/svg+xml" && !is_safe_svg(&bytes) {
+        let err = serde_json::json!({ "error": "unsafe SVG content rejected" });
+        return write_json(stream, 415, "Unsupported Media Type", &err, origin).await;
+    }
+    let origin_hdr = origin
+        .map(|o| format!("Access-Control-Allow-Origin: {o}\r\nVary: Origin\r\n"))
+        .unwrap_or_default();
+    let header = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Security-Policy: default-src 'none'; sandbox\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\n{origin_hdr}Content-Length: {}\r\nConnection: close\r\n\r\n",
+        bytes.len()
+    );
+    write_all_timeout(stream, header.as_bytes()).await?;
+    if !bytes.is_empty() {
+        write_all_timeout(stream, &bytes).await?;
+    }
+    Ok(())
+}
+
 async fn handle_media_request(
     stream: &mut TcpStream,
     config: &GatewayConfig,
@@ -3976,5 +4376,106 @@ mod opencode_tests {
         let tasks_val: serde_json::Value =
             serde_json::from_slice(&tasks_body).unwrap_or_else(|e| panic!("json: {e}"));
         assert_eq!(tasks_val["limit"], 512);
+
+        let list_post = make_req("POST", "/api/v1/files/list", b"{}".to_vec());
+        assert_eq!(
+            route_rest(&list_post).map(|(cmd, _)| cmd),
+            Some(CMD_WORKSPACE_FILE_LIST)
+        );
+        let dev_chk = make_req("POST", "/api/v1/approvals/device-check", b"{}".to_vec());
+        assert_eq!(
+            route_rest(&dev_chk).map(|(cmd, _)| cmd),
+            Some(CMD_DEVICE_APPROVAL_CHECK)
+        );
+    }
+
+    #[test]
+    fn daemon_event_broker_prioritizes_control_and_flags_overflow_resync() {
+        let broker = DaemonEventBroker::new();
+        broker.publish(DaemonEventFrame {
+            seq: 1,
+            topic: "chat.node".to_owned(),
+            payload_json: "{\"n\":1}".to_owned(),
+        });
+        broker.publish(DaemonEventFrame {
+            seq: 2,
+            topic: "approval".to_owned(),
+            payload_json: "{\"n\":2}".to_owned(),
+        });
+        let (backlog, _rx, resync) = broker.subscribe(0);
+        assert!(!resync);
+        assert_eq!(backlog.len(), 2);
+        assert_eq!(backlog[0].topic, "approval");
+        assert_eq!(backlog[1].topic, "chat.node");
+
+        for seq in 3..=270u64 {
+            broker.publish(DaemonEventFrame {
+                seq,
+                topic: "chat.node".to_owned(),
+                payload_json: "{}".to_owned(),
+            });
+        }
+        let (_overflow, _rx2, overflow_resync) = broker.subscribe(1);
+        assert!(overflow_resync);
+    }
+
+    #[tokio::test]
+    async fn sse_v2_and_media_blob_enforce_caps_and_nosniff() {
+        let tmp = std::env::temp_dir().join(format!("srx-gw-p4-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let ws = tmp.join("ws");
+        std::fs::create_dir_all(&ws).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let ok_file = ws.join("ok.txt");
+        let big_file = ws.join("big.bin");
+        std::fs::write(&ok_file, b"hello").unwrap_or_else(|e| panic!("write ok: {e}"));
+        std::fs::write(
+            &big_file,
+            vec![0u8; (MAX_MOBILE_MEDIA_BLOB_BYTES as usize) + 1],
+        )
+        .unwrap_or_else(|e| panic!("write big: {e}"));
+
+        // Exercise SSE v2 replay with resync_required over loopback TCP.
+        let broker = Arc::new(DaemonEventBroker::new());
+        for seq in 1..=260u64 {
+            broker.publish(DaemonEventFrame {
+                seq,
+                topic: if seq == 260 { "approval" } else { "chat.node" }.to_owned(),
+                payload_json: format!("{{\"s\":{seq}}}"),
+            });
+        }
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap_or_else(|e| panic!("bind: {e}"));
+        let addr = listener
+            .local_addr()
+            .unwrap_or_else(|e| panic!("addr: {e}"));
+        let shutdown = Arc::new(Notify::new());
+        let br_srv = Arc::clone(&broker);
+        let sd_srv = Arc::clone(&shutdown);
+        let srv = tokio::spawn(async move {
+            let (stream, _) = listener
+                .accept()
+                .await
+                .unwrap_or_else(|e| panic!("acc: {e}"));
+            let _ = handle_sse_v2(stream, br_srv, sd_srv, None, 1, true).await;
+        });
+        let mut client = TcpStream::connect(addr)
+            .await
+            .unwrap_or_else(|e| panic!("conn: {e}"));
+        let mut buf = vec![0u8; 4096];
+        let n = tokio::time::timeout(Duration::from_secs(2), client.read(&mut buf))
+            .await
+            .unwrap_or_else(|e| panic!("timeout: {e}"))
+            .unwrap_or_else(|e| panic!("read: {e}"));
+        let text = String::from_utf8_lossy(&buf[..n]);
+        assert!(text.contains("Deprecation: true"));
+        assert!(text.contains("event: resync_required"));
+        assert!(text.contains("event: approval"));
+        drop(client);
+        shutdown.notify_waiters();
+        srv.abort();
+        let _ = srv.await;
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

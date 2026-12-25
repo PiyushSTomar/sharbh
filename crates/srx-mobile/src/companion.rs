@@ -4170,3 +4170,150 @@ impl MobileAppearanceState {
             .collect()
     }
 }
+
+/// Maximum daemon-projected terminal rows retained per mobile patch.
+pub const MAX_TERMINAL_GRID_ROWS: usize = 200;
+/// Maximum UTF-8 bytes retained per terminal grid row.
+pub const MAX_TERMINAL_GRID_ROW_BYTES: usize = 1_024;
+/// Maximum byte length of a single SSE v2 line before dropping overflow.
+pub const MAX_SSE_LINE_BYTES: usize = 64 * 1024;
+/// Maximum buffered incomplete SSE bytes retained between chunks.
+pub const MAX_SSE_BUFFER_BYTES: usize = 256 * 1024;
+
+/// Strips `OSC 52` clipboard sequences (`ESC ] 52 ; ... BEL|ST`), removes control/BiDi chars, and redacts secrets.
+pub fn strip_osc52_and_sanitize(
+    raw: &str,
+    matcher: &LinearSecretMatcher,
+    max_bytes: usize,
+) -> String {
+    let bytes = raw.as_bytes();
+    let mut cleaned = String::with_capacity(raw.len().min(max_bytes.saturating_mul(2)));
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == 0x1B && i + 4 < bytes.len() && &bytes[i + 1..i + 5] == b"]52;" {
+            i += 5;
+            while i < bytes.len() {
+                if bytes[i] == 0x07 {
+                    i += 1;
+                    break;
+                }
+                if bytes[i] == 0x1B && i + 1 < bytes.len() && bytes[i + 1] == b'\\' {
+                    i += 2;
+                    break;
+                }
+                i += 1;
+            }
+            continue;
+        }
+        let Some(ch) = raw[i..].chars().next() else {
+            break;
+        };
+        i += ch.len_utf8();
+        if ch.is_control() || crate::security::is_bidi_or_invisible_control(ch) {
+            continue;
+        }
+        cleaned.push(ch);
+    }
+    let (redacted, _) = matcher.redact(&cleaned);
+    if redacted.len() <= max_bytes {
+        return redacted;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !redacted.is_char_boundary(end) {
+        end -= 1;
+    }
+    redacted[..end].to_owned()
+}
+
+/// Sanitizes daemon-projected terminal grid rows for safe mobile rendering.
+pub fn sanitize_terminal_grid_rows(
+    mut rows: Vec<crate::TerminalGridRow>,
+    matcher: &LinearSecretMatcher,
+) -> Vec<crate::TerminalGridRow> {
+    rows.truncate(MAX_TERMINAL_GRID_ROWS);
+    for r in &mut rows {
+        r.text = strip_osc52_and_sanitize(&r.text, matcher, MAX_TERMINAL_GRID_ROW_BYTES);
+    }
+    rows
+}
+
+/// One parsed SSE v2 event frame emitted by [`SseV2ChunkParser`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParsedSseFrame {
+    pub id: Option<u64>,
+    pub event: String,
+    pub data: String,
+}
+
+/// Bounded incremental SSE v2 chunk parser tracking monotonic `last_seq`.
+#[derive(Clone, Debug, Default)]
+pub struct SseV2ChunkParser {
+    buf: String,
+    cur_id: Option<u64>,
+    cur_event: Option<String>,
+    cur_data: String,
+    last_seq: u64,
+}
+
+impl SseV2ChunkParser {
+    pub fn last_seq(&self) -> u64 {
+        self.last_seq
+    }
+
+    pub fn ingest(&mut self, chunk: &[u8]) -> Result<Vec<ParsedSseFrame>, MobileError> {
+        if self.buf.len().saturating_add(chunk.len()) > MAX_SSE_BUFFER_BYTES {
+            self.buf.clear();
+            return Err(MobileError::Codec(
+                "SSE chunk buffer cap exceeded".to_owned(),
+            ));
+        }
+        let text = std::str::from_utf8(chunk)
+            .map_err(|_| MobileError::Codec("SSE chunk is not valid UTF-8".to_owned()))?;
+        self.buf.push_str(text);
+
+        let mut out = Vec::new();
+        while let Some(nl) = self.buf.find('\n') {
+            let mut line = self.buf[..nl].to_owned();
+            self.buf.drain(..=nl);
+            if line.ends_with('\r') {
+                line.pop();
+            }
+            if line.len() > MAX_SSE_LINE_BYTES {
+                return Err(MobileError::Codec("SSE line cap exceeded".to_owned()));
+            }
+            if line.is_empty() {
+                if self.cur_event.is_some() || !self.cur_data.is_empty() {
+                    if let Some(seq) = self.cur_id
+                        && seq > self.last_seq
+                    {
+                        self.last_seq = seq;
+                    }
+                    out.push(ParsedSseFrame {
+                        id: self.cur_id.take(),
+                        event: self
+                            .cur_event
+                            .take()
+                            .unwrap_or_else(|| "message".to_owned()),
+                        data: std::mem::take(&mut self.cur_data),
+                    });
+                }
+                continue;
+            }
+            if line.starts_with(':') {
+                continue;
+            }
+            if let Some(val) = line.strip_prefix("id:") {
+                self.cur_id = val.trim().parse::<u64>().ok();
+            } else if let Some(val) = line.strip_prefix("event:") {
+                self.cur_event = Some(val.trim().to_owned());
+            } else if let Some(val) = line.strip_prefix("data:") {
+                let trimmed = val.strip_prefix(' ').unwrap_or(val);
+                if !self.cur_data.is_empty() {
+                    self.cur_data.push('\n');
+                }
+                self.cur_data.push_str(trimmed);
+            }
+        }
+        Ok(out)
+    }
+}

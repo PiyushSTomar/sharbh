@@ -619,9 +619,17 @@ fn native_identity_clients_use_serde_repr_wire_integers() {
     }
 
     for (swift_case, kt_case, display) in [
-        ("case securityPolicy = 2", "SECURITY_POLICY(2,", "SecurityPolicy"),
+        (
+            "case securityPolicy = 2",
+            "SECURITY_POLICY(2,",
+            "SecurityPolicy",
+        ),
         ("case secrets = 3", "SECRETS(3,", "Secrets"),
-        ("case historyMemory = 4", "HISTORY_MEMORY(4,", "HistoryMemory"),
+        (
+            "case historyMemory = 4",
+            "HISTORY_MEMORY(4,",
+            "HistoryMemory",
+        ),
         (
             "case approvalReceiptRequired = 6",
             "APPROVAL_RECEIPT_REQUIRED(6,",
@@ -836,4 +844,160 @@ fn native_ui_wires_quota_pool_and_tv_kiosk_guard() {
     }
     assert!(tests_swift.contains("func testQuotaPoolWireDecodingAndTvKioskGuard()"));
     assert!(tests_kt.contains("fun quotaPoolWireDecodingAndTvKioskGuard()"));
+}
+
+#[test]
+#[allow(unsafe_code)]
+fn phase4_sse_v2_tail_frames_burst_approval_retention_and_osc52_drop() {
+    use srx_mobile::{
+        MobileEvent, MobileRequest, MobileResponse, TerminalGridRow, srx_mobile_create,
+        srx_mobile_destroy, srx_mobile_free_buf, srx_mobile_poll_event, srx_mobile_send_frame,
+    };
+
+    // 1. Tail-only postcard roundtrip.
+    let req = MobileRequest::IngestSseChunk {
+        chunk: b"id: 7\nevent: approval\ndata: {\"req\":\"ok\"}\n\n".to_vec(),
+    };
+    let req_bytes = postcard::to_allocvec(&req).unwrap_or_else(|e| panic!("enc req: {e}"));
+    let resp_bytes = postcard::to_allocvec(&MobileResponse::SseChunkApplied {
+        last_seq: 7,
+        resync_required: false,
+    })
+    .unwrap_or_else(|e| panic!("enc resp: {e}"));
+    assert_eq!(
+        postcard::from_bytes::<MobileResponse>(&resp_bytes).ok(),
+        Some(MobileResponse::SseChunkApplied {
+            last_seq: 7,
+            resync_required: false,
+        })
+    );
+
+    // 2. Live C-ABI handle: ApprovalReady survives 10,000-chunk delta burst & OSC 52 dropped.
+    let handle = srx_mobile_create();
+    assert_ne!(handle, 0);
+    let send = |bytes: &[u8]| -> MobileResponse {
+        let mut out_ptr: *mut u8 = std::ptr::null_mut();
+        let mut out_len: usize = 0;
+        // SAFETY: `bytes` and output pointers are valid and non-aliasing for this C-ABI call.
+        let rc = unsafe {
+            srx_mobile_send_frame(
+                handle,
+                bytes.as_ptr(),
+                bytes.len(),
+                &mut out_ptr,
+                &mut out_len,
+            )
+        };
+        assert_eq!(rc, 0);
+        // SAFETY: `srx_mobile_send_frame` returned OK with a valid heap buffer of `out_len` bytes.
+        let slice = unsafe { std::slice::from_raw_parts(out_ptr, out_len) };
+        let resp: MobileResponse =
+            postcard::from_bytes(slice).unwrap_or_else(|e| panic!("dec resp: {e}"));
+        // SAFETY: Releases the exact buffer returned by `srx_mobile_send_frame` once.
+        unsafe { srx_mobile_free_buf(out_ptr, out_len) };
+        resp
+    };
+    let poll = || -> Option<MobileEvent> {
+        let mut out_ptr: *mut u8 = std::ptr::null_mut();
+        let mut out_len: usize = 0;
+        // SAFETY: Output pointers are valid and non-aliasing for this C-ABI call.
+        let rc = unsafe { srx_mobile_poll_event(handle, &mut out_ptr, &mut out_len) };
+        assert_eq!(rc, 0);
+        if out_ptr.is_null() || out_len == 0 {
+            return None;
+        }
+        // SAFETY: `srx_mobile_poll_event` returned OK with a valid heap buffer of `out_len` bytes.
+        let slice = unsafe { std::slice::from_raw_parts(out_ptr, out_len) };
+        let ev: MobileEvent = postcard::from_bytes(slice).unwrap_or_else(|e| panic!("dec ev: {e}"));
+        // SAFETY: Releases the exact buffer returned by `srx_mobile_poll_event` once.
+        unsafe { srx_mobile_free_buf(out_ptr, out_len) };
+        Some(ev)
+    };
+
+    assert_eq!(
+        send(&req_bytes),
+        MobileResponse::SseChunkApplied {
+            last_seq: 7,
+            resync_required: false,
+        }
+    );
+
+    // Flood with 10,000 delta batches across 100 distinct sessions.
+    for i in 0..10_000u64 {
+        let chunk = format!(
+            "id: {}\nevent: chat.node\ndata: {{\"s\":{},\"i\":{i}}}\n\n",
+            8 + i,
+            i % 100
+        );
+        let b = postcard::to_allocvec(&MobileRequest::IngestSseChunk {
+            chunk: chunk.into_bytes(),
+        })
+        .unwrap_or_else(|e| panic!("enc delta: {e}"));
+        let _ = send(&b);
+    }
+
+    // resync_required flag propagates.
+    let resync_b = postcard::to_allocvec(&MobileRequest::IngestSseChunk {
+        chunk: b"event: resync_required\ndata: {\"reason\":\"ring_overflow\"}\n\n".to_vec(),
+    })
+    .unwrap_or_else(|e| panic!("enc resync: {e}"));
+    assert!(matches!(
+        send(&resync_b),
+        MobileResponse::SseChunkApplied {
+            resync_required: true,
+            ..
+        }
+    ));
+
+    // OSC 52 BEL & ST sequences are dropped from TerminalGridPatch.
+    let term_b = postcard::to_allocvec(&MobileRequest::ApplyTerminalGridPatch {
+        session_id: [9u8; 16],
+        rows: vec![
+            TerminalGridRow {
+                row: 0,
+                text: "ok\x1b]52;c;ZXZpbA==\x07after".to_owned(),
+            },
+            TerminalGridRow {
+                row: 1,
+                text: "a\x1b]52;c;ZXZpbDI=\x1b\\b".to_owned(),
+            },
+        ],
+    })
+    .unwrap_or_else(|e| panic!("enc term: {e}"));
+    let _ = send(&term_b);
+
+    // First popped event MUST be ApprovalReady.
+    assert!(matches!(poll(), Some(MobileEvent::ApprovalReady { .. })));
+
+    let mut saw_clean_term = false;
+    let mut delta_count = 0usize;
+    while let Some(ev) = poll() {
+        delta_count += 1;
+        if let MobileEvent::TerminalGridPatch { rows, .. } = ev {
+            assert_eq!(rows[0].text, "okafter");
+            assert_eq!(rows[1].text, "ab");
+            saw_clean_term = true;
+        }
+    }
+    assert!(saw_clean_term);
+    assert!(
+        delta_count <= 64,
+        "delta lane exceeded cap 64: {delta_count}"
+    );
+
+    srx_mobile_destroy(handle);
+
+    // 3. Gateway route parity check.
+    let gw = std::fs::read_to_string(repo_root().join("crates/srx-relay/src/gateway.rs"))
+        .unwrap_or_else(|e| panic!("read gateway.rs: {e}"));
+    for route in [
+        "/api/v1/events/sse",
+        "protocol",
+        "/api/v1/files/list",
+        "/api/v1/files/read",
+        "/api/v1/media/blob",
+        "/api/v1/approvals/device-check",
+    ] {
+        assert!(gw.contains(route), "gateway.rs missing route token {route}");
+    }
 }

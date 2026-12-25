@@ -354,6 +354,13 @@ pub enum MobileRequest {
         cursor: u64,
         max_bytes: u32,
     },
+    IngestSseChunk {
+        chunk: Vec<u8>,
+    },
+    ApplyTerminalGridPatch {
+        session_id: [u8; 16],
+        rows: Vec<TerminalGridRow>,
+    },
 }
 
 /// Coarse response envelope returned by `srx_mobile_send_frame`.
@@ -436,6 +443,10 @@ pub enum MobileResponse {
     SyncBatch {
         page: MobileSyncBatchPage,
     },
+    SseChunkApplied {
+        last_seq: u64,
+        resync_required: bool,
+    },
 }
 
 /// Event emitted to host UIs via `srx_mobile_poll_event`.
@@ -457,6 +468,23 @@ pub enum MobileEvent {
         revision: u64,
         alert_active: bool,
     },
+    SessionDeltaBatch {
+        session_id: [u8; 16],
+        seq: u64,
+        ops_json: Vec<u8>,
+    },
+    TerminalGridPatch {
+        session_id: [u8; 16],
+        rows: Vec<TerminalGridRow>,
+    },
+}
+
+/// One daemon-projected terminal row sent to mobile companions (`OSC 52` stripped).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TerminalGridRow {
+    pub row: u16,
+    pub text: String,
 }
 
 /// Rolling-window quota row carried inside `MobileQuotaPoolSnapshot`.

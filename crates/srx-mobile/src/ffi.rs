@@ -4,6 +4,7 @@ use crate::{
     ApprovalVerifier, LifecyclePhase, MobileError, MobileEvent, MobileRequest, MobileResponse,
     OfflineDraftQueue, ProtoVersion, SRX_MOBILE_ABI_VERSION,
 };
+use sha2::Digest;
 use srx_policy::{LinearSecretMatcher, SecretMatcher};
 use std::collections::{BTreeMap, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -23,6 +24,7 @@ pub const MAX_FFI_FRAME_BYTES: usize = 1_048_576;
 /// Maximum concurrent live C-ABI sessions.
 pub const MAX_MOBILE_SESSIONS: usize = 256;
 const MAX_PENDING_EVENTS: usize = 1_024;
+const MAX_COALESCED_DELTA_EVENTS: usize = 64;
 const MAX_LAST_ERROR_BYTES: usize = 512;
 
 fn sanitize_last_error(raw: String) -> String {
@@ -44,7 +46,9 @@ fn sanitize_last_error(raw: String) -> String {
 
 fn is_control_event(ev: &MobileEvent) -> bool {
     match ev {
-        MobileEvent::EditorViewportUpdated { .. } => false,
+        MobileEvent::EditorViewportUpdated { .. }
+        | MobileEvent::SessionDeltaBatch { .. }
+        | MobileEvent::TerminalGridPatch { .. } => false,
         MobileEvent::QuotaRevisionChanged { alert_active, .. } => *alert_active,
         _ => true,
     }
@@ -153,6 +157,7 @@ struct MobileSession {
     quota_pool: crate::MobileQuotaPoolSnapshot,
     sync_log: VecDeque<crate::MobileSyncBatchItem>,
     next_sync_cursor: u64,
+    sse_parser: crate::SseV2ChunkParser,
     secrets: LinearSecretMatcher,
     control_events: VecDeque<MobileEvent>,
     delta_events: VecDeque<MobileEvent>,
@@ -183,6 +188,7 @@ impl MobileSession {
             quota_pool: crate::MobileQuotaPoolSnapshot::default(),
             sync_log: VecDeque::new(),
             next_sync_cursor: 1,
+            sse_parser: crate::SseV2ChunkParser::default(),
             secrets: LinearSecretMatcher::new(),
             control_events: VecDeque::new(),
             delta_events: VecDeque::new(),
@@ -195,11 +201,58 @@ impl MobileSession {
         if is_control_event(&ev) {
             // Non-droppable lane: control and `ApprovalReady` events are never evicted by deltas.
             self.control_events.push_back(ev);
-        } else {
-            if self.delta_events.len() >= MAX_PENDING_EVENTS {
-                let _ = self.delta_events.pop_front();
+            return;
+        }
+        match ev {
+            MobileEvent::SessionDeltaBatch { session_id, .. } => {
+                if let Some(slot) = self.delta_events.iter_mut().find(|existing| {
+                    matches!(existing, MobileEvent::SessionDeltaBatch { session_id: s, .. } if *s == session_id)
+                }) {
+                    *slot = ev;
+                    return;
+                }
+                self.trim_coalesced_deltas();
+                self.delta_events.push_back(ev);
             }
-            self.delta_events.push_back(ev);
+            MobileEvent::TerminalGridPatch { session_id, .. } => {
+                if let Some(slot) = self.delta_events.iter_mut().find(|existing| {
+                    matches!(existing, MobileEvent::TerminalGridPatch { session_id: s, .. } if *s == session_id)
+                }) {
+                    *slot = ev;
+                    return;
+                }
+                self.trim_coalesced_deltas();
+                self.delta_events.push_back(ev);
+            }
+            other => {
+                if self.delta_events.len() >= MAX_PENDING_EVENTS {
+                    let _ = self.delta_events.pop_front();
+                }
+                self.delta_events.push_back(other);
+            }
+        }
+    }
+
+    fn trim_coalesced_deltas(&mut self) {
+        let count = self
+            .delta_events
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e,
+                    MobileEvent::SessionDeltaBatch { .. } | MobileEvent::TerminalGridPatch { .. }
+                )
+            })
+            .count();
+        if count >= MAX_COALESCED_DELTA_EVENTS
+            && let Some(pos) = self.delta_events.iter().position(|e| {
+                matches!(
+                    e,
+                    MobileEvent::SessionDeltaBatch { .. } | MobileEvent::TerminalGridPatch { .. }
+                )
+            })
+        {
+            self.delta_events.remove(pos);
         }
     }
 
@@ -761,6 +814,66 @@ pub unsafe extern "C" fn srx_mobile_send_frame(
                         quota_revision,
                         items,
                     },
+                })
+            }
+            MobileRequest::IngestSseChunk { chunk } => match session.sse_parser.ingest(&chunk) {
+                Err(err) => Err(err),
+                Ok(frames) => {
+                    let mut resync_required = false;
+                    for frame in frames {
+                        match frame.event.as_str() {
+                            "resync_required" => {
+                                resync_required = true;
+                            }
+                            "approval" => {
+                                let digest = sha2::Sha256::digest(frame.data.as_bytes());
+                                let mut request_id = [0u8; 16];
+                                request_id.copy_from_slice(&digest[..16]);
+                                session.push_event(MobileEvent::ApprovalReady { request_id });
+                            }
+                            "chat.node" | "delta" | "session.delta" => {
+                                let digest = sha2::Sha256::digest(frame.data.as_bytes());
+                                let mut session_id = [0u8; 16];
+                                session_id.copy_from_slice(&digest[..16]);
+                                let seq = frame.id.unwrap_or_else(|| session.sse_parser.last_seq());
+                                session.push_event(MobileEvent::SessionDeltaBatch {
+                                    session_id,
+                                    seq,
+                                    ops_json: frame.data.into_bytes(),
+                                });
+                            }
+                            "terminal.grid" => {
+                                let row = crate::TerminalGridRow {
+                                    row: 0,
+                                    text: crate::strip_osc52_and_sanitize(
+                                        &frame.data,
+                                        &session.secrets,
+                                        crate::MAX_TERMINAL_GRID_ROW_BYTES,
+                                    ),
+                                };
+                                session.push_event(MobileEvent::TerminalGridPatch {
+                                    session_id: [0u8; 16],
+                                    rows: vec![row],
+                                });
+                            }
+                            _ => {}
+                        }
+                    }
+                    Ok(MobileResponse::SseChunkApplied {
+                        last_seq: session.sse_parser.last_seq(),
+                        resync_required,
+                    })
+                }
+            },
+            MobileRequest::ApplyTerminalGridPatch { session_id, rows } => {
+                let sanitized = crate::sanitize_terminal_grid_rows(rows, &session.secrets);
+                session.push_event(MobileEvent::TerminalGridPatch {
+                    session_id,
+                    rows: sanitized,
+                });
+                Ok(MobileResponse::SseChunkApplied {
+                    last_seq: session.sse_parser.last_seq(),
+                    resync_required: false,
                 })
             }
         };
