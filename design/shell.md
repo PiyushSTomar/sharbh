@@ -247,6 +247,12 @@ flowchart LR
   * `0x00C3` `CMD_WORKER_HEALTH` — returns `LazyWorkerState`, PID, uptime, heartbeat age, crash count, and RSS/PSS bytes.
   * `0x00C4` `CMD_WORKER_RESTART` — restarts a stalled or circuit-reset worker safely through `srxd`.
   * `0x00C5` `CMD_MEDIA_OPEN` — issues bounded HMAC-SHA256 metadata/range descriptor for authorized workspace media.
+  * `0x00C6` `CMD_BG_TASK_LOGS` — returns secret-scrubbed tail lines for a background task.
+  * `0x00C7` `CMD_BG_TASK_CANCEL` — cancels a running background task with audit logging.
+  * `0x00C8` `CMD_BG_TASK_RETRY` — retries a failed or cancelled background task with audit logging.
+  * `0x00C9` `CMD_FILE_QUICK_READ` — reads a root-confined UTF-8 file (`<= 64 KiB`) with `BLAKE3` digest.
+  * `0x00CA` `CMD_FILE_QUICK_SAVE` — saves a root-confined UTF-8 file (`<= 64 KiB`) atomically with optimistic `BLAKE3` check.
+  * `0x0F0D` `PLUGIN_UI_SLOT_ACTION` — dispatches interactive `UiSlotNode::ActionButton` clicks on `srxd` (active plugins only, audited).
 * **`srx-mobile` append-only wire evolution:** Keep `SRX_MOBILE_ABI_VERSION = 1` and the exact 8 `extern "C"` symbols in `srx_mobile.h`. Append `BgTasksSummary`, `MediaMeta`, and `WorkerHealth` variants strictly at the tail of `MobileRequest`, `MobileResponse`, and `MobileEvent` (`postcard` discriminant stability). Add golden `postcard` byte-vector tests.
 * **Observability & correlation:** Propagate monotonic `correlation_id` across `Mobile/Web -> srx-relay (X-Srx-Trace-Id) -> srxd -> srx-webview`. Emit `t_frame0_ms`, `tool_drawer_switch_us`, `worker_spawn_ms`, `worker_reap_idle_total`, `dormant_timer_wakeups_total`, `pss_kib`, and `(surface_kind, tool_id, effective_mode, degradation_reason)` into redacted `.srxcap` (`LinearSecretMatcher`, `CMD_DIAG_BUNDLE`).
 
@@ -256,6 +262,8 @@ flowchart LR
 * Block `TrustedChromeVault` autofill, file uploads, and cross-origin submits from remote Web/Mobile sessions without local physical gesture or hardware `BiometricAssertion`.
 * Tag `Browser` snapshots/logs inserted into Thread context as `TrustRank::UntrustedExternal`, strip BiDi/control chars, and apply `LinearSecretMatcher`.
 * Cap default 1-click tool-to-Thread attachments: `Browser` snapshot `<= 4,000` tokens, `Review` hunk-scoped only, `Terminal` `OSC 133` command-block `<= 16 KiB`, with an inline `/context` token-cost pill.
+* Remove any unsigned Android approval fallback in `app/android` (`MainActivity.kt`): fail closed when hardware P-256 signing fails.
+* Dispatch desktop plugin `ActionButton` clicks through `PLUGIN_UI_SLOT_ACTION` (`0x0F0D`) and bind desktop `PLUGIN_APPROVE` calls to a canonical capability-set SHA-256 digest.
 
 ---
 
