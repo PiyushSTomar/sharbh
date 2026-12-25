@@ -30,6 +30,7 @@ sha2 = { workspace = true, features = ["std"] }
 serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true
 thiserror = { workspace = true, features = ["std"] }
+postcard.workspace = true
 wasmtime = { version = "=48.0.12", optional = true, default-features = false, features = ["cranelift", "runtime", "std"] }
 
 [dev-dependencies]

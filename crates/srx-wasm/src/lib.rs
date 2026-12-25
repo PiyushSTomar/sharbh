@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 #![deny(rust_2018_idioms)]
 
-//! Standalone `WASI 0.3` plugin host with fuel/memory ceilings and Codemode `PtcRuntime`
+//! Standalone `WASI 0.3` plugin host with fuel/memory ceilings and pure-Rust `srx-ptc` VM
 //! (`specs/sandbox.md` §2.5, `FF-039`, `FF-116`).
 
 #[cfg(feature = "aot-wasmtime")]
@@ -10,6 +10,7 @@ pub mod archive;
 pub mod codemode;
 pub mod error;
 pub mod module;
+pub mod ptc;
 pub mod runtime;
 
 pub(crate) const fn is_bidi_override(ch: char) -> bool {
@@ -49,8 +50,7 @@ pub use archive::{
     stage_extension_archive_to_dir,
 };
 pub use codemode::{
-    CodemodePolicyChecker, CodemodeRunner, CodemodeToolHandler, DefaultCodemodePolicyGate,
-    PtcRuntime,
+    CodemodePolicyChecker, CodemodeToolHandler, DefaultCodemodePolicyGate, PtcRuntime,
 };
 pub use error::WasmError;
 pub use module::{
@@ -58,4 +58,6 @@ pub use module::{
     ParsedWasmModule, WASM_MAGIC, WASM_PAGE_BYTES, WasmExecResult, WasmHostDispatcher, WasmImport,
     asm_fixture, map_import_to_capability,
 };
+pub use ptc::PtcVmRunner;
+pub use ptc::ir::{PtcEffectHost, PtcHostError};
 pub use runtime::{ExtensionCall, ExtensionRuntime, SandboxedWasmHost};

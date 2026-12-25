@@ -1,20 +1,33 @@
 #![forbid(unsafe_code)]
 #![deny(rust_2018_idioms)]
 
+use serde::de::DeserializeOwned;
 use serde_json::json;
-use srx_proto::SessionId;
+use srx_proto::ptc::{
+    CMD_PTC_WORKER_BATCH_REP, CMD_PTC_WORKER_BATCH_REQ, CMD_PTC_WORKER_CANCEL, CMD_PTC_WORKER_DONE,
+    CMD_PTC_WORKER_START, PtcDiagCode, PtcScriptOutcome, PtcWorkerBatchRep, PtcWorkerBatchReq,
+    PtcWorkerCancel, PtcWorkerDone, PtcWorkerStart,
+};
+use srx_proto::{
+    FrameFlags, INLINE_PAYLOAD_CAP, ProtoVersion, RpcEnvelope, SessionId, SocketPlane,
+    StreamSeqTracker, adopt_inherited_worker_fd, read_wire_frame, write_wire_frame,
+};
 use srx_wasm::{
-    CodemodeRunner, CodemodeToolHandler, DefaultCodemodePolicyGate, PtcRuntime, SandboxedWasmHost,
-    WasmError, asm_fixture,
+    CodemodeToolHandler, DefaultCodemodePolicyGate, PtcEffectHost, PtcHostError, PtcRuntime,
+    PtcVmRunner, SandboxedWasmHost, WasmError, asm_fixture,
 };
 use srx_wit::{
     CodemodePlan, CodemodeStep, CodemodeToolCall, ExtensionLimits, PluginManifest, PtcLimits,
     PtcOutcome, SHARBH_CORE_WIT, SigstorePin, WitCapability,
 };
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::Read as _;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
 
 const MAX_WASM_PLUGIN_BYTES: u64 = 100 * 1024 * 1024;
 
@@ -193,7 +206,7 @@ fn run_self_test() -> Result<(), String> {
     }
 
     let cap = WitCapability::ToolInvoke {
-        tool_name: "echo".to_owned(),
+        tool_name: "read_file".to_owned(),
     };
     let plan = CodemodePlan {
         plan_id: "selftest".to_owned(),
@@ -202,22 +215,22 @@ fn run_self_test() -> Result<(), String> {
             CodemodeStep {
                 step_id: "s1".to_owned(),
                 capability: cap.clone(),
-                tool_name: "echo".to_owned(),
-                args_json: json!({ "msg": "hi" }),
+                tool_name: "read_file".to_owned(),
+                args_json: json!({ "path": "a.rs" }),
                 bind_output_as: None,
                 requires_approval: false,
             },
             CodemodeStep {
                 step_id: "s2".to_owned(),
                 capability: cap,
-                tool_name: "echo".to_owned(),
+                tool_name: "read_file".to_owned(),
                 args_json: json!({ "prev": "$prev" }),
                 bind_output_as: None,
                 requires_approval: false,
             },
         ],
     };
-    let runner = CodemodeRunner::new(
+    let runner = PtcVmRunner::new(
         Arc::new(SelfTestToolHandler),
         Arc::new(DefaultCodemodePolicyGate),
     );
@@ -225,6 +238,24 @@ fn run_self_test() -> Result<(), String> {
     match runner.run_script(SessionId([1u8; 16]), &script, &PtcLimits::default()) {
         Ok(PtcOutcome::Completed { steps_used: 2, .. }) => {}
         other => return Err(format!("expected Completed(2), got {other:?}")),
+    }
+
+    let js_script = r#"
+const res = await tools.call("read_file", { path: "lib.rs" });
+return { tool: res.tool, len: res.tool.length };
+"#;
+    match runner.run_script(SessionId([1u8; 16]), js_script, &PtcLimits::default()) {
+        Ok(PtcOutcome::Completed {
+            output_json,
+            steps_used: 1,
+        }) => {
+            let v: serde_json::Value =
+                serde_json::from_slice(&output_json).map_err(|e| e.to_string())?;
+            if v["tool"] != "read_file" || v["len"] != 9 {
+                return Err(format!("unexpected ptc-js/v1 self-test output: {v}"));
+            }
+        }
+        other => return Err(format!("expected ptc-js/v1 Completed(1), got {other:?}")),
     }
 
     #[cfg(feature = "aot-wasmtime")]
@@ -403,6 +434,280 @@ fn run_check_plugin(path: &str, json_output: bool) -> Result<(), String> {
     Ok(())
 }
 
+fn decode_exact_postcard<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, String> {
+    let (msg, rest): (T, &[u8]) =
+        postcard::take_from_bytes(bytes).map_err(|e| format!("postcard decode error: {e}"))?;
+    if !rest.is_empty() {
+        return Err("trailing bytes in worker frame payload".to_owned());
+    }
+    Ok(msg)
+}
+
+fn validate_worker_hdr(
+    hdr: &srx_proto::FrameHeader,
+    expected_kind: u16,
+    actual_kind: u16,
+) -> Result<(), String> {
+    if hdr.plane != SocketPlane::Worker {
+        return Err(format!("unexpected frame plane: {:?}", hdr.plane));
+    }
+    if hdr.flags.contains(FrameFlags::WORKER_LARGE_INLINE) {
+        return Err("WORKER_LARGE_INLINE is forbidden on PTC worker pipe".to_owned());
+    }
+    if hdr.payload_len as usize > INLINE_PAYLOAD_CAP {
+        return Err(format!(
+            "worker frame payload {} exceeds INLINE_PAYLOAD_CAP ({INLINE_PAYLOAD_CAP})",
+            hdr.payload_len
+        ));
+    }
+    if actual_kind != expected_kind {
+        return Err(format!(
+            "unexpected opcode 0x{actual_kind:04x}, expected 0x{expected_kind:04x}"
+        ));
+    }
+    Ok(())
+}
+
+struct PipeEffectHost {
+    writer: File,
+    send_seq: u64,
+    replies: Receiver<Result<PtcWorkerBatchRep, String>>,
+    cancel: Arc<AtomicBool>,
+    cancel_reason: Arc<Mutex<Option<String>>>,
+    per_call_timeout: Duration,
+}
+
+impl PtcEffectHost for PipeEffectHost {
+    fn dispatch_batch(
+        &mut self,
+        req: PtcWorkerBatchReq,
+    ) -> Result<PtcWorkerBatchRep, PtcHostError> {
+        let body_bytes =
+            postcard::to_allocvec(&req).map_err(|e| PtcHostError::Protocol(e.to_string()))?;
+        if body_bytes.len() > INLINE_PAYLOAD_CAP {
+            return Err(PtcHostError::Protocol(
+                "batch request exceeds INLINE_PAYLOAD_CAP".to_owned(),
+            ));
+        }
+        let env = RpcEnvelope {
+            proto_version: ProtoVersion::CURRENT,
+            kind: CMD_PTC_WORKER_BATCH_REQ,
+            body_bytes,
+            ext_bytes: Vec::new(),
+        };
+        let seq = self.send_seq;
+        self.send_seq = self.send_seq.saturating_add(1);
+        write_wire_frame(
+            &mut self.writer,
+            SocketPlane::Worker,
+            FrameFlags::empty(),
+            seq,
+            &env,
+            false,
+        )
+        .map_err(|e| PtcHostError::Transport(e.to_string()))?;
+
+        let deadline = Instant::now() + self.per_call_timeout;
+        loop {
+            if self.cancel.load(Ordering::Relaxed) {
+                let reason = self
+                    .cancel_reason
+                    .lock()
+                    .ok()
+                    .and_then(|g| g.clone())
+                    .unwrap_or_else(|| "cancelled".to_owned());
+                return Err(PtcHostError::Cancelled(reason));
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(PtcHostError::Transport(
+                    "per_host_call_timeout exceeded waiting for srxd".to_owned(),
+                ));
+            }
+            let wait = remaining.min(Duration::from_millis(20));
+            match self.replies.recv_timeout(wait) {
+                Ok(Ok(rep)) => {
+                    if rep.exec_id != req.exec_id || rep.batch_id != req.batch_id {
+                        return Err(PtcHostError::Protocol(
+                            "batch reply exec_id/batch_id mismatch".to_owned(),
+                        ));
+                    }
+                    return Ok(rep);
+                }
+                Ok(Err(err)) => return Err(PtcHostError::Protocol(err)),
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => {
+                    if self.cancel.load(Ordering::Relaxed) {
+                        let reason = self
+                            .cancel_reason
+                            .lock()
+                            .ok()
+                            .and_then(|g| g.clone())
+                            .unwrap_or_else(|| "cancelled".to_owned());
+                        return Err(PtcHostError::Cancelled(reason));
+                    }
+                    return Err(PtcHostError::Transport(
+                        "srxd worker pipe disconnected".to_owned(),
+                    ));
+                }
+            }
+        }
+    }
+}
+
+fn encode_done_within_cap(mut done: PtcWorkerDone) -> Result<Vec<u8>, String> {
+    let mut body = postcard::to_allocvec(&done).map_err(|e| e.to_string())?;
+    if body.len() <= INLINE_PAYLOAD_CAP {
+        return Ok(body);
+    }
+    // Trim auxiliary log buffer first, then call summaries, while preserving terminal outcome.
+    done.log_utf8.clear();
+    body = postcard::to_allocvec(&done).map_err(|e| e.to_string())?;
+    if body.len() <= INLINE_PAYLOAD_CAP {
+        return Ok(body);
+    }
+    done.completed_calls.clear();
+    body = postcard::to_allocvec(&done).map_err(|e| e.to_string())?;
+    if body.len() <= INLINE_PAYLOAD_CAP {
+        return Ok(body);
+    }
+    Err("CMD_PTC_WORKER_DONE exceeds INLINE_PAYLOAD_CAP".to_owned())
+}
+
+fn exit_code_for_outcome(outcome: &PtcScriptOutcome) -> i32 {
+    match outcome {
+        PtcScriptOutcome::Completed { .. } | PtcScriptOutcome::Cancelled { .. } => 0,
+        PtcScriptOutcome::BudgetExceeded { .. } => 4,
+        PtcScriptOutcome::PolicyBlocked { .. } => 3,
+        PtcScriptOutcome::Failed { diagnostic } => match diagnostic.code {
+            PtcDiagCode::E004MutationForbidden
+            | PtcDiagCode::E005MixedPromiseAll
+            | PtcDiagCode::E006UndeclaredCapability
+            | PtcDiagCode::E009PolicyBlocked
+            | PtcDiagCode::E010TaintViolation => 3,
+            PtcDiagCode::E008BudgetExceeded => 4,
+            _ => 0,
+        },
+    }
+}
+
+fn run_worker_ptc(fd_str: &str) -> Result<i32, String> {
+    let raw_fd = fd_str
+        .parse::<u64>()
+        .map_err(|e| format!("invalid --worker-fd '{fd_str}': {e}"))?;
+    let owned = adopt_inherited_worker_fd(raw_fd).map_err(|e| e.to_string())?;
+    let mut reader = File::from(owned);
+    let writer = reader
+        .try_clone()
+        .map_err(|e| format!("clone worker IPC handle: {e}"))?;
+
+    let mut recv_seq = StreamSeqTracker::new();
+    let (hdr, env) = read_wire_frame(&mut reader, false, &mut recv_seq)
+        .map_err(|e| format!("read CMD_PTC_WORKER_START failed: {e}"))?;
+    validate_worker_hdr(&hdr, CMD_PTC_WORKER_START, env.kind)?;
+    let start: PtcWorkerStart = decode_exact_postcard(&env.body_bytes)?;
+    start.limits.validate().map_err(|e| e.to_string())?;
+    let script_str = std::str::from_utf8(&start.script_utf8)
+        .map_err(|e| format!("script_utf8 is not valid UTF-8: {e}"))?
+        .to_owned();
+
+    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel_reason: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+    let (rep_tx, rep_rx) = mpsc::channel();
+
+    let reader_cancel = Arc::clone(&cancel);
+    let reader_reason = Arc::clone(&cancel_reason);
+    let expected_exec_id = start.exec_id;
+    let _reader_thread = thread::spawn(move || {
+        while let Ok((hdr, env)) = read_wire_frame(&mut reader, false, &mut recv_seq) {
+            if hdr.plane != SocketPlane::Worker
+                || hdr.flags.contains(FrameFlags::WORKER_LARGE_INLINE)
+                || hdr.payload_len as usize > INLINE_PAYLOAD_CAP
+            {
+                let _ = rep_tx.send(Err("invalid worker frame header from srxd".to_owned()));
+                reader_cancel.store(true, Ordering::Relaxed);
+                break;
+            }
+            match env.kind {
+                CMD_PTC_WORKER_BATCH_REP => {
+                    match decode_exact_postcard::<PtcWorkerBatchRep>(&env.body_bytes) {
+                        Ok(rep) => {
+                            if rep_tx.send(Ok(rep)).is_err() {
+                                break;
+                            }
+                        }
+                        Err(e) => {
+                            let _ = rep_tx.send(Err(e));
+                            reader_cancel.store(true, Ordering::Relaxed);
+                            break;
+                        }
+                    }
+                }
+                CMD_PTC_WORKER_CANCEL => {
+                    if let Ok(c) = decode_exact_postcard::<PtcWorkerCancel>(&env.body_bytes)
+                        && c.exec_id == expected_exec_id
+                    {
+                        if let Ok(mut g) = reader_reason.lock() {
+                            *g = Some(c.reason);
+                        }
+                        reader_cancel.store(true, Ordering::Relaxed);
+                    }
+                    break;
+                }
+                other => {
+                    let _ = rep_tx.send(Err(format!("unexpected worker opcode 0x{other:04x}")));
+                    reader_cancel.store(true, Ordering::Relaxed);
+                    break;
+                }
+            }
+        }
+    });
+
+    let per_call_timeout = Duration::from_millis(start.limits.per_host_call_timeout_ms);
+    let mut host = PipeEffectHost {
+        writer,
+        send_seq: 0,
+        replies: rep_rx,
+        cancel: Arc::clone(&cancel),
+        cancel_reason: Arc::clone(&cancel_reason),
+        per_call_timeout,
+    };
+
+    let allowed = if start.allowed_tool_names.is_empty() {
+        None
+    } else {
+        Some(start.allowed_tool_names.as_slice())
+    };
+    let done = PtcVmRunner::run_script_0g(
+        start.exec_id,
+        &script_str,
+        start.is_codemode_plan_json,
+        &start.limits,
+        allowed,
+        &mut host,
+        cancel,
+        Some(cancel_reason),
+    );
+    let exit_code = exit_code_for_outcome(&done.outcome);
+    let body_bytes = encode_done_within_cap(done)?;
+    let env = RpcEnvelope {
+        proto_version: ProtoVersion::CURRENT,
+        kind: CMD_PTC_WORKER_DONE,
+        body_bytes,
+        ext_bytes: Vec::new(),
+    };
+    write_wire_frame(
+        &mut host.writer,
+        SocketPlane::Worker,
+        FrameFlags::empty(),
+        host.send_seq,
+        &env,
+        false,
+    )
+    .map_err(|e| format!("write CMD_PTC_WORKER_DONE failed: {e}"))?;
+    Ok(exit_code)
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -431,9 +736,18 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        ["--worker-ptc", "--worker-fd", fd] | ["--worker-fd", fd, "--worker-ptc"] => {
+            match run_worker_ptc(fd) {
+                Ok(code) => std::process::exit(code),
+                Err(err) => {
+                    eprintln!("ERROR: {err}");
+                    std::process::exit(2);
+                }
+            }
+        }
         _ => {
             eprintln!(
-                "Usage: srx-wasm <--self-test|--wit|--wit-v2|--check-plugin <path> [--json]>"
+                "Usage: srx-wasm <--self-test|--wit|--wit-v2|--check-plugin <path> [--json]|--worker-ptc --worker-fd <fd>>"
             );
             std::process::exit(2);
         }

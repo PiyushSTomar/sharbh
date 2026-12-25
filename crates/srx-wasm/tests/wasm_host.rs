@@ -10,8 +10,8 @@ use sha2::{Digest, Sha256};
 use srx_policy::PolicyVerdict;
 use srx_proto::SessionId;
 use srx_wasm::{
-    CodemodePolicyChecker, CodemodeRunner, CodemodeToolHandler, DefaultCodemodePolicyGate,
-    ExtensionCall, ExtensionRuntime, NullHostDispatcher, ParsedWasmModule, PtcRuntime,
+    CodemodePolicyChecker, CodemodeToolHandler, DefaultCodemodePolicyGate, ExtensionCall,
+    ExtensionRuntime, NullHostDispatcher, ParsedWasmModule, PtcRuntime, PtcVmRunner,
     SandboxedWasmHost, WasmError, asm_fixture,
 };
 use srx_wit::{
@@ -232,23 +232,46 @@ impl CodemodeToolHandler for RecordingToolHandler {
 struct ApproveWriteGate;
 
 impl CodemodePolicyChecker for ApproveWriteGate {
-    fn check_step(&self, _session_id: SessionId, call: &CodemodeToolCall) -> PolicyVerdict {
+    fn check_step(&self, session_id: SessionId, call: &CodemodeToolCall) -> PolicyVerdict {
         if call.tool_name == "write_file" {
             return PolicyVerdict::RequireApproval {
                 advice_reason: "needs human approval".to_owned(),
             };
         }
-        DefaultCodemodePolicyGate.check_step(_session_id, call)
+        if call.tool_name == "declassify_tool" {
+            return PolicyVerdict::RequireDeclassification {
+                rule_id: "declass-untrusted-read".to_owned(),
+                taint_origin: "slot:1".to_owned(),
+                source_digest: [0xAA; 32],
+                destination_scope: "external".to_owned(),
+            };
+        }
+        if matches!(
+            call.tool_name.as_str(),
+            "read_file" | "analyze" | "format_out"
+        ) {
+            let (_, hits) = srx_policy::redact_json_value(
+                &srx_policy::LinearSecretMatcher::new(),
+                &call.args_json,
+            );
+            if hits > 0 {
+                return PolicyVerdict::Forbid {
+                    rule_id: "codemode-secret-in-args".to_owned(),
+                };
+            }
+            return PolicyVerdict::Permit;
+        }
+        DefaultCodemodePolicyGate.check_step(session_id, call)
     }
 }
 
 #[test]
-fn codemode_chains_steps_suspends_resumes_blocks_and_caps_budgets()
+fn codemode_chains_steps_blocks_mutations_declass_and_caps_budgets()
 -> Result<(), Box<dyn std::error::Error>> {
     let handler = Arc::new(RecordingToolHandler {
         calls: Mutex::new(Vec::new()),
     });
-    let runner = CodemodeRunner::new(handler, Arc::new(ApproveWriteGate));
+    let runner = PtcVmRunner::new(handler, Arc::new(ApproveWriteGate));
     let sid = SessionId([0x55u8; 16]);
 
     // 3-step chain substituting $prev and $steps.<id>.
@@ -305,7 +328,7 @@ fn codemode_chains_steps_suspends_resumes_blocks_and_caps_budgets()
         other => return Err(format!("expected Completed, got {other:?}").into()),
     }
 
-    // Suspend on RequireApproval and resume with checkpoint.
+    // RequireApproval is PolicyBlocked (read-only 0G; no Suspended backdoor).
     let c_write = WitCapability::ToolInvoke {
         tool_name: "write_file".to_owned(),
     };
@@ -334,33 +357,93 @@ fn codemode_chains_steps_suspends_resumes_blocks_and_caps_budgets()
             },
         ],
     };
-    let suspended = runner.run_script(
+    let blocked_write = runner.run_script(
         sid,
         &serde_json::to_string(&gated_plan)?,
         &PtcLimits::default(),
     )?;
-    let (ckpt, pending) = match suspended {
-        PtcOutcome::Suspended {
-            checkpoint_bytes,
-            pending_call_id,
-        } => (checkpoint_bytes, pending_call_id),
-        other => return Err(format!("expected Suspended, got {other:?}").into()),
-    };
-    assert_eq!(pending, "gated:w");
+    assert!(matches!(
+        blocked_write,
+        PtcOutcome::PolicyBlocked { ref reason } if reason == "ptc-mutation-forbidden"
+    ));
 
-    let resumed =
-        runner.resume_checkpoint(sid, &ckpt, br#"{"written":true}"#, &PtcLimits::default())?;
-    match resumed {
-        PtcOutcome::Completed {
-            output_json,
-            steps_used,
-        } => {
-            assert_eq!(steps_used, 2);
-            let v: Value = serde_json::from_slice(&output_json)?;
-            assert_eq!(v["from_step1"]["written"], json!(true));
-        }
-        other => return Err(format!("expected Completed after resume, got {other:?}").into()),
-    }
+    // step.requires_approval = true fails closed in 0G.
+    let c_ra = WitCapability::ToolInvoke {
+        tool_name: "read_file".to_owned(),
+    };
+    let ra_plan = CodemodePlan {
+        plan_id: "ra".to_owned(),
+        declared_capabilities: vec![c_ra.clone()],
+        steps: vec![CodemodeStep {
+            step_id: "s1".to_owned(),
+            capability: c_ra,
+            tool_name: "read_file".to_owned(),
+            args_json: json!({ "path": "a.rs" }),
+            bind_output_as: None,
+            requires_approval: true,
+        }],
+    };
+    assert!(matches!(
+        runner.run_script(
+            sid,
+            &serde_json::to_string(&ra_plan)?,
+            &PtcLimits::default()
+        )?,
+        PtcOutcome::PolicyBlocked { .. }
+    ));
+
+    // resume_checkpoint always fails closed in 0G.
+    assert!(matches!(
+        runner.resume_checkpoint(sid, b"{}", br#"{"written":true}"#, &PtcLimits::default()),
+        Err(WasmError::PolicyDenied(_))
+    ));
+
+    // RequireDeclassification preserves rule_id.
+    let c_decl = WitCapability::ToolInvoke {
+        tool_name: "declassify_tool".to_owned(),
+    };
+    let decl_plan = CodemodePlan {
+        plan_id: "decl".to_owned(),
+        declared_capabilities: vec![c_decl.clone()],
+        steps: vec![CodemodeStep {
+            step_id: "d".to_owned(),
+            capability: c_decl,
+            tool_name: "declassify_tool".to_owned(),
+            args_json: json!({}),
+            bind_output_as: None,
+            requires_approval: false,
+        }],
+    };
+    assert!(matches!(
+        runner.run_script(sid, &serde_json::to_string(&decl_plan)?, &PtcLimits::default())?,
+        PtcOutcome::PolicyBlocked { ref reason } if reason == "declass-untrusted-read"
+    ));
+
+    // Undefined $steps.missing fails closed with PTC_E007_UNDEFINED_BINDING.
+    let c_rf = WitCapability::ToolInvoke {
+        tool_name: "read_file".to_owned(),
+    };
+    let undef_plan = CodemodePlan {
+        plan_id: "undef".to_owned(),
+        declared_capabilities: vec![c_rf.clone()],
+        steps: vec![CodemodeStep {
+            step_id: "u".to_owned(),
+            capability: c_rf,
+            tool_name: "read_file".to_owned(),
+            args_json: json!({ "path": "$steps.missing" }),
+            bind_output_as: None,
+            requires_approval: false,
+        }],
+    };
+    let undef_err = runner.run_script(
+        sid,
+        &serde_json::to_string(&undef_plan)?,
+        &PtcLimits::default(),
+    );
+    assert!(matches!(
+        undef_err,
+        Err(WasmError::GuestTrap(ref msg)) if msg.contains("PTC_E007_UNDEFINED_BINDING")
+    ));
 
     // Secret in args is PolicyBlocked.
     let fake_gh = format!("{}{}", "ghp_", "abcdefghijklmnopqrstuvwxyz0123456789");
@@ -410,6 +493,20 @@ fn binary_self_test_exits_zero() -> Result<(), Box<dyn std::error::Error>> {
         "stderr: {}",
         String::from_utf8_lossy(&out.stderr)
     );
+
+    // Invalid worker FDs (stdio fd 0 or bad fd 999) fail closed with exit code 2.
+    for bad_fd in ["0", "999", "not-a-fd"] {
+        let bad = std::process::Command::new(bin)
+            .args(["--worker-ptc", "--worker-fd", bad_fd])
+            .output()?;
+        assert_eq!(
+            bad.status.code(),
+            Some(2),
+            "expected exit 2 for --worker-fd {bad_fd}, got {:?} ({})",
+            bad.status.code(),
+            String::from_utf8_lossy(&bad.stderr)
+        );
+    }
     Ok(())
 }
 

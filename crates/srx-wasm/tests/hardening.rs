@@ -12,8 +12,8 @@ use srx_wasm::codemode::MAX_CODEMODE_SCRIPT_BYTES;
 use srx_wasm::module::{MAX_WASM_BLOCK_DEPTH, MAX_WASM_MODULE_BYTES};
 use srx_wasm::runtime::MAX_I32_ARGS;
 use srx_wasm::{
-    CodemodePolicyChecker, CodemodeRunner, CodemodeToolHandler, DefaultCodemodePolicyGate,
-    ExtensionCall, ExtensionRuntime, NullHostDispatcher, ParsedWasmModule, PtcRuntime,
+    CodemodePolicyChecker, CodemodeToolHandler, DefaultCodemodePolicyGate, ExtensionCall,
+    ExtensionRuntime, NullHostDispatcher, ParsedWasmModule, PtcRuntime, PtcVmRunner,
     SandboxedWasmHost, WASM_MAGIC, WasmError, asm_fixture,
 };
 use srx_wit::{
@@ -226,9 +226,9 @@ impl CodemodePolicyChecker for RequireFirstStepGate {
 }
 
 #[test]
-fn codemode_rejects_tampered_checkpoints_bombs_and_oversized_inputs()
+fn codemode_rejects_resume_mutations_secret_keys_bombs_and_oversized_inputs()
 -> Result<(), Box<dyn std::error::Error>> {
-    let runner = CodemodeRunner::new(Arc::new(EchoToolHandler), Arc::new(RequireFirstStepGate));
+    let runner = PtcVmRunner::new(Arc::new(EchoToolHandler), Arc::new(RequireFirstStepGate));
     let sid = SessionId([0x42u8; 16]);
     let cap_gated = WitCapability::ToolInvoke {
         tool_name: "gated".to_owned(),
@@ -259,66 +259,52 @@ fn codemode_rejects_tampered_checkpoints_bombs_and_oversized_inputs()
         ],
     };
 
-    let suspended =
-        runner.run_script(sid, &serde_json::to_string(&plan)?, &PtcLimits::default())?;
-    let ckpt_bytes = match suspended {
-        PtcOutcome::Suspended {
-            checkpoint_bytes, ..
-        } => checkpoint_bytes,
-        other => return Err(format!("expected Suspended, got {other:?}").into()),
-    };
-
-    // Unknown field in checkpoint rejected.
-    let mut bad_extra: Value = serde_json::from_slice(&ckpt_bytes)?;
-    if let Some(obj) = bad_extra.as_object_mut() {
-        obj.insert("injected".to_owned(), json!(true));
-    }
+    // In 0G, RequireApproval fails closed with PolicyBlocked (never Suspended).
+    let blocked = runner.run_script(sid, &serde_json::to_string(&plan)?, &PtcLimits::default())?;
     assert!(matches!(
-        runner.resume_checkpoint(
-            sid,
-            &serde_json::to_vec(&bad_extra)?,
-            b"{}",
-            &PtcLimits::default()
-        ),
-        Err(WasmError::InvalidModule(_))
+        blocked,
+        PtcOutcome::PolicyBlocked { ref reason } if reason == "ptc-mutation-forbidden"
     ));
 
-    // Undeclared capability injected into checkpoint plan rejected.
-    let mut bad_cap: Value = serde_json::from_slice(&ckpt_bytes)?;
-    bad_cap["plan"]["steps"][1]["capability"] = serde_json::to_value(WitCapability::BlobWrite)?;
+    // resume_checkpoint fails closed for any input.
     assert!(matches!(
-        runner.resume_checkpoint(
-            sid,
-            &serde_json::to_vec(&bad_cap)?,
-            b"{}",
-            &PtcLimits::default()
-        ),
-        Err(WasmError::UndeclaredCapability(_))
-    ));
-
-    // Mismatched pending_call_id rejected.
-    let mut bad_call_id: Value = serde_json::from_slice(&ckpt_bytes)?;
-    bad_call_id["pending_call_id"] = json!("p1:wrong");
-    assert!(matches!(
-        runner.resume_checkpoint(
-            sid,
-            &serde_json::to_vec(&bad_call_id)?,
-            b"{}",
-            &PtcLimits::default()
-        ),
+        runner.resume_checkpoint(sid, b"{}", b"{}", &PtcLimits::default()),
         Err(WasmError::PolicyDenied(_))
     ));
 
-    // Checkpoint already at max_host_calls returns BudgetExceeded.
-    let mut spent: Value = serde_json::from_slice(&ckpt_bytes)?;
-    spent["host_calls_used"] = json!(1);
-    let tight = PtcLimits {
-        max_host_calls: 1,
-        ..PtcLimits::default()
+    // DefaultCodemodePolicyGate fails closed on non-read-only tools (`write_file`, `echo`).
+    for mutating in ["write_file", "echo", "run_command"] {
+        let mut_call = CodemodeToolCall {
+            call_id: "c1".to_owned(),
+            step_id: "s1".to_owned(),
+            capability: WitCapability::ToolInvoke {
+                tool_name: mutating.to_owned(),
+            },
+            tool_name: mutating.to_owned(),
+            args_json: json!({}),
+        };
+        assert!(matches!(
+            DefaultCodemodePolicyGate.check_step(sid, &mut_call),
+            PolicyVerdict::Forbid { ref rule_id } if rule_id == "ptc-mutation-forbidden"
+        ));
+    }
+
+    // Secret hidden inside a JSON object key is rejected by DefaultCodemodePolicyGate.
+    let fake_gh = format!("{}{}", "ghp_", "abcdefghijklmnopqrstuvwxyz0123456789");
+    let mut key_map = serde_json::Map::new();
+    key_map.insert(fake_gh, json!("val"));
+    let secret_key_call = CodemodeToolCall {
+        call_id: "c1".to_owned(),
+        step_id: "s1".to_owned(),
+        capability: WitCapability::ToolInvoke {
+            tool_name: "read_file".to_owned(),
+        },
+        tool_name: "read_file".to_owned(),
+        args_json: Value::Object(key_map),
     };
     assert!(matches!(
-        runner.resume_checkpoint(sid, &serde_json::to_vec(&spent)?, b"{}", &tight),
-        Ok(PtcOutcome::BudgetExceeded { ref kind }) if kind == "host_calls"
+        DefaultCodemodePolicyGate.check_step(sid, &secret_key_call),
+        PolicyVerdict::Forbid { ref rule_id } if rule_id == "codemode-secret-in-args"
     ));
 
     // Control char in tool_name blocked by DefaultCodemodePolicyGate.
@@ -369,7 +355,7 @@ fn codemode_rejects_tampered_checkpoints_bombs_and_oversized_inputs()
             &serde_json::to_string(&deep_plan)?,
             &PtcLimits::default()
         ),
-        Err(WasmError::GuestTrap(_))
+        Err(WasmError::MemoryLimitExceeded) | Err(WasmError::GuestTrap(_))
     ));
     Ok(())
 }
@@ -586,10 +572,16 @@ fn deep_wasm_section_smuggling_billion_laughs_and_cli_hardening()
     ));
 
     // 8. Codemode blocks billion-laughs $prev fan-out and ZWSP/BiDi tool_name/step_id.
-    let runner = CodemodeRunner::new(
-        Arc::new(EchoToolHandler),
-        Arc::new(DefaultCodemodePolicyGate),
-    );
+    struct PermitBigForFanoutTest;
+    impl CodemodePolicyChecker for PermitBigForFanoutTest {
+        fn check_step(&self, session_id: SessionId, call: &CodemodeToolCall) -> PolicyVerdict {
+            if call.tool_name == "big" {
+                return PolicyVerdict::Permit;
+            }
+            DefaultCodemodePolicyGate.check_step(session_id, call)
+        }
+    }
+    let runner = PtcVmRunner::new(Arc::new(EchoToolHandler), Arc::new(PermitBigForFanoutTest));
     let sid = SessionId([0x99u8; 16]);
     let cap_big = WitCapability::ToolInvoke {
         tool_name: "big".to_owned(),
@@ -622,7 +614,7 @@ fn deep_wasm_section_smuggling_billion_laughs_and_cli_hardening()
     };
     assert!(matches!(
         runner.run_script(sid, &serde_json::to_string(&fanout_plan)?, &tight),
-        Err(WasmError::MemoryLimitExceeded)
+        Err(WasmError::MemoryLimitExceeded) | Ok(PtcOutcome::BudgetExceeded { .. })
     ));
 
     let zwsp_call = CodemodeToolCall {
