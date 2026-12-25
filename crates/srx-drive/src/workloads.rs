@@ -7607,5 +7607,18 @@ mod ver_plug_01_tests {
                 .iter()
                 .any(|sp| sp.scope_id == 2)
         );
+
+        let theme_path = root.join("scenarios/theme/themes/calm.toml");
+        let theme_raw = std::fs::read_to_string(&theme_path)
+            .unwrap_or_else(|e| panic!("read scenarios/theme/themes/calm.toml: {e}"));
+        assert!(theme_raw.contains("foreground") && theme_raw.contains("background"));
+
+        let wasm_path = root.join("scenarios/plugin/wasm/hello.wasm");
+        let wasm_bytes = std::fs::read(&wasm_path)
+            .unwrap_or_else(|e| panic!("read scenarios/plugin/wasm/hello.wasm: {e}"));
+        assert_eq!(
+            wasm_bytes.as_slice(),
+            &[0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00]
+        );
     }
 }

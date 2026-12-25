@@ -3020,6 +3020,26 @@ fn plugin_cli_validates_and_runs_committed_scenarios_plugin_showcase()
     assert_eq!(dev_json["contributions"]["subagents"], 1);
     assert_eq!(dev_json["contributions"]["ui_slots"], 1);
     assert_eq!(dev_json["contributions"]["languages"], 1);
+    assert_eq!(dev_json["contributions"]["themes"], 0);
+    assert_eq!(dev_json["contributions"]["wasm_components"], 1);
+
+    let theme_dir = root.join("scenarios/theme");
+    let theme_val = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "validate",
+            theme_dir.to_str().unwrap_or(""),
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        theme_val.status.success(),
+        "validate scenarios/theme failed: {}",
+        String::from_utf8_lossy(&theme_val.stderr)
+    );
+    let theme_json: serde_json::Value = serde_json::from_slice(&theme_val.stdout)?;
+    assert_eq!(theme_json["valid"], true);
+    assert_eq!(theme_json["plugin_id"], "example/calm-theme");
 
     let exe = std::env::current_exe()?;
     let srxd_bin = exe

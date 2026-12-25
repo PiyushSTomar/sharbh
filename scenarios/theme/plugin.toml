@@ -1,0 +1,7 @@
+schema_version = 1
+id = "example/calm-theme"
+name = "Calm Theme"
+version = "0.1.0"
+spdx_license = "Apache-2.0"
+description = "Passive WCAG-compliant theme plugin fixture isolated per INV-SURF-02."
+themes = ["themes/calm.toml"]

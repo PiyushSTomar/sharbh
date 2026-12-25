@@ -1,6 +1,7 @@
 schema: "sharbh.plugin-showcase/v1"
 verification_id: "VER-PLUG-01"
 fixture_dir: "scenarios/plugin"
+theme_fixture_dir: "scenarios/theme"
 plugin_id: "example/showcase"
 license_spdx: "Apache-2.0"
 contributions:
@@ -14,6 +15,11 @@ contributions:
     - "ui/status.json"
   languages:
     - "queries/highlights.scm"
+  wasm_components:
+    - "wasm/hello.wasm"
+theme_contributions:
+  themes:
+    - "themes/calm.toml"
 invariants:
   - "FF-167"
   - "FF-168"
