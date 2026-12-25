@@ -378,10 +378,12 @@ mod unix_antigravity_cli_tests {
             .unwrap_or_else(|e| panic!("parse usage: {e}"));
         assert!(uj.get("active_model").is_some());
 
-        // 8. headless -p "/goal ..."
+        // 8. headless -p "/goal ..." with --thinking and live srxd dispatch + --resume stream-json
         let headless = run_srx(&[
             "-p",
             "/goal verify parity",
+            "--thinking",
+            "xhigh",
             "--state-dir",
             &state_str,
             "--output-format",
@@ -391,6 +393,46 @@ mod unix_antigravity_cli_tests {
             headless.status.success(),
             "headless -p: {}",
             String::from_utf8_lossy(&headless.stderr)
+        );
+        let hj: Value = serde_json::from_slice(&headless.stdout)
+            .unwrap_or_else(|e| panic!("parse headless json: {e}"));
+        assert_eq!(hj["daemon_connected"], true, "{hj}");
+        assert_eq!(hj["thinking"], "xhigh", "{hj}");
+        assert!(hj.get("assistant_text").is_some(), "{hj}");
+        let headless_sid = hj["session_id"].as_str().unwrap_or_default().to_owned();
+        assert!(!headless_sid.is_empty(), "{hj}");
+
+        let stream = run_srx(&[
+            "-p",
+            "/btw quick status",
+            "--state-dir",
+            &state_str,
+            "--output-format",
+            "stream-json",
+            "--resume",
+            &headless_sid,
+        ]);
+        assert!(
+            stream.status.success(),
+            "headless stream-json: {}",
+            String::from_utf8_lossy(&stream.stderr)
+        );
+        let stream_out = String::from_utf8_lossy(&stream.stdout);
+        let events: Vec<Value> = stream_out
+            .lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .collect();
+        assert!(
+            events
+                .iter()
+                .any(|e| e["event"] == "prompt_accepted" && e["session_id"] == headless_sid),
+            "missing prompt_accepted: {stream_out}"
+        );
+        assert!(
+            events
+                .iter()
+                .any(|e| e["event"] == "prompt_completed" && e["session_id"] == headless_sid),
+            "missing prompt_completed: {stream_out}"
         );
 
         // 9. srx acp JSON-RPC roundtrip (including schedule lifecycle & browser open/logs)

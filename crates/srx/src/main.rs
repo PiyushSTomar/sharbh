@@ -119,6 +119,9 @@ struct Cli {
     /// Override interaction mode (plan, fast, agent) for headless prompts.
     #[arg(long, global = true)]
     mode: Option<String>,
+    /// Override thinking level (low, medium, high, xhigh) for headless prompts.
+    #[arg(long, global = true)]
+    thinking: Option<String>,
     /// Run a non-interactive one-shot prompt and exit.
     #[arg(short = 'p', long = "prompt")]
     prompt: Option<String>,
@@ -146,7 +149,7 @@ struct Cli {
     #[arg(short = 'c', long = "continue")]
     continue_last: bool,
     /// Resume a specific durable chat session ID.
-    #[arg(short = 's', long = "session")]
+    #[arg(short = 's', long = "session", visible_alias = "resume")]
     session_id: Option<String>,
     /// Default model ID for chat turns.
     #[arg(short = 'm', long = "model")]
@@ -1586,40 +1589,130 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 "Build"
             };
             let model = cli.model.as_deref().unwrap_or("local-default");
+            let thinking = cli.thinking.as_deref().unwrap_or("high");
             let fmt = cli.output_format.to_ascii_lowercase();
+            let live_daemon = cli
+                .state_dir
+                .as_deref()
+                .filter(|sd| sd.join("client.sock").exists());
+            let live_result: Option<(String, String)> = if let Some(sd) = live_daemon {
+                let daemon_agent_mode = match mode {
+                    "Plan" => "Plan",
+                    "Explore" => "Explore",
+                    "General" => "General",
+                    _ => "Build",
+                };
+                let sid = if let Some(existing) = cli.session_id.clone() {
+                    existing
+                } else {
+                    let created: srx_proto::ChatSessionRecord = client::rpc_call(
+                        sd,
+                        srx_proto::SocketPlane::Client,
+                        srx_proto::CMD_CHAT_SESSION_CREATE,
+                        &srx_proto::ChatSessionCreateReq {
+                            agent_mode: Some(daemon_agent_mode.to_owned()),
+                            ..srx_proto::ChatSessionCreateReq::default()
+                        },
+                    )?;
+                    created.session_id
+                };
+                let resp: srx_proto::ChatPromptResp = client::rpc_call(
+                    sd,
+                    srx_proto::SocketPlane::Client,
+                    srx_proto::CMD_CHAT_PROMPT,
+                    &srx_proto::ChatPromptReq {
+                        session_id: sid.clone(),
+                        prompt: prompt_text.clone(),
+                        delivery: srx_proto::InboxDeliveryMode::Steer,
+                        agent_mode: daemon_agent_mode.to_owned(),
+                        model_id: cli.model.clone(),
+                        attachments: Vec::new(),
+                        btw: trimmed.starts_with("/btw"),
+                    },
+                )?;
+                Some((sid, resp.assistant_text))
+            } else {
+                None
+            };
             match fmt.as_str() {
                 "json" => {
-                    println!(
-                        "{}",
-                        serde_json::json!({
-                            "prompt": prompt_text,
-                            "mode": mode,
-                            "model": model,
-                            "sandbox": cli.sandbox,
-                            "add_dirs": cli.add_dirs,
-                            "status": "accepted"
-                        })
-                    );
+                    if let Some((sid, assistant_text)) = live_result {
+                        println!(
+                            "{}",
+                            serde_json::json!({
+                                "prompt": prompt_text,
+                                "mode": mode,
+                                "model": model,
+                                "thinking": thinking,
+                                "sandbox": cli.sandbox,
+                                "add_dirs": cli.add_dirs,
+                                "session_id": sid,
+                                "assistant_text": assistant_text,
+                                "daemon_connected": true,
+                                "status": "completed"
+                            })
+                        );
+                    } else {
+                        println!(
+                            "{}",
+                            serde_json::json!({
+                                "prompt": prompt_text,
+                                "mode": mode,
+                                "model": model,
+                                "thinking": thinking,
+                                "sandbox": cli.sandbox,
+                                "add_dirs": cli.add_dirs,
+                                "daemon_connected": false,
+                                "status": "accepted"
+                            })
+                        );
+                    }
                 }
                 "stream-json" => {
+                    let sid_opt = live_result.as_ref().map(|(s, _)| s.as_str());
                     println!(
                         "{}",
                         serde_json::json!({
                             "event": "prompt_accepted",
                             "mode": mode,
                             "model": model,
+                            "thinking": thinking,
                             "sandbox": cli.sandbox,
+                            "session_id": sid_opt,
+                            "daemon_connected": live_result.is_some(),
                             "chars": prompt_text.len()
                         })
                     );
+                    if let Some((sid, assistant_text)) = live_result {
+                        println!(
+                            "{}",
+                            serde_json::json!({
+                                "event": "prompt_completed",
+                                "mode": mode,
+                                "model": model,
+                                "thinking": thinking,
+                                "session_id": sid,
+                                "assistant_text": assistant_text,
+                                "daemon_connected": true
+                            })
+                        );
+                    }
                 }
                 _ => {
-                    println!(
-                        "Accepted prompt (mode={mode}, model={model}, chars={}, sandbox={}, extra_dirs={}).",
-                        prompt_text.len(),
-                        cli.sandbox,
-                        cli.add_dirs.len()
-                    );
+                    if let Some((sid, assistant_text)) = live_result {
+                        println!(
+                            "Completed prompt (session={sid}, mode={mode}, model={model}, thinking={thinking}, sandbox={}, extra_dirs={}):\n{assistant_text}",
+                            cli.sandbox,
+                            cli.add_dirs.len()
+                        );
+                    } else {
+                        println!(
+                            "Accepted prompt (mode={mode}, model={model}, thinking={thinking}, chars={}, sandbox={}, extra_dirs={}).",
+                            prompt_text.len(),
+                            cli.sandbox,
+                            cli.add_dirs.len()
+                        );
+                    }
                 }
             }
             return Ok(ExitCode::SUCCESS);
