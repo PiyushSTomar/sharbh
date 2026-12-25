@@ -30,6 +30,21 @@ pub const MAX_TRACKED_HISTORY_FILES: usize = 256;
 pub const MAX_TOOL_CALLS_PER_TURN: usize = 16;
 /// Maximum serialized byte size for `/btw` side-query context.
 pub const MAX_BTW_CONTEXT_BYTES: usize = 512 * 1024;
+/// Maximum queued `Steer`/`Queue` messages held in a [`SteerHandle`].
+pub const MAX_STEER_QUEUE_ENTRIES: usize = 256;
+/// Maximum byte length of a single `Steer`/`Queue` message inside [`SteerHandle`].
+pub const MAX_STEER_MESSAGE_BYTES: usize = 32 * 1024;
+
+fn truncate_steer_msg(raw: String) -> String {
+    if raw.len() <= MAX_STEER_MESSAGE_BYTES {
+        return raw;
+    }
+    let mut end = MAX_STEER_MESSAGE_BYTES;
+    while end > 0 && !raw.is_char_boundary(end) {
+        end -= 1;
+    }
+    raw[..end].to_owned()
+}
 /// Read-only tool allowlist enforced alongside Cedar Invariant 9 in `Plan` and `Explore`.
 pub const READ_ONLY_TOOLS: &[&str] = &["read_file", "list_dir", "grep_files", "read_cas_span"];
 
@@ -79,9 +94,20 @@ impl SteerHandle {
     /// Queues one high-priority `Steer` interrupt for the next safe tool boundary.
     pub fn push_steer(&self, text: impl Into<String>) {
         if let Ok(mut guard) = self.pending.lock() {
+            let bounded = truncate_steer_msg(text.into());
+            if guard.len() >= MAX_STEER_QUEUE_ENTRIES {
+                if let Some(pos) = guard
+                    .iter()
+                    .rposition(|m| m.mode == crate::InboxMode::Queue)
+                {
+                    let _ = guard.remove(pos);
+                } else {
+                    let _ = guard.pop_back();
+                }
+            }
             guard.push_front(InboxMessage {
                 mode: crate::InboxMode::Steer,
-                text: text.into(),
+                text: bounded,
             });
         }
     }
@@ -89,9 +115,13 @@ impl SteerHandle {
     /// Queues one normal-priority `Queue` message.
     pub fn push_queue(&self, text: impl Into<String>) {
         if let Ok(mut guard) = self.pending.lock() {
+            if guard.len() >= MAX_STEER_QUEUE_ENTRIES {
+                return;
+            }
+            let bounded = truncate_steer_msg(text.into());
             guard.push_back(InboxMessage {
                 mode: crate::InboxMode::Queue,
-                text: text.into(),
+                text: bounded,
             });
         }
     }

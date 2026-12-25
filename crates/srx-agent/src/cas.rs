@@ -14,6 +14,40 @@ pub const DEFAULT_MAX_CAS_BYTES: u64 = 64 * 1024 * 1024;
 pub const DEFAULT_MAX_CAS_BLOBS: usize = 65_536;
 /// Maximum total checkpoint entries tracked across all turns in [`CheckpointLedger`].
 pub const MAX_CHECKPOINT_ENTRIES: usize = 4_096;
+/// Maximum byte length allowed for one checkpoint path.
+pub const MAX_CHECKPOINT_PATH_BYTES: usize = 4_096;
+
+const fn is_bidi_or_invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{FEFF}'
+    )
+}
+
+fn is_valid_checkpoint_path(path: &str) -> bool {
+    use std::path::{Component, Path};
+    if path.trim().is_empty()
+        || path.len() > MAX_CHECKPOINT_PATH_BYTES
+        || path.starts_with('/')
+        || path.contains('\\')
+        || path
+            .chars()
+            .any(|c| c.is_control() || is_bidi_or_invisible(c))
+    {
+        return false;
+    }
+    !Path::new(path).components().any(|c| {
+        matches!(
+            c,
+            Component::ParentDir | Component::RootDir | Component::Prefix(_)
+        )
+    })
+}
 
 #[derive(Debug, Default)]
 struct CasInner {
@@ -142,9 +176,9 @@ impl CheckpointLedger {
         pre_image_bytes: &[u8],
     ) -> Result<FileTurnCheckpoint, AgentError> {
         let path_str = path.into();
-        if path_str.trim().is_empty() || path_str.chars().any(char::is_control) {
+        if !is_valid_checkpoint_path(&path_str) {
             return Err(AgentError::PolicyDenied {
-                reason: "checkpoint path must be non-empty without control characters".to_owned(),
+                reason: "checkpoint path must be a safe relative path without control or BiDi characters".to_owned(),
             });
         }
         let total: usize = self.entries.values().map(Vec::len).sum();
@@ -196,11 +230,19 @@ impl CheckpointLedger {
             .collect()
     }
 
-    /// Replaces ledger entries from a persisted checkpoint list.
+    /// Replaces ledger entries from a persisted checkpoint list, dropping unsafe paths and enforcing [`MAX_CHECKPOINT_ENTRIES`].
     pub fn restore_checkpoints(&mut self, items: Vec<FileTurnCheckpoint>) {
         self.entries.clear();
+        let mut count = 0usize;
         for cp in items {
+            if count >= MAX_CHECKPOINT_ENTRIES {
+                break;
+            }
+            if !is_valid_checkpoint_path(&cp.path) {
+                continue;
+            }
             self.entries.entry(cp.turn_id).or_default().push(cp);
+            count += 1;
         }
     }
 }

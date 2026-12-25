@@ -1,7 +1,7 @@
 //! Typed `srx-wit` Codemode IPC client for `srx-agent` (zero `srx-wasm` or `wasmtime` linkage).
 
 use crate::prompt::cached_secret_matcher;
-use srx_policy::SecretMatcher;
+use srx_policy::{ScrubStatus, SecretMatcher};
 use srx_proto::SessionId;
 use srx_wit::{
     CodemodeIpcRequest, CodemodeIpcResponse, CodemodePlan, HARD_MAX_LINEAR_MEMORY_BYTES,
@@ -45,10 +45,25 @@ fn validate_ptc_limits(limits: &PtcLimits) -> Result<(), WitError> {
     Ok(())
 }
 
+const fn is_bidi_or_invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{FEFF}'
+    )
+}
+
 fn check_clean_field(field: &str, value: &str) -> Result<(), WitError> {
-    if value.chars().any(char::is_control) {
+    if value
+        .chars()
+        .any(|c| c.is_control() || is_bidi_or_invisible(c))
+    {
         return Err(WitError::InvalidCodemodePlan(format!(
-            "{field} contains control character"
+            "{field} contains control or invisible format character"
         )));
     }
     let (_, hits) = cached_secret_matcher().redact(value);
@@ -142,6 +157,14 @@ impl AgentCodemodeClient {
             });
         }
         let matcher = cached_secret_matcher();
+        if matches!(
+            matcher.scan(&checkpoint_bytes),
+            ScrubStatus::SecretFound { .. }
+        ) {
+            return Err(WitError::InvalidCodemodePlan(
+                "checkpoint_bytes rejected by secret matcher".to_owned(),
+            ));
+        }
         if let Ok(cp_text) = std::str::from_utf8(&checkpoint_bytes) {
             let (_, hits) = matcher.redact(cp_text);
             if hits > 0 {
@@ -203,10 +226,12 @@ impl AgentCodemodeClient {
                             limit: MAX_CODEMODE_PAYLOAD_BYTES,
                         });
                     }
-                    let scrubbed = match String::from_utf8(output_json) {
-                        Ok(text) => matcher.redact(&text).0.into_bytes(),
-                        Err(e) => e.into_bytes(),
-                    };
+                    let text = std::str::from_utf8(&output_json).map_err(|_| {
+                        WitError::InvalidCodemodePlan(
+                            "completed output_json must be valid UTF-8".to_owned(),
+                        )
+                    })?;
+                    let scrubbed = matcher.redact(text).0.into_bytes();
                     Ok(PtcOutcome::Completed {
                         output_json: scrubbed,
                         steps_used,

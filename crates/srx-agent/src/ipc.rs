@@ -35,6 +35,18 @@ struct OutboundFrame {
     env: RpcEnvelope,
 }
 
+const fn is_bidi_or_invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{FEFF}'
+    )
+}
+
 fn is_safe_env_dir(val: &std::ffi::OsStr) -> bool {
     if val.is_empty() {
         return false;
@@ -44,7 +56,10 @@ fn is_safe_env_dir(val: &std::ffi::OsStr) -> bool {
         return false;
     }
     let lossy = path.to_string_lossy();
-    if lossy.chars().any(char::is_control) {
+    if lossy
+        .chars()
+        .any(|c| c.is_control() || is_bidi_or_invisible(c))
+    {
         return false;
     }
     !path.components().any(|c| matches!(c, Component::ParentDir))
@@ -57,9 +72,12 @@ fn validate_socket_path(path: &Path) -> Result<(), AgentError> {
         });
     }
     let lossy = path.to_string_lossy();
-    if lossy.chars().any(char::is_control) {
+    if lossy
+        .chars()
+        .any(|c| c.is_control() || is_bidi_or_invisible(c))
+    {
         return Err(AgentError::TransportFailed {
-            detail: "worker socket path contains control characters".to_owned(),
+            detail: "worker socket path contains control or invisible format characters".to_owned(),
         });
     }
     if path.components().any(|c| matches!(c, Component::ParentDir)) {

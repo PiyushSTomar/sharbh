@@ -51,6 +51,157 @@ const TOOL_OUTPUT_CAS_SPILL_BYTES: usize = 4 * 1024;
 const MAX_COMPACTION_SUMMARY_INPUT_CHARS: usize = 4 * 1024;
 const DEFAULT_CMD_TIMEOUT: Duration = Duration::from_secs(30);
 const LANE_C_STUB_PREFIX: &str = "[taint=LaneC ";
+const MAX_WEBFETCH_URL_BYTES: usize = 2_048;
+
+const fn is_webfetch_invisible_char(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{FEFF}'
+    )
+}
+
+fn is_non_public_ipv4(ip: std::net::Ipv4Addr) -> bool {
+    let o = ip.octets();
+    ip.is_loopback()
+        || ip.is_private()
+        || ip.is_link_local()
+        || ip.is_unspecified()
+        || ip.is_broadcast()
+        || ip.is_multicast()
+        || ip.is_documentation()
+        || o[0] == 0
+        || (o[0] == 100 && (o[1] & 0xc0) == 64)
+        || (o[0] == 192 && o[1] == 0 && o[2] == 0)
+        || (o[0] == 198 && (o[1] == 18 || o[1] == 19))
+        || o[0] >= 240
+}
+
+fn is_non_public_ipv6(ip: std::net::Ipv6Addr) -> bool {
+    if let Some(v4) = ip.to_ipv4_mapped() {
+        return is_non_public_ipv4(v4);
+    }
+    let seg0 = ip.segments()[0];
+    ip.is_loopback()
+        || ip.is_unspecified()
+        || ip.is_multicast()
+        || (seg0 & 0xfe00) == 0xfc00
+        || (seg0 & 0xffc0) == 0xfe80
+        || (seg0 & 0xffc0) == 0xfec0
+}
+
+fn validate_webfetch_port(port_str: &str) -> Result<(), &'static str> {
+    if port_str.is_empty()
+        || port_str.starts_with('0')
+        || !port_str.bytes().all(|b| b.is_ascii_digit())
+    {
+        return Err("webfetch URL has invalid port");
+    }
+    let port: u16 = port_str
+        .parse()
+        .map_err(|_| "webfetch URL has invalid port")?;
+    if port == 0 {
+        return Err("webfetch URL port must be non-zero");
+    }
+    Ok(())
+}
+
+fn validate_webfetch_url(url: &str) -> Result<(), &'static str> {
+    if url.is_empty()
+        || url.len() > MAX_WEBFETCH_URL_BYTES
+        || url
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || is_webfetch_invisible_char(c))
+        || url.contains('\\')
+    {
+        return Err("webfetch URL is empty, oversized, or contains unsafe characters");
+    }
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return Err("webfetch allows http/https URLs only");
+    };
+    if !scheme.eq_ignore_ascii_case("https") && !scheme.eq_ignore_ascii_case("http") {
+        return Err("webfetch allows http/https URLs only");
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') {
+        return Err("webfetch URL authority must be non-empty without userinfo");
+    }
+    if let Some(after_open) = authority.strip_prefix('[') {
+        let Some((ipv6_raw, port_tail)) = after_open.split_once(']') else {
+            return Err("webfetch URL has unterminated IPv6 literal");
+        };
+        if ipv6_raw.is_empty() || ipv6_raw.contains('%') {
+            return Err("webfetch SSRF guard blocked local/private host");
+        }
+        if !port_tail.is_empty() {
+            let port_str = port_tail
+                .strip_prefix(':')
+                .ok_or("webfetch URL has invalid IPv6 port")?;
+            validate_webfetch_port(port_str)?;
+        }
+        let ip = ipv6_raw
+            .parse::<std::net::Ipv6Addr>()
+            .map_err(|_| "webfetch URL has invalid IPv6 literal")?;
+        if is_non_public_ipv6(ip) {
+            return Err("webfetch SSRF guard blocked local/private host");
+        }
+        return Ok(());
+    }
+    let host = if let Some((h, port_str)) = authority.split_once(':') {
+        if port_str.contains(':') || h.is_empty() {
+            return Err("webfetch URL has invalid host or port");
+        }
+        validate_webfetch_port(port_str)?;
+        h.to_ascii_lowercase()
+    } else {
+        authority.to_ascii_lowercase()
+    };
+    let trimmed = host.strip_suffix('.').unwrap_or(&host);
+    if trimmed.is_empty() || trimmed.len() > 253 {
+        return Err("webfetch SSRF guard blocked local/private host");
+    }
+    if let Ok(ip) = trimmed.parse::<std::net::Ipv4Addr>() {
+        if trimmed != ip.to_string() || is_non_public_ipv4(ip) {
+            return Err("webfetch SSRF guard blocked local/private host");
+        }
+        return Ok(());
+    }
+    let labels: Vec<&str> = trimmed.split('.').collect();
+    if labels.iter().any(|l| {
+        l.is_empty()
+            || l.len() > 63
+            || l.starts_with('-')
+            || l.ends_with('-')
+            || !l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    }) {
+        return Err("webfetch SSRF guard blocked local/private host");
+    }
+    if labels.iter().all(|l| {
+        l.bytes().all(|b| b.is_ascii_digit())
+            || l.strip_prefix("0x")
+                .is_some_and(|h| !h.is_empty() && h.bytes().all(|b| b.is_ascii_hexdigit()))
+    }) {
+        return Err("webfetch SSRF guard blocked local/private host");
+    }
+    if trimmed == "localhost"
+        || trimmed.ends_with(".localhost")
+        || trimmed.ends_with(".local")
+        || trimmed.ends_with(".internal")
+        || trimmed.ends_with(".home.arpa")
+        || trimmed.ends_with(".lan")
+        || trimmed.ends_with(".localdomain")
+        || trimmed == "metadata"
+        || trimmed == "metadata.google.internal"
+        || trimmed == "instance-data"
+    {
+        return Err("webfetch SSRF guard blocked local/private host");
+    }
+    Ok(())
+}
 
 /// Runtime configuration for [`AgentLoopRunner`].
 #[derive(Clone)]
@@ -473,7 +624,7 @@ impl BuiltinWorkspaceTools {
         };
         let options = args
             .get("options")
-            .cloned()
+            .map(redact_json_value)
             .unwrap_or_else(|| serde_json::json!([]));
         let (safe_q, _) = cached_secret_matcher().redact(prompt);
         let payload = serde_json::json!({
@@ -552,30 +703,8 @@ impl BuiltinWorkspaceTools {
         let Some(url) = args.get("url").and_then(serde_json::Value::as_str) else {
             return (false, "missing required string argument 'url'".to_owned());
         };
-        if !url.starts_with("https://") && !url.starts_with("http://") {
-            return (false, "webfetch allows http/https URLs only".to_owned());
-        }
-        let rest = url.split_once("://").map(|(_, r)| r).unwrap_or("");
-        let host = rest
-            .split(['/', '?', '#'])
-            .next()
-            .unwrap_or("")
-            .split(':')
-            .next()
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        if host.is_empty()
-            || host == "localhost"
-            || host.starts_with("127.")
-            || host.starts_with("169.254.")
-            || host.starts_with("10.")
-            || host.starts_with("192.168.")
-            || host == "::1"
-        {
-            return (
-                false,
-                "webfetch SSRF guard blocked local/private host".to_owned(),
-            );
+        if let Err(msg) = validate_webfetch_url(url) {
+            return (false, msg.to_owned());
         }
         (
             false,

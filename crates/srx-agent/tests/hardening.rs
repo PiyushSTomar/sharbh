@@ -587,3 +587,173 @@ fn forges_and_trackers_hardening() {
     assert!(!plan_md.contains("1234567890abcdef1234"));
     assert!(plan_md.contains("[REDACTED:SRX]"));
 }
+
+#[test]
+fn webfetch_ssrf_and_ask_question_options_are_hardened() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = temp_dir("webfetch-ssrf");
+    let mut tools = BuiltinWorkspaceTools::new(&dir)?.with_tiers(
+        srx_proto::SandboxTier::Tier2OsSandbox,
+        srx_proto::EgressTier::InternetRelay,
+    );
+
+    for bad_url in [
+        "https://[::1]/secret",
+        "https://[::ffff:127.0.0.1]/secret",
+        "https://[fe80::1]/secret",
+        "https://[fc00::1]/secret",
+        "https://user@127.0.0.1/secret",
+        "https://172.16.0.1/secret",
+        "https://100.64.0.1/secret",
+        "https://0x7f000001/secret",
+        "https://2130706433/secret",
+        "https://0177.0.0.1/secret",
+        "https://127.1/secret",
+        "https://foo.localhost/secret",
+        "https://metadata.google.internal/computeMetadata/v1/",
+        "https://example.com\\@127.0.0.1/",
+        "https://example.com:0443/x",
+    ] {
+        let (ok, msg) = tools.execute(1, "webfetch", &json!({ "url": bad_url }));
+        assert!(!ok, "expected webfetch to block {bad_url}: {msg}");
+        assert!(
+            !msg.contains("srx-proxy"),
+            "expected SSRF/validation block before proxy check for {bad_url}: {msg}"
+        );
+    }
+
+    let (ok_ask, ask_json) = tools.execute(
+        1,
+        "ask_question",
+        &json!({
+            "question": "Pick one",
+            "options": ["safe", "ghp_1234567890abcdef1234567890abcdef1234"]
+        }),
+    );
+    assert!(ok_ask, "ask_question failed: {ask_json}");
+    assert!(!ask_json.contains("1234567890abcdef1234"));
+    assert!(ask_json.contains("[REDACTED:SRX]"));
+
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+#[test]
+fn codemode_blocks_bidi_non_utf8_checkpoint_secret_and_non_utf8_output()
+-> Result<(), Box<dyn std::error::Error>> {
+    let client = AgentCodemodeClient::new();
+    let sid = SessionId([0x21u8; 16]);
+    let limits = PtcLimits {
+        max_instruction_steps: 100,
+        max_heap_bytes: MIN_PTC_HEAP_BYTES,
+        wall_timeout_ms: 1_000,
+        max_host_calls: 4,
+    };
+    let cap = WitCapability::ToolInvoke {
+        tool_name: "read_file".to_owned(),
+    };
+
+    let bidi_plan = CodemodePlan {
+        plan_id: "plan\u{202e}spoof".to_owned(),
+        declared_capabilities: vec![cap.clone()],
+        steps: vec![CodemodeStep {
+            step_id: "s1".to_owned(),
+            capability: cap.clone(),
+            tool_name: "read_file".to_owned(),
+            args_json: json!({}),
+            bind_output_as: None,
+            requires_approval: false,
+        }],
+    };
+    assert!(
+        client
+            .encode_run_plan(sid, bidi_plan, limits.clone())
+            .is_err()
+    );
+
+    let bidi_step = CodemodePlan {
+        plan_id: "p-ok".to_owned(),
+        declared_capabilities: vec![cap.clone()],
+        steps: vec![CodemodeStep {
+            step_id: "s\u{200b}1".to_owned(),
+            capability: cap,
+            tool_name: "read_file".to_owned(),
+            args_json: json!({}),
+            bind_output_as: None,
+            requires_approval: false,
+        }],
+    };
+    assert!(
+        client
+            .encode_run_plan(sid, bidi_step, limits.clone())
+            .is_err()
+    );
+
+    let mut cp_secret = b"state-ghp_1234567890abcdef1234567890abcdef1234-".to_vec();
+    cp_secret.push(0xff);
+    assert!(
+        client
+            .encode_resume_checkpoint(sid, cp_secret, b"{}".to_vec(), limits)
+            .is_err()
+    );
+
+    let bad_utf8_resp = serde_json::to_vec(&CodemodeIpcResponse::Ok {
+        outcome: PtcOutcome::Completed {
+            output_json: vec![0xff, 0xfe, b'{', b'}'],
+            steps_used: 1,
+        },
+    })?;
+    assert!(client.decode_response(&bad_utf8_resp).is_err());
+    Ok(())
+}
+
+#[test]
+fn checkpoint_ledger_and_steer_handle_enforce_path_and_queue_bounds()
+-> Result<(), Box<dyn std::error::Error>> {
+    let cas = MemoryCasStore::new();
+    let mut ledger = CheckpointLedger::new();
+    for bad in ["../escape", "/etc/passwd", "a\\b", "dir/ok\u{202e}.rs"] {
+        assert!(
+            ledger.record(&cas, 1, bad, b"x").is_err(),
+            "expected bad checkpoint path to be rejected: {bad:?}"
+        );
+    }
+
+    let ok_digest = cas.put_sync(b"ok")?;
+    let mut items = vec![
+        srx_agent::FileTurnCheckpoint {
+            turn_id: 1,
+            path: "../evil.rs".to_owned(),
+            pre_image_digest: ok_digest,
+        },
+        srx_agent::FileTurnCheckpoint {
+            turn_id: 1,
+            path: "/abs/evil.rs".to_owned(),
+            pre_image_digest: ok_digest,
+        },
+    ];
+    for i in 0..(MAX_CHECKPOINT_ENTRIES + 16) {
+        items.push(srx_agent::FileTurnCheckpoint {
+            turn_id: 1,
+            path: format!("src/f-{i}.rs"),
+            pre_image_digest: ok_digest,
+        });
+    }
+    ledger.restore_checkpoints(items);
+    let all = ledger.all_checkpoints();
+    assert_eq!(all.len(), MAX_CHECKPOINT_ENTRIES);
+    assert!(all.iter().all(|c| !c.path.contains("evil.rs")));
+
+    let steer = srx_agent::SteerHandle::default();
+    let max_entries = srx_agent::goal::MAX_STEER_QUEUE_ENTRIES;
+    let max_bytes = srx_agent::goal::MAX_STEER_MESSAGE_BYTES;
+    for i in 0..(max_entries + 20) {
+        steer.push_queue(format!("q-{i}"));
+    }
+    let big_steer = "s".repeat(max_bytes + 500);
+    steer.push_steer(big_steer);
+    assert!(steer.has_pending_steer());
+    let drained = steer.drain_steer();
+    assert_eq!(drained.len(), 1);
+    assert_eq!(drained[0].len(), max_bytes);
+    Ok(())
+}
