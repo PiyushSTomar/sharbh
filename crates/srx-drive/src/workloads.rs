@@ -6399,8 +6399,7 @@ impl DriveRunner {
         let unsafe_overrides_rejected =
             matches!(evaluate_repo_config_overrides(bad_cfg), Err(v) if v.len() == 4);
         let safe_keys_accepted =
-            evaluate_repo_config_overrides("theme = \"sharbh-dark\"\ndefault_branch = \"main\"\n")
-                .is_ok();
+            evaluate_repo_config_overrides("default_branch = \"main\"\n").is_ok();
 
         let engine =
             CedarPolicyEngine::new([0u8; 32]).map_err(|e| DriveError::Surface(e.to_string()))?;

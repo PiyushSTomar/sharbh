@@ -226,7 +226,23 @@ pub const fn effective_tui_density(
     rows: u16,
     mini_mode: bool,
 ) -> TuiDensitySpacing {
-    if mini_mode || rows < 30 || cols < 96 {
+    effective_tui_density_for_layout(requested, cols, rows, mini_mode, false)
+}
+
+/// Clamps requested [`UiDensity`] for terminal dimensions and single-column minimal layout.
+///
+/// When `single_column && !mini_mode && cols >= 80 && rows >= 24`, `Normal` is preserved
+/// without force-clamping to `Compact`.
+#[must_use]
+pub const fn effective_tui_density_for_layout(
+    requested: UiDensity,
+    cols: u16,
+    rows: u16,
+    mini_mode: bool,
+    single_column: bool,
+) -> TuiDensitySpacing {
+    let allow_single_col_normal = single_column && !mini_mode && cols >= 80 && rows >= 24;
+    if mini_mode || (!allow_single_col_normal && (rows < 30 || cols < 96)) {
         let clamp_reason = match requested {
             UiDensity::Compact => None,
             UiDensity::Normal | UiDensity::Comfortable => {
@@ -278,6 +294,88 @@ pub const fn effective_tui_density(
             compact_chrome: false,
         },
     }
+}
+
+/// Drawer intent targeting one progressive-disclosure panel in [`MinimalShellState`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShellDrawerIntent {
+    LeftRail,
+    Inspector,
+    Terminal,
+    Diff,
+}
+
+/// Pure-data minimal shell visibility and appearance state (`F2 Flat`, `Normal` density).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MinimalShellState {
+    pub left_rail_open: bool,
+    pub inspector_open: bool,
+    pub terminal_drawer_open: bool,
+    pub diff_drawer_open: bool,
+    pub fidelity: srx_proto::FidelityProfile,
+    pub density: UiDensity,
+    pub turn_count: u64,
+}
+
+impl Default for MinimalShellState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl MinimalShellState {
+    /// Creates the default minimal shell state with all drawers closed.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            left_rail_open: false,
+            inspector_open: false,
+            terminal_drawer_open: false,
+            diff_drawer_open: false,
+            fidelity: srx_proto::FidelityProfile::Flat,
+            density: UiDensity::Normal,
+            turn_count: 0,
+        }
+    }
+
+    /// Returns `true` when starter chips should display on turn 0.
+    #[must_use]
+    pub const fn show_turn0_starter_chips(&self) -> bool {
+        self.turn_count == 0
+    }
+
+    /// Opens the drawer matching `intent`.
+    pub fn open_drawer_for_intent(&mut self, intent: ShellDrawerIntent) {
+        match intent {
+            ShellDrawerIntent::LeftRail => self.left_rail_open = true,
+            ShellDrawerIntent::Inspector => self.inspector_open = true,
+            ShellDrawerIntent::Terminal => self.terminal_drawer_open = true,
+            ShellDrawerIntent::Diff => self.diff_drawer_open = true,
+        }
+    }
+
+    /// Advances the turn counter using saturating arithmetic.
+    pub fn record_turn(&mut self) {
+        self.turn_count = self.turn_count.saturating_add(1);
+    }
+}
+
+/// Structured appearance resolution telemetry event emitted across surfaces.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppearanceResolvedEvent {
+    pub surface: String,
+    pub requested_theme_slug: String,
+    pub effective_theme_slug: String,
+    pub theme_catalog: String,
+    pub theme_source: String,
+    pub fallback_reason: Option<String>,
+    pub cvd_safe: bool,
+    pub requested_density: UiDensity,
+    pub effective_density: UiDensity,
+    pub density_clamp_reason: Option<DensityClampReason>,
+    pub effective_fidelity_profile: srx_proto::FidelityProfile,
+    pub shell_mode: String,
 }
 
 /// Bounded density transition record exported via `SrxCapRing` without `1/s` rate-limit loss.
@@ -457,6 +555,92 @@ mod tests {
             mini.clamp_reason,
             Some(DensityClampReason::TerminalTooNarrow)
         );
+    }
+
+    #[test]
+    fn tui_density_single_column_preserves_normal_at_80x24() {
+        let single_normal =
+            effective_tui_density_for_layout(UiDensity::Normal, 80, 24, false, true);
+        assert_eq!(single_normal.effective, UiDensity::Normal);
+        assert_eq!(single_normal.clamp_reason, None);
+        assert!(!single_normal.compact_chrome);
+
+        let single_comfy =
+            effective_tui_density_for_layout(UiDensity::Comfortable, 80, 24, false, true);
+        assert_eq!(single_comfy.effective, UiDensity::Normal);
+        assert_eq!(
+            single_comfy.clamp_reason,
+            Some(DensityClampReason::TerminalTooNarrow)
+        );
+
+        let single_too_small =
+            effective_tui_density_for_layout(UiDensity::Normal, 79, 24, false, true);
+        assert_eq!(single_too_small.effective, UiDensity::Compact);
+        assert_eq!(
+            single_too_small.clamp_reason,
+            Some(DensityClampReason::TerminalTooNarrow)
+        );
+
+        let single_mini = effective_tui_density_for_layout(UiDensity::Normal, 120, 40, true, true);
+        assert_eq!(single_mini.effective, UiDensity::Compact);
+        assert_eq!(
+            single_mini.clamp_reason,
+            Some(DensityClampReason::TerminalTooNarrow)
+        );
+
+        let multi_80x24 = effective_tui_density_for_layout(UiDensity::Normal, 80, 24, false, false);
+        assert_eq!(multi_80x24.effective, UiDensity::Compact);
+        assert_eq!(
+            multi_80x24.clamp_reason,
+            Some(DensityClampReason::TerminalTooNarrow)
+        );
+    }
+
+    #[test]
+    fn minimal_shell_state_and_appearance_event_round_trip() {
+        let mut shell = MinimalShellState::default();
+        assert!(!shell.left_rail_open);
+        assert!(!shell.inspector_open);
+        assert!(!shell.terminal_drawer_open);
+        assert!(!shell.diff_drawer_open);
+        assert_eq!(shell.fidelity, srx_proto::FidelityProfile::Flat);
+        assert_eq!(shell.density, UiDensity::Normal);
+        assert_eq!(shell.turn_count, 0);
+        assert!(shell.show_turn0_starter_chips());
+
+        shell.open_drawer_for_intent(ShellDrawerIntent::LeftRail);
+        assert!(shell.left_rail_open);
+        shell.open_drawer_for_intent(ShellDrawerIntent::Inspector);
+        assert!(shell.inspector_open);
+        shell.open_drawer_for_intent(ShellDrawerIntent::Terminal);
+        assert!(shell.terminal_drawer_open);
+        shell.open_drawer_for_intent(ShellDrawerIntent::Diff);
+        assert!(shell.diff_drawer_open);
+
+        shell.record_turn();
+        assert_eq!(shell.turn_count, 1);
+        assert!(!shell.show_turn0_starter_chips());
+
+        let event = AppearanceResolvedEvent {
+            surface: "tui".to_owned(),
+            requested_theme_slug: "sharbh-dark".to_owned(),
+            effective_theme_slug: "sharbh-dark".to_owned(),
+            theme_catalog: "core".to_owned(),
+            theme_source: "default".to_owned(),
+            fallback_reason: None,
+            cvd_safe: false,
+            requested_density: UiDensity::Normal,
+            effective_density: UiDensity::Normal,
+            density_clamp_reason: None,
+            effective_fidelity_profile: srx_proto::FidelityProfile::Flat,
+            shell_mode: "minimal".to_owned(),
+        };
+        let encoded = serde_json::to_string(&event);
+        assert!(encoded.is_ok());
+        if let Ok(json) = encoded {
+            let decoded: Result<AppearanceResolvedEvent, _> = serde_json::from_str(&json);
+            assert_eq!(decoded.ok().as_ref(), Some(&event));
+        }
     }
 
     #[test]

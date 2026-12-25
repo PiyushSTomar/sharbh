@@ -290,6 +290,19 @@ impl Default for MorphSliderState {
 }
 
 impl MorphSliderState {
+    /// Returns the minimal `F2 Flat` default slider state (`auto = false`, `level_pct = 0`).
+    #[must_use]
+    pub const fn minimal_flat_default() -> Self {
+        Self {
+            auto: false,
+            level_pct: 0,
+            preferred_profile: Some(FidelityProfile::Flat),
+            active_profile: FidelityProfile::Flat,
+            clamped_ceiling: None,
+            clamp_reason: None,
+        }
+    }
+
     /// Resolves the user soft ceiling from `preferred_profile` or desktop `level_pct` detents.
     pub const fn user_ceiling(&self) -> Option<FidelityProfile> {
         if self.auto {
@@ -1599,6 +1612,16 @@ mod tests {
         }
         assert!(engine.is_session_latched());
         assert!(!engine.drain_transitions().is_empty());
+    }
+
+    #[test]
+    fn minimal_flat_default_pins_flat_profile() {
+        let slider = MorphSliderState::minimal_flat_default();
+        assert!(!slider.auto);
+        assert_eq!(slider.level_pct, 0);
+        assert_eq!(slider.preferred_profile, Some(FidelityProfile::Flat));
+        assert_eq!(slider.active_profile, FidelityProfile::Flat);
+        assert_eq!(slider.user_ceiling(), Some(FidelityProfile::Flat));
     }
 
     #[test]

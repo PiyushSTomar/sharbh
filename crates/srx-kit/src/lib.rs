@@ -44,10 +44,12 @@ pub use airgap::{
 };
 pub use breakpoints::{BreakpointClass, LayoutMetrics, LayoutPane, LayoutTree};
 pub use density::{
-    DENSITY_UNIT_PX, DensityClampReason, DensityMetrics, DensityResolution, DensitySource,
-    DensityTransitionRecord, MAX_DENSITY_TRANSITION_RECORDS, TuiDensitySpacing, UiDensity,
+    AppearanceResolvedEvent, DENSITY_UNIT_PX, DensityClampReason, DensityMetrics,
+    DensityResolution, DensitySource, DensityTransitionRecord, MAX_DENSITY_TRANSITION_RECORDS,
+    MinimalShellState, ShellDrawerIntent, TuiDensitySpacing, UiDensity,
     canonical_density_vectors_yaml, density_metrics, effective_touch_target_android_dp,
-    effective_touch_target_pt, effective_tui_density, resolve_effective_density,
+    effective_touch_target_pt, effective_tui_density, effective_tui_density_for_layout,
+    resolve_effective_density,
 };
 pub use fonts::{
     DesktopFontProfile, FontFallbackReason, MAX_SIDECAR_FONT_BYTES, ResolvedFontProfile,
@@ -95,15 +97,18 @@ pub use morph::{
     write_user_global_surface_config, write_user_surface_config,
 };
 #[cfg(feature = "editor")]
+#[allow(deprecated)]
+pub use overlay::DensityProfile;
+#[cfg(feature = "editor")]
 pub use overlay::{
     A11Y_MAX_INTERACTIVE_FLUSH_US, A11Y_MAX_INTERVAL_MS, A11Y_MAX_STREAM_HZ, A11Y_MIN_INTERVAL_MS,
     A11Y_MIN_STREAM_HZ, A11yAdapter, A11yLatencyBudget, A11yLatencyReport, A11ySemanticBlock,
-    APPROVAL_ESC_MICRO_HINT, AdaptiveFramePacer, ContextKeyExpr, DefaultRenderGuard,
-    DensityProfile, IntentEffect, KeybindingResolver, KeybindingRule, KeymapPreset,
-    LiveRegionAnnouncement, LiveRegionPoliteness, MAX_LIVE_ANNOUNCEMENTS, MAX_LIVE_REGION_BYTES,
-    MAX_LIVE_REGION_RAW_BYTES, MAX_OVERLAY_STACK_DEPTH, MAX_PENDING_A11Y_BLOCKS, OverlayDispatcher,
-    OverlayKind, PacingTier, PendingChord, RenderBudget, RenderGuard, SafetyCapsuleLock,
-    TabArbitrationPolicy, TabOwner, ThrottledA11yAdapter, UiIntent, Unbind, resolve_tab,
+    APPROVAL_ESC_MICRO_HINT, AdaptiveFramePacer, ContextKeyExpr, DefaultRenderGuard, IntentEffect,
+    KeybindingResolver, KeybindingRule, KeymapPreset, LiveRegionAnnouncement, LiveRegionPoliteness,
+    MAX_LIVE_ANNOUNCEMENTS, MAX_LIVE_REGION_BYTES, MAX_LIVE_REGION_RAW_BYTES,
+    MAX_OVERLAY_STACK_DEPTH, MAX_PENDING_A11Y_BLOCKS, OverlayDispatcher, OverlayKind, PacingTier,
+    PendingChord, RenderBudget, RenderGuard, SafetyCapsuleLock, TabArbitrationPolicy, TabOwner,
+    ThrottledA11yAdapter, UiIntent, Unbind, resolve_tab,
 };
 #[cfg(feature = "editor")]
 pub use palette::{ActionEntry, CommandPalette, DEFAULT_PALETTE_LIMIT, builtin_actions};

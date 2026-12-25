@@ -1629,6 +1629,7 @@ fn morph_canonical_golden_vectors_match_checked_in_fixture() {
 }
 
 #[test]
+#[allow(deprecated)]
 fn density_profile_maps_workspace_modes_to_4px_grid() {
     use srx_kit::DensityProfile;
 

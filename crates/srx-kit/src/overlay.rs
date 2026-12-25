@@ -1042,12 +1042,14 @@ pub enum IntentEffect {
 }
 
 /// Spacing profile switching between `ThreadFirst` cards and compact `IdeFull` chrome.
+#[deprecated(note = "use srx_kit::density::UiDensity")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum DensityProfile {
     Spacious,
     Compact,
 }
 
+#[allow(deprecated)]
 impl DensityProfile {
     /// Maps a [`WorkspaceMode`] onto its canonical density profile.
     #[must_use]

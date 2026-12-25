@@ -115,7 +115,31 @@ fn gates_metadata_gzip_repo_config_release_ndk_and_font_hardening() {
     ));
 
     // Repo config overrides: quoted, dotted, inline tables, and table headers.
-    assert!(evaluate_repo_config_overrides("theme = \"sharbh-dark\"\n").is_ok());
+    assert!(evaluate_repo_config_overrides("default_branch = \"main\"\n").is_ok());
+    assert!(matches!(
+        evaluate_repo_config_overrides("theme = \"sharbh-dark\"\n"),
+        Err(v) if v == vec!["theme".to_owned()]
+    ));
+    assert!(matches!(
+        evaluate_repo_config_overrides("[theme]\ntheme = \"light\"\n"),
+        Err(v) if v == vec!["theme".to_owned()]
+    ));
+    assert!(matches!(
+        evaluate_repo_config_overrides("theme.theme = \"hc-dark\"\n"),
+        Err(v) if v == vec!["theme".to_owned()]
+    ));
+    assert!(matches!(
+        evaluate_repo_config_overrides("theme.cvd_safe = false\n"),
+        Err(v) if v == vec!["theme".to_owned()]
+    ));
+    assert!(matches!(
+        evaluate_repo_config_overrides("\"theme.theme\" = \"light\"\n"),
+        Err(v) if v == vec!["theme.theme".to_owned()]
+    ));
+    assert!(matches!(
+        evaluate_repo_config_overrides("style = { theme = \"sharbh-dark\" }\n"),
+        Err(v) if v == vec!["theme".to_owned()]
+    ));
     assert!(matches!(
         evaluate_repo_config_overrides("'auto_approve' = true\n"),
         Err(v) if v == vec!["auto_approve".to_owned()]

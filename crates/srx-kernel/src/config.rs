@@ -2229,6 +2229,11 @@ impl ConfigResolver for DefaultConfigResolver {
                 ConfigLayer::BuiltIn,
             ),
             (
+                "surface.profile".into(),
+                "flat".into(),
+                ConfigLayer::BuiltIn,
+            ),
+            (
                 "surface.density".into(),
                 "normal".into(),
                 ConfigLayer::BuiltIn,
@@ -2582,7 +2587,7 @@ pub struct SurfaceConfig {
 impl Default for SurfaceConfig {
     fn default() -> Self {
         Self {
-            profile: "auto".to_owned(),
+            profile: "flat".to_owned(),
             level_pct: None,
             backdrop_mode: "auto".to_owned(),
             max_refresh_hz: None,
@@ -3333,14 +3338,41 @@ engine = "interop"
     #[test]
     fn parse_surface_config_layers_enforces_density_lock_and_scrubs_invalid() {
         let defaults = DefaultConfigResolver.explain_defaults();
+        assert!(
+            defaults.iter().any(|(k, v, l)| k == "surface.profile"
+                && v == "flat"
+                && *l == ConfigLayer::BuiltIn)
+        );
         assert!(defaults.iter().any(|(k, v, l)| k == "surface.density"
             && v == "normal"
             && *l == ConfigLayer::BuiltIn));
 
         let base = parse_surface_config_layers(None, None, None);
+        assert_eq!(base.profile, "flat");
         assert_eq!(base.density, "normal");
         assert_eq!(base.org_mdm_locked_density, None);
         assert_eq!(base.invalid_user_density_value, None);
+
+        // Untrusted repo config cannot override surface.profile via resolve() or layer parsing.
+        let repo_override =
+            parse_surface_config_layers(None, None, Some("[surface]\nprofile = \"full\"\n"));
+        assert_eq!(repo_override.profile, "flat");
+        assert!(
+            repo_override
+                .rejected_repo_surface_keys
+                .iter()
+                .any(|k| k == "surface.profile")
+        );
+        assert!(matches!(
+            DefaultConfigResolver.resolve(
+                None,
+                None,
+                Some(r#"{"surface.profile":"full"}"#),
+                None,
+                true,
+            ),
+            Err(KernelError::ConfigWeakenDenied(_))
+        ));
 
         let compact =
             parse_surface_config_layers(None, Some("[surface]\ndensity = \"compact\"\n"), None);
