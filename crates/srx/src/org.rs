@@ -302,6 +302,18 @@ pub enum OrgAction {
         /// Optional evaluation timestamp in nanoseconds (defaults to current wall time).
         #[arg(long)]
         now_ns: Option<i64>,
+        /// Run SMT-LIB2 emission, live Cedar witnesses, and optional pinned cvc5 proof (reload only).
+        #[arg(long)]
+        check_smt: bool,
+        /// Path to a SHA-256 pinned external cvc5 binary (requires --check-smt and --cvc5-sha256).
+        #[arg(long)]
+        cvc5_bin: Option<PathBuf>,
+        /// Expected 64-character lowercase SHA-256 hex digest for --cvc5-bin.
+        #[arg(long)]
+        cvc5_sha256: Option<String>,
+        /// Optional wall-clock timeout in milliseconds for cvc5 (requires --check-smt).
+        #[arg(long)]
+        cvc5_timeout_ms: Option<u64>,
         /// Emit JSON output.
         #[arg(long)]
         json: bool,
@@ -369,6 +381,22 @@ struct OrgVerifyReport {
     immediate: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     effective_after_ns: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    smt2_sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    overlay_sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    overlay_policy_count: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    witness_checks_passed: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    obligations_checked: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    obligations_unsat: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    solver_used: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    formal_disposition: Option<String>,
 }
 
 fn is_bidi_or_control(c: char) -> bool {
@@ -1217,8 +1245,21 @@ pub fn cmd_org(action: OrgAction) -> Result<(), String> {
             roots,
             min_epoch,
             now_ns,
+            check_smt,
+            cvc5_bin,
+            cvc5_sha256,
+            cvc5_timeout_ms,
             json,
         } => {
+            if cvc5_bin.is_some() != cvc5_sha256.is_some() {
+                return Err("pass both --cvc5-bin and --cvc5-sha256 together".to_owned());
+            }
+            if (cvc5_bin.is_some() || cvc5_timeout_ms.is_some()) && !check_smt {
+                return Err("--cvc5-* flags require --check-smt".to_owned());
+            }
+            if check_smt && !matches!(kind, OrgEnvelopeKind::Reload) {
+                return Err("--check-smt is supported only with --kind reload".to_owned());
+            }
             let root_map = load_quorum_roots_file(&roots)?;
             let eval_ns = now_ns.unwrap_or_else(now_wall_ns);
             match kind {
@@ -1227,20 +1268,99 @@ pub fn cmd_org(action: OrgAction) -> Result<(), String> {
                     let root = root_map
                         .get(&env.org_scope)
                         .ok_or_else(|| format!("no pinned root for '{}'", env.org_scope))?;
-                    verify_org_mdm_v2(&env, root, min_epoch)
-                        .map_err(|e| format!("verify reload failed: {e}"))?;
-                    print_verify_report(
-                        &OrgVerifyReport {
-                            ok: true,
-                            kind: "reload",
-                            org_scope: env.org_scope,
-                            signer_set_epoch: env.signer_set_epoch,
-                            policy_epoch: Some(env.policy_epoch),
-                            immediate: None,
-                            effective_after_ns: None,
-                        },
-                        json,
-                    )
+                    if check_smt {
+                        let pin = match (cvc5_bin, cvc5_sha256) {
+                            (Some(binary_path), Some(expected_sha256_hex)) => {
+                                Some(srx_verify::Cvc5BinaryPin {
+                                    binary_path,
+                                    expected_sha256_hex,
+                                })
+                            }
+                            _ => None,
+                        };
+                        let has_pin = pin.is_some();
+                        let cfg = srx_verify::Cvc5RunnerConfig {
+                            pin,
+                            timeout_ms: cvc5_timeout_ms
+                                .unwrap_or(srx_verify::DEFAULT_CVC5_TIMEOUT_MS),
+                            extra_args: if has_pin {
+                                Vec::new()
+                            } else {
+                                vec!["--lang".to_owned(), "smt2".to_owned()]
+                            },
+                        };
+                        let outcome = srx_verify::verify_org_mdm_v2_overlay_formal(
+                            &env,
+                            root,
+                            min_epoch,
+                            &cfg,
+                            srx_proto::ChangeId([0u8; 16]),
+                            srx_proto::Oid {
+                                algo: srx_proto::RepoHashAlgo::Sha1,
+                                bytes: [0u8; 32],
+                            },
+                            srx_proto::Sha384Digest([0u8; 48]),
+                            "2026-01-01T00:00:00Z",
+                            eval_ns.max(1),
+                        )
+                        .map_err(|e| format!("verify reload SMT failed: {e}"))?;
+                        let disp = outcome.formal.report.disposition;
+                        if disp == srx_proto::Disposition::Block {
+                            return Err(format!(
+                                "verify reload SMT blocked: {}",
+                                outcome.formal.report.envelope.summary
+                            ));
+                        }
+                        if has_pin && disp != srx_proto::Disposition::ShipEligible {
+                            return Err(format!(
+                                "verify reload pinned cvc5 did not prove unsat ({disp:?}): {}",
+                                outcome.formal.report.envelope.summary
+                            ));
+                        }
+                        print_verify_report(
+                            &OrgVerifyReport {
+                                ok: true,
+                                kind: "reload",
+                                org_scope: env.org_scope,
+                                signer_set_epoch: env.signer_set_epoch,
+                                policy_epoch: Some(env.policy_epoch),
+                                immediate: None,
+                                effective_after_ns: None,
+                                smt2_sha256: Some(hex_lower(&outcome.formal.smt2_sha256)),
+                                overlay_sha256: Some(hex_lower(&outcome.overlay_sha256)),
+                                overlay_policy_count: Some(outcome.overlay_policy_count),
+                                witness_checks_passed: Some(outcome.formal.witness_checks_passed),
+                                obligations_checked: Some(outcome.formal.obligations_checked),
+                                obligations_unsat: Some(outcome.formal.obligations_unsat),
+                                solver_used: Some(outcome.formal.solver_used),
+                                formal_disposition: Some(format!("{disp:?}")),
+                            },
+                            json,
+                        )
+                    } else {
+                        verify_org_mdm_v2(&env, root, min_epoch)
+                            .map_err(|e| format!("verify reload failed: {e}"))?;
+                        print_verify_report(
+                            &OrgVerifyReport {
+                                ok: true,
+                                kind: "reload",
+                                org_scope: env.org_scope,
+                                signer_set_epoch: env.signer_set_epoch,
+                                policy_epoch: Some(env.policy_epoch),
+                                immediate: None,
+                                effective_after_ns: None,
+                                smt2_sha256: None,
+                                overlay_sha256: None,
+                                overlay_policy_count: None,
+                                witness_checks_passed: None,
+                                obligations_checked: None,
+                                obligations_unsat: None,
+                                solver_used: None,
+                                formal_disposition: None,
+                            },
+                            json,
+                        )
+                    }
                 }
                 OrgEnvelopeKind::Freeze => {
                     let frame: EmergencyFreezeFrameV1 =
@@ -1259,6 +1379,14 @@ pub fn cmd_org(action: OrgAction) -> Result<(), String> {
                             policy_epoch: Some(frame.policy_epoch),
                             immediate: None,
                             effective_after_ns: None,
+                            smt2_sha256: None,
+                            overlay_sha256: None,
+                            overlay_policy_count: None,
+                            witness_checks_passed: None,
+                            obligations_checked: None,
+                            obligations_unsat: None,
+                            solver_used: None,
+                            formal_disposition: None,
                         },
                         json,
                     )
@@ -1279,6 +1407,14 @@ pub fn cmd_org(action: OrgAction) -> Result<(), String> {
                             policy_epoch: Some(req.clear_epoch),
                             immediate: None,
                             effective_after_ns: None,
+                            smt2_sha256: None,
+                            overlay_sha256: None,
+                            overlay_policy_count: None,
+                            witness_checks_passed: None,
+                            obligations_checked: None,
+                            obligations_unsat: None,
+                            solver_used: None,
+                            formal_disposition: None,
                         },
                         json,
                     )
@@ -1299,6 +1435,14 @@ pub fn cmd_org(action: OrgAction) -> Result<(), String> {
                             policy_epoch: None,
                             immediate: Some(outcome.immediate),
                             effective_after_ns: Some(outcome.effective_after_ns),
+                            smt2_sha256: None,
+                            overlay_sha256: None,
+                            overlay_policy_count: None,
+                            witness_checks_passed: None,
+                            obligations_checked: None,
+                            obligations_unsat: None,
+                            solver_used: None,
+                            formal_disposition: None,
                         },
                         json,
                     )
@@ -1319,6 +1463,14 @@ pub fn cmd_org(action: OrgAction) -> Result<(), String> {
                             policy_epoch: None,
                             immediate: None,
                             effective_after_ns: None,
+                            smt2_sha256: None,
+                            overlay_sha256: None,
+                            overlay_policy_count: None,
+                            witness_checks_passed: None,
+                            obligations_checked: None,
+                            obligations_unsat: None,
+                            solver_used: None,
+                            formal_disposition: None,
                         },
                         json,
                     )

@@ -2401,6 +2401,90 @@ fn org_offline_sign_and_verify_round_trip_and_hardening() -> TestResult {
     assert_eq!(vj["ok"], true);
     assert_eq!(vj["policy_epoch"], 5);
 
+    // 1b. H1 CI mode: --check-smt without pin emits SMT digest and live witness count (Hold).
+    let v_smt = srx_bin()
+        .args(["org", "verify", "--kind", "reload", "--file"])
+        .arg(&reload_out)
+        .arg("--roots")
+        .arg(&roots_path)
+        .args(["--min-epoch", "5", "--check-smt", "--json"])
+        .output()?;
+    assert!(
+        v_smt.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&v_smt.stderr)
+    );
+    let vs: Value = serde_json::from_slice(&v_smt.stdout)?;
+    assert_eq!(vs["ok"], true);
+    assert_eq!(vs["smt2_sha256"].as_str().map(str::len), Some(64));
+    assert_eq!(vs["overlay_sha256"].as_str().map(str::len), Some(64));
+    assert!(vs["overlay_policy_count"].as_u64().unwrap_or(0) >= 1);
+    assert!(vs["witness_checks_passed"].as_u64().unwrap_or(0) > 0);
+    assert_eq!(vs["formal_disposition"], "Hold");
+    assert_eq!(vs["solver_used"], false);
+
+    // --check-smt rejects non-reload envelope kinds fail-closed.
+    assert!(
+        !srx_bin()
+            .args(["org", "verify", "--kind", "freeze", "--file"])
+            .arg(&reload_out)
+            .arg("--roots")
+            .arg(&roots_path)
+            .args(["--check-smt"])
+            .output()?
+            .status
+            .success()
+    );
+
+    // Pinned stub cvc5 solver on Unix verifies ShipEligible and rejects bad SHA-256 pin.
+    #[cfg(unix)]
+    {
+        use sha2::{Digest, Sha256};
+        use std::os::unix::fs::PermissionsExt;
+
+        let stub = base.join("cvc5-stub");
+        let lines = vec!["unsat"; 26].join("\\n");
+        let script = format!("#!/bin/sh\ncat >/dev/null\nprintf '{lines}\\n'\n");
+        std::fs::write(&stub, script.as_bytes())?;
+        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o700))?;
+        let good_sha = hex_lower(&Sha256::digest(script.as_bytes()));
+
+        let v_pin = srx_bin()
+            .args(["org", "verify", "--kind", "reload", "--file"])
+            .arg(&reload_out)
+            .arg("--roots")
+            .arg(&roots_path)
+            .args(["--min-epoch", "5", "--check-smt", "--cvc5-bin"])
+            .arg(&stub)
+            .args(["--cvc5-sha256", &good_sha, "--json"])
+            .output()?;
+        assert!(
+            v_pin.status.success(),
+            "stderr: {}",
+            String::from_utf8_lossy(&v_pin.stderr)
+        );
+        let vp: Value = serde_json::from_slice(&v_pin.stdout)?;
+        assert_eq!(vp["ok"], true);
+        assert_eq!(vp["solver_used"], true);
+        assert_eq!(vp["obligations_unsat"], 26);
+        assert_eq!(vp["formal_disposition"], "ShipEligible");
+
+        let bad_sha = "0".repeat(64);
+        assert!(
+            !srx_bin()
+                .args(["org", "verify", "--kind", "reload", "--file"])
+                .arg(&reload_out)
+                .arg("--roots")
+                .arg(&roots_path)
+                .args(["--min-epoch", "5", "--check-smt", "--cvc5-bin"])
+                .arg(&stub)
+                .args(["--cvc5-sha256", &bad_sha])
+                .output()?
+                .status
+                .success()
+        );
+    }
+
     // Tamper 1 byte -> verify fails closed.
     let mut tampered: Value = serde_json::from_slice(&std::fs::read(&reload_out)?)?;
     tampered["policy_epoch"] = Value::from(6);

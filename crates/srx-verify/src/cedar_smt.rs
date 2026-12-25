@@ -5,14 +5,15 @@ use crate::types::{CacheKey, FailureAttribution, VerificationFinding, VerifyErro
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use srx_policy::{
-    ActionRisk, AgentMode, AutonomyMode, CEDAR_SCHEMA_SRC, CedarPolicyEngine, EgressTier,
-    PluginCrlState, PluginEntityAttrs, PolicyContext, PolicyEngine, PolicyRequest, PolicyVerdict,
-    SandboxTier, SessionId, SurfaceKind, TrustRank, inspect_cedar_policies,
+    ActionRisk, AgentMode, AutonomyMode, CEDAR_BASELINE_POLICIES_SRC, CEDAR_SCHEMA_SRC,
+    CedarPolicyEngine, EgressTier, MAX_ORG_MDM_V2_CEDAR_BYTES, OrgQuorumTrustRoot, PluginCrlState,
+    PluginEntityAttrs, PolicyContext, PolicyEngine, PolicyRequest, PolicyVerdict, SandboxTier,
+    SessionId, SurfaceKind, TrustRank, inspect_cedar_policies, verify_org_mdm_v2,
 };
 use srx_proto::{
     AssuranceRank, Bucket, BufferRev, ByteOffset, ByteSpan, ChangeId, ContentDigest, Disposition,
-    EvidenceTier, Oid, ProtoVersion, Sha384Digest, UnknownReason, VerificationEnvelope,
-    VerificationStatus, VerifyLane,
+    EvidenceTier, Oid, OrgMdmEnvelopeV2, ProtoVersion, Sha384Digest, UnknownReason,
+    VerificationEnvelope, VerificationStatus, VerifyLane,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -217,6 +218,15 @@ pub struct CedarFormalProofOutcome {
     pub witness_checks_passed: usize,
     pub solver_used: bool,
     pub hold_reason: Option<String>,
+}
+
+/// Result returned by [`verify_org_forbid_overlay_smt`] and [`verify_org_mdm_v2_overlay_formal`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrgOverlayProofOutcome {
+    pub formal: CedarFormalProofOutcome,
+    pub overlay_sha256: [u8; 32],
+    pub overlay_policy_count: usize,
+    pub quorum_verified: bool,
 }
 
 fn zero_span() -> ByteSpan {
@@ -1295,16 +1305,10 @@ fn finding(
     }
 }
 
-/// Runs deterministic SMT-LIB2 emission, live `Cedar` witnesses, and optional pinned `cvc5` checks.
-pub fn run_cvc5_formal_proof(
+fn validate_formal_runner_inputs(
     config: &Cvc5RunnerConfig,
-    candidate_policy_src: &str,
-    change_id: ChangeId,
-    tree_oid: Oid,
-    tree_sha384: Sha384Digest,
     eval_utc: &str,
-    recorded_ns: i64,
-) -> Result<CedarFormalProofOutcome, VerifyError> {
+) -> Result<(), VerifyError> {
     if !is_valid_rfc3339_utc(eval_utc) {
         return Err(VerifyError::InvalidInput(format!(
             "invalid RFC3339 UTC timestamp: {eval_utc}"
@@ -1330,6 +1334,45 @@ pub fn run_cvc5_formal_proof(
             "cvc5 extra_args entries must be 1..={MAX_CVC5_ARG_BYTES} bytes without control/BiDi chars or file-output flags"
         )));
     }
+    Ok(())
+}
+
+/// Runs deterministic SMT-LIB2 emission, live `Cedar` witnesses, and optional pinned `cvc5` checks.
+pub fn run_cvc5_formal_proof(
+    config: &Cvc5RunnerConfig,
+    candidate_policy_src: &str,
+    change_id: ChangeId,
+    tree_oid: Oid,
+    tree_sha384: Sha384Digest,
+    eval_utc: &str,
+    recorded_ns: i64,
+) -> Result<CedarFormalProofOutcome, VerifyError> {
+    let engine = CedarPolicyEngine::new([0u8; 32])
+        .map_err(|e| VerifyError::InvalidInput(format!("cedar engine init failed: {e}")))?;
+    run_cvc5_formal_proof_with_engine(
+        config,
+        candidate_policy_src,
+        &engine,
+        change_id,
+        tree_oid,
+        tree_sha384,
+        eval_utc,
+        recorded_ns,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_cvc5_formal_proof_with_engine(
+    config: &Cvc5RunnerConfig,
+    candidate_policy_src: &str,
+    engine: &CedarPolicyEngine,
+    change_id: ChangeId,
+    tree_oid: Oid,
+    tree_sha384: Sha384Digest,
+    eval_utc: &str,
+    recorded_ns: i64,
+) -> Result<CedarFormalProofOutcome, VerifyError> {
+    validate_formal_runner_inputs(config, eval_utc)?;
 
     let started = Instant::now();
     let artifact = match emit_cedar_invariants_smt2(candidate_policy_src) {
@@ -1400,9 +1443,7 @@ pub fn run_cvc5_formal_proof(
         ));
     }
 
-    let engine = CedarPolicyEngine::new([0u8; 32])
-        .map_err(|e| VerifyError::InvalidInput(format!("cedar engine init failed: {e}")))?;
-    let witness_checks_passed = match run_cedar_invariant_witness_checks(&engine) {
+    let witness_checks_passed = match run_cedar_invariant_witness_checks(engine) {
         Ok(n) => n,
         Err(e) => {
             return Ok(build_outcome(
@@ -1669,6 +1710,238 @@ pub fn run_cvc5_formal_proof(
     ))
 }
 
+#[allow(clippy::too_many_arguments)]
+fn blocked_overlay_outcome(
+    change_id: ChangeId,
+    tree_oid: Oid,
+    tree_sha384: Sha384Digest,
+    eval_utc: &str,
+    recorded_ns: i64,
+    elapsed_ms: u64,
+    overlay_sha256: [u8; 32],
+    overlay_policy_count: usize,
+    rule_id: &str,
+    message: String,
+) -> OrgOverlayProofOutcome {
+    let formal = build_outcome(
+        change_id,
+        tree_oid,
+        tree_sha384,
+        eval_utc,
+        recorded_ns,
+        elapsed_ms,
+        EvidenceTier::BoundedProof,
+        AssuranceRank::DeterministicProof,
+        VerificationStatus::Violated,
+        Disposition::Block,
+        message.clone(),
+        vec![finding(
+            rule_id,
+            AssuranceRank::DeterministicProof,
+            FailureAttribution::CodeDefect,
+            message,
+        )],
+        [0u8; 32],
+        overlay_sha256,
+        0,
+        0,
+        0,
+        false,
+        None,
+        None,
+    );
+    OrgOverlayProofOutcome {
+        formal,
+        overlay_sha256,
+        overlay_policy_count,
+        quorum_verified: false,
+    }
+}
+
+/// Validates a forbid-only `OrgMdm` Cedar overlay composed over baseline policies (`H1` CI mode).
+#[allow(clippy::too_many_arguments)]
+pub fn verify_org_forbid_overlay_smt(
+    overlay_cedar_src: &str,
+    config: &Cvc5RunnerConfig,
+    change_id: ChangeId,
+    tree_oid: Oid,
+    tree_sha384: Sha384Digest,
+    eval_utc: &str,
+    recorded_ns: i64,
+) -> Result<OrgOverlayProofOutcome, VerifyError> {
+    validate_formal_runner_inputs(config, eval_utc)?;
+    let started = Instant::now();
+    let mut h = Sha256::new();
+    h.update(overlay_cedar_src.as_bytes());
+    let mut overlay_sha256 = [0u8; 32];
+    overlay_sha256.copy_from_slice(&h.finalize());
+
+    if overlay_cedar_src.trim().is_empty() {
+        return Ok(blocked_overlay_outcome(
+            change_id,
+            tree_oid,
+            tree_sha384,
+            eval_utc,
+            recorded_ns,
+            started.elapsed().as_millis() as u64,
+            overlay_sha256,
+            0,
+            "ORG-OVERLAY-EMPTY",
+            "OrgMdm Cedar overlay must not be empty".to_owned(),
+        ));
+    }
+    if overlay_cedar_src.len() > MAX_ORG_MDM_V2_CEDAR_BYTES {
+        return Ok(blocked_overlay_outcome(
+            change_id,
+            tree_oid,
+            tree_sha384,
+            eval_utc,
+            recorded_ns,
+            started.elapsed().as_millis() as u64,
+            overlay_sha256,
+            0,
+            "ORG-OVERLAY-OVERSIZE",
+            format!("OrgMdm Cedar overlay exceeds {MAX_ORG_MDM_V2_CEDAR_BYTES} bytes"),
+        ));
+    }
+
+    let metas = match inspect_cedar_policies(overlay_cedar_src) {
+        Ok(m) => m,
+        Err(e) => {
+            return Ok(blocked_overlay_outcome(
+                change_id,
+                tree_oid,
+                tree_sha384,
+                eval_utc,
+                recorded_ns,
+                started.elapsed().as_millis() as u64,
+                overlay_sha256,
+                0,
+                "ORG-OVERLAY-SCHEMA-INVALID",
+                format!("OrgMdm Cedar overlay failed schema check: {e}"),
+            ));
+        }
+    };
+    if metas.is_empty() {
+        return Ok(blocked_overlay_outcome(
+            change_id,
+            tree_oid,
+            tree_sha384,
+            eval_utc,
+            recorded_ns,
+            started.elapsed().as_millis() as u64,
+            overlay_sha256,
+            0,
+            "ORG-OVERLAY-EMPTY",
+            "OrgMdm Cedar overlay must contain at least one forbid statement".to_owned(),
+        ));
+    }
+    if let Some(non_forbid) = metas.iter().find(|m| !m.is_forbid) {
+        return Ok(blocked_overlay_outcome(
+            change_id,
+            tree_oid,
+            tree_sha384,
+            eval_utc,
+            recorded_ns,
+            started.elapsed().as_millis() as u64,
+            overlay_sha256,
+            metas.len(),
+            "ORG-OVERLAY-PERMIT-FORBIDDEN",
+            format!(
+                "OrgMdm Cedar overlay rejects non-forbid statement '{}'",
+                non_forbid.id
+            ),
+        ));
+    }
+
+    let composed_engine = match CedarPolicyEngine::with_forbid_overlays(
+        [0u8; 32],
+        &[overlay_cedar_src.to_owned()],
+    ) {
+            Ok(eng) => eng,
+            Err(e) => {
+                return Ok(blocked_overlay_outcome(
+                    change_id,
+                    tree_oid,
+                    tree_sha384,
+                    eval_utc,
+                    recorded_ns,
+                    started.elapsed().as_millis() as u64,
+                    overlay_sha256,
+                    metas.len(),
+                    "ORG-OVERLAY-COMPILE-FAILED",
+                    format!("OrgMdm Cedar overlay failed composition: {e}"),
+                ));
+            }
+        };
+
+    let combined_src = format!("{CEDAR_BASELINE_POLICIES_SRC}\n{overlay_cedar_src}");
+    let formal = run_cvc5_formal_proof_with_engine(
+        config,
+        &combined_src,
+        &composed_engine,
+        change_id,
+        tree_oid,
+        tree_sha384,
+        eval_utc,
+        recorded_ns,
+    )?;
+    Ok(OrgOverlayProofOutcome {
+        formal,
+        overlay_sha256,
+        overlay_policy_count: metas.len(),
+        quorum_verified: false,
+    })
+}
+
+/// Verifies `2-of-3` [`OrgMdmEnvelopeV2`] quorum signatures and checks the composed forbid overlay.
+#[allow(clippy::too_many_arguments)]
+pub fn verify_org_mdm_v2_overlay_formal(
+    env: &OrgMdmEnvelopeV2,
+    root: &OrgQuorumTrustRoot,
+    min_policy_epoch: u64,
+    config: &Cvc5RunnerConfig,
+    change_id: ChangeId,
+    tree_oid: Oid,
+    tree_sha384: Sha384Digest,
+    eval_utc: &str,
+    recorded_ns: i64,
+) -> Result<OrgOverlayProofOutcome, VerifyError> {
+    validate_formal_runner_inputs(config, eval_utc)?;
+    let started = Instant::now();
+    let mut h = Sha256::new();
+    h.update(env.cedar_payload.as_bytes());
+    let mut overlay_sha256 = [0u8; 32];
+    overlay_sha256.copy_from_slice(&h.finalize());
+
+    if let Err(err) = verify_org_mdm_v2(env, root, min_policy_epoch) {
+        return Ok(blocked_overlay_outcome(
+            change_id,
+            tree_oid,
+            tree_sha384,
+            eval_utc,
+            recorded_ns,
+            started.elapsed().as_millis() as u64,
+            overlay_sha256,
+            0,
+            "ORG-MDM-QUORUM-FAILED",
+            format!("OrgMdm v2 quorum verification failed: {err}"),
+        ));
+    }
+
+    let mut outcome = verify_org_forbid_overlay_smt(
+        &env.cedar_payload,
+        config,
+        change_id,
+        tree_oid,
+        tree_sha384,
+        eval_utc,
+        recorded_ns,
+    )?;
+    outcome.quorum_verified = true;
+    Ok(outcome)
+}
+
 #[cfg(test)]
 mod batch_af_tests {
     use super::*;
@@ -1693,5 +1966,260 @@ mod batch_af_tests {
             run_cvc5_process(bin, &too_many, "", 1_000),
             Err(CedarSmtError::InvalidConfig(_))
         ));
+    }
+
+    const PILOT_FORBID_OVERLAY: &str = r#"
+@id("org-forbid-force-push-non-human")
+forbid (
+    principal,
+    action == Srx::Action::"ForcePush",
+    resource
+) when {
+    principal is Srx::Agent ||
+    principal is Srx::Worker ||
+    principal is Srx::Plugin ||
+    principal is Srx::Peer
+};
+
+@id("org-forbid-unpinned-egress-http")
+forbid (
+    principal,
+    action == Srx::Action::"EgressHttp",
+    resource
+) when {
+    !context.pinnedAllowlistMatch
+};
+"#;
+
+    const PERMIT_OVERLAY: &str = r#"
+permit (
+    principal,
+    action == Srx::Action::"ForcePush",
+    resource
+) when {
+    principal is Srx::Agent
+};
+"#;
+
+    fn test_quorum_env(cedar_payload: &str, sig_count: usize, policy_epoch: u64) -> (OrgMdmEnvelopeV2, OrgQuorumTrustRoot) {
+        use ed25519_dalek::SigningKey;
+        use srx_policy::sign_org_mdm_v2;
+
+        let k1 = SigningKey::from_bytes(&[0x11u8; 32]);
+        let k2 = SigningKey::from_bytes(&[0x22u8; 32]);
+        let k3 = SigningKey::from_bytes(&[0x33u8; 32]);
+        let mut keys = BTreeMap::new();
+        keys.insert("k1".to_owned(), k1.verifying_key().to_bytes());
+        keys.insert("k2".to_owned(), k2.verifying_key().to_bytes());
+        keys.insert("k3".to_owned(), k3.verifying_key().to_bytes());
+        let root = OrgQuorumTrustRoot {
+            signer_set_epoch: 1,
+            keys,
+        };
+        let mut env = OrgMdmEnvelopeV2 {
+            schema_ver: 2,
+            org_scope: "acme".to_owned(),
+            signer_set_epoch: 1,
+            policy_epoch,
+            not_after_ns: 9_999_999_999_999_999,
+            max_wall_ns: 86_400_000_000_000,
+            cedar_payload: cedar_payload.to_owned(),
+            signatures: Vec::new(),
+        };
+        let signers = [("k1", &k1), ("k2", &k2), ("k3", &k3)];
+        for (kid, sk) in signers.iter().take(sig_count) {
+            env.signatures.push(sign_org_mdm_v2(&env, kid, sk));
+        }
+        (env, root)
+    }
+
+    #[test]
+    fn org_mdm_v2_overlay_formal_verifies_witnesses_and_rejects_bad_overlays()
+    -> Result<(), VerifyError> {
+        let cfg = Cvc5RunnerConfig::default();
+        let (env, root) = test_quorum_env(PILOT_FORBID_OVERLAY, 2, 10);
+        let ok = verify_org_mdm_v2_overlay_formal(
+            &env,
+            &root,
+            5,
+            &cfg,
+            ChangeId([0u8; 16]),
+            Oid {
+                algo: srx_proto::RepoHashAlgo::Sha1,
+                bytes: [0u8; 32],
+            },
+            Sha384Digest([0u8; 48]),
+            "2026-01-01T00:00:00Z",
+            1_000,
+        )?;
+        assert!(ok.quorum_verified);
+        assert_eq!(ok.overlay_policy_count, 2);
+        assert!(ok.formal.witness_checks_passed > 0);
+        assert_eq!(ok.formal.report.disposition, Disposition::Hold);
+        assert_ne!(ok.formal.smt2_sha256, [0u8; 32]);
+
+        // Permit overlay rejected fail-closed.
+        let permit_out = verify_org_forbid_overlay_smt(
+            PERMIT_OVERLAY,
+            &cfg,
+            ChangeId([0u8; 16]),
+            Oid {
+                algo: srx_proto::RepoHashAlgo::Sha1,
+                bytes: [0u8; 32],
+            },
+            Sha384Digest([0u8; 48]),
+            "2026-01-01T00:00:00Z",
+            1_000,
+        )?;
+        assert_eq!(permit_out.formal.report.disposition, Disposition::Block);
+        assert!(
+            permit_out
+                .formal
+                .report
+                .findings
+                .iter()
+                .any(|f| f.rule_id == "ORG-OVERLAY-PERMIT-FORBIDDEN")
+        );
+
+        // Insufficient quorum (1-of-3) rejected fail-closed.
+        let (one_sig, root1) = test_quorum_env(PILOT_FORBID_OVERLAY, 1, 10);
+        let q_bad = verify_org_mdm_v2_overlay_formal(
+            &one_sig,
+            &root1,
+            5,
+            &cfg,
+            ChangeId([0u8; 16]),
+            Oid {
+                algo: srx_proto::RepoHashAlgo::Sha1,
+                bytes: [0u8; 32],
+            },
+            Sha384Digest([0u8; 48]),
+            "2026-01-01T00:00:00Z",
+            1_000,
+        )?;
+        assert!(!q_bad.quorum_verified);
+        assert_eq!(q_bad.formal.report.disposition, Disposition::Block);
+        assert!(
+            q_bad
+                .formal
+                .report
+                .findings
+                .iter()
+                .any(|f| f.rule_id == "ORG-MDM-QUORUM-FAILED")
+        );
+
+        // Rolled-back policy_epoch rejected fail-closed.
+        let rollback = verify_org_mdm_v2_overlay_formal(
+            &env,
+            &root,
+            11,
+            &cfg,
+            ChangeId([0u8; 16]),
+            Oid {
+                algo: srx_proto::RepoHashAlgo::Sha1,
+                bytes: [0u8; 32],
+            },
+            Sha384Digest([0u8; 48]),
+            "2026-01-01T00:00:00Z",
+            1_000,
+        )?;
+        assert!(!rollback.quorum_verified);
+        assert_eq!(rollback.formal.report.disposition, Disposition::Block);
+
+        // Empty and oversize overlays rejected fail-closed.
+        let empty = verify_org_forbid_overlay_smt(
+            "   \n\t ",
+            &cfg,
+            ChangeId([0u8; 16]),
+            Oid {
+                algo: srx_proto::RepoHashAlgo::Sha1,
+                bytes: [0u8; 32],
+            },
+            Sha384Digest([0u8; 48]),
+            "2026-01-01T00:00:00Z",
+            1_000,
+        )?;
+        assert_eq!(empty.formal.report.disposition, Disposition::Block);
+        assert!(
+            empty
+                .formal
+                .report
+                .findings
+                .iter()
+                .any(|f| f.rule_id == "ORG-OVERLAY-EMPTY")
+        );
+
+        let huge = " ".repeat(MAX_ORG_MDM_V2_CEDAR_BYTES + 1);
+        let over = verify_org_forbid_overlay_smt(
+            &format!("// {huge}"),
+            &cfg,
+            ChangeId([0u8; 16]),
+            Oid {
+                algo: srx_proto::RepoHashAlgo::Sha1,
+                bytes: [0u8; 32],
+            },
+            Sha384Digest([0u8; 48]),
+            "2026-01-01T00:00:00Z",
+            1_000,
+        )?;
+        assert_eq!(over.formal.report.disposition, Disposition::Block);
+        assert!(
+            over.formal
+                .report
+                .findings
+                .iter()
+                .any(|f| f.rule_id == "ORG-OVERLAY-OVERSIZE")
+        );
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn org_mdm_v2_overlay_formal_accepts_pinned_stub_solver()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!("srx-verify-overlay-{}", Uuid::now_v7()));
+        fs::create_dir_all(&dir)?;
+        let stub = dir.join("cvc5-stub");
+        let lines = vec!["unsat"; BASELINE_FORBID_INVARIANT_IDS.len() + 1].join("\\n");
+        let script = format!("#!/bin/sh\ncat >/dev/null\nprintf '{lines}\\n'\n");
+        fs::write(&stub, script.as_bytes())?;
+        fs::set_permissions(&stub, fs::Permissions::from_mode(0o700))?;
+        let digest = Sha256::digest(script.as_bytes());
+        let pin = Cvc5BinaryPin {
+            binary_path: stub,
+            expected_sha256_hex: sha256_hex(&digest),
+        };
+        let cfg = Cvc5RunnerConfig {
+            pin: Some(pin),
+            timeout_ms: DEFAULT_CVC5_TIMEOUT_MS,
+            extra_args: Vec::new(),
+        };
+        let (env, root) = test_quorum_env(PILOT_FORBID_OVERLAY, 2, 10);
+        let outcome = verify_org_mdm_v2_overlay_formal(
+            &env,
+            &root,
+            5,
+            &cfg,
+            ChangeId([0u8; 16]),
+            Oid {
+                algo: srx_proto::RepoHashAlgo::Sha1,
+                bytes: [0u8; 32],
+            },
+            Sha384Digest([0u8; 48]),
+            "2026-01-01T00:00:00Z",
+            1_000,
+        )?;
+        assert!(outcome.quorum_verified);
+        assert!(outcome.formal.solver_used);
+        assert_eq!(outcome.formal.obligations_unsat, BASELINE_FORBID_INVARIANT_IDS.len() + 1);
+        assert_eq!(
+            outcome.formal.report.envelope.status,
+            VerificationStatus::Verified
+        );
+        assert_eq!(outcome.formal.report.disposition, Disposition::ShipEligible);
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
     }
 }
