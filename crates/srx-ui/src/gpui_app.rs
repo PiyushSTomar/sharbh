@@ -1343,12 +1343,13 @@ impl SharbhDesktopView {
     pub fn active_pacing_tier(&self) -> PacingTier {
         let dormant =
             self.window_dormant || !self.streaming_enabled || !self.shell.live_state().connected;
-        let interactive = !self.shell.is_kiosk_tv()
-            && (self.active_tab == DesktopTab::Sessions || self.terminal_drawer_open)
-            && self.selected_session.is_some();
+        let terminal_visible = self.active_tab == DesktopTab::Sessions || self.terminal_drawer_open;
+        let interactive =
+            !self.shell.is_kiosk_tv() && terminal_visible && self.selected_session.is_some();
         let background_stream = self.streaming_enabled
             && self.shell.live_state().connected
-            && (!self.shell.live_state().sessions.is_empty() || self.shell.is_kiosk_tv());
+            && (self.shell.is_kiosk_tv()
+                || (terminal_visible && !self.shell.live_state().sessions.is_empty()));
         self.shell.pacing_tier_native(
             dormant,
             interactive,
@@ -6381,6 +6382,7 @@ impl SharbhDesktopView {
             let started = std::time::Instant::now();
             let mut swarm_elapsed_ms: u64 = 0;
             let mut pressure_elapsed_ms: u64 = 0;
+            let mut cached_client: Option<(PathBuf, std::sync::Arc<DesktopDaemonClient>)> = None;
             loop {
                 let Ok((interval, tier, kiosk_tv, state_dir_opt, has_worker, targets)) = this
                     .read_with(cx, |view, _| {
@@ -6439,12 +6441,19 @@ impl SharbhDesktopView {
                             break;
                         }
                     } else if let Some(state_dir) = state_dir_opt {
+                        let client = match &cached_client {
+                            Some((dir, c)) if *dir == state_dir => std::sync::Arc::clone(c),
+                            _ => {
+                                let c = std::sync::Arc::new(DesktopDaemonClient::new(
+                                    state_dir.clone(),
+                                ));
+                                cached_client = Some((state_dir, std::sync::Arc::clone(&c)));
+                                c
+                            }
+                        };
                         let refresh_res = cx
                             .background_executor()
-                            .spawn(async move {
-                                DesktopDaemonClient::new(state_dir)
-                                    .execute(DesktopLiveAction::Refresh)
-                            })
+                            .spawn(async move { client.execute(DesktopLiveAction::Refresh) })
                             .await;
                         let updated = this.update(cx, |view, cx| {
                             view.tv_minute_tick = started.elapsed().as_secs() / 60;

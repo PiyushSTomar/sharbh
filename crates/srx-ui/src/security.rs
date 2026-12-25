@@ -134,6 +134,20 @@ fn parse_thread_deep_link(rest: &str, egress: EgressTier) -> Result<DeepLinkActi
     })
 }
 
+/// Password-manager vault domains automatically blocked from browser navigation.
+///
+/// Mirrors `srx_webview::vault::DEFAULT_VAULT_BLOCKED_DOMAINS` verbatim.
+pub const DEFAULT_VAULT_BLOCKED_DOMAINS: &[&str] = &[
+    "1password.com",
+    "bitwarden.com",
+    "lastpass.com",
+    "dashlane.com",
+    "keepersecurity.com",
+    "passwords.google.com",
+    "icloud.com",
+    "proton.me",
+];
+
 /// Validates `sharbh://v1/` and `srx://thread/` deep links with length cap, verb allowlist, and dwell rate limit.
 #[derive(Debug, Default)]
 pub struct DeepLinkGuard {
@@ -526,6 +540,108 @@ impl PreviewUrlGuard {
         }
         Ok(url.to_owned())
     }
+
+    /// Validates a general Browser URL under `srx-webview`'s SSRF and vault-domain rules.
+    ///
+    /// Allows worktree `<branch>-<hash>.localhost` previews (via [`Self::validate`]) and non-vault
+    /// public `https://` URLs; blocks vault domains, raw IPs, private/metadata hosts, `file://`,
+    /// `javascript:`, and cleartext external `http://`.
+    pub fn validate_browser_url(
+        &self,
+        url: &str,
+        extra_vault_blocked: &[String],
+    ) -> Result<String, SurfaceError> {
+        if url.is_empty()
+            || url.len() > MAX_DEEP_LINK_BYTES
+            || url.contains('\\')
+            || url
+                .chars()
+                .any(|c| c.is_control() || is_bidi_override(c) || c.is_whitespace())
+        {
+            return Err(SurfaceError::PreviewHostBlocked {
+                url: url.to_owned(),
+            });
+        }
+        let lower = url.to_ascii_lowercase();
+        let (is_https, after_scheme) = if let Some(rest) = lower.strip_prefix("https://") {
+            (true, rest)
+        } else if let Some(rest) = lower.strip_prefix("http://") {
+            (false, rest)
+        } else {
+            return Err(SurfaceError::PreviewHostBlocked {
+                url: url.to_owned(),
+            });
+        };
+        let authority = after_scheme.split(['/', '?', '#']).next().unwrap_or("");
+        if authority.is_empty() || authority.contains('@') {
+            return Err(SurfaceError::PreviewHostBlocked {
+                url: url.to_owned(),
+            });
+        }
+        let host = match authority.split_once(':') {
+            Some((h, port_str)) => {
+                if port_str.is_empty()
+                    || !port_str.bytes().all(|b| b.is_ascii_digit())
+                    || port_str.parse::<u16>().ok().is_none_or(|p| p == 0)
+                {
+                    return Err(SurfaceError::PreviewHostBlocked {
+                        url: url.to_owned(),
+                    });
+                }
+                h
+            }
+            None => authority,
+        };
+        let lower_host = host.trim_end_matches('.');
+        if lower_host.is_empty() {
+            return Err(SurfaceError::PreviewHostBlocked {
+                url: url.to_owned(),
+            });
+        }
+        if lower_host.ends_with(".localhost") {
+            return self.validate(url);
+        }
+        if !is_https
+            || lower_host == "localhost"
+            || lower_host == "metadata.google.internal"
+            || lower_host == "instance-data"
+            || lower_host.starts_with('[')
+            || lower_host.parse::<std::net::IpAddr>().is_ok()
+            || !lower_host.contains('.')
+            || lower_host.starts_with('.')
+            || !lower_host
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'.'))
+        {
+            return Err(SurfaceError::PreviewHostBlocked {
+                url: url.to_owned(),
+            });
+        }
+        let matches_domain = |domain: &str| -> bool {
+            let d = domain.trim().trim_end_matches('.').to_ascii_lowercase();
+            if d.is_empty() {
+                return false;
+            }
+            lower_host == d
+                || lower_host
+                    .strip_suffix(&d)
+                    .is_some_and(|prefix| prefix.ends_with('.'))
+        };
+        if DEFAULT_VAULT_BLOCKED_DOMAINS
+            .iter()
+            .copied()
+            .any(matches_domain)
+            || extra_vault_blocked
+                .iter()
+                .map(String::as_str)
+                .any(matches_domain)
+        {
+            return Err(SurfaceError::PreviewHostBlocked {
+                url: url.to_owned(),
+            });
+        }
+        Ok(url.to_owned())
+    }
 }
 
 /// Output produced by [`PreviewRenderer`] without `mupdf` or WebView runtimes.
@@ -735,4 +851,57 @@ fn strip_jpeg_exif(bytes: &[u8]) -> Vec<u8> {
         i = next;
     }
     out
+}
+
+#[cfg(test)]
+mod browser_url_policy_tests {
+    use super::*;
+
+    #[test]
+    fn browser_url_policy_allows_worktree_localhost_and_public_https_and_blocks_vault_and_ssrf() {
+        let guard = PreviewUrlGuard::new();
+        assert!(
+            guard
+                .validate_browser_url("https://main-abc123.localhost:3000/preview", &[])
+                .is_ok()
+        );
+        assert!(
+            guard
+                .validate_browser_url("https://docs.rs/gpui/latest/gpui/", &[])
+                .is_ok()
+        );
+
+        let blocked = [
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "data:text/html,<script>",
+            "http://example.com/",
+            "https://localhost/",
+            "https://127.0.0.1/",
+            "https://169.254.169.254/latest/meta-data/",
+            "https://10.0.0.1/",
+            "https://[::1]/",
+            "https://metadata.google.internal/",
+            "https://vault.1password.com/",
+            "https://bitwarden.com/login",
+            "https://user:pass@example.com/",
+        ];
+        for url in blocked {
+            assert!(
+                matches!(
+                    guard.validate_browser_url(url, &[]),
+                    Err(SurfaceError::PreviewHostBlocked { .. })
+                ),
+                "expected blocked URL: {url}"
+            );
+        }
+        assert!(
+            guard
+                .validate_browser_url(
+                    "https://corp-vault.example/",
+                    &["corp-vault.example".to_owned()]
+                )
+                .is_err()
+        );
+    }
 }

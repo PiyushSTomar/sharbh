@@ -208,6 +208,21 @@ pub struct UiDaemonBridge {
     state_dir: PathBuf,
 }
 
+#[cfg(unix)]
+fn ui_bridge_pool() -> &'static std::sync::Mutex<std::collections::BTreeMap<PathBuf, LocalRpcClient>>
+{
+    static UI_BRIDGE_POOL: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::BTreeMap<PathBuf, LocalRpcClient>>,
+    > = std::sync::OnceLock::new();
+    UI_BRIDGE_POOL.get_or_init(|| std::sync::Mutex::new(std::collections::BTreeMap::new()))
+}
+
+#[cfg(all(unix, test))]
+pub(crate) fn clear_bridge_pool_for_test() {
+    let mut guard = ui_bridge_pool().lock().unwrap_or_else(|e| e.into_inner());
+    guard.clear();
+}
+
 impl UiDaemonBridge {
     /// Creates a daemon bridge bound to `state_dir`.
     pub fn new(state_dir: PathBuf) -> Self {
@@ -219,73 +234,126 @@ impl UiDaemonBridge {
         &self.state_dir
     }
 
+    #[cfg(unix)]
+    fn with_pooled_client<T, F>(&self, mut op: F) -> Result<T, SurfaceError>
+    where
+        F: FnMut(&mut LocalRpcClient) -> Result<T, SurfaceError>,
+    {
+        let sock = self.state_dir.join("client.sock");
+        let (had_cached, mut client) = {
+            let mut guard = ui_bridge_pool().lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(c) = guard.remove(&self.state_dir) {
+                (true, c)
+            } else {
+                drop(guard);
+                let fresh = LocalRpcClient::connect(&sock, SocketPlane::Client)
+                    .map_err(|e| SurfaceError::Platform(format!("connect srxd failed: {e}")))?;
+                (false, fresh)
+            }
+        };
+        match op(&mut client) {
+            Ok(val) => {
+                let mut guard = ui_bridge_pool().lock().unwrap_or_else(|e| e.into_inner());
+                guard.insert(self.state_dir.clone(), client);
+                Ok(val)
+            }
+            Err(err) if had_cached && is_transport_disconnect(&err) => {
+                drop(client);
+                let mut fresh = LocalRpcClient::connect(&sock, SocketPlane::Client)
+                    .map_err(|e| SurfaceError::Platform(format!("connect srxd failed: {e}")))?;
+                match op(&mut fresh) {
+                    Ok(val) => {
+                        let mut guard = ui_bridge_pool().lock().unwrap_or_else(|e| e.into_inner());
+                        guard.insert(self.state_dir.clone(), fresh);
+                        Ok(val)
+                    }
+                    Err(retry_err) => {
+                        if !is_transport_disconnect(&retry_err) {
+                            let mut guard =
+                                ui_bridge_pool().lock().unwrap_or_else(|e| e.into_inner());
+                            guard.insert(self.state_dir.clone(), fresh);
+                        }
+                        Err(retry_err)
+                    }
+                }
+            }
+            Err(err) => {
+                if !is_transport_disconnect(&err) {
+                    let mut guard = ui_bridge_pool().lock().unwrap_or_else(|e| e.into_inner());
+                    guard.insert(self.state_dir.clone(), client);
+                }
+                Err(err)
+            }
+        }
+    }
+
     /// Queries `srxd` over local IPC and returns an offline snapshot when unreachable.
     #[cfg(unix)]
     pub fn poll(&self) -> DaemonSnapshot {
         record_ipc_call_on_current_thread("UiDaemonBridge::poll");
-        let sock = self.state_dir.join("client.sock");
-        let Ok(mut client) = LocalRpcClient::connect(&sock, SocketPlane::Client) else {
+        let Ok(snapshot) = self.with_pooled_client(|client| {
+            let mut snapshot = DaemonSnapshot {
+                connected: true,
+                ..DaemonSnapshot::default()
+            };
+            if let Ok(bytes) = client.call_raw(CMD_WORKTREE_LIST, Vec::new())
+                && let Ok(worktrees) = serde_json::from_slice::<Vec<WorktreeRecord>>(&bytes)
+            {
+                snapshot.worktrees = worktrees;
+            }
+            if let Ok(bytes) = client.call_raw(CMD_SESSION_LIST, Vec::new())
+                && let Ok(sessions) = serde_json::from_slice::<Vec<LiveSessionInfo>>(&bytes)
+            {
+                snapshot.sessions = sessions;
+            }
+            if let Ok(bytes) = client.call_raw(CMD_APPROVAL_LIST, Vec::new())
+                && let Ok(approvals) = serde_json::from_slice::<Vec<PendingApprovalRecord>>(&bytes)
+            {
+                snapshot.pending_approvals =
+                    approvals.iter().filter(|a| a.status == "pending").count();
+            }
+            if let Ok(bytes) = client.call_raw(rpc_kind::PLUGIN_LIST, Vec::new())
+                && let Ok(list) = serde_json::from_slice::<srx_proto::PluginListResp>(&bytes)
+            {
+                snapshot.plugins_safe_mode = list.safe_mode;
+                snapshot.plugins = list.plugins;
+            }
+            if let Ok(bytes) = client.call_raw(rpc_kind::PLUGIN_UI_SLOT_LIST, Vec::new())
+                && let Ok(slots) = serde_json::from_slice::<srx_proto::PluginUiSlotListResp>(&bytes)
+            {
+                snapshot.plugin_slots = slots.slots;
+            }
+            if let Ok(bytes) = client.call_raw(CMD_PING, Vec::new())
+                && let Ok(ping) = serde_json::from_slice::<PingEgressWire>(&bytes)
+            {
+                snapshot.egress_tier = ping.egress_tier;
+            }
+            if let Ok(bytes) = client.call_raw(rpc_kind::CMD_PROXIMITY_STATUS, Vec::new())
+                && let Ok(wire) = serde_json::from_slice::<ProximityStatusWire>(&bytes)
+            {
+                snapshot.proximity_view = proximity_wire_to_view(&wire, snapshot.egress_tier);
+            } else if snapshot.egress_tier == Some(srx_proto::EgressTier::AirgapLocal) {
+                snapshot.proximity_view = srx_kit::ProximitySurfaceView::for_airgap_override();
+            }
+            snapshot.mesh_banner = fetch_mesh_banner(client, snapshot.egress_tier);
+            snapshot.identity_view = fetch_identity_status(client, snapshot.egress_tier);
+            Ok(snapshot)
+        }) else {
             return DaemonSnapshot::default();
         };
-
-        let mut snapshot = DaemonSnapshot {
-            connected: true,
-            ..DaemonSnapshot::default()
-        };
-        if let Ok(bytes) = client.call_raw(CMD_WORKTREE_LIST, Vec::new())
-            && let Ok(worktrees) = serde_json::from_slice::<Vec<WorktreeRecord>>(&bytes)
-        {
-            snapshot.worktrees = worktrees;
-        }
-        if let Ok(bytes) = client.call_raw(CMD_SESSION_LIST, Vec::new())
-            && let Ok(sessions) = serde_json::from_slice::<Vec<LiveSessionInfo>>(&bytes)
-        {
-            snapshot.sessions = sessions;
-        }
-        if let Ok(bytes) = client.call_raw(CMD_APPROVAL_LIST, Vec::new())
-            && let Ok(approvals) = serde_json::from_slice::<Vec<PendingApprovalRecord>>(&bytes)
-        {
-            snapshot.pending_approvals = approvals.iter().filter(|a| a.status == "pending").count();
-        }
-        if let Ok(bytes) = client.call_raw(rpc_kind::PLUGIN_LIST, Vec::new())
-            && let Ok(list) = serde_json::from_slice::<srx_proto::PluginListResp>(&bytes)
-        {
-            snapshot.plugins_safe_mode = list.safe_mode;
-            snapshot.plugins = list.plugins;
-        }
-        if let Ok(bytes) = client.call_raw(rpc_kind::PLUGIN_UI_SLOT_LIST, Vec::new())
-            && let Ok(slots) = serde_json::from_slice::<srx_proto::PluginUiSlotListResp>(&bytes)
-        {
-            snapshot.plugin_slots = slots.slots;
-        }
-        if let Ok(bytes) = client.call_raw(CMD_PING, Vec::new())
-            && let Ok(ping) = serde_json::from_slice::<PingEgressWire>(&bytes)
-        {
-            snapshot.egress_tier = ping.egress_tier;
-        }
-        if let Ok(bytes) = client.call_raw(rpc_kind::CMD_PROXIMITY_STATUS, Vec::new())
-            && let Ok(wire) = serde_json::from_slice::<ProximityStatusWire>(&bytes)
-        {
-            snapshot.proximity_view = proximity_wire_to_view(&wire, snapshot.egress_tier);
-        } else if snapshot.egress_tier == Some(srx_proto::EgressTier::AirgapLocal) {
-            snapshot.proximity_view = srx_kit::ProximitySurfaceView::for_airgap_override();
-        }
-        snapshot.mesh_banner = fetch_mesh_banner(&mut client, snapshot.egress_tier);
-        snapshot.identity_view = fetch_identity_status(&mut client, snapshot.egress_tier);
         snapshot
     }
 
     /// Lists installed plugins over `srxd` IPC (`0x0F01`, `FF-169`).
     #[cfg(unix)]
     pub fn list_plugins(&self) -> Result<srx_proto::PluginListResp, SurfaceError> {
-        let sock = self.state_dir.join("client.sock");
-        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
-            .map_err(|e| SurfaceError::Platform(format!("connect srxd failed: {e}")))?;
-        let bytes = client
-            .call_raw(rpc_kind::PLUGIN_LIST, Vec::new())
-            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
-        serde_json::from_slice(&bytes)
-            .map_err(|e| SurfaceError::Platform(format!("invalid PLUGIN_LIST JSON: {e}")))
+        self.with_pooled_client(|client| {
+            let bytes = client
+                .call_raw(rpc_kind::PLUGIN_LIST, Vec::new())
+                .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+            serde_json::from_slice(&bytes)
+                .map_err(|e| SurfaceError::Platform(format!("invalid PLUGIN_LIST JSON: {e}")))
+        })
     }
 
     /// Returns a platform error when Unix IPC is unavailable.
@@ -302,18 +370,17 @@ impl UiDaemonBridge {
         &self,
         plugin_id: &str,
     ) -> Result<srx_proto::PluginExplainResp, SurfaceError> {
-        let sock = self.state_dir.join("client.sock");
-        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
-            .map_err(|e| SurfaceError::Platform(format!("connect srxd failed: {e}")))?;
         let body = serde_json::to_vec(&srx_proto::PluginActionReq {
             plugin_id: plugin_id.to_owned(),
         })
         .map_err(|e| SurfaceError::Platform(e.to_string()))?;
-        let bytes = client
-            .call_raw(rpc_kind::PLUGIN_EXPLAIN, body)
-            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
-        serde_json::from_slice(&bytes)
-            .map_err(|e| SurfaceError::Platform(format!("invalid PLUGIN_EXPLAIN JSON: {e}")))
+        self.with_pooled_client(|client| {
+            let bytes = client
+                .call_raw(rpc_kind::PLUGIN_EXPLAIN, body.clone())
+                .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+            serde_json::from_slice(&bytes)
+                .map_err(|e| SurfaceError::Platform(format!("invalid PLUGIN_EXPLAIN JSON: {e}")))
+        })
     }
 
     /// Returns a platform error when Unix IPC is unavailable.
@@ -330,14 +397,14 @@ impl UiDaemonBridge {
     /// Lists active validated plugin `UiSlotTree` entries over `srxd` IPC (`0x0F0B`, `FF-169`).
     #[cfg(unix)]
     pub fn list_plugin_slots(&self) -> Result<srx_proto::PluginUiSlotListResp, SurfaceError> {
-        let sock = self.state_dir.join("client.sock");
-        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
-            .map_err(|e| SurfaceError::Platform(format!("connect srxd failed: {e}")))?;
-        let bytes = client
-            .call_raw(rpc_kind::PLUGIN_UI_SLOT_LIST, Vec::new())
-            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
-        serde_json::from_slice(&bytes)
-            .map_err(|e| SurfaceError::Platform(format!("invalid PLUGIN_UI_SLOT_LIST JSON: {e}")))
+        self.with_pooled_client(|client| {
+            let bytes = client
+                .call_raw(rpc_kind::PLUGIN_UI_SLOT_LIST, Vec::new())
+                .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+            serde_json::from_slice(&bytes).map_err(|e| {
+                SurfaceError::Platform(format!("invalid PLUGIN_UI_SLOT_LIST JSON: {e}"))
+            })
+        })
     }
 
     /// Returns a platform error when Unix IPC is unavailable.
@@ -354,18 +421,17 @@ impl UiDaemonBridge {
         &self,
         plugin_id: &str,
     ) -> Result<srx_proto::PluginActionResp, SurfaceError> {
-        let sock = self.state_dir.join("client.sock");
-        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
-            .map_err(|e| SurfaceError::Platform(format!("connect srxd failed: {e}")))?;
         let body = serde_json::to_vec(&srx_proto::PluginActionReq {
             plugin_id: plugin_id.to_owned(),
         })
         .map_err(|e| SurfaceError::Platform(e.to_string()))?;
-        let bytes = client
-            .call_raw(rpc_kind::PLUGIN_ENABLE, body)
-            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
-        serde_json::from_slice(&bytes)
-            .map_err(|e| SurfaceError::Platform(format!("invalid PLUGIN_ENABLE JSON: {e}")))
+        self.with_pooled_client(|client| {
+            let bytes = client
+                .call_raw(rpc_kind::PLUGIN_ENABLE, body.clone())
+                .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+            serde_json::from_slice(&bytes)
+                .map_err(|e| SurfaceError::Platform(format!("invalid PLUGIN_ENABLE JSON: {e}")))
+        })
     }
 
     /// Returns a platform error when Unix IPC is unavailable.
@@ -385,18 +451,17 @@ impl UiDaemonBridge {
         &self,
         plugin_id: &str,
     ) -> Result<srx_proto::PluginActionResp, SurfaceError> {
-        let sock = self.state_dir.join("client.sock");
-        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
-            .map_err(|e| SurfaceError::Platform(format!("connect srxd failed: {e}")))?;
         let body = serde_json::to_vec(&srx_proto::PluginActionReq {
             plugin_id: plugin_id.to_owned(),
         })
         .map_err(|e| SurfaceError::Platform(e.to_string()))?;
-        let bytes = client
-            .call_raw(rpc_kind::PLUGIN_DISABLE, body)
-            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
-        serde_json::from_slice(&bytes)
-            .map_err(|e| SurfaceError::Platform(format!("invalid PLUGIN_DISABLE JSON: {e}")))
+        self.with_pooled_client(|client| {
+            let bytes = client
+                .call_raw(rpc_kind::PLUGIN_DISABLE, body.clone())
+                .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+            serde_json::from_slice(&bytes)
+                .map_err(|e| SurfaceError::Platform(format!("invalid PLUGIN_DISABLE JSON: {e}")))
+        })
     }
 
     /// Returns a platform error when Unix IPC is unavailable.
@@ -418,9 +483,6 @@ impl UiDaemonBridge {
         reason: &str,
         epoch: u64,
     ) -> Result<srx_proto::PluginActionResp, SurfaceError> {
-        let sock = self.state_dir.join("client.sock");
-        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
-            .map_err(|e| SurfaceError::Platform(format!("connect srxd failed: {e}")))?;
         let body = serde_json::to_vec(&srx_proto::PluginRevokeReq {
             target_kind: srx_proto::PluginRevocationTargetKind::PluginId,
             target_value: plugin_id.to_owned(),
@@ -430,11 +492,13 @@ impl UiDaemonBridge {
             expires_ns: None,
         })
         .map_err(|e| SurfaceError::Platform(e.to_string()))?;
-        let bytes = client
-            .call_raw(rpc_kind::PLUGIN_REVOKE, body)
-            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
-        serde_json::from_slice(&bytes)
-            .map_err(|e| SurfaceError::Platform(format!("invalid PLUGIN_REVOKE JSON: {e}")))
+        self.with_pooled_client(|client| {
+            let bytes = client
+                .call_raw(rpc_kind::PLUGIN_REVOKE, body.clone())
+                .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+            serde_json::from_slice(&bytes)
+                .map_err(|e| SurfaceError::Platform(format!("invalid PLUGIN_REVOKE JSON: {e}")))
+        })
     }
 
     /// Returns a platform error when Unix IPC is unavailable.
@@ -456,18 +520,17 @@ impl UiDaemonBridge {
         &self,
         plugin_id: &str,
     ) -> Result<srx_proto::PluginActionResp, SurfaceError> {
-        let sock = self.state_dir.join("client.sock");
-        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
-            .map_err(|e| SurfaceError::Platform(format!("connect srxd failed: {e}")))?;
         let body = serde_json::to_vec(&srx_proto::PluginActionReq {
             plugin_id: plugin_id.to_owned(),
         })
         .map_err(|e| SurfaceError::Platform(e.to_string()))?;
-        let bytes = client
-            .call_raw(rpc_kind::PLUGIN_REMOVE, body)
-            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
-        serde_json::from_slice(&bytes)
-            .map_err(|e| SurfaceError::Platform(format!("invalid PLUGIN_REMOVE JSON: {e}")))
+        self.with_pooled_client(|client| {
+            let bytes = client
+                .call_raw(rpc_kind::PLUGIN_REMOVE, body.clone())
+                .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+            serde_json::from_slice(&bytes)
+                .map_err(|e| SurfaceError::Platform(format!("invalid PLUGIN_REMOVE JSON: {e}")))
+        })
     }
 
     /// Returns a platform error when Unix IPC is unavailable.
@@ -487,15 +550,14 @@ impl UiDaemonBridge {
         &self,
         req: &srx_proto::PluginApproveReq,
     ) -> Result<srx_proto::PluginActionResp, SurfaceError> {
-        let sock = self.state_dir.join("client.sock");
-        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
-            .map_err(|e| SurfaceError::Platform(format!("connect srxd failed: {e}")))?;
         let body = serde_json::to_vec(req).map_err(|e| SurfaceError::Platform(e.to_string()))?;
-        let bytes = client
-            .call_raw(rpc_kind::PLUGIN_APPROVE, body)
-            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
-        serde_json::from_slice(&bytes)
-            .map_err(|e| SurfaceError::Platform(format!("invalid PLUGIN_APPROVE JSON: {e}")))
+        self.with_pooled_client(|client| {
+            let bytes = client
+                .call_raw(rpc_kind::PLUGIN_APPROVE, body.clone())
+                .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+            serde_json::from_slice(&bytes)
+                .map_err(|e| SurfaceError::Platform(format!("invalid PLUGIN_APPROVE JSON: {e}")))
+        })
     }
 
     /// Returns a platform error when Unix IPC is unavailable.
@@ -515,15 +577,15 @@ impl UiDaemonBridge {
         &self,
         req: &srx_proto::PluginUiSlotActionReq,
     ) -> Result<srx_proto::PluginUiSlotActionResp, SurfaceError> {
-        let sock = self.state_dir.join("client.sock");
-        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
-            .map_err(|e| SurfaceError::Platform(format!("connect srxd failed: {e}")))?;
         let body = serde_json::to_vec(req).map_err(|e| SurfaceError::Platform(e.to_string()))?;
-        let bytes = client
-            .call_raw(rpc_kind::PLUGIN_UI_SLOT_ACTION, body)
-            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
-        serde_json::from_slice(&bytes)
-            .map_err(|e| SurfaceError::Platform(format!("invalid PLUGIN_UI_SLOT_ACTION JSON: {e}")))
+        self.with_pooled_client(|client| {
+            let bytes = client
+                .call_raw(rpc_kind::PLUGIN_UI_SLOT_ACTION, body.clone())
+                .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+            serde_json::from_slice(&bytes).map_err(|e| {
+                SurfaceError::Platform(format!("invalid PLUGIN_UI_SLOT_ACTION JSON: {e}"))
+            })
+        })
     }
 
     /// Returns a platform error when Unix IPC is unavailable.
@@ -543,15 +605,14 @@ impl UiDaemonBridge {
         &self,
         req: &srx_proto::MarketSearchReq,
     ) -> Result<srx_proto::MarketSearchResp, SurfaceError> {
-        let sock = self.state_dir.join("client.sock");
-        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
-            .map_err(|e| SurfaceError::Platform(format!("connect srxd failed: {e}")))?;
         let body = serde_json::to_vec(req).map_err(|e| SurfaceError::Platform(e.to_string()))?;
-        let bytes = client
-            .call_raw(rpc_kind::MARKET_SEARCH, body)
-            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
-        let mut resp: srx_proto::MarketSearchResp = serde_json::from_slice(&bytes)
-            .map_err(|e| SurfaceError::Platform(format!("invalid MARKET_SEARCH JSON: {e}")))?;
+        let mut resp: srx_proto::MarketSearchResp = self.with_pooled_client(|client| {
+            let bytes = client
+                .call_raw(rpc_kind::MARKET_SEARCH, body.clone())
+                .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+            serde_json::from_slice(&bytes)
+                .map_err(|e| SurfaceError::Platform(format!("invalid MARKET_SEARCH JSON: {e}")))
+        })?;
         sanitize_market_search_resp(&mut resp);
         Ok(resp)
     }
@@ -570,14 +631,13 @@ impl UiDaemonBridge {
     /// Lists committed marketplace display shards over `srxd` IPC (`0x0F82`).
     #[cfg(unix)]
     pub fn list_marketplace_shards(&self) -> Result<srx_proto::MarketShardListResp, SurfaceError> {
-        let sock = self.state_dir.join("client.sock");
-        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
-            .map_err(|e| SurfaceError::Platform(format!("connect srxd failed: {e}")))?;
-        let bytes = client
-            .call_raw(rpc_kind::MARKET_SHARD_LIST, Vec::new())
-            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
-        let mut resp: srx_proto::MarketShardListResp = serde_json::from_slice(&bytes)
-            .map_err(|e| SurfaceError::Platform(format!("invalid MARKET_SHARD_LIST JSON: {e}")))?;
+        let mut resp: srx_proto::MarketShardListResp = self.with_pooled_client(|client| {
+            let bytes = client
+                .call_raw(rpc_kind::MARKET_SHARD_LIST, Vec::new())
+                .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+            serde_json::from_slice(&bytes)
+                .map_err(|e| SurfaceError::Platform(format!("invalid MARKET_SHARD_LIST JSON: {e}")))
+        })?;
         for s in &mut resp.shards {
             sanitize_market_shard_dto(s);
         }
@@ -598,15 +658,7 @@ impl UiDaemonBridge {
         &self,
         req: &srx_proto::EditorOpenRequest,
     ) -> Result<srx_proto::EditorOpenResponse, SurfaceError> {
-        let sock = self.state_dir.join("client.sock");
-        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
-            .map_err(|e| SurfaceError::Platform(format!("connect srxd failed: {e}")))?;
-        let body = serde_json::to_vec(req).map_err(|e| SurfaceError::Platform(e.to_string()))?;
-        let bytes = client
-            .call_raw(CMD_EDITOR_OPEN, body)
-            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
-        serde_json::from_slice(&bytes)
-            .map_err(|e| SurfaceError::Platform(format!("invalid CMD_EDITOR_OPEN JSON: {e}")))
+        self.call_json_rpc(CMD_EDITOR_OPEN, req, "CMD_EDITOR_OPEN")
     }
 
     /// Returns a platform error when Unix IPC is unavailable.
@@ -626,15 +678,7 @@ impl UiDaemonBridge {
         &self,
         req: &srx_proto::EditorWaitEventRequest,
     ) -> Result<srx_proto::EditorWaitEventResponse, SurfaceError> {
-        let sock = self.state_dir.join("client.sock");
-        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
-            .map_err(|e| SurfaceError::Platform(format!("connect srxd failed: {e}")))?;
-        let body = serde_json::to_vec(req).map_err(|e| SurfaceError::Platform(e.to_string()))?;
-        let bytes = client
-            .call_raw(CMD_EDITOR_WAIT_EVENT, body)
-            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
-        serde_json::from_slice(&bytes)
-            .map_err(|e| SurfaceError::Platform(format!("invalid CMD_EDITOR_WAIT_EVENT JSON: {e}")))
+        self.call_json_rpc(CMD_EDITOR_WAIT_EVENT, req, "CMD_EDITOR_WAIT_EVENT")
     }
 
     /// Returns a platform error when Unix IPC is unavailable.
@@ -654,15 +698,7 @@ impl UiDaemonBridge {
         &self,
         req: &srx_proto::ProtectedSaveAuditRequest,
     ) -> Result<srx_proto::ProtectedSaveAuditResponse, SurfaceError> {
-        let sock = self.state_dir.join("client.sock");
-        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
-            .map_err(|e| SurfaceError::Platform(format!("connect srxd failed: {e}")))?;
-        let body = serde_json::to_vec(req).map_err(|e| SurfaceError::Platform(e.to_string()))?;
-        let bytes = client
-            .call_raw(CMD_EDITOR_AUDIT_SAVE, body)
-            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
-        serde_json::from_slice(&bytes)
-            .map_err(|e| SurfaceError::Platform(format!("invalid CMD_EDITOR_AUDIT_SAVE JSON: {e}")))
+        self.call_json_rpc(CMD_EDITOR_AUDIT_SAVE, req, "CMD_EDITOR_AUDIT_SAVE")
     }
 
     /// Returns a platform error when Unix IPC is unavailable.
@@ -683,15 +719,14 @@ impl UiDaemonBridge {
         req: &Req,
         label: &str,
     ) -> Result<Resp, SurfaceError> {
-        let sock = self.state_dir.join("client.sock");
-        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
-            .map_err(|e| SurfaceError::Platform(format!("connect srxd failed: {e}")))?;
         let body = serde_json::to_vec(req).map_err(|e| SurfaceError::Platform(e.to_string()))?;
-        let bytes = client
-            .call_raw(opcode, body)
-            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
-        serde_json::from_slice(&bytes)
-            .map_err(|e| SurfaceError::Platform(format!("invalid {label} JSON: {e}")))
+        self.with_pooled_client(|client| {
+            let bytes = client
+                .call_raw(opcode, body.clone())
+                .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+            serde_json::from_slice(&bytes)
+                .map_err(|e| SurfaceError::Platform(format!("invalid {label} JSON: {e}")))
+        })
     }
 
     #[cfg(not(unix))]
@@ -3429,4 +3464,15 @@ pub fn format_approval_binding(rec: &PendingApprovalRecord) -> String {
         rec.action_digest.as_deref().unwrap_or("none"),
         rec.action_risk.as_deref().unwrap_or("unspecified"),
     )
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn ui_bridge_pool_handles_offline_state_dir_without_caching_stale_entries() {
+    clear_bridge_pool_for_test();
+    let bridge = UiDaemonBridge::new(PathBuf::from("/nonexistent/srx-pool-test-dir"));
+    assert!(!bridge.poll().connected);
+    assert!(bridge.webview_health().is_err());
+    let guard = ui_bridge_pool().lock().unwrap_or_else(|e| e.into_inner());
+    assert!(guard.is_empty());
 }

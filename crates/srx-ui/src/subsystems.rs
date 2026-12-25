@@ -517,6 +517,7 @@ pub struct WebviewPanelBridge {
     pub active_panel_id: Option<String>,
     pub outbound_queue: Vec<WebviewIpcEnvelope>,
     pub last_response_json: Option<String>,
+    pub last_health: Option<srx_proto::WebviewHealthResp>,
 }
 
 impl WebviewPanelBridge {
@@ -534,6 +535,42 @@ impl WebviewPanelBridge {
     pub fn record_response(&mut self, response_json: impl Into<String>) {
         self.last_response_json = Some(response_json.into());
     }
+
+    /// Drains queued outbound IPC envelopes in FIFO order.
+    pub fn drain_outbound(&mut self) -> Vec<WebviewIpcEnvelope> {
+        std::mem::take(&mut self.outbound_queue)
+    }
+
+    /// Probes live `srx-webview` health posture via `srxd` (`CMD_WEBVIEW_HEALTH`, `0x00CC`).
+    pub fn probe_daemon_health(
+        &mut self,
+        state_dir: &std::path::Path,
+    ) -> Result<srx_proto::WebviewHealthResp, SurfaceError> {
+        let health =
+            crate::daemon::UiDaemonBridge::new(state_dir.to_path_buf()).webview_health()?;
+        self.last_health = Some(health.clone());
+        if let Ok(raw) = serde_json::to_string(&health) {
+            self.last_response_json = Some(raw);
+        }
+        Ok(health)
+    }
+
+    /// Requests a supervised `srx-webview` restart via `srxd` (`CMD_WEBVIEW_RESTART`, `0x00CD`).
+    pub fn restart_via_daemon(
+        &mut self,
+        state_dir: &std::path::Path,
+        reset_circuit_breaker: bool,
+    ) -> Result<srx_proto::WebviewRestartResp, SurfaceError> {
+        let resp = crate::daemon::UiDaemonBridge::new(state_dir.to_path_buf()).webview_restart(
+            &srx_proto::WebviewRestartReq {
+                reset_circuit_breaker,
+            },
+        )?;
+        if let Ok(raw) = serde_json::to_string(&resp) {
+            self.last_response_json = Some(raw);
+        }
+        Ok(resp)
+    }
 }
 
 /// Simple Browser URL state guarded by [`PreviewUrlGuard`] (`INV-GUI-07`).
@@ -544,9 +581,18 @@ pub struct SimpleBrowserState {
 }
 
 impl SimpleBrowserState {
-    /// Navigates only to worktree-isolated origins permitted by [`PreviewUrlGuard`].
+    /// Navigates to worktree `.localhost` previews or non-vault public HTTPS origins.
     pub fn navigate(&mut self, url: &str) -> Result<String, SurfaceError> {
-        let validated = PreviewUrlGuard::new().validate(url)?;
+        self.navigate_browser(url, &[])
+    }
+
+    /// Navigates using `srx-webview`'s unified SSRF and vault-domain rules.
+    pub fn navigate_browser(
+        &mut self,
+        url: &str,
+        extra_vault_blocked: &[String],
+    ) -> Result<String, SurfaceError> {
+        let validated = PreviewUrlGuard::new().validate_browser_url(url, extra_vault_blocked)?;
         self.current_url = Some(validated.clone());
         self.history.push(validated.clone());
         Ok(validated)
@@ -1386,5 +1432,38 @@ mod marketplace_tests {
             kiosk.dispatch_subsystem_action(SubsystemAction::TestToggleWatch),
             Err(SurfaceError::TvKioskReadOnly)
         ));
+    }
+
+    #[test]
+    fn browser_state_and_webview_bridge_enforce_unified_policy_and_queue_drain() {
+        let mut browser = super::SimpleBrowserState::default();
+        assert!(
+            browser
+                .navigate_browser("https://main-abc123.localhost/index.html", &[])
+                .is_ok()
+        );
+        assert!(
+            browser
+                .navigate_browser("https://sharbh.dev/ide/", &[])
+                .is_ok()
+        );
+        assert!(
+            browser
+                .navigate_browser("https://vault.1password.com/", &[])
+                .is_err()
+        );
+        assert!(browser.navigate_browser("file:///etc/hosts", &[]).is_err());
+        assert_eq!(browser.history.len(), 2);
+
+        let mut bridge = super::WebviewPanelBridge::default();
+        bridge.send_json("browser", r#"{"op":"ping"}"#);
+        let drained = bridge.drain_outbound();
+        assert_eq!(drained.len(), 1);
+        assert!(bridge.outbound_queue.is_empty());
+        assert!(
+            bridge
+                .probe_daemon_health(std::path::Path::new("/nonexistent/srx-state-dir"))
+                .is_err()
+        );
     }
 }

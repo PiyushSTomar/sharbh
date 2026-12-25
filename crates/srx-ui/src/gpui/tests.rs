@@ -3161,3 +3161,43 @@ fn gpui_sublime_post_wave4_errata_workflows() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn active_pacing_tier_drops_to_dormant_0hz_when_terminal_drawer_closed() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    view.shell.update_display_refresh_mhz(120_000, 100);
+    let live = crate::daemon::DesktopLiveState {
+        connected: true,
+        sessions: vec![srx_proto::LiveSessionInfo {
+            session_id: "s-idle".to_owned(),
+            worktree_id: None,
+            cwd: "/tmp".to_owned(),
+            program: "/bin/sh".to_owned(),
+            pid: 42,
+            cols: 80,
+            rows: 24,
+            last_seq: 0,
+            alive: true,
+            exit_code: None,
+            created_ns: 0,
+        }],
+        ..Default::default()
+    };
+    view.shell.set_live_state_for_test(live);
+    view.streaming_enabled = true;
+    view.active_tab = DesktopTab::Chat;
+    view.terminal_drawer_open = false;
+    view.selected_session = Some("s-idle".to_owned());
+
+    assert_eq!(view.active_pacing_tier(), PacingTier::Dormant0Hz);
+    assert_eq!(view.stream_interval_ms(), None);
+
+    view.terminal_drawer_open = true;
+    assert_eq!(
+        view.active_pacing_tier(),
+        PacingTier::InteractiveNative {
+            refresh_mhz: 120_000
+        }
+    );
+    assert!(view.stream_interval_ms().is_some());
+}
