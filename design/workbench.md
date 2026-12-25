@@ -182,11 +182,17 @@ Keep six long-lived `PartRegion` entities: `TopBar`, `WorkspaceRail`, `MainStage
 
 ### `v0.1.0` `srx-webview` Boundary (`ADR-0001`)
 
-Honor accepted [ADR-0001](../adr/0001-ui.md): `v0.1.0` ships zero embedded WebViews and zero DNS resolution in `srxd`. `crates/srx-webview/src/pdf.rs` currently paints synthetic hash stripes, so PDF, audio, and video hand off to OS viewers in `v0.1.0`. Live embedded browser frames (`srx-webview` or `Interop` Chromium SHM) and visual PDF rendering land in `v0.2.0`. Reconcile [surfaces.md](../specs/surfaces.md) §1.1, §1.4, §3.6, §6.1, and §6.4 to match this boundary.
+Honor accepted [ADR-0001](../adr/0001-ui.md): `v0.1.0` ships zero embedded WebViews and zero DNS resolution in `srxd`. `crates/srx-webview/src/pdf.rs` currently paints synthetic hash stripes, so PDF, audio, and video hand off to OS viewers in `v0.1.0`. Pass confirmed confined local file paths (`O_NOFOLLOW`) to OS media players; external players cannot resolve custom `srx-media://` URIs. Live embedded browser frames (`srx-webview` or `Interop` Chromium SHM) and visual PDF rendering land in `v0.2.0`. Reconcile [surfaces.md](../specs/surfaces.md) §1.1, §1.4, §3.6, §6.1, and §6.4 to match this boundary.
+
+For `v0.2.0` media and browser isolation, run two separate OS process roles from one `srx-webview` binary:
+
+* **`srx-webview serve --mode media`:** Stateless, zero-network, zero-vault rasterizer for PDF (`hayro`, `Apache-2.0 OR MIT`) and untrusted SVG (`resvg >= 0.45`, `features = ["text"]`, bundled in-memory font bytes, `system-fonts` disabled). Ban `resvg:<0.45.0` and `usvg:<0.45.0` in `deny.toml`. Scan `FORBIDDEN_PDF_ACTIONS` across decompressed objects.
+* **`srx-webview serve --mode browser`:** Stateful browser profile host with vault-domain network policy and independent lifecycle.
+* **Limits and framing:** Use OS resident memory limits (Linux cgroup or `RLIMIT_DATA`, macOS RSS watchdog, Windows Job Object; never `RLIMIT_AS 64 MiB`), supervisor `500 ms` timeout kill and respawn, and `30 s` idle reap on `--mode media`. Separate IPC framing with a 1-byte tag (`0x01` JSON, `0x02` binary PNG/WebP with `u32` big-endian length).
 
 ### Single `v2` Layout File
 
-Persist layout state in one additive file: `workbench-layout.v2.json` (`0o600`, `O_NOFOLLOW`, `flock`/`LockFileEx`, atomic rename, `.bak` rotation, `<= 16 KiB`). Keep `ui-state.v1.json` and `workbench-layout.v1.json` immutable as read-only migration sources. On conflict between `v1` files, `workbench-layout.v1.json` wins. Force `drawer_open = false` and `terminal_drawer_open = false` on every cold start.
+Persist layout state in one additive file: `workbench-layout.v2.json` (`0o600`, `O_NOFOLLOW`, `flock`/`LockFileEx`, atomic rename, `.bak` rotation, `<= 16 KiB`). Key records by `repo_root_hash` (matching `UiStateStore`) so concurrent windows never overwrite each other. Keep `ui-state.v1.json` and `workbench-layout.v1.json` immutable as read-only migration sources. On conflict between `v1` files, `workbench-layout.v1.json` wins. Force `drawer_open = false` and `terminal_drawer_open = false` on every cold start.
 
 ### Disjoint `srx-proto` Opcodes and `CapFlags`
 
@@ -238,6 +244,17 @@ Prioritize runtime root-cause fixes before new drawer tools:
 4. Retire `self.ag` mock cards and legacy `DesktopTab` renderers.
 5. Extract `PartRegion` IDs from `#[cfg(feature = "editor")]`.
 
+### Runtime State Reuse and `DaemonWorker` Contract
+
+* **Single state host:** Reuse `DesktopShell` (`crates/srx-ui/src/shell.rs`) as the sole desktop state host; do not add a separate `WorkbenchStore`. Lazy-box `ide: Option<Box<IdeWorkbenchController>>` and `subsystems: Option<Box<IdeSubsystemsState>>` as the presenters for `WorkspaceMode::IdeFull` (`Board`, `Roadmap`, `Proposals`, `Plan`, `Debug`, `Tests`, `Notebooks`, `Problems`, `Output`, `DebugConsole`).
+* **Shared workspace primitives:** Reuse `srx_proto::SurfaceKind`, `KeybindingResolver`, `CommandPalette::builtin_actions()`, `srx_kit::PartViewHost` (all six `PartRegion` slots), and `crates/srx-drive` for SLO verification.
+* **Split `DaemonWorker` threads:** Run one persistent RPC dispatch thread plus one blocking push-subscription reader thread across UDS and Windows Named Pipes (`OwnedIpcHandle`). Route ingress through three lanes on one socket: Lane 0 non-droppable safety and input (`Cedar` decisions, `SESSION_WRITE`), Lane 1 latest-wins coalesced (`SESSION_RESIZE`, active fetch), and Lane 2 sheddable background (`sync`, rescans, `UiSlotTree` refreshes) with non-blocking `try_send`.
+* **Scoped stream routing:** Route stateful PTY and daemon responses by `(WorktreeId, SessionId, stream_seq)` directly into owning state. Restrict `worktree_epoch` discarding to ephemeral view queries. Exempt global control-plane events (`Approvals`, `UiPressurePush`, `Settings`, `Schedules`).
+* **IPC thread guard:** Enforce `ui.ipc.main_thread_calls_total == 0` at `srx-ui`'s IPC boundary (`DesktopDaemonClient` and `UiDaemonBridge`, never inside headless `srx-proto::LocalRpcClient`). Count in all builds and panic in debug/test only after UI-thread calls move off the main thread.
+* **Approval and pill integrity:** Bind `payload_blake3: [u8; 32]` in `ApprovalDecideReq` and verify it in `srxd` before execution to prevent TOCTOU. Generate `<= 2 KiB` inline pill summaries and `blake3` CAS handles in `srxd` or `srx-agent`.
+* **Off-thread raster decode and font epoch:** Decode local `v0.1.0` PNG, JPEG, and WebP rasters (`image 0.25`, `default-features = false`, `["png", "jpeg", "webp"]`) on GPUI's background executor within one shared `<= 32 MiB` decode and LRU cap (`<= 2048×2048`, `<= 16 MiB` RGBA8 per image). Read cached `doc.token_store` spans in `gpui/code.rs`, defer `EditorDocument::refresh_derived()` off file open, run `bg_font_verify` before `workspace.rescan()`, and tag terminal `ShapedLine` caches with a monotonic `font_profile_epoch`.
+* **Build-safe deletion order:** Migrate callers and tests in the same phase that deletes each legacy enum (`BottomPanelTab`, `DockPanelKind`, `InspectorTab`, `BottomDrawerTab`, `AuxPaneTab`, legacy `DesktopTab` renderers).
+
 ### Wave 3 Risks and Mitigations
 
 | Risk | Mitigation |
@@ -245,6 +262,9 @@ Prioritize runtime root-cause fixes before new drawer tools:
 | `v1` rollback corruption | Keep `ui-state.v1.json` and `workbench-layout.v1.json` read-only; write `workbench-layout.v2.json` with `O_NOFOLLOW`, `flock`, atomic rename, and `.bak` rotation. |
 | Stale `FocusRestoreStack` tokens | Validate focus target existence on pop; fall back to `MainStage` when a drawer closes or worktree switches. |
 | `ApprovalReady` eviction on Mobile | Split `MobileSession::events` into a non-droppable Control lane and a coalescing Delta lane. |
+| `DaemonWorker` queue saturation or `srxd` restart | Three-lane priority ingress, non-blocking `try_send`, zero auto-retry on non-idempotent mutations, and reconnect resync. |
+| Approval payload TOCTOU | Verify `payload_blake3: [u8; 32]` server-side in `srxd` before execution and render Zone-0 opaque `alpha = 1.0` `SafetyCapsule`. |
+| Local image decode PSS spike or UI stall | Decode off-thread on GPUI background executor, downscale to `<= 2048×2048` (`<= 16 MiB` RGBA8), and enforce one `<= 32 MiB` shared decode and LRU cap. |
 | `NarrowDesktop` (`600–767 px`) split overflow | Swap `MainStage` instead of splitting on warm `srx edit` below `768 px`. |
 | `srx-webview` version drift | Reconcile `specs/surfaces.md` §1.1, §1.4, §3.6, §6.1, and §6.4 with `ADR-0001` (`v0.1.0` zero embedded WebViews). |
 | Security boundaries | Reuse `specs/surfaces.md` and `specs/sandbox.md` for `INV-GUI-07`, `O_NOFOLLOW`, `AirgapLocal`, `LinearSecretMatcher`, `TrustRank::UntrustedExternal`, and `Authorization: Bearer`. |
