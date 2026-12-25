@@ -198,6 +198,10 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `intel/cloud-hypervisor` | [cloud-hypervisor](./cloud-hypervisor/README.md) | Transferred to `cloud-hypervisor/cloud-hypervisor` (verified 2026-12-25) |
 | `apache/incubator-airflow` | [airflow](./airflow/README.md) | Graduated to `apache/airflow` (verified 2026-12-25) |
 | `elasticsearch/logstash` | [logstash](./logstash/README.md) | Renamed to `elastic/logstash` (verified 2026-12-25) |
+| `docker/distribution` | [distribution](./distribution/README.md) | Transferred to `distribution/distribution` (verified 2026-12-25) |
+| `hypermodeinc/dgraph` | [dgraph](./dgraph/README.md) | Transferred to `dgraph-io/dgraph` (verified 2026-12-25) |
+| `emqtt/emqttd` | [emqx](./emqx/README.md) | Renamed to `emqx/emqx` (verified 2026-12-25) |
+| `emqx/emqttd` | [emqx](./emqx/README.md) | Renamed to `emqx/emqx` (verified 2026-12-25) |
 
 ---
 

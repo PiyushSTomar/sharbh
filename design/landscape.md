@@ -653,6 +653,10 @@
 | **Apache Kafka** (`kafka`) | Open-source, **Apache-2.0** | Java / Scala `2.13.18` | KRaft event-streaming log (tag `4.4.0`, `34,538` stars). | **Interop** | External broker only; track ASF CVEs outside GHSA (see [kafka](../dossiers/kafka/README.md)). |
 | **Apache Cassandra** (`cassandra`) | Open-source, **Apache-2.0** | Java wide-column DB | Masterless CQL ring (tag `cassandra-5.0.9`, `10,202` stars). | **Interop** | Permissive peer over `ScyllaDB`; lock JMX/TLS (see [cassandra](../dossiers/cassandra/README.md)). |
 | **Apache Airflow** (`airflow`) | Open-source, **Apache-2.0** | Python + Go/Java/TS SDKs | Batch DAG orchestrator (`3.4.1`, `48,071` stars). | **Interop** | Pin `3.4.1+` conn-test fix and `task-sdk` isolation (see [airflow](../dossiers/airflow/README.md)). |
+| **QuestDB** (`questdb`) | Open-source, **Apache-2.0** | Java (+ native) time-series DB | In-place views + ILP/QWP (`10.4.0`, `17,618` stars). | **Interop** | External PGWire/ILP target; pin OSS `10.x` tags (see [questdb](../dossiers/questdb/README.md)). |
+| **Dgraph** (`dgraph`) | Open-source, **Apache-2.0** | Go (`go 1.27.4`) graph DB | GraphQL/DQL + Badger v4 (`v25.5.2`, `21,870` stars). | **Interop** | Permissive peer over `Neo4j`; pin `v25.5.2+` (see [dgraph](../dossiers/dgraph/README.md)). |
+| **MariaDB** (`mariadb`) | Strong copyleft, **`GPL-2.0`** | C++ relational SQL server | MySQL-fork server (`mariadb-13.1.2`, `8,856` stars). | **Disqualified** | Excluded by `GPL-2.0`; use `DuckDB`/`Dolt` (see [mariadb](../dossiers/mariadb/README.md)). |
+| **EMQX** (`emqx`) | Source-available, **`BSL-1.1`** *(`5.9.0+`)* | Erlang MQTT broker | High-fanout IoT broker (`6.3.3`, `17,032` stars). | **Disqualified** | Excluded by `BSL-1.1`; route to `Kafka`/`Pulsar` (see [emqx](../dossiers/emqx/README.md)). |
 
 ---
 
@@ -932,6 +936,10 @@
 | **CRI-O** (`cri-o`) | Open-source, **Apache-2.0** | Go (`go 1.27.3`) + `pinns` C | Kubernetes CRI runtime with SPDX 3 SBOMs (`v1.37.5`, `5,714` stars). | **Interop** | Pin `v1.37.5+`; lock `crio.sock` and `LinkLogs` (see [cri-o](../dossiers/cri-o/README.md)). |
 | **Cloud Hypervisor** (`cloud-hypervisor`) | Open-source, **Apache-2.0** / **BSD-3-Clause** | Rust VMM (`LICENSES/` REUSE) | Cloud microVM monitor with nested virt (`v55.0`, `6,696` stars). | **Interop** | Optional KVM backend; block untrusted QCOW2 (see [cloud-hypervisor](../dossiers/cloud-hypervisor/README.md)). |
 | **Gitea** (`gitea`) | Open-source, **MIT** | Go (`go 1.27` / `1.27.5`) forge | Self-hosted Git forge + OpenPGP v6 (`v28.5.0`, `59,838` stars). | **Interop** | Verify sigs locally; restrict mirrors and caches (see [gitea](../dossiers/gitea/README.md)). |
+| **zot** (`zot`) | Open-source, **Apache-2.0** | Go (`go 1.27.0`) OCI registry | Single-binary OCI + Trivy (`v2.1.24`, `3,261` stars). | **Interop** | Audit quotas, GraphQL authz, and OIDC proxy (see [zot](../dossiers/zot/README.md)). |
+| **Distribution** (`distribution`) | Open-source, **Apache-2.0** | Go (`go 1.26.0`) OCI registry | Reference CNCF registry (`v3.1.5`, `10,748` stars). | **Interop** | Pin `v3.1.5+`; lock debug routes and `3xx` auth (see [distribution](../dossiers/distribution/README.md)). |
+| **Jenkins** (`jenkins`) | Open-source, **MIT** | Java CI/CD controller | Self-hosted automation (`jenkins-2.596`, `26,865` stars). | **Interop** | External CI target; track `jenkins.io` advisories (see [jenkins](../dossiers/jenkins/README.md)). |
+| **HAProxy** (`haproxy`) | Copyleft, **`GPL-2.0`** / **`LGPL-2.1`** | C TCP/HTTP load balancer | Edge proxy (stable `v3.5.0` / `v3.6-dev2`, `7,086` stars). | **Disqualified** | Excluded by `GPL-2.0`/`LGPL-2.1`; use `NGINX` (see [haproxy](../dossiers/haproxy/README.md)). |
 
 ---
 

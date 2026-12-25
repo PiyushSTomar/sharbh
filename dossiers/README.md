@@ -696,6 +696,10 @@
 | Apache Kafka | [kafka](./kafka/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Apache Cassandra | [cassandra](./cassandra/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Apache Airflow | [airflow](./airflow/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| QuestDB | [questdb](./questdb/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Dgraph | [dgraph](./dgraph/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| MariaDB | [mariadb](./mariadb/README.md) | Strong copyleft, **`GPL-2.0`** | **Disqualified** |
+| EMQX | [emqx](./emqx/README.md) | Source-available, **`BSL-1.1`** *(`5.9.0+`)* | **Disqualified** |
 
 ### 11. Design-to-Code, Frontend, Mobile & Game-Engine Surfaces (Domain C)
 
@@ -961,3 +965,7 @@
 | CRI-O | [cri-o](./cri-o/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Cloud Hypervisor | [cloud-hypervisor](./cloud-hypervisor/README.md) | Open-source, **Apache-2.0** / **BSD-3-Clause** *(docs `CC-BY-4.0`)* | **Interop** |
 | Gitea | [gitea](./gitea/README.md) | Open-source, **MIT** | **Interop** |
+| zot | [zot](./zot/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Distribution | [distribution](./distribution/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Jenkins | [jenkins](./jenkins/README.md) | Open-source, **MIT** | **Interop** |
+| HAProxy | [haproxy](./haproxy/README.md) | Copyleft, **`GPL-2.0`** core / **`LGPL-2.1`** headers | **Disqualified** |
