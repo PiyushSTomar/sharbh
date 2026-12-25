@@ -336,6 +336,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: airflow
+    name: Apache Airflow
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/airflow/README.md
+    local_checkout: null
+    upstream_repo: null
+    poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: alacritty
     name: Alacritty
     track: "Section 1. Agentic Terminals, Multiplexers & Persistent Session Daemons"
@@ -1164,6 +1176,18 @@ sources:
     last_checked_ref: null
     last_release_tag: nextest-runner-0.131.0
     last_polled_at: 2026-12-20
+  - slug: cassandra
+    name: Apache Cassandra
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/cassandra/README.md
+    local_checkout: null
+    upstream_repo: null
+    poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: caveman
     name: Caveman (JuliusBrussee/caveman)
     track: "Track 7 — Agent Skills, Spec-Driven Methodologies, and Planning Harnesses"
@@ -1488,6 +1512,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: cloud-hypervisor
+    name: Cloud Hypervisor
+    track: "Section 16B. Cloud-Native Container, Orchestration & Infrastructure Targets"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 / BSD-3-Clause (LICENSES/, docs CC-BY-4.0.txt; GitHub API reports null due to REUS..."
+    dossier_path: dossiers/cloud-hypervisor/README.md
+    local_checkout: null
+    upstream_repo: cloud-hypervisor/cloud-hypervisor
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: cloud-sandboxes
     name: Cloud Sandboxes and Container Agent Runtimes
     track: "Section 5. Cloud Workspaces, MicroVMs, Containers and Remote Sandboxes"
@@ -1800,6 +1836,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: containerd
+    name: containerd
+    track: "Section 16B. Cloud-Native Container, Orchestration & Infrastructure Targets"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/containerd/README.md
+    local_checkout: null
+    upstream_repo: containerd/containerd
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: containerd-buildkit-kata-gvisor
     name: containerd / BuildKit / Kata Containers / gVisor
     track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
@@ -1989,6 +2037,18 @@ sources:
     local_checkout: null
     upstream_repo: creusot-rs/creusot
     poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: cri-o
+    name: CRI-O
+    track: "Section 16B. Cloud-Native Container, Orchestration & Infrastructure Targets"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/cri-o/README.md
+    local_checkout: null
+    upstream_repo: cri-o/cri-o
+    poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -3192,6 +3252,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: gitea
+    name: Gitea
+    track: "Section 16B. Cloud-Native Container, Orchestration & Infrastructure Targets"
+    verdict: Interop
+    license: "Open-source permissive, MIT (LICENSE)"
+    dossier_path: dossiers/gitea/README.md
+    local_checkout: null
+    upstream_repo: go-gitea/gitea
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: github-agent-hq
     name: GitHub Agent HQ / Copilot Mission Control
     track: Section 2. Multi-Agent Orchestrators & Worktree Control Planes
@@ -4032,6 +4104,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: kafka
+    name: Apache Kafka
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/kafka/README.md
+    local_checkout: null
+    upstream_repo: null
+    poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: kagent
     name: kagent
     track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
@@ -4821,6 +4905,18 @@ sources:
     local_checkout: null
     upstream_repo: quickwit-oss/tantivy
     poll_tier: tier3-foundation
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: logstash
+    name: Logstash
+    track: "Section 9. Telemetry, Logging & Observability Backends"
+    verdict: Disqualified
+    license: Split-licensed (Apache-2.0 outside x-pack/ and -oss artifacts / source-available Elastic License 2.0 (ELv2) in x-pack...
+    dossier_path: dossiers/logstash/README.md
+    local_checkout: null
+    upstream_repo: elastic/logstash
+    poll_tier: none
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -18729,6 +18825,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: c0f070fcdb83f432
+  - id: FEAT-AIRFLOW-001
+    kind: feature
+    source_slug: airflow
+    source_name: Apache Airflow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Core scheduler & API v2 (airflow-core/)
+    summary: "Separates DAG parsing, scheduling, and REST API v2 endpoints (POST /api/v2/connections/test) from task execution environments."
+    origin: dossier
+    origin_ref: dossiers/airflow/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e6640ad95cc76e3e
+  - id: FEAT-AIRFLOW-002
+    kind: feature
+    source_slug: airflow
+    source_name: Apache Airflow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Isolated task SDKs (task-sdk/, go-sdk/, java-sdk/, ts-sdk/)"
+    summary: "Decouples worker execution from core metadata DB access across Python, Go, Java 1.0.0, and TypeScript 1.0.0 SDKs."
+    origin: dossier
+    origin_ref: dossiers/airflow/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f9c9c5bb4e88af2a
+  - id: FEAT-AIRFLOW-003
+    kind: feature
+    source_slug: airflow
+    source_name: Apache Airflow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Remote control CLI (airflow-ctl/)
+    summary: Manages deployments and DAG operations over HTTP APIs without direct database credentials.
+    origin: dossier
+    origin_ref: dossiers/airflow/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4e4623e005fd1127
+  - id: FEAT-AIRFLOW-004
+    kind: feature
+    source_slug: airflow
+    source_name: Apache Airflow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Provider ecosystem (providers/, registry/)"
+    summary: "Packages modular integrations for clouds, warehouses, and SaaS APIs separately from airflow-core/."
+    origin: dossier
+    origin_ref: dossiers/airflow/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 46460e8ee75b185f
+  - id: FEAT-AIRFLOW-005
+    kind: feature
+    source_slug: airflow
+    source_name: Apache Airflow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Connection-test boundary fix (3.4.1)
+    summary: Prevents credential exfiltration by prohibiting POST /api/v2/connections/test from merging stored passwords into attacker-supplied hosts/fields.
+    origin: dossier
+    origin_ref: dossiers/airflow/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4aa5692c396caad8
+  - id: FEAT-AIRFLOW-006
+    kind: feature
+    source_slug: airflow
+    source_name: Apache Airflow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Helm deployment chart (chart/)
+    summary: Ships first-party Kubernetes deployment manifests directly inside the monorepo.
+    origin: dossier
+    origin_ref: dossiers/airflow/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 128a85ac29be232e
+  - id: FEAT-AIRFLOW-007
+    kind: feature
+    source_slug: airflow
+    source_name: Apache Airflow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Dependency constraints (constraints/)
+    summary: Pins reproducible Python wheel matrices across supported Python and provider combinations.
+    origin: dossier
+    origin_ref: dossiers/airflow/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d5fc09e2c9981ff6
+  - id: FEAT-AIRFLOW-008
+    kind: feature
+    source_slug: airflow
+    source_name: Apache Airflow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Client SDK generation (clients/)
+    summary: Publishes generated API clients synced to the v2 OpenAPI surface.
+    origin: dossier
+    origin_ref: dossiers/airflow/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 59140e97e83c13f6
+  - id: FEAT-AIRFLOW-009
+    kind: feature
+    source_slug: airflow
+    source_name: Apache Airflow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: GitHub Advisories API
+    summary: "Returns [] on apache/airflow; ASF tracks Airflow security disclosures via mailing lists and release notes."
+    origin: dossier
+    origin_ref: dossiers/airflow/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 34419160f330c6e3
+  - id: FEAT-AIRFLOW-010
+    kind: feature
+    source_slug: airflow
+    source_name: Apache Airflow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Python/scheduler footprint vs. Rust ADE
+    summary: "Airflow coordinates batch data DAGs with database backends and Python workers, far outside Sharbh's lightweight local Apache-2.0 daemon."
+    origin: dossier
+    origin_ref: dossiers/airflow/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f5a23ce33acb84b8
+  - id: FEAT-AIRFLOW-011
+    kind: feature
+    source_slug: airflow
+    source_name: Apache Airflow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh invokes Airflow strictly via external API/CLI contracts and audits 3.4.1+ connection-test hygiene, provider pins, and secret isolation inside srx-verify (srx-policy, srxd..."
+    origin: dossier
+    origin_ref: dossiers/airflow/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 715e7ce0c4189c5b
+  - id: FEAT-AIRFLOW-012
+    kind: feature
+    source_slug: airflow
+    source_name: Apache Airflow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Leads Apache-2.0 batch orchestration (48,071 stars, 3.4.1) with expansive providers/, H..."
+    summary: "Leads Apache-2.0 batch orchestration (48,071 stars, 3.4.1) with expansive providers/, Helm packaging, airflow-ctl/, and polyglot go-sdk//java-sdk/1.0.0/ts-sdk/1.0.0 workers."
+    origin: dossier
+    origin_ref: dossiers/airflow/README.md#L195
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e2704120d5aaa881
   - id: FEAT-ALACRITTY-001
     kind: feature
     source_slug: alacritty
@@ -42089,6 +42425,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: b849c325380f4652
+  - id: FEAT-CASSANDRA-001
+    kind: feature
+    source_slug: cassandra
+    source_name: Apache Cassandra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Masterless ring architecture (src/, conf/)"
+    summary: "Distributes partitions across peer nodes using consistent hashing, tunable replication factors, and quorum reads/writes with no single leader."
+    origin: dossier
+    origin_ref: dossiers/cassandra/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cfe5b418b0ced269
+  - id: FEAT-CASSANDRA-002
+    kind: feature
+    source_slug: cassandra
+    source_name: Apache Cassandra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "CQL query interface & shell (pylib/, bin/)"
+    summary: Exposes SQL-like Cassandra Query Language (cqlsh) backed by Python helpers alongside Java server binaries.
+    origin: dossier
+    origin_ref: dossiers/cassandra/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 68f846ac767634dd
+  - id: FEAT-CASSANDRA-003
+    kind: feature
+    source_slug: cassandra
+    source_name: Apache Cassandra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Node operations CLI (bin/, tools/)"
+    summary: "Provides nodetool for compaction, repair, snapshot, ring inspection, and SSTable recovery tasks."
+    origin: dossier
+    origin_ref: dossiers/cassandra/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 482ac5adc06bbb41
+  - id: FEAT-CASSANDRA-004
+    kind: feature
+    source_slug: cassandra
+    source_name: Apache Cassandra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Active version lines (trunk, cassandra-5.0.9, cassandra-6.0-alpha2)"
+    summary: Maintains the 5.0.x stable series (cassandra-5.0.9) while advancing 6.0-alpha2 on trunk.
+    origin: dossier
+    origin_ref: dossiers/cassandra/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f70ff1a16c02de3e
+  - id: FEAT-CASSANDRA-005
+    kind: feature
+    source_slug: cassandra
+    source_name: Apache Cassandra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Storage & SSTable tooling (tools/, modules/)"
+    summary: "Manages immutable LSM-tree SSTables, commit logs, and modular extension packages."
+    origin: dossier
+    origin_ref: dossiers/cassandra/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 245fdcb58ce78a4c
+  - id: FEAT-CASSANDRA-006
+    kind: feature
+    source_slug: cassandra
+    source_name: Apache Cassandra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Formal specification artifacts (formalise/)
+    summary: Commits formal models for verifying distributed protocol invariants inside the main repo.
+    origin: dossier
+    origin_ref: dossiers/cassandra/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e9f74c46f165e396
+  - id: FEAT-CASSANDRA-007
+    kind: feature
+    source_slug: cassandra
+    source_name: Apache Cassandra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Multi-system CI matrix (.build/, .circleci/, .jenkins/, .github/)"
+    summary: "Runs distributed tests across Ant/Gradle builds, Jenkins, and CircleCI pipelines."
+    origin: dossier
+    origin_ref: dossiers/cassandra/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 76fa89ae2eda9f7f
+  - id: FEAT-CASSANDRA-008
+    kind: feature
+    source_slug: cassandra
+    source_name: Apache Cassandra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "OS packaging definitions (debian/, redhat/)"
+    summary: Ships official .deb and .rpm packaging manifests inside the source tree.
+    origin: dossier
+    origin_ref: dossiers/cassandra/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f5b7888850dfbdf1
+  - id: FEAT-CASSANDRA-009
+    kind: feature
+    source_slug: cassandra
+    source_name: Apache Cassandra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: License advantage over ScyllaDB
+    summary: "Preserves permissive Apache-2.0 licensing, avoiding the source-available ScyllaDB SLA v1.1 Never-Customer and IP-assignment restrictions."
+    origin: dossier
+    origin_ref: dossiers/cassandra/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 45eda0ababe8bd65
+  - id: FEAT-CASSANDRA-010
+    kind: feature
+    source_slug: cassandra
+    source_name: Apache Cassandra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: JVM ops weight vs. Rust ADE
+    summary: "Demands JVM heap tuning, repair schedules, and multi-node topology planning outside Sharbh's lightweight local daemon."
+    origin: dossier
+    origin_ref: dossiers/cassandra/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9b853cbe6eee208b
+  - id: FEAT-CASSANDRA-011
+    kind: feature
+    source_slug: cassandra
+    source_name: Apache Cassandra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh targets external Cassandra clusters strictly via CQL/driver boundaries and audits TLS/auth config plus ASF CVE status inside srx-verify (srx-policy, srxd, ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/cassandra/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f05d7ae3dedd65b9
+  - id: FEAT-CASSANDRA-012
+    kind: feature
+    source_slug: cassandra
+    source_name: Apache Cassandra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Delivers a battle-tested, masterless Apache-2.0 wide-column database (10,202 stars, tag..."
+    summary: "Delivers a battle-tested, masterless Apache-2.0 wide-column database (10,202 stars, tag cassandra-5.0.9) with formal modeling (formalise/) and zero source-available restrictions."
+    origin: dossier
+    origin_ref: dossiers/cassandra/README.md#L195
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 318e6e4a9f8978f6
   - id: FEAT-CAVEMAN-001
     kind: feature
     source_slug: caveman
@@ -50789,6 +51365,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: e5acdce39e052ad2
+  - id: FEAT-CLOUD-HYPERVISOR-001
+    kind: feature
+    source_slug: cloud-hypervisor
+    source_name: Cloud Hypervisor
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Rust-VMM microVM monitor (vmm/, hypervisor/)"
+    summary: Runs modern cloud Linux and Windows guests on KVM/MSHV with minimal emulated legacy hardware and strict Rust workspace crate splits.
+    origin: dossier
+    origin_ref: dossiers/cloud-hypervisor/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1d308dc3783131f4
+  - id: FEAT-CLOUD-HYPERVISOR-002
+    kind: feature
+    source_slug: cloud-hypervisor
+    source_name: Cloud Hypervisor
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Build optimization profile (Cargo.toml)
+    summary: "Compiles release binaries with lto=true, codegen-units=1, and opt-level=\"s\", while raising virtio-devices and vm-memory to opt-level=3."
+    origin: dossier
+    origin_ref: dossiers/cloud-hypervisor/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f795c8fc7e6d89a6
+  - id: FEAT-CLOUD-HYPERVISOR-003
+    kind: feature
+    source_slug: cloud-hypervisor
+    source_name: Cloud Hypervisor
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Device & storage crates (block/, virtio-devices/, vhost_user_block/, vhost_user_net/)"
+    summary: "Implements paravirtualized block, network, console, TPM (tpm/), and live migration (vm-migration/)."
+    origin: dossier
+    origin_ref: dossiers/cloud-hypervisor/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 346abb9c537c1c98
+  - id: FEAT-CLOUD-HYPERVISOR-004
+    kind: feature
+    source_slug: cloud-hypervisor
+    source_name: Cloud Hypervisor
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Dedicated API client (api_client/)
+    summary: "Exposes Unix-socket HTTP control operations for VM boot, snapshot, hotplug, and shutdown."
+    origin: dossier
+    origin_ref: dossiers/cloud-hypervisor/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d0cc90097ccd6905
+  - id: FEAT-CLOUD-HYPERVISOR-005
+    kind: feature
+    source_slug: cloud-hypervisor
+    source_name: Cloud Hypervisor
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "AArch64 nested virtualization (v55.0, #8921)"
+    summary: "Enables nested guest execution via --cpus nested=on (FEAT_NV2, kvm-arm.mode=nested)."
+    origin: dossier
+    origin_ref: dossiers/cloud-hypervisor/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e2df9842e9c4883b
+  - id: FEAT-CLOUD-HYPERVISOR-006
+    kind: feature
+    source_slug: cloud-hypervisor
+    source_name: Cloud Hypervisor
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "virtio-pmem shutdown UAF fix (v55.0, #9326)"
+    summary: "Resolves GHSA-3r3x-6hgg-2m38 (2026-11-11, High) use-after-free during device shutdown."
+    origin: dossier
+    origin_ref: dossiers/cloud-hypervisor/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 311ae3858f3375c9
+  - id: FEAT-CLOUD-HYPERVISOR-007
+    kind: feature
+    source_slug: cloud-hypervisor
+    source_name: Cloud Hypervisor
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: QCOW2 metadata corruption exfil (CVE-2026-149223)
+    summary: "High advisory (GHSA-v7p5-939x-236r, 2026-12-15) reports host file exfiltration via crafted QCOW2 metadata."
+    origin: dossier
+    origin_ref: dossiers/cloud-hypervisor/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f6d45da430c1a7ff
+  - id: FEAT-CLOUD-HYPERVISOR-008
+    kind: feature
+    source_slug: cloud-hypervisor
+    source_name: Cloud Hypervisor
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: QCOW backing-file exfil (CVE-2026-27211)
+    summary: "High advisory (GHSA-jmr4-g2hv-mjj6, 2026-02-20) allows untrusted QCOW backing files to disclose host files."
+    origin: dossier
+    origin_ref: dossiers/cloud-hypervisor/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c26e380722cbec50
+  - id: FEAT-CLOUD-HYPERVISOR-009
+    kind: feature
+    source_slug: cloud-hypervisor
+    source_name: Cloud Hypervisor
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: virtio-block async I/O UAF (CVE-2026-45782)
+    summary: "High advisory (GHSA-f47p-p25q-83rh, 2026-05-14) covers use-after-free in async block I/O paths."
+    origin: dossier
+    origin_ref: dossiers/cloud-hypervisor/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f93f7b3a93b3873a
+  - id: FEAT-CLOUD-HYPERVISOR-010
+    kind: feature
+    source_slug: cloud-hypervisor
+    source_name: Cloud Hypervisor
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: HTTP FD close bug (CVE-2023-30612)
+    summary: "Historical Medium advisory (GHSA-g6mw-f26h-4jgp, 2023-04-19) where malicious HTTP inputs closed arbitrary file descriptors."
+    origin: dossier
+    origin_ref: dossiers/cloud-hypervisor/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 68762ca2f7e5c597
+  - id: FEAT-CLOUD-HYPERVISOR-011
+    kind: feature
+    source_slug: cloud-hypervisor
+    source_name: Cloud Hypervisor
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh invokes Cloud Hypervisor strictly as an optional external microVM sandbox target via api_client/CLI sockets, keeping VMM hypervisor dependencies outside core srxd builds ..."
+    origin: dossier
+    origin_ref: dossiers/cloud-hypervisor/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 074e2d64faf43db8
+  - id: FEAT-CLOUD-HYPERVISOR-012
+    kind: feature
+    source_slug: cloud-hypervisor
+    source_name: Cloud Hypervisor
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Combines Rust-VMM crates, lto=true release tuning, AArch64 nested virt (v55.0), and dua..."
+    summary: "Combines Rust-VMM crates, lto=true release tuning, AArch64 nested virt (v55.0), and dual Apache-2.0/BSD-3-Clause licensing (6,696 stars)."
+    origin: dossier
+    origin_ref: dossiers/cloud-hypervisor/README.md#L199
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8b4d6da40121b585
   - id: FEAT-CLOUD-SANDBOXES-001
     kind: feature
     source_slug: cloud-sandboxes
@@ -59689,6 +60505,246 @@ items:
     approved_at: 2026-12-20
     decision_note: "Approved clean-room MIT pure-Rust concept from Disqualified dossier; zero code, prompt, or schema reuse."
     fingerprint: 7b42d4cf1915d49e
+  - id: FEAT-CONTAINERD-001
+    kind: feature
+    source_slug: containerd
+    source_name: containerd
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Modular plugin runtime (plugins/, core/)"
+    summary: "Runs image pulling, content storage, snapshotters, metadata BoltDB, and CRI service inside one extensible Go daemon."
+    origin: dossier
+    origin_ref: dossiers/containerd/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2fc84ea12c340cf6
+  - id: FEAT-CONTAINERD-002
+    kind: feature
+    source_slug: containerd
+    source_name: containerd
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Versioned gRPC contract (api/)
+    summary: Pulls github.com/containerd/containerd/api v1.12.0 and exposes stable client bindings (client/) plus OCI shim lifecycles.
+    origin: dossier
+    origin_ref: dossiers/containerd/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7583efd188ffbd35
+  - id: FEAT-CONTAINERD-003
+    kind: feature
+    source_slug: containerd
+    source_name: containerd
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Platform dependencies (go.mod)
+    summary: "Integrates Microsoft/hcsshim v0.15.0 (Windows), checkpoint-restore/go-criu/v7 v7.2.0 (CRIU), containerd/cgroups/v3 v3.1.3, and containerd/go-cni v1.1.15."
+    origin: dossier
+    origin_ref: dossiers/containerd/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 057fcbe1920efb18
+  - id: FEAT-CONTAINERD-004
+    kind: feature
+    source_slug: containerd
+    source_name: containerd
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: v2.4.4 security fixes (2026-12-22)
+    summary: "Patches CVE-2026-53490 (GHSA-f8w3-6xjc-xvf6), CVE-2026-156993, and CVE-2026-156994 in one coordinated maintenance release."
+    origin: dossier
+    origin_ref: dossiers/containerd/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a9ff1f210850f36e
+  - id: FEAT-CONTAINERD-005
+    kind: feature
+    source_slug: containerd
+    source_name: containerd
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Annotation forwarding fix (v2.4.4)
+    summary: Restores missing pod_annotations and sandbox annotation forwarding paths alongside the registry.mirrors race fix (#14808).
+    origin: dossier
+    origin_ref: dossiers/containerd/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d563cf2d612d7aeb
+  - id: FEAT-CONTAINERD-006
+    kind: feature
+    source_slug: containerd
+    source_name: containerd
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Checkpoint restore host execution (CVE-2026-156993)
+    summary: "High advisory (GHSA-mg9q-2m7w-vv47, 2026-12-22) allows arbitrary host binary execution during checkpoint restore."
+    origin: dossier
+    origin_ref: dossiers/containerd/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b6285d376c9331e3
+  - id: FEAT-CONTAINERD-007
+    kind: feature
+    source_slug: containerd
+    source_name: containerd
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Destination security-context bypass (CVE-2026-95837)
+    summary: "Critical advisory (GHSA-p7v4-vr35-mj6f, 2026-09-01) reports CRI checkpoint restore bypasses destination security context enforcement."
+    origin: dossier
+    origin_ref: dossiers/containerd/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 83b23bc14de237e5
+  - id: FEAT-CONTAINERD-008
+    kind: feature
+    source_slug: containerd
+    source_name: containerd
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Manifest DoS vectors (CVE-2026-156994, CVE-2026-95839, CVE-2026-154490)"
+    summary: "Medium advisories cover repetitive manifest exhaustion, malformed digest crashes, and crafted Content-Length daemon crashes."
+    origin: dossier
+    origin_ref: dossiers/containerd/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: aa6a201311f8c88a
+  - id: FEAT-CONTAINERD-009
+    kind: feature
+    source_slug: containerd
+    source_name: containerd
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Failed restore leak (CVE-2026-154488)
+    summary: "Medium advisory (GHSA-5p7c-hggf-c748, 2026-10-13) leaks mounts and snapshots when checkpoint restore fails."
+    origin: dossier
+    origin_ref: dossiers/containerd/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f5a65bf804676a60
+  - id: FEAT-CONTAINERD-010
+    kind: feature
+    source_slug: containerd
+    source_name: containerd
+    verdict: Interop
+    domain: VCS and Worktrees
+    title: Go daemon vs. Rust ADE boundary
+    summary: "containerd manages host OS containers over privileged root sockets, while Sharbh runs isolated user-space agent worktrees with Apache-2.0 crates."
+    origin: dossier
+    origin_ref: dossiers/containerd/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b4a7b61d7638e863
+  - id: FEAT-CONTAINERD-011
+    kind: feature
+    source_slug: containerd
+    source_name: containerd
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh targets external containerd runtimes via Kubernetes/OCI APIs and audits pinned patch versions and CRI restore flags inside srx-verify (srx-policy, srxd, ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/containerd/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5e1effc69a7ca704
+  - id: FEAT-CONTAINERD-012
+    kind: feature
+    source_slug: containerd
+    source_name: containerd
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Delivers a widely deployed Apache-2.0 OCI/CRI runtime (21,658 stars, v2.4.4) with multi..."
+    summary: "Delivers a widely deployed Apache-2.0 OCI/CRI runtime (21,658 stars, v2.4.4) with multi-branch LTS patches (v2.3.9, v2.0.15) and Windows hcsshim support."
+    origin: dossier
+    origin_ref: dossiers/containerd/README.md#L200
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: def3de5f5c2a40c8
   - id: FEAT-CONTAINERD-BUILDKIT-KATA-GVISOR-001
     kind: feature
     source_slug: containerd-buildkit-kata-gvisor
@@ -64589,6 +65645,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 72ce90a3097762b4
+  - id: FEAT-CRI-O-001
+    kind: feature
+    source_slug: cri-o
+    source_name: CRI-O
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Kubernetes-only CRI runtime (server/, internal/)"
+    summary: Implements the Kubernetes Container Runtime Interface directly over OCI runtimes without general-purpose Docker CLI compatibility layers.
+    origin: dossier
+    origin_ref: dossiers/cri-o/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1a7647017a35fb7b
+  - id: FEAT-CRI-O-002
+    kind: feature
+    source_slug: cri-o
+    source_name: CRI-O
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Core Go dependencies (go.mod)
+    summary: "Pins go-criu/v8 v8.5.0, containerd/nri v0.12.5, containernetworking/cni v1.3.1, and containernetworking/plugins v1.10.0."
+    origin: dossier
+    origin_ref: dossiers/cri-o/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d7316b431ff75ed7
+  - id: FEAT-CRI-O-003
+    kind: feature
+    source_slug: cri-o
+    source_name: CRI-O
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Supply-chain provenance (v1.37.5)
+    summary: "Signs static GCS release bundles with Cosign .bundle signatures, SHA-256 checksums, and SPDX 3 .spdx.json SBOMs."
+    origin: dossier
+    origin_ref: dossiers/cri-o/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ce0e949690903936
+  - id: FEAT-CRI-O-004
+    kind: feature
+    source_slug: cri-o
+    source_name: CRI-O
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Critical checkpoint security-context bypass (CVE-2026-92574)
+    summary: Advisory GHSA-pgj4-7h26-2r47 (2026-09-21) allows checkpoint restore to bypass destination security contexts to host root.
+    origin: dossier
+    origin_ref: dossiers/cri-o/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 71edf59288546512
+  - id: FEAT-CRI-O-005
+    kind: feature
+    source_slug: cri-o
+    source_name: CRI-O
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Critical checkpoint arbitrary root write (CVE-2026-15801)
+    summary: Advisory GHSA-399r-2whw-f7gg (2026-09-21) permits arbitrary file writes as root during checkpoint restore.
+    origin: dossier
+    origin_ref: dossiers/cri-o/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b929392817dd1720
+  - id: FEAT-CRI-O-006
+    kind: feature
+    source_slug: cri-o
+    source_name: CRI-O
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Critical socket exposure (CVE-2026-62146)
+    summary: Advisory GHSA-6wmc-5877-hgc9 (2026-08-24) reports sandbox state poisoning exposing crio.sock to workloads.
+    origin: dossier
+    origin_ref: dossiers/cri-o/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2f90e56e3c448527
+  - id: FEAT-CRI-O-007
+    kind: feature
+    source_slug: cri-o
+    source_name: CRI-O
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: High LinkLogs bind redirect (CVE-2026-106096)
+    summary: Advisory GHSA-pw8r-75cr-c993 (2026-11-16) lets writable LinkLogs binds redirect conmon appends to arbitrary host files.
+    origin: dossier
+    origin_ref: dossiers/cri-o/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a1879a3ce8a1c3d5
+  - id: FEAT-CRI-O-008
+    kind: feature
+    source_slug: cri-o
+    source_name: CRI-O
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Medium symlink escape (CVE-2026-76061)
+    summary: Advisory GHSA-7j23-xcrq-2xff (2026-09-21) bypasses bind_mount_prefix checks via symlinks.
+    origin: dossier
+    origin_ref: dossiers/cri-o/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1cd78f91ecff06d2
+  - id: FEAT-CRI-O-009
+    kind: feature
+    source_slug: cri-o
+    source_name: CRI-O
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Medium image crash (CVE-2026-17113)
+    summary: Advisory GHSA-v5pw-cc82-qrf6 (2026-08-24) crashes the daemon on crafted OCI images.
+    origin: dossier
+    origin_ref: dossiers/cri-o/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 82e3b04c006d92d3
+  - id: FEAT-CRI-O-010
+    kind: feature
+    source_slug: cri-o
+    source_name: CRI-O
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: C helper and Go runtime boundary
+    summary: "CRI-O pairs Go (go 1.27.3) with pinns/ C code on privileged host nodes, outside Sharbh's pure-Rust workspace."
+    origin: dossier
+    origin_ref: dossiers/cri-o/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b8dcb17c660eb681
+  - id: FEAT-CRI-O-011
+    kind: feature
+    source_slug: cri-o
+    source_name: CRI-O
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh treats CRI-O as an external Kubernetes node runtime and verifies Cosign/SPDX 3 proofs plus patch versions inside srx-verify (srx-policy, srxd, ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/cri-o/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6d2da60554e4ea4b
+  - id: FEAT-CRI-O-012
+    kind: feature
+    source_slug: cri-o
+    source_name: CRI-O
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Offers a Kubernetes-scoped Apache-2.0 CRI runtime (5,714 stars, v1.37.5) shipping Cosig..."
+    summary: "Offers a Kubernetes-scoped Apache-2.0 CRI runtime (5,714 stars, v1.37.5) shipping Cosign-signed SPDX 3 SBOM bundles across three minor branches."
+    origin: dossier
+    origin_ref: dossiers/cri-o/README.md#L200
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1507cf2723e49fbe
   - id: FEAT-CRIT-001
     kind: feature
     source_slug: crit
@@ -97609,6 +98905,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 63ee83ca53418e11
+  - id: FEAT-GITEA-001
+    kind: feature
+    source_slug: gitea
+    source_name: Gitea
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Monolithic Go Git forge (cmd/, routers/, services/, models/)"
+    summary: "Combines Git HTTP/SSH serving, pull requests, issues, package registries, and CI Actions in one MIT Go binary."
+    origin: dossier
+    origin_ref: dossiers/gitea/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e3e6a0138f3e1e32
+  - id: FEAT-GITEA-002
+    kind: feature
+    source_slug: gitea
+    source_name: Gitea
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Key Go dependencies (go.mod)
+    summary: "Uses connectrpc.com/connect/v2 v2.2.0, ProtonMail/go-crypto v1.5.2, blevesearch/bleve/v2 v2.6.4, 42wim/sshsig, and gitea.dev/actionslib v1.8.0."
+    origin: dossier
+    origin_ref: dossiers/gitea/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9c23b88bac9c3ae7
+  - id: FEAT-GITEA-003
+    kind: feature
+    source_slug: gitea
+    source_name: Gitea
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Web frontend (web_src/, templates/, public/)"
+    summary: "Ships bundled web assets for repository browsing, code review, Actions logs, and admin configuration."
+    origin: dossier
+    origin_ref: dossiers/gitea/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5b0da79642ab6575
+  - id: FEAT-GITEA-004
+    kind: feature
+    source_slug: gitea
+    source_name: Gitea
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: OpenPGP v6 & SSH trust (v28.5.0)
+    summary: Verifies OpenPGP v6 signatures (#40631) and fixes non-collaborator SSH signatures wrongly appearing trusted (#40655).
+    origin: dossier
+    origin_ref: dossiers/gitea/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3721eff0bed754b7
+  - id: FEAT-GITEA-005
+    kind: feature
+    source_slug: gitea
+    source_name: Gitea
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Performance and dependency updates (v28.5.0)
+    summary: "Replaces blakesmith/ar (#40401), removes a full table scan in commit status summaries (#40451), and fixes LFS rendering (#40676)."
+    origin: dossier
+    origin_ref: dossiers/gitea/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 04fd847d7daede14
+  - id: FEAT-GITEA-006
+    kind: feature
+    source_slug: gitea
+    source_name: Gitea
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Push-mirror LFS hook overwrite RCE (CVE-2026-72504)
+    summary: "High advisory (GHSA-8g5w-8wjf-8gmg, 2026-12-18) enables remote code execution via push-mirror LFS hook overwrite."
+    origin: dossier
+    origin_ref: dossiers/gitea/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d7feaac3997abb51
+  - id: FEAT-GITEA-007
+    kind: feature
+    source_slug: gitea
+    source_name: Gitea
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Password hash leak (CVE-2026-123006)
+    summary: "High advisory (GHSA-frjx-8pcw-8c9q, 2026-11-15) leaks password hashes through /repo/search."
+    origin: dossier
+    origin_ref: dossiers/gitea/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 645c6ad0540d1cdb
+  - id: FEAT-GITEA-008
+    kind: feature
+    source_slug: gitea
+    source_name: Gitea
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Auto-init symlink RCE (CVE-2026-125423)
+    summary: "High advisory (GHSA-6m4f-m9vc-7946, 2026-11-15) chains repository auto-init push race with README.md symlink traversal for RCE."
+    origin: dossier
+    origin_ref: dossiers/gitea/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bbb0cb74d7289fbe
+  - id: FEAT-GITEA-009
+    kind: feature
+    source_slug: gitea
+    source_name: Gitea
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Cross-branch cache poisoning (GHSA-7c33-wq58-g35r)
+    summary: High advisory (2026-11-13) allows Actions runner cache poisoning across branches.
+    origin: dossier
+    origin_ref: dossiers/gitea/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3f9180db15f857ac
+  - id: FEAT-GITEA-010
+    kind: feature
+    source_slug: gitea
+    source_name: Gitea
+    verdict: Interop
+    domain: Token Optimization
+    title: "Low-severity auth and timeline bugs (CVE-2026-154316, CVE-2026-127958)"
+    summary: Cover Actions tokens creating undeletable packages (2026-12-18) and pending review leaks on timelines (2026-11-15).
+    origin: dossier
+    origin_ref: dossiers/gitea/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fe913d9556bc3a8f
+  - id: FEAT-GITEA-011
+    kind: feature
+    source_slug: gitea
+    source_name: Gitea
+    verdict: Interop
+    domain: Token Optimization
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh keeps Git hosting external over standard HTTPS/SSH/API contracts and verifies forge signature status, token scopes, and advisory floors inside srx-verify (srx-policy, srx..."
+    origin: dossier
+    origin_ref: dossiers/gitea/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: be34a02c83eb1b15
+  - id: FEAT-GITEA-012
+    kind: feature
+    source_slug: gitea
+    source_name: Gitea
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: "Packs Git hosting, PRs, Packages, Bleve v2 search, OpenPGP v6 verification, and Actions..."
+    summary: "Packs Git hosting, PRs, Packages, Bleve v2 search, OpenPGP v6 verification, and Actions into one MIT Go binary (59,838 stars, v28.5.0)."
+    origin: dossier
+    origin_ref: dossiers/gitea/README.md#L200
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e8a2de5eaa0d104f
   - id: FEAT-GITHUB-AGENT-HQ-001
     kind: feature
     source_slug: github-agent-hq
@@ -119169,6 +120705,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 9922a9fa9f02a2e6
+  - id: FEAT-KAFKA-001
+    kind: feature
+    source_slug: kafka
+    source_name: Apache Kafka
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "KRaft consensus engine (raft/, metadata/)"
+    summary: Replaces external ZooKeeper ensembles with an embedded Raft quorum storing cluster metadata directly in Kafka topics.
+    origin: dossier
+    origin_ref: dossiers/kafka/README.md#L39
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9332870275684ca8
+  - id: FEAT-KAFKA-002
+    kind: feature
+    source_slug: kafka
+    source_name: Apache Kafka
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Modular broker & coordinator layout (server/, server-common/, group-coordinator/, share..."
+    summary: "Isolates share groups, transaction state, and consumer-group coordination outside legacy Scala core/."
+    origin: dossier
+    origin_ref: dossiers/kafka/README.md#L40
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 452b195e6d7c56a7
+  - id: FEAT-KAFKA-003
+    kind: feature
+    source_slug: kafka
+    source_name: Apache Kafka
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Cross-cluster replication (mirror-coordinator/)
+    summary: Coordinates MirrorMaker replication offsets and failover policy across remote clusters.
+    origin: dossier
+    origin_ref: dossiers/kafka/README.md#L41
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ad9824603ddb93a4
+  - id: FEAT-KAFKA-004
+    kind: feature
+    source_slug: kafka
+    source_name: Apache Kafka
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Stream processing & connectors (streams/, connect/)"
+    summary: Embeds stateful exactly-once stream topologies and source/sink connector frameworks inside JVM workers.
+    origin: dossier
+    origin_ref: dossiers/kafka/README.md#L42
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8914c417bfd3fcb7
+  - id: FEAT-KAFKA-005
+    kind: feature
+    source_slug: kafka
+    source_name: Apache Kafka
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Tiered & local log storage (storage/)
+    summary: Abstracts append-only segmented commit logs and remote object-store tiering behind broker storage interfaces.
+    origin: dossier
+    origin_ref: dossiers/kafka/README.md#L43
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9a8a6b06af9bdc01
+  - id: FEAT-KAFKA-006
+    kind: feature
+    source_slug: kafka
+    source_name: Apache Kafka
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Interactive metadata shell (shell/)
+    summary: Inspects KRaft quorum metadata snapshots offline and live without mutating broker logs.
+    origin: dossier
+    origin_ref: dossiers/kafka/README.md#L44
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5f0c7ef7a7cf5888
+  - id: FEAT-KAFKA-007
+    kind: feature
+    source_slug: kafka
+    source_name: Apache Kafka
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Fault-injection harness (trogdor/)
+    summary: "Executes reproducible distributed fault, degradation, and latency tests across cluster nodes."
+    origin: dossier
+    origin_ref: dossiers/kafka/README.md#L45
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5d8c5a9662f140ff
+  - id: FEAT-KAFKA-008
+    kind: feature
+    source_slug: kafka
+    source_name: Apache Kafka
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Protocol & API governance (api-checker/, generator/)"
+    summary: Generates wire protocol codecs and checks cross-version client/server compatibility automatically.
+    origin: dossier
+    origin_ref: dossiers/kafka/README.md#L46
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8458d764b865a06d
+  - id: FEAT-KAFKA-009
+    kind: feature
+    source_slug: kafka
+    source_name: Apache Kafka
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Performance suite (jmh-benchmarks/)
+    summary: "Tracks microbenchmark regressions across serialization, batching, and coordinator hot paths."
+    origin: dossier
+    origin_ref: dossiers/kafka/README.md#L47
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3f8f66c87ac44dd2
+  - id: FEAT-KAFKA-010
+    kind: feature
+    source_slug: kafka
+    source_name: Apache Kafka
+    verdict: Interop
+    domain: Database and Telemetry
+    title: JVM footprint vs. Rust ADE boundary
+    summary: "Kafka brokers require tuned JVM heaps, GC pauses, and durable disk arrays, far outside Sharbh's lightweight Apache-2.0 local daemon."
+    origin: dossier
+    origin_ref: dossiers/kafka/README.md#L48
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8b3a5aea400905ca
+  - id: FEAT-KAFKA-011
+    kind: feature
+    source_slug: kafka
+    source_name: Apache Kafka
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh connects only as an external Kafka protocol client or read-only audit target via srx-verify, keeping JVM brokers outside srxd (srx-policy, srx-telemetry, ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/kafka/README.md#L49
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 27fb91382cf83d3d
+  - id: FEAT-KAFKA-012
+    kind: feature
+    source_slug: kafka
+    source_name: Apache Kafka
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Sets the Apache-2.0 event-streaming benchmark (34,538 stars, tag 4.4.0) with KRaft quor..."
+    summary: "Sets the Apache-2.0 event-streaming benchmark (34,538 stars, tag 4.4.0) with KRaft quorum consensus, modular coordinators, streams/, and connect/."
+    origin: dossier
+    origin_ref: dossiers/kafka/README.md#L195
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d46bc3cb8a5111b5
   - id: FEAT-KAGENT-001
     kind: feature
     source_slug: kagent
@@ -139289,6 +141065,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: a2f2dac8a2e9aa48
+  - id: FEAT-LOGSTASH-001
+    kind: feature
+    source_slug: logstash
+    source_name: Logstash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: JVM + JRuby pipeline engine (logstash-core/)
+    summary: "Runs input, filter, and output stages inside a JVM embedding JRuby for dynamic plugin execution."
+    origin: dossier
+    origin_ref: dossiers/logstash/README.md#L39
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0f8ccee4bbecfe4f
+  - id: FEAT-LOGSTASH-002
+    kind: feature
+    source_slug: logstash
+    source_name: Logstash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Plugin API boundary (logstash-core-plugin-api/)
+    summary: "Decouples community Ruby/Java plugins from core execution queues, codecs, and event schemas."
+    origin: dossier
+    origin_ref: dossiers/logstash/README.md#L40
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9fca662d59abe7a8
+  - id: FEAT-LOGSTASH-003
+    kind: feature
+    source_slug: logstash
+    source_name: Logstash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Proprietary x-pack/ overlay (x-pack/)
+    summary: "Bundles default-enabled monitoring, security, and Elastic integration modules under source-available ELv2."
+    origin: dossier
+    origin_ref: dossiers/logstash/README.md#L41
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 81cad4b6aaa804db
+  - id: FEAT-LOGSTASH-004
+    kind: feature
+    source_slug: logstash
+    source_name: Logstash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Multi-branch release cadence (v9.6.0, v9.5.9, v8.19.27)"
+    summary: Ships major 9.x releases alongside 8.19.x long-term maintenance updates (2026-12-22).
+    origin: dossier
+    origin_ref: dossiers/logstash/README.md#L42
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0921237d6798ca44
+  - id: FEAT-LOGSTASH-005
+    kind: feature
+    source_slug: logstash
+    source_name: Logstash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Gradle build and packaging (buildSrc/, gradle/, pkg/, docker/)"
+    summary: "Compiles Java core, JRuby runtime, and OS packages across Linux/container targets."
+    origin: dossier
+    origin_ref: dossiers/logstash/README.md#L43
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3f1d5be2631a70a6
+  - id: FEAT-LOGSTASH-006
+    kind: feature
+    source_slug: logstash
+    source_name: Logstash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Ruby testing and rake automation (rakelib/, spec/, qa/)"
+    summary: Relies on RSpec and Rake alongside Buildkite CI (.buildkite/) for end-to-end pipeline validation.
+    origin: dossier
+    origin_ref: dossiers/logstash/README.md#L44
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: af42faebfe28b94e
+  - id: FEAT-LOGSTASH-007
+    kind: feature
+    source_slug: logstash
+    source_name: Logstash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Data and config layout (config/, data/, tools/)"
+    summary: "Reads pipeline DSL configs, keystore secrets, and YAML daemon settings (logstash.yml)."
+    origin: dossier
+    origin_ref: dossiers/logstash/README.md#L45
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 31f10e34ab5d6618
+  - id: FEAT-LOGSTASH-008
+    kind: feature
+    source_slug: logstash
+    source_name: Logstash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Tight Elastic ecosystem gravity
+    summary: "Pairs closely with Elasticsearch and Kibana, both Disqualified under triple/source-available licensing."
+    origin: dossier
+    origin_ref: dossiers/logstash/README.md#L46
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6578a94c480252a1
+  - id: FEAT-LOGSTASH-009
+    kind: feature
+    source_slug: logstash
+    source_name: Logstash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: SPDX NOASSERTION signal
+    summary: GitHub reports NOASSERTION because LICENSE.txt splits Apache-2.0 (-oss) and ELv2 (x-pack/ and default binaries).
+    origin: dossier
+    origin_ref: dossiers/logstash/README.md#L47
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 59f7d28a24bdb25a
+  - id: FEAT-LOGSTASH-010
+    kind: feature
+    source_slug: logstash
+    source_name: Logstash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: JVM + JRuby overhead vs. Rust collectors
+    summary: Heavy JVM + Ruby startup and RSS overhead contrast sharply with permissive Rust/Go telemetry collectors.
+    origin: dossier
+    origin_ref: dossiers/logstash/README.md#L48
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4fa609e5cf02bd70
+  - id: FEAT-LOGSTASH-011
+    kind: feature
+    source_slug: logstash
+    source_name: Logstash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Why Sharbh disqualifies it
+    summary: "Sharbh excludes elastic/logstash due to ELv2 inside x-pack/ and default binaries, plus heavy JVM/JRuby runtime coupling; emit open OTLP into Apache-2.0 / MIT collectors instead ..."
+    origin: dossier
+    origin_ref: dossiers/logstash/README.md#L49
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 448dafe7ac688864
+  - id: FEAT-LOGSTASH-012
+    kind: feature
+    source_slug: logstash
+    source_name: Logstash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Offers a mature, plugin-rich ETL DSL (14,993 stars, v9.6.0) deeply integrated with Elas..."
+    summary: "Offers a mature, plugin-rich ETL DSL (14,993 stars, v9.6.0) deeply integrated with Elasticsearch across three active release lines (v9.6.0, v9.5.9, v8.19.27)."
+    origin: dossier
+    origin_ref: dossiers/logstash/README.md#L195
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ad1be2712c465946
   - id: FEAT-LOKI-001
     kind: feature
     source_slug: loki
@@ -256049,6 +258065,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 989fc8b6a34d2e18
+  - id: PAIN-AIRFLOW-001
+    kind: pain-point
+    source_slug: airflow
+    source_name: Apache Airflow
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Python DAG flexibility vs. execution isolation
+    summary: "Arbitrary Python DAGs make data engineering expressive, yet require strict worker sandboxing and task-sdk separation to keep untrusted DAG code away from metadata secrets."
+    origin: dossier
+    origin_ref: dossiers/airflow/README.md#L103
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 541d143a794cfc04
+  - id: PAIN-AIRFLOW-002
+    kind: pain-point
+    source_slug: airflow
+    source_name: Apache Airflow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External orchestrator boundary
+    summary: "Sharbh models Airflow as an external Interop data-pipeline engine, never embedding Python schedulers."
+    origin: dossier
+    origin_ref: dossiers/airflow/README.md#L104
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e8bb5a88a22677d7
+  - id: PAIN-AIRFLOW-003
+    kind: pain-point
+    source_slug: airflow
+    source_name: Apache Airflow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Allowing credential-test APIs to merge stored secrets into caller-controlled hosts (< 3...
+    summary: Allowing credential-test APIs to merge stored secrets into caller-controlled hosts (< 3.4.1).
+    origin: dossier
+    origin_ref: dossiers/airflow/README.md#L205
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a6c48197b15766bd
+  - id: PAIN-AIRFLOW-004
+    kind: pain-point
+    source_slug: airflow
+    source_name: Apache Airflow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Requiring sprawling Python constraint files just to keep core scheduling functional.
+    summary: Requiring sprawling Python constraint files just to keep core scheduling functional.
+    origin: dossier
+    origin_ref: dossiers/airflow/README.md#L206
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2f26bfbcd87e1b0b
+  - id: PAIN-AIRFLOW-005
+    kind: pain-point
+    source_slug: airflow
+    source_name: Apache Airflow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Relying on untrusted code files executed directly inside control-plane parser loops.
+    summary: Relying on untrusted code files executed directly inside control-plane parser loops.
+    origin: dossier
+    origin_ref: dossiers/airflow/README.md#L207
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 21ba023d26162e37
   - id: PAIN-ALACRITTY-001
     kind: pain-point
     source_slug: alacritty
@@ -269409,6 +271525,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 71d6fb0952f5ca9e
+  - id: PAIN-CASSANDRA-001
+    kind: pain-point
+    source_slug: cassandra
+    source_name: Apache Cassandra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Masterless write availability vs. data-modeling rigor
+    summary: "Eliminating single-leader bottlenecks maximizes multi-region uptime, yet forbids arbitrary joins and requires strict partition-key design upfront."
+    origin: dossier
+    origin_ref: dossiers/cassandra/README.md#L103
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4ece5a33d7acd9ea
+  - id: PAIN-CASSANDRA-002
+    kind: pain-point
+    source_slug: cassandra
+    source_name: Apache Cassandra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External DB boundary
+    summary: Sharbh never embeds Cassandra; it models it as a permissive Apache-2.0 Interop alternative to Disqualified ScyllaDB.
+    origin: dossier
+    origin_ref: dossiers/cassandra/README.md#L104
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: af5bdb00859b5807
+  - id: PAIN-CASSANDRA-003
+    kind: pain-point
+    source_slug: cassandra
+    source_name: Apache Cassandra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Requiring multi-gigabyte JVM heaps and complex repair ops for routine durability.
+    summary: Requiring multi-gigabyte JVM heaps and complex repair ops for routine durability.
+    origin: dossier
+    origin_ref: dossiers/cassandra/README.md#L205
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2a3c9cd89d2c1b65
+  - id: PAIN-CASSANDRA-004
+    kind: pain-point
+    source_slug: cassandra
+    source_name: Apache Cassandra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Leaving JMX/admin ports separate from default encrypted control channels.
+    summary: Leaving JMX/admin ports separate from default encrypted control channels.
+    origin: dossier
+    origin_ref: dossiers/cassandra/README.md#L206
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2ee2cf007ea42719
+  - id: PAIN-CASSANDRA-005
+    kind: pain-point
+    source_slug: cassandra
+    source_name: Apache Cassandra
+    verdict: Interop
+    domain: Terminal and Multiplexer
+    title: Shipping empty GitHub Releases and Advisories feeds that break automated scanners.
+    summary: Shipping empty GitHub Releases and Advisories feeds that break automated scanners.
+    origin: dossier
+    origin_ref: dossiers/cassandra/README.md#L207
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 678b74fda4b03f22
   - id: PAIN-CAVEMAN-001
     kind: pain-point
     source_slug: caveman
@@ -274629,6 +276845,106 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: bf87b528794a91e1
+  - id: PAIN-CLOUD-HYPERVISOR-001
+    kind: pain-point
+    source_slug: cloud-hypervisor
+    source_name: Cloud Hypervisor
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Rust-VMM safety vs. unsafe VirtIO/QCOW2 boundaries
+    summary: "Memory-safe Rust eliminates most classic C parser bugs, yet DMA, async I/O, and QCOW2 backing-file handling still produced High advisories in 2026."
+    origin: dossier
+    origin_ref: dossiers/cloud-hypervisor/README.md#L107
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 41aabe11a6cbfa77
+  - id: PAIN-CLOUD-HYPERVISOR-002
+    kind: pain-point
+    source_slug: cloud-hypervisor
+    source_name: Cloud Hypervisor
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Hardware virt dependency
+    summary: Requires KVM/MSHV access unavailable inside unprivileged containers without nested virtualization.
+    origin: dossier
+    origin_ref: dossiers/cloud-hypervisor/README.md#L108
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3d1f518346ef3dd9
+  - id: PAIN-CLOUD-HYPERVISOR-003
+    kind: pain-point
+    source_slug: cloud-hypervisor
+    source_name: Cloud Hypervisor
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Accepting untrusted container or VM disk formats that reference arbitrary host backing ...
+    summary: Accepting untrusted container or VM disk formats that reference arbitrary host backing paths (CVE-2026-27211).
+    origin: dossier
+    origin_ref: dossiers/cloud-hypervisor/README.md#L209
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e2188e6f65c3620c
+  - id: PAIN-CLOUD-HYPERVISOR-004
+    kind: pain-point
+    source_slug: cloud-hypervisor
+    source_name: Cloud Hypervisor
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Relying on unverified metadata parsers across privilege boundaries (CVE-2026-149223).
+    summary: Relying on unverified metadata parsers across privilege boundaries (CVE-2026-149223).
+    origin: dossier
+    origin_ref: dossiers/cloud-hypervisor/README.md#L210
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 51febd9c94899f0d
+  - id: PAIN-CLOUD-HYPERVISOR-005
+    kind: pain-point
+    source_slug: cloud-hypervisor
+    source_name: Cloud Hypervisor
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Assuming memory-safe Rust eliminates lifetime hazards in unsafe async I/O shutdown path...
+    summary: Assuming memory-safe Rust eliminates lifetime hazards in unsafe async I/O shutdown paths (GHSA-3r3x-6hgg-2m38).
+    origin: dossier
+    origin_ref: dossiers/cloud-hypervisor/README.md#L211
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4f2875145462f7b3
   - id: PAIN-CLOUD-SANDBOXES-001
     kind: pain-point
     source_slug: cloud-sandboxes
@@ -279829,6 +282145,106 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 8bee500e35e50992
+  - id: PAIN-CONTAINERD-001
+    kind: pain-point
+    source_slug: containerd
+    source_name: containerd
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Modular privileged daemon vs. security blast radius
+    summary: "Centralizing CRI, image pull, snapshotters, and CRIU restore in one privileged Go daemon simplifies Kubernetes integration, yet manifest crashes and checkpoint flaws affect ever..."
+    origin: dossier
+    origin_ref: dossiers/containerd/README.md#L108
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 739209ce843a64e3
+  - id: PAIN-CONTAINERD-002
+    kind: pain-point
+    source_slug: containerd
+    source_name: containerd
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: External runtime boundary
+    summary: Sharbh treats containerd strictly as an external Interop target over standard OCI/CRI contracts.
+    origin: dossier
+    origin_ref: dossiers/containerd/README.md#L109
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 144951240aa6ba90
+  - id: PAIN-CONTAINERD-003
+    kind: pain-point
+    source_slug: containerd
+    source_name: containerd
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Failing open on destination security contexts during stateful restore (CVE-2026-95837).
+    summary: Failing open on destination security contexts during stateful restore (CVE-2026-95837).
+    origin: dossier
+    origin_ref: dossiers/containerd/README.md#L210
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5e1096b07a7c79f1
+  - id: PAIN-CONTAINERD-004
+    kind: pain-point
+    source_slug: containerd
+    source_name: containerd
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Crashing the shared daemon on crafted Content-Length headers or malformed manifest dige...
+    summary: "Crashing the shared daemon on crafted Content-Length headers or malformed manifest digests (CVE-2026-154490, CVE-2026-95839)."
+    origin: dossier
+    origin_ref: dossiers/containerd/README.md#L211
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 08f548d2667353dd
+  - id: PAIN-CONTAINERD-005
+    kind: pain-point
+    source_slug: containerd
+    source_name: containerd
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Leaking host mounts and snapshots when restore operations abort (CVE-2026-154488).
+    summary: Leaking host mounts and snapshots when restore operations abort (CVE-2026-154488).
+    origin: dossier
+    origin_ref: dossiers/containerd/README.md#L212
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d3572f8c65f66c74
   - id: PAIN-CONTAINERD-BUILDKIT-KATA-GVISOR-001
     kind: pain-point
     source_slug: containerd-buildkit-kata-gvisor
@@ -282669,6 +285085,106 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 133eb7a046f40f4f
+  - id: PAIN-CRI-O-001
+    kind: pain-point
+    source_slug: cri-o
+    source_name: CRI-O
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Kubernetes-only simplicity vs. host-socket and CRIU exposure
+    summary: "Dropping non-Kubernetes APIs narrows product scope relative to containerd, yet checkpoint restore, LinkLogs, and crio.sock bugs still produced three Critical node-compromise adv..."
+    origin: dossier
+    origin_ref: dossiers/cri-o/README.md#L108
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 06e811b0dbd2bf3a
+  - id: PAIN-CRI-O-002
+    kind: pain-point
+    source_slug: cri-o
+    source_name: CRI-O
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: External runtime boundary
+    summary: Sharbh consumes CRI-O strictly as an external Interop target over Kubernetes APIs.
+    origin: dossier
+    origin_ref: dossiers/cri-o/README.md#L109
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cfafdcd87f9c5765
+  - id: PAIN-CRI-O-003
+    kind: pain-point
+    source_slug: cri-o
+    source_name: CRI-O
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Exposing daemon control sockets through poisoned sandbox state (CVE-2026-62146).
+    summary: Exposing daemon control sockets through poisoned sandbox state (CVE-2026-62146).
+    origin: dossier
+    origin_ref: dossiers/cri-o/README.md#L210
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 11af638ff1657ac7
+  - id: PAIN-CRI-O-004
+    kind: pain-point
+    source_slug: cri-o
+    source_name: CRI-O
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Allowing symlinks to bypass prefix allowlists (CVE-2026-76061).
+    summary: Allowing symlinks to bypass prefix allowlists (CVE-2026-76061).
+    origin: dossier
+    origin_ref: dossiers/cri-o/README.md#L211
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9a456132a512c26e
+  - id: PAIN-CRI-O-005
+    kind: pain-point
+    source_slug: cri-o
+    source_name: CRI-O
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Failing to lock checkpoint security contexts before restore (CVE-2026-92574).
+    summary: Failing to lock checkpoint security contexts before restore (CVE-2026-92574).
+    origin: dossier
+    origin_ref: dossiers/cri-o/README.md#L212
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d8742b2e39e68786
   - id: PAIN-CRIT-001
     kind: pain-point
     source_slug: crit
@@ -300669,6 +303185,106 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 878b283fbe75f232
+  - id: PAIN-GITEA-001
+    kind: pain-point
+    source_slug: gitea
+    source_name: Gitea
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: All-in-one single binary vs. blast radius
+    summary: "Bundling Git server, hooks, search, packages, and CI runner coordination in one Go binary simplifies self-hosting, yet flaws in /repo/search, hooks, or symlinks affect the whole..."
+    origin: dossier
+    origin_ref: dossiers/gitea/README.md#L108
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0a42280b3eae4912
+  - id: PAIN-GITEA-002
+    kind: pain-point
+    source_slug: gitea
+    source_name: Gitea
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: External forge boundary
+    summary: Sharbh does not rebuild a full self-hosted Git forge; it interoperates over standard Git/API contracts.
+    origin: dossier
+    origin_ref: dossiers/gitea/README.md#L109
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1891e7d0c648d84a
+  - id: PAIN-GITEA-003
+    kind: pain-point
+    source_slug: gitea
+    source_name: Gitea
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Displaying non-collaborator cryptographic signatures as trusted (#40655).
+    summary: Displaying non-collaborator cryptographic signatures as trusted (#40655).
+    origin: dossier
+    origin_ref: dossiers/gitea/README.md#L210
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 193ae3cddb1e96fe
+  - id: PAIN-GITEA-004
+    kind: pain-point
+    source_slug: gitea
+    source_name: Gitea
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Allowing API search endpoints to serialize password hash fields (CVE-2026-123006).
+    summary: Allowing API search endpoints to serialize password hash fields (CVE-2026-123006).
+    origin: dossier
+    origin_ref: dossiers/gitea/README.md#L211
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 55d6529a0de748b6
+  - id: PAIN-GITEA-005
+    kind: pain-point
+    source_slug: gitea
+    source_name: Gitea
+    verdict: Interop
+    domain: Multi-Agent Orchestration
+    title: Sharing mutable CI caches or executable hook paths across untrusted inputs (GHSA-7c33-w...
+    summary: "Sharing mutable CI caches or executable hook paths across untrusted inputs (GHSA-7c33-wq58-g35r, CVE-2026-72504)."
+    origin: dossier
+    origin_ref: dossiers/gitea/README.md#L212
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 28c2ec4bad15d809
   - id: PAIN-GITHUB-AGENT-HQ-001
     kind: pain-point
     source_slug: github-agent-hq
@@ -312549,6 +315165,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: df8cba4d5bfc4333
+  - id: PAIN-KAFKA-001
+    kind: pain-point
+    source_slug: kafka
+    source_name: Apache Kafka
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Modular JVM throughput engine vs. operational weight
+    summary: "Separating raft/, storage/, and coordinator crates delivers massive horizontal durability, yet demands heavy JVM heap sizing, disk planning, and dedicated cluster operations."
+    origin: dossier
+    origin_ref: dossiers/kafka/README.md#L103
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6d328e9f1bd69b24
+  - id: PAIN-KAFKA-002
+    kind: pain-point
+    source_slug: kafka
+    source_name: Apache Kafka
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External broker boundary
+    summary: Sharbh never embeds Kafka brokers inside local workspaces; it interoperates strictly as an external Interop target.
+    origin: dossier
+    origin_ref: dossiers/kafka/README.md#L104
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 12f480984c966a42
+  - id: PAIN-KAFKA-003
+    kind: pain-point
+    source_slug: kafka
+    source_name: Apache Kafka
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Requiring heavy JVM heap management and external tooling for basic observability.
+    summary: Requiring heavy JVM heap management and external tooling for basic observability.
+    origin: dossier
+    origin_ref: dossiers/kafka/README.md#L205
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ca78e2f0f93a2dbd
+  - id: PAIN-KAFKA-004
+    kind: pain-point
+    source_slug: kafka
+    source_name: Apache Kafka
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Relying exclusively on off-GitHub advisory lists without machine-readable release attes...
+    summary: Relying exclusively on off-GitHub advisory lists without machine-readable release attestations.
+    origin: dossier
+    origin_ref: dossiers/kafka/README.md#L206
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d76533746d878d31
+  - id: PAIN-KAFKA-005
+    kind: pain-point
+    source_slug: kafka
+    source_name: Apache Kafka
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Exposing sprawling multi-coordinator config surfaces that fail open on plaintext defaults.
+    summary: Exposing sprawling multi-coordinator config surfaces that fail open on plaintext defaults.
+    origin: dossier
+    origin_ref: dossiers/kafka/README.md#L207
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f05a613b7e4e428e
   - id: PAIN-KAGENT-001
     kind: pain-point
     source_slug: kagent
@@ -323849,6 +326565,106 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: b14adcb98482e4b8
+  - id: PAIN-LOGSTASH-001
+    kind: pain-point
+    source_slug: logstash
+    source_name: Logstash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Expressive Ruby plugin DSL vs. license and footprint cost
+    summary: "Embedding JRuby inside a JVM simplifies writing text-munging plugins, yet introduces steep RSS/CPU overhead and traps teams inside an ELv2 default distribution aligned to Disqua..."
+    origin: dossier
+    origin_ref: dossiers/logstash/README.md#L103
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: addc136e04437c6a
+  - id: PAIN-LOGSTASH-002
+    kind: pain-point
+    source_slug: logstash
+    source_name: Logstash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Strict disqualification
+    summary: "Sharbh imports zero code, prompts, plugins, or DSL schemas from elastic/logstash."
+    origin: dossier
+    origin_ref: dossiers/logstash/README.md#L104
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fd48d7e4b916865b
+  - id: PAIN-LOGSTASH-003
+    kind: pain-point
+    source_slug: logstash
+    source_name: Logstash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Splitting core and default binary distributions across Apache-2.0 and source-available ...
+    summary: Splitting core and default binary distributions across Apache-2.0 and source-available ELv2 (LICENSE.txt).
+    origin: dossier
+    origin_ref: dossiers/logstash/README.md#L205
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b96c1539bb39a4ce
+  - id: PAIN-LOGSTASH-004
+    kind: pain-point
+    source_slug: logstash
+    source_name: Logstash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Embedding JRuby inside a JVM for high-volume log parsing.
+    summary: Embedding JRuby inside a JVM for high-volume log parsing.
+    origin: dossier
+    origin_ref: dossiers/logstash/README.md#L206
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ea45664616f66861
+  - id: PAIN-LOGSTASH-005
+    kind: pain-point
+    source_slug: logstash
+    source_name: Logstash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Coupling telemetry ingestion pipelines to proprietary visualization stacks (Kibana).
+    summary: Coupling telemetry ingestion pipelines to proprietary visualization stacks (Kibana).
+    origin: dossier
+    origin_ref: dossiers/logstash/README.md#L207
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e0bf8cf880e46e0d
   - id: PAIN-LOKI-001
     kind: pain-point
     source_slug: loki

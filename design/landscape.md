@@ -595,6 +595,7 @@
 | **Kibana** (`kibana`) | Triple **`AGPL-3.0`** / **`SSPL-1.0`** / **`ELv2`** | TypeScript / Node.js | Browser UI locked to Elasticsearch (`v9.6.0`, `21,484` stars). | **Disqualified** | Excluded by triple license and `ELv2` `x-pack/`; emit OTLP (see [kibana](../dossiers/kibana/README.md)). |
 | **Fluentd** (`fluentd`) | Open-source, **Apache-2.0** | Ruby log router | CNCF unified log layer (`v1.20.1`, `13,652` stars). | **Interop** | Audit `${tag}` paths and Monitor API; prefer `Vector` (see [fluentd](../dossiers/fluentd/README.md)). |
 | **cAdvisor** (`cadvisor`) | Open-source, **Apache-2.0** | Go (`go 1.25.0`) container metrics | Kubelet/standalone cgroup analyzer (`v0.62.0`, `19,616` stars). | **Interop** | Consume `/metrics` externally; pin `v0.62.0+` (see [cadvisor](../dossiers/cadvisor/README.md)). |
+| **Logstash** (`logstash`) | Split: **`Apache-2.0`** / **`ELv2`** | Java / JRuby log pipeline | Default binaries and `x-pack/` under `ELv2` (`v9.6.0`, `14,993` stars). | **Disqualified** | Excluded by `ELv2` default/`x-pack/`; emit OTLP to `Alloy` (see [logstash](../dossiers/logstash/README.md)). |
 
 ---
 
@@ -649,6 +650,9 @@
 | **Redis** (`redis`) | Tri **`RSALv2`** / **`SSPL-1.0`** / **`AGPL-3.0`** | C + Lua (`8.0+`, CLA) | In-memory KV and Vector Sets (`8.12.2`, `78,055` stars). | **Disqualified** | Excluded by tri-license + CLA; route KV to `Valkey` (see [redis](../dossiers/redis/README.md)). |
 | **MongoDB** (`mongodb`) | Source-available, **`SSPL-1.0`** | C++ / WiredTiger | BSON document database (tag `r9.0.9`, `28,848` stars). | **Disqualified** | Excluded by `SSPL-1.0`; route to `TiDB` or `OpenSearch` (see [mongodb](../dossiers/mongodb/README.md)). |
 | **Neo4j** (`neo4j`) | Strong copyleft, **`GPL-3.0`** *(EE commercial)* | Java / Cypher / Bolt | Property-graph database (tag `2026.11.0`, `17,622` stars). | **Disqualified** | Excluded by `GPL-3.0`; keep graphs in `srx-index` (see [neo4j](../dossiers/neo4j/README.md)). |
+| **Apache Kafka** (`kafka`) | Open-source, **Apache-2.0** | Java / Scala `2.13.18` | KRaft event-streaming log (tag `4.4.0`, `34,538` stars). | **Interop** | External broker only; track ASF CVEs outside GHSA (see [kafka](../dossiers/kafka/README.md)). |
+| **Apache Cassandra** (`cassandra`) | Open-source, **Apache-2.0** | Java wide-column DB | Masterless CQL ring (tag `cassandra-5.0.9`, `10,202` stars). | **Interop** | Permissive peer over `ScyllaDB`; lock JMX/TLS (see [cassandra](../dossiers/cassandra/README.md)). |
+| **Apache Airflow** (`airflow`) | Open-source, **Apache-2.0** | Python + Go/Java/TS SDKs | Batch DAG orchestrator (`3.4.1`, `48,071` stars). | **Interop** | Pin `3.4.1+` conn-test fix and `task-sdk` isolation (see [airflow](../dossiers/airflow/README.md)). |
 
 ---
 
@@ -924,6 +928,10 @@
 | **Cluster API** (`cluster-api`) | Open-source, **Apache-2.0** | Go (`go 1.27.0`) lifecycle op | Declarative K8s fleet CRDs (`v1.15.1`, `4,496` stars). | **Interop** | Audit version matrix and management kubeconfig Secrets (see [cluster-api](../dossiers/cluster-api/README.md)). |
 | **Rancher** (`rancher`) | Open-source, **Apache-2.0** | Go (`go 1.27.5`) K8s manager | Multi-cluster UI and RBAC console (`v2.16.0`, `26,493` stars). | **Interop** | Audit patched releases, logout revocation, and shell RBAC (see [rancher](../dossiers/rancher/README.md)). |
 | **Talos Linux** (`talos`) | Open-source copyleft, **`MPL-2.0`** *(external)* | Go (`go 1.27.0` / `1.27.5`) OS | Immutable SSH-free K8s OS (`v1.15.0`, `11,780` stars). | **Interop** | External OS only; audit `os:reader` and TPM locks (see [talos](../dossiers/talos/README.md)). |
+| **containerd** (`containerd`) | Open-source, **Apache-2.0** | Go (`go 1.27.0`) OCI/CRI daemon | Industry-standard container runtime (`v2.4.4`, `21,658` stars). | **Interop** | Pin `v2.4.4+`; restrict untrusted CRIU restore (see [containerd](../dossiers/containerd/README.md)). |
+| **CRI-O** (`cri-o`) | Open-source, **Apache-2.0** | Go (`go 1.27.3`) + `pinns` C | Kubernetes CRI runtime with SPDX 3 SBOMs (`v1.37.5`, `5,714` stars). | **Interop** | Pin `v1.37.5+`; lock `crio.sock` and `LinkLogs` (see [cri-o](../dossiers/cri-o/README.md)). |
+| **Cloud Hypervisor** (`cloud-hypervisor`) | Open-source, **Apache-2.0** / **BSD-3-Clause** | Rust VMM (`LICENSES/` REUSE) | Cloud microVM monitor with nested virt (`v55.0`, `6,696` stars). | **Interop** | Optional KVM backend; block untrusted QCOW2 (see [cloud-hypervisor](../dossiers/cloud-hypervisor/README.md)). |
+| **Gitea** (`gitea`) | Open-source, **MIT** | Go (`go 1.27` / `1.27.5`) forge | Self-hosted Git forge + OpenPGP v6 (`v28.5.0`, `59,838` stars). | **Interop** | Verify sigs locally; restrict mirrors and caches (see [gitea](../dossiers/gitea/README.md)). |
 
 ---
 

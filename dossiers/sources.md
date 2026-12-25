@@ -193,6 +193,11 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `elasticsearch/kibana` | [kibana](./kibana/README.md) | Renamed to `elastic/kibana` (verified 2026-12-25) |
 | `influxdb/influxdb` | [influxdb](./influxdb/README.md) | Renamed to `influxdata/influxdb` (verified 2026-12-25) |
 | `talos-systems/talos` | [talos](./talos/README.md) | Renamed to `siderolabs/talos` (verified 2026-12-25) |
+| `kubernetes-sigs/cri-o` | [cri-o](./cri-o/README.md) | Transferred to `cri-o/cri-o` (verified 2026-12-25) |
+| `kubernetes-incubator/cri-o` | [cri-o](./cri-o/README.md) | Transferred to `cri-o/cri-o` (verified 2026-12-25) |
+| `intel/cloud-hypervisor` | [cloud-hypervisor](./cloud-hypervisor/README.md) | Transferred to `cloud-hypervisor/cloud-hypervisor` (verified 2026-12-25) |
+| `apache/incubator-airflow` | [airflow](./airflow/README.md) | Graduated to `apache/airflow` (verified 2026-12-25) |
+| `elasticsearch/logstash` | [logstash](./logstash/README.md) | Renamed to `elastic/logstash` (verified 2026-12-25) |
 
 ---
 

@@ -638,6 +638,7 @@
 | Kibana | [kibana](./kibana/README.md) | Triple-licensed: **`AGPL-3.0-only`** / **`SSPL-1.0`** / **`ELv2`** (`x-pack/` solely **`ELv2`**) | **Disqualified** |
 | Fluentd | [fluentd](./fluentd/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | cAdvisor | [cadvisor](./cadvisor/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Logstash | [logstash](./logstash/README.md) | Split: **`Apache-2.0`** (`-oss`) / **`ELv2`** (`x-pack/` & default binaries) | **Disqualified** |
 | Hugging Face (Hub and Inference Providers) | [huggingface](./huggingface/README.md) | **Proprietary** hosted platform *(model weights carry individual upstream licenses)* | **Interop** |
 | OpenCode Zen / Go | [opencode-zen](./opencode-zen/README.md) | **Proprietary** commercial SaaS model gateway *(separate from `MIT` OpenCode CLI/ADE)* | **Interop** |
 
@@ -692,6 +693,9 @@
 | Redis | [redis](./redis/README.md) | Tri-licensed: **`RSALv2`** / **`SSPL-1.0`** / **`AGPL-3.0`** *(Redis `8.0+`, CLA)* | **Disqualified** |
 | MongoDB | [mongodb](./mongodb/README.md) | Source-available, **`SSPL-1.0`** | **Disqualified** |
 | Neo4j | [neo4j](./neo4j/README.md) | Strong copyleft, **`GPL-3.0`** *(EE commercial)* | **Disqualified** |
+| Apache Kafka | [kafka](./kafka/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Apache Cassandra | [cassandra](./cassandra/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Apache Airflow | [airflow](./airflow/README.md) | Open-source, **Apache-2.0** | **Interop** |
 
 ### 11. Design-to-Code, Frontend, Mobile & Game-Engine Surfaces (Domain C)
 
@@ -953,3 +957,7 @@
 | Cluster API | [cluster-api](./cluster-api/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Rancher | [rancher](./rancher/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Talos Linux | [talos](./talos/README.md) | Open-source copyleft, **`MPL-2.0`** *(external OS only)* | **Interop** |
+| containerd | [containerd](./containerd/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| CRI-O | [cri-o](./cri-o/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Cloud Hypervisor | [cloud-hypervisor](./cloud-hypervisor/README.md) | Open-source, **Apache-2.0** / **BSD-3-Clause** *(docs `CC-BY-4.0`)* | **Interop** |
+| Gitea | [gitea](./gitea/README.md) | Open-source, **MIT** | **Interop** |
