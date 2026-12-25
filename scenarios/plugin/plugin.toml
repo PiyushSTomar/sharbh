@@ -1,0 +1,11 @@
+schema_version = 1
+id = "example/showcase"
+name = "Showcase"
+version = "0.1.0"
+spdx_license = "Apache-2.0"
+description = "Reference multi-contribution plugin fixture for VER-PLUG-01."
+skills = ["SKILL.md"]
+rules = ["rules/conventions.md"]
+subagents = ["agents/reviewer.md"]
+ui_slots = ["ui/status.json"]
+languages = ["queries/highlights.scm"]

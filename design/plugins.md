@@ -274,6 +274,8 @@ flowchart LR
 
 Note: `dev --watch --via-daemon` sets `TrustRank::UntrustedExternal` and `activate: false`, so edits never auto-activate.
 
+Use the committed reference bundle at `scenarios/plugin/` and showcase scenario at `scenarios/plugin.yaml` to run `VER-PLUG-01` locally.
+
 ---
 
 ## Strategic Frameworks

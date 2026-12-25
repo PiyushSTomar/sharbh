@@ -2938,3 +2938,236 @@ fn live_srxd_plugin_dev_watch_hot_reloads_cas_and_daemon_state()
     let _ = std::fs::remove_dir_all(&base);
     Ok(())
 }
+
+#[test]
+fn plugin_cli_validates_and_runs_committed_scenarios_plugin_showcase()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::path::Path;
+    use std::process::Child;
+    use std::time::{Duration, Instant};
+
+    struct ChildGuard(Child);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()?;
+    let fixture_dir = root.join("scenarios/plugin");
+    let scenario_yaml = root.join("scenarios/plugin.yaml");
+    assert!(fixture_dir.is_dir(), "missing scenarios/plugin fixture dir");
+    assert!(scenario_yaml.is_file(), "missing scenarios/plugin.yaml");
+    let yaml_raw = std::fs::read_to_string(&scenario_yaml)?;
+    assert!(yaml_raw.contains("VER-PLUG-01"));
+    assert!(yaml_raw.contains("example/showcase"));
+
+    let validate = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "validate",
+            fixture_dir.to_str().unwrap_or(""),
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        validate.status.success(),
+        "validate scenarios/plugin failed: {}",
+        String::from_utf8_lossy(&validate.stderr)
+    );
+    let val_json: serde_json::Value = serde_json::from_slice(&validate.stdout)?;
+    assert_eq!(val_json["valid"], true);
+    assert_eq!(val_json["plugin_id"], "example/showcase");
+    let digest = val_json["bundle_cas_digest"]
+        .as_str()
+        .ok_or("missing bundle_cas_digest")?
+        .to_owned();
+
+    let preview = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "preview",
+            fixture_dir.to_str().unwrap_or(""),
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        preview.status.success(),
+        "preview scenarios/plugin failed: {}",
+        String::from_utf8_lossy(&preview.stderr)
+    );
+
+    let dev = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "dev",
+            fixture_dir.to_str().unwrap_or(""),
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        dev.status.success(),
+        "dev scenarios/plugin failed: {}",
+        String::from_utf8_lossy(&dev.stderr)
+    );
+    let dev_json: serde_json::Value = serde_json::from_slice(&dev.stdout)?;
+    assert_eq!(dev_json["mode"], "DEV-UNSIGNED");
+    assert_eq!(dev_json["contributions"]["skills"], 1);
+    assert_eq!(dev_json["contributions"]["rules"], 1);
+    assert_eq!(dev_json["contributions"]["subagents"], 1);
+    assert_eq!(dev_json["contributions"]["ui_slots"], 1);
+    assert_eq!(dev_json["contributions"]["languages"], 1);
+
+    let exe = std::env::current_exe()?;
+    let srxd_bin = exe
+        .ancestors()
+        .map(|a| a.join("srxd"))
+        .find(|c| c.is_file())
+        .unwrap_or_else(|| {
+            panic!(
+                "missing srxd binary near {} (run `cargo build -p srxd --no-default-features` first)",
+                exe.display()
+            )
+        });
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let base = std::env::temp_dir().join(format!("sc-{}-{nanos:x}", std::process::id()));
+    let state_dir = base.join("s");
+    let work_dir = base.join("w");
+    std::fs::create_dir_all(&state_dir)?;
+    std::fs::create_dir_all(&work_dir)?;
+
+    let _srxd = ChildGuard(
+        Command::new(&srxd_bin)
+            .args([
+                "--state-dir",
+                state_dir.to_str().unwrap_or(""),
+                "--workspace",
+                work_dir.to_str().unwrap_or(""),
+            ])
+            .spawn()?,
+    );
+    let sock_path = state_dir.join("client.sock");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !sock_path.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(sock_path.exists(), "srxd client.sock did not appear");
+
+    let state_str = state_dir.to_str().unwrap_or("");
+    let work_str = work_dir.to_str().unwrap_or("");
+
+    let install = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "install",
+            fixture_dir.to_str().unwrap_or(""),
+            "--via-daemon",
+            "--state-dir",
+            state_str,
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        install.status.success(),
+        "install showcase failed: {}",
+        String::from_utf8_lossy(&install.stderr)
+    );
+
+    let approve = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "approve",
+            "example/showcase",
+            "--digest",
+            &digest,
+            "--repo",
+            work_str,
+            "--via-daemon",
+            "--state-dir",
+            state_str,
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        approve.status.success(),
+        "approve showcase failed: {}",
+        String::from_utf8_lossy(&approve.stderr)
+    );
+
+    for (args, expected_state) in [
+        (
+            vec![
+                "plugin",
+                "enable",
+                "example/showcase",
+                "--via-daemon",
+                "--state-dir",
+                state_str,
+                "--json",
+            ],
+            Some("Active"),
+        ),
+        (
+            vec![
+                "plugin",
+                "explain",
+                "example/showcase",
+                "--via-daemon",
+                "--state-dir",
+                state_str,
+                "--json",
+            ],
+            None,
+        ),
+        (
+            vec![
+                "plugin",
+                "revoke",
+                "--kind",
+                "plugin-id",
+                "--value",
+                "example/showcase",
+                "--reason",
+                "showcase-cleanup",
+                "--via-daemon",
+                "--state-dir",
+                state_str,
+                "--json",
+            ],
+            Some("Revoked"),
+        ),
+        (
+            vec![
+                "plugin",
+                "remove",
+                "example/showcase",
+                "--via-daemon",
+                "--state-dir",
+                state_str,
+                "--json",
+            ],
+            Some("Purged"),
+        ),
+    ] {
+        let out = Command::new(srx_bin()).args(&args).output()?;
+        assert!(
+            out.status.success(),
+            "{args:?} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        if let Some(expected) = expected_state {
+            let body: serde_json::Value = serde_json::from_slice(&out.stdout)?;
+            assert_eq!(body["state"], expected, "{args:?} unexpected state: {body}");
+        }
+    }
+
+    drop(_srxd);
+    let _ = std::fs::remove_dir_all(&base);
+    Ok(())
+}

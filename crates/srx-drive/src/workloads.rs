@@ -7549,4 +7549,53 @@ mod ver_plug_01_tests {
         let report = run_ver_plug_01_plugin_ecosystem();
         assert!(report.passed, "VER-PLUG-01 failed: {report:?}");
     }
+
+    #[test]
+    fn ver_plug_01_validates_committed_scenarios_plugin_fixture() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let yaml_path = root.join("scenarios/plugin.yaml");
+        let yaml = std::fs::read_to_string(&yaml_path)
+            .unwrap_or_else(|e| panic!("read scenarios/plugin.yaml: {e}"));
+        assert!(!yaml.is_empty());
+        assert!(
+            !yaml.chars().any(|c| {
+                c == '\0'
+                    || matches!(
+                        c,
+                        '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}'
+                    )
+            }),
+            "scenarios/plugin.yaml contains NUL or BiDi control character"
+        );
+        for token in ["VER-PLUG-01", "scenarios/plugin", "example/showcase"] {
+            assert!(
+                yaml.contains(token),
+                "scenarios/plugin.yaml missing expected token {token}"
+            );
+        }
+
+        let slot_path = root.join("scenarios/plugin/ui/status.json");
+        let slot_raw = std::fs::read_to_string(&slot_path)
+            .unwrap_or_else(|e| panic!("read scenarios/plugin/ui/status.json: {e}"));
+        let tree: srx_proto::UiSlotTree = serde_json::from_str(&slot_raw)
+            .unwrap_or_else(|e| panic!("parse scenarios/plugin/ui/status.json: {e}"));
+        assert_eq!(tree.plugin_id, "example/showcase");
+        assert!(srx_kit::validate_ui_slot_tree(&tree).is_ok());
+        let html = srx_kit::render_ui_slot_tree_html(&tree)
+            .unwrap_or_else(|e| panic!("render showcase slot html: {e}"));
+        assert!(!html.to_ascii_lowercase().contains("<script"));
+
+        let query_path = root.join("scenarios/plugin/queries/highlights.scm");
+        let query_raw = std::fs::read_to_string(&query_path)
+            .unwrap_or_else(|e| panic!("read scenarios/plugin/queries/highlights.scm: {e}"));
+        let overlay = srx_editor::PluginScmOverlay::parse(&query_raw)
+            .unwrap_or_else(|e| panic!("parse showcase highlights.scm: {e}"));
+        assert!(overlay.scope_for_kind("identifier") > 0);
+        assert!(
+            overlay
+                .highlight_fallback_line("showcase x", 4_096)
+                .iter()
+                .any(|sp| sp.scope_id == 2)
+        );
+    }
 }
