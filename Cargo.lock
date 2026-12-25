@@ -9992,6 +9992,7 @@ dependencies = [
  "srx-policy",
  "srx-proto",
  "thiserror 2.0.21",
+ "toml_edit",
 ]
 
 [[package]]
