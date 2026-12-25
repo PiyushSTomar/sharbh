@@ -476,3 +476,169 @@ fn native_ui_wires_sovereign_identity_and_tv_kiosk_guard() {
         );
     }
 }
+
+#[test]
+fn native_identity_clients_use_serde_repr_wire_integers() {
+    use srx_proto::identity::{
+        IdDeviceAddReq, IdDeviceListResp, IdDeviceRecord, IdStatusResp, IdVaultSyncReq,
+        IdVaultSyncResp, IdentityFailureCode, SignerRole, VaultEpochSummary, VaultId,
+    };
+    use srx_proto::policy::EgressTier;
+    use srx_proto::surfaces::SurfaceKind;
+
+    let status_json = serde_json::to_string(&IdStatusResp {
+        active: true,
+        srx_id: Some("srx-id-01".to_owned()),
+        egress_tier: EgressTier::AirgapLocal,
+        device_count: 1,
+        revoked_count: 0,
+        vault_epochs: vec![VaultEpochSummary {
+            vault_id: VaultId::AppearanceWallboard,
+            current_epoch: 1,
+            envelope_ver: 1,
+        }],
+    })
+    .unwrap_or_else(|e| panic!("serialize IdStatusResp: {e}"));
+    assert!(
+        status_json.contains("\"egress_tier\":0"),
+        "expected integer egress_tier=0 in {status_json}"
+    );
+    assert!(
+        status_json.contains("\"vault_id\":0"),
+        "expected integer vault_id=0 in {status_json}"
+    );
+
+    let devices_json = serde_json::to_string(&IdDeviceListResp {
+        srx_id: Some("srx-id-01".to_owned()),
+        devices: vec![IdDeviceRecord {
+            node_id_hex: "aa".to_owned(),
+            device_label: "Phone".to_owned(),
+            surface_kind: SurfaceKind::Mobile,
+            vault_mask: 3,
+            role: SignerRole::DeviceAdmin,
+            revoked: false,
+        }],
+    })
+    .unwrap_or_else(|e| panic!("serialize IdDeviceListResp: {e}"));
+    assert!(
+        devices_json.contains("\"surface_kind\":5"),
+        "expected integer surface_kind=5 in {devices_json}"
+    );
+    assert!(
+        devices_json.contains("\"role\":1"),
+        "expected integer role=1 in {devices_json}"
+    );
+
+    let sync_resp_json = serde_json::to_string(&IdVaultSyncResp {
+        ok: false,
+        synced_vaults: Vec::new(),
+        failure_code: Some(IdentityFailureCode::AirgapBlocked),
+    })
+    .unwrap_or_else(|e| panic!("serialize IdVaultSyncResp: {e}"));
+    assert!(
+        sync_resp_json.contains("\"failure_code\":5"),
+        "expected integer failure_code=5 in {sync_resp_json}"
+    );
+
+    let add_req_json = serde_json::to_string(&IdDeviceAddReq {
+        node_id_hex: "aa".to_owned(),
+        device_label: "Phone".to_owned(),
+        surface_kind: SurfaceKind::Mobile,
+        vault_mask: Some(3),
+    })
+    .unwrap_or_else(|e| panic!("serialize IdDeviceAddReq: {e}"));
+    assert!(
+        add_req_json.contains("\"surface_kind\":5"),
+        "expected integer surface_kind=5 in {add_req_json}"
+    );
+
+    let sync_req_json = serde_json::to_string(&IdVaultSyncReq {
+        vault_id: Some(VaultId::Workspace),
+        actor_surface: Some(SurfaceKind::Mobile),
+        write_intent: true,
+    })
+    .unwrap_or_else(|e| panic!("serialize IdVaultSyncReq: {e}"));
+    assert!(
+        sync_req_json.contains("\"vault_id\":1"),
+        "expected integer vault_id=1 in {sync_req_json}"
+    );
+    assert!(
+        sync_req_json.contains("\"actor_surface\":5"),
+        "expected integer actor_surface=5 in {sync_req_json}"
+    );
+
+    let root = repo_root();
+    let models_swift =
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileKit/Models.swift"))
+            .unwrap_or_else(|e| panic!("read Models.swift: {e}"));
+    let gateway_swift =
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileKit/Gateway.swift"))
+            .unwrap_or_else(|e| panic!("read Gateway.swift: {e}"));
+    let store_swift =
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileKit/Store.swift"))
+            .unwrap_or_else(|e| panic!("read Store.swift: {e}"));
+    let tests_swift = std::fs::read_to_string(
+        root.join("app/apple/Tests/SrxMobileKitTests/SrxMobileKitTests.swift"),
+    )
+    .unwrap_or_else(|e| panic!("read SrxMobileKitTests.swift: {e}"));
+
+    let models_kt = std::fs::read_to_string(
+        root.join("app/android/app/src/main/kotlin/dev/sharbh/app/net/Models.kt"),
+    )
+    .unwrap_or_else(|e| panic!("read Models.kt: {e}"));
+    let gateway_kt = std::fs::read_to_string(
+        root.join("app/android/app/src/main/kotlin/dev/sharbh/app/net/GatewayClient.kt"),
+    )
+    .unwrap_or_else(|e| panic!("read GatewayClient.kt: {e}"));
+    let tests_kt = std::fs::read_to_string(
+        root.join("app/android/app/src/test/kotlin/dev/sharbh/app/GatewayAndThemeTest.kt"),
+    )
+    .unwrap_or_else(|e| panic!("read GatewayAndThemeTest.kt: {e}"));
+
+    for enum_name in [
+        "IdentityVaultId",
+        "IdentityEgressTier",
+        "IdentitySurfaceKind",
+        "IdentitySignerRole",
+        "IdentityFailureCode",
+    ] {
+        assert!(
+            models_swift.contains(&format!("public enum {enum_name}: UInt8")),
+            "Models.swift missing UInt8 wire enum {enum_name}"
+        );
+        assert!(
+            models_kt.contains(&format!("enum class {enum_name}(val wire: Int")),
+            "Models.kt missing Int wire enum {enum_name}"
+        );
+    }
+
+    assert!(
+        !gateway_swift.contains("surfaceKind: String = \"Mobile\""),
+        "Gateway.swift must not pass string Mobile for surface_kind"
+    );
+    assert!(
+        !gateway_swift.contains("actorSurface: String? = \"Mobile\""),
+        "Gateway.swift must not pass string Mobile for actor_surface"
+    );
+    assert!(
+        !store_swift.contains("actorSurface: \"Mobile\""),
+        "Store.swift must not pass string Mobile for actor_surface"
+    );
+    assert!(
+        !gateway_kt.contains("surfaceKind: String = \"Mobile\""),
+        "GatewayClient.kt must not pass string Mobile for surface_kind"
+    );
+    assert!(
+        !gateway_kt.contains("actorSurface: String? = \"Mobile\""),
+        "GatewayClient.kt must not pass string Mobile for actor_surface"
+    );
+
+    assert!(
+        tests_swift.contains("func testSovereignIdentityWireDecodingEncodingAndTvKioskGuard()"),
+        "SrxMobileKitTests.swift missing Sovereign Identity unit test"
+    );
+    assert!(
+        tests_kt.contains("fun sovereignIdentityWireDecodingEncodingAndTvKioskGuard()"),
+        "GatewayAndThemeTest.kt missing Sovereign Identity unit test"
+    );
+}
