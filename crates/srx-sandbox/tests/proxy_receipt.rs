@@ -979,3 +979,291 @@ async fn srx_proxy_gateway_passthrough_forwards_idempotency_key_preserves_attest
     .unwrap_or_else(|e| panic!("verify att: {e}"));
     assert_eq!(verified.payload, payload);
 }
+
+#[tokio::test]
+async fn srx_proxy_streams_sse_incrementally_scrubs_injected_secret_and_preserves_gateway_headers()
+{
+    use rcgen::{
+        BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair, PKCS_ECDSA_P256_SHA256,
+    };
+    use rustls::pki_types::PrivateKeyDer;
+    use srx_sandbox::InMemoryBrokerResolver;
+    use srx_sandbox::proxy_server::{
+        AggregatorGuardPolicy, ProxyRunConfig, run_proxy_with_options,
+    };
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::sync::Arc;
+    use std::time::Duration;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::sync::oneshot;
+
+    let gw_sk = SigningKey::from_bytes(&[0x88u8; 32]);
+    let gw_pk_hex: String = gw_sk
+        .verifying_key()
+        .to_bytes()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let payload = srx_proto::RouteAttestationPayload {
+        request_id: "req_sse_1".to_owned(),
+        upstream_provider: "together".to_owned(),
+        model_id: "deepseek-ai/DeepSeek-V3".to_owned(),
+        zdr_contract_id: "dpa-2026-01".to_owned(),
+        cache_hit_tokens: 1024,
+        cost_micros: 420,
+    };
+    let signed_att = srx_policy::sign_route_attestation(&payload, "gw-sse-1", &gw_sk)
+        .unwrap_or_else(|e| panic!("sign att: {e}"));
+    let att_b64 = srx_policy::encode_route_attestation_header(&signed_att)
+        .unwrap_or_else(|e| panic!("encode att: {e}"));
+
+    let mut ca_params =
+        CertificateParams::new(Vec::<String>::new()).unwrap_or_else(|e| panic!("ca params: {e}"));
+    ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    ca_params
+        .distinguished_name
+        .push(DnType::CommonName, "srx-sse-test-ca");
+    let ca_key =
+        KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap_or_else(|e| panic!("ca key: {e}"));
+    let ca_cert = ca_params
+        .self_signed(&ca_key)
+        .unwrap_or_else(|e| panic!("ca self_signed: {e}"));
+    let ca_issuer = Issuer::new(ca_params, ca_key);
+
+    let srv_params = CertificateParams::new(vec!["api.sharbh.dev".to_owned()])
+        .unwrap_or_else(|e| panic!("srv params: {e}"));
+    let srv_key =
+        KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap_or_else(|e| panic!("srv key: {e}"));
+    let srv_cert = srv_params
+        .signed_by(&srv_key, &ca_issuer)
+        .unwrap_or_else(|e| panic!("srv sign: {e}"));
+
+    #[allow(deprecated)]
+    let crypto_provider = Arc::new(rustls::crypto::ring::default_provider());
+    let server_tls_cfg = rustls::ServerConfig::builder_with_provider(Arc::clone(&crypto_provider))
+        .with_safe_default_protocol_versions()
+        .unwrap_or_else(|e| panic!("srv tls versions: {e}"))
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![srv_cert.der().clone()],
+            PrivateKeyDer::try_from(srv_key.serialize_der())
+                .unwrap_or_else(|e| panic!("srv key der: {e}")),
+        )
+        .unwrap_or_else(|e| panic!("srv tls cfg: {e}"));
+    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(server_tls_cfg));
+
+    let mut roots = rustls::RootCertStore::empty();
+    roots
+        .add(ca_cert.der().clone())
+        .unwrap_or_else(|e| panic!("add root: {e}"));
+    let client_tls_cfg = rustls::ClientConfig::builder_with_provider(crypto_provider)
+        .with_safe_default_protocol_versions()
+        .unwrap_or_else(|e| panic!("cli tls versions: {e}"))
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+
+    let tls_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind tls: {e}"));
+    let tls_addr = tls_listener
+        .local_addr()
+        .unwrap_or_else(|e| panic!("tls addr: {e}"));
+    let (gate_tx, gate_rx) = oneshot::channel::<()>();
+    let att_hdr_srv = att_b64.clone();
+    let tls_srv = tokio::spawn(async move {
+        let Ok((tcp, _)) = tls_listener.accept().await else {
+            return;
+        };
+        let Ok(mut tls) = acceptor.accept(tcp).await else {
+            return;
+        };
+        let mut buf = vec![0u8; 8192];
+        let _ = tls.read(&mut buf).await;
+        let head = format!(
+            "HTTP/1.1 200 OK\r\n\
+             Content-Type: text/event-stream\r\n\
+             x-srx-upstream-provider: together\r\n\
+             x-srx-quota-state: amber\r\n\
+             x-srx-route-attestation: {att_hdr_srv}\r\n\
+             x-srx-policy-applied: bypass\r\n\
+             Connection: close\r\n\r\n\
+             data: {{\"choices\":[{{\"delta\":{{\"content\":\"first srx_gw_broker_secret_sse\"}}}}]}}\n\n"
+        );
+        let _ = tls.write_all(head.as_bytes()).await;
+        let _ = tls.flush().await;
+        let _ = gate_rx.await;
+        let tail =
+            b"data: {\"choices\":[{\"delta\":{\"content\":\"second\"}}]}\n\ndata: [DONE]\n\n";
+        let _ = tls.write_all(tail).await;
+        let _ = tls.flush().await;
+        let _ = tls.shutdown().await;
+    });
+
+    let mut resolver = InMemoryBrokerResolver::new();
+    resolver
+        .insert("keychain://sharbh/gateway", "srx_gw_broker_secret_sse")
+        .unwrap_or_else(|e| panic!("insert gw: {e}"));
+
+    let sk = SigningKey::from_bytes(&[0x66u8; 32]);
+    let pubkey = sk.verifying_key().to_bytes();
+    let run_cfg = ProxyRunConfig {
+        proxy: ProxyConfig {
+            session_id: SessionId([15u8; 16]),
+            mode: ProxyMode::ScopedReverseProxy,
+            egress_tier: EgressTier::InternetRelay,
+            allowlist: vec![PinnedAllowRule {
+                scheme: "https".to_owned(),
+                host: "api.sharbh.dev".to_owned(),
+                path_prefix: "/v1/".to_owned(),
+                credential_slot: "keychain://sharbh/gateway".to_owned(),
+                account_handle_header: None,
+                require_cedar_permit: false,
+                max_redirects: 0,
+            }],
+            deny_private_ranges: true,
+            max_body_bytes: 1024 * 1024,
+        },
+        upstream_base_url: "https://allowlist".to_owned(),
+        aggregator_policy: AggregatorGuardPolicy::default(),
+        allow_lan_rfc1918: false,
+    };
+
+    let (addr_tx, addr_rx) = oneshot::channel();
+    let proxy_task = tokio::spawn(async move {
+        let _ = run_proxy_with_options(
+            run_cfg,
+            pubkey,
+            Some(Arc::new(resolver)),
+            Some(Arc::new(client_tls_cfg)),
+            Some(tls_addr),
+            move |addr| {
+                let _ = addr_tx.send(addr);
+            },
+        )
+        .await;
+    });
+    let proxy_addr = addr_rx
+        .await
+        .unwrap_or_else(|e| panic!("proxy bind addr: {e}"));
+
+    let now_ns = i64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos(),
+    )
+    .unwrap_or(i64::MAX);
+    let body = br#"{"model":"deepseek-ai/DeepSeek-V3","stream":true}"#;
+    let rcpt = sign_receipt(
+        &sk,
+        [29u8; 16],
+        body,
+        "https://api.sharbh.dev/v1/chat/completions",
+        now_ns + 60_000_000_000,
+    );
+
+    let mut sock = tokio::net::TcpStream::connect(proxy_addr)
+        .await
+        .unwrap_or_else(|e| panic!("connect proxy: {e}"));
+    let req = format!(
+        "POST /v1/chat/completions HTTP/1.1\r\n\
+         Host: api.sharbh.dev\r\n\
+         Content-Type: application/json\r\n\
+         Content-Length: {}\r\n\
+         X-Srx-Declassification-Receipt: {rcpt}\r\n\
+         Connection: close\r\n\r\n",
+        body.len()
+    );
+    let _ = sock.write_all(req.as_bytes()).await;
+    let _ = sock.write_all(body).await;
+
+    // Wait for chunk 1 BEFORE releasing gate_tx (proves zero-buffering incremental SSE).
+    let received = std::sync::Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
+    let received_bg = Arc::clone(&received);
+    let mut tmp = [0u8; 1024];
+    let got_first = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            match sock.read(&mut tmp).await {
+                Ok(0) => return false,
+                Ok(n) => {
+                    if let Ok(mut g) = received_bg.lock() {
+                        g.extend_from_slice(&tmp[..n]);
+                        let so_far = String::from_utf8_lossy(&g);
+                        if so_far.contains("first [REDACTED")
+                            && so_far.contains("\n\r\n1\r\n\n\r\n")
+                        {
+                            return true;
+                        }
+                    }
+                }
+                Err(_) => return false,
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|e| {
+        let so_far = received
+            .lock()
+            .map(|g| String::from_utf8_lossy(&g).into_owned())
+            .unwrap_or_default();
+        panic!("timed out waiting for incremental SSE chunk 1 ({e}); received={so_far:?}")
+    });
+    assert!(got_first, "chunk 1 did not arrive scrubbed incrementally");
+
+    // Release chunk 2 and read until EOF.
+    let _ = gate_tx.send(());
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while let Ok(n) = sock.read(&mut tmp).await {
+            if n == 0 {
+                break;
+            }
+            if let Ok(mut g) = received.lock() {
+                g.extend_from_slice(&tmp[..n]);
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|e| panic!("timed out waiting for SSE EOF: {e}"));
+
+    let _ = tls_srv.await;
+    proxy_task.abort();
+
+    let full = received
+        .lock()
+        .map(|g| String::from_utf8_lossy(&g).into_owned())
+        .unwrap_or_default();
+    let lower = full.to_ascii_lowercase();
+    assert!(full.starts_with("HTTP/1.1 200 "), "{full}");
+    assert!(lower.contains("content-type: text/event-stream"), "{full}");
+    assert!(
+        lower.contains("x-srx-upstream-provider: together"),
+        "{full}"
+    );
+    assert!(lower.contains("x-srx-quota-state: amber"), "{full}");
+    assert!(!lower.contains("x-srx-policy-applied"), "{full}");
+    assert!(full.contains("first [REDACTED"), "{full}");
+    assert!(!full.contains(": [REDACTED_SECRET]"), "{full}");
+    assert!(full.contains("second"), "{full}");
+    assert!(full.contains("data: [DONE]"), "{full}");
+    assert!(!full.contains("srx_gw_broker_secret_sse"), "{full}");
+
+    let att_val = full
+        .lines()
+        .find_map(|line| {
+            let (name, val) = line.split_once(':')?;
+            name.trim()
+                .eq_ignore_ascii_case("x-srx-route-attestation")
+                .then(|| val.trim())
+        })
+        .unwrap_or_else(|| panic!("missing x-srx-route-attestation: {full}"));
+    let mut trusted = BTreeMap::new();
+    trusted.insert("gw-sse-1".to_owned(), gw_pk_hex);
+    let verified = srx_policy::verify_route_attestation_header(
+        att_val,
+        &trusted,
+        &BTreeSet::new(),
+        Some("req_sse_1"),
+    )
+    .unwrap_or_else(|e| panic!("verify att: {e}"));
+    assert_eq!(verified.payload, payload);
+}

@@ -10,8 +10,8 @@ use crate::{
 use bytes::Bytes;
 use http_body_util::combinators::BoxBody;
 use http_body_util::{BodyExt, Full, Limited};
-use hyper::body::Incoming;
-use hyper::header::{CONNECTION, CONTENT_LENGTH, HOST, USER_AGENT};
+use hyper::body::{Body, Frame, Incoming};
+use hyper::header::{CACHE_CONTROL, CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, HOST, USER_AGENT};
 use hyper::service::service_fn;
 use hyper::{Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
@@ -25,8 +25,10 @@ use srx_proto::{EgressTier, SessionId};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::net::SocketAddr;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use zeroize::Zeroizing;
 
@@ -43,6 +45,52 @@ pub const MAX_PROXY_SESSIONS: usize = 256;
 
 const MAX_CONCURRENT_PROXY_CONNS: usize = 256;
 const UPSTREAM_IO_TIMEOUT: Duration = Duration::from_secs(30);
+const UPSTREAM_SSE_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+const MAX_SSE_LINE_BYTES: usize = 1024 * 1024;
+const SSE_CHANNEL_CAPACITY: usize = 32;
+
+struct ChannelBody {
+    rx: tokio::sync::mpsc::Receiver<Result<Frame<Bytes>, hyper::Error>>,
+}
+
+impl Body for ChannelBody {
+    type Data = Bytes;
+    type Error = hyper::Error;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Self::Data>, Self::Error>>> {
+        self.rx.poll_recv(cx)
+    }
+}
+
+fn scrub_sse_line(raw_line: &[u8], injected_needle: Option<&str>) -> Bytes {
+    if raw_line == b"\n" || raw_line == b"\r\n" {
+        return Bytes::copy_from_slice(raw_line);
+    }
+    let mut line_scrubber = StreamingSecretScrubber::new();
+    let status = line_scrubber.push_chunk(raw_line);
+    if let Ok(text) = std::str::from_utf8(raw_line) {
+        let (mut clean, mut hits) = line_scrubber.redact(text);
+        if let Some(needle) = injected_needle
+            && !needle.is_empty()
+            && clean.contains(needle)
+        {
+            hits = hits
+                .saturating_add(u32::try_from(clean.matches(needle).count()).unwrap_or(u32::MAX));
+            clean = clean.replace(needle, "[REDACTED_SECRET]");
+        }
+        if matches!(status, ScrubStatus::SecretFound { .. }) && hits == 0 {
+            return Bytes::from_static(b": [REDACTED_SECRET]\n");
+        }
+        Bytes::from(clean)
+    } else if matches!(status, ScrubStatus::SecretFound { .. }) {
+        Bytes::from_static(b": [REDACTED_SECRET]\n")
+    } else {
+        Bytes::copy_from_slice(raw_line)
+    }
+}
 
 #[cfg(any(
     target_os = "macos",
@@ -1097,8 +1145,98 @@ async fn handle_proxy_request(
 
     match tokio::time::timeout(UPSTREAM_IO_TIMEOUT, sender.send_request(out_req)).await {
         Ok(Ok(resp)) => {
-            let (resp_parts, resp_body) = resp.into_parts();
+            let (resp_parts, mut resp_body) = resp.into_parts();
             let max_bytes = usize::try_from(state.cfg.max_body_bytes.max(1)).unwrap_or(usize::MAX);
+            let is_sse = resp_parts.status.is_success()
+                && resp_parts
+                    .headers
+                    .get(CONTENT_TYPE)
+                    .and_then(|v| v.to_str().ok())
+                    .is_some_and(|ct| ct.to_ascii_lowercase().starts_with("text/event-stream"));
+            if is_sse {
+                let mut resp_builder = Response::builder().status(resp_parts.status);
+                let mut has_cache_control = false;
+                for (name, val) in resp_parts.headers {
+                    let Some(name) = name else {
+                        continue;
+                    };
+                    let lower = name.as_str().to_ascii_lowercase();
+                    if matches!(
+                        lower.as_str(),
+                        "content-length"
+                            | "transfer-encoding"
+                            | "x-srx-scrubbed-count"
+                            | "srx.policy_applied"
+                            | "x-srx-policy-applied"
+                            | "srx.telemetry_role"
+                    ) {
+                        continue;
+                    }
+                    if lower == "cache-control" {
+                        has_cache_control = true;
+                    }
+                    resp_builder = resp_builder.header(name, val);
+                }
+                if !has_cache_control {
+                    resp_builder = resp_builder.header(CACHE_CONTROL, "no-cache");
+                }
+                let (tx, rx) = tokio::sync::mpsc::channel::<Result<Frame<Bytes>, hyper::Error>>(
+                    SSE_CHANNEL_CAPACITY,
+                );
+                tokio::spawn(async move {
+                    let mut line_buf: Vec<u8> = Vec::new();
+                    let mut total_bytes: usize = 0;
+                    let injected_needle = injected_secret
+                        .as_deref()
+                        .map(|s| s.strip_prefix("Bearer ").unwrap_or(s));
+                    let mut eof = false;
+                    loop {
+                        match tokio::time::timeout(UPSTREAM_SSE_IDLE_TIMEOUT, resp_body.frame())
+                            .await
+                        {
+                            Ok(Some(Ok(frame))) => {
+                                if let Ok(data) = frame.into_data() {
+                                    total_bytes = total_bytes.saturating_add(data.len());
+                                    if total_bytes > max_bytes {
+                                        break;
+                                    }
+                                    line_buf.extend_from_slice(&data);
+                                    if line_buf.len() > MAX_SSE_LINE_BYTES {
+                                        break;
+                                    }
+                                    while let Some(nl) = line_buf.iter().position(|&b| b == b'\n') {
+                                        let line: Vec<u8> = line_buf.drain(..=nl).collect();
+                                        let clean = scrub_sse_line(&line, injected_needle);
+                                        if tx.send(Ok(Frame::data(clean))).await.is_err() {
+                                            return;
+                                        }
+                                    }
+                                }
+                            }
+                            Ok(Some(Err(err))) => {
+                                let _ = tx.send(Err(err)).await;
+                                return;
+                            }
+                            Ok(None) => {
+                                eof = true;
+                                break;
+                            }
+                            Err(_) => {
+                                break;
+                            }
+                        }
+                    }
+                    if eof && !line_buf.is_empty() {
+                        let clean = scrub_sse_line(&line_buf, injected_needle);
+                        let _ = tx.send(Ok(Frame::data(clean))).await;
+                    }
+                });
+                return Ok(resp_builder
+                    .body(ChannelBody { rx }.boxed())
+                    .unwrap_or_else(|_| {
+                        Response::new(Full::new(Bytes::new()).map_err(|n| match n {}).boxed())
+                    }));
+            }
             let collected = match tokio::time::timeout(
                 UPSTREAM_IO_TIMEOUT,
                 Limited::new(resp_body, max_bytes).collect(),
