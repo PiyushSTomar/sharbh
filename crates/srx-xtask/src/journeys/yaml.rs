@@ -27,8 +27,13 @@ pub const MAX_YAML_LINES: usize = 8_192;
     target_os = "dragonfly"
 ))]
 const UNIX_O_NOFOLLOW: i32 = 0x0100;
-#[cfg(target_os = "linux")]
-const UNIX_O_NOFOLLOW: i32 = 0x20000;
+#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
+const UNIX_O_NOFOLLOW: i32 = 0o100000;
+#[cfg(all(
+    target_os = "linux",
+    not(any(target_arch = "aarch64", target_arch = "arm"))
+))]
+const UNIX_O_NOFOLLOW: i32 = 0o400000;
 #[cfg(all(
     unix,
     not(any(

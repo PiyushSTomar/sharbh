@@ -821,3 +821,93 @@ fn validate_fails_closed_when_allowed_signers_is_missing() {
     assert!(validate::run(&dir).is_err());
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn linux_arm64_o_nofollow_constants_are_never_o_direct_or_unsplit()
+-> Result<(), Box<dyn std::error::Error>> {
+    fn walk_rs(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) -> std::io::Result<()> {
+        let meta = fs::symlink_metadata(dir)?;
+        if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+            return Ok(());
+        }
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            let ft = entry.file_type()?;
+            if ft.is_symlink() {
+                continue;
+            }
+            if ft.is_dir() {
+                if path.file_name().and_then(|n| n.to_str()) == Some("target") {
+                    continue;
+                }
+                walk_rs(&path, out)?;
+            } else if ft.is_file() && path.extension().and_then(|e| e.to_str()) == Some("rs") {
+                out.push(path);
+            }
+        }
+        Ok(())
+    }
+
+    let crates_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .ok_or("missing crates parent directory")?
+        .to_path_buf();
+    let mut rs_files = Vec::new();
+    for entry in fs::read_dir(&crates_dir)? {
+        let entry = entry?;
+        let src_dir = entry.path().join("src");
+        if src_dir.is_dir() {
+            walk_rs(&src_dir, &mut rs_files)?;
+        }
+    }
+    rs_files.sort();
+    assert!(
+        !rs_files.is_empty(),
+        "expected Rust source files under crates/"
+    );
+
+    let mut violations = Vec::new();
+    for file in rs_files {
+        let text = match fs::read_to_string(&file) {
+            Ok(t) => t,
+            Err(_) => continue,
+        };
+        let lines: Vec<&str> = text.lines().collect();
+        for (idx, raw) in lines.iter().enumerate() {
+            let t = raw.trim();
+            if t.contains("O_NOFOLLOW")
+                && t.contains("const ")
+                && (t.contains("0x10000") || t.contains("0o200000"))
+            {
+                violations.push(format!(
+                    "{}:{}: O_DIRECT used as O_NOFOLLOW ({t})",
+                    file.display(),
+                    idx + 1
+                ));
+            }
+            if t == "#[cfg(target_os = \"linux\")]" {
+                for next in &lines[idx + 1..] {
+                    let nt = next.trim();
+                    if nt.is_empty() || nt.starts_with("//") {
+                        continue;
+                    }
+                    if nt.contains("O_NOFOLLOW") && nt.contains("const ") {
+                        violations.push(format!(
+                            "{}:{}: unsplit Linux O_NOFOLLOW constant ({nt})",
+                            file.display(),
+                            idx + 1
+                        ));
+                    }
+                    break;
+                }
+            }
+        }
+    }
+    assert!(
+        violations.is_empty(),
+        "Linux ARM64 O_NOFOLLOW violations:\n{}",
+        violations.join("\n")
+    );
+    Ok(())
+}
