@@ -13065,32 +13065,57 @@ fn serve_confined_file(root: &Path, rel: &str) -> Result<Vec<u8>, WebError> {
 }
 
 fn build_root_font_face_css(root_dir: Option<&Path>) -> String {
+    const MAX_FONT_DIR_SCAN: usize = 256;
+    const MAX_FONT_FACE_FILES: usize = 32;
+    const MAX_FONT_NAME_BYTES: usize = 128;
+
     let Some(root) = root_dir else {
         return String::new();
     };
-    let fonts_dir = root.join("assets").join("fonts");
+    let Ok(canon_root) = fs::canonicalize(root) else {
+        return String::new();
+    };
+    let assets_dir = canon_root.join("assets");
+    let Ok(assets_meta) = fs::symlink_metadata(&assets_dir) else {
+        return String::new();
+    };
+    if assets_meta.file_type().is_symlink() || !assets_meta.file_type().is_dir() {
+        return String::new();
+    }
+    let fonts_dir = assets_dir.join("fonts");
     let Ok(meta) = fs::symlink_metadata(&fonts_dir) else {
         return String::new();
     };
     if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
         return String::new();
     }
-    let Ok(entries) = fs::read_dir(&fonts_dir) else {
+    let Ok(canon_fonts) = fs::canonicalize(&fonts_dir) else {
+        return String::new();
+    };
+    if !canon_fonts.starts_with(&canon_root) {
+        return String::new();
+    }
+    let Ok(entries) = fs::read_dir(&canon_fonts) else {
         return String::new();
     };
     let mut names: Vec<String> = Vec::new();
-    for entry in entries.flatten() {
+    for entry in entries.flatten().take(MAX_FONT_DIR_SCAN) {
         let path = entry.path();
         let Ok(file_meta) = fs::symlink_metadata(&path) else {
             continue;
         };
-        if file_meta.file_type().is_symlink() || !file_meta.file_type().is_file() {
+        if file_meta.file_type().is_symlink()
+            || !file_meta.file_type().is_file()
+            || file_meta.len() == 0
+            || file_meta.len() > MAX_STATIC_ASSET_BYTES
+        {
             continue;
         }
         let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
             continue;
         };
-        if !name.starts_with("Sharbh")
+        if name.len() > MAX_FONT_NAME_BYTES
+            || !name.starts_with("Sharbh")
             || (!name.ends_with(".woff") && !name.ends_with(".woff2"))
             || name.contains("..")
             || !name
@@ -13102,6 +13127,7 @@ fn build_root_font_face_css(root_dir: Option<&Path>) -> String {
         names.push(name.to_owned());
     }
     names.sort();
+    names.truncate(MAX_FONT_FACE_FILES);
     let mut css = String::new();
     for name in names {
         let family = if name.contains("Symbols") {
@@ -13577,5 +13603,46 @@ mod editor_web_tests {
         );
         assert!(!blocked.unwrap_or(true));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn root_font_face_css_enforces_symlink_confinement_and_caps() {
+        let base = std::env::temp_dir().join(format!("srx-web-fontcss-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let root = base.join("root");
+        let fonts = root.join("assets").join("fonts");
+        let outside = base.join("outside");
+        let _ = fs::create_dir_all(&fonts);
+        let _ = fs::create_dir_all(&outside);
+        let _ = fs::write(fonts.join("SharbhMono.woff"), b"wOFF");
+        let _ = fs::write(fonts.join("SharbhEmpty.woff"), b"");
+        let _ = fs::write(outside.join("SharbhLeak.woff"), b"wOFF");
+
+        let css = build_root_font_face_css(Some(&root));
+        assert!(css.contains("SharbhMono.woff"));
+        assert!(!css.contains("SharbhEmpty.woff"));
+
+        for i in 0..40 {
+            let _ = fs::write(fonts.join(format!("SharbhFont{i:02}.woff")), b"wOFF");
+        }
+        let capped = build_root_font_face_css(Some(&root));
+        let count = capped.matches("@font-face").count();
+        assert_eq!(count, 32);
+
+        #[cfg(unix)]
+        {
+            let root_link_fonts = base.join("root-link-fonts");
+            let _ = fs::create_dir_all(root_link_fonts.join("assets"));
+            let _ =
+                std::os::unix::fs::symlink(&outside, root_link_fonts.join("assets").join("fonts"));
+            assert!(build_root_font_face_css(Some(&root_link_fonts)).is_empty());
+
+            let root_link_assets = base.join("root-link-assets");
+            let _ = fs::create_dir_all(&root_link_assets);
+            let _ = std::os::unix::fs::symlink(&outside, root_link_assets.join("assets"));
+            assert!(build_root_font_face_css(Some(&root_link_assets)).is_empty());
+        }
+
+        let _ = fs::remove_dir_all(&base);
     }
 }
