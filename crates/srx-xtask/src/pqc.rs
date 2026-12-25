@@ -12,6 +12,7 @@ use std::process::Command;
 const PQC_MANIFEST: &str = "crates/srx-pqc-sys/Cargo.toml";
 const SHULNI_WORKSPACE_MANIFEST: &str = "shulni/Cargo.toml";
 const SHULNI_PROBE_REL: &str = "shulni/crates/sn-sys/examples/pqc_wire_probe.rs";
+const SHULNI_CT_TEST_REL: &str = "shulni/crates/sn-sys/tests/ct_g17_2.rs";
 const CROSS_TRACK_PARITY_KEYS: [&str; 15] = [
     "mlkem768_ek_sha3",
     "mlkem768_dk_sha3",
@@ -95,7 +96,7 @@ fn print_usage() {
         "  kat             Run release G17.1 NIST ACVP KAT vectors and 10,000-round PQC stress suite"
     );
     println!(
-        "  ct              Run release G17.2 constant-time Welch's t-test suite (dudect-style)"
+        "  ct              Run release G17.2 constant-time Welch's t-test suite [--track-a|--track-b|--all]"
     );
     println!("  deny            Run cargo deny --config deny.toml on crates/srx-pqc-sys");
     println!(
@@ -154,7 +155,66 @@ pub fn run(repo_root: &Path, args: &[String]) -> Result<(), String> {
             ],
             None,
         ),
-        "ct" => run_cargo(
+        "ct" => run_ct(repo_root, &args[1..]),
+        "deny" => run_deny(repo_root),
+        "verify-archive" => verify_archive(repo_root),
+        "cross-track" => run_cross_track(repo_root),
+        "-h" | "--help" | "help" => {
+            print_usage();
+            Ok(())
+        }
+        other => {
+            print_usage();
+            Err(format!("Unknown pqc subcommand '{other}'."))
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CtScope {
+    Auto,
+    TrackA,
+    TrackB,
+    All,
+}
+
+fn parse_ct_scope(args: &[String]) -> Result<CtScope, String> {
+    match args {
+        [] => Ok(CtScope::Auto),
+        [flag] => match flag.as_str() {
+            "--track-a" => Ok(CtScope::TrackA),
+            "--track-b" => Ok(CtScope::TrackB),
+            "--all" => Ok(CtScope::All),
+            other => Err(format!(
+                "Unknown pqc ct flag '{other}'. Valid options: [--track-a|--track-b|--all]."
+            )),
+        },
+        _ => Err(
+            "Too many arguments for `pqc ct`. Valid options: [--track-a|--track-b|--all]."
+                .to_owned(),
+        ),
+    }
+}
+
+fn run_ct(repo_root: &Path, args: &[String]) -> Result<(), String> {
+    let scope = parse_ct_scope(args)?;
+    let run_a = matches!(scope, CtScope::Auto | CtScope::TrackA | CtScope::All);
+    let has_track_b = repo_root.join(SHULNI_CT_TEST_REL).is_file();
+    let run_b = match scope {
+        CtScope::TrackA => false,
+        CtScope::Auto => has_track_b,
+        CtScope::TrackB | CtScope::All => {
+            if !has_track_b {
+                return Err(format!(
+                    "Missing Track B constant-time test '{SHULNI_CT_TEST_REL}'. Run `git submodule update --init shulni` and update shulni."
+                ));
+            }
+            true
+        }
+    };
+
+    if run_a {
+        run_cargo(
             repo_root,
             &[
                 "test",
@@ -168,19 +228,28 @@ pub fn run(repo_root: &Path, args: &[String]) -> Result<(), String> {
                 "--nocapture",
             ],
             None,
-        ),
-        "deny" => run_deny(repo_root),
-        "verify-archive" => verify_archive(repo_root),
-        "cross-track" => run_cross_track(repo_root),
-        "-h" | "--help" | "help" => {
-            print_usage();
-            Ok(())
-        }
-        other => {
-            print_usage();
-            Err(format!("Unknown pqc subcommand '{other}'."))
-        }
+        )?;
     }
+    if run_b {
+        run_cargo(
+            repo_root,
+            &[
+                "test",
+                "--release",
+                "--manifest-path",
+                SHULNI_WORKSPACE_MANIFEST,
+                "-p",
+                "sn-sys",
+                "--test",
+                "ct_g17_2",
+                "--",
+                "--ignored",
+                "--nocapture",
+            ],
+            None,
+        )?;
+    }
+    Ok(())
 }
 
 fn run_cargo(repo_root: &Path, args: &[&str], rustflags: Option<&str>) -> Result<(), String> {
@@ -1164,6 +1233,17 @@ Contents of section .rodata:
                 "expected G17.4 error label, got '{err}'"
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn parses_ct_scope_flags() -> Result<(), String> {
+        assert_eq!(parse_ct_scope(&[])?, CtScope::Auto);
+        assert_eq!(parse_ct_scope(&["--track-a".to_owned()])?, CtScope::TrackA);
+        assert_eq!(parse_ct_scope(&["--track-b".to_owned()])?, CtScope::TrackB);
+        assert_eq!(parse_ct_scope(&["--all".to_owned()])?, CtScope::All);
+        assert!(parse_ct_scope(&["--bogus".to_owned()]).is_err());
+        assert!(parse_ct_scope(&["--track-a".to_owned(), "--track-b".to_owned()]).is_err());
         Ok(())
     }
 }
