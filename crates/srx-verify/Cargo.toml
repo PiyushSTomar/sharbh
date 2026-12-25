@@ -8,6 +8,10 @@ repository.workspace = true
 authors.workspace = true
 description = "Risk-tiered verification lanes, epistemic subordination lattice, liveness controls, and supply-chain gates."
 
+[features]
+default = []
+pqc-archive = ["dep:srx-sandbox-sys", "srx-sandbox-sys/pqc-compsig"]
+
 [[bin]]
 name = "srx-verify"
 path = "src/main.rs"
@@ -20,6 +24,7 @@ srx-proto = { workspace = true, features = ["std"] }
 srx-policy.workspace = true
 srx-sys.workspace = true
 srx-lint.workspace = true
+srx-sandbox-sys = { workspace = true, optional = true }
 rusqlite.workspace = true
 serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true

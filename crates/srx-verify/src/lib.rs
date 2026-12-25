@@ -76,6 +76,8 @@ pub use lanes::{
 pub use lattice::{
     compute_disposition, enforce_bucket_cap, is_transient_unknown, verify_override_allowed,
 };
+#[cfg(feature = "pqc-archive")]
+pub use pqc::{ArchiveMlDsa65Verifier, ArchiveSlhDsaShake192sVerifier};
 pub use pqc::{
     COMPSIG_MLDSA65_ED25519_LABEL, DetachedSlhDsaSig, ED25519_SIG_BYTES, ED25519_VK_BYTES,
     G17_2_DUDECT_MAX_ABS_T_MILLI, G17_2_DUDECT_MIN_TRACES, G17_4_RP2350_MAX_FLASH_BYTES,

@@ -698,8 +698,34 @@ fn run_linked_e2e(repo_root: &Path) -> Result<(), String> {
         &["skipping live G17.5"],
     )?;
 
+    let (verify_out, verify_err) = run_linked_cargo_test(
+        repo_root,
+        &lib_dir,
+        &target_dir,
+        "srx-verify hybrid release manifest live PQC suite",
+        &[
+            "-p",
+            "srx-verify",
+            "--features",
+            "pqc-archive",
+            "--test",
+            "pqc",
+            "live_archive_hybrid_release_manifest_end_to_end",
+            "--",
+            "--exact",
+            "--nocapture",
+        ],
+    )?;
+    verify_linked_e2e_output(
+        "srx-verify hybrid release manifest live PQC suite",
+        &verify_out,
+        &verify_err,
+        &["live_archive_hybrid_release_manifest_end_to_end ... ok"],
+        &["skipping live"],
+    )?;
+
     println!(
-        "OK: ADR-0010/ADR-0017 live-linked srx-pqc-sys E2E verified (srx-sandbox-sys FFI seam, srx-collab X-Wing DTN mailbox, srx airgap_cli G17.5 suite)."
+        "OK: ADR-0010/ADR-0017 live-linked srx-pqc-sys E2E verified (srx-sandbox-sys FFI seam, srx-collab X-Wing DTN mailbox, srx airgap_cli G17.5 suite, srx-verify hybrid release manifest)."
     );
     Ok(())
 }

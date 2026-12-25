@@ -733,3 +733,260 @@ fn pqc_cli_evaluates_g17_2_ct_and_g17_4_rp2350_reports() {
 
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[cfg(feature = "pqc-archive")]
+fn pqc_hex_nibble(b: u8) -> Result<u8, String> {
+    match b {
+        b'0'..=b'9' => Ok(b - b'0'),
+        b'a'..=b'f' => Ok(10 + b - b'a'),
+        b'A'..=b'F' => Ok(10 + b - b'A'),
+        _ => Err(format!("invalid hex byte 0x{b:02x}")),
+    }
+}
+
+#[cfg(feature = "pqc-archive")]
+fn pqc_decode_hex(hex: &str) -> Result<Vec<u8>, String> {
+    let bytes = hex.as_bytes();
+    if !bytes.len().is_multiple_of(2) {
+        return Err("hex string length must be even".to_owned());
+    }
+    let mut out = Vec::with_capacity(bytes.len() / 2);
+    let mut i = 0;
+    while i < bytes.len() {
+        let hi = pqc_hex_nibble(bytes[i])?;
+        let lo = pqc_hex_nibble(bytes[i + 1])?;
+        out.push((hi << 4) | lo);
+        i += 2;
+    }
+    Ok(out)
+}
+
+#[cfg(feature = "pqc-archive")]
+fn load_slhdsa_fips205_oracle() -> Result<(Vec<u8>, Vec<u8>), String> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../srx-pqc-sys/tests/vectors/slhdsa_192s_vec.rs");
+    let src = std::fs::read_to_string(&path)
+        .map_err(|e| format!("failed reading '{}': {e}", path.display()))?;
+    let mut pk_hex = String::new();
+    let mut sig_hex = String::new();
+    let mut in_sig = false;
+    for line in src.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("pub const SLHDSA_PK_HEX: &str = \"")
+            && let Some(val) = rest.strip_suffix("\";")
+        {
+            pk_hex.push_str(val);
+        } else if trimmed.starts_with("pub const SLHDSA_SIG_CTX_HEX:") {
+            in_sig = true;
+        } else if in_sig {
+            if trimmed == ");" {
+                in_sig = false;
+            } else if let Some(rest) = trimmed.strip_prefix('"')
+                && let Some(val) = rest.strip_suffix("\",")
+            {
+                sig_hex.push_str(val);
+            }
+        }
+    }
+    let pk = pqc_decode_hex(&pk_hex)?;
+    let sig = pqc_decode_hex(&sig_hex)?;
+    if pk.len() != srx_sandbox_sys::pqc::PQC_SLHDSA_SHAKE_192S_PK_BYTES
+        || sig.len() != srx_sandbox_sys::pqc::PQC_SLHDSA_SHAKE_192S_SIG_BYTES
+    {
+        return Err(format!(
+            "unexpected SLH-DSA oracle lengths: pk={} sig={}",
+            pk.len(),
+            sig.len()
+        ));
+    }
+    Ok((pk, sig))
+}
+
+#[cfg(feature = "pqc-archive")]
+fn sign_hybrid_manifest_live(
+    manifest: &mut HybridReleaseManifest,
+    ed_sk: &SigningKey,
+    mldsa_sk: &[u8],
+    rand32: &[u8; srx_sandbox_sys::pqc::PQC_MLDSA65_SIGN_RAND_BYTES],
+) -> Result<([u8; 64], Vec<u8>), String> {
+    let canonical =
+        canonical_manifest_signing_bytes(manifest).map_err(|e| format!("canonical: {e}"))?;
+    let m_prime = composite_mldsa65_ed25519_prehash(manifest.context.as_bytes(), &canonical)
+        .map_err(|e| format!("prehash: {e}"))?;
+    let ed_sig = ed_sk.sign(&m_prime).to_bytes();
+    let mldsa_sig =
+        srx_sandbox_sys::pqc::mldsa65_sign(mldsa_sk, &m_prime, manifest.context.as_bytes(), rand32)
+            .map_err(|e| format!("mldsa65_sign: {e}"))?;
+    manifest.ed25519_sig_b64 = encode_base64(&ed_sig);
+    manifest.mldsa65_sig_b64 = encode_base64(&mldsa_sig);
+    Ok((ed_sig, mldsa_sig))
+}
+
+#[cfg(feature = "pqc-archive")]
+#[test]
+fn live_archive_hybrid_release_manifest_end_to_end() -> Result<(), String> {
+    use srx_verify::{ArchiveMlDsa65Verifier, ArchiveSlhDsaShake192sVerifier};
+
+    let mut replay = NonceReplayStore::new(32);
+
+    if !srx_sandbox_sys::pqc::is_pqc_archive_linked() {
+        let (manifest, key, root, _) = fixture("nonce-unlinked-1");
+        let res = verify_hybrid_release_manifest(
+            &manifest,
+            &key,
+            "0.0.1",
+            500,
+            &root,
+            2,
+            false,
+            &ArchiveMlDsa65Verifier,
+            None,
+            &mut replay,
+        );
+        assert!(matches!(res, Err(SupplyChainError::SignatureInvalid(_))));
+        assert!(!ArchiveSlhDsaShake192sVerifier::default().verify_slh_dsa(
+            &[0x11u8; srx_sandbox_sys::pqc::PQC_SLHDSA_SHAKE_192S_PK_BYTES],
+            b"msg",
+            &[0x22u8; srx_sandbox_sys::pqc::PQC_SLHDSA_SHAKE_192S_SIG_BYTES],
+        ));
+        return Ok(());
+    }
+
+    let seed32 = [0x42u8; srx_sandbox_sys::pqc::PQC_MLDSA65_KEYGEN_SEED_BYTES];
+    let rand32 = [0x77u8; srx_sandbox_sys::pqc::PQC_MLDSA65_SIGN_RAND_BYTES];
+    let (mldsa_vk, mldsa_sk) = srx_sandbox_sys::pqc::mldsa65_keypair(&seed32)
+        .map_err(|e| format!("mldsa65_keypair: {e}"))?;
+
+    let (mut manifest, mut key, root, ed_sk) = fixture("nonce-live-pqc-1");
+    key.mldsa65_vk = mldsa_vk;
+    let _ = sign_hybrid_manifest_live(&mut manifest, &ed_sk, &mldsa_sk, &rand32)?;
+
+    verify_hybrid_release_manifest(
+        &manifest,
+        &key,
+        "0.0.1",
+        500,
+        &root,
+        2,
+        false,
+        &ArchiveMlDsa65Verifier,
+        None,
+        &mut replay,
+    )
+    .map_err(|e| format!("live hybrid manifest verification failed: {e}"))?;
+
+    // Replay with identical nonce must fail closed.
+    let replay_res = verify_hybrid_release_manifest(
+        &manifest,
+        &key,
+        "0.0.1",
+        500,
+        &root,
+        2,
+        false,
+        &ArchiveMlDsa65Verifier,
+        None,
+        &mut replay,
+    );
+    assert!(replay_res.is_err());
+
+    // Fresh nonce: 1-bit ML-DSA-65 signature tamper must fail closed.
+    manifest.nonce = "nonce-live-pqc-2".to_owned();
+    let (ed_sig, mldsa_sig) = sign_hybrid_manifest_live(&mut manifest, &ed_sk, &mldsa_sk, &rand32)?;
+    let mut bad_mldsa = mldsa_sig.clone();
+    bad_mldsa[0] ^= 0x01;
+    manifest.mldsa65_sig_b64 = encode_base64(&bad_mldsa);
+    assert!(matches!(
+        verify_hybrid_release_manifest(
+            &manifest,
+            &key,
+            "0.0.1",
+            500,
+            &root,
+            2,
+            false,
+            &ArchiveMlDsa65Verifier,
+            None,
+            &mut replay,
+        ),
+        Err(SupplyChainError::SignatureInvalid(_))
+    ));
+
+    // Restore ML-DSA-65 signature, flip 1 bit in Ed25519 signature -> fail closed.
+    manifest.mldsa65_sig_b64 = encode_base64(&mldsa_sig);
+    let mut bad_ed = ed_sig;
+    bad_ed[0] ^= 0x01;
+    manifest.ed25519_sig_b64 = encode_base64(&bad_ed);
+    assert!(matches!(
+        verify_hybrid_release_manifest(
+            &manifest,
+            &key,
+            "0.0.1",
+            500,
+            &root,
+            2,
+            false,
+            &ArchiveMlDsa65Verifier,
+            None,
+            &mut replay,
+        ),
+        Err(SupplyChainError::SignatureInvalid(_))
+    ));
+
+    // Restore Ed25519 signature, downgrade min_envelope_version to 1 -> G17.5 fail closed.
+    manifest.min_envelope_version = 1;
+    let _ = sign_hybrid_manifest_live(&mut manifest, &ed_sk, &mldsa_sk, &rand32)?;
+    assert!(matches!(
+        verify_hybrid_release_manifest(
+            &manifest,
+            &key,
+            "0.0.1",
+            500,
+            &root,
+            2,
+            false,
+            &ArchiveMlDsa65Verifier,
+            None,
+            &mut replay,
+        ),
+        Err(SupplyChainError::SignatureInvalid(_))
+    ));
+
+    // Restore min_envelope_version = 2 and attach forged detached SLH-DSA signature -> fail closed.
+    manifest.min_envelope_version = 2;
+    manifest.nonce = "nonce-live-pqc-3".to_owned();
+    let _ = sign_hybrid_manifest_live(&mut manifest, &ed_sk, &mldsa_sk, &rand32)?;
+    manifest.slh_dsa = Some(DetachedSlhDsaSig {
+        parameter_set: "SLH-DSA-SHAKE-192s".to_owned(),
+        vk_b64: encode_base64(&[0xA5u8; srx_sandbox_sys::pqc::PQC_SLHDSA_SHAKE_192S_PK_BYTES]),
+        sig_b64: encode_base64(&[0x5Au8; srx_sandbox_sys::pqc::PQC_SLHDSA_SHAKE_192S_SIG_BYTES]),
+    });
+    let slh_verifier = ArchiveSlhDsaShake192sVerifier::new(b"srx.firmware".to_vec());
+    assert!(matches!(
+        verify_hybrid_release_manifest(
+            &manifest,
+            &key,
+            "0.0.1",
+            500,
+            &root,
+            2,
+            true,
+            &ArchiveMlDsa65Verifier,
+            Some(&slh_verifier),
+            &mut replay,
+        ),
+        Err(SupplyChainError::SignatureInvalid(_))
+    ));
+
+    // Real OpenSSL 4.1.1 FIPS 205 SLH-DSA-SHAKE-192s oracle verifies cleanly and rejects tamper.
+    let (slh_pk, slh_sig) = load_slhdsa_fips205_oracle()?;
+    assert!(slh_verifier.verify_slh_dsa(&slh_pk, b"shulni-fips205-release-manifest", &slh_sig));
+    let mut bad_slh_sig = slh_sig;
+    bad_slh_sig[0] ^= 0x01;
+    assert!(!slh_verifier.verify_slh_dsa(
+        &slh_pk,
+        b"shulni-fips205-release-manifest",
+        &bad_slh_sig
+    ));
+    Ok(())
+}

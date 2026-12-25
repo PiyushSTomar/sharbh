@@ -107,6 +107,46 @@ pub trait SlhDsaVerifier: Send + Sync {
     fn verify_slh_dsa(&self, vk: &[u8], msg: &[u8], sig: &[u8]) -> bool;
 }
 
+/// Live `ML-DSA-65` verifier backed by the excluded `srx-pqc-sys` archive via `srx-sandbox-sys`.
+#[cfg(feature = "pqc-archive")]
+#[derive(Debug, Default, Clone, Copy)]
+pub struct ArchiveMlDsa65Verifier;
+
+#[cfg(feature = "pqc-archive")]
+impl MlDsa65Verifier for ArchiveMlDsa65Verifier {
+    fn verify_mldsa65(
+        &self,
+        vk: &[u8; MLDSA65_VK_BYTES],
+        msg: &[u8],
+        ctx: &[u8],
+        sig: &[u8; MLDSA65_SIG_BYTES],
+    ) -> bool {
+        srx_sandbox_sys::pqc::mldsa65_verify(vk, msg, ctx, sig).unwrap_or(false)
+    }
+}
+
+/// Live verify-only FIPS 205 `SLH-DSA-SHAKE-192s` verifier backed by `srx-pqc-sys` via `srx-sandbox-sys`.
+#[cfg(feature = "pqc-archive")]
+#[derive(Debug, Default, Clone)]
+pub struct ArchiveSlhDsaShake192sVerifier {
+    ctx: Vec<u8>,
+}
+
+#[cfg(feature = "pqc-archive")]
+impl ArchiveSlhDsaShake192sVerifier {
+    /// Creates a verifier bound to the supplied FIPS 205 domain-separation context.
+    pub fn new(ctx: Vec<u8>) -> Self {
+        Self { ctx }
+    }
+}
+
+#[cfg(feature = "pqc-archive")]
+impl SlhDsaVerifier for ArchiveSlhDsaShake192sVerifier {
+    fn verify_slh_dsa(&self, vk: &[u8], msg: &[u8], sig: &[u8]) -> bool {
+        srx_sandbox_sys::pqc::slhdsa_shake_192s_verify(vk, msg, &self.ctx, sig).unwrap_or(false)
+    }
+}
+
 /// Single release artifact hash entry covered by a [`HybridReleaseManifest`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

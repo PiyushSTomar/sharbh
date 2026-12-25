@@ -10370,6 +10370,7 @@ dependencies = [
  "srx-lint",
  "srx-policy",
  "srx-proto",
+ "srx-sandbox-sys",
  "srx-sys",
  "thiserror 2.0.21",
  "uuid",
