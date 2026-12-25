@@ -68,10 +68,13 @@ surfaces:
   mobile:
     projection: observer
     verification_tier: view_model_abi_contract
-    maturity: planned
+    maturity: wired
     screens: [mobile_thread_hub]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#6-debugging-and-failing-test-self-correction
+    test_ref:
+      crate: srx-mobile
+      test_file: journeys_mobile.rs
+      test_fn: j06_debug_mobile_ide_diagnostics
+      receipt_id: j06_mobile_debug
   cli:
     projection: command
     verification_tier: live_cli_process

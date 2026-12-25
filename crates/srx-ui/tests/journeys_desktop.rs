@@ -410,3 +410,193 @@ fn j14_failover_desktop_trust_and_settings() {
     let _ = must_bounds(vcx, "settings-card");
     emit_receipt("desktop.jsonl", "J14", "desktop", "j14_desktop_failover");
 }
+
+#[test]
+fn j08_land_desktop_diff_inspector_observer() {
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_view(&mut cx, false);
+
+    let ide_btn = must_bounds(vcx, "btn-mode-ide");
+    vcx.simulate_click(center(ide_btn), Modifiers::none());
+    vcx.run_until_parked();
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.shell.layout.mode),
+        WorkspaceMode::IdeFull
+    );
+
+    let insp_btn = must_bounds(vcx, "btn-inspector-toggle");
+    vcx.simulate_click(center(insp_btn), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    let _ = must_bounds(vcx, "btn-inspector-toggle");
+    let _ = must_bounds(vcx, "status-problems-count");
+    let _ = must_bounds(vcx, "status-trust-badge");
+    emit_receipt("desktop.jsonl", "J08", "desktop", "j08_desktop_land");
+}
+
+fn validate_surface_topology(contracts: &Value, surface: &str) {
+    let surf = &contracts["surfaces"][surface];
+    let cw = surf["canvas_width"].as_i64().unwrap_or(0);
+    let ch = surf["canvas_height"].as_i64().unwrap_or(0);
+    assert!(cw > 0 && ch > 0, "{surface}: invalid canvas {cw}x{ch}");
+    let screens = surf["screens"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{surface}: missing screens"));
+    assert!(!screens.is_empty(), "{surface}: empty screens");
+    for sc in screens {
+        let sc_id = sc["id"].as_str().unwrap_or("unknown");
+        let slots = sc["slots"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{surface}/{sc_id}: missing slots"));
+        assert!(!slots.is_empty(), "{surface}/{sc_id}: empty slots");
+        struct SlotBox<'a> {
+            parent: Option<&'a str>,
+            z: i64,
+            x: i64,
+            y: i64,
+            w: i64,
+            h: i64,
+            id: &'a str,
+        }
+        let mut parsed: Vec<SlotBox<'_>> = Vec::new();
+        for sl in slots {
+            let sid = sl["id"].as_str().unwrap_or("unknown");
+            let anchor = sl["anchor"].as_str().unwrap_or("");
+            assert!(!anchor.is_empty(), "{surface}/{sc_id}/{sid}: empty anchor");
+            let x = sl["rect"]["x"].as_i64().unwrap_or(-1);
+            let y = sl["rect"]["y"].as_i64().unwrap_or(-1);
+            let w = sl["rect"]["w"].as_i64().unwrap_or(0);
+            let h = sl["rect"]["h"].as_i64().unwrap_or(0);
+            let z = sl["z_layer"].as_i64().unwrap_or(-1);
+            let parent = sl["parent"].as_str();
+            assert!(
+                w > 0 && h > 0 && x >= 0 && y >= 0 && x + w <= cw && y + h <= ch,
+                "{surface}/{sc_id}/{sid}: rect ({x},{y},{w},{h}) outside {cw}x{ch}"
+            );
+            assert!(z >= 0, "{surface}/{sc_id}/{sid}: negative z_layer {z}");
+            parsed.push(SlotBox {
+                parent,
+                z,
+                x,
+                y,
+                w,
+                h,
+                id: sid,
+            });
+        }
+        for i in 0..parsed.len() {
+            for j in (i + 1)..parsed.len() {
+                let a = &parsed[i];
+                let b = &parsed[j];
+                if a.parent == b.parent && a.z == b.z {
+                    let overlaps =
+                        a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+                    assert!(
+                        !overlaps,
+                        "{surface}/{sc_id}: sibling slots '{}' and '{}' overlap on z={}",
+                        a.id, b.id, a.z
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn contracts_surface_topology_and_anchors() {
+    let contracts = load_contracts();
+    validate_surface_topology(&contracts, "desktop");
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_view(&mut cx, false);
+
+    // ThreadFirst anchors.
+    for sel in [
+        "btn-titlebar-palette",
+        "btn-rail-toggle",
+        "btn-mode-thread",
+        "status-trust-badge",
+    ] {
+        let _ = must_bounds(vcx, sel);
+    }
+
+    // IdeFull and diff_review anchors.
+    view.update(vcx, |v, cx| {
+        v.set_workspace_mode(WorkspaceMode::IdeFull);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    for sel in [
+        "btn-mode-ide",
+        "btn-rail-toggle",
+        "sharbh-desktop-root",
+        "btn-inspector-toggle",
+        "status-morph-chip",
+        "status-problems-count",
+    ] {
+        let _ = must_bounds(vcx, sel);
+    }
+
+    // Palette overlay.
+    let palette_btn = must_bounds(vcx, "btn-titlebar-palette");
+    vcx.simulate_click(center(palette_btn), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    let _ = must_bounds(vcx, "palette-card");
+    view.update(vcx, |v, cx| {
+        let _ = v.handle_key_input_full("escape", None, false, false, false, false);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+
+    // Settings overlay.
+    let settings_btn = must_bounds(vcx, "btn-settings-toggle");
+    vcx.simulate_click(center(settings_btn), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    let _ = must_bounds(vcx, "settings-card");
+    view.update(vcx, |v, cx| {
+        let _ = v.handle_key_input_full("escape", None, false, false, false, false);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+
+    // Morph popover overlay.
+    view.update(vcx, |v, cx| {
+        v.open_morph_popover();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    let _ = must_bounds(vcx, "morph-popover-overlay");
+    view.update(vcx, |v, cx| {
+        let _ = v.handle_key_input_full("escape", None, false, false, false, false);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+
+    // SafetyCapsule overlay (with Esc micro-hint visible).
+    view.update(vcx, |v, cx| {
+        v.open_approval_capsule();
+        let _ = v.handle_key_input_full("escape", None, false, false, false, false);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    for sel in [
+        "safety-capsule-scrim",
+        "safety-capsule-card",
+        "capsule-btn-minimize",
+        "capsule-esc-hint",
+    ] {
+        let _ = must_bounds(vcx, sel);
+    }
+
+    // TV Kiosk anchors.
+    let mut tv_cx = TestAppContext::single();
+    let (_tv_view, tv_vcx) = open_view(&mut tv_cx, true);
+    for sel in ["sharbh-tv-kiosk-root", "tv-wallboard-safe-frame"] {
+        let _ = must_bounds(tv_vcx, sel);
+    }
+}

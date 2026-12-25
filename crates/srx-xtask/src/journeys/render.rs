@@ -412,6 +412,21 @@ fn render_screen_card(
                 sy + 12,
                 pal.fg
             );
+            if sw >= 88 && sh >= 32 {
+                let raw_anchor = if sl.z_layer > 0 {
+                    format!("#{} z{}", sl.anchor, sl.z_layer)
+                } else {
+                    format!("#{}", sl.anchor)
+                };
+                let anchor_lbl = xml_escape(&truncate_label(&raw_anchor, (sw / 6) as usize));
+                let _ = writeln!(
+                    out,
+                    "  <text x=\"{}\" y=\"{}\" fill=\"{}\" font-family=\"monospace\" font-size=\"8\">{anchor_lbl}</text>",
+                    sx + 4,
+                    sy + 23,
+                    pal.muted
+                );
+            }
         }
     }
 }

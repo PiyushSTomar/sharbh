@@ -38,10 +38,13 @@ surfaces:
   desktop:
     projection: observer
     verification_tier: rendered_backend
-    maturity: planned
-    screens: [workbench_ide]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#8-merge-conflicts-and-refinery-queue-landing
+    maturity: wired
+    screens: [diff_review]
+    test_ref:
+      crate: srx-ui
+      test_file: journeys_desktop.rs
+      test_fn: j08_land_desktop_diff_inspector_observer
+      receipt_id: j08_desktop_land
   tui:
     projection: observer
     verification_tier: rendered_backend
@@ -55,10 +58,13 @@ surfaces:
   web:
     projection: observer
     verification_tier: rendered_backend
-    maturity: planned
-    screens: [web_workspace]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#8-merge-conflicts-and-refinery-queue-landing
+    maturity: wired
+    screens: [web_delta_thread]
+    test_ref:
+      crate: srx-web
+      test_file: journeys_web.rs
+      test_fn: j08_land_web_worktree_ops_observer
+      receipt_id: j08_web_land
   mobile:
     projection: observer
     verification_tier: view_model_abi_contract

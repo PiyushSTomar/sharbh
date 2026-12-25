@@ -271,3 +271,125 @@ fn j14_failover_web_airgap_endpoint_policy() {
     assert!(validate_web_endpoint(&local_ws, EgressTier::AirgapLocal, &relay).is_ok());
     emit_receipt("web.jsonl", "J14", "web", "j14_web_failover");
 }
+
+#[test]
+fn j08_land_web_worktree_ops_observer() {
+    let summary = sample_delta_summary(true, 3, 5);
+    let html = render_delta_thread_page(EgressTier::AirgapLocal, &summary);
+    assert!(html.contains("3 worktrees"));
+    assert!(html.contains("t-01"));
+    assert!(!html.contains("<script"));
+    assert!(!html.contains("style=\""));
+    emit_receipt("web.jsonl", "J08", "web", "j08_web_land");
+}
+
+fn validate_surface_topology(contracts: &Value, surface: &str) {
+    let surf = &contracts["surfaces"][surface];
+    let cw = surf["canvas_width"].as_i64().unwrap_or(0);
+    let ch = surf["canvas_height"].as_i64().unwrap_or(0);
+    assert!(cw > 0 && ch > 0, "{surface}: invalid canvas {cw}x{ch}");
+    let screens = surf["screens"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{surface}: missing screens"));
+    assert!(!screens.is_empty(), "{surface}: empty screens");
+    for sc in screens {
+        let sc_id = sc["id"].as_str().unwrap_or("unknown");
+        let slots = sc["slots"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{surface}/{sc_id}: missing slots"));
+        assert!(!slots.is_empty(), "{surface}/{sc_id}: empty slots");
+        struct SlotBox<'a> {
+            parent: Option<&'a str>,
+            z: i64,
+            x: i64,
+            y: i64,
+            w: i64,
+            h: i64,
+            id: &'a str,
+        }
+        let mut parsed: Vec<SlotBox<'_>> = Vec::new();
+        for sl in slots {
+            let sid = sl["id"].as_str().unwrap_or("unknown");
+            let anchor = sl["anchor"].as_str().unwrap_or("");
+            assert!(!anchor.is_empty(), "{surface}/{sc_id}/{sid}: empty anchor");
+            let x = sl["rect"]["x"].as_i64().unwrap_or(-1);
+            let y = sl["rect"]["y"].as_i64().unwrap_or(-1);
+            let w = sl["rect"]["w"].as_i64().unwrap_or(0);
+            let h = sl["rect"]["h"].as_i64().unwrap_or(0);
+            let z = sl["z_layer"].as_i64().unwrap_or(-1);
+            let parent = sl["parent"].as_str();
+            assert!(
+                w > 0 && h > 0 && x >= 0 && y >= 0 && x + w <= cw && y + h <= ch,
+                "{surface}/{sc_id}/{sid}: rect ({x},{y},{w},{h}) outside {cw}x{ch}"
+            );
+            assert!(z >= 0, "{surface}/{sc_id}/{sid}: negative z_layer {z}");
+            parsed.push(SlotBox {
+                parent,
+                z,
+                x,
+                y,
+                w,
+                h,
+                id: sid,
+            });
+        }
+        for i in 0..parsed.len() {
+            for j in (i + 1)..parsed.len() {
+                let a = &parsed[i];
+                let b = &parsed[j];
+                if a.parent == b.parent && a.z == b.z {
+                    let overlaps =
+                        a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+                    assert!(
+                        !overlaps,
+                        "{surface}/{sc_id}: sibling slots '{}' and '{}' overlap on z={}",
+                        a.id, b.id, a.z
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn contracts_surface_topology_and_anchors() {
+    let contracts = load_contracts();
+    validate_surface_topology(&contracts, "web");
+
+    let screens = contracts["surfaces"]["web"]["screens"]
+        .as_array()
+        .unwrap_or_else(|| panic!("web screens missing"));
+    let plan_board = WorkspacePlanBoard::default();
+    let daemon = DaemonSnapshot::default();
+    for sc in screens {
+        let sc_id = sc["id"].as_str().unwrap_or("unknown");
+        let mode = sc["mode"].as_str().unwrap_or("");
+        if mode == "StaticZeroJs" || mode == "StaticTvReadOnly" {
+            let html = match sc_id {
+                "web_marketplace" => {
+                    render_marketplace_page(EgressTier::AirgapLocal, None, "", "", None, None)
+                }
+                "web_error_recovery" => {
+                    render_error_page(EgressTier::AirgapLocal, "503", "Unavailable")
+                }
+                "web_tv_wallboard" => render_tv_wallboard(&TvWallboardView {
+                    egress: EgressTier::AirgapLocal,
+                    workspace_label: "sharbh",
+                    active_sessions: 1,
+                    plan_board: &plan_board,
+                    daemon: &daemon,
+                    disconnected_secs: 0,
+                    refresh_secs: Some(10),
+                    focus_tile: 1,
+                    oled_minute_tick: 0,
+                }),
+                other => panic!("unexpected static web screen '{other}'"),
+            };
+            assert!(!html.contains("<script"), "{sc_id}: must emit zero scripts");
+            assert!(
+                !html.contains("style=\""),
+                "{sc_id}: must emit zero inline styles"
+            );
+        }
+    }
+}

@@ -17,7 +17,7 @@ These contracts are subordinate to `principles/`, `adr/`, and `specs/`. They bin
 ## Generated Summary and Surface Matrix
 
 <!-- srx:journeys:start:summary -->
-* **Journeys:** `14` | **Surface cells:** `84` (`70` wired, `14` planned, `12` policy-denied) | **Wireframe SVGs:** `6` atlases
+* **Journeys:** `14` | **Surface cells:** `84` (`73` wired, `11` planned, `12` policy-denied) | **Wireframe SVGs:** `6` atlases
 
 | ID | Journey | Desktop | TUI | Web | Mobile | CLI | TV |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -26,9 +26,9 @@ These contracts are subordinate to `principles/`, `adr/`, and `specs/`. They bin
 | `J03` | Spec and Plan Drafting with Approval Gate | `wired` | `wired` | `wired` | `wired` | `wired` | `wired (deny)` |
 | `J04` | Multi-Worktree Parallel Swarm | `wired` | `wired` | `wired` | `wired` | `wired` | `wired` |
 | `J05` | Diff Review, Line Comments, and Stacked PRs | `wired` | `wired` | `wired` | `wired` | `wired` | `wired (deny)` |
-| `J06` | Debugging and Failing-Test Self-Correction | `wired` | `wired` | `wired` | `planned` | `wired` | `wired (deny)` |
+| `J06` | Debugging and Failing-Test Self-Correction | `wired` | `wired` | `wired` | `wired` | `wired` | `wired (deny)` |
 | `J07` | Checkpointing, Rewind, Undo, and Session Forking | `wired` | `wired` | `wired` | `wired` | `wired` | `wired (deny)` |
-| `J08` | Merge Conflicts and Refinery Queue Landing | `planned` | `wired` | `planned` | `wired` | `planned` | `wired (deny)` |
+| `J08` | Merge Conflicts and Refinery Queue Landing | `wired` | `wired` | `wired` | `wired` | `planned` | `wired (deny)` |
 | `J09` | Long-Running AFK Execution and Mobile Remote Steering | `wired` | `wired` | `wired` | `wired` | `wired` | `wired` |
 | `J10` | Voice, Browser QA, and Visual Design-to-Code | `planned` | `planned` | `planned` | `wired` | `planned` | `wired (deny)` |
 | `J11` | Crash Recovery, Memory Hygiene, and Orphan Reaping | `wired` | `wired` | `wired` | `wired` | `wired` | `wired (deny)` |

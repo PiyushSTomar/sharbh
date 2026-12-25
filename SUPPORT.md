@@ -32,6 +32,7 @@ Sharbh holds pre-code architecture specifications at version `0.0.1`. Read the d
 * **Swarm lifecycle and roles:** [design/swarm.md](./design/swarm.md)
 * **Settings and keybindings matrix:** [design/settings.md](./design/settings.md)
 * **Developer workflows and journeys:** [design/journeys.md](./design/journeys.md)
+* **Executable journeys and wireframes:** [journeys/README.md](./journeys/README.md)
 * **Web platform design:** [design/portal.md](./design/portal.md)
 * **Procedural 3D arcade (`srx-arcade`):** [design/arcade.md](./design/arcade.md)
 * **Apache-2.0 icon system (`srx-icons`):** [design/icons.md](./design/icons.md)

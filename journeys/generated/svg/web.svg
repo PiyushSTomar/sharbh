@@ -11,8 +11,10 @@
   <rect x="36" y="144" width="536" height="19" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
   <rect x="36" y="163" width="108" height="246" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
   <text x="40" y="175" fill="#F8FAFC" font-family="monospace" font-size="9">WorktreeNav</text>
+  <text x="40" y="186" fill="#94A3B8" font-family="monospace" font-size="8">#ws-sidebar</text>
   <rect x="144" y="163" width="427" height="246" fill="#0D1117" stroke="#38BDF8" stroke-width="1"/>
   <text x="148" y="175" fill="#F8FAFC" font-family="monospace" font-size="9">WorkspaceMain</text>
+  <text x="148" y="186" fill="#94A3B8" font-family="monospace" font-size="8">#ws-main</text>
   <rect x="36" y="410" width="536" height="16" fill="#0D1117" stroke="#16A34A" stroke-width="1"/>
   <rect x="608" y="96" width="560" height="340" rx="6" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
   <text x="620" y="118" fill="#F8FAFC" font-family="monospace" font-size="13" font-weight="700">Web Editor Island (web_editor_island)</text>
@@ -22,6 +24,7 @@
   <rect x="620" y="144" width="536" height="280" fill="#070A0F" stroke="#30363D" stroke-width="1"/>
   <rect x="620" y="144" width="536" height="280" fill="#0D1117" stroke="#38BDF8" stroke-width="1"/>
   <text x="624" y="156" fill="#F8FAFC" font-family="monospace" font-size="9">EditorIslandRoot</text>
+  <text x="624" y="167" fill="#94A3B8" font-family="monospace" font-size="8">#srx-editor-root</text>
   <rect x="24" y="460" width="560" height="340" rx="6" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
   <text x="36" y="482" fill="#F8FAFC" font-family="monospace" font-size="13" font-weight="700">Marketplace Discovery (web_marketplace)</text>
   <rect x="504" y="470" width="68" height="18" rx="4" fill="#16A34A"/>
@@ -30,6 +33,7 @@
   <rect x="36" y="508" width="536" height="280" fill="#070A0F" stroke="#30363D" stroke-width="1"/>
   <rect x="36" y="508" width="536" height="280" fill="#0D1117" stroke="#38BDF8" stroke-width="1"/>
   <text x="40" y="520" fill="#F8FAFC" font-family="monospace" font-size="9">MarketplaceGrid</text>
+  <text x="40" y="531" fill="#94A3B8" font-family="monospace" font-size="8">#marketplace-catalog</text>
   <rect x="608" y="460" width="560" height="340" rx="6" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
   <text x="620" y="482" fill="#F8FAFC" font-family="monospace" font-size="13" font-weight="700">Device Pairing Page (web_pairing)</text>
   <rect x="1088" y="470" width="68" height="18" rx="4" fill="#16A34A"/>
@@ -38,6 +42,7 @@
   <rect x="620" y="508" width="536" height="280" fill="#070A0F" stroke="#30363D" stroke-width="1"/>
   <rect x="754" y="564" width="268" height="154" fill="#161D29" stroke="#F87171" stroke-width="1"/>
   <text x="758" y="576" fill="#F8FAFC" font-family="monospace" font-size="9">PairingCard</text>
+  <text x="758" y="587" fill="#94A3B8" font-family="monospace" font-size="8">#pairing-card z1</text>
   <rect x="24" y="824" width="560" height="340" rx="6" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
   <text x="36" y="846" fill="#F8FAFC" font-family="monospace" font-size="13" font-weight="700">Delta Thread View (web_delta_thread)</text>
   <rect x="504" y="834" width="68" height="18" rx="4" fill="#16A34A"/>
@@ -46,6 +51,7 @@
   <rect x="36" y="872" width="536" height="280" fill="#070A0F" stroke="#30363D" stroke-width="1"/>
   <rect x="69" y="886" width="469" height="252" fill="#0D1117" stroke="#38BDF8" stroke-width="1"/>
   <text x="73" y="898" fill="#F8FAFC" font-family="monospace" font-size="9">DeltaThread</text>
+  <text x="73" y="909" fill="#94A3B8" font-family="monospace" font-size="8">#delta-thread</text>
   <rect x="608" y="824" width="560" height="340" rx="6" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
   <text x="620" y="846" fill="#F8FAFC" font-family="monospace" font-size="13" font-weight="700">Web TV Wallboard (web_tv_wallboard)</text>
   <rect x="1088" y="834" width="68" height="18" rx="4" fill="#16A34A"/>
@@ -54,8 +60,10 @@
   <rect x="620" y="872" width="536" height="280" fill="#070A0F" stroke="#30363D" stroke-width="1"/>
   <rect x="620" y="872" width="536" height="280" fill="#0D1117" stroke="#30363D" stroke-width="1" stroke-dasharray="4,4"/>
   <text x="624" y="884" fill="#F8FAFC" font-family="monospace" font-size="9">Overscan5Pct</text>
+  <text x="624" y="895" fill="#94A3B8" font-family="monospace" font-size="8">#tv-wallboard</text>
   <rect x="646" y="886" width="482" height="252" fill="#161D29" stroke="#38BDF8" stroke-width="1"/>
   <text x="650" y="898" fill="#F8FAFC" font-family="monospace" font-size="9">WallboardGrid</text>
+  <text x="650" y="909" fill="#94A3B8" font-family="monospace" font-size="8">#tv-wallboard-grid z1</text>
   <rect x="24" y="1188" width="560" height="340" rx="6" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
   <text x="36" y="1210" fill="#F8FAFC" font-family="monospace" font-size="13" font-weight="700">Web Error Recovery Page (web_error_recovery)</text>
   <rect x="504" y="1198" width="68" height="18" rx="4" fill="#16A34A"/>
@@ -64,6 +72,7 @@
   <rect x="36" y="1236" width="536" height="280" fill="#070A0F" stroke="#30363D" stroke-width="1"/>
   <rect x="136" y="1306" width="335" height="126" fill="#0D1117" stroke="#F87171" stroke-width="1"/>
   <text x="140" y="1318" fill="#F8FAFC" font-family="monospace" font-size="9">ErrorRecoveryCard</text>
+  <text x="140" y="1329" fill="#94A3B8" font-family="monospace" font-size="8">#error-page</text>
   <rect x="608" y="1188" width="560" height="340" rx="6" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
   <text x="620" y="1210" fill="#F8FAFC" font-family="monospace" font-size="13" font-weight="700">Web Session Hub (web_opencode_hub)</text>
   <rect x="1088" y="1198" width="68" height="18" rx="4" fill="#16A34A"/>
@@ -72,4 +81,5 @@
   <rect x="620" y="1236" width="536" height="280" fill="#070A0F" stroke="#30363D" stroke-width="1"/>
   <rect x="646" y="1258" width="482" height="235" fill="#0D1117" stroke="#38BDF8" stroke-width="1"/>
   <text x="650" y="1270" fill="#F8FAFC" font-family="monospace" font-size="9">OpenCodeHub</text>
+  <text x="650" y="1281" fill="#94A3B8" font-family="monospace" font-size="8">#opencode-hub</text>
 </svg>

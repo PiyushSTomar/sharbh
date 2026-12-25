@@ -192,3 +192,77 @@ fn j14_failover_cli_profile_override() {
     assert_eq!(doc["adaptive_fidelity"]["requested_profile"], "flat");
     emit_receipt("J14", "j14_cli_failover");
 }
+
+fn validate_surface_topology(contracts: &Value, surface: &str) {
+    let surf = &contracts["surfaces"][surface];
+    let cw = surf["canvas_width"].as_i64().unwrap_or(0);
+    let ch = surf["canvas_height"].as_i64().unwrap_or(0);
+    assert!(cw > 0 && ch > 0, "{surface}: invalid canvas {cw}x{ch}");
+    let screens = surf["screens"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{surface}: missing screens"));
+    assert!(!screens.is_empty(), "{surface}: empty screens");
+    for sc in screens {
+        let sc_id = sc["id"].as_str().unwrap_or("unknown");
+        let slots = sc["slots"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{surface}/{sc_id}: missing slots"));
+        assert!(!slots.is_empty(), "{surface}/{sc_id}: empty slots");
+        struct SlotBox<'a> {
+            parent: Option<&'a str>,
+            z: i64,
+            x: i64,
+            y: i64,
+            w: i64,
+            h: i64,
+            id: &'a str,
+        }
+        let mut parsed: Vec<SlotBox<'_>> = Vec::new();
+        for sl in slots {
+            let sid = sl["id"].as_str().unwrap_or("unknown");
+            let anchor = sl["anchor"].as_str().unwrap_or("");
+            assert!(!anchor.is_empty(), "{surface}/{sc_id}/{sid}: empty anchor");
+            let x = sl["rect"]["x"].as_i64().unwrap_or(-1);
+            let y = sl["rect"]["y"].as_i64().unwrap_or(-1);
+            let w = sl["rect"]["w"].as_i64().unwrap_or(0);
+            let h = sl["rect"]["h"].as_i64().unwrap_or(0);
+            let z = sl["z_layer"].as_i64().unwrap_or(-1);
+            let parent = sl["parent"].as_str();
+            assert!(
+                w > 0 && h > 0 && x >= 0 && y >= 0 && x + w <= cw && y + h <= ch,
+                "{surface}/{sc_id}/{sid}: rect ({x},{y},{w},{h}) outside {cw}x{ch}"
+            );
+            assert!(z >= 0, "{surface}/{sc_id}/{sid}: negative z_layer {z}");
+            parsed.push(SlotBox {
+                parent,
+                z,
+                x,
+                y,
+                w,
+                h,
+                id: sid,
+            });
+        }
+        for i in 0..parsed.len() {
+            for j in (i + 1)..parsed.len() {
+                let a = &parsed[i];
+                let b = &parsed[j];
+                if a.parent == b.parent && a.z == b.z {
+                    let overlaps =
+                        a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+                    assert!(
+                        !overlaps,
+                        "{surface}/{sc_id}: sibling slots '{}' and '{}' overlap on z={}",
+                        a.id, b.id, a.z
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn contracts_surface_topology_and_anchors() {
+    let contracts = load_contracts();
+    validate_surface_topology(&contracts, "cli");
+}

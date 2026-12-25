@@ -91,6 +91,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * [design/swarm.md](./design/swarm.md) — Swarm command lifecycle, functional roles, and merge orchestration.\n\
              * [design/settings.md](./design/settings.md) — Cross-ADE application settings, sensible defaults, and keybindings matrix.\n\
              * [design/journeys.md](./design/journeys.md) — End-to-end developer workflow and journey analysis.\n\
+             * [journeys/README.md](./journeys/README.md) — Executable developer journeys, 6-surface contracts, and SVG wireframe atlases.\n\
              * [design/portal.md](./design/portal.md) — Unified web platform design (`sharbhdev.github.io/sharbh`, `sharbh.dev`, `app.sharbh.dev`).\n\
              * [design/arcade.md](./design/arcade.md) — Procedural 3D developer arcade (`srx-arcade`, `ADR-0013`).\n\
              * [design/icons.md](./design/icons.md) — Clean-room `Apache-2.0` vector icon system (`srx-icons` and `srx-font`).\n\
@@ -176,6 +177,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * **Swarm lifecycle and roles:** [design/swarm.md](./design/swarm.md)\n\
              * **Settings and keybindings matrix:** [design/settings.md](./design/settings.md)\n\
              * **Developer workflows and journeys:** [design/journeys.md](./design/journeys.md)\n\
+             * **Executable journeys and wireframes:** [journeys/README.md](./journeys/README.md)\n\
              * **Web platform design:** [design/portal.md](./design/portal.md)\n\
              * **Procedural 3D arcade (`srx-arcade`):** [design/arcade.md](./design/arcade.md)\n\
              * **Apache-2.0 icon system (`srx-icons`):** [design/icons.md](./design/icons.md)\n\

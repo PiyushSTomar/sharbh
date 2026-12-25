@@ -11,12 +11,16 @@
   <rect x="36" y="144" width="536" height="16" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
   <rect x="36" y="158" width="134" height="238" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
   <text x="40" y="170" fill="#F8FAFC" font-family="monospace" font-size="9">SessionsPane</text>
+  <text x="40" y="181" fill="#94A3B8" font-family="monospace" font-size="8">#Sessions</text>
   <rect x="170" y="158" width="245" height="154" fill="#0D1117" stroke="#38BDF8" stroke-width="1"/>
   <text x="174" y="170" fill="#F8FAFC" font-family="monospace" font-size="9">ChatAndPlan</text>
+  <text x="174" y="181" fill="#94A3B8" font-family="monospace" font-size="8">#Chat</text>
   <rect x="415" y="158" width="156" height="154" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
   <text x="419" y="170" fill="#F8FAFC" font-family="monospace" font-size="9">DiffPane</text>
+  <text x="419" y="181" fill="#94A3B8" font-family="monospace" font-size="8">#Diff</text>
   <rect x="170" y="312" width="402" height="84" fill="#0D1117" stroke="#38BDF8" stroke-width="1"/>
   <text x="174" y="324" fill="#F8FAFC" font-family="monospace" font-size="9">TerminalPane</text>
+  <text x="174" y="335" fill="#94A3B8" font-family="monospace" font-size="8">#Terminal</text>
   <rect x="36" y="396" width="536" height="28" fill="#0D1117" stroke="#16A34A" stroke-width="1"/>
   <text x="40" y="408" fill="#F8FAFC" font-family="monospace" font-size="9">StatusBar</text>
   <rect x="608" y="96" width="560" height="340" rx="6" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
@@ -29,6 +33,7 @@
   <text x="624" y="156" fill="#F8FAFC" font-family="monospace" font-size="9">MiniHeader</text>
   <rect x="620" y="165" width="536" height="231" fill="#0D1117" stroke="#38BDF8" stroke-width="1"/>
   <text x="624" y="177" fill="#F8FAFC" font-family="monospace" font-size="9">ActivePane</text>
+  <text x="624" y="188" fill="#94A3B8" font-family="monospace" font-size="8">#tui-mini-active</text>
   <rect x="620" y="396" width="536" height="28" fill="#0D1117" stroke="#16A34A" stroke-width="1"/>
   <text x="624" y="408" fill="#F8FAFC" font-family="monospace" font-size="9">MiniStatus</text>
   <rect x="24" y="460" width="560" height="340" rx="6" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
@@ -39,6 +44,7 @@
   <rect x="36" y="508" width="536" height="280" fill="#070A0F" stroke="#30363D" stroke-width="1"/>
   <rect x="125" y="560" width="357" height="175" fill="#161D29" stroke="#F87171" stroke-width="1"/>
   <text x="129" y="572" fill="#F8FAFC" font-family="monospace" font-size="9">ApprovalModal</text>
+  <text x="129" y="583" fill="#94A3B8" font-family="monospace" font-size="8">#tui-approval-modal z2</text>
   <rect x="608" y="460" width="560" height="340" rx="6" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
   <text x="620" y="482" fill="#F8FAFC" font-family="monospace" font-size="13" font-weight="700">TUI Leader HUD (tui_leader_hud)</text>
   <rect x="1088" y="470" width="68" height="18" rx="4" fill="#16A34A"/>
@@ -47,6 +53,7 @@
   <rect x="620" y="508" width="536" height="280" fill="#070A0F" stroke="#30363D" stroke-width="1"/>
   <rect x="731" y="665" width="312" height="96" fill="#161D29" stroke="#F59E0B" stroke-width="1"/>
   <text x="735" y="677" fill="#F8FAFC" font-family="monospace" font-size="9">LeaderHud</text>
+  <text x="735" y="688" fill="#94A3B8" font-family="monospace" font-size="8">#tui-leader-hud z2</text>
   <rect x="24" y="824" width="560" height="340" rx="6" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
   <text x="36" y="846" fill="#F8FAFC" font-family="monospace" font-size="13" font-weight="700">TUI Code Editor Pane (tui_editor)</text>
   <rect x="504" y="834" width="68" height="18" rx="4" fill="#16A34A"/>
@@ -56,6 +63,7 @@
   <rect x="36" y="872" width="536" height="16" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
   <rect x="36" y="886" width="536" height="238" fill="#0D1117" stroke="#38BDF8" stroke-width="1"/>
   <text x="40" y="898" fill="#F8FAFC" font-family="monospace" font-size="9">EditorBuffer</text>
+  <text x="40" y="909" fill="#94A3B8" font-family="monospace" font-size="8">#Editor</text>
   <rect x="36" y="1124" width="536" height="28" fill="#0D1117" stroke="#16A34A" stroke-width="1"/>
   <text x="40" y="1136" fill="#F8FAFC" font-family="monospace" font-size="9">StatusBar</text>
   <rect x="608" y="824" width="560" height="340" rx="6" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
@@ -66,6 +74,8 @@
   <rect x="620" y="872" width="536" height="280" fill="#070A0F" stroke="#30363D" stroke-width="1"/>
   <rect x="620" y="872" width="536" height="227" fill="#0D1117" stroke="#38BDF8" stroke-width="1"/>
   <text x="624" y="884" fill="#F8FAFC" font-family="monospace" font-size="9">DiffReview</text>
+  <text x="624" y="895" fill="#94A3B8" font-family="monospace" font-size="8">#DiffReview</text>
   <rect x="731" y="1106" width="312" height="38" fill="#161D29" stroke="#F87171" stroke-width="1"/>
   <text x="735" y="1118" fill="#F8FAFC" font-family="monospace" font-size="9">UndoToast</text>
+  <text x="735" y="1129" fill="#94A3B8" font-family="monospace" font-size="8">#UndoToast z2</text>
 </svg>

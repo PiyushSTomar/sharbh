@@ -589,7 +589,7 @@
       "surfaces": {
         "cli": { "projection": "command", "verification_tier": "live_cli_process", "maturity": "wired", "screens": ["cli_verify_drill"], "receipt_id": "j06_cli_debug" },
         "desktop": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["diff_review"], "receipt_id": "j06_desktop_debug" },
-        "mobile": { "projection": "observer", "verification_tier": "view_model_abi_contract", "maturity": "planned", "screens": ["mobile_thread_hub"], "receipt_id": null },
+        "mobile": { "projection": "observer", "verification_tier": "view_model_abi_contract", "maturity": "wired", "screens": ["mobile_thread_hub"], "receipt_id": "j06_mobile_debug" },
         "tui": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tui_full"], "receipt_id": "j06_tui_debug" },
         "tv": { "projection": "policy_denied", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tv_wallboard_gpui"], "receipt_id": "j06_tv_readonly" },
         "web": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["web_workspace"], "receipt_id": "j06_web_debug" }
@@ -638,11 +638,11 @@
       ],
       "surfaces": {
         "cli": { "projection": "command", "verification_tier": "live_cli_process", "maturity": "planned", "screens": ["cli_sessions"], "receipt_id": null },
-        "desktop": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["workbench_ide"], "receipt_id": null },
+        "desktop": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["diff_review"], "receipt_id": "j08_desktop_land" },
         "mobile": { "projection": "observer", "verification_tier": "view_model_abi_contract", "maturity": "wired", "screens": ["mobile_diff_triage"], "receipt_id": "j08_mobile_land" },
         "tui": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tui_full"], "receipt_id": "j08_tui_land" },
         "tv": { "projection": "policy_denied", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tv_wallboard_web"], "receipt_id": "j08_tv_readonly" },
-        "web": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["web_workspace"], "receipt_id": null }
+        "web": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["web_delta_thread"], "receipt_id": "j08_web_land" }
       }
     },
     {
