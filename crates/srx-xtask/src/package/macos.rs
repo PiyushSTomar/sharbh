@@ -563,15 +563,31 @@ fn sign_binaries_if_configured(bin_dir: &Path) -> Result<(), String> {
 }
 
 fn build_dmg(src_folder: &Path, dmg_path: &Path) -> Result<(), String> {
-    if dmg_path.exists() {
-        let _ = fs::remove_file(dmg_path);
+    let mut last_err = String::new();
+    for attempt in 1u32..=5 {
+        if dmg_path.exists() {
+            let _ = fs::remove_file(dmg_path);
+        }
+        let mut dmg = Command::new("hdiutil");
+        dmg.args(["create", "-volname", "Sharbh", "-srcfolder"])
+            .arg(src_folder)
+            .args(["-ov", "-format", "UDZO"])
+            .arg(dmg_path);
+        match run_cmd(dmg, "hdiutil") {
+            Ok(()) => return Ok(()),
+            Err(err) => {
+                last_err = err;
+                if attempt < 5 {
+                    let delay_secs = u64::from(attempt) * 2;
+                    eprintln!(
+                        "WARN: hdiutil create attempt {attempt}/5 failed ({last_err}); retrying in {delay_secs}s..."
+                    );
+                    std::thread::sleep(std::time::Duration::from_secs(delay_secs));
+                }
+            }
+        }
     }
-    let mut dmg = Command::new("hdiutil");
-    dmg.args(["create", "-volname", "Sharbh", "-srcfolder"])
-        .arg(src_folder)
-        .args(["-ov", "-format", "UDZO"])
-        .arg(dmg_path);
-    run_cmd(dmg, "hdiutil")
+    Err(last_err)
 }
 
 fn build_cli_pkg(payload_root: &Path, pkg_path: &Path, pkg_version: &str) -> Result<(), String> {
