@@ -25,6 +25,33 @@
   relation: adopt
   sharbh_components: "srx-agent, srx-sandbox"
   summary: PurpAgent Harness turns repository evidence into explicit security obligations that guide checks and repair inside the coding trajectory. Mutual supervised fine-tuning trains one 27B model for both builder and review roles.
+- id: 2612.34761v1
+  canonical_id: arxiv:2612.34761
+  channel: arxiv
+  title: "RAVEN: Repository-Aware Code Review via Context Navigation and Reusable Review Knowledge"
+  authors:
+    - Shuochuan Li
+    - Dong Wang
+    - Patanamon Thongtanunam
+    - Zan Wang
+    - Wentao Zou
+    - Pengnian Qi
+    - Guangtai Liang
+    - Junjie Chen
+  published: 2026-12-21
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.SE
+  abs_url: https://arxiv.org/abs/2612.34761v1
+  pdf_url: https://arxiv.org/pdf/2612.34761v1
+  doi: null
+  domain: agents
+  subdomain: code-review-agents
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: adopt
+  sharbh_components: "srx-agent, srx-oracle"
+  summary: Combines task-oriented repository navigation with reusable historical review knowledge to improve agentic code-review localization and comments.
 - id: 2612.26127v1
   canonical_id: arxiv:2612.26127
   channel: arxiv
@@ -978,6 +1005,28 @@
   relation: adopt
   sharbh_components: "srx-kernel, Refinery"
   summary: Compose coordinates multi-repository code migrations through a user-derived contract that records goals and constraints. It clusters recurring edits and validation evidence across repositories so reviewers steer later authorized iterations.
+- id: 2612.02273v1
+  canonical_id: arxiv:2612.02273
+  channel: arxiv
+  title: Does Training-Free Delegation Improve Cost Efficiency in Multi-Agent Software Engineering Systems? An Empirical Study
+  authors:
+    - Mootez Saad
+    - Mohammad Masudur Rahman
+    - Tushar Sharma
+  published: 2026-12-01
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.SE
+  abs_url: https://arxiv.org/abs/2612.02273v1
+  pdf_url: https://arxiv.org/pdf/2612.02273v1
+  doi: null
+  domain: orchestration
+  subdomain: cost-delegation
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: adopt
+  sharbh_components: "srx-kernel, srx-daemon"
+  summary: Studies training-free offloading to cheaper read-only delegates and measures lower median software-engineering agent costs without accuracy loss.
 - id: 2611.35056v1
   canonical_id: arxiv:2611.35056
   channel: arxiv
@@ -2317,6 +2366,29 @@
   relation: baseline
   sharbh_components: srx-verify
   summary: DAPS introduces dependency-aware premise selection for Lean 4 theorem proving to retrieve newly authored lemmas.
+- id: 2611.00287v1
+  canonical_id: arxiv:2611.00287
+  channel: arxiv
+  title: "VerusWeave: A Benchmark for Proof Repair in Concurrent Verus Programs"
+  authors:
+    - Pedro Ribeiro
+    - Martim Afonso
+    - André Vasconcelos
+    - João F. Ferreira
+  published: 2026-10-30
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.SE
+  abs_url: https://arxiv.org/abs/2611.00287v1
+  pdf_url: https://arxiv.org/pdf/2611.00287v1
+  doi: null
+  domain: verification
+  subdomain: verus-rust
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: validate
+  sharbh_components: "srx-verify, srx-sandbox"
+  summary: Introduces 75 focused tasks and 17 full-module concurrent Verus proof-repair tasks and validates four coding-agent harnesses.
 - id: 2610.29755v1
   canonical_id: arxiv:2610.29755
   channel: arxiv
@@ -3120,6 +3192,30 @@
   relation: adopt
   sharbh_components: "srx-index, srx-vcs"
   summary: Zimmermann et al. mine version-history association rules to predict co-changing files and program entities across software edits.
+- id: 2612.09790v1
+  canonical_id: arxiv:2612.09790
+  channel: arxiv
+  title: "FACT: High-throughput Constrained Decoding for Agent Function Call Serving via GPU Acceleration"
+  authors:
+    - Ziheng Qin
+    - Jiuchen Shi
+    - Zhiyuan Hu
+    - Yuhui Li
+    - Jiannong Cao
+  published: 2026-12-06
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.DC
+  abs_url: https://arxiv.org/abs/2612.09790v1
+  pdf_url: https://arxiv.org/pdf/2612.09790v1
+  doi: null
+  domain: decoding
+  subdomain: constrained-decoding
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: validate
+  sharbh_components: "srx-llm, srx-agent"
+  summary: Precompiles function-call schemas into compact GPU-resident DFA tables and validates 2.02x average throughput gain with 100% schema-valid outputs.
 - id: 2609.39869v1
   canonical_id: arxiv:2609.39869
   channel: arxiv
@@ -3751,6 +3847,29 @@
   relation: validate
   sharbh_components: "srx-collab, srx-vcs"
   summary: "AgentRoom coordinates concurrent software agents through file-level claim, status, and broadcast MCP tools on a CRDT-merged shared filesystem."
+- id: 2608.16357v1
+  canonical_id: arxiv:2608.16357
+  channel: arxiv
+  title: "MELD: A Protocol for Merging Knowledge Across Distributed Agentic Memories"
+  authors:
+    - Lauri Lovén
+    - Jaakko Sauvola
+    - Jukka Riekki
+    - Sasu Tarkoma
+  published: 2026-08-17
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.DC
+  abs_url: https://arxiv.org/abs/2608.16357v1
+  pdf_url: https://arxiv.org/pdf/2608.16357v1
+  doi: null
+  domain: crdt
+  subdomain: agent-memory-crdt
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: adopt
+  sharbh_components: "srx-collab, srx-store"
+  summary: Reconciles distributed agent knowledge graphs via authenticated Patch objects and per-claim status CRDTs without silent contradiction overwrite.
 - id: 2607.28101v1
   canonical_id: arxiv:2607.28101
   channel: arxiv
@@ -4280,6 +4399,29 @@
   relation: validate
   sharbh_components: "srx-verify, VVAH"
   summary: This SoK maps claim-level evidence for LLM-assisted vulnerability discovery under constrained compute budgets.
+- id: 2612.26650v1
+  canonical_id: arxiv:2612.26650
+  channel: arxiv
+  title: "Hopper++: LLM-driven Hybrid Library Fuzzing"
+  authors:
+    - Hanyu Wang
+    - Yunlong Lyu
+    - Peng Chen
+    - Hao Chen
+  published: 2026-12-16
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.CR
+  abs_url: https://arxiv.org/abs/2612.26650v1
+  pdf_url: https://arxiv.org/pdf/2612.26650v1
+  doi: null
+  domain: fuzzing
+  subdomain: hybrid-fuzzing
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: adopt
+  sharbh_components: "srx-verify, srx-sandbox"
+  summary: Pairs coverage-guided DSL library fuzzing with continuous LLM guidance to target underexplored APIs and uncover upstream library bugs.
 - id: 2612.18102v1
   canonical_id: arxiv:2612.18102
   channel: arxiv
@@ -4813,6 +4955,33 @@
   relation: counterpoint
   sharbh_components: "srx-editor, srx-ui"
   summary: LLM-generated code reduces task completion time yet lowers developer comprehension and mutation-detection accuracy.
+- id: 2610.17831v1
+  canonical_id: arxiv:2610.17831
+  channel: arxiv
+  title: "Diff Diffusion: Predicting Edit Paths with Diffusion Models for Efficient Code Editing"
+  authors:
+    - Xiaolong Xu
+    - Hao Jiang
+    - Bo Jiang
+    - Zhiwen Deng
+    - Ningyuan Sun
+    - Bingzhou Chen
+    - Jin Chen
+    - Chenxing Wei
+  published: 2026-10-13
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.SE
+  abs_url: https://arxiv.org/abs/2610.17831v1
+  pdf_url: https://arxiv.org/pdf/2610.17831v1
+  doi: null
+  domain: editor
+  subdomain: next-edit-prediction
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: validate
+  sharbh_components: "srx-editor, srx-index"
+  summary: "Validates edit-path prediction over sparse local changes, cutting P50 production latency by 39.0% with 2.78x faster inference."
 - id: 2607.25130v3
   canonical_id: arxiv:2607.25130
   channel: arxiv
@@ -5236,6 +5405,31 @@
   relation: adopt
   sharbh_components: "srx-editor, srx-pty, srx-tui"
   summary: "Catalogs human perceptual response-time thresholds separating instantaneous feedback, conversational flow, and attention loss."
+- id: 2612.37049v1
+  canonical_id: arxiv:2612.37049
+  channel: arxiv
+  title: "MobiCLI: Benchmarking CLI and Hybrid GUI-CLI Interaction for Mobile Agents"
+  authors:
+    - Jiahao Zeng
+    - Meng Zhang
+    - Ming Tang
+    - Mengchen Zhao
+    - Yuan Wu
+    - Ningning Ding
+  published: 2026-12-22
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.AI
+  abs_url: https://arxiv.org/abs/2612.37049v1
+  pdf_url: https://arxiv.org/pdf/2612.37049v1
+  doi: null
+  domain: terminal
+  subdomain: hybrid-cli-gui
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: validate
+  sharbh_components: "srx-pty, srx-oracle"
+  summary: Introduces 122 CLI and hybrid GUI-CLI tasks across 18 apps and shows CLI access improves mobile agent success and efficiency.
 - id: 2612.19426v1
   canonical_id: arxiv:2612.19426
   channel: arxiv
@@ -5907,6 +6101,29 @@
   relation: baseline
   sharbh_components: "srx-collab, srx-relay"
   summary: Profiles FIPS 203 and FIPS 204 post-quantum handshake sizes inside QUIC and measures interactions with the 3x anti-amplification limit.
+- id: 2612.12013v1
+  canonical_id: arxiv:2612.12013
+  channel: arxiv
+  title: "Mind the MoQ Gap: From Protocol Promise to Application Readiness"
+  authors:
+    - Tawsif Shahriar
+    - Siyuan Wu
+    - Oliver Michel
+    - Hyojoon Kim
+  published: 2026-12-07
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.NI
+  abs_url: https://arxiv.org/abs/2612.12013v1
+  pdf_url: https://arxiv.org/pdf/2612.12013v1
+  doi: null
+  domain: transport
+  subdomain: quic-media
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: validate
+  sharbh_components: "srx-collab, srx-relay"
+  summary: Measures Media over QUIC conferencing and shows inaccurate QUIC bandwidth estimates destabilize bitrate adaptation under real networks.
 - id: 10.1109/milcom67113.2026.11820137
   canonical_id: doi:10.1109/milcom67113.2026.11820137
   channel: doi
@@ -6392,6 +6609,34 @@
   relation: adopt
   sharbh_components: "srx-relay, srx-proto, srxd"
   summary: "Argues correctness, integrity, and security functions belong at communicating endpoints rather than intermediate transport layers."
+- id: 2612.32416v2
+  canonical_id: arxiv:2612.32416
+  channel: arxiv
+  title: "DuplexCUA-Bench: Benchmarking Full-Duplex Voice Agents for Computer Use"
+  authors:
+    - Jingduo Pan
+    - Kaidi Yang
+    - Junfang Wang
+    - Xinxin Song
+    - Yinan Shi
+    - Xiangyu Wang
+    - Yawei Jueluo
+    - Yuxiao Cheng
+    - Zhao Yang
+  published: 2026-12-19
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.AI
+  abs_url: https://arxiv.org/abs/2612.32416v2
+  pdf_url: https://arxiv.org/pdf/2612.32416v2
+  doi: null
+  domain: voice
+  subdomain: full-duplex-eval
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: validate
+  sharbh_components: "srx-voice, srx-vad"
+  summary: "Evaluates nine full-duplex voice agents across Web and macOS apps for stop handling, side-talk resistance, and action adjustment."
 - id: 2612.13684v1
   canonical_id: arxiv:2612.13684
   channel: arxiv

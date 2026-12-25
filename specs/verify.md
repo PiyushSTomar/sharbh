@@ -956,3 +956,5 @@ Every invariant below is mandatory and fail-closed.
 | [`2610.12649v1`](https://arxiv.org/abs/2610.12649v1) | `threat` | [verification](../research/verification.md) | SMT solver instability stalls equivalent proofs; enforce query budgets and dual-solver fallback inside `srx-verify`. |
 | [`2301.05060v1`](https://arxiv.org/abs/2301.05060v1) | `counterpoint` | [fuzzing](../research/fuzzing.md) | Coverage-guided fuzzers struggle with forked processes; pair `LibAFL` with multi-process DST in `srx-verify`. |
 | [`2603.10558v1`](https://arxiv.org/abs/2603.10558v1) | `counterpoint` | [verification](../research/verification.md) | SAST false positives erode trust; rank warnings with interprocedural evidence instead of noisy blocking alerts. |
+| [`2611.00287v1`](https://arxiv.org/abs/2611.00287v1) | `validate` | [verification](../research/verification.md) | VerusWeave validates scoped concurrent Verus proof repair with change-checker guards inside `srx-verify`. |
+| [`2612.26650v1`](https://arxiv.org/abs/2612.26650v1) | `adopt` | [fuzzing](../research/fuzzing.md) | Hopper++ guides `srx-verify` hybrid library fuzzing with `LibAFL` uncovered-branch summaries. |

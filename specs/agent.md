@@ -1206,3 +1206,5 @@ pub trait ForgeProvider: Send + Sync + 'static {
 | [`2506.22776v1`](https://arxiv.org/abs/2506.22776v1) | `counterpoint` | [decoding](../research/decoding.md) | Quantized code models often beat full-precision robustness; evaluate both accuracy and robustness in `srx-llm`. |
 | [`10.1145/3695053.3730999`](https://doi.org/10.1145/3695053.3730999) | `adopt` | [decoding](../research/decoding.md) | WindServe dynamic phase scheduling grounds adaptive prefill and decode backpressure inside `srx-llm`. |
 | [`10.18653/v1/2024.acl-long.431`](https://doi.org/10.18653/v1/2024.acl-long.431) | `adopt` | [memory](../research/memory.md) | DraCo dataflow context graphs supplement `srx-index` lexical lookup for cross-file prompt retrieval. |
+| [`2612.09790v1`](https://arxiv.org/abs/2612.09790v1) | `validate` | [decoding](../research/decoding.md) | FACT validates GPU-resident DFA masking to remove CPU grammar bubbles in batched `srx-llm` tool calls. |
+| [`2612.34761v1`](https://arxiv.org/abs/2612.34761v1) | `adopt` | [agents](../research/agents.md) | RAVEN pairs task-oriented repo navigation with reusable review notes to improve `srx-agent` code reviews. |

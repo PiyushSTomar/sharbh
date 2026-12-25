@@ -2055,3 +2055,4 @@ pub trait PlanEngine: Send + Sync {
 | [`2502.09977v2`](https://arxiv.org/abs/2502.09977v2) | `counterpoint` | [memory](../research/memory.md) | Neither RAG nor long context wins uniformly; route dynamically between `srx-index` and full files. |
 | [`2612.09306v1`](https://arxiv.org/abs/2612.09306v1) | `counterpoint` | [orchestration](../research/orchestration.md) | External acceptance checks induce livelocks; enforce stagnation detection and bounded retries in `srx-kernel`. |
 | [`10.1145/2741948.2741964`](https://doi.org/10.1145/2741948.2741964) | `baseline` | [orchestration](../research/orchestration.md) | Borg admission control, task packing, and failure-domain recovery set baseline `srx-daemon` scheduling trade-offs. |
+| [`2612.02273v1`](https://arxiv.org/abs/2612.02273v1) | `adopt` | [orchestration](../research/orchestration.md) | Training-free read-only delegation lowers median `srx-kernel` orchestration cost without pass-rate loss. |
