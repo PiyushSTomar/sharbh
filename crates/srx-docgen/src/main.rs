@@ -13,7 +13,7 @@ fn print_help() {
     println!("Usage:");
     println!("  srx-docgen sync [--repo <path>]   Update guarded sync blocks and Version headers.");
     println!(
-        "  srx-docgen check [--repo <path>] [--check-trinity]  Validate sync blocks, headers, links, and rules."
+        "  srx-docgen check [--repo <path>] [--check-trinity] [--warnings]  Validate docs and rules."
     );
     println!("  srx-docgen stats [--repo <path>]  Print repository facts derived from disk.");
     println!("  srx-docgen deferred-check [--repo <path>] [--base-ref <ref>] [--baseline <n>]");
@@ -88,6 +88,7 @@ fn main() -> ExitCode {
                 }
             };
             let mut check_trinity = false;
+            let mut show_warnings = false;
             let mut i = 1;
             while i < args.len() {
                 match args[i].as_str() {
@@ -101,6 +102,10 @@ fn main() -> ExitCode {
                     }
                     "--check-trinity" => {
                         check_trinity = true;
+                        i += 1;
+                    }
+                    "--warnings" => {
+                        show_warnings = true;
                         i += 1;
                     }
                     other => {
@@ -124,12 +129,23 @@ fn main() -> ExitCode {
                         .iter()
                         .filter(|v| v.severity == Severity::Error)
                         .count();
+                    let warning_count = violations
+                        .iter()
+                        .filter(|v| v.severity == Severity::Warning)
+                        .count();
                     for v in &violations {
                         if v.severity == Severity::Warning {
-                            eprintln!("WARN {}:{} [{}] {}", v.file, v.line, v.code, v.message);
+                            if show_warnings {
+                                eprintln!("WARN {}:{} [{}] {}", v.file, v.line, v.code, v.message);
+                            }
                         } else {
                             eprintln!("{}:{} [{}] {}", v.file, v.line, v.code, v.message);
                         }
+                    }
+                    if !show_warnings && warning_count > 0 {
+                        eprintln!(
+                            "NOTE: {warning_count} advisory warning(s) suppressed (pass --warnings to list)."
+                        );
                     }
                     if error_count == 0 {
                         println!(

@@ -638,3 +638,56 @@ fn apca_w3_vectors_and_regression_gate_catch_low_perceptual_contrast() {
             .collect::<Vec<_>>()
     );
 }
+
+#[test]
+fn cli_check_summarizes_advisory_warnings_unless_flag_passed()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let bin = env!("CARGO_BIN_EXE_srx-docgen");
+
+    let default_out = std::process::Command::new(bin)
+        .args(["check", "--repo"])
+        .arg(&root)
+        .output()?;
+    assert!(
+        default_out.status.success(),
+        "default check failed: {}",
+        String::from_utf8_lossy(&default_out.stderr)
+    );
+    let default_stdout = String::from_utf8_lossy(&default_out.stdout);
+    let default_stderr = String::from_utf8_lossy(&default_out.stderr);
+    assert!(
+        default_stdout.contains("OK:"),
+        "expected OK: on stdout, got: {default_stdout}"
+    );
+    assert!(
+        default_stderr.contains("advisory warning(s) suppressed (pass --warnings to list)."),
+        "expected suppressed summary line on stderr, got: {default_stderr}"
+    );
+    assert!(
+        !default_stderr.contains("WARN "),
+        "expected no verbose WARN lines by default, got: {default_stderr}"
+    );
+
+    let verbose_out = std::process::Command::new(bin)
+        .args(["check", "--repo"])
+        .arg(&root)
+        .arg("--warnings")
+        .output()?;
+    assert!(
+        verbose_out.status.success(),
+        "verbose check failed: {}",
+        String::from_utf8_lossy(&verbose_out.stderr)
+    );
+    let verbose_stdout = String::from_utf8_lossy(&verbose_out.stdout);
+    let verbose_stderr = String::from_utf8_lossy(&verbose_out.stderr);
+    assert!(
+        verbose_stdout.contains("OK:"),
+        "expected OK: on stdout, got: {verbose_stdout}"
+    );
+    assert!(
+        verbose_stderr.contains("WARN ") && verbose_stderr.contains("[TOKEN_CVD]"),
+        "expected verbose WARN [TOKEN_CVD] lines with --warnings, got: {verbose_stderr}"
+    );
+    Ok(())
+}
