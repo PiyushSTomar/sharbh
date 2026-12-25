@@ -2,6 +2,7 @@
 
 use crate::{BillingClass, LlmError, ModelIntent};
 use sha2::{Digest, Sha256};
+use srx_proto::SignedRouteAttestation;
 use srx_proto::{
     CanaryProbeRecord, CanaryProbeVerdict, GATEWAY_PACK_MAX_CONCURRENT_STREAMS,
     GatewayResponseMeta, HDR_SRX_COST_MICROS, HDR_SRX_LIMIT_KIND, HDR_SRX_QUOTA_REMAINING_MICROS,
@@ -9,7 +10,7 @@ use srx_proto::{
     HDR_SRX_UPSTREAM_PROVIDER, HDR_SRX_ZDR_ASSURANCE, QuotaBackpressureState, QuotaWindowKind,
     ZdrAssurance,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 const MAX_SCALAR_HEADER_BYTES: usize = 128;
@@ -160,6 +161,69 @@ pub fn check_pack_bulk_admission(
         return Err(LlmError::PermissionDenied { status: 403 });
     }
     Ok(())
+}
+
+/// Verifies `X-Srx-Route-Attestation` Ed25519 signatures against pinned `UserGlobal` keys.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GatewayAttestationVerifier {
+    pub trusted_keys: BTreeMap<String, String>,
+    pub revoked_keys: BTreeSet<String>,
+    pub require_attestation: bool,
+}
+
+impl GatewayAttestationVerifier {
+    /// Creates an empty verifier with attestation optional by default.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Adds a pinned lowercase 64-character hex Ed25519 public key for `key_id`.
+    pub fn with_trusted_key(
+        mut self,
+        key_id: impl Into<String>,
+        pubkey_hex: impl Into<String>,
+    ) -> Self {
+        self.trusted_keys.insert(key_id.into(), pubkey_hex.into());
+        self
+    }
+
+    /// Marks `key_id` as revoked so attestations signed by it fail closed.
+    pub fn with_revoked_key(mut self, key_id: impl Into<String>) -> Self {
+        self.revoked_keys.insert(key_id.into());
+        self
+    }
+
+    /// Requires every successful response to carry a valid `X-Srx-Route-Attestation` header.
+    pub fn with_required(mut self, require: bool) -> Self {
+        self.require_attestation = require;
+        self
+    }
+
+    /// Verifies an optional raw Base64 `x-srx-route-attestation` header value.
+    pub fn verify_header(
+        &self,
+        raw_header: Option<&str>,
+        expected_request_id: Option<&str>,
+    ) -> Result<Option<SignedRouteAttestation>, LlmError> {
+        let Some(raw) = raw_header else {
+            if self.require_attestation {
+                return Err(LlmError::RouteAttestationInvalid {
+                    detail: "missing x-srx-route-attestation header".to_owned(),
+                });
+            }
+            return Ok(None);
+        };
+        let verified = srx_policy::verify_route_attestation_header(
+            raw,
+            &self.trusted_keys,
+            &self.revoked_keys,
+            expected_request_id,
+        )
+        .map_err(|err| LlmError::RouteAttestationInvalid {
+            detail: err.to_string(),
+        })?;
+        Ok(Some(verified))
+    }
 }
 
 /// Specification for a deterministic temperature-0 JSON canary probe.

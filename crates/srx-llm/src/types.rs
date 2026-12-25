@@ -346,6 +346,8 @@ pub enum LlmError {
     SpendLeasePricingUnknown { model_id: String },
     #[error("spend lease store failure: {detail}")]
     SpendLeaseStoreFailed { detail: String },
+    #[error("route attestation verification failed: {detail}")]
+    RouteAttestationInvalid { detail: String },
     #[error("transport failed: {detail}")]
     TransportFailed { detail: String },
 }

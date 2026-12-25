@@ -53,8 +53,8 @@ pub use fit::{
     recommend_models_with_kv_quant,
 };
 pub use gateway::{
-    AmberBackpressureController, CanaryProbeSpec, check_pack_bulk_admission,
-    evaluate_canary_response, parse_gateway_response_headers,
+    AmberBackpressureController, CanaryProbeSpec, GatewayAttestationVerifier,
+    check_pack_bulk_admission, evaluate_canary_response, parse_gateway_response_headers,
 };
 #[cfg(feature = "local-infer")]
 pub use gqa::{

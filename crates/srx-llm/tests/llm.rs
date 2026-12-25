@@ -3769,3 +3769,337 @@ fn wave4v_gemini_last_turn_attachments_and_array_content_extraction() {
         Some("Sys A\nSys B")
     );
 }
+
+#[tokio::test]
+async fn hyper_client_verifies_ed25519_route_attestation_and_fails_closed_on_tamper_revocation_or_mismatch()
+ {
+    use ed25519_dalek::SigningKey;
+    use srx_llm::GatewayAttestationVerifier;
+    use srx_policy::{encode_route_attestation_header, sign_route_attestation};
+    use srx_proto::RouteAttestationPayload;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    fn hex_lower_32(bytes: &[u8; 32]) -> String {
+        use std::fmt::Write as _;
+        let mut out = String::with_capacity(64);
+        for b in bytes {
+            let _ = write!(&mut out, "{b:02x}");
+        }
+        out
+    }
+
+    fn extract_req_id(raw: &str) -> String {
+        raw.lines()
+            .find_map(|line| {
+                let (k, v) = line.split_once(':')?;
+                k.trim()
+                    .eq_ignore_ascii_case("x-request-id")
+                    .then(|| v.trim().to_owned())
+            })
+            .unwrap_or_default()
+    }
+
+    let sk_ok = SigningKey::from_bytes(&[17u8; 32]);
+    let pk_ok_hex = hex_lower_32(&sk_ok.verifying_key().to_bytes());
+    let sk_revoked = SigningKey::from_bytes(&[23u8; 32]);
+    let pk_revoked_hex = hex_lower_32(&sk_revoked.verifying_key().to_bytes());
+
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind mock gateway: {e}"));
+    let addr = listener
+        .local_addr()
+        .unwrap_or_else(|e| panic!("local_addr: {e}"));
+
+    let server = tokio::spawn(async move {
+        let mut buf = [0u8; 4096];
+
+        // Turn 1: complete with valid signature binding exact x-request-id and cost_micros=4321.
+        let Ok((mut s1, _)) = listener.accept().await else {
+            return;
+        };
+        let n1 = s1.read(&mut buf).await.unwrap_or(0);
+        let req1 = String::from_utf8_lossy(&buf[..n1]);
+        let req_id_1 = extract_req_id(&req1);
+        let payload_1 = RouteAttestationPayload {
+            request_id: req_id_1,
+            upstream_provider: "together".to_owned(),
+            model_id: "deepseek-ai/DeepSeek-V3".to_owned(),
+            zdr_contract_id: "zdr-dpa-1".to_owned(),
+            cache_hit_tokens: 64,
+            cost_micros: 4321,
+        };
+        let att_1 = sign_route_attestation(&payload_1, "gw-k1", &sk_ok)
+            .unwrap_or_else(|e| panic!("sign att 1: {e}"));
+        let hdr_1 =
+            encode_route_attestation_header(&att_1).unwrap_or_else(|e| panic!("encode att 1: {e}"));
+        let b1 = r#"{"choices":[{"message":{"content":"attested-ok"}}],"usage":{"prompt_tokens":12,"completion_tokens":4}}"#;
+        let r1 = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nx-srx-route-attestation: {hdr_1}\r\nConnection: close\r\n\r\n{b1}",
+            b1.len()
+        );
+        let _ = s1.write_all(r1.as_bytes()).await;
+
+        // Turn 2: stream with valid signature bound to wrong request_id.
+        let Ok((mut s2, _)) = listener.accept().await else {
+            return;
+        };
+        let _ = s2.read(&mut buf).await;
+        let payload_2 = RouteAttestationPayload {
+            request_id: "0000000000000000000000000000dead".to_owned(),
+            upstream_provider: "together".to_owned(),
+            model_id: "deepseek-ai/DeepSeek-V3".to_owned(),
+            zdr_contract_id: "zdr-dpa-1".to_owned(),
+            cache_hit_tokens: 0,
+            cost_micros: 1111,
+        };
+        let att_2 = sign_route_attestation(&payload_2, "gw-k1", &sk_ok)
+            .unwrap_or_else(|e| panic!("sign att 2: {e}"));
+        let hdr_2 =
+            encode_route_attestation_header(&att_2).unwrap_or_else(|e| panic!("encode att 2: {e}"));
+        let b2 = "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: [DONE]\n\n";
+        let r2 = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nx-srx-route-attestation: {hdr_2}\r\nConnection: close\r\n\r\n{b2}",
+            b2.len()
+        );
+        let _ = s2.write_all(r2.as_bytes()).await;
+
+        // Turn 3: complete signed by revoked key.
+        let Ok((mut s3, _)) = listener.accept().await else {
+            return;
+        };
+        let n3 = s3.read(&mut buf).await.unwrap_or(0);
+        let req3 = String::from_utf8_lossy(&buf[..n3]);
+        let req_id_3 = extract_req_id(&req3);
+        let payload_3 = RouteAttestationPayload {
+            request_id: req_id_3,
+            upstream_provider: "together".to_owned(),
+            model_id: "deepseek-ai/DeepSeek-V3".to_owned(),
+            zdr_contract_id: "zdr-dpa-1".to_owned(),
+            cache_hit_tokens: 0,
+            cost_micros: 55,
+        };
+        let att_3 = sign_route_attestation(&payload_3, "gw-revoked", &sk_revoked)
+            .unwrap_or_else(|e| panic!("sign att 3: {e}"));
+        let hdr_3 =
+            encode_route_attestation_header(&att_3).unwrap_or_else(|e| panic!("encode att 3: {e}"));
+        let r3 = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nx-srx-route-attestation: {hdr_3}\r\nConnection: close\r\n\r\n{b1}",
+            b1.len()
+        );
+        let _ = s3.write_all(r3.as_bytes()).await;
+
+        // Turn 4: complete missing attestation when required.
+        let Ok((mut s4, _)) = listener.accept().await else {
+            return;
+        };
+        let _ = s4.read(&mut buf).await;
+        let r4 = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b1}",
+            b1.len()
+        );
+        let _ = s4.write_all(r4.as_bytes()).await;
+
+        // Turn 5: HTTP 429 without attestation must return RateLimited, not attestation error.
+        let Ok((mut s5, _)) = listener.accept().await else {
+            return;
+        };
+        let _ = s5.read(&mut buf).await;
+        let b5 = r#"{"error":{"message":"slow down"}}"#;
+        let r5 = format!(
+            "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nContent-Length: {}\r\nRetry-After: 2\r\nConnection: close\r\n\r\n{b5}",
+            b5.len()
+        );
+        let _ = s5.write_all(r5.as_bytes()).await;
+    });
+
+    let verifier = GatewayAttestationVerifier::new()
+        .with_trusted_key("gw-k1", pk_ok_hex)
+        .with_trusted_key("gw-revoked", pk_revoked_hex)
+        .with_revoked_key("gw-revoked")
+        .with_required(true);
+    let client = HyperLocalClient::new(
+        format!("http://{addr}"),
+        EngineKind::Proxy,
+        None,
+        None,
+        Some("srx_gw_test_tok".to_owned()),
+        0,
+    )
+    .unwrap_or_else(|e| panic!("client: {e}"))
+    .with_attestation_verifier(verifier);
+    let acct = AccountHandle("acct-gw-att".to_owned());
+
+    let mut req1 = make_req(
+        41,
+        1,
+        1,
+        ModelIntent::Standard,
+        CacheRetention::Default,
+        GrammarConstraint::None,
+    );
+    req1.upstream_host = Some("api.sharbh.dev".to_owned());
+    req1.declassification_receipt_b64 = Some("cmVjZWlwdA==".to_owned());
+    let (text, usage) = client
+        .complete(&acct, req1)
+        .await
+        .unwrap_or_else(|e| panic!("turn 1 complete: {e}"));
+    assert_eq!(text, "attested-ok");
+    assert_eq!(usage.estimated_usd_micros, 4321);
+    let verified = client
+        .last_verified_attestation()
+        .unwrap_or_else(|| panic!("expected verified attestation"));
+    assert_eq!(verified.key_id, "gw-k1");
+    assert_eq!(verified.payload.cost_micros, 4321);
+    assert_eq!(verified.payload.cache_hit_tokens, 64);
+
+    // Turn 2: mismatched request_id fails closed and clears previous attestation.
+    let mut req2 = make_req(
+        42,
+        1,
+        1,
+        ModelIntent::Standard,
+        CacheRetention::Default,
+        GrammarConstraint::None,
+    );
+    req2.upstream_host = Some("api.sharbh.dev".to_owned());
+    req2.declassification_receipt_b64 = Some("cmVjZWlwdA==".to_owned());
+    let err2 = match client.stream(&acct, req2, CancelToken::new()).await {
+        Err(e) => e,
+        Ok(_) => panic!("expected RouteAttestationInvalid on mismatched request_id"),
+    };
+    assert!(matches!(err2, LlmError::RouteAttestationInvalid { .. }));
+    assert!(
+        client.last_verified_attestation().is_none(),
+        "stale attestation must be cleared on failure"
+    );
+
+    // Turn 3: revoked key fails closed.
+    let mut req3 = make_req(
+        43,
+        1,
+        1,
+        ModelIntent::Standard,
+        CacheRetention::Default,
+        GrammarConstraint::None,
+    );
+    req3.upstream_host = Some("api.sharbh.dev".to_owned());
+    req3.declassification_receipt_b64 = Some("cmVjZWlwdA==".to_owned());
+    let err3 = match client.complete(&acct, req3).await {
+        Err(e) => e,
+        Ok(_) => panic!("expected RouteAttestationInvalid on revoked key"),
+    };
+    assert!(matches!(err3, LlmError::RouteAttestationInvalid { .. }));
+
+    // Turn 4: missing required attestation fails closed.
+    let mut req4 = make_req(
+        44,
+        1,
+        1,
+        ModelIntent::Standard,
+        CacheRetention::Default,
+        GrammarConstraint::None,
+    );
+    req4.upstream_host = Some("api.sharbh.dev".to_owned());
+    req4.declassification_receipt_b64 = Some("cmVjZWlwdA==".to_owned());
+    let err4 = match client.complete(&acct, req4).await {
+        Err(e) => e,
+        Ok(_) => panic!("expected RouteAttestationInvalid on missing header"),
+    };
+    assert!(matches!(err4, LlmError::RouteAttestationInvalid { .. }));
+
+    // Turn 5: HTTP 429 without attestation maps to RateLimited, not RouteAttestationInvalid.
+    let mut req5 = make_req(
+        45,
+        1,
+        1,
+        ModelIntent::Standard,
+        CacheRetention::Default,
+        GrammarConstraint::None,
+    );
+    req5.upstream_host = Some("api.sharbh.dev".to_owned());
+    req5.declassification_receipt_b64 = Some("cmVjZWlwdA==".to_owned());
+    let err5 = match client.complete(&acct, req5).await {
+        Err(e) => e,
+        Ok(_) => panic!("expected RateLimited on HTTP 429"),
+    };
+    assert!(matches!(err5, LlmError::RateLimited { .. }));
+    let _ = server.await;
+}
+
+struct InvalidAttestationTransport;
+
+#[async_trait]
+impl LlmTransport for InvalidAttestationTransport {
+    async fn complete(
+        &self,
+        _account: &AccountHandle,
+        _req: LlmRequest,
+    ) -> Result<(String, LlmUsage), LlmError> {
+        Err(LlmError::RouteAttestationInvalid {
+            detail: "bad signature".to_owned(),
+        })
+    }
+
+    async fn stream(
+        &self,
+        _account: &AccountHandle,
+        _req: LlmRequest,
+        _cancel: CancelToken,
+    ) -> Result<mpsc::Receiver<Result<StreamChunk, LlmError>>, LlmError> {
+        Err(LlmError::RouteAttestationInvalid {
+            detail: "bad signature".to_owned(),
+        })
+    }
+
+    async fn soft_unload(&self, _timeout_ms: u64) -> Result<(), LlmError> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn router_fails_closed_immediately_on_invalid_route_attestation() {
+    let refresher = Arc::new(CountingRefresher {
+        calls: AtomicU64::new(0),
+    });
+    let pool = Arc::new(StickyCredentialPool::new(refresher));
+    pool.add_account("gateway", AccountHandle("gw-att".to_owned()), 1)
+        .await;
+    pool.add_account("ollama", AccountHandle("local-fallback".to_owned()), 1)
+        .await;
+    let ladder = FallbackLadder::default_ladder().with_candidates(
+        ModelIntent::Standard,
+        vec![
+            RouteCandidate::new("gateway", "m-gw", "gw", false),
+            RouteCandidate::new("ollama", "qwen2.5-coder:7b", "qwen", true),
+        ],
+    );
+    let router = LlmRouter::new(
+        Arc::new(StaticModelCatalog::new()),
+        pool,
+        Arc::new(InvalidAttestationTransport),
+        Arc::new(QuotaTracker::default()),
+        ladder,
+        EgressTier::InternetRelay,
+    )
+    .with_local_transport(Arc::new(MockTransport { provider: "local" }));
+
+    let err = match router
+        .route_complete(
+            make_req(
+                50,
+                1,
+                1,
+                ModelIntent::Standard,
+                CacheRetention::Default,
+                GrammarConstraint::None,
+            ),
+            None,
+        )
+        .await
+    {
+        Err(e) => e,
+        Ok(_) => panic!("expected immediate fail-closed RouteAttestationInvalid"),
+    };
+    assert!(matches!(err, LlmError::RouteAttestationInvalid { .. }));
+}

@@ -128,6 +128,8 @@ pub struct HyperLocalClient {
     backpressure: Option<Arc<crate::AmberBackpressureController>>,
     backpressure_provider: Option<String>,
     last_gateway_meta: Arc<Mutex<Option<srx_proto::GatewayResponseMeta>>>,
+    attestation_verifier: Option<Arc<crate::GatewayAttestationVerifier>>,
+    last_verified_attestation: Arc<Mutex<Option<srx_proto::SignedRouteAttestation>>>,
 }
 
 impl std::fmt::Debug for HyperLocalClient {
@@ -284,7 +286,57 @@ impl HyperLocalClient {
             backpressure: None,
             backpressure_provider: None,
             last_gateway_meta: Arc::new(Mutex::new(None)),
+            attestation_verifier: None,
+            last_verified_attestation: Arc::new(Mutex::new(None)),
         })
+    }
+
+    /// Attaches a [`GatewayAttestationVerifier`](crate::GatewayAttestationVerifier)
+    /// to verify Ed25519 `X-Srx-Route-Attestation` headers on successful responses.
+    pub fn with_attestation_verifier(
+        mut self,
+        verifier: crate::GatewayAttestationVerifier,
+    ) -> Self {
+        self.attestation_verifier = Some(Arc::new(verifier));
+        self
+    }
+
+    /// Returns the most recently verified Ed25519 `X-Srx-Route-Attestation`, if any.
+    pub fn last_verified_attestation(&self) -> Option<srx_proto::SignedRouteAttestation> {
+        self.last_verified_attestation
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
+    }
+
+    fn clear_verified_attestation(&self) {
+        if let Ok(mut guard) = self.last_verified_attestation.lock() {
+            *guard = None;
+        }
+    }
+
+    fn verify_and_record_attestation(
+        &self,
+        gw_meta: &mut srx_proto::GatewayResponseMeta,
+        expected_request_id: Option<&str>,
+    ) -> Result<Option<srx_proto::SignedRouteAttestation>, LlmError> {
+        self.clear_verified_attestation();
+        let Some(ref verifier) = self.attestation_verifier else {
+            return Ok(None);
+        };
+        let verified = verifier.verify_header(
+            gw_meta.route_attestation_raw.as_deref(),
+            expected_request_id,
+        )?;
+        if let Some(ref att) = verified {
+            if gw_meta.cost_micros.is_none_or(|c| c == 0) && att.payload.cost_micros > 0 {
+                gw_meta.cost_micros = Some(att.payload.cost_micros);
+            }
+            if let Ok(mut guard) = self.last_verified_attestation.lock() {
+                *guard = Some(att.clone());
+            }
+        }
+        Ok(verified)
     }
 
     /// Attaches a shared [`AmberBackpressureController`](crate::AmberBackpressureController)
@@ -845,11 +897,14 @@ impl LlmTransport for HyperLocalClient {
                 traceparent.as_deref(),
             )
             .await?;
-        let gw_meta = self.observe_gateway_headers(resp.headers());
+        let mut gw_meta = self.observe_gateway_headers(resp.headers());
         let status = resp.status().as_u16();
         if !(200..300).contains(&status) {
+            self.clear_verified_attestation();
             return Err(map_http_response_error(status, resp.headers()));
         }
+        let _verified_att =
+            self.verify_and_record_attestation(&mut gw_meta, req_id_hex.as_deref())?;
         let body_bytes = tokio::time::timeout(
             Duration::from_millis(DEFAULT_HTTP_TIMEOUT_MS),
             read_bounded_body(resp.into_body()),
@@ -930,11 +985,14 @@ impl LlmTransport for HyperLocalClient {
                 traceparent.as_deref(),
             )
             .await?;
-        let gw_meta = self.observe_gateway_headers(resp.headers());
+        let mut gw_meta = self.observe_gateway_headers(resp.headers());
         let status = resp.status().as_u16();
         if !(200..300).contains(&status) {
+            self.clear_verified_attestation();
             return Err(map_http_response_error(status, resp.headers()));
         }
+        let _verified_att =
+            self.verify_and_record_attestation(&mut gw_meta, req_id_hex.as_deref())?;
 
         let (tx, rx) = mpsc::channel::<Result<StreamChunk, LlmError>>(64);
         let dialect = if self.kind == EngineKind::Ollama {

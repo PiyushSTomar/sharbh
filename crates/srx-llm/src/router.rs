@@ -1075,6 +1075,9 @@ impl LlmRouter {
                             set_root_error(&mut last_root_error, LlmError::AirgapBlocked);
                             break;
                         }
+                        Err(err @ LlmError::RouteAttestationInvalid { .. }) => {
+                            return Err(err);
+                        }
                         Err(other) => {
                             set_root_error(&mut last_root_error, other);
                         }
@@ -1330,7 +1333,7 @@ fn concat_monotonic_chunks(chunks: &[StreamChunk]) -> Result<String, LlmError> {
 
 fn error_rank(err: &LlmError) -> u8 {
     match err {
-        LlmError::AirgapBlocked => 5,
+        LlmError::AirgapBlocked | LlmError::RouteAttestationInvalid { .. } => 5,
         LlmError::BillingExhausted => 4,
         LlmError::PermissionDenied { .. } => 3,
         LlmError::RateLimited { .. } => 2,

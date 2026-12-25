@@ -1369,7 +1369,7 @@ mod serve_impl {
     }
 
     enum SupervisedTransport {
-        Http(HyperLocalClient),
+        Http(Box<HyperLocalClient>),
         LocalPipe,
     }
 
@@ -2483,7 +2483,7 @@ mod serve_impl {
                     format!("http://{}:{}", eng.host, eng.port)
                 };
                 match HyperLocalClient::new(url, kind, None, None, None, 0) {
-                    Ok(c) => SupervisedTransport::Http(c),
+                    Ok(c) => SupervisedTransport::Http(Box::new(c)),
                     Err(e) => {
                         if state
                             .active_cancels
@@ -2571,6 +2571,7 @@ mod serve_impl {
         let started = std::time::Instant::now();
         let mut last_usage: Option<srx_llm::LlmUsage> = None;
         let mut last_gateway_meta: Option<srx_proto::GatewayResponseMeta> = None;
+        let mut last_verified_attestation: Option<srx_proto::SignedRouteAttestation> = None;
         let is_local_pipe = matches!(&transport, SupervisedTransport::LocalPipe);
         let resolved_prefix_hash = req
             .prefix_hash
@@ -2700,6 +2701,7 @@ mod serve_impl {
                     }
                 }
                 last_gateway_meta = transport_client.last_gateway_meta();
+                last_verified_attestation = transport_client.last_verified_attestation();
             }
             SupervisedTransport::LocalPipe => {
                 let worker_req = WorkerInferReq {
@@ -2920,6 +2922,7 @@ mod serve_impl {
             kv_cache_bytes,
             last_usage.as_ref(),
             last_gateway_meta.as_ref(),
+            last_verified_attestation.as_ref(),
             elapsed_ms,
             now_ns(),
         );
@@ -2992,6 +2995,7 @@ mod serve_impl {
         kv_cache_bytes: Option<u64>,
         last_usage: Option<&srx_llm::LlmUsage>,
         gateway_meta: Option<&srx_proto::GatewayResponseMeta>,
+        verified_attestation: Option<&srx_proto::SignedRouteAttestation>,
         elapsed_ms: u64,
         created_ns: i64,
     ) -> ComputeReceiptDto {
@@ -3020,22 +3024,22 @@ mod serve_impl {
                 "prefix_hash_hex": prefix_hash_hex,
             }),
         };
-        if let Some(gm) = gateway_meta
+        if (gateway_meta.is_some() || verified_attestation.is_some())
             && let Some(map) = ext_obj.as_object_mut()
         {
-            let att_sha256 = gm.route_attestation_raw.as_deref().map(|raw| {
-                let digest: [u8; 32] = Sha256::digest(raw.as_bytes()).into();
-                hex_bytes_32(&digest)
-            });
-            let limit_kind_str = gm.limit_kind.map(|w| match w {
-                srx_proto::QuotaWindowKind::Burst => "burst",
-                srx_proto::QuotaWindowKind::Rolling5h => "rolling_5h",
-                srx_proto::QuotaWindowKind::Rolling7d => "rolling_7d",
-                srx_proto::QuotaWindowKind::Rolling30d => "rolling_30d",
-            });
-            map.insert(
-                "gateway".to_owned(),
+            let mut gw_obj = if let Some(gm) = gateway_meta {
+                let att_sha256 = gm.route_attestation_raw.as_deref().map(|raw| {
+                    let digest: [u8; 32] = Sha256::digest(raw.as_bytes()).into();
+                    hex_bytes_32(&digest)
+                });
+                let limit_kind_str = gm.limit_kind.map(|w| match w {
+                    srx_proto::QuotaWindowKind::Burst => "burst",
+                    srx_proto::QuotaWindowKind::Rolling5h => "rolling_5h",
+                    srx_proto::QuotaWindowKind::Rolling7d => "rolling_7d",
+                    srx_proto::QuotaWindowKind::Rolling30d => "rolling_30d",
+                });
                 serde_json::json!({
+                    "attestation_verified": verified_attestation.is_some(),
                     "cost_micros": gm.cost_micros,
                     "limit_kind": limit_kind_str,
                     "quota_state": gm.quota_state,
@@ -3043,15 +3047,48 @@ mod serve_impl {
                     "sticky_hit": gm.sticky_hit,
                     "upstream_provider": gm.upstream_provider,
                     "zdr_assurance": gm.zdr_assurance,
-                }),
-            );
+                })
+            } else {
+                serde_json::json!({
+                    "attestation_verified": verified_attestation.is_some(),
+                })
+            };
+            if let Some(att) = verified_attestation
+                && let Some(gw_map) = gw_obj.as_object_mut()
+            {
+                gw_map.insert(
+                    "route_attestation_key_id".to_owned(),
+                    serde_json::Value::String(att.key_id.clone()),
+                );
+                gw_map.insert(
+                    "route_attestation_jcs".to_owned(),
+                    serde_json::Value::String(att.payload.canonical_jcs_json()),
+                );
+                gw_map.insert(
+                    "zdr_contract_id".to_owned(),
+                    serde_json::Value::String(att.payload.zdr_contract_id.clone()),
+                );
+                gw_map.insert(
+                    "attested_cost_micros".to_owned(),
+                    serde_json::Value::from(att.payload.cost_micros),
+                );
+                gw_map.insert(
+                    "attested_cache_hit_tokens".to_owned(),
+                    serde_json::Value::from(att.payload.cache_hit_tokens),
+                );
+            }
+            map.insert("gateway".to_owned(), gw_obj);
         }
         let ext_jcs = ext_obj.to_string();
         let usage_cost = last_usage.map_or(0, |u| u.estimated_usd_micros);
         let cost_micro_usd = if usage_cost > 0 {
             usage_cost
         } else {
-            gateway_meta.and_then(|g| g.cost_micros).unwrap_or(0)
+            gateway_meta
+                .and_then(|g| g.cost_micros)
+                .filter(|&c| c > 0)
+                .or_else(|| verified_attestation.map(|a| a.payload.cost_micros))
+                .unwrap_or(0)
         };
         ComputeReceiptDto {
             receipt_id,
@@ -3141,7 +3178,7 @@ mod serve_impl {
                 r.api_key.clone(),
                 0,
             )
-            .map(SupervisedTransport::Http)
+            .map(|c| SupervisedTransport::Http(Box::new(c)))
             .map_err(|e| ("llm_unavailable".to_owned(), e.to_string()));
         }
 
@@ -3303,7 +3340,7 @@ mod serve_impl {
             }
         };
         *res_guard = Some(resident);
-        Ok(SupervisedTransport::Http(client))
+        Ok(SupervisedTransport::Http(Box::new(client)))
     }
 
     async fn request_lease(
@@ -3369,6 +3406,7 @@ mod serve_impl {
                 Some(4096),
                 Some(&usage),
                 None,
+                None,
                 123,
                 456,
             );
@@ -3399,6 +3437,7 @@ mod serve_impl {
                 Some(4096),
                 Some(&usage),
                 None,
+                None,
                 50,
                 60,
             );
@@ -3413,6 +3452,7 @@ mod serve_impl {
                 ModelIntent::EditPredict,
                 CacheRetention::Default,
                 false,
+                None,
                 None,
                 None,
                 None,
@@ -3454,6 +3494,7 @@ mod serve_impl {
                 None,
                 None,
                 Some(&gw_meta),
+                None,
                 20,
                 30,
             );
@@ -3461,6 +3502,7 @@ mod serve_impl {
             assert!(!r_gw.ext_jcs.contains("raw_b64_attestation_secret"));
             let j_gw: serde_json::Value = serde_json::from_str(&r_gw.ext_jcs)
                 .unwrap_or_else(|e| panic!("invalid gw ext_jcs: {e}"));
+            assert_eq!(j_gw["gateway"]["attestation_verified"], false);
             assert_eq!(j_gw["gateway"]["upstream_provider"], "secondary");
             assert_eq!(j_gw["gateway"]["sticky_hit"], false);
             assert_eq!(j_gw["gateway"]["quota_state"], "amber");
@@ -3472,6 +3514,55 @@ mod serve_impl {
                     .map(str::len),
                 Some(64)
             );
+
+            let att = srx_proto::SignedRouteAttestation {
+                key_id: "gw-k1".to_owned(),
+                payload: srx_proto::RouteAttestationPayload {
+                    request_id: "req-verified-1".to_owned(),
+                    upstream_provider: "together".to_owned(),
+                    model_id: "deepseek-ai/DeepSeek-V3".to_owned(),
+                    zdr_contract_id: "zdr-dpa-2026".to_owned(),
+                    cache_hit_tokens: 128,
+                    cost_micros: 1543,
+                },
+                signature_b64: "c2lnX2I2NF9tdXN0X25vdF9sZWFr".to_owned(),
+            };
+            let gm_no_cost = srx_proto::GatewayResponseMeta {
+                cost_micros: None,
+                route_attestation_raw: Some("raw_b64_attestation_secret".to_owned()),
+                ..gw_meta
+            };
+            let r_att = build_compute_receipt(
+                [9u8; 16],
+                [10u8; 16],
+                digest,
+                ModelIntent::Standard,
+                CacheRetention::Default,
+                false,
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some(&gm_no_cost),
+                Some(&att),
+                25,
+                35,
+            );
+            assert_eq!(r_att.cost_micro_usd, 1543);
+            assert!(!r_att.ext_jcs.contains("raw_b64_attestation_secret"));
+            assert!(!r_att.ext_jcs.contains("c2lnX2I2NF9tdXN0X25vdF9sZWFr"));
+            let j_att: serde_json::Value = serde_json::from_str(&r_att.ext_jcs)
+                .unwrap_or_else(|e| panic!("invalid att ext_jcs: {e}"));
+            assert_eq!(j_att["gateway"]["attestation_verified"], true);
+            assert_eq!(j_att["gateway"]["route_attestation_key_id"], "gw-k1");
+            assert_eq!(
+                j_att["gateway"]["route_attestation_jcs"],
+                att.payload.canonical_jcs_json()
+            );
+            assert_eq!(j_att["gateway"]["zdr_contract_id"], "zdr-dpa-2026");
+            assert_eq!(j_att["gateway"]["attested_cost_micros"], 1543);
+            assert_eq!(j_att["gateway"]["attested_cache_hit_tokens"], 128);
         }
 
         #[test]
