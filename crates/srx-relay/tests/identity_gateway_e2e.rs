@@ -243,6 +243,78 @@ mod unix_identity_gateway_tests {
         assert_eq!(sync["ok"], json!(false));
         assert_eq!(sync["failure_code"], json!(5));
 
+        // 9a. Unauthenticated recovery rotate fails closed with 401.
+        let raw_unauth_rot = "POST /api/v1/identity/recovery/rotate HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}";
+        let (unauth_rot_head, _) = http_raw(port, raw_unauth_rot).await?;
+        assert!(unauth_rot_head.contains("401 Unauthorized"));
+
+        // 9b. Recovery rotation updates pk_rec_x25519_hex, min_envelope_ver, and sorted BYOK checklist.
+        let new_pk_hex = "ab".repeat(32);
+        let (head, body) = http_post(
+            port,
+            "/api/v1/identity/recovery/rotate",
+            token,
+            &json!({
+                "new_pk_rec_x25519_hex": new_pk_hex,
+                "min_envelope_ver": 2,
+                "active_secret_providers": ["openai", "anthropic", "openai"],
+            })
+            .to_string(),
+        )
+        .await?;
+        assert!(head.contains("200 OK"), "{head} {body}");
+        let rot: Value = serde_json::from_str(&body)?;
+        assert_eq!(rot["new_pk_rec_x25519_hex"], json!(new_pk_hex));
+        assert_eq!(rot["min_envelope_ver"], json!(2));
+        assert_eq!(
+            rot["rotation_checklist"],
+            json!([
+                "Rotate BYOK static API key for provider `anthropic`",
+                "Rotate BYOK static API key for provider `openai`",
+            ])
+        );
+        let (head, body) = http_get(port, "/api/v1/identity/recovery/export", Some(token)).await?;
+        assert!(head.contains("200 OK"), "{head} {body}");
+        let rec_after: Value = serde_json::from_str(&body)?;
+        assert_eq!(rec_after["pk_rec_x25519_hex"], json!(new_pk_hex));
+        assert_eq!(rec_after["min_envelope_ver"], json!(2));
+
+        // 9c. Vault 4 chunk purge records an immutable tombstone.
+        let chunk_hex = "ef".repeat(32);
+        let (head, body) = http_post(
+            port,
+            "/api/v1/identity/vault/purge",
+            token,
+            &json!({
+                "vault_epoch": 1,
+                "chunk_hash_hex": chunk_hex,
+            })
+            .to_string(),
+        )
+        .await?;
+        assert!(head.contains("200 OK"), "{head} {body}");
+        let purge: Value = serde_json::from_str(&body)?;
+        assert_eq!(purge["purged"], json!(true));
+        assert_eq!(purge["chunk_hash_hex"], json!(chunk_hex));
+        assert_eq!(purge["vault_epoch"], json!(1));
+
+        // 9d. Vault 2 policy apply without ApprovalReceipt fails closed (failure_code == 6).
+        let (head, body) = http_post(
+            port,
+            "/api/v1/identity/policy/apply",
+            token,
+            &json!({
+                "vault_epoch": 1,
+                "policy_digest_hex": "55".repeat(32),
+            })
+            .to_string(),
+        )
+        .await?;
+        assert!(head.contains("200 OK"), "{head} {body}");
+        let policy: Value = serde_json::from_str(&body)?;
+        assert_eq!(policy["applied"], json!(false));
+        assert_eq!(policy["failure_code"], json!(6));
+
         // 10. Unlink & confirm inactive.
         let (head, body) = http_post(port, "/api/v1/identity/unlink", token, "{}").await?;
         assert!(head.contains("200 OK"), "{head} {body}");
