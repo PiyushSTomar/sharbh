@@ -1336,3 +1336,229 @@ mod state_hardening_tests {
         let _ = fs::remove_dir_all(&dir);
     }
 }
+
+/// Sidecar schema version for `quota-panel.v1.json` (never touches `WorkbenchLayoutV1`).
+pub const QUOTA_PANEL_SCHEMA_VER: u32 = 1;
+/// Hard byte cap for `quota-panel.v1.json` (`32 KiB`).
+pub const MAX_QUOTA_PANEL_BYTES: usize = 32 * 1024;
+/// Sidecar filename storing quota drawer preferences beside `workbench-layout.v1.json`.
+pub const QUOTA_PANEL_FILENAME: &str = "quota-panel.v1.json";
+
+/// Sidecar preferences for the ambient quota pill and minimal shell (`quota-panel.v1.json`).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuotaPanelStateV1 {
+    pub schema_ver: u32,
+    pub popover_open: bool,
+    pub minimal_chrome_enabled: bool,
+    pub selected_window: String,
+    pub show_provenance_age: bool,
+}
+
+impl Default for QuotaPanelStateV1 {
+    fn default() -> Self {
+        Self {
+            schema_ver: QUOTA_PANEL_SCHEMA_VER,
+            popover_open: false,
+            minimal_chrome_enabled: true,
+            selected_window: "rolling_5h".to_owned(),
+            show_provenance_age: true,
+        }
+    }
+}
+
+impl QuotaPanelStateV1 {
+    /// Clamps persisted window label and schema version to valid values.
+    pub fn sanitized(mut self) -> Self {
+        self.schema_ver = QUOTA_PANEL_SCHEMA_VER;
+        if !matches!(
+            self.selected_window.as_str(),
+            "burst" | "rolling_5h" | "rolling_7d" | "rolling_30d"
+        ) {
+            self.selected_window = "rolling_5h".to_owned();
+        }
+        self
+    }
+}
+
+/// Loads sidecar `quota-panel.v1.json`, returning defaults on missing, corrupt, or unknown-field files.
+pub fn load_or_default_quota_panel_file(path: &Path) -> Result<QuotaPanelStateV1, SurfaceError> {
+    let meta = match fs::symlink_metadata(path) {
+        Ok(m) => m,
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(QuotaPanelStateV1::default()),
+        Err(err) => {
+            return Err(SurfaceError::Platform(format!(
+                "failed stating quota-panel '{}': {err}",
+                path.display()
+            )));
+        }
+    };
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Err(SurfaceError::Platform(
+            "refusing symlink or non-regular quota-panel file".to_owned(),
+        ));
+    }
+    if meta.len() > MAX_QUOTA_PANEL_BYTES as u64 {
+        return Ok(QuotaPanelStateV1::default());
+    }
+    let file = {
+        let mut opts = OpenOptions::new();
+        opts.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.custom_flags(UNIX_O_NOFOLLOW);
+        }
+        opts.open(path).map_err(|e| {
+            SurfaceError::Platform(format!(
+                "failed opening quota-panel '{}': {e}",
+                path.display()
+            ))
+        })?
+    };
+    let mut bytes = Vec::with_capacity(meta.len().min(MAX_QUOTA_PANEL_BYTES as u64) as usize);
+    file.take((MAX_QUOTA_PANEL_BYTES as u64).saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|e| {
+            SurfaceError::Platform(format!(
+                "failed reading quota-panel '{}': {e}",
+                path.display()
+            ))
+        })?;
+    if bytes.len() > MAX_QUOTA_PANEL_BYTES {
+        return Ok(QuotaPanelStateV1::default());
+    }
+    let Ok(parsed) = serde_json::from_slice::<QuotaPanelStateV1>(&bytes) else {
+        return Ok(QuotaPanelStateV1::default());
+    };
+    if parsed.schema_ver != QUOTA_PANEL_SCHEMA_VER {
+        return Ok(QuotaPanelStateV1::default());
+    }
+    Ok(parsed.sanitized())
+}
+
+/// Atomically writes sidecar `quota-panel.v1.json` with owner-only `0o600` permissions on Unix.
+pub fn save_quota_panel_file(path: &Path, state: &QuotaPanelStateV1) -> Result<(), SurfaceError> {
+    let clean = state.clone().sanitized();
+    let bytes = serde_json::to_vec_pretty(&clean)
+        .map_err(|e| SurfaceError::Platform(format!("failed serializing quota-panel: {e}")))?;
+    if bytes.len() > MAX_QUOTA_PANEL_BYTES {
+        return Err(SurfaceError::Platform(
+            "serialized quota-panel exceeds byte cap".to_owned(),
+        ));
+    }
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            return Err(SurfaceError::Platform(
+                "refusing symlink quota-panel target".to_owned(),
+            ));
+        }
+        Ok(_) => {}
+        Err(err) if err.kind() == ErrorKind::NotFound => {}
+        Err(err) => {
+            return Err(SurfaceError::Platform(format!(
+                "failed stating quota-panel target '{}': {err}",
+                path.display()
+            )));
+        }
+    }
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent).map_err(|e| {
+            SurfaceError::Platform(format!(
+                "failed creating quota-panel dir '{}': {e}",
+                parent.display()
+            ))
+        })?;
+    }
+    let tmp_path = temp_path_for(path);
+    let mut file = {
+        let mut opts = OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600).custom_flags(UNIX_O_NOFOLLOW);
+        }
+        opts.open(&tmp_path).map_err(|e| {
+            SurfaceError::Platform(format!(
+                "failed opening temp quota-panel '{}': {e}",
+                tmp_path.display()
+            ))
+        })?
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(fs::Permissions::from_mode(0o600))
+            .map_err(|e| {
+                let _ = fs::remove_file(&tmp_path);
+                SurfaceError::Platform(format!(
+                    "failed setting mode 0600 on '{}': {e}",
+                    tmp_path.display()
+                ))
+            })?;
+    }
+    if let Err(err) = file.write_all(&bytes).and_then(|()| file.sync_all()) {
+        drop(file);
+        let _ = fs::remove_file(&tmp_path);
+        return Err(SurfaceError::Platform(format!(
+            "failed writing temp quota-panel '{}': {err}",
+            tmp_path.display()
+        )));
+    }
+    drop(file);
+    if let Err(err) = fs::rename(&tmp_path, path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(SurfaceError::Platform(format!(
+            "failed committing quota-panel '{}': {err}",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod quota_panel_tests {
+    use super::*;
+
+    #[test]
+    fn quota_panel_sidecar_roundtrips_rejects_symlinks_and_defaults_on_unknown_fields() {
+        let dir = std::env::temp_dir().join(format!("srx-quota-panel-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let path = dir.join(QUOTA_PANEL_FILENAME);
+
+        let want = QuotaPanelStateV1 {
+            schema_ver: 1,
+            popover_open: true,
+            minimal_chrome_enabled: true,
+            selected_window: "rolling_7d".to_owned(),
+            show_provenance_age: false,
+        };
+        save_quota_panel_file(&path, &want).unwrap_or_else(|e| panic!("save: {e}"));
+        let got = load_or_default_quota_panel_file(&path).unwrap_or_else(|e| panic!("load: {e}"));
+        assert_eq!(got, want);
+
+        // Unknown field falls back cleanly to default without touching workbench-layout.v1.json.
+        fs::write(
+            &path,
+            br#"{"schema_ver":1,"popover_open":true,"minimal_chrome_enabled":true,"selected_window":"rolling_5h","show_provenance_age":true,"extra":1}"#,
+        )
+        .unwrap_or_else(|e| panic!("write unknown: {e}"));
+        let fallback =
+            load_or_default_quota_panel_file(&path).unwrap_or_else(|e| panic!("load fb: {e}"));
+        assert_eq!(fallback, QuotaPanelStateV1::default());
+
+        #[cfg(unix)]
+        {
+            let link = dir.join("link.json");
+            std::os::unix::fs::symlink(&path, &link).unwrap_or_else(|e| panic!("symlink: {e}"));
+            assert!(load_or_default_quota_panel_file(&link).is_err());
+            assert!(save_quota_panel_file(&link, &want).is_err());
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

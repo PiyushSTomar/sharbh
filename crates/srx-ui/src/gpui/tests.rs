@@ -2482,3 +2482,20 @@ fn safety_capsule_keyboard_navigation_and_morph_popover_home_end() {
     assert!(view.handle_key_input_with_modifiers("d", Some("d"), false, false, false));
     assert!(view.approval_capsule_open);
 }
+
+#[test]
+fn sort_diff_by_risk_manifest_retains_auth_hunk_ahead_of_oversized_lockfile() {
+    let lock_body = "x".repeat(300 * 1024);
+    let lock_sec = format!(
+        "diff --git a/Cargo.lock b/Cargo.lock\n--- a/Cargo.lock\n+++ b/Cargo.lock\n@@ -1,1 +1,1 @@\n+{lock_body}\n"
+    );
+    let auth_sec = "diff --git a/crates/srx-policy/src/auth.rs b/crates/srx-policy/src/auth.rs\n--- a/crates/srx-policy/src/auth.rs\n+++ b/crates/srx-policy/src/auth.rs\n@@ -1,1 +1,1 @@\n+pub fn allow() {}\n";
+    let combined = format!("{lock_sec}{auth_sec}");
+
+    let (sorted, dropped) =
+        SharbhDesktopView::sort_diff_by_risk_manifest(&combined, MAX_WORKTREE_DIFF_BYTES);
+    assert_eq!(dropped, 1);
+    assert!(sorted.contains("crates/srx-policy/src/auth.rs"));
+    assert!(!sorted.contains("Cargo.lock"));
+    assert!(sorted.len() <= MAX_WORKTREE_DIFF_BYTES);
+}

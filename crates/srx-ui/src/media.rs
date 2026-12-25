@@ -4,7 +4,37 @@
 //! paths, constant-time MAC comparison, and bounded HTTP `Range` slicing.
 
 use sha2::{Digest, Sha256};
+use std::fs::{self, OpenOptions};
+use std::path::{Component, Path};
 use thiserror::Error;
+
+#[cfg(any(
+    target_os = "macos",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+))]
+const UNIX_O_NOFOLLOW: i32 = 0x0100;
+#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
+const UNIX_O_NOFOLLOW: i32 = 0o100000;
+#[cfg(all(
+    target_os = "linux",
+    not(any(target_arch = "aarch64", target_arch = "arm"))
+))]
+const UNIX_O_NOFOLLOW: i32 = 0o400000;
+#[cfg(all(
+    unix,
+    not(any(
+        target_os = "macos",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly",
+        target_os = "linux"
+    ))
+))]
+const UNIX_O_NOFOLLOW: i32 = 0;
 
 /// Maximum bytes served in a single `srx-media://` range response (`4 MiB`).
 pub const MAX_MEDIA_CHUNK_BYTES: usize = 4 * 1024 * 1024;
@@ -64,6 +94,8 @@ pub enum MediaStreamError {
     InvalidRange { header: String },
     #[error("requested range exceeds chunk cap ({MAX_MEDIA_CHUNK_BYTES} bytes)")]
     ChunkTooLarge,
+    #[error("unsafe SVG payload rejected")]
+    UnsafeSvg,
 }
 
 /// Issues and verifies scoped `srx-media://` capability tokens without filesystem traversal.
@@ -224,6 +256,183 @@ impl MediaStreamRegistry {
             bytes,
         })
     }
+
+    /// Streams one bounded HTTP `Range` from disk using `O_NOFOLLOW` and `pread` (`<= 4 MiB` in RAM).
+    pub fn serve_file_range(
+        &self,
+        uri: &str,
+        token: &MediaCapabilityToken,
+        range_header: &str,
+        now_ns: u64,
+        root_dir: &Path,
+    ) -> Result<MediaRangeResponse, MediaStreamError> {
+        self.verify_token_for_uri(uri, token, now_ns)?;
+        let range = parse_range_header(range_header, token.file_len)?;
+        let len_u64 = range
+            .end_inclusive
+            .saturating_sub(range.start)
+            .saturating_add(1);
+        if len_u64 > MAX_MEDIA_CHUNK_BYTES as u64 {
+            return Err(MediaStreamError::ChunkTooLarge);
+        }
+        let len = usize::try_from(len_u64).map_err(|_| MediaStreamError::InvalidRange {
+            header: range_header.to_owned(),
+        })?;
+        let rel = Path::new(&token.canonical_rel_path);
+        let mut cursor = root_dir.to_path_buf();
+        for comp in rel.components() {
+            match comp {
+                Component::Normal(seg) => {
+                    cursor.push(seg);
+                    let meta = fs::symlink_metadata(&cursor).map_err(|_| {
+                        MediaStreamError::UnsafePath {
+                            path: token.canonical_rel_path.clone(),
+                        }
+                    })?;
+                    if meta.file_type().is_symlink() {
+                        return Err(MediaStreamError::UnsafePath {
+                            path: token.canonical_rel_path.clone(),
+                        });
+                    }
+                }
+                _ => {
+                    return Err(MediaStreamError::UnsafePath {
+                        path: token.canonical_rel_path.clone(),
+                    });
+                }
+            }
+        }
+        let mut opts = OpenOptions::new();
+        opts.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.custom_flags(UNIX_O_NOFOLLOW);
+        }
+        let file = opts
+            .open(&cursor)
+            .map_err(|_| MediaStreamError::UnsafePath {
+                path: token.canonical_rel_path.clone(),
+            })?;
+        let open_meta = file.metadata().map_err(|_| MediaStreamError::UnsafePath {
+            path: token.canonical_rel_path.clone(),
+        })?;
+        if !open_meta.file_type().is_file() || open_meta.len() != token.file_len {
+            return Err(MediaStreamError::ScopeMismatch);
+        }
+        let mut bytes = vec![0u8; len];
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::FileExt;
+            file.read_exact_at(&mut bytes, range.start).map_err(|_| {
+                MediaStreamError::InvalidRange {
+                    header: range_header.to_owned(),
+                }
+            })?;
+        }
+        #[cfg(not(unix))]
+        {
+            use std::io::{Read, Seek, SeekFrom};
+            let mut file = file;
+            file.seek(SeekFrom::Start(range.start)).map_err(|_| {
+                MediaStreamError::InvalidRange {
+                    header: range_header.to_owned(),
+                }
+            })?;
+            file.read_exact(&mut bytes)
+                .map_err(|_| MediaStreamError::InvalidRange {
+                    header: range_header.to_owned(),
+                })?;
+        }
+        let content_range_header = format!(
+            "bytes {}-{}/{}",
+            range.start, range.end_inclusive, token.file_len
+        );
+        Ok(MediaRangeResponse {
+            canonical_rel_path: token.canonical_rel_path.clone(),
+            mime_type: token.mime_type.clone(),
+            range,
+            total_len: token.file_len,
+            content_range_header,
+            bytes,
+        })
+    }
+
+    fn verify_token_for_uri(
+        &self,
+        uri: &str,
+        token: &MediaCapabilityToken,
+        now_ns: u64,
+    ) -> Result<(), MediaStreamError> {
+        if self.signing_key == [0u8; 32] {
+            return Err(MediaStreamError::InvalidMac);
+        }
+        let Some(rest) = uri.strip_prefix("srx-media://") else {
+            return Err(MediaStreamError::InvalidUri);
+        };
+        let Some((uri_token_id, uri_path)) = rest.split_once('/') else {
+            return Err(MediaStreamError::InvalidUri);
+        };
+        if uri_token_id.is_empty() || uri_token_id.chars().any(char::is_control) {
+            return Err(MediaStreamError::InvalidUri);
+        }
+        validate_safe_rel_path(uri_path)?;
+        validate_mime_type(&token.mime_type)?;
+        if token.file_len > MAX_MEDIA_FILE_BYTES {
+            return Err(MediaStreamError::FileTooLarge);
+        }
+        if uri_token_id != token.token_id || uri_path != token.canonical_rel_path {
+            return Err(MediaStreamError::ScopeMismatch);
+        }
+        if now_ns >= token.expires_at_ns {
+            return Err(MediaStreamError::Expired);
+        }
+        let expected_mac = compute_token_mac(
+            &self.signing_key,
+            &token.token_id,
+            &token.canonical_rel_path,
+            &token.mime_type,
+            token.file_len,
+            token.expires_at_ns,
+        );
+        if !ct_eq_32(&expected_mac, &token.mac) {
+            return Err(MediaStreamError::InvalidMac);
+        }
+        Ok(())
+    }
+}
+
+/// Validates and returns an SVG payload with active scripting and external URIs rejected.
+pub fn sanitize_svg_strict(raw_svg: &str) -> Result<String, MediaStreamError> {
+    let trimmed = raw_svg.trim();
+    if trimmed.is_empty() {
+        return Err(MediaStreamError::UnsafeSvg);
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if !lower.contains("<svg") {
+        return Err(MediaStreamError::UnsafeSvg);
+    }
+    const FORBIDDEN_MARKERS: &[&str] = &[
+        "<script",
+        "<foreignobject",
+        "javascript:",
+        "vbscript:",
+        "onload=",
+        "onerror=",
+        "onclick=",
+        "onmouseover=",
+        "onfocus=",
+        "onanimationstart=",
+    ];
+    if FORBIDDEN_MARKERS.iter().any(|m| lower.contains(m)) {
+        return Err(MediaStreamError::UnsafeSvg);
+    }
+    if (lower.contains("href=") || lower.contains("xlink:href="))
+        && (lower.contains("http://") || lower.contains("https://"))
+    {
+        return Err(MediaStreamError::UnsafeSvg);
+    }
+    Ok(trimmed.to_owned())
 }
 
 /// Parses a single `bytes=start-end` HTTP Range header bounded by `file_len`.
@@ -381,4 +590,119 @@ fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
         diff |= a[i] ^ b[i];
     }
     std::hint::black_box(diff) == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn serve_file_range_uses_pread_rejects_symlinks_drift_and_oversized_chunk() {
+        let dir = std::env::temp_dir().join(format!("srx-media-pread-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let sub = dir.join("assets");
+        fs::create_dir_all(&sub).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let file_path = sub.join("clip.bin");
+        let mut f = fs::File::create(&file_path).unwrap_or_else(|e| panic!("create: {e}"));
+        let data = b"0123456789abcdef";
+        f.write_all(data).unwrap_or_else(|e| panic!("write: {e}"));
+        drop(f);
+
+        let mut reg = MediaStreamRegistry::new([0x33u8; 32]);
+        let tok = reg
+            .issue_token(
+                "assets/clip.bin",
+                "application/octet-stream",
+                data.len() as u64,
+                1_000,
+            )
+            .unwrap_or_else(|e| panic!("issue: {e}"));
+        let uri = format!("srx-media://{}/{}", tok.token_id, tok.canonical_rel_path);
+        let resp = reg
+            .serve_file_range(&uri, &tok, "bytes=4-9", 500, &dir)
+            .unwrap_or_else(|e| panic!("serve_file_range: {e}"));
+        assert_eq!(resp.bytes, b"456789");
+        assert_eq!(resp.content_range_header, "bytes 4-9/16");
+
+        // File length drift fails closed.
+        let tok_bad_len = reg
+            .issue_token("assets/clip.bin", "application/octet-stream", 99, 1_000)
+            .unwrap_or_else(|e| panic!("issue drift: {e}"));
+        let uri_drift = format!(
+            "srx-media://{}/{}",
+            tok_bad_len.token_id, tok_bad_len.canonical_rel_path
+        );
+        assert_eq!(
+            reg.serve_file_range(&uri_drift, &tok_bad_len, "bytes=0-3", 500, &dir),
+            Err(MediaStreamError::ScopeMismatch)
+        );
+
+        #[cfg(unix)]
+        {
+            let link_path = sub.join("link.bin");
+            std::os::unix::fs::symlink(&file_path, &link_path)
+                .unwrap_or_else(|e| panic!("symlink: {e}"));
+            let tok_link = reg
+                .issue_token(
+                    "assets/link.bin",
+                    "application/octet-stream",
+                    data.len() as u64,
+                    1_000,
+                )
+                .unwrap_or_else(|e| panic!("issue link: {e}"));
+            let uri_link = format!(
+                "srx-media://{}/{}",
+                tok_link.token_id, tok_link.canonical_rel_path
+            );
+            assert!(matches!(
+                reg.serve_file_range(&uri_link, &tok_link, "bytes=0-3", 500, &dir),
+                Err(MediaStreamError::UnsafePath { .. })
+            ));
+        }
+
+        // > 4 MiB chunk cap fails closed.
+        let big = (MAX_MEDIA_CHUNK_BYTES as u64) + 1024;
+        let tok_big = reg
+            .issue_token("assets/clip.bin", "application/octet-stream", big, 1_000)
+            .unwrap_or_else(|e| panic!("issue big: {e}"));
+        let uri_big = format!(
+            "srx-media://{}/{}",
+            tok_big.token_id, tok_big.canonical_rel_path
+        );
+        assert_eq!(
+            reg.serve_file_range(
+                &uri_big,
+                &tok_big,
+                &format!("bytes=0-{MAX_MEDIA_CHUNK_BYTES}"),
+                500,
+                &dir
+            ),
+            Err(MediaStreamError::ChunkTooLarge)
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sanitize_svg_strict_accepts_clean_and_rejects_active_or_external() {
+        let clean = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg>"#;
+        assert!(sanitize_svg_strict(clean).is_ok());
+        assert_eq!(
+            sanitize_svg_strict("<svg><script>alert(1)</script></svg>"),
+            Err(MediaStreamError::UnsafeSvg)
+        );
+        assert_eq!(
+            sanitize_svg_strict("<svg><foreignObject/></svg>"),
+            Err(MediaStreamError::UnsafeSvg)
+        );
+        assert_eq!(
+            sanitize_svg_strict(r#"<svg onload="alert(1)"></svg>"#),
+            Err(MediaStreamError::UnsafeSvg)
+        );
+        assert_eq!(
+            sanitize_svg_strict(r#"<svg><image href="https://evil.example/x.png"/></svg>"#),
+            Err(MediaStreamError::UnsafeSvg)
+        );
+    }
 }

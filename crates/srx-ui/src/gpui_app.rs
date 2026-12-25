@@ -5399,10 +5399,99 @@ impl SharbhDesktopView {
         patch
     }
 
+    /// Sorts unified diff sections by security risk tier before applying `max_bytes`.
+    pub fn sort_diff_by_risk_manifest(diff_text: &str, max_bytes: usize) -> (String, usize) {
+        if !diff_text.starts_with("diff --git ") && !diff_text.contains("\ndiff --git ") {
+            let truncated = truncate_utf8_bytes(diff_text, max_bytes);
+            let dropped = usize::from(truncated.len() < diff_text.len());
+            return (truncated.to_owned(), dropped);
+        }
+        let mut sections: Vec<(u8, usize, &str)> = Vec::new();
+        let mut start = 0usize;
+        let mut idx = 0usize;
+        for (byte_pos, _) in diff_text.match_indices("\ndiff --git ") {
+            let sec = &diff_text[start..=byte_pos];
+            if !sec.trim().is_empty() {
+                sections.push((diff_section_risk_tier(sec), idx, sec));
+                idx += 1;
+            }
+            start = byte_pos + 1;
+        }
+        let tail = &diff_text[start..];
+        if !tail.trim().is_empty() {
+            sections.push((diff_section_risk_tier(tail), idx, tail));
+        }
+        sections.sort_by_key(|(tier, orig, _)| (*tier, *orig));
+
+        let mut out = String::with_capacity(diff_text.len().min(max_bytes));
+        let mut dropped = 0usize;
+        for (_, _, sec) in sections {
+            if out.len().saturating_add(sec.len()) <= max_bytes {
+                out.push_str(sec);
+            } else if out.is_empty() {
+                out.push_str(truncate_utf8_bytes(sec, max_bytes));
+                dropped += 1;
+            } else {
+                dropped += 1;
+            }
+        }
+        (out, dropped)
+    }
+
+    fn diff_section_risk_tier(section: &str) -> u8 {
+        let header = section.lines().next().unwrap_or("");
+        let path = header
+            .split_whitespace()
+            .last()
+            .unwrap_or("")
+            .trim_start_matches("b/")
+            .to_ascii_lowercase();
+        if path.ends_with("cargo.lock")
+            || path.ends_with("package-lock.json")
+            || path.ends_with("pnpm-lock.yaml")
+            || path.ends_with("yarn.lock")
+            || path.ends_with(".min.js")
+            || path.ends_with(".svg")
+            || path.contains("generated/")
+        {
+            return 3;
+        }
+        if path.contains("auth")
+            || path.contains("policy")
+            || path.contains("cedar")
+            || path.contains("crypto")
+            || path.contains("identity")
+            || path.contains("sandbox")
+            || path.contains("security")
+            || path.contains("secret")
+            || path.contains("proto")
+            || path.contains("kernel")
+            || path.contains("ddl")
+            || path.contains("migration")
+            || path.ends_with("cargo.toml")
+        {
+            return 0;
+        }
+        if path.ends_with(".rs")
+            || path.ends_with(".swift")
+            || path.ends_with(".kt")
+            || path.ends_with(".ts")
+            || path.ends_with(".tsx")
+            || path.ends_with(".go")
+            || path.ends_with(".c")
+            || path.ends_with(".h")
+            || path.ends_with(".sql")
+        {
+            return 1;
+        }
+        2
+    }
+
     /// Loads unified diff text into `shell.diff_review` and returns the hunk count.
     pub fn load_unified_diff(&mut self, diff_text: &str) -> usize {
-        let bounded = truncate_utf8_bytes(diff_text, MAX_WORKTREE_DIFF_BYTES);
-        let (hunks, headers) = parse_unified_diff_with_headers(bounded);
+        let (bounded, dropped_files) =
+            Self::sort_diff_by_risk_manifest(diff_text, MAX_WORKTREE_DIFF_BYTES);
+        let (hunks, headers) = parse_unified_diff_with_headers(&bounded);
         let count = hunks.len();
         if let Some((turn_id, title)) = self.ag.latest_prompt_turn() {
             let wt_id = self.selected_worktree.clone();
@@ -5422,7 +5511,11 @@ impl SharbhDesktopView {
         self.last_rejected_patches.clear();
         self.selected_hunk_index = 0;
         self.mark_region_dirty(PartRegion::DiffDrawer);
-        self.status_message = format!("Loaded {count} diff hunks.");
+        self.status_message = if dropped_files > 0 {
+            format!("Loaded {count} diff hunks ({dropped_files} low-risk file(s) deferred).")
+        } else {
+            format!("Loaded {count} diff hunks.")
+        };
         count
     }
 
