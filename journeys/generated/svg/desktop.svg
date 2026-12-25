@@ -79,8 +79,8 @@
   <text x="986" y="1064" fill="#94A3B8" font-family="monospace" font-size="8">#morph-popover-overlay z2</text>
   <rect x="24" y="1188" width="560" height="340" rx="6" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
   <text x="36" y="1210" fill="#F8FAFC" font-family="monospace" font-size="13" font-weight="700">Desktop TV Kiosk (tv_kiosk)</text>
-  <rect x="504" y="1198" width="68" height="18" rx="4" fill="#F59E0B"/>
-  <text x="538" y="1211" fill="#070A0F" font-family="monospace" font-size="10" font-weight="700" text-anchor="middle">PLANNED</text>
+  <rect x="504" y="1198" width="68" height="18" rx="4" fill="#16A34A"/>
+  <text x="538" y="1211" fill="#070A0F" font-family="monospace" font-size="10" font-weight="700" text-anchor="middle">WIRED</text>
   <text x="36" y="1226" fill="#94A3B8" font-family="monospace" font-size="10">KioskReadOnly | INV-SURF-10 read-only</text>
   <rect x="36" y="1236" width="536" height="280" fill="#070A0F" stroke="#30363D" stroke-width="1"/>
   <rect x="36" y="1236" width="536" height="280" fill="#0D1117" stroke="#30363D" stroke-width="1" stroke-dasharray="4,4"/>

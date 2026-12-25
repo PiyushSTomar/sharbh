@@ -165,6 +165,8 @@ flowchart LR
   J10_listening -->|"apply_patch"| J10_patched
   J10_deny_f_tv_voice["DENY INV-SURF-10: TvKioskReadOnly"]
   J10_idle -.->|"hold_voice_key blocked"| J10_deny_f_tv_voice
+  J10_deny_f_mobile_browser_scheme["DENY INV-MOBILE-BROWSER: SchemeRejected"]
+  J10_listening -.->|"open_unsafe_scheme blocked"| J10_deny_f_mobile_browser_scheme
 ```
 
 ## J11: Crash Recovery, Memory Hygiene, and Orphan Reaping (`recover`)
@@ -197,6 +199,8 @@ flowchart LR
   J12_policy_active -.->|"load_inline_script blocked"| J12_deny_f_web_static_script
   J12_deny_f_tv_policy_mutate["DENY INV-SURF-10: TvKioskReadOnly"]
   J12_policy_active -.->|"override_morph_profile blocked"| J12_deny_f_tv_policy_mutate
+  J12_deny_f_cli_invalid_fidelity["DENY INV-MORPH-02: InvalidFidelityProfileRejected"]
+  J12_policy_active -.->|"pass_invalid_fidelity_profile blocked"| J12_deny_f_cli_invalid_fidelity
 ```
 
 ## J13: Structured Output, Prompt Compilation, and Eval Gates (`eval`)
@@ -227,6 +231,8 @@ flowchart LR
   J14_cooling -->|"switch_local"| J14_local_fallback
   J14_deny_f_tv_route["DENY INV-SURF-10: TvKioskReadOnly"]
   J14_cooling -.->|"switch_local blocked"| J14_deny_f_tv_route
+  J14_deny_f_web_airgap_relay["DENY INV-AIRGAP-01: AirgapEgressDenied"]
+  J14_cooling -.->|"dial_remote_relay_in_airgap blocked"| J14_deny_f_web_airgap_relay
 ```
 
 <!-- srx:journeys:end:diagrams -->

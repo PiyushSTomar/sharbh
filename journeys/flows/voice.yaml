@@ -34,6 +34,12 @@ forbidden_transitions:
     expected_outcome: TvKioskReadOnly
     invariant_id: INV-SURF-10
     surfaces: [tv]
+  - id: f_mobile_browser_scheme
+    from: listening
+    event: open_unsafe_scheme
+    expected_outcome: SchemeRejected
+    invariant_id: INV-MOBILE-BROWSER
+    surfaces: [mobile]
 surfaces:
   desktop:
     projection: interactive

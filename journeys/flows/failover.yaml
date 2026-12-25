@@ -34,6 +34,12 @@ forbidden_transitions:
     expected_outcome: TvKioskReadOnly
     invariant_id: INV-SURF-10
     surfaces: [tv]
+  - id: f_web_airgap_relay
+    from: cooling
+    event: dial_remote_relay_in_airgap
+    expected_outcome: AirgapEgressDenied
+    invariant_id: INV-AIRGAP-01
+    surfaces: [web]
 surfaces:
   desktop:
     projection: observer

@@ -40,6 +40,12 @@ forbidden_transitions:
     expected_outcome: TvKioskReadOnly
     invariant_id: INV-SURF-10
     surfaces: [tv]
+  - id: f_cli_invalid_fidelity
+    from: policy_active
+    event: pass_invalid_fidelity_profile
+    expected_outcome: InvalidFidelityProfileRejected
+    invariant_id: INV-MORPH-02
+    surfaces: [cli]
 surfaces:
   desktop:
     projection: interactive

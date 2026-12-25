@@ -39,7 +39,7 @@ surfaces:
     projection: interactive
     verification_tier: rendered_backend
     maturity: wired
-    screens: [workbench_thread, settings_modal]
+    screens: [workbench_thread, settings_modal, tv_kiosk]
     test_ref:
       crate: srx-ui
       test_file: journeys_desktop.rs

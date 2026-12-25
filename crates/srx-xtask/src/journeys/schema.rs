@@ -694,6 +694,7 @@ pub fn validate_repo(
 
     // 3. Per-journey graph, surface projections, maturity, and test_ref checks.
     let mut seen_slugs = BTreeSet::new();
+    let mut referenced_screens: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     for flow in repo.flows.values() {
         if !seen_slugs.insert(flow.slug.as_str()) {
             errors.push(format!(
@@ -710,9 +711,19 @@ pub fn validate_repo(
                 ));
                 continue;
             };
+            for sc_id in &binding.screens {
+                referenced_screens
+                    .entry(s)
+                    .or_default()
+                    .insert(sc_id.as_str());
+            }
             validate_surface_binding(repo_root, flow, s, binding, &screen_index, &mut errors);
         }
     }
+
+    // 3b. Global receipt uniqueness and zero orphan screens.
+    check_duplicate_receipts(repo, &mut errors);
+    check_orphan_screens(&screen_index, &referenced_screens, &mut errors);
 
     // 4. Optional monotonic downgrade ratchet against --base-ref.
     if let Some(git_ref) = base_ref {
@@ -897,6 +908,47 @@ fn validate_flow_graph(flow: &JourneyFlow, errors: &mut Vec<String>) {
     }
 }
 
+fn check_duplicate_receipts(repo: &JourneysRepo, errors: &mut Vec<String>) {
+    let mut seen_receipts: BTreeMap<String, String> = BTreeMap::new();
+    for flow in repo.flows.values() {
+        for s in SURFACES {
+            let Some(binding) = flow.surfaces.get(s) else {
+                continue;
+            };
+            if binding.maturity != Maturity::Wired {
+                continue;
+            }
+            let Some(tr) = &binding.test_ref else {
+                continue;
+            };
+            let owner = format!("{}:{s}", flow.id);
+            if let Some(prev) = seen_receipts.insert(tr.receipt_id.clone(), owner) {
+                errors.push(format!(
+                    "[WF:{}:{s}:{}] duplicate receipt_id already claimed by {prev}.",
+                    flow.id, tr.receipt_id
+                ));
+            }
+        }
+    }
+}
+
+fn check_orphan_screens(
+    screen_index: &BTreeMap<&str, BTreeSet<&str>>,
+    referenced_screens: &BTreeMap<&str, BTreeSet<&str>>,
+    errors: &mut Vec<String>,
+) {
+    for (s, ids) in screen_index {
+        let refs = referenced_screens.get(s);
+        for sc_id in ids {
+            if !refs.is_some_and(|set| set.contains(sc_id)) {
+                errors.push(format!(
+                    "[WF:screens:{s}:{sc_id}] orphan screen is not referenced by any journey flow."
+                ));
+            }
+        }
+    }
+}
+
 fn validate_surface_binding(
     repo_root: &Path,
     flow: &JourneyFlow,
@@ -905,6 +957,12 @@ fn validate_surface_binding(
     screen_index: &BTreeMap<&str, BTreeSet<&str>>,
     errors: &mut Vec<String>,
 ) {
+    if binding.screens.is_empty() {
+        errors.push(format!(
+            "[WF:{}:{surface}:screens] surface binding must reference at least one screen.",
+            flow.id
+        ));
+    }
     let valid_screens = screen_index.get(surface);
     for sc_id in &binding.screens {
         if valid_screens.is_none_or(|set| !set.contains(sc_id.as_str())) {
@@ -1287,6 +1345,137 @@ mod tests {
         assert!(
             errs.iter().any(|e| e.contains("base_ref")),
             "expected base_ref error, got: {errs:?}"
+        );
+    }
+
+    #[test]
+    fn integrity_validators_catch_orphan_screen_duplicate_receipt_and_empty_screens() {
+        // 1. Orphan screen check.
+        let mut screen_index: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        screen_index.insert("desktop", BTreeSet::from(["used_screen", "orphan_screen"]));
+        let mut referenced: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        referenced.insert("desktop", BTreeSet::from(["used_screen"]));
+        let mut errs = Vec::new();
+        check_orphan_screens(&screen_index, &referenced, &mut errs);
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("orphan_screen") && e.contains("orphan screen")),
+            "expected orphan screen error, got: {errs:?}"
+        );
+        assert!(errs.iter().all(|e| !e.contains("used_screen")));
+
+        // Clean orphan check passes.
+        referenced
+            .entry("desktop")
+            .or_default()
+            .insert("orphan_screen");
+        let mut clean_errs = Vec::new();
+        check_orphan_screens(&screen_index, &referenced, &mut clean_errs);
+        assert!(clean_errs.is_empty(), "expected no errors: {clean_errs:?}");
+
+        // 2. Duplicate receipt_id check.
+        let make_binding = |receipt_id: &str, screens: Vec<&str>| SurfaceBinding {
+            projection: Projection::Interactive,
+            verification_tier: VerificationTier::RenderedBackend,
+            maturity: Maturity::Wired,
+            screens: screens.into_iter().map(str::to_owned).collect(),
+            test_ref: Some(TestRef {
+                krate: "srx-ui".to_owned(),
+                test_file: "journeys_desktop.rs".to_owned(),
+                test_fn: "dummy_fn".to_owned(),
+                receipt_id: receipt_id.to_owned(),
+            }),
+            milestone: None,
+            gap_ref: None,
+            adr_waiver: None,
+        };
+        let make_flow = |id: &str, slug: &str, binding: SurfaceBinding| {
+            let mut surfaces = BTreeMap::new();
+            surfaces.insert("desktop".to_owned(), binding);
+            JourneyFlow {
+                id: id.to_owned(),
+                slug: slug.to_owned(),
+                title: "Test".to_owned(),
+                summary: "Test".to_owned(),
+                initial_state: "s0".to_owned(),
+                states: Vec::new(),
+                transitions: Vec::new(),
+                forbidden_transitions: Vec::new(),
+                surfaces,
+            }
+        };
+        let mut flows = BTreeMap::new();
+        flows.insert(
+            "J01".to_owned(),
+            make_flow(
+                "J01",
+                "onboard",
+                make_binding("dup_rid", vec!["used_screen"]),
+            ),
+        );
+        flows.insert(
+            "J02".to_owned(),
+            make_flow("J02", "edit", make_binding("dup_rid", vec!["used_screen"])),
+        );
+        let dup_repo = JourneysRepo {
+            screen_files: BTreeMap::new(),
+            flows,
+        };
+        let mut dup_errs = Vec::new();
+        check_duplicate_receipts(&dup_repo, &mut dup_errs);
+        assert!(
+            dup_errs
+                .iter()
+                .any(|e| e.contains("duplicate receipt_id") && e.contains("J01:desktop")),
+            "expected duplicate receipt error, got: {dup_errs:?}"
+        );
+
+        // Clean unique receipts pass.
+        let mut uniq_flows = BTreeMap::new();
+        uniq_flows.insert(
+            "J01".to_owned(),
+            make_flow(
+                "J01",
+                "onboard",
+                make_binding("rid_one", vec!["used_screen"]),
+            ),
+        );
+        uniq_flows.insert(
+            "J02".to_owned(),
+            make_flow("J02", "edit", make_binding("rid_two", vec!["used_screen"])),
+        );
+        let uniq_repo = JourneysRepo {
+            screen_files: BTreeMap::new(),
+            flows: uniq_flows,
+        };
+        let mut uniq_errs = Vec::new();
+        check_duplicate_receipts(&uniq_repo, &mut uniq_errs);
+        assert!(uniq_errs.is_empty(), "expected no errors: {uniq_errs:?}");
+
+        // 3. Empty screens list check.
+        let empty_binding = SurfaceBinding {
+            projection: Projection::Observer,
+            verification_tier: VerificationTier::RenderedBackend,
+            maturity: Maturity::Planned,
+            screens: Vec::new(),
+            test_ref: None,
+            milestone: Some("v0.2.0".to_owned()),
+            gap_ref: Some("design/journeys.md".to_owned()),
+            adr_waiver: None,
+        };
+        let flow = make_flow("J03", "plan", empty_binding.clone());
+        let mut empty_errs = Vec::new();
+        validate_surface_binding(
+            Path::new("."),
+            &flow,
+            "desktop",
+            &empty_binding,
+            &screen_index,
+            &mut empty_errs,
+        );
+        assert!(
+            empty_errs.iter().any(|e| e.contains("at least one screen")),
+            "expected empty screens error, got: {empty_errs:?}"
         );
     }
 }

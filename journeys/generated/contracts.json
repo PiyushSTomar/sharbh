@@ -705,7 +705,7 @@
       ],
       "surfaces": {
         "cli": { "projection": "command", "verification_tier": "live_cli_process", "maturity": "wired", "screens": ["cli_surface"], "receipt_id": "j09_cli_remote" },
-        "desktop": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["workbench_thread", "settings_modal"], "receipt_id": "j09_desktop_remote" },
+        "desktop": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["workbench_thread", "settings_modal", "tv_kiosk"], "receipt_id": "j09_desktop_remote" },
         "mobile": { "projection": "interactive", "verification_tier": "view_model_abi_contract", "maturity": "wired", "screens": ["mobile_thread_hub", "mobile_tv_focus"], "receipt_id": "j09_mobile_remote" },
         "tui": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tui_full", "tui_mini"], "receipt_id": "j09_tui_remote" },
         "tv": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tv_wallboard_web", "tv_wallboard_gpui", "tv_focus_rail"], "receipt_id": "j09_tv_observer" },
@@ -727,7 +727,8 @@
         { "id": "t_patch", "from": "listening", "to": "patched", "event": "apply_patch", "mutating": true }
       ],
       "forbidden_transitions": [
-        { "id": "f_tv_voice", "from": "idle", "event": "hold_voice_key", "expected_outcome": "TvKioskReadOnly", "invariant_id": "INV-SURF-10", "surfaces": ["tv"] }
+        { "id": "f_tv_voice", "from": "idle", "event": "hold_voice_key", "expected_outcome": "TvKioskReadOnly", "invariant_id": "INV-SURF-10", "surfaces": ["tv"] },
+        { "id": "f_mobile_browser_scheme", "from": "listening", "event": "open_unsafe_scheme", "expected_outcome": "SchemeRejected", "invariant_id": "INV-MOBILE-BROWSER", "surfaces": ["mobile"] }
       ],
       "surfaces": {
         "cli": { "projection": "command", "verification_tier": "live_cli_process", "maturity": "wired", "screens": ["cli_browser_voice"], "receipt_id": "j10_cli_voice" },
@@ -780,7 +781,8 @@
       ],
       "forbidden_transitions": [
         { "id": "f_web_static_script", "from": "policy_active", "event": "load_inline_script", "expected_outcome": "CspScriptNone", "invariant_id": "INV-SURF-06", "surfaces": ["web"] },
-        { "id": "f_tv_policy_mutate", "from": "policy_active", "event": "override_morph_profile", "expected_outcome": "TvKioskReadOnly", "invariant_id": "INV-SURF-10", "surfaces": ["tv"] }
+        { "id": "f_tv_policy_mutate", "from": "policy_active", "event": "override_morph_profile", "expected_outcome": "TvKioskReadOnly", "invariant_id": "INV-SURF-10", "surfaces": ["tv"] },
+        { "id": "f_cli_invalid_fidelity", "from": "policy_active", "event": "pass_invalid_fidelity_profile", "expected_outcome": "InvalidFidelityProfileRejected", "invariant_id": "INV-MORPH-02", "surfaces": ["cli"] }
       ],
       "surfaces": {
         "cli": { "projection": "command", "verification_tier": "live_cli_process", "maturity": "wired", "screens": ["cli_policy_airgap", "cli_morph"], "receipt_id": "j12_cli_policy" },
@@ -832,7 +834,8 @@
         { "id": "t_fallback", "from": "cooling", "to": "local_fallback", "event": "switch_local", "mutating": false }
       ],
       "forbidden_transitions": [
-        { "id": "f_tv_route", "from": "cooling", "event": "switch_local", "expected_outcome": "TvKioskReadOnly", "invariant_id": "INV-SURF-10", "surfaces": ["tv"] }
+        { "id": "f_tv_route", "from": "cooling", "event": "switch_local", "expected_outcome": "TvKioskReadOnly", "invariant_id": "INV-SURF-10", "surfaces": ["tv"] },
+        { "id": "f_web_airgap_relay", "from": "cooling", "event": "dial_remote_relay_in_airgap", "expected_outcome": "AirgapEgressDenied", "invariant_id": "INV-AIRGAP-01", "surfaces": ["web"] }
       ],
       "surfaces": {
         "cli": { "projection": "command", "verification_tier": "live_cli_process", "maturity": "wired", "screens": ["cli_morph", "cli_policy_airgap"], "receipt_id": "j14_cli_failover" },
