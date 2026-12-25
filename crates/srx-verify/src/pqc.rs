@@ -10,6 +10,7 @@ use crate::{
     VerifyReport,
 };
 use ed25519_dalek::{Signature, VerifyingKey};
+use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha512};
 use srx_proto::{
@@ -18,6 +19,8 @@ use srx_proto::{
     VerificationStatus, VerifyLane,
 };
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 
 /// Schema identifier for detached hybrid PQC release manifests (`ADR-0010`).
 pub const PQC_RELEASE_MANIFEST_SCHEMA_V1: &str = "sharbh.pqc-release-manifest/v1";
@@ -551,6 +554,242 @@ pub fn verify_hybrid_release_manifest(
 
     // Record nonce only after every cryptographic verification succeeds.
     replay_store.check_and_record(&manifest.nonce)?;
+    Ok(())
+}
+
+const PQC_REPLAY_DDL: &str = "
+CREATE TABLE IF NOT EXISTS pqc_manifest_nonces (
+    nonce TEXT PRIMARY KEY NOT NULL,
+    release_version TEXT NOT NULL,
+    key_id TEXT NOT NULL,
+    recorded_ns INTEGER NOT NULL
+) STRICT;
+";
+
+fn replay_sidecar_path(base: &Path, suffix: &str) -> PathBuf {
+    let mut os: OsString = base.as_os_str().to_owned();
+    os.push(suffix);
+    PathBuf::from(os)
+}
+
+fn reject_if_replay_symlink_or_nonfile(path: &Path) -> Result<(), SupplyChainError> {
+    if let Ok(meta) = std::fs::symlink_metadata(path)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_file())
+    {
+        return Err(SupplyChainError::SignatureInvalid(format!(
+            "replay db path must be a regular non-symlink file: {}",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
+/// Canonicalizes an existing parent directory (so OS symlinks like macOS `/var -> /private/var`
+/// work under `SQLITE_OPEN_NOFOLLOW`) while keeping the leaf filename untouched.
+fn resolve_replay_nofollow_db_path(path: &Path) -> PathBuf {
+    match (path.parent(), path.file_name()) {
+        (Some(parent), Some(name)) if !parent.as_os_str().is_empty() => {
+            if let Ok(canon_parent) = std::fs::canonicalize(parent) {
+                canon_parent.join(name)
+            } else {
+                path.to_path_buf()
+            }
+        }
+        _ => path.to_path_buf(),
+    }
+}
+
+/// Persistent cross-process SQLite nonce replay store for hybrid PQC release manifests.
+#[derive(Debug)]
+pub struct SqliteNonceReplayStore {
+    conn: Connection,
+}
+
+impl SqliteNonceReplayStore {
+    /// Opens an in-memory persistent-schema nonce replay store.
+    pub fn open_in_memory() -> Result<Self, SupplyChainError> {
+        let conn = Connection::open_in_memory().map_err(|e| {
+            SupplyChainError::SignatureInvalid(format!("open in-memory replay db: {e}"))
+        })?;
+        conn.execute_batch(
+            "PRAGMA foreign_keys = ON;\n\
+             PRAGMA busy_timeout = 5000;\n\
+             PRAGMA temp_store = MEMORY;\n\
+             PRAGMA mmap_size = 0;\n\
+             PRAGMA trusted_schema = OFF;\n",
+        )
+        .map_err(|e| SupplyChainError::SignatureInvalid(format!("replay db pragma setup: {e}")))?;
+        conn.execute_batch(PQC_REPLAY_DDL).map_err(|e| {
+            SupplyChainError::SignatureInvalid(format!("init replay db schema: {e}"))
+        })?;
+        Ok(Self { conn })
+    }
+
+    /// Opens or creates an on-disk SQLite nonce replay store rejecting symlinks and non-regular files.
+    pub fn open(path: &Path) -> Result<Self, SupplyChainError> {
+        let wal_path = replay_sidecar_path(path, "-wal");
+        let shm_path = replay_sidecar_path(path, "-shm");
+        reject_if_replay_symlink_or_nonfile(path)?;
+        reject_if_replay_symlink_or_nonfile(&wal_path)?;
+        reject_if_replay_symlink_or_nonfile(&shm_path)?;
+
+        let resolved = resolve_replay_nofollow_db_path(path);
+        let conn = Connection::open_with_flags(
+            &resolved,
+            OpenFlags::SQLITE_OPEN_READ_WRITE
+                | OpenFlags::SQLITE_OPEN_CREATE
+                | OpenFlags::SQLITE_OPEN_NOFOLLOW
+                | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(|e| {
+            SupplyChainError::SignatureInvalid(format!("open replay db {}: {e}", path.display()))
+        })?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if let Ok(meta) = std::fs::symlink_metadata(&resolved)
+                && meta.file_type().is_file()
+            {
+                std::fs::set_permissions(&resolved, std::fs::Permissions::from_mode(0o600))
+                    .map_err(|e| {
+                        SupplyChainError::SignatureInvalid(format!(
+                            "set_permissions 0600 on replay db {}: {e}",
+                            path.display()
+                        ))
+                    })?;
+            }
+        }
+        conn.execute_batch(
+            "PRAGMA journal_mode = WAL;\n\
+             PRAGMA foreign_keys = ON;\n\
+             PRAGMA busy_timeout = 5000;\n\
+             PRAGMA temp_store = MEMORY;\n\
+             PRAGMA mmap_size = 0;\n\
+             PRAGMA trusted_schema = OFF;\n\
+             PRAGMA synchronous = NORMAL;\n",
+        )
+        .map_err(|e| SupplyChainError::SignatureInvalid(format!("replay db pragma setup: {e}")))?;
+        conn.execute_batch(PQC_REPLAY_DDL).map_err(|e| {
+            SupplyChainError::SignatureInvalid(format!("init replay db schema: {e}"))
+        })?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            for sidecar in [
+                replay_sidecar_path(&resolved, "-wal"),
+                replay_sidecar_path(&resolved, "-shm"),
+            ] {
+                if let Ok(meta) = std::fs::symlink_metadata(&sidecar)
+                    && meta.file_type().is_file()
+                {
+                    let _ =
+                        std::fs::set_permissions(&sidecar, std::fs::Permissions::from_mode(0o600));
+                }
+            }
+        }
+        Ok(Self { conn })
+    }
+
+    /// Returns `true` when `nonce` is already present in the persistent store.
+    pub fn contains(&self, nonce: &str) -> Result<bool, SupplyChainError> {
+        validate_manifest_text("nonce", nonce, MAX_MANIFEST_ID_BYTES, false)?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT 1 FROM pqc_manifest_nonces WHERE nonce = ?1 LIMIT 1")
+            .map_err(|e| {
+                SupplyChainError::SignatureInvalid(format!("prepare replay lookup: {e}"))
+            })?;
+        let exists = stmt.exists(params![nonce]).map_err(|e| {
+            SupplyChainError::SignatureInvalid(format!("replay lookup failed: {e}"))
+        })?;
+        Ok(exists)
+    }
+
+    /// Atomically records `nonce` once, rejecting duplicates with [`SupplyChainError::ReplayDetected`].
+    pub fn record_once(
+        &mut self,
+        nonce: &str,
+        release_version: &str,
+        key_id: &str,
+        recorded_ns: i64,
+    ) -> Result<(), SupplyChainError> {
+        validate_manifest_text("nonce", nonce, MAX_MANIFEST_ID_BYTES, false)?;
+        validate_manifest_text(
+            "release_version",
+            release_version,
+            MAX_MANIFEST_VERSION_BYTES,
+            false,
+        )?;
+        validate_manifest_text("key_id", key_id, MAX_MANIFEST_ID_BYTES, false)?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| SupplyChainError::SignatureInvalid(format!("begin replay tx: {e}")))?;
+        let changed = tx
+            .execute(
+                "INSERT OR IGNORE INTO pqc_manifest_nonces \
+                 (nonce, release_version, key_id, recorded_ns) VALUES (?1, ?2, ?3, ?4)",
+                params![nonce, release_version, key_id, recorded_ns],
+            )
+            .map_err(|e| SupplyChainError::SignatureInvalid(format!("insert replay nonce: {e}")))?;
+        if changed == 0 {
+            return Err(SupplyChainError::ReplayDetected(nonce.to_owned()));
+        }
+        tx.commit()
+            .map_err(|e| SupplyChainError::SignatureInvalid(format!("commit replay tx: {e}")))?;
+        Ok(())
+    }
+
+    /// Returns the total number of recorded nonces.
+    pub fn count(&self) -> Result<u64, SupplyChainError> {
+        let count: i64 = self
+            .conn
+            .query_row("SELECT COUNT(*) FROM pqc_manifest_nonces", [], |row| {
+                row.get(0)
+            })
+            .map_err(|e| SupplyChainError::SignatureInvalid(format!("count replay nonces: {e}")))?;
+        u64::try_from(count).map_err(|_| {
+            SupplyChainError::SignatureInvalid("negative replay nonce count".to_owned())
+        })
+    }
+}
+
+/// Verifies a detached hybrid PQC release manifest using a persistent cross-process SQLite replay store.
+#[allow(clippy::too_many_arguments)]
+pub fn verify_hybrid_release_manifest_persistent(
+    manifest: &HybridReleaseManifest,
+    signer_key: &HybridSignerKey,
+    expected_release_version: &str,
+    eval_now_ns: i64,
+    trust_root: &TrustRoot,
+    min_trust_root_version: u64,
+    require_slh_dsa: bool,
+    mldsa_verifier: &dyn MlDsa65Verifier,
+    slh_verifier: Option<&dyn SlhDsaVerifier>,
+    replay_store: &mut SqliteNonceReplayStore,
+) -> Result<(), SupplyChainError> {
+    if replay_store.contains(&manifest.nonce)? {
+        return Err(SupplyChainError::ReplayDetected(manifest.nonce.clone()));
+    }
+    let mut ephemeral = NonceReplayStore::new(1);
+    verify_hybrid_release_manifest(
+        manifest,
+        signer_key,
+        expected_release_version,
+        eval_now_ns,
+        trust_root,
+        min_trust_root_version,
+        require_slh_dsa,
+        mldsa_verifier,
+        slh_verifier,
+        &mut ephemeral,
+    )?;
+    replay_store.record_once(
+        &manifest.nonce,
+        &manifest.release_version,
+        &manifest.key_id,
+        eval_now_ns,
+    )?;
     Ok(())
 }
 

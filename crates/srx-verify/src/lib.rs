@@ -85,9 +85,10 @@ pub use pqc::{
     HybridReleaseManifest, HybridSignerKey, MAX_MANIFEST_ARTIFACTS, MLDSA65_SIG_BYTES,
     MLDSA65_VK_BYTES, MlDsa65Verifier, OID_MLDSA65_ED25519_SHA512, PQC_MIN_ENVELOPE_VERSION,
     PQC_RELEASE_MANIFEST_SCHEMA_V1, PqcConstantTimeSample, Rp2350BudgetSample, Rp2350Isa,
-    Rp2350PqcRole, SLH_DSA_MIN_SIG_BYTES, SlhDsaVerifier, canonical_manifest_signing_bytes,
-    composite_mldsa65_ed25519_prehash, evaluate_pqc_constant_time, evaluate_rp2350_pqc_budget,
-    verify_hybrid_release_manifest,
+    Rp2350PqcRole, SLH_DSA_MIN_SIG_BYTES, SlhDsaVerifier, SqliteNonceReplayStore,
+    canonical_manifest_signing_bytes, composite_mldsa65_ed25519_prehash,
+    evaluate_pqc_constant_time, evaluate_rp2350_pqc_budget, verify_hybrid_release_manifest,
+    verify_hybrid_release_manifest_persistent,
 };
 pub use quality::{
     AiBlameSpan, HunkSnapshot, InlineSuppressionHit, MAX_SECRET_SCAN_BYTES, NewCodeGateVerdict,

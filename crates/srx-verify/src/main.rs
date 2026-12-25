@@ -23,27 +23,27 @@ use srx_verify::{
     OID_MLDSA65_ED25519_SHA512, PQC_RELEASE_MANIFEST_SCHEMA_V1, PqcConstantTimeSample,
     RawTurnInput, ReachabilityGap, ReachabilityState, ReleaseArtifactDigest,
     ReleaseAttestationPredicate, ReplayTokenRunSample, Rp2350BudgetSample, Rp2350Isa,
-    Rp2350PqcRole, SmtOutcome, SmtPolicyProofSample, SmtSolverKind, SqliteVerifyCache,
-    SteLintBackend, SupplyChainError, SuppressionActor, SuppressionEvent, TrustRoot,
-    TrustRootSigner, UnsafeSafetyAuditReport, VerifierBackend, VerifyError, VerifyReport,
-    VerifyRequest, VerifyScheduler, VerusOutcome, VerusProofSample, audit_spdx_expression,
-    audit_symbol_table, audit_unsafe_leaf_safety_comments, canonical_manifest_signing_bytes,
-    check_deferred_ratchet, composite_mldsa65_ed25519_prehash, compute_file_assertion_delta,
-    decode_base64_strict, emit_cedar_invariants_smt2, encode_base64, evaluate_ade_bench,
-    evaluate_adebench_memory, evaluate_ademark, evaluate_assertion_balance, evaluate_diff_scope,
-    evaluate_lean4_proof_report, evaluate_migration_sql, evaluate_miri_boundary,
-    evaluate_mutation_report, evaluate_mutation_report_envelope, evaluate_new_code_gate,
-    evaluate_pqc_constant_time, evaluate_replay_token_run, evaluate_rp2350_pqc_budget,
-    evaluate_sca_reachability, evaluate_smt_policy_proof, evaluate_suppression_event,
-    evaluate_verus_proof, export_offline_proof_bundle, export_release_attestation_bundle_json,
-    extract_tree_borrows_advisories, generate_cyclonedx_16_sbom_json,
-    generate_workspace_cyclonedx_16_sbom_json, hash_confined_tree_sha384, ingest_incident_alert,
-    ingest_sarif_bytes, is_valid_rfc3339_utc, normalized_code_token_hash,
-    parse_cargo_metadata_components, parse_deferred_register, record_replay_tape,
-    replay_tape_offline, run_cedar_invariant_witness_checks, run_cvc5_formal_proof,
-    scan_secrets_lane0, sign_suppression_event, validate_lean4_proof_source,
-    verify_hybrid_release_manifest, verify_offline_proof_bundle,
-    verify_release_attestation_bundle_json,
+    Rp2350PqcRole, SmtOutcome, SmtPolicyProofSample, SmtSolverKind, SqliteNonceReplayStore,
+    SqliteVerifyCache, SteLintBackend, SupplyChainError, SuppressionActor, SuppressionEvent,
+    TrustRoot, TrustRootSigner, UnsafeSafetyAuditReport, VerifierBackend, VerifyError,
+    VerifyReport, VerifyRequest, VerifyScheduler, VerusOutcome, VerusProofSample,
+    audit_spdx_expression, audit_symbol_table, audit_unsafe_leaf_safety_comments,
+    canonical_manifest_signing_bytes, check_deferred_ratchet, composite_mldsa65_ed25519_prehash,
+    compute_file_assertion_delta, decode_base64_strict, emit_cedar_invariants_smt2, encode_base64,
+    evaluate_ade_bench, evaluate_adebench_memory, evaluate_ademark, evaluate_assertion_balance,
+    evaluate_diff_scope, evaluate_lean4_proof_report, evaluate_migration_sql,
+    evaluate_miri_boundary, evaluate_mutation_report, evaluate_mutation_report_envelope,
+    evaluate_new_code_gate, evaluate_pqc_constant_time, evaluate_replay_token_run,
+    evaluate_rp2350_pqc_budget, evaluate_sca_reachability, evaluate_smt_policy_proof,
+    evaluate_suppression_event, evaluate_verus_proof, export_offline_proof_bundle,
+    export_release_attestation_bundle_json, extract_tree_borrows_advisories,
+    generate_cyclonedx_16_sbom_json, generate_workspace_cyclonedx_16_sbom_json,
+    hash_confined_tree_sha384, ingest_incident_alert, ingest_sarif_bytes, is_valid_rfc3339_utc,
+    normalized_code_token_hash, parse_cargo_metadata_components, parse_deferred_register,
+    record_replay_tape, replay_tape_offline, run_cedar_invariant_witness_checks,
+    run_cvc5_formal_proof, scan_secrets_lane0, sign_suppression_event, validate_lean4_proof_source,
+    verify_hybrid_release_manifest, verify_hybrid_release_manifest_persistent,
+    verify_offline_proof_bundle, verify_release_attestation_bundle_json,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
@@ -95,7 +95,7 @@ fn print_help() {
         "  srx-verify bench (--ademark-json <path> [--budget-json <path>] | --ade-bench-json <path> | --adebench-json <path>) [--cache-db <path>] [--json]"
     );
     println!(
-        "  srx-verify pqc (--ct-json <path> | --rp2350-json <path> | --manifest-json <path> --signer-key-json <path> --trust-root-json <path> --release-version <semver> [--min-trust-root-version <u64>] [--eval-now-ns <i64>] [--require-slh-dsa] [--slh-ctx <str>]) [--cache-db <path>] [--json]"
+        "  srx-verify pqc (--ct-json <path> | --rp2350-json <path> | --manifest-json <path> --signer-key-json <path> --trust-root-json <path> --release-version <semver> [--min-trust-root-version <u64>] [--eval-now-ns <i64>] [--require-slh-dsa] [--slh-ctx <str>] [--replay-db <path>]) [--cache-db <path>] [--json]"
     );
     println!("  srx-verify --self-test");
     println!("  srx-verify --help");
@@ -2205,6 +2205,7 @@ fn run_cli_pqc(args: &[String]) -> Result<ExitCode, String> {
     let mut eval_now_ns: Option<i64> = None;
     let mut require_slh_dsa = false;
     let mut slh_ctx: Option<String> = None;
+    let mut replay_db_path: Option<PathBuf> = None;
     let mut cache_db: Option<PathBuf> = None;
     let mut json_out = false;
 
@@ -2265,6 +2266,11 @@ fn run_cli_pqc(args: &[String]) -> Result<ExitCode, String> {
                 next_flag(args, &mut i, "--slh-ctx")?.to_owned(),
                 "--slh-ctx",
             )?,
+            "--replay-db" => set_once(
+                &mut replay_db_path,
+                PathBuf::from(next_flag(args, &mut i, "--replay-db")?),
+                "--replay-db",
+            )?,
             "--cache-db" => set_once(
                 &mut cache_db,
                 PathBuf::from(next_flag(args, &mut i, "--cache-db")?),
@@ -2291,7 +2297,8 @@ fn run_cli_pqc(args: &[String]) -> Result<ExitCode, String> {
         || min_trust_root_version.is_some()
         || eval_now_ns.is_some()
         || require_slh_dsa
-        || slh_ctx.is_some();
+        || slh_ctx.is_some()
+        || replay_db_path.is_some();
     if manifest_path.is_none() && has_manifest_opts {
         return Err("manifest flags require --manifest-json".to_owned());
     }
@@ -2327,40 +2334,75 @@ fn run_cli_pqc(args: &[String]) -> Result<ExitCode, String> {
 
         let now_ns = eval_now_ns.unwrap_or_else(|| now_utc_and_ns().1);
         let min_ver = min_trust_root_version.unwrap_or(1);
-        let mut replay = NonceReplayStore::new(16);
 
         #[cfg(feature = "pqc-archive")]
         let verify_res = {
             use srx_verify::{ArchiveMlDsa65Verifier, ArchiveSlhDsaShake192sVerifier};
             let slh = ArchiveSlhDsaShake192sVerifier::new(slh_ctx_bytes);
-            verify_hybrid_release_manifest(
-                &manifest,
-                &signer_key,
-                &expected_ver,
-                now_ns,
-                &trust_root,
-                min_ver,
-                require_slh_dsa,
-                &ArchiveMlDsa65Verifier,
-                Some(&slh as &dyn srx_verify::SlhDsaVerifier),
-                &mut replay,
-            )
+            if let Some(replay_path) = replay_db_path {
+                let mut replay = SqliteNonceReplayStore::open(&replay_path)
+                    .map_err(|e| format!("failed opening replay db: {e}"))?;
+                verify_hybrid_release_manifest_persistent(
+                    &manifest,
+                    &signer_key,
+                    &expected_ver,
+                    now_ns,
+                    &trust_root,
+                    min_ver,
+                    require_slh_dsa,
+                    &ArchiveMlDsa65Verifier,
+                    Some(&slh as &dyn srx_verify::SlhDsaVerifier),
+                    &mut replay,
+                )
+            } else {
+                let mut replay = NonceReplayStore::new(16);
+                verify_hybrid_release_manifest(
+                    &manifest,
+                    &signer_key,
+                    &expected_ver,
+                    now_ns,
+                    &trust_root,
+                    min_ver,
+                    require_slh_dsa,
+                    &ArchiveMlDsa65Verifier,
+                    Some(&slh as &dyn srx_verify::SlhDsaVerifier),
+                    &mut replay,
+                )
+            }
         };
         #[cfg(not(feature = "pqc-archive"))]
         let verify_res = {
             let _ = &slh_ctx_bytes;
-            verify_hybrid_release_manifest(
-                &manifest,
-                &signer_key,
-                &expected_ver,
-                now_ns,
-                &trust_root,
-                min_ver,
-                require_slh_dsa,
-                &FailClosedMlDsa65Verifier,
-                None,
-                &mut replay,
-            )
+            if let Some(replay_path) = replay_db_path {
+                let mut replay = SqliteNonceReplayStore::open(&replay_path)
+                    .map_err(|e| format!("failed opening replay db: {e}"))?;
+                verify_hybrid_release_manifest_persistent(
+                    &manifest,
+                    &signer_key,
+                    &expected_ver,
+                    now_ns,
+                    &trust_root,
+                    min_ver,
+                    require_slh_dsa,
+                    &FailClosedMlDsa65Verifier,
+                    None,
+                    &mut replay,
+                )
+            } else {
+                let mut replay = NonceReplayStore::new(16);
+                verify_hybrid_release_manifest(
+                    &manifest,
+                    &signer_key,
+                    &expected_ver,
+                    now_ns,
+                    &trust_root,
+                    min_ver,
+                    require_slh_dsa,
+                    &FailClosedMlDsa65Verifier,
+                    None,
+                    &mut replay,
+                )
+            }
         };
 
         verify_res.map_err(|e| format!("pqc manifest verification failed: {e}"))?;

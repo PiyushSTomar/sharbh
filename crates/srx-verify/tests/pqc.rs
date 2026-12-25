@@ -747,6 +747,15 @@ fn pqc_cli_evaluates_g17_2_ct_and_g17_4_rp2350_reports() {
         .unwrap_or_else(|e| panic!("spawn pqc manifest dual: {e}"));
     assert!(!manifest_dual_mode.status.success());
 
+    let replay_in_ct_mode = Command::new(bin)
+        .args(["pqc", "--ct-json"])
+        .arg(&ct_ok_path)
+        .arg("--replay-db")
+        .arg(tmp.join("bad-replay.db"))
+        .output()
+        .unwrap_or_else(|e| panic!("spawn pqc replay in ct mode: {e}"));
+    assert!(!replay_in_ct_mode.status.success());
+
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
@@ -1179,6 +1188,214 @@ fn live_archive_hybrid_release_manifest_end_to_end() -> Result<(), String> {
         .map_err(|e| format!("spawn downgraded cli: {e}"))?;
     assert!(!down_out.status.success());
 
+    // Persistent cross-process replay store via `--replay-db`.
+    let replay_db = cli_tmp.join("replay.db");
+    let (mut rp_manifest, mut rp_key, rp_root, rp_ed_sk) = fixture("nonce-live-replay-cli-1");
+    rp_key.mldsa65_vk = key.mldsa65_vk;
+    let (_, rp_mldsa_sig) =
+        sign_hybrid_manifest_live(&mut rp_manifest, &rp_ed_sk, &mldsa_sk, &rand32)?;
+    std::fs::write(
+        &signer_path,
+        serde_json::to_vec(&rp_key).map_err(|e| format!("ser rp key: {e}"))?,
+    )
+    .map_err(|e| format!("write rp key: {e}"))?;
+    std::fs::write(
+        &trust_path,
+        serde_json::to_vec(&rp_root).map_err(|e| format!("ser rp root: {e}"))?,
+    )
+    .map_err(|e| format!("write rp root: {e}"))?;
+
+    // Tampered manifest with --replay-db must fail and NOT poison the nonce.
+    let mut rp_bad_mldsa = rp_mldsa_sig;
+    rp_bad_mldsa[0] ^= 0x01;
+    let mut rp_tampered = rp_manifest.clone();
+    rp_tampered.mldsa65_sig_b64 = encode_base64(&rp_bad_mldsa);
+    std::fs::write(
+        &manifest_path,
+        serde_json::to_vec(&rp_tampered).map_err(|e| format!("ser rp tampered: {e}"))?,
+    )
+    .map_err(|e| format!("write rp tampered: {e}"))?;
+    let rp_fail_first = std::process::Command::new(bin)
+        .args(["pqc", "--manifest-json"])
+        .arg(&manifest_path)
+        .arg("--signer-key-json")
+        .arg(&signer_path)
+        .arg("--trust-root-json")
+        .arg(&trust_path)
+        .arg("--replay-db")
+        .arg(&replay_db)
+        .args([
+            "--release-version",
+            "0.0.1",
+            "--min-trust-root-version",
+            "2",
+            "--eval-now-ns",
+            "500",
+        ])
+        .output()
+        .map_err(|e| format!("spawn rp tampered cli: {e}"))?;
+    assert!(!rp_fail_first.status.success());
+
+    // Valid manifest succeeds and persists its nonce.
+    std::fs::write(
+        &manifest_path,
+        serde_json::to_vec(&rp_manifest).map_err(|e| format!("ser rp valid: {e}"))?,
+    )
+    .map_err(|e| format!("write rp valid: {e}"))?;
+    let rp_ok = std::process::Command::new(bin)
+        .args(["pqc", "--manifest-json"])
+        .arg(&manifest_path)
+        .arg("--signer-key-json")
+        .arg(&signer_path)
+        .arg("--trust-root-json")
+        .arg(&trust_path)
+        .arg("--replay-db")
+        .arg(&replay_db)
+        .args([
+            "--release-version",
+            "0.0.1",
+            "--min-trust-root-version",
+            "2",
+            "--eval-now-ns",
+            "500",
+            "--json",
+        ])
+        .output()
+        .map_err(|e| format!("spawn rp valid cli: {e}"))?;
+    assert!(
+        rp_ok.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&rp_ok.stderr)
+    );
+    let rp_parsed: serde_json::Value =
+        serde_json::from_slice(&rp_ok.stdout).map_err(|e| format!("parse rp ok json: {e}"))?;
+    assert_eq!(rp_parsed["ok"], true);
+
+    // Re-running the exact same manifest in a new process must fail with replay detection.
+    let rp_replay = std::process::Command::new(bin)
+        .args(["pqc", "--manifest-json"])
+        .arg(&manifest_path)
+        .arg("--signer-key-json")
+        .arg(&signer_path)
+        .arg("--trust-root-json")
+        .arg(&trust_path)
+        .arg("--replay-db")
+        .arg(&replay_db)
+        .args([
+            "--release-version",
+            "0.0.1",
+            "--min-trust-root-version",
+            "2",
+            "--eval-now-ns",
+            "500",
+        ])
+        .output()
+        .map_err(|e| format!("spawn rp replay cli: {e}"))?;
+    assert!(!rp_replay.status.success());
+    let rp_stderr = String::from_utf8_lossy(&rp_replay.stderr).to_lowercase();
+    assert!(
+        rp_stderr.contains("replay"),
+        "expected replay error in stderr, got: {rp_stderr}"
+    );
+
     let _ = std::fs::remove_dir_all(&cli_tmp);
+    Ok(())
+}
+
+#[test]
+fn sqlite_nonce_replay_store_persists_across_reopen_and_rejects_poisoning() -> Result<(), String> {
+    use srx_verify::{SqliteNonceReplayStore, verify_hybrid_release_manifest_persistent};
+
+    let tmp = std::env::temp_dir().join(format!("srx-verify-replay-unit-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).map_err(|e| format!("create tmp: {e}"))?;
+    let db_path = tmp.join("nonces.db");
+
+    let (manifest1, key, root, _) = fixture("nonce-sqlite-1");
+    let (manifest2, _, _, _) = fixture("nonce-sqlite-2");
+
+    {
+        let mut store =
+            SqliteNonceReplayStore::open(&db_path).map_err(|e| format!("open db: {e}"))?;
+        assert!(matches!(
+            verify_hybrid_release_manifest_persistent(
+                &manifest1,
+                &key,
+                "0.0.1",
+                500,
+                &root,
+                2,
+                false,
+                &StubMlDsa(false),
+                None,
+                &mut store,
+            ),
+            Err(SupplyChainError::SignatureInvalid(_))
+        ));
+        assert_eq!(store.count().map_err(|e| format!("count 0: {e}"))?, 0);
+
+        verify_hybrid_release_manifest_persistent(
+            &manifest1,
+            &key,
+            "0.0.1",
+            500,
+            &root,
+            2,
+            false,
+            &StubMlDsa(true),
+            None,
+            &mut store,
+        )
+        .map_err(|e| format!("first valid failed: {e}"))?;
+        assert_eq!(store.count().map_err(|e| format!("count 1: {e}"))?, 1);
+    }
+
+    let mut reopened =
+        SqliteNonceReplayStore::open(&db_path).map_err(|e| format!("reopen db: {e}"))?;
+    assert!(matches!(
+        verify_hybrid_release_manifest_persistent(
+            &manifest1,
+            &key,
+            "0.0.1",
+            500,
+            &root,
+            2,
+            false,
+            &StubMlDsa(true),
+            None,
+            &mut reopened,
+        ),
+        Err(SupplyChainError::ReplayDetected(_))
+    ));
+    assert_eq!(
+        reopened.count().map_err(|e| format!("count reopen: {e}"))?,
+        1
+    );
+
+    verify_hybrid_release_manifest_persistent(
+        &manifest2,
+        &key,
+        "0.0.1",
+        500,
+        &root,
+        2,
+        false,
+        &StubMlDsa(true),
+        None,
+        &mut reopened,
+    )
+    .map_err(|e| format!("second valid failed: {e}"))?;
+    assert_eq!(reopened.count().map_err(|e| format!("count 2: {e}"))?, 2);
+
+    #[cfg(unix)]
+    {
+        let dummy = tmp.join("dummy.db");
+        let link = tmp.join("link.db");
+        std::fs::write(&dummy, b"").map_err(|e| format!("write dummy: {e}"))?;
+        std::os::unix::fs::symlink(&dummy, &link).map_err(|e| format!("symlink: {e}"))?;
+        assert!(SqliteNonceReplayStore::open(&link).is_err());
+    }
+
+    let _ = std::fs::remove_dir_all(&tmp);
     Ok(())
 }
