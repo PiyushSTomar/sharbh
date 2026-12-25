@@ -62,6 +62,7 @@ This directory contains Sharbh architecture and technical design documents. Exte
 | [sublime.md](./sublime.md) | Implemented (Waves 1–4, `VER-SURF-69`–`78`): full `v0.1.0` Sublime Text parity (`FF-175`–`FF-178`) across six native surfaces (`Desktop`, `TUI`, `Web`, `Mobile`, `CLI`, `--kiosk-tv`) and standalone `srx-site` inside `38` `v0.1.0` (`44` runtime total) crates. |
 | [ptc.md](./ptc.md) | Pure-Rust read-only `srx-ptc` `Code Mode` (`v0.1.0` `0G`, `FF-039`, proposed `adr/0026-ptc.md`), `srxd`-owned `Origin` taint, hybrid `Zone 0` discovery, and six strategic frameworks. |
 | [t3code.md](./t3code.md) | Full `v0.1.0` T3 Code parity (`FF-187`–`FF-194`) across Views, Workflows, UI, UX, DX, Settings, and `srx-site` website inside the frozen `38` `v0.1.0` (`44` total) crates. |
+| [opencode.md](./opencode.md) | Minimal session-first OpenCode Desktop and Mobile surfaces (`0I`, `FF-179`–`FF-186`), five isolated internal tools (`Preview Browser`, `Review`, `Terminal`, `Media`, `Open File`), hot-path latency and PSS budgets, opt-in SSE v2, and append-only `libsrx_mobile` C-ABI reducer. |
 | [zed.md](./zed.md) | Full `v0.1.0` Zed Editor and Zed Delta parity (`FF-155`–`FF-166`, `FF-204`–`FF-207`) across `srx-kit`, `srx-vcs`, `srxd` (`0x00B8`–`0x00BF`), GPUI, TUI, Web, Mobile, CLI, and `srx-site`. |
 | [shop.md](./shop.md) | Community merchandise design for `sharbh.shop` (off-`eTLD+1` `Interop` MoR isolation, staged `brand/shop/catalog.yaml`, Checkpoint `0C` gate, and `ADR-0020` compliance). |
 
