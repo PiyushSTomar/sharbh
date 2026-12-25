@@ -92,6 +92,7 @@ srx policy sign --org-mdm org-mdm.json --signing-key ./org-mdm.seed --out org-md
 srx policy validate --org-mdm org-mdm.json --cedar org-addon.cedar --json
 srx policy validate --org-mdm org-mdm.json --org-mdm-sig org-mdm.sig --verifying-key-hex "$ORG_MDM_PK_HEX" --json
 srx org verify --kind reload --file org-reload-v2.json --roots org-quorum-roots.json --check-smt --json
+srx policy import --bundle org-reload-v2.json --roots org-quorum-roots.json --check-smt --json
 cargo xtask enterprise pilot --json
 ```
 
