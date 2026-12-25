@@ -5,8 +5,9 @@ use crate::ddl::{
     KERNEL_V2_SINGLE_HEAVY_GPU_INDEX_DDL, KERNEL_V2_USER_VERSION, KERNEL_V3_DDL,
     KERNEL_V3_USER_VERSION, KERNEL_V4_DDL, KERNEL_V4_USER_VERSION, KERNEL_V5_DDL,
     KERNEL_V5_USER_VERSION, KERNEL_V6_DDL, KERNEL_V6_USER_VERSION, KERNEL_V7_DDL,
-    KERNEL_V7_USER_VERSION, KERNEL_V8_DDL, KERNEL_V8_USER_VERSION, apply_pragmas,
-    chmod_sidecars_0600_nofollow, is_invisible_format, open_db_nofollow,
+    KERNEL_V7_USER_VERSION, KERNEL_V8_DDL, KERNEL_V8_USER_VERSION, KERNEL_V9_DDL,
+    KERNEL_V9_USER_VERSION, apply_pragmas, chmod_sidecars_0600_nofollow, is_invisible_format,
+    open_db_nofollow,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::json;
@@ -519,10 +520,10 @@ impl KernelStore {
                     }
                     if live_ver == 0 {
                         conn.execute_batch(&format!(
-                            "{KERNEL_V1_DDL}\n{KERNEL_V2_DDL}\n{KERNEL_V2_SINGLE_HEAVY_GPU_INDEX_DDL}\n{KERNEL_V3_DDL}\n{KERNEL_V4_DDL}\n{KERNEL_V5_DDL}\n{KERNEL_V6_DDL}\n{KERNEL_V7_DDL}\n{KERNEL_V8_DDL}\nPRAGMA user_version = {KERNEL_SCHEMA_VERSION};"
+                            "{KERNEL_V1_DDL}\n{KERNEL_V2_DDL}\n{KERNEL_V2_SINGLE_HEAVY_GPU_INDEX_DDL}\n{KERNEL_V3_DDL}\n{KERNEL_V4_DDL}\n{KERNEL_V5_DDL}\n{KERNEL_V6_DDL}\n{KERNEL_V7_DDL}\n{KERNEL_V8_DDL}\n{KERNEL_V9_DDL}\nPRAGMA user_version = {KERNEL_SCHEMA_VERSION};"
                         ))
                         .map_err(|e| {
-                            KernelError::Storage(format!("kernel v8 init failed: {e}"))
+                            KernelError::Storage(format!("kernel v9 init failed: {e}"))
                         })?;
                     }
                     Ok(())
@@ -1089,6 +1090,76 @@ impl KernelStore {
                         Err(e) => return restore_backup(conn, backup_path_created, e),
                     }
                 }
+                let ver_after_v8: u32 = conn
+                    .pragma_query_value(None, "user_version", |row| row.get(0))
+                    .map_err(|e| {
+                        KernelError::Storage(format!("read user_version after v8 failed: {e}"))
+                    })?;
+                if ver_after_v8 == KERNEL_V8_USER_VERSION {
+                    if let Err(e) = conn.execute_batch("BEGIN IMMEDIATE;") {
+                        return restore_backup(
+                            conn,
+                            backup_path_created,
+                            KernelError::Storage(format!("kernel v8->v9 begin failed: {e}")),
+                        );
+                    }
+                    let result = (|| -> Result<(), KernelError> {
+                        let live_ver: u32 = conn
+                            .pragma_query_value(None, "user_version", |row| row.get(0))
+                            .map_err(|e| {
+                                KernelError::Storage(format!("read user_version failed: {e}"))
+                            })?;
+                        if live_ver > KERNEL_SCHEMA_VERSION {
+                            return Err(KernelError::Storage(format!(
+                                "unsupported future user_version {live_ver} (max {KERNEL_SCHEMA_VERSION})"
+                            )));
+                        }
+                        if live_ver == KERNEL_V8_USER_VERSION {
+                            conn.execute_batch(&format!(
+                                "{KERNEL_V9_DDL}\nPRAGMA user_version = {KERNEL_V9_USER_VERSION};"
+                            ))
+                            .map_err(|e| {
+                                KernelError::Storage(format!("kernel v8->v9 ddl failed: {e}"))
+                            })?;
+                            if let Some(ref bpath) = backup_path_created {
+                                let bstr = bpath.to_string_lossy().into_owned();
+                                conn.execute(
+                                    "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+                                    params![MIGRATION_BACKUP_PATH_KEY, bstr],
+                                )
+                                .map_err(|e| {
+                                    KernelError::Storage(format!(
+                                        "store migration backup path: {e}"
+                                    ))
+                                })?;
+                                conn.execute(
+                                    "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+                                    params![MIGRATION_COMPLETED_NS_KEY, now_ns.to_string()],
+                                )
+                                .map_err(|e| {
+                                    KernelError::Storage(format!(
+                                        "store migration completed_ns: {e}"
+                                    ))
+                                })?;
+                            }
+                        }
+                        Ok(())
+                    })();
+                    match result {
+                        Ok(()) => {
+                            if let Err(e) = conn.execute_batch("COMMIT;") {
+                                return restore_backup(
+                                    conn,
+                                    backup_path_created,
+                                    KernelError::Storage(format!(
+                                        "kernel v8->v9 commit failed: {e}"
+                                    )),
+                                );
+                            }
+                        }
+                        Err(e) => return restore_backup(conn, backup_path_created, e),
+                    }
+                }
             }
         }
         // Idempotent additive column upgrade for pre-existing `diff_annotations` tables.
@@ -1181,6 +1252,410 @@ impl KernelStore {
             )
             .map_err(|e| KernelError::Storage(format!("reset_llm_account: {e}")))?;
         Ok(updated > 0)
+    }
+
+    /// Atomically advances `llm_accounts.token_epoch` when it matches `expected_epoch`.
+    pub fn cas_advance_llm_token_epoch(
+        &self,
+        account_id: [u8; 16],
+        expected_epoch: u64,
+        now_ns: i64,
+    ) -> Result<Option<u64>, KernelError> {
+        let expected_i64 = i64::try_from(expected_epoch)
+            .map_err(|_| KernelError::Storage("expected_epoch exceeds i64".into()))?;
+        let next_i64 = expected_i64
+            .checked_add(1)
+            .ok_or_else(|| KernelError::Storage("token_epoch overflow".into()))?;
+        let conn = self.lock()?;
+        let changed = conn
+            .execute(
+                "UPDATE llm_accounts
+                 SET token_epoch = ?1, updated_ns = ?2
+                 WHERE account_id = ?3 AND token_epoch = ?4",
+                params![next_i64, now_ns, account_id.as_slice(), expected_i64],
+            )
+            .map_err(|e| KernelError::Storage(format!("cas_advance_llm_token_epoch: {e}")))?;
+        Ok((changed > 0).then_some(expected_epoch + 1))
+    }
+
+    /// Upserts one LLM account row while fencing stale writers against `token_epoch`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn sync_llm_account_with_epoch(
+        &self,
+        account_id: [u8; 16],
+        provider: &str,
+        handle_label: &str,
+        auth_kind: &str,
+        status: &str,
+        reason_code: Option<&str>,
+        consecutive_faults: u8,
+        retry_wall_ms: u64,
+        cooldown_until_ns: Option<i64>,
+        weight: u32,
+        expected_min_epoch: Option<u64>,
+        now_ns: i64,
+    ) -> Result<bool, KernelError> {
+        let retry_i64 = i64::try_from(retry_wall_ms)
+            .map_err(|_| KernelError::Storage("retry_wall_ms exceeds i64".into()))?;
+        let conn = self.lock()?;
+        if let Some(min_epoch) = expected_min_epoch {
+            let existing_epoch: Option<i64> = conn
+                .query_row(
+                    "SELECT token_epoch FROM llm_accounts WHERE account_id = ?1",
+                    params![account_id.as_slice()],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(|e| KernelError::Storage(format!("query token_epoch for fencing: {e}")))?;
+            if let Some(cur) = existing_epoch
+                && u64::try_from(cur.max(0)).unwrap_or(0) > min_epoch
+            {
+                return Ok(false);
+            }
+        }
+        conn.execute(
+            "INSERT INTO llm_accounts (
+                account_id, provider, handle_label, auth_kind, token_epoch, status,
+                reason_code, consecutive_faults, retry_wall_ms, cooldown_until_ns, weight, updated_ns
+             ) VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+             ON CONFLICT(account_id) DO UPDATE SET
+                provider = excluded.provider,
+                handle_label = excluded.handle_label,
+                auth_kind = excluded.auth_kind,
+                status = excluded.status,
+                reason_code = excluded.reason_code,
+                consecutive_faults = excluded.consecutive_faults,
+                retry_wall_ms = excluded.retry_wall_ms,
+                cooldown_until_ns = excluded.cooldown_until_ns,
+                weight = excluded.weight,
+                updated_ns = excluded.updated_ns",
+            params![
+                account_id.as_slice(),
+                provider,
+                handle_label,
+                auth_kind,
+                status,
+                reason_code,
+                i64::from(consecutive_faults),
+                retry_i64,
+                cooldown_until_ns,
+                i64::from(weight.max(1)),
+                now_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("sync_llm_account_with_epoch: {e}")))?;
+        Ok(true)
+    }
+
+    /// Upserts one `llm_account_quota_state` row when `excluded.pool_epoch >= existing.pool_epoch`.
+    pub fn upsert_llm_account_quota_state(
+        &self,
+        row: &LlmAccountQuotaRow,
+    ) -> Result<bool, KernelError> {
+        let pool_epoch_i64 = i64::try_from(row.pool_epoch)
+            .map_err(|_| KernelError::Storage("pool_epoch exceeds i64".into()))?;
+        let conn = self.lock()?;
+        let changed = conn
+            .execute(
+                "INSERT INTO llm_account_quota_state (
+                    account_id, window_kind, billing_class, trust_ring, source, draining,
+                    limit_requests, remaining_requests, limit_tokens, remaining_tokens,
+                    reset_at_ns, reason_code, consecutive_faults, weight, pool_epoch,
+                    header_parse_fallbacks, updated_ns
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+                 ON CONFLICT(account_id, window_kind) DO UPDATE SET
+                    billing_class = excluded.billing_class,
+                    trust_ring = excluded.trust_ring,
+                    source = excluded.source,
+                    draining = excluded.draining,
+                    limit_requests = excluded.limit_requests,
+                    remaining_requests = excluded.remaining_requests,
+                    limit_tokens = excluded.limit_tokens,
+                    remaining_tokens = excluded.remaining_tokens,
+                    reset_at_ns = excluded.reset_at_ns,
+                    reason_code = excluded.reason_code,
+                    consecutive_faults = excluded.consecutive_faults,
+                    weight = excluded.weight,
+                    pool_epoch = excluded.pool_epoch,
+                    header_parse_fallbacks = excluded.header_parse_fallbacks,
+                    updated_ns = excluded.updated_ns
+                 WHERE excluded.pool_epoch >= llm_account_quota_state.pool_epoch",
+                params![
+                    row.account_id.as_slice(),
+                    row.window_kind.as_str(),
+                    row.billing_class.as_str(),
+                    row.trust_ring.as_str(),
+                    row.source.as_str(),
+                    i64::from(row.draining),
+                    row.limit_requests.and_then(|v| i64::try_from(v).ok()),
+                    row.remaining_requests.and_then(|v| i64::try_from(v).ok()),
+                    row.limit_tokens.and_then(|v| i64::try_from(v).ok()),
+                    row.remaining_tokens.and_then(|v| i64::try_from(v).ok()),
+                    row.reset_at_ns,
+                    row.reason_code.as_deref(),
+                    i64::from(row.consecutive_faults),
+                    i64::from(row.weight.max(1)),
+                    pool_epoch_i64,
+                    i64::from(row.header_parse_fallbacks),
+                    row.updated_ns,
+                ],
+            )
+            .map_err(|e| KernelError::Storage(format!("upsert_llm_account_quota_state: {e}")))?;
+        Ok(changed > 0)
+    }
+
+    /// Lists all `llm_account_quota_state` rows ordered by `updated_ns DESC`.
+    pub fn list_llm_account_quota_states(&self) -> Result<Vec<LlmAccountQuotaRow>, KernelError> {
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT account_id, window_kind, billing_class, trust_ring, source, draining,
+                        limit_requests, remaining_requests, limit_tokens, remaining_tokens,
+                        reset_at_ns, reason_code, consecutive_faults, weight, pool_epoch,
+                        header_parse_fallbacks, updated_ns
+                 FROM llm_account_quota_state
+                 ORDER BY updated_ns DESC, account_id ASC, window_kind ASC",
+            )
+            .map_err(|e| {
+                KernelError::Storage(format!("prepare list_llm_account_quota_states: {e}"))
+            })?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, Vec<u8>>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, i64>(5)?,
+                    r.get::<_, Option<i64>>(6)?,
+                    r.get::<_, Option<i64>>(7)?,
+                    r.get::<_, Option<i64>>(8)?,
+                    r.get::<_, Option<i64>>(9)?,
+                    r.get::<_, Option<i64>>(10)?,
+                    r.get::<_, Option<String>>(11)?,
+                    r.get::<_, i64>(12)?,
+                    r.get::<_, i64>(13)?,
+                    r.get::<_, i64>(14)?,
+                    r.get::<_, i64>(15)?,
+                    r.get::<_, i64>(16)?,
+                ))
+            })
+            .map_err(|e| {
+                KernelError::Storage(format!("query list_llm_account_quota_states: {e}"))
+            })?;
+        let mut out = Vec::new();
+        for item in rows {
+            let (
+                aid,
+                window_kind,
+                billing_class,
+                trust_ring,
+                source,
+                draining,
+                lim_req,
+                rem_req,
+                lim_tok,
+                rem_tok,
+                reset_at_ns,
+                reason_code,
+                faults,
+                weight,
+                pool_epoch,
+                fallbacks,
+                updated_ns,
+            ) = item.map_err(|e| {
+                KernelError::Storage(format!("row list_llm_account_quota_states: {e}"))
+            })?;
+            out.push(LlmAccountQuotaRow {
+                account_id: bytes_to_arr16(&aid)?,
+                window_kind,
+                billing_class,
+                trust_ring,
+                source,
+                draining: draining != 0,
+                limit_requests: lim_req.and_then(|v| u64::try_from(v).ok()),
+                remaining_requests: rem_req.and_then(|v| u64::try_from(v).ok()),
+                limit_tokens: lim_tok.and_then(|v| u64::try_from(v).ok()),
+                remaining_tokens: rem_tok.and_then(|v| u64::try_from(v).ok()),
+                reset_at_ns,
+                reason_code,
+                consecutive_faults: u8::try_from(faults.max(0)).unwrap_or(u8::MAX),
+                weight: u32::try_from(weight.max(1)).unwrap_or(1),
+                pool_epoch: u64::try_from(pool_epoch.max(0)).unwrap_or(0),
+                header_parse_fallbacks: u32::try_from(fallbacks.max(0)).unwrap_or(u32::MAX),
+                updated_ns,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Joins `llm_accounts` with latest `trust_ring` and `draining` from `llm_account_quota_state`.
+    pub fn list_llm_pool_hydration(&self) -> Result<Vec<LlmPoolHydrationRow>, KernelError> {
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT a.account_id, a.provider, a.handle_label, a.auth_kind, a.token_epoch,
+                        a.status, a.reason_code, a.consecutive_faults, a.retry_wall_ms,
+                        a.cooldown_until_ns, a.weight, a.updated_ns,
+                        q.trust_ring, q.draining
+                 FROM llm_accounts a
+                 LEFT JOIN llm_account_quota_state q
+                   ON q.account_id = a.account_id
+                  AND q.updated_ns = (
+                      SELECT MAX(q2.updated_ns)
+                      FROM llm_account_quota_state q2
+                      WHERE q2.account_id = a.account_id
+                  )
+                 GROUP BY a.account_id
+                 ORDER BY a.provider ASC, a.updated_ns DESC",
+            )
+            .map_err(|e| KernelError::Storage(format!("prepare list_llm_pool_hydration: {e}")))?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, Vec<u8>>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, i64>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, Option<String>>(6)?,
+                    r.get::<_, i64>(7)?,
+                    r.get::<_, i64>(8)?,
+                    r.get::<_, Option<i64>>(9)?,
+                    r.get::<_, i64>(10)?,
+                    r.get::<_, i64>(11)?,
+                    r.get::<_, Option<String>>(12)?,
+                    r.get::<_, Option<i64>>(13)?,
+                ))
+            })
+            .map_err(|e| KernelError::Storage(format!("query list_llm_pool_hydration: {e}")))?;
+        let mut out = Vec::new();
+        for item in rows {
+            let (
+                aid,
+                provider,
+                handle_label,
+                auth_kind,
+                token_epoch,
+                status,
+                reason_code,
+                faults,
+                retry_wall_ms,
+                cooldown_until_ns,
+                weight,
+                updated_ns,
+                trust_ring,
+                draining,
+            ) = item
+                .map_err(|e| KernelError::Storage(format!("row list_llm_pool_hydration: {e}")))?;
+            let default_ring = if provider.eq_ignore_ascii_case("local")
+                || provider.eq_ignore_ascii_case("ollama")
+            {
+                "local"
+            } else {
+                "personal"
+            };
+            out.push(LlmPoolHydrationRow {
+                account_id: bytes_to_arr16(&aid)?,
+                provider,
+                handle_label,
+                auth_kind,
+                token_epoch: u64::try_from(token_epoch.max(0)).unwrap_or(0),
+                status,
+                reason_code,
+                consecutive_faults: u8::try_from(faults.max(0)).unwrap_or(u8::MAX),
+                retry_wall_ms: u64::try_from(retry_wall_ms.max(0)).unwrap_or(0),
+                cooldown_until_ns,
+                weight: u32::try_from(weight.max(1)).unwrap_or(1),
+                updated_ns,
+                trust_ring: trust_ring.unwrap_or_else(|| default_ring.to_owned()),
+                draining: draining.unwrap_or(0) != 0,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Sets `draining` on quota state rows for `account_id` (creating a default `'burst'` row if needed).
+    pub fn set_llm_account_draining(
+        &self,
+        account_id: [u8; 16],
+        draining: bool,
+        now_ns: i64,
+    ) -> Result<bool, KernelError> {
+        let conn = self.lock()?;
+        let exists: bool = conn
+            .query_row(
+                "SELECT 1 FROM llm_accounts WHERE account_id = ?1",
+                params![account_id.as_slice()],
+                |_| Ok(true),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("check llm_account exists: {e}")))?
+            .unwrap_or(false);
+        if !exists {
+            return Ok(false);
+        }
+        let updated = conn
+            .execute(
+                "UPDATE llm_account_quota_state SET draining = ?1, updated_ns = ?2 WHERE account_id = ?3",
+                params![i64::from(draining), now_ns, account_id.as_slice()],
+            )
+            .map_err(|e| KernelError::Storage(format!("set_llm_account_draining update: {e}")))?;
+        if updated == 0 {
+            conn.execute(
+                "INSERT INTO llm_account_quota_state (
+                    account_id, window_kind, draining, updated_ns
+                 ) VALUES (?1, 'burst', ?2, ?3)",
+                params![account_id.as_slice(), i64::from(draining), now_ns],
+            )
+            .map_err(|e| KernelError::Storage(format!("set_llm_account_draining insert: {e}")))?;
+        }
+        Ok(true)
+    }
+
+    /// Sets `trust_ring` on quota state rows for `account_id` (creating a default `'burst'` row if needed).
+    pub fn set_llm_account_trust_ring(
+        &self,
+        account_id: [u8; 16],
+        trust_ring: &str,
+        now_ns: i64,
+    ) -> Result<bool, KernelError> {
+        if !matches!(trust_ring, "local" | "org_zdr" | "personal" | "mesh") {
+            return Err(KernelError::Storage(format!(
+                "invalid trust_ring '{trust_ring}'"
+            )));
+        }
+        let conn = self.lock()?;
+        let exists: bool = conn
+            .query_row(
+                "SELECT 1 FROM llm_accounts WHERE account_id = ?1",
+                params![account_id.as_slice()],
+                |_| Ok(true),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("check llm_account exists: {e}")))?
+            .unwrap_or(false);
+        if !exists {
+            return Ok(false);
+        }
+        let updated = conn
+            .execute(
+                "UPDATE llm_account_quota_state SET trust_ring = ?1, updated_ns = ?2 WHERE account_id = ?3",
+                params![trust_ring, now_ns, account_id.as_slice()],
+            )
+            .map_err(|e| KernelError::Storage(format!("set_llm_account_trust_ring update: {e}")))?;
+        if updated == 0 {
+            conn.execute(
+                "INSERT INTO llm_account_quota_state (
+                    account_id, window_kind, trust_ring, updated_ns
+                 ) VALUES (?1, 'burst', ?2, ?3)",
+                params![account_id.as_slice(), trust_ring, now_ns],
+            )
+            .map_err(|e| KernelError::Storage(format!("set_llm_account_trust_ring insert: {e}")))?;
+        }
+        Ok(true)
     }
 
     /// Clears crash-loop quarantine for `worker_id` and returns whether a row matched.
@@ -5253,6 +5728,47 @@ pub struct LlmAccountRefRow {
     pub status: String,
     pub cooldown_until_ns: Option<i64>,
     pub updated_ns: i64,
+}
+
+/// Persisted `llm_account_quota_state` row (`KERNEL_V9_USER_VERSION = 9`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LlmAccountQuotaRow {
+    pub account_id: [u8; 16],
+    pub window_kind: String,
+    pub billing_class: String,
+    pub trust_ring: String,
+    pub source: String,
+    pub draining: bool,
+    pub limit_requests: Option<u64>,
+    pub remaining_requests: Option<u64>,
+    pub limit_tokens: Option<u64>,
+    pub remaining_tokens: Option<u64>,
+    pub reset_at_ns: Option<i64>,
+    pub reason_code: Option<String>,
+    pub consecutive_faults: u8,
+    pub weight: u32,
+    pub pool_epoch: u64,
+    pub header_parse_fallbacks: u32,
+    pub updated_ns: i64,
+}
+
+/// Joined `llm_accounts` + latest `llm_account_quota_state` row for `srx-llm serve` hydration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LlmPoolHydrationRow {
+    pub account_id: [u8; 16],
+    pub provider: String,
+    pub handle_label: String,
+    pub auth_kind: String,
+    pub token_epoch: u64,
+    pub status: String,
+    pub reason_code: Option<String>,
+    pub consecutive_faults: u8,
+    pub retry_wall_ms: u64,
+    pub cooldown_until_ns: Option<i64>,
+    pub weight: u32,
+    pub updated_ns: i64,
+    pub trust_ring: String,
+    pub draining: bool,
 }
 
 /// Persisted `paired_devices` row (`user_version = 1`).

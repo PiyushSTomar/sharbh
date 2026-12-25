@@ -21,7 +21,8 @@ pub use ddl::{
     KERNEL_V4_TABLE_COUNT, KERNEL_V4_USER_VERSION, KERNEL_V5_DDL, KERNEL_V5_TABLE_COUNT,
     KERNEL_V5_USER_VERSION, KERNEL_V6_DDL, KERNEL_V6_TABLE_COUNT, KERNEL_V6_USER_VERSION,
     KERNEL_V7_DDL, KERNEL_V7_TABLE_COUNT, KERNEL_V7_USER_VERSION, KERNEL_V8_DDL,
-    KERNEL_V8_TABLE_COUNT, KERNEL_V8_USER_VERSION,
+    KERNEL_V8_TABLE_COUNT, KERNEL_V8_USER_VERSION, KERNEL_V9_DDL, KERNEL_V9_TABLE_COUNT,
+    KERNEL_V9_USER_VERSION,
 };
 pub use identity_db::{
     IDENTITY_V1_DDL, IDENTITY_V1_USER_VERSION, IdentityRootRow, IdentityStore, VaultDekWrapRow,
@@ -31,7 +32,8 @@ pub use kernel_db::{
     BotMemoryIndexRecord, BotTriggerRecord, CacheLedgerRecord, CloudLeaseRecord,
     ConsumedReceiptRecord, DebugHypothesisRecord, DebugProbeRecord, DiffAnnotationRow,
     FileEditIntentRecord, HYPERPLAN_CAS_PIN_TTL_NS, HubTapSyncReport,
-    ImportedTranscriptManifestRecord, KernelStore, LlmAccountRefRow, LocalAutomationRecord,
+    ImportedTranscriptManifestRecord, KernelStore, LlmAccountQuotaRow, LlmAccountRefRow,
+    LlmPoolHydrationRow, LocalAutomationRecord,
     LocalUsageEventRecord, LocalUsageTotals, MIGRATION_BACKUP_HOLD_NS, OrgPolicyStateRow,
     PairedDeviceRow, PlanExecLinkRecord, PluginHealthRecord, PluginInstalledRecord,
     PluginReconcileReport, PluginRepoApprovalRecord, PluginRevocationRecord, PluginTapRecord,

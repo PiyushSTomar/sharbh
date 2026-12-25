@@ -31,7 +31,7 @@ fn schema_counts_and_future_version_rejection() {
         Err(e) => panic!("kernel open failed: {e}"),
     };
     assert_eq!(kernel.user_version(), Ok(KERNEL_SCHEMA_VERSION));
-    assert_eq!(kernel.table_count(), Ok(KERNEL_V8_TABLE_COUNT));
+    assert_eq!(kernel.table_count(), Ok(KERNEL_V9_TABLE_COUNT));
 
     let audit = match AuditStore::open_in_memory(BreakerConfig::default()) {
         Ok(a) => a,
@@ -726,7 +726,7 @@ fn v_swm_03_spend_generation_cas_pins_and_audit_receipts() {
         let kernel = KernelStore::open(&kernel_path).unwrap_or_else(|e| panic!("open k: {e}"));
         let audit = AuditStore::open(&audit_path, BreakerConfig::default())
             .unwrap_or_else(|e| panic!("open a: {e}"));
-        assert_eq!(kernel.table_count(), Ok(KERNEL_V8_TABLE_COUNT));
+        assert_eq!(kernel.table_count(), Ok(KERNEL_V9_TABLE_COUNT));
         assert_eq!(audit.table_count(), Ok(7));
         assert_eq!(audit.trigger_count(), Ok(14));
 

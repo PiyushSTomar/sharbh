@@ -12,7 +12,7 @@ use srx_kernel::{
 };
 use srx_store::{
     KERNEL_SCHEMA_VERSION, KERNEL_V1_DDL, KERNEL_V2_DDL, KERNEL_V2_SINGLE_HEAVY_GPU_INDEX_DDL,
-    KERNEL_V2_USER_VERSION, KERNEL_V8_TABLE_COUNT, KERNEL_V8_USER_VERSION, KernelStore,
+    KERNEL_V2_USER_VERSION, KERNEL_V9_TABLE_COUNT, KERNEL_V9_USER_VERSION, KernelStore,
     MIGRATION_BACKUP_HOLD_NS, migration_backup_path, migration_backup_path_for,
 };
 use std::path::PathBuf;
@@ -90,14 +90,14 @@ fn v2_to_v3_creates_backup_preserves_data_and_honors_boot_gate()
     let bak_path = migration_backup_path(&db_path);
     assert_eq!(
         bak_path,
-        migration_backup_path_for(&db_path, KERNEL_V8_USER_VERSION)
+        migration_backup_path_for(&db_path, KERNEL_V9_USER_VERSION)
     );
     let t0 = 5_000_000_000_000i64;
     let (trigger_id, intent_id) = seed_v2_db(&db_path)?;
 
     let store = KernelStore::open_at(&db_path, t0)?;
     assert_eq!(store.user_version()?, KERNEL_SCHEMA_VERSION);
-    assert_eq!(store.table_count()?, KERNEL_V8_TABLE_COUNT);
+    assert_eq!(store.table_count()?, KERNEL_V9_TABLE_COUNT);
     assert!(bak_path.is_file());
 
     #[cfg(unix)]
@@ -184,7 +184,7 @@ fn failed_v2_to_v3_migration_restores_original_v2_backup() -> Result<(), Box<dyn
 
 #[test]
 fn refuses_downgrade_for_user_version_9_and_99() -> Result<(), Box<dyn std::error::Error>> {
-    for future_ver in [9u32, 99u32] {
+    for future_ver in [KERNEL_SCHEMA_VERSION + 1, 99u32] {
         let dir = temp_dir(&format!("downgrade-{future_ver}"))?;
         let db_path = dir.join("srx-kernel.db");
         {

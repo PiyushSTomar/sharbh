@@ -10,7 +10,7 @@ use srx_proto::AirgapExportReceipt;
 use srx_store::{
     AuditStore, ConsumedReceiptRecord, KERNEL_SCHEMA_VERSION, KERNEL_V1_DDL, KERNEL_V2_DDL,
     KERNEL_V2_SINGLE_HEAVY_GPU_INDEX_DDL, KERNEL_V3_DDL, KERNEL_V4_DDL, KERNEL_V5_DDL,
-    KERNEL_V5_USER_VERSION, KERNEL_V8_TABLE_COUNT, KERNEL_V8_USER_VERSION, KernelStore,
+    KERNEL_V5_USER_VERSION, KERNEL_V9_TABLE_COUNT, KERNEL_V9_USER_VERSION, KernelStore,
     MIGRATION_BACKUP_HOLD_NS, QuarantineImportRecord, STAGING_ORPHAN_TTL_NS, SqliteOutboxRelay,
     migration_backup_path, migration_backup_path_for,
 };
@@ -44,15 +44,15 @@ fn v5_to_v6_migration_backup_and_rollback() -> Result<(), Box<dyn std::error::Er
     let bak_path = migration_backup_path(&db_path);
     assert_eq!(
         bak_path,
-        migration_backup_path_for(&db_path, KERNEL_V8_USER_VERSION)
+        migration_backup_path_for(&db_path, KERNEL_V9_USER_VERSION)
     );
     seed_v5_db(&db_path)?;
 
     let t0 = 9_000_000_000_000i64;
     let store = KernelStore::open_at(&db_path, t0)?;
     assert_eq!(store.user_version()?, KERNEL_SCHEMA_VERSION);
-    assert_eq!(store.user_version()?, KERNEL_V8_USER_VERSION);
-    assert_eq!(store.table_count()?, KERNEL_V8_TABLE_COUNT);
+    assert_eq!(store.user_version()?, KERNEL_V9_USER_VERSION);
+    assert_eq!(store.table_count()?, KERNEL_V9_TABLE_COUNT);
     assert!(bak_path.is_file());
     assert!(!store.finalize_migration_backup(t0 + MIGRATION_BACKUP_HOLD_NS - 1)?);
     assert!(store.finalize_migration_backup(t0 + MIGRATION_BACKUP_HOLD_NS)?);

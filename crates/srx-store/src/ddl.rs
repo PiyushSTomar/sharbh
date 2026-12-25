@@ -284,8 +284,11 @@ pub const KERNEL_V7_USER_VERSION: u32 = 7;
 /// `srx-kernel.db` schema version for non-rewindable `org_policy_state` (`SEAM-03`).
 pub const KERNEL_V8_USER_VERSION: u32 = 8;
 
-/// Active `srx-kernel.db` schema version (`user_version = 8`).
-pub const KERNEL_SCHEMA_VERSION: u32 = KERNEL_V8_USER_VERSION;
+/// `srx-kernel.db` schema version for `llm_account_quota_state` (`QUOTA_POOL_V1`).
+pub const KERNEL_V9_USER_VERSION: u32 = 9;
+
+/// Active `srx-kernel.db` schema version (`user_version = 9`).
+pub const KERNEL_SCHEMA_VERSION: u32 = KERNEL_V9_USER_VERSION;
 
 /// Expected total user table count in `srx-kernel.db` at `user_version = 2` (`46 + 6`).
 pub const KERNEL_V2_TABLE_COUNT: usize = 52;
@@ -307,6 +310,9 @@ pub const KERNEL_V7_TABLE_COUNT: usize = 65;
 
 /// Expected total user table count in `srx-kernel.db` at `user_version = 8` (`65 + 1`).
 pub const KERNEL_V8_TABLE_COUNT: usize = 66;
+
+/// Expected total user table count in `srx-kernel.db` at `user_version = 9` (`66 + 1`).
+pub const KERNEL_V9_TABLE_COUNT: usize = 67;
 
 /// `v1 -> v2` `ALTER TABLE` statements and additive `v0.2.0` `STRICT` tables.
 pub const KERNEL_V2_DDL: &str = r#"
@@ -604,6 +610,47 @@ CREATE TRIGGER trg_org_policy_state_no_delete BEFORE DELETE ON org_policy_state
 BEGIN
     SELECT RAISE(ABORT, 'srx-kernel.db org_policy_state is non-rewindable');
 END;
+"#;
+
+/// Additive `v8 -> v9` `llm_account_quota_state` table and unique `(provider, handle_label)` index.
+pub const KERNEL_V9_DDL: &str = r#"
+DELETE FROM llm_prefix_pins
+WHERE account_id IN (
+    SELECT account_id FROM llm_accounts
+    WHERE rowid NOT IN (
+        SELECT MAX(rowid) FROM llm_accounts GROUP BY provider, handle_label
+    )
+);
+DELETE FROM llm_accounts
+WHERE rowid NOT IN (
+    SELECT MAX(rowid) FROM llm_accounts GROUP BY provider, handle_label
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_llm_accounts_provider_label
+    ON llm_accounts(provider, handle_label);
+
+CREATE TABLE llm_account_quota_state (
+    account_id BLOB NOT NULL CHECK (length(account_id) = 16) REFERENCES llm_accounts(account_id) ON DELETE CASCADE,
+    window_kind TEXT NOT NULL CHECK (window_kind IN ('burst','rolling_5h','rolling_7d','rolling_30d')),
+    billing_class TEXT NOT NULL DEFAULT 'quota_pack' CHECK (billing_class IN ('local_free','quota_pack','metered_payg','enterprise_zdr')),
+    trust_ring TEXT NOT NULL DEFAULT 'personal' CHECK (trust_ring IN ('local','org_zdr','personal','mesh')),
+    source TEXT NOT NULL DEFAULT 'official_header' CHECK (source IN ('official_header','local_ledger','reconciled')),
+    draining INTEGER NOT NULL DEFAULT 0 CHECK (draining IN (0, 1)),
+    limit_requests INTEGER NULL CHECK (limit_requests IS NULL OR limit_requests >= 0),
+    remaining_requests INTEGER NULL CHECK (remaining_requests IS NULL OR remaining_requests >= 0),
+    limit_tokens INTEGER NULL CHECK (limit_tokens IS NULL OR limit_tokens >= 0),
+    remaining_tokens INTEGER NULL CHECK (remaining_tokens IS NULL OR remaining_tokens >= 0),
+    reset_at_ns INTEGER NULL,
+    reason_code TEXT NULL,
+    consecutive_faults INTEGER NOT NULL DEFAULT 0 CHECK (consecutive_faults >= 0),
+    weight INTEGER NOT NULL DEFAULT 1 CHECK (weight >= 1),
+    pool_epoch INTEGER NOT NULL DEFAULT 0 CHECK (pool_epoch >= 0),
+    header_parse_fallbacks INTEGER NOT NULL DEFAULT 0 CHECK (header_parse_fallbacks >= 0),
+    updated_ns INTEGER NOT NULL,
+    PRIMARY KEY (account_id, window_kind)
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_llm_account_quota_updated
+    ON llm_account_quota_state(updated_ns DESC);
 "#;
 
 /// Opens connection pragmas mandated by `specs/kernel.md` Section 3.1.
