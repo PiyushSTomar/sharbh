@@ -1150,7 +1150,12 @@ async fn handle_proxy_request(
                 let lower = name.as_str().to_ascii_lowercase();
                 if matches!(
                     lower.as_str(),
-                    "content-length" | "transfer-encoding" | "x-srx-scrubbed-count"
+                    "content-length"
+                        | "transfer-encoding"
+                        | "x-srx-scrubbed-count"
+                        | "srx.policy_applied"
+                        | "x-srx-policy-applied"
+                        | "srx.telemetry_role"
                 ) {
                     continue;
                 }

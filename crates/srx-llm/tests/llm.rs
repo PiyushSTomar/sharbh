@@ -3124,13 +3124,18 @@ async fn hyper_client_captures_gateway_headers_cost_sticky_miss_and_updates_back
     let addr = listener
         .local_addr()
         .unwrap_or_else(|e| panic!("local_addr: {e}"));
+    let seen_req1 = Arc::new(std::sync::Mutex::new(String::new()));
+    let seen_req1_bg = Arc::clone(&seen_req1);
     let server = tokio::spawn(async move {
         // Response 1: 200 OK with amber state, sticky_hit=false, and cost_micros=4321.
         let Ok((mut s1, _)) = listener.accept().await else {
             return;
         };
         let mut buf = [0u8; 4096];
-        let _ = s1.read(&mut buf).await;
+        let n1 = s1.read(&mut buf).await.unwrap_or(0);
+        if let Ok(mut g) = seen_req1_bg.lock() {
+            *g = String::from_utf8_lossy(&buf[..n1]).to_ascii_lowercase();
+        }
         let b1 = r#"{"choices":[{"message":{"content":"ok"}}],"usage":{"prompt_tokens":20,"completion_tokens":10}}"#;
         let r1 = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nx-srx-upstream-provider: secondary\r\nx-srx-sticky-hit: false\r\nx-srx-zdr-assurance: contractual_dpa_pinned\r\nx-srx-cost-micros: 4321\r\nx-srx-quota-state: amber\r\nx-srx-limit-kind: rolling_5h\r\nx-srx-route-attestation: stub_att\r\nConnection: close\r\n\r\n{b1}",
@@ -3210,6 +3215,22 @@ async fn hyper_client_captures_gateway_headers_cost_sticky_miss_and_updates_back
     ));
     assert_eq!(bp.state_of("gateway"), QuotaBackpressureState::Red);
     let _ = server.await;
+    let raw1 = seen_req1.lock().map(|g| g.clone()).unwrap_or_default();
+    let req_id_hdr = raw1
+        .lines()
+        .find_map(|l| l.strip_prefix("x-request-id:"))
+        .map(str::trim)
+        .unwrap_or("");
+    let idem_hdr = raw1
+        .lines()
+        .find_map(|l| l.strip_prefix("idempotency-key:"))
+        .map(str::trim)
+        .unwrap_or("");
+    assert_eq!(req_id_hdr.len(), 32, "expected 32-hex x-request-id: {raw1}");
+    assert_eq!(
+        idem_hdr, req_id_hdr,
+        "expected matching idempotency-key: {raw1}"
+    );
 }
 
 #[tokio::test]

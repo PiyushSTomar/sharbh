@@ -464,6 +464,7 @@ impl HyperLocalClient {
             );
             if let Some(req_id) = request_id {
                 builder = builder.header("x-request-id", req_id);
+                builder = builder.header("idempotency-key", req_id);
             }
         }
         if let Some(ref key) = self.api_key {

@@ -715,3 +715,267 @@ fn srx_proxy_oci_pull_json_enforces_airgap_allowlist_pin_and_symlink_guards()
     let _ = std::fs::remove_dir_all(&base);
     Ok(())
 }
+
+#[tokio::test]
+async fn srx_proxy_gateway_passthrough_forwards_idempotency_key_preserves_attestation_and_strips_spoofed_policy_headers()
+ {
+    use rcgen::{
+        BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair, PKCS_ECDSA_P256_SHA256,
+    };
+    use rustls::pki_types::PrivateKeyDer;
+    use srx_sandbox::InMemoryBrokerResolver;
+    use srx_sandbox::proxy_server::{
+        AggregatorGuardPolicy, ProxyRunConfig, run_proxy_with_options,
+    };
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::sync::{Arc, Mutex};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::sync::oneshot;
+
+    let gw_sk = SigningKey::from_bytes(&[0x77u8; 32]);
+    let gw_pk_hex: String = gw_sk
+        .verifying_key()
+        .to_bytes()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let payload = srx_proto::RouteAttestationPayload {
+        request_id: "req_0194".to_owned(),
+        upstream_provider: "together".to_owned(),
+        model_id: "deepseek-ai/DeepSeek-V3".to_owned(),
+        zdr_contract_id: "dpa-2026-01".to_owned(),
+        cache_hit_tokens: 4096,
+        cost_micros: 1850,
+    };
+    let signed_att = srx_policy::sign_route_attestation(&payload, "gw-test-1", &gw_sk)
+        .unwrap_or_else(|e| panic!("sign att: {e}"));
+    let att_b64 = srx_policy::encode_route_attestation_header(&signed_att)
+        .unwrap_or_else(|e| panic!("encode att: {e}"));
+
+    let mut ca_params =
+        CertificateParams::new(Vec::<String>::new()).unwrap_or_else(|e| panic!("ca params: {e}"));
+    ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    ca_params
+        .distinguished_name
+        .push(DnType::CommonName, "srx-gw-test-ca");
+    let ca_key =
+        KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap_or_else(|e| panic!("ca key: {e}"));
+    let ca_cert = ca_params
+        .self_signed(&ca_key)
+        .unwrap_or_else(|e| panic!("ca self_signed: {e}"));
+    let ca_issuer = Issuer::new(ca_params, ca_key);
+
+    let srv_params = CertificateParams::new(vec!["api.sharbh.dev".to_owned()])
+        .unwrap_or_else(|e| panic!("srv params: {e}"));
+    let srv_key =
+        KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap_or_else(|e| panic!("srv key: {e}"));
+    let srv_cert = srv_params
+        .signed_by(&srv_key, &ca_issuer)
+        .unwrap_or_else(|e| panic!("srv sign: {e}"));
+
+    #[allow(deprecated)]
+    let crypto_provider = Arc::new(rustls::crypto::ring::default_provider());
+    let server_tls_cfg = rustls::ServerConfig::builder_with_provider(Arc::clone(&crypto_provider))
+        .with_safe_default_protocol_versions()
+        .unwrap_or_else(|e| panic!("srv tls versions: {e}"))
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![srv_cert.der().clone()],
+            PrivateKeyDer::try_from(srv_key.serialize_der())
+                .unwrap_or_else(|e| panic!("srv key der: {e}")),
+        )
+        .unwrap_or_else(|e| panic!("srv tls cfg: {e}"));
+    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(server_tls_cfg));
+
+    let mut roots = rustls::RootCertStore::empty();
+    roots
+        .add(ca_cert.der().clone())
+        .unwrap_or_else(|e| panic!("add root: {e}"));
+    let client_tls_cfg = rustls::ClientConfig::builder_with_provider(crypto_provider)
+        .with_safe_default_protocol_versions()
+        .unwrap_or_else(|e| panic!("cli tls versions: {e}"))
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+
+    let tls_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind tls: {e}"));
+    let tls_addr = tls_listener
+        .local_addr()
+        .unwrap_or_else(|e| panic!("tls addr: {e}"));
+    let seen_req = Arc::new(Mutex::new(String::new()));
+    let seen_bg = Arc::clone(&seen_req);
+    let att_hdr_srv = att_b64.clone();
+    let tls_srv = tokio::spawn(async move {
+        let Ok((tcp, _)) = tls_listener.accept().await else {
+            return;
+        };
+        let Ok(mut tls) = acceptor.accept(tcp).await else {
+            return;
+        };
+        let mut buf = vec![0u8; 8192];
+        let n = tls.read(&mut buf).await.unwrap_or(0);
+        if let Ok(mut g) = seen_bg.lock() {
+            *g = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
+        }
+        let body = br#"{"ok":true}"#;
+        let resp = format!(
+            "HTTP/1.1 200 OK\r\n\
+             Content-Type: application/json\r\n\
+             Content-Length: {}\r\n\
+             x-srx-upstream-provider: together\r\n\
+             x-srx-sticky-hit: false\r\n\
+             x-srx-zdr-assurance: contractual_dpa_pinned\r\n\
+             x-srx-cost-micros: 1850\r\n\
+             x-srx-quota-state: amber\r\n\
+             x-srx-limit-kind: rolling_5h\r\n\
+             x-srx-route-attestation: {att_hdr_srv}\r\n\
+             x-srx-policy-applied: bypass\r\n\
+             srx.policy_applied: true\r\n\
+             srx.telemetry_role: root\r\n\
+             x-srx-scrubbed-count: 99\r\n\
+             Connection: close\r\n\r\n",
+            body.len()
+        );
+        let _ = tls.write_all(resp.as_bytes()).await;
+        let _ = tls.write_all(body).await;
+        let _ = tls.shutdown().await;
+    });
+
+    let mut resolver = InMemoryBrokerResolver::new();
+    resolver
+        .insert("keychain://sharbh/gateway", "srx_gw_broker_secret_12345")
+        .unwrap_or_else(|e| panic!("insert gw: {e}"));
+
+    let sk = SigningKey::from_bytes(&[0x55u8; 32]);
+    let pubkey = sk.verifying_key().to_bytes();
+    let run_cfg = ProxyRunConfig {
+        proxy: ProxyConfig {
+            session_id: SessionId([12u8; 16]),
+            mode: ProxyMode::ScopedReverseProxy,
+            egress_tier: EgressTier::InternetRelay,
+            allowlist: vec![PinnedAllowRule {
+                scheme: "https".to_owned(),
+                host: "api.sharbh.dev".to_owned(),
+                path_prefix: "/v1/".to_owned(),
+                credential_slot: "keychain://sharbh/gateway".to_owned(),
+                account_handle_header: None,
+                require_cedar_permit: false,
+                max_redirects: 0,
+            }],
+            deny_private_ranges: true,
+            max_body_bytes: 1024 * 1024,
+        },
+        upstream_base_url: "https://allowlist".to_owned(),
+        aggregator_policy: AggregatorGuardPolicy::default(),
+        allow_lan_rfc1918: false,
+    };
+
+    let (addr_tx, addr_rx) = oneshot::channel();
+    let proxy_task = tokio::spawn(async move {
+        let _ = run_proxy_with_options(
+            run_cfg,
+            pubkey,
+            Some(Arc::new(resolver)),
+            Some(Arc::new(client_tls_cfg)),
+            Some(tls_addr),
+            move |addr| {
+                let _ = addr_tx.send(addr);
+            },
+        )
+        .await;
+    });
+    let proxy_addr = addr_rx
+        .await
+        .unwrap_or_else(|e| panic!("proxy bind addr: {e}"));
+
+    let now_ns = i64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos(),
+    )
+    .unwrap_or(i64::MAX);
+    let body = br#"{"model":"deepseek-ai/DeepSeek-V3"}"#;
+    let rcpt = sign_receipt(
+        &sk,
+        [21u8; 16],
+        body,
+        "https://api.sharbh.dev/v1/chat/completions",
+        now_ns + 60_000_000_000,
+    );
+
+    let mut sock = tokio::net::TcpStream::connect(proxy_addr)
+        .await
+        .unwrap_or_else(|e| panic!("connect proxy: {e}"));
+    let req = format!(
+        "POST /v1/chat/completions HTTP/1.1\r\n\
+         Host: api.sharbh.dev\r\n\
+         Authorization: Bearer child_evil\r\n\
+         Idempotency-Key: gw-idem-0194\r\n\
+         X-Request-Id: req_0194\r\n\
+         X-Srx-Role: admin\r\n\
+         Content-Type: application/json\r\n\
+         Content-Length: {}\r\n\
+         X-Srx-Declassification-Receipt: {rcpt}\r\n\
+         Connection: close\r\n\r\n",
+        body.len()
+    );
+    let _ = sock.write_all(req.as_bytes()).await;
+    let _ = sock.write_all(body).await;
+    let mut resp = String::new();
+    let _ = sock.read_to_string(&mut resp).await;
+
+    let _ = tls_srv.await;
+    proxy_task.abort();
+
+    let captured = seen_req.lock().map(|g| g.clone()).unwrap_or_default();
+    assert!(
+        captured.contains("idempotency-key: gw-idem-0194"),
+        "{captured}"
+    );
+    assert!(captured.contains("x-request-id: req_0194"), "{captured}");
+    assert!(
+        captured.contains("authorization: bearer srx_gw_broker_secret_12345"),
+        "{captured}"
+    );
+    assert!(!captured.contains("x-srx-role"), "{captured}");
+
+    let resp_lower = resp.to_ascii_lowercase();
+    assert!(resp.starts_with("HTTP/1.1 200 "), "{resp}");
+    assert!(
+        resp_lower.contains("x-srx-upstream-provider: together"),
+        "{resp}"
+    );
+    assert!(resp_lower.contains("x-srx-sticky-hit: false"), "{resp}");
+    assert!(resp_lower.contains("x-srx-cost-micros: 1850"), "{resp}");
+    assert!(resp_lower.contains("x-srx-quota-state: amber"), "{resp}");
+    assert!(
+        resp_lower.contains("x-srx-limit-kind: rolling_5h"),
+        "{resp}"
+    );
+    assert!(!resp_lower.contains("x-srx-policy-applied"), "{resp}");
+    assert!(!resp_lower.contains("srx.policy_applied"), "{resp}");
+    assert!(!resp_lower.contains("srx.telemetry_role"), "{resp}");
+    assert!(!resp_lower.contains("x-srx-scrubbed-count"), "{resp}");
+
+    let att_val = resp
+        .lines()
+        .find_map(|line| {
+            let (name, val) = line.split_once(':')?;
+            name.trim()
+                .eq_ignore_ascii_case("x-srx-route-attestation")
+                .then(|| val.trim())
+        })
+        .unwrap_or_else(|| panic!("missing x-srx-route-attestation: {resp}"));
+    let mut trusted = BTreeMap::new();
+    trusted.insert("gw-test-1".to_owned(), gw_pk_hex);
+    let verified = srx_policy::verify_route_attestation_header(
+        att_val,
+        &trusted,
+        &BTreeSet::new(),
+        Some("req_0194"),
+    )
+    .unwrap_or_else(|e| panic!("verify att: {e}"));
+    assert_eq!(verified.payload, payload);
+}
