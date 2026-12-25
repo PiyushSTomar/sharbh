@@ -71,6 +71,9 @@ pub struct ScanArgs {
     /// Emit SARIF 2.1.0 JSON for CI or Code Scanning upload.
     #[arg(long)]
     pub sarif: bool,
+    /// Emit a sanitized GFM Markdown summary table for CI step summaries.
+    #[arg(long, conflicts_with_all = ["json", "sarif"])]
+    pub markdown: bool,
     /// Exit non-zero if any critical or high exposure is found.
     #[arg(long)]
     pub strict: bool,
@@ -584,6 +587,58 @@ pub fn render_sarif_report(report: &ExposureScanReport) -> serde_json::Value {
     })
 }
 
+fn sanitize_markdown_cell(raw: &str) -> String {
+    let clean = strip_terminal_hazards(raw);
+    let mut out = String::with_capacity(clean.len());
+    for ch in clean.chars() {
+        match ch {
+            '\r' | '\n' => out.push(' '),
+            '|' => out.push_str("\\|"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '`' => out.push('\''),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+pub fn render_markdown_report(report: &ExposureScanReport) -> String {
+    let mut out = String::new();
+    out.push_str("### Sharbh Local AI Exposure Scan\n\n");
+    out.push_str(&format!(
+        "- **Schema:** `{}` | **Host:** `{}/{}` | **Sandbox:** `{}` (`{}`) | **Exposures:** {} (critical={}, high={}, medium={}, info={})\n\n",
+        sanitize_markdown_cell(report.schema),
+        sanitize_markdown_cell(&report.os),
+        sanitize_markdown_cell(&report.arch),
+        sanitize_markdown_cell(&report.sandbox_backend),
+        sanitize_markdown_cell(&report.egress_enforcement),
+        report.summary.total_exposures,
+        report.summary.critical,
+        report.summary.high,
+        report.summary.medium,
+        report.summary.info,
+    ));
+    out.push_str("| Severity | Rule | Details | Fix |\n");
+    out.push_str("| :--- | :--- | :--- | :--- |\n");
+    for f in &report.findings {
+        out.push_str(&format!(
+            "| `{}` | `{}` | {} | {} |\n",
+            sanitize_markdown_cell(f.severity.label()),
+            sanitize_markdown_cell(f.rule_id),
+            sanitize_markdown_cell(&f.message),
+            sanitize_markdown_cell(f.remediation),
+        ));
+    }
+    out.push_str("\n**Next steps (offline, zero account):**\n\n```text\n");
+    for step in &report.next_steps {
+        out.push_str(&strip_terminal_hazards(step));
+        out.push('\n');
+    }
+    out.push_str("```\n");
+    out
+}
+
 pub fn cmd_scan(args: ScanArgs) -> ExitCode {
     let doctor = run_doctor_probes();
     let host = HostPosture {
@@ -605,7 +660,9 @@ pub fn cmd_scan(args: ScanArgs) -> ExitCode {
             }
         };
 
-    if args.sarif {
+    if args.markdown {
+        print!("{}", render_markdown_report(&report));
+    } else if args.sarif {
         let doc = render_sarif_report(&report);
         match serde_json::to_string_pretty(&doc) {
             Ok(rendered) => println!("{rendered}"),
@@ -809,6 +866,50 @@ mod tests {
             assert!(read_regular_file_capped(&link, 64).is_none());
         }
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn markdown_report_sanitizes_cells_and_never_leaks_secrets() {
+        let dir = temp_dir("markdown");
+        let dotenv_sentinel = "SENTINEL_MD_DOTENV_SECRET_441";
+        let mcp_sentinel = "SENTINEL_MD_MCP_SECRET_442";
+        let _ = fs::write(
+            dir.join(".env"),
+            format!("OPENAI_API_KEY={dotenv_sentinel}\n"),
+        );
+        let _ = fs::write(
+            dir.join(".mcp.json"),
+            format!(
+                r#"{{"mcpServers":{{"srv":{{"command":"npx","env":{{"ANTHROPIC_API_KEY":"{mcp_sentinel}"}}}}}}}}"#
+            ),
+        );
+
+        let mut report =
+            match evaluate_exposure_scan(&dir, &["OPENAI_API_KEY".to_owned()], &[], &strict_host())
+            {
+                Ok(r) => r,
+                Err(e) => panic!("scan failed: {e}"),
+            };
+        report.findings.push(ScanFinding {
+            rule_id: "SRX-SCAN-TEST-MD",
+            severity: Severity::Medium,
+            category: "repo",
+            message: "evil <script>alert(1)</script> | `cmd`\nnext".to_owned(),
+            target: None,
+            remediation: "strip <tag> | ok",
+        });
+        let md = render_markdown_report(&report);
+        assert!(md.contains("### Sharbh Local AI Exposure Scan"));
+        assert!(md.contains("| Severity | Rule | Details | Fix |"));
+        assert!(md.contains("`sharbh.exposure-scan/v1`"));
+        assert!(md.contains("`SRX-SCAN-ENV-001`"));
+        assert!(md.contains("srx init"));
+        assert!(md.contains("&lt;script&gt;alert(1)&lt;/script&gt; \\| 'cmd' next"));
+        assert!(md.contains("strip &lt;tag&gt; \\| ok"));
+        assert!(!md.contains("<script>"));
+        assert!(!md.contains(dotenv_sentinel));
+        assert!(!md.contains(mcp_sentinel));
         let _ = fs::remove_dir_all(&dir);
     }
 }

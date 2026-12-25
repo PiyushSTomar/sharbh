@@ -51,7 +51,7 @@ fn scan_help_documents_flags() {
         String::from_utf8_lossy(&out.stderr)
     );
     let help = String::from_utf8_lossy(&out.stdout);
-    for flag in ["--path", "--json", "--sarif", "--strict"] {
+    for flag in ["--path", "--json", "--sarif", "--markdown", "--strict"] {
         assert!(help.contains(flag), "scan --help missing {flag}:\n{help}");
     }
 }
@@ -197,5 +197,60 @@ fn scan_clean_workspace_reports_no_repo_or_env_exposures() {
             "unexpected rule {forbidden}: {ids:?}"
         );
     }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn scan_markdown_emits_sanitized_summary_and_rejects_conflicting_flags() {
+    let dir = temp_dir("markdown");
+    let env_sentinel = "SRX_TEST_MD_ENV_SECRET_555";
+
+    let mut cmd = Command::new(SRX_BIN);
+    for key in PROVIDER_KEYS {
+        cmd.env_remove(key);
+    }
+    let out = cmd
+        .env("OPENAI_API_KEY", env_sentinel)
+        .args(["scan", "--path"])
+        .arg(&dir)
+        .arg("--markdown")
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx scan --markdown failed: {e}"));
+    assert!(
+        out.status.success(),
+        "scan --markdown should exit 0 without --strict: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stdout.contains("### Sharbh Local AI Exposure Scan"));
+    assert!(stdout.contains("| Severity | Rule | Details | Fix |"));
+    assert!(stdout.contains("SRX-SCAN-ENV-001"));
+    assert!(stdout.contains("srx init"));
+    assert!(!stdout.contains(env_sentinel));
+    assert!(!stderr.contains(env_sentinel));
+
+    let conflict_out = Command::new(SRX_BIN)
+        .args(["scan", "--path"])
+        .arg(&dir)
+        .args(["--markdown", "--json"])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn conflicting flags failed: {e}"));
+    assert!(
+        !conflict_out.status.success(),
+        "--markdown and --json must conflict"
+    );
+
+    let strict_out = Command::new(SRX_BIN)
+        .env("OPENAI_API_KEY", env_sentinel)
+        .args(["scan", "--path"])
+        .arg(&dir)
+        .args(["--markdown", "--strict"])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn --markdown --strict failed: {e}"));
+    assert!(
+        !strict_out.status.success(),
+        "--markdown --strict must fail on critical/high exposures"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
