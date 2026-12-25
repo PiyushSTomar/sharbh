@@ -1871,4 +1871,183 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         Ok(())
     }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn multi_proxy_cli_validates_flags_and_binds_multiple_stage_sockets()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use srx_collab::iroh::load_or_create_mesh_secret_key;
+        use std::io::{BufRead, BufReader};
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::{Child, Stdio};
+
+        struct ChildGuard(Option<Child>);
+        impl Drop for ChildGuard {
+            fn drop(&mut self) {
+                if let Some(mut child) = self.0.take() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+            }
+        }
+
+        let root = unique_temp_dir("mproxy")?;
+        let d1_dir = root.join("d1");
+        let d2_dir = root.join("d2");
+        let c_dir = root.join("coord");
+        let d1_key = load_or_create_mesh_secret_key(&d1_dir)?;
+        let d2_key = load_or_create_mesh_secret_key(&d2_dir)?;
+        let d1_id = d1_key.public().to_string();
+        let d2_id = d2_key.public().to_string();
+
+        let addr1 = root.join("addr1.json");
+        let addr2 = root.join("addr2.json");
+        fs::write(
+            &addr1,
+            serde_json::to_vec(&serde_json::json!({ "id": d1_id, "addrs": [] }))?,
+        )?;
+        fs::write(
+            &addr2,
+            serde_json::to_vec(&serde_json::json!({ "id": d2_id, "addrs": [] }))?,
+        )?;
+
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos() % 1_000_000_000);
+        let sock_dir =
+            std::path::PathBuf::from(format!("/tmp/srx-mp-{}-{nanos}", std::process::id()));
+        fs::create_dir_all(&sock_dir)?;
+        let p1 = sock_dir.join("p1.sock");
+        let p2 = sock_dir.join("p2.sock");
+        let bin = env!("CARGO_BIN_EXE_srx-mesh");
+
+        // 1. Missing '=' rejected.
+        let bad_fmt = Command::new(bin)
+            .args([
+                "--store-dir",
+                &c_dir.to_string_lossy(),
+                "--data-dir",
+                &root.join("cd").to_string_lossy(),
+                "--staging-dir",
+                &root.join("cg").to_string_lossy(),
+                "--egress",
+                "lan-vpn-mesh",
+                "--enable-tensor",
+                "--tensor-proxy",
+                "/tmp/no-equals",
+            ])
+            .output()?;
+        assert!(!bad_fmt.status.success());
+
+        // 2. Duplicate proxy socket rejected.
+        let dup_sock = Command::new(bin)
+            .args([
+                "--store-dir",
+                &c_dir.to_string_lossy(),
+                "--data-dir",
+                &root.join("cd").to_string_lossy(),
+                "--staging-dir",
+                &root.join("cg").to_string_lossy(),
+                "--egress",
+                "lan-vpn-mesh",
+                "--enable-tensor",
+                "--allow-peer",
+                &d1_id,
+                "--allow-peer",
+                &d2_id,
+                "--tensor-proxy",
+                &format!("{}={}", p1.display(), addr1.display()),
+                "--tensor-proxy",
+                &format!("{}={}", p1.display(), addr2.display()),
+            ])
+            .output()?;
+        assert!(!dup_sock.status.success());
+
+        // 3. Missing --enable-tensor rejected.
+        let no_tensor = Command::new(bin)
+            .args([
+                "--store-dir",
+                &c_dir.to_string_lossy(),
+                "--data-dir",
+                &root.join("cd").to_string_lossy(),
+                "--staging-dir",
+                &root.join("cg").to_string_lossy(),
+                "--egress",
+                "lan-vpn-mesh",
+                "--allow-peer",
+                &d1_id,
+                "--tensor-proxy",
+                &format!("{}={}", p1.display(), addr1.display()),
+            ])
+            .output()?;
+        assert!(!no_tensor.status.success());
+
+        // 4. Second peer absent from --allow-peer rejected.
+        let missing_allow = Command::new(bin)
+            .args([
+                "--store-dir",
+                &c_dir.to_string_lossy(),
+                "--data-dir",
+                &root.join("cd").to_string_lossy(),
+                "--staging-dir",
+                &root.join("cg").to_string_lossy(),
+                "--egress",
+                "lan-vpn-mesh",
+                "--enable-tensor",
+                "--allow-peer",
+                &d1_id,
+                "--tensor-proxy",
+                &format!("{}={}", p1.display(), addr1.display()),
+                "--tensor-proxy",
+                &format!("{}={}", p2.display(), addr2.display()),
+            ])
+            .output()?;
+        assert!(!missing_allow.status.success());
+
+        // 5. Valid 2-proxy spawn binds both 0o600 sockets on one endpoint.
+        let mut child = Command::new(bin)
+            .args([
+                "--store-dir",
+                &c_dir.to_string_lossy(),
+                "--data-dir",
+                &root.join("cd").to_string_lossy(),
+                "--staging-dir",
+                &root.join("cg").to_string_lossy(),
+                "--egress",
+                "lan-vpn-mesh",
+                "--enable-tensor",
+                "--allow-peer",
+                &d1_id,
+                "--allow-peer",
+                &d2_id,
+                "--tensor-proxy",
+                &format!("{}={}", p1.display(), addr1.display()),
+                "--tensor-proxy",
+                &format!("{}={}", p2.display(), addr2.display()),
+                "--idle-timeout-s",
+                "5",
+            ])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let stdout = child.stdout.take().ok_or("missing srx-mesh stdout")?;
+        let _guard = ChildGuard(Some(child));
+
+        let mut line = String::new();
+        BufReader::new(stdout).read_line(&mut line)?;
+        let ready: serde_json::Value = serde_json::from_str(line.trim())?;
+        let socks = ready["tensor_proxy_socks"]
+            .as_array()
+            .ok_or("missing tensor_proxy_socks array")?;
+        assert_eq!(socks.len(), 2);
+        assert_eq!(socks[0].as_str(), Some(p1.to_string_lossy().as_ref()));
+        assert_eq!(socks[1].as_str(), Some(p2.to_string_lossy().as_ref()));
+        assert_eq!(fs::metadata(&p1)?.permissions().mode() & 0o777, 0o600);
+        assert_eq!(fs::metadata(&p2)?.permissions().mode() & 0o777, 0o600);
+
+        drop(_guard);
+        let _ = fs::remove_dir_all(&sock_dir);
+        let _ = fs::remove_dir_all(&root);
+        Ok(())
+    }
 }
