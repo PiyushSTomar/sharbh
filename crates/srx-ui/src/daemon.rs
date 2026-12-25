@@ -1635,6 +1635,34 @@ impl DesktopDaemonClient {
         ))
     }
 
+    /// Reports a Phase-B [`srx_proto::UiEffectsYieldAck`] to `srxd` (`CMD_UI_EFFECTS_YIELD`, `0x032B`).
+    #[cfg(unix)]
+    pub fn report_ui_effects_yield_ack(
+        &self,
+        ack: &srx_proto::UiEffectsYieldAck,
+    ) -> Result<srx_proto::UiEffectsYieldAck, SurfaceError> {
+        let body = serde_json::to_vec(ack).map_err(|e| {
+            SurfaceError::Platform(format!("failed to encode ui effects yield ack: {e}"))
+        })?;
+        let mut client = self.connect()?;
+        let resp = client
+            .call_raw(rpc_kind::CMD_UI_EFFECTS_YIELD, body)
+            .map_err(|e| SurfaceError::Platform(format!("ui effects yield rpc failed: {e}")))?;
+        serde_json::from_slice(&resp)
+            .map_err(|e| SurfaceError::Platform(format!("invalid ui effects yield ack JSON: {e}")))
+    }
+
+    /// Non-Unix stub for [`Self::report_ui_effects_yield_ack`].
+    #[cfg(not(unix))]
+    pub fn report_ui_effects_yield_ack(
+        &self,
+        _ack: &srx_proto::UiEffectsYieldAck,
+    ) -> Result<srx_proto::UiEffectsYieldAck, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
     /// Executes one typed [`DesktopLiveAction`] against `client.sock`.
     #[cfg(unix)]
     pub fn execute(&self, action: DesktopLiveAction) -> Result<DesktopLiveResult, SurfaceError> {

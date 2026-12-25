@@ -196,6 +196,30 @@ const VER_SURF_GATES: &[GateStep] = &[
         ],
     },
     GateStep {
+        gate: "VER-SURF-74",
+        label: "srxd live CMD_UI_EFFECTS_YIELD monotonic ack and plane gate",
+        args: &[
+            "test",
+            "-p",
+            "srxd",
+            "--test",
+            "live_ipc",
+            "live_ui_effects_yield_records_ack_and_rejects_worker_plane",
+        ],
+    },
+    GateStep {
+        gate: "VER-SURF-74",
+        label: "srx-ui live CMD_UI_EFFECTS_YIELD ack over UDS",
+        args: &[
+            "test",
+            "-p",
+            "srx-ui",
+            "--test",
+            "live_desktop",
+            "desktop_shell_reports_live_ui_effects_yield_ack_over_uds",
+        ],
+    },
+    GateStep {
         gate: "VER-SURF-75",
         label: "srx-icons bounded finite linear-light scrim alpha",
         args: &[

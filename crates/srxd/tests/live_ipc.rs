@@ -3626,4 +3626,118 @@ done\n",
         let _ = std::fs::remove_dir_all(&state_dir);
         let _ = std::fs::remove_dir_all(&work_dir);
     }
+
+    #[tokio::test]
+    async fn live_ui_effects_yield_records_ack_and_rejects_worker_plane() {
+        use srx_proto::{FidelityProfile, UiEffectsYieldAck, rpc_kind};
+
+        let state_dir = temp_dir("uiey-s");
+        let work_dir = temp_dir("uiey-w");
+        std::fs::create_dir_all(&work_dir).unwrap_or_else(|e| panic!("mkdir ws: {e}"));
+
+        let rt = Arc::new(
+            DaemonRuntime::open(DaemonConfig::zero_config(
+                state_dir.clone(),
+                work_dir.clone(),
+            ))
+            .unwrap_or_else(|e| panic!("open runtime: {e}")),
+        );
+        let client_sock = rt.client_sock.clone();
+        let worker_sock = rt.worker_sock.clone();
+        let admin_sock = rt.admin_sock.clone();
+        let shutdown = Arc::new(Notify::new());
+        let task = tokio::spawn(serve_daemon(Arc::clone(&rt), Arc::clone(&shutdown)));
+
+        for _ in 0..40 {
+            if client_sock.exists() && admin_sock.exists() && worker_sock.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+
+        let runtime_check = Arc::clone(&rt);
+        tokio::task::spawn_blocking(move || {
+            let ack1 = UiEffectsYieldAck {
+                seq: 1,
+                reclaimed_bytes: 8 * 1024 * 1024,
+                active_profile: FidelityProfile::Flat,
+                effects_paused: true,
+            };
+            let worker_env = srx_proto::RpcEnvelope {
+                proto_version: srx_proto::ProtoVersion::CURRENT,
+                kind: rpc_kind::CMD_UI_EFFECTS_YIELD,
+                body_bytes: serde_json::to_vec(&ack1).unwrap_or_default(),
+                ext_bytes: Vec::new(),
+            };
+            assert!(
+                runtime_check
+                    .handle_rpc(SocketPlane::Worker, &worker_env)
+                    .is_err(),
+                "expected Worker plane reject"
+            );
+
+            let mut client = LocalRpcClient::connect(&client_sock, SocketPlane::Client)
+                .unwrap_or_else(|e| panic!("connect client: {e}"));
+            let resp1 = client
+                .call_raw(
+                    rpc_kind::CMD_UI_EFFECTS_YIELD,
+                    serde_json::to_vec(&ack1).unwrap_or_default(),
+                )
+                .unwrap_or_else(|e| panic!("yield ack1: {e}"));
+            let decoded1: UiEffectsYieldAck =
+                serde_json::from_slice(&resp1).unwrap_or_else(|e| panic!("decode ack1: {e}"));
+            assert_eq!(decoded1, ack1);
+            assert_eq!(
+                runtime_check.last_ui_effects_yield_ack(),
+                Some(ack1.clone())
+            );
+
+            // Stale seq=1 replay must not overwrite stored reclaimed_bytes.
+            let stale = UiEffectsYieldAck {
+                seq: 1,
+                reclaimed_bytes: 0,
+                active_profile: FidelityProfile::Full,
+                effects_paused: false,
+            };
+            let resp_stale = client
+                .call_raw(
+                    rpc_kind::CMD_UI_EFFECTS_YIELD,
+                    serde_json::to_vec(&stale).unwrap_or_default(),
+                )
+                .unwrap_or_else(|e| panic!("yield stale: {e}"));
+            let decoded_stale: UiEffectsYieldAck =
+                serde_json::from_slice(&resp_stale).unwrap_or_else(|e| panic!("decode stale: {e}"));
+            assert_eq!(decoded_stale, ack1);
+            assert_eq!(runtime_check.last_ui_effects_yield_ack(), Some(ack1));
+
+            // Newer seq=2 updates cached ack.
+            let ack2 = UiEffectsYieldAck {
+                seq: 2,
+                reclaimed_bytes: 16 * 1024 * 1024,
+                active_profile: FidelityProfile::Balanced,
+                effects_paused: false,
+            };
+            let resp2 = client
+                .call_raw(
+                    rpc_kind::CMD_UI_EFFECTS_YIELD,
+                    serde_json::to_vec(&ack2).unwrap_or_default(),
+                )
+                .unwrap_or_else(|e| panic!("yield ack2: {e}"));
+            let decoded2: UiEffectsYieldAck =
+                serde_json::from_slice(&resp2).unwrap_or_else(|e| panic!("decode ack2: {e}"));
+            assert_eq!(decoded2, ack2);
+            assert_eq!(runtime_check.last_ui_effects_yield_ack(), Some(ack2));
+
+            let mut admin = LocalRpcClient::connect(&admin_sock, SocketPlane::Admin)
+                .unwrap_or_else(|e| panic!("connect admin: {e}"));
+            let _ = admin.call_raw(CMD_SHUTDOWN, Vec::new());
+        })
+        .await
+        .unwrap_or_else(|e| panic!("join: {e}"));
+
+        shutdown.notify_waiters();
+        let _ = task.await;
+        let _ = std::fs::remove_dir_all(&state_dir);
+        let _ = std::fs::remove_dir_all(&work_dir);
+    }
 }

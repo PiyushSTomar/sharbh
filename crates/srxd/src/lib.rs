@@ -55,7 +55,7 @@ use srx_policy::{
 use srx_proto::rpc_kind::{
     CMD_AUDIT_ENVELOPE, CMD_LEASE_RELEASE, CMD_LEASE_REQUEST, CMD_LEASE_STATUS,
     CMD_LLM_POOL_HYDRATE, CMD_LLM_POOL_SYNC, CMD_POOL_ACTION, CMD_POOL_STATUS, CMD_PRESSURE_UPDATE,
-    CMD_QUOTA_SUMMARY,
+    CMD_QUOTA_SUMMARY, CMD_UI_EFFECTS_YIELD,
 };
 use srx_proto::{
     ApprovalDecideReq, AutonomyMode, CapFlags, ClientHello, ComputeReceiptDto, EXT_TAG_TRACE_CTX,
@@ -71,11 +71,11 @@ use srx_proto::{
     ResetQuarantineRequest, ResourceGrantDto, ResourceRequestDto, RouteDecisionDto, RpcEnvelope,
     RunCreateReq, RunUpdateReq, SandboxTier, ServerHello, SessionId, SessionKillReq,
     SessionReadReq, SessionResizeReq, SessionSpawnReq, SessionWriteReq, SocketPlane,
-    SwarmPushEvent, TaskCreateReq, TaskListReq, TaskUpdateReq, WorkDispatchRequest,
-    WorkDispatchResponse, WorkTaskExecutionDto, WorkTaskSpec, WorkWaveWorkerRequest,
-    WorkWaveWorkerResponse, WorkerDoneReq, WorkerHealthDto, WorkerStartReq, WorktreeApplyPatchReq,
-    WorktreeCardUpdateReq, WorktreeCreateReq, WorktreeDiffReq, WorktreeRemoveReq,
-    WorktreeStatusReq, decode_ext_tlv, rpc_kind,
+    SwarmPushEvent, TaskCreateReq, TaskListReq, TaskUpdateReq, UiEffectsYieldAck,
+    WorkDispatchRequest, WorkDispatchResponse, WorkTaskExecutionDto, WorkTaskSpec,
+    WorkWaveWorkerRequest, WorkWaveWorkerResponse, WorkerDoneReq, WorkerHealthDto, WorkerStartReq,
+    WorktreeApplyPatchReq, WorktreeCardUpdateReq, WorktreeCreateReq, WorktreeDiffReq,
+    WorktreeRemoveReq, WorktreeStatusReq, decode_ext_tlv, rpc_kind,
 };
 pub use srx_proto::{
     AuditExportReq, AuditExportResp, AuditExportRowDto, AuditTableSummaryDto, BgTaskRollupEntry,
@@ -1088,6 +1088,7 @@ pub struct DaemonRuntime {
     ui_pressure_seq: Arc<AtomicU64>,
     ui_pressure_tx: tokio::sync::broadcast::Sender<srx_proto::UiPressurePush>,
     ui_pressure_last: Arc<Mutex<Option<srx_proto::UiPressurePush>>>,
+    ui_effects_yield_last: Arc<Mutex<Option<srx_proto::UiEffectsYieldAck>>>,
     mcp_state: Mutex<mcp_diag::McpRuntimeState>,
     org_mdm_sha256: Option<String>,
     policy_bundle_sha256: String,
@@ -1411,6 +1412,7 @@ impl DaemonRuntime {
         let (ui_pressure_tx, _) = tokio::sync::broadcast::channel(64);
         let ui_pressure_seq = Arc::new(AtomicU64::new(0));
         let ui_pressure_last = Arc::new(Mutex::new(None));
+        let ui_effects_yield_last = Arc::new(Mutex::new(None));
         let blob = Arc::new(
             blob::BlobRuntime::open_with_broker(
                 config.state_dir.clone(),
@@ -1475,6 +1477,7 @@ impl DaemonRuntime {
             ui_pressure_seq,
             ui_pressure_tx,
             ui_pressure_last,
+            ui_effects_yield_last,
             mcp_state: Mutex::new(mcp_diag::McpRuntimeState::default()),
             org_mdm_sha256,
             policy_bundle_sha256,
@@ -1615,6 +1618,14 @@ impl DaemonRuntime {
         let rx = self.ui_pressure_tx.subscribe();
         let last = self.ui_pressure_last.lock().ok().and_then(|g| g.clone());
         (last, rx)
+    }
+
+    /// Returns the latest monotonic `UiEffectsYieldAck` recorded from `srx-ui`.
+    pub fn last_ui_effects_yield_ack(&self) -> Option<srx_proto::UiEffectsYieldAck> {
+        self.ui_effects_yield_last
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
     }
 
     /// Registers a pinned `OrgMdm` quorum trust root for `org_scope` (`SEAM-03`).
@@ -4231,6 +4242,24 @@ impl DaemonRuntime {
                     "grants": grants,
                     "pressure": pressure,
                 }))
+            }
+            CMD_UI_EFFECTS_YIELD => {
+                if !matches!(plane, SocketPlane::Client | SocketPlane::Admin) {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_UI_EFFECTS_YIELD));
+                }
+                let ack: UiEffectsYieldAck = decode_json(&env.body_bytes)?;
+                let current = {
+                    let mut last = self.ui_effects_yield_last.lock().map_err(|_| {
+                        DaemonError::Store("ui_effects_yield_last lock poisoned".to_owned())
+                    })?;
+                    if last.as_ref().is_none_or(|prev| ack.seq > prev.seq) {
+                        *last = Some(ack.clone());
+                        ack
+                    } else {
+                        last.clone().unwrap_or(ack)
+                    }
+                };
+                encode_json(&current)
             }
             CMD_PRESSURE_UPDATE => {
                 if !matches!(plane, SocketPlane::Worker | SocketPlane::Admin) {

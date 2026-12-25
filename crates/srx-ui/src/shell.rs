@@ -589,6 +589,20 @@ impl DesktopShell {
         }
     }
 
+    /// Reclaims offscreen targets locally and confirms the ack with `srxd` when attached.
+    pub fn report_ui_effects_yield(
+        &mut self,
+        req: &UiEffectsYieldRequest,
+        now_ms: u64,
+    ) -> Result<UiEffectsYieldAck, SurfaceError> {
+        let ack = self.handle_ui_effects_yield(req, now_ms);
+        if let Some(client) = self.daemon_client.clone() {
+            client.report_ui_effects_yield_ack(&ack)
+        } else {
+            Ok(ack)
+        }
+    }
+
     /// Applies a live `UiPressurePush` from `srxd`, deduplicating replayed sequence numbers.
     pub fn apply_ui_pressure_push(
         &mut self,

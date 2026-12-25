@@ -1078,6 +1078,34 @@ mod unix_desktop_tests {
                                 send_seq = send_seq.saturating_add(1);
                                 continue;
                             }
+                            rpc_kind::CMD_UI_EFFECTS_YIELD => {
+                                let ack_body =
+                                    serde_json::from_slice::<srx_proto::UiEffectsYieldAck>(
+                                        &env.body_bytes,
+                                    )
+                                    .and_then(|ack| serde_json::to_vec(&ack))
+                                    .unwrap_or_default();
+                                let resp = RpcEnvelope {
+                                    proto_version: ProtoVersion::CURRENT,
+                                    kind: env.kind,
+                                    body_bytes: ack_body,
+                                    ext_bytes: Vec::new(),
+                                };
+                                if write_wire_frame(
+                                    &mut stream,
+                                    SocketPlane::Client,
+                                    FrameFlags::RESPONSE,
+                                    send_seq,
+                                    &resp,
+                                    false,
+                                )
+                                .is_err()
+                                {
+                                    break;
+                                }
+                                send_seq = send_seq.saturating_add(1);
+                                continue;
+                            }
                             rpc_kind::PLAN_PROPOSE => {
                                 let req: PlanProposeRequest = serde_json::from_slice(
                                     &env.body_bytes,
@@ -2268,6 +2296,34 @@ mod unix_desktop_tests {
             .poll_ui_pressure(std::time::Duration::from_millis(200), 1_100)
             .unwrap_or_else(|e| panic!("second poll failed: {e}"));
         assert_eq!(dup, 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn desktop_shell_reports_live_ui_effects_yield_ack_over_uds() {
+        let dir = temp_dir("ui-live-effects-yield");
+        spawn_mock_daemon(dir.clone());
+        let mut shell = DesktopShell::new(
+            Box::new(HeadlessDesktopBackend::default()),
+            false,
+            ThemeId::SharbhDark,
+        );
+        shell.attach_daemon(dir.clone());
+        shell.offscreen_targets.allocate(8 * 1024 * 1024);
+
+        let req = srx_proto::UiEffectsYieldRequest {
+            seq: 5,
+            reclaim_offscreen_targets: true,
+            reason: "llm_vram_pressure".to_owned(),
+        };
+        let ack = shell
+            .report_ui_effects_yield(&req, 2_000)
+            .unwrap_or_else(|e| panic!("report_ui_effects_yield failed: {e}"));
+        assert_eq!(ack.seq, 5);
+        assert_eq!(ack.reclaimed_bytes, 8 * 1024 * 1024);
+        assert_eq!(ack.active_profile, srx_proto::FidelityProfile::Flat);
+        assert!(ack.effects_paused);
+        assert_eq!(shell.offscreen_targets.allocated_bytes(), 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
