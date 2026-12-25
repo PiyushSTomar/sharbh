@@ -425,3 +425,57 @@ fn j13_eval_tui_overlay_and_slash() {
     );
     emit_receipt("J13", "j13_tui_eval");
 }
+
+#[test]
+fn j15_mesh_tui_banner_and_airgap_override() {
+    let mut app = TuiApp::new();
+    app.set_airgap_posture(
+        srx_proto::EgressTier::LanVpnMesh,
+        srx_proto::HostRadioAdvisory::Partial,
+    );
+    let active = srx_kit::MeshBannerState {
+        enabled: true,
+        paused_until_ns: None,
+        hold_reason: None,
+        peers: vec![srx_kit::MeshPeerBadge {
+            peer_short_id: "deadbeef".to_owned(),
+            trust_tier: srx_proto::MeshTrustTier::PersonalFleet,
+            online: true,
+            active_device: Some("mesh".to_owned()),
+        }],
+    };
+    app.set_mesh_banner(active.clone());
+    let mesh_screen = draw_text(&app, 140, 40);
+    assert!(
+        mesh_screen.contains("MESH:1P"),
+        "expected MESH:1P badge in TUI header, got:\n{mesh_screen}"
+    );
+
+    app.set_airgap_posture(
+        srx_proto::EgressTier::AirgapLocal,
+        srx_proto::HostRadioAdvisory::Clear,
+    );
+    assert!(!app.mesh_banner.enabled);
+    app.set_mesh_banner(active);
+    assert!(
+        !app.mesh_banner.enabled,
+        "INV-AIRGAP-01: AirgapLocal must override active mesh banner"
+    );
+    emit_receipt("J15", "j15_tui_mesh");
+}
+
+#[test]
+fn j16_wedge_tui_secret_scrub_and_trust_posture() {
+    let mut app = TuiApp::new();
+    app.chat_lines
+        .push("token sk-proj-secret1234567890".to_owned());
+    app.set_airgap_posture(
+        srx_proto::EgressTier::AirgapLocal,
+        srx_proto::HostRadioAdvisory::Clear,
+    );
+    let screen = draw_text(&app, 120, 40);
+    assert!(screen.contains("[REDACTED:SRX]"));
+    assert!(screen.contains("[AIRGAP:LOCAL]"));
+    assert!(!screen.contains("sk-proj-secret1234567890"));
+    emit_receipt("J16", "j16_tui_wedge");
+}

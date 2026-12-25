@@ -326,3 +326,33 @@ fn j13_eval_mobile_eval_gate_state() {
     assert_eq!(state.summary_badge(), "EVAL:BLOCKED (1/2)");
     emit_receipt("mobile.jsonl", "J13", "mobile", "j13_mobile_eval");
 }
+
+#[test]
+fn j15_mesh_mobile_posture_and_airgap_override() {
+    let mut posture = MobilePostureState::default();
+    let active = srx_kit::MeshBannerState {
+        enabled: true,
+        paused_until_ns: None,
+        hold_reason: None,
+        peers: Vec::new(),
+    };
+    posture.apply_mesh(active);
+    assert!(
+        !posture.mesh.enabled,
+        "INV-AIRGAP-01: default AirgapLocal must override active mesh banner"
+    );
+    emit_receipt("mobile.jsonl", "J15", "mobile", "j15_mobile_mesh");
+}
+
+#[test]
+fn j16_wedge_mobile_secret_and_scheme_containment() {
+    let mut q = OfflineDraftQueue::new();
+    let key = IdempotencyKey([9u8; 16]);
+    assert_eq!(
+        q.enqueue(key, "leak sk-proj-secret1234567890", false),
+        Err(MobileError::SecretBlocked)
+    );
+    assert!(MobileBrowserGuard::validate_url("javascript:alert(1)").is_err());
+    assert!(MobileBrowserGuard::validate_url("file:///etc/passwd").is_err());
+    emit_receipt("mobile.jsonl", "J16", "mobile", "j16_mobile_wedge");
+}

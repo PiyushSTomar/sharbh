@@ -124,7 +124,7 @@ fn j03_plan_safety_capsule_blocks_escape() {
     assert!(
         contracts["journeys"]
             .as_array()
-            .is_some_and(|a| a.len() == 14)
+            .is_some_and(|a| a.len() == 16)
     );
     let mut cx = TestAppContext::single();
     let (view, vcx) = open_view(&mut cx, false);
@@ -270,6 +270,7 @@ fn j04_tv_kiosk_gpui_overscan_and_readonly() {
     emit_receipt("tv_gpui.jsonl", "J02", "tv", "j02_tv_readonly");
     emit_receipt("tv_gpui.jsonl", "J06", "tv", "j06_tv_readonly");
     emit_receipt("tv_gpui.jsonl", "J07", "tv", "j07_tv_readonly");
+    emit_receipt("tv_gpui.jsonl", "J16", "tv", "j16_tv_readonly");
 }
 
 #[test]
@@ -692,4 +693,36 @@ fn j13_eval_desktop_structured_gate() {
     assert!(vcx.refresh().is_ok());
     assert!(view.read_with(vcx, |v, _| v.eval_gate.can_promote()));
     emit_receipt("desktop.jsonl", "J13", "desktop", "j13_desktop_eval");
+}
+
+#[test]
+fn j15_mesh_desktop_status_and_airgap_override() {
+    let override_state = srx_kit::MeshBannerState::for_airgap_override();
+    assert!(!override_state.enabled);
+    assert!(override_state.peers.is_empty());
+
+    let mut cx = TestAppContext::single();
+    let (_view, vcx) = open_view(&mut cx, false);
+    let _ = must_bounds(vcx, "status-trust-badge");
+    let _ = must_bounds(vcx, "status-morph-chip");
+    emit_receipt("desktop.jsonl", "J15", "desktop", "j15_desktop_mesh");
+}
+
+#[test]
+fn j16_wedge_desktop_trust_and_capsule_containment() {
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_view(&mut cx, false);
+    view.update(vcx, |v, cx| {
+        v.open_approval_capsule();
+        let _ = v.handle_key_input_full("escape", None, false, false, false, false);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    let still_open = view.read_with(vcx, |v, _| v.approval_capsule_open);
+    assert!(still_open, "J16: Escape must not dismiss SafetyCapsuleCard");
+    let _ = must_bounds(vcx, "safety-capsule-card");
+    let _ = must_bounds(vcx, "capsule-esc-hint");
+    let _ = must_bounds(vcx, "status-trust-badge");
+    emit_receipt("desktop.jsonl", "J16", "desktop", "j16_desktop_wedge");
 }

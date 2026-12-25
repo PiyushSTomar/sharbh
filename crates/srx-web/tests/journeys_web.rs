@@ -217,6 +217,7 @@ fn tv_web_wallboard_readonly_contracts() {
     emit_receipt("tv_web.jsonl", "J08", "tv", "j08_tv_readonly");
     emit_receipt("tv_web.jsonl", "J11", "tv", "j11_tv_readonly");
     emit_receipt("tv_web.jsonl", "J14", "tv", "j14_tv_readonly");
+    emit_receipt("tv_web.jsonl", "J15", "tv", "j15_tv_readonly");
 }
 
 #[test]
@@ -383,6 +384,15 @@ fn contracts_surface_topology_and_anchors() {
                     EgressTier::AirgapLocal,
                     &srx_kit::EvalGateView::default(),
                 ),
+                "web_mesh_status" => srx_web::ui::render_mesh_status_card_html(
+                    EgressTier::LanVpnMesh,
+                    &srx_kit::MeshBannerState {
+                        enabled: true,
+                        paused_until_ns: None,
+                        hold_reason: None,
+                        peers: Vec::new(),
+                    },
+                ),
                 "web_tv_wallboard" => render_tv_wallboard(&TvWallboardView {
                     egress: EgressTier::AirgapLocal,
                     workspace_label: "sharbh",
@@ -444,4 +454,39 @@ fn j13_eval_web_eval_gate_card_zero_js() {
     assert!(!passed_html.contains("<form"));
     assert!(!passed_html.contains("style=\""));
     emit_receipt("web.jsonl", "J13", "web", "j13_web_eval");
+}
+
+#[test]
+fn j15_mesh_web_status_card_and_airgap_block() {
+    let active = srx_kit::MeshBannerState {
+        enabled: true,
+        paused_until_ns: None,
+        hold_reason: None,
+        peers: Vec::new(),
+    };
+    assert!(
+        srx_web::ui::render_mesh_status_card_html(EgressTier::AirgapLocal, &active).is_empty(),
+        "INV-AIRGAP-01: AirgapLocal must suppress mesh status card"
+    );
+    let html = srx_web::ui::render_mesh_status_card_html(EgressTier::LanVpnMesh, &active);
+    assert!(html.contains("Compute &amp; Inference Mesh"));
+    assert!(!html.contains("<script"));
+    assert!(!html.contains("<form"));
+    assert!(!html.contains("style=\""));
+    emit_receipt("web.jsonl", "J15", "web", "j15_web_mesh");
+}
+
+#[test]
+fn j16_wedge_web_posture_badges_and_zero_js() {
+    let html = srx_web::ui::render_posture_badges_html(
+        EgressTier::AirgapLocal,
+        &srx_kit::AirgapSurfaceView::default(),
+        &srx_kit::ProximitySurfaceView::disabled(),
+    );
+    assert!(html.contains("AIRGAP:LOCAL"));
+    assert!(!html.contains("<script"));
+    assert!(!html.contains("style=\""));
+    assert!(DOCUMENT_CSP.contains("script-src 'none'"));
+    assert!(EDITOR_DOCUMENT_CSP.contains("wasm-unsafe-eval"));
+    emit_receipt("web.jsonl", "J16", "web", "j16_web_wedge");
 }

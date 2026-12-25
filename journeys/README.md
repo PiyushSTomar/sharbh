@@ -6,7 +6,7 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Cross-References:** [Journeys Synthesis](../design/journeys.md) | [Parallel Workflows](../design/workflows.md) | [Desktop Workbench](../design/workbench.md) | [Trinity Testing](../design/testing.md) | [Surfaces Spec](../specs/surfaces.md) | [Diagrams](./diagrams.md)
 
-This directory stores machine-checkable YAML specifications for the 14 canonical Sharbh developer journeys (`J01`–`J14`) and reusable screen wireframes across all 6 surfaces (`desktop`, `tui`, `web`, `mobile`, `cli`, and `tv`).
+This directory stores machine-checkable YAML specifications for the 16 canonical Sharbh developer journeys (`J01`–`J16`) and reusable screen wireframes across all 6 surfaces (`desktop`, `tui`, `web`, `mobile`, `cli`, and `tv`).
 
 It does not replace [design/workflows.md](../design/workflows.md) (Refinery parallel merge queues), `cargo xtask flow` (`srx-flow`), or `.github/workflows/` (CI pipelines).
 
@@ -17,7 +17,7 @@ These contracts are subordinate to `principles/`, `adr/`, and `specs/`. They bin
 ## Generated Summary and Surface Matrix
 
 <!-- srx:journeys:start:summary -->
-* **Journeys:** `14` | **Surface cells:** `84` (`84` wired, `0` planned, `12` policy-denied) | **Wireframe SVGs:** `6` atlases
+* **Journeys:** `16` | **Surface cells:** `96` (`96` wired, `0` planned, `14` policy-denied) | **Wireframe SVGs:** `6` atlases
 
 | ID | Journey | Desktop | TUI | Web | Mobile | CLI | TV |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -35,6 +35,8 @@ These contracts are subordinate to `principles/`, `adr/`, and `specs/`. They bin
 | `J12` | Team Rules, Air-Gap Compliance, and Adaptive Fidelity | `wired` | `wired` | `wired` | `wired` | `wired` | `wired (deny)` |
 | `J13` | Structured Output, Prompt Compilation, and Eval Gates | `wired` | `wired` | `wired` | `wired` | `wired` | `wired (deny)` |
 | `J14` | Multi-Account Provider Failover and Airgap Switchover | `wired` | `wired` | `wired` | `wired` | `wired` | `wired (deny)` |
+| `J15` | Compute Mesh and Proximity P2P Sync | `wired` | `wired` | `wired` | `wired` | `wired` | `wired (deny)` |
+| `J16` | Offline Security Wedge and Containment Drill | `wired` | `wired` | `wired` | `wired` | `wired` | `wired (deny)` |
 
 ### Generated Surface Wireframe Atlases
 

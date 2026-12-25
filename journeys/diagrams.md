@@ -237,4 +237,38 @@ flowchart LR
   J14_cooling -.->|"dial_remote_relay_in_airgap blocked"| J14_deny_f_web_airgap_relay
 ```
 
+## J15: Compute Mesh and Proximity P2P Sync (`mesh`)
+
+Pair authenticated QUIC compute-mesh peers or BLE 5 proximity sessions while enforcing AirgapLocal override across all six surfaces.
+
+```mermaid
+flowchart LR
+  J15_disabled["Mesh Disabled (initial)"]
+  J15_paired["Peer Paired (active)"]
+  J15_synced["Mesh Synced (terminal)"]
+  J15_disabled -->|"enable_mesh"| J15_paired
+  J15_paired -->|"sync_peer"| J15_synced
+  J15_deny_f_airgap_mesh_override["DENY INV-AIRGAP-01: AirgapOverridesMesh"]
+  J15_disabled -.->|"enable_mesh blocked"| J15_deny_f_airgap_mesh_override
+  J15_deny_f_tv_mesh_mutate["DENY INV-SURF-10: TvKioskReadOnly"]
+  J15_paired -.->|"sync_peer blocked"| J15_deny_f_tv_mesh_mutate
+```
+
+## J16: Offline Security Wedge and Containment Drill (`wedge`)
+
+Audit workspace exposure, wrap agent commands, run offline 4-layer containment drills, and verify fail-closed posture across all six surfaces.
+
+```mermaid
+flowchart LR
+  J16_unscanned["Workspace Unscanned (initial)"]
+  J16_drilling["Containment Drill Active (active)"]
+  J16_contained["Attack Contained (terminal)"]
+  J16_unscanned -->|"run_containment_drill"| J16_drilling
+  J16_drilling -->|"emit_attack_proof"| J16_contained
+  J16_deny_f_tv_wedge_drill["DENY INV-SURF-10: TvKioskReadOnly"]
+  J16_drilling -.->|"run_containment_drill blocked"| J16_deny_f_tv_wedge_drill
+  J16_deny_f_web_wedge_script["DENY INV-SURF-06: CspScriptNone"]
+  J16_contained -.->|"load_inline_script blocked"| J16_deny_f_web_wedge_script
+```
+
 <!-- srx:journeys:end:diagrams -->

@@ -1,0 +1,103 @@
+schema_version: 1
+id: J15
+slug: mesh
+title: Compute Mesh and Proximity P2P Sync
+summary: Pair authenticated QUIC compute-mesh peers or BLE 5 proximity sessions while enforcing AirgapLocal override across all six surfaces.
+initial_state: disabled
+states:
+  - id: disabled
+    label: Mesh Disabled
+    kind: initial
+  - id: paired
+    label: Peer Paired
+    kind: active
+  - id: synced
+    label: Mesh Synced
+    kind: terminal
+transitions:
+  - id: t_enable
+    from: disabled
+    to: paired
+    event: enable_mesh
+    guard: null
+    mutating: false
+  - id: t_sync
+    from: paired
+    to: synced
+    event: sync_peer
+    guard: null
+    mutating: false
+forbidden_transitions:
+  - id: f_airgap_mesh_override
+    from: disabled
+    event: enable_mesh
+    expected_outcome: AirgapOverridesMesh
+    invariant_id: INV-AIRGAP-01
+    surfaces: [tui, web, mobile]
+  - id: f_tv_mesh_mutate
+    from: paired
+    event: sync_peer
+    expected_outcome: TvKioskReadOnly
+    invariant_id: INV-SURF-10
+    surfaces: [tv]
+surfaces:
+  desktop:
+    projection: observer
+    verification_tier: rendered_backend
+    maturity: wired
+    screens: [workbench_thread, settings_modal]
+    test_ref:
+      crate: srx-ui
+      test_file: journeys_desktop.rs
+      test_fn: j15_mesh_desktop_status_and_airgap_override
+      receipt_id: j15_desktop_mesh
+  tui:
+    projection: observer
+    verification_tier: rendered_backend
+    maturity: wired
+    screens: [tui_full]
+    test_ref:
+      crate: srx-tui
+      test_file: journeys_tui.rs
+      test_fn: j15_mesh_tui_banner_and_airgap_override
+      receipt_id: j15_tui_mesh
+  web:
+    projection: observer
+    verification_tier: rendered_backend
+    maturity: wired
+    screens: [web_mesh_status]
+    test_ref:
+      crate: srx-web
+      test_file: journeys_web.rs
+      test_fn: j15_mesh_web_status_card_and_airgap_block
+      receipt_id: j15_web_mesh
+  mobile:
+    projection: observer
+    verification_tier: view_model_abi_contract
+    maturity: wired
+    screens: [mobile_posture_morph]
+    test_ref:
+      crate: srx-mobile
+      test_file: journeys_mobile.rs
+      test_fn: j15_mesh_mobile_posture_and_airgap_override
+      receipt_id: j15_mobile_mesh
+  cli:
+    projection: command
+    verification_tier: live_cli_process
+    maturity: wired
+    screens: [cli_mesh_proximity]
+    test_ref:
+      crate: srx
+      test_file: journeys_cli.rs
+      test_fn: j15_mesh_cli_mesh_and_proximity_help
+      receipt_id: j15_cli_mesh
+  tv:
+    projection: policy_denied
+    verification_tier: rendered_backend
+    maturity: wired
+    screens: [tv_wallboard_web]
+    test_ref:
+      crate: srx-web
+      test_file: journeys_web.rs
+      test_fn: tv_web_wallboard_readonly_contracts
+      receipt_id: j15_tv_readonly

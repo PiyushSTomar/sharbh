@@ -7,7 +7,7 @@ screens:
   - id: web_workspace
     title: Web Workspace SSR
     mode: SsrDocument
-    viewport_note: "DOCUMENT_CSP + zero inline style"
+    viewport_note: "DOCUMENT_CSP (script-src none)"
     slots:
       - id: header
         label: TopBar
@@ -56,7 +56,7 @@ screens:
   - id: web_editor_island
     title: Web Editor Island
     mode: WasmIsland
-    viewport_note: "wasm-unsafe-eval CSP"
+    viewport_note: "EDITOR_DOCUMENT_CSP (wasm-unsafe-eval)"
     slots:
       - id: editor_root
         label: EditorIslandRoot
@@ -208,3 +208,19 @@ screens:
           h: 520
         z_layer: 0
         anchor: eval-gate-card
+  - id: web_mesh_status
+    title: Web Compute Mesh Card
+    mode: StaticZeroJs
+    viewport_note: "Zero-JS SSR, empty in AirgapLocal"
+    slots:
+      - id: mesh_card
+        label: MeshStatusCard
+        role: status
+        parent: null
+        rect:
+          x: 160
+          y: 120
+          w: 960
+          h: 520
+        z_layer: 0
+        anchor: mesh-status-card

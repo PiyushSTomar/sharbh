@@ -339,3 +339,27 @@ fn j10_voice_cli_browser_and_voice_help() {
     assert!(vc_text.contains("voice"));
     emit_receipt("J10", "j10_cli_voice");
 }
+
+#[test]
+fn j15_mesh_cli_mesh_and_proximity_help() {
+    for sub in ["mesh", "proximity"] {
+        let out = Command::new(SRX_BIN)
+            .args([sub, "--help"])
+            .output()
+            .unwrap_or_else(|e| panic!("spawn srx {sub} --help: {e}"));
+        assert!(out.status.success(), "srx {sub} --help failed");
+    }
+    emit_receipt("J15", "j15_cli_mesh");
+}
+
+#[test]
+fn j16_wedge_cli_demo_scan_wrap_init_help() {
+    for sub in ["demo", "scan", "wrap", "init"] {
+        let out = Command::new(SRX_BIN)
+            .args([sub, "--help"])
+            .output()
+            .unwrap_or_else(|e| panic!("spawn srx {sub} --help: {e}"));
+        assert!(out.status.success(), "srx {sub} --help failed");
+    }
+    emit_receipt("J16", "j16_cli_wedge");
+}

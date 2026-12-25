@@ -108,8 +108,9 @@ pub fn check_static(repo_root: &Path, base_ref: Option<&str>) -> Result<(), Stri
             }
         }
     }
+    let journey_count = repo.flows.len();
     println!(
-        "OK: journeys static check passed (14 journeys x 6 surfaces: {wired} wired, {planned} planned, 6 SVGs fresh)."
+        "OK: journeys static check passed ({journey_count} journeys x 6 surfaces: {wired} wired, {planned} planned, 6 SVGs fresh)."
     );
     Ok(())
 }

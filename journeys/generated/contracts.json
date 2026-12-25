@@ -84,6 +84,26 @@
             { "id": "cmd", "label": "srx browser --help", "role": "safety", "parent": null, "rect": { "x": 24, "y": 24, "w": 752, "h": 60 }, "z_layer": 0, "anchor": "browser --help" },
             { "id": "out", "label": "VoiceGateHelp", "role": "primary", "parent": null, "rect": { "x": 24, "y": 100, "w": 752, "h": 356 }, "z_layer": 0, "anchor": "voice --help" }
           ]
+        },
+        {
+          "id": "cli_mesh_proximity",
+          "title": "srx mesh & proximity",
+          "mode": "CommandIo",
+          "viewport_note": "QUIC mesh + BLE 5 DTN CLI",
+          "slots": [
+            { "id": "cmd", "label": "srx mesh --help", "role": "chrome", "parent": null, "rect": { "x": 24, "y": 24, "w": 752, "h": 60 }, "z_layer": 0, "anchor": "mesh --help" },
+            { "id": "out", "label": "ProximityCliHelp", "role": "primary", "parent": null, "rect": { "x": 24, "y": 100, "w": 752, "h": 356 }, "z_layer": 0, "anchor": "proximity --help" }
+          ]
+        },
+        {
+          "id": "cli_wedge_drill",
+          "title": "srx demo/scan/wrap/init",
+          "mode": "CommandIo",
+          "viewport_note": "4-command offline wedge",
+          "slots": [
+            { "id": "cmd", "label": "srx demo --help", "role": "safety", "parent": null, "rect": { "x": 24, "y": 24, "w": 752, "h": 60 }, "z_layer": 0, "anchor": "demo --help" },
+            { "id": "out", "label": "WedgeCommands", "role": "primary", "parent": null, "rect": { "x": 24, "y": 100, "w": 752, "h": 356 }, "z_layer": 0, "anchor": "scan/wrap/init --help" }
+          ]
         }
       ]
     },
@@ -417,7 +437,7 @@
           "id": "web_workspace",
           "title": "Web Workspace SSR",
           "mode": "SsrDocument",
-          "viewport_note": "DOCUMENT_CSP + zero inline style",
+          "viewport_note": "DOCUMENT_CSP (script-src none)",
           "slots": [
             { "id": "header", "label": "TopBar", "role": "chrome", "parent": null, "rect": { "x": 0, "y": 0, "w": 1280, "h": 56 }, "z_layer": 0, "anchor": "ws-header" },
             { "id": "sidebar", "label": "WorktreeNav", "role": "nav", "parent": null, "rect": { "x": 0, "y": 56, "w": 260, "h": 704 }, "z_layer": 0, "anchor": "ws-sidebar" },
@@ -429,7 +449,7 @@
           "id": "web_editor_island",
           "title": "Web Editor Island",
           "mode": "WasmIsland",
-          "viewport_note": "wasm-unsafe-eval CSP",
+          "viewport_note": "EDITOR_DOCUMENT_CSP (wasm-unsafe-eval)",
           "slots": [
             { "id": "editor_root", "label": "EditorIslandRoot", "role": "primary", "parent": null, "rect": { "x": 0, "y": 0, "w": 1280, "h": 800 }, "z_layer": 0, "anchor": "srx-editor-root" }
           ]
@@ -505,6 +525,15 @@
           "viewport_note": "Zero-JS SSR eval gate",
           "slots": [
             { "id": "card", "label": "EvalGateCard", "role": "safety", "parent": null, "rect": { "x": 160, "y": 120, "w": 960, "h": 520 }, "z_layer": 0, "anchor": "eval-gate-card" }
+          ]
+        },
+        {
+          "id": "web_mesh_status",
+          "title": "Web Compute Mesh Card",
+          "mode": "StaticZeroJs",
+          "viewport_note": "Zero-JS SSR, empty in AirgapLocal",
+          "slots": [
+            { "id": "mesh_card", "label": "MeshStatusCard", "role": "status", "parent": null, "rect": { "x": 160, "y": 120, "w": 960, "h": 520 }, "z_layer": 0, "anchor": "mesh-status-card" }
           ]
         }
       ]
@@ -884,6 +913,60 @@
         "tui": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tui_full"], "receipt_id": "j14_tui_failover" },
         "tv": { "projection": "policy_denied", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tv_wallboard_web"], "receipt_id": "j14_tv_readonly" },
         "web": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["web_workspace"], "receipt_id": "j14_web_failover" }
+      }
+    },
+    {
+      "id": "J15",
+      "slug": "mesh",
+      "title": "Compute Mesh and Proximity P2P Sync",
+      "initial_state": "disabled",
+      "states": [
+        { "id": "disabled", "label": "Mesh Disabled", "kind": "initial" },
+        { "id": "paired", "label": "Peer Paired", "kind": "active" },
+        { "id": "synced", "label": "Mesh Synced", "kind": "terminal" }
+      ],
+      "transitions": [
+        { "id": "t_enable", "from": "disabled", "to": "paired", "event": "enable_mesh", "mutating": false },
+        { "id": "t_sync", "from": "paired", "to": "synced", "event": "sync_peer", "mutating": false }
+      ],
+      "forbidden_transitions": [
+        { "id": "f_airgap_mesh_override", "from": "disabled", "event": "enable_mesh", "expected_outcome": "AirgapOverridesMesh", "invariant_id": "INV-AIRGAP-01", "surfaces": ["tui", "web", "mobile"] },
+        { "id": "f_tv_mesh_mutate", "from": "paired", "event": "sync_peer", "expected_outcome": "TvKioskReadOnly", "invariant_id": "INV-SURF-10", "surfaces": ["tv"] }
+      ],
+      "surfaces": {
+        "cli": { "projection": "command", "verification_tier": "live_cli_process", "maturity": "wired", "screens": ["cli_mesh_proximity"], "receipt_id": "j15_cli_mesh" },
+        "desktop": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["workbench_thread", "settings_modal"], "receipt_id": "j15_desktop_mesh" },
+        "mobile": { "projection": "observer", "verification_tier": "view_model_abi_contract", "maturity": "wired", "screens": ["mobile_posture_morph"], "receipt_id": "j15_mobile_mesh" },
+        "tui": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tui_full"], "receipt_id": "j15_tui_mesh" },
+        "tv": { "projection": "policy_denied", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tv_wallboard_web"], "receipt_id": "j15_tv_readonly" },
+        "web": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["web_mesh_status"], "receipt_id": "j15_web_mesh" }
+      }
+    },
+    {
+      "id": "J16",
+      "slug": "wedge",
+      "title": "Offline Security Wedge and Containment Drill",
+      "initial_state": "unscanned",
+      "states": [
+        { "id": "unscanned", "label": "Workspace Unscanned", "kind": "initial" },
+        { "id": "drilling", "label": "Containment Drill Active", "kind": "active" },
+        { "id": "contained", "label": "Attack Contained", "kind": "terminal" }
+      ],
+      "transitions": [
+        { "id": "t_drill", "from": "unscanned", "to": "drilling", "event": "run_containment_drill", "mutating": false },
+        { "id": "t_proof", "from": "drilling", "to": "contained", "event": "emit_attack_proof", "mutating": false }
+      ],
+      "forbidden_transitions": [
+        { "id": "f_tv_wedge_drill", "from": "drilling", "event": "run_containment_drill", "expected_outcome": "TvKioskReadOnly", "invariant_id": "INV-SURF-10", "surfaces": ["tv"] },
+        { "id": "f_web_wedge_script", "from": "contained", "event": "load_inline_script", "expected_outcome": "CspScriptNone", "invariant_id": "INV-SURF-06", "surfaces": ["web"] }
+      ],
+      "surfaces": {
+        "cli": { "projection": "command", "verification_tier": "live_cli_process", "maturity": "wired", "screens": ["cli_wedge_drill"], "receipt_id": "j16_cli_wedge" },
+        "desktop": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["safety_capsule", "diff_review"], "receipt_id": "j16_desktop_wedge" },
+        "mobile": { "projection": "observer", "verification_tier": "view_model_abi_contract", "maturity": "wired", "screens": ["mobile_offline_recovery", "mobile_browser_guard"], "receipt_id": "j16_mobile_wedge" },
+        "tui": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tui_full", "tui_approval_modal"], "receipt_id": "j16_tui_wedge" },
+        "tv": { "projection": "policy_denied", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tv_wallboard_gpui"], "receipt_id": "j16_tv_readonly" },
+        "web": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["web_workspace", "web_editor_island"], "receipt_id": "j16_web_wedge" }
       }
     }
   ]

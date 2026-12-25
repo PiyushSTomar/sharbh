@@ -220,3 +220,57 @@ screens:
           h: 356
         z_layer: 0
         anchor: "voice --help"
+  - id: cli_mesh_proximity
+    title: srx mesh & proximity
+    mode: CommandIo
+    viewport_note: "QUIC mesh + BLE 5 DTN CLI"
+    slots:
+      - id: cmd
+        label: "srx mesh --help"
+        role: chrome
+        parent: null
+        rect:
+          x: 24
+          y: 24
+          w: 752
+          h: 60
+        z_layer: 0
+        anchor: "mesh --help"
+      - id: out
+        label: ProximityCliHelp
+        role: primary
+        parent: null
+        rect:
+          x: 24
+          y: 100
+          w: 752
+          h: 356
+        z_layer: 0
+        anchor: "proximity --help"
+  - id: cli_wedge_drill
+    title: srx demo/scan/wrap/init
+    mode: CommandIo
+    viewport_note: "4-command offline wedge"
+    slots:
+      - id: cmd
+        label: "srx demo --help"
+        role: safety
+        parent: null
+        rect:
+          x: 24
+          y: 24
+          w: 752
+          h: 60
+        z_layer: 0
+        anchor: "demo --help"
+      - id: out
+        label: WedgeCommands
+        role: primary
+        parent: null
+        rect:
+          x: 24
+          y: 100
+          w: 752
+          h: 356
+        z_layer: 0
+        anchor: "scan/wrap/init --help"

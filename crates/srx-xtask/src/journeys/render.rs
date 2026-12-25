@@ -497,12 +497,14 @@ pub fn render_summary_block(repo: &JourneysRepo) -> String {
         }
     }
 
+    let journey_count = repo.flows.len();
+    let total_cells = wired_count + planned_count;
     let mut out = String::new();
     out.push_str(SUMMARY_START);
     out.push('\n');
     let _ = writeln!(
         out,
-        "* **Journeys:** `14` | **Surface cells:** `84` (`{wired_count}` wired, `{planned_count}` planned, `{denied_count}` policy-denied) | **Wireframe SVGs:** `6` atlases"
+        "* **Journeys:** `{journey_count}` | **Surface cells:** `{total_cells}` (`{wired_count}` wired, `{planned_count}` planned, `{denied_count}` policy-denied) | **Wireframe SVGs:** `6` atlases"
     );
     out.push('\n');
     out.push_str("| ID | Journey | Desktop | TUI | Web | Mobile | CLI | TV |\n");
