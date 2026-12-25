@@ -191,6 +191,8 @@ pub enum WebviewError {
     VaultDomainBlocked(String),
     #[error("PDF preview rejected: {0}")]
     PdfRejected(String),
+    #[error("raster image preview rejected: {0}")]
+    ImageRejected(String),
     #[error("plugin UI frame policy denied: {0}")]
     PluginFrameDenied(String),
     #[error("webview IPC error: {0}")]

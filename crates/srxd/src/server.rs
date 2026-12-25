@@ -21,18 +21,18 @@ use srx_proto::rpc_kind::{
     CMD_UI_PRESSURE_SUBSCRIBE, CMD_WORKER_CANCEL, CMD_WORKER_HEADROOM, CMD_WORKER_INFER,
     CMD_WORKER_LEASE_REVOKE, CMD_WORKER_LOAD, SWARM_EVENT_PUSH, SWARM_EVENT_SUBSCRIBE,
 };
+use srx_proto::{
+    CMD_EVENTS_SUBSCRIBE, DoctorLocalResponse, EXT_TAG_IDENTITY_CTX, EXT_TAG_REQ_ID, ErrorPayload,
+    EventsSubscribeReq, ExtTlvEntry, FrameFlags, LlmEngineMode, LlmInferChunk, LlmInferRequest,
+    LlmStatusResponse, ProtoVersion, ResetQuarantineRequest, RollbackRequest, RpcEnvelope,
+    SocketPlane, SwarmEventSubscribeRequest, decode_ext_tlv, encode_ext_tlv,
+};
 #[cfg(unix)]
 use srx_proto::{
     ClientHello, FRAME_HEADER_LEN, KIND_CLIENT_HELLO, KIND_READY, KIND_SERVER_HELLO,
     MAX_FRAME_BYTES, MAX_HANDSHAKE_FRAME_BYTES, Ready, Reject, ServerHandshakeReply,
     StreamSeqTracker, UnixUdsTransport, decode_frame, decode_handshake_msg, decode_worker_frame,
     decode_worker_frame_header, encode_frame, encode_handshake_msg, encode_worker_frame,
-};
-use srx_proto::{
-    DoctorLocalResponse, EXT_TAG_IDENTITY_CTX, EXT_TAG_REQ_ID, ErrorPayload, ExtTlvEntry,
-    FrameFlags, LlmEngineMode, LlmInferChunk, LlmInferRequest, LlmStatusResponse, ProtoVersion,
-    ResetQuarantineRequest, RollbackRequest, RpcEnvelope, SocketPlane, SwarmEventSubscribeRequest,
-    decode_ext_tlv, encode_ext_tlv,
 };
 use std::collections::HashMap;
 #[cfg(unix)]
@@ -391,6 +391,9 @@ fn spawn_conn(
     let Some(slot) = try_acquire_conn_slot(&active_conns) else {
         return;
     };
+    runtime
+        .uds_connects_total
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let conn_id = relay.alloc_conn_id();
     tokio::spawn(async move {
         let _slot = slot;
@@ -1293,6 +1296,143 @@ fn dispatch_inbound(
                     &shutdown_notify,
                 )
                 .await;
+            }
+            CMD_EVENTS_SUBSCRIBE => {
+                if !matches!(plane, SocketPlane::Client | SocketPlane::Admin) {
+                    send_err(
+                        &out_tx,
+                        proto_ver,
+                        env.kind,
+                        orig_req_id,
+                        "unauthorized_plane",
+                        "CMD_EVENTS_SUBSCRIBE requires Client or Admin plane",
+                    )
+                    .await;
+                    return;
+                }
+                let req = if env.body_bytes.is_empty() {
+                    EventsSubscribeReq {
+                        last_seq: 0,
+                        topics: Vec::new(),
+                    }
+                } else {
+                    match serde_json::from_slice::<EventsSubscribeReq>(&env.body_bytes) {
+                        Ok(r) => r,
+                        Err(err) => {
+                            send_err(
+                                &out_tx,
+                                proto_ver,
+                                env.kind,
+                                orig_req_id,
+                                "bad_request",
+                                &format!("invalid EventsSubscribeReq: {err}"),
+                            )
+                            .await;
+                            return;
+                        }
+                    }
+                };
+                let Ok(sub_permit) = swarm_subs.try_acquire_owned() else {
+                    send_err(
+                        &out_tx,
+                        proto_ver,
+                        env.kind,
+                        orig_req_id,
+                        "too_many_subscriptions",
+                        "per-connection event subscription cap reached",
+                    )
+                    .await;
+                    return;
+                };
+                let (backlog, mut rx, resync_required) =
+                    runtime.subscribe_daemon_events(req.last_seq, &req.topics);
+                send_json(
+                    &out_tx,
+                    proto_ver,
+                    env.kind,
+                    orig_req_id,
+                    &serde_json::json!({
+                        "subscribed": true,
+                        "resync_required": resync_required,
+                    }),
+                )
+                .await;
+
+                let push_tx = out_tx.clone();
+                let push_shutdown = Arc::clone(&shutdown_notify);
+                let push_conn_closed = Arc::clone(&conn_closed);
+                let topic_filter = req.topics;
+                tokio::spawn(async move {
+                    let _sub_permit = sub_permit;
+                    let closed_fut = push_conn_closed.notified();
+                    tokio::pin!(closed_fut);
+                    if push_tx.is_closed() {
+                        return;
+                    }
+                    let mut last_seq = req.last_seq;
+                    for ev in backlog {
+                        if ev.seq <= last_seq {
+                            continue;
+                        }
+                        let Ok(body_bytes) = serde_json::to_vec(&ev) else {
+                            continue;
+                        };
+                        match push_tx.try_send(OutboundFrame {
+                            flags: FrameFlags::empty(),
+                            env: RpcEnvelope {
+                                proto_version: proto_ver,
+                                kind: CMD_EVENTS_SUBSCRIBE,
+                                body_bytes,
+                                ext_bytes: Vec::new(),
+                            },
+                        }) {
+                            Ok(()) | Err(mpsc::error::TrySendError::Full(_)) => last_seq = ev.seq,
+                            Err(mpsc::error::TrySendError::Closed(_)) => return,
+                        }
+                    }
+                    loop {
+                        if push_tx.is_closed() {
+                            break;
+                        }
+                        tokio::select! {
+                            _ = push_shutdown.notified() => break,
+                            _ = &mut closed_fut => break,
+                            res = rx.recv() => {
+                                match res {
+                                    Ok(ev) => {
+                                        if ev.seq <= last_seq {
+                                            continue;
+                                        }
+                                        if !topic_filter.is_empty()
+                                            && !topic_filter.iter().any(|t| t == &ev.topic)
+                                        {
+                                            continue;
+                                        }
+                                        let Ok(body_bytes) = serde_json::to_vec(&ev) else {
+                                            continue;
+                                        };
+                                        match push_tx.try_send(OutboundFrame {
+                                            flags: FrameFlags::empty(),
+                                            env: RpcEnvelope {
+                                                proto_version: proto_ver,
+                                                kind: CMD_EVENTS_SUBSCRIBE,
+                                                body_bytes,
+                                                ext_bytes: Vec::new(),
+                                            },
+                                        }) {
+                                            Ok(()) | Err(mpsc::error::TrySendError::Full(_)) => {
+                                                last_seq = ev.seq;
+                                            }
+                                            Err(mpsc::error::TrySendError::Closed(_)) => break,
+                                        }
+                                    }
+                                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                                }
+                            }
+                        }
+                    }
+                });
             }
             CMD_UI_PRESSURE_SUBSCRIBE => {
                 if !matches!(plane, SocketPlane::Client | SocketPlane::Admin) {

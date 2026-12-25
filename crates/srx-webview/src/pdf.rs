@@ -101,7 +101,9 @@ fn find_forbidden_pdf_action(text: &str) -> Option<&'static str> {
     None
 }
 
-/// Bounded RGBA8 visual representation of one rendered PDF page.
+/// Metadata-only representation of one inspected PDF page.
+///
+/// Synthetic hash-stripe rasterization is removed in `v0.1.0`; PDFs hand off to `ExternalLauncher`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PdfPageVisual {
@@ -112,13 +114,15 @@ pub struct PdfPageVisual {
     pub text_excerpt: String,
 }
 
-/// Metadata and rendered visual page output from [`render_pdf_visual_preview`].
+/// Metadata-only PDF inspection output from [`render_pdf_visual_preview`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PdfPreviewOutput {
     pub pdf_version: String,
     pub page_count: usize,
     pub title: String,
+    #[serde(default)]
+    pub external_handoff_required: bool,
     pub rendered_page: PdfPageVisual,
 }
 
@@ -216,45 +220,6 @@ fn extract_text_excerpt(text: &str) -> String {
         cursor = &inner[close + 1..];
     }
     scrub_bounded(&out, MAX_PDF_EXCERPT_BYTES)
-}
-
-fn paint_page_canvas(
-    width: u32,
-    height: u32,
-    page_index: usize,
-    content_hash: &[u8; 32],
-) -> Vec<u8> {
-    let total = (width as usize)
-        .saturating_mul(height as usize)
-        .saturating_mul(4);
-    let mut pixels = vec![0xF4u8; total];
-    let w = width as usize;
-    let h = height as usize;
-    let accent = [
-        content_hash[page_index % 32].max(32),
-        content_hash[(page_index + 7) % 32].max(48),
-        content_hash[(page_index + 13) % 32].max(64),
-        0xFFu8,
-    ];
-    for y in 0..h {
-        for x in 0..w {
-            let idx = (y * w + x) * 4;
-            let border = x == 0 || y == 0 || x + 1 == w || y + 1 == h;
-            let header = y < (h / 8).max(4) && x > 2 && x + 2 < w;
-            let text_rule = y % 8 == 4 && y > h / 6 && y + 6 < h && x > 4 && x + 8 < w;
-            let px = if border {
-                [0x33, 0x3A, 0x45, 0xFF]
-            } else if header {
-                accent
-            } else if text_rule {
-                [0x24, 0x29, 0x2E, 0xFF]
-            } else {
-                [0xFA, 0xFA, 0xFC, 0xFF]
-            };
-            pixels[idx..idx + 4].copy_from_slice(&px);
-        }
-    }
-    pixels
 }
 
 fn normalize_pdf_name(raw: &[u8]) -> String {
@@ -556,7 +521,7 @@ fn scan_pdf_streams(pdf_bytes: &[u8]) -> Result<(), WebviewError> {
     Ok(())
 }
 
-/// Validates and renders a deterministic visual preview of a PDF page inside `srx-webview`.
+/// Validates PDF headers, rejects active directives, and returns metadata plus an `"Open in..."` signal.
 pub fn render_pdf_visual_preview(
     pdf_bytes: &[u8],
     page_index: usize,
@@ -613,17 +578,16 @@ pub fn render_pdf_visual_preview(
     }
     let title = extract_pdf_title(&lossy);
     let text_excerpt = extract_text_excerpt(&lossy);
-    let digest = blake3::hash(pdf_bytes);
-    let rgba_pixels = paint_page_canvas(width, height, page_index, digest.as_bytes());
     Ok(PdfPreviewOutput {
         pdf_version: version,
         page_count,
         title,
+        external_handoff_required: true,
         rendered_page: PdfPageVisual {
             page_index,
-            width,
-            height,
-            rgba_pixels,
+            width: 0,
+            height: 0,
+            rgba_pixels: Vec::new(),
             text_excerpt,
         },
     })

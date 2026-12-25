@@ -1,5 +1,6 @@
 //! Bounded out-of-process IPC protocol for `srx-webview` (zero password-vault opcodes).
 
+use crate::image_preview::decode_raster_preview;
 use crate::pdf::render_pdf_visual_preview;
 use crate::plugin_frame::{PluginUiFrameSpec, validate_plugin_ui_frame_mount};
 use crate::preview::{LinkPreviewRequest, validate_link_preview_request};
@@ -46,6 +47,9 @@ pub enum WebviewIpcRequest {
         page_index: usize,
         width: u32,
         height: u32,
+    },
+    DecodeRasterPreview {
+        image_bytes: Vec<u8>,
     },
     ValidateLinkPreview {
         request: LinkPreviewRequest,
@@ -208,6 +212,15 @@ pub fn dispatch_ipc_request(
             },
             Err(e) => WebviewIpcResponse::failure(e),
         },
+        WebviewIpcRequest::DecodeRasterPreview { image_bytes } => {
+            match decode_raster_preview(&image_bytes) {
+                Ok(out) => match serde_json::to_value(out) {
+                    Ok(val) => WebviewIpcResponse::success(val),
+                    Err(e) => WebviewIpcResponse::failure(WebviewError::Ipc(e.to_string())),
+                },
+                Err(e) => WebviewIpcResponse::failure(e),
+            }
+        }
         WebviewIpcRequest::ValidateLinkPreview { request } => {
             match validate_link_preview_request(&request, None, now_ns()) {
                 Ok(target) => match serde_json::to_value(target) {

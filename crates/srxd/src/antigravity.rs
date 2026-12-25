@@ -18,11 +18,158 @@ use srx_proto::{
 };
 use srx_store::LocalAutomationRecord;
 use srx_sys::{OsClock, SystemClock};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+/// Idle duration after which `srxd` reaps the lazy `srx-webview` worker (`60 s`).
+pub(crate) const WEBVIEW_IDLE_REAP: Duration = Duration::from_secs(60);
+/// Rolling window for the `srx-webview` crash circuit breaker (`60 s`).
+pub(crate) const WEBVIEW_CRASH_WINDOW: Duration = Duration::from_secs(60);
+/// Maximum `srx-webview` crashes inside [`WEBVIEW_CRASH_WINDOW`] before opening the breaker.
+pub(crate) const WEBVIEW_MAX_CRASHES: usize = 3;
+
+/// Supervised lazy `srx-webview` child handle, `60 s` idle reaper, and `3`-crash breaker.
+#[derive(Default)]
+pub(crate) struct WebviewSupervisor {
+    child: Option<std::process::Child>,
+    last_activity: Option<Instant>,
+    crash_times: VecDeque<Instant>,
+    circuit_open_until: Option<Instant>,
+    total_trips: u32,
+}
+
+impl WebviewSupervisor {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    pub(crate) fn has_child_or_trip(&self) -> bool {
+        self.child.is_some() || self.circuit_open_until.is_some()
+    }
+
+    pub(crate) fn is_circuit_open(&mut self, now: Instant) -> bool {
+        if let Some(until) = self.circuit_open_until {
+            if now < until {
+                return true;
+            }
+            self.circuit_open_until = None;
+        }
+        false
+    }
+
+    pub(crate) fn reset_circuit_breaker(&mut self) {
+        self.crash_times.clear();
+        self.circuit_open_until = None;
+    }
+
+    pub(crate) fn touch(&mut self, now: Instant) {
+        self.last_activity = Some(now);
+    }
+
+    pub(crate) fn set_child(&mut self, child: std::process::Child, now: Instant) {
+        self.kill_child();
+        self.child = Some(child);
+        self.last_activity = Some(now);
+    }
+
+    pub(crate) fn kill_child(&mut self) {
+        if let Some(mut c) = self.child.take() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+        self.last_activity = None;
+    }
+
+    /// Reaps the worker if idle for at least [`WEBVIEW_IDLE_REAP`].
+    pub(crate) fn reap_if_idle(&mut self, now: Instant) -> bool {
+        if let Some(last) = self.last_activity
+            && self.child.is_some()
+            && now.saturating_duration_since(last) >= WEBVIEW_IDLE_REAP
+        {
+            self.kill_child();
+            return true;
+        }
+        false
+    }
+
+    /// Records a worker crash and returns `true` when the `3`-crash/`60 s` circuit breaker opens.
+    pub(crate) fn record_crash(&mut self, now: Instant) -> bool {
+        self.child = None;
+        self.last_activity = None;
+        while let Some(&front) = self.crash_times.front() {
+            if now.saturating_duration_since(front) > WEBVIEW_CRASH_WINDOW {
+                self.crash_times.pop_front();
+            } else {
+                break;
+            }
+        }
+        self.crash_times.push_back(now);
+        if self.crash_times.len() >= WEBVIEW_MAX_CRASHES {
+            self.circuit_open_until = Some(now + WEBVIEW_CRASH_WINDOW);
+            self.total_trips = self.total_trips.saturating_add(1);
+            return true;
+        }
+        false
+    }
+
+    /// Checks live child status (recording unexpected exits) and returns health metadata.
+    pub(crate) fn health_snapshot(
+        &mut self,
+        now: Instant,
+    ) -> (srx_proto::WebviewHealthState, Option<u32>, u32, bool) {
+        if let Some(c) = self.child.as_mut() {
+            match c.try_wait() {
+                Ok(None) => {
+                    return (
+                        srx_proto::WebviewHealthState::Ready,
+                        Some(c.id()),
+                        self.total_trips,
+                        true,
+                    );
+                }
+                Ok(Some(_)) | Err(_) => {
+                    let _ = self.record_crash(now);
+                }
+            }
+        }
+        if self.is_circuit_open(now) {
+            (
+                srx_proto::WebviewHealthState::Failed,
+                None,
+                self.total_trips,
+                false,
+            )
+        } else {
+            (
+                srx_proto::WebviewHealthState::Dormant,
+                None,
+                self.total_trips,
+                false,
+            )
+        }
+    }
+
+    pub(crate) fn state_label(&mut self, now: Instant) -> &'static str {
+        match self.health_snapshot(now).0 {
+            srx_proto::WebviewHealthState::Dormant => "dormant",
+            srx_proto::WebviewHealthState::Spawning => "spawning",
+            srx_proto::WebviewHealthState::Ready => "ready",
+            srx_proto::WebviewHealthState::Stalled => "stalled",
+            srx_proto::WebviewHealthState::Reaping => "reaping",
+            srx_proto::WebviewHealthState::Failed => "failed",
+        }
+    }
+}
+
+impl Drop for WebviewSupervisor {
+    fn drop(&mut self) {
+        self.kill_child();
+    }
+}
 
 /// Hard cap on active concurrent subagents per `DaemonRuntime`.
 const MAX_ACTIVE_SUBAGENTS: usize = 16;
@@ -838,50 +985,23 @@ pub fn is_vault_url_blocked(url: &str) -> Result<bool, DaemonError> {
     }))
 }
 
+/// Returns `true` when `host` is a loopback `.localhost` or loopback IP allowed under `AirgapLocal`.
+fn is_airgap_loopback_host(host: &str) -> bool {
+    let lower = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    lower == "localhost" || lower.ends_with(".localhost") || lower == "127.0.0.1" || lower == "::1"
+}
+
+/// Parses literal IP addresses only; performs zero DNS resolution inside `srxd`.
 fn resolve_browser_ips(url: &str) -> Vec<std::net::IpAddr> {
-    use std::net::{IpAddr, ToSocketAddrs};
+    use std::net::IpAddr;
 
     let Ok(clean) = validate_browser_url_host(url) else {
         return Vec::new();
     };
-    let trimmed = url.trim();
-    let Some((scheme, rest)) = trimmed.split_once("://") else {
-        return Vec::new();
-    };
-    let default_port: u16 = if scheme.eq_ignore_ascii_case("https") {
-        443
-    } else {
-        80
-    };
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let host_port = authority.rsplit('@').next().unwrap_or(authority);
-    let port = if let Some(after_open) = host_port.strip_prefix('[') {
-        after_open
-            .split_once(']')
-            .and_then(|(_, tail)| tail.strip_prefix(':'))
-            .and_then(|s| s.parse::<u16>().ok())
-            .unwrap_or(default_port)
-    } else if let Some((_, p_raw)) = host_port.split_once(':') {
-        p_raw.parse::<u16>().unwrap_or(default_port)
-    } else {
-        default_port
-    };
     if let Ok(ip) = clean.parse::<IpAddr>() {
         return vec![ip];
     }
-    let mut out = Vec::new();
-    if let Ok(addrs) = (clean.as_str(), port).to_socket_addrs() {
-        for addr in addrs {
-            let ip = addr.ip();
-            if !out.contains(&ip) {
-                out.push(ip);
-            }
-            if out.len() >= 8 {
-                break;
-            }
-        }
-    }
-    out
+    Vec::new()
 }
 
 fn to_schedule_record(rec: LocalAutomationRecord) -> ScheduleRecord {
@@ -1122,7 +1242,15 @@ impl DaemonRuntime {
     fn ensure_webview_worker(&self) -> Option<PathBuf> {
         use std::os::unix::fs::FileTypeExt;
         use std::process::{Command, Stdio};
-        use std::time::Duration;
+
+        let now = Instant::now();
+        if let Ok(mut sup) = self.webview_sup.lock() {
+            let _ = sup.reap_if_idle(now);
+            if sup.is_circuit_open(now) {
+                return None;
+            }
+            sup.touch(now);
+        }
 
         let sock = self.webview_sock_path();
         if fs::symlink_metadata(&sock).is_ok_and(|m| m.file_type().is_socket()) {
@@ -1133,7 +1261,7 @@ impl DaemonRuntime {
         if !srx_sys::is_safe_helper_file(&sibling) {
             return None;
         }
-        let _child = Command::new(sibling)
+        let child = Command::new(sibling)
             .args([
                 "serve",
                 "--sock",
@@ -1146,11 +1274,23 @@ impl DaemonRuntime {
             .stderr(Stdio::null())
             .spawn()
             .ok()?;
+        if let Ok(mut sup) = self.webview_sup.lock() {
+            sup.set_child(child, now);
+        } else {
+            let mut c = child;
+            let _ = c.kill();
+            let _ = c.wait();
+            return None;
+        }
         for _ in 0..10 {
             if fs::symlink_metadata(&sock).is_ok_and(|m| m.file_type().is_socket()) {
                 return Some(sock);
             }
             std::thread::sleep(Duration::from_millis(50));
+        }
+        if let Ok(mut sup) = self.webview_sup.lock() {
+            sup.kill_child();
+            let _ = sup.record_crash(Instant::now());
         }
         None
     }
@@ -1343,25 +1483,35 @@ impl DaemonRuntime {
                 req.url
             )));
         }
+        let host = extract_url_host(&req.url)
+            .ok_or_else(|| DaemonError::Policy(format!("Invalid browser URL host: {}", req.url)))?;
+        // Fail closed to loopback `.localhost` routes under `AirgapLocal` with zero DNS lookup.
+        if self.axes.egress == srx_kernel::EgressTier::AirgapLocal
+            && !is_airgap_loopback_host(&host)
+        {
+            self.append_ag_audit(
+                "srxd:browser",
+                "airgap_browser_blocked",
+                &serde_json::json!({ "profile": req.profile, "host": host }).to_string(),
+            );
+            return Err(DaemonError::Policy(format!(
+                "Navigation host '{host}' denied under AirgapLocal (loopback .localhost only)."
+            )));
+        }
         let allowlist = self
             .ag_settings
             .lock()
             .map(|g| g.browser_allowlist.clone())
             .unwrap_or_default();
-        if !allowlist.is_empty() {
-            let host = extract_url_host(&req.url).ok_or_else(|| {
-                DaemonError::Policy(format!("Invalid browser URL host: {}", req.url))
-            })?;
-            if !is_host_allowlisted(&host, &allowlist) {
-                self.append_ag_audit(
-                    "srxd:browser",
-                    "browser_allowlist_blocked",
-                    &serde_json::json!({ "profile": req.profile, "host": host }).to_string(),
-                );
-                return Err(DaemonError::Policy(format!(
-                    "Navigation host '{host}' is not in browser_allowlist."
-                )));
-            }
+        if !allowlist.is_empty() && !is_host_allowlisted(&host, &allowlist) {
+            self.append_ag_audit(
+                "srxd:browser",
+                "browser_allowlist_blocked",
+                &serde_json::json!({ "profile": req.profile, "host": host }).to_string(),
+            );
+            return Err(DaemonError::Policy(format!(
+                "Navigation host '{host}' is not in browser_allowlist."
+            )));
         }
         let ipc = serde_json::json!({
             "op": "Navigate",
@@ -3065,7 +3215,27 @@ mod tests {
         }
         let _guard = ChildGuard(child);
 
-        let runtime = DaemonRuntime::open(DaemonConfig::zero_config(state_dir, ws_dir))?;
+        // 1. Default AirgapLocal with empty allowlist denies non-loopback hosts with zero DNS.
+        let airgap_rt =
+            DaemonRuntime::open(DaemonConfig::zero_config(state_dir.clone(), ws_dir.clone()))?;
+        let airgap_err = airgap_rt.handle_browser_navigate(&BrowserNavigateReq {
+            profile: "default".to_owned(),
+            url: "https://example.com/".to_owned(),
+            elements: Vec::new(),
+        });
+        assert!(matches!(airgap_err, Err(DaemonError::Policy(_))));
+        let ip_err = airgap_rt.handle_browser_navigate(&BrowserNavigateReq {
+            profile: "default".to_owned(),
+            url: "https://93.184.216.34/".to_owned(),
+            elements: Vec::new(),
+        });
+        assert!(matches!(ip_err, Err(DaemonError::Policy(_))));
+        drop(airgap_rt);
+
+        // 2. InternetRelay runtime completes live srx-webview IPC roundtrip.
+        let mut relay_cfg = DaemonConfig::zero_config(state_dir, ws_dir);
+        relay_cfg.cli_overrides_jcs = Some(r#"{"egress":"InternetRelay"}"#.to_owned());
+        let runtime = DaemonRuntime::open(relay_cfg)?;
         let _opened = runtime.handle_browser_open(&BrowserOpenReq {
             profile: "default".to_owned(),
             user_agent_override: None,
@@ -3121,6 +3291,20 @@ mod tests {
             elements: Vec::new(),
         });
         assert!(matches!(vault_err, Err(DaemonError::Policy(_))));
+
+        // Exercise WebviewSupervisor 60 s idle reap and 3-crash circuit breaker.
+        let mut sup = WebviewSupervisor::new();
+        let t0 = Instant::now();
+        assert!(!sup.record_crash(t0));
+        assert!(!sup.record_crash(t0 + Duration::from_secs(10)));
+        assert!(sup.record_crash(t0 + Duration::from_secs(20)));
+        assert!(sup.is_circuit_open(t0 + Duration::from_secs(30)));
+        assert!(!sup.is_circuit_open(t0 + Duration::from_secs(81)));
+        sup.reset_circuit_breaker();
+        let sleeper = Command::new("sleep").arg("30").spawn()?;
+        sup.set_child(sleeper, t0);
+        assert!(!sup.reap_if_idle(t0 + Duration::from_secs(59)));
+        assert!(sup.reap_if_idle(t0 + Duration::from_secs(60)));
 
         let _ = std::fs::remove_dir_all(&base);
         Ok(())

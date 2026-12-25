@@ -1155,6 +1155,33 @@ impl DaemonRuntime {
                 ("cleared", 0)
             }
             RevertPhaseDto::Commit | RevertPhaseDto::Undo => {
+                // Fail closed on dirty-digest drift before mutating nodes or popping staged state.
+                if matches!(req.phase, RevertPhaseDto::Commit)
+                    && let Some(expected_raw) = req.expected_worktree_digest.as_deref()
+                {
+                    let expected = expected_raw.trim().to_ascii_lowercase();
+                    let bound_wt = self
+                        .kernel_db
+                        .lock()
+                        .ok()
+                        .and_then(|db| db.get_chat_session(sid).ok().flatten())
+                        .and_then(|s| s.worktree_id)
+                        .unwrap_or_default();
+                    let live_diff = self
+                        .orch
+                        .worktree_diff(&srx_proto::WorktreeDiffReq {
+                            id: bound_wt,
+                            cached: false,
+                        })
+                        .map(|d| d.diff_utf8)
+                        .unwrap_or_default();
+                    let live_digest = blake3::hash(live_diff.as_bytes()).to_hex().to_string();
+                    if live_digest != expected {
+                        return Err(DaemonError::BadRequest(format!(
+                            "worktree dirty digest drift: expected {expected}, live {live_digest}"
+                        )));
+                    }
+                }
                 let staged_turn = {
                     let mut staged = self.opencode_revert_staged.lock().map_err(|_| {
                         DaemonError::Store("opencode_revert_staged lock poisoned".to_owned())
@@ -2296,6 +2323,113 @@ impl DaemonRuntime {
         write_state_json(&path, &machines)?;
         Ok(machines)
     }
+
+    /// Checks a device P-256 biometric approval signature and consumes the nonce atomically (`CMD_DEVICE_APPROVAL_CHECK`, `0x00CF`).
+    pub fn handle_device_approval_check(
+        &self,
+        req: &srx_proto::DeviceApprovalCheckReq,
+    ) -> Result<srx_proto::DeviceApprovalCheckResp, DaemonError> {
+        use ring::signature::{ECDSA_P256_SHA256_ASN1, UnparsedPublicKey};
+
+        const P256_SPKI_PREFIX: &[u8] = &[
+            0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06,
+            0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
+        ];
+
+        if req.sig_der.is_empty() || req.sig_der.len() > 128 {
+            return Ok(srx_proto::DeviceApprovalCheckResp {
+                accepted: false,
+                reason: Some("invalid_signature_length".to_owned()),
+            });
+        }
+
+        let dev = {
+            let db = self
+                .kernel_db
+                .lock()
+                .map_err(|_| DaemonError::Store("kernel_db lock poisoned".to_owned()))?;
+            db.get_paired_device_key(req.device_id)
+                .map_err(|e| DaemonError::Store(e.to_string()))?
+        };
+        let Some(dev) = dev else {
+            return Ok(srx_proto::DeviceApprovalCheckResp {
+                accepted: false,
+                reason: Some("unknown_device".to_owned()),
+            });
+        };
+        if dev.revoked {
+            return Ok(srx_proto::DeviceApprovalCheckResp {
+                accepted: false,
+                reason: Some("device_revoked".to_owned()),
+            });
+        }
+        let Some(spki) = dev.bio_p256_spki.as_deref() else {
+            return Ok(srx_proto::DeviceApprovalCheckResp {
+                accepted: false,
+                reason: Some("missing_bio_p256_key".to_owned()),
+            });
+        };
+        let sec1_key = if spki.len() == 65 && spki[0] == 0x04 {
+            spki
+        } else if spki.len() == P256_SPKI_PREFIX.len() + 65
+            && spki.starts_with(P256_SPKI_PREFIX)
+            && spki[P256_SPKI_PREFIX.len()] == 0x04
+        {
+            &spki[P256_SPKI_PREFIX.len()..]
+        } else {
+            return Ok(srx_proto::DeviceApprovalCheckResp {
+                accepted: false,
+                reason: Some("malformed_bio_p256_key".to_owned()),
+            });
+        };
+
+        let mut msg = Vec::with_capacity(22 + 16 + 16 + 32);
+        msg.extend_from_slice(b"srx-device-approve-v1|");
+        msg.extend_from_slice(&req.device_id);
+        msg.extend_from_slice(&req.request_id);
+        msg.extend_from_slice(&req.nonce);
+
+        if UnparsedPublicKey::new(&ECDSA_P256_SHA256_ASN1, sec1_key)
+            .verify(&msg, &req.sig_der)
+            .is_err()
+        {
+            return Ok(srx_proto::DeviceApprovalCheckResp {
+                accepted: false,
+                reason: Some("invalid_signature".to_owned()),
+            });
+        }
+
+        let now_ns = SystemClock.now_ns();
+        let nonce_hash = sha256_bytes(&req.nonce);
+        let fresh = {
+            let db = self
+                .kernel_db
+                .lock()
+                .map_err(|_| DaemonError::Store("kernel_db lock poisoned".to_owned()))?;
+            db.consume_approval_nonce(nonce_hash, req.request_id, req.device_id, now_ns)
+                .map_err(|e| DaemonError::Store(e.to_string()))?
+        };
+        if !fresh {
+            return Ok(srx_proto::DeviceApprovalCheckResp {
+                accepted: false,
+                reason: Some("replayed_nonce".to_owned()),
+            });
+        }
+
+        self.append_oc_audit(
+            "srxd:approval",
+            "device_approval_check_ok",
+            &serde_json::json!({
+                "device_id": hex_encode(&req.device_id),
+                "request_id": hex_encode(&req.request_id),
+            })
+            .to_string(),
+        );
+        Ok(srx_proto::DeviceApprovalCheckResp {
+            accepted: true,
+            reason: None,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -3080,6 +3214,161 @@ mod tests {
             rt.read_chat_cas(&digest).content,
             "[cas-payload-unavailable]"
         );
+
+        let _ = fs::remove_dir_all(&tmp);
+        Ok(())
+    }
+
+    #[test]
+    fn phase2_revert_drift_p256_check_events_ring_and_diag_bundle()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use ring::rand::SystemRandom;
+        use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
+        use srx_proto::{CMD_DEVICE_APPROVAL_CHECK, DeviceApprovalCheckReq, RpcEnvelope};
+
+        let tmp =
+            std::env::temp_dir().join(format!("srxd-oc-phase2-{}", uuid::Uuid::now_v7().simple()));
+        let ws = tmp.join("ws");
+        let st = tmp.join("state");
+        fs::create_dir_all(&ws)?;
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(st, ws))?;
+
+        // 1. RevertPhaseDto::Commit fails closed on dirty-digest drift without mutating nodes.
+        let sess = rt.handle_chat_session_create(&ChatSessionCreateReq {
+            title: Some("drift-test".to_owned()),
+            repo_id: None,
+            parent_session_id: None,
+            agent_mode: Some("Build".to_owned()),
+        })?;
+        let _ = rt.handle_chat_prompt(&ChatPromptReq {
+            session_id: sess.session_id.clone(),
+            prompt: "hello".to_owned(),
+            delivery: InboxDeliveryMode::Steer,
+            agent_mode: "Build".to_owned(),
+            model_id: None,
+            attachments: Vec::new(),
+            btw: false,
+        })?;
+        let live_digest = blake3::hash(b"").to_hex().to_string();
+        let drift_err = rt.handle_chat_revert(&ChatRevertReq {
+            session_id: sess.session_id.clone(),
+            phase: RevertPhaseDto::Commit,
+            target_node_id: None,
+            expected_worktree_digest: Some("00".repeat(32)),
+        });
+        assert!(matches!(drift_err, Err(DaemonError::BadRequest(_))));
+        assert_eq!(
+            rt.handle_chat_session_get(&ChatSessionIdReq {
+                session_id: sess.session_id.clone(),
+            })?
+            .nodes
+            .len(),
+            2
+        );
+        let ok_commit = rt.handle_chat_revert(&ChatRevertReq {
+            session_id: sess.session_id.clone(),
+            phase: RevertPhaseDto::Commit,
+            target_node_id: None,
+            expected_worktree_digest: Some(live_digest),
+        })?;
+        assert_eq!(ok_commit.status, "committed");
+
+        // 2. CMD_DEVICE_APPROVAL_CHECK (0x00CF): P-256 verify, replay, bad sig, revoked, Worker deny.
+        let rng = SystemRandom::new();
+        let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &rng)
+            .map_err(|_| DaemonError::Io("generate_pkcs8 failed".to_owned()))?;
+        let kp = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, pkcs8.as_ref(), &rng)
+            .map_err(|_| DaemonError::Io("from_pkcs8 failed".to_owned()))?;
+        let device_id = *uuid::Uuid::now_v7().as_bytes();
+        let request_id = *uuid::Uuid::now_v7().as_bytes();
+        let nonce = [0x42u8; 32];
+        {
+            let db = rt
+                .kernel_db
+                .lock()
+                .map_err(|_| DaemonError::Store("kernel_db lock poisoned".to_owned()))?;
+            db.upsert_paired_device_key(
+                device_id,
+                [0x11u8; 32],
+                Some(kp.public_key().as_ref()),
+                1,
+                1,
+                SystemClock.now_ns(),
+            )?;
+        }
+        let mut msg = Vec::with_capacity(22 + 16 + 16 + 32);
+        msg.extend_from_slice(b"srx-device-approve-v1|");
+        msg.extend_from_slice(&device_id);
+        msg.extend_from_slice(&request_id);
+        msg.extend_from_slice(&nonce);
+        let sig = kp
+            .sign(&rng, &msg)
+            .map_err(|_| DaemonError::Io("sign failed".to_owned()))?;
+        let valid_req = DeviceApprovalCheckReq {
+            device_id,
+            request_id,
+            nonce,
+            sig_der: sig.as_ref().to_vec(),
+        };
+        let mut bad_req = valid_req.clone();
+        bad_req.sig_der[0] ^= 0xFF;
+        let bad_resp = rt.handle_device_approval_check(&bad_req)?;
+        assert!(!bad_resp.accepted);
+        assert_eq!(bad_resp.reason.as_deref(), Some("invalid_signature"));
+
+        let ok_resp = rt.handle_device_approval_check(&valid_req)?;
+        assert!(ok_resp.accepted);
+        assert!(ok_resp.reason.is_none());
+
+        let replay_resp = rt.handle_device_approval_check(&valid_req)?;
+        assert!(!replay_resp.accepted);
+        assert_eq!(replay_resp.reason.as_deref(), Some("replayed_nonce"));
+
+        {
+            let db = rt
+                .kernel_db
+                .lock()
+                .map_err(|_| DaemonError::Store("kernel_db lock poisoned".to_owned()))?;
+            db.revoke_paired_device_key(device_id, SystemClock.now_ns())?;
+        }
+        let revoked_resp = rt.handle_device_approval_check(&valid_req)?;
+        assert!(!revoked_resp.accepted);
+        assert_eq!(revoked_resp.reason.as_deref(), Some("device_revoked"));
+
+        let worker_err = rt.handle_rpc(
+            crate::SocketPlane::Worker,
+            &RpcEnvelope {
+                proto_version: crate::DAEMON_PROTO_VERSION,
+                kind: CMD_DEVICE_APPROVAL_CHECK,
+                body_bytes: serde_json::to_vec(&valid_req)?,
+                ext_bytes: Vec::new(),
+            },
+        );
+        assert!(matches!(
+            worker_err,
+            Err(DaemonError::UnauthorizedPlane(CMD_DEVICE_APPROVAL_CHECK))
+        ));
+
+        // 3. 256-event ring topic filter and resync_required overflow.
+        let s1 = rt.publish_daemon_event("approval", r#"{"n":1}"#.to_owned());
+        let _s2 = rt.publish_daemon_event("chat.node", r#"{"n":2}"#.to_owned());
+        let s3 = rt.publish_daemon_event("approval", r#"{"n":3}"#.to_owned());
+        let (backlog, _rx, resync) = rt.subscribe_daemon_events(s1, &["approval".to_owned()]);
+        assert!(!resync);
+        assert_eq!(backlog.len(), 1);
+        assert_eq!(backlog[0].seq, s3);
+
+        for i in 0..260 {
+            let _ = rt.publish_daemon_event("chat.node", format!(r#"{{"i":{i}}}"#));
+        }
+        let (_overflow_backlog, _rx2, overflow_resync) = rt.subscribe_daemon_events(s1, &[]);
+        assert!(overflow_resync);
+
+        // 4. DiagBundleDto reports Phase 2 telemetry fields.
+        let diag = rt.handle_diag_bundle()?;
+        assert!(diag.uds_connects_total.is_some());
+        assert!(diag.kernel_db_lock_wait_us.is_some());
+        assert_eq!(diag.webview_worker_state.as_deref(), Some("dormant"));
 
         let _ = fs::remove_dir_all(&tmp);
         Ok(())

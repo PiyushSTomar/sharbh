@@ -185,11 +185,44 @@ impl OsClipboard {
     }
 }
 
-/// Confined external editor and file-manager launch command builder (`FF-075`).
+/// Confined external editor, viewer, and file-manager launch command builder (`FF-075`).
 pub struct ExternalLauncher;
+
+/// Returns `true` when `rel_path` targets a sensitive credential or repo-config path.
+pub fn is_sensitive_launch_path(rel_path: &str) -> bool {
+    let lower_path = rel_path.replace('\\', "/").to_ascii_lowercase();
+    if lower_path == ".git/config" || lower_path.ends_with("/.git/config") {
+        return true;
+    }
+    Path::new(rel_path).components().any(|comp| {
+        let Component::Normal(seg) = comp else {
+            return false;
+        };
+        let lower = seg.to_string_lossy().to_ascii_lowercase();
+        lower == ".env"
+            || lower.starts_with(".env.")
+            || matches!(
+                lower.as_str(),
+                ".ssh" | ".aws" | ".gnupg" | "id_rsa" | "id_ed25519" | "id_ecdsa"
+            )
+            || lower.ends_with(".pem")
+            || lower.ends_with(".key")
+    })
+}
+
+fn is_safe_launcher_bin(bin: &str) -> bool {
+    !bin.is_empty()
+        && bin.len() <= 128
+        && !bin.starts_with('-')
+        && !bin.contains('/')
+        && !bin.contains('\\')
+        && !bin.contains('\0')
+        && !bin.chars().any(char::is_control)
+}
 
 impl ExternalLauncher {
     /// Builds a safe `(program, args)` launch vector for an allowlisted external editor.
+    /// Places `--` before the target path so filenames starting with `-` cannot act as flags.
     pub fn editor_command(
         editor_bin: &str,
         workspace_root: &Path,
@@ -202,7 +235,42 @@ impl ExternalLauncher {
             )));
         }
         let target = confine_target(workspace_root, rel_path)?;
-        Ok((bin.to_owned(), vec![target.to_string_lossy().into_owned()]))
+        Ok((
+            bin.to_owned(),
+            vec!["--".to_owned(), target.to_string_lossy().into_owned()],
+        ))
+    }
+
+    /// Builds a safe `(program, args)` launch vector checked against a user-global allowlist.
+    ///
+    /// Callers must pass only user-global (or `OrgMdm`-intersected) allowlists, never repo-local
+    /// config values (`INV-SURF-02`). Places `--` before the confined target path.
+    pub fn launcher_command(
+        launcher_bin: &str,
+        user_global_allowlist: &[String],
+        workspace_root: &Path,
+        rel_path: &str,
+    ) -> Result<(String, Vec<String>), SysError> {
+        let bin = launcher_bin.trim();
+        if !is_safe_launcher_bin(bin) {
+            return Err(SysError::Unsupported(format!(
+                "invalid external launcher binary '{bin}'"
+            )));
+        }
+        let allowed = user_global_allowlist.iter().any(|entry| {
+            let trimmed = entry.trim();
+            is_safe_launcher_bin(trimmed) && trimmed == bin
+        });
+        if !allowed {
+            return Err(SysError::Unsupported(format!(
+                "external launcher '{bin}' is not in user-global allowlist"
+            )));
+        }
+        let target = confine_target(workspace_root, rel_path)?;
+        Ok((
+            bin.to_owned(),
+            vec!["--".to_owned(), target.to_string_lossy().into_owned()],
+        ))
     }
 
     /// Builds a safe OS reveal command (`open -R`, `xdg-open`, or `explorer /select,`).
@@ -247,6 +315,11 @@ fn confine_target(workspace_root: &Path, rel_path: &str) -> Result<PathBuf, SysE
         })
     {
         return Err(SysError::PathTraversal(rel_path.to_owned()));
+    }
+    if is_sensitive_launch_path(rel_path) {
+        return Err(SysError::Unsupported(format!(
+            "external launch denied for sensitive path '{rel_path}'"
+        )));
     }
     Ok(workspace_root.join(rel))
 }
@@ -328,7 +401,53 @@ mod tests {
         assert_eq!(prog, "zed");
         assert_eq!(
             args,
-            vec![root.join("src/lib.rs").to_string_lossy().into_owned()]
+            vec![
+                "--".to_owned(),
+                root.join("src/lib.rs").to_string_lossy().into_owned()
+            ]
+        );
+        // Reject sensitive paths and enforce user-global allowlist with `--`.
+        for bad_path in [
+            ".env",
+            ".env.local",
+            ".ssh/id_ed25519",
+            ".git/config",
+            "certs/server.pem",
+            "keys/private.key",
+        ] {
+            assert!(
+                ExternalLauncher::editor_command("code", root, bad_path).is_err(),
+                "expected sensitive path denial for {bad_path}"
+            );
+            assert!(
+                ExternalLauncher::reveal_command(root, bad_path).is_err(),
+                "expected reveal denial for {bad_path}"
+            );
+        }
+        let allowlist = vec!["open-viewer".to_owned(), "-bad".to_owned()];
+        assert!(
+            ExternalLauncher::launcher_command("rm", &allowlist, root, "assets/doc.pdf").is_err()
+        );
+        assert!(
+            ExternalLauncher::launcher_command("-bad", &allowlist, root, "assets/doc.pdf").is_err()
+        );
+        assert!(
+            ExternalLauncher::launcher_command("open-viewer", &allowlist, root, "assets/.env")
+                .is_err()
+        );
+        let (lprog, largs) = ExternalLauncher::launcher_command(
+            "open-viewer",
+            &allowlist,
+            root,
+            "assets/-flag.pdf",
+        )?;
+        assert_eq!(lprog, "open-viewer");
+        assert_eq!(
+            largs,
+            vec![
+                "--".to_owned(),
+                root.join("assets/-flag.pdf").to_string_lossy().into_owned()
+            ]
         );
         Ok(())
     }

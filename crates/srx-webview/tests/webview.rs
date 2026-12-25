@@ -217,13 +217,83 @@ fn visual_pdf_preview_renders_and_rejects_active_content() {
     assert_eq!(out.pdf_version, "1.7");
     assert_eq!(out.page_count, 1);
     assert!(!out.title.contains("ghp_"));
-    assert_eq!(out.rendered_page.rgba_pixels.len(), 128 * 96 * 4);
+    assert!(out.external_handoff_required);
+    assert!(out.rendered_page.rgba_pixels.is_empty());
+    assert_eq!(out.rendered_page.width, 0);
+    assert_eq!(out.rendered_page.height, 0);
     assert!(out.rendered_page.text_excerpt.contains("Page one text"));
 
     assert!(render_pdf_visual_preview(b"not a pdf", 0, 64, 64).is_err());
     assert!(render_pdf_visual_preview(b"%PDF-1.7\n/JavaScript (alert(1))", 0, 64, 64).is_err());
     assert!(render_pdf_visual_preview(b"%PDF-1.7\n/Launch /Win", 0, 64, 64).is_err());
     assert!(render_pdf_visual_preview(valid, 1, 64, 64).is_err());
+}
+
+#[test]
+fn raster_preview_decodes_png_jpeg_webp_and_enforces_caps() {
+    use image::{ImageFormat, Rgb, RgbImage, Rgba, RgbaImage};
+    use srx_webview::{MAX_RASTER_FILE_BYTES, decode_raster_preview};
+    use std::io::Cursor;
+
+    let rgba = RgbaImage::from_pixel(2, 2, Rgba([10, 20, 30, 255]));
+    let rgb = RgbImage::from_pixel(2, 2, Rgb([10, 20, 30]));
+
+    let mut png_bytes = Vec::new();
+    rgba.write_to(&mut Cursor::new(&mut png_bytes), ImageFormat::Png)
+        .unwrap_or_else(|e| panic!("encode png: {e}"));
+    let decoded_png =
+        decode_raster_preview(&png_bytes).unwrap_or_else(|e| panic!("png decode: {e}"));
+    assert_eq!(decoded_png.format, "png");
+    assert_eq!(decoded_png.width, 2);
+    assert_eq!(decoded_png.height, 2);
+    assert_eq!(decoded_png.rgba_pixels.len(), 16);
+
+    let mut jpeg_bytes = Vec::new();
+    rgb.write_to(&mut Cursor::new(&mut jpeg_bytes), ImageFormat::Jpeg)
+        .unwrap_or_else(|e| panic!("encode jpeg: {e}"));
+    let decoded_jpeg =
+        decode_raster_preview(&jpeg_bytes).unwrap_or_else(|e| panic!("jpeg decode: {e}"));
+    assert_eq!(decoded_jpeg.format, "jpeg");
+    assert_eq!(decoded_jpeg.width, 2);
+    assert_eq!(decoded_jpeg.height, 2);
+    assert_eq!(decoded_jpeg.rgba_pixels.len(), 16);
+
+    let mut webp_bytes = Vec::new();
+    rgba.write_to(&mut Cursor::new(&mut webp_bytes), ImageFormat::WebP)
+        .unwrap_or_else(|e| panic!("encode webp: {e}"));
+    let decoded_webp =
+        decode_raster_preview(&webp_bytes).unwrap_or_else(|e| panic!("webp decode: {e}"));
+    assert_eq!(decoded_webp.format, "webp");
+    assert_eq!(decoded_webp.width, 2);
+    assert_eq!(decoded_webp.height, 2);
+    assert_eq!(decoded_webp.rgba_pixels.len(), 16);
+
+    // Reject SVG and PDF payloads.
+    assert!(matches!(
+        decode_raster_preview(b"<svg xmlns='http://www.w3.org/2000/svg'></svg>"),
+        Err(WebviewError::ImageRejected(_))
+    ));
+    assert!(matches!(
+        decode_raster_preview(b"%PDF-1.7\n"),
+        Err(WebviewError::ImageRejected(_))
+    ));
+
+    // Reject inputs over 10 MiB before decode.
+    let oversized = vec![0u8; MAX_RASTER_FILE_BYTES + 1];
+    assert!(matches!(
+        decode_raster_preview(&oversized),
+        Err(WebviewError::ImageRejected(_))
+    ));
+
+    // Reject decompression-bomb header (3000x3000x4 = 36 MiB > 16 MiB) before pixel allocation.
+    let mut bomb = png_bytes[..16].to_vec();
+    bomb.extend_from_slice(&3000u32.to_be_bytes());
+    bomb.extend_from_slice(&3000u32.to_be_bytes());
+    bomb.extend_from_slice(&png_bytes[24..]);
+    assert!(matches!(
+        decode_raster_preview(&bomb),
+        Err(WebviewError::ImageRejected(_))
+    ));
 }
 
 #[test]

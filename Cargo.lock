@@ -10429,6 +10429,7 @@ version = "0.0.1"
 dependencies = [
  "async-trait",
  "blake3",
+ "image",
  "miniz_oxide 0.8.9",
  "serde",
  "serde_json",
@@ -10461,6 +10462,7 @@ dependencies = [
  "ed25519-dalek 2.2.0",
  "getrandom 0.4.4",
  "postcard",
+ "ring",
  "rusqlite",
  "serde",
  "serde_json",

@@ -3,6 +3,7 @@
 
 //! Isolated out-of-process browser, visual PDF preview, trusted-chrome vault, and `@eN` worker.
 
+pub mod image_preview;
 pub mod ipc;
 pub mod pdf;
 pub mod plugin_frame;
@@ -78,6 +79,10 @@ pub(crate) fn precheck_json_depth(bytes: &[u8], max_depth: usize) -> Result<(), 
     Ok(())
 }
 
+pub use image_preview::{
+    MAX_RASTER_DIM, MAX_RASTER_FILE_BYTES, MAX_RASTER_RGBA_BYTES, RasterPreviewOutput,
+    decode_raster_preview,
+};
 pub use ipc::{
     IpcElementSeed, MAX_IPC_FRAME_BYTES, MAX_IPC_IO_TIMEOUT_SECS, WebviewIpcRequest,
     WebviewIpcResponse, dispatch_ipc_json, dispatch_ipc_request,

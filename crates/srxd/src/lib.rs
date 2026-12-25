@@ -88,16 +88,16 @@ pub use srx_proto::{
     CMD_CHAT_SESSION_GET, CMD_CHAT_SESSION_IMPORT, CMD_CHAT_SESSION_LIST, CMD_CHAT_SESSION_MOVE,
     CMD_CHAT_SESSION_UPDATE, CMD_CONFIG_SHOW, CMD_CUSTOMIZATION_LIST, CMD_DELTA_BLAME,
     CMD_DELTA_COMMENT, CMD_DELTA_RECORD_OP, CMD_DELTA_REWIND, CMD_DELTA_SHARE, CMD_DELTA_SNAPSHOT,
-    CMD_DELTA_WORKTREE_FORK, CMD_DELTA_WORKTREE_SWITCH, CMD_DIAG_BUNDLE, CMD_DIFF_COMMENT_ADD,
-    CMD_DIFF_COMMENT_LIST, CMD_DIFF_COMMENT_RESOLVE, CMD_DOCTOR, CMD_EDITOR_AUDIT_SAVE,
-    CMD_EDITOR_OPEN, CMD_EDITOR_WAIT_EVENT, CMD_GATE_CREATE, CMD_GATE_LIST, CMD_GATE_RESOLVE,
-    CMD_HOOK_STATUS, CMD_ID_DEVICE_ADD, CMD_ID_DEVICE_LIST, CMD_ID_DEVICE_REVOKE, CMD_ID_INIT,
-    CMD_ID_LINK_TV, CMD_ID_POLICY_APPLY, CMD_ID_RECOVERY_EXPORT, CMD_ID_RECOVERY_ROTATE,
-    CMD_ID_STATUS, CMD_ID_UNLINK, CMD_ID_VAULT_PURGE_CHUNK, CMD_ID_VAULT_SYNC,
-    CMD_IDE_IMPORT_VSCODE, CMD_IDE_STATE, CMD_INDEX_STATUS, CMD_LEARN_APPLY, CMD_LEARN_DRAFT,
-    CMD_MACHINE_LIST, CMD_MACHINE_MANAGE, CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND, CMD_MCP_CALL,
-    CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS,
-    CMD_MEDIA_STAT_RANGE, CMD_ORG_FREEZE, CMD_ORG_FREEZE_CLEAR, CMD_ORG_MDM_RELOAD,
+    CMD_DELTA_WORKTREE_FORK, CMD_DELTA_WORKTREE_SWITCH, CMD_DEVICE_APPROVAL_CHECK, CMD_DIAG_BUNDLE,
+    CMD_DIFF_COMMENT_ADD, CMD_DIFF_COMMENT_LIST, CMD_DIFF_COMMENT_RESOLVE, CMD_DOCTOR,
+    CMD_EDITOR_AUDIT_SAVE, CMD_EDITOR_OPEN, CMD_EDITOR_WAIT_EVENT, CMD_GATE_CREATE, CMD_GATE_LIST,
+    CMD_GATE_RESOLVE, CMD_HOOK_STATUS, CMD_ID_DEVICE_ADD, CMD_ID_DEVICE_LIST, CMD_ID_DEVICE_REVOKE,
+    CMD_ID_INIT, CMD_ID_LINK_TV, CMD_ID_POLICY_APPLY, CMD_ID_RECOVERY_EXPORT,
+    CMD_ID_RECOVERY_ROTATE, CMD_ID_STATUS, CMD_ID_UNLINK, CMD_ID_VAULT_PURGE_CHUNK,
+    CMD_ID_VAULT_SYNC, CMD_IDE_IMPORT_VSCODE, CMD_IDE_STATE, CMD_INDEX_STATUS, CMD_LEARN_APPLY,
+    CMD_LEARN_DRAFT, CMD_MACHINE_LIST, CMD_MACHINE_MANAGE, CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND,
+    CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE,
+    CMD_MCP_STATUS, CMD_MEDIA_STAT_RANGE, CMD_ORG_FREEZE, CMD_ORG_FREEZE_CLEAR, CMD_ORG_MDM_RELOAD,
     CMD_ORG_QUORUM_ROTATE, CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_EXCHANGE, CMD_PAIR_LIST,
     CMD_PAIR_REVOKE, CMD_PIN_SYNC, CMD_PING, CMD_PLAN_GRAPH, CMD_POLICY_EVAL, CMD_PUSH_CLEAR,
     CMD_PUSH_REGISTER, CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST,
@@ -1079,6 +1079,12 @@ pub struct DaemonRuntime {
     swarm_event_seq: AtomicU64,
     swarm_tx: tokio::sync::broadcast::Sender<SwarmPushEvent>,
     swarm_recent: Mutex<VecDeque<SwarmPushEvent>>,
+    events_seq: AtomicU64,
+    events_tx: tokio::sync::broadcast::Sender<srx_proto::DaemonEventFrame>,
+    events_recent: Mutex<VecDeque<srx_proto::DaemonEventFrame>>,
+    pub(crate) uds_connects_total: AtomicU64,
+    pub(crate) kernel_db_lock_wait_us: AtomicU64,
+    pub(crate) webview_sup: Mutex<antigravity::WebviewSupervisor>,
     ui_pressure_seq: Arc<AtomicU64>,
     ui_pressure_tx: tokio::sync::broadcast::Sender<srx_proto::UiPressurePush>,
     ui_pressure_last: Arc<Mutex<Option<srx_proto::UiPressurePush>>>,
@@ -1430,6 +1436,7 @@ impl DaemonRuntime {
         })
         .map_err(DaemonError::Io)?;
         let (swarm_tx, _) = tokio::sync::broadcast::channel(256);
+        let (events_tx, _) = tokio::sync::broadcast::channel(256);
         let ag_settings = antigravity::load_persisted_settings(&config.state_dir);
         let org_quorum_roots = load_org_quorum_roots(&config.state_dir)?;
         let org_quorum_pending = load_org_quorum_pending(&config.state_dir)?;
@@ -1459,6 +1466,12 @@ impl DaemonRuntime {
             swarm_event_seq: AtomicU64::new(0),
             swarm_tx,
             swarm_recent: Mutex::new(VecDeque::new()),
+            events_seq: AtomicU64::new(0),
+            events_tx,
+            events_recent: Mutex::new(VecDeque::new()),
+            uds_connects_total: AtomicU64::new(0),
+            kernel_db_lock_wait_us: AtomicU64::new(0),
+            webview_sup: Mutex::new(antigravity::WebviewSupervisor::new()),
             ui_pressure_seq,
             ui_pressure_tx,
             ui_pressure_last,
@@ -1490,6 +1503,59 @@ impl DaemonRuntime {
     /// Increments and returns the monotonic `quota_revision` counter.
     pub fn bump_quota_revision(&self) -> u64 {
         self.quota_revision.fetch_add(1, Ordering::AcqRel) + 1
+    }
+
+    /// Publishes one event into the `256`-event ring and broadcast hub for `CMD_EVENTS_SUBSCRIBE` (`0x00CE`).
+    pub fn publish_daemon_event(&self, topic: &str, payload_json: String) -> u64 {
+        const MAX_RECENT_DAEMON_EVENTS: usize = 256;
+        let mut recent = self.events_recent.lock().ok();
+        let seq = self
+            .events_seq
+            .fetch_add(1, Ordering::AcqRel)
+            .saturating_add(1);
+        let frame = srx_proto::DaemonEventFrame {
+            seq,
+            topic: topic.to_owned(),
+            payload_json,
+        };
+        if let Some(recent) = recent.as_mut() {
+            while recent.len() >= MAX_RECENT_DAEMON_EVENTS {
+                recent.pop_front();
+            }
+            recent.push_back(frame.clone());
+        }
+        let _ = self.events_tx.send(frame);
+        seq
+    }
+
+    /// Subscribes to `CMD_EVENTS_SUBSCRIBE` (`0x00CE`), returning missed buffered frames and `resync_required`.
+    pub fn subscribe_daemon_events(
+        &self,
+        last_seq: u64,
+        topics: &[String],
+    ) -> (
+        Vec<srx_proto::DaemonEventFrame>,
+        tokio::sync::broadcast::Receiver<srx_proto::DaemonEventFrame>,
+        bool,
+    ) {
+        let mut resync_required = false;
+        let backlog = if let Ok(recent) = self.events_recent.lock() {
+            if last_seq > 0
+                && let Some(oldest) = recent.front()
+                && oldest.seq > last_seq.saturating_add(1)
+            {
+                resync_required = true;
+            }
+            recent
+                .iter()
+                .filter(|ev| ev.seq > last_seq)
+                .filter(|ev| topics.is_empty() || topics.iter().any(|t| t == &ev.topic))
+                .cloned()
+                .collect()
+        } else {
+            Vec::new()
+        };
+        (backlog, self.events_tx.subscribe(), resync_required)
     }
 
     /// Publishes one live swarm push event into the bounded in-memory ring and broadcast hub.
@@ -4009,6 +4075,13 @@ impl DaemonRuntime {
                     decode_json(&env.body_bytes)?
                 };
                 encode_json(&self.handle_webview_restart(&req)?)
+            }
+            CMD_DEVICE_APPROVAL_CHECK => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_DEVICE_APPROVAL_CHECK));
+                }
+                let req: srx_proto::DeviceApprovalCheckReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_device_approval_check(&req)?)
             }
             CMD_LEASE_REQUEST => {
                 if !matches!(plane, SocketPlane::Worker | SocketPlane::Admin) {
@@ -8128,9 +8201,14 @@ impl DaemonRuntime {
             windows_job_objects: doctor.windows_job_objects,
             cedar_schema_valid: doctor.cedar_schema_valid,
             kdf_min_memory_kib: doctor.kdf_min_memory_kib,
-            uds_connects_total: None,
-            kernel_db_lock_wait_us: None,
-            webview_worker_state: None,
+            uds_connects_total: Some(self.uds_connects_total.load(Ordering::Relaxed)),
+            kernel_db_lock_wait_us: Some(self.kernel_db_lock_wait_us.load(Ordering::Relaxed)),
+            webview_worker_state: Some(
+                self.webview_sup
+                    .lock()
+                    .map(|mut s| s.state_label(Instant::now()).to_owned())
+                    .unwrap_or_else(|_| "dormant".to_owned()),
+            ),
         })
     }
 

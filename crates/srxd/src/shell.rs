@@ -7,6 +7,7 @@
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 
+use srx_policy::{LinearSecretMatcher, SecretMatcher};
 use srx_proto::{
     BgTaskRollupEntry, BgTaskRollupKind, BgTasksSummaryReq, BgTasksSummaryResp,
     MAX_BG_TASK_ROLLUP_ENTRIES, MAX_INLINE_MEDIA_BYTES, MAX_SHELL_RPC_INLINE_BYTES,
@@ -385,8 +386,9 @@ impl DaemonRuntime {
         file.take(max_bytes as u64)
             .read_to_end(&mut buf)
             .map_err(|e| DaemonError::BadRequest(format!("read failed: {e}")))?;
-        let content_utf8 = trim_utf8_boundary(&buf)?;
-        let eof = req.offset.saturating_add(content_utf8.len() as u64) >= total_bytes;
+        let raw_utf8 = trim_utf8_boundary(&buf)?;
+        let eof = req.offset.saturating_add(raw_utf8.len() as u64) >= total_bytes;
+        let (content_utf8, _) = LinearSecretMatcher::new().redact(&raw_utf8);
 
         Ok(WorkspaceFileReadResp {
             rel_path,
@@ -634,35 +636,71 @@ impl DaemonRuntime {
         })
     }
 
-    /// Reports `ADR-0001` `v0.1.0` WebView posture (`CMD_WEBVIEW_HEALTH`, `0x00CC`).
+    /// Reports supervised `srx-webview` health and `ADR-0001` posture (`CMD_WEBVIEW_HEALTH`, `0x00CC`).
     pub fn handle_webview_health(&self) -> Result<WebviewHealthResp, DaemonError> {
+        let now = std::time::Instant::now();
+        let (state, pid, crash_trips, has_live_worker) = match self.webview_sup.lock() {
+            Ok(mut sup) => {
+                let _ = sup.reap_if_idle(now);
+                sup.health_snapshot(now)
+            }
+            Err(_) => (WebviewHealthState::Dormant, None, 0, false),
+        };
         Ok(WebviewHealthResp {
-            state: WebviewHealthState::Dormant,
-            pid: None,
+            state,
+            pid,
             last_heartbeat_ms: 0,
-            crash_trips: 0,
+            crash_trips: u8::try_from(crash_trips).unwrap_or(u8::MAX),
             pss_kib: 0,
-            available_in_build: false,
+            available_in_build: has_live_worker,
         })
     }
 
-    /// Audits and declines embedded WebView restart in `v0.1.0` (`CMD_WEBVIEW_RESTART`, `0x00CD`).
+    /// Audits `srx-webview` restart and resets its circuit breaker when active/tripped (`CMD_WEBVIEW_RESTART`, `0x00CD`).
     pub fn handle_webview_restart(
         &self,
         req: &WebviewRestartReq,
     ) -> Result<WebviewRestartResp, DaemonError> {
+        let (had_active_or_tripped, state) = match self.webview_sup.lock() {
+            Ok(mut sup) => {
+                let was_relevant = sup.has_child_or_trip();
+                if req.reset_circuit_breaker {
+                    sup.reset_circuit_breaker();
+                }
+                if was_relevant {
+                    sup.kill_child();
+                }
+                let (st, _, _, _) = sup.health_snapshot(std::time::Instant::now());
+                (was_relevant, st)
+            }
+            Err(_) => (false, WebviewHealthState::Dormant),
+        };
+        if !had_active_or_tripped {
+            self.record_t3_audit(
+                "operator",
+                "webview_restart_denied_adr0001",
+                &serde_json::json!({
+                    "reset_circuit_breaker": req.reset_circuit_breaker,
+                    "available_in_build": false
+                })
+                .to_string(),
+            );
+            return Ok(WebviewRestartResp {
+                accepted: false,
+                state: WebviewHealthState::Dormant,
+            });
+        }
         self.record_t3_audit(
             "operator",
-            "webview_restart_denied_adr0001",
+            "webview_restart_reset",
             &serde_json::json!({
                 "reset_circuit_breaker": req.reset_circuit_breaker,
-                "available_in_build": false
             })
             .to_string(),
         );
         Ok(WebviewRestartResp {
-            accepted: false,
-            state: WebviewHealthState::Dormant,
+            accepted: true,
+            state,
         })
     }
 }
@@ -759,6 +797,24 @@ mod tests {
             .unwrap_or_else(|e| panic!("read failed: {e}"));
         assert_eq!(read_ok.content_utf8, "fn main() {}\n");
         assert!(read_ok.eof);
+
+        let _ = std::fs::write(
+            root.join("src/secret.rs"),
+            "let tok = \"ghp_1234567890abcdefghijklmnopqrstuvwxyz\";\n",
+        );
+        let read_secret = rt
+            .handle_workspace_file_read(&WorkspaceFileReadReq {
+                worktree_id: "default".to_owned(),
+                rel_path: "src/secret.rs".to_owned(),
+                offset: 0,
+                max_bytes: 1024,
+            })
+            .unwrap_or_else(|e| panic!("secret read failed: {e}"));
+        assert!(
+            !read_secret.content_utf8.contains("ghp_1234567890"),
+            "expected LinearSecretMatcher redaction, got: {}",
+            read_secret.content_utf8
+        );
 
         assert!(
             rt.handle_workspace_file_read(&WorkspaceFileReadReq {

@@ -134,8 +134,8 @@ fn run_self_test() -> Result<(), String> {
 
     let pdf = b"%PDF-1.7\n1 0 obj << /Type /Catalog /Title (Spec) >> endobj\n2 0 obj << /Type /Page >> endobj\n(Hello Sharbh)\n";
     let visual = render_pdf_visual_preview(pdf, 0, 64, 64).map_err(|e| e.to_string())?;
-    if visual.rendered_page.rgba_pixels.len() != 64 * 64 * 4 {
-        return Err("unexpected PDF RGBA buffer size".to_owned());
+    if !visual.external_handoff_required || !visual.rendered_page.rgba_pixels.is_empty() {
+        return Err("expected metadata-only PDF output with external handoff signal".to_owned());
     }
 
     let mut vault = TrustedChromeVault::new();
