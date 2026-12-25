@@ -464,3 +464,125 @@ fn parse_magnet_v2_uri_enforces_bep52_and_rejects_v1_or_unsafe_inputs() {
     );
     assert!(parse_magnet_v2_uri(&huge).is_err());
 }
+
+#[cfg(feature = "blob-iroh")]
+#[tokio::test]
+async fn iroh_have_blob_discovery_rate_limit_anti_spoof_and_allowlist() {
+    use iroh::RelayMode;
+    use srx_collab::iroh::{HaveBlobAdvertisement, HaveBlobInventory, IrohBlobNode};
+    use srx_proto::{HaveBlobQuery, HaveBlobReplyStatus};
+    use std::collections::BTreeSet;
+    use std::sync::Arc;
+
+    let base = std::env::temp_dir().join(format!("srx-have-blob-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap_or_else(|e| panic!("mkdir base: {e}"));
+
+    let src_file = base.join("dataset.bin");
+    let payload: Vec<u8> = (0..32_768u32).map(|i| ((i * 13 + 7) % 251) as u8).collect();
+    std::fs::write(&src_file, &payload).unwrap_or_else(|e| panic!("write src: {e}"));
+    let expected_b3 = *blake3::hash(&payload).as_bytes();
+
+    let node_b = IrohBlobNode::start(&base.join("node-b"))
+        .await
+        .unwrap_or_else(|e| panic!("start node_b: {e}"));
+    let node_c = IrohBlobNode::start(&base.join("node-c"))
+        .await
+        .unwrap_or_else(|e| panic!("start node_c: {e}"));
+
+    let mut allow = BTreeSet::new();
+    allow.insert(*node_b.endpoint_id().as_bytes());
+    let inventory = Arc::new(HaveBlobInventory::new());
+    let node_a = IrohBlobNode::start_with_have_blob(
+        &base.join("node-a"),
+        inventory.clone(),
+        Some(allow),
+        RelayMode::Disabled,
+    )
+    .await
+    .unwrap_or_else(|e| panic!("start node_a: {e}"));
+
+    let hash = node_a
+        .import_file(&src_file)
+        .await
+        .unwrap_or_else(|e| panic!("import: {e}"));
+    assert_eq!(hash, expected_b3);
+    inventory
+        .insert(HaveBlobAdvertisement {
+            root_blake3: hash,
+            total_bytes: payload.len() as u64,
+            bundle_index_blake3: None,
+            torrent_meta_blake3: None,
+            file_count: Some(1),
+        })
+        .unwrap_or_else(|e| panic!("insert adv: {e}"));
+
+    // 1. Unauthorized peer (Node C) is rejected by allowlist.
+    assert!(
+        node_c
+            .query_have_blob(node_a.endpoint_addr(), hash)
+            .await
+            .is_err(),
+        "unallowlisted peer must be rejected by HaveBlobProtocolHandler"
+    );
+
+    // 2. Spoofed sender_node_id is rejected with InvalidRequest (anti-spoofing).
+    let spoofed = HaveBlobQuery {
+        root_blake3: hash,
+        sender_node_id: *node_c.endpoint_id().as_bytes(),
+        sent_ns: 1_000,
+    };
+    let spoof_reply = node_b
+        .send_have_blob_query(node_a.endpoint_addr(), &spoofed)
+        .await
+        .unwrap_or_else(|e| panic!("spoof query transport: {e}"));
+    assert_eq!(spoof_reply.status, HaveBlobReplyStatus::InvalidRequest);
+
+    // 3. Unknown root returns NotFound (token 1 of 4).
+    let missing_reply = node_b
+        .query_have_blob(node_a.endpoint_addr(), [0x55u8; 32])
+        .await
+        .unwrap_or_else(|e| panic!("missing query: {e}"));
+    assert_eq!(missing_reply.status, HaveBlobReplyStatus::NotFound);
+
+    // 4. discover_blob_peer skips Node C and finds Node A (token 2 of 4), then downloads blob.
+    let found = node_b
+        .discover_blob_peer(&[node_c.endpoint_addr(), node_a.endpoint_addr()], hash)
+        .await
+        .unwrap_or_else(|e| panic!("discover_blob_peer: {e}"))
+        .unwrap_or_else(|| panic!("expected Node A to advertise blob"));
+    assert_eq!(found.0.id, node_a.endpoint_id());
+    assert_eq!(found.1.status, HaveBlobReplyStatus::Have);
+    assert_eq!(found.1.total_bytes, payload.len() as u64);
+    assert_eq!(found.1.file_count, Some(1));
+
+    let staging_slot = base.join("staging").join("0.part");
+    let written = node_b
+        .fetch_to_staging_slot(hash, found.0, &staging_slot)
+        .await
+        .unwrap_or_else(|e| panic!("fetch: {e}"));
+    assert_eq!(written, payload.len() as u64);
+    assert_eq!(
+        std::fs::read(&staging_slot).unwrap_or_else(|e| panic!("read staging: {e}")),
+        payload
+    );
+
+    // 5. Tokens 3 and 4 succeed; 5th request within 60s window is RateLimited live over QUIC.
+    for n in 3..=MAX_HAVE_BLOB_PER_MIN {
+        let r = node_b
+            .query_have_blob(node_a.endpoint_addr(), hash)
+            .await
+            .unwrap_or_else(|e| panic!("query {n}: {e}"));
+        assert_eq!(r.status, HaveBlobReplyStatus::Have, "query {n}");
+    }
+    let limited = node_b
+        .query_have_blob(node_a.endpoint_addr(), hash)
+        .await
+        .unwrap_or_else(|e| panic!("rate-limited query: {e}"));
+    assert_eq!(limited.status, HaveBlobReplyStatus::RateLimited);
+
+    let _ = node_c.shutdown().await;
+    let _ = node_b.shutdown().await;
+    let _ = node_a.shutdown().await;
+    let _ = std::fs::remove_dir_all(&base);
+}

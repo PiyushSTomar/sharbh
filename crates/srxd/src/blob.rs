@@ -487,6 +487,11 @@ fn peer_hint_has_no_swarm_peers(peer_addr_json: Option<&str>) -> bool {
     if map.contains_key("id") || map.contains_key("endpoint_addr") {
         return false;
     }
+    if let Some(serde_json::Value::Array(arr)) = map.get("room_peers")
+        && !arr.is_empty()
+    {
+        return false;
+    }
     let peers_empty = match map.get("peers") {
         None => true,
         Some(serde_json::Value::Array(arr)) => arr.is_empty(),

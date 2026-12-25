@@ -2773,3 +2773,155 @@ fn import_with_sign_sshsig_signs_and_enforces_inv12b_and_hint_stripping() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn live_srxd_have_blob_room_discovery_multi_file_e2e() {
+    let dir = unique_temp_dir("live-have-blob-room-e2e");
+    let alice_dir = dir.join("alice");
+    let bob_dir = dir.join("bob");
+    let charlie_dir = dir.join("charlie");
+    let bundle_dir = dir.join("room-bundle");
+    assert!(fs::create_dir_all(&alice_dir).is_ok());
+    assert!(fs::create_dir_all(&bob_dir).is_ok());
+    assert!(fs::create_dir_all(&charlie_dir).is_ok());
+    assert!(fs::create_dir_all(bundle_dir.join("alpha")).is_ok());
+    assert!(fs::create_dir_all(bundle_dir.join("beta")).is_ok());
+
+    let cfg = BlobConfig {
+        enabled: true,
+        ..BlobConfig::default()
+    };
+    let rt_alice = BlobRuntime::open(alice_dir, cfg.clone())
+        .unwrap_or_else(|e| panic!("rt_alice open: {e:?}"));
+    let rt_bob = BlobRuntime::open(bob_dir.clone(), cfg.clone())
+        .unwrap_or_else(|e| panic!("rt_bob open: {e:?}"));
+    let rt_charlie =
+        BlobRuntime::open(charlie_dir, cfg).unwrap_or_else(|e| panic!("rt_charlie open: {e:?}"));
+    let audit_db = Mutex::new(
+        AuditStore::open(&bob_dir.join("srx-audit.db"), BreakerConfig::default())
+            .unwrap_or_else(|e| panic!("AuditStore: {e}")),
+    );
+
+    let p1: Vec<u8> = (0..(MIN_BLOB_PIECE_LENGTH as usize + 512))
+        .map(|i| ((i * 11 + 3) % 251) as u8)
+        .collect();
+    let p2: Vec<u8> = (0..4096).map(|i| ((i * 23 + 17) % 251) as u8).collect();
+    assert!(fs::write(bundle_dir.join("alpha").join("one.bin"), &p1).is_ok());
+    assert!(fs::write(bundle_dir.join("beta").join("two.bin"), &p2).is_ok());
+
+    let imported_a = rt_alice
+        .import_local_artifact(&BlobImportRequest {
+            source_path: bundle_dir.to_string_lossy().into_owned(),
+            name: "room-bundle".to_owned(),
+            private: true,
+            artifact_kind: BlobArtifactKind::Dataset,
+            sign_sshsig: false,
+        })
+        .unwrap_or_else(|e| panic!("alice import dir: {e}"));
+    assert_eq!(imported_a.file_count, 2);
+
+    let pointer_toml = srx_collab::encode_blob_pointer_toml(&imported_a)
+        .unwrap_or_else(|e| panic!("encode pointer: {e}"));
+    let pointer_path = dir.join("room-bundle.toml");
+    assert!(fs::write(&pointer_path, &pointer_toml).is_ok());
+
+    // Charlie imports and seeds a completely different single-file artifact.
+    let other_file = dir.join("other.bin");
+    assert!(fs::write(&other_file, b"charlie-unrelated-blob").is_ok());
+    let imported_c = rt_charlie
+        .import_local_artifact(&BlobImportRequest {
+            source_path: other_file.to_string_lossy().into_owned(),
+            name: "other.bin".to_owned(),
+            private: true,
+            artifact_kind: BlobArtifactKind::Dataset,
+            sign_sshsig: false,
+        })
+        .unwrap_or_else(|e| panic!("charlie import: {e}"));
+
+    let ext_bytes = srx_proto::encode_ext_tlv(&[srx_proto::ExtTlvEntry {
+        tag: srx_proto::EXT_TAG_TRACE_CTX,
+        flags: 0,
+        value: [0xABu8; 16].to_vec(),
+    }])
+    .unwrap_or_else(|e| panic!("encode_ext_tlv: {e}"));
+
+    let seed_c = rt_charlie
+        .seed_via_worker(
+            &BlobSeedRequest {
+                name: imported_c.digests.btmh_sha256.clone(),
+                oneshot: false,
+                idle_timeout_s: 30,
+                public: false,
+            },
+            EgressTier::LanVpnMesh,
+            &ext_bytes,
+            1_000,
+            false,
+        )
+        .unwrap_or_else(|e| panic!("charlie seed: {e:?}"));
+    let seed_a = rt_alice
+        .seed_via_worker(
+            &BlobSeedRequest {
+                name: imported_a.digests.btmh_sha256.clone(),
+                oneshot: false,
+                idle_timeout_s: 30,
+                public: false,
+            },
+            EgressTier::LanVpnMesh,
+            &ext_bytes,
+            1_100,
+            false,
+        )
+        .unwrap_or_else(|e| panic!("alice seed: {e:?}"));
+
+    // Strip bundle_index_blake3 from Alice's hint so Bob MUST discover it via HAVE_BLOB_ALPN.
+    let alice_val: serde_json::Value = serde_json::from_str(&seed_a.endpoint_addr_json)
+        .unwrap_or_else(|e| panic!("parse alice seed addr: {e}"));
+    let alice_raw_addr = alice_val
+        .get("endpoint_addr")
+        .unwrap_or_else(|| panic!("missing endpoint_addr in alice seed json"))
+        .to_string();
+    let room_peers_json = format!(
+        r#"{{"room_peers":[{},{alice_raw_addr}]}}"#,
+        seed_c.endpoint_addr_json
+    );
+    assert!(!room_peers_json.contains("bundle_index_blake3"));
+
+    let fetch_resp = rt_bob
+        .fetch_via_worker(
+            &BlobFetchRequest {
+                target: pointer_path.to_string_lossy().into_owned(),
+                to_model: false,
+                seed_after: false,
+                approval_receipt_id: None,
+                peer_addr_json: Some(room_peers_json),
+                manifest: None,
+            },
+            EgressTier::LanVpnMesh,
+            &audit_db,
+            &ext_bytes,
+            2_000,
+            false,
+        )
+        .unwrap_or_else(|e| panic!("bob room-discovery fetch: {e:?}"));
+
+    assert!(rt_alice.soft_unload_seeder(&imported_a.digests.btmh_sha256, 2_000, &ext_bytes));
+    assert!(rt_charlie.soft_unload_seeder(&imported_c.digests.btmh_sha256, 2_000, &ext_bytes));
+
+    assert_eq!(fetch_resp.files.len(), 2);
+    let expected = [p1, p2];
+    for (cf, exp_bytes) in fetch_resp.files.iter().zip(expected.iter()) {
+        let cas_file = Path::new(&fetch_resp.cas_dir).join(&cf.cas_digest);
+        assert_eq!(fs::read(&cas_file).ok(), Some(exp_bytes.clone()));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&cas_file)
+                .map(|m| m.permissions().mode() & 0o777)
+                .unwrap_or(0);
+            assert_eq!(mode, 0o400);
+        }
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+}

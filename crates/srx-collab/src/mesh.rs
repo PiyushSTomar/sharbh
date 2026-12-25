@@ -656,7 +656,7 @@ pub struct HaveBlobMessage {
 }
 
 /// Sliding-window rate limiter capping `HaveBlob` control messages at `4 req/min/peer`.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct HaveBlobRateLimiter {
     windows: Mutex<BTreeMap<[u8; 32], Vec<i64>>>,
 }

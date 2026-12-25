@@ -13,6 +13,21 @@ pub const WORKER_ID_BLOB_IROH_BYTES: [u8; 16] =
 pub const WORKER_ID_BLOB_BT_BYTES: [u8; 16] =
     0x0194_0000_0000_7000_8000_0000_0000_0005u128.to_be_bytes();
 
+/// ALPN identifier negotiated over `iroh` QUIC for authenticated `HaveBlob(root)` discovery.
+pub const HAVE_BLOB_ALPN: &[u8] = b"sharbh/have-blob/1";
+
+/// Binary frame magic prefix for `sharbh/have-blob/1`.
+pub const HAVE_BLOB_FRAME_MAGIC: [u8; 4] = *b"SRHB";
+
+/// Current `sharbh/have-blob/1` binary frame format version.
+pub const HAVE_BLOB_FRAME_VERSION: u8 = 1;
+
+/// Maximum serialized `HaveBlobQuery` or `HaveBlobReply` payload size (`16 KiB`).
+pub const MAX_HAVE_BLOB_FRAME_BYTES: usize = 16 * 1024;
+
+/// Maximum candidate room peers queried per `HaveBlob` discovery pass.
+pub const MAX_HAVE_BLOB_CANDIDATE_PEERS: usize = 64;
+
 /// Current `.srx/blobs/<name>.toml` pointer manifest schema version.
 pub const BLOB_POINTER_SCHEMA_VERSION: u32 = 1;
 
@@ -309,6 +324,42 @@ pub struct BlobExplainResponse {
     pub stripped_hints: u32,
 }
 
+/// Authenticated `HaveBlob(root)` room discovery request sent over `sharbh/have-blob/1`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HaveBlobQuery {
+    pub root_blake3: [u8; 32],
+    pub sender_node_id: [u8; 32],
+    pub sent_ns: i64,
+}
+
+/// Status returned by a `HaveBlobProtocolHandler` responder over `sharbh/have-blob/1`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HaveBlobReplyStatus {
+    Have,
+    NotFound,
+    RateLimited,
+    Unauthorized,
+    InvalidRequest,
+}
+
+/// Authenticated `HaveBlob(root)` room discovery reply sent over `sharbh/have-blob/1`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HaveBlobReply {
+    pub status: HaveBlobReplyStatus,
+    pub root_blake3: [u8; 32],
+    pub total_bytes: u64,
+    pub responder_node_id: [u8; 32],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bundle_index_blake3: Option<[u8; 32]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub torrent_meta_blake3: Option<[u8; 32]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_count: Option<u32>,
+}
+
 /// Progress event push DTO for `CMD_BLOB_WORKER_PROGRESS` (`WorkerPipe`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -529,5 +580,31 @@ mod tests {
             serde_json::from_slice(&raw).unwrap_or_else(|e| panic!("dec w_seed: {e}"));
         assert_eq!(dec, w_seed);
         assert!(serde_json::from_slice::<BlobWorkerSeedRequest>(br#"{"root_digest":"a","iroh_blake3":"b","cas_file_path":"/x","oneshot":false,"idle_timeout_s":10,"extra":1}"#).is_err());
+
+        let hb_query = HaveBlobQuery {
+            root_blake3: [0x11u8; 32],
+            sender_node_id: [0x22u8; 32],
+            sent_ns: 123_456,
+        };
+        let raw = serde_json::to_vec(&hb_query).unwrap_or_else(|e| panic!("enc hb_query: {e}"));
+        let dec: HaveBlobQuery =
+            serde_json::from_slice(&raw).unwrap_or_else(|e| panic!("dec hb_query: {e}"));
+        assert_eq!(dec, hb_query);
+        assert!(serde_json::from_slice::<HaveBlobQuery>(br#"{"extra":true}"#).is_err());
+
+        let hb_reply = HaveBlobReply {
+            status: HaveBlobReplyStatus::Have,
+            root_blake3: [0x11u8; 32],
+            total_bytes: 4096,
+            responder_node_id: [0x33u8; 32],
+            bundle_index_blake3: Some([0x44u8; 32]),
+            torrent_meta_blake3: Some([0x55u8; 32]),
+            file_count: Some(2),
+        };
+        let raw = serde_json::to_vec(&hb_reply).unwrap_or_else(|e| panic!("enc hb_reply: {e}"));
+        let dec: HaveBlobReply =
+            serde_json::from_slice(&raw).unwrap_or_else(|e| panic!("dec hb_reply: {e}"));
+        assert_eq!(dec, hb_reply);
+        assert!(serde_json::from_slice::<HaveBlobReply>(br#"{"extra":true}"#).is_err());
     }
 }
