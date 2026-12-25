@@ -2831,6 +2831,7 @@ mod gpui_views {
             } else {
                 for (idx, r) in self.ag.browser_refs.iter().enumerate() {
                     let target_click = r.clone();
+                    let target_add = r.clone();
                     refs = refs.child(
                         div()
                             .flex()
@@ -2908,9 +2909,42 @@ mod gpui_views {
                                             .text_color(rgba8_to_gpui(chrome.accent_primary))
                                             .cursor_pointer()
                                             .on_click(cx.listener(move |this, _, _, cx| {
-                                                if this.ag.add_browser_ref_to_chat(idx).is_some() {
-                                                    this.status_message =
-                                                        "Added browser element to Chat.".to_owned();
+                                                match this.shell.dispatch_live_action(
+                                                    DesktopLiveAction::BrowserAddToChat(
+                                                        srx_proto::BrowserAddToChatReq {
+                                                            profile: "default".to_owned(),
+                                                            handle: target_add.handle.clone(),
+                                                            frame_epoch: target_add.frame_epoch,
+                                                        },
+                                                    ),
+                                                ) {
+                                                    Ok(DesktopLiveResult::BrowserSelection(
+                                                        sel,
+                                                    )) => {
+                                                        let snippet = format!(
+                                                            "[browser {}] {} ({}) on {}",
+                                                            sel.element_handle,
+                                                            sel.role,
+                                                            sel.text_snippet,
+                                                            sel.origin
+                                                        );
+                                                        this.ag.push_chat(snippet);
+                                                        this.status_message = format!(
+                                                            "Added {} to Chat.",
+                                                            sel.element_handle
+                                                        );
+                                                    }
+                                                    _ => {
+                                                        if this
+                                                            .ag
+                                                            .add_browser_ref_to_chat(idx)
+                                                            .is_some()
+                                                        {
+                                                            this.status_message =
+                                                                "Added browser element to Chat."
+                                                                    .to_owned();
+                                                        }
+                                                    }
                                                 }
                                                 cx.notify();
                                             }))
@@ -2971,6 +3005,24 @@ mod gpui_views {
                                 } else {
                                     self.ag.browser_url.clone()
                                 }),
+                        )
+                        .child(
+                            div()
+                                .id("btn-browser-open")
+                                .px_2()
+                                .py_1()
+                                .rounded_sm()
+                                .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                .text_xs()
+                                .text_color(rgba8_to_gpui(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.browser_open_active();
+                                    cx.notify();
+                                }))
+                                .child("Open Profile"),
                         )
                         .child(
                             div()
@@ -4706,6 +4758,26 @@ mod gpui_views {
                 }
                 Ok(_) => {}
                 Err(e) => self.status_message = format!("Usage failed: {e}"),
+            }
+        }
+
+        pub(crate) fn browser_open_active(&mut self) {
+            match self
+                .shell
+                .dispatch_live_action(DesktopLiveAction::BrowserOpen(srx_proto::BrowserOpenReq {
+                    profile: "default".to_owned(),
+                    user_agent_override: None,
+                    preview_proxy_only: true,
+                    allow_downloads: false,
+                })) {
+                Ok(_) => {
+                    self.ag.browser_status = "Opened isolated profile 'default'.".to_owned();
+                    self.status_message = "Browser profile opened.".to_owned();
+                }
+                Err(e) => {
+                    self.ag.browser_status = format!("Open failed or offline: {e}");
+                    self.status_message = format!("Browser open failed: {e}");
+                }
             }
         }
 

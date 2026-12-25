@@ -3,9 +3,9 @@
 #[cfg(unix)]
 mod unix_antigravity_desktop_e2e {
     use srx_proto::{
-        AntigravitySettingsUpdateReq, BrowserNavigateReq, BrowserOpenReq, LearnApplyReq,
-        LearnDraftReq, ScheduleCreateReq, ScheduleIdReq, ScheduleToggleReq, SubagentKillReq,
-        SubagentMessageReq, SubagentSpawnReq,
+        AntigravitySettingsUpdateReq, BrowserLogsReq, BrowserNavigateReq, BrowserOpenReq,
+        LearnApplyReq, LearnDraftReq, ScheduleCreateReq, ScheduleIdReq, ScheduleToggleReq,
+        SubagentKillReq, SubagentMessageReq, SubagentSpawnReq,
     };
     use srx_ui::{DesktopDaemonClient, DesktopLiveAction, DesktopLiveResult};
     use std::fs;
@@ -267,6 +267,13 @@ mod unix_antigravity_desktop_e2e {
             elements: Vec::new(),
         }));
         assert!(vault.is_err());
+
+        let logs = client
+            .execute(DesktopLiveAction::BrowserLogs(BrowserLogsReq {
+                profile: "default".to_owned(),
+            }))
+            .unwrap_or_else(|e| panic!("BrowserLogs: {e}"));
+        assert!(matches!(logs, DesktopLiveResult::BrowserLogs(_)));
 
         let usage = client
             .execute(DesktopLiveAction::UsageSummary)
