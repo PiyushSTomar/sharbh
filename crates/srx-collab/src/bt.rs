@@ -1946,15 +1946,271 @@ impl UploadBudgetTracker {
     }
 }
 
-/// Outcome returned by [`BtLeechClient::fetch_file_to_staging_slot`].
+/// Schema version for disposable `BEP 52` fast-resume checkpoint files.
+pub const FAST_RESUME_SCHEMA_VERSION: u32 = 1;
+
+/// Maximum accepted disposable fast-resume checkpoint file size (`2 MiB`).
+pub const MAX_FAST_RESUME_BYTES: usize = 2 * 1024 * 1024;
+
+/// Disposable fast-resume checkpoint persisted under `$XDG_CACHE_HOME/srx/swarm/` (`design/blobs.md` §5).
+///
+/// Never trusted blindly: every claimed piece index is re-verified on disk against its `BEP 52`
+/// piece hash in constant time before skipping it on the wire.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BtFastResumeCheckpoint {
+    pub schema_version: u32,
+    pub info_hash_v2_hex: String,
+    pub pieces_root_hex: String,
+    pub file_idx: u32,
+    pub total_bytes: u64,
+    pub piece_length: u32,
+    pub completed_pieces: Vec<u32>,
+}
+
+/// Fast-resume and cooperative cancellation (`CMD_BLOB_WORKER_SOFT_UNLOAD`) options.
+pub struct BtResumeOptions<'a> {
+    pub file_idx: u32,
+    pub checkpoint_path: &'a Path,
+    pub cancel: Option<tokio::sync::watch::Receiver<bool>>,
+}
+
+fn hex_lower_32(bytes: &[u8; 32]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(64);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0F) as usize] as char);
+    }
+    out
+}
+
+fn validate_checkpoint_path(path: &Path) -> Result<(), CollabError> {
+    if path.as_os_str().is_empty()
+        || path
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+        || path.to_string_lossy().chars().any(is_unsafe_path_char)
+    {
+        return Err(CollabError::Io(
+            "fast-resume checkpoint path is empty, traverses parent, or contains unsafe chars"
+                .to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+/// Returns the default disposable fast-resume directory (`$XDG_CACHE_HOME/srx/swarm/`).
+pub fn default_fast_resume_dir() -> Option<PathBuf> {
+    if let Some(xdg) = std::env::var_os("XDG_CACHE_HOME").filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(xdg).join("srx").join("swarm"));
+    }
+    std::env::var_os("HOME")
+        .filter(|v| !v.is_empty())
+        .map(|home| PathBuf::from(home).join(".cache").join("srx").join("swarm"))
+}
+
+/// Atomically persists a validated [`BtFastResumeCheckpoint`] (`0o600`, `O_NOFOLLOW`, temp+rename).
+pub fn save_fast_resume_checkpoint(
+    path: &Path,
+    checkpoint: &BtFastResumeCheckpoint,
+) -> Result<(), CollabError> {
+    validate_checkpoint_path(path)?;
+    if checkpoint.schema_version != FAST_RESUME_SCHEMA_VERSION {
+        return Err(CollabError::Transport(format!(
+            "unsupported fast-resume schema_version {}",
+            checkpoint.schema_version
+        )));
+    }
+    if checkpoint.completed_pieces.len() > MAX_BLOB_PIECE_COUNT as usize {
+        return Err(CollabError::Transport(format!(
+            "fast-resume completed_pieces exceeds {MAX_BLOB_PIECE_COUNT}"
+        )));
+    }
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .ok_or_else(|| {
+            CollabError::Io("fast-resume checkpoint missing parent directory".to_owned())
+        })?;
+    match fs::symlink_metadata(parent) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                return Err(CollabError::Io(
+                    "fast-resume parent must be a real non-symlink directory".to_owned(),
+                ));
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            fs::create_dir_all(parent)
+                .map_err(|err| CollabError::Io(format!("create fast-resume dir: {err}")))?;
+            let meta = fs::symlink_metadata(parent)
+                .map_err(|err| CollabError::Io(format!("stat fast-resume dir: {err}")))?;
+            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                return Err(CollabError::Io(
+                    "fast-resume parent must be a real non-symlink directory".to_owned(),
+                ));
+            }
+        }
+        Err(e) => return Err(CollabError::Io(format!("stat fast-resume dir: {e}"))),
+    }
+    if let Ok(meta) = fs::symlink_metadata(path)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_file())
+    {
+        return Err(CollabError::Io(
+            "fast-resume checkpoint destination must be a regular non-symlink file".to_owned(),
+        ));
+    }
+
+    let encoded = serde_json::to_vec(checkpoint)
+        .map_err(|e| CollabError::Transport(format!("encode fast-resume checkpoint: {e}")))?;
+    if encoded.len() > MAX_FAST_RESUME_BYTES {
+        return Err(CollabError::Transport(format!(
+            "fast-resume checkpoint exceeds {MAX_FAST_RESUME_BYTES} bytes"
+        )));
+    }
+    let tmp_name = format!(
+        ".resume-tmp-{}-{}",
+        std::process::id(),
+        Uuid::now_v7().simple()
+    );
+    let tmp_path = parent.join(tmp_name);
+    let mut opts = OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW).mode(0o600);
+    }
+    let mut file = opts
+        .open(&tmp_path)
+        .map_err(|e| CollabError::Io(format!("create temp fast-resume checkpoint: {e}")))?;
+    let write_res = file.write_all(&encoded).and_then(|()| file.sync_data());
+    drop(file);
+    if let Err(e) = write_res {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(CollabError::Io(format!(
+            "write temp fast-resume checkpoint: {e}"
+        )));
+    }
+    if let Err(e) = fs::rename(&tmp_path, path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(CollabError::Io(format!(
+            "rename fast-resume checkpoint: {e}"
+        )));
+    }
+    Ok(())
+}
+
+/// Loads and validates a disposable [`BtFastResumeCheckpoint`] if present on disk.
+pub fn load_fast_resume_checkpoint(
+    path: &Path,
+) -> Result<Option<BtFastResumeCheckpoint>, CollabError> {
+    validate_checkpoint_path(path)?;
+    let meta = match fs::symlink_metadata(path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(CollabError::Io(format!("stat fast-resume: {e}"))),
+    };
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Err(CollabError::Io(
+            "fast-resume checkpoint must be a regular non-symlink file".to_owned(),
+        ));
+    }
+    if meta.len() > MAX_FAST_RESUME_BYTES as u64 {
+        return Err(CollabError::Transport(format!(
+            "fast-resume checkpoint exceeds {MAX_FAST_RESUME_BYTES} bytes"
+        )));
+    }
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let file = opts
+        .open(path)
+        .map_err(|e| CollabError::Io(format!("open fast-resume checkpoint: {e}")))?;
+    let fmeta = file
+        .metadata()
+        .map_err(|e| CollabError::Io(format!("fstat fast-resume checkpoint: {e}")))?;
+    if !fmeta.is_file() {
+        return Err(CollabError::Io(
+            "fast-resume checkpoint must be a regular file".to_owned(),
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if fmeta.nlink() != 1 {
+            return Err(CollabError::Io(
+                "fast-resume checkpoint must not be a hardlink".to_owned(),
+            ));
+        }
+    }
+    let mut buf = Vec::with_capacity(
+        usize::try_from(fmeta.len())
+            .unwrap_or(0)
+            .min(MAX_FAST_RESUME_BYTES),
+    );
+    file.take(MAX_FAST_RESUME_BYTES as u64 + 1)
+        .read_to_end(&mut buf)
+        .map_err(|e| CollabError::Io(format!("read fast-resume checkpoint: {e}")))?;
+    if buf.len() > MAX_FAST_RESUME_BYTES {
+        return Err(CollabError::Transport(format!(
+            "fast-resume checkpoint exceeds {MAX_FAST_RESUME_BYTES} bytes"
+        )));
+    }
+    let cp: BtFastResumeCheckpoint = serde_json::from_slice(&buf)
+        .map_err(|e| CollabError::Transport(format!("decode fast-resume checkpoint: {e}")))?;
+    if cp.schema_version != FAST_RESUME_SCHEMA_VERSION {
+        return Err(CollabError::Transport(format!(
+            "unsupported fast-resume schema_version {}",
+            cp.schema_version
+        )));
+    }
+    if cp.completed_pieces.len() > MAX_BLOB_PIECE_COUNT as usize {
+        return Err(CollabError::Transport(format!(
+            "fast-resume completed_pieces exceeds {MAX_BLOB_PIECE_COUNT}"
+        )));
+    }
+    Ok(Some(cp))
+}
+
+async fn wait_cancel(cancel: &mut Option<tokio::sync::watch::Receiver<bool>>) {
+    match cancel.as_mut() {
+        Some(rx) => loop {
+            if *rx.borrow() {
+                return;
+            }
+            if rx.changed().await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        },
+        None => std::future::pending::<()>().await,
+    }
+}
+
+/// Outcome returned by [`BtLeechClient::fetch_file_to_staging_slot`] or
+/// [`BtLeechClient::fetch_file_to_staging_slot_resumable`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BtFetchOutcome {
     pub bytes_downloaded: u64,
+    pub bytes_resumed: u64,
+    pub pieces_resumed: u32,
     pub bytes_uploaded: u64,
     pub upload_cap_chokes: u64,
     pub have_indices_broadcast: Vec<u32>,
     pub exited_at_completion: bool,
     pub audit: BlobAuditCounters,
+}
+
+impl BtFetchOutcome {
+    /// Returns total verified bytes present in the staging slot (`downloaded + resumed`).
+    pub const fn total_bytes_staged(&self) -> u64 {
+        self.bytes_downloaded.saturating_add(self.bytes_resumed)
+    }
 }
 
 /// Specification for one file inside a multi-file `BEP 52` torrent fetch.
@@ -2107,6 +2363,35 @@ impl BtLeechClient {
             peers,
             staging_slot,
             config,
+            None,
+        )
+        .await
+    }
+
+    /// Downloads a single file with Merkle-verified fast-resume checkpointing and cooperative
+    /// `CMD_BLOB_WORKER_SOFT_UNLOAD` cancellation flushing.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn fetch_file_to_staging_slot_resumable(
+        btmh_sha256: [u8; 32],
+        expected_piece_hashes: &[[u8; 32]],
+        total_bytes: u64,
+        piece_length: u32,
+        peers: &[SocketAddr],
+        staging_slot: &Path,
+        config: &BtSessionConfig,
+        resume: BtResumeOptions<'_>,
+    ) -> Result<BtFetchOutcome, CollabError> {
+        Self::fetch_file_at_piece_offset(
+            btmh_sha256,
+            btmh_sha256,
+            expected_piece_hashes,
+            total_bytes,
+            piece_length,
+            0,
+            peers,
+            staging_slot,
+            config,
+            Some(resume),
         )
         .await
     }
@@ -2258,9 +2543,11 @@ impl BtLeechClient {
                 peers,
                 &slot,
                 config,
+                None,
             )
             .await?;
-            bytes_downloaded = bytes_downloaded.saturating_add(outcome.bytes_downloaded);
+            let staged_total = outcome.total_bytes_staged();
+            bytes_downloaded = bytes_downloaded.saturating_add(staged_total);
             bytes_uploaded = bytes_uploaded.saturating_add(outcome.bytes_uploaded);
             upload_cap_chokes = upload_cap_chokes.saturating_add(outcome.upload_cap_chokes);
             exited_at_completion &= outcome.exited_at_completion;
@@ -2274,7 +2561,7 @@ impl BtLeechClient {
             staged_files.push(StagedBtFile {
                 file_idx,
                 rel_path: clean_rel,
-                byte_len: outcome.bytes_downloaded,
+                byte_len: staged_total,
                 staging_slot: slot,
             });
             piece_offset = piece_offset
@@ -2304,6 +2591,7 @@ impl BtLeechClient {
         peers: &[SocketAddr],
         staging_slot: &Path,
         config: &BtSessionConfig,
+        mut resume: Option<BtResumeOptions<'_>>,
     ) -> Result<BtFetchOutcome, CollabError> {
         config.validate()?;
         if piece_length == 0
@@ -2346,6 +2634,43 @@ impl BtLeechClient {
 
         let mut remaining: BTreeSet<u32> = (0..expected_pieces as u32).collect();
         let mut completed: BTreeSet<u32> = BTreeSet::new();
+        let mut pieces_resumed = 0u32;
+        let mut bytes_resumed = 0u64;
+        let mut cancel_rx = resume.as_mut().and_then(|r| r.cancel.take());
+
+        // Re-verify every claimed checkpoint piece on disk against its BEP 52 Merkle hash.
+        if let Some(opts) = resume.as_ref()
+            && total_bytes > 0
+            && let Ok(Some(cp)) = load_fast_resume_checkpoint(opts.checkpoint_path)
+            && cp.info_hash_v2_hex == hex_lower_32(&info_hash_v2)
+            && cp.pieces_root_hex == hex_lower_32(&pieces_root)
+            && cp.file_idx == opts.file_idx
+            && cp.total_bytes == total_bytes
+            && cp.piece_length == piece_length
+        {
+            for idx in cp.completed_pieces {
+                if (idx as usize) >= expected_pieces || !remaining.contains(&idx) {
+                    continue;
+                }
+                let offset = u64::from(idx).saturating_mul(u64::from(piece_length));
+                let this_piece_len =
+                    (total_bytes.saturating_sub(offset)).min(u64::from(piece_length)) as usize;
+                let mut verify_buf = vec![0u8; this_piece_len];
+                if file.seek(SeekFrom::Start(offset)).is_err()
+                    || file.read_exact(&mut verify_buf).is_err()
+                {
+                    continue;
+                }
+                let actual = compute_bep52_piece_hash(&verify_buf);
+                if bool::from(actual.ct_eq(&expected_piece_hashes[idx as usize])) {
+                    remaining.remove(&idx);
+                    completed.insert(idx);
+                    pieces_resumed = pieces_resumed.saturating_add(1);
+                    bytes_resumed = bytes_resumed.saturating_add(this_piece_len as u64);
+                }
+            }
+        }
+
         let mut have_indices_broadcast = Vec::with_capacity(expected_pieces);
         let mut upload_budget = UploadBudgetTracker::new(
             config.private,
@@ -2366,7 +2691,12 @@ impl BtLeechClient {
         let mut peer_id = [0u8; 20];
         peer_id[..8].copy_from_slice(b"-SRX001-");
 
+        let mut cancelled = false;
         for &peer_addr in peers {
+            if cancel_rx.as_ref().is_some_and(|rx| *rx.borrow()) {
+                cancelled = true;
+                break;
+            }
             if remaining.is_empty() {
                 break;
             }
@@ -2431,6 +2761,10 @@ impl BtLeechClient {
             let candidates: Vec<u32> = remaining.iter().copied().collect();
             let mut peer_poisoned = false;
             for local_idx in candidates {
+                if cancel_rx.as_ref().is_some_and(|rx| *rx.borrow()) {
+                    cancelled = true;
+                    break;
+                }
                 let wire_idx = piece_index_offset + local_idx;
                 let offset = u64::from(local_idx).saturating_mul(u64::from(piece_length));
                 let this_piece_len =
@@ -2475,8 +2809,14 @@ impl BtLeechClient {
                         peer_poisoned = true;
                         break;
                     }
-                    let msg =
-                        tokio::time::timeout(config.io_timeout, read_bt_message(&mut stream)).await;
+                    let msg = tokio::select! {
+                        biased;
+                        _ = wait_cancel(&mut cancel_rx) => {
+                            cancelled = true;
+                            break;
+                        }
+                        res = tokio::time::timeout(config.io_timeout, read_bt_message(&mut stream)) => res,
+                    };
                     match msg {
                         Ok(Ok(BtMessage::Piece {
                             index,
@@ -2530,7 +2870,7 @@ impl BtLeechClient {
                         Ok(Ok(_)) => continue,
                     }
                 }
-                if peer_poisoned || req_failed || blocks_done < num_blocks {
+                if cancelled || peer_poisoned || req_failed || blocks_done < num_blocks {
                     break;
                 }
 
@@ -2563,26 +2903,56 @@ impl BtLeechClient {
                 .await;
             }
 
-            // Close stream cleanly on Byzantine disconnect or when finished in leech-then-stop mode.
+            // Close stream cleanly on cancel, Byzantine disconnect, or leech-then-stop completion.
             let _ = stream.shutdown().await;
+            if cancelled {
+                break;
+            }
             if peer_poisoned {
                 continue;
             }
-        }
-
-        if !remaining.is_empty() {
-            return Err(CollabError::Transport(format!(
-                "incomplete BEP 52 download: {} piece(s) remaining",
-                remaining.len()
-            )));
         }
 
         let _ = apply_nocache_hint(&file);
         let _ = flush_and_drop_page_cache(&file, 0, total_bytes);
         drop(file);
 
+        if !remaining.is_empty() {
+            if let Some(opts) = resume.as_ref()
+                && !completed.is_empty()
+            {
+                let cp = BtFastResumeCheckpoint {
+                    schema_version: FAST_RESUME_SCHEMA_VERSION,
+                    info_hash_v2_hex: hex_lower_32(&info_hash_v2),
+                    pieces_root_hex: hex_lower_32(&pieces_root),
+                    file_idx: opts.file_idx,
+                    total_bytes,
+                    piece_length,
+                    completed_pieces: completed.iter().copied().collect(),
+                };
+                save_fast_resume_checkpoint(opts.checkpoint_path, &cp)?;
+            }
+            if cancelled {
+                return Err(CollabError::Transport(format!(
+                    "bt fetch soft-unloaded: {} piece(s) checkpointed, {} remaining",
+                    completed.len(),
+                    remaining.len()
+                )));
+            }
+            return Err(CollabError::Transport(format!(
+                "incomplete BEP 52 download: {} piece(s) remaining",
+                remaining.len()
+            )));
+        }
+
+        if let Some(opts) = resume.as_ref() {
+            let _ = fs::remove_file(opts.checkpoint_path);
+        }
+
         Ok(BtFetchOutcome {
             bytes_downloaded: upload_budget.bytes_downloaded(),
+            bytes_resumed,
+            pieces_resumed,
             bytes_uploaded: upload_budget.bytes_uploaded(),
             upload_cap_chokes,
             have_indices_broadcast,

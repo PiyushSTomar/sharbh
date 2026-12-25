@@ -744,6 +744,8 @@ struct BtWorkerPeerHint {
     seed_after: bool,
     #[serde(default)]
     allow_loopback_for_tests: bool,
+    #[serde(default)]
+    resume_checkpoint_path: Option<String>,
 }
 
 #[cfg(feature = "blob-bt")]
@@ -1051,6 +1053,25 @@ async fn run_bt_worker_pipe_loop(staging_dir: &Path) -> Result<(), String> {
         }
     }
 
+    let (cancel_tx, cancel_rx) = tokio::sync::watch::channel(false);
+    let (unload_ext_tx, mut unload_ext_rx) = tokio::sync::oneshot::channel::<Vec<u8>>();
+    // Listen for cooperative CMD_BLOB_WORKER_SOFT_UNLOAD without cancelling on stdin EOF
+    // (existing callers drop stdin immediately after sending CMD_BLOB_WORKER_FETCH).
+    let _stdin_task = tokio::task::spawn_blocking(move || {
+        let mut stdin = io::stdin().lock();
+        loop {
+            match read_worker_frame(&mut stdin, &mut rx_tracker) {
+                Ok(Some(u_env)) if u_env.kind == CMD_BLOB_WORKER_SOFT_UNLOAD => {
+                    let _ = unload_ext_tx.send(u_env.ext_bytes);
+                    let _ = cancel_tx.send(true);
+                    break;
+                }
+                Ok(Some(_)) => {}
+                Ok(None) | Err(_) => break,
+            }
+        }
+    });
+
     let mut report_manifest = req.manifest.clone();
     let (bytes_downloaded, staged_files, mut audit) = if req.fetch_metadata_via_ut_metadata {
         let meta_outcome = srx_collab::bt::fetch_bep52_metadata_from_peers(root, &all_peers, &cfg)
@@ -1208,7 +1229,11 @@ async fn run_bt_worker_pipe_loop(staging_dir: &Path) -> Result<(), String> {
                 extra_byzantine_drops.saturating_add(layer_outcome.byzantine_hash_drops);
             piece_hashes = layer_outcome.piece_hashes;
         }
-        let mut outcome = srx_collab::bt::BtLeechClient::fetch_file_to_staging_slot(
+        let checkpoint_path = match &hint.resume_checkpoint_path {
+            Some(p) => validate_cli_dir(p, "resume_checkpoint_path")?,
+            None => staging_dir.join(".resume-0.json"),
+        };
+        let fetch_res = srx_collab::bt::BtLeechClient::fetch_file_to_staging_slot_resumable(
             root,
             &piece_hashes,
             req.manifest.total_bytes,
@@ -1216,20 +1241,61 @@ async fn run_bt_worker_pipe_loop(staging_dir: &Path) -> Result<(), String> {
             &all_peers,
             &slot_path,
             &cfg,
+            srx_collab::bt::BtResumeOptions {
+                file_idx: 0,
+                checkpoint_path: &checkpoint_path,
+                cancel: Some(cancel_rx.clone()),
+            },
         )
-        .await
-        .map_err(|e| format!("bt fetch failed: {e}"))?;
+        .await;
+        let mut outcome = match fetch_res {
+            Ok(o) => o,
+            Err(_) if *cancel_rx.borrow() => {
+                let stop_ext = unload_ext_rx.try_recv().unwrap_or_default();
+                let emit_ext = if stop_ext.is_empty() {
+                    &env.ext_bytes
+                } else {
+                    &stop_ext
+                };
+                let done_pieces = srx_collab::bt::load_fast_resume_checkpoint(&checkpoint_path)
+                    .ok()
+                    .flatten()
+                    .map(|cp| cp.completed_pieces.len() as u64)
+                    .unwrap_or(0);
+                let bytes_done = done_pieces
+                    .saturating_mul(u64::from(req.manifest.piece_length))
+                    .min(req.manifest.total_bytes);
+                let progress = BlobWorkerProgress {
+                    transfer_id: req.transfer_id,
+                    state: BlobStageState::Stopped,
+                    bytes_done,
+                    total_bytes: req.manifest.total_bytes,
+                    peers: all_peers.len() as u32,
+                };
+                let p_body =
+                    serde_json::to_vec(&progress).map_err(|e| format!("encode progress: {e}"))?;
+                return emit_frame(
+                    &mut next_tx_seq,
+                    FrameFlags::empty(),
+                    CMD_BLOB_WORKER_PROGRESS,
+                    emit_ext,
+                    p_body,
+                );
+            }
+            Err(e) => return Err(format!("bt fetch failed: {e}")),
+        };
         outcome.audit.byzantine_pieces_dropped = outcome
             .audit
             .byzantine_pieces_dropped
             .saturating_add(extra_byzantine_drops);
+        let staged_total = outcome.total_bytes_staged();
         let report_files = vec![StagedBlobFile {
             file_idx: 0,
             rel_path: req.rel_path,
-            byte_len: outcome.bytes_downloaded,
+            byte_len: staged_total,
             staging_slot: slot_path.to_string_lossy().into_owned(),
         }];
-        (outcome.bytes_downloaded, report_files, outcome.audit)
+        (staged_total, report_files, outcome.audit)
     };
 
     audit.ssrf_tracker_blocks = audit.ssrf_tracker_blocks.saturating_add(extra_ssrf_blocks);

@@ -3022,3 +3022,549 @@ async fn bep15_udp_tracker_codec_ssrf_and_live_announce_round_trip() {
     );
     assert_eq!(outcome.ssrf_peers_blocked, 3);
 }
+
+#[tokio::test]
+async fn bep52_fast_resume_verifies_merkle_rejects_tampered_piece_and_cleans_checkpoint() {
+    use srx_collab::bt::{
+        BtFastResumeCheckpoint, BtResumeOptions, FAST_RESUME_SCHEMA_VERSION,
+        load_fast_resume_checkpoint, save_fast_resume_checkpoint,
+    };
+
+    let dir = unique_temp_dir("fast-resume-merkle");
+    let piece_len = srx_proto::MIN_BLOB_PIECE_LENGTH as usize;
+    let (payload, piece_hashes, root) = build_test_payload(piece_len, 4);
+    let slot_path = dir.join("0.part");
+    let cp_path = dir.join("resume.json");
+
+    // Pre-populate pieces 0 (valid), 1 (tampered!), and 2 (valid), leaving piece 3 empty.
+    let mut staged = vec![0u8; payload.len()];
+    staged[..piece_len * 3].copy_from_slice(&payload[..piece_len * 3]);
+    staged[piece_len + 17] ^= 0xAA;
+    assert!(fs::write(&slot_path, &staged).is_ok());
+
+    let hex_lower_bytes = |b: &[u8; 32]| -> String {
+        let mut s = String::with_capacity(64);
+        for byte in b {
+            use std::fmt::Write;
+            let _ = write!(&mut s, "{byte:02x}");
+        }
+        s
+    };
+
+    let cp = BtFastResumeCheckpoint {
+        schema_version: FAST_RESUME_SCHEMA_VERSION,
+        info_hash_v2_hex: hex_lower_bytes(&root),
+        pieces_root_hex: hex_lower_bytes(&root),
+        file_idx: 0,
+        total_bytes: payload.len() as u64,
+        piece_length: piece_len as u32,
+        completed_pieces: vec![0, 1, 2],
+    };
+    save_fast_resume_checkpoint(&cp_path, &cp).unwrap_or_else(|e| panic!("save cp: {e}"));
+
+    // Reject wrong schema_version, unknown fields, and symlinks.
+    let bad_schema = dir.join("bad-schema.json");
+    assert!(
+        fs::write(
+            &bad_schema,
+            r#"{"schema_version":99,"info_hash_v2_hex":"aa","pieces_root_hex":"aa","file_idx":0,"total_bytes":16,"piece_length":16384,"completed_pieces":[]}"#
+        )
+        .is_ok()
+    );
+    assert!(load_fast_resume_checkpoint(&bad_schema).is_err());
+
+    let bad_field = dir.join("bad-field.json");
+    assert!(
+        fs::write(
+            &bad_field,
+            r#"{"schema_version":1,"info_hash_v2_hex":"aa","pieces_root_hex":"aa","file_idx":0,"total_bytes":16,"piece_length":16384,"completed_pieces":[],"extra":true}"#
+        )
+        .is_ok()
+    );
+    assert!(load_fast_resume_checkpoint(&bad_field).is_err());
+
+    #[cfg(unix)]
+    {
+        let sym = dir.join("sym-resume.json");
+        assert!(std::os::unix::fs::symlink(&cp_path, &sym).is_ok());
+        assert!(load_fast_resume_checkpoint(&sym).is_err());
+    }
+
+    // Spawn honest peer recording every requested piece index.
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind peer: {e}"));
+    let peer_addr = listener
+        .local_addr()
+        .unwrap_or_else(|e| panic!("peer addr: {e}"));
+    let requested = Arc::new(Mutex::new(Vec::<u32>::new()));
+    let req_clone = Arc::clone(&requested);
+    let payload_clone = payload.clone();
+    let peer_task = tokio::spawn(async move {
+        let Ok((mut stream, _)) = listener.accept().await else {
+            return;
+        };
+        let mut hs = [0u8; BT_HANDSHAKE_LEN];
+        if stream.read_exact(&mut hs).await.is_err() {
+            return;
+        }
+        let reply = BtHandshake::new_v2(root, *b"-PEER01-000000000000");
+        if stream.write_all(&reply.encode()).await.is_err() {
+            return;
+        }
+        while let Ok(msg) = read_bt_message(&mut stream).await {
+            match msg {
+                BtMessage::Interested => {
+                    let _ = write_bt_message(&mut stream, &BtMessage::Unchoke).await;
+                }
+                BtMessage::Request {
+                    index,
+                    begin,
+                    length,
+                } => {
+                    if let Ok(mut g) = req_clone.lock() {
+                        g.push(index);
+                    }
+                    let off = index as usize * piece_len + begin as usize;
+                    let block = payload_clone[off..off + length as usize].to_vec();
+                    let _ = write_bt_message(
+                        &mut stream,
+                        &BtMessage::Piece {
+                            index,
+                            begin,
+                            block,
+                        },
+                    )
+                    .await;
+                }
+                _ => {}
+            }
+        }
+    });
+
+    let cfg = BtSessionConfig {
+        private: false,
+        ssrf_policy: SsrfPolicy::InternetRelay,
+        allow_loopback_for_tests: true,
+        ..BtSessionConfig::default()
+    };
+    let outcome = BtLeechClient::fetch_file_to_staging_slot_resumable(
+        root,
+        &piece_hashes,
+        payload.len() as u64,
+        piece_len as u32,
+        &[peer_addr],
+        &slot_path,
+        &cfg,
+        BtResumeOptions {
+            file_idx: 0,
+            checkpoint_path: &cp_path,
+            cancel: None,
+        },
+    )
+    .await
+    .unwrap_or_else(|e| panic!("resumable fetch: {e}"));
+    let _ = peer_task.await;
+
+    assert_eq!(outcome.pieces_resumed, 2);
+    assert_eq!(outcome.bytes_resumed, (piece_len * 2) as u64);
+    assert_eq!(outcome.bytes_downloaded, (piece_len * 2) as u64);
+    assert_eq!(outcome.total_bytes_staged(), payload.len() as u64);
+    let seen = requested.lock().map(|g| g.clone()).unwrap_or_default();
+    assert_eq!(
+        seen,
+        vec![1, 3],
+        "peer should only be asked for tampered/missing pieces"
+    );
+    assert_eq!(fs::read(&slot_path).ok(), Some(payload));
+    assert!(
+        !cp_path.exists(),
+        "checkpoint must be removed on completion"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn worker_bt_public_soft_unload_flushes_checkpoint_and_second_worker_resumes() {
+    use srx_collab::bt::load_fast_resume_checkpoint;
+    use srx_proto::rpc_kind::{
+        CMD_BLOB_WORKER_FETCH, CMD_BLOB_WORKER_PROGRESS, CMD_BLOB_WORKER_SOFT_UNLOAD,
+    };
+    use srx_proto::{
+        BLOB_POINTER_SCHEMA_VERSION, BlobArtifactKind, BlobDigestSet, BlobHints,
+        BlobPointerManifest, BlobStageState, BlobWorkerFetchRequest, BlobWorkerProgress,
+        EXT_TAG_TRACE_CTX, ExtTlvEntry, FRAME_HEADER_LEN, FrameFlags, ProtoVersion, RpcEnvelope,
+        SoftUnloadRequest, StagedBlobReport, StreamSeqTracker, decode_ext_tlv, decode_worker_frame,
+        decode_worker_frame_header, encode_ext_tlv, encode_worker_frame,
+    };
+    use std::io::{ErrorKind, Read, Write};
+    use std::process::{Command, Stdio};
+
+    let hex_lower_bytes = |b: &[u8; 32]| -> String {
+        let mut s = String::with_capacity(64);
+        for byte in b {
+            use std::fmt::Write;
+            let _ = write!(&mut s, "{byte:02x}");
+        }
+        s
+    };
+    let read_one_frame = |stdout: &mut std::process::ChildStdout,
+                          seq: &mut StreamSeqTracker|
+     -> Option<RpcEnvelope> {
+        let mut hdr_buf = [0u8; FRAME_HEADER_LEN];
+        let mut filled = 0usize;
+        while filled < FRAME_HEADER_LEN {
+            match stdout.read(&mut hdr_buf[filled..]) {
+                Ok(0) if filled == 0 => return None,
+                Ok(0) => panic!("truncated frame header"),
+                Ok(n) => filled += n,
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) => panic!("read frame header: {e}"),
+            }
+        }
+        let hdr = decode_worker_frame_header(&hdr_buf).unwrap_or_else(|e| panic!("hdr: {e}"));
+        let mut fbuf = vec![0u8; FRAME_HEADER_LEN + hdr.payload_len as usize];
+        fbuf[..FRAME_HEADER_LEN].copy_from_slice(&hdr_buf);
+        stdout
+            .read_exact(&mut fbuf[FRAME_HEADER_LEN..])
+            .unwrap_or_else(|e| panic!("read frame body: {e}"));
+        let (_h, env) =
+            decode_worker_frame(&fbuf, seq).unwrap_or_else(|e| panic!("dec frame: {e}"));
+        Some(env)
+    };
+
+    let dir = unique_temp_dir("worker-soft-unload-resume");
+    let stage_dir = dir.join("stage");
+    let cas_dir = dir.join("cas");
+    assert!(fs::create_dir_all(&stage_dir).is_ok());
+    assert!(fs::create_dir_all(&cas_dir).is_ok());
+    let cp_path = stage_dir.join("resume.json");
+
+    let piece_len = srx_proto::MIN_BLOB_PIECE_LENGTH as usize;
+    let (payload, piece_hashes, root) = build_test_payload(piece_len, 4);
+    let root_hex = hex_lower_bytes(&root);
+    let piece_hexes: Vec<String> = piece_hashes.iter().map(hex_lower_bytes).collect();
+    let trace_val = vec![0xDE, 0xAD, 0xBE, 0xEF, 1, 2, 3, 4];
+    let ext_bytes = encode_ext_tlv(&[ExtTlvEntry {
+        tag: EXT_TAG_TRACE_CTX,
+        flags: 0,
+        value: trace_val.clone(),
+    }])
+    .unwrap_or_else(|e| panic!("encode_ext_tlv: {e}"));
+
+    // Peer A serves pieces 0 and 1, signals notified, then stalls before piece 2.
+    let listener_a = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind A: {e}"));
+    let addr_a = listener_a
+        .local_addr()
+        .unwrap_or_else(|e| panic!("addr A: {e}"));
+    let served_two = Arc::new(tokio::sync::Notify::new());
+    let served_two_sig = Arc::clone(&served_two);
+    let payload_a = payload.clone();
+    let task_a = tokio::spawn(async move {
+        let Ok((mut stream, _)) = listener_a.accept().await else {
+            return;
+        };
+        let mut hs = [0u8; BT_HANDSHAKE_LEN];
+        if stream.read_exact(&mut hs).await.is_err() {
+            return;
+        }
+        let reply = BtHandshake::new_v2(root, *b"-PEERA1-000000000000");
+        if stream.write_all(&reply.encode()).await.is_err() {
+            return;
+        }
+        let mut sent_have_1 = false;
+        while let Ok(msg) = read_bt_message(&mut stream).await {
+            match msg {
+                BtMessage::Interested => {
+                    let _ = write_bt_message(&mut stream, &BtMessage::Unchoke).await;
+                }
+                BtMessage::Have { piece_index: 1 } => {
+                    sent_have_1 = true;
+                    served_two_sig.notify_one();
+                }
+                BtMessage::Request {
+                    index,
+                    begin,
+                    length,
+                } if index < 2 => {
+                    let off = index as usize * piece_len + begin as usize;
+                    let block = payload_a[off..off + length as usize].to_vec();
+                    let _ = write_bt_message(
+                        &mut stream,
+                        &BtMessage::Piece {
+                            index,
+                            begin,
+                            block,
+                        },
+                    )
+                    .await;
+                }
+                BtMessage::Request { .. } => {
+                    if !sent_have_1 {
+                        served_two_sig.notify_one();
+                    }
+                    tokio::time::sleep(Duration::from_secs(10)).await;
+                    break;
+                }
+                _ => {}
+            }
+        }
+    });
+
+    let bin = env!("CARGO_BIN_EXE_srx-blob");
+    let mut w1 = Command::new(bin)
+        .args([
+            "--mode",
+            "bt-public",
+            "--staging-dir",
+            &stage_dir.to_string_lossy(),
+            "--cas-dir",
+            &cas_dir.to_string_lossy(),
+        ])
+        .env("SRX_BLOB_BT_ALLOW_LOOPBACK", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|e| panic!("spawn w1: {e}"));
+    let mut w1_in = w1.stdin.take().unwrap_or_else(|| panic!("w1_in"));
+    let mut w1_out = w1.stdout.take().unwrap_or_else(|| panic!("w1_out"));
+    let mut w1_seq = StreamSeqTracker::new();
+
+    let manifest = BlobPointerManifest {
+        schema_version: BLOB_POINTER_SCHEMA_VERSION,
+        name: "resume.bin".to_owned(),
+        private: false,
+        total_bytes: payload.len() as u64,
+        piece_length: piece_len as u32,
+        file_count: 1,
+        artifact_kind: BlobArtifactKind::Dataset,
+        digests: BlobDigestSet {
+            btmh_sha256: root_hex.clone(),
+            iroh_blake3: root_hex,
+            btih_sha1: None,
+            file_sha256: None,
+        },
+        torrent_meta_blake3: None,
+        hints: BlobHints::default(),
+        sshsig: None,
+    };
+    let req1 = BlobWorkerFetchRequest {
+        transfer_id: [0xA1u8; 16],
+        manifest: manifest.clone(),
+        peer_addr_json: serde_json::json!({
+            "peers": [addr_a.to_string()],
+            "trackers": [],
+            "piece_hashes_hex": piece_hexes,
+            "seed_after": false,
+            "allow_loopback_for_tests": true,
+            "resume_checkpoint_path": cp_path.to_string_lossy()
+        })
+        .to_string(),
+        staging_dir: stage_dir.to_string_lossy().into_owned(),
+        rel_path: "resume.bin".to_owned(),
+        fetch_metadata_via_ut_metadata: false,
+        max_fetch_bytes: None,
+    };
+    let wire1 = encode_worker_frame(
+        FrameFlags::empty(),
+        0,
+        &RpcEnvelope {
+            proto_version: ProtoVersion::CURRENT,
+            kind: CMD_BLOB_WORKER_FETCH,
+            ext_bytes: ext_bytes.clone(),
+            body_bytes: serde_json::to_vec(&req1).unwrap_or_else(|e| panic!("enc req1: {e}")),
+        },
+    )
+    .unwrap_or_else(|e| panic!("wire1: {e}"));
+    w1_in
+        .write_all(&wire1)
+        .and_then(|()| w1_in.flush())
+        .unwrap_or_else(|e| panic!("write w1: {e}"));
+
+    tokio::time::timeout(Duration::from_secs(5), served_two.notified())
+        .await
+        .unwrap_or_else(|_| panic!("timed out waiting for peer A pieces 0..=1"));
+
+    let t0 = std::time::Instant::now();
+    let unload_wire = encode_worker_frame(
+        FrameFlags::empty(),
+        1,
+        &RpcEnvelope {
+            proto_version: ProtoVersion::CURRENT,
+            kind: CMD_BLOB_WORKER_SOFT_UNLOAD,
+            ext_bytes: ext_bytes.clone(),
+            body_bytes: serde_json::to_vec(&SoftUnloadRequest { deadline_ms: 2_000 })
+                .unwrap_or_else(|e| panic!("enc unload: {e}")),
+        },
+    )
+    .unwrap_or_else(|e| panic!("unload wire: {e}"));
+    w1_in
+        .write_all(&unload_wire)
+        .and_then(|()| w1_in.flush())
+        .unwrap_or_else(|e| panic!("write unload: {e}"));
+    drop(w1_in);
+
+    let stop_env = read_one_frame(&mut w1_out, &mut w1_seq)
+        .unwrap_or_else(|| panic!("missing Stopped frame from w1"));
+    assert_eq!(stop_env.kind, CMD_BLOB_WORKER_PROGRESS);
+    let stop_tlv = decode_ext_tlv(&stop_env.ext_bytes, &[EXT_TAG_TRACE_CTX])
+        .unwrap_or_else(|e| panic!("stop_tlv: {e}"));
+    assert!(
+        stop_tlv
+            .iter()
+            .any(|e| e.tag == EXT_TAG_TRACE_CTX && e.value == trace_val)
+    );
+    let stop_prog: BlobWorkerProgress =
+        serde_json::from_slice(&stop_env.body_bytes).unwrap_or_else(|e| panic!("dec stop: {e}"));
+    assert_eq!(stop_prog.state, BlobStageState::Stopped);
+    assert_eq!(stop_prog.bytes_done, (piece_len * 2) as u64);
+    let w1_status = w1.wait().unwrap_or_else(|e| panic!("wait w1: {e}"));
+    assert!(w1_status.success());
+    assert!(
+        t0.elapsed() < Duration::from_secs(2),
+        "soft_unload exceeded 2s budget: {:?}",
+        t0.elapsed()
+    );
+    task_a.abort();
+
+    let saved = load_fast_resume_checkpoint(&cp_path)
+        .unwrap_or_else(|e| panic!("load cp: {e}"))
+        .unwrap_or_else(|| panic!("expected saved checkpoint"));
+    assert_eq!(saved.completed_pieces, vec![0, 1]);
+
+    // Spawn Peer B recording requested piece indices and resume with second srx-blob worker.
+    let listener_b = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind B: {e}"));
+    let addr_b = listener_b
+        .local_addr()
+        .unwrap_or_else(|e| panic!("addr B: {e}"));
+    let req_b = Arc::new(Mutex::new(Vec::<u32>::new()));
+    let req_b_clone = Arc::clone(&req_b);
+    let payload_b = payload.clone();
+    let task_b = tokio::spawn(async move {
+        let Ok((mut stream, _)) = listener_b.accept().await else {
+            return;
+        };
+        let mut hs = [0u8; BT_HANDSHAKE_LEN];
+        if stream.read_exact(&mut hs).await.is_err() {
+            return;
+        }
+        let reply = BtHandshake::new_v2(root, *b"-PEERB1-000000000000");
+        if stream.write_all(&reply.encode()).await.is_err() {
+            return;
+        }
+        while let Ok(msg) = read_bt_message(&mut stream).await {
+            match msg {
+                BtMessage::Interested => {
+                    let _ = write_bt_message(&mut stream, &BtMessage::Unchoke).await;
+                }
+                BtMessage::Request {
+                    index,
+                    begin,
+                    length,
+                } => {
+                    if let Ok(mut g) = req_b_clone.lock() {
+                        g.push(index);
+                    }
+                    let off = index as usize * piece_len + begin as usize;
+                    let block = payload_b[off..off + length as usize].to_vec();
+                    let _ = write_bt_message(
+                        &mut stream,
+                        &BtMessage::Piece {
+                            index,
+                            begin,
+                            block,
+                        },
+                    )
+                    .await;
+                }
+                _ => {}
+            }
+        }
+    });
+
+    let mut w2 = Command::new(bin)
+        .args([
+            "--mode",
+            "bt-public",
+            "--staging-dir",
+            &stage_dir.to_string_lossy(),
+            "--cas-dir",
+            &cas_dir.to_string_lossy(),
+        ])
+        .env("SRX_BLOB_BT_ALLOW_LOOPBACK", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|e| panic!("spawn w2: {e}"));
+    let mut w2_in = w2.stdin.take().unwrap_or_else(|| panic!("w2_in"));
+    let mut w2_out = w2.stdout.take().unwrap_or_else(|| panic!("w2_out"));
+    let mut w2_seq = StreamSeqTracker::new();
+
+    let req2 = BlobWorkerFetchRequest {
+        transfer_id: [0xA2u8; 16],
+        manifest,
+        peer_addr_json: serde_json::json!({
+            "peers": [addr_b.to_string()],
+            "trackers": [],
+            "piece_hashes_hex": piece_hexes,
+            "seed_after": false,
+            "allow_loopback_for_tests": true,
+            "resume_checkpoint_path": cp_path.to_string_lossy()
+        })
+        .to_string(),
+        staging_dir: stage_dir.to_string_lossy().into_owned(),
+        rel_path: "resume.bin".to_owned(),
+        fetch_metadata_via_ut_metadata: false,
+        max_fetch_bytes: None,
+    };
+    let wire2 = encode_worker_frame(
+        FrameFlags::empty(),
+        0,
+        &RpcEnvelope {
+            proto_version: ProtoVersion::CURRENT,
+            kind: CMD_BLOB_WORKER_FETCH,
+            ext_bytes,
+            body_bytes: serde_json::to_vec(&req2).unwrap_or_else(|e| panic!("enc req2: {e}")),
+        },
+    )
+    .unwrap_or_else(|e| panic!("wire2: {e}"));
+    w2_in
+        .write_all(&wire2)
+        .and_then(|()| w2_in.flush())
+        .unwrap_or_else(|e| panic!("write w2: {e}"));
+    drop(w2_in);
+
+    let mut report: Option<StagedBlobReport> = None;
+    while let Some(env) = read_one_frame(&mut w2_out, &mut w2_seq) {
+        if env.kind == CMD_BLOB_WORKER_FETCH {
+            report = Some(
+                serde_json::from_slice(&env.body_bytes)
+                    .unwrap_or_else(|e| panic!("dec report2: {e}")),
+            );
+        }
+    }
+    let w2_status = w2.wait().unwrap_or_else(|e| panic!("wait w2: {e}"));
+    assert!(w2_status.success());
+    let _ = task_b.await;
+
+    let rep = report.unwrap_or_else(|| panic!("missing report2"));
+    assert_eq!(rep.files[0].byte_len, payload.len() as u64);
+    assert_eq!(fs::read(&rep.files[0].staging_slot).ok(), Some(payload));
+    let seen_b = req_b.lock().map(|g| g.clone()).unwrap_or_default();
+    assert_eq!(
+        seen_b,
+        vec![2, 3],
+        "resumed worker must only fetch pieces 2 and 3"
+    );
+    assert!(
+        !cp_path.exists(),
+        "checkpoint must be removed after completion"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
