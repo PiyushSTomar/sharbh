@@ -704,3 +704,107 @@ async fn hyper_client_and_quota_tracker_parse_gateway_x_srx_quota_reset_at_up_to
 
     let _ = server.await;
 }
+
+#[tokio::test]
+async fn hyper_client_honors_gateway_burst_reset_and_millisecond_retry_headers() {
+    use srx_llm::http::MAX_RETRY_AFTER_MS;
+    use srx_llm::{
+        CacheRetention, EngineKind, GrammarConstraint, HyperLocalClient, LlmError, LlmRequest,
+        LlmTransport, ModelIntent,
+    };
+    use srx_proto::{IdempotencyKey, SessionId};
+    use std::time::{SystemTime, UNIX_EPOCH};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    let base_secs = i64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs(),
+    )
+    .unwrap_or(0);
+    let burst_reset_at = base_secs + 12;
+
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind mock gateway: {e}"));
+    let addr = listener
+        .local_addr()
+        .unwrap_or_else(|e| panic!("local_addr: {e}"));
+
+    let server = tokio::spawn(async move {
+        let responses = [
+            format!(
+                "HTTP/1.1 429 Too Many Requests\r\nX-Srx-Limit-Kind: burst\r\nX-Srx-Quota-Reset-At: {burst_reset_at}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            ),
+            "HTTP/1.1 429 Too Many Requests\r\nX-Srx-Quota-Reset-Ms: 4250\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned(),
+            "HTTP/1.1 529 Overloaded\r\nRetry-After-Ms: 2750\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned(),
+            "HTTP/1.1 529 Overloaded\r\nX-Retry-After-Ms: 999999\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned(),
+        ];
+        for resp in responses {
+            let Ok((mut sock, _)) = listener.accept().await else {
+                return;
+            };
+            let mut buf = [0u8; 4096];
+            let _ = sock.read(&mut buf).await;
+            let _ = sock.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let client = HyperLocalClient::new(
+        format!("http://{addr}"),
+        EngineKind::Proxy,
+        None,
+        None,
+        Some("srx_gw_test".to_owned()),
+        0,
+    )
+    .unwrap_or_else(|e| panic!("build client: {e}"));
+    let handle = AccountHandle("gw-burst".to_owned());
+    let make_req = |n: u8| LlmRequest {
+        session: SessionId([n; 16]),
+        idempotency_key: IdempotencyKey([n; 16]),
+        prefix_hash: srx_proto::BlobDigest(ContentDigest([0u8; 32])),
+        model_id: "claude-sonnet-4".to_owned(),
+        intent: ModelIntent::Standard,
+        cache_retention: CacheRetention::Default,
+        grammar: GrammarConstraint::None,
+        max_output_tokens: 16,
+        messages_json: r#"[{"role":"user","content":"hi"}]"#.to_owned(),
+        declassification_receipt_b64: Some("cmVjZWlwdA==".to_owned()),
+        upstream_host: Some("api.sharbh.dev".to_owned()),
+        upstream_scheme: None,
+        upstream_path: None,
+        wire_protocol: None,
+        trace_ctx: None,
+    };
+
+    match client.complete(&handle, make_req(1)).await {
+        Err(LlmError::RateLimited { retry_after_ms }) => {
+            assert!(
+                (10_000..=13_000).contains(&retry_after_ms),
+                "expected ~12s burst retry_after_ms, got {retry_after_ms}"
+            );
+        }
+        other => panic!("expected RateLimited for burst reset-at, got {other:?}"),
+    }
+    assert!(matches!(
+        client.complete(&handle, make_req(2)).await,
+        Err(LlmError::RateLimited {
+            retry_after_ms: 4_250
+        })
+    ));
+    assert!(matches!(
+        client.complete(&handle, make_req(3)).await,
+        Err(LlmError::RateLimited {
+            retry_after_ms: 2_750
+        })
+    ));
+    assert!(matches!(
+        client.complete(&handle, make_req(4)).await,
+        Err(LlmError::RateLimited { retry_after_ms }) if retry_after_ms == MAX_RETRY_AFTER_MS
+    ));
+
+    let _ = server.await;
+}

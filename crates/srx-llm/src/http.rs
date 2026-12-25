@@ -1658,6 +1658,12 @@ fn map_http_response_error(status: u16, headers: &hyper::HeaderMap) -> LlmError 
                 reset_at_ns: now_ns.saturating_add(delta_ns),
             };
         }
+        return map_http_status(
+            status,
+            reset_ms_opt
+                .map(|ms| ms.min(MAX_RETRY_AFTER_MS))
+                .or_else(|| parse_retry_after_header(headers)),
+        );
     }
     map_http_status(status, parse_retry_after_header(headers))
 }
@@ -1676,6 +1682,13 @@ fn map_http_status(status: u16, retry_after_ms: Option<u64>) -> LlmError {
 }
 
 fn parse_retry_after_header(headers: &hyper::HeaderMap) -> Option<u64> {
+    for name in ["retry-after-ms", "x-retry-after-ms", "x-srx-quota-reset-ms"] {
+        if let Some(raw) = headers.get(name).and_then(|v| v.to_str().ok())
+            && let Ok(ms) = raw.trim().parse::<u64>()
+        {
+            return Some(ms.min(MAX_RETRY_AFTER_MS));
+        }
+    }
     let raw = headers.get("retry-after")?.to_str().ok()?.trim();
     if let Ok(secs) = raw.parse::<u64>() {
         return Some(secs.saturating_mul(1_000).min(MAX_RETRY_AFTER_MS));
