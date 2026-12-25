@@ -1077,6 +1077,8 @@ pub fn evaluate_repo_config_overrides(raw: &str) -> Result<(), Vec<String>> {
         "sandbox_tier",
         "egress_tier",
         "auto_approve",
+        "surface",
+        "surface.density",
     ];
     let mut violations = Vec::new();
     for raw_line in raw.lines() {

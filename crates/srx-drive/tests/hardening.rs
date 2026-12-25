@@ -132,6 +132,14 @@ fn gates_metadata_gzip_repo_config_release_ndk_and_font_hardening() {
         evaluate_repo_config_overrides("[allowed_hosts]\nlist = [\"*\"]\n"),
         Err(v) if v == vec!["allowed_hosts".to_owned()]
     ));
+    assert!(matches!(
+        evaluate_repo_config_overrides("[surface]\ndensity = \"compact\"\n"),
+        Err(v) if v == vec!["surface".to_owned()]
+    ));
+    assert!(matches!(
+        evaluate_repo_config_overrides("surface.density = \"compact\"\n"),
+        Err(v) if v == vec!["surface".to_owned()]
+    ));
 
     // Release exclusion: subtable, quoted, renamed package, target build-dependencies; dev-deps allowed.
     for manifest in [

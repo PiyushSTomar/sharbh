@@ -3538,6 +3538,7 @@ pub fn write_user_surface_profile(path: &std::path::Path, profile: &str) -> Resu
             profile: Some(parsed),
             level_pct: None,
             backdrop_mode: None,
+            density: None,
         },
     )
 }

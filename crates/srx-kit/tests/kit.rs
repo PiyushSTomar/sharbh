@@ -1674,6 +1674,7 @@ backdrop_mode = \"opaque\x07\"
             profile: Some(SurfaceProfilePref::Fixed(FidelityProfile::Balanced)),
             level_pct: Some(60),
             backdrop_mode: Some(BackdropMode::Opaque),
+            density: None,
         },
     );
     assert_eq!(updated.matches("[surface]").count(), 1);
@@ -1691,6 +1692,7 @@ backdrop_mode = \"opaque\x07\"
             profile: Some(SurfaceProfilePref::Auto),
             level_pct: Some(100),
             backdrop_mode: None,
+            density: None,
         },
     );
     assert_eq!(appended.matches("[surface]").count(), 1);
@@ -1707,6 +1709,7 @@ backdrop_mode = \"opaque\x07\"
             profile: Some(SurfaceProfilePref::Fixed(FidelityProfile::Full)),
             level_pct: Some(100),
             backdrop_mode: Some(BackdropMode::Opaque),
+            density: None,
         },
     )
     .unwrap_or_else(|e| panic!("write cfg: {e}"));
@@ -1737,6 +1740,7 @@ backdrop_mode = \"opaque\x07\"
                     profile: Some(SurfaceProfilePref::Auto),
                     level_pct: None,
                     backdrop_mode: None,
+                    density: None,
                 },
             )
             .is_err()

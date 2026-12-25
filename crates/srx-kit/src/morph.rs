@@ -975,6 +975,7 @@ pub struct UserSurfaceConfig {
     pub profile: Option<SurfaceProfilePref>,
     pub level_pct: Option<u8>,
     pub backdrop_mode: Option<BackdropMode>,
+    pub density: Option<srx_proto::UiDensity>,
 }
 
 fn has_control_or_bidi(s: &str) -> bool {
@@ -1005,6 +1006,30 @@ fn parse_backdrop_mode_loose(raw: &str) -> Option<BackdropMode> {
     }
 }
 
+fn strip_toml_inline_comment(raw: &str) -> &str {
+    let bytes = raw.as_bytes();
+    let mut quote: Option<u8> = None;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = quote {
+            if q == b'"' && b == b'\\' {
+                i += 2;
+                continue;
+            }
+            if b == q {
+                quote = None;
+            }
+        } else if b == b'"' || b == b'\'' {
+            quote = Some(b);
+        } else if b == b'#' {
+            return &raw[..i];
+        }
+        i += 1;
+    }
+    raw
+}
+
 fn strip_toml_quotes(raw: &str) -> &str {
     let trimmed = raw.trim();
     if trimmed.len() >= 2
@@ -1017,13 +1042,13 @@ fn strip_toml_quotes(raw: &str) -> &str {
     }
 }
 
-/// Parses `[surface]` keys (`profile`, `level_pct`, `backdrop_mode`) from user-global TOML text.
+/// Parses `[surface]` keys (`profile`, `level_pct`, `backdrop_mode`, `density`) from user-global TOML text.
 #[must_use]
 pub fn read_user_global_surface_config_from_text(toml_text: &str) -> UserSurfaceConfig {
     let mut cfg = UserSurfaceConfig::default();
     let mut in_surface = false;
     for raw in toml_text.lines() {
-        let line = raw.split('#').next().unwrap_or("").trim();
+        let line = strip_toml_inline_comment(raw).trim();
         if line.is_empty() {
             continue;
         }
@@ -1060,17 +1085,79 @@ pub fn read_user_global_surface_config_from_text(toml_text: &str) -> UserSurface
                     cfg.backdrop_mode = Some(mode);
                 }
             }
+            "density" => {
+                if let Some(density) = srx_proto::UiDensity::parse_str(val) {
+                    cfg.density = Some(density);
+                }
+            }
             _ => {}
         }
     }
     cfg
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn set_toml_value_preserving_decor(table: &mut toml_edit::Table, key: &str, val: toml_edit::Value) {
+    if let Some(existing_item) = table.get_mut(key)
+        && let Some(existing_val) = existing_item.as_value_mut()
+    {
+        let decor = existing_val.decor().clone();
+        let mut next = val;
+        *next.decor_mut() = decor;
+        *existing_val = next;
+    } else {
+        table.insert(key, toml_edit::Item::Value(val));
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn update_surface_config_toml_edit(existing: &str, cfg: UserSurfaceConfig) -> Option<String> {
+    let mut doc = existing.parse::<toml_edit::DocumentMut>().ok()?;
+    if !doc.contains_key("surface") {
+        doc.insert("surface", toml_edit::Item::Table(toml_edit::Table::new()));
+    }
+    let table = doc.get_mut("surface")?.as_table_mut()?;
+    if let Some(profile) = cfg.profile {
+        set_toml_value_preserving_decor(table, "profile", toml_edit::Value::from(profile.as_str()));
+    }
+    if let Some(pct) = cfg.level_pct {
+        set_toml_value_preserving_decor(
+            table,
+            "level_pct",
+            toml_edit::Value::from(i64::from(pct.min(100))),
+        );
+    }
+    if let Some(mode) = cfg.backdrop_mode {
+        set_toml_value_preserving_decor(
+            table,
+            "backdrop_mode",
+            toml_edit::Value::from(mode.as_str()),
+        );
+    }
+    if let Some(density) = cfg.density {
+        set_toml_value_preserving_decor(table, "density", toml_edit::Value::from(density.as_str()));
+    }
+    let mut out = doc.to_string();
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+    Some(out)
+}
+
 /// Updates `[surface]` keys in TOML text while preserving comments, indentation, and other sections.
 #[must_use]
 pub fn update_surface_config_toml(existing: &str, cfg: UserSurfaceConfig) -> String {
-    if cfg.profile.is_none() && cfg.level_pct.is_none() && cfg.backdrop_mode.is_none() {
+    if cfg.profile.is_none()
+        && cfg.level_pct.is_none()
+        && cfg.backdrop_mode.is_none()
+        && cfg.density.is_none()
+    {
         return existing.to_owned();
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(rendered) = update_surface_config_toml_edit(existing, cfg) {
+        return rendered;
     }
 
     let mut out_lines: Vec<String> = Vec::new();
@@ -1079,29 +1166,37 @@ pub fn update_surface_config_toml(existing: &str, cfg: UserSurfaceConfig) -> Str
     let mut wrote_profile = false;
     let mut wrote_level_pct = false;
     let mut wrote_backdrop = false;
+    let mut wrote_density = false;
 
-    let flush_missing = |lines: &mut Vec<String>, wp: &mut bool, wl: &mut bool, wb: &mut bool| {
-        if !*wp && let Some(profile) = cfg.profile {
-            lines.push(format!("profile = \"{}\"", profile.as_str()));
-            *wp = true;
-        }
-        if !*wl && let Some(pct) = cfg.level_pct {
-            lines.push(format!("level_pct = {}", pct.min(100)));
-            *wl = true;
-        }
-        if !*wb && let Some(mode) = cfg.backdrop_mode {
-            lines.push(format!("backdrop_mode = \"{}\"", mode.as_str()));
-            *wb = true;
-        }
-    };
+    let flush_missing =
+        |lines: &mut Vec<String>, wp: &mut bool, wl: &mut bool, wb: &mut bool, wd: &mut bool| {
+            if !*wp && let Some(profile) = cfg.profile {
+                lines.push(format!("profile = \"{}\"", profile.as_str()));
+                *wp = true;
+            }
+            if !*wl && let Some(pct) = cfg.level_pct {
+                lines.push(format!("level_pct = {}", pct.min(100)));
+                *wl = true;
+            }
+            if !*wb && let Some(mode) = cfg.backdrop_mode {
+                lines.push(format!("backdrop_mode = \"{}\"", mode.as_str()));
+                *wb = true;
+            }
+            if !*wd && let Some(density) = cfg.density {
+                lines.push(format!("density = \"{}\"", density.as_str()));
+                *wd = true;
+            }
+        };
 
     let format_kv = |raw_line: &str, key: &str, rendered_val: &str| -> String {
         let indent_len = raw_line.len().saturating_sub(raw_line.trim_start().len());
         let indent = &raw_line[..indent_len];
-        let comment = raw_line
-            .find('#')
-            .map(|idx| format!(" {}", raw_line[idx..].trim_end()))
-            .unwrap_or_default();
+        let code_len = strip_toml_inline_comment(raw_line).len();
+        let comment = if code_len < raw_line.len() {
+            format!(" {}", raw_line[code_len..].trim_end())
+        } else {
+            String::new()
+        };
         format!("{indent}{key} = {rendered_val}{comment}")
     };
 
@@ -1114,6 +1209,7 @@ pub fn update_surface_config_toml(existing: &str, cfg: UserSurfaceConfig) -> Str
                     &mut wrote_profile,
                     &mut wrote_level_pct,
                     &mut wrote_backdrop,
+                    &mut wrote_density,
                 );
             }
             in_surface = trimmed[1..trimmed.len() - 1].trim() == "surface";
@@ -1124,7 +1220,7 @@ pub fn update_surface_config_toml(existing: &str, cfg: UserSurfaceConfig) -> Str
             continue;
         }
         if in_surface {
-            let uncommented = trimmed.split('#').next().unwrap_or("").trim();
+            let uncommented = strip_toml_inline_comment(trimmed).trim();
             if let Some((k, _)) = uncommented.split_once('=') {
                 match k.trim() {
                     "profile" if cfg.profile.is_some() => {
@@ -1160,6 +1256,17 @@ pub fn update_surface_config_toml(existing: &str, cfg: UserSurfaceConfig) -> Str
                             continue;
                         }
                     }
+                    "density" if cfg.density.is_some() => {
+                        if let Some(density) = cfg.density {
+                            out_lines.push(format_kv(
+                                raw_line,
+                                "density",
+                                &format!("\"{}\"", density.as_str()),
+                            ));
+                            wrote_density = true;
+                            continue;
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -1173,6 +1280,7 @@ pub fn update_surface_config_toml(existing: &str, cfg: UserSurfaceConfig) -> Str
             &mut wrote_profile,
             &mut wrote_level_pct,
             &mut wrote_backdrop,
+            &mut wrote_density,
         );
     } else if !saw_surface {
         if !out_lines.is_empty() && out_lines.last().is_some_and(|l| !l.is_empty()) {
@@ -1184,6 +1292,7 @@ pub fn update_surface_config_toml(existing: &str, cfg: UserSurfaceConfig) -> Str
             &mut wrote_profile,
             &mut wrote_level_pct,
             &mut wrote_backdrop,
+            &mut wrote_density,
         );
     }
     format!("{}\n", out_lines.join("\n"))
@@ -1491,6 +1600,7 @@ mod tests {
             profile: Some(SurfaceProfilePref::Fixed(FidelityProfile::Balanced)),
             level_pct: Some(50),
             backdrop_mode: Some(BackdropMode::Opaque),
+            density: Some(srx_proto::UiDensity::Compact),
         };
         let target = dir.join("config.toml");
         write_user_surface_config(&target, cfg)
@@ -1537,5 +1647,69 @@ mod tests {
         }
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn surface_density_round_trip_aliases_comments_and_sibling_preservation() {
+        let initial = "\
+[surface]
+profile = \"balanced\" # keep profile comment
+level_pct = 65
+backdrop_mode = \"vibrancy\"
+";
+        let with_density = update_surface_config_toml(
+            initial,
+            UserSurfaceConfig {
+                profile: None,
+                level_pct: None,
+                backdrop_mode: None,
+                density: Some(srx_proto::UiDensity::Compact),
+            },
+        );
+        assert!(with_density.contains("profile = \"balanced\" # keep profile comment"));
+        assert!(with_density.contains("level_pct = 65"));
+        assert!(with_density.contains("backdrop_mode = \"vibrancy\""));
+        assert!(with_density.contains("density = \"compact\""));
+
+        let parsed = read_user_global_surface_config_from_text(&with_density);
+        assert_eq!(parsed.density, Some(srx_proto::UiDensity::Compact));
+        assert_eq!(
+            parsed.profile,
+            Some(SurfaceProfilePref::Fixed(FidelityProfile::Balanced))
+        );
+        assert_eq!(parsed.level_pct, Some(65));
+        assert_eq!(parsed.backdrop_mode, Some(BackdropMode::Vibrancy));
+
+        // Updating only profile preserves existing density.
+        let profile_only = update_surface_config_toml(
+            &with_density,
+            UserSurfaceConfig {
+                profile: Some(SurfaceProfilePref::Fixed(FidelityProfile::Full)),
+                level_pct: None,
+                backdrop_mode: None,
+                density: None,
+            },
+        );
+        assert!(profile_only.contains("profile = \"full\" # keep profile comment"));
+        assert!(profile_only.contains("density = \"compact\""));
+
+        // Alias "spacious" parses to Comfortable, and quote-aware # stripping keeps quoted #.
+        let alias_toml = "[surface]\ndensity = \"spacious\" # legacy alias\n";
+        assert_eq!(
+            read_user_global_surface_config_from_text(alias_toml).density,
+            Some(srx_proto::UiDensity::Comfortable)
+        );
+        let hash_in_quote = "[surface]\ndensity = \"normal#ignored\"\n";
+        assert_eq!(
+            read_user_global_surface_config_from_text(hash_in_quote).density,
+            None
+        );
+
+        // Control and BiDi characters rejected.
+        let bidi = "[surface]\ndensity = \"compact\u{202E}\"\n";
+        assert_eq!(
+            read_user_global_surface_config_from_text(bidi).density,
+            None
+        );
     }
 }

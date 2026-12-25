@@ -1703,6 +1703,11 @@ impl ConfigResolver for DefaultConfigResolver {
                 "system-native".into(),
                 ConfigLayer::BuiltIn,
             ),
+            (
+                "surface.density".into(),
+                "normal".into(),
+                ConfigLayer::BuiltIn,
+            ),
         ]
     }
 }
@@ -2032,14 +2037,17 @@ pub fn parse_style_config_layers(
     cfg
 }
 
-/// Parsed `[surface]` adaptive fidelity configuration across `OrgMdm`, `UserGlobal`, and repo layers (`INV-SURF-02`).
+/// Parsed `[surface]` adaptive fidelity and density configuration across `OrgMdm`, `UserGlobal`, and repo layers (`INV-SURF-02`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SurfaceConfig {
     pub profile: String,
     pub level_pct: Option<u8>,
     pub backdrop_mode: String,
     pub max_refresh_hz: Option<u32>,
+    pub density: String,
     pub org_mdm_max_fidelity: Option<String>,
+    pub org_mdm_locked_density: Option<String>,
+    pub invalid_user_density_value: Option<String>,
     pub rejected_repo_surface_keys: Vec<String>,
 }
 
@@ -2050,10 +2058,23 @@ impl Default for SurfaceConfig {
             level_pct: None,
             backdrop_mode: "auto".to_owned(),
             max_refresh_hz: None,
+            density: "normal".to_owned(),
             org_mdm_max_fidelity: None,
+            org_mdm_locked_density: None,
+            invalid_user_density_value: None,
             rejected_repo_surface_keys: Vec::new(),
         }
     }
+}
+
+fn scrub_invalid_surface_value(raw: &str) -> String {
+    let scrubber = LinearSecretMatcher::new();
+    let (clean, _) = scrubber.redact(raw);
+    clean
+        .chars()
+        .filter(|c| !c.is_control() && !crate::is_invisible_format(*c))
+        .take(64)
+        .collect()
 }
 
 fn fidelity_rank(s: &str) -> Option<u8> {
@@ -2081,10 +2102,17 @@ pub fn parse_surface_config_layers(
     if let Some(raw) = org_mdm_toml
         && let Ok(val) = toml::from_str::<toml::Value>(raw)
         && let Some(surf_tbl) = val.get("surface").and_then(toml::Value::as_table)
-        && let Some(s) = surf_tbl.get("max_fidelity").and_then(toml::Value::as_str)
-        && fidelity_rank(s).is_some()
     {
-        cfg.org_mdm_max_fidelity = Some(s.to_owned());
+        if let Some(s) = surf_tbl.get("max_fidelity").and_then(toml::Value::as_str)
+            && fidelity_rank(s).is_some()
+        {
+            cfg.org_mdm_max_fidelity = Some(s.to_owned());
+        }
+        if let Some(d) = surf_tbl.get("density").and_then(toml::Value::as_str)
+            && let Some(parsed) = srx_proto::UiDensity::parse_str(d)
+        {
+            cfg.org_mdm_locked_density = Some(parsed.as_str().to_owned());
+        }
     }
 
     if let Some(raw) = user_global_toml
@@ -2114,6 +2142,21 @@ pub fn parse_surface_config_layers(
         {
             cfg.max_refresh_hz = Some(hz_u32);
         }
+        if let Some(density_val) = surf_tbl.get("density") {
+            match density_val.as_str() {
+                Some(s) => {
+                    if let Some(parsed) = srx_proto::UiDensity::parse_str(s) {
+                        cfg.density = parsed.as_str().to_owned();
+                    } else {
+                        cfg.invalid_user_density_value = Some(scrub_invalid_surface_value(s));
+                    }
+                }
+                None => {
+                    cfg.invalid_user_density_value =
+                        Some(scrub_invalid_surface_value(&density_val.to_string()));
+                }
+            }
+        }
     }
 
     if let Some(max_s) = cfg.org_mdm_max_fidelity.as_deref()
@@ -2122,6 +2165,10 @@ pub fn parse_surface_config_layers(
         && cur_r > max_r
     {
         cfg.profile = max_s.to_owned();
+    }
+
+    if let Some(locked_density) = cfg.org_mdm_locked_density.as_deref() {
+        cfg.density = locked_density.to_owned();
     }
 
     if let Some(raw) = repo_toml
@@ -2716,5 +2763,59 @@ engine = "interop"
         let err = resolver.resolve(Some(org_mdm), None, Some(&repo_jcs), None, true);
         assert!(matches!(err, Err(KernelError::ConfigWeakenDenied(_))));
         Ok(())
+    }
+
+    #[test]
+    fn parse_surface_config_layers_enforces_density_lock_and_scrubs_invalid() {
+        let defaults = DefaultConfigResolver.explain_defaults();
+        assert!(defaults.iter().any(|(k, v, l)| k == "surface.density"
+            && v == "normal"
+            && *l == ConfigLayer::BuiltIn));
+
+        let base = parse_surface_config_layers(None, None, None);
+        assert_eq!(base.density, "normal");
+        assert_eq!(base.org_mdm_locked_density, None);
+        assert_eq!(base.invalid_user_density_value, None);
+
+        let compact =
+            parse_surface_config_layers(None, Some("[surface]\ndensity = \"compact\"\n"), None);
+        assert_eq!(compact.density, "compact");
+
+        let alias =
+            parse_surface_config_layers(None, Some("[surface]\ndensity = \"spacious\"\n"), None);
+        assert_eq!(alias.density, "comfortable");
+
+        let locked = parse_surface_config_layers(
+            Some("[surface]\ndensity = \"comfortable\"\n"),
+            Some("[surface]\ndensity = \"compact\"\n"),
+            Some("[surface]\ndensity = \"compact\"\n"),
+        );
+        assert_eq!(locked.density, "comfortable");
+        assert_eq!(
+            locked.org_mdm_locked_density.as_deref(),
+            Some("comfortable")
+        );
+        assert!(
+            locked
+                .rejected_repo_surface_keys
+                .iter()
+                .any(|k| k == "surface.density")
+        );
+
+        let bad = parse_surface_config_layers(
+            None,
+            Some("[surface]\ndensity = \"ghp_1234567890abcdef\"\n"),
+            None,
+        );
+        assert_eq!(bad.density, "normal");
+        assert!(
+            bad.invalid_user_density_value
+                .as_deref()
+                .is_some_and(|v| v.contains("[REDACTED:SRX]") && !v.contains("ghp_"))
+        );
+
+        let non_str = parse_surface_config_layers(None, Some("[surface]\ndensity = 42\n"), None);
+        assert_eq!(non_str.density, "normal");
+        assert_eq!(non_str.invalid_user_density_value.as_deref(), Some("42"));
     }
 }

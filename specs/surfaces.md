@@ -930,16 +930,9 @@ Blind-TLS port-443 fallback forwards opaque ciphertext only through a self-hoste
 
 ### 3.3 `.srx/config.toml` Surface, Editor, and Icon Keys
 
-Project `.srx/config.toml` may tighten resource limits. It must not style ADE chrome, relax `reduced_motion`, enable `nerd-font`, weaken sandboxes, widen egress, inject custom URLs, or disable policy breakers per [Sensible Defaults](../features/defaults.md). Theme and font keys live in `UserGlobal`, `OrgMdm`, or `Cli` layers only (`SRX_THEME` overrides env). Legacy `UserGlobal` `[icons].theme` works during `v0.1.0` with a deprecation warning in `srx doctor`.
+Project `.srx/config.toml` may tighten resource limits. It must not style ADE chrome, relax `reduced_motion`, enable `nerd-font`, weaken sandboxes, widen egress, inject custom URLs, or disable policy breakers per [Sensible Defaults](../features/defaults.md). Theme, font, and `[surface]` keys (including `density`) live in `UserGlobal`, `OrgMdm`, or `Cli` layers only. Repo-local `.srx/config.toml` rejects `[surface]` and `[ui]` keys per `INV-SURF-02`. Legacy `UserGlobal` `[icons].theme` works during `v0.1.0` with a deprecation warning in `srx doctor`.
 
 ```toml
-[surface]
-default = "auto"                # values: auto, ui, tui, web, kiosk-tv
-default_shell_mode = "thread-first" # "thread-first" | "ide"
-render_budget_rss_mb = 250      # May only lower below 250 for srx-ui raw VmRSS at 1440p
-tui_budget_rss_mb = 30          # May only lower below 30 for srx-tui
-a11y_throttle_hz = 12           # Valid range: 10..=15 for streaming panes (0 ms interactive)
-
 [editor]
 keymap = "cua"                  # "cua" | "vim" | "helix"
 leader_key = "Ctrl+K"           # CUA default; Vim/Helix use Space
@@ -954,6 +947,14 @@ mode = "auto"                   # values: auto, unicode, ascii (nerd-font requir
 reduced_motion = "system"       # "system" | "always" (relaxation to "never" requires UserGlobal/OrgMdm/Cli)
 
 # UserGlobal / OrgMdm / Cli only (rejected in repo-local .srx/config.toml per INV-SURF-02):
+[surface]
+default = "auto"                # values: auto, ui, tui, web, kiosk-tv
+default_shell_mode = "thread-first" # "thread-first" | "ide"
+density = "normal"              # "compact" | "normal" | "comfortable"
+render_budget_rss_mb = 250      # May only lower below 250 for srx-ui raw VmRSS at 1440p
+tui_budget_rss_mb = 30          # May only lower below 30 for srx-tui
+a11y_throttle_hz = 12           # Valid range: 10..=15 for streaming panes (0 ms interactive)
+
 [theme]
 theme = "system"                # 10 families x dark/light + hc-dark/hc-light, aliases (dark, light, parchment, twilight, oled, eink, sr, shulini, sn, pratyangira, pn), system, cvd-safe
 cvd_safe = false                # Composable CVD-safe modifier across all 7 polarities
@@ -1051,7 +1052,7 @@ Packaging follows [scripts/README.md](../scripts/README.md):
 | ID | Normative Invariant | Failure Mode | Required Fail-Closed Action |
 | :--- | :--- | :--- | :--- |
 | `INV-SURF-01` | Zero code, prompts, or schemas originate from incompatible, source-available, copyleft, or proprietary repositories (including omo); Cargo graph permits allowlisted licenses only. | Disqualified dependency (`GPL`, `AGPL`, `MPL`, `BSL`) enters lockfile. | Fail CI build immediately via `cargo-deny` before merge. |
-| `INV-SURF-02` | Repository `.srx/config.toml` and `.srx/plugins.toml` must not set `[theme]`, `[fonts]`, `[icons].theme`, relax `reduced_motion`, enable `nerd-font`, weaken sandboxes, widen egress, set custom LLM URLs, or disable `kiosk_read_only`. | Untrusted repo supplies elevated or chrome-style flags. | Reject disallowed keys, log warning in `srx doctor`, keep safe defaults (`SafetyCapsuleLock` immutable). |
+| `INV-SURF-02` | Repository `.srx/config.toml` and `.srx/plugins.toml` must not set `[surface]`, `[ui]`, `[theme]`, `[fonts]`, `[icons].theme`, relax `reduced_motion`, enable `nerd-font`, weaken sandboxes, widen egress, set custom LLM URLs, or disable `kiosk_read_only`. | Untrusted repo supplies elevated or chrome-style flags. | Reject disallowed keys, log warning in `srx doctor`, keep safe defaults (`SafetyCapsuleLock` immutable). |
 | `INV-SURF-03` | Zero raw `usize` indices cross `srx-editor` coordinate boundaries; edits require matching `BufferRev`. | Stale cursor transaction or multi-byte boundary split. | Return `BufferError::RevisionMismatch` or `InvalidBoundary`; leave rope intact. |
 | `INV-SURF-04` | `MCP Apps` frames mount only `ui://` URIs inside opaque-origin sandboxes with strict CSP and `64 KiB` / `30 msg/s` caps. | Malicious widget attempts network egress, parent access, or flood. | Drop frame, terminate mount ID, record audit event under `Cedar`. |
 | `INV-SURF-05` | `srx-design` preview navigates only to `allowed_hosts` (default `127.0.0.1`, `localhost`) unless user approves an explicit LAN host. | Remote URL redirects preview to internal metadata IP (`169.254.169.254`). | Block navigation, clear preview context, notify user. |

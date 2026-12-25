@@ -29,6 +29,7 @@ thiserror = { workspace = true, features = ["std"] }
 srx-policy.workspace = true
 blake3.workspace = true
 postcard.workspace = true
+toml_edit.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

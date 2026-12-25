@@ -1905,6 +1905,7 @@ fn tui_app_apply_surface_config_honors_env_override_and_user_cfg() {
         profile: Some(SurfaceProfilePref::Fixed(FidelityProfile::Flat)),
         level_pct: Some(37),
         backdrop_mode: None,
+        density: None,
     };
     app.apply_surface_config(cfg, None);
     assert!(!app.morph_slider.auto);
