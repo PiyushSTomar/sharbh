@@ -58,9 +58,10 @@ pub use ide::{
     QuickDiffGutter, QuickDiffMark, ScmGraphCommit, ScmGraphModel, TimelineEntry, TimelineSource,
 };
 pub use media::{
-    MAX_MEDIA_CHUNK_BYTES, MAX_MEDIA_FILE_BYTES, MediaByteRange, MediaCapabilityToken,
-    MediaRangeResponse, MediaStreamError, MediaStreamRegistry, parse_range_header,
-    sanitize_svg_strict,
+    DecodedRasterImage, MAX_MEDIA_CHUNK_BYTES, MAX_MEDIA_FILE_BYTES, MAX_RASTER_CACHE_BYTES,
+    MAX_RASTER_DECODED_BYTES, MAX_RASTER_DECODED_DIM, MAX_RASTER_INPUT_BYTES, MediaByteRange,
+    MediaCapabilityToken, MediaRangeResponse, MediaStreamError, MediaStreamRegistry,
+    RasterLruCache, decode_local_raster_bounded, parse_range_header, sanitize_svg_strict,
 };
 pub use opencode_desk::{
     CANONICAL_PROVIDERS, CachedReviewSummary, CachedSessionSnapshot, DiffViewMode,
@@ -121,11 +122,11 @@ pub use terminal::{
     encode_keystroke_with_alt, format_pty_paste,
 };
 pub use workspace::{
-    DEFAULT_EDITOR_PAGE_LINES, EditorDocument, FilePreviewKind, MAX_EDITOR_FILE_BYTES,
-    MAX_PREVIEW_FILE_BYTES, MAX_SCAN_DEPTH, MAX_WORKSPACE_FILES, WorkspaceExplorer,
-    WorkspaceFileEntry, WorkspacePreviewPayload, WorkspaceWorkbenchState, classify_extension,
-    is_protected_write_path, is_protected_write_path_for_human, is_sensitive_search_path,
-    preview_confined, resolve_confined_path,
+    DEFAULT_EDITOR_PAGE_LINES, EAGER_DERIVED_MAX_LINES, EditorDocument, FilePreviewKind,
+    MAX_EDITOR_FILE_BYTES, MAX_PREVIEW_FILE_BYTES, MAX_SCAN_DEPTH, MAX_WORKSPACE_FILES,
+    WorkspaceExplorer, WorkspaceFileEntry, WorkspacePreviewPayload, WorkspaceWorkbenchState,
+    classify_extension, is_protected_write_path, is_protected_write_path_for_human,
+    is_sensitive_search_path, preview_confined, resolve_confined_path,
 };
 pub use zed_ai::{
     AgentPanelController, AgentPanelMessage, AgentProfileKind, ContextMention,

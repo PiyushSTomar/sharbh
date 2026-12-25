@@ -10325,6 +10325,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "harfrust 0.12.0",
+ "image",
  "postcard",
  "proptest",
  "serde",

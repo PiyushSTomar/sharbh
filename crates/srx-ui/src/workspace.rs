@@ -4,16 +4,15 @@ use crate::security::{MAX_MARKDOWN_PREVIEW_BYTES, PreviewRenderOutput, PreviewRe
 #[cfg(not(target_arch = "wasm32"))]
 use srx_editor::search_workspace_fs;
 use srx_editor::{
-    BoundedFallbackHighlighter, ByteOffset, CursorSelection, DEFAULT_SYNTECT_MAX_LINE_BYTES,
-    DeclarativeMacro, DefaultModalEngine, DeleteDir, DiffOp, EditorDiagnostic, EditorMacroOp,
-    EditorSession, FoldIndex, GitIgnoreRules, KeymapMode, LineEnding, MAX_MACRO_FUEL_MS,
-    MAX_MULTI_CURSOR_LIMIT, MAX_UNDO_BYTES, MacroRecorder, MacroReplayError, ModalEngine, ModalKey,
-    ModalOutcome, ModelineSettings, MonotonicClock, MotionUnit, MultiBuffer, MultiCursorState,
-    ReplaceOptions, ReplaceReport, RopeBuffer, SearchMatch, SearchQuery, SoftUndoStack,
-    SyntaxFallback, TextBuffer, TextEdit, TokenQuality, TokenSpan, TokenStore, UndoTree,
-    WorkspaceSearchConfig, WorkspaceSearchMatch, WorkspaceSearchStats, auto_close_pair,
-    compute_auto_indent, compute_line_diff, find_matching_bracket, is_likely_binary,
-    parse_modeline, scope_id_for_name, score_fuzzy, search_buffer,
+    ByteOffset, CursorSelection, DeclarativeMacro, DefaultModalEngine, DeleteDir, DiffOp,
+    EditorDiagnostic, EditorMacroOp, EditorSession, FoldIndex, GitIgnoreRules, KeymapMode,
+    LineEnding, MAX_MACRO_FUEL_MS, MAX_MULTI_CURSOR_LIMIT, MAX_UNDO_BYTES, MacroRecorder,
+    MacroReplayError, ModalEngine, ModalKey, ModalOutcome, ModelineSettings, MonotonicClock,
+    MotionUnit, MultiBuffer, MultiCursorState, ReplaceOptions, ReplaceReport, RopeBuffer,
+    SearchMatch, SearchQuery, SoftUndoStack, TextBuffer, TextEdit, TokenQuality, TokenSpan,
+    TokenStore, UndoTree, WorkspaceSearchConfig, WorkspaceSearchMatch, WorkspaceSearchStats,
+    auto_close_pair, compute_auto_indent, compute_line_diff, find_matching_bracket,
+    is_likely_binary, parse_modeline, score_fuzzy, search_buffer,
 };
 use srx_kit::{SurfaceError, WorkspaceSplitState};
 use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
@@ -36,6 +35,8 @@ pub const MAX_PREVIEW_FILE_BYTES: u64 = 10 * 1024 * 1024;
 const MAX_ROOT_GITIGNORE_BYTES: u64 = 256 * 1024;
 /// Number of lines shown per page in the desktop editor viewport.
 pub const DEFAULT_EDITOR_PAGE_LINES: usize = 40;
+/// Maximum line count eagerly folded/diffed on `EditorDocument::open_confined` (Wave 3).
+pub const EAGER_DERIVED_MAX_LINES: usize = 200;
 /// Maximum matches retained by [`EditorDocument::search`].
 const MAX_EDITOR_SEARCH_MATCHES: usize = 256;
 /// Maximum total matches retained by [`WorkspaceWorkbenchState::search_workspace`].
@@ -584,6 +585,8 @@ pub struct EditorDocument {
     pub cursors: MultiCursorState,
     pub modal: DefaultModalEngine,
     pub token_store: TokenStore,
+    pub derived_dirty: bool,
+    pub derived_token_lines: usize,
     pub diagnostics: Vec<EditorDiagnostic>,
     pub modeline: Option<ModelineSettings>,
     pub gutter_marks: BTreeMap<usize, GutterMarkKind>,
@@ -639,6 +642,8 @@ impl EditorDocument {
             cursors: MultiCursorState::new(CursorSelection::caret(CharOffset(0))),
             modal: DefaultModalEngine::new(),
             token_store: TokenStore::new(),
+            derived_dirty: false,
+            derived_token_lines: 0,
             diagnostics: Vec::new(),
             modeline,
             gutter_marks: BTreeMap::new(),
@@ -650,18 +655,21 @@ impl EditorDocument {
             last_macro: None,
             replaying_macro: false,
         };
-        doc.refresh_derived();
+        if doc.buffer.len_lines() <= EAGER_DERIVED_MAX_LINES as u64 {
+            doc.refresh_derived();
+        } else {
+            doc.derived_dirty = true;
+            doc.populate_token_store_window(EAGER_DERIVED_MAX_LINES);
+        }
         Ok(doc)
     }
 
-    /// Recomputes folds and incremental syntax highlight tokens for the active buffer.
-    pub fn refresh_derived(&mut self) {
-        self.folds.recompute(&self.buffer);
-        let highlighter = BoundedFallbackHighlighter::default();
+    fn populate_token_store_window(&mut self, max_lines: usize) {
         let rev = self.buffer.rev();
         let mut store = TokenStore::new();
         let mut spans = Vec::new();
-        let total = self.buffer.len_lines().min(4_000);
+        let total = self.buffer.len_lines().min(max_lines as u64);
+        let mut tokenized_lines = 0usize;
         for line_idx in 0..total {
             if spans.len() >= 8_192 {
                 break;
@@ -676,19 +684,72 @@ impl EditorDocument {
                 .strip_suffix("\r\n")
                 .or_else(|| line_text.strip_suffix('\n'))
                 .unwrap_or(&line_text);
-            for (rel_range, scope) in
-                highlighter.highlight_line(line_idx, trimmed, DEFAULT_SYNTECT_MAX_LINE_BYTES)
-            {
+            for (rel_range, role) in crate::syntax::tokenize_line(&self.rel_path, trimmed) {
                 spans.push(TokenSpan {
-                    range: ByteOffset(range.start.0.saturating_add(rel_range.start.0))
-                        ..ByteOffset(range.start.0.saturating_add(rel_range.end.0)),
-                    scope_id: scope_id_for_name(&scope),
+                    range: ByteOffset(range.start.0.saturating_add(rel_range.start as u64))
+                        ..ByteOffset(range.start.0.saturating_add(rel_range.end as u64)),
+                    scope_id: role.to_scope_id(),
                     quality: TokenQuality::Heuristic,
                 });
             }
+            tokenized_lines = (line_idx as usize).saturating_add(1);
         }
         store.apply_tokens(rev, TokenQuality::Heuristic, &spans);
         self.token_store = store;
+        self.derived_token_lines = tokenized_lines;
+    }
+
+    /// Recomputes folds and incremental syntax highlight tokens when deferred derivation is pending.
+    pub fn ensure_derived_fresh(&mut self) -> bool {
+        if self.derived_dirty {
+            self.refresh_derived();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Returns cached syntax spans for `line_idx` from `token_store`, falling back outside the window.
+    #[must_use]
+    pub fn cached_syntax_highlights_for_line(
+        &self,
+        line_idx: usize,
+        line_text: &str,
+    ) -> Vec<(std::ops::Range<usize>, crate::syntax::SyntaxRole)> {
+        if line_idx < self.derived_token_lines
+            && let Some(line_range) = self.buffer.line_byte_range(line_idx as u64)
+        {
+            let start_base = line_range.start.0;
+            let text_len = line_text.len();
+            let mut out = Vec::new();
+            for span in self.token_store.tokens_in_range(line_range) {
+                let Some(role) = crate::syntax::SyntaxRole::from_scope_id(span.scope_id) else {
+                    continue;
+                };
+                let mut rel_start = span.range.start.0.saturating_sub(start_base) as usize;
+                let mut rel_end = span.range.end.0.saturating_sub(start_base) as usize;
+                rel_start = rel_start.min(text_len);
+                rel_end = rel_end.min(text_len);
+                while rel_start > 0 && !line_text.is_char_boundary(rel_start) {
+                    rel_start -= 1;
+                }
+                while rel_end < text_len && !line_text.is_char_boundary(rel_end) {
+                    rel_end += 1;
+                }
+                if rel_start < rel_end {
+                    out.push((rel_start..rel_end, role));
+                }
+            }
+            return out;
+        }
+        crate::syntax::tokenize_line(&self.rel_path, line_text)
+    }
+
+    /// Recomputes folds and incremental syntax highlight tokens for the active buffer.
+    pub fn refresh_derived(&mut self) {
+        self.folds.recompute(&self.buffer);
+        self.populate_token_store_window(4_000);
+        self.derived_dirty = false;
 
         let mut marks = BTreeMap::new();
         let cur_len = self.buffer.len_bytes().0 as usize;
@@ -2249,6 +2310,8 @@ impl WorkspaceWorkbenchState {
                 cursors: MultiCursorState::new(CursorSelection::caret(CharOffset(0))),
                 modal: DefaultModalEngine::new(),
                 token_store: TokenStore::new(),
+                derived_dirty: false,
+                derived_token_lines: 0,
                 diagnostics: Vec::new(),
                 modeline: None,
                 gutter_marks: BTreeMap::new(),
@@ -2389,6 +2452,8 @@ mod tests {
             cursors: MultiCursorState::new(CursorSelection::caret(CharOffset(0))),
             modal: DefaultModalEngine::new(),
             token_store: TokenStore::new(),
+            derived_dirty: false,
+            derived_token_lines: 0,
             diagnostics: Vec::new(),
             modeline: None,
             gutter_marks: BTreeMap::new(),
@@ -2502,6 +2567,37 @@ mod tests {
             mp4.output,
             PreviewRenderOutput::RawFallback { ref reason, .. } if reason.contains("video")
         ));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn large_file_defers_derived_refresh_and_serves_cached_token_store_highlights() {
+        let dir = std::env::temp_dir().join(format!("srx-ws-defer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let mut content = String::new();
+        for idx in 0..350 {
+            content.push_str(&format!("pub fn item_{idx}() -> usize {{ {idx} }}\n"));
+        }
+        std::fs::write(dir.join("large.rs"), &content).unwrap_or_else(|e| panic!("write: {e}"));
+
+        let mut doc = EditorDocument::open_confined(&dir, "large.rs")
+            .unwrap_or_else(|e| panic!("open large.rs: {e}"));
+        assert!(doc.derived_dirty);
+        assert_eq!(doc.derived_token_lines, EAGER_DERIVED_MAX_LINES);
+        let line0 = "pub fn item_0() -> usize { 0 }";
+        let cached = doc.cached_syntax_highlights_for_line(0, line0);
+        assert!(
+            cached
+                .iter()
+                .any(|(r, role)| &line0[r.clone()] == "pub"
+                    && *role == crate::syntax::SyntaxRole::Keyword)
+        );
+        assert!(doc.ensure_derived_fresh());
+        assert!(!doc.derived_dirty);
+        assert!(!doc.ensure_derived_fresh());
+        assert!(doc.derived_token_lines >= 350);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

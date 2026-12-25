@@ -28,6 +28,47 @@ pub enum SyntaxRole {
 }
 
 impl SyntaxRole {
+    /// Maps this role onto the stable `srx_editor::TokenStore` `scope_id`.
+    #[must_use]
+    pub const fn to_scope_id(self) -> u16 {
+        match self {
+            Self::Comment => 1,
+            Self::Keyword => 2,
+            Self::String => 3,
+            Self::Number => 4,
+            Self::TypeName => 5,
+            Self::Function => 6,
+            Self::Operator => 8,
+            Self::Attribute => 11,
+            Self::MacroCall => 12,
+            Self::KeywordControl => 13,
+            Self::CommentDoc => 14,
+            Self::Property => 15,
+            Self::Tag => 16,
+        }
+    }
+
+    /// Recovers a [`SyntaxRole`] from an `srx_editor::TokenStore` `scope_id`.
+    #[must_use]
+    pub const fn from_scope_id(id: u16) -> Option<Self> {
+        match id {
+            1 => Some(Self::Comment),
+            2 => Some(Self::Keyword),
+            3 => Some(Self::String),
+            4 => Some(Self::Number),
+            5 => Some(Self::TypeName),
+            6 => Some(Self::Function),
+            8 => Some(Self::Operator),
+            11 => Some(Self::Attribute),
+            12 => Some(Self::MacroCall),
+            13 => Some(Self::KeywordControl),
+            14 => Some(Self::CommentDoc),
+            15 => Some(Self::Property),
+            16 => Some(Self::Tag),
+            _ => None,
+        }
+    }
+
     /// Projects this token role onto a compiled [`SyntaxTokens`] palette.
     pub const fn color(self, syn: &SyntaxTokens) -> Rgba8 {
         match self {
@@ -756,5 +797,28 @@ mod tests {
             assert!(utf8_line.is_char_boundary(r.start));
             assert!(utf8_line.is_char_boundary(r.end));
         }
+    }
+
+    #[test]
+    fn syntax_role_scope_id_roundtrips_all_variants() {
+        for role in [
+            SyntaxRole::Keyword,
+            SyntaxRole::KeywordControl,
+            SyntaxRole::Function,
+            SyntaxRole::TypeName,
+            SyntaxRole::String,
+            SyntaxRole::Number,
+            SyntaxRole::Comment,
+            SyntaxRole::CommentDoc,
+            SyntaxRole::Operator,
+            SyntaxRole::Property,
+            SyntaxRole::Attribute,
+            SyntaxRole::MacroCall,
+            SyntaxRole::Tag,
+        ] {
+            assert_eq!(SyntaxRole::from_scope_id(role.to_scope_id()), Some(role));
+        }
+        assert_eq!(SyntaxRole::from_scope_id(0), None);
+        assert_eq!(SyntaxRole::from_scope_id(999), None);
     }
 }

@@ -521,6 +521,8 @@ pub struct SharbhDesktopView {
     daemon_wakeup: std::sync::Arc<WakeupFlag>,
     daemon_req_seq: u64,
     daemon_worker_drain_task: Option<Task<()>>,
+    pub raster_cache: crate::media::RasterLruCache,
+    raster_decode_task: Option<Task<()>>,
     pub rail_scroll: ScrollHandle,
     pub code_scroll: UniformListScrollHandle,
     pub diff_scroll: UniformListScrollHandle,
@@ -888,6 +890,8 @@ impl SharbhDesktopView {
             daemon_wakeup: std::sync::Arc::new(WakeupFlag::default()),
             daemon_req_seq: 0,
             daemon_worker_drain_task: None,
+            raster_cache: crate::media::RasterLruCache::new(),
+            raster_decode_task: None,
             rail_scroll: ScrollHandle::new(),
             code_scroll: UniformListScrollHandle::new(),
             diff_scroll: UniformListScrollHandle::new(),
@@ -3034,6 +3038,48 @@ impl SharbhDesktopView {
         self.mark_region_dirty(PartRegion::TopBar);
         self.mark_region_dirty(PartRegion::MainStage);
         self.mark_region_dirty(PartRegion::StatusBar);
+    }
+
+    /// Decodes a local PNG/JPEG/WebP raster off the UI thread into the shared `<= 32 MiB` LRU cache.
+    pub fn decode_preview_raster_async(
+        &mut self,
+        cache_key: String,
+        raw_bytes: Vec<u8>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.raster_cache.get(&cache_key).is_some() {
+            return;
+        }
+        self.raster_decode_task = Some(cx.spawn(
+            async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                let decoded = cx
+                    .background_executor()
+                    .spawn(async move { crate::media::decode_local_raster_bounded(&raw_bytes) })
+                    .await;
+                let _ = this.update(cx, |view, cx| {
+                    match decoded {
+                        Ok(img) => {
+                            let _ = view.raster_cache.insert(cache_key, img);
+                            view.mark_region_dirty(PartRegion::MainStage);
+                        }
+                        Err(err) => {
+                            view.status_message = format!("Raster decode blocked: {err}");
+                        }
+                    }
+                    cx.notify();
+                });
+            },
+        ));
+    }
+
+    /// Evicts a single decoded local raster preview on close.
+    pub fn evict_preview_raster(&mut self, cache_key: &str) -> bool {
+        self.raster_cache.evict(cache_key)
+    }
+
+    /// Drops all cached decoded local rasters.
+    pub fn clear_preview_rasters(&mut self) {
+        self.raster_cache.clear();
     }
 
     /// Starts the persistent 3-lane [`crate::daemon::DaemonWorker`] and async wakeup drain task.

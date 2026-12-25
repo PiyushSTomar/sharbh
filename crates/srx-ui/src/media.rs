@@ -40,6 +40,14 @@ const UNIX_O_NOFOLLOW: i32 = 0;
 pub const MAX_MEDIA_CHUNK_BYTES: usize = 4 * 1024 * 1024;
 /// Maximum addressable file size for a `srx-media://` grant (`512 MiB`).
 pub const MAX_MEDIA_FILE_BYTES: u64 = 512 * 1024 * 1024;
+/// Maximum compressed local raster input size decoded in-process (`10 MiB`, Wave 3).
+pub const MAX_RASTER_INPUT_BYTES: usize = 10 * 1024 * 1024;
+/// Maximum decoded local raster edge length after aspect-preserving downscale (`2048 px`).
+pub const MAX_RASTER_DECODED_DIM: u32 = 2_048;
+/// Maximum decoded local raster RGBA8 footprint per image (`16 MiB`).
+pub const MAX_RASTER_DECODED_BYTES: usize = 16 * 1024 * 1024;
+/// Shared decoded local raster LRU cache byte cap (`32 MiB`, Wave 3).
+pub const MAX_RASTER_CACHE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_MEDIA_PATH_BYTES: usize = 1_024;
 const MAX_MIME_TYPE_BYTES: usize = 128;
 
@@ -96,6 +104,210 @@ pub enum MediaStreamError {
     ChunkTooLarge,
     #[error("unsafe SVG payload rejected")]
     UnsafeSvg,
+    #[error("local raster input exceeds {MAX_RASTER_INPUT_BYTES} bytes: {bytes}")]
+    RasterTooLarge { bytes: usize },
+    #[error("unsupported local raster format (allowed: png, jpeg, webp)")]
+    UnsupportedRasterFormat,
+    #[error("local raster decode failed: {detail}")]
+    RasterDecodeFailed { detail: String },
+}
+
+/// EXIF-stripped RGBA8 local raster frame bounded to `<= 2048x2048` (`<= 16 MiB`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DecodedRasterImage {
+    pub width: u32,
+    pub height: u32,
+    pub rgba8: Vec<u8>,
+    pub byte_len: usize,
+    pub source_blake3: [u8; 32],
+}
+
+/// Decodes local PNG, JPEG, or WebP bytes off the UI thread with strict pixel and memory caps.
+///
+/// Strips EXIF and auxiliary metadata by returning pure RGBA8 pixel buffers.
+pub fn decode_local_raster_bounded(raw_bytes: &[u8]) -> Result<DecodedRasterImage, MediaStreamError> {
+    use image::imageops::FilterType;
+    use image::{ImageFormat, ImageReader, Limits};
+    use std::io::Cursor;
+
+    if raw_bytes.is_empty() {
+        return Err(MediaStreamError::RasterDecodeFailed {
+            detail: "empty image bytes".to_owned(),
+        });
+    }
+    if raw_bytes.len() > MAX_RASTER_INPUT_BYTES {
+        return Err(MediaStreamError::RasterTooLarge {
+            bytes: raw_bytes.len(),
+        });
+    }
+    let mut reader = ImageReader::new(Cursor::new(raw_bytes))
+        .with_guessed_format()
+        .map_err(|e| MediaStreamError::RasterDecodeFailed {
+            detail: e.to_string(),
+        })?;
+    match reader.format() {
+        Some(ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::WebP) => {}
+        _ => return Err(MediaStreamError::UnsupportedRasterFormat),
+    }
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(8_192);
+    limits.max_image_height = Some(8_192);
+    limits.max_alloc = Some(64 * 1024 * 1024);
+    reader.limits(limits);
+
+    let decoded = reader
+        .decode()
+        .map_err(|e| MediaStreamError::RasterDecodeFailed {
+            detail: e.to_string(),
+        })?;
+    let bounded =
+        if decoded.width() > MAX_RASTER_DECODED_DIM || decoded.height() > MAX_RASTER_DECODED_DIM {
+            decoded.resize(
+                MAX_RASTER_DECODED_DIM,
+                MAX_RASTER_DECODED_DIM,
+                FilterType::Triangle,
+            )
+        } else {
+            decoded
+        };
+    let rgba = bounded.into_rgba8();
+    let width = rgba.width();
+    let height = rgba.height();
+    let rgba8 = rgba.into_raw();
+    let byte_len = rgba8.len();
+    if byte_len > MAX_RASTER_DECODED_BYTES {
+        return Err(MediaStreamError::RasterDecodeFailed {
+            detail: format!("decoded RGBA8 exceeds cap: {byte_len} bytes"),
+        });
+    }
+    let source_blake3 = *blake3::hash(raw_bytes).as_bytes();
+    Ok(DecodedRasterImage {
+        width,
+        height,
+        rgba8,
+        byte_len,
+        source_blake3,
+    })
+}
+
+/// Shared LRU cache for decoded local rasters capped at [`MAX_RASTER_CACHE_BYTES`] (`32 MiB`).
+#[derive(Debug, Clone)]
+pub struct RasterLruCache {
+    entries: std::collections::BTreeMap<String, DecodedRasterImage>,
+    order: std::collections::VecDeque<String>,
+    total_bytes: usize,
+    cap_bytes: usize,
+    evictions_total: u64,
+}
+
+impl Default for RasterLruCache {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl RasterLruCache {
+    /// Creates an empty LRU cache capped at [`MAX_RASTER_CACHE_BYTES`].
+    #[must_use]
+    pub fn new() -> Self {
+        Self::with_cap_bytes(MAX_RASTER_CACHE_BYTES)
+    }
+
+    /// Creates an empty LRU cache capped at `cap_bytes`.
+    #[must_use]
+    pub fn with_cap_bytes(cap_bytes: usize) -> Self {
+        Self {
+            entries: std::collections::BTreeMap::new(),
+            order: std::collections::VecDeque::new(),
+            total_bytes: 0,
+            cap_bytes,
+            evictions_total: 0,
+        }
+    }
+
+    /// Inserts a decoded raster, evicting least-recently-used entries until within cap.
+    /// Returns `false` if the single image exceeds `cap_bytes`.
+    pub fn insert(&mut self, key: String, image: DecodedRasterImage) -> bool {
+        if image.byte_len > self.cap_bytes {
+            return false;
+        }
+        let _ = self.evict(&key);
+        while self.total_bytes.saturating_add(image.byte_len) > self.cap_bytes {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(removed) = self.entries.remove(&oldest) {
+                self.total_bytes = self.total_bytes.saturating_sub(removed.byte_len);
+                self.evictions_total = self.evictions_total.saturating_add(1);
+            }
+        }
+        self.total_bytes = self.total_bytes.saturating_add(image.byte_len);
+        self.order.push_back(key.clone());
+        self.entries.insert(key, image);
+        true
+    }
+
+    /// Retrieves a cached raster and promotes it to most-recently-used.
+    pub fn get(&mut self, key: &str) -> Option<&DecodedRasterImage> {
+        if !self.entries.contains_key(key) {
+            return None;
+        }
+        if let Some(pos) = self.order.iter().position(|k| k == key)
+            && let Some(k) = self.order.remove(pos)
+        {
+            self.order.push_back(k);
+        }
+        self.entries.get(key)
+    }
+
+    /// Looks up a cached raster without updating recency order.
+    #[must_use]
+    pub fn peek(&self, key: &str) -> Option<&DecodedRasterImage> {
+        self.entries.get(key)
+    }
+
+    /// Evicts a single cached raster (e.g. when its preview closes).
+    pub fn evict(&mut self, key: &str) -> bool {
+        if let Some(removed) = self.entries.remove(key) {
+            self.total_bytes = self.total_bytes.saturating_sub(removed.byte_len);
+            if let Some(pos) = self.order.iter().position(|k| k == key) {
+                let _ = self.order.remove(pos);
+            }
+            return true;
+        }
+        false
+    }
+
+    /// Drops all cached decoded rasters.
+    pub fn clear(&mut self) {
+        self.entries.clear();
+        self.order.clear();
+        self.total_bytes = 0;
+    }
+
+    /// Returns total RGBA8 bytes currently cached.
+    #[must_use]
+    pub const fn total_bytes(&self) -> usize {
+        self.total_bytes
+    }
+
+    /// Returns the number of cached images.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Returns `true` when no decoded images are cached.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Returns total LRU evictions triggered by cap pressure.
+    #[must_use]
+    pub const fn evictions_total(&self) -> u64 {
+        self.evictions_total
+    }
 }
 
 /// Issues and verifies scoped `srx-media://` capability tokens without filesystem traversal.
@@ -704,5 +916,92 @@ mod tests {
             sanitize_svg_strict(r#"<svg><image href="https://evil.example/x.png"/></svg>"#),
             Err(MediaStreamError::UnsafeSvg)
         );
+    }
+
+    fn encode_test_image(w: u32, h: u32, format: image::ImageFormat) -> Vec<u8> {
+        let img = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            w,
+            h,
+            image::Rgba([24, 140, 220, 255]),
+        ));
+        let mut buf = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut buf, format)
+            .unwrap_or_else(|e| panic!("encode {format:?}: {e}"));
+        buf.into_inner()
+    }
+
+    #[test]
+    fn decode_local_raster_bounded_supports_png_jpeg_webp_and_enforces_caps() {
+        let png = encode_test_image(16, 12, image::ImageFormat::Png);
+        let decoded_png =
+            decode_local_raster_bounded(&png).unwrap_or_else(|e| panic!("png decode: {e}"));
+        assert_eq!((decoded_png.width, decoded_png.height), (16, 12));
+        assert_eq!(decoded_png.byte_len, 16 * 12 * 4);
+        assert_eq!(decoded_png.source_blake3, *blake3::hash(&png).as_bytes());
+
+        let jpg = encode_test_image(16, 12, image::ImageFormat::Jpeg);
+        let decoded_jpg =
+            decode_local_raster_bounded(&jpg).unwrap_or_else(|e| panic!("jpeg decode: {e}"));
+        assert_eq!((decoded_jpg.width, decoded_jpg.height), (16, 12));
+
+        let webp = encode_test_image(16, 12, image::ImageFormat::WebP);
+        let decoded_webp =
+            decode_local_raster_bounded(&webp).unwrap_or_else(|e| panic!("webp decode: {e}"));
+        assert_eq!((decoded_webp.width, decoded_webp.height), (16, 12));
+
+        // Oversized input (> 10 MiB) rejected before decode.
+        let huge = vec![0u8; MAX_RASTER_INPUT_BYTES + 1];
+        assert!(matches!(
+            decode_local_raster_bounded(&huge),
+            Err(MediaStreamError::RasterTooLarge { .. })
+        ));
+
+        // SVG / non-raster rejected.
+        assert_eq!(
+            decode_local_raster_bounded(b"<svg xmlns='http://www.w3.org/2000/svg'></svg>"),
+            Err(MediaStreamError::UnsupportedRasterFormat)
+        );
+
+        // Downscales 2400x1200 to <= 2048x2048 preserving aspect ratio.
+        let wide_png = encode_test_image(2400, 1200, image::ImageFormat::Png);
+        let scaled =
+            decode_local_raster_bounded(&wide_png).unwrap_or_else(|e| panic!("scale decode: {e}"));
+        assert!(scaled.width <= MAX_RASTER_DECODED_DIM);
+        assert!(scaled.height <= MAX_RASTER_DECODED_DIM);
+        assert!(scaled.byte_len <= MAX_RASTER_DECODED_BYTES);
+        assert_eq!((scaled.width, scaled.height), (2048, 1024));
+    }
+
+    #[test]
+    fn raster_lru_cache_evicts_oldest_under_cap_and_on_close() {
+        let mk = |byte_len: usize| DecodedRasterImage {
+            width: 4,
+            height: 4,
+            rgba8: vec![0u8; byte_len],
+            byte_len,
+            source_blake3: [0u8; 32],
+        };
+        let mut cache = RasterLruCache::with_cap_bytes(100);
+        assert!(!cache.insert("too-big".to_owned(), mk(101)));
+        assert!(cache.is_empty());
+
+        assert!(cache.insert("a".to_owned(), mk(40)));
+        assert!(cache.insert("b".to_owned(), mk(40)));
+        assert_eq!(cache.total_bytes(), 80);
+        // Touch "a" so "b" becomes LRU.
+        assert!(cache.get("a").is_some());
+        assert!(cache.insert("c".to_owned(), mk(40)));
+        assert_eq!(cache.total_bytes(), 80);
+        assert_eq!(cache.evictions_total(), 1);
+        assert!(cache.peek("a").is_some());
+        assert!(cache.peek("b").is_none());
+        assert!(cache.peek("c").is_some());
+
+        assert!(cache.evict("a"));
+        assert!(!cache.evict("missing"));
+        assert_eq!(cache.total_bytes(), 40);
+        cache.clear();
+        assert!(cache.is_empty());
+        assert_eq!(cache.total_bytes(), 0);
     }
 }

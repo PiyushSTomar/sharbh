@@ -7,7 +7,6 @@ use crate::gpui::tokens::{
     zone1_accent_border_ref,
 };
 use crate::gpui_app::{InputTarget, SharbhDesktopView};
-use crate::syntax::tokenize_line;
 use crate::workspace::GutterMarkKind;
 use gpui::{
     Context, FontWeight, HighlightStyle, InteractiveElement, IntoElement, ParentElement,
@@ -805,7 +804,7 @@ pub fn render_code_pane(
                         } else {
                             " "
                         };
-                        let spans = tokenize_line(&rel_path, &text);
+                        let spans = doc.cached_syntax_highlights_for_line(line_idx, &text);
                         let highlights: Vec<_> = spans
                             .into_iter()
                             .map(|(r, role)| {
