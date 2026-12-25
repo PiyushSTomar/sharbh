@@ -753,6 +753,14 @@
 | RisingWave | [risingwave](./risingwave/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Materialize | [materialize](./materialize/README.md) | Source-available, **`BSL`** | **Disqualified** |
 | Sentry | [sentry](./sentry/README.md) | Source-available, **`FSL-1.1-Apache-2.0`** | **Disqualified** |
+| OpenObserve | [openobserve](./openobserve/README.md) | Copyleft, **`AGPL-3.0`** | **Disqualified** |
+| HyperDX / ClickStack | [hyperdx](./hyperdx/README.md) | Open-source, **MIT** | **Interop** |
+| Apache ActiveMQ | [activemq](./activemq/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Eclipse Mosquitto | [mosquitto](./mosquitto/README.md) | Dual: **`EPL-2.0`** OR **`BSD-3-Clause`** *(elected)* | **Interop** |
+| Kuma | [kuma](./kuma/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Ory Hydra | [hydra](./hydra/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Ory Kratos | [kratos](./kratos/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Ory Keto | [keto](./keto/README.md) | Open-source, **Apache-2.0** | **Interop** |
 
 ### 11. Design-to-Code, Frontend, Mobile & Game-Engine Surfaces (Domain C)
 

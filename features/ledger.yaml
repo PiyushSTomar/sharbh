@@ -72,6 +72,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: activemq
+    name: Apache ActiveMQ
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/activemq/README.md
+    local_checkout: null
+    upstream_repo: null
+    poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: activepieces
     name: Activepieces
     track: Section 2. Multi-Agent Orchestrators & Worktree Control Planes
@@ -4152,6 +4164,30 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: hydra
+    name: Ory Hydra
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/hydra/README.md
+    local_checkout: null
+    upstream_repo: ory/hydra
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: hyperdx
+    name: HyperDX (ClickStack)
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, MIT (LICENSE)"
+    dossier_path: dossiers/hyperdx/README.md
+    local_checkout: null
+    upstream_repo: ClickHouse/ClickStack
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: hyperfine
     name: Hyperfine
     track: "Section 12. CI/CD, Build, Monorepo & Release Automation (Domain D)"
@@ -4572,6 +4608,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: keto
+    name: Ory Keto
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/keto/README.md
+    local_checkout: null
+    upstream_repo: ory/keto
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: keycloak
     name: Keycloak
     track: "Section 6. Security, Vulnerability & Code-Review Agentic Harnesses"
@@ -4776,6 +4824,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: kratos
+    name: Ory Kratos
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/kratos/README.md
+    local_checkout: null
+    upstream_repo: ory/kratos
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: kserve
     name: KServe
     track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
@@ -4868,6 +4928,18 @@ sources:
     dossier_path: dossiers/kubevirt/README.md
     local_checkout: null
     upstream_repo: kubevirt/kubevirt
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: kuma
+    name: Kuma
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/kuma/README.md
+    local_checkout: null
+    upstream_repo: kumahq/kuma
     poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
@@ -5904,6 +5976,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: mosquitto
+    name: Eclipse Mosquitto
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Dual-licensed EPL-2.0 OR BSD-3-Clause (EDL-1.0, LICENSE.txt; Sharbh elects permissive BSD-3-Clause terms; GitHub API ..."
+    dossier_path: dossiers/mosquitto/README.md
+    local_checkout: null
+    upstream_repo: eclipse-mosquitto/mosquitto
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: mprocs
     name: mprocs
     track: "Section 1. Agentic Terminals, Multiplexers & Persistent Session Daemons"
@@ -6609,6 +6693,18 @@ sources:
     local_checkout: null
     upstream_repo: open-metadata/OpenMetadata
     poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: openobserve
+    name: OpenObserve
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Disqualified
+    license: "Copyleft, AGPL-3.0 (LICENSE)"
+    dossier_path: dossiers/openobserve/README.md
+    local_checkout: null
+    upstream_repo: openobserve/openobserve
+    poll_tier: none
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -11833,6 +11929,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 31161fb96f4c7f58
+  - id: FEAT-ACTIVEMQ-001
+    kind: feature
+    source_slug: activemq
+    source_name: Apache ActiveMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Core JMS broker (activemq-broker/, activemq-client/)"
+    summary: "Routes queues, topics, selectors, and durable subscriptions across Java and polyglot clients."
+    origin: dossier
+    origin_ref: dossiers/activemq/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 93454aeb462afaf7
+  - id: FEAT-ACTIVEMQ-002
+    kind: feature
+    source_slug: activemq
+    source_name: Apache ActiveMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Multi-protocol adapters (activemq-amqp/, activemq-mqtt/, activemq-stomp/, activemq-http/)"
+    summary: "Bridges AMQP, MQTT, STOMP, and HTTP messaging over shared destinations."
+    origin: dossier
+    origin_ref: dossiers/activemq/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 742964d5d8a67a38
+  - id: FEAT-ACTIVEMQ-003
+    kind: feature
+    source_slug: activemq
+    source_name: Apache ActiveMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Legacy OpenWire surface (activemq-openwire-legacy/, activemq-openwire-generator/)"
+    summary: Demands strict network isolation and deserialization allowlists to limit historical RCE risks.
+    origin: dossier
+    origin_ref: dossiers/activemq/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 527b7b8100cbcca0
+  - id: FEAT-ACTIVEMQ-004
+    kind: feature
+    source_slug: activemq
+    source_name: Apache ActiveMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Persistence engines (activemq-kahadb-store/, activemq-jdbc-store/)"
+    summary: Stores durable messages inside KahaDB journals or relational databases.
+    origin: dossier
+    origin_ref: dossiers/activemq/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ac16d09e4734039b
+  - id: FEAT-ACTIVEMQ-005
+    kind: feature
+    source_slug: activemq
+    source_name: Apache ActiveMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Auth & OAuth2 (activemq-jaas/, activemq-jaas-oauth2/, activemq-shiro/)"
+    summary: "Enforces JAAS, OAuth2, and role-based destination ACLs."
+    origin: dossier
+    origin_ref: dossiers/activemq/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 41c41beb0d75662e
+  - id: FEAT-ACTIVEMQ-006
+    kind: feature
+    source_slug: activemq
+    source_name: Apache ActiveMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Observability (activemq-opentelemetry/, activemq-prometheus/)"
+    summary: "Exports broker queue depth, lag, and JVM metrics via OTel and Prometheus."
+    origin: dossier
+    origin_ref: dossiers/activemq/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3d01d5d0e8a50efd
+  - id: FEAT-ACTIVEMQ-007
+    kind: feature
+    source_slug: activemq
+    source_name: Apache ActiveMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Web admin console (activemq-web-console/, activemq-web-demo/)"
+    summary: Provides queue inspection/purge UI; remove demo apps and lock down admin auth in production.
+    origin: dossier
+    origin_ref: dossiers/activemq/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cba0a4ae890e2227
+  - id: FEAT-ACTIVEMQ-008
+    kind: feature
+    source_slug: activemq
+    source_name: Apache ActiveMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "OSGi & pooling (activemq-osgi/, activemq-karaf/, activemq-pool/, activemq-jms-pool/)"
+    summary: Supports legacy enterprise Java containers and connection pooling.
+    origin: dossier
+    origin_ref: dossiers/activemq/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d8289d1d88022c7a
+  - id: FEAT-ACTIVEMQ-009
+    kind: feature
+    source_slug: activemq
+    source_name: Apache ActiveMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Threat model & packaging (THREAT_MODEL.md, helm/, bom/, assembly/)"
+    summary: "Documents trust assumptions, Kubernetes Helm charts, and Maven BOMs."
+    origin: dossier
+    origin_ref: dossiers/activemq/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9bc686b6da1122bb
+  - id: FEAT-ACTIVEMQ-010
+    kind: feature
+    source_slug: activemq
+    source_name: Apache ActiveMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Security & agent docs (SECURITY.md, AGENTS.md, NOTICE, pom.xml)"
+    summary: Guides ASF disclosure and Maven multi-module builds.
+    origin: dossier
+    origin_ref: dossiers/activemq/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 978ce38eb146063e
+  - id: FEAT-ACTIVEMQ-011
+    kind: feature
+    source_slug: activemq
+    source_name: Apache ActiveMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh never embeds a JVM broker inside srxd; it interacts externally with pinned 6.4.1+ / 5.19.13+ brokers, disables legacy OpenWire exposure, locks down activemq-web-console/,..."
+    origin: dossier
+    origin_ref: dossiers/activemq/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8716ade67f30ba49
+  - id: FEAT-ACTIVEMQ-012
+    kind: feature
+    source_slug: activemq
+    source_name: Apache ActiveMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Maintains mature Apache-2.0 JMS, AMQP, MQTT, and STOMP support (activemq-6.4.1, 5.19.13..."
+    summary: "Maintains mature Apache-2.0 JMS, AMQP, MQTT, and STOMP support (activemq-6.4.1, 5.19.13) plus activemq-opentelemetry/ and THREAT_MODEL.md."
+    origin: dossier
+    origin_ref: dossiers/activemq/README.md#L197
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 736a37ab7f92c1d9
   - id: FEAT-ACTIVEPIECES-001
     kind: feature
     source_slug: activepieces
@@ -120973,6 +121309,486 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: f57db7e3752795d1
+  - id: FEAT-HYDRA-001
+    kind: feature
+    source_slug: hydra
+    source_name: Ory Hydra
+    verdict: Interop
+    domain: Auth and Provider Routing
+    title: "OAuth 2.1 & OIDC core (oauth2/, fosite/, fositex/)"
+    summary: "Implements OpenID Certified authorization codes, PKCE (S256), refresh rotation, and token introspection in Go."
+    origin: dossier
+    origin_ref: dossiers/hydra/README.md#L39
+    sharbh_owner: srx-sandbox
+    sharbh_spec: features/auth.md
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 45b327191040cc32
+  - id: FEAT-HYDRA-002
+    kind: feature
+    source_slug: hydra
+    source_name: Ory Hydra
+    verdict: Interop
+    domain: Token Optimization
+    title: "Headless login & consent (consent/, flow/)"
+    summary: Separates cryptographic token issuance from application-owned login and consent screens.
+    origin: dossier
+    origin_ref: dossiers/hydra/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fb6f0ae3bcb71163
+  - id: FEAT-HYDRA-003
+    kind: feature
+    source_slug: hydra
+    source_name: Ory Hydra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Signing keys & crypto (jwk/, aead/, hsm/)"
+    summary: "Manages JWK rotation, AEAD secret encryption, and optional PKCS#11 HSM backing."
+    origin: dossier
+    origin_ref: dossiers/hydra/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9e06bbc8710105de
+  - id: FEAT-HYDRA-004
+    kind: feature
+    source_slug: hydra
+    source_name: Ory Hydra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Persistence & drivers (persistence/, driver/)"
+    summary: "Supports PostgreSQL, CockroachDB, MySQL, and SQLite via quickstart profiles (quickstart-cockroach.yml, quickstart-postgres.yml)."
+    origin: dossier
+    origin_ref: dossiers/hydra/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 00d54502a092e20c
+  - id: FEAT-HYDRA-005
+    kind: feature
+    source_slug: hydra
+    source_name: Ory Hydra
+    verdict: Interop
+    domain: Token Optimization
+    title: Public vs. Admin API split (cmd/)
+    summary: Isolates unauthenticated OAuth flows (4444) from privileged client/token creation APIs (4445).
+    origin: dossier
+    origin_ref: dossiers/hydra/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 80f8443272291092
+  - id: FEAT-HYDRA-006
+    kind: feature
+    source_slug: hydra
+    source_name: Ory Hydra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Health & telemetry (health/, quickstart-prometheus.yml, quickstart-tracing.yml)"
+    summary: "Exports readiness probes, Prometheus metrics, and distributed traces."
+    origin: dossier
+    origin_ref: dossiers/hydra/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a2e4cb2049ad2796
+  - id: FEAT-HYDRA-007
+    kind: feature
+    source_slug: hydra
+    source_name: Ory Hydra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Vulnerability scanning (.grype.yml, .nancy-ignore, SECURITY.md)"
+    summary: Embeds Go dependency scanning and disclosure contacts inside the repo.
+    origin: dossier
+    origin_ref: dossiers/hydra/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8af21974caac8b8f
+  - id: FEAT-HYDRA-008
+    kind: feature
+    source_slug: hydra
+    source_name: Ory Hydra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "OpenAPI spec & clients (spec/, client/, openapitools.json)"
+    summary: Generates typed multi-language REST clients cleanly.
+    origin: dossier
+    origin_ref: dossiers/hydra/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ace8075d3b4489c5
+  - id: FEAT-HYDRA-009
+    kind: feature
+    source_slug: hydra
+    source_name: Ory Hydra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Test suites (test/, cypress/, cypress.json)"
+    summary: Verifies end-to-end OAuth2/OIDC conformance flows and browser redirects.
+    origin: dossier
+    origin_ref: dossiers/hydra/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b8f2d01e75edc446
+  - id: FEAT-HYDRA-010
+    kind: feature
+    source_slug: hydra
+    source_name: Ory Hydra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Upgrade & CLI guides (UPGRADE.md, .orycli.yml, install.sh)"
+    summary: Documents CalVer migration steps (v2.3 -> v25.4 -> v26.2).
+    origin: dossier
+    origin_ref: dossiers/hydra/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 238c0302699424ef
+  - id: FEAT-HYDRA-011
+    kind: feature
+    source_slug: hydra
+    source_name: Ory Hydra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh never embeds an OAuth2/OIDC server inside srxd; it connects externally as an Interop OpenID Certified provider requiring PKCE (S256), isolated Admin API (4445), and clien..."
+    origin: dossier
+    origin_ref: dossiers/hydra/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bd7d9285c8dcca5f
+  - id: FEAT-HYDRA-012
+    kind: feature
+    source_slug: hydra
+    source_name: Ory Hydra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Provides an OpenID Certified Apache-2.0 headless OAuth 2.1/OIDC engine (17,740 stars, v..."
+    summary: "Provides an OpenID Certified Apache-2.0 headless OAuth 2.1/OIDC engine (17,740 stars, v26.2.0) with hsm/ backing and clean Public/Admin port separation."
+    origin: dossier
+    origin_ref: dossiers/hydra/README.md#L196
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 120787ea6432cd7a
+  - id: FEAT-HYPERDX-001
+    kind: feature
+    source_slug: hyperdx
+    source_name: HyperDX (ClickStack)
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Unified ClickHouse + OTel stack (packages/, docker/)"
+    summary: "Correlates session replays, logs, metrics, traces, and errors inside one MIT platform powered by ClickHouse."
+    origin: dossier
+    origin_ref: dossiers/hyperdx/README.md#L39
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: da87497d8b7a490c
+  - id: FEAT-HYPERDX-002
+    kind: feature
+    source_slug: hyperdx
+    source_name: HyperDX (ClickStack)
+    verdict: Interop
+    domain: Database and Telemetry
+    title: OpenTelemetry collector package (@hyperdx/otel-collector@2.49.0)
+    summary: Ingests standard OTLP telemetry without proprietary agent lock-in.
+    origin: dossier
+    origin_ref: dossiers/hyperdx/README.md#L40
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e6f926f98641bdd3
+  - id: FEAT-HYPERDX-003
+    kind: feature
+    source_slug: hyperdx
+    source_name: HyperDX (ClickStack)
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Application & API packages (@hyperdx/app@2.49.0, @hyperdx/api@2.49.0)"
+    summary: "Serves search, trace waterfalls, alerts, and dashboard queries."
+    origin: dossier
+    origin_ref: dossiers/hyperdx/README.md#L41
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e042a48284a1224f
+  - id: FEAT-HYPERDX-004
+    kind: feature
+    source_slug: hyperdx
+    source_name: HyperDX (ClickStack)
+    verdict: Interop
+    domain: Database and Telemetry
+    title: CLI package (@hyperdx/cli@0.9.3)
+    summary: Automates developer tooling and stack interaction workflows.
+    origin: dossier
+    origin_ref: dossiers/hyperdx/README.md#L42
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 69302231e159979f
+  - id: FEAT-HYPERDX-005
+    kind: feature
+    source_slug: hyperdx
+    source_name: HyperDX (ClickStack)
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "MCP server integration (MCP.md, .mcp.json)"
+    summary: Lets AI coding agents query logs and traces directly; gate read-only via srx-mcp and srx-policy.
+    origin: dossier
+    origin_ref: dossiers/hyperdx/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7311904de93bd1b1
+  - id: FEAT-HYPERDX-006
+    kind: feature
+    source_slug: hyperdx
+    source_name: HyperDX (ClickStack)
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Reverse proxy layer (proxy/)
+    summary: Routes HTTP ingestion and UI endpoints cleanly inside containerized deployments.
+    origin: dossier
+    origin_ref: dossiers/hyperdx/README.md#L44
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2539cbb8e401967c
+  - id: FEAT-HYPERDX-007
+    kind: feature
+    source_slug: hyperdx
+    source_name: HyperDX (ClickStack)
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Monorepo & lint setup (nx.json, knip.json, oxlint/, tsconfig.base.json)"
+    summary: "Coordinates TypeScript packages, dead-code checks, and formatting (.oxfmtrc.json, .oxlintrc.json)."
+    origin: dossier
+    origin_ref: dossiers/hyperdx/README.md#L45
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c022e79f962cb570
+  - id: FEAT-HYPERDX-008
+    kind: feature
+    source_slug: hyperdx
+    source_name: HyperDX (ClickStack)
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Smoke tests & Compose profiles (smoke-tests/, docker-compose.yml, docker-compose.ci.yml..."
+    summary: Verifies end-to-end ingestion and query paths.
+    origin: dossier
+    origin_ref: dossiers/hyperdx/README.md#L46
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 33ed6503f15a6b1d
+  - id: FEAT-HYPERDX-009
+    kind: feature
+    source_slug: hyperdx
+    source_name: HyperDX (ClickStack)
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Agent documentation (agent_docs/, AGENTS.md, CLAUDE.md, .opencode/)"
+    summary: Supplies structured engineering guidance for automated tools.
+    origin: dossier
+    origin_ref: dossiers/hyperdx/README.md#L47
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 11a9c2ddafc0d4bd
+  - id: FEAT-HYPERDX-010
+    kind: feature
+    source_slug: hyperdx
+    source_name: HyperDX (ClickStack)
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Security & deploy docs (SECURITY.md, DEPLOY.md, LOCAL.md, CHANGELOG.md)"
+    summary: "Documents self-hosted setup, upgrades, and vulnerability reporting."
+    origin: dossier
+    origin_ref: dossiers/hyperdx/README.md#L48
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 11eb833af574d415
+  - id: FEAT-HYPERDX-011
+    kind: feature
+    source_slug: hyperdx
+    source_name: HyperDX (ClickStack)
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh prefers permissive MIT ClickStack/HyperDX over AGPL-3.0 OpenObserve and FSL-1.1 Sentry; srx-telemetry emits scrubbed OTLP, srx-mcp gates MCP.md read-only, and srx-vault p..."
+    origin: dossier
+    origin_ref: dossiers/hyperdx/README.md#L49
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2d0abfe79009b2e1
+  - id: FEAT-HYPERDX-012
+    kind: feature
+    source_slug: hyperdx
+    source_name: HyperDX (ClickStack)
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Offers a permissive MIT observability suite (10,184 stars, 2.49.0) uniting ClickHouse, ..."
+    summary: "Offers a permissive MIT observability suite (10,184 stars, 2.49.0) uniting ClickHouse, OTLP, logs/metrics/traces/replays, and MCP.md."
+    origin: dossier
+    origin_ref: dossiers/hyperdx/README.md#L195
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c1ad254f05806e7b
   - id: FEAT-HYPERFINE-001
     kind: feature
     source_slug: hyperfine
@@ -131453,6 +132269,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: b75d566a9e2236c5
+  - id: FEAT-KETO-001
+    kind: feature
+    source_slug: keto
+    source_name: Ory Keto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Zanzibar ReBAC engine (internal/, ketoapi/)"
+    summary: "Evaluates recursive relation-tuple graphs (ACL, RBAC, ReBAC) over gRPC and REST APIs."
+    origin: dossier
+    origin_ref: dossiers/keto/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6f55941e74814496
+  - id: FEAT-KETO-002
+    kind: feature
+    source_slug: keto
+    source_name: Ory Keto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Read vs. Write port isolation (cmd/)
+    summary: Serves permission checks on Read (4466) while gating tuple mutations on Write (4467).
+    origin: dossier
+    origin_ref: dossiers/keto/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4ad7e2634b8a48cd
+  - id: FEAT-KETO-003
+    kind: feature
+    source_slug: keto
+    source_name: Ory Keto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Context & driver layer (ketoctx/, ketodriver/)"
+    summary: "Wires configuration, telemetry, SQL persistence, and graph-traversal limits cleanly."
+    origin: dossier
+    origin_ref: dossiers/keto/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 43edc4d42aa006bd
+  - id: FEAT-KETO-004
+    kind: feature
+    source_slug: keto
+    source_name: Ory Keto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Namespace schema (schema/, config/)"
+    summary: Declares typed relation namespaces and rewrite rules using Ory Permission Language (OPL).
+    origin: dossier
+    origin_ref: dossiers/keto/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 706dcdf4c3f0d6c7
+  - id: FEAT-KETO-005
+    kind: feature
+    source_slug: keto
+    source_name: Ory Keto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Protobuf & Buf contracts (proto/, buf.yaml, buf.lock, buf.gen.yaml)"
+    summary: Generates strongly typed gRPC clients across multiple languages.
+    origin: dossier
+    origin_ref: dossiers/keto/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 895995ac782d0ab9
+  - id: FEAT-KETO-006
+    kind: feature
+    source_slug: keto
+    source_name: Ory Keto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Fuzzing harness (.fuzzer/)
+    summary: Tests relation-tuple parsing and recursive check evaluation against malformed inputs.
+    origin: dossier
+    origin_ref: dossiers/keto/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 72d493cc036e4c15
+  - id: FEAT-KETO-007
+    kind: feature
+    source_slug: keto
+    source_name: Ory Keto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Vulnerability scanning (.grype.yml, .nancy-ignore, SECURITY.md)"
+    summary: Tracks Go dependency vulnerabilities and disclosure guidance.
+    origin: dossier
+    origin_ref: dossiers/keto/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 46c63a9376c47c50
+  - id: FEAT-KETO-008
+    kind: feature
+    source_slug: keto
+    source_name: Ory Keto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Docker Compose profiles (docker-compose.yml, docker-compose-postgres.yml, docker-compos..."
+    summary: "Supports local PostgreSQL, MySQL, and OTel tracing setups."
+    origin: dossier
+    origin_ref: dossiers/keto/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b61d0fda2cd12b6a
+  - id: FEAT-KETO-009
+    kind: feature
+    source_slug: keto
+    source_name: Ory Keto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "OpenAPI & Swagger (spec/, doc_swagger.go, openapitools.json)"
+    summary: Publishes machine-readable REST API contracts.
+    origin: dossier
+    origin_ref: dossiers/keto/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 080d9751e5f80a98
+  - id: FEAT-KETO-010
+    kind: feature
+    source_slug: keto
+    source_name: Ory Keto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Upgrade & bench notes (UPGRADE.md, benchtest.new.txt, contrib/, docs/)"
+    summary: Tracks migrations (v0.14 -> v25.4 -> v26.2) and check latency tests.
+    origin: dossier
+    origin_ref: dossiers/keto/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b34745cc8877da6a
+  - id: FEAT-KETO-011
+    kind: feature
+    source_slug: keto
+    source_name: Ory Keto
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh keeps local authorization pure-Rust via cedar-policy (srx-policy); it calls external Ory Keto ReBAC clusters optionally as an Interop gRPC/REST server, strictly separatin..."
+    origin: dossier
+    origin_ref: dossiers/keto/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 676dfded853dd4e0
+  - id: FEAT-KETO-012
+    kind: feature
+    source_slug: keto
+    source_name: Ory Keto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Offers a clean Apache-2.0 Zanzibar ReBAC permission server (5,431 stars, v26.2.0) with ..."
+    summary: "Offers a clean Apache-2.0 Zanzibar ReBAC permission server (5,431 stars, v26.2.0) with Read/Write port separation, .fuzzer/, and proto/ contracts."
+    origin: dossier
+    origin_ref: dossiers/keto/README.md#L196
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6acb8c9013c3778d
   - id: FEAT-KEYCLOAK-001
     kind: feature
     source_slug: keycloak
@@ -136533,6 +137589,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 287643b1fb596c8b
+  - id: FEAT-KRATOS-001
+    kind: feature
+    source_slug: kratos
+    source_name: Ory Kratos
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Identity & schema engine (identity/, schema/)"
+    summary: Validates user traits dynamically against versioned JSON Schema definitions without hardcoding columns.
+    origin: dossier
+    origin_ref: dossiers/kratos/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f3a8793eadb52c0f
+  - id: FEAT-KRATOS-002
+    kind: feature
+    source_slug: kratos
+    source_name: Ory Kratos
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Self-service flows (selfservice/, ui/)"
+    summary: "Handles registration, login, recovery, verification, settings, and social/OIDC/SAML sign-in headlessly."
+    origin: dossier
+    origin_ref: dossiers/kratos/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 665637ae667c2a0c
+  - id: FEAT-KRATOS-003
+    kind: feature
+    source_slug: kratos
+    source_name: Ory Kratos
+    verdict: Interop
+    domain: Token Optimization
+    title: "Session & MFA (session/, otp/, quickstart-webauthn.yml)"
+    summary: "Manages cookies, bearer tokens, WebAuthn/passkeys, TOTP, and step-up authentication."
+    origin: dossier
+    origin_ref: dossiers/kratos/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6807a78e49b9ff05
+  - id: FEAT-KRATOS-004
+    kind: feature
+    source_slug: kratos
+    source_name: Ory Kratos
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Password hashing & crypto (hash/, cipher/)"
+    summary: Secures credentials and encrypted cookies using Argon2 and AEAD primitives.
+    origin: dossier
+    origin_ref: dossiers/kratos/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b2ed032f26b3bd40
+  - id: FEAT-KRATOS-005
+    kind: feature
+    source_slug: kratos
+    source_name: Ory Kratos
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Message courier (courier/)
+    summary: "Sends verification emails, magic links, and SMS codes via SMTP or HTTP webhooks; protect courier credentials strictly."
+    origin: dossier
+    origin_ref: dossiers/kratos/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 69f8b24abb1b8822
+  - id: FEAT-KRATOS-006
+    kind: feature
+    source_slug: kratos
+    source_name: Ory Kratos
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Hydra bridge (hydra/, continuity/)"
+    summary: Integrates cleanly with Ory Hydra for OAuth 2.1 login/consent and cross-request CSRF continuity.
+    origin: dossier
+    origin_ref: dossiers/kratos/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 426d395a29accd14
+  - id: FEAT-KRATOS-007
+    kind: feature
+    source_slug: kratos
+    source_name: Ory Kratos
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Persistence & drivers (persistence/, driver/)"
+    summary: "Supports PostgreSQL, CockroachDB, MySQL, and SQLite via quickstart YAMLs (quickstart-crdb.yml, quickstart-postgres.yml)."
+    origin: dossier
+    origin_ref: dossiers/kratos/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4be5fa4a3d3a76e0
+  - id: FEAT-KRATOS-008
+    kind: feature
+    source_slug: kratos
+    source_name: Ory Kratos
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Public vs. Admin API split (cmd/)
+    summary: Isolates end-user self-service (4433) from privileged identity CRUD (4434).
+    origin: dossier
+    origin_ref: dossiers/kratos/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7dffa8eb40d9ce9e
+  - id: FEAT-KRATOS-009
+    kind: feature
+    source_slug: kratos
+    source_name: Ory Kratos
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Protobuf & OpenAPI (proto/, buf.yaml, buf.gen.yaml, spec/)"
+    summary: Generates typed Go/multi-language client contracts cleanly.
+    origin: dossier
+    origin_ref: dossiers/kratos/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 41422e3326f5e55b
+  - id: FEAT-KRATOS-010
+    kind: feature
+    source_slug: kratos
+    source_name: Ory Kratos
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Scanning & tests (.grype.yml, .nancy-ignore, test/, SECURITY.md)"
+    summary: Tracks Go dependency CVEs and end-to-end authentication flows.
+    origin: dossier
+    origin_ref: dossiers/kratos/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 18bd9e1d3f29156c
+  - id: FEAT-KRATOS-011
+    kind: feature
+    source_slug: kratos
+    source_name: Ory Kratos
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh keeps local auth OS-keyring-backed without embedding Go IdP servers; it consumes external Kratos instances as an Interop headless/passkey IdP, isolating Admin (4434), enf..."
+    origin: dossier
+    origin_ref: dossiers/kratos/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a114f4fc8fe8c06b
+  - id: FEAT-KRATOS-012
+    kind: feature
+    source_slug: kratos
+    source_name: Ory Kratos
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Offers a mature Apache-2.0 headless authentication server (14,064 stars, v26.2.0) suppo..."
+    summary: "Offers a mature Apache-2.0 headless authentication server (14,064 stars, v26.2.0) supporting passkeys, MFA, SAML, OIDC, and JSON Schema identities."
+    origin: dossier
+    origin_ref: dossiers/kratos/README.md#L197
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c509cc85424d9fe8
   - id: FEAT-KSERVE-001
     kind: feature
     source_slug: kserve
@@ -138313,6 +139609,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 64256c6d8766120e
+  - id: FEAT-KUMA-001
+    kind: feature
+    source_slug: kuma
+    source_name: Kuma
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Control plane & data plane (app/, pkg/, api/)"
+    summary: "Generates Envoy xDS configs for Kubernetes, container, and VM workloads across multiple zones."
+    origin: dossier
+    origin_ref: dossiers/kuma/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 318f928f70e74b4d
+  - id: FEAT-KUMA-002
+    kind: feature
+    source_slug: kuma
+    source_name: Kuma
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Protobuf API contracts (buf.yaml, buf.lock, api/)"
+    summary: "Defines versioned mesh policies, traffic permissions, timeouts, and observability CRDs."
+    origin: dossier
+    origin_ref: dossiers/kuma/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 45d1c0f05987ba93
+  - id: FEAT-KUMA-003
+    kind: feature
+    source_slug: kuma
+    source_name: Kuma
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Kubernetes & VM deployments (deployments/)
+    summary: "Packages Helm charts, universal VM manifests, and zone ingress/egress configs."
+    origin: dossier
+    origin_ref: dossiers/kuma/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6a75e0012c877b44
+  - id: FEAT-KUMA-004
+    kind: feature
+    source_slug: kuma
+    source_name: Kuma
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Grafana dashboards (dashboards/)
+    summary: "Bundles pre-built Envoy latency, mTLS, and service-graph monitoring panels."
+    origin: dossier
+    origin_ref: dossiers/kuma/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3e7c6ccb3a2d91fb
+  - id: FEAT-KUMA-005
+    kind: feature
+    source_slug: kuma
+    source_name: Kuma
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "CNCF security manifests (SECURITY-INSIGHTS.yml, SECURITY.md, .syft.yaml)"
+    summary: Publishes structured SBOM and security posture metadata.
+    origin: dossier
+    origin_ref: dossiers/kuma/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e90bb17f6aafed92
+  - id: FEAT-KUMA-006
+    kind: feature
+    source_slug: kuma
+    source_name: Kuma
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Kubernetes policy linting (.kube-linter.yaml)
+    summary: Catches misconfigured pod security contexts and RBAC manifests during CI.
+    origin: dossier
+    origin_ref: dossiers/kuma/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 94a5e3301ec4c734
+  - id: FEAT-KUMA-007
+    kind: feature
+    source_slug: kuma
+    source_name: Kuma
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Upgrade & branch hygiene (UPGRADE.md, active-branches.json, versions.yml)"
+    summary: Tracks v2.x -> v3.x policy transitions and Envoy version pins.
+    origin: dossier
+    origin_ref: dossiers/kuma/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ed98754356fa92b6
+  - id: FEAT-KUMA-008
+    kind: feature
+    source_slug: kuma
+    source_name: Kuma
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Developer & CI tooling (mk/, tools/, mise.toml, skaffold.yaml)"
+    summary: "Coordinates local Kind tests, codegen, and release packaging."
+    origin: dossier
+    origin_ref: dossiers/kuma/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7690cd34cf6e2b85
+  - id: FEAT-KUMA-009
+    kind: feature
+    source_slug: kuma
+    source_name: Kuma
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Verification suites (test/, renovate.json, .clomonitor.yaml)"
+    summary: Runs multi-zone E2E mesh tests and automated dependency updates.
+    origin: dossier
+    origin_ref: dossiers/kuma/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6a3a231fbc4a97d0
+  - id: FEAT-KUMA-010
+    kind: feature
+    source_slug: kuma
+    source_name: Kuma
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Agent guidance (AGENTS.md, CLAUDE.md, .claude/, GOVERNANCE.md, OWNERS.md)"
+    summary: Documents CNCF governance and AI contributor rules.
+    origin: dossier
+    origin_ref: dossiers/kuma/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6f16d20559b54498
+  - id: FEAT-KUMA-011
+    kind: feature
+    source_slug: kuma
+    source_name: Kuma
+    verdict: Interop
+    domain: Token Optimization
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh leaves Envoy service meshes outside srxd; it inspects mesh status/policy read-only via srx-policy, requires mTLS across zones, isolates kumactl admin tokens in srx-vault,..."
+    origin: dossier
+    origin_ref: dossiers/kuma/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 725415c05c437b4b
+  - id: FEAT-KUMA-012
+    kind: feature
+    source_slug: kuma
+    source_name: Kuma
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Provides a CNCF Apache-2.0 multi-zone Envoy mesh (4,027 stars, v3.0.1) spanning Kuberne..."
+    summary: "Provides a CNCF Apache-2.0 multi-zone Envoy mesh (4,027 stars, v3.0.1) spanning Kubernetes, containers, and VMs with SECURITY-INSIGHTS.yml hygiene."
+    origin: dossier
+    origin_ref: dossiers/kuma/README.md#L196
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f2cc86232bbc4e45
   - id: FEAT-KUSTOMIZE-001
     kind: feature
     source_slug: kustomize
@@ -164493,6 +166029,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 06a79addcd636892
+  - id: FEAT-MOSQUITTO-001
+    kind: feature
+    source_slug: mosquitto
+    source_name: Eclipse Mosquitto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Core C MQTT broker (src/)
+    summary: Implements MQTT 3.1/3.1.1/5.0 pub-sub messaging with tiny memory footprint suitable for IoT and edge gateways.
+    origin: dossier
+    origin_ref: dossiers/mosquitto/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e27c558f92a76e25
+  - id: FEAT-MOSQUITTO-002
+    kind: feature
+    source_slug: mosquitto
+    source_name: Eclipse Mosquitto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Client & shared libraries (lib/, libcommon/, client/)"
+    summary: Ships libmosquitto C/C++ libraries and mosquitto_pub/mosquitto_sub CLI tools.
+    origin: dossier
+    origin_ref: dossiers/mosquitto/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 968d28398cc41c5b
+  - id: FEAT-MOSQUITTO-003
+    kind: feature
+    source_slug: mosquitto
+    source_name: Eclipse Mosquitto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Auth & ACL surface (aclfile.example, pwfile.example, pskfile.example, plugins/)"
+    summary: "Supports password files, topic ACLs, PSK, TLS, and dynamic-security plugins."
+    origin: dossier
+    origin_ref: dossiers/mosquitto/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0742aa3903002882
+  - id: FEAT-MOSQUITTO-004
+    kind: feature
+    source_slug: mosquitto
+    source_name: Eclipse Mosquitto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Fuzzing & security suites (fuzzing/, security/)"
+    summary: Continuously exercises MQTT packet parsing in memory-unsafe C code.
+    origin: dossier
+    origin_ref: dossiers/mosquitto/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 09d7613fffee82d9
+  - id: FEAT-MOSQUITTO-005
+    kind: feature
+    source_slug: mosquitto
+    source_name: Eclipse Mosquitto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Companion apps & dashboard (apps/, dashboard/)"
+    summary: Bundles password/config utilities and monitoring assets.
+    origin: dossier
+    origin_ref: dossiers/mosquitto/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0422f393016ebe00
+  - id: FEAT-MOSQUITTO-006
+    kind: feature
+    source_slug: mosquitto
+    source_name: Eclipse Mosquitto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Configuration template (mosquitto.conf)
+    summary: "Controls listeners, allow_anonymous (false by default in 2.x), TLS certs, and bridge links."
+    origin: dossier
+    origin_ref: dossiers/mosquitto/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8c18ddd809f179b5
+  - id: FEAT-MOSQUITTO-007
+    kind: feature
+    source_slug: mosquitto
+    source_name: Eclipse Mosquitto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Dual-license texts (LICENSE.txt, epl-v20, edl-v10, NOTICE.md)"
+    summary: Clearly grants selectable BSD-3-Clause (EDL-1.0) terms alongside EPL-2.0.
+    origin: dossier
+    origin_ref: dossiers/mosquitto/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 04363d7c1580cc0a
+  - id: FEAT-MOSQUITTO-008
+    kind: feature
+    source_slug: mosquitto
+    source_name: Eclipse Mosquitto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Cross-platform builds (CMakeLists.txt, Makefile, config.mk, vcpkg.json, snap/, installer/)"
+    summary: "Packages Linux, Windows, macOS, and container builds (docker/)."
+    origin: dossier
+    origin_ref: dossiers/mosquitto/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a2ab6314e0059ea5
+  - id: FEAT-MOSQUITTO-009
+    kind: feature
+    source_slug: mosquitto
+    source_name: Eclipse Mosquitto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Test harness (test/, retest.sh, run_tests.py, codecov.yml)"
+    summary: "Verifies MQTT protocol compliance, bridging, and TLS handling."
+    origin: dossier
+    origin_ref: dossiers/mosquitto/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 41e2206529247fc0
+  - id: FEAT-MOSQUITTO-010
+    kind: feature
+    source_slug: mosquitto
+    source_name: Eclipse Mosquitto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Let's Encrypt & docs (README-letsencrypt.md, README-compiling.md, doc/, man/)"
+    summary: Documents certificate automation and listener hardening.
+    origin: dossier
+    origin_ref: dossiers/mosquitto/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cf65c3990360d9e3
+  - id: FEAT-MOSQUITTO-011
+    kind: feature
+    source_slug: mosquitto
+    source_name: Eclipse Mosquitto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh elects permissive BSD-3-Clause terms strictly, keeps the C broker outside srxd, enforces allow_anonymous false with pwfile/aclfile/mTLS, and isolates MQTT credentials ins..."
+    origin: dossier
+    origin_ref: dossiers/mosquitto/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2c46114e1e43c314
+  - id: FEAT-MOSQUITTO-012
+    kind: feature
+    source_slug: mosquitto
+    source_name: Eclipse Mosquitto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Provides the industry-standard lightweight MQTT 5.0 broker (11,600 stars, v2.1.4) selec..."
+    summary: "Provides the industry-standard lightweight MQTT 5.0 broker (11,600 stars, v2.1.4) selectable under permissive BSD-3-Clause."
+    origin: dossier
+    origin_ref: dossiers/mosquitto/README.md#L196
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7bb7910094935e26
   - id: FEAT-MPROCS-001
     kind: feature
     source_slug: mprocs
@@ -184633,6 +186409,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: eb5c08cbb005c378
+  - id: FEAT-OPENOBSERVE-001
+    kind: feature
+    source_slug: openobserve
+    source_name: OpenObserve
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Single-binary Rust engine (src/)
+    summary: "Stores logs, metrics, traces, RUM, session replays, SLOs, and LLM observability on object storage."
+    origin: dossier
+    origin_ref: dossiers/openobserve/README.md#L39
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1026a567e9ac2d8a
+  - id: FEAT-OPENOBSERVE-002
+    kind: feature
+    source_slug: openobserve
+    source_name: OpenObserve
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Copyleft license gate (LICENSE)
+    summary: "AGPL-3.0 network-copyleft terms bar linkage inside Sharbh's Apache-2.0 workspace."
+    origin: dossier
+    origin_ref: dossiers/openobserve/README.md#L40
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1222bb56bbddc53c
+  - id: FEAT-OPENOBSERVE-003
+    kind: feature
+    source_slug: openobserve
+    source_name: OpenObserve
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Bundled web UI (web/)
+    summary: "Serves TypeScript dashboards, SQL/VRL search, alert rules, and pipeline editors directly from the server."
+    origin: dossier
+    origin_ref: dossiers/openobserve/README.md#L41
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f65a1bd20a6b8c81
+  - id: FEAT-OPENOBSERVE-004
+    kind: feature
+    source_slug: openobserve
+    source_name: OpenObserve
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Dependency & secret hygiene (deny.toml, .gitleaks.toml, openobserve.cdx.xml)"
+    summary: "Tracks Rust crate audits, secret scanning, and SBOM inventory."
+    origin: dossier
+    origin_ref: dossiers/openobserve/README.md#L42
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4bd269cbd39fc1a7
+  - id: FEAT-OPENOBSERVE-005
+    kind: feature
+    source_slug: openobserve
+    source_name: OpenObserve
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Deployment manifests (deploy/, config/, .env.example)"
+    summary: Configures single-node and clustered Kubernetes/object-storage deployments.
+    origin: dossier
+    origin_ref: dossiers/openobserve/README.md#L43
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f6f0632fbdcc1718
+  - id: FEAT-OPENOBSERVE-006
+    kind: feature
+    source_slug: openobserve
+    source_name: OpenObserve
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Cross-compilation targets (cross/, Cross.oss.toml, Cross.ent.toml)"
+    summary: Separates OSS and enterprise release build matrices.
+    origin: dossier
+    origin_ref: dossiers/openobserve/README.md#L44
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 34686b92781fdb9c
+  - id: FEAT-OPENOBSERVE-007
+    kind: feature
+    source_slug: openobserve
+    source_name: OpenObserve
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "QA & test harnesses (tests/, qa-reports/, coverage.sh)"
+    summary: Publishes automated verification and release quality reports.
+    origin: dossier
+    origin_ref: dossiers/openobserve/README.md#L45
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2ccd4775e68f4066
+  - id: FEAT-OPENOBSERVE-008
+    kind: feature
+    source_slug: openobserve
+    source_name: OpenObserve
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Scripts & installers (scripts/, download.sh, downloadO2.sh)"
+    summary: Provides shell download helpers (verify signatures; avoid blind curl-pipe execution).
+    origin: dossier
+    origin_ref: dossiers/openobserve/README.md#L46
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 98d2b05e029f0211
+  - id: FEAT-OPENOBSERVE-009
+    kind: feature
+    source_slug: openobserve
+    source_name: OpenObserve
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Agent config files (AGENTS.md, CONTEXT.md, .agents/, .claude/, opencode.jsonc, opencode..."
+    summary: Guides AI coding workflows inside the repository.
+    origin: dossier
+    origin_ref: dossiers/openobserve/README.md#L47
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 68a081c6cb0e7589
+  - id: FEAT-OPENOBSERVE-010
+    kind: feature
+    source_slug: openobserve
+    source_name: OpenObserve
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Rust toolchain pins (Cargo.toml, Cargo.lock, clippy.toml, rustfmt.toml, rust-toolchain...."
+    summary: Manages workspace builds and lints.
+    origin: dossier
+    origin_ref: dossiers/openobserve/README.md#L48
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 84bb694b85f42e92
+  - id: FEAT-OPENOBSERVE-011
+    kind: feature
+    source_slug: openobserve
+    source_name: OpenObserve
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Why Sharbh marks it Disqualified
+    summary: "AGPL-3.0 is strictly excluded by AGENTS.md Section 1 from code, prompt, template, schema, and primary runtime linkage; Sharbh emits telemetry over open OTLP (srx-telemetry) into..."
+    origin: dossier
+    origin_ref: dossiers/openobserve/README.md#L49
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fe3b09f65808a660
+  - id: FEAT-OPENOBSERVE-012
+    kind: feature
+    source_slug: openobserve
+    source_name: OpenObserve
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Demonstrates strong demand for lightweight single-binary Rust observability unifying lo...
+    summary: "Demonstrates strong demand for lightweight single-binary Rust observability unifying logs, metrics, traces, and LLM telemetry (23,512 stars, v1.3.0)."
+    origin: dossier
+    origin_ref: dossiers/openobserve/README.md#L195
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 78c36e0c0b0ce381
   - id: FEAT-OPENPENCIL-001
     kind: feature
     source_slug: openpencil
@@ -269653,6 +271669,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 23a1e0e187f4f85a
+  - id: PAIN-ACTIVEMQ-001
+    kind: pain-point
+    source_slug: activemq
+    source_name: Apache ActiveMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Broad legacy protocol compatibility vs. JVM & OpenWire risk
+    summary: "Supporting JMS, OpenWire, AMQP, MQTT, and STOMP keeps enterprise estates running, yet expands deserialization and admin attack surfaces."
+    origin: dossier
+    origin_ref: dossiers/activemq/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fba1d68ccdcd9125
+  - id: PAIN-ACTIVEMQ-002
+    kind: pain-point
+    source_slug: activemq
+    source_name: Apache ActiveMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External message broker
+    summary: Sharbh keeps ActiveMQ strictly outside srxd as an Interop target.
+    origin: dossier
+    origin_ref: dossiers/activemq/README.md#L106
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 76f278f156c71d53
+  - id: PAIN-ACTIVEMQ-003
+    kind: pain-point
+    source_slug: activemq
+    source_name: Apache ActiveMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Legacy OpenWire or Java ObjectMessage deserialization attack surfaces.
+    summary: Legacy OpenWire or Java ObjectMessage deserialization attack surfaces.
+    origin: dossier
+    origin_ref: dossiers/activemq/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b03115af6481bf16
+  - id: PAIN-ACTIVEMQ-004
+    kind: pain-point
+    source_slug: activemq
+    source_name: Apache ActiveMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Shipping demo web consoles alongside production broker binaries.
+    summary: Shipping demo web consoles alongside production broker binaries.
+    origin: dossier
+    origin_ref: dossiers/activemq/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fe1ab59faa943200
+  - id: PAIN-ACTIVEMQ-005
+    kind: pain-point
+    source_slug: activemq
+    source_name: Apache ActiveMQ
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Heavy JVM + KahaDB operational complexity for local developer IPC.
+    summary: Heavy JVM + KahaDB operational complexity for local developer IPC.
+    origin: dossier
+    origin_ref: dossiers/activemq/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 91fe2c58af535795
   - id: PAIN-ACTIVEPIECES-001
     kind: pain-point
     source_slug: activepieces
@@ -329933,6 +332049,206 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 3367242f11d01058
+  - id: PAIN-HYDRA-001
+    kind: pain-point
+    source_slug: hydra
+    source_name: Ory Hydra
+    verdict: Interop
+    domain: Token Optimization
+    title: Clean headless OAuth 2.1 / OIDC vs. bring-your-own UI
+    summary: "Decoupling fosite/ token issuance from user databases fits any stack under Apache-2.0, yet requires teams to build/pair Ory Kratos or a custom consent app."
+    origin: dossier
+    origin_ref: dossiers/hydra/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3c4de90d1d98ccbf
+  - id: PAIN-HYDRA-002
+    kind: pain-point
+    source_slug: hydra
+    source_name: Ory Hydra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External identity target
+    summary: Sharbh keeps Hydra strictly outside srxd as an Interop provider.
+    origin: dossier
+    origin_ref: dossiers/hydra/README.md#L105
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 14647ac56c4d51c2
+  - id: PAIN-HYDRA-003
+    kind: pain-point
+    source_slug: hydra
+    source_name: Ory Hydra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Exposing privileged Admin APIs (4445) alongside unauthenticated public OAuth endpoints.
+    summary: Exposing privileged Admin APIs (4445) alongside unauthenticated public OAuth endpoints.
+    origin: dossier
+    origin_ref: dossiers/hydra/README.md#L206
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9ed2d6c5436da7a3
+  - id: PAIN-HYDRA-004
+    kind: pain-point
+    source_slug: hydra
+    source_name: Ory Hydra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Requiring custom login/consent web servers for simple local developer auth.
+    summary: Requiring custom login/consent web servers for simple local developer auth.
+    origin: dossier
+    origin_ref: dossiers/hydra/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 962294bf0fd5cc1c
+  - id: PAIN-HYDRA-005
+    kind: pain-point
+    source_slug: hydra
+    source_name: Ory Hydra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Long-lived static OAuth client secrets stored outside a vault or HSM.
+    summary: Long-lived static OAuth client secrets stored outside a vault or HSM.
+    origin: dossier
+    origin_ref: dossiers/hydra/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4fd31484bb0f302b
+  - id: PAIN-HYPERDX-001
+    kind: pain-point
+    source_slug: hyperdx
+    source_name: HyperDX (ClickStack)
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Permissive MIT OTLP + ClickHouse power vs. multi-container ops
+    summary: "Open MIT license and native MCP.md beat AGPL-3.0 OpenObserve and FSL-1.1 Sentry, yet running ClickHouse + Collector + App requires real server resources."
+    origin: dossier
+    origin_ref: dossiers/hyperdx/README.md#L103
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e0520cb35b424846
+  - id: PAIN-HYPERDX-002
+    kind: pain-point
+    source_slug: hyperdx
+    source_name: HyperDX (ClickStack)
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External observability target
+    summary: Sharbh keeps ClickStack strictly outside srxd as an Interop target.
+    origin: dossier
+    origin_ref: dossiers/hyperdx/README.md#L104
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d52e442be23ab80b
+  - id: PAIN-HYPERDX-003
+    kind: pain-point
+    source_slug: hyperdx
+    source_name: HyperDX (ClickStack)
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Requiring multi-container ClickHouse + Collector + App stacks for local developer diagn...
+    summary: Requiring multi-container ClickHouse + Collector + App stacks for local developer diagnostics.
+    origin: dossier
+    origin_ref: dossiers/hyperdx/README.md#L205
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d80a9104fa8f3f96
+  - id: PAIN-HYPERDX-004
+    kind: pain-point
+    source_slug: hyperdx
+    source_name: HyperDX (ClickStack)
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Exposing unredacted session replays or raw secrets inside shared log indexes.
+    summary: Exposing unredacted session replays or raw secrets inside shared log indexes.
+    origin: dossier
+    origin_ref: dossiers/hyperdx/README.md#L206
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1c05c4db18ee7d8b
+  - id: PAIN-HYPERDX-005
+    kind: pain-point
+    source_slug: hyperdx
+    source_name: HyperDX (ClickStack)
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Granting overly broad API/MCP query scopes by default.
+    summary: Granting overly broad API/MCP query scopes by default.
+    origin: dossier
+    origin_ref: dossiers/hyperdx/README.md#L207
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6cc2124350d2b418
   - id: PAIN-HYPERFINE-001
     kind: pain-point
     source_slug: hyperfine
@@ -335593,6 +337909,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 82f9fa953ac68708
+  - id: PAIN-KETO-001
+    kind: pain-point
+    source_slug: keto
+    source_name: Ory Keto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Scalable Apache-2.0 Zanzibar ReBAC vs. external DB & no built-in AuthN
+    summary: "Clean graph permissions complement Hydra/Kratos, yet demand a network/auth proxy plus SQL cluster ops."
+    origin: dossier
+    origin_ref: dossiers/keto/README.md#L104
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a4a2b7fa4406666c
+  - id: PAIN-KETO-002
+    kind: pain-point
+    source_slug: keto
+    source_name: Ory Keto
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: External permission server
+    summary: Sharbh keeps Keto strictly outside srxd as an Interop target while running cedar-policy locally.
+    origin: dossier
+    origin_ref: dossiers/keto/README.md#L105
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b2e28f24a85cd830
+  - id: PAIN-KETO-003
+    kind: pain-point
+    source_slug: keto
+    source_name: Ory Keto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Shipping unauthenticated Write APIs (4467) that depend entirely on external firewalls.
+    summary: Shipping unauthenticated Write APIs (4467) that depend entirely on external firewalls.
+    origin: dossier
+    origin_ref: dossiers/keto/README.md#L206
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3bd545236d7e8492
+  - id: PAIN-KETO-004
+    kind: pain-point
+    source_slug: keto
+    source_name: Ory Keto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Requiring network round-trips and SQL databases for local developer policy checks.
+    summary: Requiring network round-trips and SQL databases for local developer policy checks.
+    origin: dossier
+    origin_ref: dossiers/keto/README.md#L207
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ad370029e5a6cab3
+  - id: PAIN-KETO-005
+    kind: pain-point
+    source_slug: keto
+    source_name: Ory Keto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Allowing unbounded recursive graph checks without hard depth ceilings.
+    summary: Allowing unbounded recursive graph checks without hard depth ceilings.
+    origin: dossier
+    origin_ref: dossiers/keto/README.md#L208
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e0b1d9ecc69e5ac3
   - id: PAIN-KEYCLOAK-001
     kind: pain-point
     source_slug: keycloak
@@ -338673,6 +341089,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 048af1d76b94aa95
+  - id: PAIN-KRATOS-001
+    kind: pain-point
+    source_slug: kratos
+    source_name: Ory Kratos
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Flexible headless AuthN & passkeys vs. integration effort
+    summary: "Custom JSON-schema identities and native WebAuthn shine for product teams, yet demand a frontend app, email courier, and SQL DB operations."
+    origin: dossier
+    origin_ref: dossiers/kratos/README.md#L105
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: be976f4f3cba9b96
+  - id: PAIN-KRATOS-002
+    kind: pain-point
+    source_slug: kratos
+    source_name: Ory Kratos
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External identity provider
+    summary: Sharbh keeps Kratos strictly outside srxd as an Interop target.
+    origin: dossier
+    origin_ref: dossiers/kratos/README.md#L106
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6ce6913aaaaa6040
+  - id: PAIN-KRATOS-003
+    kind: pain-point
+    source_slug: kratos
+    source_name: Ory Kratos
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Exposing privileged identity Admin APIs (4434) on shared or public networks.
+    summary: Exposing privileged identity Admin APIs (4434) on shared or public networks.
+    origin: dossier
+    origin_ref: dossiers/kratos/README.md#L207
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 52cab2a67d76045c
+  - id: PAIN-KRATOS-004
+    kind: pain-point
+    source_slug: kratos
+    source_name: Ory Kratos
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Leaving courier/ webhook or SMTP secrets unauthenticated or plaintext.
+    summary: Leaving courier/ webhook or SMTP secrets unauthenticated or plaintext.
+    origin: dossier
+    origin_ref: dossiers/kratos/README.md#L208
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7e000f84a51e2bd8
+  - id: PAIN-KRATOS-005
+    kind: pain-point
+    source_slug: kratos
+    source_name: Ory Kratos
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Heavy SQL-backed identity stacks required for local single-user sessions.
+    summary: Heavy SQL-backed identity stacks required for local single-user sessions.
+    origin: dossier
+    origin_ref: dossiers/kratos/README.md#L209
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 15a08a62569cce13
   - id: PAIN-KSERVE-001
     kind: pain-point
     source_slug: kserve
@@ -339653,6 +342169,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: ce641ea7e27b48ac
+  - id: PAIN-KUMA-001
+    kind: pain-point
+    source_slug: kuma
+    source_name: Kuma
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Multi-zone Kubernetes + VM Envoy mesh vs. sidecar/ops weight
+    summary: "Supporting both VMs and K8s with clean SECURITY-INSIGHTS.yml hygiene is strong, yet adds Envoy sidecar and control-plane operational complexity."
+    origin: dossier
+    origin_ref: dossiers/kuma/README.md#L104
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: aa0c81cf3d31d004
+  - id: PAIN-KUMA-002
+    kind: pain-point
+    source_slug: kuma
+    source_name: Kuma
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External service mesh
+    summary: Sharbh keeps Kuma strictly outside srxd as an Interop target.
+    origin: dossier
+    origin_ref: dossiers/kuma/README.md#L105
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 96598abeeb2d430d
+  - id: PAIN-KUMA-003
+    kind: pain-point
+    source_slug: kuma
+    source_name: Kuma
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Requiring Envoy sidecar proxies for local developer P2P or daemon transport.
+    summary: Requiring Envoy sidecar proxies for local developer P2P or daemon transport.
+    origin: dossier
+    origin_ref: dossiers/kuma/README.md#L206
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ca77b93097fe40a6
+  - id: PAIN-KUMA-004
+    kind: pain-point
+    source_slug: kuma
+    source_name: Kuma
+    verdict: Interop
+    domain: Token Optimization
+    title: Holding long-lived kumactl admin tokens in plaintext shell configs.
+    summary: Holding long-lived kumactl admin tokens in plaintext shell configs.
+    origin: dossier
+    origin_ref: dossiers/kuma/README.md#L207
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6812a36e9645faba
+  - id: PAIN-KUMA-005
+    kind: pain-point
+    source_slug: kuma
+    source_name: Kuma
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Allowing permissive plaintext fallback when mTLS policies misconfigure.
+    summary: Allowing permissive plaintext fallback when mTLS policies misconfigure.
+    origin: dossier
+    origin_ref: dossiers/kuma/README.md#L208
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a37199391b312b72
   - id: PAIN-KUSTOMIZE-001
     kind: pain-point
     source_slug: kustomize
@@ -353333,6 +355949,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 719bc4b9cb9f1b5e
+  - id: PAIN-MOSQUITTO-001
+    kind: pain-point
+    source_slug: mosquitto
+    source_name: Eclipse Mosquitto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Tiny C footprint vs. single-node scaling & C safety
+    summary: "Ideal for edge/IoT MQTT, yet lacks built-in HA clustering and carries C parser memory-safety risk."
+    origin: dossier
+    origin_ref: dossiers/mosquitto/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7453e6cd6c3de6e4
+  - id: PAIN-MOSQUITTO-002
+    kind: pain-point
+    source_slug: mosquitto
+    source_name: Eclipse Mosquitto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External MQTT broker
+    summary: Sharbh keeps Mosquitto strictly outside srxd as an Interop target.
+    origin: dossier
+    origin_ref: dossiers/mosquitto/README.md#L105
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 935c05343b8e6b0b
+  - id: PAIN-MOSQUITTO-003
+    kind: pain-point
+    source_slug: mosquitto
+    source_name: Eclipse Mosquitto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Memory-unsafe C packet parsing inside core ADE processes.
+    summary: Memory-unsafe C packet parsing inside core ADE processes.
+    origin: dossier
+    origin_ref: dossiers/mosquitto/README.md#L206
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 414af71de61ae10b
+  - id: PAIN-MOSQUITTO-004
+    kind: pain-point
+    source_slug: mosquitto
+    source_name: Eclipse Mosquitto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Dual-license confusion when EPL-2.0 is not separated from selectable BSD-3-Clause.
+    summary: Dual-license confusion when EPL-2.0 is not separated from selectable BSD-3-Clause.
+    origin: dossier
+    origin_ref: dossiers/mosquitto/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d1c9034d0f37205c
+  - id: PAIN-MOSQUITTO-005
+    kind: pain-point
+    source_slug: mosquitto
+    source_name: Eclipse Mosquitto
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Anonymous plaintext MQTT defaults copied from outdated tutorials.
+    summary: Anonymous plaintext MQTT defaults copied from outdated tutorials.
+    origin: dossier
+    origin_ref: dossiers/mosquitto/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5812c56d03b2a0d6
   - id: PAIN-MPROCS-001
     kind: pain-point
     source_slug: mprocs
@@ -364113,6 +366829,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 52876e2892a97f1c
+  - id: PAIN-OPENOBSERVE-001
+    kind: pain-point
+    source_slug: openobserve
+    source_name: OpenObserve
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Single-binary Rust observability UX vs. AGPL-3.0 copyleft
+    summary: "Low-ops object-storage deployment is attractive, yet AGPL-3.0 and enterprise feature gating exclude clean permissive integration."
+    origin: dossier
+    origin_ref: dossiers/openobserve/README.md#L103
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1f1cbe11e72fc971
+  - id: PAIN-OPENOBSERVE-002
+    kind: pain-point
+    source_slug: openobserve
+    source_name: OpenObserve
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Hard disqualification
+    summary: Sharbh excludes OpenObserve strictly under AGENTS.md Section 1.
+    origin: dossier
+    origin_ref: dossiers/openobserve/README.md#L104
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6cac913653379a84
+  - id: PAIN-OPENOBSERVE-003
+    kind: pain-point
+    source_slug: openobserve
+    source_name: OpenObserve
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Network-copyleft AGPL-3.0 licensing inside developer observability stacks.
+    summary: Network-copyleft AGPL-3.0 licensing inside developer observability stacks.
+    origin: dossier
+    origin_ref: dossiers/openobserve/README.md#L205
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6af5a26dd3ed7e85
+  - id: PAIN-OPENOBSERVE-004
+    kind: pain-point
+    source_slug: openobserve
+    source_name: OpenObserve
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Splitting OSS and enterprise builds via separate Cross.oss.toml/Cross.ent.toml matrices.
+    summary: Splitting OSS and enterprise builds via separate Cross.oss.toml/Cross.ent.toml matrices.
+    origin: dossier
+    origin_ref: dossiers/openobserve/README.md#L206
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 68c01b68fc756e13
+  - id: PAIN-OPENOBSERVE-005
+    kind: pain-point
+    source_slug: openobserve
+    source_name: OpenObserve
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Ingesting unredacted LLM prompts or RUM session replays without client-side scrubbing.
+    summary: Ingesting unredacted LLM prompts or RUM session replays without client-side scrubbing.
+    origin: dossier
+    origin_ref: dossiers/openobserve/README.md#L207
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7e99af3dc4937af5
   - id: PAIN-OPENPENCIL-001
     kind: pain-point
     source_slug: openpencil

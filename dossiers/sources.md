@@ -235,6 +235,9 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `allegroai/trains` | [clearml](./clearml/README.md) | Renamed and transferred to `clearml/clearml` (verified 2026-12-26) |
 | `pingcap/tikv` | [tikv](./tikv/README.md) | Transferred to `tikv/tikv` (verified 2026-12-26) |
 | `singularity-data/risingwave` | [risingwave](./risingwave/README.md) | Transferred to `risingwavelabs/risingwave` (verified 2026-12-26) |
+| `zinclabs/openobserve` | [openobserve](./openobserve/README.md) | Transferred to `openobserve/openobserve` (verified 2026-12-26) |
+| `hyperdxio/hyperdx` | [hyperdx](./hyperdx/README.md) | Acquired and transferred to `ClickHouse/ClickStack` (verified 2026-12-26) |
+| `eclipse/mosquitto` | [mosquitto](./mosquitto/README.md) | Transferred to `eclipse-mosquitto/mosquitto` (verified 2026-12-26) |
 
 ---
 

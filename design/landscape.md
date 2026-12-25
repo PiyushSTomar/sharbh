@@ -710,6 +710,14 @@
 | **RisingWave** (`risingwave`) | Open-source, **Apache-2.0** | Rust (+ Java conn) | Streaming SQL views (`v3.1.2`, `9,477` stars). | **Interop** | Pure `Apache-2.0` peer over `BSL` `Materialize` (see [risingwave](../dossiers/risingwave/README.md)). |
 | **Materialize** (`materialize`) | Source-available, **`BSL`** | Rust live SQL views | Incremental views (`v26.56.0`, `6,425` stars). | **Disqualified** | Excluded by `BSL`; route to `RisingWave`/`Flink` (see [materialize](../dossiers/materialize/README.md)). |
 | **Sentry** (`sentry`) | Source-available, **`FSL-1.1-Apache-2.0`** | Python + TypeScript | Error tracking & APM (`api@4.14.0`, `46,050` stars). | **Disqualified** | Excluded by `FSL-1.1`; emit open `OTLP` (see [sentry](../dossiers/sentry/README.md)). |
+| **OpenObserve** (`openobserve`) | Copyleft, **`AGPL-3.0`** | Rust + TypeScript | Single-binary observability (`v1.3.0`, `23,512` stars). | **Disqualified** | Excluded by `AGPL-3.0`; route `OTLP` to `HyperDX` (see [openobserve](../dossiers/openobserve/README.md)). |
+| **HyperDX / ClickStack** (`hyperdx`) | Open-source, **MIT** | TS + ClickHouse + OTel | Unified observability + `MCP.md` (`2.49.0`, `10,184` stars). | **Interop** | Preferred `MIT` `OTLP` target; gate MCP read-only (see [hyperdx](../dossiers/hyperdx/README.md)). |
+| **Apache ActiveMQ** (`activemq`) | Open-source, **Apache-2.0** | Java message broker | JMS/AMQP/MQTT/STOMP (`6.4.1`, `2,464` stars). | **Interop** | Isolate OpenWire; lock web console + JAAS (see [activemq](../dossiers/activemq/README.md)). |
+| **Eclipse Mosquitto** (`mosquitto`) | Dual: **`EPL-2.0`** OR **`BSD-3-Clause`** | C MQTT broker | Lightweight MQTT 5.0 (`v2.1.4`, `11,600` stars). | **Interop** | Elect `BSD-3-Clause`; `allow_anonymous false` (see [mosquitto](../dossiers/mosquitto/README.md)). |
+| **Kuma** (`kuma`) | Open-source, **Apache-2.0** | Go + Envoy mesh | Multi-zone K8s/VM mesh (`v3.0.1`, `4,027` stars). | **Interop** | External mTLS mesh; read-only API (see [kuma](../dossiers/kuma/README.md)). |
+| **Ory Hydra** (`hydra`) | Open-source, **Apache-2.0** | Go OAuth 2.1 / OIDC | Certified headless OIDC (`v26.2.0`, `17,740` stars). | **Interop** | Isolate Admin `:4445`; PKCE `S256` (see [hydra](../dossiers/hydra/README.md)). |
+| **Ory Kratos** (`kratos`) | Open-source, **Apache-2.0** | Go headless AuthN | Passkeys/MFA/SAML (`v26.2.0`, `14,064` stars). | **Interop** | Isolate Admin `:4434`; vault cipher/courier (see [kratos](../dossiers/kratos/README.md)). |
+| **Ory Keto** (`keto`) | Open-source, **Apache-2.0** | Go Zanzibar ReBAC | Tuple AuthZ server (`v26.2.0`, `5,431` stars). | **Interop** | Firewall Write `:4467`; `cedar-policy` local (see [keto](../dossiers/keto/README.md)). |
 
 ---
 
