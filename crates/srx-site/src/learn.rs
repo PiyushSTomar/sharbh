@@ -854,7 +854,7 @@ pub fn render_drill(
         html.push_str(&format!(
             "<div id=\"arcade-root\" class=\"arcade-root\">\n\
 <section class=\"arcade-stage\" aria-label=\"{stage_label}\">\n\
-<div class=\"arcade-canvas-wrap\">\n\
+<div class=\"arcade-canvas-wrap\" tabindex=\"0\">\n\
 <canvas id=\"arcade-canvas\" class=\"arcade-canvas\" width=\"960\" height=\"540\"></canvas>\n\
 <div id=\"arcade-veil\" class=\"arcade-veil\" aria-live=\"polite\">{veil_msg}</div>\n\
 <div class=\"arcade-result arcade-result--win\" role=\"status\">VAULT SEALED &mdash; Click to Replay or Copy Rank Summary</div>\n\
@@ -865,7 +865,7 @@ pub fn render_drill(
 <span>Wave <strong id=\"arcade-wave\">1</strong>/4</span>\
 <span>Integrity <strong id=\"arcade-hp\">100</strong></span>\
 <span>Score <strong id=\"arcade-score\">0</strong></span>\
-<span>Focus <strong id=\"arcade-focus\">0</strong></span>\
+<span>Focus <strong id=\"arcade-focus\">50</strong>%</span>\
 <span>Streak <strong id=\"arcade-streak\">0</strong></span>\
 <span>Mult <strong id=\"arcade-mult\">1x</strong></span>\
 <span>Grade <strong id=\"arcade-grade\">D</strong></span>\
@@ -877,13 +877,15 @@ pub fn render_drill(
 <span><strong>Octahedron</strong> Forbid (F/1)</span>\
 <span><strong>Hex Prism</strong> Permit (P/2)</span>\
 <span><strong>Double Torus</strong> Approval (E/3)</span>\
-<span><strong>Gold Ring</strong> Perfect (+150)</span>\
+<span><strong>Gold Ring</strong> Perfect (+150/+250)</span>\
 <span><strong>Click / Swipe</strong> Switch Lane</span>\
 </div>\n\
 <div class=\"arcade-controls\" role=\"group\" aria-label=\"Tactical actions\">\
+<button type=\"button\" class=\"btn\" data-act=\"1\" aria-label=\"Lane left\">&larr; Lane</button>\
 <button type=\"button\" class=\"btn\" data-act=\"4\">Forbid (F)</button>\
 <button type=\"button\" class=\"btn\" data-act=\"8\">Permit (P)</button>\
 <button type=\"button\" class=\"btn\" data-act=\"16\">Approval (E)</button>\
+<button type=\"button\" class=\"btn\" data-act=\"2\" aria-label=\"Lane right\">Lane &rarr;</button>\
 <button type=\"button\" class=\"btn\" data-act=\"32\">Focus (Space)</button>\
 <button type=\"button\" id=\"arcade-cvd\" class=\"btn\" aria-pressed=\"false\">CVD-Safe</button>\
 </div>\n\
