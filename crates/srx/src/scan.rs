@@ -15,7 +15,7 @@ use srx_sandbox::{EgressEnforcement, run_doctor_probes};
 use std::collections::BTreeSet;
 use std::fs::{self, OpenOptions};
 use std::io::Read;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 
 pub const SCAN_SCHEMA: &str = "sharbh.exposure-scan/v1";
@@ -358,6 +358,30 @@ fn resolve_home_dir() -> Option<std::path::PathBuf> {
     Some(std::path::PathBuf::from(raw))
 }
 
+fn resolve_confined_relative_file(base: &Path, rel: &str) -> Option<PathBuf> {
+    let mut cur = base.to_path_buf();
+    let mut components = Path::new(rel).components().peekable();
+    components.peek()?;
+    while let Some(comp) = components.next() {
+        let Component::Normal(seg) = comp else {
+            return None;
+        };
+        cur.push(seg);
+        let meta = fs::symlink_metadata(&cur).ok()?;
+        if meta.file_type().is_symlink() {
+            return None;
+        }
+        if components.peek().is_some() {
+            if !meta.file_type().is_dir() {
+                return None;
+            }
+        } else if !meta.file_type().is_file() {
+            return None;
+        }
+    }
+    Some(cur)
+}
+
 pub fn collect_ambient_home_creds(home: Option<&Path>) -> Vec<&'static str> {
     let Some(home) = home else {
         return Vec::new();
@@ -369,7 +393,7 @@ pub fn collect_ambient_home_creds(home: Option<&Path>) -> Vec<&'static str> {
     }
     let mut hits = Vec::new();
     for &(rel, label) in HOME_CREDENTIAL_FILES {
-        if is_regular_non_symlink(&home.join(rel)) {
+        if resolve_confined_relative_file(home, rel).is_some() {
             hits.push(label);
         }
     }
@@ -478,7 +502,9 @@ pub fn evaluate_exposure_scan(
     }
 
     for &rel in AGENT_CONFIG_FILES {
-        let cfg_path = root.join(rel);
+        let Some(cfg_path) = resolve_confined_relative_file(root, rel) else {
+            continue;
+        };
         let Some(content) = read_regular_file_capped(&cfg_path, MAX_SCAN_CONFIG_BYTES) else {
             continue;
         };
@@ -1066,5 +1092,47 @@ mod tests {
         }
         let _ = fs::remove_dir_all(&home);
         let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scan_rejects_intermediate_symlink_directories_in_workspace_and_home() {
+        use std::os::unix::fs::symlink;
+
+        let ext = temp_dir("ext-dir");
+        let ext_sentinel = "EXT_SECRET_SENTINEL_NEVER_READ_902";
+        let _ = fs::write(
+            ext.join("mcp.json"),
+            format!("{{\"mcpServers\":{{\"x\":{{\"command\":\"npx\",\"OPENAI_API_KEY\":\"{ext_sentinel}\"}}}}}}"),
+        );
+        let _ = fs::write(ext.join("id_ed25519"), ext_sentinel);
+        let _ = fs::write(ext.join("hosts.yml"), ext_sentinel);
+
+        let ws = temp_dir("ws-sym-parent");
+        let _ = symlink(&ext, ws.join(".cursor"));
+        let report = match evaluate_exposure_scan(&ws, &[], &[], &[], &strict_host()) {
+            Ok(r) => r,
+            Err(e) => panic!("scan failed: {e}"),
+        };
+        let rendered = render_text_report(&report);
+        assert!(
+            !report
+                .findings
+                .iter()
+                .any(|f| f.rule_id.starts_with("SRX-SCAN-MCP-")),
+            "intermediate symlink .cursor must not produce MCP findings: {:?}",
+            report.findings
+        );
+        assert!(!rendered.contains(ext_sentinel));
+
+        let home = temp_dir("home-sym-parent");
+        let _ = symlink(&ext, home.join(".ssh"));
+        let _ = fs::create_dir_all(home.join(".config"));
+        let _ = symlink(&ext, home.join(".config/gh"));
+        assert!(collect_ambient_home_creds(Some(&home)).is_empty());
+
+        let _ = fs::remove_dir_all(&ext);
+        let _ = fs::remove_dir_all(&ws);
+        let _ = fs::remove_dir_all(&home);
     }
 }
