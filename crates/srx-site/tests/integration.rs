@@ -3499,6 +3499,22 @@ fn angel_investor_funnel_cross_links_on_website_and_docs() {
             "investors/index.html missing Phase 9 element {expected}"
         );
     }
+    for expected in [
+        "id=\"finops-roi\"",
+        "inv-roi-api",
+        "inv-roi-ctx",
+        "inv-roi-halt",
+        "srx_finops_v1",
+        "srx audit roi --cost-center",
+        "srx verify pr-receipt --require-pass",
+        "spend_lease_halts",
+        "telemetry_sent: false",
+    ] {
+        assert!(
+            investors.contains(expected),
+            "investors/index.html missing Phase 10 element {expected}"
+        );
+    }
 
     let benchmarks = fs::read_to_string(web_out.join("benchmarks/index.html"))
         .unwrap_or_else(|e| panic!("read benchmarks/index.html: {e}"));

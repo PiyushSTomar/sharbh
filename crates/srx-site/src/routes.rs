@@ -5531,6 +5531,7 @@ fn render_investors_page(
     out.push_str("<a class=\"pitch-jump-link\" href=\"#surfaces\">6 Surfaces</a>\n");
     out.push_str("<a class=\"pitch-jump-link\" href=\"#vision\">Slides</a>\n");
     out.push_str("<a class=\"pitch-jump-link\" href=\"#deploy-tiers\">Tiers</a>\n");
+    out.push_str("<a class=\"pitch-jump-link\" href=\"#finops-roi\">FinOps</a>\n");
     out.push_str(
         "</div>\n\
 <div class=\"pitch-filter-group\" role=\"group\" aria-label=\"Filter slides by provenance\">\
@@ -6191,6 +6192,79 @@ fn render_investors_page(
 </div>\n\
 <p class=\"inv-tier-note\">Pre-revenue disclosure: Sharbh reports zero revenue, zero paid customers, and pre-incorporation status at version <code>0.0.1</code>. Commercial contracts and entity formation activate upon Pilot #1 Letter of Intent.</p>\n\
 </section>\n"
+    ));
+
+    let roi_business_esc = html_escape(&business_href);
+    let roi_pilot_esc = html_escape(&pilot_href);
+    let roi_diligence_esc = html_escape(&diligence_href);
+    let roi_crates = data.workspace_crate_count;
+    out.push_str(&format!(
+        "<section id=\"finops-roi\" class=\"pitch-section nx-section\" aria-label=\"Local FinOps ROI and PR Provenance Receipts\">\n\
+<div class=\"section-head\"><div><div class=\"eyebrow\">LOCAL FINOPS &amp; V-INV-21 PROVENANCE &middot; ZERO TELEMETRY</div><h2>Verify Savings &amp; PR Provenance Offline From <code>srx-audit.db</code></h2><p class=\"muted\">Per <strong>P-06</strong>, Sharbh publishes zero percentage savings claims before <code>M1</code>/<code>M2</code> signed <code>ADEMark</code> receipts. Sharbh keeps <code>telemetry_sent == false</code> and charges <strong>0% BYOK markup</strong>; buyers compute tamper-evident local <code>DSSE</code> receipts (<code>SEAM-04</code> <code>srx_finops_v1</code>) directly from <code>srx-audit.db</code>.</p></div></div>\n\
+<div class=\"inv-roi\">\n\
+<input id=\"inv-roi-api\" class=\"inv-roi-radio\" type=\"radio\" name=\"inv-roi\" checked>\n\
+<input id=\"inv-roi-ctx\" class=\"inv-roi-radio\" type=\"radio\" name=\"inv-roi\">\n\
+<input id=\"inv-roi-halt\" class=\"inv-roi-radio\" type=\"radio\" name=\"inv-roi\">\n\
+<div class=\"inv-roi-tabs\" role=\"tablist\" aria-label=\"Local FinOps receipt buckets\">\n\
+<label class=\"inv-roi-tab\" for=\"inv-roi-api\">01 API Avoidance</label>\n\
+<label class=\"inv-roi-tab\" for=\"inv-roi-ctx\">02 Context Pruning</label>\n\
+<label class=\"inv-roi-tab\" for=\"inv-roi-halt\">03 Runaway Halts</label>\n\
+</div>\n\
+<div class=\"inv-roi-panel inv-roi-panel--api\" role=\"tabpanel\" aria-label=\"Bucket 01 Measured Direct API Avoidance\">\n\
+<div class=\"inv-roi-grid\">\n\
+<div class=\"inv-tier-main\">\n\
+<div class=\"pitch-hero-pills\"><span class=\"pitch-surface-badge pitch-surface-badge--ok\">API-Only Scope</span><span class=\"pitch-surface-badge pitch-surface-badge--info\">Customer Rate Card</span></div>\n\
+<h3>01 &middot; Measured Direct API Avoidance</h3>\n\
+<p class=\"muted\">Tracks local or <code>srx-mesh</code> <code>TargetKind::MeshPeer</code> offloaded tokens plus <code>prefix_hash</code> cache hits against a customer-supplied <code>srx-pricing.yaml</code> rate card. Explicitly API-only, excluding hardware and power unless supplied.</p>\n\
+</div>\n\
+<pre class=\"inv-wedge-term\"><code>schema: audit-roi/v1\nbucket: direct_api_avoidance\ninterface: srx_finops_v1\ntelemetry_sent: false\nstatus: illustrative_schema_only</code></pre>\n\
+</div>\n\
+</div>\n\
+<div class=\"inv-roi-panel inv-roi-panel--ctx\" role=\"tabpanel\" aria-label=\"Bucket 02 Measured Context Pruning Delta\">\n\
+<div class=\"inv-roi-grid\">\n\
+<div class=\"inv-tier-main\">\n\
+<div class=\"pitch-hero-pills\"><span class=\"pitch-surface-badge pitch-surface-badge--ok\">P-10 Budget</span><span class=\"pitch-surface-badge pitch-surface-badge--accent\">hello_tax &lt; 1,000</span></div>\n\
+<h3>02 &middot; Measured Context Pruning Delta</h3>\n\
+<p class=\"muted\">Measures prompt overhead kept out of agent sessions across hooks and tool definitions, aligned to <code>P-10</code> (<code>hello_tax &lt; 1,000</code> tokens) and reproduced locally via <code>cargo xtask bench hooks --json</code>.</p>\n\
+</div>\n\
+<pre class=\"inv-wedge-term\"><code>schema: audit-roi/v1\nbucket: context_pruning_delta\nhello_tax_target: \"&lt; 1000\"\ntelemetry_sent: false\nstatus: illustrative_schema_only</code></pre>\n\
+</div>\n\
+</div>\n\
+<div class=\"inv-roi-panel inv-roi-panel--halt\" role=\"tabpanel\" aria-label=\"Bucket 03 Prevented Runaway Events Unpriced\">\n\
+<div class=\"inv-roi-grid\">\n\
+<div class=\"inv-tier-main\">\n\
+<div class=\"pitch-hero-pills\"><span class=\"pitch-surface-badge pitch-surface-badge--warn\">Unpriced Count</span><span class=\"pitch-surface-badge pitch-surface-badge--info\">Fail-Closed Cap</span></div>\n\
+<h3>03 &middot; Prevented Runaway Events (Unpriced)</h3>\n\
+<p class=\"muted\">Records the exact local <code>spend_lease_halts</code> count when runaway agent loops hit spend or step ceilings inside <code>srx-audit.db</code>. Reported as a raw count with zero speculative dollar multipliers.</p>\n\
+</div>\n\
+<pre class=\"inv-wedge-term\"><code>schema: audit-roi/v1\nbucket: prevented_runaway_events\ncounter: spend_lease_halts\npriced: false\ntelemetry_sent: false</code></pre>\n\
+</div>\n\
+</div>\n\
+</div>\n\
+<div class=\"inv-roi-strip\">\n\
+<article class=\"inv-roi-card\">\n\
+<div class=\"eyebrow\">OFFLINE CLI VERIFICATION &middot; SEAM-04 &amp; V-INV-21</div>\n\
+<h3>Verify Bundles With Zero Prompts or Paths</h3>\n\
+<pre class=\"inv-tier-cmd\"><code>srx audit roi --cost-center &lt;id&gt;\nsrx audit pr-receipt\nsrx verify pr-receipt --require-pass\nsrx audit verify-bundle</code></pre>\n\
+<p class=\"muted\">Verified by <code>crates/srx/tests/enterprise_cli.rs</code> (<code>16/16</code>): strict metadata allowlists emit zero source code, zero prompts, and zero private paths.</p>\n\
+</article>\n\
+<article class=\"inv-roi-card\">\n\
+<div class=\"eyebrow\">EXECUTIVE DILIGENCE SNAPSHOT</div>\n\
+<h3>Key Verification Facts at <code>0.0.1</code></h3>\n\
+<dl class=\"inv-tier-dl\">\n\
+<div><dt>Version</dt><dd><code>0.0.1</code> (Pre-Revenue &middot; Pre-Incorporation)</dd></div>\n\
+<div><dt>Workspace</dt><dd>{roi_crates} Core Crates &middot; 0 Track-B Edges</dd></div>\n\
+<div><dt>License</dt><dd>Sole <code>Apache-2.0</code> &middot; DCO-Only (Zero CLA)</dd></div>\n\
+<div><dt>Markup &amp; Telemetry</dt><dd>0% BYOK &middot; <code>telemetry_sent=false</code></dd></div>\n\
+</dl>\n\
+<div class=\"inv-sc-actions\">\n\
+<a class=\"btn btn-sm\" href=\"{roi_business_esc}\">Business Model {arrow}</a>\n\
+<a class=\"btn btn-sm\" href=\"{roi_pilot_esc}\">Pilot Kit {arrow}</a>\n\
+<a class=\"btn btn-sm\" href=\"{roi_diligence_esc}\">90-Sec Diligence {arrow}</a>\n\
+</div>\n\
+</article>\n\
+</div>\n\
+</section>\n",
     ));
 
     let gate_stepper = render_stepper(&NxStepper {
