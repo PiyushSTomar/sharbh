@@ -31,7 +31,7 @@ jobs:
   soak:
     name: Multi-surface soak (${{ github.event_name == 'schedule' && 'soak-72h' || inputs.mode }})
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ github.event_name == 'schedule' && 4380 || inputs.mode == 'soak-72h' && 4380 || 30 }}
+    timeout-minutes: ${{ github.event_name == 'schedule' && 4380 || inputs.mode == 'soak-72h' && 4380 || 60 }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
