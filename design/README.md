@@ -38,7 +38,7 @@ This directory contains Sharbh architecture and technical design documents. Exte
 | [font.md](./font.md) | First-party clean-room `Apache-2.0` Nerd Font suite (`Normal`, `Mono`, `Symbols`, patcher, `PUA`) and 6-framework analysis. |
 | [icons.md](./icons.md) | First-party clean-room `Apache-2.0` icon system (`0.25 px` vector IR, `734` icons, BiDi-safe `FileIconResolver`, mobile export). |
 | [portal.md](./portal.md) | Three-surface web platform design (`sharbhdev.github.io/sharbh`, `sharbh.dev`, `app.sharbh.dev`). |
-| [pillars.md](./pillars.md) | Sharbh Trika `VERSION 0.0.1` public-pillars design (60-second proof, two-tier CSP parity, `trinity-site-contract.yaml`, zero-telemetry funnel, and cross-repo implementation plan). |
+| [pillars.md](./pillars.md) | Sharbh Trika `VERSION 0.0.1` public-pillars design (Track 0 minimal P0 trust and isolation patch, dual-host two-tier CSP parity, `<60s` static proof vs. source-build timing, and Track 1 deferred follow-ups). |
 | [settings.md](./settings.md) | Cross-ADE settings, precedence, fail-closed defaults, and keybindings matrix. |
 | [journeys.md](./journeys.md) | End-to-end developer workflow and journey analysis. |
 | [workflows.md](./workflows.md) | Parallel agentic workflow brief and Refinery rules. |
