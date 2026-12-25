@@ -5199,7 +5199,7 @@ fn website_parity_hubs_cover_all_parity_and_migration_routes_with_escaped_html()
 }
 
 #[test]
-fn dual_targets_emit_shell_opencode_and_unified_design_guides() {
+fn dual_targets_emit_shell_opencode_and_t3code_design_guides() {
     let root = repo_root();
 
     let gh_out = temp_dir("shell-opencode-gh");
@@ -5224,7 +5224,7 @@ fn dual_targets_emit_shell_opencode_and_unified_design_guides() {
     for rel in [
         "guides/shell/index.html",
         "guides/opencode/index.html",
-        "guides/unified/index.html",
+        "guides/t3code/index.html",
         "guides/pillars/index.html",
         "guides/flagship/index.html",
         "guides/antigravity/index.html",
@@ -5245,7 +5245,7 @@ fn dual_targets_emit_shell_opencode_and_unified_design_guides() {
     for eyebrow in [
         "Guide &middot; Minimal 2-Zone Shell",
         "Guide &middot; OpenCode Surfaces",
-        "Guide &middot; Unified Workbench",
+        "Guide &middot; T3 Code Parity",
         "Guide &middot; Public Pillars",
         "Guide &middot; Flagship Arcade",
         "Guide &middot; Antigravity Workbench",
@@ -5279,7 +5279,7 @@ fn dual_targets_emit_shell_opencode_and_unified_design_guides() {
     for rel in [
         "docs/guides/shell/index.html",
         "docs/guides/opencode/index.html",
-        "docs/guides/unified/index.html",
+        "docs/guides/t3code/index.html",
         "docs/guides/pillars/index.html",
         "docs/guides/flagship/index.html",
         "docs/guides/antigravity/index.html",
@@ -5300,7 +5300,7 @@ fn dual_targets_emit_shell_opencode_and_unified_design_guides() {
     for eyebrow in [
         "Guide &middot; Minimal 2-Zone Shell",
         "Guide &middot; OpenCode Surfaces",
-        "Guide &middot; Unified Workbench",
+        "Guide &middot; T3 Code Parity",
         "Guide &middot; Public Pillars",
         "Guide &middot; Flagship Arcade",
         "Guide &middot; Antigravity Workbench",

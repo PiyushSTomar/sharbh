@@ -5,7 +5,7 @@
 * **Status:** Superseded by [workbench.md](./workbench.md) Wave 3
 * **Date:** 2026-12-26
 * **Standard:** ASD-STE100 Issue 9
-* **References:** [Design Index](./README.md) | [Workbench RFC](./workbench.md) | [Shell Pointer](./shell.md) | [Unified Workbench](./unified.md) | [Sublime Parity](./sublime.md) | [Morph Design](./morph.md) | [Surfaces Spec](../specs/surfaces.md) | [ADR-0001](../adr/0001-ui.md) | [ADR-0019](../adr/0019-licensing.md) | [Editor Research](../research/editor.md)
+* **References:** [Design Index](./README.md) | [Workbench RFC](./workbench.md) | [Shell Pointer](./shell.md) | [T3 Code Parity](./t3code.md) | [Sublime Parity](./sublime.md) | [Morph Design](./morph.md) | [Surfaces Spec](../specs/surfaces.md) | [ADR-0001](../adr/0001-ui.md) | [ADR-0019](../adr/0019-licensing.md) | [Editor Research](../research/editor.md)
 
 ---
 

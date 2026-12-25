@@ -476,7 +476,6 @@ The **Sharbh Trika** pairs [**Sharbh**](https://sharbh.dev/) (`sr` / `srx`, cent
 * [design/icons.md](./design/icons.md) — Clean-room `Apache-2.0` vector icon system (`srx-icons` and `srx-font`).
 * [design/workbench.md](./design/workbench.md) — Native GPUI desktop workbench redesign RFC.
 * [design/shell.md](./design/shell.md) — Minimal 2-zone resting shell, unconditional `srx-kit::tools` contract, and lazy out-of-process `srx-webview` supervision.
-* [design/unified.md](./design/unified.md) — Unified thread-first workbench across Desktop, Web, and Mobile with T3 Code parity (`FF-187`–`FF-194`).
 * [design/diligence.md](./design/diligence.md) — M0 CISO discovery guide and 90-second technical angel diligence brief.
 * [design/faq.md](./design/faq.md) — Enterprise security, zero-custody, licensing, and Design Partner pilot FAQ.
 * [design/proof.md](./design/proof.md) — Offline 4-layer security containment proof (`srx verify drill`, `sharbh.attack-proof/v1`).
@@ -488,7 +487,7 @@ The **Sharbh Trika** pairs [**Sharbh**](https://sharbh.dev/) (`sr` / `srx`, cent
 * [design/sublime.md](./design/sublime.md) — `0.1.0` Sublime Text core editing parity specification.
 * [design/morph.md](./design/morph.md) — Core auto-detected Morphing UI (`F0`–`F4`), uncapped VRR refresh, and dual `UiCore`/`UiGlamour` leases.
 * [design/voice.md](./design/voice.md) — Trika verbal identity kit (`brand/VOICE.md`), locked taglines, phonetics, and `Apache-2.0` copy rules.
-* [design/t3code.md](./design/t3code.md) — `0.1.0` T3 Code full parity specification.
+* [design/t3code.md](./design/t3code.md) — `0.1.0` T3 Code parity and minimal thread-first workbench delta (seven internal tools).
 * [design/zed.md](./design/zed.md) — `0.1.0` Zed Editor and Zed Delta full parity specification.
 * [design/opencode.md](./design/opencode.md) — Minimal session-first OpenCode Desktop and Mobile surfaces (`0I`, `FF-179`–`FF-186`) and five isolated internal tools.
 * [design/antigravity.md](./design/antigravity.md) — Minimalist high-speed Antigravity workbench, 4-tool contextual pane, and 7-surface rollout.

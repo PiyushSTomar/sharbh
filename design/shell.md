@@ -5,7 +5,7 @@
 * **Status:** Superseded by [workbench.md](./workbench.md) Wave 3
 * **Date:** 2026-12-26
 * **Standard:** ASD-STE100 Issue 9
-* **References:** [Design Index](./README.md) | [Workbench RFC](./workbench.md) | [Sublime Parity](./sublime.md) | [OpenCode Surfaces](./opencode.md) | [Unified Workbench](./unified.md) | [Zed Parity](./zed.md) | [Antigravity Workbench](./antigravity.md) | [Morph Design](./morph.md) | [Surfaces Spec](../specs/surfaces.md) | [Protocol Spec](../specs/proto.md) | [ADR-0001](../adr/0001-ui.md) | [ADR-0019](../adr/0019-licensing.md) | [Editor Research](../research/editor.md)
+* **References:** [Design Index](./README.md) | [Workbench RFC](./workbench.md) | [Sublime Parity](./sublime.md) | [OpenCode Surfaces](./opencode.md) | [T3 Code Parity](./t3code.md) | [Zed Parity](./zed.md) | [Antigravity Workbench](./antigravity.md) | [Morph Design](./morph.md) | [Surfaces Spec](../specs/surfaces.md) | [Protocol Spec](../specs/proto.md) | [ADR-0001](../adr/0001-ui.md) | [ADR-0019](../adr/0019-licensing.md) | [Editor Research](../research/editor.md)
 
 ---
 
@@ -19,7 +19,7 @@ Editor parity (`FF-175`–`FF-178`, Waves 1–4, and Post-Wave 4 wiring errata) 
 
 | Topic | Earlier Draft (`shell.md`) | Authoritative Decision ([workbench.md](./workbench.md) Wave 3) |
 | :--- | :--- | :--- |
-| **Shell authority** | Standalone 2-zone shell spec | Single authority in [workbench.md](./workbench.md) Wave 3 across `shell.md`, `opencode.md`, `unified.md`, `zed.md`, and `antigravity.md`. |
+| **Shell authority** | Standalone 2-zone shell spec | Single authority in [workbench.md](./workbench.md) Wave 3 across `shell.md`, `opencode.md`, `t3code.md`, `zed.md`, and `antigravity.md`. |
 | **Dock topology** | Single right `ToolDrawer` (conflicted with `ToolMountKind`) | Six `PartRegion` entities; orthogonal bottom `TerminalDock` (`Cmd+J`) and right `ToolDrawer` (`Review`, `Media`, `Browser`, `Plugins`, `Background Tasks`). |
 | **`srx-kit` feature gate** | `PartRegion` inside unconditional `tools.rs` | Extract `PartRegion` IDs from `#[cfg(feature = "editor")]` so `srx-kit --no-default-features --features std` and `srx-mobile` compile. |
 | **Layout persistence** | `shell-layout.v2.json` | Single additive `workbench-layout.v2.json` (`0o600`, `O_NOFOLLOW`, `flock`/`LockFileEx`, atomic rename, `.bak` rotation, `<= 16 KiB`). |

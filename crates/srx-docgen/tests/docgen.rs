@@ -859,7 +859,6 @@ fn readme_and_support_sync_blocks_link_remaining_design_specs() {
         "design/icons.md",
         "design/workbench.md",
         "design/shell.md",
-        "design/unified.md",
         "design/opencode.md",
         "design/antigravity.md",
     ] {

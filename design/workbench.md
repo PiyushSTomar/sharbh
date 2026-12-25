@@ -5,7 +5,7 @@
 * **Version:** `0.0.1`
 * **Status:** Draft RFC (Team Feedback)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
-* **References:** [Brand Design](../brand/DESIGN.md) | [Iconography](../brand/ICONOGRAPHY.md) | [Icons Spec](./icons.md) | [Morph Spec](./morph.md) | [Sublime Parity](./sublime.md) | [OpenCode Surfaces](./opencode.md) | [Unified Workbench](./unified.md) | [Zed Parity](./zed.md) | [Antigravity Workbench](./antigravity.md) | [Shell Delta](./shell.md) | [Surfaces Spec](../specs/surfaces.md) | [Protocol Spec](../specs/proto.md) | [Feature Freeze](../features/freeze.md) | [ADR-0001](../adr/0001-ui.md) | [ADR-0005](../adr/0005-vt.md) | [Zed Dossier](../dossiers/zed/README.md) | [Zed Delta Dossier](../dossiers/zed-delta/README.md) | [Google Antigravity Dossier](../dossiers/google-antigravity/README.md) | [Design Index](./README.md)
+* **References:** [Brand Design](../brand/DESIGN.md) | [Iconography](../brand/ICONOGRAPHY.md) | [Icons Spec](./icons.md) | [Morph Spec](./morph.md) | [Sublime Parity](./sublime.md) | [OpenCode Surfaces](./opencode.md) | [T3 Code Parity](./t3code.md) | [Zed Parity](./zed.md) | [Antigravity Workbench](./antigravity.md) | [Shell Delta](./shell.md) | [Surfaces Spec](../specs/surfaces.md) | [Protocol Spec](../specs/proto.md) | [Feature Freeze](../features/freeze.md) | [ADR-0001](../adr/0001-ui.md) | [ADR-0005](../adr/0005-vt.md) | [Zed Dossier](../dossiers/zed/README.md) | [Zed Delta Dossier](../dossiers/zed-delta/README.md) | [Google Antigravity Dossier](../dossiers/google-antigravity/README.md) | [Design Index](./README.md)
 
 ## Overview
 
@@ -155,7 +155,7 @@ Wave 2 UI parity spans all three Trinity repositories:
 
 ### Single-Authority Boundary
 
-This section is the single authority for the Sharbh `v0.1.0` default shell, `PartRegion` topology, `v2` layout file, `srx-webview` boundary, `srx-proto` drawer opcodes, and `srx-mobile` `postcard` tail order. It supersedes conflicting shell sections in [shell.md](./shell.md), [opencode.md](./opencode.md), [unified.md](./unified.md), [zed.md](./zed.md), and [antigravity.md](./antigravity.md). Domain parity specs stay scoped to their own features ([sublime.md](./sublime.md) owns `FF-175`–`FF-178`).
+This section is the single authority for the Sharbh `v0.1.0` default shell, `PartRegion` topology, `v2` layout file, `srx-webview` boundary, `srx-proto` drawer opcodes, and `srx-mobile` `postcard` tail order. It supersedes conflicting shell sections in [shell.md](./shell.md), [opencode.md](./opencode.md), [t3code.md](./t3code.md), [zed.md](./zed.md), and [antigravity.md](./antigravity.md). Domain parity specs stay scoped to their own features ([sublime.md](./sublime.md) owns `FF-175`–`FF-178`).
 
 ### Six `PartRegion` Topology and Default Preset
 

@@ -1919,7 +1919,6 @@ pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
         "icons" => Some("Guide &middot; Icon System"),
         "workbench" => Some("Guide &middot; Desktop Workbench"),
         "shell" => Some("Guide &middot; Minimal 2-Zone Shell"),
-        "unified" => Some("Guide &middot; Unified Workbench"),
         "diligence" => Some("Guide &middot; Diligence Brief"),
         "proof" => Some("Guide &middot; Containment Proof"),
         "faq" => Some("Guide &middot; Enterprise FAQ"),
