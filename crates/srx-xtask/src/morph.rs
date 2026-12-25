@@ -486,11 +486,15 @@ fn run_probe(repo_root: &Path, json: bool) -> Result<(), String> {
 }
 
 fn run_bench(repo_root: &Path, frames: u64, json: bool) -> Result<(), String> {
-    let probe_out = Command::new("cargo")
+    let mut probe_cmd = Command::new("cargo");
+    probe_cmd
         .current_dir(repo_root)
-        .args(["run", "-q", "-p", "srx", "--", "doctor", "--json"])
-        .output()
-        .map_err(|e| format!("Failed to spawn srx doctor --json: {e}"))?;
+        .args(["run", "-q", "-p", "srx", "--", "doctor", "--json"]);
+    let probe_out = run_probe_command_bounded(&mut probe_cmd)
+        .map_err(|e| format!("Failed to run srx doctor --json: {e}"))?;
+    if probe_out.stdout_truncated {
+        return Err("srx doctor --json output exceeded cap.".to_owned());
+    }
     if !probe_out.status.success() {
         let stderr = String::from_utf8_lossy(&probe_out.stderr);
         return Err(format!(
@@ -509,25 +513,27 @@ fn run_bench(repo_root: &Path, frames: u64, json: bool) -> Result<(), String> {
     let tiers = ["flat", "balanced", "full"];
     let mut results: Vec<(&'static str, String)> = Vec::with_capacity(tiers.len());
     for tier in tiers {
-        let out = Command::new("cargo")
-            .current_dir(repo_root)
-            .args([
-                "run",
-                "-q",
-                "-p",
-                "srx-ui",
-                "--",
-                "--headless-bench",
-                "--frames",
-                &frames.to_string(),
-                "--fidelity-profile",
-                tier,
-                "--backdrop-mode",
-                "auto",
-                "--json",
-            ])
-            .output()
-            .map_err(|e| format!("Failed to spawn srx-ui bench ({tier}): {e}"))?;
+        let mut bench_cmd = Command::new("cargo");
+        bench_cmd.current_dir(repo_root).args([
+            "run",
+            "-q",
+            "-p",
+            "srx-ui",
+            "--",
+            "--headless-bench",
+            "--frames",
+            &frames.to_string(),
+            "--fidelity-profile",
+            tier,
+            "--backdrop-mode",
+            "auto",
+            "--json",
+        ]);
+        let out = run_probe_command_bounded(&mut bench_cmd)
+            .map_err(|e| format!("Failed to run srx-ui bench ({tier}): {e}"))?;
+        if out.stdout_truncated {
+            return Err(format!("srx-ui bench ({tier}) output exceeded cap."));
+        }
         if !out.status.success() {
             let stderr = String::from_utf8_lossy(&out.stderr);
             return Err(format!(
