@@ -1,28 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Sharbh monochrome mark: Trishula, crescent moon, and swept wing blades">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Sharbh monochrome mark: floating Trishula on top, wide upright crescent moon, faceted hooded cobra (Naga), and swept wing blades">
   <g fill="currentColor">
-    <!-- Left wing blades (clear gap from crescent and shaft) -->
-    <path d="M90 148 C66 126 44 102 24 72 C38 112 58 144 84 164 Z" />
-    <path d="M88 171 C64 157 46 139 32 118 C46 150 64 176 88 188 Z" />
-    <path d="M96 194 C78 187 64 177 52 164 C64 186 78 202 98 208 Z" />
+    <!-- Four swept wing blades per side -->
+    <polygon points="32,62 92,114 82,122" />
+    <polygon points="24,100 90,130 82,140" />
+    <polygon points="34,138 94,148 88,158" />
+    <polygon points="52,168 102,164 96,174" />
+    <polygon points="224,62 164,114 174,122" />
+    <polygon points="232,100 166,130 174,140" />
+    <polygon points="222,138 162,148 168,158" />
+    <polygon points="204,168 154,164 160,174" />
 
-    <!-- Right wing blades -->
-    <path d="M166 148 C190 126 212 102 232 72 C218 112 198 144 172 164 Z" />
-    <path d="M168 171 C192 157 210 139 224 118 C210 150 192 176 168 188 Z" />
-    <path d="M160 194 C178 187 192 177 204 164 C192 186 178 202 158 208 Z" />
+    <!-- Wide bold upright crescent moon with unobstructed horns -->
+    <path d="M74,72 C74,122 96,152 128,152 C160,152 182,122 182,72 C174,111 154,134 128,134 C102,134 82,111 74,72 Z" />
 
-    <!-- Central Trishula (sharp angled trident tines) -->
-    <path d="M128 24 L138 64 L132 59 L132 212 L128 232 L124 212 L124 59 L118 64 Z" />
-    <path d="M124 114 C102 114 91 102 88 80 L86 54 L99 76 C100 94 109 104 124 104 Z" />
-    <path d="M132 114 C154 114 165 102 168 80 L170 54 L157 76 C156 94 147 104 132 104 Z" />
-    <rect x="117" y="104" width="22" height="7" rx="3.5" />
+    <!-- Floating 3-prong Trishula on top (zero base) -->
+    <polygon points="128,18 115,66 123,60 123,208 128,230 133,208 133,60 141,66" />
+    <path d="M124,102 C104,102 93,88 92,62 L94,42 L105,64 C104,80 111,90 124,90 Z" />
+    <path d="M132,102 C152,102 163,88 164,62 L162,42 L151,64 C152,80 145,90 132,90 Z" />
+    <rect x="114" y="95" width="28" height="7" rx="3" />
 
-    <!-- Distinct sleek wide upright Crescent Moon -->
-    <path
-      d="M96 134
-         C100 156 112 169 128 169
-         C144 169 156 156 160 134
-         C159 162 146 179 128 179
-         C110 179 97 162 96 134 Z"
-    />
+    <!-- Angular diamond-flared hooded cobra and S-coil below crescent -->
+    <path fill-rule="evenodd" d="M128,134 L144,142 L153,156 L142,170 L128,165 L114,170 L103,156 L112,142 Z M128,140 L121,146 L128,152 L135,146 Z" />
+    <path d="M114,169 C104,176 105,186 120,189 C136,192 146,195 142,202 C138,208 124,209 112,205 L108,215 C124,220 146,216 151,203 C156,191 142,184 126,181 C116,179 114,175 120,171 Z" />
   </g>
 </svg>

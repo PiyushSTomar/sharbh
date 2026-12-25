@@ -730,7 +730,7 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
         "surfaces page must label app.sharbh.dev Access-Gated"
     );
     assert!(web_home.contains("og:image"));
-    assert!(web_home.contains("social-banner.jpg?v="));
+    assert!(web_home.contains("social-preview.png?v="));
     assert!(
         web_home.contains("<title>Sharbh: Run agents locally. Keep secrets contained.</title>")
     );
@@ -877,7 +877,7 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
         .unwrap_or_else(|e| panic!("read gh home failed: {e}"));
     assert!(gh_home.contains("surface-telemetry"));
     assert!(gh_home.contains("heatmap-svg"));
-    assert!(gh_home.contains("social-banner.jpg"));
+    assert!(gh_home.contains("social-preview.png"));
     assert!(gh_home.contains("trinity-banner.jpg"));
     assert!(gh_home.contains("face.jpg"));
     assert!(gh_home.contains("emblem.jpg"));
@@ -3115,8 +3115,8 @@ fn contain_routes_and_yaml_json_parity() {
             let home = fs::read_to_string(out.join("index.html"))
                 .unwrap_or_else(|e| panic!("read website index.html: {e}"));
             assert!(
-                home.contains("social-banner.jpg?v="),
-                "website / must keep default social-banner.jpg"
+                home.contains("social-preview.png?v="),
+                "website / must keep default social-preview.png"
             );
             assert!(
                 home.contains("href=\"/contain/\">Attack vs. Contain "),

@@ -394,7 +394,7 @@ Full exit gates and per-crate milestones live in [design/roadmap.md](./design/ro
 ## Why the Name Sharbh?
 
 <p align="center">
-  <img src="./brand/assets/foundry-hero.jpg" alt="Sharbh Register A precision foundry 3D render in obsidian glass and machined metal" width="100%" />
+  <img src="./brand/assets/foundry-hero.jpg" alt="Sharbh floating 3D crystal-serpent Foundry sculpture: brushed-titanium Trishula on top, wide silver crescent moon, dual emerald and sapphire faceted crystal cobra, zero base" width="100%" />
 </p>
 
 <p align="center">
@@ -420,7 +420,7 @@ In classical Indian iconography, **Sharabha** is an eight-armed winged guardian 
 </p>
 
 <p align="center">
-  <img src="./brand/assets/social-preview.png" alt="Sharbh (srx) social preview card: Run agents locally. Keep secrets contained. Circular winged emerald-sapphire Sharabha emblem on obsidian grid canvas." width="100%" />
+  <img src="./brand/assets/social-preview.png" alt="Sharbh social preview card: Run agents locally. Keep secrets contained. Floating 3D crystal-serpent Trishula sculpture with matching squircle icon." width="100%" />
 </p>
 
 The **Sharbh Trika** pairs [**Sharbh**](https://sharbh.dev/) (`sr` / `srx`, center) with two wing repositories: [**Shulni**](https://shulni.dev/) ([GitHub](https://github.com/SharbhDev/shulni), `sn` / `.sn`, left wing), a systems and UI language emitting strict ISO C11 and `WASI 0.3`, and [**Prangri**](https://prangri.dev/) ([GitHub](https://github.com/SharbhDev/prangri), `pn`, right wing), a security-hardened Apache-2.0 Shulni (`.sn`) UI toolkit for every screen per `ADR-0003`. See [brand/ICONOGRAPHY.md](./brand/ICONOGRAPHY.md) for asset standards and [brand/social/README.md](./brand/social/README.md) for platform brand kits.

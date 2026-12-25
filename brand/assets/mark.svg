@@ -1,84 +1,169 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Sharbh minimalist geometric mark: Trishula, crescent moon, emerald left wing blades, and cosmic sapphire right wing blades">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Sharbh 3D geometric mark: floating brushed-titanium Trishula on top, wide upright silver crescent moon, dual emerald and sapphire faceted crystal hooded cobra (Naga), and emerald left with cosmic sapphire right crystal wing blades">
   <defs>
     <linearGradient id="tile-bg" x1="0%" y1="0%" x2="0%" y2="100%">
       <stop offset="0%" stop-color="#161D29" />
       <stop offset="100%" stop-color="#070A0F" />
     </linearGradient>
-    <linearGradient id="tile-rim" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#64748B" stop-opacity="0.65" />
-      <stop offset="35%" stop-color="#30363D" stop-opacity="0.7" />
-      <stop offset="100%" stop-color="#1E293B" stop-opacity="0.5" />
+    <linearGradient id="tile-rim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4ADE80" stop-opacity="0.72" />
+      <stop offset="50%" stop-color="#64748B" stop-opacity="0.55" />
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.72" />
     </linearGradient>
-    <radialGradient id="core-glow" cx="35%" cy="46%" r="48%">
-      <stop offset="0%" stop-color="#16A34A" stop-opacity="0.22" />
-      <stop offset="65%" stop-color="#14532D" stop-opacity="0.06" />
+    <radialGradient id="core-glow-l" cx="30%" cy="48%" r="48%">
+      <stop offset="0%" stop-color="#16A34A" stop-opacity="0.28" />
+      <stop offset="65%" stop-color="#14532D" stop-opacity="0.08" />
       <stop offset="100%" stop-color="#070A0F" stop-opacity="0" />
     </radialGradient>
-    <radialGradient id="core-glow-r" cx="65%" cy="46%" r="48%">
-      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.22" />
-      <stop offset="65%" stop-color="#1E3A8A" stop-opacity="0.06" />
+    <radialGradient id="core-glow-r" cx="70%" cy="48%" r="48%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.28" />
+      <stop offset="65%" stop-color="#1E3A8A" stop-opacity="0.08" />
       <stop offset="100%" stop-color="#070A0F" stop-opacity="0" />
     </radialGradient>
-    <linearGradient id="blade-l" x1="15%" y1="0%" x2="90%" y2="100%">
-      <stop offset="0%" stop-color="#86EFAC" />
-      <stop offset="48%" stop-color="#16A34A" />
-      <stop offset="100%" stop-color="#15803D" />
+    <linearGradient id="steel-hi" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="60%" stop-color="#E2E8F0" />
+      <stop offset="100%" stop-color="#CBD5E1" />
     </linearGradient>
-    <linearGradient id="blade-r" x1="85%" y1="0%" x2="10%" y2="100%">
-      <stop offset="0%" stop-color="#7DD3FC" />
-      <stop offset="48%" stop-color="#38BDF8" />
-      <stop offset="100%" stop-color="#0369A1" />
+    <linearGradient id="steel-lo" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#94A3B8" />
+      <stop offset="65%" stop-color="#64748B" />
+      <stop offset="100%" stop-color="#475569" />
     </linearGradient>
-    <linearGradient id="steel" x1="0%" y1="0%" x2="0%" y2="100%">
+    <linearGradient id="moon-hi" x1="0%" y1="0%" x2="0%" y2="100%">
       <stop offset="0%" stop-color="#FFFFFF" />
       <stop offset="55%" stop-color="#E2E8F0" />
-      <stop offset="100%" stop-color="#64748B" />
+      <stop offset="100%" stop-color="#94A3B8" />
     </linearGradient>
-    <linearGradient id="crescent" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#FFFFFF" />
-      <stop offset="100%" stop-color="#CBD5E1" />
+    <linearGradient id="moon-lo" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#CBD5E1" />
+      <stop offset="100%" stop-color="#475569" />
+    </linearGradient>
+    <linearGradient id="em-hi" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#86EFAC" />
+      <stop offset="100%" stop-color="#4ADE80" />
+    </linearGradient>
+    <linearGradient id="em-mid" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4ADE80" />
+      <stop offset="100%" stop-color="#16A34A" />
+    </linearGradient>
+    <linearGradient id="em-lo" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#15803D" />
+      <stop offset="100%" stop-color="#14532D" />
+    </linearGradient>
+    <linearGradient id="sa-hi" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#7DD3FC" />
+      <stop offset="100%" stop-color="#60A5FA" />
+    </linearGradient>
+    <linearGradient id="sa-mid" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#60A5FA" />
+      <stop offset="100%" stop-color="#38BDF8" />
+    </linearGradient>
+    <linearGradient id="sa-lo" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0369A1" />
+      <stop offset="100%" stop-color="#1E3A8A" />
     </linearGradient>
   </defs>
 
-  <!-- Sculpted obsidian squircle tile -->
+  <!-- Sculpted obsidian glass squircle tile -->
   <rect x="12" y="12" width="232" height="232" rx="54" fill="url(#tile-bg)" stroke="url(#tile-rim)" stroke-width="2" />
-  <rect x="16" y="16" width="224" height="224" rx="50" fill="url(#core-glow)" />
+  <rect x="16" y="16" width="224" height="224" rx="50" fill="url(#core-glow-l)" />
   <rect x="16" y="16" width="224" height="224" rx="50" fill="url(#core-glow-r)" />
+  <path d="M66 15 H190" stroke="#CBD5E1" stroke-opacity="0.38" stroke-width="1.5" stroke-linecap="round" />
 
-  <!-- Subtle top inner glass specular highlight -->
-  <path d="M66 15 H190" stroke="#94A3B8" stroke-opacity="0.34" stroke-width="1.5" stroke-linecap="round" />
-
-  <!-- Symmetrical swept wing-and-mane blades with clean dark gap from center -->
+  <!-- Layer 1: Multi-faceted 3D crystal wing blades (4 emerald left, 4 sapphire right) -->
   <g>
-    <!-- Left wing blades -->
-    <path d="M106 146 C82 126 60 104 42 78 C54 114 74 142 100 160 Z" fill="url(#blade-l)" />
-    <path d="M104 166 C80 154 62 138 50 120 C62 148 80 170 104 180 Z" fill="url(#blade-l)" opacity="0.88" />
-    <path d="M108 186 C92 180 78 171 68 159 C78 179 92 192 110 198 Z" fill="url(#blade-l)" opacity="0.72" />
-    <!-- Right wing blades -->
-    <path d="M150 146 C174 126 196 104 214 78 C202 114 182 142 156 160 Z" fill="url(#blade-r)" />
-    <path d="M152 166 C176 154 194 138 206 120 C194 148 176 170 152 180 Z" fill="url(#blade-r)" opacity="0.88" />
-    <path d="M148 186 C164 180 178 171 188 159 C178 179 164 192 146 198 Z" fill="url(#blade-r)" opacity="0.72" />
+    <!-- Left emerald crystal blades (upper specular facet + lower deep facet) -->
+    <polygon points="34,62 94,116 86,122" fill="url(#em-hi)" />
+    <polygon points="34,62 86,122 68,108" fill="url(#em-lo)" />
+    <polygon points="28,100 94,132 88,139" fill="url(#em-hi)" />
+    <polygon points="28,100 88,139 64,130" fill="url(#em-mid)" />
+    <polygon points="38,138 98,148 94,156" fill="url(#em-mid)" />
+    <polygon points="38,138 94,156 68,154" fill="url(#em-lo)" />
+    <polygon points="56,168 106,164 102,172" fill="url(#em-mid)" />
+    <polygon points="56,168 102,172 78,176" fill="url(#em-lo)" />
+
+    <!-- Right sapphire crystal blades (upper specular facet + lower deep facet) -->
+    <polygon points="222,62 162,116 170,122" fill="url(#sa-hi)" />
+    <polygon points="222,62 170,122 188,108" fill="url(#sa-lo)" />
+    <polygon points="228,100 162,132 168,139" fill="url(#sa-hi)" />
+    <polygon points="228,100 168,139 192,130" fill="url(#sa-mid)" />
+    <polygon points="218,138 158,148 162,156" fill="url(#sa-mid)" />
+    <polygon points="218,138 162,156 188,154" fill="url(#sa-lo)" />
+    <polygon points="200,168 150,164 154,172" fill="url(#sa-mid)" />
+    <polygon points="200,168 154,172 178,176" fill="url(#sa-lo)" />
   </g>
 
-  <!-- Central razor-sharp Trishula (distinct angled outer spear tines) -->
-  <g fill="url(#steel)">
-    <!-- Vertical tapered shaft and diamond spear tip -->
-    <path d="M128 34 L137 68 L131.5 64 L131.5 198 L128 218 L124.5 198 L124.5 64 L119 68 Z" />
-    <!-- Left angled outer trident tine -->
-    <path d="M124 114 C106 114 96 104 94 86 L92 64 L103 82 C104 98 111 106 124 106 Z" />
-    <!-- Right angled outer trident tine -->
-    <path d="M132 114 C150 114 160 104 162 86 L164 64 L153 82 C152 98 145 106 132 106 Z" />
-    <!-- Crossbar collar -->
-    <rect x="119" y="106" width="18" height="6" rx="3" />
+  <!-- Layer 2: Wide bold 3D-beveled upright silver Crescent Moon (Chandra, unobstructed horns) -->
+  <g>
+    <path d="M76,72 C76,120 98,149 128,149 C158,149 180,120 180,72 C173,110 154,132 128,132 C102,132 83,110 76,72 Z" fill="url(#moon-lo)" />
+    <path d="M76,72 C79,115 100,141 128,141 C156,141 177,115 180,72 C173,108 154,130 128,130 C102,130 83,108 76,72 Z" fill="url(#moon-hi)" />
   </g>
 
-  <!-- Distinct wide upright Crescent Moon (Chandra) with generous negative space -->
-  <path
-    d="M100 134
-       C104 154 114 165 128 165
-       C142 165 152 154 156 134
-       C155 158 144 173 128 173
-       C112 173 101 158 100 134 Z"
-    fill="url(#crescent)"
-  />
+  <!-- Layer 3: Rear faceted crystal serpent coils (behind shaft) -->
+  <g stroke="#070A0F" stroke-width="1" stroke-linejoin="round">
+    <polygon points="104,178 128,170 128,184 106,192" fill="url(#em-lo)" />
+    <polygon points="152,174 128,170 128,184 150,188" fill="url(#sa-lo)" />
+    <polygon points="106,192 128,184 128,196 112,202" fill="url(#em-mid)" />
+    <polygon points="150,188 128,184 128,196 144,202" fill="url(#sa-mid)" />
+  </g>
+
+  <!-- Layer 4: Vertical brushed-titanium lower shaft and floating spear ferrule (ZERO base) -->
+  <g>
+    <polygon points="124.5,104 128,104 128,208 124.5,208" fill="url(#steel-hi)" />
+    <polygon points="128,104 131.5,104 131.5,208 128,208" fill="url(#steel-lo)" />
+    <polygon points="122,208 128,205 128,228" fill="url(#steel-hi)" />
+    <polygon points="128,205 134,208 128,228" fill="url(#steel-lo)" />
+    <rect x="122.5" y="206" width="11" height="3.5" rx="1.5" fill="url(#steel-hi)" />
+  </g>
+
+  <!-- Layer 5: Sculpted angular faceted-crystal hooded cobra (Naga: emerald left, sapphire right) -->
+  <g stroke="#070A0F" stroke-width="1.1" stroke-linejoin="round">
+    <!-- Diamond-flared cobra hood facets (left emerald) -->
+    <polygon points="128,133 114,140 105,154 114,167 128,162" fill="url(#em-mid)" />
+    <polygon points="128,133 114,140 119,150 128,147" fill="url(#em-hi)" />
+    <polygon points="105,154 119,150 114,167" fill="url(#em-lo)" />
+    <polygon points="119,150 128,147 128,162 114,167" fill="url(#em-hi)" />
+    <!-- Diamond-flared cobra hood facets (right sapphire) -->
+    <polygon points="128,133 142,140 151,154 142,167 128,162" fill="url(#sa-mid)" />
+    <polygon points="128,133 142,140 137,150 128,147" fill="url(#sa-hi)" />
+    <polygon points="151,154 137,150 142,167" fill="url(#sa-lo)" />
+    <polygon points="137,150 128,147 128,162 142,167" fill="url(#sa-hi)" />
+
+    <!-- Angular sculpted cobra head crown -->
+    <polygon points="128,134 120,141 128,148 128,141" fill="#4ADE80" />
+    <polygon points="128,134 136,141 128,148 128,141" fill="#38BDF8" />
+    <polygon points="128,139 124,143 128,148 132,143" fill="#0D1117" />
+    <circle cx="123.5" cy="142.5" r="1.6" fill="#86EFAC" stroke="none" />
+    <circle cx="132.5" cy="142.5" r="1.6" fill="#7DD3FC" stroke="none" />
+
+    <!-- Foreground muscular faceted crystal S-coil wrapping across the lower shaft -->
+    <polygon points="114,167 128,162 128,173 108,179" fill="url(#em-hi)" />
+    <polygon points="108,179 128,173 140,180 120,188" fill="url(#em-mid)" />
+    <polygon points="128,173 142,167 152,179 138,186" fill="url(#sa-hi)" />
+    <polygon points="138,186 152,179 148,195 130,194" fill="url(#sa-mid)" />
+    <polygon points="130,194 148,195 134,205 119,200" fill="url(#sa-lo)" />
+    <polygon points="119,200 134,205 116,212 110,203" fill="url(#em-hi)" />
+    <polygon points="110,203 116,212 108,217" fill="url(#em-lo)" />
+  </g>
+
+  <!-- Layer 6: 3-Prong Brushed-Titanium TRIDENT (Trishula) ALWAYS ON TOP -->
+  <g>
+    <!-- Central razor diamond spearhead (left bright bevel, right titanium bevel) -->
+    <polygon points="128,20 116,66 128,58" fill="url(#steel-hi)" />
+    <polygon points="128,20 140,66 128,58" fill="url(#steel-lo)" />
+    <polygon points="124,56 128,58 128,108 124,108" fill="url(#steel-hi)" />
+    <polygon points="128,58 132,56 132,108 128,108" fill="url(#steel-lo)" />
+
+    <!-- Left swept outer trident prong -->
+    <path d="M126,102 C106,102 95,88 94,64 L96,44 L106,66 C105,82 112,92 126,92 Z" fill="url(#steel-hi)" />
+    <path d="M126,102 C109,102 99,90 98,68 L96,44 L100,68 C102,86 111,96 126,96 Z" fill="url(#steel-lo)" opacity="0.55" />
+
+    <!-- Right swept outer trident prong -->
+    <path d="M130,102 C150,102 161,88 162,64 L160,44 L150,66 C151,82 144,92 130,92 Z" fill="url(#steel-lo)" />
+    <path d="M130,102 C147,102 157,90 158,68 L160,44 L156,68 C154,86 145,96 130,96 Z" fill="url(#steel-hi)" opacity="0.55" />
+
+    <!-- Sculpted 3D horizontal Trishula collar rings -->
+    <rect x="115" y="96" width="26" height="5" rx="2.5" fill="url(#steel-hi)" />
+    <rect x="117" y="102" width="22" height="4.5" rx="2" fill="url(#steel-lo)" />
+  </g>
 </svg>

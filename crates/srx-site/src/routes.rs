@@ -475,10 +475,15 @@ fn page_shell_compact_with_meta(
         icon("eye"),
     );
     let theme_meta = theme_color_meta(data);
+    let (og_w, og_h) = if meta.og_image.is_some() {
+        ("1200", "630")
+    } else {
+        ("1280", "640")
+    };
     let og_image_url = html_escape(&format!(
         "{}{}",
         resolver.origin,
-        resolver.asset(meta.og_image.unwrap_or("brand/social-banner.jpg"))
+        resolver.asset(meta.og_image.unwrap_or("brand/social-preview.png"))
     ));
     let og_alt = html_escape(meta.og_title.unwrap_or(&page_title));
     let rss_href = html_escape(&resolver.href("/rss.xml"));
@@ -496,8 +501,8 @@ fn page_shell_compact_with_meta(
 <meta property=\"og:url\" content=\"{}\">\n\
 <meta property=\"og:type\" content=\"article\">\n\
 <meta property=\"og:image\" content=\"{og_image_url}\">\n\
-<meta property=\"og:image:width\" content=\"1200\">\n\
-<meta property=\"og:image:height\" content=\"630\">\n\
+<meta property=\"og:image:width\" content=\"{og_w}\">\n\
+<meta property=\"og:image:height\" content=\"{og_h}\">\n\
 <meta property=\"og:image:alt\" content=\"{og_alt}\">\n\
 <meta name=\"twitter:card\" content=\"summary_large_image\">\n\
 <meta name=\"twitter:image\" content=\"{og_image_url}\">\n\
@@ -557,7 +562,7 @@ fn page_shell_compact_with_meta(
         html_escape(&resolver.asset("brand/mark.svg")),
         html_escape(&resolver.asset("site.css")),
         html_escape(&resolver.href("/")),
-        html_escape(&resolver.asset("brand/mark.svg")),
+        html_escape(&resolver.asset("brand/icon.jpg")),
         icon("sun"),
         icon("sun-moon"),
         icon("moon"),
@@ -943,10 +948,15 @@ fn page_shell_with_meta(
     );
 
     let theme_meta = theme_color_meta(data);
+    let (og_w, og_h) = if meta.og_image.is_some() {
+        ("1200", "630")
+    } else {
+        ("1280", "640")
+    };
     let og_image_url = html_escape(&format!(
         "{}{}",
         resolver.origin,
-        resolver.asset(meta.og_image.unwrap_or("brand/social-banner.jpg"))
+        resolver.asset(meta.og_image.unwrap_or("brand/social-preview.png"))
     ));
     let og_alt = html_escape(meta.og_title.unwrap_or(&page_title));
     let rss_href = html_escape(&resolver.href("/rss.xml"));
@@ -965,8 +975,8 @@ fn page_shell_with_meta(
 <meta property=\"og:url\" content=\"{}\">\n\
 <meta property=\"og:type\" content=\"website\">\n\
 <meta property=\"og:image\" content=\"{og_image_url}\">\n\
-<meta property=\"og:image:width\" content=\"1200\">\n\
-<meta property=\"og:image:height\" content=\"630\">\n\
+<meta property=\"og:image:width\" content=\"{og_w}\">\n\
+<meta property=\"og:image:height\" content=\"{og_h}\">\n\
 <meta property=\"og:image:alt\" content=\"{og_alt}\">\n\
 <meta name=\"twitter:card\" content=\"summary_large_image\">\n\
 <meta name=\"twitter:image\" content=\"{og_image_url}\">\n\
@@ -1029,7 +1039,7 @@ fn page_shell_with_meta(
         html_escape(&resolver.asset("brand/mark.svg")),
         html_escape(&resolver.asset("site.css")),
         html_escape(&resolver.href("/")),
-        html_escape(&resolver.asset("brand/mark.svg")),
+        html_escape(&resolver.asset("brand/icon.jpg")),
         html_escape(&pill_text),
         icon("sun"),
         icon("sun-moon"),
