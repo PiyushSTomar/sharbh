@@ -1715,6 +1715,8 @@ pub const MOBILE_DTN_MAX_ITEMS: usize = 32;
 pub const MOBILE_DTN_MAX_ITEM_BYTES: usize = 256 * 1024;
 /// Maximum aggregate payload bytes retained inside [`MobileDtnSpoolQueue`] (`2 MiB`).
 pub const MOBILE_DTN_MAX_TOTAL_BYTES: usize = 2 * 1024 * 1024;
+/// Maximum delivery tombstones retained inside [`MobileDtnSpoolQueue`].
+pub const MOBILE_DTN_MAX_TOMBSTONES: usize = 256;
 
 /// One bounded opaque proximity DTN envelope buffered for mobile foreground sync.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1729,6 +1731,8 @@ pub struct MobileDtnSpoolItem {
 pub struct MobileDtnSpoolQueue {
     items: VecDeque<MobileDtnSpoolItem>,
     seen_ids: BTreeSet<[u8; 16]>,
+    tombstones: BTreeSet<[u8; 16]>,
+    tombstone_order: VecDeque<[u8; 16]>,
     total_bytes: usize,
 }
 
@@ -1744,6 +1748,20 @@ impl MobileDtnSpoolQueue {
             return Err(MobileError::Codec(
                 "proximity DTN spool disabled under AirgapLocal".to_owned(),
             ));
+        }
+        if now_ns <= 0 {
+            return Err(MobileError::Codec(
+                "invalid mobile DTN timestamp".to_owned(),
+            ));
+        }
+        if item.envelope_id == [0u8; 16] {
+            return Err(MobileError::Codec("zero mobile DTN envelope id".to_owned()));
+        }
+        if item.payload.is_empty() {
+            return Err(MobileError::Codec("empty mobile DTN payload".to_owned()));
+        }
+        if self.tombstones.contains(&item.envelope_id) {
+            return Err(MobileError::NonceReplayed);
         }
         if item.expires_ns <= now_ns {
             return Err(MobileError::PairingExpired);
@@ -1808,7 +1826,75 @@ impl MobileDtnSpoolQueue {
             item.payload.zeroize();
         }
         self.seen_ids.clear();
+        self.tombstones.clear();
+        self.tombstone_order.clear();
         self.total_bytes = 0;
+    }
+
+    /// Zeroizes and removes any buffered envelope matching `envelope_id`, then records a bounded tombstone.
+    pub fn mark_tombstoned(&mut self, envelope_id: [u8; 16]) -> bool {
+        if envelope_id == [0u8; 16] {
+            return false;
+        }
+        let mut kept = VecDeque::with_capacity(self.items.len());
+        let mut new_total = 0usize;
+        for mut item in self.items.drain(..) {
+            if item.envelope_id == envelope_id {
+                item.payload.zeroize();
+                self.seen_ids.remove(&envelope_id);
+            } else {
+                new_total = new_total.saturating_add(item.payload.len());
+                kept.push_back(item);
+            }
+        }
+        self.items = kept;
+        self.total_bytes = new_total;
+        if !self.tombstones.contains(&envelope_id) {
+            while self.tombstone_order.len() >= MOBILE_DTN_MAX_TOMBSTONES {
+                if let Some(evicted) = self.tombstone_order.pop_front() {
+                    self.tombstones.remove(&evicted);
+                }
+            }
+            self.tombstones.insert(envelope_id);
+            self.tombstone_order.push_back(envelope_id);
+        }
+        true
+    }
+
+    /// Returns the number of recorded delivery tombstones.
+    pub fn tombstone_count(&self) -> u32 {
+        u32::try_from(self.tombstones.len()).unwrap_or(u32::MAX)
+    }
+
+    /// Evicts expired envelopes and pops the earliest `Control` (`<= 4 KiB`) item ahead of `Bulk`.
+    pub fn pop_next_prioritized(&mut self, now_ns: i64) -> Option<MobileDtnSpoolItem> {
+        let _ = self.evict_expired(now_ns);
+        let idx = self
+            .items
+            .iter()
+            .position(|item| item.payload.len() <= 4_096)
+            .or((!self.items.is_empty()).then_some(0))?;
+        let item = self.items.remove(idx)?;
+        self.total_bytes = self.total_bytes.saturating_sub(item.payload.len());
+        self.seen_ids.remove(&item.envelope_id);
+        Some(item)
+    }
+
+    /// Attaches live spool telemetry onto a [`ProximitySurfaceView`] (fail-closed when inactive).
+    pub fn to_surface_view(
+        &self,
+        active: &ProximitySurfaceView,
+        transport: &str,
+    ) -> ProximitySurfaceView {
+        let (control, bulk) = self.control_and_bulk_counts();
+        let queued = u32::try_from(self.items.len()).unwrap_or(u32::MAX);
+        active.clone().with_dtn_telemetry(
+            Some(transport.to_owned()),
+            queued,
+            control,
+            bulk,
+            self.tombstone_count(),
+        )
     }
 
     /// Returns the number of buffered envelopes.
@@ -2742,6 +2828,108 @@ mod posture_tests {
         )?;
         assert_eq!(spool.evict_expired(now_ns + 200), 1);
         assert!(spool.is_empty());
+
+        // Reject invalid timestamp, zero envelope id, and empty payload.
+        assert!(
+            spool
+                .enqueue(
+                    MobileDtnSpoolItem {
+                        envelope_id: [6u8; 16],
+                        payload: vec![1u8; 8],
+                        expires_ns: 100,
+                    },
+                    EgressTier::LanVpnMesh,
+                    0,
+                )
+                .is_err()
+        );
+        assert!(
+            spool
+                .enqueue(
+                    MobileDtnSpoolItem {
+                        envelope_id: [0u8; 16],
+                        payload: vec![1u8; 8],
+                        expires_ns: now_ns + 500,
+                    },
+                    EgressTier::LanVpnMesh,
+                    now_ns,
+                )
+                .is_err()
+        );
+        assert!(
+            spool
+                .enqueue(
+                    MobileDtnSpoolItem {
+                        envelope_id: [7u8; 16],
+                        payload: Vec::new(),
+                        expires_ns: now_ns + 500,
+                    },
+                    EgressTier::LanVpnMesh,
+                    now_ns,
+                )
+                .is_err()
+        );
+
+        // Control (<= 4 KiB) preempts earlier Bulk (> 4 KiB) in pop_next_prioritized.
+        let bulk_id = [0xA1u8; 16];
+        let ctrl_id = [0xB2u8; 16];
+        spool.enqueue(
+            MobileDtnSpoolItem {
+                envelope_id: bulk_id,
+                payload: vec![0xBBu8; 4_200],
+                expires_ns: now_ns + 500,
+            },
+            EgressTier::LanVpnMesh,
+            now_ns,
+        )?;
+        spool.enqueue(
+            MobileDtnSpoolItem {
+                envelope_id: ctrl_id,
+                payload: vec![0xCCu8; 64],
+                expires_ns: now_ns + 500,
+            },
+            EgressTier::LanVpnMesh,
+            now_ns,
+        )?;
+
+        // Surface view attaches live telemetry only when radio is active with valid transport.
+        let active_view = ProximitySurfaceView::active(60, None);
+        let l2cap_view = spool.to_surface_view(&active_view, "l2cap_coc");
+        assert_eq!(l2cap_view.transport_mode.as_deref(), Some("l2cap_coc"));
+        assert_eq!(l2cap_view.spool_queued, 2);
+        assert_eq!(l2cap_view.spool_control, 1);
+        assert_eq!(l2cap_view.spool_bulk, 1);
+        assert_eq!(l2cap_view.spool_tombstones, 0);
+        let disabled_view = spool.to_surface_view(&ProximitySurfaceView::disabled(), "l2cap_coc");
+        assert_eq!(disabled_view.transport_mode, None);
+        let bad_transport_view = spool.to_surface_view(&active_view, "bluetooth_classic");
+        assert_eq!(bad_transport_view.transport_mode, None);
+
+        let first = spool.pop_next_prioritized(now_ns);
+        assert_eq!(first.as_ref().map(|i| i.envelope_id), Some(ctrl_id));
+        assert_eq!(spool.len(), 1);
+        assert_eq!(spool.total_bytes(), 4_200);
+
+        // Tombstone rejects zero id, purges buffered bulk item, and blocks replay.
+        assert!(!spool.mark_tombstoned([0u8; 16]));
+        assert!(spool.mark_tombstoned(bulk_id));
+        assert!(spool.is_empty());
+        assert_eq!(spool.total_bytes(), 0);
+        assert_eq!(spool.tombstone_count(), 1);
+        assert!(matches!(
+            spool.enqueue(
+                MobileDtnSpoolItem {
+                    envelope_id: bulk_id,
+                    payload: vec![0xBBu8; 4_200],
+                    expires_ns: now_ns + 500,
+                },
+                EgressTier::LanVpnMesh,
+                now_ns,
+            ),
+            Err(MobileError::NonceReplayed)
+        ));
+        spool.clear_on_airgap_or_suspend();
+        assert_eq!(spool.tombstone_count(), 0);
         Ok(())
     }
 }
