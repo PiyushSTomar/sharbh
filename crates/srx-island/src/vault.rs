@@ -11,6 +11,11 @@ pub const VAULT_FLAG_AIRGAP: u32 = 2;
 pub const VAULT_FLAG_APPROVAL_RECEIPT: u32 = 4;
 /// Vault scrub flag: request includes deterministic `HistoryMemory` purge preview.
 pub const VAULT_FLAG_SCRUB_PREVIEW: u32 = 8;
+/// Bitmask of all recognized `VAULT_FLAG_*` bits.
+pub const VAULT_KNOWN_FLAGS_MASK: u32 = VAULT_FLAG_TV_KIOSK
+    | VAULT_FLAG_AIRGAP
+    | VAULT_FLAG_APPROVAL_RECEIPT
+    | VAULT_FLAG_SCRUB_PREVIEW;
 
 /// Vault kind names matching `crates/srx-policy/src/engine.rs`.
 #[must_use]
@@ -20,7 +25,8 @@ pub fn vault_kind_name(vault_kind: u32) -> &'static str {
         1 => "Workspace",
         2 => "SecurityPolicy",
         3 => "Secrets",
-        _ => "HistoryMemory",
+        4 => "HistoryMemory",
+        _ => "Unknown",
     }
 }
 
@@ -30,7 +36,8 @@ pub fn vault_action_name(action: u32) -> &'static str {
     match action {
         0 => "SyncVaultRead",
         1 => "SyncVaultWrite",
-        _ => "BindIdentity",
+        2 => "BindIdentity",
+        _ => "Unknown",
     }
 }
 
@@ -82,6 +89,25 @@ pub fn evaluate_vault_request(
     let v_name = vault_kind_name(vault_kind);
     let mut forbids: Vec<(&'static str, &'static str)> = Vec::new();
 
+    if action > 2 {
+        forbids.push((
+            "inv-16-unknown-action",
+            "Unknown vault action rejected fail-closed.",
+        ));
+    }
+    if vault_kind > 4 {
+        forbids.push((
+            "inv-16-unknown-vault-kind",
+            "Unknown SyncVault kind rejected fail-closed.",
+        ));
+    }
+    if (flags & !VAULT_KNOWN_FLAGS_MASK) != 0 {
+        forbids.push((
+            "inv-16-unknown-flags",
+            "Unknown vault policy flag bits rejected fail-closed.",
+        ));
+    }
+
     if matches!(action, 0 | 1) {
         if tv_kiosk && vault_kind != 0 {
             forbids.push((
@@ -113,7 +139,7 @@ pub fn evaluate_vault_request(
                 "Secrets (Vault 3) access requires device attestation tier >= 1.",
             ));
         }
-    } else if trust_rank < 4 {
+    } else if action == 2 && trust_rank < 4 {
         forbids.push((
             "inv-16d-identity-bind-trust-rank",
             "BindIdentity requires OperatorSigned source trust rank (>= 4).",
@@ -145,7 +171,7 @@ pub fn evaluate_vault_request(
     rule_ids.push(']');
     explain.push(']');
 
-    let tombstone_json = if scrub_preview && vault_kind == 4 {
+    let tombstone_json = if rc == 1 && scrub_preview && vault_kind == 4 {
         format!(
             "\"{}\"",
             preview_tombstone_sha256(vault_kind, action, trust_rank)
@@ -192,5 +218,33 @@ mod tests {
             evaluate_vault_request(1, 4, 4, 1, VAULT_FLAG_SCRUB_PREVIEW);
         assert_eq!(rc_scrub, 1);
         assert!(json_scrub.contains("\"tombstone_sha256\": \""));
+    }
+
+    #[test]
+    fn vault_evaluator_fails_closed_on_unknown_inputs_and_hides_denied_tombstone() {
+        for bad_action in [3u32, u32::MAX] {
+            let (rc, json, _) = evaluate_vault_request(bad_action, 0, 4, 1, 0);
+            assert_eq!(rc, 2);
+            assert!(json.contains("\"decision\": \"DENY\""));
+            assert!(json.contains("\"action\": \"Unknown\""));
+            assert!(json.contains("inv-16-unknown-action"));
+        }
+        for bad_kind in [5u32, u32::MAX] {
+            let (rc, json, _) = evaluate_vault_request(0, bad_kind, 4, 1, 0);
+            assert_eq!(rc, 2);
+            assert!(json.contains("\"decision\": \"DENY\""));
+            assert!(json.contains("\"vault_kind\": \"Unknown\""));
+            assert!(json.contains("inv-16-unknown-vault-kind"));
+        }
+        for bad_flags in [0x10u32, u32::MAX] {
+            let (rc, json, _) = evaluate_vault_request(0, 0, 4, 1, bad_flags);
+            assert_eq!(rc, 2);
+            assert!(json.contains("\"decision\": \"DENY\""));
+            assert!(json.contains("inv-16-unknown-flags"));
+        }
+        let (rc_denied_scrub, json_denied_scrub, _) =
+            evaluate_vault_request(1, 4, 4, 1, VAULT_FLAG_AIRGAP | VAULT_FLAG_SCRUB_PREVIEW);
+        assert_eq!(rc_denied_scrub, 2);
+        assert!(json_denied_scrub.contains("\"tombstone_sha256\": null"));
     }
 }

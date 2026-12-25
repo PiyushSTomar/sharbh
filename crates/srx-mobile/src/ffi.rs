@@ -52,13 +52,40 @@ fn is_control_event(ev: &MobileEvent) -> bool {
 
 const MAX_SYNC_LOG_ENTRIES: usize = 512;
 const MAX_QUOTA_SYNC_ROWS: usize = 64;
+const MAX_QUOTA_SUMMARY_ACCOUNTS: u32 = 1_024;
+const MAX_APPROVAL_FIELD_BYTES: usize = 128;
 
-fn sanitize_mobile_label(raw: &str, max_bytes: usize) -> String {
-    let cleaned: String = raw
+fn validate_approval_field(name: &str, raw: &str) -> Result<(), MobileError> {
+    if raw.is_empty()
+        || raw.len() > MAX_APPROVAL_FIELD_BYTES
+        || raw.contains('|')
+        || raw.chars().any(|c| {
+            c.is_control() || c.is_whitespace() || crate::security::is_bidi_or_invisible_control(c)
+        })
+    {
+        return Err(MobileError::Codec(format!(
+            "invalid {name} in canonical approval payload"
+        )));
+    }
+    Ok(())
+}
+
+fn sanitize_mobile_label(matcher: &LinearSecretMatcher, raw: &str, max_bytes: usize) -> String {
+    let scan_cap = max_bytes.saturating_mul(4).max(256);
+    let bounded = if raw.len() > scan_cap {
+        let mut end = scan_cap;
+        while end > 0 && !raw.is_char_boundary(end) {
+            end -= 1;
+        }
+        &raw[..end]
+    } else {
+        raw
+    };
+    let cleaned: String = bounded
         .chars()
         .filter(|c| !c.is_control() && !crate::security::is_bidi_or_invisible_control(*c))
         .collect();
-    let redacted = LinearSecretMatcher::new().redact(&cleaned).0;
+    let redacted = matcher.redact(&cleaned).0;
     if redacted.len() <= max_bytes {
         redacted
     } else {
@@ -71,33 +98,44 @@ fn sanitize_mobile_label(raw: &str, max_bytes: usize) -> String {
 }
 
 fn sanitize_quota_pool_snapshot(
+    matcher: &LinearSecretMatcher,
     mut snap: crate::MobileQuotaPoolSnapshot,
 ) -> crate::MobileQuotaPoolSnapshot {
+    snap.draining_accounts = snap.draining_accounts.min(MAX_QUOTA_SUMMARY_ACCOUNTS);
+    snap.quarantined_accounts = snap.quarantined_accounts.min(MAX_QUOTA_SUMMARY_ACCOUNTS);
     snap.active_provider = snap
         .active_provider
         .take()
-        .map(|s| sanitize_mobile_label(&s, 64));
+        .map(|s| sanitize_mobile_label(matcher, &s, 64));
     snap.active_account_fp = snap
         .active_account_fp
         .take()
-        .map(|s| sanitize_mobile_label(&s, 32));
+        .map(|s| sanitize_mobile_label(matcher, &s, 32));
     snap.windows.truncate(MAX_QUOTA_SYNC_ROWS);
     for w in &mut snap.windows {
-        w.account_fp = sanitize_mobile_label(&w.account_fp, 32);
-        w.provider = sanitize_mobile_label(&w.provider, 64);
-        w.handle_label = sanitize_mobile_label(&w.handle_label, 64);
-        w.window_kind = sanitize_mobile_label(&w.window_kind, 32);
-        w.billing_class = sanitize_mobile_label(&w.billing_class, 32);
-        w.trust_ring = sanitize_mobile_label(&w.trust_ring, 32);
-        w.source = sanitize_mobile_label(&w.source, 32);
+        w.account_fp = sanitize_mobile_label(matcher, &w.account_fp, 32);
+        w.provider = sanitize_mobile_label(matcher, &w.provider, 64);
+        w.handle_label = sanitize_mobile_label(matcher, &w.handle_label, 64);
+        w.window_kind = sanitize_mobile_label(matcher, &w.window_kind, 32);
+        w.billing_class = sanitize_mobile_label(matcher, &w.billing_class, 32);
+        w.trust_ring = sanitize_mobile_label(matcher, &w.trust_ring, 32);
+        w.source = sanitize_mobile_label(matcher, &w.source, 32);
+        w.updated_ns = w.updated_ns.max(0);
+        w.reset_at_ns = w.reset_at_ns.map(|ts| ts.max(0));
+        if let (Some(lim), Some(rem)) = (w.limit_requests, w.remaining_requests) {
+            w.remaining_requests = Some(rem.min(lim));
+        }
+        if let (Some(lim), Some(rem)) = (w.limit_tokens, w.remaining_tokens) {
+            w.remaining_tokens = Some(rem.min(lim));
+        }
     }
     snap.accounts.truncate(MAX_QUOTA_SYNC_ROWS);
     for a in &mut snap.accounts {
-        a.account_fp = sanitize_mobile_label(&a.account_fp, 32);
-        a.provider = sanitize_mobile_label(&a.provider, 64);
-        a.handle_label = sanitize_mobile_label(&a.handle_label, 64);
-        a.trust_ring = sanitize_mobile_label(&a.trust_ring, 32);
-        a.status = sanitize_mobile_label(&a.status, 32);
+        a.account_fp = sanitize_mobile_label(matcher, &a.account_fp, 32);
+        a.provider = sanitize_mobile_label(matcher, &a.provider, 64);
+        a.handle_label = sanitize_mobile_label(matcher, &a.handle_label, 64);
+        a.trust_ring = sanitize_mobile_label(matcher, &a.trust_ring, 32);
+        a.status = sanitize_mobile_label(matcher, &a.status, 32);
     }
     snap
 }
@@ -115,6 +153,7 @@ struct MobileSession {
     quota_pool: crate::MobileQuotaPoolSnapshot,
     sync_log: VecDeque<crate::MobileSyncBatchItem>,
     next_sync_cursor: u64,
+    secrets: LinearSecretMatcher,
     control_events: VecDeque<MobileEvent>,
     delta_events: VecDeque<MobileEvent>,
     last_error: Option<String>,
@@ -144,6 +183,7 @@ impl MobileSession {
             quota_pool: crate::MobileQuotaPoolSnapshot::default(),
             sync_log: VecDeque::new(),
             next_sync_cursor: 1,
+            secrets: LinearSecretMatcher::new(),
             control_events: VecDeque::new(),
             delta_events: VecDeque::new(),
             last_error: None,
@@ -337,7 +377,9 @@ pub unsafe extern "C" fn srx_mobile_send_frame(
                     .map(|version| MobileResponse::VersionNegotiated { version })
             }
             MobileRequest::PresentApprovalCard { card } => {
-                if session.lifecycle == LifecyclePhase::SuspendNow {
+                if session.surface == crate::SurfaceKind::TvKiosk {
+                    Err(MobileError::TvRemoteConfirmRejected)
+                } else if session.lifecycle == LifecyclePhase::SuspendNow {
                     Err(MobileError::Codec(
                         "cannot present approval card while suspended".to_owned(),
                     ))
@@ -357,7 +399,9 @@ pub unsafe extern "C" fn srx_mobile_send_frame(
                 body,
                 requires_approval,
             } => {
-                if session.lifecycle == LifecyclePhase::SuspendNow {
+                if session.surface == crate::SurfaceKind::TvKiosk {
+                    Err(MobileError::TvRemoteConfirmRejected)
+                } else if session.lifecycle == LifecyclePhase::SuspendNow {
                     Err(MobileError::Codec(
                         "cannot queue draft while suspended".to_owned(),
                     ))
@@ -423,16 +467,20 @@ pub unsafe extern "C" fn srx_mobile_send_frame(
                 alt,
                 meta,
             } => {
-                session.terminal.ctrl_latched = ctrl;
-                session.terminal.alt_latched = alt;
-                session.terminal.meta_latched = meta;
-                session.terminal.push_speculative(&utf8);
-                Ok(MobileResponse::TerminalOverlayState {
-                    speculative_utf8: session.terminal.speculative.clone(),
-                    ctrl_latched: session.terminal.ctrl_latched,
-                    alt_latched: session.terminal.alt_latched,
-                    meta_latched: session.terminal.meta_latched,
-                })
+                if session.surface == crate::SurfaceKind::TvKiosk {
+                    Err(MobileError::TvRemoteConfirmRejected)
+                } else {
+                    session.terminal.ctrl_latched = ctrl;
+                    session.terminal.alt_latched = alt;
+                    session.terminal.meta_latched = meta;
+                    session.terminal.push_speculative(&utf8);
+                    Ok(MobileResponse::TerminalOverlayState {
+                        speculative_utf8: session.terminal.speculative.clone(),
+                        ctrl_latched: session.terminal.ctrl_latched,
+                        alt_latched: session.terminal.alt_latched,
+                        meta_latched: session.terminal.meta_latched,
+                    })
+                }
             }
             MobileRequest::TerminalDaemonSync { confirmed_utf8 } => {
                 let _ = session.terminal.reconcile_daemon_echo(&confirmed_utf8);
@@ -444,18 +492,22 @@ pub unsafe extern "C" fn srx_mobile_send_frame(
                 })
             }
             MobileRequest::ToggleModifier { modifier } => {
-                match modifier {
-                    0 => session.terminal.ctrl_latched = !session.terminal.ctrl_latched,
-                    1 => session.terminal.alt_latched = !session.terminal.alt_latched,
-                    2 => session.terminal.meta_latched = !session.terminal.meta_latched,
-                    _ => {}
+                if session.surface == crate::SurfaceKind::TvKiosk {
+                    Err(MobileError::TvRemoteConfirmRejected)
+                } else {
+                    match modifier {
+                        0 => session.terminal.ctrl_latched = !session.terminal.ctrl_latched,
+                        1 => session.terminal.alt_latched = !session.terminal.alt_latched,
+                        2 => session.terminal.meta_latched = !session.terminal.meta_latched,
+                        _ => {}
+                    }
+                    Ok(MobileResponse::TerminalOverlayState {
+                        speculative_utf8: session.terminal.speculative.clone(),
+                        ctrl_latched: session.terminal.ctrl_latched,
+                        alt_latched: session.terminal.alt_latched,
+                        meta_latched: session.terminal.meta_latched,
+                    })
                 }
-                Ok(MobileResponse::TerminalOverlayState {
-                    speculative_utf8: session.terminal.speculative.clone(),
-                    ctrl_latched: session.terminal.ctrl_latched,
-                    alt_latched: session.terminal.alt_latched,
-                    meta_latched: session.terminal.meta_latched,
-                })
             }
             MobileRequest::ReplayOfflineDrafts => Ok(MobileResponse::OfflineDraftCount {
                 count: session.drafts.len(),
@@ -465,10 +517,21 @@ pub unsafe extern "C" fn srx_mobile_send_frame(
                 allow,
                 device_id,
                 nonce,
-            } => Ok(MobileResponse::CanonicalApprovalPayload {
-                bytes_to_sign: format!("srx-approve-v1|{approval_id}|{allow}|{device_id}|{nonce}")
-                    .into_bytes(),
-            }),
+            } => {
+                if session.surface == crate::SurfaceKind::TvKiosk {
+                    Err(MobileError::TvRemoteConfirmRejected)
+                } else {
+                    validate_approval_field("approval_id", &approval_id)
+                        .and_then(|()| validate_approval_field("device_id", &device_id))
+                        .and_then(|()| validate_approval_field("nonce", &nonce))
+                        .map(|()| MobileResponse::CanonicalApprovalPayload {
+                            bytes_to_sign: format!(
+                                "srx-approve-v1|{approval_id}|{allow}|{device_id}|{nonce}"
+                            )
+                            .into_bytes(),
+                        })
+                }
+            }
             MobileRequest::LoadVerifiedMarketplaceSnapshot {
                 snapshot_json,
                 root_json,
@@ -574,41 +637,49 @@ pub unsafe extern "C" fn srx_mobile_send_frame(
                 crate::MobileAppearanceState::theme_catalog(),
             )),
             MobileRequest::SyncQuotaPool { snapshot } => {
-                let clean = sanitize_quota_pool_snapshot(snapshot);
                 let prev_rev = session.quota_pool.quota_revision;
-                let rev = clean.quota_revision;
-                let account_count = clean.accounts.len();
-                let draining_count = clean.draining_accounts as usize;
-                let quarantined_count = clean.quarantined_accounts as usize;
-                let alert_active = clean.quarantined_accounts > 0 || clean.draining_accounts > 0;
-                session.quota_pool = clean;
-                let cur = session.next_sync_cursor;
-                session.next_sync_cursor = session.next_sync_cursor.saturating_add(1);
-                if session.sync_log.len() >= MAX_SYNC_LOG_ENTRIES {
-                    let _ = session.sync_log.pop_front();
-                }
-                session.sync_log.push_back(crate::MobileSyncBatchItem {
-                    cursor: cur,
-                    kind: "quota_pool".to_owned(),
-                    summary: sanitize_mobile_label(
-                        &format!(
-                            "rev={rev} accts={account_count} draining={draining_count} quarantined={quarantined_count}"
+                if snapshot.quota_revision < prev_rev {
+                    Err(MobileError::Codec(
+                        "stale quota_revision rollback rejected".to_owned(),
+                    ))
+                } else {
+                    let clean = sanitize_quota_pool_snapshot(&session.secrets, snapshot);
+                    let rev = clean.quota_revision;
+                    let account_count = clean.accounts.len();
+                    let draining_count = clean.draining_accounts as usize;
+                    let quarantined_count = clean.quarantined_accounts as usize;
+                    let alert_active =
+                        clean.quarantined_accounts > 0 || clean.draining_accounts > 0;
+                    session.quota_pool = clean;
+                    let cur = session.next_sync_cursor;
+                    session.next_sync_cursor = session.next_sync_cursor.saturating_add(1);
+                    if session.sync_log.len() >= MAX_SYNC_LOG_ENTRIES {
+                        let _ = session.sync_log.pop_front();
+                    }
+                    session.sync_log.push_back(crate::MobileSyncBatchItem {
+                        cursor: cur,
+                        kind: "quota_pool".to_owned(),
+                        summary: sanitize_mobile_label(
+                            &session.secrets,
+                            &format!(
+                                "rev={rev} accts={account_count} draining={draining_count} quarantined={quarantined_count}"
+                            ),
+                            256,
                         ),
-                        256,
-                    ),
-                });
-                if rev != prev_rev {
-                    session.push_event(MobileEvent::QuotaRevisionChanged {
-                        revision: rev,
-                        alert_active,
                     });
+                    if rev != prev_rev {
+                        session.push_event(MobileEvent::QuotaRevisionChanged {
+                            revision: rev,
+                            alert_active,
+                        });
+                    }
+                    Ok(MobileResponse::QuotaPoolUpdated {
+                        revision: rev,
+                        account_count,
+                        draining_count,
+                        quarantined_count,
+                    })
                 }
-                Ok(MobileResponse::QuotaPoolUpdated {
-                    revision: rev,
-                    account_count,
-                    draining_count,
-                    quarantined_count,
-                })
             }
             MobileRequest::GetQuotaPool => Ok(MobileResponse::QuotaPoolState {
                 snapshot: session.quota_pool.clone(),
@@ -616,27 +687,71 @@ pub unsafe extern "C" fn srx_mobile_send_frame(
             MobileRequest::PollSyncBatch { cursor, max_bytes } => {
                 let ceiling = crate::MAX_MOBILE_SYNC_BATCH_BYTES.saturating_sub(1024);
                 let budget = (max_bytes as usize).clamp(512, ceiling);
+                let quota_revision = session.quota_pool.quota_revision;
+                let base_overhead = postcard::to_allocvec(&MobileResponse::SyncBatch {
+                    page: crate::MobileSyncBatchPage {
+                        cursor,
+                        next_cursor: Some(u64::MAX),
+                        quota_revision,
+                        items: Vec::new(),
+                    },
+                })
+                .map(|b| b.len())
+                .unwrap_or(64);
+                let mut running_bytes = base_overhead.saturating_add(8);
                 let mut items = Vec::new();
                 let mut has_more = false;
                 let mut last_cursor = cursor;
-                let quota_revision = session.quota_pool.quota_revision;
-                for entry in session.sync_log.iter().filter(|e| e.cursor > cursor) {
+                let mut iter = session
+                    .sync_log
+                    .iter()
+                    .filter(|e| e.cursor > cursor)
+                    .peekable();
+                while let Some(entry) = iter.next() {
+                    let item_bytes = postcard::to_allocvec(entry)
+                        .map(|b| b.len())
+                        .unwrap_or(budget.saturating_add(1));
+                    if items.is_empty() && base_overhead.saturating_add(item_bytes).saturating_add(8) > budget {
+                        let mut trimmed = entry.clone();
+                        let max_summary = budget.saturating_sub(base_overhead.saturating_add(64));
+                        if trimmed.summary.len() > max_summary {
+                            let mut end = max_summary;
+                            while end > 0 && !trimmed.summary.is_char_boundary(end) {
+                                end -= 1;
+                            }
+                            trimmed.summary.truncate(end);
+                        }
+                        last_cursor = trimmed.cursor;
+                        items.push(trimmed);
+                        has_more = iter.peek().is_some();
+                        break;
+                    }
+                    if running_bytes.saturating_add(item_bytes) > budget {
+                        has_more = true;
+                        break;
+                    }
                     items.push(entry.clone());
+                    running_bytes = running_bytes.saturating_add(item_bytes);
+                    last_cursor = entry.cursor;
+                }
+                while items.len() > 1 {
                     let probe = MobileResponse::SyncBatch {
                         page: crate::MobileSyncBatchPage {
                             cursor,
-                            next_cursor: Some(entry.cursor),
+                            next_cursor: Some(last_cursor),
                             quota_revision,
                             items: items.clone(),
                         },
                     };
-                    let size = postcard::to_allocvec(&probe).map(|b| b.len()).unwrap_or(budget + 1);
-                    if size > budget && items.len() > 1 {
-                        let _ = items.pop();
-                        has_more = true;
+                    let encoded_len = postcard::to_allocvec(&probe)
+                        .map(|b| b.len())
+                        .unwrap_or(budget.saturating_add(1));
+                    if encoded_len <= budget {
                         break;
                     }
-                    last_cursor = entry.cursor;
+                    let _ = items.pop();
+                    has_more = true;
+                    last_cursor = items.last().map_or(cursor, |it| it.cursor);
                 }
                 let next_cursor = if has_more { Some(last_cursor) } else { None };
                 Ok(MobileResponse::SyncBatch {
@@ -1972,7 +2087,9 @@ mod tests {
                     max_bytes: 512,
                 },
             )?;
-            let byte_len = postcard::to_allocvec(&resp).map_err(|e| e.to_string())?.len();
+            let byte_len = postcard::to_allocvec(&resp)
+                .map_err(|e| e.to_string())?
+                .len();
             assert!(byte_len < crate::MAX_MOBILE_SYNC_BATCH_BYTES);
             let MobileResponse::SyncBatch { page } = resp else {
                 return Err("expected SyncBatch".to_owned());
@@ -1985,6 +2102,202 @@ mod tests {
             }
         }
         assert_eq!(total_items, 20);
+
+        assert_eq!(srx_mobile_destroy(handle), SRX_MOBILE_OK);
+        Ok(())
+    }
+
+    #[test]
+    fn ffi_hardens_approval_payload_tv_kiosk_quota_rollback_and_sync_budget()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let handle = srx_mobile_create();
+        assert_ne!(handle, 0);
+
+        // 1. BuildApprovalPayload rejects delimiter injection, empty, whitespace, BiDi, and oversize fields.
+        for bad in [
+            "ap|1".to_owned(),
+            String::new(),
+            "ap 1".to_owned(),
+            "ap\u{202E}1".to_owned(),
+            "a".repeat(MAX_APPROVAL_FIELD_BYTES + 1),
+        ] {
+            assert!(
+                call_frame(
+                    handle,
+                    &MobileRequest::BuildApprovalPayload {
+                        approval_id: bad.clone(),
+                        allow: true,
+                        device_id: "dev-1".to_owned(),
+                        nonce: "n-1".to_owned(),
+                    },
+                )
+                .is_err(),
+                "expected rejection for approval_id={bad:?}"
+            );
+        }
+        let ok_payload = call_frame(
+            handle,
+            &MobileRequest::BuildApprovalPayload {
+                approval_id: "ap-1".to_owned(),
+                allow: true,
+                device_id: "dev-1".to_owned(),
+                nonce: "n-1".to_owned(),
+            },
+        )
+        .map_err(|c| format!("valid approval payload failed: {c}"))?;
+        assert!(matches!(
+            ok_payload,
+            MobileResponse::CanonicalApprovalPayload { ref bytes_to_sign }
+                if bytes_to_sign == b"srx-approve-v1|ap-1|true|dev-1|n-1"
+        ));
+
+        // 2. SyncQuotaPool clamps counts, timestamps, remaining > limit, redacts secrets, and blocks rollback.
+        let snap10 = crate::MobileQuotaPoolSnapshot {
+            quota_revision: 10,
+            active_provider: Some("openai ghp_1234567890abcdefghijklmnop".to_owned()),
+            active_account_fp: Some("deadbeef".to_owned()),
+            quarantined_accounts: 999_999,
+            draining_accounts: 999_999,
+            windows: vec![crate::MobileQuotaWindowDto {
+                account_fp: "deadbeef".to_owned(),
+                provider: "openai".to_owned(),
+                handle_label: "lbl ghp_1234567890abcdefghijklmnop".to_owned(),
+                window_kind: "rolling_5h".to_owned(),
+                billing_class: "quota_pack".to_owned(),
+                trust_ring: "org_zdr".to_owned(),
+                source: "official_header".to_owned(),
+                draining: false,
+                limit_requests: Some(10),
+                remaining_requests: Some(99),
+                limit_tokens: Some(100),
+                remaining_tokens: Some(500),
+                reset_at_ns: Some(-42),
+                staleness_ms: 5,
+                updated_ns: -10,
+            }],
+            accounts: Vec::new(),
+        };
+        let upd = call_frame(handle, &MobileRequest::SyncQuotaPool { snapshot: snap10 })
+            .map_err(|c| format!("sync rev 10 failed: {c}"))?;
+        assert_eq!(
+            upd,
+            MobileResponse::QuotaPoolUpdated {
+                revision: 10,
+                account_count: 0,
+                draining_count: MAX_QUOTA_SUMMARY_ACCOUNTS as usize,
+                quarantined_count: MAX_QUOTA_SUMMARY_ACCOUNTS as usize,
+            }
+        );
+
+        let MobileResponse::QuotaPoolState { snapshot: stored } =
+            call_frame(handle, &MobileRequest::GetQuotaPool)
+                .map_err(|c| format!("get quota failed: {c}"))?
+        else {
+            return Err("expected QuotaPoolState".into());
+        };
+        assert!(
+            !stored
+                .active_provider
+                .as_deref()
+                .unwrap_or("")
+                .contains("ghp_1234567890")
+        );
+        assert!(!stored.windows[0].handle_label.contains("ghp_1234567890"));
+        assert_eq!(stored.windows[0].remaining_requests, Some(10));
+        assert_eq!(stored.windows[0].remaining_tokens, Some(100));
+        assert_eq!(stored.windows[0].reset_at_ns, Some(0));
+        assert_eq!(stored.windows[0].updated_ns, 0);
+
+        // Stale rollback (rev 9 < 10) must fail without overwriting stored revision 10.
+        let mut stale = stored.clone();
+        stale.quota_revision = 9;
+        assert!(call_frame(handle, &MobileRequest::SyncQuotaPool { snapshot: stale }).is_err());
+        let MobileResponse::QuotaPoolState { snapshot: after } =
+            call_frame(handle, &MobileRequest::GetQuotaPool)
+                .map_err(|c| format!("get quota after rollback failed: {c}"))?
+        else {
+            return Err("expected QuotaPoolState".into());
+        };
+        assert_eq!(after.quota_revision, 10);
+
+        // Same-revision refresh (rev 10 == 10) remains allowed.
+        assert!(call_frame(handle, &MobileRequest::SyncQuotaPool { snapshot: stored }).is_ok());
+
+        // 3. TvKiosk surface rejects all mutating FFI requests while keeping read-only queries allowed.
+        assert!(
+            call_frame(
+                handle,
+                &MobileRequest::SurfaceInfo {
+                    surface: crate::SurfaceKind::TvKiosk,
+                },
+            )
+            .is_ok()
+        );
+        assert!(call_frame(handle, &MobileRequest::Ping).is_ok());
+        assert!(call_frame(handle, &MobileRequest::GetQuotaPool).is_ok());
+        assert!(
+            call_frame(
+                handle,
+                &MobileRequest::PollSyncBatch {
+                    cursor: 0,
+                    max_bytes: 512,
+                },
+            )
+            .is_ok()
+        );
+        assert!(
+            call_frame(
+                handle,
+                &MobileRequest::BuildApprovalPayload {
+                    approval_id: "ap-2".to_owned(),
+                    allow: true,
+                    device_id: "dev-1".to_owned(),
+                    nonce: "n-2".to_owned(),
+                },
+            )
+            .is_err()
+        );
+        assert!(
+            call_frame(
+                handle,
+                &MobileRequest::TerminalKeyInput {
+                    utf8: "ls".to_owned(),
+                    ctrl: false,
+                    alt: false,
+                    meta: false,
+                },
+            )
+            .is_err()
+        );
+        assert!(call_frame(handle, &MobileRequest::ToggleModifier { modifier: 0 }).is_err());
+        assert!(
+            call_frame(
+                handle,
+                &MobileRequest::QueueOfflineDraft {
+                    idempotency_key: srx_proto::IdempotencyKey([1u8; 16]),
+                    body: "draft".to_owned(),
+                    requires_approval: false,
+                },
+            )
+            .is_err()
+        );
+        assert!(
+            call_frame(
+                handle,
+                &MobileRequest::PresentApprovalCard {
+                    card: MobileApprovalCard {
+                        request_id: [2u8; 16],
+                        scope_summary: "Approve test".to_owned(),
+                        impacted_files: 1,
+                        impacted_symbols: 1,
+                        prompt_options: vec!["Approve".to_owned(), "Deny".to_owned()],
+                        risk_badge: "Low".to_owned(),
+                        reversible: true,
+                    },
+                },
+            )
+            .is_err()
+        );
 
         assert_eq!(srx_mobile_destroy(handle), SRX_MOBILE_OK);
         Ok(())
