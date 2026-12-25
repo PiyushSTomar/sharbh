@@ -20,11 +20,11 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 const DEVA_MKMK_MARK2_ANCHORS: &[(u32, i16, i16)] = &[
-    (0x0947, -120, 1330), // े: gives ~250 UPEM clearance to ँ in केँ and ं in में
-    (0x0948, -50, 1350),  // ै: clear separation for हैं
+    (0x0947, -120, 1360), // े: clean clearance to ँ in केँ and ं in में at 15 px
+    (0x0948, -50, 1380),  // ै: clear separation for हैं
     (0x0945, -580, 1460), // ॅ: centered above candra for कॅं
 ];
-const DEVA_REPHA_MKMK_MARK2: (i16, i16) = (-160, 1330); // clear separation in कर्मं and monotonic 0 < 110 < 220 in धर्में
+const DEVA_REPHA_MKMK_MARK2: (i16, i16) = (-160, 1355); // clear separation in कर्मं and monotonic stacking in धर्में
 
 /// Canonical Latin kerning pairs `(left_char, right_char, value_funits)` for proportional Normal UI Sans.
 pub const LATIN_KERN_PAIRS: &[(char, char, i16)] = &[
@@ -1195,7 +1195,7 @@ pub struct WebSubsetSpec {
     pub filename: &'static str,
 }
 
-/// Canonical 17 webfont slices for `sharbh.dev` and `gh-pages` (`unicode-range` split).
+/// Canonical 19 webfont slices for `sharbh.dev` and `gh-pages` (`unicode-range` split).
 pub const WEB_SUBSET_SPECS: &[WebSubsetSpec] = &[
     WebSubsetSpec {
         variant_filename: "SharbhNerdFont-Regular.ttf",
@@ -1233,6 +1233,11 @@ pub const WEB_SUBSET_SPECS: &[WebSubsetSpec] = &[
         filename: "SharbhNerdFont-BoldItalic-latin.ttf",
     },
     WebSubsetSpec {
+        variant_filename: "SharbhNerdFont-BoldItalic.ttf",
+        slice: WebSubsetSlice::Scripts,
+        filename: "SharbhNerdFont-BoldItalic-scripts.ttf",
+    },
+    WebSubsetSpec {
         variant_filename: "SharbhMonoNerdFont-Regular.ttf",
         slice: WebSubsetSlice::Latin,
         filename: "SharbhMonoNerdFont-Regular-latin.ttf",
@@ -1266,6 +1271,11 @@ pub const WEB_SUBSET_SPECS: &[WebSubsetSpec] = &[
         variant_filename: "SharbhMonoNerdFont-BoldItalic.ttf",
         slice: WebSubsetSlice::Latin,
         filename: "SharbhMonoNerdFont-BoldItalic-latin.ttf",
+    },
+    WebSubsetSpec {
+        variant_filename: "SharbhMonoNerdFont-BoldItalic.ttf",
+        slice: WebSubsetSlice::Scripts,
+        filename: "SharbhMonoNerdFont-BoldItalic-scripts.ttf",
     },
     WebSubsetSpec {
         variant_filename: "SharbhMonoNerdFontMono-Regular.ttf",
@@ -1666,7 +1676,7 @@ pub fn build_web_subset(sub: WebSubsetSpec) -> Result<BuiltWebSubset, String> {
     })
 }
 
-/// Builds and verifies all 17 canonical webfont SFNT slices.
+/// Builds and verifies all 19 canonical webfont SFNT slices.
 ///
 /// # Errors
 /// Returns the first build or verification error encountered.

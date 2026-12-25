@@ -1162,13 +1162,13 @@ fn wave2_neo_grotesque_mono_stems_cursive_italics_and_paired_ampersand() {
 }
 
 #[test]
-fn web_subset_emits_17_verified_compact_slices_and_manifest() {
+fn web_subset_emits_19_verified_compact_slices_and_manifest() {
     use srx_font::{WEB_SUBSET_SPECS, build_all_web_subsets, render_web_manifest_toml};
 
     let run1 = build_all_web_subsets().unwrap_or_else(|e| panic!("web-subset 1 failed: {e}"));
     let run2 = build_all_web_subsets().unwrap_or_else(|e| panic!("web-subset 2 failed: {e}"));
-    assert_eq!(run1.len(), 17);
-    assert_eq!(WEB_SUBSET_SPECS.len(), 17);
+    assert_eq!(run1.len(), 19);
+    assert_eq!(WEB_SUBSET_SPECS.len(), 19);
 
     for (a, b) in run1.iter().zip(run2.iter()) {
         assert_eq!(a.spec.filename, b.spec.filename);
@@ -1187,9 +1187,14 @@ fn web_subset_emits_17_verified_compact_slices_and_manifest() {
         mono_latin.audit.byte_len
     );
     assert!(mono_latin.audit.has_gsub);
+    assert!(
+        run1.iter()
+            .any(|s| s.spec.filename == "SharbhMonoNerdFont-BoldItalic-scripts.ttf"),
+        "missing SharbhMonoNerdFont-BoldItalic-scripts.ttf"
+    );
 
     let manifest = render_web_manifest_toml(&run1);
-    assert!(manifest.contains("subset_count = 17"));
+    assert!(manifest.contains("subset_count = 19"));
     assert!(manifest.contains("spdx = \"Apache-2.0\""));
     for s in &run1 {
         assert!(manifest.contains(s.spec.filename));

@@ -581,53 +581,56 @@ fn draw_latin_special(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
             1460.0
         }
         0x00DE => {
-            // Þ
-            o.add_stroke_segment(220.0, 0.0, 220.0, cap, s);
-            o.add_stroke_polyline(
-                &[
-                    (220.0, cap * 0.80),
-                    (660.0, cap * 0.80),
-                    (860.0, cap * 0.56),
-                    (660.0, cap * 0.30),
-                    (220.0, cap * 0.30),
-                ],
-                s * 0.92,
-                false,
-            );
-            1060.0
-        }
-        0x00FE => {
-            // þ
-            o.add_stroke_segment(220.0, desc, 220.0, cap, s);
-            o.add_stroke_arc(
-                510.0,
-                xh * 0.5,
-                310.0,
-                xh * 0.48,
-                -PI * 0.52,
-                PI * 0.52,
-                s * 0.92,
+            // Þ: flat-capped stem and bowl for clean ÝÞß spacing
+            let mid_lo = cap * 0.30;
+            let mid_hi = cap * 0.80;
+            o.add_vstem(220.0, 0.0, cap, s * 0.96);
+            o.add_hbar(220.0 - s * 0.48, 620.0, mid_hi, s * 0.88);
+            o.add_hbar(220.0 - s * 0.48, 620.0, mid_lo, s * 0.88);
+            o.add_stroke_arc_flat(
+                620.0,
+                (mid_hi + mid_lo) * 0.5,
+                250.0,
+                (mid_hi - mid_lo) * 0.5,
+                -PI * 0.5,
+                PI * 0.5,
+                s * 0.88,
                 16,
             );
-            o.add_stroke_segment(220.0, xh * 0.96, 510.0, xh * 0.96, s * 0.90);
-            o.add_stroke_segment(220.0, 0.0, 510.0, 0.0, s * 0.90);
-            1020.0
+            1120.0
+        }
+        0x00FE => {
+            // þ: flat-capped stem and bowl for clean ÝÞß spacing
+            o.add_vstem(220.0, desc, cap, s * 0.96);
+            o.add_hbar(220.0 - s * 0.48, 530.0, xh - s * 0.42, s * 0.86);
+            o.add_hbar(220.0 - s * 0.48, 530.0, s * 0.42, s * 0.86);
+            o.add_stroke_arc_flat(
+                530.0,
+                xh * 0.5,
+                300.0,
+                xh * 0.5 - s * 0.42,
+                -PI * 0.5,
+                PI * 0.5,
+                s * 0.88,
+                16,
+            );
+            1080.0
         }
         0x00DF => {
-            // ß
-            o.add_stroke_segment(220.0, 0.0, 220.0, cap * 0.78, s);
-            o.add_stroke_arc(460.0, cap * 0.76, 240.0, cap * 0.22, 0.0, PI, s * 0.92, 14);
-            o.add_stroke_arc(
+            // ß: flat-capped stem and dual bowls for clean ÝÞß spacing
+            o.add_vstem(220.0, 0.0, cap * 0.78, s * 0.96);
+            o.add_stroke_arc_flat(460.0, cap * 0.76, 240.0, cap * 0.22, 0.0, PI, s * 0.88, 14);
+            o.add_stroke_arc_flat(
                 520.0,
                 cap * 0.28,
-                320.0,
+                310.0,
                 cap * 0.28,
                 -PI * 0.65,
                 PI * 0.55,
-                s * 0.94,
+                s * 0.90,
                 18,
             );
-            1020.0
+            1080.0
         }
         0x00D0 => {
             // Ð

@@ -201,7 +201,7 @@ fn harfrust_verifies_latin_kerning_and_coding_ligatures() {
         .unwrap_or_else(|| panic!("missing SharbhMonoNerdFontMono-Regular.ttf"));
 
     // Proportional Latin kerning via GPOS PairPosFormat1 (`kern`).
-    for (pair, expected_delta) in [("AV", -110i32), ("To", -75i32), ("Yo", -80i32)] {
+    for (pair, expected_delta) in [("AV", -115i32), ("To", -75i32), ("Yo", -85i32)] {
         let mut chars = pair.chars();
         let c0 = chars.next().unwrap_or('A').to_string();
         let c1 = chars.next().unwrap_or('V').to_string();

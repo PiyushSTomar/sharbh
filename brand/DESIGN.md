@@ -170,7 +170,7 @@ The official Sharbh brand typography uses four first-party `Apache-2.0` font fam
 * Generate both `Normal` proportional UI fonts and `Mono` coding fonts into gitignored `dist/fonts/` with zero tracked font binaries.
 * Audit generated and patched `.ttf` files with `cargo xtask font check` against `brand/fonts/sharbh/MANIFEST.toml`.
 * Stage all 14 `Apache-2.0` `.ttf` sidecar files in desktop installers only (`Contents/Resources/Fonts/`, `usr/share/fonts/sharbh/`, and WiX `SharbhFontFiles`); `srx-ui` checks them with `VER-SURF-64` before load.
-* Emit 17 deterministic SFNT web subsets with `cargo xtask font web-subset` and encode content-hashed WOFF 1.0 assets in `srx-site` under `font-src 'self'` for `/fonts/` and `/brand/`, while Git and `srx-web` stay at `0 B`.
+* Emit 19 deterministic SFNT web subsets with `cargo xtask font web-subset` and encode content-hashed WOFF 1.0 assets in `srx-site` under `font-src 'self'` for `/fonts/` and `/brand/`, while Git and `srx-web` stay at `0 B`.
 
 ---
 

@@ -147,11 +147,11 @@ All 14 binaries emit TrueType hinting tables (`gasp` v1, `cvt ` with 12 entries 
 
 Both `sharbh.dev` and `gh-pages` serve self-hosted webfonts without third-party dependencies or tracked font binaries.
 
-* **SFNT web subsets (`srx-font web-subset`):** Run `cargo xtask font web-subset --out-dir target/web-fonts` to emit `17` deterministic SFNT slices and `web-manifest.toml`. Slices split into `latin`, `scripts`, and `symbols` for `unicode-range` loading, including Regular, Bold, and Italic `scripts`.
-* **WOFF 1.0 encoder (`crates/srx-site/src/webfont.rs`):** `srx-site` compresses each slice into content-hashed WOFF 1.0 (`font/woff`) through existing `flate2`. This step adds zero Cargo dependencies. The Regular Mono `latin` slice weighs about `16 KiB`. All `17` slices total about `440 KiB` under the `1.5 MiB` budget enforced by `verify.rs`.
+* **SFNT web subsets (`srx-font web-subset`):** Run `cargo xtask font web-subset --out-dir target/web-fonts` to emit `19` deterministic SFNT slices and `web-manifest.toml`. Slices split into `latin`, `scripts`, and `symbols` for `unicode-range` loading, covering all four styles (`Regular`, `Bold`, `Italic`, `BoldItalic`).
+* **WOFF 1.0 encoder (`crates/srx-site/src/webfont.rs`):** `srx-site` compresses each slice into content-hashed WOFF 1.0 (`font/woff`) through existing `flate2`. This step adds zero Cargo dependencies. The Regular Mono `latin` slice weighs about `16 KiB`. All `19` slices total about `512 KiB` under the `1.5 MiB` budget enforced by `verify.rs`.
 * **CSP, caching, and zero-JS specimen (`crates/srx-site`):** Both sites set `font-src 'self'` and serve `/assets/fonts/*` with immutable cache headers. `verify.rs` validates CSS `url(...)` targets, WOFF magic bytes, and total byte budgets. Route `/fonts/` serves a zero-JS live specimen, and `/brand/` shows updated typography previews.
 * **Automatic CI rebuilds:** `.github/workflows/pages.yml` and `.github/workflows/website.yml` watch `crates/srx-font/**`, `crates/srx-icons/**`, and `brand/**`. Each workflow runs `web-subset` before `site build` and `site check --fonts-dir`. Git and `srx-web` keep `0 B` of font binaries.
-* **Trika-wide mono promotion and auto-sync:** `--srx-font-mono`, `--sn-font-mono`, and `--pn-font-mono` select `Sharbh Mono Nerd Font` across `sharbh.dev`, `shulni.dev`, and `prangri.dev`. `.github/workflows/fonts-sync.yml` rebuilds the `17` subsets and deploys `shulni.dev` and `prangri.dev` whenever `crates/srx-font/**`, `crates/srx-icons/**`, or `brand/fonts/**` change.
+* **Trika-wide mono promotion and auto-sync:** `--srx-font-mono`, `--sn-font-mono`, and `--pn-font-mono` select `Sharbh Mono Nerd Font` across `sharbh.dev`, `shulni.dev`, and `prangri.dev`. `.github/workflows/fonts-sync.yml` rebuilds the `19` subsets and deploys `shulni.dev` and `prangri.dev` whenever `crates/srx-font/**`, `crates/srx-icons/**`, or `brand/fonts/**` change.
 
 ---
 
