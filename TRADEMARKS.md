@@ -23,7 +23,7 @@ The project anchors brand identity on three coined names and human-authored geom
 * **Sharbh** (product and organization name)
 * **Shulni** (programming language name)
 * **Prangri** (GUI toolkit name)
-* Human-authored geometric SVG masters under `brand/assets/`
+* Human-authored geometric SVG masters under `brand/assets/` and print-flattened derivatives under `brand/print/`
 
 ### Technical Prefix Notice (`srx`, `sn`, `pn`, and `prx` Ban)
 
