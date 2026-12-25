@@ -658,16 +658,37 @@ fn sanitize_markdown_cell(raw: &str) -> String {
     let clean = strip_terminal_hazards(raw);
     let mut out = String::with_capacity(clean.len());
     for ch in clean.chars() {
+        if matches!(ch, '\u{FEFF}' | '\u{E0000}'..='\u{E007F}') {
+            continue;
+        }
         match ch {
             '\r' | '\n' => out.push(' '),
+            '\\' => out.push_str("\\\\"),
             '|' => out.push_str("\\|"),
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
+            '[' => out.push_str("\\["),
+            ']' => out.push_str("\\]"),
             '`' => out.push('\''),
             other => out.push(other),
         }
     }
     out
+}
+
+fn sanitize_markdown_fence_line(raw: &str) -> String {
+    let clean = strip_terminal_hazards(raw);
+    let mut out = String::with_capacity(clean.len());
+    for ch in clean.chars() {
+        if matches!(ch, '\u{FEFF}' | '\u{E0000}'..='\u{E007F}') {
+            continue;
+        }
+        match ch {
+            '\r' | '\n' => out.push(' '),
+            other => out.push(other),
+        }
+    }
+    out.replace("```", "'''")
 }
 
 pub fn render_markdown_report(report: &ExposureScanReport) -> String {
@@ -699,7 +720,7 @@ pub fn render_markdown_report(report: &ExposureScanReport) -> String {
     }
     out.push_str("\n**Next steps (offline, zero account):**\n\n```text\n");
     for step in &report.next_steps {
-        out.push_str(&strip_terminal_hazards(step));
+        out.push_str(&sanitize_markdown_fence_line(step));
         out.push('\n');
     }
     out.push_str("```\n");
@@ -979,7 +1000,9 @@ mod tests {
             rule_id: "SRX-SCAN-TEST-MD",
             severity: Severity::Medium,
             category: "repo",
-            message: "evil <script>alert(1)</script> | `cmd`\nnext".to_owned(),
+            message:
+                "evil <script>alert(1)</script> | `cmd`\nnext foo\\|bar ![pixel](https://evil.test/x.png)"
+                    .to_owned(),
             target: None,
             remediation: "strip <tag> | ok",
         });
@@ -990,10 +1013,14 @@ mod tests {
         assert!(md.contains("`SRX-SCAN-ENV-001`"));
         assert!(md.contains("srx init"));
         assert!(md.contains("&lt;script&gt;alert(1)&lt;/script&gt; \\| 'cmd' next"));
+        assert!(md.contains("foo\\\\\\|bar"));
+        assert!(md.contains("!\\[pixel\\](https://evil.test/x.png)"));
         assert!(md.contains("strip &lt;tag&gt; \\| ok"));
         assert!(!md.contains("<script>"));
         assert!(!md.contains(dotenv_sentinel));
         assert!(!md.contains(mcp_sentinel));
+        let fence = sanitize_markdown_fence_line("ok\n```html\n<img src=x>");
+        assert!(!fence.contains('\n') && !fence.contains("```"));
         let _ = fs::remove_dir_all(&dir);
     }
 
