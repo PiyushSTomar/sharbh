@@ -390,12 +390,22 @@ fn render_header(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
 
 fn render_sessions(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
     let mut lines: Vec<Line<'_>> = Vec::new();
+    let filter_suffix = if app.thread_provider_filter == "all" {
+        String::new()
+    } else {
+        format!(" | Filter: {}", app.thread_provider_filter)
+    };
     lines.push(Line::from(format!(
-        "Thread Hub: {} | Pending Devices: {}",
+        "Thread Hub: {} | Pending Devices: {}{filter_suffix}",
         app.threads.len(),
         app.pending_device_approvals
     )));
-    for t in app.threads.iter().take(6) {
+    for t in app
+        .threads
+        .iter()
+        .filter(|t| app.thread_provider_filter == "all" || t.provider == app.thread_provider_filter)
+        .take(6)
+    {
         let marker = if app.active_thread_id.as_deref() == Some(t.id.as_str()) {
             "*"
         } else {
@@ -848,6 +858,9 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                     "BYO Quota Telemetry: {}",
                     app.settings_model.show_byo_quota_telemetry
                 )),
+                Line::from(
+                    "Edit: /set <provider|env|delivery|autockpt|pr_base|port|port_offset|hooks|device_approval|quota> <val>",
+                ),
             ],
         ),
         crate::app::TuiOverlay::Plugins => (

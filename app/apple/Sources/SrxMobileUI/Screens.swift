@@ -1067,6 +1067,7 @@ struct ChatScreen: View {
                     ForEach(visibleThreads) { thr in
                         Button {
                             store.activeThreadId = thr.id
+                            Task { await store.refreshActiveThreadDetails() }
                         } label: {
                             HStack {
                                 VStack(alignment: .leading) {
@@ -1093,7 +1094,7 @@ struct ChatScreen: View {
                         }
                         .buttonStyle(.bordered)
                     }
-                    if !store.client.tvKiosk, let wtId = store.worktrees.first?.id {
+                    if !store.client.tvKiosk, let wtId = store.threads.first(where: { $0.id == store.activeThreadId })?.worktreeId ?? store.worktrees.first?.id {
                         HStack {
                             Button("Commit") { Task { await store.commitWorktree(worktreeId: wtId, message: "feat: mobile commit") } }
                             Button("Push") { Task { await store.pushWorktree(worktreeId: wtId) } }
@@ -1513,6 +1514,11 @@ struct SettingsScreen: View {
                     }
                     Toggle("Auto Checkpoint Per Turn", isOn: $store.settings.autoCheckpointPerTurn)
                     TextField("Default PR Base Branch", text: $store.settings.defaultPrBaseBranch)
+                    Picker("Control-Plane Port", selection: $store.settings.controlPlanePort) {
+                        Text("3773").tag(3773)
+                        Text("3873").tag(3873)
+                        Text("4773").tag(4773)
+                    }
                     Picker("Port Offset", selection: $store.settings.controlPlanePortOffset) {
                         Text("+0").tag(0)
                         Text("+10").tag(10)

@@ -847,6 +847,7 @@ pub struct TuiApp {
     pub identity_view: srx_kit::IdentityStatusView,
     pub threads: Vec<srx_proto::ThreadRecord>,
     pub active_thread_id: Option<String>,
+    pub thread_provider_filter: String,
     pub pending_device_approvals: usize,
     pub settings_model: srx_kit::WorkspaceSettingsModel,
     pub morph_slider: srx_kit::MorphSliderState,
@@ -923,6 +924,7 @@ impl TuiApp {
             identity_view: srx_kit::IdentityStatusView::inactive(),
             threads: Vec::new(),
             active_thread_id: None,
+            thread_provider_filter: "all".to_owned(),
             pending_device_approvals: 0,
             settings_model: srx_kit::WorkspaceSettingsModel::default(),
             morph_slider: srx_kit::MorphSliderState {

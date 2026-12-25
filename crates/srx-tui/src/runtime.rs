@@ -2470,167 +2470,168 @@ pub fn dispatch_submitted_line(
                     app.push_chat_line("[usage] Standalone mode (no --state-dir configured).");
                 }
             }
-            SlashCommandResult::ThreadCmd(arg) =>
-            {
-                #[cfg(unix)]
-                if let Some(b) = bridge {
-                    let trimmed = arg.trim();
-                    if let Some(title) = trimmed
-                        .strip_prefix("new ")
-                        .or_else(|| trimmed.strip_prefix("create "))
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                    {
-                        match b.thread_create(&srx_proto::ThreadCreateReq {
-                            title: title.to_owned(),
-                            provider: app.settings_model.default_thread_provider.clone(),
-                            model: "default".to_owned(),
-                            env_mode: if app.settings_model.default_thread_env_mode == "local" {
-                                srx_proto::ThreadEnvMode::Local
-                            } else {
-                                srx_proto::ThreadEnvMode::Worktree
-                            },
-                            worktree_id: None,
-                            branch: None,
-                        }) {
-                            Ok(t) => {
-                                app.active_thread_id = Some(t.id.clone());
-                                app.push_chat_line(&format!(
-                                    "[thread] created {} [{}/{}] {}",
-                                    t.id, t.provider, t.model, t.title
-                                ));
-                                app.threads.push(t);
-                            }
-                            Err(e) => app.push_chat_line(&format!("[thread] {e}")),
-                        }
-                    } else if let Some((mode, prompt)) = trimmed
-                        .strip_prefix("steer ")
-                        .map(|p| (srx_proto::ThreadQueueMode::Steer, p.trim()))
-                        .or_else(|| {
-                            trimmed
-                                .strip_prefix("queue ")
-                                .map(|p| (srx_proto::ThreadQueueMode::Queue, p.trim()))
+            SlashCommandResult::ThreadCmd(arg) => {
+                let trimmed = arg.trim();
+                if let Some(pf) = trimmed
+                    .strip_prefix("filter ")
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    let pf = pf.to_ascii_lowercase();
+                    app.thread_provider_filter = pf.clone();
+                    let matches: Vec<String> = app
+                        .threads
+                        .iter()
+                        .filter(|t| pf == "all" || t.provider == pf)
+                        .take(12)
+                        .map(|t| {
+                            format!(
+                                "  {} [{}/{}] t={} q={} {}",
+                                t.id, t.provider, t.model, t.turn_count, t.queued_count, t.title
+                            )
                         })
-                        .or_else(|| {
-                            trimmed.strip_prefix("send ").map(|p| {
-                                let mode = if app.settings_model.default_prompt_delivery == "queue"
-                                {
-                                    srx_proto::ThreadQueueMode::Queue
-                                } else {
-                                    srx_proto::ThreadQueueMode::Steer
-                                };
-                                (mode, p.trim())
-                            })
-                        })
-                        .filter(|(_, p)| !p.is_empty())
-                    {
-                        if let Some(tid) = app.active_thread_id.clone() {
-                            match b.thread_queue_push(&srx_proto::ThreadQueuePushReq {
-                                thread_id: tid,
-                                mode,
-                                prompt: prompt.to_owned(),
-                            }) {
-                                Ok(item) => app.push_chat_line(&format!(
-                                    "[thread] queued {} ({}) on {}",
-                                    item.id,
-                                    item.mode.as_str(),
-                                    item.thread_id
-                                )),
-                                Err(e) => app.push_chat_line(&format!("[thread] {e}")),
-                            }
-                        } else {
-                            app.push_chat_line("[thread] no active thread selected");
-                        }
-                    } else if trimmed == "archive" || trimmed.starts_with("archive ") {
-                        let target = trimmed
-                            .strip_prefix("archive ")
-                            .map(str::trim)
-                            .filter(|s| !s.is_empty())
-                            .map(str::to_owned)
-                            .or_else(|| app.active_thread_id.clone());
-                        if let Some(tid) = target {
-                            match b.thread_archive(&srx_proto::ThreadArchiveReq {
-                                thread_id: tid.clone(),
-                            }) {
-                                Ok(rec) => {
-                                    if let Some(slot) =
-                                        app.threads.iter_mut().find(|t| t.id == rec.id)
-                                    {
-                                        slot.status = srx_proto::ThreadStatus::Archived;
-                                    }
-                                    app.push_chat_line(&format!("[thread] archived {}", rec.id));
-                                }
-                                Err(e) => app.push_chat_line(&format!("[thread] {e}")),
-                            }
-                        } else {
-                            app.push_chat_line("[thread] usage: /thread archive <id>");
-                        }
-                    } else if let Some(pf) = trimmed
-                        .strip_prefix("filter ")
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                    {
-                        let matches: Vec<String> = app
-                            .threads
-                            .iter()
-                            .filter(|t| pf == "all" || t.provider == pf)
-                            .take(12)
-                            .map(|t| {
-                                format!(
-                                    "  {} [{}/{}] t={} q={} {}",
-                                    t.id,
-                                    t.provider,
-                                    t.model,
-                                    t.turn_count,
-                                    t.queued_count,
-                                    t.title
-                                )
-                            })
-                            .collect();
-                        app.push_chat_line(&format!(
-                            "[thread] filter={pf} ({} matching)",
-                            matches.len()
-                        ));
-                        for line in matches {
-                            app.push_chat_line(&line);
-                        }
-                    } else {
-                        match b.thread_list() {
-                            Ok(list) => {
-                                app.threads = list;
-                                if app.active_thread_id.is_none() {
-                                    app.active_thread_id =
-                                        app.threads.first().map(|t| t.id.clone());
-                                }
-                                app.push_chat_line(&format!(
-                                    "[thread] {} thread(s) loaded",
-                                    app.threads.len()
-                                ));
-                                let summary_lines: Vec<String> = app
-                                    .threads
-                                    .iter()
-                                    .take(8)
-                                    .map(|t| {
-                                        format!(
-                                            "  {} [{}/{}] t={} q={} {}",
-                                            t.id,
-                                            t.provider,
-                                            t.model,
-                                            t.turn_count,
-                                            t.queued_count,
-                                            t.title
-                                        )
-                                    })
-                                    .collect();
-                                for line in summary_lines {
-                                    app.push_chat_line(&line);
-                                }
-                            }
-                            Err(e) => app.push_chat_line(&format!("[thread] {e}")),
-                        }
+                        .collect();
+                    app.push_chat_line(&format!(
+                        "[thread] filter={pf} ({} matching)",
+                        matches.len()
+                    ));
+                    for line in matches {
+                        app.push_chat_line(&line);
                     }
                 } else {
-                    app.push_chat_line("[thread] Standalone mode (no --state-dir configured).");
+                    #[cfg(unix)]
+                    if let Some(b) = bridge {
+                        if let Some(title) = trimmed
+                            .strip_prefix("new ")
+                            .or_else(|| trimmed.strip_prefix("create "))
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                        {
+                            match b.thread_create(&srx_proto::ThreadCreateReq {
+                                title: title.to_owned(),
+                                provider: app.settings_model.default_thread_provider.clone(),
+                                model: "default".to_owned(),
+                                env_mode: if app.settings_model.default_thread_env_mode == "local" {
+                                    srx_proto::ThreadEnvMode::Local
+                                } else {
+                                    srx_proto::ThreadEnvMode::Worktree
+                                },
+                                worktree_id: None,
+                                branch: None,
+                            }) {
+                                Ok(t) => {
+                                    app.active_thread_id = Some(t.id.clone());
+                                    app.push_chat_line(&format!(
+                                        "[thread] created {} [{}/{}] {}",
+                                        t.id, t.provider, t.model, t.title
+                                    ));
+                                    app.threads.push(t);
+                                }
+                                Err(e) => app.push_chat_line(&format!("[thread] {e}")),
+                            }
+                        } else if let Some((mode, prompt)) = trimmed
+                            .strip_prefix("steer ")
+                            .map(|p| (srx_proto::ThreadQueueMode::Steer, p.trim()))
+                            .or_else(|| {
+                                trimmed
+                                    .strip_prefix("queue ")
+                                    .map(|p| (srx_proto::ThreadQueueMode::Queue, p.trim()))
+                            })
+                            .or_else(|| {
+                                trimmed.strip_prefix("send ").map(|p| {
+                                    let mode =
+                                        if app.settings_model.default_prompt_delivery == "queue" {
+                                            srx_proto::ThreadQueueMode::Queue
+                                        } else {
+                                            srx_proto::ThreadQueueMode::Steer
+                                        };
+                                    (mode, p.trim())
+                                })
+                            })
+                            .filter(|(_, p)| !p.is_empty())
+                        {
+                            if let Some(tid) = app.active_thread_id.clone() {
+                                match b.thread_queue_push(&srx_proto::ThreadQueuePushReq {
+                                    thread_id: tid,
+                                    mode,
+                                    prompt: prompt.to_owned(),
+                                }) {
+                                    Ok(item) => app.push_chat_line(&format!(
+                                        "[thread] queued {} ({}) on {}",
+                                        item.id,
+                                        item.mode.as_str(),
+                                        item.thread_id
+                                    )),
+                                    Err(e) => app.push_chat_line(&format!("[thread] {e}")),
+                                }
+                            } else {
+                                app.push_chat_line("[thread] no active thread selected");
+                            }
+                        } else if trimmed == "archive" || trimmed.starts_with("archive ") {
+                            let target = trimmed
+                                .strip_prefix("archive ")
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                                .map(str::to_owned)
+                                .or_else(|| app.active_thread_id.clone());
+                            if let Some(tid) = target {
+                                match b.thread_archive(&srx_proto::ThreadArchiveReq {
+                                    thread_id: tid.clone(),
+                                }) {
+                                    Ok(rec) => {
+                                        if let Some(slot) =
+                                            app.threads.iter_mut().find(|t| t.id == rec.id)
+                                        {
+                                            slot.status = srx_proto::ThreadStatus::Archived;
+                                        }
+                                        app.push_chat_line(&format!(
+                                            "[thread] archived {}",
+                                            rec.id
+                                        ));
+                                    }
+                                    Err(e) => app.push_chat_line(&format!("[thread] {e}")),
+                                }
+                            } else {
+                                app.push_chat_line("[thread] usage: /thread archive <id>");
+                            }
+                        } else {
+                            match b.thread_list() {
+                                Ok(list) => {
+                                    app.threads = list;
+                                    if app.active_thread_id.is_none() {
+                                        app.active_thread_id =
+                                            app.threads.first().map(|t| t.id.clone());
+                                    }
+                                    app.push_chat_line(&format!(
+                                        "[thread] {} thread(s) loaded",
+                                        app.threads.len()
+                                    ));
+                                    let summary_lines: Vec<String> = app
+                                        .threads
+                                        .iter()
+                                        .take(8)
+                                        .map(|t| {
+                                            format!(
+                                                "  {} [{}/{}] t={} q={} {}",
+                                                t.id,
+                                                t.provider,
+                                                t.model,
+                                                t.turn_count,
+                                                t.queued_count,
+                                                t.title
+                                            )
+                                        })
+                                        .collect();
+                                    for line in summary_lines {
+                                        app.push_chat_line(&line);
+                                    }
+                                }
+                                Err(e) => app.push_chat_line(&format!("[thread] {e}")),
+                            }
+                        }
+                    } else {
+                        app.push_chat_line("[thread] Standalone mode (no --state-dir configured).");
+                    }
                 }
             }
             SlashCommandResult::ModelCmd(arg) =>
@@ -2905,7 +2906,8 @@ pub fn dispatch_submitted_line(
                 ));
             }
             SlashCommandResult::ZedCmd(_) => {}
-            SlashCommandResult::DeltaCmd(arg) => {
+            SlashCommandResult::DeltaCmd(arg) =>
+            {
                 #[cfg(unix)]
                 if let Some(b) = bridge {
                     let mut parts = arg.split_whitespace();
@@ -3077,8 +3079,7 @@ pub fn dispatch_submitted_line(
                             }
                         }
                         "share" => {
-                            if let (Some(thread_id), Some(relay_url)) =
-                                (parts.next(), parts.next())
+                            if let (Some(thread_id), Some(relay_url)) = (parts.next(), parts.next())
                             {
                                 match b.share_delta(&srx_proto::DeltaShareReq {
                                     thread_id: thread_id.to_owned(),
@@ -3143,7 +3144,9 @@ pub fn dispatch_submitted_line(
                                 Err(e) => app.push_chat_line(&format!("[schedule] {e}")),
                             }
                         } else {
-                            app.push_chat_line("[schedule] usage: /schedule toggle <id> <true|false>");
+                            app.push_chat_line(
+                                "[schedule] usage: /schedule toggle <id> <true|false>",
+                            );
                         }
                     } else if let Some(id) = arg.strip_prefix("run ") {
                         match b.schedule_run_now(&srx_proto::ScheduleIdReq {
@@ -3514,5 +3517,16 @@ mod sublime_runtime_tests {
             None,
         );
         assert_ne!(app.active_pane, crate::app::TuiPane::Editor);
+    }
+
+    #[test]
+    fn thread_provider_filter_defaults_to_all_and_persists_via_slash_command() {
+        let mut app = TuiApp::new();
+        assert_eq!(app.thread_provider_filter, "all");
+        let ctx = PathRedactionContext::default();
+        let _ = dispatch_submitted_line(&mut app, "/thread filter codex", &ctx, None, None);
+        assert_eq!(app.thread_provider_filter, "codex");
+        let _ = dispatch_submitted_line(&mut app, "/thread filter all", &ctx, None, None);
+        assert_eq!(app.thread_provider_filter, "all");
     }
 }

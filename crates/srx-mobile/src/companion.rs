@@ -1940,6 +1940,12 @@ mod opencode_companion_tests {
         assert_eq!(hub.default_env_mode, "worktree");
         assert_eq!(hub.default_prompt_delivery, "steer");
         assert_eq!(hub.control_plane_port, 3773);
+        assert_eq!(hub.control_plane_port_offset, 0);
+        assert_eq!(hub.effective_control_plane_port(), 3773);
+        assert!(hub.auto_checkpoint_per_turn);
+        assert_eq!(hub.default_pr_base_branch, "main");
+        assert!(hub.show_byo_quota_telemetry);
+        assert_eq!(hub.provider_filter, "all");
         assert!(hub.require_approval_for_new_devices);
         assert!(hub.t3_untrusted_hooks_blocked);
 
@@ -1947,7 +1953,11 @@ mod opencode_companion_tests {
             .map(|i| MobileThreadSummary {
                 id: format!("thr-{i}"),
                 title: format!("Thread {i}"),
-                provider: "claude".to_owned(),
+                provider: if i % 2 == 0 {
+                    "claude".to_owned()
+                } else {
+                    "codex".to_owned()
+                },
                 model: "default".to_owned(),
                 env_mode: "worktree".to_owned(),
                 turn_count: i,
@@ -1961,8 +1971,23 @@ mod opencode_companion_tests {
         assert_eq!(hub.active_thread_id.as_deref(), Some("thr-5"));
         assert!(!hub.select_thread("thr-missing"));
         assert_eq!(hub.cycle_default_provider(), "codex");
+        assert_eq!(hub.toggle_env_mode(), "local");
+        assert_eq!(hub.toggle_env_mode(), "worktree");
         assert_eq!(hub.toggle_prompt_delivery(), "queue");
         assert_eq!(hub.toggle_prompt_delivery(), "steer");
+        assert!(!hub.toggle_auto_checkpoint());
+        assert!(hub.toggle_auto_checkpoint());
+        hub.set_port_offset(5_000);
+        assert_eq!(hub.control_plane_port_offset, 1_000);
+        assert_eq!(hub.effective_control_plane_port(), 4773);
+        hub.control_plane_port = 0;
+        assert_eq!(hub.effective_control_plane_port(), 4773);
+        hub.set_provider_filter("codex");
+        assert_eq!(hub.provider_filter, "codex");
+        assert_eq!(hub.filtered_threads().len(), MAX_MOBILE_THREADS / 2);
+        hub.set_provider_filter("unknown");
+        assert_eq!(hub.provider_filter, "all");
+        assert_eq!(hub.filtered_threads().len(), MAX_MOBILE_THREADS);
         hub.set_pending_device_approvals(3);
         assert_eq!(hub.pending_device_approvals, 3);
     }
@@ -2002,9 +2027,14 @@ pub struct MobileThreadHubState {
     pub default_provider: String,
     pub default_env_mode: String,
     pub default_prompt_delivery: String,
+    pub auto_checkpoint_per_turn: bool,
+    pub default_pr_base_branch: String,
     pub control_plane_port: u16,
+    pub control_plane_port_offset: u16,
     pub require_approval_for_new_devices: bool,
     pub t3_untrusted_hooks_blocked: bool,
+    pub show_byo_quota_telemetry: bool,
+    pub provider_filter: String,
 }
 
 impl Default for MobileThreadHubState {
@@ -2016,9 +2046,14 @@ impl Default for MobileThreadHubState {
             default_provider: "claude".to_owned(),
             default_env_mode: "worktree".to_owned(),
             default_prompt_delivery: "steer".to_owned(),
+            auto_checkpoint_per_turn: true,
+            default_pr_base_branch: "main".to_owned(),
             control_plane_port: 3773,
+            control_plane_port_offset: 0,
             require_approval_for_new_devices: true,
             t3_untrusted_hooks_blocked: true,
+            show_byo_quota_telemetry: true,
+            provider_filter: "all".to_owned(),
         }
     }
 }
@@ -2072,6 +2107,55 @@ impl MobileThreadHubState {
             "steer".to_owned()
         };
         self.default_prompt_delivery.as_str()
+    }
+
+    /// Toggles default thread environment mode between `worktree` and `local`.
+    pub fn toggle_env_mode(&mut self) -> &str {
+        self.default_env_mode = if self.default_env_mode == "worktree" {
+            "local".to_owned()
+        } else {
+            "worktree".to_owned()
+        };
+        self.default_env_mode.as_str()
+    }
+
+    /// Toggles automatic per-turn checkpoint creation and returns the new value.
+    pub fn toggle_auto_checkpoint(&mut self) -> bool {
+        self.auto_checkpoint_per_turn = !self.auto_checkpoint_per_turn;
+        self.auto_checkpoint_per_turn
+    }
+
+    /// Returns the effective control-plane port, defaulting base port `0` to `3773`.
+    pub fn effective_control_plane_port(&self) -> u16 {
+        let base = if self.control_plane_port == 0 {
+            3773
+        } else {
+            self.control_plane_port
+        };
+        base.saturating_add(self.control_plane_port_offset)
+    }
+
+    /// Sets the bounded control-plane port offset (clamped to `0..=1000`).
+    pub fn set_port_offset(&mut self, offset: u16) {
+        self.control_plane_port_offset = offset.min(1_000);
+    }
+
+    /// Sets the active provider filter (`all` or a known provider slug).
+    pub fn set_provider_filter(&mut self, filter: &str) {
+        let normalized = filter.trim().to_ascii_lowercase();
+        if normalized == "all" || MOBILE_T3_PROVIDERS.contains(&normalized.as_str()) {
+            self.provider_filter = normalized;
+        } else {
+            self.provider_filter = "all".to_owned();
+        }
+    }
+
+    /// Returns threads matching the active provider filter.
+    pub fn filtered_threads(&self) -> Vec<&MobileThreadSummary> {
+        self.threads
+            .iter()
+            .filter(|t| self.provider_filter == "all" || t.provider == self.provider_filter)
+            .collect()
     }
 }
 
@@ -2134,7 +2218,8 @@ pub struct MobileDeltaHubState {
 impl MobileDeltaHubState {
     /// Syncs a sanitized [`srx_proto::DeltaSnapshotResp`] bounded to mobile caps.
     pub fn sync_snapshot(&mut self, snap: &srx_proto::DeltaSnapshotResp) {
-        self.active_worktree_id = MobilePostureState::sanitize_lane_b_preview(&snap.active_worktree_id);
+        self.active_worktree_id =
+            MobilePostureState::sanitize_lane_b_preview(&snap.active_worktree_id);
         self.worktrees = snap
             .worktrees
             .iter()
@@ -2199,11 +2284,15 @@ impl MobileDeltaHubState {
             return Err(MobileError::TvRemoteConfirmRejected);
         }
         if file.is_empty() || line == 0 || self.comment_drafts.len() >= MAX_MOBILE_DELTA_COMMENTS {
-            return Err(MobileError::Codec("invalid mobile Delta comment draft".to_owned()));
+            return Err(MobileError::Codec(
+                "invalid mobile Delta comment draft".to_owned(),
+            ));
         }
         let clean_body = MobilePostureState::sanitize_lane_b_preview(body);
         if clean_body.is_empty() {
-            return Err(MobileError::Codec("empty mobile Delta comment draft".to_owned()));
+            return Err(MobileError::Codec(
+                "empty mobile Delta comment draft".to_owned(),
+            ));
         }
         self.next_draft_id = self.next_draft_id.saturating_add(1);
         self.comment_drafts.push(MobileDeltaComment {
@@ -2245,7 +2334,9 @@ impl MobileDeltaHubState {
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
         {
-            return Err(MobileError::Codec("invalid thread ID in share link".to_owned()));
+            return Err(MobileError::Codec(
+                "invalid thread ID in share link".to_owned(),
+            ));
         }
         let lower = relay_url.to_ascii_lowercase();
         let authority = lower
@@ -2332,13 +2423,33 @@ mod mobile_delta_tests {
         assert!(!hub.select_worktree("vwt-missing"));
         assert!(!hub.ops[0].summary.contains('\u{202E}'));
         assert!(!hub.comments[0].body.contains('\u{202E}'));
-        assert!(hub.stage_comment_draft("src/lib.rs", 3, "lgtm", true).is_err());
-        assert_eq!(hub.stage_comment_draft("src/lib.rs", 3, "lgtm", false).ok(), Some(1));
-        assert!(MobileDeltaHubState::validate_share_link("srx://thread/t1?relay=https://delta.dev/r").is_err());
-        assert!(MobileDeltaHubState::validate_share_link("srx://thread/t1?relay=https://api.zed.dev/r").is_err());
-        assert!(MobileDeltaHubState::validate_share_link("srx://thread/t1?relay=https://zed.industries/r").is_err());
+        assert!(
+            hub.stage_comment_draft("src/lib.rs", 3, "lgtm", true)
+                .is_err()
+        );
         assert_eq!(
-            MobileDeltaHubState::validate_share_link("srx://thread/t1?relay=https://relay.example.org").ok(),
+            hub.stage_comment_draft("src/lib.rs", 3, "lgtm", false).ok(),
+            Some(1)
+        );
+        assert!(
+            MobileDeltaHubState::validate_share_link("srx://thread/t1?relay=https://delta.dev/r")
+                .is_err()
+        );
+        assert!(
+            MobileDeltaHubState::validate_share_link("srx://thread/t1?relay=https://api.zed.dev/r")
+                .is_err()
+        );
+        assert!(
+            MobileDeltaHubState::validate_share_link(
+                "srx://thread/t1?relay=https://zed.industries/r"
+            )
+            .is_err()
+        );
+        assert_eq!(
+            MobileDeltaHubState::validate_share_link(
+                "srx://thread/t1?relay=https://relay.example.org"
+            )
+            .ok(),
             Some(("t1".to_owned(), "https://relay.example.org".to_owned()))
         );
     }

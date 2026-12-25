@@ -1556,12 +1556,12 @@ private fun ChatScreen(
         }.start()
     }
 
-    fun refreshChat() {
+    fun refreshChat(overrideThreadId: String? = null) {
         Thread {
             val s = runCatching { client.listChatSessions(includeArchived = showArchived) }.getOrDefault(emptyList())
             val p = runCatching { client.getPins().pinnedIds }.getOrDefault(emptyList())
             val t = runCatching { client.listThreads() }.getOrDefault(emptyList())
-            val tid = activeThreadId ?: t.firstOrNull()?.id
+            val tid = overrideThreadId ?: activeThreadId ?: t.firstOrNull()?.id
             val cps = if (tid != null) runCatching { client.listThreadCheckpoints(tid) }.getOrDefault(emptyList()) else emptyList()
             val q = if (tid != null) runCatching { client.listThreadQueue(tid) }.getOrDefault(emptyList()) else emptyList()
             val u = runCatching { client.fetchUsageSummary() }.getOrNull()
@@ -1793,7 +1793,10 @@ private fun ChatScreen(
                     }
                     threads.filter { threadProviderFilter == "all" || it.provider == threadProviderFilter }.take(6).forEach { thr ->
                         Row(
-                            modifier = Modifier.fillMaxWidth().clickable { activeThreadId = thr.id },
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                activeThreadId = thr.id
+                                refreshChat(thr.id)
+                            },
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text("${thr.title} [${thr.provider}/${thr.model}]", style = MaterialTheme.typography.bodySmall)
@@ -2428,6 +2431,17 @@ private fun SettingsScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Base Port: ${settings.controlPlanePort}")
+                        OutlinedButton(onClick = {
+                            val next = when (settings.controlPlanePort) {
+                                3773 -> 3873
+                                3873 -> 4773
+                                else -> 3773
+                            }
+                            onSettingsChange(settings.copy(controlPlanePort = next))
+                        }) { Text("Cycle") }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Port Offset: +${settings.controlPlanePortOffset}")
                         OutlinedButton(onClick = {

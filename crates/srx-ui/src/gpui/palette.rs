@@ -946,6 +946,41 @@ pub fn render_settings(
                             )
                             .child(
                                 div()
+                                    .id("set-t3-port")
+                                    .px_3()
+                                    .py_1()
+                                    .rounded_md()
+                                    .bg(rgba8(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8(border))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if !this.shell.is_kiosk_tv() {
+                                            let next =
+                                                match this.ag.settings_model.control_plane_port {
+                                                    3773 => 3873,
+                                                    3873 => 4773,
+                                                    _ => 3773,
+                                                };
+                                            this.ag.settings_model.control_plane_port = next;
+                                            let eff = next.saturating_add(
+                                                this.ag.settings_model.control_plane_port_offset,
+                                            );
+                                            this.status_message =
+                                                format!("Control-plane port: 127.0.0.1:{eff}");
+                                            this.persist_settings_to_daemon();
+                                            cx.notify();
+                                        }
+                                    }))
+                                    .child(format!(
+                                        "Base Port: {}",
+                                        view.ag.settings_model.control_plane_port
+                                    )),
+                            )
+                            .child(
+                                div()
                                     .id("set-t3-port-offset")
                                     .px_3()
                                     .py_1()
@@ -980,7 +1015,8 @@ pub fn render_settings(
                                         }
                                     }))
                                     .child(format!(
-                                        "Port: {}",
+                                        "Port Offset: +{} (:{})",
+                                        view.ag.settings_model.control_plane_port_offset,
                                         view.ag.settings_model.control_plane_port.saturating_add(
                                             view.ag.settings_model.control_plane_port_offset
                                         )
