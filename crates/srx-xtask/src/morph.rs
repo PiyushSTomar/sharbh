@@ -179,6 +179,23 @@ const VER_SURF_GATES: &[GateStep] = &[
         ],
     },
     GateStep {
+        gate: "VER-SURF-74",
+        label: "srx-proto Phase-B UiEffectsYield RPC roundtrip",
+        args: &["test", "-p", "srx-proto", "ui_effects_yield"],
+    },
+    GateStep {
+        gate: "VER-SURF-74",
+        label: "srx-ui Phase-B UiEffectsYield reclaim and Flat ceiling",
+        args: &[
+            "test",
+            "-p",
+            "srx-ui",
+            "--test",
+            "ui",
+            "desktop_shell_handles_ui_effects_yield_and_reclaims_offscreen_targets",
+        ],
+    },
+    GateStep {
         gate: "VER-SURF-75",
         label: "srx-icons bounded finite linear-light scrim alpha",
         args: &[

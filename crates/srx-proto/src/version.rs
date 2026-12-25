@@ -325,9 +325,10 @@ pub mod rpc_kind {
     pub const CMD_SUP_VERIFY_PORT: u16 = 0x0326;
     pub const CMD_SUP_SPAWN_LOCAL: u16 = 0x0327;
     pub const CMD_LLM_CANCEL: u16 = 0x0328;
-    // UI adaptive fidelity pressure push (`0x0329..=0x032A`; Phase B reserves `0x032B`).
+    // UI adaptive fidelity pressure push and Phase-B effects yield (`0x0329..=0x032B`).
     pub const CMD_UI_PRESSURE_SUBSCRIBE: u16 = 0x0329;
     pub const CMD_UI_PRESSURE_PUSH: u16 = 0x032A;
+    pub const CMD_UI_EFFECTS_YIELD: u16 = 0x032B;
     // Quota tracking and multi-account pool RPCs (`CapFlags::QUOTA_POOL_V1`, `0x032C..=0x032F`).
     pub const CMD_QUOTA_SUMMARY: u16 = 0x032C;
     pub const CMD_POOL_STATUS: u16 = 0x032D;

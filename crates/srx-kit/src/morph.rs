@@ -141,11 +141,170 @@ pub enum RemoteKind {
     Unknown,
 }
 
-/// Closed audited shader pass catalog (`None` in Phase A `v0.1.0`).
+/// Minimum APCA contrast (`Lc`) required before enabling quarter-res modal blur.
+pub const MIN_MODAL_BLUR_APCA_LC: u8 = 75;
+
+/// Closed audited shader pass catalog (`None` in Phase A `v0.1.0`; Phase B adds modal blur).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ShaderPassId {
     #[default]
     None,
+    DualKawaseModalBlurQuarterRes,
+}
+
+/// Optional display tearing mode for fullscreen high-refresh VRR presentation (Phase B).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum VrrTearingMode {
+    #[default]
+    Disabled,
+    DxgiAllowTearing,
+    WaylandTearingControlV1,
+}
+
+/// Resolves whether tearing VRR presentation is permitted for the current surface state.
+pub const fn resolve_vrr_tearing_mode(
+    requested: VrrTearingMode,
+    refresh_mhz: u32,
+    fullscreen: bool,
+    zone0_active: bool,
+) -> VrrTearingMode {
+    if fullscreen && !zone0_active && refresh_mhz >= 120_000 {
+        requested
+    } else {
+        VrrTearingMode::Disabled
+    }
+}
+
+/// One-strike circuit breaker disabling Phase-B shaders after the first driver fault.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShaderFaultBreaker {
+    tripped: bool,
+    faulted_pass: Option<ShaderPassId>,
+    tripped_at_ms: Option<u64>,
+    fault_count: u32,
+}
+
+impl ShaderFaultBreaker {
+    /// Creates an armed breaker with zero recorded faults.
+    pub const fn new() -> Self {
+        Self {
+            tripped: false,
+            faulted_pass: None,
+            tripped_at_ms: None,
+            fault_count: 0,
+        }
+    }
+
+    /// Returns `true` when the breaker has tripped.
+    pub const fn is_tripped(&self) -> bool {
+        self.tripped
+    }
+
+    /// Returns the pass that tripped the breaker, if any.
+    pub const fn faulted_pass(&self) -> Option<ShaderPassId> {
+        self.faulted_pass
+    }
+
+    /// Returns the total number of recorded shader faults.
+    pub const fn fault_count(&self) -> u32 {
+        self.fault_count
+    }
+
+    /// Records a shader fault and immediately trips the one-strike breaker.
+    pub fn record_fault(&mut self, pass: ShaderPassId, now_ms: u64) {
+        self.fault_count = self.fault_count.saturating_add(1);
+        if !self.tripped {
+            self.tripped = true;
+            self.faulted_pass = Some(pass);
+            self.tripped_at_ms = Some(now_ms);
+        }
+    }
+
+    /// Returns `true` when `pass` is permitted to execute.
+    pub const fn allows(&self, pass: ShaderPassId) -> bool {
+        match pass {
+            ShaderPassId::None => true,
+            ShaderPassId::DualKawaseModalBlurQuarterRes => !self.tripped,
+        }
+    }
+
+    /// Resets the breaker after explicit user recovery or adapter recreation.
+    pub fn reset(&mut self) {
+        self.tripped = false;
+        self.faulted_pass = None;
+        self.tripped_at_ms = None;
+    }
+}
+
+/// Reclaimable GPU offscreen render-target byte budget tracked for `UiEffectsYield`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OffscreenTargetBudget {
+    allocated_bytes: u64,
+    peak_bytes: u64,
+    reclaim_count: u32,
+}
+
+impl OffscreenTargetBudget {
+    /// Creates an empty offscreen render-target budget tracker.
+    pub const fn new() -> Self {
+        Self {
+            allocated_bytes: 0,
+            peak_bytes: 0,
+            reclaim_count: 0,
+        }
+    }
+
+    /// Records `bytes` allocated for reclaimable effect targets.
+    pub fn allocate(&mut self, bytes: u64) {
+        self.allocated_bytes = self.allocated_bytes.saturating_add(bytes);
+        if self.allocated_bytes > self.peak_bytes {
+            self.peak_bytes = self.allocated_bytes;
+        }
+    }
+
+    /// Returns currently allocated reclaimable bytes.
+    pub const fn allocated_bytes(&self) -> u64 {
+        self.allocated_bytes
+    }
+
+    /// Returns peak allocated bytes observed.
+    pub const fn peak_bytes(&self) -> u64 {
+        self.peak_bytes
+    }
+
+    /// Returns how many times targets were reclaimed.
+    pub const fn reclaim_count(&self) -> u32 {
+        self.reclaim_count
+    }
+
+    /// Reclaims all offscreen effect targets and returns the bytes freed.
+    pub fn reclaim_all(&mut self) -> u64 {
+        let freed = self.allocated_bytes;
+        self.allocated_bytes = 0;
+        if freed > 0 {
+            self.reclaim_count = self.reclaim_count.saturating_add(1);
+        }
+        freed
+    }
+}
+
+/// Evaluates whether Phase-B quarter-res Dual Kawase modal blur may execute.
+pub const fn evaluate_phase_b_shader_pass(
+    intent: &EffectIntent,
+    phase_b_enabled: bool,
+    backdrop_apca_lc: u8,
+    breaker: &ShaderFaultBreaker,
+) -> ShaderPassId {
+    if phase_b_enabled
+        && matches!(intent.profile, FidelityProfile::Full)
+        && intent.effect_mix_bps == EFFECT_MIX_FULL_BPS
+        && backdrop_apca_lc >= MIN_MODAL_BLUR_APCA_LC
+        && breaker.allows(ShaderPassId::DualKawaseModalBlurQuarterRes)
+    {
+        ShaderPassId::DualKawaseModalBlurQuarterRes
+    } else {
+        ShaderPassId::None
+    }
 }
 
 /// Reason a fidelity profile was capped below `TierRange::max`.
@@ -398,6 +557,7 @@ pub struct MorphPolicyEngine {
     session_latched: bool,
     last_transition_ms: Option<u64>,
     frames_missed_deadline: u32,
+    active_yield: Option<YieldSignal>,
     pending_transitions: Vec<MorphTransitionRecord>,
 }
 
@@ -418,8 +578,19 @@ impl MorphPolicyEngine {
             session_latched: false,
             last_transition_ms: None,
             frames_missed_deadline: 0,
+            active_yield: None,
             pending_transitions: Vec::new(),
         }
+    }
+
+    /// Latches a Phase-B cooperative [`YieldSignal`] ceiling.
+    pub fn apply_yield_signal(&mut self, signal: YieldSignal) {
+        self.active_yield = Some(signal);
+    }
+
+    /// Clears any latched Phase-B [`YieldSignal`].
+    pub fn clear_yield_signal(&mut self) {
+        self.active_yield = None;
     }
 
     /// Returns the active [`FidelityProfile`].
@@ -446,6 +617,7 @@ impl MorphPolicyEngine {
         self.miss_started_ms = None;
         self.stable_started_ms = None;
         self.frames_missed_deadline = 0;
+        self.active_yield = None;
     }
 
     /// Drains newly recorded [`MorphTransitionRecord`] entries for `SrxCapRing`.
@@ -616,6 +788,9 @@ impl MorphPolicyEngine {
 
         if llm_active {
             apply_cap(FidelityProfile::Balanced, ClampReason::LlmYield, false);
+        }
+        if let Some(yield_sig) = self.active_yield {
+            apply_cap(yield_sig.target_ceiling, ClampReason::LlmYield, true);
         }
 
         if snapshot.os_reduced_motion {
@@ -1790,6 +1965,106 @@ backdrop_mode = \"vibrancy\"
         assert_eq!(
             read_user_global_surface_config_from_text(bidi).density,
             None
+        );
+    }
+
+    #[test]
+    fn shader_fault_breaker_trips_on_first_fault() {
+        let mut breaker = ShaderFaultBreaker::new();
+        assert!(!breaker.is_tripped());
+        assert!(breaker.allows(ShaderPassId::DualKawaseModalBlurQuarterRes));
+        assert!(breaker.allows(ShaderPassId::None));
+        breaker.record_fault(ShaderPassId::DualKawaseModalBlurQuarterRes, 1_234);
+        assert!(breaker.is_tripped());
+        assert_eq!(breaker.fault_count(), 1);
+        assert_eq!(
+            breaker.faulted_pass(),
+            Some(ShaderPassId::DualKawaseModalBlurQuarterRes)
+        );
+        assert!(!breaker.allows(ShaderPassId::DualKawaseModalBlurQuarterRes));
+        assert!(breaker.allows(ShaderPassId::None));
+        breaker.reset();
+        assert!(!breaker.is_tripped());
+        assert!(breaker.allows(ShaderPassId::DualKawaseModalBlurQuarterRes));
+    }
+
+    #[test]
+    fn offscreen_target_budget_reclaims_bytes() {
+        let mut budget = OffscreenTargetBudget::new();
+        assert_eq!(budget.allocated_bytes(), 0);
+        budget.allocate(4 * 1024 * 1024);
+        budget.allocate(2 * 1024 * 1024);
+        assert_eq!(budget.allocated_bytes(), 6 * 1024 * 1024);
+        assert_eq!(budget.peak_bytes(), 6 * 1024 * 1024);
+        assert_eq!(budget.reclaim_all(), 6 * 1024 * 1024);
+        assert_eq!(budget.allocated_bytes(), 0);
+        assert_eq!(budget.reclaim_count(), 1);
+        assert_eq!(budget.reclaim_all(), 0);
+        assert_eq!(budget.reclaim_count(), 1);
+    }
+
+    #[test]
+    fn phase_b_dual_kawase_enforces_apca_75_and_breaker() {
+        let mut breaker = ShaderFaultBreaker::new();
+        let full_intent = EffectIntent {
+            profile: FidelityProfile::Full,
+            effect_mix_bps: EFFECT_MIX_FULL_BPS,
+            blur_enabled: false,
+            shadow_enabled: true,
+            motion_horizon_ms: MAX_MOTION_HORIZON_MS,
+            shader_pass: ShaderPassId::None,
+        };
+        assert_eq!(
+            evaluate_phase_b_shader_pass(&full_intent, false, 90, &breaker),
+            ShaderPassId::None
+        );
+        assert_eq!(
+            evaluate_phase_b_shader_pass(&full_intent, true, MIN_MODAL_BLUR_APCA_LC - 1, &breaker),
+            ShaderPassId::None
+        );
+        assert_eq!(
+            evaluate_phase_b_shader_pass(&full_intent, true, MIN_MODAL_BLUR_APCA_LC, &breaker),
+            ShaderPassId::DualKawaseModalBlurQuarterRes
+        );
+        let mut half_intent = full_intent;
+        half_intent.effect_mix_bps = 5_000;
+        assert_eq!(
+            evaluate_phase_b_shader_pass(&half_intent, true, 90, &breaker),
+            ShaderPassId::None
+        );
+        breaker.record_fault(ShaderPassId::DualKawaseModalBlurQuarterRes, 500);
+        assert_eq!(
+            evaluate_phase_b_shader_pass(&full_intent, true, 90, &breaker),
+            ShaderPassId::None
+        );
+    }
+
+    #[test]
+    fn vrr_tearing_mode_requires_fullscreen_high_hz_and_no_zone0() {
+        assert_eq!(
+            resolve_vrr_tearing_mode(VrrTearingMode::DxgiAllowTearing, 240_000, true, false),
+            VrrTearingMode::DxgiAllowTearing
+        );
+        assert_eq!(
+            resolve_vrr_tearing_mode(
+                VrrTearingMode::WaylandTearingControlV1,
+                144_000,
+                true,
+                false
+            ),
+            VrrTearingMode::WaylandTearingControlV1
+        );
+        assert_eq!(
+            resolve_vrr_tearing_mode(VrrTearingMode::DxgiAllowTearing, 60_000, true, false),
+            VrrTearingMode::Disabled
+        );
+        assert_eq!(
+            resolve_vrr_tearing_mode(VrrTearingMode::DxgiAllowTearing, 240_000, false, false),
+            VrrTearingMode::Disabled
+        );
+        assert_eq!(
+            resolve_vrr_tearing_mode(VrrTearingMode::DxgiAllowTearing, 240_000, true, true),
+            VrrTearingMode::Disabled
         );
     }
 }

@@ -1757,6 +1757,38 @@ fn desktop_shell_morph_policy_slider_pressure_and_status_chip() {
 }
 
 #[test]
+fn desktop_shell_handles_ui_effects_yield_and_reclaims_offscreen_targets() {
+    use srx_kit::{GpuAdapterKind, PowerSource, ProbeHealthMap, RemoteKind, ThermalLevel};
+    use srx_proto::{FidelityProfile, UiEffectsYieldRequest};
+
+    let mut shell = DesktopShell::new(
+        Box::new(HeadlessDesktopBackend::default()),
+        false,
+        ThemeId::SharbhDark,
+    );
+    shell.host_snapshot.gpu_kind = GpuAdapterKind::Discrete;
+    shell.host_snapshot.health = ProbeHealthMap::all_live();
+    shell.host_snapshot.power_source = PowerSource::Ac;
+    shell.host_snapshot.thermal_state = ThermalLevel::Nominal;
+    shell.host_snapshot.remote_session = RemoteKind::Local;
+    shell.host_snapshot.display_refresh_mhz = 240_000;
+    shell.offscreen_targets.allocate(8 * 1024 * 1024);
+
+    let req = UiEffectsYieldRequest {
+        seq: 7,
+        reclaim_offscreen_targets: true,
+        reason: "llm_vram_pressure".to_owned(),
+    };
+    let ack = shell.handle_ui_effects_yield(&req, 1_000);
+    assert_eq!(ack.seq, 7);
+    assert_eq!(ack.reclaimed_bytes, 8 * 1024 * 1024);
+    assert_eq!(ack.active_profile, FidelityProfile::Flat);
+    assert!(ack.effects_paused);
+    assert_eq!(shell.offscreen_targets.allocated_bytes(), 0);
+    assert_eq!(shell.offscreen_targets.reclaim_count(), 1);
+}
+
+#[test]
 fn srx_ui_smoke_render_honors_fidelity_and_backdrop_flags() {
     let ok = std::process::Command::new(env!("CARGO_BIN_EXE_srx-ui"))
         .args([

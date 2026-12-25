@@ -343,6 +343,25 @@ pub struct UiPressurePush {
     pub llm_active: bool,
 }
 
+/// Phase-B cooperative yield request sent from `srxd` to `srx-ui` (`CMD_UI_EFFECTS_YIELD = 0x032B`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UiEffectsYieldRequest {
+    pub seq: u64,
+    pub reclaim_offscreen_targets: bool,
+    pub reason: String,
+}
+
+/// Phase-B yield acknowledgement returned from `srx-ui` to `srxd` (`CMD_UI_EFFECTS_YIELD = 0x032B`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UiEffectsYieldAck {
+    pub seq: u64,
+    pub reclaimed_bytes: u64,
+    pub active_profile: FidelityProfile,
+    pub effects_paused: bool,
+}
+
 /// Unified signed handoff and teleport manifest.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1375,7 +1394,7 @@ mod plugin_tests {
             Some(UiDensity::Comfortable)
         );
 
-        // Reject control, BiDi, and invisible format characters.
+        // Control, BiDi, and invisible format characters.
         assert_eq!(UiDensity::parse_str("normal\n"), None);
         assert_eq!(UiDensity::parse_str("normal\0"), None);
         assert_eq!(UiDensity::parse_str("normal\u{202E}"), None);
@@ -1383,5 +1402,33 @@ mod plugin_tests {
         assert_eq!(UiDensity::parse_str("comfortable\u{FEFF}"), None);
         assert_eq!(UiDensity::parse_str("normal\u{E0001}"), None);
         assert_eq!(UiDensity::parse_str("unknown"), None);
+    }
+
+    #[test]
+    fn ui_effects_yield_roundtrips_and_matches_rpc_code() {
+        assert_eq!(crate::version::rpc_kind::CMD_UI_EFFECTS_YIELD, 0x032B);
+        let req = UiEffectsYieldRequest {
+            seq: 42,
+            reclaim_offscreen_targets: true,
+            reason: alloc::string::String::from("llm_vram_pressure"),
+        };
+        let req_json = serde_json::to_string(&req);
+        assert!(req_json.is_ok());
+        if let Ok(raw) = req_json {
+            let back: Result<UiEffectsYieldRequest, _> = serde_json::from_str(&raw);
+            assert_eq!(back.ok().as_ref(), Some(&req));
+        }
+        let ack = UiEffectsYieldAck {
+            seq: 42,
+            reclaimed_bytes: 8 * 1024 * 1024,
+            active_profile: FidelityProfile::Flat,
+            effects_paused: true,
+        };
+        let ack_json = serde_json::to_string(&ack);
+        assert!(ack_json.is_ok());
+        if let Ok(raw) = ack_json {
+            let back: Result<UiEffectsYieldAck, _> = serde_json::from_str(&raw);
+            assert_eq!(back.ok().as_ref(), Some(&ack));
+        }
     }
 }

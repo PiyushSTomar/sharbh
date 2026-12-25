@@ -16,17 +16,18 @@ use srx_kit::{
     DefaultRenderGuard, DiffReviewController, EffectIntent, ExternalPressureEvent, FocusRegionRing,
     HeadlessDiffReview, HostCapabilitySnapshot, IntentEffect, KeybindingResolver, LayoutTree,
     LiveRegionPoliteness, MAX_SRXCAP_DIR_BYTES, McpAppHost, McpAppManifest, MorphPolicyEngine,
-    MorphSliderState, MorphTransitionRecord, NormalizedTileGrid, OverlayDispatcher, PacingTier,
-    PaneId, PaneKind, PartFlushReport, PartRegion, PartViewHost, PlanBoardModel,
-    PlanProposalReviewModel, PowerSource, ProbeHealth, RenderBudget, RenderGuard,
-    SlashDispatchEnvelope, SrxCapRing, SurfaceError, SwarmSlashCommand, ThermalLevel,
-    ThrottledA11yAdapter, TierRange, TuiFallbackNode, UiIntent, UiStateStore, UiTelemetryEvent,
-    UiTelemetrySink, WebGpuFailoverState, WorkspaceMode, parse_swarm_slash_command,
+    MorphSliderState, MorphTransitionRecord, NormalizedTileGrid, OffscreenTargetBudget,
+    OverlayDispatcher, PacingTier, PaneId, PaneKind, PartFlushReport, PartRegion, PartViewHost,
+    PlanBoardModel, PlanProposalReviewModel, PowerSource, ProbeHealth, RenderBudget, RenderGuard,
+    ShaderFaultBreaker, SlashDispatchEnvelope, SrxCapRing, SurfaceError, SwarmSlashCommand,
+    ThermalLevel, ThrottledA11yAdapter, TierRange, TuiFallbackNode, UiIntent, UiStateStore,
+    UiTelemetryEvent, UiTelemetrySink, WebGpuFailoverState, WorkspaceMode, YieldSignal,
+    parse_swarm_slash_command,
 };
 use srx_policy::{LinearSecretMatcher, ReportPolicyError, validate_report_draft};
 use srx_proto::{
     FidelityProfile, PlanProposalApplyResponse, PlanProposalBatch, ProtoVersion, ReportDraft,
-    ReportValidationResult, SurfaceKind, UiPressurePush,
+    ReportValidationResult, SurfaceKind, UiEffectsYieldAck, UiEffectsYieldRequest, UiPressurePush,
 };
 use std::path::{Path, PathBuf};
 
@@ -93,6 +94,8 @@ pub struct DesktopShell {
     pub morph_engine: MorphPolicyEngine,
     pub morph_slider: MorphSliderState,
     pub host_snapshot: HostCapabilitySnapshot,
+    pub shader_breaker: ShaderFaultBreaker,
+    pub offscreen_targets: OffscreenTargetBudget,
     pub last_ui_pressure: Option<UiPressurePush>,
     last_effect_intent: EffectIntent,
     backend: Box<dyn SurfaceBackend>,
@@ -201,6 +204,8 @@ impl DesktopShell {
             morph_engine,
             morph_slider,
             host_snapshot,
+            shader_breaker: ShaderFaultBreaker::new(),
+            offscreen_targets: OffscreenTargetBudget::new(),
             last_ui_pressure: None,
             last_effect_intent,
             backend,
@@ -553,6 +558,35 @@ impl DesktopShell {
         let msg = format!("Morph: {} ({mode_label})", intent.profile.as_str());
         self.announce_live_region(LiveRegionPoliteness::Polite, &msg);
         Ok(intent)
+    }
+
+    /// Applies a Phase-B cooperative `UiEffectsYieldRequest` and reclaims offscreen targets.
+    pub fn handle_ui_effects_yield(
+        &mut self,
+        req: &UiEffectsYieldRequest,
+        now_ms: u64,
+    ) -> UiEffectsYieldAck {
+        let reclaimed_bytes = if req.reclaim_offscreen_targets {
+            self.offscreen_targets.reclaim_all()
+        } else {
+            0
+        };
+        self.morph_engine.apply_yield_signal(YieldSignal {
+            seq: req.seq,
+            deadline_ms: 0,
+            target_ceiling: if req.reclaim_offscreen_targets {
+                FidelityProfile::Flat
+            } else {
+                FidelityProfile::Balanced
+            },
+        });
+        let intent = self.evaluate_morph(now_ms);
+        UiEffectsYieldAck {
+            seq: req.seq,
+            reclaimed_bytes,
+            active_profile: intent.profile,
+            effects_paused: req.reclaim_offscreen_targets || intent.effect_mix_bps == 0,
+        }
     }
 
     /// Applies a live `UiPressurePush` from `srxd`, deduplicating replayed sequence numbers.
@@ -1406,9 +1440,9 @@ impl DesktopShell {
     pub fn subsystems(&self) -> &crate::subsystems::IdeSubsystemsState {
         static EMPTY_SUBSYSTEMS: std::sync::OnceLock<crate::subsystems::IdeSubsystemsState> =
             std::sync::OnceLock::new();
-        self.subsystems
-            .as_deref()
-            .unwrap_or_else(|| EMPTY_SUBSYSTEMS.get_or_init(crate::subsystems::IdeSubsystemsState::new))
+        self.subsystems.as_deref().unwrap_or_else(|| {
+            EMPTY_SUBSYSTEMS.get_or_init(crate::subsystems::IdeSubsystemsState::new)
+        })
     }
 
     /// Returns a mutable reference to Checkpoint `0G` IDE subsystem views, allocating lazily.

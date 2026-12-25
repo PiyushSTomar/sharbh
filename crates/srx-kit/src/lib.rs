@@ -89,12 +89,14 @@ pub use morph::{
     CRITICAL_AVAILABLE_RAM_BYTES, CRITICAL_PSI_BPS, ClampReason, DEFAULT_REFRESH_MHZ,
     EFFECT_MIX_FULL_BPS, ELEVATED_AVAILABLE_RAM_BYTES, ELEVATED_PSI_BPS, EWMA_WEIGHT_BPS,
     EffectIntent, ExternalPressureEvent, FidelityProfile, GpuAdapterKind, HostCapabilitySnapshot,
-    MAX_MORPH_TRANSITION_RECORDS, MAX_MOTION_HORIZON_MS, MorphPolicyEngine, MorphSliderState,
-    MorphTransitionRecord, NON_CRITICAL_RATE_LIMIT_MS, PowerSource, ProbeHealth, ProbeHealthMap,
-    RemoteKind, SOFT_FADE_MS, STABILITY_STEP_UP_MS, SUSTAINED_MISS_MS, ShaderPassId,
-    SurfaceProfilePref, ThermalLevel, TierRange, UserSurfaceConfig, WINDOW_MS, YieldSignal,
-    format_golden_vectors_yaml, read_user_global_surface_config_from_text,
-    resolve_backdrop_vibrancy, target_budget_us, update_surface_config_toml,
+    MAX_MORPH_TRANSITION_RECORDS, MAX_MOTION_HORIZON_MS, MIN_MODAL_BLUR_APCA_LC, MorphPolicyEngine,
+    MorphSliderState, MorphTransitionRecord, NON_CRITICAL_RATE_LIMIT_MS, OffscreenTargetBudget,
+    PowerSource, ProbeHealth, ProbeHealthMap, RemoteKind, SOFT_FADE_MS, STABILITY_STEP_UP_MS,
+    SUSTAINED_MISS_MS, ShaderFaultBreaker, ShaderPassId, SurfaceProfilePref, ThermalLevel,
+    TierRange, UserSurfaceConfig, VrrTearingMode, WINDOW_MS, YieldSignal,
+    evaluate_phase_b_shader_pass, format_golden_vectors_yaml,
+    read_user_global_surface_config_from_text, resolve_backdrop_vibrancy, resolve_vrr_tearing_mode,
+    target_budget_us, update_surface_config_toml,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use morph::{
