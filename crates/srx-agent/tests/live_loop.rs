@@ -520,3 +520,114 @@ async fn wave5b_loopback_transport_tools_cache_grammar_thinking_and_stream_error
     assert_eq!(v2["response_format"]["type"], "json_schema");
     assert_eq!(v2["response_format"]["json_schema"]["strict"], true);
 }
+
+#[tokio::test]
+async fn wave5c_loopback_transport_decodes_chunked_json_split_sse_and_rejects_smuggling() {
+    use srx_agent::{
+        AccountHandle, BlobDigest, CacheRetention, GrammarConstraint, LlmError, LlmRequest,
+        LlmTransport, ModelIntent,
+    };
+    use srx_proto::{ContentDigest, IdempotencyKey, SessionId};
+
+    fn chunk(s: &str) -> String {
+        format!("{:x}\r\n{s}\r\n", s.len())
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind: {e}"));
+    let port = listener
+        .local_addr()
+        .unwrap_or_else(|e| panic!("addr: {e}"))
+        .port();
+
+    let srv = tokio::spawn(async move {
+        // 1. Chunked JSON complete() split across 2 chunks.
+        let (mut s1, _) = listener
+            .accept()
+            .await
+            .unwrap_or_else(|e| panic!("accept s1: {e}"));
+        let _ = read_full_http_req(&mut s1).await;
+        let full_json = r#"{"choices":[{"message":{"content":"chunked-ok"}}],"usage":{"prompt_tokens":12,"completion_tokens":3}}"#;
+        let (p1, p2) = full_json.split_at(full_json.len() / 2);
+        let resp1 = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n{}{}0\r\n\r\n",
+            chunk(p1),
+            chunk(p2)
+        );
+        let _ = s1.write_all(resp1.as_bytes()).await;
+        drop(s1);
+
+        // 2. Chunked SSE stream() split mid-JSON across 2 HTTP chunks.
+        let (mut s2, _) = listener
+            .accept()
+            .await
+            .unwrap_or_else(|e| panic!("accept s2: {e}"));
+        let _ = read_full_http_req(&mut s2).await;
+        let ev = "data: {\"choices\":[{\"delta\":{\"content\":\"split-ok\"}}]}\n\ndata: [DONE]\n\n";
+        let (e1, e2) = ev.split_at(24);
+        let resp2 = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n{}{}0\r\n\r\n",
+            chunk(e1),
+            chunk(e2)
+        );
+        let _ = s2.write_all(resp2.as_bytes()).await;
+        drop(s2);
+
+        // 3. Smuggling attempt with both Transfer-Encoding: chunked and Content-Length.
+        let (mut s3, _) = listener
+            .accept()
+            .await
+            .unwrap_or_else(|e| panic!("accept s3: {e}"));
+        let _ = read_full_http_req(&mut s3).await;
+        let resp3 = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n5\r\nhello\r\n0\r\n\r\n";
+        let _ = s3.write_all(resp3.as_bytes()).await;
+        drop(s3);
+    });
+
+    let req = LlmRequest {
+        session: SessionId([5u8; 16]),
+        idempotency_key: IdempotencyKey([6u8; 16]),
+        prefix_hash: BlobDigest(ContentDigest([0xefu8; 32])),
+        model_id: "gpt-5".to_owned(),
+        intent: ModelIntent::Standard,
+        cache_retention: CacheRetention::Default,
+        grammar: GrammarConstraint::None,
+        max_output_tokens: 32,
+        messages_json: r#"[{"role":"user","content":"hi"}]"#.to_owned(),
+        tools_json: None,
+    };
+
+    let client = LoopbackProxyTransport::new("127.0.0.1", port)
+        .unwrap_or_else(|e| panic!("client: {e}"))
+        .with_protocol(WireProtocol::OpenAiChat);
+
+    let (txt, usage) = client
+        .complete(&AccountHandle("acct-c1".to_owned()), req.clone())
+        .await
+        .unwrap_or_else(|e| panic!("chunked complete: {e}"));
+    assert_eq!(txt, "chunked-ok");
+    assert_eq!(usage.input_tokens, 12);
+    assert_eq!(usage.output_tokens, 3);
+
+    let (chunks, _) = client
+        .stream(
+            &AccountHandle("acct-c2".to_owned()),
+            req.clone(),
+            CancelToken::new(),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("chunked stream: {e}"));
+    let combined: String = chunks.iter().map(|c| c.text_delta.as_str()).collect();
+    assert_eq!(combined, "split-ok");
+
+    let smuggle = client
+        .complete(&AccountHandle("acct-c3".to_owned()), req)
+        .await;
+    assert!(matches!(
+        smuggle,
+        Err(LlmError::TransportFailed { ref detail }) if detail.contains("conflicting")
+    ));
+
+    srv.await.unwrap_or_else(|e| panic!("srv join: {e}"));
+}

@@ -184,6 +184,86 @@ fn content_to_ephemeral_blocks(content: serde_json::Value) -> serde_json::Value 
 }
 
 const ANTHROPIC_API_VERSION: &str = "2023-06-01";
+const LOOPBACK_HTTP_TIMEOUT_MS: u64 = 30_000;
+const MAX_LOOPBACK_CHUNKS: usize = 65_536;
+
+fn decode_http_chunked(data: &[u8], max_bytes: usize) -> Result<Vec<u8>, LlmError> {
+    let mut out = Vec::new();
+    let mut pos = 0usize;
+    let mut chunks = 0usize;
+    while pos < data.len() {
+        let Some(rel_end) = data[pos..].windows(2).position(|w| w == b"\r\n") else {
+            return Err(LlmError::TransportFailed {
+                detail: "malformed chunked response: missing CRLF".to_owned(),
+            });
+        };
+        let line_end = pos + rel_end;
+        let size_line =
+            std::str::from_utf8(&data[pos..line_end]).map_err(|_| LlmError::TransportFailed {
+                detail: "malformed chunked response: non-UTF-8 chunk size".to_owned(),
+            })?;
+        let size_hex = size_line.split(';').next().unwrap_or_default().trim();
+        if size_hex.is_empty()
+            || size_hex.len() > 16
+            || !size_hex.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err(LlmError::TransportFailed {
+                detail: "malformed chunked response: invalid chunk size".to_owned(),
+            });
+        }
+        let len = usize::from_str_radix(size_hex, 16).map_err(|_| LlmError::TransportFailed {
+            detail: "malformed chunked response: chunk size overflow".to_owned(),
+        })?;
+        pos = line_end + 2;
+        if len == 0 {
+            let tail = &data[pos..];
+            if tail == b"\r\n" || tail.ends_with(b"\r\n\r\n") {
+                return Ok(out);
+            }
+            return Err(LlmError::TransportFailed {
+                detail: "malformed chunked response: missing terminator".to_owned(),
+            });
+        }
+        chunks = chunks.saturating_add(1);
+        if chunks > MAX_LOOPBACK_CHUNKS {
+            return Err(LlmError::TransportFailed {
+                detail: "chunked response exceeded maximum chunk count".to_owned(),
+            });
+        }
+        let new_total = out
+            .len()
+            .checked_add(len)
+            .ok_or_else(|| LlmError::TransportFailed {
+                detail: "chunked response length overflow".to_owned(),
+            })?;
+        if new_total > max_bytes {
+            return Err(LlmError::TransportFailed {
+                detail: "chunked response exceeded maximum size".to_owned(),
+            });
+        }
+        let end = pos
+            .checked_add(len)
+            .ok_or_else(|| LlmError::TransportFailed {
+                detail: "chunked response offset overflow".to_owned(),
+            })?;
+        if end > data.len() {
+            return Err(LlmError::TransportFailed {
+                detail: "truncated chunked response payload".to_owned(),
+            });
+        }
+        out.extend_from_slice(&data[pos..end]);
+        pos = end;
+        if data.get(pos..pos.saturating_add(2)) != Some(b"\r\n") {
+            return Err(LlmError::TransportFailed {
+                detail: "malformed chunked response: missing trailing CRLF".to_owned(),
+            });
+        }
+        pos += 2;
+    }
+    Err(LlmError::TransportFailed {
+        detail: "truncated chunked response: missing zero chunk".to_owned(),
+    })
+}
 
 fn is_bidi_override(c: char) -> bool {
     matches!(
@@ -476,6 +556,22 @@ mod tools_json_tests {
             ));
         }
     }
+
+    #[test]
+    fn decode_http_chunked_handles_extensions_and_rejects_bad_frames() {
+        let ok = decode_http_chunked(b"5;ext=1\r\nhello\r\n6\r\n world\r\n0\r\n\r\n", 64)
+            .unwrap_or_else(|e| panic!("chunked ok: {e}"));
+        assert_eq!(ok, b"hello world");
+
+        let with_trailer = decode_http_chunked(b"2\r\nok\r\n0\r\nX-End: 1\r\n\r\n", 64)
+            .unwrap_or_else(|e| panic!("chunked trailer: {e}"));
+        assert_eq!(with_trailer, b"ok");
+
+        assert!(decode_http_chunked(b"5\r\nhi\r\n0\r\n\r\n", 64).is_err());
+        assert!(decode_http_chunked(b"5\r\nhello\r\n", 64).is_err());
+        assert!(decode_http_chunked(b"5\r\nhello\r\n0\r\n\r\n", 4).is_err());
+        assert!(decode_http_chunked(b"zz\r\nhello\r\n0\r\n\r\n", 64).is_err());
+    }
 }
 
 fn json_u32(val: &serde_json::Value, key: &str) -> u32 {
@@ -622,51 +718,93 @@ impl LoopbackProxyTransport {
             body.len(),
             account.0
         );
-        let mut sock =
-            tokio::net::TcpStream::connect(addr)
-                .await
-                .map_err(|e| LlmError::TransportFailed {
-                    detail: format!("connect {addr}: {e}"),
-                })?;
-        sock.write_all(http_req.as_bytes())
-            .await
-            .map_err(|e| LlmError::TransportFailed {
-                detail: format!("write request: {e}"),
-            })?;
-        let mut raw = Vec::new();
-        let mut buf = [0u8; 4096];
         const MAX_BODY: usize = 4 * 1024 * 1024;
-        loop {
-            let n = sock
-                .read(&mut buf)
-                .await
-                .map_err(|e| LlmError::TransportFailed {
-                    detail: format!("read response: {e}"),
+        let raw = tokio::time::timeout(
+            std::time::Duration::from_millis(LOOPBACK_HTTP_TIMEOUT_MS),
+            async {
+                let mut sock = tokio::net::TcpStream::connect(addr).await.map_err(|e| {
+                    LlmError::TransportFailed {
+                        detail: format!("connect {addr}: {e}"),
+                    }
                 })?;
-            if n == 0 {
-                break;
-            }
-            if raw.len().saturating_add(n) > MAX_BODY {
-                return Err(LlmError::TransportFailed {
-                    detail: "response exceeded 4 MiB cap".to_owned(),
-                });
-            }
-            raw.extend_from_slice(&buf[..n]);
-        }
-        let text = String::from_utf8_lossy(&raw).into_owned();
-        let Some((head, resp_body)) = text.split_once("\r\n\r\n") else {
+                sock.write_all(http_req.as_bytes()).await.map_err(|e| {
+                    LlmError::TransportFailed {
+                        detail: format!("write request: {e}"),
+                    }
+                })?;
+                let mut raw = Vec::new();
+                let mut buf = [0u8; 4096];
+                loop {
+                    let n = sock
+                        .read(&mut buf)
+                        .await
+                        .map_err(|e| LlmError::TransportFailed {
+                            detail: format!("read response: {e}"),
+                        })?;
+                    if n == 0 {
+                        break;
+                    }
+                    if raw.len().saturating_add(n) > MAX_BODY {
+                        return Err(LlmError::TransportFailed {
+                            detail: "response exceeded 4 MiB cap".to_owned(),
+                        });
+                    }
+                    raw.extend_from_slice(&buf[..n]);
+                }
+                Ok::<Vec<u8>, LlmError>(raw)
+            },
+        )
+        .await
+        .map_err(|_| LlmError::TransportFailed {
+            detail: "loopback HTTP request timed out".to_owned(),
+        })??;
+
+        let Some(split) = raw.windows(4).position(|w| w == b"\r\n\r\n") else {
             return Err(LlmError::TransportFailed {
                 detail: "malformed HTTP response".to_owned(),
             });
         };
-        let status: u16 = head
-            .lines()
+        let head = std::str::from_utf8(&raw[..split]).map_err(|_| LlmError::TransportFailed {
+            detail: "non-UTF-8 HTTP response headers".to_owned(),
+        })?;
+        let mut lines = head.lines();
+        let status: u16 = lines
             .next()
             .and_then(|l| l.split_whitespace().nth(1))
             .and_then(|s| s.parse().ok())
             .ok_or_else(|| LlmError::TransportFailed {
                 detail: "missing HTTP status".to_owned(),
             })?;
+        let mut is_chunked = false;
+        let mut has_content_length = false;
+        for line in lines {
+            if let Some((k, v)) = line.split_once(':') {
+                let key = k.trim();
+                let val = v.trim();
+                if key.eq_ignore_ascii_case("transfer-encoding") {
+                    if is_chunked || !val.eq_ignore_ascii_case("chunked") {
+                        return Err(LlmError::TransportFailed {
+                            detail: "unsupported or duplicate transfer-encoding header".to_owned(),
+                        });
+                    }
+                    is_chunked = true;
+                } else if key.eq_ignore_ascii_case("content-length") {
+                    has_content_length = true;
+                }
+            }
+        }
+        if is_chunked && has_content_length {
+            return Err(LlmError::TransportFailed {
+                detail: "conflicting transfer-encoding and content-length headers".to_owned(),
+            });
+        }
+        let body_bytes = &raw[split + 4..];
+        let decoded_body = if is_chunked {
+            decode_http_chunked(body_bytes, MAX_BODY)?
+        } else {
+            body_bytes.to_vec()
+        };
+        let resp_body = String::from_utf8_lossy(&decoded_body).into_owned();
         if status == 402 {
             return Err(LlmError::BillingExhausted);
         }
@@ -683,7 +821,7 @@ impl LoopbackProxyTransport {
                 detail: format!("unexpected HTTP status {status}: {resp_body}"),
             });
         }
-        Ok((status, resp_body.to_owned()))
+        Ok((status, resp_body))
     }
 }
 

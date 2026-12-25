@@ -3054,13 +3054,14 @@ mod serve_impl {
             spend_lease_halts: 0,
             is_local_offload: true,
         };
+        let uses_two_slot_kv = is_local_pipe || route_uses_two_slot_kv(&decision);
         let receipt = build_compute_receipt(
             *uuid_v4_like_bytes(req_id, &req.session),
             derive_idem_key(&state.boot_nonce, &req.session, req_id).0,
             resolved_prefix_hash.0.0,
             req.intent,
             req.cache_retention,
-            is_local_pipe,
+            uses_two_slot_kv,
             active_device.as_deref(),
             kv_backend.as_deref(),
             kv_quant.as_deref(),
@@ -3120,12 +3121,22 @@ mod serve_impl {
         }
     }
 
+    const fn route_uses_two_slot_kv(decision: &RouteDecision) -> bool {
+        matches!(
+            decision,
+            RouteDecision::Local(
+                RuntimeClass::SupervisedAirgap | RuntimeClass::PersonalMeshSupervised,
+                _
+            )
+        )
+    }
+
     const fn resolve_kv_slot_id(
         intent: ModelIntent,
         retention: CacheRetention,
-        is_local_pipe: bool,
+        uses_two_slot_kv: bool,
     ) -> Option<u8> {
-        if !is_local_pipe || matches!(retention, CacheRetention::None) {
+        if !uses_two_slot_kv || matches!(retention, CacheRetention::None) {
             None
         } else if matches!(intent, ModelIntent::EditPredict) {
             Some(0)
@@ -3141,7 +3152,7 @@ mod serve_impl {
         request_digest: [u8; 32],
         intent: ModelIntent,
         retention: CacheRetention,
-        is_local_pipe: bool,
+        uses_two_slot_kv: bool,
         active_device: Option<&str>,
         kv_backend: Option<&str>,
         kv_quant: Option<&str>,
@@ -3153,7 +3164,7 @@ mod serve_impl {
         created_ns: i64,
         finops_ctx: &ReceiptFinOpsCtx<'_>,
     ) -> ComputeReceiptDto {
-        let kv_slot_id = resolve_kv_slot_id(intent, retention, is_local_pipe);
+        let kv_slot_id = resolve_kv_slot_id(intent, retention, uses_two_slot_kv);
         let prefix_hash_hex = hex_bytes_32(&request_digest);
         let mut ext_obj = match last_usage {
             Some(u) => serde_json::json!({
@@ -3649,6 +3660,20 @@ mod serve_impl {
             assert_eq!(llama_slot_for_intent(ModelIntent::Quick), 1);
             assert_eq!(llama_slot_for_intent(ModelIntent::Standard), 1);
             assert_eq!(llama_slot_for_intent(ModelIntent::LocalPrivate), 1);
+
+            assert!(route_uses_two_slot_kv(&RouteDecision::Local(
+                RuntimeClass::SupervisedAirgap,
+                EngineKind::LlamaServer
+            )));
+            assert!(route_uses_two_slot_kv(&RouteDecision::Local(
+                RuntimeClass::PersonalMeshSupervised,
+                EngineKind::LlamaServer
+            )));
+            assert!(!route_uses_two_slot_kv(&RouteDecision::Local(
+                RuntimeClass::DiscoveredBestEffort,
+                EngineKind::LlamaServer
+            )));
+            assert!(!route_uses_two_slot_kv(&RouteDecision::CloudProxy));
         }
 
         #[test]
