@@ -69,7 +69,7 @@ const UNIX_O_NOFOLLOW: i32 = 0;
 ))]
 const UNIX_O_NONBLOCK: i32 = 0;
 
-fn read_regular_utf8_capped(path: &Path, max_bytes: u64) -> Result<String, String> {
+pub(crate) fn read_regular_utf8_capped(path: &Path, max_bytes: u64) -> Result<String, String> {
     let meta =
         fs::symlink_metadata(path).map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
     if meta.file_type().is_symlink() || !meta.file_type().is_file() {
@@ -113,7 +113,7 @@ fn read_regular_utf8_capped(path: &Path, max_bytes: u64) -> Result<String, Strin
         .map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
     if (buf.len() as u64) > max_bytes {
         return Err(format!(
-            "File {} exceeds {max_bytes} byte cap.",
+            "File {} exceeds {max_bytes} byte limit.",
             path.display()
         ));
     }

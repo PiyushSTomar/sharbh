@@ -63,9 +63,18 @@ fn strip_toml_comment(line: &str) -> &str {
 fn is_bidi_control(c: char) -> bool {
     matches!(
         c,
-        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+        '\u{061C}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{FEFF}'
+            | '\u{E0000}'..='\u{E007F}'
     )
 }
+
+const MAX_SVG_FILE_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
+const MAX_GITMODULES_BYTES: u64 = 256 * 1024;
 
 fn check_no_shell_scripts(repo_root: &Path, errors: &mut Vec<String>) {
     let mut forbidden = Vec::new();
@@ -135,21 +144,44 @@ fn walk_forbidden_scripts(
 
 fn check_workspace_hygiene(repo_root: &Path, errors: &mut Vec<String>) {
     let root_manifest = repo_root.join("Cargo.toml");
-    if root_manifest.is_file()
-        && let Ok(content) = fs::read_to_string(&root_manifest)
-        && content.contains("[workspace]")
-    {
-        for required in [
-            "edition = \"2024\"",
-            "rust-version = \"1.92.0\"",
-            "license = \"Apache-2.0\"",
-            "unsafe_code = \"forbid\"",
-        ] {
-            if !content.contains(required) {
-                errors.push(format!(
-                    "Root Cargo.toml must declare `{required}` (P-01/P-11)."
-                ));
+    match fs::symlink_metadata(&root_manifest) {
+        Ok(m) if m.file_type().is_symlink() => {
+            errors.push("Root Cargo.toml cannot be a symlink.".to_owned());
+        }
+        Ok(m) if !m.file_type().is_file() => {
+            errors.push("Root Cargo.toml must be a regular file.".to_owned());
+        }
+        Ok(_) => {
+            match crate::dispatch::read_regular_utf8_capped(&root_manifest, MAX_MANIFEST_BYTES) {
+                Ok(content) => {
+                    let stripped: String = content
+                        .lines()
+                        .map(strip_toml_comment)
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    if stripped.contains("[workspace]") {
+                        for required in [
+                            "edition = \"2024\"",
+                            "rust-version = \"1.92.0\"",
+                            "license = \"Apache-2.0\"",
+                            "unsafe_code = \"forbid\"",
+                        ] {
+                            if !stripped.contains(required) {
+                                errors.push(format!(
+                                    "Root Cargo.toml must declare `{required}` (P-01/P-11)."
+                                ));
+                            }
+                        }
+                    }
+                }
+                Err(e) => {
+                    errors.push(format!("Cannot read root Cargo.toml: {e}"));
+                }
             }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => {
+            errors.push(format!("Cannot inspect root Cargo.toml: {e}."));
         }
     }
 
@@ -862,19 +894,152 @@ fn check_brand_svgs(repo_root: &Path, errors: &mut Vec<String>) {
 
 fn check_journey_svgs(repo_root: &Path, errors: &mut Vec<String>) {
     let rel_dir = "journeys/generated/svg";
-    if !repo_root.join(rel_dir).is_dir() {
+    let dir = repo_root.join(rel_dir);
+    if matches!(
+        fs::symlink_metadata(&dir),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound
+    ) {
         return;
     }
     check_svg_dir(repo_root, rel_dir, true, errors);
 }
 
+fn has_forbidden_svg_tag(lower: &str, tag: &str) -> bool {
+    let bytes = lower.as_bytes();
+    let tag_bytes = tag.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'<' {
+            let mut j = i + 1;
+            while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            if j < bytes.len() && bytes[j] == b'/' {
+                i = j + 1;
+                continue;
+            }
+            let name_start = j;
+            while j < bytes.len()
+                && (bytes[j].is_ascii_alphanumeric() || matches!(bytes[j], b':' | b'_' | b'-'))
+            {
+                j += 1;
+            }
+            let raw_name = &bytes[name_start..j];
+            let local = raw_name
+                .iter()
+                .rposition(|&b| b == b':')
+                .map_or(raw_name, |pos| &raw_name[pos + 1..]);
+            if local == tag_bytes
+                && bytes
+                    .get(j)
+                    .is_some_and(|b| b.is_ascii_whitespace() || matches!(b, b'/' | b'>'))
+            {
+                return true;
+            }
+            i = j;
+            continue;
+        }
+        i += 1;
+    }
+    false
+}
+
+fn has_forbidden_svg_attr(lower: &str, attr: &str) -> bool {
+    let bytes = lower.as_bytes();
+    let attr_bytes = attr.as_bytes();
+    let mut i = 0usize;
+    while i + attr_bytes.len() <= bytes.len() {
+        if &bytes[i..i + attr_bytes.len()] == attr_bytes {
+            let prev_ok = i > 0 && bytes[i - 1].is_ascii_whitespace();
+            if prev_ok {
+                let mut j = i + attr_bytes.len();
+                while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                if bytes.get(j) == Some(&b'=') {
+                    return true;
+                }
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+fn has_protocol_relative_svg_url(lower: &str) -> bool {
+    let bytes = lower.as_bytes();
+    for attr in ["href", "xlink:href", "src"] {
+        let ab = attr.as_bytes();
+        let mut i = 0usize;
+        while i + ab.len() <= bytes.len() {
+            if &bytes[i..i + ab.len()] == ab && (i == 0 || bytes[i - 1].is_ascii_whitespace()) {
+                let mut j = i + ab.len();
+                while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                if bytes.get(j) == Some(&b'=') {
+                    j += 1;
+                    while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                        j += 1;
+                    }
+                    if matches!(bytes.get(j), Some(b'"' | b'\'')) {
+                        j += 1;
+                        while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                            j += 1;
+                        }
+                        if bytes.get(j..j + 2) == Some(b"//") {
+                            return true;
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+    }
+    let mut i = 0usize;
+    while i + 4 <= bytes.len() {
+        if &bytes[i..i + 4] == b"url(" {
+            let mut j = i + 4;
+            while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            if matches!(bytes.get(j), Some(b'"' | b'\'')) {
+                j += 1;
+                while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+            }
+            if bytes.get(j..j + 2) == Some(b"//") {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
 fn check_svg_dir(repo_root: &Path, rel_dir: &str, require_dir: bool, errors: &mut Vec<String>) {
     let dir = repo_root.join(rel_dir);
-    if !dir.is_dir() {
-        if require_dir {
-            errors.push(format!("Missing {rel_dir} directory."));
+    match fs::symlink_metadata(&dir) {
+        Ok(m) if m.file_type().is_symlink() => {
+            errors.push(format!("SVG directory '{rel_dir}' cannot be a symlink."));
+            return;
         }
-        return;
+        Ok(m) if !m.file_type().is_dir() => {
+            errors.push(format!("SVG path '{rel_dir}' must be a directory."));
+            return;
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if require_dir {
+                errors.push(format!("Missing {rel_dir} directory."));
+            }
+            return;
+        }
+        Err(e) => {
+            errors.push(format!("Cannot inspect {rel_dir} directory: {e}."));
+            return;
+        }
+        Ok(_) => {}
     }
     let Ok(entries) = fs::read_dir(&dir) else {
         errors.push(format!("Cannot read {rel_dir} directory."));
@@ -909,9 +1074,12 @@ fn check_svg_dir(repo_root: &Path, rel_dir: &str, require_dir: bool, errors: &mu
         return;
     }
     for (name, path) in svgs {
-        let Ok(content) = fs::read_to_string(&path) else {
-            errors.push(format!("Cannot read {rel_dir}/{name}."));
-            continue;
+        let content = match crate::dispatch::read_regular_utf8_capped(&path, MAX_SVG_FILE_BYTES) {
+            Ok(c) => c,
+            Err(e) => {
+                errors.push(format!("Cannot read SVG {rel_dir}/{name}: {e}"));
+                continue;
+            }
         };
         let trimmed = content.trim();
         let has_open = trimmed.starts_with("<svg")
@@ -942,6 +1110,32 @@ fn check_svg_dir(repo_root: &Path, rel_dir: &str, require_dir: bool, errors: &mu
                     "Forbidden SVG construct '{forbidden}' in {rel_dir}/{name}."
                 ));
             }
+        }
+        for tag in [
+            "iframe",
+            "object",
+            "embed",
+            "animate",
+            "animatetransform",
+            "animatemotion",
+            "animatecolor",
+            "set",
+        ] {
+            if has_forbidden_svg_tag(&lower, tag) {
+                errors.push(format!(
+                    "Forbidden SVG element '<{tag}>' in {rel_dir}/{name}."
+                ));
+            }
+        }
+        if has_forbidden_svg_attr(&lower, "srcdoc") {
+            errors.push(format!(
+                "Forbidden SVG attribute 'srcdoc' in {rel_dir}/{name}."
+            ));
+        }
+        if has_protocol_relative_svg_url(&lower) {
+            errors.push(format!(
+                "Forbidden protocol-relative URL in {rel_dir}/{name}."
+            ));
         }
         let cleaned_http = lower
             .replace("http://www.w3.org/2000/svg", "")
@@ -1143,7 +1337,7 @@ fn check_shop_catalog(repo_root: &Path, errors: &mut Vec<String>) {
         }
         if raw_line.chars().any(is_bidi_control) {
             errors.push(format!(
-                "brand/shop/catalog.yaml:{line_no} contains forbidden BiDi control character."
+                "brand/shop/catalog.yaml:{line_no} contains forbidden control, invisible, or Unicode BiDi character."
             ));
         }
         let code = strip_toml_comment(raw_line).trim_end();
@@ -1312,7 +1506,8 @@ fn check_allowed_signers(repo_root: &Path, errors: &mut Vec<String>) {
         .any(|c| (c.is_control() && !matches!(c, '\n' | '\r' | '\t')) || is_bidi_control(c))
     {
         errors.push(
-            ".srx/allowed_signers must not contain control or Unicode BiDi characters.".to_owned(),
+            ".srx/allowed_signers must not contain control, invisible, or Unicode BiDi characters."
+                .to_owned(),
         );
     }
     for required in ["sarvex@sharbh", "namespaces=\"file,git\"", "ssh-ed25519 "] {
@@ -1332,10 +1527,140 @@ pub const ALLOWED_SUBMODULES: &[(&str, &str)] = &[
     ("catalog", "https://github.com/SharbhDev/catalog.git"),
 ];
 
+fn strip_git_config_comment(line: &str) -> &str {
+    let bytes = line.as_bytes();
+    let mut in_quotes = false;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_quotes {
+            if b == b'\\' {
+                i += 2;
+                continue;
+            }
+            if b == b'"' {
+                in_quotes = false;
+            }
+        } else if b == b'"' {
+            in_quotes = true;
+        } else if b == b'#' || b == b';' {
+            return &line[..i];
+        }
+        i += 1;
+    }
+    line
+}
+
+fn find_git_section_close(line: &str) -> Option<usize> {
+    let bytes = line.as_bytes();
+    let mut in_quotes = false;
+    let mut i = 1usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_quotes {
+            if b == b'\\' {
+                i += 2;
+                continue;
+            }
+            if b == b'"' {
+                in_quotes = false;
+            }
+        } else if b == b'"' {
+            in_quotes = true;
+        } else if b == b']' {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+fn unescape_git_quoted(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            if let Some(next) = chars.next() {
+                out.push(next);
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn parse_gitmodules_header(header: &str) -> Option<String> {
+    let trimmed = header.trim();
+    if let Some(dot_pos) = trimmed.find('.') {
+        let first_ws = trimmed.find(char::is_whitespace).unwrap_or(usize::MAX);
+        if dot_pos < first_ws {
+            let section = trimmed[..dot_pos].trim().to_ascii_lowercase();
+            if section == "submodule" {
+                let name = trimmed[dot_pos + 1..].trim();
+                if !name.is_empty() {
+                    return Some(name.to_owned());
+                }
+            }
+            return None;
+        }
+    }
+    let split_idx = trimmed.find(char::is_whitespace)?;
+    let section = trimmed[..split_idx].to_ascii_lowercase();
+    if section != "submodule" {
+        return None;
+    }
+    let rest = trimmed[split_idx..].trim();
+    let inner = rest.strip_prefix('"')?.strip_suffix('"')?;
+    Some(unescape_git_quoted(inner))
+}
+
+fn parse_gitmodules_kv(
+    line: &str,
+    current_path: &mut Option<String>,
+    current_url: &mut Option<String>,
+) {
+    let Some((k, v)) = line.split_once('=') else {
+        return;
+    };
+    let key = k.trim().to_ascii_lowercase();
+    let raw_val = v.trim();
+    let val = if raw_val.len() >= 2 && raw_val.starts_with('"') && raw_val.ends_with('"') {
+        unescape_git_quoted(&raw_val[1..raw_val.len() - 1])
+    } else {
+        raw_val.to_owned()
+    };
+    match key.as_str() {
+        "path" => *current_path = Some(val),
+        "url" => *current_url = Some(val),
+        _ => {}
+    }
+}
+
 pub fn check_gitmodules_allowlist(repo_root: &Path, errors: &mut Vec<String>) {
     let path = repo_root.join(".gitmodules");
-    let Ok(content) = fs::read_to_string(&path) else {
-        return;
+    match fs::symlink_metadata(&path) {
+        Ok(m) if m.file_type().is_symlink() => {
+            errors.push(".gitmodules cannot be a symlink.".to_owned());
+            return;
+        }
+        Ok(m) if !m.file_type().is_file() => {
+            errors.push(".gitmodules must be a regular file.".to_owned());
+            return;
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+        Err(e) => {
+            errors.push(format!("Cannot inspect .gitmodules: {e}."));
+            return;
+        }
+        Ok(_) => {}
+    }
+    let content = match crate::dispatch::read_regular_utf8_capped(&path, MAX_GITMODULES_BYTES) {
+        Ok(c) => c,
+        Err(e) => {
+            errors.push(format!("Cannot read .gitmodules: {e}"));
+            return;
+        }
     };
     let mut current_name: Option<String> = None;
     let mut current_path: Option<String> = None;
@@ -1351,15 +1676,18 @@ pub fn check_gitmodules_allowlist(repo_root: &Path, errors: &mut Vec<String>) {
                 spath.take().unwrap_or_default(),
                 url.take().unwrap_or_default(),
             ));
+        } else {
+            spath.take();
+            url.take();
         }
     };
     for raw in content.lines() {
-        let line = raw.trim();
-        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+        let line = strip_git_config_comment(raw).trim();
+        if line.is_empty() {
             continue;
         }
-        if let Some(rest) = line.strip_prefix("[submodule \"")
-            && let Some(name) = rest.strip_suffix("\"]")
+        if line.starts_with('[')
+            && let Some(close_idx) = find_git_section_close(line)
         {
             flush(
                 &mut current_name,
@@ -1367,17 +1695,15 @@ pub fn check_gitmodules_allowlist(repo_root: &Path, errors: &mut Vec<String>) {
                 &mut current_url,
                 &mut found,
             );
-            current_name = Some(name.to_owned());
+            current_name = parse_gitmodules_header(&line[1..close_idx]);
+            let rest = line[close_idx + 1..].trim();
+            if current_name.is_some() && rest.contains('=') {
+                parse_gitmodules_kv(rest, &mut current_path, &mut current_url);
+            }
             continue;
         }
-        if let Some((k, v)) = line.split_once('=') {
-            let key = k.trim();
-            let val = v.trim();
-            match key {
-                "path" => current_path = Some(val.to_owned()),
-                "url" => current_url = Some(val.to_owned()),
-                _ => {}
-            }
+        if current_name.is_some() {
+            parse_gitmodules_kv(line, &mut current_path, &mut current_url);
         }
     }
     flush(
@@ -1386,7 +1712,12 @@ pub fn check_gitmodules_allowlist(repo_root: &Path, errors: &mut Vec<String>) {
         &mut current_url,
         &mut found,
     );
+    let mut seen_names = std::collections::BTreeSet::new();
     for (name, spath, url) in &found {
+        if !seen_names.insert(name.clone()) {
+            errors.push(format!("Duplicate submodule '{name}' in .gitmodules."));
+            continue;
+        }
         let allowed = ALLOWED_SUBMODULES
             .iter()
             .any(|(an, au)| an == name && an == spath && au == url);
@@ -1872,12 +2203,26 @@ const FORBIDDEN_GITHUB_EXTS: &[&str] = &[
     ".py", ".js", ".mjs", ".cjs", ".ts", ".sh", ".bash", ".ps1", ".rb", ".pl", ".php",
 ];
 
-const FORBIDDEN_WORKFLOW_INTERPS: &[&str] = &["python", "python3", "node", "ruby", "perl", "php"];
+const FORBIDDEN_WORKFLOW_INTERPS: &[&str] =
+    &["python", "python3", "py", "node", "ruby", "perl", "php"];
 
 fn check_github_script_policy(repo_root: &Path, errors: &mut Vec<String>) {
     let gh_dir = repo_root.join(".github");
-    if !gh_dir.is_dir() {
-        return;
+    match fs::symlink_metadata(&gh_dir) {
+        Ok(m) if m.file_type().is_symlink() => {
+            errors.push(".github directory cannot be a symlink.".to_owned());
+            return;
+        }
+        Ok(m) if !m.file_type().is_dir() => {
+            errors.push(".github path must be a directory.".to_owned());
+            return;
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+        Err(e) => {
+            errors.push(format!("Cannot inspect .github directory: {e}."));
+            return;
+        }
+        Ok(_) => {}
     }
     let mut forbidden_files = Vec::new();
     let mut workflow_files = Vec::new();
@@ -1898,9 +2243,12 @@ fn check_github_script_policy(repo_root: &Path, errors: &mut Vec<String>) {
     workflow_files.sort();
     for rel in workflow_files {
         let abs = repo_root.join(&rel);
-        let Ok(content) = fs::read_to_string(&abs) else {
-            errors.push(format!("Cannot read workflow '{rel}'."));
-            continue;
+        let content = match crate::dispatch::read_regular_utf8_capped(&abs, MAX_MANIFEST_BYTES) {
+            Ok(c) => c,
+            Err(e) => {
+                errors.push(format!("Cannot read workflow '{rel}': {e}"));
+                continue;
+            }
         };
         check_workflow_yaml(&rel, &content, errors);
     }
@@ -1931,6 +2279,12 @@ fn walk_github_files(
             continue;
         };
         if file_type.is_symlink() {
+            let rel = path
+                .strip_prefix(repo_root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            errors.push(format!("Symlink '{rel}' under .github/ is not allowed."));
             continue;
         }
         if file_type.is_dir() {
@@ -1963,25 +2317,121 @@ fn walk_github_files(
     }
 }
 
-fn find_forbidden_interp(command_line: &str) -> Option<&'static str> {
-    let trimmed = command_line.trim();
-    if trimmed.is_empty() || trimmed.starts_with('#') {
-        return None;
+fn match_forbidden_interp_token(token: &str) -> Option<&'static str> {
+    let base = token.rsplit(['/', '\\']).next().unwrap_or(token);
+    let lower = base.to_ascii_lowercase();
+    let stem = lower
+        .strip_suffix(".exe")
+        .or_else(|| lower.strip_suffix(".cmd"))
+        .or_else(|| lower.strip_suffix(".bat"))
+        .unwrap_or(&lower);
+    if let Some(&interp) = FORBIDDEN_WORKFLOW_INTERPS.iter().find(|&&i| i == stem) {
+        return Some(interp);
     }
-    for segment in trimmed.split(|c: char| {
-        c.is_whitespace()
-            || matches!(
-                c,
-                ';' | '|' | '&' | '(' | ')' | '`' | '\'' | '"' | '=' | ','
-            )
-    }) {
-        if segment.is_empty() {
+    if let Some(rest) = stem.strip_prefix("python3.")
+        && !rest.is_empty()
+        && rest.bytes().all(|b| b.is_ascii_digit())
+    {
+        return Some("python3");
+    }
+    None
+}
+
+fn find_forbidden_interp(command_line: &str) -> Option<&'static str> {
+    let bytes = command_line.as_bytes();
+    let mut i = 0usize;
+    let mut at_cmd_pos = true;
+    let mut in_wrapper = false;
+    while i < bytes.len() {
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            break;
+        }
+        let b = bytes[i];
+        if b == b'#' {
+            break;
+        }
+        if matches!(b, b';' | b'|' | b'&' | b'(' | b'`') {
+            i += 1;
+            at_cmd_pos = true;
+            in_wrapper = false;
             continue;
         }
-        let base = segment.rsplit('/').next().unwrap_or(segment);
-        if let Some(&interp) = FORBIDDEN_WORKFLOW_INTERPS.iter().find(|&&i| i == base) {
+        if b == b')' {
+            i += 1;
+            continue;
+        }
+        if b == b'$' && bytes.get(i + 1) == Some(&b'(') {
+            i += 2;
+            at_cmd_pos = true;
+            in_wrapper = false;
+            continue;
+        }
+        let mut token = String::new();
+        while i < bytes.len() {
+            let c = bytes[i];
+            if c.is_ascii_whitespace() || matches!(c, b';' | b'|' | b'&' | b'(' | b')' | b'`') {
+                break;
+            }
+            if c == b'\'' {
+                i += 1;
+                while i < bytes.len() && bytes[i] != b'\'' {
+                    token.push(bytes[i] as char);
+                    i += 1;
+                }
+                if i < bytes.len() {
+                    i += 1;
+                }
+            } else if c == b'"' {
+                i += 1;
+                while i < bytes.len() && bytes[i] != b'"' {
+                    if bytes[i] == b'\\' && i + 1 < bytes.len() && bytes[i + 1] == b'"' {
+                        token.push('"');
+                        i += 2;
+                        continue;
+                    }
+                    token.push(bytes[i] as char);
+                    i += 1;
+                }
+                if i < bytes.len() {
+                    i += 1;
+                }
+            } else {
+                token.push(c as char);
+                i += 1;
+            }
+        }
+        if !at_cmd_pos || token.is_empty() {
+            continue;
+        }
+        if let Some(eq_idx) = token.find('=') {
+            let slash_idx = token.find(['/', '\\']).unwrap_or(usize::MAX);
+            if eq_idx > 0 && eq_idx < slash_idx {
+                continue;
+            }
+        }
+        if in_wrapper && token.starts_with('-') {
+            continue;
+        }
+        let base_lower = token
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(&token)
+            .to_ascii_lowercase();
+        if matches!(
+            base_lower.as_str(),
+            "env" | "sudo" | "command" | "exec" | "nohup" | "time" | "xargs"
+        ) {
+            in_wrapper = true;
+            continue;
+        }
+        in_wrapper = false;
+        if let Some(interp) = match_forbidden_interp_token(&token) {
             return Some(interp);
         }
+        at_cmd_pos = false;
     }
     None
 }
@@ -2017,7 +2467,9 @@ fn check_workflow_yaml(rel: &str, content: &str, errors: &mut Vec<String>) {
         if let Some(after_uses) = active_trimmed
             .strip_prefix("uses:")
             .or_else(|| active_trimmed.strip_prefix("- uses:"))
-            && after_uses.contains("actions/github-script")
+            && after_uses
+                .to_ascii_lowercase()
+                .contains("actions/github-script")
         {
             errors.push(format!(
                 "Forbidden action 'actions/github-script' in '{rel}:{line_no}'."
@@ -2380,6 +2832,260 @@ pub fn bad() { unsafe { let _ = 1; } }\n",
                 "expected error containing '{needle}', got: {errors:?}"
             );
         }
+
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod validate_hardening_tests {
+    use super::{
+        MAX_SVG_FILE_BYTES, check_allowed_signers, check_github_script_policy,
+        check_gitmodules_allowlist, check_journey_svgs, check_svg_dir, check_workspace_hygiene,
+        find_forbidden_interp, is_bidi_control,
+    };
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn make_temp(prefix: &str) -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!(
+            "{prefix}-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+        ));
+        fs::create_dir_all(&dir)?;
+        Ok(dir)
+    }
+
+    #[test]
+    fn root_cargo_toml_strips_comments_before_checking_invariants()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = make_temp("srx-val-cargo")?;
+        fs::write(
+            dir.join("Cargo.toml"),
+            "[workspace]\n# edition = \"2024\"\n# rust-version = \"1.92.0\"\n# license = \"Apache-2.0\"\n# unsafe_code = \"forbid\"\n",
+        )?;
+        let mut errs = Vec::new();
+        check_workspace_hygiene(&dir, &mut errs);
+        assert!(errs.iter().any(|e| e.contains("edition = \"2024\"")));
+        assert!(errs.iter().any(|e| e.contains("unsafe_code = \"forbid\"")));
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn svg_checks_block_active_elements_srcdoc_protocol_relative_and_size_limit()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = make_temp("srx-val-svg")?;
+        let assets = dir.join("brand/assets");
+        fs::create_dir_all(&assets)?;
+        fs::write(
+            assets.join("safe.svg"),
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"><text>setting offset srcdoc word</text></svg>",
+        )?;
+        let mut errs = Vec::new();
+        check_svg_dir(&dir, "brand/assets", true, &mut errs);
+        assert!(errs.is_empty(), "unexpected errors: {errs:?}");
+
+        for (name, body, needle) in [
+            ("iframe.svg", "<svg><iframe/></svg>", "<iframe>"),
+            ("object.svg", "<svg><object/></svg>", "<object>"),
+            ("embed.svg", "<svg><embed/></svg>", "<embed>"),
+            ("animate.svg", "<svg><animate/></svg>", "<animate>"),
+            (
+                "anim-tx.svg",
+                "<svg><animateTransform/></svg>",
+                "<animatetransform>",
+            ),
+            (
+                "anim-mo.svg",
+                "<svg><animateMotion/></svg>",
+                "<animatemotion>",
+            ),
+            (
+                "anim-co.svg",
+                "<svg><animateColor/></svg>",
+                "<animatecolor>",
+            ),
+            ("ns-anim.svg", "<svg><svg:animate/></svg>", "<animate>"),
+            ("set.svg", "<svg><set/></svg>", "<set>"),
+            ("srcdoc.svg", "<svg><rect srcdoc = \"x\"/></svg>", "srcdoc"),
+            (
+                "proto-href.svg",
+                "<svg><a href = \"//evil.example\">x</a></svg>",
+                "protocol-relative",
+            ),
+            (
+                "proto-url.svg",
+                "<svg><rect fill=\"url( //evil.example/a.svg )\"/></svg>",
+                "protocol-relative",
+            ),
+            (
+                "proto-src.svg",
+                "<svg><image src=\"//evil.example/a.png\"/></svg>",
+                "protocol-relative",
+            ),
+        ] {
+            let p = assets.join(name);
+            fs::write(&p, body)?;
+            let mut e = Vec::new();
+            check_svg_dir(&dir, "brand/assets", true, &mut e);
+            assert!(
+                e.iter().any(|msg| msg.contains(needle)),
+                "expected '{needle}' for {name}, got: {e:?}"
+            );
+            fs::remove_file(&p)?;
+        }
+
+        let big = format!("<svg>{}</svg>", "a".repeat(MAX_SVG_FILE_BYTES as usize + 1));
+        fs::write(assets.join("big.svg"), big)?;
+        let mut big_errs = Vec::new();
+        check_svg_dir(&dir, "brand/assets", true, &mut big_errs);
+        assert!(big_errs.iter().any(|e| e.contains("byte limit")));
+
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn gitmodules_parser_handles_variants_and_rejects_duplicates()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = make_temp("srx-val-gm")?;
+
+        fs::write(
+            dir.join(".gitmodules"),
+            "[submodule\t\"shulni\"] # comment\n\tpath = shulni\n\turl = https://github.com/SharbhDev/shulni.git\n[submodule \"shulni\"]\n\tpath = shulni\n\turl = https://github.com/SharbhDev/shulni.git\n",
+        )?;
+        let mut errs = Vec::new();
+        check_gitmodules_allowlist(&dir, &mut errs);
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("Duplicate submodule 'shulni'"))
+        );
+
+        for (case, content) in [
+            (
+                "upper",
+                "[SUBMODULE \"evil\"]\n  path = evil\n  URL = https://evil.example/e.git\n",
+            ),
+            (
+                "semi-quoted",
+                "[submodule \"evil;x\"]\n  path = evil\n  url = https://evil.example/e.git\n",
+            ),
+            (
+                "legacy",
+                "[submodule.evil]\n  path = evil\n  url = https://evil.example/e.git\n",
+            ),
+            (
+                "single-line",
+                "[submodule \"evil\"] url = https://evil.example/e.git\n",
+            ),
+        ] {
+            fs::write(dir.join(".gitmodules"), content)?;
+            let mut e = Vec::new();
+            check_gitmodules_allowlist(&dir, &mut e);
+            assert!(
+                e.iter().any(|msg| msg.contains("Disallowed submodule")),
+                "case {case} should fail, got: {e:?}"
+            );
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn workflow_policy_checks_command_position_and_case_insensitive_actions()
+    -> Result<(), Box<dyn std::error::Error>> {
+        assert_eq!(find_forbidden_interp("NODE=1 cargo test"), None);
+        assert_eq!(
+            find_forbidden_interp("echo \"Zero Python or Node runtime\""),
+            None
+        );
+        assert_eq!(
+            find_forbidden_interp("C:\\Python312\\python3.exe -c \"print(1)\""),
+            Some("python3")
+        );
+        assert_eq!(find_forbidden_interp("python3.12 script"), Some("python3"));
+        assert_eq!(find_forbidden_interp("node.cmd app"), Some("node"));
+        assert_eq!(find_forbidden_interp("env -S py.exe -c 1"), Some("py"));
+
+        let dir = make_temp("srx-val-wf")?;
+        let wf = dir.join(".github/workflows");
+        fs::create_dir_all(&wf)?;
+        fs::write(
+            wf.join("mixed.yml"),
+            "jobs:\n  j:\n    steps:\n      - uses: Actions/GitHub-Script@v7\n",
+        )?;
+        let mut errs = Vec::new();
+        check_github_script_policy(&dir, &mut errs);
+        assert!(errs.iter().any(|e| e.contains("actions/github-script")));
+
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn invisible_and_bidi_controls_are_rejected() -> Result<(), Box<dyn std::error::Error>> {
+        for ch in ['\u{200B}', '\u{2060}', '\u{FEFF}', '\u{E0001}', '\u{202E}'] {
+            assert!(
+                is_bidi_control(ch),
+                "expected control match for U+{:04X}",
+                ch as u32
+            );
+        }
+        let dir = make_temp("srx-val-signers")?;
+        fs::create_dir_all(dir.join(".srx"))?;
+        fs::write(
+            dir.join(".srx/allowed_signers"),
+            "sarvex@sharbh namespaces=\"file,git\" ssh-ed25519 AAAA\u{200B}\n",
+        )?;
+        let mut errs = Vec::new();
+        check_allowed_signers(&dir, &mut errs);
+        assert!(errs.iter().any(|e| e.contains("invisible")));
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_symlinked_manifest_svg_dir_gitmodules_and_github()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use std::os::unix::fs::symlink;
+        let dir = make_temp("srx-val-sym")?;
+        let real_file = dir.join("real.txt");
+        fs::write(&real_file, "[workspace]\n")?;
+        let real_dir = dir.join("real_dir");
+        fs::create_dir_all(&real_dir)?;
+
+        symlink(&real_file, dir.join("Cargo.toml"))?;
+        let mut e = Vec::new();
+        check_workspace_hygiene(&dir, &mut e);
+        assert!(
+            e.iter()
+                .any(|m| m.contains("Root Cargo.toml cannot be a symlink"))
+        );
+
+        symlink(&real_file, dir.join(".gitmodules"))?;
+        let mut e = Vec::new();
+        check_gitmodules_allowlist(&dir, &mut e);
+        assert!(
+            e.iter()
+                .any(|m| m.contains(".gitmodules cannot be a symlink"))
+        );
+
+        fs::create_dir_all(dir.join("journeys/generated"))?;
+        symlink(&real_dir, dir.join("journeys/generated/svg"))?;
+        let mut e = Vec::new();
+        check_journey_svgs(&dir, &mut e);
+        assert!(e.iter().any(|m| m.contains("cannot be a symlink")));
+
+        fs::create_dir_all(dir.join(".github"))?;
+        symlink(&real_file, dir.join(".github/link.yml"))?;
+        let mut e = Vec::new();
+        check_github_script_policy(&dir, &mut e);
+        assert!(e.iter().any(|m| m.contains(".github/link.yml")));
 
         let _ = fs::remove_dir_all(&dir);
         Ok(())
