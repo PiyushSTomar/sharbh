@@ -11,7 +11,7 @@
 ## Overview
 
 This document defines a phased defect-prevention and test-driven development (TDD) architecture for the Trika repositories (`sharbh`, `prangri`, and `shulni`).
-Proposed `adr/0027-testing.md` amends accepted [ADR-0026](../adr/0026-tdd.md), which uses the legacy title `Trinity`.
+Proposed `adr/0028-testing.md` amends accepted [ADR-0026](../adr/0026-tdd.md), which uses the legacy title `Trinity` (`adr/0027-vaults.md` is accepted as `ADR-0027`).
 Companion records live in the submodule repositories:
 
 * **Sharbh (`sharbh`):** Primary Agentic Development Environment (ADE) workspace (`44` workspace members and `14` excluded standalone first-party crates, `58` total). Owns Track A specs and cross-repository orchestration.
@@ -388,7 +388,7 @@ Strategic frameworks (`SWOT`, `TCO`, `JTBD`, `GTM`) live in [sharbh.md](./sharbh
 
 * [Design Index](./README.md) — Technical design document catalog.
 * [Parallel Workflows](./workflows.md) — Worktree and `Refinery` rules (reconciled in Phase 0A).
-* [ADR-0026: Trinity TDD and Real-Surface UI Testing](../adr/0026-tdd.md) — Accepted baseline ADR amended by proposed `adr/0027-testing.md`.
+* [ADR-0026: Trinity TDD and Real-Surface UI Testing](../adr/0026-tdd.md) — Accepted baseline ADR amended by proposed `adr/0028-testing.md`.
 * [Verification Specification](../specs/verify.md) — `VerifyLane 0/1/2`, `V-INV-17` through `V-INV-21`, Gate 3 tools, and `VerificationEnvelope`.
 * [Surfaces Specification](../specs/surfaces.md) — Desktop, TUI, web, and mobile surface contracts.
 * [ADR-0019](../adr/0019-licensing.md) and [ADR-0024](../adr/0024-fix.md) — Preserved licensing, history, and `/fix` decisions.
@@ -433,19 +433,19 @@ Out of scope: `crates/srx-xtask/src/hook.rs` (`std`-only; cannot import `srx-sys
 
 ### Phase 0A — Amendment Preparation, Reconciliation, and Baselines (Zero Breaking Changes)
 
-1. **`adr/0027-testing.md` (Create), `adr/0026-tdd.md` (Modify), `adr/README.md` (Modify):**
-   Create `adr/0027-testing.md` with `Amends: ADR-0026`.
+1. **`adr/0028-testing.md` (Create), `adr/0026-tdd.md` (Modify), `adr/README.md` (Modify):**
+   Create `adr/0028-testing.md` with `Amends: ADR-0026`.
    Mark `shulni/adr/0007-testing.md` and `DeterministicMutationRunner` superseded in `adr/0026-tdd.md`.
    Run `cargo xtask docs sync` to update `adr/README.md`.
 2. **`design/workflows.md` (Modify):**
    Update the promotion flow section for unsigned atomic commits on `refs/heads/refinery/verified`.
    Document single-writer `Refinery` pushes and `(tree_oid, base_oid)` checks during `/promote`.
 3. **`shulni/adr/0008-testing.md` (Create), `shulni/adr/README.md` (Modify), `shulni/specs/sn.md` (Modify), `shulni/.srx/ste-glossary.toml` (Modify):**
-   Create the adoption ADR referencing `sharbh/adr/0027-testing.md`.
+   Create the adoption ADR referencing `sharbh/adr/0028-testing.md`.
    Add differential check rules to `shulni/specs/sn.md` and new terms to `shulni/.srx/ste-glossary.toml`.
    Keep `shulni/.srx/gates.yaml` (`18` core and `7` adoption gates) and `shulni/.srx/tasks.yaml` (`30` tasks) unchanged.
 4. **`prangri/adr/0008-testing.md` (Create), `prangri/adr/README.md` (Modify), `prangri/specs/renderer.md` (Modify), `prangri/.srx/shulni.lock` (Create), `prangri/.srx/ste-glossary.toml` (Modify):**
-   Create the adoption ADR referencing `sharbh/adr/0027-testing.md`.
+   Create the adoption ADR referencing `sharbh/adr/0028-testing.md`.
    Document `OverlayDispatcher` hit-test rules in `prangri/specs/renderer.md` and new terms in `prangri/.srx/ste-glossary.toml`.
    Create `prangri/.srx/shulni.lock` containing one line: `sha=<40-hex-commit>` (no comments, trailing newline).
    Keep `prangri/.srx/gates.yaml` (`20` core and `8` adoption gates) unchanged.
