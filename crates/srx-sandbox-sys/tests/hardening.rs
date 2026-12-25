@@ -291,3 +291,199 @@ fn seatbelt_enforces_writable_dirs_live() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn deep_sandbox_sys_env_sbpl_batch_spawn_and_mmap_hardening() {
+    // 1. Expanded env scrubbing blocks hijack/credential/whitespace/BiDi/overlong keys.
+    let overlong = "A".repeat(257);
+    let extra_blocked = [
+        "ZDOTDIR",
+        "IFS",
+        "GLIBC_TUNABLES",
+        "BASH_FUNC_evil%%",
+        "GIT_CONFIG_KEY_0",
+        "FOO_CREDENTIALS",
+        "BAD KEY",
+        "A\u{202E}B",
+        overlong.as_str(),
+    ];
+    for key in extra_blocked {
+        assert!(is_blocked_env_key(key), "expected {key:?} to be blocked");
+    }
+    let mut env = BTreeMap::new();
+    env.insert("PATH".to_owned(), "/usr/bin:/bin".to_owned());
+    env.insert("LDFLAGS".to_owned(), "-L/opt/lib".to_owned());
+    env.insert("HTTP_PROXY".to_owned(), "http://127.0.0.1:8080".to_owned());
+    env.insert("ZDOTDIR".to_owned(), "/tmp/evil".to_owned());
+    let clean = scrub_child_env(&env);
+    assert_eq!(clean.len(), 3);
+    assert!(clean.contains_key("PATH"));
+    assert!(clean.contains_key("LDFLAGS"));
+    assert!(clean.contains_key("HTTP_PROXY"));
+
+    // 2. SBPL rejects BiDi/invisible chars and '.' segments, and trims trailing slashes.
+    let sbpl = generate_sbpl_profile(&SbplConfig {
+        worktree_root: "/tmp/./wt".to_owned(),
+        read_only_mounts: vec!["/tmp/ro/".to_owned(), "/tmp/bad\u{202E}ro".to_owned()],
+        writable_dirs: Vec::new(),
+        deny_network: true,
+        allow_loopback_port: None,
+        allow_loopback_bind: false,
+        allow_network_bind: false,
+        allow_network_inbound: false,
+        allow_udp: false,
+        allow_unix_socket_dir: Some("/tmp/bad\u{200B}sock".to_owned()),
+        allow_metal: false,
+        metal_cache_dir: Some("/tmp/./metal".to_owned()),
+    });
+    assert!(!sbpl.contains("/tmp/./wt"));
+    assert!(!sbpl.contains("bad\u{202E}ro"));
+    assert!(!sbpl.contains("bad\u{200B}sock"));
+    assert!(!sbpl.contains("/tmp/./metal"));
+    assert!(sbpl.contains("(deny file-write* (subpath \"/tmp/ro\"))"));
+
+    #[cfg(unix)]
+    {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let base = std::env::temp_dir().join(format!("srx-sbpl-sym-{nanos}"));
+        let _ = std::fs::remove_dir_all(&base);
+        let real_target = base.join("real-secret-target");
+        let sym_metal = base.join("sym-metal");
+        let sym_sock = base.join("sym-sock");
+        let wt = base.join("wt");
+        std::fs::create_dir_all(&real_target).unwrap_or_else(|e| panic!("mkdir real_target: {e}"));
+        std::fs::create_dir_all(&wt).unwrap_or_else(|e| panic!("mkdir wt: {e}"));
+        std::os::unix::fs::symlink(&real_target, &sym_metal)
+            .unwrap_or_else(|e| panic!("symlink metal: {e}"));
+        std::os::unix::fs::symlink(&real_target, &sym_sock)
+            .unwrap_or_else(|e| panic!("symlink sock: {e}"));
+
+        let sym_profile = generate_sbpl_profile(&SbplConfig {
+            worktree_root: wt.to_string_lossy().into_owned(),
+            read_only_mounts: Vec::new(),
+            writable_dirs: Vec::new(),
+            deny_network: true,
+            allow_loopback_port: None,
+            allow_loopback_bind: false,
+            allow_network_bind: false,
+            allow_network_inbound: false,
+            allow_udp: false,
+            allow_unix_socket_dir: Some(sym_sock.to_string_lossy().into_owned()),
+            allow_metal: false,
+            metal_cache_dir: Some(sym_metal.to_string_lossy().into_owned()),
+        });
+        assert!(!sym_profile.contains("real-secret-target"));
+        assert!(!sym_profile.contains("sym-metal"));
+        assert!(!sym_profile.contains("sym-sock"));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    // 3. Batch validation rejects NTFS ADS, quoted names, BiDi/invisible, C1 control, and backticks.
+    assert!(validate_windows_batch_args("run.bat:$DATA", &["a&b".to_owned()]).is_err());
+    assert!(validate_windows_batch_args("\"cmd.exe\"", &["a|b".to_owned()]).is_err());
+    assert!(validate_windows_batch_args("cmd\u{202E}.exe", &[]).is_err());
+    assert!(validate_windows_batch_args("run.cmd", &["a\u{200B}b".to_owned()]).is_err());
+    assert!(validate_windows_batch_args("run.cmd", &["a\u{0085}b".to_owned()]).is_err());
+    assert!(validate_windows_batch_args("run.cmd", &["`id`".to_owned()]).is_err());
+    assert!(validate_windows_batch_args("tool.exe", &["%PATH%".to_owned()]).is_ok());
+
+    // 4. Spawn guards reject BiDi, loopback port 0, arg flood, and unsafe Seatbelt worktree_root.
+    #[cfg(unix)]
+    {
+        use srx_sandbox_sys::{JailPlan, spawn_confined_process};
+
+        let make_plan = |command: Vec<String>,
+                         worktree_root: String,
+                         deny_net: bool,
+                         port: Option<u16>,
+                         use_sb: bool| JailPlan {
+            worktree_root,
+            read_only_mounts: Vec::new(),
+            writable_dirs: Vec::new(),
+            command,
+            clean_env: BTreeMap::new(),
+            deny_network: deny_net,
+            allow_loopback_port: port,
+            allow_loopback_bind: false,
+            allow_network_bind: false,
+            allow_network_inbound: false,
+            allow_udp: false,
+            allow_unix_socket_dir: None,
+            allow_metal: false,
+            metal_cache_dir: None,
+            restrict_socket_umask: false,
+            stdio_piped: false,
+            use_seatbelt_if_available: use_sb,
+            inherit_handles: Vec::new(),
+        };
+
+        assert!(
+            spawn_confined_process(&make_plan(
+                vec!["/usr/bin/true\u{202E}".to_owned()],
+                "/tmp".to_owned(),
+                false,
+                None,
+                false
+            ))
+            .is_err()
+        );
+        assert!(
+            spawn_confined_process(&make_plan(
+                vec!["/usr/bin/true".to_owned()],
+                "/tmp\u{200B}".to_owned(),
+                false,
+                None,
+                false
+            ))
+            .is_err()
+        );
+        assert!(
+            spawn_confined_process(&make_plan(
+                vec!["/usr/bin/true".to_owned()],
+                "/tmp".to_owned(),
+                true,
+                Some(0),
+                false
+            ))
+            .is_err()
+        );
+        let too_many_args = vec!["/usr/bin/true".to_owned(); 4_097];
+        assert!(
+            spawn_confined_process(&make_plan(
+                too_many_args,
+                "/tmp".to_owned(),
+                false,
+                None,
+                false
+            ))
+            .is_err()
+        );
+        #[cfg(target_os = "macos")]
+        {
+            assert!(
+                spawn_confined_process(&make_plan(
+                    vec!["/usr/bin/true".to_owned()],
+                    ".".to_owned(),
+                    true,
+                    None,
+                    true
+                ))
+                .is_err()
+            );
+            assert!(
+                spawn_confined_process(&make_plan(
+                    vec!["/usr/bin/true".to_owned()],
+                    "/".to_owned(),
+                    true,
+                    None,
+                    true
+                ))
+                .is_err()
+            );
+        }
+    }
+}

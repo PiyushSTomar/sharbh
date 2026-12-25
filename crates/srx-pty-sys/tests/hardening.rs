@@ -122,3 +122,125 @@ fn unix_pty_guards_dimensions_signals_spawn_and_locks() -> Result<(), Box<dyn st
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn deep_pty_sys_batch_spawn_lock_pipe_log_and_socket_hardening()
+-> Result<(), Box<dyn std::error::Error>> {
+    // 1. Batch validation rejects NTFS ADS, quoted names, BiDi/invisible, C1 control, and backticks.
+    assert!(validate_windows_batch_args("run.bat:$DATA", &["a&b".to_owned()]).is_err());
+    assert!(validate_windows_batch_args("\"cmd.exe\"", &["a|b".to_owned()]).is_err());
+    assert!(validate_windows_batch_args("cmd\u{202E}.exe", &[]).is_err());
+    assert!(validate_windows_batch_args("run.cmd", &["a\u{200B}b".to_owned()]).is_err());
+    assert!(validate_windows_batch_args("run.cmd", &["a\u{0085}b".to_owned()]).is_err());
+    assert!(validate_windows_batch_args("run.cmd", &["`id`".to_owned()]).is_err());
+    assert!(validate_windows_batch_args("tool.exe", &["%PATH%".to_owned()]).is_ok());
+
+    #[cfg(unix)]
+    {
+        use srx_pty_sys::{
+            PtySysError, SpawnPtyRequest, claim_socket_lock, format_socket_path,
+            open_pipe_log_nofollow, spawn_pty,
+        };
+        use std::collections::BTreeMap;
+        use std::os::unix::fs::PermissionsExt;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        // 2. format_socket_path normalizes uppercase hex to lowercase.
+        let sock = format_socket_path("0123456789ABCDEF")?;
+        assert!(sock.to_string_lossy().ends_with("/0123456789abcdef.sock"));
+
+        // 3. spawn_pty rejects BiDi in program/cwd, whitespace/BiDi in env key, and arg flood.
+        let base_req = SpawnPtyRequest {
+            program: "/usr/bin/true".to_owned(),
+            args: Vec::new(),
+            cwd: "/tmp".to_owned(),
+            env: BTreeMap::new(),
+            cols: 80,
+            rows: 24,
+            cell_width_px: 8,
+            cell_height_px: 16,
+        };
+        let mut bidi_prog = base_req.clone();
+        bidi_prog.program = "/usr/bin/true\u{202E}".to_owned();
+        assert!(spawn_pty(&bidi_prog).is_err());
+
+        let mut bidi_cwd = base_req.clone();
+        bidi_cwd.cwd = "/tmp\u{200B}".to_owned();
+        assert!(spawn_pty(&bidi_cwd).is_err());
+
+        let mut ws_env = base_req.clone();
+        ws_env.env.insert("BAD KEY".to_owned(), "v".to_owned());
+        assert!(spawn_pty(&ws_env).is_err());
+
+        let mut bidi_env = base_req.clone();
+        bidi_env.env.insert("A\u{202E}B".to_owned(), "v".to_owned());
+        assert!(spawn_pty(&bidi_env).is_err());
+
+        let mut flood_args = base_req;
+        flood_args.args = vec!["x".to_owned(); 4_097];
+        assert!(spawn_pty(&flood_args).is_err());
+
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("srx-pty-deep-{nanos}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir)?;
+
+        // 4. open_pipe_log_nofollow rejects traversal, BiDi, symlink parent, 0777 parent, and hardlink.
+        assert!(open_pipe_log_nofollow(&dir.join("../escape.log")).is_err());
+        assert!(open_pipe_log_nofollow(&dir.join("bad\u{202E}.log")).is_err());
+
+        let real_sub = dir.join("real");
+        let sym_sub = dir.join("sym");
+        std::fs::create_dir_all(&real_sub)?;
+        std::os::unix::fs::symlink(&real_sub, &sym_sub)?;
+        assert!(matches!(
+            open_pipe_log_nofollow(&sym_sub.join("a.log")),
+            Err(PtySysError::SymlinkRejected(_))
+        ));
+
+        let ww_dir = dir.join("ww");
+        std::fs::create_dir_all(&ww_dir)?;
+        std::fs::set_permissions(&ww_dir, std::fs::Permissions::from_mode(0o777))?;
+        assert!(open_pipe_log_nofollow(&ww_dir.join("a.log")).is_err());
+
+        let orig = dir.join("orig.log");
+        let hard = dir.join("hard.log");
+        std::fs::write(&orig, b"x")?;
+        std::fs::hard_link(&orig, &hard)?;
+        assert!(matches!(
+            open_pipe_log_nofollow(&hard),
+            Err(PtySysError::SymlinkRejected(_))
+        ));
+
+        // 5. claim_socket_lock rejects traversal, BiDi, 0777 parent, hardlink lock, and releases on drop.
+        assert!(claim_socket_lock(&dir.join("../escape.sock")).is_err());
+        assert!(claim_socket_lock(&dir.join("bad\u{200B}.sock")).is_err());
+        assert!(claim_socket_lock(&ww_dir.join("a.sock")).is_err());
+
+        let hl_sock = dir.join("hl.sock");
+        let hl_lock = dir.join("hl.sock.claim.lock");
+        let hl_other = dir.join("hl.other");
+        std::fs::write(&hl_lock, b"")?;
+        std::fs::hard_link(&hl_lock, &hl_other)?;
+        assert!(matches!(
+            claim_socket_lock(&hl_sock),
+            Err(PtySysError::SymlinkRejected(_))
+        ));
+
+        let ok_sock = dir.join("ok.sock");
+        let g1 = claim_socket_lock(&ok_sock)?;
+        assert!(matches!(
+            claim_socket_lock(&ok_sock),
+            Err(PtySysError::SocketClaimHeld(_))
+        ));
+        drop(g1);
+        let g2 = claim_socket_lock(&ok_sock)?;
+        drop(g2);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    Ok(())
+}

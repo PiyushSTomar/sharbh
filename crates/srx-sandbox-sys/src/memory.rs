@@ -111,6 +111,11 @@ pub fn available_memory_bytes() -> Result<u64, SandboxSysError> {
                 "host_statistics64 / host_page_size failed".into(),
             ));
         }
+        if page_size == 0 {
+            return Err(SandboxSysError::SpawnFailed(
+                "host_page_size returned zero".into(),
+            ));
+        }
         let free = u64::from(vm_stat.free_count);
         let inactive = u64::from(vm_stat.inactive_count);
         let ps = u64::try_from(page_size).unwrap_or(4096);
@@ -278,7 +283,10 @@ mod darwin_proc {
         if (vflag & INI_IPV4) != 0 && laddr[12..16] == [127, 0, 0, 1] {
             return true;
         }
-        if (vflag & INI_IPV6) != 0 && *laddr == [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1] {
+        if (vflag & INI_IPV6) != 0
+            && (*laddr == [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
+                || *laddr == [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 127, 0, 0, 1])
+        {
             return true;
         }
         false
@@ -406,6 +414,9 @@ mod darwin_proc {
                 if tcp.tcpsi_state != TSI_S_LISTEN {
                     continue;
                 }
+                if !(0..=0xFFFF).contains(&tcp.tcpsi_ini.insi_lport) {
+                    continue;
+                }
                 let local_port = u16::from_be(tcp.tcpsi_ini.insi_lport as u16);
                 if local_port != port {
                     continue;
@@ -519,7 +530,15 @@ impl MappedWeightFile {
         if st.st_size <= 0 {
             return Err(SandboxSysError::SpawnFailed("weight file is empty".into()));
         }
-        let len = usize::try_from(st.st_size)
+        const MAX_MAPPED_WEIGHT_BYTES: u64 = 1_099_511_627_776;
+        let size_u64 = u64::try_from(st.st_size)
+            .map_err(|_| SandboxSysError::SpawnFailed("weight file size overflow".into()))?;
+        if size_u64 > MAX_MAPPED_WEIGHT_BYTES || size_u64 > (isize::MAX as u64) {
+            return Err(SandboxSysError::SpawnFailed(
+                "weight file exceeds maximum mapping size".into(),
+            ));
+        }
+        let len = usize::try_from(size_u64)
             .map_err(|_| SandboxSysError::SpawnFailed("weight file exceeds usize".into()))?;
 
         // SAFETY: `fd` is a valid open regular file of length `len > 0`; mapping is `PROT_READ | MAP_PRIVATE`.

@@ -54,6 +54,71 @@ pub struct SocketClaimGuard {
     pub lock_path: PathBuf,
 }
 
+impl Drop for SocketClaimGuard {
+    fn drop(&mut self) {
+        let _ = {
+            #[allow(unsafe_code)]
+            // SAFETY: `_file` is an owned valid descriptor unlocked before close.
+            unsafe {
+                libc::flock(self._file.as_raw_fd(), libc::LOCK_UN)
+            }
+        };
+    }
+}
+
+fn validate_path_input(path: &Path) -> Result<(), PtySysError> {
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::Component;
+
+    let raw_bytes = path.as_os_str().as_bytes();
+    if raw_bytes.is_empty() || raw_bytes.ends_with(b"/") || raw_bytes.contains(&0) {
+        return Err(PtySysError::Io(
+            "path is empty, ends with separator, or contains NUL".to_owned(),
+        ));
+    }
+    if path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err(PtySysError::Io(
+            "path traversal component rejected".to_owned(),
+        ));
+    }
+    if let Some(s) = path.to_str()
+        && s.chars()
+            .any(|c| c.is_control() || crate::is_bidi_or_invisible(c))
+    {
+        return Err(PtySysError::Io(
+            "path contains control or invisible character".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+fn check_parent_dir_safe(parent: &Path, create_missing: bool) -> Result<(), PtySysError> {
+    use std::os::unix::fs::PermissionsExt;
+
+    match std::fs::symlink_metadata(parent) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                return Err(PtySysError::SymlinkRejected(
+                    parent.to_string_lossy().into_owned(),
+                ));
+            }
+            let mode = meta.permissions().mode();
+            if (mode & 0o002) != 0 && (mode & 0o1000) == 0 {
+                return Err(PtySysError::Io(
+                    "parent directory is world-writable without sticky bit".to_owned(),
+                ));
+            }
+            Ok(())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && create_missing => {
+            std::fs::create_dir_all(parent).map_err(|err| PtySysError::Io(err.to_string()))?;
+            let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
+            Ok(())
+        }
+        Err(e) => Err(PtySysError::Io(e.to_string())),
+    }
+}
+
 /// Opens a new Unix PTY pair and applies initial dimensions.
 pub fn open_pty(
     cols: u16,
@@ -87,7 +152,7 @@ pub fn open_pty(
             )
         }
     };
-    if rc != 0 {
+    if rc != 0 || master_raw < 0 || slave_raw < 0 {
         return Err(PtySysError::Io(format!(
             "openpty failed: {}",
             std::io::Error::last_os_error()
@@ -142,22 +207,42 @@ fn set_cloexec(fd: libc::c_int) -> Result<(), PtySysError> {
 ///
 /// Omits `PR_SET_PDEATHSIG` so live shells survive `srxd` restarts.
 pub fn spawn_pty(req: &SpawnPtyRequest) -> Result<SpawnedPty, PtySysError> {
-    if req.program.is_empty() || req.program.contains('\0') {
+    if req.program.is_empty()
+        || req
+            .program
+            .chars()
+            .any(|c| c.is_control() || crate::is_bidi_or_invisible(c))
+    {
         return Err(PtySysError::Io("invalid PTY program name".to_owned()));
+    }
+    if req.args.len() > crate::MAX_PTY_ARGS {
+        return Err(PtySysError::Io("PTY args exceed MAX_PTY_ARGS".to_owned()));
     }
     if req.args.iter().any(|a| a.contains('\0')) {
         return Err(PtySysError::Io("PTY argument contains NUL byte".to_owned()));
     }
-    if req.cwd.is_empty() || req.cwd.contains('\0') || !Path::new(&req.cwd).is_dir() {
+    if req.cwd.is_empty()
+        || req
+            .cwd
+            .chars()
+            .any(|c| c.is_control() || crate::is_bidi_or_invisible(c))
+        || !Path::new(&req.cwd).is_dir()
+    {
         return Err(PtySysError::Io(
             "PTY cwd is not an existing directory".to_owned(),
         ));
     }
-    if req
-        .env
-        .iter()
-        .any(|(k, v)| k.is_empty() || k.contains(['=', '\0']) || v.contains('\0'))
-    {
+    if req.env.len() > crate::MAX_PTY_ENV {
+        return Err(PtySysError::Io("PTY env exceeds MAX_PTY_ENV".to_owned()));
+    }
+    if req.env.iter().any(|(k, v)| {
+        k.is_empty()
+            || k.len() > 256
+            || k.contains(['=', '\0'])
+            || k.chars()
+                .any(|c| c.is_control() || c.is_whitespace() || crate::is_bidi_or_invisible(c))
+            || v.contains('\0')
+    }) {
         return Err(PtySysError::Io("invalid PTY environment entry".to_owned()));
     }
     validate_windows_batch_args(&req.program, &req.args)?;
@@ -330,22 +415,40 @@ pub fn instant_cancel_200ms(pgid: i32) -> Result<(), PtySysError> {
     }
     let start = Instant::now();
     send_group_signal(pgid, libc::SIGINT);
-    if wait_group_gone(pgid, start + Duration::from_millis(80)) {
+    if wait_group_gone(
+        pgid,
+        start
+            .checked_add(Duration::from_millis(80))
+            .unwrap_or(start),
+    ) {
         return Ok(());
     }
     send_group_signal(pgid, libc::SIGTERM);
-    if wait_group_gone(pgid, start + Duration::from_millis(160)) {
+    if wait_group_gone(
+        pgid,
+        start
+            .checked_add(Duration::from_millis(160))
+            .unwrap_or(start),
+    ) {
         return Ok(());
     }
     send_group_signal(pgid, libc::SIGKILL);
-    let _ = wait_group_gone(pgid, start + Duration::from_millis(200));
+    let _ = wait_group_gone(
+        pgid,
+        start
+            .checked_add(Duration::from_millis(200))
+            .unwrap_or(start),
+    );
     Ok(())
 }
 
 fn send_group_signal(pgid: i32, sig: libc::c_int) {
+    if pgid <= 1 {
+        return;
+    }
     let _ = {
         #[allow(unsafe_code)]
-        // SAFETY: Caller verified `pgid > 0`; `-pgid` targets that isolated group.
+        // SAFETY: Guard above verified `pgid > 1`; `-pgid` targets that isolated group.
         unsafe {
             libc::kill(-pgid, sig)
         }
@@ -353,6 +456,9 @@ fn send_group_signal(pgid: i32, sig: libc::c_int) {
 }
 
 fn group_exists(pgid: i32) -> bool {
+    if pgid <= 1 {
+        return false;
+    }
     let rc = {
         #[allow(unsafe_code)]
         // SAFETY: Signal `0` performs existence check without delivering a signal.
@@ -395,7 +501,7 @@ fn verify_regular_owned_0600(file: &File, path: &Path, label: &str) -> Result<()
             st.assume_init()
         }
     };
-    if (st.st_mode & libc::S_IFMT) != libc::S_IFREG {
+    if (st.st_mode & libc::S_IFMT) != libc::S_IFREG || st.st_nlink > 1 {
         return Err(PtySysError::SymlinkRejected(path.display().to_string()));
     }
     let euid = {
@@ -416,32 +522,14 @@ fn verify_regular_owned_0600(file: &File, path: &Path, label: &str) -> Result<()
 
 /// Acquires an exclusive non-blocking `flock` on `<sock_path>.claim.lock`.
 pub fn claim_socket_lock(sock_path: &Path) -> Result<SocketClaimGuard, PtySysError> {
-    use std::os::unix::ffi::OsStrExt;
-    let raw_bytes = sock_path.as_os_str().as_bytes();
-    if raw_bytes.is_empty() || raw_bytes.ends_with(b"/") {
-        return Err(PtySysError::Io(
-            "socket path is empty or ends with separator".to_owned(),
-        ));
-    }
-    let lock_path = PathBuf::from(format!("{}.claim.lock", sock_path.to_string_lossy()));
+    validate_path_input(sock_path)?;
+    let mut lock_os = sock_path.as_os_str().to_os_string();
+    lock_os.push(".claim.lock");
+    let lock_path = PathBuf::from(lock_os);
     if let Some(parent) = lock_path.parent()
         && !parent.as_os_str().is_empty()
     {
-        match std::fs::symlink_metadata(parent) {
-            Ok(meta) => {
-                if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
-                    return Err(PtySysError::SymlinkRejected(
-                        parent.to_string_lossy().into_owned(),
-                    ));
-                }
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                std::fs::create_dir_all(parent).map_err(|err| PtySysError::Io(err.to_string()))?;
-                use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
-            }
-            Err(e) => return Err(PtySysError::Io(e.to_string())),
-        }
+        check_parent_dir_safe(parent, true)?;
     }
     let file = OpenOptions::new()
         .read(true)
@@ -454,17 +542,34 @@ pub fn claim_socket_lock(sock_path: &Path) -> Result<SocketClaimGuard, PtySysErr
         .map_err(|e| PtySysError::Io(format!("open claim lock failed: {e}")))?;
     verify_regular_owned_0600(&file, &lock_path, "claim lock")?;
 
-    let rc = {
-        #[allow(unsafe_code)]
-        // SAFETY: `file` is a valid owned file descriptor.
-        unsafe {
-            libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB)
+    let mut locked = false;
+    for _ in 0..8 {
+        let rc = {
+            #[allow(unsafe_code)]
+            // SAFETY: `file` is a valid owned file descriptor.
+            unsafe {
+                libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB)
+            }
+        };
+        if rc == 0 {
+            locked = true;
+            break;
         }
-    };
-    if rc != 0 {
-        return Err(PtySysError::SocketClaimHeld(
-            lock_path.to_string_lossy().into_owned(),
-        ));
+        let err = std::io::Error::last_os_error();
+        match err.raw_os_error() {
+            Some(libc::EINTR) => continue,
+            Some(code) if code == libc::EWOULDBLOCK || code == libc::EAGAIN => {
+                return Err(PtySysError::SocketClaimHeld(
+                    lock_path.to_string_lossy().into_owned(),
+                ));
+            }
+            _ => {
+                return Err(PtySysError::Io(format!("flock failed: {err}")));
+            }
+        }
+    }
+    if !locked {
+        return Err(PtySysError::Io("flock interrupted repeatedly".to_owned()));
     }
     Ok(SocketClaimGuard {
         _file: file,
@@ -479,6 +584,7 @@ pub fn format_socket_path(group_hex_16: &str) -> Result<PathBuf, PtySysError> {
             "expected 16 hex characters for socket name".to_owned(),
         ));
     }
+    let hex = group_hex_16.to_ascii_lowercase();
     let uid = {
         #[allow(unsafe_code)]
         // SAFETY: `getuid()` cannot fail and takes no pointers.
@@ -486,7 +592,7 @@ pub fn format_socket_path(group_hex_16: &str) -> Result<PathBuf, PtySysError> {
             libc::getuid()
         }
     };
-    let path = PathBuf::from(format!("/tmp/srx-{uid}/{group_hex_16}.sock"));
+    let path = PathBuf::from(format!("/tmp/srx-{uid}/{hex}.sock"));
     if path.as_os_str().len() >= MAX_MACOS_SUN_PATH_BYTES {
         return Err(PtySysError::SocketPathTooLong(
             path.to_string_lossy().into_owned(),
@@ -497,8 +603,11 @@ pub fn format_socket_path(group_hex_16: &str) -> Result<PathBuf, PtySysError> {
 
 /// Opens a pipe-mode log file with `O_NOFOLLOW`, verifies `S_ISREG` and owner UID, and enforces `0600`.
 pub fn open_pipe_log_nofollow(path: &Path) -> Result<File, PtySysError> {
-    if path.as_os_str().is_empty() {
-        return Err(PtySysError::Io("pipe log path is empty".to_owned()));
+    validate_path_input(path)?;
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        check_parent_dir_safe(parent, false)?;
     }
     let file = OpenOptions::new()
         .write(true)

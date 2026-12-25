@@ -5,6 +5,8 @@ use crate::env::scrub_child_env;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+const MAX_COMMAND_ARGS: usize = 4_096;
+
 /// Plan describing one OS-confined process execution.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JailPlan {
@@ -129,17 +131,34 @@ impl ChildProcessHandle {
 
 /// Validates `.cmd`, `.bat`, `.btm`, `cmd.exe`, and `command.com` arguments against CVE-2024-24576 command injection.
 pub fn validate_windows_batch_args(program: &str, args: &[String]) -> Result<(), SandboxSysError> {
-    if program.is_empty() || program.contains(['\0', '\r', '\n']) {
+    if program.is_empty()
+        || program
+            .chars()
+            .any(|c| c.is_control() || crate::is_bidi_or_invisible(c))
+    {
         return Err(SandboxSysError::UnsafeBatchArgument(program.to_owned()));
     }
     let trimmed = program
         .trim()
+        .trim_matches('"')
         .trim_end_matches([' ', '.'])
         .to_ascii_lowercase();
-    let basename = trimmed.rsplit(['\\', '/']).next().unwrap_or(&trimmed);
-    let is_batch = trimmed.ends_with(".cmd")
-        || trimmed.ends_with(".bat")
-        || trimmed.ends_with(".btm")
+    let after_drive = if trimmed.len() >= 2
+        && trimmed.as_bytes()[0].is_ascii_alphabetic()
+        && trimmed.as_bytes()[1] == b':'
+    {
+        2
+    } else {
+        0
+    };
+    let no_ads = match trimmed[after_drive..].find(':') {
+        Some(idx) => trimmed[..after_drive + idx].trim_end_matches([' ', '.']),
+        None => trimmed.as_str(),
+    };
+    let basename = no_ads.rsplit(['\\', '/']).next().unwrap_or(no_ads);
+    let is_batch = no_ads.ends_with(".cmd")
+        || no_ads.ends_with(".bat")
+        || no_ads.ends_with(".btm")
         || basename == "cmd"
         || basename == "cmd.exe"
         || basename == "command.com";
@@ -147,8 +166,10 @@ pub fn validate_windows_batch_args(program: &str, args: &[String]) -> Result<(),
         return Ok(());
     }
     for arg in args {
-        if arg.chars().any(|c| c.is_ascii_control())
-            || arg.contains(['"', '%', '&', '|', '<', '>', '^', '!', '(', ')', ';'])
+        if arg
+            .chars()
+            .any(|c| c.is_control() || crate::is_bidi_or_invisible(c))
+            || arg.contains(['"', '%', '&', '|', '<', '>', '^', '!', '(', ')', ';', '`'])
         {
             return Err(SandboxSysError::UnsafeBatchArgument(arg.clone()));
         }
@@ -158,10 +179,19 @@ pub fn validate_windows_batch_args(program: &str, args: &[String]) -> Result<(),
 
 /// Spawns a confined child process with cleared environment and isolated process group.
 pub fn spawn_confined_process(plan: &JailPlan) -> Result<ChildProcessHandle, SandboxSysError> {
+    if plan.command.len() > MAX_COMMAND_ARGS {
+        return Err(SandboxSysError::SpawnFailed(
+            "command exceeds MAX_COMMAND_ARGS".into(),
+        ));
+    }
     let Some((program, args)) = plan.command.split_first() else {
         return Err(SandboxSysError::EmptyCommand);
     };
-    if program.is_empty() || program.contains('\0') {
+    if program.is_empty()
+        || program
+            .chars()
+            .any(|c| c.is_control() || crate::is_bidi_or_invisible(c))
+    {
         return Err(SandboxSysError::SpawnFailed("invalid program name".into()));
     }
     if args.iter().any(|a| a.contains('\0')) {
@@ -170,11 +200,19 @@ pub fn spawn_confined_process(plan: &JailPlan) -> Result<ChildProcessHandle, San
         ));
     }
     if plan.worktree_root.is_empty()
-        || plan.worktree_root.contains('\0')
+        || plan
+            .worktree_root
+            .chars()
+            .any(|c| c.is_control() || crate::is_bidi_or_invisible(c))
         || !std::path::Path::new(&plan.worktree_root).is_dir()
     {
         return Err(SandboxSysError::SpawnFailed(
             "worktree_root is not an existing directory".into(),
+        ));
+    }
+    if plan.deny_network && plan.allow_loopback_port == Some(0) {
+        return Err(SandboxSysError::SpawnFailed(
+            "allow_loopback_port must be > 0".into(),
         ));
     }
     validate_windows_batch_args(program, args)?;
@@ -184,6 +222,11 @@ pub fn spawn_confined_process(plan: &JailPlan) -> Result<ChildProcessHandle, San
     let mut cmd = if plan.use_seatbelt_if_available
         && std::path::Path::new("/usr/bin/sandbox-exec").is_file()
     {
+        if !crate::sbpl::is_safe_abs_subpath(&plan.worktree_root, false) {
+            return Err(SandboxSysError::SpawnFailed(
+                "Seatbelt worktree_root must be a safe non-root absolute path".into(),
+            ));
+        }
         let profile = crate::sbpl::generate_sbpl_profile(&crate::sbpl::SbplConfig {
             worktree_root: plan.worktree_root.clone(),
             read_only_mounts: plan.read_only_mounts.clone(),
@@ -584,9 +627,9 @@ pub fn terminate_process_group(
             }
         };
         let start = std::time::Instant::now();
-        let total_deadline = start + Duration::from_secs(5);
+        let total_deadline = start.checked_add(Duration::from_secs(5)).unwrap_or(start);
         let max_grace = Duration::from_secs(5).saturating_sub(Duration::from_millis(250));
-        let deadline = start + grace.min(max_grace);
+        let deadline = start.checked_add(grace.min(max_grace)).unwrap_or(start);
         while std::time::Instant::now() < deadline {
             if handle.try_wait()?.is_some() {
                 return Ok(());
@@ -703,14 +746,35 @@ pub fn apply_linux_jail_in_current_process(plan: &JailPlan) -> Result<(), Sandbo
         }
     }
 
-    if let Some(sock_dir) = &plan.allow_unix_socket_dir
-        && Path::new(sock_dir).exists()
-    {
-        let fd = PathFd::new(sock_dir)
-            .map_err(|e| SandboxSysError::JailFailed(format!("landlock sock_dir fd: {e}")))?;
-        ruleset = ruleset
-            .add_rule(PathBeneath::new(fd, AccessFs::from_all(abi)))
-            .map_err(|e| SandboxSysError::JailFailed(format!("landlock sock_dir rule: {e}")))?;
+    if let Some(sock_dir) = &plan.allow_unix_socket_dir {
+        if !crate::sbpl::is_safe_abs_subpath(sock_dir, false) {
+            return Err(SandboxSysError::JailFailed(
+                "allow_unix_socket_dir must be a safe non-root absolute path".into(),
+            ));
+        }
+        match std::fs::symlink_metadata(sock_dir) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                    return Err(SandboxSysError::JailFailed(
+                        "allow_unix_socket_dir must be a non-symlink directory".into(),
+                    ));
+                }
+                let fd = PathFd::new(sock_dir).map_err(|e| {
+                    SandboxSysError::JailFailed(format!("landlock sock_dir fd: {e}"))
+                })?;
+                ruleset = ruleset
+                    .add_rule(PathBeneath::new(fd, AccessFs::from_all(abi)))
+                    .map_err(|e| {
+                        SandboxSysError::JailFailed(format!("landlock sock_dir rule: {e}"))
+                    })?;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(SandboxSysError::JailFailed(format!(
+                    "landlock sock_dir stat: {e}"
+                )));
+            }
+        }
     }
 
     for ro in ["/usr", "/bin", "/lib", "/lib64", "/etc", "/dev/null"] {
@@ -723,6 +787,11 @@ pub fn apply_linux_jail_in_current_process(plan: &JailPlan) -> Result<(), Sandbo
         }
     }
 
+    if !crate::sbpl::is_safe_abs_subpath(&plan.worktree_root, false) {
+        return Err(SandboxSysError::JailFailed(
+            "worktree_root must be a safe non-root absolute path".into(),
+        ));
+    }
     let wt_fd = PathFd::new(&plan.worktree_root)
         .map_err(|e| SandboxSysError::JailFailed(format!("landlock worktree fd: {e}")))?;
     let wt_access = if plan.writable_dirs.is_empty() {
@@ -748,6 +817,11 @@ pub fn apply_linux_jail_in_current_process(plan: &JailPlan) -> Result<(), Sandbo
     }
 
     for ro in &plan.read_only_mounts {
+        if !crate::sbpl::is_safe_abs_subpath(ro, true) {
+            return Err(SandboxSysError::JailFailed(
+                "read_only_mount must be a safe absolute path".into(),
+            ));
+        }
         if Path::new(ro).exists() {
             let fd = PathFd::new(ro)
                 .map_err(|e| SandboxSysError::JailFailed(format!("landlock mount fd: {e}")))?;
@@ -816,6 +890,23 @@ fn apply_seccomp_filter(allow_udp: bool) -> Result<(), SandboxSysError> {
         libc::SYS_process_vm_writev,
         libc::SYS_perf_event_open,
         libc::SYS_open_by_handle_at,
+        libc::SYS_kexec_file_load,
+        libc::SYS_init_module,
+        libc::SYS_finit_module,
+        libc::SYS_delete_module,
+        libc::SYS_mount,
+        libc::SYS_umount2,
+        libc::SYS_pivot_root,
+        libc::SYS_unshare,
+        libc::SYS_setns,
+        libc::SYS_chroot,
+        libc::SYS_reboot,
+        libc::SYS_swapon,
+        libc::SYS_swapoff,
+        libc::SYS_add_key,
+        libc::SYS_request_key,
+        libc::SYS_personality,
+        libc::SYS_name_to_handle_at,
     ] {
         rules.insert(nr, vec![]);
     }

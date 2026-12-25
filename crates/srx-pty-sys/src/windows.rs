@@ -24,6 +24,15 @@ pub struct SpawnedPty {
 impl SpawnedPty {
     /// Resizes the ConPTY viewport.
     pub fn resize(&self, cols: u16, rows: u16) -> Result<(), PtySysError> {
+        if input_read.is_null()
+            || input_read == INVALID_HANDLE_VALUE
+            || output_write.is_null()
+            || output_write == INVALID_HANDLE_VALUE
+        {
+            return Err(PtySysError::Io(
+                "ConPTY pipe handles must be valid".to_owned(),
+            ));
+        }
         if cols == 0 || rows == 0 {
             return Err(PtySysError::Io(
                 "PTY dimensions must be non-zero".to_owned(),
@@ -125,7 +134,7 @@ pub fn create_nested_kill_on_close_job() -> Result<HANDLE, PtySysError> {
             CreateJobObjectW(std::ptr::null(), std::ptr::null())
         }
     };
-    if job.is_null() {
+    if job.is_null() || job == INVALID_HANDLE_VALUE {
         return Err(PtySysError::Io("CreateJobObjectW failed".to_owned()));
     }
     let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = {
@@ -173,6 +182,15 @@ pub unsafe fn create_conpty_handle(
     input_read: HANDLE,
     output_write: HANDLE,
 ) -> Result<HPCON, PtySysError> {
+    if input_read.is_null()
+        || input_read == INVALID_HANDLE_VALUE
+        || output_write.is_null()
+        || output_write == INVALID_HANDLE_VALUE
+    {
+        return Err(PtySysError::Io(
+            "ConPTY pipe handles must be valid".to_owned(),
+        ));
+    }
     if cols == 0 || rows == 0 {
         return Err(PtySysError::Io(
             "PTY dimensions must be non-zero".to_owned(),
@@ -195,6 +213,46 @@ pub unsafe fn create_conpty_handle(
 
 /// Validates batch arguments and returns a placeholder error until full Win32 launch wiring lands.
 pub fn spawn_pty(req: &SpawnPtyRequest) -> Result<SpawnedPty, PtySysError> {
+    if req.cols == 0 || req.rows == 0 {
+        return Err(PtySysError::Io(
+            "PTY dimensions must be non-zero".to_owned(),
+        ));
+    }
+    if req.program.is_empty()
+        || req
+            .program
+            .chars()
+            .any(|c| c.is_control() || crate::is_bidi_or_invisible(c))
+    {
+        return Err(PtySysError::Io("invalid PTY program name".to_owned()));
+    }
+    if req.args.len() > crate::MAX_PTY_ARGS {
+        return Err(PtySysError::Io("PTY args exceed MAX_PTY_ARGS".to_owned()));
+    }
+    if req.args.iter().any(|a| a.contains('\0')) {
+        return Err(PtySysError::Io("PTY argument contains NUL byte".to_owned()));
+    }
+    if req.cwd.is_empty()
+        || req
+            .cwd
+            .chars()
+            .any(|c| c.is_control() || crate::is_bidi_or_invisible(c))
+    {
+        return Err(PtySysError::Io("invalid PTY cwd".to_owned()));
+    }
+    if req.env.len() > crate::MAX_PTY_ENV {
+        return Err(PtySysError::Io("PTY env exceeds MAX_PTY_ENV".to_owned()));
+    }
+    if req.env.iter().any(|(k, v)| {
+        k.is_empty()
+            || k.len() > 256
+            || k.contains(['=', '\0'])
+            || k.chars()
+                .any(|c| c.is_control() || c.is_whitespace() || crate::is_bidi_or_invisible(c))
+            || v.contains('\0')
+    }) {
+        return Err(PtySysError::Io("invalid PTY environment entry".to_owned()));
+    }
     validate_windows_batch_args(&req.program, &req.args)?;
     let job = create_nested_kill_on_close_job()?;
     #[allow(unsafe_code)]
@@ -214,5 +272,6 @@ pub fn format_socket_path(group_hex_16: &str) -> Result<PathBuf, PtySysError> {
             "expected 16 hex characters for socket name".to_owned(),
         ));
     }
-    Ok(PathBuf::from(format!(r"\\.\pipe\srx-pty-{group_hex_16}")))
+    let hex = group_hex_16.to_ascii_lowercase();
+    Ok(PathBuf::from(format!(r"\\.\pipe\srx-pty-{hex}")))
 }

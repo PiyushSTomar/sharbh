@@ -56,23 +56,66 @@ const BLOCKED_EXACT: &[&str] = &[
     "RUBYLIB",
     "NODE_PATH",
     "CLASSPATH",
+    "ZDOTDIR",
+    "IFS",
+    "BASHOPTS",
+    "SHELLOPTS",
+    "PS4",
+    "CDPATH",
+    "FPATH",
+    "PERL5DB",
+    "PERL5DB_CMD",
+    "PYTHONINSPECT",
+    "PYTHONUSERBASE",
+    "JAVA_TOOL_OPTIONS",
+    "_JAVA_OPTIONS",
+    "JDK_JAVA_OPTIONS",
+    "GCONV_PATH",
+    "GETCONF_DIR",
+    "HOSTALIASES",
+    "GLIBC_TUNABLES",
+    "MALLOC_INSERT_LIBRARIES",
+    "GIT_SSH",
+    "GIT_CREDENTIAL_HELPER",
+    "GIT_HTTP_EXTRAHEADER",
+    "GIT_SSL_NO_VERIFY",
+    "NETRC",
+    "PGPASSFILE",
+    "MYSQL_PWD",
+    "COR_ENABLE_PROFILING",
+    "COR_PROFILER",
+    "COR_PROFILER_PATH",
+    "CORECLR_ENABLE_PROFILING",
+    "CORECLR_PROFILER",
+    "CORECLR_PROFILER_PATH",
+    "DOTNET_STARTUP_HOOKS",
+    "DOTNET_ADDITIONAL_DEPS",
+    "PATHEXT",
+    "COMSPEC",
 ];
 
 const BLOCKED_SUFFIXES: &[&str] = &[
     "_API_KEY",
+    "_APIKEY",
     "_TOKEN",
+    "_TOKENS",
     "_SECRET",
+    "_SECRETS",
     "_SECRET_KEY",
     "_ACCESS_KEY",
     "_SIGNING_KEY",
     "_ENCRYPTION_KEY",
     "_PASSWORD",
+    "_PASSWORDS",
     "_PASSWD",
     "_CREDENTIAL",
+    "_CREDENTIALS",
     "_PRIVATE_KEY",
+    "_PRIVATEKEY",
     "_COOKIE",
     "_DSN",
     "_AUTH",
+    "_BEARER",
 ];
 
 const BLOCKED_PREFIXES: &[&str] = &[
@@ -83,13 +126,21 @@ const BLOCKED_PREFIXES: &[&str] = &[
     "CLOUDSDK_",
     "LD_",
     "DYLD_",
+    "BASH_FUNC_",
+    "GIT_CONFIG_",
     "SRX_RECONNECT_",
     "SRX_MASTER_KEY",
 ];
 
 /// Returns `true` when `key` matches a blocked secret, loader, or invalid variable name.
 pub fn is_blocked_env_key(key: &str) -> bool {
-    if key.is_empty() || key.contains('=') || key.chars().any(|c| c.is_ascii_control()) {
+    if key.is_empty()
+        || key.len() > 256
+        || key.contains('=')
+        || key
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || crate::is_bidi_or_invisible(c))
+    {
         return true;
     }
     let upper = key.to_ascii_uppercase();

@@ -37,6 +37,7 @@ fn run_cmd_stdout_bounded(
 ) -> Option<String> {
     let mut child = std::process::Command::new(bin)
         .args(args)
+        .env_clear()
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
@@ -275,6 +276,7 @@ fn macos_route_has_non_loopback_default(args: &[&str]) -> bool {
 
 #[cfg(target_os = "linux")]
 fn probe_linux() -> HostSandboxProbe {
+    use std::os::unix::fs::OpenOptionsExt;
     let kernel_version = std::fs::read_to_string("/proc/version")
         .ok()
         .map(|s| s.trim().to_owned());
@@ -282,6 +284,7 @@ fn probe_linux() -> HostSandboxProbe {
         && std::fs::OpenOptions::new()
             .read(true)
             .write(true)
+            .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
             .open("/dev/kvm")
             .is_ok();
     let landlock_abi = detect_landlock_abi();

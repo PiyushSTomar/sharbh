@@ -25,21 +25,25 @@ fn escape_sbpl_string(raw: &str) -> String {
         match ch {
             '\\' => out.push_str("\\\\"),
             '"' => out.push_str("\\\""),
-            c if c.is_ascii_control() => {}
+            c if c.is_control() || crate::is_bidi_or_invisible(c) => {}
             other => out.push(other),
         }
     }
     out
 }
 
-fn is_safe_abs_subpath(raw: &str, allow_root: bool) -> bool {
-    if raw.is_empty() || raw.chars().any(|c| c.is_ascii_control()) {
+pub(crate) fn is_safe_abs_subpath(raw: &str, allow_root: bool) -> bool {
+    if raw.is_empty()
+        || raw
+            .chars()
+            .any(|c| c.is_control() || crate::is_bidi_or_invisible(c))
+    {
         return false;
     }
     if !raw.starts_with('/') || raw.contains('\\') {
         return false;
     }
-    if raw.split('/').any(|seg| seg == "..") {
+    if raw.split('/').any(|seg| seg == ".." || seg == ".") {
         return false;
     }
     if !allow_root && raw.bytes().all(|b| b == b'/') {
@@ -48,15 +52,37 @@ fn is_safe_abs_subpath(raw: &str, allow_root: bool) -> bool {
     true
 }
 
-fn expand_canonical_variants(raw: &str, allow_root: bool) -> Vec<String> {
+fn normalize_abs_subpath(raw: &str, allow_root: bool) -> Option<String> {
     if !is_safe_abs_subpath(raw, allow_root) {
+        return None;
+    }
+    if raw.bytes().all(|b| b == b'/') {
+        return Some("/".to_owned());
+    }
+    Some(raw.trim_end_matches('/').to_owned())
+}
+
+fn expand_canonical_variants(
+    raw: &str,
+    allow_root: bool,
+    reject_leaf_symlink: bool,
+) -> Vec<String> {
+    let Some(norm) = normalize_abs_subpath(raw, allow_root) else {
+        return Vec::new();
+    };
+    if reject_leaf_symlink
+        && let Ok(meta) = std::fs::symlink_metadata(&norm)
+        && meta.file_type().is_symlink()
+    {
         return Vec::new();
     }
-    let mut variants = vec![raw.to_owned()];
-    if let Ok(canonical) = std::fs::canonicalize(raw) {
+    let mut variants = vec![norm.clone()];
+    if let Ok(canonical) = std::fs::canonicalize(&norm) {
         let canon_str = canonical.to_string_lossy().into_owned();
-        if canon_str != raw && is_safe_abs_subpath(&canon_str, allow_root) {
-            variants.push(canon_str);
+        if let Some(canon_norm) = normalize_abs_subpath(&canon_str, allow_root)
+            && canon_norm != norm
+        {
+            variants.push(canon_norm);
         }
     }
     variants
@@ -67,7 +93,7 @@ fn expand_canonical_variants(raw: &str, allow_root: bool) -> Vec<String> {
 /// Keeps `plan/**`, `.git/**`, `.githooks/**`, `.srx/**`, and `.agents/**` read-only
 /// inside the worktree and restricts Mach lookups.
 pub fn generate_sbpl_profile(cfg: &SbplConfig) -> String {
-    let wt_variants = expand_canonical_variants(&cfg.worktree_root, false);
+    let wt_variants = expand_canonical_variants(&cfg.worktree_root, false, false);
 
     let mut lines = vec![
         "(version 1)".to_owned(),
@@ -92,7 +118,7 @@ pub fn generate_sbpl_profile(cfg: &SbplConfig) -> String {
         }
     }
     for wdir in &cfg.writable_dirs {
-        for variant in expand_canonical_variants(wdir, false) {
+        for variant in expand_canonical_variants(wdir, false, true) {
             let escaped = escape_sbpl_string(&variant);
             lines.push(format!(
                 "(allow file-read* file-write* (subpath \"{escaped}\"))"
@@ -110,7 +136,7 @@ pub fn generate_sbpl_profile(cfg: &SbplConfig) -> String {
         lines.push("(allow mach-lookup (global-name \"com.apple.MTLCompilerService\"))".to_owned());
     }
     if let Some(dir) = &cfg.metal_cache_dir {
-        for variant in expand_canonical_variants(dir, false) {
+        for variant in expand_canonical_variants(dir, false, true) {
             let escaped = escape_sbpl_string(&variant);
             lines.push(format!(
                 "(allow file-read* file-write* (subpath \"{escaped}\"))"
@@ -132,7 +158,7 @@ pub fn generate_sbpl_profile(cfg: &SbplConfig) -> String {
             lines.push("(allow network-inbound (local tcp \"localhost:*\"))".to_owned());
         }
         if let Some(dir) = &cfg.allow_unix_socket_dir {
-            for variant in expand_canonical_variants(dir, false) {
+            for variant in expand_canonical_variants(dir, false, true) {
                 let escaped = escape_sbpl_string(&variant);
                 lines.push(format!(
                     "(allow network-bind (local unix-socket (subpath \"{escaped}\")))"
@@ -168,7 +194,7 @@ pub fn generate_sbpl_profile(cfg: &SbplConfig) -> String {
             ));
         }
         if let Some(dir) = &cfg.allow_unix_socket_dir {
-            for variant in expand_canonical_variants(dir, false) {
+            for variant in expand_canonical_variants(dir, false, true) {
                 let escaped = escape_sbpl_string(&variant);
                 lines.push(format!(
                     "(allow network-bind (local unix-socket (subpath \"{escaped}\")))"
@@ -206,7 +232,7 @@ pub fn generate_sbpl_profile(cfg: &SbplConfig) -> String {
 
     // Read-only mounts and protected worktree subdirs must come AFTER all write allows.
     for ro in &cfg.read_only_mounts {
-        for variant in expand_canonical_variants(ro, true) {
+        for variant in expand_canonical_variants(ro, true, false) {
             let escaped = escape_sbpl_string(&variant);
             lines.push(format!("(allow file-read* (subpath \"{escaped}\"))"));
             lines.push(format!("(deny file-write* (subpath \"{escaped}\"))"));
