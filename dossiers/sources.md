@@ -238,6 +238,9 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `zinclabs/openobserve` | [openobserve](./openobserve/README.md) | Transferred to `openobserve/openobserve` (verified 2026-12-26) |
 | `hyperdxio/hyperdx` | [hyperdx](./hyperdx/README.md) | Acquired and transferred to `ClickHouse/ClickStack` (verified 2026-12-26) |
 | `eclipse/mosquitto` | [mosquitto](./mosquitto/README.md) | Transferred to `eclipse-mosquitto/mosquitto` (verified 2026-12-26) |
+| `casbin/casbin` | [casbin](./casbin/README.md) | Transferred to `apache/casbin` under ASF Incubator (verified 2026-12-26) |
+| `caos/zitadel` | [zitadel](./zitadel/README.md) | Transferred to `zitadel/zitadel` (verified 2026-12-26) |
+| `wiretrustee/wiretrustee` | [netbird](./netbird/README.md) | Renamed and transferred to `netbirdio/netbird` (verified 2026-12-26) |
 
 ---
 

@@ -761,6 +761,14 @@
 | Ory Hydra | [hydra](./hydra/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Ory Kratos | [kratos](./kratos/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Ory Keto | [keto](./keto/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| OpenFGA | [openfga](./openfga/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| SpiceDB | [spicedb](./spicedb/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Apache Casbin | [casbin](./casbin/README.md) | Open-source, **Apache-2.0** (ASF Incubating) | **Interop** |
+| ZITADEL | [zitadel](./zitadel/README.md) | Copyleft, **`AGPL-3.0`** | **Disqualified** |
+| Kanidm | [kanidm](./kanidm/README.md) | Copyleft, **`MPL-2.0`** | **Disqualified** |
+| Tailscale | [tailscale](./tailscale/README.md) | Open-source client, **BSD-3-Clause** *(SaaS control)* | **Interop** |
+| NetBird | [netbird](./netbird/README.md) | Split: **`BSD-3-Clause`** / **`AGPL-3.0`** control plane + CLA | **Disqualified** |
+| Teleport | [teleport](./teleport/README.md) | Copyleft, **`AGPL-3.0`** + `CLA.md` + `e/` | **Disqualified** |
 
 ### 11. Design-to-Code, Frontend, Mobile & Game-Engine Surfaces (Domain C)
 

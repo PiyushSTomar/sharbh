@@ -718,6 +718,14 @@
 | **Ory Hydra** (`hydra`) | Open-source, **Apache-2.0** | Go OAuth 2.1 / OIDC | Certified headless OIDC (`v26.2.0`, `17,740` stars). | **Interop** | Isolate Admin `:4445`; PKCE `S256` (see [hydra](../dossiers/hydra/README.md)). |
 | **Ory Kratos** (`kratos`) | Open-source, **Apache-2.0** | Go headless AuthN | Passkeys/MFA/SAML (`v26.2.0`, `14,064` stars). | **Interop** | Isolate Admin `:4434`; vault cipher/courier (see [kratos](../dossiers/kratos/README.md)). |
 | **Ory Keto** (`keto`) | Open-source, **Apache-2.0** | Go Zanzibar ReBAC | Tuple AuthZ server (`v26.2.0`, `5,431` stars). | **Interop** | Firewall Write `:4467`; `cedar-policy` local (see [keto](../dossiers/keto/README.md)). |
+| **OpenFGA** (`openfga`) | Open-source, **Apache-2.0** | Go Zanzibar ReBAC | Relationship-tuple engine + `.config-schema.json` (`v1.23.1`, `6,330` stars). | **Interop** | External ReBAC target; `cedar-policy` local (see [openfga](../dossiers/openfga/README.md)). |
+| **SpiceDB** (`spicedb`) | Open-source, **Apache-2.0** (`DCO`) | Go Zanzibar ReBAC DB | Multi-DB (`memdb`/PG/MySQL/Spanner) + `proto/` (`v1.58.0`, `7,301` stars). | **Interop** | External ReBAC DB; `srx-vault` keys + `cedar-policy` local (see [spicedb](../dossiers/spicedb/README.md)). |
+| **Apache Casbin** (`casbin`) | Open-source, **Apache-2.0** (ASF) | Go PERM AuthZ lib | ACL/RBAC/ABAC/PBAC + `transaction.go` (`v3.12.0`, `20,568` stars). | **Interop** | Interop for existing Go repos; `cedar-policy` native (see [casbin](../dossiers/casbin/README.md)). |
+| **ZITADEL** (`zitadel`) | Copyleft, **`AGPL-3.0`** | Go + TS IAM platform | Multi-tenant IAM + `proto/` + `console/` (`v4.23.2`, `15,914` stars). | **Disqualified** | Excluded by `AGPL-3.0`; route OIDC to `Ory`/`Keycloak` (see [zitadel](../dossiers/zitadel/README.md)). |
+| **Kanidm** (`kanidm`) | Copyleft, **`MPL-2.0`** | Rust IAM platform | Pure-Rust server + `unix_integration/` (`v1.12.4`, `5,717` stars). | **Disqualified** | Excluded by `MPL-2.0`; zero crate linkage (see [kanidm](../dossiers/kanidm/README.md)). |
+| **Tailscale** (`tailscale`) | Open-source client, **BSD-3-Clause** *(SaaS control)* | Go WireGuard mesh | `disco/`, `derp/`, `tka/`, `ssh/`, `tsnet/` (`v1.106.7`, `41,668` stars). | **Interop** | Optional tailnet overlay; `iroh` native in `srx-mesh` (see [tailscale](../dossiers/tailscale/README.md)). |
+| **NetBird** (`netbird`) | Split **`BSD-3-Clause`** / **`AGPL-3.0`** + CLA | Go WireGuard overlay | `agent-network/`, `signal/`, `relay/` (`v0.86.0`, `32,089` stars). | **Disqualified** | Excluded by `AGPL-3.0` control plane + CLA (see [netbird](../dossiers/netbird/README.md)). |
+| **Teleport** (`teleport`) | Copyleft, **`AGPL-3.0`** + `CLA.md` + `e/` | Go + Rust + TS + eBPF | Infra access + `bpf/` session audit (`v18.11.10`, `21,225` stars). | **Disqualified** | Excluded by `AGPL-3.0` + CLA + `e/` split (see [teleport](../dossiers/teleport/README.md)). |
 
 ---
 
