@@ -282,6 +282,12 @@ impl SandboxProvider for LocalSandboxProvider {
         }
 
         let caps = self.probe_capabilities();
+        if spec.requested_tier == SandboxTier::Tier1MicroVm {
+            return Err(SandboxError::PlatformMismatch {
+                required: "Tier1MicroVm".to_owned(),
+                actual: "local-process".to_owned(),
+            });
+        }
         if spec.egress_tier == EgressTier::AirgapLocal
             && self.strict_airgap_required
             && !caps.can_enforce_airgap_alone
@@ -332,16 +338,34 @@ impl SandboxProvider for LocalSandboxProvider {
         let child = spawn_confined_process(&plan)
             .map_err(|e| SandboxError::HelperSpawnFailed(e.to_string()))?;
         let instance_id = format!("sbx-{}", child.pid);
+        let has_os_sandbox = self.probe.landlock_abi.is_some()
+            || self.probe.has_bwrap
+            || self.probe.has_seatbelt
+            || self.probe.windows_job_objects;
+        // `spawn_confined_process` never launches a microVM; cap reported `tier_used` fail-closed.
+        let downgraded_from_tier1 = caps.tier == SandboxTier::Tier1MicroVm;
         let actual_tier = if spec.requested_tier == SandboxTier::Tier3WorktreeOnly {
             SandboxTier::Tier3WorktreeOnly
+        } else if downgraded_from_tier1 {
+            if has_os_sandbox {
+                SandboxTier::Tier2OsSandbox
+            } else {
+                SandboxTier::Tier3WorktreeOnly
+            }
         } else {
             caps.tier
         };
         let residual_risk_note = if actual_tier == SandboxTier::Tier3WorktreeOnly
             || caps.egress_enforcement != EgressEnforcement::Strict
+            || downgraded_from_tier1
         {
+            let suffix = if downgraded_from_tier1 {
+                "; microvm_backend=unavailable"
+            } else {
+                ""
+            };
             Some(format!(
-                "egress_enforcement={:?}; same_uid_ptrace_isolated={}",
+                "egress_enforcement={:?}; same_uid_ptrace_isolated={}{suffix}",
                 caps.egress_enforcement, caps.same_uid_ptrace_isolated
             ))
         } else {

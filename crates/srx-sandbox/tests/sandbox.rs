@@ -504,3 +504,84 @@ fn ff012_broker_secret_refs_parse_resolve_and_reject_unsafe_inputs() {
         .unwrap_or_else(|| panic!("expected miss"));
     assert!(!miss_err.to_string().contains("lin_secret_value_123"));
 }
+
+#[cfg(unix)]
+#[test]
+fn tier1_microvm_spawn_fails_closed_and_never_stamps_tier1_on_local_process()
+-> Result<(), Box<dyn std::error::Error>> {
+    let base_spec = |requested_tier| SandboxSpec {
+        session_id: SessionId([9u8; 16]),
+        requested_tier,
+        egress_tier: EgressTier::AirgapLocal,
+        worktree_root: "/tmp".to_owned(),
+        read_only_mounts: Vec::new(),
+        command: vec!["/usr/bin/true".to_owned()],
+        clean_env: BTreeMap::new(),
+        wall_timeout: Duration::from_secs(5),
+        memory_limit_bytes: 64 * 1024 * 1024,
+        cpu_quota_percent: 100,
+        max_pids: 16,
+        local_ca_bundle_path: None,
+        proxy_listen_addr: None,
+        writable_dirs: Vec::new(),
+        allow_unix_socket_dir: None,
+        inherit_handles: Vec::new(),
+    };
+
+    let mut tier1_probe = mock_probe(true, true);
+    tier1_probe.has_kvm = true;
+    tier1_probe.has_apple_container = true;
+    let provider = LocalSandboxProvider::from_probe(tier1_probe, true);
+
+    assert_eq!(
+        provider.probe_capabilities().tier,
+        SandboxTier::Tier1MicroVm
+    );
+    let err = provider.spawn(&base_spec(SandboxTier::Tier1MicroVm));
+    assert!(matches!(
+        err,
+        Err(SandboxError::PlatformMismatch {
+            required,
+            actual,
+        }) if required == "Tier1MicroVm" && actual == "local-process"
+    ));
+
+    let tier2_handle = provider.spawn(&base_spec(SandboxTier::Tier2OsSandbox))?;
+    assert_eq!(tier2_handle.tier_used, SandboxTier::Tier2OsSandbox);
+    assert!(
+        tier2_handle
+            .residual_risk_note
+            .as_deref()
+            .is_some_and(|note| note.contains("microvm_backend=unavailable"))
+    );
+    provider.terminate_tree(&tier2_handle)?;
+
+    let mut kvm_only_probe = mock_probe(true, false);
+    kvm_only_probe.os = "linux".to_owned();
+    kvm_only_probe.has_kvm = true;
+    let kvm_only_provider = LocalSandboxProvider::from_probe(kvm_only_probe, true);
+
+    assert_eq!(
+        kvm_only_provider.probe_capabilities().tier,
+        SandboxTier::Tier1MicroVm
+    );
+    let err = kvm_only_provider.spawn(&base_spec(SandboxTier::Tier1MicroVm));
+    assert!(matches!(
+        err,
+        Err(SandboxError::PlatformMismatch {
+            required,
+            actual,
+        }) if required == "Tier1MicroVm" && actual == "local-process"
+    ));
+
+    let downgraded_handle = kvm_only_provider.spawn(&base_spec(SandboxTier::Tier2OsSandbox))?;
+    assert_eq!(downgraded_handle.tier_used, SandboxTier::Tier3WorktreeOnly);
+    assert!(
+        downgraded_handle
+            .residual_risk_note
+            .as_deref()
+            .is_some_and(|note| note.contains("microvm_backend=unavailable"))
+    );
+    kvm_only_provider.terminate_tree(&downgraded_handle)?;
+    Ok(())
+}
