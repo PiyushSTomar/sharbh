@@ -1814,3 +1814,164 @@ public struct MeshPeerDto: Codable, Equatable, Identifiable, Sendable {
 public struct MeshPeersResponse: Codable, Equatable, Sendable {
     public let peers: [MeshPeerDto]
 }
+
+/// Summary of one vault epoch inside `IdentityStatusResponse`.
+public struct VaultEpochSummaryDto: Codable, Equatable, Sendable {
+    public let vaultId: String
+    public let currentEpoch: UInt64
+    public let envelopeVer: UInt16
+
+    enum CodingKeys: String, CodingKey {
+        case vaultId = "vault_id"
+        case currentEpoch = "current_epoch"
+        case envelopeVer = "envelope_ver"
+    }
+}
+
+/// Response returned by `GET /api/v1/identity/status`.
+public struct IdentityStatusResponse: Codable, Equatable, Sendable {
+    public let active: Bool
+    public let srxId: String?
+    public let egressTier: String
+    public let deviceCount: UInt32
+    public let revokedCount: UInt32
+    public let vaultEpochs: [VaultEpochSummaryDto]
+
+    enum CodingKeys: String, CodingKey {
+        case active
+        case srxId = "srx_id"
+        case egressTier = "egress_tier"
+        case deviceCount = "device_count"
+        case revokedCount = "revoked_count"
+        case vaultEpochs = "vault_epochs"
+    }
+}
+
+/// Response returned by `POST /api/v1/identity/init`.
+public struct IdentityInitResponse: Codable, Equatable, Sendable {
+    public let srxId: String
+    public let nodeIdHex: String
+    public let genesisEntryHashHex: String
+    public let recoveryKit: String?
+    public let createdNs: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case srxId = "srx_id"
+        case nodeIdHex = "node_id_hex"
+        case genesisEntryHashHex = "genesis_entry_hash_hex"
+        case recoveryKit = "recovery_kit"
+        case createdNs = "created_ns"
+    }
+}
+
+/// Response returned by `POST /api/v1/identity/unlink`.
+public struct IdentityUnlinkResponse: Codable, Equatable, Sendable {
+    public let unlinked: Bool
+    public let previousSrxId: String?
+
+    enum CodingKeys: String, CodingKey {
+        case unlinked
+        case previousSrxId = "previous_srx_id"
+    }
+}
+
+/// Paired or revoked device entry returned by `GET /api/v1/identity/devices`.
+public struct IdentityDeviceDto: Codable, Equatable, Identifiable, Sendable {
+    public let nodeIdHex: String
+    public let deviceLabel: String
+    public let surfaceKind: String
+    public let vaultMask: UInt8
+    public let role: String
+    public let revoked: Bool
+
+    public var id: String { nodeIdHex }
+
+    enum CodingKeys: String, CodingKey {
+        case nodeIdHex = "node_id_hex"
+        case deviceLabel = "device_label"
+        case surfaceKind = "surface_kind"
+        case vaultMask = "vault_mask"
+        case role
+        case revoked
+    }
+}
+
+/// Response returned by `GET /api/v1/identity/devices`.
+public struct IdentityDeviceListResponse: Codable, Equatable, Sendable {
+    public let srxId: String?
+    public let devices: [IdentityDeviceDto]
+
+    enum CodingKeys: String, CodingKey {
+        case srxId = "srx_id"
+        case devices
+    }
+}
+
+/// Response returned by `POST /api/v1/identity/devices/add`.
+public struct IdentityDeviceAddResponse: Codable, Equatable, Sendable {
+    public let entryHashHex: String
+    public let device: IdentityDeviceDto
+
+    enum CodingKeys: String, CodingKey {
+        case entryHashHex = "entry_hash_hex"
+        case device
+    }
+}
+
+/// Response returned by `POST /api/v1/identity/devices/revoke`.
+public struct IdentityDeviceRevokeResponse: Codable, Equatable, Sendable {
+    public let entryHashHex: String
+    public let revokedNodeIdHex: String
+    public let rotatedVaults: [VaultEpochSummaryDto]
+
+    enum CodingKeys: String, CodingKey {
+        case entryHashHex = "entry_hash_hex"
+        case revokedNodeIdHex = "revoked_node_id_hex"
+        case rotatedVaults = "rotated_vaults"
+    }
+}
+
+/// Response returned by `POST /api/v1/identity/link-tv`.
+public struct IdentityLinkTvResponse: Codable, Equatable, Sendable {
+    public let entryHashHex: String
+    public let tvNodeIdHex: String
+    public let vaultMask: UInt8
+    public let readOnly: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case entryHashHex = "entry_hash_hex"
+        case tvNodeIdHex = "tv_node_id_hex"
+        case vaultMask = "vault_mask"
+        case readOnly = "read_only"
+    }
+}
+
+/// Response returned by `GET /api/v1/identity/recovery/export`.
+public struct IdentityRecoveryExportResponse: Codable, Equatable, Sendable {
+    public let srxId: String
+    public let keyPrefix: String
+    public let pkRecX25519Hex: String
+    public let minEnvelopeVer: UInt16
+    public let warning: String
+
+    enum CodingKeys: String, CodingKey {
+        case srxId = "srx_id"
+        case keyPrefix = "key_prefix"
+        case pkRecX25519Hex = "pk_rec_x25519_hex"
+        case minEnvelopeVer = "min_envelope_ver"
+        case warning
+    }
+}
+
+/// Response returned by `POST /api/v1/identity/sync`.
+public struct IdentityVaultSyncResponse: Codable, Equatable, Sendable {
+    public let ok: Bool
+    public let syncedVaults: [VaultEpochSummaryDto]
+    public let failureCode: String?
+
+    enum CodingKeys: String, CodingKey {
+        case ok
+        case syncedVaults = "synced_vaults"
+        case failureCode = "failure_code"
+    }
+}

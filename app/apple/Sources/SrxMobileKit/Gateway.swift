@@ -1400,4 +1400,93 @@ public final class GatewayClient: @unchecked Sendable {
         let data = try await postData("/api/v1/mesh/pause", body: ["duration_secs": durationSecs])
         return try decoder.decode(MeshStatusResponse.self, from: data)
     }
+
+    public func identityStatus() async throws -> IdentityStatusResponse {
+        try decoder.decode(IdentityStatusResponse.self, from: await getData("/api/v1/identity/status"))
+    }
+
+    public func initIdentity(
+        deviceLabel: String,
+        exportRecoveryKit: Bool = true
+    ) async throws -> IdentityInitResponse {
+        try ensureWritable()
+        let data = try await postData("/api/v1/identity/init", body: [
+            "device_label": deviceLabel,
+            "export_recovery_kit": exportRecoveryKit,
+        ])
+        return try decoder.decode(IdentityInitResponse.self, from: data)
+    }
+
+    public func unlinkIdentity() async throws -> IdentityUnlinkResponse {
+        try ensureWritable()
+        let data = try await postData("/api/v1/identity/unlink", body: [:])
+        return try decoder.decode(IdentityUnlinkResponse.self, from: data)
+    }
+
+    public func identityDevices() async throws -> IdentityDeviceListResponse {
+        try decoder.decode(IdentityDeviceListResponse.self, from: await getData("/api/v1/identity/devices"))
+    }
+
+    public func addIdentityDevice(
+        nodeIdHex: String,
+        deviceLabel: String,
+        surfaceKind: String = "Mobile",
+        vaultMask: UInt8? = nil
+    ) async throws -> IdentityDeviceAddResponse {
+        try ensureWritable()
+        var body: [String: Any] = [
+            "node_id_hex": nodeIdHex,
+            "device_label": deviceLabel,
+            "surface_kind": surfaceKind,
+        ]
+        if let vaultMask { body["vault_mask"] = vaultMask }
+        let data = try await postData("/api/v1/identity/devices/add", body: body)
+        return try decoder.decode(IdentityDeviceAddResponse.self, from: data)
+    }
+
+    public func revokeIdentityDevice(
+        nodeIdHex: String,
+        reason: String? = "mobile-revoke"
+    ) async throws -> IdentityDeviceRevokeResponse {
+        try ensureWritable()
+        var body: [String: Any] = ["node_id_hex": nodeIdHex]
+        if let reason { body["reason"] = reason }
+        let data = try await postData("/api/v1/identity/devices/revoke", body: body)
+        return try decoder.decode(IdentityDeviceRevokeResponse.self, from: data)
+    }
+
+    public func linkTvDevice(
+        pairingCode: String,
+        deviceLabel: String,
+        tvNodeIdHex: String? = nil
+    ) async throws -> IdentityLinkTvResponse {
+        try ensureWritable()
+        var body: [String: Any] = [
+            "pairing_code": pairingCode,
+            "device_label": deviceLabel,
+        ]
+        if let tvNodeIdHex { body["tv_node_id_hex"] = tvNodeIdHex }
+        let data = try await postData("/api/v1/identity/link-tv", body: body)
+        return try decoder.decode(IdentityLinkTvResponse.self, from: data)
+    }
+
+    public func exportIdentityRecovery() async throws -> IdentityRecoveryExportResponse {
+        try decoder.decode(
+            IdentityRecoveryExportResponse.self,
+            from: await getData("/api/v1/identity/recovery/export")
+        )
+    }
+
+    public func syncIdentityVaults(
+        vaultId: String? = nil,
+        actorSurface: String? = "Mobile",
+        writeIntent: Bool = false
+    ) async throws -> IdentityVaultSyncResponse {
+        try ensureWritable()
+        var body: [String: Any] = ["write_intent": writeIntent]
+        if let vaultId { body["vault_id"] = vaultId }
+        if let actorSurface { body["actor_surface"] = actorSurface }
+        let data = try await postData("/api/v1/identity/sync", body: body)
+        return try decoder.decode(IdentityVaultSyncResponse.self, from: data)
+    }
 }

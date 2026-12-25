@@ -59,6 +59,9 @@ public final class SharbhStore: ObservableObject {
     @Published public var pluginSlots: [PluginUiSlotSummary] = []
     @Published public var meshStatus: MeshStatusResponse?
     @Published public var meshPeers: [MeshPeerDto] = []
+    @Published public var identityStatus: IdentityStatusResponse?
+    @Published public var identityDevices: [IdentityDeviceDto] = []
+    @Published public var identityRecoverySummary: IdentityRecoveryExportResponse?
     @Published public var lastLearnDraft: LearnDraft?
     @Published public var browserSnapshot: BrowserSnapshot?
     @Published public var usageSummary: UsageSummary?
@@ -743,6 +746,7 @@ public final class SharbhStore: ObservableObject {
         }
         if let sl = try? await client.listPluginSlots() { pluginSlots = sl.slots }
         await refreshMesh()
+        await refreshIdentity()
         if let s = try? await client.getAntigravitySettings() {
             antigravitySettings = s
             syncT3Settings(from: s)
@@ -838,6 +842,70 @@ public final class SharbhStore: ObservableObject {
         do {
             meshStatus = try await client.pauseMesh(durationSecs: durationSecs)
             await refreshMesh()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func refreshIdentity() async {
+        if let st = try? await client.identityStatus() { identityStatus = st }
+        if let ds = try? await client.identityDevices() { identityDevices = ds.devices }
+    }
+
+    public func initIdentity(deviceLabel: String = "Apple Mobile") async {
+        guard !client.tvKiosk else { return }
+        do {
+            _ = try await client.initIdentity(deviceLabel: deviceLabel, exportRecoveryKit: true)
+            await refreshIdentity()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func unlinkIdentity() async {
+        guard !client.tvKiosk else { return }
+        do {
+            _ = try await client.unlinkIdentity()
+            identityRecoverySummary = nil
+            await refreshIdentity()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func revokeIdentityDevice(nodeIdHex: String, reason: String = "mobile-revoke") async {
+        guard !client.tvKiosk else { return }
+        do {
+            _ = try await client.revokeIdentityDevice(nodeIdHex: nodeIdHex, reason: reason)
+            await refreshIdentity()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func linkTvDevice(pairingCode: String, deviceLabel: String = "Living Room TV") async {
+        guard !client.tvKiosk else { return }
+        do {
+            _ = try await client.linkTvDevice(pairingCode: pairingCode, deviceLabel: deviceLabel)
+            await refreshIdentity()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func syncIdentityVaults(writeIntent: Bool = false) async {
+        guard !client.tvKiosk else { return }
+        do {
+            _ = try await client.syncIdentityVaults(actorSurface: "Mobile", writeIntent: writeIntent)
+            await refreshIdentity()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func exportIdentityRecovery() async {
+        do {
+            identityRecoverySummary = try await client.exportIdentityRecovery()
         } catch {
             lastErrorMessage = error.localizedDescription
         }

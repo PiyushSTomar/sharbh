@@ -1633,6 +1633,8 @@ struct AdeScreen: View {
     @State private var section = 0
     @State private var navUrl = "https://example.com"
     @State private var learnSlug = "team-note"
+    @State private var tvPairingCode = ""
+    @State private var tvDeviceLabel = "Living Room TV"
     @State private var learnBody = "Keep checks green."
     @State private var subagentMsg = ""
     @State private var scheduleCron = "0 * * * *"
@@ -1835,6 +1837,55 @@ struct AdeScreen: View {
                                 Button("Disable") {
                                     Task { await store.disableMesh() }
                                 }
+                            }
+                            .buttonStyle(.bordered)
+                        } else {
+                            Text("TV kiosk mode is read-only").font(.caption2)
+                        }
+                    }
+                    Section("Sovereign Identity") {
+                        let idActive = store.identityStatus?.active == true
+                        Text("Status: \(idActive ? "Active" : "Unlinked") · Devices: \(store.identityStatus?.deviceCount ?? 0) · Revoked: \(store.identityStatus?.revokedCount ?? 0)")
+                            .font(.subheadline.monospaced())
+                        if let srxId = store.identityStatus?.srxId {
+                            Text(srxId).font(.caption.monospaced())
+                        }
+                        ForEach(store.identityDevices) { dev in
+                            HStack(spacing: 8) {
+                                Text("\(dev.deviceLabel) · \(dev.surfaceKind) · \(dev.role)\(dev.revoked ? " · revoked" : "")")
+                                    .font(.caption.monospaced())
+                                if !store.client.tvKiosk && !dev.revoked {
+                                    Button("Revoke") {
+                                        Task { await store.revokeIdentityDevice(nodeIdHex: dev.nodeIdHex) }
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+                            }
+                        }
+                        if let rec = store.identityRecoverySummary {
+                            Text("Recovery prefix: \(rec.keyPrefix) (min v\(rec.minEnvelopeVer))")
+                                .font(.caption2.monospaced())
+                        }
+                        if !store.client.tvKiosk {
+                            HStack(spacing: 8) {
+                                Button("Init Identity") {
+                                    Task { await store.initIdentity() }
+                                }
+                                Button("Sync Vaults") {
+                                    Task { await store.syncIdentityVaults() }
+                                }
+                                Button("Export Recovery") {
+                                    Task { await store.exportIdentityRecovery() }
+                                }
+                                Button("Unlink") {
+                                    Task { await store.unlinkIdentity() }
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            TextField("TV Pairing Code", text: $tvPairingCode)
+                            TextField("TV Label", text: $tvDeviceLabel)
+                            Button("Link TV") {
+                                Task { await store.linkTvDevice(pairingCode: tvPairingCode, deviceLabel: tvDeviceLabel) }
                             }
                             .buttonStyle(.bordered)
                         } else {

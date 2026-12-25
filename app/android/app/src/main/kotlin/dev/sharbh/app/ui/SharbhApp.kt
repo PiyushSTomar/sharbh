@@ -2770,9 +2770,18 @@ private fun AdeScreen(
     var pluginSlots by remember { mutableStateOf(emptyList<PluginUiSlotSummary>()) }
     var meshStatus by remember { mutableStateOf<MeshStatusResponse?>(null) }
     var meshPeers by remember { mutableStateOf(emptyList<MeshPeerDto>()) }
+    var identityStatus by remember { mutableStateOf<IdentityStatusResponse?>(null) }
+    var identityDevices by remember { mutableStateOf(emptyList<IdentityDeviceDto>()) }
+    var identityRecoverySummary by remember { mutableStateOf<IdentityRecoveryExportResponse?>(null) }
+    var tvPairingCode by remember { mutableStateOf("") }
+    var tvDeviceLabel by remember { mutableStateOf("Living Room TV") }
     fun refreshMesh() {
         runCatching { client.meshStatus() }.onSuccess { meshStatus = it }
         runCatching { client.meshPeers().peers }.onSuccess { meshPeers = it }
+    }
+    fun refreshIdentity() {
+        runCatching { client.identityStatus() }.onSuccess { identityStatus = it }
+        runCatching { client.identityDevices().devices }.onSuccess { identityDevices = it }
     }
     fun refreshPlugins() {
         val pl = client.listPlugins()
@@ -2790,6 +2799,7 @@ private fun AdeScreen(
                 val pl = client.listPlugins()
                 val slots = client.listPluginSlots().slots
                 refreshMesh()
+                refreshIdentity()
                 Triple(Triple(sa, sc, cu), Pair(pl, slots), us)
             }
             mainHandler.post {
@@ -3246,6 +3256,97 @@ private fun AdeScreen(
                                 }.start()
                             }) { Text("Disable") }
                         }
+                    } else {
+                        Text("TV kiosk mode is read-only.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    Text("Sovereign Identity", style = MaterialTheme.typography.titleSmall)
+                    val idActive = identityStatus?.active == true
+                    Text(
+                        "Status: ${if (idActive) "Active" else "Unlinked"} · Devices: ${identityStatus?.deviceCount ?: 0} · Revoked: ${identityStatus?.revokedCount ?: 0}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    identityStatus?.srxId?.let { srxId ->
+                        Text(srxId, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                    }
+                    identityDevices.forEach { dev ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(
+                                "${dev.deviceLabel} · ${dev.surfaceKind} · ${dev.role}${if (dev.revoked) " · revoked" else ""}",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            if (!client.tvKiosk && !dev.revoked) {
+                                OutlinedButton(onClick = {
+                                    Thread {
+                                        val res = runCatching { client.revokeIdentityDevice(dev.nodeIdHex) }
+                                        mainHandler.post {
+                                            res.onSuccess { Thread { refreshIdentity() }.start() }
+                                                .onFailure { status = it.message ?: "device revoke failed" }
+                                        }
+                                    }.start()
+                                }) { Text("Revoke") }
+                            }
+                        }
+                    }
+                    identityRecoverySummary?.let { rec ->
+                        Text(
+                            "Recovery prefix: ${rec.keyPrefix} (min v${rec.minEnvelopeVer})",
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    if (!client.tvKiosk) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(onClick = {
+                                Thread {
+                                    val res = runCatching { client.initIdentity("Android Mobile") }
+                                    mainHandler.post {
+                                        res.onSuccess { Thread { refreshIdentity() }.start() }
+                                            .onFailure { status = it.message ?: "identity init failed" }
+                                    }
+                                }.start()
+                            }) { Text("Init Identity") }
+                            OutlinedButton(onClick = {
+                                Thread {
+                                    val res = runCatching { client.syncIdentityVaults() }
+                                    mainHandler.post {
+                                        res.onSuccess { Thread { refreshIdentity() }.start() }
+                                            .onFailure { status = it.message ?: "vault sync failed" }
+                                    }
+                                }.start()
+                            }) { Text("Sync Vaults") }
+                            OutlinedButton(onClick = {
+                                Thread {
+                                    val res = runCatching { client.exportIdentityRecovery() }
+                                    mainHandler.post {
+                                        res.onSuccess { identityRecoverySummary = it }
+                                            .onFailure { status = it.message ?: "recovery export failed" }
+                                    }
+                                }.start()
+                            }) { Text("Export Recovery") }
+                            OutlinedButton(onClick = {
+                                Thread {
+                                    val res = runCatching { client.unlinkIdentity() }
+                                    mainHandler.post {
+                                        res.onSuccess {
+                                            identityRecoverySummary = null
+                                            Thread { refreshIdentity() }.start()
+                                        }.onFailure { status = it.message ?: "identity unlink failed" }
+                                    }
+                                }.start()
+                            }) { Text("Unlink") }
+                        }
+                        OutlinedTextField(value = tvPairingCode, onValueChange = { tvPairingCode = it }, label = { Text("TV Pairing Code") })
+                        OutlinedTextField(value = tvDeviceLabel, onValueChange = { tvDeviceLabel = it }, label = { Text("TV Label") })
+                        OutlinedButton(onClick = {
+                            Thread {
+                                val res = runCatching { client.linkTvDevice(tvPairingCode, tvDeviceLabel) }
+                                mainHandler.post {
+                                    res.onSuccess { Thread { refreshIdentity() }.start() }
+                                        .onFailure { status = it.message ?: "link TV failed" }
+                                }
+                            }.start()
+                        }) { Text("Link TV") }
                     } else {
                         Text("TV kiosk mode is read-only.", style = MaterialTheme.typography.bodySmall)
                     }

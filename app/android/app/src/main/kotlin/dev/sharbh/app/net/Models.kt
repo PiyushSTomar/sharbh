@@ -1680,3 +1680,185 @@ data class MeshPeersResponse(
         }
     }
 }
+
+data class VaultEpochSummaryDto(
+    val vaultId: String,
+    val currentEpoch: Long,
+    val envelopeVer: Int,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = VaultEpochSummaryDto(
+            vaultId = json.optString("vault_id"),
+            currentEpoch = json.optLong("current_epoch", 0L),
+            envelopeVer = json.optInt("envelope_ver", 0),
+        )
+    }
+}
+
+data class IdentityStatusResponse(
+    val active: Boolean,
+    val srxId: String?,
+    val egressTier: String,
+    val deviceCount: Int,
+    val revokedCount: Int,
+    val vaultEpochs: List<VaultEpochSummaryDto>,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): IdentityStatusResponse {
+            val arr = json.optJSONArray("vault_epochs") ?: org.json.JSONArray()
+            return IdentityStatusResponse(
+                active = json.optBoolean("active", false),
+                srxId = if (json.isNull("srx_id")) null else json.optString("srx_id"),
+                egressTier = json.optString("egress_tier"),
+                deviceCount = json.optInt("device_count", 0),
+                revokedCount = json.optInt("revoked_count", 0),
+                vaultEpochs = (0 until arr.length()).map { VaultEpochSummaryDto.fromJson(arr.getJSONObject(it)) },
+            )
+        }
+    }
+}
+
+data class IdentityInitResponse(
+    val srxId: String,
+    val nodeIdHex: String,
+    val genesisEntryHashHex: String,
+    val recoveryKit: String?,
+    val createdNs: Long,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = IdentityInitResponse(
+            srxId = json.optString("srx_id"),
+            nodeIdHex = json.optString("node_id_hex"),
+            genesisEntryHashHex = json.optString("genesis_entry_hash_hex"),
+            recoveryKit = if (json.isNull("recovery_kit")) null else json.optString("recovery_kit"),
+            createdNs = json.optLong("created_ns", 0L),
+        )
+    }
+}
+
+data class IdentityUnlinkResponse(
+    val unlinked: Boolean,
+    val previousSrxId: String?,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = IdentityUnlinkResponse(
+            unlinked = json.optBoolean("unlinked", false),
+            previousSrxId = if (json.isNull("previous_srx_id")) null else json.optString("previous_srx_id"),
+        )
+    }
+}
+
+data class IdentityDeviceDto(
+    val nodeIdHex: String,
+    val deviceLabel: String,
+    val surfaceKind: String,
+    val vaultMask: Int,
+    val role: String,
+    val revoked: Boolean,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = IdentityDeviceDto(
+            nodeIdHex = json.optString("node_id_hex"),
+            deviceLabel = json.optString("device_label"),
+            surfaceKind = json.optString("surface_kind"),
+            vaultMask = json.optInt("vault_mask", 0),
+            role = json.optString("role"),
+            revoked = json.optBoolean("revoked", false),
+        )
+    }
+}
+
+data class IdentityDeviceListResponse(
+    val srxId: String?,
+    val devices: List<IdentityDeviceDto>,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): IdentityDeviceListResponse {
+            val arr = json.optJSONArray("devices") ?: org.json.JSONArray()
+            return IdentityDeviceListResponse(
+                srxId = if (json.isNull("srx_id")) null else json.optString("srx_id"),
+                devices = (0 until arr.length()).map { IdentityDeviceDto.fromJson(arr.getJSONObject(it)) },
+            )
+        }
+    }
+}
+
+data class IdentityDeviceAddResponse(
+    val entryHashHex: String,
+    val device: IdentityDeviceDto,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = IdentityDeviceAddResponse(
+            entryHashHex = json.optString("entry_hash_hex"),
+            device = IdentityDeviceDto.fromJson(json.getJSONObject("device")),
+        )
+    }
+}
+
+data class IdentityDeviceRevokeResponse(
+    val entryHashHex: String,
+    val revokedNodeIdHex: String,
+    val rotatedVaults: List<VaultEpochSummaryDto>,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): IdentityDeviceRevokeResponse {
+            val arr = json.optJSONArray("rotated_vaults") ?: org.json.JSONArray()
+            return IdentityDeviceRevokeResponse(
+                entryHashHex = json.optString("entry_hash_hex"),
+                revokedNodeIdHex = json.optString("revoked_node_id_hex"),
+                rotatedVaults = (0 until arr.length()).map { VaultEpochSummaryDto.fromJson(arr.getJSONObject(it)) },
+            )
+        }
+    }
+}
+
+data class IdentityLinkTvResponse(
+    val entryHashHex: String,
+    val tvNodeIdHex: String,
+    val vaultMask: Int,
+    val readOnly: Boolean,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = IdentityLinkTvResponse(
+            entryHashHex = json.optString("entry_hash_hex"),
+            tvNodeIdHex = json.optString("tv_node_id_hex"),
+            vaultMask = json.optInt("vault_mask", 0),
+            readOnly = json.optBoolean("read_only", true),
+        )
+    }
+}
+
+data class IdentityRecoveryExportResponse(
+    val srxId: String,
+    val keyPrefix: String,
+    val pkRecX25519Hex: String,
+    val minEnvelopeVer: Int,
+    val warning: String,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = IdentityRecoveryExportResponse(
+            srxId = json.optString("srx_id"),
+            keyPrefix = json.optString("key_prefix"),
+            pkRecX25519Hex = json.optString("pk_rec_x25519_hex"),
+            minEnvelopeVer = json.optInt("min_envelope_ver", 0),
+            warning = json.optString("warning"),
+        )
+    }
+}
+
+data class IdentityVaultSyncResponse(
+    val ok: Boolean,
+    val syncedVaults: List<VaultEpochSummaryDto>,
+    val failureCode: String?,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): IdentityVaultSyncResponse {
+            val arr = json.optJSONArray("synced_vaults") ?: org.json.JSONArray()
+            return IdentityVaultSyncResponse(
+                ok = json.optBoolean("ok", false),
+                syncedVaults = (0 until arr.length()).map { VaultEpochSummaryDto.fromJson(arr.getJSONObject(it)) },
+                failureCode = if (json.isNull("failure_code")) null else json.optString("failure_code"),
+            )
+        }
+    }
+}

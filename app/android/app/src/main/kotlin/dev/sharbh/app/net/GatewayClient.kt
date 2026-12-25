@@ -1109,6 +1109,87 @@ class GatewayClient(
         )
     }
 
+    fun identityStatus(): IdentityStatusResponse =
+        IdentityStatusResponse.fromJson(JSONObject(getRaw("/api/v1/identity/status")))
+
+    fun initIdentity(
+        deviceLabel: String,
+        exportRecoveryKit: Boolean = true,
+    ): IdentityInitResponse {
+        ensureWritable()
+        return IdentityInitResponse.fromJson(
+            JSONObject(
+                postRaw(
+                    "/api/v1/identity/init",
+                    JSONObject()
+                        .put("device_label", deviceLabel)
+                        .put("export_recovery_kit", exportRecoveryKit),
+                ),
+            ),
+        )
+    }
+
+    fun unlinkIdentity(): IdentityUnlinkResponse {
+        ensureWritable()
+        return IdentityUnlinkResponse.fromJson(JSONObject(postRaw("/api/v1/identity/unlink", JSONObject())))
+    }
+
+    fun identityDevices(): IdentityDeviceListResponse =
+        IdentityDeviceListResponse.fromJson(JSONObject(getRaw("/api/v1/identity/devices")))
+
+    fun addIdentityDevice(
+        nodeIdHex: String,
+        deviceLabel: String,
+        surfaceKind: String = "Mobile",
+        vaultMask: Int? = null,
+    ): IdentityDeviceAddResponse {
+        ensureWritable()
+        val body = JSONObject()
+            .put("node_id_hex", nodeIdHex)
+            .put("device_label", deviceLabel)
+            .put("surface_kind", surfaceKind)
+        if (vaultMask != null) body.put("vault_mask", vaultMask)
+        return IdentityDeviceAddResponse.fromJson(JSONObject(postRaw("/api/v1/identity/devices/add", body)))
+    }
+
+    fun revokeIdentityDevice(
+        nodeIdHex: String,
+        reason: String? = "android-revoke",
+    ): IdentityDeviceRevokeResponse {
+        ensureWritable()
+        val body = JSONObject().put("node_id_hex", nodeIdHex)
+        if (reason != null) body.put("reason", reason)
+        return IdentityDeviceRevokeResponse.fromJson(JSONObject(postRaw("/api/v1/identity/devices/revoke", body)))
+    }
+
+    fun linkTvDevice(
+        pairingCode: String,
+        deviceLabel: String,
+        tvNodeIdHex: String? = null,
+    ): IdentityLinkTvResponse {
+        ensureWritable()
+        val body = JSONObject()
+            .put("pairing_code", pairingCode)
+            .put("device_label", deviceLabel)
+        if (tvNodeIdHex != null) body.put("tv_node_id_hex", tvNodeIdHex)
+        return IdentityLinkTvResponse.fromJson(JSONObject(postRaw("/api/v1/identity/link-tv", body)))
+    }
+
+    fun exportIdentityRecovery(): IdentityRecoveryExportResponse =
+        IdentityRecoveryExportResponse.fromJson(JSONObject(getRaw("/api/v1/identity/recovery/export")))
+
+    fun syncIdentityVaults(
+        vaultId: String? = null,
+        actorSurface: String? = "Mobile",
+        writeIntent: Boolean = false,
+    ): IdentityVaultSyncResponse {
+        ensureWritable()
+        val body = JSONObject().put("write_intent", writeIntent)
+        if (vaultId != null) body.put("vault_id", vaultId)
+        if (actorSurface != null) body.put("actor_surface", actorSurface)
+        return IdentityVaultSyncResponse.fromJson(JSONObject(postRaw("/api/v1/identity/sync", body)))
+    }
+
     fun enablePlugin(id: String): PluginActionResponse =
         PluginActionResponse.fromJson(JSONObject(postRaw("/api/v1/plugins/enable", JSONObject().put("plugin_id", id))))
 
