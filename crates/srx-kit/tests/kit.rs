@@ -1748,3 +1748,131 @@ backdrop_mode = \"opaque\x07\"
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn srx_cap_ring_exports_morph_and_density_and_fixes_ts_zero_drop() {
+    use srx_kit::{
+        DensityClampReason, DensitySource, DensityTransitionRecord, FidelityProfile,
+        MAX_DENSITY_TRANSITION_RECORDS, MorphTransitionRecord, UiDensity,
+    };
+
+    let mut ring = SrxCapRing::new(4096);
+    ring.record(UiTelemetryEvent {
+        timestamp_sec: 1,
+        category: "ui".to_owned(),
+        detail: "boot".to_owned(),
+        pinned_startup: true,
+    });
+    // timestamp_sec == 0 must not drop subsequent zero or positive timestamps.
+    ring.record(UiTelemetryEvent {
+        timestamp_sec: 0,
+        category: "font".to_owned(),
+        detail: "first-zero".to_owned(),
+        pinned_startup: false,
+    });
+    ring.record(UiTelemetryEvent {
+        timestamp_sec: 0,
+        category: "font".to_owned(),
+        detail: "second-zero".to_owned(),
+        pinned_startup: false,
+    });
+    ring.record(UiTelemetryEvent {
+        timestamp_sec: 1,
+        category: "ui".to_owned(),
+        detail: "ts-one".to_owned(),
+        pinned_startup: false,
+    });
+    ring.record(UiTelemetryEvent {
+        timestamp_sec: 1,
+        category: "ui".to_owned(),
+        detail: "ts-one-dup-dropped".to_owned(),
+        pinned_startup: false,
+    });
+
+    ring.record_morph_startup(MorphTransitionRecord {
+        from: FidelityProfile::Balanced,
+        to: FidelityProfile::Flat,
+        reason: None,
+        cooldown_ms: 0,
+        reported_display_hz: 60,
+        active_pacing_hz: 60,
+        p99_frame_us: 8_000,
+        frames_missed_deadline: 0,
+        timestamp_ms: 100,
+    });
+    ring.record_morph_transition(MorphTransitionRecord {
+        from: FidelityProfile::Flat,
+        to: FidelityProfile::Full,
+        reason: None,
+        cooldown_ms: 500,
+        reported_display_hz: 120,
+        active_pacing_hz: 120,
+        p99_frame_us: 6_500,
+        frames_missed_deadline: 0,
+        timestamp_ms: 200,
+    });
+    ring.record_density_startup(DensityTransitionRecord {
+        from: UiDensity::Normal,
+        to: UiDensity::Normal,
+        source: DensitySource::Default,
+        clamp_reason: None,
+        timestamp_sec: 1,
+        frame_repaint_count: 1,
+    });
+    for i in 0..(MAX_DENSITY_TRANSITION_RECORDS + 3) {
+        let from = if i % 2 == 0 {
+            UiDensity::Normal
+        } else {
+            UiDensity::Compact
+        };
+        let to = from.cycle();
+        ring.record_density_transition(DensityTransitionRecord {
+            from,
+            to,
+            source: DensitySource::Interactive,
+            clamp_reason: if i == 0 {
+                Some(DensityClampReason::TerminalTooNarrow)
+            } else {
+                None
+            },
+            timestamp_sec: 1, // rapid burst bypasses 1/s limiter
+            frame_repaint_count: 1,
+        });
+    }
+    assert_eq!(
+        ring.density_transitions().len(),
+        MAX_DENSITY_TRANSITION_RECORDS
+    );
+    assert!(ring.density_startup_verdict().is_some());
+
+    let lines = ring
+        .export_lines()
+        .unwrap_or_else(|e| panic!("export: {e}"));
+    assert!(lines.iter().any(|l| l.starts_with("[startup] ui boot")));
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("[morph_startup] from=balanced to=flat"))
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("[morph_transition] from=flat to=full"))
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("[density_startup] from=normal to=normal source=default"))
+    );
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|l| l.starts_with("[density_transition]"))
+            .count(),
+        MAX_DENSITY_TRANSITION_RECORDS
+    );
+    assert!(lines.iter().any(|l| l.contains("first-zero")));
+    assert!(lines.iter().any(|l| l.contains("second-zero")));
+    assert!(lines.iter().any(|l| l.contains("ts-one")));
+    assert!(!lines.iter().any(|l| l.contains("ts-one-dup-dropped")));
+}

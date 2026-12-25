@@ -432,6 +432,8 @@ pub struct SrxCapRing {
     last_non_pinned_sec: Option<u64>,
     morph_startup_verdict: Option<crate::morph::MorphTransitionRecord>,
     morph_transitions: VecDeque<crate::morph::MorphTransitionRecord>,
+    density_startup_verdict: Option<crate::density::DensityTransitionRecord>,
+    density_transitions: VecDeque<crate::density::DensityTransitionRecord>,
     secrets: LinearSecretMatcher,
 }
 
@@ -452,6 +454,8 @@ impl SrxCapRing {
             last_non_pinned_sec: None,
             morph_startup_verdict: None,
             morph_transitions: VecDeque::new(),
+            density_startup_verdict: None,
+            density_transitions: VecDeque::new(),
             secrets: LinearSecretMatcher::new(),
         }
     }
@@ -481,28 +485,98 @@ impl SrxCapRing {
         &self.morph_transitions
     }
 
+    /// Pins the startup UI density resolution record (never evicted).
+    pub fn record_density_startup(&mut self, rec: crate::density::DensityTransitionRecord) {
+        if self.density_startup_verdict.is_none() {
+            self.density_startup_verdict = Some(rec);
+        }
+    }
+
+    /// Appends a [`crate::density::DensityTransitionRecord`], bypassing the `1/s` limiter for bursts.
+    pub fn record_density_transition(&mut self, rec: crate::density::DensityTransitionRecord) {
+        if self.density_transitions.len() >= crate::density::MAX_DENSITY_TRANSITION_RECORDS {
+            self.density_transitions.pop_front();
+        }
+        self.density_transitions.push_back(rec);
+    }
+
+    /// Returns the pinned startup UI density verdict, if recorded.
+    pub const fn density_startup_verdict(
+        &self,
+    ) -> Option<&crate::density::DensityTransitionRecord> {
+        self.density_startup_verdict.as_ref()
+    }
+
+    /// Returns the bounded ring of recent UI density transitions (up to 10).
+    pub fn density_transitions(&self) -> &VecDeque<crate::density::DensityTransitionRecord> {
+        &self.density_transitions
+    }
+
+    fn format_morph_line(tag: &str, rec: &crate::morph::MorphTransitionRecord) -> String {
+        let reason = rec
+            .reason
+            .map_or_else(|| "none".to_owned(), |r| format!("{r:?}"));
+        format!(
+            "[{tag}] from={} to={} reason={} cooldown_ms={} display_hz={} pacing_hz={} p99_us={} missed={} ts_ms={}",
+            rec.from.as_str(),
+            rec.to.as_str(),
+            reason,
+            rec.cooldown_ms,
+            rec.reported_display_hz,
+            rec.active_pacing_hz,
+            rec.p99_frame_us,
+            rec.frames_missed_deadline,
+            rec.timestamp_ms
+        )
+    }
+
+    fn format_density_line(tag: &str, rec: &crate::density::DensityTransitionRecord) -> String {
+        let clamp = rec.clamp_reason.map_or("none", |r| r.as_str());
+        format!(
+            "[{tag}] from={} to={} source={} clamp={} ts={} repaints={}",
+            rec.from.as_str(),
+            rec.to.as_str(),
+            rec.source.as_str(),
+            clamp,
+            rec.timestamp_sec,
+            rec.frame_repaint_count
+        )
+    }
+
+    fn push_checked_line(&self, out: &mut Vec<String>, line: String) -> Result<(), SurfaceError> {
+        if matches!(
+            self.secrets.scan(line.as_bytes()),
+            ScrubStatus::SecretFound { .. }
+        ) {
+            return Err(SurfaceError::SecretBlocked);
+        }
+        out.push(line);
+        Ok(())
+    }
+
     /// Exports metadata lines after failing closed on any secret canary (`INV-GUI-11`, `VER-SURF-33`).
     pub fn export_lines(&self) -> Result<Vec<String>, SurfaceError> {
         let mut out = Vec::new();
         if let Some(s) = &self.startup_record {
-            let line = format!("[startup] {} {}", s.category, s.detail);
-            if matches!(
-                self.secrets.scan(line.as_bytes()),
-                ScrubStatus::SecretFound { .. }
-            ) {
-                return Err(SurfaceError::SecretBlocked);
-            }
-            out.push(line);
+            self.push_checked_line(&mut out, format!("[startup] {} {}", s.category, s.detail))?;
+        }
+        if let Some(m) = &self.morph_startup_verdict {
+            self.push_checked_line(&mut out, Self::format_morph_line("morph_startup", m))?;
+        }
+        for m in &self.morph_transitions {
+            self.push_checked_line(&mut out, Self::format_morph_line("morph_transition", m))?;
+        }
+        if let Some(d) = &self.density_startup_verdict {
+            self.push_checked_line(&mut out, Self::format_density_line("density_startup", d))?;
+        }
+        for d in &self.density_transitions {
+            self.push_checked_line(&mut out, Self::format_density_line("density_transition", d))?;
         }
         for ev in &self.ring {
-            let line = format!("[{}] {} {}", ev.timestamp_sec, ev.category, ev.detail);
-            if matches!(
-                self.secrets.scan(line.as_bytes()),
-                ScrubStatus::SecretFound { .. }
-            ) {
-                return Err(SurfaceError::SecretBlocked);
-            }
-            out.push(line);
+            self.push_checked_line(
+                &mut out,
+                format!("[{}] {} {}", ev.timestamp_sec, ev.category, ev.detail),
+            )?;
         }
         Ok(out)
     }
@@ -566,13 +640,15 @@ impl UiTelemetrySink for SrxCapRing {
         if cost > self.max_ring_bytes {
             return;
         }
-        if self
-            .last_non_pinned_sec
-            .is_some_and(|prev| event.timestamp_sec <= prev)
-        {
-            return;
+        if event.timestamp_sec > 0 {
+            if self
+                .last_non_pinned_sec
+                .is_some_and(|prev| event.timestamp_sec <= prev)
+            {
+                return;
+            }
+            self.last_non_pinned_sec = Some(event.timestamp_sec);
         }
-        self.last_non_pinned_sec = Some(event.timestamp_sec);
         while self.ring_bytes.saturating_add(cost) > self.max_ring_bytes {
             let Some(old) = self.ring.pop_front() else {
                 break;

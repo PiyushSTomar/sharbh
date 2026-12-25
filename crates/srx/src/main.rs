@@ -93,6 +93,9 @@ struct Cli {
     /// Override window backdrop mode (auto, vibrancy, opaque).
     #[arg(long, global = true)]
     backdrop_mode: Option<String>,
+    /// Override UI spacing density (compact, normal, comfortable).
+    #[arg(long, global = true)]
+    density: Option<String>,
     /// Start interactive TUI in compact single-pane mode for 80x24 SSH sessions.
     #[arg(long)]
     mini: bool,
@@ -1775,6 +1778,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         cli.fidelity_profile.as_deref(),
         cli.backdrop_mode.as_deref(),
     )?;
+    let density_diag = resolve_requested_density(cli.density.as_deref(), false)?;
     match *command {
         Commands::Core(core) => match core {
             CoreCommands::Doctor {
@@ -1822,6 +1826,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                         &plugin_summary,
                         fidelity_req,
                         backdrop_mode,
+                        &density_diag,
                     )?;
                     Ok(ExitCode::SUCCESS)
                 }
@@ -3422,6 +3427,95 @@ fn raw_thermal_state_str(state: srx_sys::RawThermalState) -> &'static str {
     }
 }
 
+struct ResolvedCliDensity {
+    resolution: srx_kit::DensityResolution,
+    rejected_repo_density_override: bool,
+    invalid_user_density_value: Option<String>,
+}
+
+fn resolve_density_from_layers(
+    cli_density: Option<&str>,
+    env_density: Option<&str>,
+    user_toml: Option<&str>,
+    repo_toml: Option<&str>,
+    kiosk_tv: bool,
+) -> Result<ResolvedCliDensity, String> {
+    let surface_cfg = srx_kernel::parse_surface_config_layers(None, user_toml, repo_toml);
+    let org_mdm_locked = surface_cfg
+        .org_mdm_locked_density
+        .as_deref()
+        .and_then(srx_proto::UiDensity::parse_str);
+
+    let (requested, requested_source) = if let Some(raw) = cli_density {
+        let parsed = srx_proto::UiDensity::parse_str(raw).ok_or_else(|| {
+            format!(
+                "invalid density '{}' (expected compact, normal, comfortable)",
+                raw.trim()
+            )
+        })?;
+        (parsed, srx_kit::DensitySource::Cli)
+    } else if let Some(raw) = env_density.filter(|v| !v.trim().is_empty()) {
+        let parsed = srx_proto::UiDensity::parse_str(raw).ok_or_else(|| {
+            format!(
+                "invalid SRX_DENSITY '{}' (expected compact, normal, comfortable)",
+                raw.trim()
+            )
+        })?;
+        (parsed, srx_kit::DensitySource::Env)
+    } else if user_toml.is_some()
+        && let Some(parsed) = srx_proto::UiDensity::parse_str(&surface_cfg.density)
+        && parsed != srx_proto::UiDensity::Normal
+    {
+        (parsed, srx_kit::DensitySource::UserGlobal)
+    } else if user_toml
+        .and_then(|t| srx_kit::read_user_global_surface_config_from_text(t).density)
+        .is_some()
+    {
+        (
+            srx_proto::UiDensity::Normal,
+            srx_kit::DensitySource::UserGlobal,
+        )
+    } else {
+        (
+            srx_proto::UiDensity::Normal,
+            srx_kit::DensitySource::Default,
+        )
+    };
+
+    let resolution =
+        srx_kit::resolve_effective_density(requested, requested_source, kiosk_tv, org_mdm_locked);
+    let rejected_repo_density_override = surface_cfg
+        .rejected_repo_surface_keys
+        .iter()
+        .any(|k| k == "surface" || k.starts_with("surface."));
+
+    Ok(ResolvedCliDensity {
+        resolution,
+        rejected_repo_density_override,
+        invalid_user_density_value: surface_cfg.invalid_user_density_value,
+    })
+}
+
+fn resolve_requested_density(
+    cli_density: Option<&str>,
+    kiosk_tv: bool,
+) -> Result<ResolvedCliDensity, String> {
+    let env_density = std::env::var("SRX_DENSITY").ok();
+    let user_toml =
+        srx_kit::user_global_surface_config_path().and_then(|p| read_capped_utf8(&p, 65_536));
+    let repo_toml = std::env::current_dir()
+        .ok()
+        .map(|d| d.join(".srx").join("config.toml"))
+        .and_then(|p| read_capped_utf8(&p, 65_536));
+    resolve_density_from_layers(
+        cli_density,
+        env_density.as_deref(),
+        user_toml.as_deref(),
+        repo_toml.as_deref(),
+        kiosk_tv,
+    )
+}
+
 fn cmd_doctor(
     json: bool,
     sarif: bool,
@@ -3429,6 +3523,7 @@ fn cmd_doctor(
     plugin_summary: &plugin::DoctorPluginSummary,
     fidelity_req: &str,
     backdrop_mode: srx_kit::BackdropMode,
+    density_diag: &ResolvedCliDensity,
 ) -> Result<(), String> {
     let report = run_doctor_probes();
     let hw_probes = srx_sys::detect_host_probes();
@@ -3490,6 +3585,26 @@ fn cmd_doctor(
                         "thermal": raw_probe_status_str(hw_probes.thermal_status),
                         "remote": raw_probe_status_str(hw_probes.remote_status),
                     }
+                }),
+            );
+            obj.insert(
+                "density".to_owned(),
+                serde_json::json!({
+                    "requested_density": density_diag.resolution.requested.as_str(),
+                    "effective_density": density_diag.resolution.effective.as_str(),
+                    "density_source": density_diag.resolution.source.as_str(),
+                    "kiosk_locked": matches!(
+                        density_diag.resolution.clamp_reason,
+                        Some(srx_kit::DensityClampReason::TvKioskLocked)
+                    ) || density_diag.resolution.source == srx_kit::DensitySource::TvKioskLock,
+                    "unit_px": density_diag.resolution.metrics.unit_px,
+                    "spacing_scale_bps": density_diag.resolution.metrics.scale_bps,
+                    "rejected_repo_density_override": density_diag.rejected_repo_density_override,
+                    "active_clamp_reason": density_diag
+                        .resolution
+                        .clamp_reason
+                        .map(srx_kit::DensityClampReason::as_str),
+                    "invalid_user_density_value": density_diag.invalid_user_density_value,
                 }),
             );
         }
@@ -3554,6 +3669,11 @@ fn cmd_doctor(
     );
     println!("  fidelity_profile:   {fidelity_req}");
     println!("  backdrop_mode:      {}", backdrop_mode.as_str());
+    println!(
+        "  density:            {} (source={})",
+        density_diag.resolution.effective.as_str(),
+        density_diag.resolution.source.as_str()
+    );
     println!("  cpu_cores:          {}", hw_probes.cpu_cores);
     println!("  term_dumb:          {}", hw_probes.term_dumb);
     println!(
@@ -6010,6 +6130,56 @@ mod cli_docs_parity_tests {
                 "srx-site routes.rs contains '{banned}'"
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn resolve_density_from_layers_precedence_alias_and_kiosk_lock() -> Result<(), String> {
+        use crate::resolve_density_from_layers;
+        let default_res = resolve_density_from_layers(None, None, None, None, false)?;
+        assert_eq!(
+            default_res.resolution.effective,
+            srx_proto::UiDensity::Normal
+        );
+        assert_eq!(
+            default_res.resolution.source,
+            srx_kit::DensitySource::Default
+        );
+        assert!(!default_res.rejected_repo_density_override);
+
+        let cli_res = resolve_density_from_layers(
+            Some("compact"),
+            Some("comfortable"),
+            Some("[surface]\ndensity = \"normal\"\n"),
+            Some("[surface]\ndensity = \"comfortable\"\n"),
+            false,
+        )?;
+        assert_eq!(cli_res.resolution.effective, srx_proto::UiDensity::Compact);
+        assert_eq!(cli_res.resolution.source, srx_kit::DensitySource::Cli);
+        assert!(cli_res.rejected_repo_density_override);
+
+        let alias_res = resolve_density_from_layers(Some("spacious"), None, None, None, false)?;
+        assert_eq!(
+            alias_res.resolution.effective,
+            srx_proto::UiDensity::Comfortable
+        );
+
+        let err = resolve_density_from_layers(Some("ultra-wide"), None, None, None, false);
+        assert!(err.is_err());
+
+        let kiosk_res = resolve_density_from_layers(Some("compact"), None, None, None, true)?;
+        assert_eq!(
+            kiosk_res.resolution.effective,
+            srx_proto::UiDensity::Comfortable
+        );
+        assert_eq!(
+            kiosk_res.resolution.source,
+            srx_kit::DensitySource::TvKioskLock
+        );
+        assert_eq!(
+            kiosk_res.resolution.clamp_reason,
+            Some(srx_kit::DensityClampReason::TvKioskLocked)
+        );
         Ok(())
     }
 }
