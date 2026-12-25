@@ -1209,3 +1209,100 @@ async fn hub_download_rejects_duplicate_content_range_and_non_identity_content_e
 
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn srx_proxy_hub_fetch_cli_rejects_lan_flag_outside_lan_tier_and_unsafe_bearer_env() {
+    use std::process::Command;
+
+    let bin = env!("CARGO_BIN_EXE_srx-proxy");
+    let tmp = std::env::temp_dir().join(format!(
+        "srx-hub-cli-guards-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&tmp).unwrap_or_else(|e| panic!("mkdir tmp: {e}"));
+    let dest = tmp.join("out.json");
+
+    // 1. allow_lan_rfc1918 outside lan_vpn_mesh fails closed.
+    let spec_lan = tmp.join("bad_lan.json");
+    let json_lan = serde_json::json!({
+        "mode": "artifact",
+        "egress_tier": "internet_relay",
+        "allow_lan_rfc1918": true,
+        "url": "https://hub.example/shard.json",
+        "dest_path": dest.to_string_lossy(),
+        "max_bytes": 64,
+    });
+    std::fs::write(
+        &spec_lan,
+        serde_json::to_vec(&json_lan).unwrap_or_else(|e| panic!("encode bad_lan: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("write bad_lan: {e}"));
+    let out_lan = Command::new(bin)
+        .args(["--hub-fetch-json", spec_lan.to_str().unwrap_or_default()])
+        .output()
+        .unwrap_or_else(|e| panic!("run bad_lan: {e}"));
+    assert!(!out_lan.status.success());
+    let err_lan = String::from_utf8_lossy(&out_lan.stderr);
+    assert!(
+        err_lan.contains("allow_lan_rfc1918 is only permitted with egress_tier 'lan_vpn_mesh'"),
+        "unexpected stderr: {err_lan}"
+    );
+
+    // 2. Bearer token containing whitespace is rejected.
+    let spec_ws = tmp.join("bad_bearer.json");
+    let json_ws = serde_json::json!({
+        "mode": "artifact",
+        "egress_tier": "internet_relay",
+        "auth_bearer_env": "SRX_TEST_BAD_BEARER",
+        "url": "https://hub.example/shard.json",
+        "dest_path": dest.to_string_lossy(),
+        "max_bytes": 64,
+    });
+    std::fs::write(
+        &spec_ws,
+        serde_json::to_vec(&json_ws).unwrap_or_else(|e| panic!("encode bad_bearer: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("write bad_bearer: {e}"));
+    let out_ws = Command::new(bin)
+        .args(["--hub-fetch-json", spec_ws.to_str().unwrap_or_default()])
+        .env("SRX_TEST_BAD_BEARER", "tok with space")
+        .output()
+        .unwrap_or_else(|e| panic!("run bad_bearer: {e}"));
+    assert!(!out_ws.status.success());
+    let err_ws = String::from_utf8_lossy(&out_ws.stderr);
+    assert!(
+        err_ws.contains("empty or contains invalid characters"),
+        "unexpected stderr: {err_ws}"
+    );
+
+    // 3. Oversized auth_bearer_env name (> 128 bytes) is rejected.
+    let spec_env = tmp.join("bad_env_name.json");
+    let json_env = serde_json::json!({
+        "mode": "artifact",
+        "egress_tier": "internet_relay",
+        "auth_bearer_env": "A".repeat(129),
+        "url": "https://hub.example/shard.json",
+        "dest_path": dest.to_string_lossy(),
+        "max_bytes": 64,
+    });
+    std::fs::write(
+        &spec_env,
+        serde_json::to_vec(&json_env).unwrap_or_else(|e| panic!("encode bad_env_name: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("write bad_env_name: {e}"));
+    let out_env = Command::new(bin)
+        .args(["--hub-fetch-json", spec_env.to_str().unwrap_or_default()])
+        .output()
+        .unwrap_or_else(|e| panic!("run bad_env_name: {e}"));
+    assert!(!out_env.status.success());
+    let err_env = String::from_utf8_lossy(&out_env.stderr);
+    assert!(
+        err_env.contains("invalid auth_bearer_env name"),
+        "unexpected stderr: {err_env}"
+    );
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}

@@ -1154,6 +1154,7 @@ pub async fn download_hub_artifact(
         }
         validate_identity_content_encoding(resp.headers())?;
 
+        let mut declared_cl: Option<u64> = None;
         let mut cl_headers = resp.headers().get_all(CONTENT_LENGTH).iter();
         if let Some(cl_val) = cl_headers.next() {
             if cl_headers.next().is_some() {
@@ -1177,6 +1178,7 @@ pub async fn download_hub_artifact(
                     "hub artifact exceeded max_bytes ceiling".into(),
                 ));
             }
+            declared_cl = Some(cl);
         }
 
         let mut buf = Vec::new();
@@ -1198,6 +1200,14 @@ pub async fn download_hub_artifact(
                 hasher.update(&data);
                 buf.extend_from_slice(&data);
             }
+        }
+        if let Some(expected_cl) = declared_cl
+            && buf.len() as u64 != expected_cl
+        {
+            return Err(SandboxError::PolicyDenied(format!(
+                "hub artifact body length {} did not match Content-Length {expected_cl}",
+                buf.len()
+            )));
         }
         let digest: [u8; 32] = hasher.finalize().into();
         break (buf, digest);

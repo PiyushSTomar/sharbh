@@ -404,7 +404,13 @@ struct HubFetchCliSpec {
     expected_merkle_root: Option<String>,
 }
 
+const MAX_ENV_NAME_BYTES: usize = 128;
+const MAX_BEARER_TOKEN_BYTES: usize = 8 * 1024;
+
 fn is_valid_env_name(name: &str) -> bool {
+    if name.len() > MAX_ENV_NAME_BYTES {
+        return false;
+    }
     let mut chars = name.chars();
     let Some(first) = chars.next() else {
         return false;
@@ -424,7 +430,12 @@ fn load_optional_bearer_from_env(name: Option<&str>) -> Result<Option<Zeroizing<
         Zeroizing::new(std::env::var(env_name).map_err(|_| {
             format!("missing environment variable '{env_name}' for auth_bearer_env")
         })?);
-    if val.is_empty() || val.chars().any(is_bidi_or_invisible_control) {
+    if val.is_empty()
+        || val.len() > MAX_BEARER_TOKEN_BYTES
+        || val
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || is_bidi_or_invisible_control(c))
+    {
         return Err(format!(
             "environment variable '{env_name}' is empty or contains invalid characters"
         ));
@@ -447,6 +458,10 @@ fn run_hub_fetch(spec_path: &str) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if spec.allow_lan_rfc1918 && !matches!(spec.egress_tier, HubEgressTierArg::LanVpnMesh) {
+        eprintln!("ERROR: allow_lan_rfc1918 is only permitted with egress_tier 'lan_vpn_mesh'");
+        return ExitCode::FAILURE;
+    }
     let auth_bearer = match load_optional_bearer_from_env(spec.auth_bearer_env.as_deref()) {
         Ok(b) => b,
         Err(err) => {
