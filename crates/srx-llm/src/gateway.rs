@@ -61,11 +61,48 @@ fn parse_limit_kind_gateway(raw: &str) -> Option<QuotaWindowKind> {
     }
 }
 
+/// Maximum distinct non-`green` providers retained in [`AmberBackpressureController`].
+pub const MAX_TRACKED_BACKPRESSURE_PROVIDERS: usize = 128;
+const MAX_BACKPRESSURE_PROVIDER_BYTES: usize = 128;
+
+fn normalize_backpressure_provider(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > MAX_BACKPRESSURE_PROVIDER_BYTES
+        || trimmed.chars().any(|c| {
+            c == '\0'
+                || c.is_control()
+                || c.is_whitespace()
+                || matches!(
+                    c,
+                    '\u{061C}'
+                        | '\u{200E}'
+                        | '\u{200F}'
+                        | '\u{202A}'..='\u{202E}'
+                        | '\u{2066}'..='\u{2069}'
+                )
+        })
+    {
+        return None;
+    }
+    Some(trimmed.to_ascii_lowercase())
+}
+
 /// Case-insensitively parses the 9 canonical `X-Srx-*` Gateway response headers.
 pub fn parse_gateway_response_headers(headers: &[(String, String)]) -> GatewayResponseMeta {
     let mut meta = GatewayResponseMeta::default();
+    let mut attestation_seen = false;
+    let mut attestation_duplicate = false;
     for (name, val) in headers {
         let key = name.trim().to_ascii_lowercase();
+        if key == HDR_SRX_ROUTE_ATTESTATION {
+            if attestation_seen {
+                attestation_duplicate = true;
+                meta.route_attestation_raw = None;
+                continue;
+            }
+            attestation_seen = true;
+        }
         let max_len = if key == HDR_SRX_ROUTE_ATTESTATION {
             MAX_ROUTE_ATTESTATION_HEADER_BYTES
         } else {
@@ -90,7 +127,9 @@ pub fn parse_gateway_response_headers(headers: &[(String, String)]) -> GatewayRe
             HDR_SRX_QUOTA_RESET_AT => meta.quota_reset_at_secs = trimmed.parse().ok(),
             HDR_SRX_QUOTA_STATE => meta.quota_state = parse_quota_state(trimmed),
             HDR_SRX_LIMIT_KIND => meta.limit_kind = parse_limit_kind_gateway(trimmed),
-            HDR_SRX_ROUTE_ATTESTATION => meta.route_attestation_raw = Some(trimmed.to_owned()),
+            HDR_SRX_ROUTE_ATTESTATION if !attestation_duplicate => {
+                meta.route_attestation_raw = Some(trimmed.to_owned());
+            }
             _ => {}
         }
     }
@@ -109,10 +148,36 @@ impl AmberBackpressureController {
         Self::default()
     }
 
+    /// Returns the number of non-`green` providers currently tracked.
+    pub fn tracked_provider_count(&self) -> usize {
+        self.states.lock().map(|g| g.len()).unwrap_or(0)
+    }
+
     /// Records the latest observed backpressure state for `provider`.
     pub fn record_state(&self, provider: &str, state: QuotaBackpressureState) {
+        let Some(key) = normalize_backpressure_provider(provider) else {
+            return;
+        };
         if let Ok(mut guard) = self.states.lock() {
-            guard.insert(provider.to_ascii_lowercase(), state);
+            if state == QuotaBackpressureState::Green {
+                guard.remove(&key);
+                return;
+            }
+            if !guard.contains_key(&key) && guard.len() >= MAX_TRACKED_BACKPRESSURE_PROVIDERS {
+                let evict_key = guard
+                    .iter()
+                    .find_map(|(k, v)| (*v == QuotaBackpressureState::Amber).then(|| k.clone()))
+                    .or_else(|| {
+                        (state == QuotaBackpressureState::Red)
+                            .then(|| guard.keys().next().cloned())
+                            .flatten()
+                    });
+                let Some(evict) = evict_key else {
+                    return;
+                };
+                guard.remove(&evict);
+            }
+            guard.insert(key, state);
         }
     }
 
@@ -125,10 +190,13 @@ impl AmberBackpressureController {
 
     /// Returns the active backpressure state for `provider`.
     pub fn state_of(&self, provider: &str) -> QuotaBackpressureState {
+        let Some(key) = normalize_backpressure_provider(provider) else {
+            return QuotaBackpressureState::Green;
+        };
         self.states
             .lock()
             .ok()
-            .and_then(|g| g.get(&provider.to_ascii_lowercase()).copied())
+            .and_then(|g| g.get(&key).copied())
             .unwrap_or(QuotaBackpressureState::Green)
     }
 
@@ -366,5 +434,72 @@ mod tests {
                 "expected rejection for header {bad:?}"
             );
         }
+    }
+
+    #[test]
+    fn parse_gateway_response_headers_drops_duplicate_attestation_headers() {
+        let single = parse_gateway_response_headers(&[(
+            "X-Srx-Route-Attestation".to_owned(),
+            "valid-att-1".to_owned(),
+        )]);
+        assert_eq!(single.route_attestation_raw.as_deref(), Some("valid-att-1"));
+
+        let dup_valid = parse_gateway_response_headers(&[
+            ("X-Srx-Route-Attestation".to_owned(), "att-1".to_owned()),
+            ("x-srx-route-attestation".to_owned(), "att-2".to_owned()),
+        ]);
+        assert!(dup_valid.route_attestation_raw.is_none());
+
+        let dup_invalid_first = parse_gateway_response_headers(&[
+            ("X-Srx-Route-Attestation".to_owned(), String::new()),
+            ("x-srx-route-attestation".to_owned(), "att-2".to_owned()),
+        ]);
+        assert!(dup_invalid_first.route_attestation_raw.is_none());
+    }
+
+    #[test]
+    fn amber_backpressure_controller_bounds_entries_clears_green_and_ignores_unsafe_keys() {
+        let ctrl = AmberBackpressureController::new();
+        ctrl.record_state("anthropic", QuotaBackpressureState::Amber);
+        assert_eq!(ctrl.tracked_provider_count(), 1);
+        ctrl.record_state("ANTHROPIC", QuotaBackpressureState::Green);
+        assert_eq!(ctrl.tracked_provider_count(), 0);
+        assert_eq!(ctrl.state_of("anthropic"), QuotaBackpressureState::Green);
+
+        let too_long = "p".repeat(MAX_BACKPRESSURE_PROVIDER_BYTES + 1);
+        for bad in ["", "bad space", "bad\u{202e}bidi", too_long.as_str()] {
+            ctrl.record_state(bad, QuotaBackpressureState::Red);
+        }
+        assert_eq!(ctrl.tracked_provider_count(), 0);
+
+        for i in 0..(MAX_TRACKED_BACKPRESSURE_PROVIDERS + 20) {
+            ctrl.record_state(&format!("prov-{i}"), QuotaBackpressureState::Amber);
+        }
+        assert_eq!(
+            ctrl.tracked_provider_count(),
+            MAX_TRACKED_BACKPRESSURE_PROVIDERS
+        );
+
+        ctrl.record_state("critical-red", QuotaBackpressureState::Red);
+        assert_eq!(
+            ctrl.tracked_provider_count(),
+            MAX_TRACKED_BACKPRESSURE_PROVIDERS
+        );
+        assert_eq!(ctrl.state_of("critical-red"), QuotaBackpressureState::Red);
+
+        let full_red = AmberBackpressureController::new();
+        for i in 0..MAX_TRACKED_BACKPRESSURE_PROVIDERS {
+            full_red.record_state(&format!("red-{i}"), QuotaBackpressureState::Red);
+        }
+        full_red.record_state("amber-extra", QuotaBackpressureState::Amber);
+        assert_eq!(
+            full_red.tracked_provider_count(),
+            MAX_TRACKED_BACKPRESSURE_PROVIDERS
+        );
+        assert_eq!(
+            full_red.state_of("amber-extra"),
+            QuotaBackpressureState::Green
+        );
+        assert_eq!(full_red.state_of("red-0"), QuotaBackpressureState::Red);
     }
 }
