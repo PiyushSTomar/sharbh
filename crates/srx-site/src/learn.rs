@@ -888,6 +888,7 @@ pub fn render_drill(
 <button type=\"button\" class=\"btn\" data-act=\"2\" aria-label=\"Lane right\">Lane &rarr;</button>\
 <button type=\"button\" class=\"btn\" data-act=\"32\">Focus (Space)</button>\
 <button type=\"button\" id=\"arcade-cvd\" class=\"btn\" aria-pressed=\"false\">CVD-Safe</button>\
+<button type=\"button\" id=\"arcade-mute\" class=\"btn\" aria-pressed=\"false\">Mute (M)</button>\
 </div>\n\
 <div class=\"arcade-controls\">\
 <button type=\"button\" id=\"arcade-start\" class=\"btn btn-primary\">{start_btn}</button>\
