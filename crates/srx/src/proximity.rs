@@ -88,6 +88,18 @@ pub enum ProximityCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Revoke a previously paired `Srx::Peer` Ed25519 identity.
+    Unpair {
+        /// 64-char hex Ed25519 public key for the paired peer to remove.
+        #[arg(long)]
+        peer_id: String,
+        /// Override Sharbh state directory.
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        /// Emit JSON output.
+        #[arg(long)]
+        json: bool,
+    },
     /// Queue a bounded payload (`<= 64 KiB` default, `<= 256 KiB` with `--confirm-large`).
     Enqueue {
         /// Path to regular input file.
@@ -970,6 +982,65 @@ pub fn cmd_proximity(cmd: ProximityCommand) -> ExitCode {
             }
             append_audit(&state_path, "proximity_peer_paired", 0, now);
             print_view(&make_view(&state, now), json)
+        }
+        ProximityCommand::Unpair {
+            peer_id,
+            state_dir,
+            json,
+        } => {
+            if peer_id.len() != 64
+                || !peer_id.bytes().all(|b| b.is_ascii_hexdigit())
+                || !peer_id.bytes().any(|b| b != b'0')
+            {
+                eprintln!("error: --peer-id must be 64 non-zero ASCII hex chars");
+                return ExitCode::from(2);
+            }
+            let state_path = match resolve_checked_state_dir(state_dir) {
+                Ok(p) => p,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let normalized = peer_id.to_ascii_lowercase();
+            let mut state = match load_state(&state_path) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let before = state.paired_peers.len();
+            state.paired_peers.retain(|p| p.node_id_hex != normalized);
+            if state.paired_peers.len() == before {
+                eprintln!("error: peer '{normalized}' is not paired");
+                return ExitCode::from(2);
+            }
+            if let Err(e) = save_state(&state_path, &state) {
+                eprintln!("error: {e}");
+                return ExitCode::FAILURE;
+            }
+            append_audit(&state_path, "proximity_peer_unpaired", 0, now_ns());
+            if json {
+                let payload = serde_json::json!({
+                    "unpaired": true,
+                    "peer_id": normalized,
+                    "remaining_paired_peers": state.paired_peers.len(),
+                });
+                match serde_json::to_string_pretty(&payload) {
+                    Ok(text) => println!("{text}"),
+                    Err(e) => {
+                        eprintln!("error: encode unpair JSON: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                }
+            } else {
+                println!(
+                    "unpaired {normalized} (remaining_paired_peers={})",
+                    state.paired_peers.len()
+                );
+            }
+            ExitCode::SUCCESS
         }
         ProximityCommand::Enqueue {
             path,

@@ -259,3 +259,95 @@ fn proximity_probe_fails_closed_on_bad_override_and_reports_cleanly() -> Result<
     let _ = fs::remove_dir_all(&base);
     Ok(())
 }
+
+#[test]
+fn proximity_cli_pair_and_unpair_roundtrip_and_fail_closed() -> Result<(), String> {
+    let base = temp_dir("unpair");
+    let state = base.join("state");
+    let peer = "cd".repeat(32);
+
+    // Pair one valid peer.
+    let pair = Command::new(SRX_BIN)
+        .args([
+            "proximity",
+            "pair",
+            "--peer-id",
+            &peer,
+            "--label",
+            "peer-tablet",
+            "--json",
+            "--state-dir",
+        ])
+        .arg(&state)
+        .output()
+        .map_err(|e| e.to_string())?;
+    assert!(pair.status.success());
+
+    let st1 = Command::new(SRX_BIN)
+        .args(["proximity", "status", "--json", "--state-dir"])
+        .arg(&state)
+        .output()
+        .map_err(|e| e.to_string())?;
+    assert!(st1.status.success());
+    let st1_json: serde_json::Value =
+        serde_json::from_slice(&st1.stdout).map_err(|e| format!("invalid status JSON: {e}"))?;
+    assert_eq!(st1_json["paired_peers"], 1);
+
+    // Malformed and unknown peer IDs fail closed.
+    let bad = Command::new(SRX_BIN)
+        .args(["proximity", "unpair", "--peer-id", "short", "--state-dir"])
+        .arg(&state)
+        .output()
+        .map_err(|e| e.to_string())?;
+    assert!(!bad.status.success());
+
+    let missing = Command::new(SRX_BIN)
+        .args([
+            "proximity",
+            "unpair",
+            "--peer-id",
+            &"ef".repeat(32),
+            "--state-dir",
+        ])
+        .arg(&state)
+        .output()
+        .map_err(|e| e.to_string())?;
+    assert!(!missing.status.success());
+
+    // Valid unpair removes peer and leaves paired_peers == 0.
+    let unpair = Command::new(SRX_BIN)
+        .args([
+            "proximity",
+            "unpair",
+            "--peer-id",
+            &peer,
+            "--json",
+            "--state-dir",
+        ])
+        .arg(&state)
+        .output()
+        .map_err(|e| e.to_string())?;
+    assert!(
+        unpair.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&unpair.stderr)
+    );
+    let up_json: serde_json::Value =
+        serde_json::from_slice(&unpair.stdout).map_err(|e| format!("invalid unpair JSON: {e}"))?;
+    assert_eq!(up_json["unpaired"], true);
+    assert_eq!(up_json["peer_id"], peer);
+    assert_eq!(up_json["remaining_paired_peers"], 0);
+
+    let st2 = Command::new(SRX_BIN)
+        .args(["proximity", "status", "--json", "--state-dir"])
+        .arg(&state)
+        .output()
+        .map_err(|e| e.to_string())?;
+    assert!(st2.status.success());
+    let st2_json: serde_json::Value =
+        serde_json::from_slice(&st2.stdout).map_err(|e| format!("invalid status JSON: {e}"))?;
+    assert_eq!(st2_json["paired_peers"], 0);
+
+    let _ = fs::remove_dir_all(&base);
+    Ok(())
+}
