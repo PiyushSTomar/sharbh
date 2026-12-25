@@ -657,6 +657,11 @@
 | **Dgraph** (`dgraph`) | Open-source, **Apache-2.0** | Go (`go 1.27.4`) graph DB | GraphQL/DQL + Badger v4 (`v25.5.2`, `21,870` stars). | **Interop** | Permissive peer over `Neo4j`; pin `v25.5.2+` (see [dgraph](../dossiers/dgraph/README.md)). |
 | **MariaDB** (`mariadb`) | Strong copyleft, **`GPL-2.0`** | C++ relational SQL server | MySQL-fork server (`mariadb-13.1.2`, `8,856` stars). | **Disqualified** | Excluded by `GPL-2.0`; use `DuckDB`/`Dolt` (see [mariadb](../dossiers/mariadb/README.md)). |
 | **EMQX** (`emqx`) | Source-available, **`BSL-1.1`** *(`5.9.0+`)* | Erlang MQTT broker | High-fanout IoT broker (`6.3.3`, `17,032` stars). | **Disqualified** | Excluded by `BSL-1.1`; route to `Kafka`/`Pulsar` (see [emqx](../dossiers/emqx/README.md)). |
+| **Trino** (`trino`) | Open-source, **Apache-2.0** | Java MPP SQL engine | Federated lakehouse SQL (`484`, `13,628` stars). | **Interop** | Pin `484+`; scrub query JSON creds (see [trino](../dossiers/trino/README.md)). |
+| **StarRocks** (`starrocks`) | Open-source, **Apache-2.0** | Java FE + C++ BE MPP | Sub-second OLAP + StarCache (`4.2.1`, `12,377` stars). | **Interop** | Audit `4.2.1` scheduler defaults and overlay caps (see [starrocks](../dossiers/starrocks/README.md)). |
+| **Apache Doris** (`doris`) | Open-source, **Apache-2.0** | Java FE + C++ BE MPP | ASF real-time warehouse (`4.2.0`, `16,355` stars). | **Interop** | Verify `.asc`/`.sha512` and ASF CVEs (see [doris](../dossiers/doris/README.md)). |
+| **Apache Flink** (`flink`) | Open-source, **Apache-2.0** | Java stateful streaming | Event-time runtime (tag `release-2.4.0`, `26,543` stars). | **Interop** | Lock `flink-runtime-web/`; track ASF CVEs (see [flink](../dossiers/flink/README.md)). |
+| **Apache Spark** (`spark`) | Open-source, **Apache-2.0** | Scala / Java / Python | Unified batch/ETL/ML (tag `v4.3.0`, `44,850` stars). | **Interop** | Default local OLAP to `DuckDB`; lock RPC/UI (see [spark](../dossiers/spark/README.md)). |
 
 ---
 
@@ -940,6 +945,9 @@
 | **Distribution** (`distribution`) | Open-source, **Apache-2.0** | Go (`go 1.26.0`) OCI registry | Reference CNCF registry (`v3.1.5`, `10,748` stars). | **Interop** | Pin `v3.1.5+`; lock debug routes and `3xx` auth (see [distribution](../dossiers/distribution/README.md)). |
 | **Jenkins** (`jenkins`) | Open-source, **MIT** | Java CI/CD controller | Self-hosted automation (`jenkins-2.596`, `26,865` stars). | **Interop** | External CI target; track `jenkins.io` advisories (see [jenkins](../dossiers/jenkins/README.md)). |
 | **HAProxy** (`haproxy`) | Copyleft, **`GPL-2.0`** / **`LGPL-2.1`** | C TCP/HTTP load balancer | Edge proxy (stable `v3.5.0` / `v3.6-dev2`, `7,086` stars). | **Disqualified** | Excluded by `GPL-2.0`/`LGPL-2.1`; use `NGINX` (see [haproxy](../dossiers/haproxy/README.md)). |
+| **Harvester** (`harvester`) | Open-source, **Apache-2.0** | Go (`go 1.26.4`) K8s HCI | Bare-metal VMs + Longhorn (`v1.9.1`, `5,268` stars). | **Interop** | Audit VM action RBAC and clone webhooks (see [harvester](../dossiers/harvester/README.md)). |
+| **Woodpecker CI** (`woodpecker`) | Open-source, **Apache-2.0** | Go (`go 1.27.0`) CI/CD | Container server/agent CI (`v3.21.0`, `8,457` stars). | **Interop** | Pin `v3.21.0+`; isolate clone creds & streams (see [woodpecker](../dossiers/woodpecker/README.md)). |
+| **Backstage** (`backstage`) | Open-source, **Apache-2.0** | TypeScript IDP framework | Software catalog + Scaffolder (`v1.58.0`, `35,123` stars). | **Interop** | Read `catalog-info.yaml`; patch Scaffolder (see [backstage](../dossiers/backstage/README.md)). |
 
 ---
 

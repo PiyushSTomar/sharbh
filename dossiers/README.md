@@ -700,6 +700,11 @@
 | Dgraph | [dgraph](./dgraph/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | MariaDB | [mariadb](./mariadb/README.md) | Strong copyleft, **`GPL-2.0`** | **Disqualified** |
 | EMQX | [emqx](./emqx/README.md) | Source-available, **`BSL-1.1`** *(`5.9.0+`)* | **Disqualified** |
+| Trino | [trino](./trino/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| StarRocks | [starrocks](./starrocks/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Apache Doris | [doris](./doris/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Apache Flink | [flink](./flink/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Apache Spark | [spark](./spark/README.md) | Open-source, **Apache-2.0** | **Interop** |
 
 ### 11. Design-to-Code, Frontend, Mobile & Game-Engine Surfaces (Domain C)
 
@@ -969,3 +974,6 @@
 | Distribution | [distribution](./distribution/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Jenkins | [jenkins](./jenkins/README.md) | Open-source, **MIT** | **Interop** |
 | HAProxy | [haproxy](./haproxy/README.md) | Copyleft, **`GPL-2.0`** core / **`LGPL-2.1`** headers | **Disqualified** |
+| Harvester | [harvester](./harvester/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Woodpecker CI | [woodpecker](./woodpecker/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Backstage | [backstage](./backstage/README.md) | Open-source, **Apache-2.0** | **Interop** |

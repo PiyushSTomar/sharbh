@@ -202,6 +202,11 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `hypermodeinc/dgraph` | [dgraph](./dgraph/README.md) | Transferred to `dgraph-io/dgraph` (verified 2026-12-25) |
 | `emqtt/emqttd` | [emqx](./emqx/README.md) | Renamed to `emqx/emqx` (verified 2026-12-25) |
 | `emqx/emqttd` | [emqx](./emqx/README.md) | Renamed to `emqx/emqx` (verified 2026-12-25) |
+| `rancher/harvester` | [harvester](./harvester/README.md) | Transferred to `harvester/harvester` (verified 2026-12-25) |
+| `spotify/backstage` | [backstage](./backstage/README.md) | Transferred to `backstage/backstage` (verified 2026-12-25) |
+| `prestosql/presto` | [trino](./trino/README.md) | Renamed to `trinodb/trino` (verified 2026-12-25) |
+| `apache/incubator-doris` | [doris](./doris/README.md) | Graduated to `apache/doris` (verified 2026-12-25) |
+| `apache/incubator-flink` | [flink](./flink/README.md) | Graduated to `apache/flink` (verified 2026-12-25) |
 
 ---
 
