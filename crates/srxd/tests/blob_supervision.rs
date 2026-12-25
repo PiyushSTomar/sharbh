@@ -2443,3 +2443,250 @@ fn live_srxd_webseed_allowlist_strips_untrusted_and_enforces_srx_proxy_ssrf() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn import_with_sign_sshsig_signs_and_enforces_inv12b_and_hint_stripping() {
+    use srx_collab::bencode::{
+        Bep52FileEntry, Bep52TorrentHints, compute_bep52_file_piece_hashes,
+        encode_bep52_torrent_v2_with_hints,
+    };
+    use srx_collab::encode_blob_pointer_toml;
+
+    let dir = unique_temp_dir("sshsig-inv12b");
+    let alice_dir = dir.join("alice");
+    let bob_dir = dir.join("bob");
+    let src_dir = dir.join("src");
+    fs::create_dir_all(&alice_dir).unwrap_or_else(|e| panic!("mkdir alice: {e}"));
+    fs::create_dir_all(&bob_dir).unwrap_or_else(|e| panic!("mkdir bob: {e}"));
+    fs::create_dir_all(src_dir.join("bundle")).unwrap_or_else(|e| panic!("mkdir bundle: {e}"));
+
+    let single_src = src_dir.join("single.bin");
+    fs::write(&single_src, vec![0x5Au8; 16_384]).unwrap_or_else(|e| panic!("write single: {e}"));
+    fs::write(src_dir.join("bundle/a.bin"), vec![0x11u8; 8_192])
+        .unwrap_or_else(|e| panic!("write a: {e}"));
+    fs::write(src_dir.join("bundle/b.bin"), vec![0x22u8; 8_192])
+        .unwrap_or_else(|e| panic!("write b: {e}"));
+
+    let rt_alice = BlobRuntime::open(alice_dir.clone(), BlobConfig::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    let bob_cfg = BlobConfig {
+        allowed_webseed_hosts: vec!["allowed.example".to_owned()],
+        ..BlobConfig::default()
+    };
+    let rt_bob = BlobRuntime::open(bob_dir, bob_cfg).unwrap_or_else(|e| panic!("{e}"));
+
+    let single_m = rt_alice
+        .import_local_artifact(&BlobImportRequest {
+            source_path: single_src.to_string_lossy().into_owned(),
+            name: "single.bin".to_owned(),
+            private: true,
+            artifact_kind: BlobArtifactKind::Dataset,
+            sign_sshsig: true,
+        })
+        .unwrap_or_else(|e| panic!("import single: {e}"));
+    let dir_m = rt_alice
+        .import_local_artifact(&BlobImportRequest {
+            source_path: src_dir.join("bundle").to_string_lossy().into_owned(),
+            name: "bundle".to_owned(),
+            private: true,
+            artifact_kind: BlobArtifactKind::Dataset,
+            sign_sshsig: true,
+        })
+        .unwrap_or_else(|e| panic!("import dir: {e}"));
+
+    assert!(
+        single_m
+            .sshsig
+            .as_deref()
+            .is_some_and(|s| s.contains("-----BEGIN SSH SIGNATURE-----"))
+    );
+    assert!(
+        dir_m
+            .sshsig
+            .as_deref()
+            .is_some_and(|s| s.contains("-----BEGIN SSH SIGNATURE-----"))
+    );
+
+    let key_path = alice_dir.join("blobs").join("blob_signing.key");
+    assert!(key_path.is_file());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&key_path)
+            .map(|m| m.permissions().mode() & 0o777)
+            .unwrap_or(0);
+        assert_eq!(mode, 0o600);
+    }
+
+    assert_eq!(rt_alice.verify_pointer_sshsig(&single_m, &[]), Ok(()));
+    assert_eq!(rt_alice.verify_pointer_sshsig(&dir_m, &[]), Ok(()));
+    let mut bad_m = single_m.clone();
+    bad_m.total_bytes = bad_m.total_bytes.saturating_add(1);
+    assert_eq!(
+        rt_alice.verify_pointer_sshsig(&bad_m, &[]),
+        Err(BlobError::PointerEquivocation)
+    );
+
+    let alice_vk = rt_alice
+        .signing_verifying_key()
+        .unwrap_or_else(|e| panic!("vk: {e}"))
+        .unwrap_or_else(|| panic!("missing vk"));
+
+    // Write signed.toml with untrusted hints (excluded from SSHSIG JCS), unsigned.toml, tampered.toml.
+    let mut signed_with_hints = single_m.clone();
+    signed_with_hints.hints = BlobHints {
+        trackers: vec!["https://attacker.example/announce?token=leak".to_owned()],
+        webseeds: vec!["https://evil.example/a.bin".to_owned()],
+    };
+    let signed_path = dir.join("signed.toml");
+    fs::write(
+        &signed_path,
+        encode_blob_pointer_toml(&signed_with_hints).unwrap_or_else(|e| panic!("enc signed: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("write signed: {e}"));
+
+    let mut unsigned_with_hints = signed_with_hints.clone();
+    unsigned_with_hints.sshsig = None;
+    let unsigned_path = dir.join("unsigned.toml");
+    fs::write(
+        &unsigned_path,
+        encode_blob_pointer_toml(&unsigned_with_hints)
+            .unwrap_or_else(|e| panic!("enc unsigned: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("write unsigned: {e}"));
+
+    let mut tampered = signed_with_hints;
+    tampered.total_bytes = tampered.total_bytes.saturating_add(1);
+    let tampered_path = dir.join("tampered.toml");
+    fs::write(
+        &tampered_path,
+        encode_blob_pointer_toml(&tampered).unwrap_or_else(|e| panic!("enc tampered: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("write tampered: {e}"));
+
+    let policy = CedarPolicyEngine::new([0u8; 32]).unwrap_or_else(|e| panic!("cedar: {e}"));
+
+    let exp_unsigned = rt_bob
+        .explain_target_with_context(
+            &BlobExplainRequest {
+                target: unsigned_path.to_string_lossy().into_owned(),
+            },
+            "Agent",
+            false,
+            &[alice_vk],
+            EgressTier::LanVpnMesh,
+            &policy,
+            1_000,
+        )
+        .unwrap_or_else(|e| panic!("explain unsigned: {e}"));
+    assert!(!exp_unsigned.allowed);
+    assert_eq!(exp_unsigned.reason, "inv-12b-blob-nonhuman-trust");
+    assert_eq!(exp_unsigned.stripped_hints, 2);
+
+    let exp_signed = rt_bob
+        .explain_target_with_context(
+            &BlobExplainRequest {
+                target: signed_path.to_string_lossy().into_owned(),
+            },
+            "Agent",
+            false,
+            &[alice_vk],
+            EgressTier::LanVpnMesh,
+            &policy,
+            2_000,
+        )
+        .unwrap_or_else(|e| panic!("explain signed: {e}"));
+    // Valid SSHSIG clears inv-12b and hits inv-5 @advice("require_approval") until human-approved.
+    assert!(!exp_signed.allowed);
+    assert_eq!(exp_signed.reason, "require_approval");
+    assert_eq!(exp_signed.stripped_hints, 2);
+
+    let exp_signed_approved = rt_bob
+        .explain_target_with_context(
+            &BlobExplainRequest {
+                target: signed_path.to_string_lossy().into_owned(),
+            },
+            "Agent",
+            true,
+            &[alice_vk],
+            EgressTier::LanVpnMesh,
+            &policy,
+            2_500,
+        )
+        .unwrap_or_else(|e| panic!("explain signed approved: {e}"));
+    assert!(exp_signed_approved.allowed, "got {exp_signed_approved:?}");
+    assert_eq!(exp_signed_approved.stripped_hints, 2);
+
+    let exp_airgap = rt_bob
+        .explain_target_with_context(
+            &BlobExplainRequest {
+                target: signed_path.to_string_lossy().into_owned(),
+            },
+            "Agent",
+            false,
+            &[alice_vk],
+            EgressTier::AirgapLocal,
+            &policy,
+            3_000,
+        )
+        .unwrap_or_else(|e| panic!("explain airgap: {e}"));
+    assert!(!exp_airgap.allowed);
+    assert_eq!(exp_airgap.reason, "inv-12a-blob-airgap-forbid");
+
+    let exp_tampered = rt_bob
+        .explain_target_with_context(
+            &BlobExplainRequest {
+                target: tampered_path.to_string_lossy().into_owned(),
+            },
+            "Agent",
+            false,
+            &[alice_vk],
+            EgressTier::LanVpnMesh,
+            &policy,
+            4_000,
+        )
+        .unwrap_or_else(|e| panic!("explain tampered: {e}"));
+    assert!(!exp_tampered.allowed);
+    assert_eq!(exp_tampered.reason, "inv-12b-blob-nonhuman-trust");
+
+    // Public .torrent with 1 tracker + 1 allowlisted WebSeed + 1 unallowlisted WebSeed -> 2 stripped.
+    let payload = vec![0x33u8; 16_384];
+    let (root_opt, piece_hashes) =
+        compute_bep52_file_piece_hashes(&payload, 16_384).unwrap_or_else(|e| panic!("hashes: {e}"));
+    let root = root_opt.unwrap_or_else(|| panic!("missing root"));
+    let entries = vec![Bep52FileEntry {
+        rel_path: "f.bin".to_owned(),
+        byte_len: payload.len() as u64,
+        pieces_root: Some(root),
+    }];
+    let mut layers = std::collections::BTreeMap::new();
+    layers.insert(root, piece_hashes);
+    let hints = Bep52TorrentHints {
+        trackers: vec!["https://tracker.example/announce".to_owned()],
+        webseeds: vec![
+            "https://allowed.example/f.bin".to_owned(),
+            "https://evil.example/f.bin".to_owned(),
+        ],
+    };
+    let torrent =
+        encode_bep52_torrent_v2_with_hints("f.bin", false, 16_384, &entries, &layers, &hints)
+            .unwrap_or_else(|e| panic!("enc torrent: {e}"));
+    let torrent_path = dir.join("public.torrent");
+    fs::write(&torrent_path, torrent).unwrap_or_else(|e| panic!("write torrent: {e}"));
+
+    let exp_torrent = rt_bob
+        .explain_target(
+            &BlobExplainRequest {
+                target: torrent_path.to_string_lossy().into_owned(),
+            },
+            EgressTier::LanVpnMesh,
+            &policy,
+            5_000,
+        )
+        .unwrap_or_else(|e| panic!("explain torrent: {e}"));
+    assert!(!exp_torrent.allowed);
+    assert_eq!(exp_torrent.reason, "inv-12c-blob-public-gate");
+    assert_eq!(exp_torrent.stripped_hints, 2);
+
+    let _ = fs::remove_dir_all(&dir);
+}

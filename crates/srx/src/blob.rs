@@ -414,6 +414,99 @@ pub enum BlobCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Verify a `.srx/blobs/<name>.toml` pointer manifest SSHSIG signature offline.
+    Verify {
+        /// Path to the local `.toml` pointer manifest.
+        path: PathBuf,
+        /// Trusted 64-hex Ed25519 verifying key (repeatable).
+        #[arg(long = "pubkey-hex", required = true)]
+        pubkeys_hex: Vec<String>,
+        /// Emit machine-readable JSON output.
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+/// Offline verification report returned by [`verify_pointer_offline`].
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct BlobVerifyReport {
+    pub path: String,
+    pub name: String,
+    pub private: bool,
+    pub total_bytes: u64,
+    pub file_count: u32,
+    pub btmh_sha256: String,
+    pub iroh_blake3: String,
+    pub verified: bool,
+}
+
+/// Parses and verifies a local `.srx/blobs/<name>.toml` pointer manifest SSHSIG offline.
+pub fn verify_pointer_offline(
+    path: &Path,
+    pubkeys_hex: &[String],
+) -> Result<BlobVerifyReport, String> {
+    if pubkeys_hex.is_empty() || pubkeys_hex.len() > MAX_CLI_PEER_HINTS {
+        return Err(format!(
+            "pubkey-hex count {} outside 1..={MAX_CLI_PEER_HINTS}",
+            pubkeys_hex.len()
+        ));
+    }
+    let mut keys = Vec::with_capacity(pubkeys_hex.len());
+    for raw_hex in pubkeys_hex {
+        if raw_hex.len() != 64
+            || !raw_hex
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
+            return Err("pubkey-hex must be 64 lowercase hex characters".to_owned());
+        }
+        let mut pk = [0u8; 32];
+        for (i, slot) in pk.iter_mut().enumerate() {
+            *slot = u8::from_str_radix(&raw_hex[i * 2..i * 2 + 2], 16)
+                .map_err(|_| "invalid pubkey-hex byte".to_owned())?;
+        }
+        if pk == [0u8; 32] {
+            return Err("zero pubkey-hex rejected".to_owned());
+        }
+        let vk = ed25519_dalek::VerifyingKey::from_bytes(&pk)
+            .map_err(|e| format!("invalid Ed25519 pubkey: {e}"))?;
+        if vk.is_weak() {
+            return Err("weak Ed25519 pubkey rejected".to_owned());
+        }
+        keys.push(vk);
+    }
+    let (file, _) = open_regular_nofollow_checked(
+        path,
+        Some(srx_proto::MAX_BLOB_POINTER_BYTES as u64),
+        "pointer manifest",
+    )?;
+    let mut raw_bytes = Vec::new();
+    let cap = srx_proto::MAX_BLOB_POINTER_BYTES as u64 + 1;
+    file.take(cap)
+        .read_to_end(&mut raw_bytes)
+        .map_err(|e| format!("read pointer manifest: {e}"))?;
+    if raw_bytes.len() > srx_proto::MAX_BLOB_POINTER_BYTES {
+        return Err(format!(
+            "pointer manifest exceeds {} byte limit",
+            srx_proto::MAX_BLOB_POINTER_BYTES
+        ));
+    }
+    let raw = std::str::from_utf8(&raw_bytes)
+        .map_err(|e| format!("pointer manifest invalid UTF-8: {e}"))?;
+    let manifest = srx_collab::parse_blob_pointer_toml(raw)
+        .map_err(|e| format!("invalid pointer manifest: {e}"))?;
+    srx_collab::verify_blob_pointer_manifest(&manifest, &keys)
+        .map_err(|e| format!("SSHSIG verification failed: {e}"))?;
+    Ok(BlobVerifyReport {
+        path: path.to_string_lossy().into_owned(),
+        name: manifest.name,
+        private: manifest.private,
+        total_bytes: manifest.total_bytes,
+        file_count: manifest.file_count,
+        btmh_sha256: manifest.digests.btmh_sha256,
+        iroh_blake3: manifest.digests.iroh_blake3,
+        verified: true,
+    })
 }
 
 /// One validated file entry reported by `srx blob inspect-torrent`.
@@ -1326,6 +1419,29 @@ pub fn cmd_blob(cmd: BlobCommand) -> ExitCode {
                     }
                 };
             }
+            BlobCommand::Verify {
+                path,
+                pubkeys_hex,
+                json,
+            } => {
+                return match verify_pointer_offline(&path, &pubkeys_hex) {
+                    Ok(report) => print_json_or_text(&report, json, || {
+                        format!(
+                            "verified={} name={} private={} total_bytes={} file_count={} btmh_sha256={}",
+                            report.verified,
+                            report.name,
+                            report.private,
+                            report.total_bytes,
+                            report.file_count,
+                            report.btmh_sha256
+                        )
+                    }),
+                    Err(e) => {
+                        eprintln!("error: {e}");
+                        ExitCode::FAILURE
+                    }
+                };
+            }
             _ => {}
         }
         eprintln!("error: srxd blob RPC is currently supported on Unix hosts only");
@@ -1710,6 +1826,27 @@ pub fn cmd_blob(cmd: BlobCommand) -> ExitCode {
                 });
                 print_json_or_text(&val, json, || magnet.clone())
             }
+            Err(e) => {
+                eprintln!("error: {e}");
+                ExitCode::FAILURE
+            }
+        },
+        BlobCommand::Verify {
+            path,
+            pubkeys_hex,
+            json,
+        } => match verify_pointer_offline(&path, &pubkeys_hex) {
+            Ok(report) => print_json_or_text(&report, json, || {
+                format!(
+                    "verified={} name={} private={} total_bytes={} file_count={} btmh_sha256={}",
+                    report.verified,
+                    report.name,
+                    report.private,
+                    report.total_bytes,
+                    report.file_count,
+                    report.btmh_sha256
+                )
+            }),
             Err(e) => {
                 eprintln!("error: {e}");
                 ExitCode::FAILURE
@@ -2422,5 +2559,88 @@ mod tests {
         assert!(
             merge_cli_webseed_hints(&mut req, &["https://cdn.example/a\n".to_owned()]).is_err()
         );
+    }
+
+    #[test]
+    fn verify_pointer_offline_accepts_valid_and_rejects_tamper_wrong_key_and_symlink() {
+        let root = std::env::temp_dir().join(format!(
+            "srx-blob-verify-{}-{}",
+            std::process::id(),
+            now_ns()
+        ));
+        assert!(fs::create_dir_all(&root).is_ok());
+        let sk = ed25519_dalek::SigningKey::from_bytes(&[0x42u8; 32]);
+        let wrong_sk = ed25519_dalek::SigningKey::from_bytes(&[0x43u8; 32]);
+        let pub_hex = hex_lower(sk.verifying_key().as_bytes());
+        let wrong_hex = hex_lower(wrong_sk.verifying_key().as_bytes());
+
+        assert!(
+            Cli::try_parse_from([
+                "srx",
+                "blob",
+                "verify",
+                "eval.toml",
+                "--pubkey-hex",
+                &pub_hex,
+                "--json"
+            ])
+            .is_ok()
+        );
+
+        let digest = "ab".repeat(32);
+        let mut manifest = BlobPointerManifest {
+            schema_version: BLOB_POINTER_SCHEMA_VERSION,
+            name: "eval-corpus".to_owned(),
+            private: true,
+            total_bytes: 32_768,
+            piece_length: 16_384,
+            file_count: 1,
+            artifact_kind: BlobArtifactKind::Dataset,
+            digests: BlobDigestSet {
+                btmh_sha256: digest.clone(),
+                iroh_blake3: digest,
+                btih_sha1: None,
+                file_sha256: None,
+            },
+            torrent_meta_blake3: None,
+            hints: BlobHints {
+                trackers: vec!["https://tracker.example/announce".to_owned()],
+                webseeds: Vec::new(),
+            },
+            sshsig: None,
+        };
+        assert!(srx_collab::sign_blob_pointer_manifest(&mut manifest, &sk).is_ok());
+        let signed_path = root.join("signed.toml");
+        assert!(write_pointer_toml_file(&signed_path, &manifest).is_ok());
+
+        let rep = verify_pointer_offline(&signed_path, std::slice::from_ref(&pub_hex))
+            .unwrap_or_else(|e| panic!("verify_pointer_offline: {e}"));
+        assert!(rep.verified);
+        assert_eq!(rep.name, "eval-corpus");
+
+        // Wrong key fails closed.
+        assert!(verify_pointer_offline(&signed_path, &[wrong_hex]).is_err());
+
+        // Tampered total_bytes fails closed.
+        let mut tampered = manifest;
+        tampered.total_bytes = 65_536;
+        let tampered_path = root.join("tampered.toml");
+        assert!(write_pointer_toml_file(&tampered_path, &tampered).is_ok());
+        assert!(verify_pointer_offline(&tampered_path, std::slice::from_ref(&pub_hex)).is_err());
+
+        // Invalid pubkey formats fail closed.
+        assert!(verify_pointer_offline(&signed_path, &[]).is_err());
+        assert!(verify_pointer_offline(&signed_path, &["00".repeat(32)]).is_err());
+        assert!(verify_pointer_offline(&signed_path, &["AB".repeat(32)]).is_err());
+
+        // Symlink pointer rejected.
+        #[cfg(unix)]
+        {
+            let link_path = root.join("link.toml");
+            assert!(std::os::unix::fs::symlink(&signed_path, &link_path).is_ok());
+            assert!(verify_pointer_offline(&link_path, &[pub_hex]).is_err());
+        }
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

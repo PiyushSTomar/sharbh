@@ -4,6 +4,7 @@
 //! independent worker crash quarantine, egress-tightening aborts, and ClientPlane RPC handlers
 //! (`ADR-0016`, `design/blobs.md`).
 
+use ed25519_dalek::{SigningKey, VerifyingKey};
 use sha2::{Digest, Sha256};
 use srx_collab::bencode::{
     Bep52FileEntry, Bep52TorrentHints, MAX_BENCODE_METADATA_BYTES, MAX_TORRENT_PATH_DEPTH,
@@ -15,6 +16,7 @@ use srx_collab::bencode::{
 use srx_collab::{
     BlobManifestFileRow, CollabDb, blob_manifest_signing_jcs, compute_bep52_merkle_root,
     parse_blob_pointer_toml, parse_magnet_v2_uri, sanitize_url_for_audit,
+    sign_blob_pointer_manifest, verify_blob_pointer_manifest,
 };
 use srx_kernel::{AuditCategory, AuditLedger, AuditOutboxEntry, BlobConfig, OutboxSeq, to_jcs};
 use srx_policy::{CedarPolicyEngine, PolicyContext, PolicyRequest, PolicyVerdict};
@@ -48,6 +50,7 @@ use std::process::{ChildStdin, ChildStdout};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 const DEFAULT_SOFT_UNLOAD_DEADLINE_MS: u64 = 2_000;
 const MAX_ACTIVE_FETCHES: usize = 64;
@@ -59,6 +62,21 @@ const MAX_TORRENT_META_BYTES: u64 = 10 * 1024 * 1024;
 const MAX_WEBSEED_PIECE_LENGTH: u32 = 4 * 1024 * 1024;
 const MAX_PROXY_IO_BYTES: u64 = 64 * 1024;
 const MAX_WEBSEED_URL_BYTES: usize = 2_048;
+const BLOB_SIGNING_KEY_FILENAME: &str = "blob_signing.key";
+
+fn count_stripped_hints(
+    trackers: &[String],
+    webseeds: &[String],
+    allowed_webseed_hosts: &[String],
+) -> u32 {
+    let stripped_webseeds = webseeds
+        .iter()
+        .filter(|ws| {
+            select_allowlisted_webseeds(std::slice::from_ref(*ws), allowed_webseed_hosts).is_empty()
+        })
+        .count();
+    u32::try_from(trackers.len().saturating_add(stripped_webseeds)).unwrap_or(u32::MAX)
+}
 
 fn collect_regular_files_no_symlinks(
     top_name: &str,
@@ -1793,7 +1811,7 @@ impl BlobRuntime {
 
             let file_count = u32::try_from(db_rows.len())
                 .map_err(|_| "import file count exceeds u32".to_owned())?;
-            let manifest = BlobPointerManifest {
+            let mut manifest = BlobPointerManifest {
                 schema_version: BLOB_POINTER_SCHEMA_VERSION,
                 name: clean_name,
                 private: req.private,
@@ -1812,6 +1830,11 @@ impl BlobRuntime {
                 sshsig: None,
             };
             let _ = blob_manifest_signing_jcs(&manifest).map_err(|e| e.to_string())?;
+            if req.sign_sshsig {
+                let sk = self.load_or_create_signing_key()?;
+                sign_blob_pointer_manifest(&mut manifest, &sk)
+                    .map_err(|e| format!("sign pointer manifest: {e}"))?;
+            }
             return Ok(manifest);
         }
         let (file, fmeta) =
@@ -1877,7 +1900,7 @@ impl BlobRuntime {
             .put_blob_manifest_files(&[row])
             .map_err(|e| format!("persist import manifest row: {e}"))?;
 
-        let manifest = BlobPointerManifest {
+        let mut manifest = BlobPointerManifest {
             schema_version: BLOB_POINTER_SCHEMA_VERSION,
             name: clean_name,
             private: req.private,
@@ -1896,6 +1919,11 @@ impl BlobRuntime {
             sshsig: None,
         };
         let _ = blob_manifest_signing_jcs(&manifest).map_err(|e| e.to_string())?;
+        if req.sign_sshsig {
+            let sk = self.load_or_create_signing_key()?;
+            sign_blob_pointer_manifest(&mut manifest, &sk)
+                .map_err(|e| format!("sign pointer manifest: {e}"))?;
+        }
         Ok(manifest)
     }
 
@@ -2005,6 +2033,101 @@ impl BlobRuntime {
         })
     }
 
+    fn read_existing_signing_key(&self) -> Result<Option<SigningKey>, String> {
+        let blobs_dir = self.blobs_dir();
+        match fs::symlink_metadata(&blobs_dir) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                    return Err("blobs dir must be a regular non-symlink directory".to_owned());
+                }
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(format!("stat blobs dir: {e}")),
+        }
+        let key_path = blobs_dir.join(BLOB_SIGNING_KEY_FILENAME);
+        let pre = match fs::symlink_metadata(&key_path) {
+            Ok(m) => m,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(format!("stat blob signing key: {e}")),
+        };
+        if pre.file_type().is_symlink() || !pre.file_type().is_file() {
+            return Err("blob signing key must be a regular non-symlink file".to_owned());
+        }
+        if pre.len() != 32 {
+            return Err("corrupt blob signing key length".to_owned());
+        }
+        let (file, post) = open_read_nofollow_nonblock(&key_path, "blob signing key")
+            .map_err(|e| format!("{e:?}"))?;
+        if !post.file_type().is_file() || post.len() != 32 {
+            return Err("corrupt blob signing key metadata".to_owned());
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if (pre.dev(), pre.ino()) != (post.dev(), post.ino()) {
+                return Err("blob signing key changed during open".to_owned());
+            }
+            if post.nlink() != 1 {
+                return Err("blob signing key must not be hard-linked".to_owned());
+            }
+            if (post.mode() & 0o077) != 0 {
+                return Err("blob signing key permissions must be owner-only (0600)".to_owned());
+            }
+        }
+        let mut raw = Zeroizing::new(Vec::with_capacity(32));
+        file.take(33)
+            .read_to_end(&mut raw)
+            .map_err(|e| format!("read blob signing key: {e}"))?;
+        if raw.len() != 32 {
+            return Err("corrupt blob signing key length".to_owned());
+        }
+        let mut seed = Zeroizing::new([0u8; 32]);
+        seed.copy_from_slice(&raw);
+        if seed.iter().all(|&b| b == 0) {
+            return Err("blob signing key must not be all zeros".to_owned());
+        }
+        Ok(Some(SigningKey::from_bytes(&seed)))
+    }
+
+    /// Loads or creates the host `0o600` Ed25519 blob pointer signing key.
+    pub fn load_or_create_signing_key(&self) -> Result<SigningKey, String> {
+        ensure_non_symlink_dir(&self.blobs_dir(), "blobs dir").map_err(|e| format!("{e:?}"))?;
+        if let Some(sk) = self.read_existing_signing_key()? {
+            return Ok(sk);
+        }
+        let mut seed = Zeroizing::new([0u8; 32]);
+        getrandom::fill(seed.as_mut()).map_err(|e| format!("CSPRNG failed: {e}"))?;
+        if seed.iter().all(|&b| b == 0) {
+            return Err("CSPRNG produced zero signing key".to_owned());
+        }
+        let key_path = self.blobs_dir().join(BLOB_SIGNING_KEY_FILENAME);
+        write_private_new_file(&key_path, seed.as_ref(), "blob signing key")
+            .map_err(|e| format!("{e:?}"))?;
+        Ok(SigningKey::from_bytes(&seed))
+    }
+
+    /// Returns the host blob signing [`VerifyingKey`] without creating a key on disk.
+    pub fn signing_verifying_key(&self) -> Result<Option<VerifyingKey>, String> {
+        self.read_existing_signing_key()
+            .map(|opt| opt.map(|sk| sk.verifying_key()))
+    }
+
+    /// Verifies a pointer manifest `SSHSIG` against `extra_trusted_keys` plus the host key.
+    pub fn verify_pointer_sshsig(
+        &self,
+        manifest: &BlobPointerManifest,
+        extra_trusted_keys: &[VerifyingKey],
+    ) -> Result<(), BlobError> {
+        let mut allowed = extra_trusted_keys.to_vec();
+        if let Some(local_vk) = self.signing_verifying_key().map_err(BlobError::Io)? {
+            allowed.push(local_vk);
+        }
+        if allowed.is_empty() {
+            return Err(BlobError::PointerEquivocation);
+        }
+        verify_blob_pointer_manifest(manifest, &allowed).map_err(|_| BlobError::PointerEquivocation)
+    }
+
     /// Evaluates `Cedar` `inv-12a..12d` for a target and counts stripped advisory hints.
     pub fn explain_target(
         &self,
@@ -2013,10 +2136,156 @@ impl BlobRuntime {
         policy: &CedarPolicyEngine,
         now_ns: i64,
     ) -> Result<BlobExplainResponse, String> {
+        self.explain_target_with_context(req, "User", false, &[], egress_tier, policy, now_ns)
+    }
+
+    /// Evaluates `Cedar` `inv-12a..12d` with caller principal, approval flag, and trusted keys.
+    #[allow(clippy::too_many_arguments)]
+    pub fn explain_target_with_context(
+        &self,
+        req: &BlobExplainRequest,
+        principal_type: &str,
+        human_approved: bool,
+        extra_trusted_keys: &[VerifyingKey],
+        egress_tier: EgressTier,
+        policy: &CedarPolicyEngine,
+        now_ns: i64,
+    ) -> Result<BlobExplainResponse, String> {
         let lower = req.target.to_ascii_lowercase();
-        let is_public = lower.starts_with("magnet:")
-            || lower.starts_with("https://")
-            || lower.starts_with("http://");
+        let sanitized_target = sanitize_url_for_audit(&req.target);
+        let (is_public, stripped_hints, pinned_allowlist_match, source_trust_rank) =
+            if req.target.ends_with(".toml") && fs::symlink_metadata(&req.target).is_ok() {
+                let path = Path::new(&req.target);
+                let Ok((file, fmeta)) = open_read_nofollow_nonblock(path, "pointer manifest")
+                else {
+                    return Ok(BlobExplainResponse {
+                        target: sanitized_target,
+                        egress_tier,
+                        allowed: false,
+                        reason: "invalid_blob_pointer: unreadable or symlink".to_owned(),
+                        stripped_hints: 0,
+                    });
+                };
+                if fmeta.len() > MAX_BLOB_POINTER_BYTES as u64 {
+                    return Ok(BlobExplainResponse {
+                        target: sanitized_target,
+                        egress_tier,
+                        allowed: false,
+                        reason: "invalid_blob_pointer: oversized".to_owned(),
+                        stripped_hints: 0,
+                    });
+                }
+                let mut raw_bytes = Vec::new();
+                if file
+                    .take(MAX_BLOB_POINTER_BYTES as u64 + 1)
+                    .read_to_end(&mut raw_bytes)
+                    .is_err()
+                    || raw_bytes.len() > MAX_BLOB_POINTER_BYTES
+                {
+                    return Ok(BlobExplainResponse {
+                        target: sanitized_target,
+                        egress_tier,
+                        allowed: false,
+                        reason: "invalid_blob_pointer: read error or oversized".to_owned(),
+                        stripped_hints: 0,
+                    });
+                }
+                let Ok(raw_str) = std::str::from_utf8(&raw_bytes) else {
+                    return Ok(BlobExplainResponse {
+                        target: sanitized_target,
+                        egress_tier,
+                        allowed: false,
+                        reason: "invalid_blob_pointer: invalid UTF-8".to_owned(),
+                        stripped_hints: 0,
+                    });
+                };
+                let manifest = match parse_blob_pointer_toml(raw_str) {
+                    Ok(m) => m,
+                    Err(e) => {
+                        return Ok(BlobExplainResponse {
+                            target: sanitized_target,
+                            egress_tier,
+                            allowed: false,
+                            reason: format!("invalid_blob_pointer: {e}"),
+                            stripped_hints: 0,
+                        });
+                    }
+                };
+                let stripped = count_stripped_hints(
+                    &manifest.hints.trackers,
+                    &manifest.hints.webseeds,
+                    &self.config.allowed_webseed_hosts,
+                );
+                let verified = manifest.sshsig.is_some()
+                    && self
+                        .verify_pointer_sshsig(&manifest, extra_trusted_keys)
+                        .is_ok();
+                let rank = if verified {
+                    TrustRank::VerifiedArtifact
+                } else {
+                    TrustRank::RepoUnverified
+                };
+                (!manifest.private, stripped, verified, rank)
+            } else if req.target.ends_with(".torrent") && fs::symlink_metadata(&req.target).is_ok()
+            {
+                match parse_local_torrent_for_fetch(Path::new(&req.target)) {
+                    Ok((parsed, _, hints)) => {
+                        let stripped = count_stripped_hints(
+                            &hints.trackers,
+                            &hints.webseeds,
+                            &self.config.allowed_webseed_hosts,
+                        );
+                        (!parsed.private, stripped, false, TrustRank::RepoUnverified)
+                    }
+                    Err(e) => {
+                        return Ok(BlobExplainResponse {
+                            target: sanitized_target,
+                            egress_tier,
+                            allowed: false,
+                            reason: format!("invalid_torrent: {e:?}"),
+                            stripped_hints: 0,
+                        });
+                    }
+                }
+            } else if lower.starts_with("magnet:") {
+                match srx_collab::parse_magnet_v2_uri(&req.target) {
+                    Ok(parsed) => {
+                        let stripped = count_stripped_hints(
+                            &parsed.trackers,
+                            &parsed.webseeds,
+                            &self.config.allowed_webseed_hosts,
+                        );
+                        (true, stripped, false, TrustRank::RepoUnverified)
+                    }
+                    Err(e) => {
+                        return Ok(BlobExplainResponse {
+                            target: sanitized_target,
+                            egress_tier,
+                            allowed: false,
+                            reason: format!("invalid_magnet_v2: {e}"),
+                            stripped_hints: 0,
+                        });
+                    }
+                }
+            } else {
+                let is_pub = lower.starts_with("https://") || lower.starts_with("http://");
+                let count = lower
+                    .split_once('?')
+                    .map(|(_, query)| {
+                        query
+                            .split('&')
+                            .filter(|part| part.starts_with("tr=") || part.starts_with("ws="))
+                            .count()
+                    })
+                    .unwrap_or(0);
+                (
+                    is_pub,
+                    u32::try_from(count).unwrap_or(u32::MAX),
+                    false,
+                    TrustRank::RepoUnverified,
+                )
+            };
+
         let ctx = PolicyContext {
             session_id: SessionId([0u8; 16]),
             autonomy_mode: AutonomyMode::PairXp,
@@ -2026,13 +2295,13 @@ impl BlobRuntime {
             tainted_by_untrusted_read: false,
             action_consumes_tainted_input: false,
             target_is_pinned_llm_provider: false,
-            source_trust_rank: TrustRank::RepoUnverified,
+            source_trust_rank,
             action_risk: ActionRisk::ExternalMutation,
-            human_approved: false,
+            human_approved,
             hardware_biometric_verified: false,
             voice_confirmed: false,
             has_verified_tier3_override: false,
-            pinned_allowlist_match: false,
+            pinned_allowlist_match,
             room_shared: false,
             scrubbed_clean: true,
             surface_kind: SurfaceKind::Cli,
@@ -2048,11 +2317,11 @@ impl BlobRuntime {
         let decision = policy
             .evaluate_with_blob_attrs(
                 &PolicyRequest {
-                    principal_type: "User".to_owned(),
+                    principal_type: principal_type.to_owned(),
                     principal_id: "operator".to_owned(),
                     action: "FetchBlob".to_owned(),
                     resource_type: "Repo".to_owned(),
-                    resource_id: sanitize_url_for_audit(&req.target),
+                    resource_id: sanitized_target.clone(),
                     context: ctx,
                 },
                 is_public,
@@ -2065,36 +2334,8 @@ impl BlobRuntime {
             PolicyVerdict::RequireDeclassification { rule_id, .. } => (false, rule_id),
             PolicyVerdict::Forbid { rule_id } => (false, rule_id),
         };
-        let stripped_hints = if lower.starts_with("magnet:") {
-            match srx_collab::parse_magnet_v2_uri(&req.target) {
-                Ok(parsed) => {
-                    u32::try_from(parsed.trackers.len().saturating_add(parsed.webseeds.len()))
-                        .unwrap_or(u32::MAX)
-                }
-                Err(e) => {
-                    return Ok(BlobExplainResponse {
-                        target: sanitize_url_for_audit(&req.target),
-                        egress_tier,
-                        allowed: false,
-                        reason: format!("invalid_magnet_v2: {e}"),
-                        stripped_hints: 0,
-                    });
-                }
-            }
-        } else {
-            let count = lower
-                .split_once('?')
-                .map(|(_, query)| {
-                    query
-                        .split('&')
-                        .filter(|part| part.starts_with("tr=") || part.starts_with("ws="))
-                        .count()
-                })
-                .unwrap_or(0);
-            u32::try_from(count).unwrap_or(u32::MAX)
-        };
         Ok(BlobExplainResponse {
-            target: sanitize_url_for_audit(&req.target),
+            target: sanitized_target,
             egress_tier,
             allowed,
             reason,
