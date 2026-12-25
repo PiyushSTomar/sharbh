@@ -25,7 +25,7 @@
 <p align="center">
   <a href="https://sharbh.dev/"><strong>Website</strong></a> &nbsp;·&nbsp;
   <a href="https://sharbh.dev/contain/"><strong>Attack vs. Contain</strong></a> &nbsp;·&nbsp;
-  <a href="https://sharbh.dev/learn/studio/">Live Studio</a> &nbsp;·&nbsp;
+  <a href="https://sharbh.dev/learn/studio/">Developer Proof Studio</a> &nbsp;·&nbsp;
   <a href="https://sharbh.dev/contain/replay/">Receipt Verifier</a> &nbsp;·&nbsp;
   <a href="#see-it-in-action">Preview</a> &nbsp;·&nbsp;
   <a href="#problem-statement">Problem</a> &nbsp;·&nbsp;
@@ -123,7 +123,7 @@ Every surface connects to the same resident `srxd` kernel over authenticated IPC
 
 ```bash
 # Planned v0.1.0 workflow (no install package exists yet)
-srx doctor                    # Check OS sandbox, Cedar rules, and audit chain
+srx doctor                    # Check OS sandbox, Cedar rules, confined PTC, and audit chain
 srx config show --defaults    # Show built-in fail-closed defaults and layers
 srx surface --ui              # Resolve gpui desktop surface (or launch srx-ui)
 srx surface --tui             # Resolve local TUI surface (or run srx on a TTY)
@@ -131,7 +131,8 @@ srx scan                      # Audit local AI key, MCP, dotenv, and sandbox exp
 srx init                      # Create tighten-only .srx/policy.cedar and .srx/config.toml baseline
 srx wrap -- cargo test        # Run any command or agent with ambient secrets stripped
 srx audit roi                 # Emit offline signed 3-bucket FinOps audit receipt
-srx demo --json               # Run offline 4-layer containment proof (8 scenarios)
+srx demo --live --card ./proof/card.png --report ./proof/report.html --share-url  # Live 4-layer proof + HTML report
+srx demo --lab org-mdm        # Offline proof lab (org-mdm, optical, or grammar)
 
 # In-session commands (planned v0.1.0)
 :setup                        # Select a local loopback, BYOK, or BYO CLI agent
@@ -332,10 +333,12 @@ Five security invariants govern every session:
 
 | Area | Maturity | Details |
 | :--- | :--- | :--- |
-| **Exposure audit and wrapper** | `Ships Today` | `srx scan`, `srx init`, `srx wrap -- <cmd>`, `srx demo --json` (`8` `CedarPolicyEngine`-verified scenarios), and zero-JS [`/contain/`](https://sharbh.dev/contain/). |
-| **Audit, repro, and PQC** | `Ships Today` | `srx audit roi`, `cargo xtask release verify-repro`, `srx blob` (`BEP 52` Magnet v2 / `HashRequest`), and `cargo xtask pqc cross-track` (`ADR-0010` `ML-KEM-768 + X25519` parity). |
+| **Exposure audit and wrapper** | `Ships Today` | `srx scan`, `srx init`, `srx wrap -- <cmd>`, `srx demo --live --card --report --share-url`, `srx demo --lab org-mdm|optical|grammar`, and zero-JS [`/contain/`](https://sharbh.dev/contain/). |
+| **Audit, FinOps, repro, and PQC** | `Ships Today` | `srx audit roi`, `SEAM-04` `srx_finops_v1` receipts (`srx-llm serve`), `srx llm pool`, `srx-tui` `/quota` and `/accounts`, `cargo xtask release verify-repro`, `srx blob` (`BEP 52`), and `cargo xtask pqc cross-track` / `linked-e2e` (`ADR-0010`). |
+| **Mesh, PTC, and Sensitive Vaults** | `Ships Today` | Compute Mesh `srx-llm spec-plan` / `spec-run` with QUIC failover gate (`ADR-0022`); confined `srx-wasm` PTC workers and `srx doctor` PTC probe; `ADR-0027` Vaults 2–4 (`0x0D79..=0x0D7B`, `Cedar` `inv-16e`/`inv-16f`). |
 | **Sessions, 3-Way Merge, and Web SSR** | `Ships Today` | `srx sessions fork`, `interrupt`, `cancel-inbox`; GPUI 3-Way Merge conflict resolver (`crates/srx-ui/src/gpui/code.rs`); zero-JS SSR `srx-web` operator plugin lifecycle forms. |
-| **Sandboxed browser labs** | `Opt-In Island` | [`/learn/studio/`](https://sharbh.dev/learn/studio/) (`srx-island`, SHA-256 SRI, `script-src 'self' 'wasm-unsafe-eval'`, `connect-src 'self'`) and [`/contain/replay/`](https://sharbh.dev/contain/replay/) (SHA-256 SRI, `connect-src 'none'`). Core `sharbh.dev` routes and `gh-pages` ship `0 B` JS and `0 B` WASM. |
+| **Independent confinement suite** | `Ships Today` | [`SharbhDev/cagebench`](https://github.com/SharbhDev/cagebench) (`v0.0.2`): standalone zero-dep suite, `21` Track B probes, `14` adapters, `6/6` OS×arch CI parity (`Sharbh`: `Unmeasured` per `P-06`, [ADR-0023](./adr/0023-benchmarks.md)). |
+| **Sandboxed browser labs** | `Opt-In Island` | 3-Tab [Developer Proof Studio](https://sharbh.dev/learn/studio/) (`srx-island`, `connect-src 'self'`), [Offline Receipt Verifier](https://sharbh.dev/contain/replay/) (`connect-src 'none'`), and 3D Containment Labs ([`/learn/play/metro/`](https://sharbh.dev/learn/play/metro/), [`/learn/play/vault/`](https://sharbh.dev/learn/play/vault/)). Core `sharbh.dev` routes and `gh-pages` ship `0 B` JS and `0 B` WASM. |
 | **Installers and public relay** | `Planned` | Signed `v0.1.0` multi-OS installers and `v0.3.0` public Access-Gated `app.sharbh.dev` blind-relay web workspace. |
 
 ---
@@ -356,7 +359,10 @@ Clone the repository and use the live research catalog, normative specs, fonts, 
 | [Core Principles](./principles/README.md) | Normative Rank 1–4 design rules with conflict precedence and literature backing. |
 | [Accepted ADRs](./adr/README.md) | Locked foundation choices, trade-offs, fork paths, and exit triggers. |
 | [Sharbh Apache-2.0 Nerd Fonts](./brand/fonts/README.md) | Zero-dependency `srx-font` suite (`Normal`, `Mono`, `Symbols`) with TrueType hinting, Extended Latin, Greek/Math, and Devanagari; generates local `.ttf` files in `dist/fonts/`. |
+| [Developer Proof Studio](https://sharbh.dev/learn/studio/) | Three-tab Rust-WASM studio (`#org-mdm` Org Lock, `#optical` Air-Gap QR V1–V12, `#grammar` verified JSON traces) behind SHA-256 SRI (`connect-src 'self'`). |
+| [3D Containment Labs](https://sharbh.dev/learn/play/metro/) | Clean-room WebGL2 PBR originals (`srx-flagship`: [Metro Rail](https://sharbh.dev/learn/play/metro/) and [Obsidian Vault](https://sharbh.dev/learn/play/vault/)) behind a route-scoped CSP airlock. |
 | [CEDAR: BREACH Arcade](https://sharbh.dev/learn/play/cedar/) | Procedural WebGL2 containment trainer (`srx-arcade`) behind a route-scoped CSP airlock ([ADR-0013](./adr/0013-arcade.md)). |
+| [cagebench Confinement Suite](https://sharbhdev.github.io/cagebench/) | Standalone unmounted zero-dep benchmark (`SharbhDev/cagebench` `v0.0.2`, `21` Track B probes, `6/6` OS×arch CI parity; `Sharbh` is `Unmeasured` per `P-06`). |
 
 ```bash
 git clone https://github.com/SharbhDev/sharbh.git && cd sharbh
@@ -367,7 +373,8 @@ cargo build -p srx -p srx-oracle && cargo build -p srx-sandbox --bins --features
 ./target/debug/srx scan --path .                           # Audit local agent key, MCP, dotenv, and sandbox exposure
 ./target/debug/srx init --dry-run                          # Preview tighten-only .srx/policy.cedar and .srx/config.toml
 ./target/debug/srx wrap --dry-run -- claude                # Preview fail-closed sandbox confinement and ambient key removal
-./target/debug/srx demo --bin-dir ./target/debug --keep-evidence ./proof --card ./proof/card.png
+./target/debug/srx demo --bin-dir ./target/debug --live --keep-evidence ./proof --card ./proof/card.png --report ./proof/report.html --share-url
+./target/debug/srx demo --lab org-mdm --json               # Offline lab parity (org-mdm, optical, or grammar)
 cargo xtask package --target all --dry-run                 # Preview cross-platform package steps
 ```
 

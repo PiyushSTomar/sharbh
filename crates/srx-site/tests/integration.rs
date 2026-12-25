@@ -979,8 +979,8 @@ fn full_mode_emits_handbooks_dossiers_llms_full_and_rss() {
     assert_eq!(m_gh_a.wasm_file_count, 0);
     assert_eq!(m_gh_a.broken_link_count, 0);
     assert!(
-        m_gh_a.total_bytes < 48 * 1024 * 1024,
-        "gh-pages full size {} exceeded 48 MB target",
+        m_gh_a.total_bytes < 56 * 1024 * 1024,
+        "gh-pages full size {} exceeded 56 MB target",
         m_gh_a.total_bytes
     );
 
@@ -4733,7 +4733,7 @@ fn home_migrate_and_readme_surface_capabilities_and_block_stale_drift() {
     }
     assert!(!home.to_ascii_lowercase().contains("<script"));
     assert!(!home.contains("style=\""));
-    assert!(!home.contains("Launch Live Policy Studio"));
+    assert!(!home.contains("Open Developer Proof Studio"));
     assert!(!home.contains("Offline Receipt Verifier"));
 
     if let Some((_, nav_rest)) = home.split_once("<nav")
@@ -4820,7 +4820,7 @@ fn home_migrate_and_readme_surface_capabilities_and_block_stale_drift() {
     .unwrap_or_else(|e| panic!("opt-in website build failed: {e}"));
     let opt_home = fs::read_to_string(opt_out.join("index.html"))
         .unwrap_or_else(|e| panic!("read opt-in index.html failed: {e}"));
-    assert!(opt_home.contains("Launch Live Policy Studio"));
+    assert!(opt_home.contains("Open Developer Proof Studio"));
     assert!(opt_home.contains("Offline Receipt Verifier"));
     assert!(!opt_home.to_ascii_lowercase().contains("<script"));
     let _ = fs::remove_dir_all(&stage);

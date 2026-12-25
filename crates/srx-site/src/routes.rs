@@ -856,6 +856,13 @@ fn page_shell_with_meta(
         ),
         SiteTarget::GhPages => String::new(),
     };
+    let footer_studio_li = match target {
+        SiteTarget::Website => format!(
+            "<li><a href=\"{}\">Developer Proof Studio</a></li>",
+            html_escape(&resolver.href("/learn/studio/"))
+        ),
+        SiteTarget::GhPages => String::new(),
+    };
     let footer_labs_li = match target {
         SiteTarget::Website => format!(
             "<li><a href=\"{}\">Sharbh Labs (Act-2)</a></li>",
@@ -892,6 +899,7 @@ fn page_shell_with_meta(
 <div class=\"footer-col\"><h4>Explore</h4><ul>\
 <li><a href=\"{footer_contain}\">Attack vs. Contain</a></li>\
 {footer_replay_li}\
+{footer_studio_li}\
 <li><a href=\"{footer_showcase}\">Morph Showcase</a></li>\
 <li><a href=\"{footer_learn}\">Learn &amp; Drills</a></li>\
 <li><a href=\"{footer_roadmap}\">Release Roadmap</a></li>\
@@ -1124,7 +1132,7 @@ fn render_policy_studio_page(data: &SiteData, resolver: &UrlResolver) -> String 
     for (idx, case) in traces.cases.iter().enumerate() {
         let open_attr = if idx == 0 { " open" } else { "" };
         grammar_cases_html.push_str(&format!(
-            "<details class=\"round-fallback\"{open_attr}><summary>{}</summary><p>{}</p><pre class=\"nx-step-code\"><code>{}  -&gt; {} ({}/{} B accepted)</code></pre></details>\n",
+            "<details class=\"nx-acc-item\" name=\"grammar-trace\"{open_attr}><summary class=\"nx-acc-sum\"><span>{}</span><span class=\"nx-acc-icon\" aria-hidden=\"true\">+</span></summary><div class=\"nx-acc-body\"><p>{}</p><pre class=\"nx-step-code\"><code>{}  -&gt; {} ({}/{} B accepted)</code></pre></div></details>\n",
             html_escape(&case.title),
             html_escape(&case.summary),
             html_escape(&case.input),
@@ -1297,7 +1305,7 @@ fn render_policy_studio_page(data: &SiteData, resolver: &UrlResolver) -> String 
 <div class=\"nx-badge-row\"><span class=\"nx-badge nx-badge--ok\">Build-Verified Trace</span><span class=\"nx-badge\">0 B JS</span><span class=\"nx-badge nx-badge--info\">No Fake Browser LLM</span></div>\n\
 <p>{grammar_disclaimer}</p>\n\
 <pre class=\"nx-step-code\"><code>Schema: {grammar_schema}\nWhitespace cap: {grammar_ws}</code></pre>\n\
-{grammar_cases_html}\
+<div class=\"nx-accordion\">\n{grammar_cases_html}</div>\n
 <p class=\"muted\">Run locally: <code>cargo build -p srx-llm --features local-infer --bin srx-llm</code> then <code>srx demo --lab grammar --bin-dir target/debug</code> (or <code>srx-llm grammar-trace --json</code>).</p>\n\
 </div>\n\
 </div>\n\
@@ -1542,7 +1550,7 @@ fn render_sharbh_nx_sections(target: SiteTarget, resolver: &UrlResolver) -> Stri
     let (primary_href, primary_label, secondary_href, secondary_label) = match target {
         SiteTarget::Website if resolver.island_assets.is_some() => (
             resolver.href("/learn/studio/"),
-            "Launch Live Policy Studio",
+            "Open Developer Proof Studio",
             resolver.href("/contain/"),
             "Open Attack vs. Contain",
         ),
@@ -2108,7 +2116,15 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
         ("/models/", "42-Provider Model Catalog"),
         ("/workflows/", "Multi-Surface Workflows"),
         ("/showcase/", "Morph Fidelity Showcase"),
-        ("/learn/studio/", "Cedar Policy Live Studio (WASM)"),
+        ("/learn/studio/", "Developer Proof Studio (3-Tab Rust-WASM)"),
+        (
+            "/learn/play/metro/",
+            "Metro Rail — 3D Containment Lab (WebGL2 PBR)",
+        ),
+        (
+            "/learn/play/vault/",
+            "Obsidian Vault — 3D Containment Lab (WebGL2 PBR)",
+        ),
         ("/config/", "Settings & DX Reference"),
         ("/migrate/opencode/", "OpenCode Migration Guide"),
         ("/t3code/", "T3 Code Full-Surface Parity"),
@@ -3037,7 +3053,7 @@ fn build_website(
 
     let verify_studio_btn = if resolver.island_assets.is_some() {
         format!(
-            " <a class=\"btn\" href=\"{}\">Launch Live Policy Studio {}</a>",
+            " <a class=\"btn\" href=\"{}\">Open Developer Proof Studio {}</a>",
             resolver.href("/learn/studio/"),
             icon("arrow-right"),
         )
@@ -3155,10 +3171,10 @@ fn build_website(
 </div>\n\
 <div class=\"section-head\"><div><div class=\"eyebrow\">VERIFIED RUNTIME CAPABILITIES</div><h2>Four Pillars Shipping on main</h2><p class=\"muted\">Run these commands locally from this repository with zero cloud accounts or Docker.</p></div></div>\
 <div class=\"grid grid-2 reveal-item\">\
-<div class=\"card\"><div class=\"eyebrow\">CONTAINMENT &amp; WRAPPER</div><h3>Offline Exposure Audit &amp; Wrapper</h3><p class=\"muted\"><code>srx scan</code> audits ambient keys, MCP configs, dotenv files, and sandbox state offline. <code>srx init</code> writes tighten-only <code>.srx/</code> baselines. <code>srx wrap -- &lt;cmd&gt;</code> runs any command or agent with ambient secrets stripped.</p></div>\
-<div class=\"card\"><div class=\"eyebrow\">FINOPS &amp; REPRODUCIBILITY</div><h3>Offline ROI &amp; Reproducible Builds</h3><p class=\"muted\"><code>srx audit roi</code> emits locally signed offline FinOps audit receipts. <code>cargo xtask release verify-repro</code> checks signature-stripped cross-OS binary parity.</p></div>\
-<div class=\"card\"><div class=\"eyebrow\">ORCHESTRATION &amp; UI</div><h3>Session Control, 3-Way Merge &amp; Zero-JS Forms</h3><p class=\"muted\"><code>srx sessions fork</code>, <code>interrupt</code>, and <code>cancel-inbox</code> pair with the GPUI 3-Way Merge conflict resolver and zero-JS SSR <code>srx-web</code> plugin forms.</p></div>\
-<div class=\"card\"><div class=\"eyebrow\">ARTIFACTS &amp; PQC</div><h3>BEP 52 Inspection &amp; Cross-Track PQC</h3><p class=\"muted\"><code>srx blob</code> inspects content-verified <code>BEP 52</code> Magnet v2 / <code>HashRequest</code> artifacts offline. <code>cargo xtask pqc cross-track</code> verifies <code>ADR-0010</code> <code>ML-KEM-768 + X25519</code> parity.</p></div>\
+<div class=\"card\"><div class=\"eyebrow\">CONTAINMENT &amp; WRAPPER</div><h3>Offline Exposure Audit &amp; Wrapper</h3><p class=\"muted\"><code>srx scan</code>, <code>srx init</code>, and <code>srx wrap -- &lt;cmd&gt;</code> isolate agents offline. <code>srx demo --live --card --report --share-url</code> and <code>--lab org-mdm|optical|grammar</code> prove containment locally.</p></div>\
+<div class=\"card\"><div class=\"eyebrow\">FINOPS, MESH &amp; REPRODUCIBILITY</div><h3>SEAM-04 Receipts, Quota Pool &amp; Repro</h3><p class=\"muted\"><code>srx audit roi</code> and <code>srx-llm serve</code> emit <code>srx_finops_v1</code> receipts; <code>srx llm pool</code> and <code>srx-tui /quota</code> track pools. <code>srx-llm spec-plan</code> drives Compute Mesh failover (<code>ADR-0022</code>), and <code>verify-repro</code> checks cross-OS parity.</p></div>\
+<div class=\"card\"><div class=\"eyebrow\">PTC, VAULTS &amp; UI</div><h3>Confined WASM PTC &amp; Sensitive Vaults</h3><p class=\"muted\"><code>srx sessions fork</code>, GPUI 3-Way Merge, and zero-JS SSR <code>srx-web</code> pair with confined <code>srx-wasm</code> PTC (<code>srx doctor</code>) and <code>ADR-0027</code> Vaults 2&ndash;4 (<code>0x0D79..=0x0D7B</code>, <code>inv-16e</code>/<code>inv-16f</code>).</p></div>\
+<div class=\"card\"><div class=\"eyebrow\">ARTIFACTS &amp; PQC</div><h3>BEP 52 Inspection &amp; Linked PQC E2E</h3><p class=\"muted\"><code>srx blob</code> inspects content-verified <code>BEP 52</code> Magnet v2 / <code>HashRequest</code> artifacts offline. <code>cargo xtask pqc cross-track</code> and <code>linked-e2e</code> verify <code>ADR-0010</code> <code>ML-KEM-768 + X25519</code> and <code>G17.5</code> parity.</p></div>\
 </div>\
 <div class=\"section-head\"><div><div class=\"eyebrow\">BUILD MATURITY LEDGER</div><h2>Built Today vs. Spec &amp; Planned Capabilities</h2></div><a class=\"btn\" href=\"{}\">Release Roadmap {}</a></div>\
 <div class=\"table-scroll reveal-item\" tabindex=\"0\"><table><thead><tr><th>Capability</th><th>Status</th><th>Evidence / Target</th></tr></thead><tbody>\
@@ -3215,7 +3231,8 @@ fn build_website(
 <div class=\"code-frame cli-card\"><div class=\"code-head\"><span class=\"code-lang\">shell</span><span class=\"cli-hint\">Click command to select</span></div>\
 <pre><code><span class=\"cli-line\"><span class=\"cli-cmd\">git clone https://github.com/SharbhDev/sharbh.git &amp;&amp; cd sharbh</span></span>\n\
 <span class=\"cli-line\"><span class=\"cli-cmd\">{}</span></span>\n\
-<span class=\"cli-line\"><span class=\"cli-cmd\">cargo run -p srx -- scan &amp;&amp; cargo run -p srx -- demo --json</span></span></code></pre></div>\
+<span class=\"cli-line\"><span class=\"cli-cmd\">cargo run -p srx -- scan &amp;&amp; cargo run -p srx -- demo --live --card ./proof/card.png --report ./proof/report.html --share-url</span></span>\n\
+<span class=\"cli-line\"><span class=\"cli-cmd\">cargo run -p srx -- demo --lab org-mdm --json</span></span></code></pre></div>\
 {verify_links}\n\
 </div>\n\
 </section>\n",
@@ -4262,8 +4279,17 @@ srx acp --state-dir ~/.srx</code></pre>\n\
 <tr><td><code>VER-SURF-78</code></td><td>Mobile C-ABI / offline draft cap</td><td><code>8 symbols</code> / <code>64 KiB</code></td><td>{editor_budget_status}</td></tr>\
 </tbody></table></div>\n"
     );
+    let cagebench_section = "<section aria-label=\"cagebench Confinement Suite\">\n\
+<h2>External Confinement Suite (<code>cagebench v0.0.2</code>)</h2>\n\
+<p class=\"prose\"><span class=\"status-pill status-pill--info\">Published Benchmark Snapshot &middot; Not Your Machine</span> Standalone unmounted pure-Rust suite at <a href=\"https://github.com/SharbhDev/cagebench\" rel=\"noopener noreferrer\"><code>SharbhDev/cagebench</code></a> (<code>Apache-2.0</code> code, <code>CC-BY-4.0</code> data, zero external crates, live zero-JS Pages at <a href=\"https://sharbhdev.github.io/cagebench/\" rel=\"noopener noreferrer\"><code>sharbhdev.github.io/cagebench</code></a>). Ships <code>21</code> Track B probes (<code>8</code> Tier B1 + <code>13</code> Tier B2) across <code>14</code> adapters with zero crypto crates inside <code>srx-site</code> (<code>ADR-0023</code>).</p>\n\
+<div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Platform Surface</th><th>CI Gate</th><th>Release Build</th><th>Archived <code>v2026Q4</code> Receipts</th><th>Sharbh Status</th></tr></thead><tbody>\
+<tr><td><code>linux/amd64</code> &amp; <code>linux/aarch64</code></td><td><span class=\"status-pill status-pill--ok\">Pass</span></td><td><span class=\"status-pill status-pill--ok\">Pass</span></td><td><code>16</code> (<code>linux/aarch64</code>)</td><td><span class=\"status-pill status-pill--warn\">Unmeasured</span></td></tr>\
+<tr><td><code>macos/amd64</code> &amp; <code>macos/aarch64</code></td><td><span class=\"status-pill status-pill--ok\">Pass</span></td><td><span class=\"status-pill status-pill--ok\">Pass</span></td><td><code>11</code> (<code>macos/aarch64</code>)</td><td><span class=\"status-pill status-pill--warn\">Unmeasured</span></td></tr>\
+<tr><td><code>windows/amd64</code> &amp; <code>windows/aarch64</code></td><td><span class=\"status-pill status-pill--ok\">Pass</span></td><td><span class=\"status-pill status-pill--ok\">Pass</span></td><td><code>Cohort Audit 86/86 checksums</code></td><td><span class=\"status-pill status-pill--warn\">Unmeasured</span></td></tr>\
+</tbody></table></div>\n\
+</section>\n";
     let benchmarks_body = format!(
-        "<h1>Benchmarks</h1>\n<p><a class=\"btn\" href=\"{}\">Native IDE &amp; RSCode Parity {}</a> <a class=\"btn\" href=\"{}\">Native Editor {}</a></p>\n{attack_proof_section}{bench_hooks_section}{editor_budget_section}",
+        "<h1>Benchmarks</h1>\n<p><a class=\"btn\" href=\"{}\">Native IDE &amp; RSCode Parity {}</a> <a class=\"btn\" href=\"{}\">Native Editor {}</a></p>\n{cagebench_section}{attack_proof_section}{bench_hooks_section}{editor_budget_section}",
         resolver.href("/ide/"),
         icon("arrow-right"),
         resolver.href("/editor/"),
@@ -4396,8 +4422,8 @@ srx acp --state-dir ~/.srx</code></pre>\n\
     let studio_meta_html = page_shell_with_meta(
         &ctx,
         "/learn/studio/",
-        "Live Policy Studio",
-        "Airlocked Rust-WASM evaluator for Sharbh Cedar containment invariants.",
+        "Developer Proof Studio",
+        "Airlocked 3-tab Rust-WASM studio: Policy & Org Lock, Air-Gap QR V1-V12, and verified JSON grammar traces.",
         &render_policy_studio_page(data, resolver),
         ShellMeta {
             og_image: Some("og/studio.png"),
@@ -5456,7 +5482,7 @@ fn render_investors_page(
             "forbid (principal, action, resource) when { context.axes.sandboxTier == \"Tier3WorktreeOnly\" && !context.hasVerifiedTier3Override };",
         ),
         link_href: Some(&studio_href),
-        link_label: Some("Launch Cedar Policy Studio"),
+        link_label: Some("Open Developer Proof Studio"),
     });
 
     let mut out = String::new();
@@ -5477,7 +5503,7 @@ fn render_investors_page(
 <div class=\"btn-row pitch-hero-cta\">\
 <a class=\"btn btn-primary\" href=\"#walkthrough\">Watch 2-Min Walkthrough {arrow}</a>\
 <a class=\"btn\" href=\"#vision\">Explore 10-Slide Deck</a>\
-<a class=\"btn\" href=\"{}\">Launch Cedar Policy Studio</a>\
+<a class=\"btn\" href=\"{}\">Open Developer Proof Studio</a>\
 <a class=\"btn\" href=\"{}\">90-Second Diligence</a>\
 </div>\n\
 </div>\n\
@@ -6352,9 +6378,9 @@ fn render_investors_page(
         render_island_cta(&NxIslandCta {
             eyebrow: "Interactive Proof Sandbox",
             title: "Test Live Cedar Policies in Your Browser",
-            body: "Core investor pages ship 0 B JavaScript. Open the sandboxed Rust-WASM Policy Studio (script-src 'self' 'wasm-unsafe-eval', connect-src 'self') to test baseline containment rules live, or step through simulated attack traces.",
+            body: "Core investor pages ship 0 B JavaScript. Open the sandboxed Developer Proof Studio (script-src 'self' 'wasm-unsafe-eval', connect-src 'self') to test Org Lock policies, Air-Gap QR V1-V12 frames, and verified JSON grammar traces.",
             primary_href: &studio_href,
-            primary_label: "Launch Cedar Policy Studio",
+            primary_label: "Open Developer Proof Studio",
             secondary_href: Some(&contain_href),
             secondary_label: Some("Attack vs. Contain Traces"),
             badges: &[
@@ -6472,7 +6498,7 @@ fn render_investors_page(
     });
 
     out.push_str(&format!(
-        "<section class=\"pitch-section nx-section\" aria-label=\"Live Policy Studio\">\n{island_cta}\n</section>\n\
+        "<section class=\"pitch-section nx-section\" aria-label=\"Developer Proof Studio\">\n{island_cta}\n</section>\n\
 <section id=\"labs\" class=\"pitch-section\" aria-label=\"Sharbh Trika Investor Briefs\">\n\
 <div class=\"section-head\"><div><div class=\"eyebrow\">SHARBH TRIKA &middot; CROSS-SITE BRIEFS</div><h2>Inspect All Three Investor Pages</h2></div></div>\n\
 {trinity_flow}\n\

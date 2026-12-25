@@ -339,7 +339,7 @@ pub fn render_contain_index(
 <section class=\"card\" aria-label=\"Continue the Proof Funnel\">\n\
 <div class=\"eyebrow\">PROOF &amp; INTERACTIVE FUNNEL</div>\n\
 <h2>Verify Locally, Inspect Fidelity, and Run Interactive Labs</h2>\n\
-<p class=\"muted\">Run <code>srx demo --live --share-url --report ./proof/report.html</code> on your machine for an offline HTML audit report, or continue across Sharbh surfaces below.</p>\n\
+<p class=\"muted\">Run <code>srx demo --live --share-url --report ./proof/report.html --card ./proof/card.png</code> for an offline HTML audit report, or run <code>srx demo --lab org-mdm|optical|grammar</code> locally.</p>\n\
 <p class=\"btn-row\">{funnel_replay_btn}{funnel_studio_btn}<a class=\"btn\" href=\"{}\">Morph Fidelity Showcase (F0-F4)</a> <a class=\"btn\" href=\"{}\">Interactive Arcade Labs</a></p>\n\
 </section>\n\
 <p class=\"muted\">Need hardware display fidelity specs (<code>F0</code>&ndash;<code>F4</code>)? Read <a href=\"{}\">Adaptive Fidelity Design</a>. Audit your repository offline with <code>srx scan --path .</code>, preview tighten-only policy baselines with <code>srx init --dry-run</code>, and preview fail-closed agent confinement with <code>srx wrap --dry-run -- claude</code>. Generate signed host containment proofs with <code>srx demo</code> (alias for <code>srx verify drill</code>) per <a href=\"{}\">Containment Proof Design</a>. Review the <a href=\"{}\">90-Second Diligence Brief</a> or run the offline <a href=\"{}\">15-Minute Pilot Kit</a>.</p>\n",

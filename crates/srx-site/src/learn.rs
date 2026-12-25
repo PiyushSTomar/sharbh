@@ -485,6 +485,19 @@ pub fn render_learn_hub(
         href("/learn/studio/"),
     ));
     html.push_str(&format!(
+        "<section class=\"card\" aria-label=\"3D Containment Labs\">\n\
+<div class=\"eyebrow\">{} TIER-2 WEBGL2 PBR &middot; ROUTE-SCOPED CSP AIRLOCK</div>\n\
+<h2>3D Containment Labs (Runner &amp; Match-3)</h2>\n\
+<p class=\"muted\">Clean-room WebGL2 PBR originals built on <code>srx-flagship</code> with GPU-baked textures, PCF shadows, and SHA-256 SRI isolation.</p>\n\
+<p class=\"btn-row\"><a class=\"btn btn-primary\" href=\"{}\">Play Metro Rail (Runner) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Obsidian Vault (Match-3) {}</a></p>\n\
+</section>\n",
+        icon("zap"),
+        href("/learn/play/metro/"),
+        icon("arrow-right"),
+        href("/learn/play/vault/"),
+        icon("arrow-right"),
+    ));
+    html.push_str(&format!(
         "<div class=\"section-head\"><div><div class=\"eyebrow\">HANDS-ON SIMULATORS</div><h2>Interactive Games Arcade</h2></div><a class=\"btn\" href=\"{}\">Open Arcade {}</a></div>\n{}",
         href(&format!("{base}/")),
         icon("arrow-right"),
@@ -618,11 +631,11 @@ pub fn render_play_hub(
         })
         .unwrap_or_default();
     let studio_callout = format!(
-        "<section class=\"card\" aria-label=\"Live Policy Studio\">\n\
+        "<section class=\"card\" aria-label=\"Developer Proof Studio\">\n\
 <div class=\"eyebrow\">{} AIRLOCKED RUST-WASM STUDIO &middot; 0 HZ IDLE</div>\n\
-<h2>Cedar Policy &amp; Containment Studio</h2>\n\
-<p class=\"muted\">Test baseline invariants against principal, action, autonomy, sandbox tier, egress posture, and taint flags inside one SHA-256 SRI-pinned WASM island.</p>\n\
-<p class=\"btn-row\"><a class=\"btn btn-primary\" href=\"{}\">Launch Live Policy Studio {}</a> <a class=\"btn\" href=\"{}\">Attack vs. Contain</a>{replay_btn} <a class=\"btn\" href=\"{}\">Morph Fidelity Showcase (F0-F4)</a></p>\n\
+<h2>Developer Proof Studio</h2>\n\
+<p class=\"muted\">Test tighten-only organization policy locks, inspect pure-Rust Alphanumeric QR V1&ndash;V12 frames, and read build-verified JSON grammar traces inside one SHA-256 SRI-pinned WASM island.</p>\n\
+<p class=\"btn-row\"><a class=\"btn btn-primary\" href=\"{}\">Open Developer Proof Studio {}</a> <a class=\"btn\" href=\"{}\">Attack vs. Contain</a>{replay_btn} <a class=\"btn\" href=\"{}\">Morph Fidelity Showcase (F0-F4)</a></p>\n\
 </section>\n",
         icon("shield"),
         href("/learn/studio/"),
@@ -631,9 +644,9 @@ pub fn render_play_hub(
         href("/showcase/"),
     );
     let flagship_callout = format!(
-        "<section class=\"card\" aria-label=\"Tier-2 Flagship Showcase\">\n\
+        "<section class=\"card\" aria-label=\"3D Containment Labs\">\n\
 <div class=\"eyebrow\">{} TIER-2 WEBGL2 PBR &middot; ZERO ASSETS IN GIT</div>\n\
-<h2>Flagship Originals (Runner &amp; Match-3)</h2>\n\
+<h2>3D Containment Labs (Runner &amp; Match-3)</h2>\n\
 <p class=\"muted\">Clean-room 60 FPS WebGL2 PBR games with GPU-baked textures, PCF shadows, RGBM fallback, and SHA-256 SRI isolation.</p>\n\
 <p class=\"btn-row\"><a class=\"btn btn-primary\" href=\"{}\">Play Metro Rail (Runner) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Obsidian Vault (Match-3) {}</a></p>\n\
 </section>\n",

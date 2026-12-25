@@ -837,10 +837,10 @@ pub fn write_route_og_cards(out_dir: &Path) -> Result<(), SiteError> {
     let cards: &[RouteOgCard] = &[
         RouteOgCard {
             file: "studio.png",
-            bar_title: "SHARBH // LIVE POLICY STUDIO",
+            bar_title: "SHARBH // DEVELOPER PROOF STUDIO",
             badge: "0 HZ IDLE | SRI WASM",
-            title: "Cedar Policy Studio",
-            subtitle: "Test baseline containment invariants locally inside a sandboxed Rust-WASM island.",
+            title: "Developer Proof Studio",
+            subtitle: "Test Org Lock policies, Air-Gap QR V1-V12 frames, and verified JSON grammar traces locally.",
             accent: DANGER,
             stages: [
                 ("01 REQUEST", "Agent / Exec", INFO),
