@@ -566,3 +566,164 @@ pub struct ComputeReceiptDto {
     pub ext_jcs: String,
     pub created_ns: i64,
 }
+
+/// One rolling-window quota status entry returned by `CMD_QUOTA_SUMMARY` (`0x032C`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuotaWindowStatusDto {
+    pub account_fp: String,
+    pub provider: String,
+    pub handle_label: String,
+    pub window_kind: String,
+    pub billing_class: String,
+    pub trust_ring: String,
+    pub source: String,
+    pub draining: bool,
+    pub limit_requests: Option<u64>,
+    pub remaining_requests: Option<u64>,
+    pub limit_tokens: Option<u64>,
+    pub remaining_tokens: Option<u64>,
+    pub reset_at_ns: Option<i64>,
+    pub staleness_ms: u64,
+    pub updated_ns: i64,
+}
+
+/// Response payload for `CMD_QUOTA_SUMMARY` (`0x032C`, `CapFlags::QUOTA_POOL_V1`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuotaSummaryResp {
+    pub quota_revision: u64,
+    pub active_provider: Option<String>,
+    pub active_account_fp: Option<String>,
+    pub quarantined_accounts: u32,
+    pub draining_accounts: u32,
+    pub windows: Vec<QuotaWindowStatusDto>,
+}
+
+/// Non-PII credential pool account status returned by `CMD_POOL_STATUS` (`0x032D`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PoolAccountStatusDto {
+    pub account_fp: String,
+    pub provider: String,
+    pub handle_label: String,
+    pub auth_kind: String,
+    pub trust_ring: String,
+    pub status: String,
+    pub draining: bool,
+    pub reason_code: Option<String>,
+    pub consecutive_faults: u8,
+    pub weight: u32,
+    pub token_epoch: u64,
+    pub cooldown_until_ns: Option<i64>,
+    pub updated_ns: i64,
+}
+
+/// Response payload for `CMD_POOL_STATUS` (`0x032D`, `CapFlags::QUOTA_POOL_V1`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PoolStatusResp {
+    pub quota_revision: u64,
+    pub accounts: Vec<PoolAccountStatusDto>,
+}
+
+/// Request payload for `CMD_POOL_ACTION` (`0x032E`, `CapFlags::QUOTA_POOL_V1`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PoolActionReq {
+    pub action: String,
+    pub provider: String,
+    pub account_fp: String,
+    #[serde(default)]
+    pub trust_ring: Option<String>,
+    #[serde(default)]
+    pub expected_token_epoch: Option<u64>,
+    #[serde(default)]
+    pub surface_kind: Option<String>,
+}
+
+/// Response payload for `CMD_POOL_ACTION` (`0x032E`, `CapFlags::QUOTA_POOL_V1`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PoolActionResp {
+    pub ok: bool,
+    pub action: String,
+    pub account_fp: String,
+    pub token_epoch: u64,
+    pub quota_revision: u64,
+    pub detail: String,
+}
+
+/// Hydrated account slot sent from `srxd` to `srx-llm serve` on `CMD_LLM_POOL_HYDRATE` (`0x032F`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LlmPoolHydrateAccountDto {
+    pub account_id: [u8; 16],
+    pub account_fp: String,
+    pub provider: String,
+    pub handle_label: String,
+    pub auth_kind: String,
+    pub trust_ring: String,
+    pub status: String,
+    pub draining: bool,
+    pub reason_code: Option<String>,
+    pub consecutive_faults: u8,
+    pub retry_wall_ms: u64,
+    pub cooldown_until_ns: Option<i64>,
+    pub weight: u32,
+    pub token_epoch: u64,
+    pub updated_ns: i64,
+}
+
+/// Response payload for `CMD_LLM_POOL_HYDRATE` (`0x032F`, `SocketPlane::Worker | Admin`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LlmPoolHydrateResp {
+    pub pool_epoch: u64,
+    pub accounts: Vec<LlmPoolHydrateAccountDto>,
+    pub quotas: Vec<QuotaWindowStatusDto>,
+}
+
+#[cfg(test)]
+mod quota_pool_tests {
+    use super::*;
+    use crate::version::{CapFlags, rpc_kind};
+
+    #[test]
+    fn quota_pool_cap_opcodes_and_dtos_roundtrip() {
+        assert_eq!(CapFlags::QUOTA_POOL_V1.bits(), 1u64 << 28);
+        assert_eq!(rpc_kind::CMD_QUOTA_SUMMARY, 0x032C);
+        assert_eq!(rpc_kind::CMD_POOL_STATUS, 0x032D);
+        assert_eq!(rpc_kind::CMD_POOL_ACTION, 0x032E);
+        assert_eq!(rpc_kind::CMD_LLM_POOL_HYDRATE, 0x032F);
+
+        let dto = QuotaSummaryResp {
+            quota_revision: 3,
+            active_provider: Some("openai".into()),
+            active_account_fp: Some("a1b2c3d4e5f6".into()),
+            quarantined_accounts: 1,
+            draining_accounts: 1,
+            windows: alloc::vec![QuotaWindowStatusDto {
+                account_fp: "a1b2c3d4e5f6".into(),
+                provider: "openai".into(),
+                handle_label: "work".into(),
+                window_kind: "rolling_7d".into(),
+                billing_class: "quota_pack".into(),
+                trust_ring: "org_zdr".into(),
+                source: "official_header".into(),
+                draining: true,
+                limit_requests: Some(100),
+                remaining_requests: Some(42),
+                limit_tokens: Some(100_000),
+                remaining_tokens: Some(50_000),
+                reset_at_ns: Some(9_999),
+                staleness_ms: 12,
+                updated_ns: 9_000,
+            }],
+        };
+        let bytes = postcard::to_allocvec(&dto).unwrap_or_else(|e| panic!("encode: {e}"));
+        let back: QuotaSummaryResp =
+            postcard::from_bytes(&bytes).unwrap_or_else(|e| panic!("decode: {e}"));
+        assert_eq!(back, dto);
+    }
+}

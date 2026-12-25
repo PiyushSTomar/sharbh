@@ -206,6 +206,7 @@ bitflags! {
         const PIPELINE_INFER_V1     = 1 << 25;
         const IDENTITY_V1           = 1 << 26;
         const PTC_V1                = 1 << 27;
+        const QUOTA_POOL_V1         = 1 << 28;
     }
 }
 
@@ -312,6 +313,11 @@ pub mod rpc_kind {
     // UI adaptive fidelity pressure push (`0x0329..=0x032A`; Phase B reserves `0x032B`).
     pub const CMD_UI_PRESSURE_SUBSCRIBE: u16 = 0x0329;
     pub const CMD_UI_PRESSURE_PUSH: u16 = 0x032A;
+    // Quota tracking and multi-account pool RPCs (`CapFlags::QUOTA_POOL_V1`, `0x032C..=0x032F`).
+    pub const CMD_QUOTA_SUMMARY: u16 = 0x032C;
+    pub const CMD_POOL_STATUS: u16 = 0x032D;
+    pub const CMD_POOL_ACTION: u16 = 0x032E;
+    pub const CMD_LLM_POOL_HYDRATE: u16 = 0x032F;
     // Programmatic Tool Calling (`Code Mode`, `FF-039`, `0x0330..=0x0339`).
     pub const CMD_PTC_RUN: u16 = crate::ptc::CMD_PTC_RUN;
     pub const CMD_PTC_RESUME: u16 = crate::ptc::CMD_PTC_RESUME;

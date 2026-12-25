@@ -1878,6 +1878,10 @@ impl DaemonRuntime {
         let rows = db
             .list_llm_account_refs()
             .map_err(|e| DaemonError::Store(e.to_string()))?;
+        drop(db);
+        if status != "listed" {
+            let _ = self.bump_quota_revision();
+        }
         Ok(AuthProviderResp {
             status: status.to_owned(),
             accounts: rows
@@ -1891,6 +1895,258 @@ impl DaemonRuntime {
                     updated_ns: r.updated_ns,
                 })
                 .collect(),
+        })
+    }
+
+    /// Returns hydrated accounts and quota windows for `srx-llm serve` (`CMD_LLM_POOL_HYDRATE`).
+    pub fn handle_llm_pool_hydrate(&self) -> Result<srx_proto::LlmPoolHydrateResp, DaemonError> {
+        let now_ns = SystemClock.now_ns();
+        let pool_epoch = self
+            .quota_revision
+            .load(std::sync::atomic::Ordering::Acquire);
+        let db = self
+            .kernel_db
+            .lock()
+            .map_err(|_| DaemonError::Store("kernel_db lock poisoned".to_owned()))?;
+        let acct_rows = db
+            .list_llm_pool_hydration()
+            .map_err(|e| DaemonError::Store(e.to_string()))?;
+        let quota_rows = db
+            .list_llm_account_quota_states()
+            .map_err(|e| DaemonError::Store(e.to_string()))?;
+        drop(db);
+
+        let mut meta_by_id = std::collections::BTreeMap::new();
+        let mut accounts = Vec::with_capacity(acct_rows.len());
+        for r in acct_rows {
+            let fp = srx_proto::account_fingerprint(r.account_id);
+            let safe_label = srx_proto::scrub_handle_label(&r.handle_label, r.account_id);
+            meta_by_id.insert(
+                r.account_id,
+                (fp.clone(), r.provider.clone(), safe_label.clone()),
+            );
+            accounts.push(srx_proto::LlmPoolHydrateAccountDto {
+                account_id: r.account_id,
+                account_fp: fp,
+                provider: r.provider,
+                handle_label: safe_label,
+                auth_kind: r.auth_kind,
+                trust_ring: r.trust_ring,
+                status: r.status,
+                draining: r.draining,
+                reason_code: r.reason_code,
+                consecutive_faults: r.consecutive_faults,
+                retry_wall_ms: r.retry_wall_ms,
+                cooldown_until_ns: r.cooldown_until_ns,
+                weight: r.weight,
+                token_epoch: r.token_epoch,
+                updated_ns: r.updated_ns,
+            });
+        }
+        let quotas = quota_rows
+            .into_iter()
+            .filter_map(|q| {
+                let (fp, provider, label) = meta_by_id.get(&q.account_id)?;
+                let staleness_ms =
+                    u64::try_from(now_ns.saturating_sub(q.updated_ns).max(0) / 1_000_000)
+                        .unwrap_or(0);
+                Some(srx_proto::QuotaWindowStatusDto {
+                    account_fp: fp.clone(),
+                    provider: provider.clone(),
+                    handle_label: label.clone(),
+                    window_kind: q.window_kind,
+                    billing_class: q.billing_class,
+                    trust_ring: q.trust_ring,
+                    source: q.source,
+                    draining: q.draining,
+                    limit_requests: q.limit_requests,
+                    remaining_requests: q.remaining_requests,
+                    limit_tokens: q.limit_tokens,
+                    remaining_tokens: q.remaining_tokens,
+                    reset_at_ns: q.reset_at_ns,
+                    staleness_ms,
+                    updated_ns: q.updated_ns,
+                })
+            })
+            .collect();
+        Ok(srx_proto::LlmPoolHydrateResp {
+            pool_epoch,
+            accounts,
+            quotas,
+        })
+    }
+
+    /// Returns scrubbed rolling-window quota summary (`CMD_QUOTA_SUMMARY`, `0x032C`).
+    pub fn handle_quota_summary(&self) -> Result<srx_proto::QuotaSummaryResp, DaemonError> {
+        let hydrated = self.handle_llm_pool_hydrate()?;
+        let quarantined_accounts = u32::try_from(
+            hydrated
+                .accounts
+                .iter()
+                .filter(|a| a.status == "quarantined")
+                .count(),
+        )
+        .unwrap_or(u32::MAX);
+        let draining_accounts =
+            u32::try_from(hydrated.accounts.iter().filter(|a| a.draining).count())
+                .unwrap_or(u32::MAX);
+        let active = hydrated.accounts.first();
+        Ok(srx_proto::QuotaSummaryResp {
+            quota_revision: hydrated.pool_epoch,
+            active_provider: active.map(|a| a.provider.clone()),
+            active_account_fp: active.map(|a| a.account_fp.clone()),
+            quarantined_accounts,
+            draining_accounts,
+            windows: hydrated.quotas,
+        })
+    }
+
+    /// Returns non-PII credential pool account statuses (`CMD_POOL_STATUS`, `0x032D`).
+    pub fn handle_pool_status(&self) -> Result<srx_proto::PoolStatusResp, DaemonError> {
+        let hydrated = self.handle_llm_pool_hydrate()?;
+        let accounts = hydrated
+            .accounts
+            .into_iter()
+            .map(|a| srx_proto::PoolAccountStatusDto {
+                account_fp: a.account_fp,
+                provider: a.provider,
+                handle_label: a.handle_label,
+                auth_kind: a.auth_kind,
+                trust_ring: a.trust_ring,
+                status: a.status,
+                draining: a.draining,
+                reason_code: a.reason_code,
+                consecutive_faults: a.consecutive_faults,
+                weight: a.weight,
+                token_epoch: a.token_epoch,
+                cooldown_until_ns: a.cooldown_until_ns,
+                updated_ns: a.updated_ns,
+            })
+            .collect();
+        Ok(srx_proto::PoolStatusResp {
+            quota_revision: hydrated.pool_epoch,
+            accounts,
+        })
+    }
+
+    /// Executes an operator action on one account matching `(provider, account_fp)` (`CMD_POOL_ACTION`).
+    pub fn handle_pool_action(
+        &self,
+        req: &srx_proto::PoolActionReq,
+    ) -> Result<srx_proto::PoolActionResp, DaemonError> {
+        if let Some(surface) = req.surface_kind.as_deref()
+            && matches!(
+                surface.trim().to_ascii_lowercase().as_str(),
+                "tv_kiosk" | "read_only_kiosk"
+            )
+        {
+            return Err(DaemonError::Policy(
+                "pool actions are denied on read-only kiosk surfaces".to_owned(),
+            ));
+        }
+        let now_ns = SystemClock.now_ns();
+        let db = self
+            .kernel_db
+            .lock()
+            .map_err(|_| DaemonError::Store("kernel_db lock poisoned".to_owned()))?;
+        let target = db
+            .list_llm_account_refs()
+            .map_err(|e| DaemonError::Store(e.to_string()))?
+            .into_iter()
+            .find(|r| {
+                r.provider.eq_ignore_ascii_case(req.provider.trim())
+                    && srx_proto::account_fingerprint(r.account_id) == req.account_fp.trim()
+            })
+            .ok_or_else(|| {
+                DaemonError::BadRequest("account_fp not found for provider".to_owned())
+            })?;
+        let mut next_epoch = target.token_epoch;
+        if let Some(expected) = req.expected_token_epoch
+            && target.token_epoch != expected
+        {
+            drop(db);
+            return Ok(srx_proto::PoolActionResp {
+                ok: false,
+                action: req.action.clone(),
+                account_fp: req.account_fp.clone(),
+                token_epoch: target.token_epoch,
+                quota_revision: self
+                    .quota_revision
+                    .load(std::sync::atomic::Ordering::Acquire),
+                detail: "token_epoch conflict".to_owned(),
+            });
+        }
+        let detail = match req.action.trim().to_ascii_lowercase().as_str() {
+            "reset" => {
+                let _ = db
+                    .reset_llm_account(target.account_id, now_ns)
+                    .map_err(|e| DaemonError::Store(e.to_string()))?;
+                "account reset to healthy".to_owned()
+            }
+            "drain" => {
+                let _ = db
+                    .set_llm_account_draining(target.account_id, true, now_ns)
+                    .map_err(|e| DaemonError::Store(e.to_string()))?;
+                "account marked draining".to_owned()
+            }
+            "undrain" => {
+                let _ = db
+                    .set_llm_account_draining(target.account_id, false, now_ns)
+                    .map_err(|e| DaemonError::Store(e.to_string()))?;
+                "account draining cleared".to_owned()
+            }
+            "set_ring" => {
+                let ring = req
+                    .trust_ring
+                    .as_deref()
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .ok_or_else(|| DaemonError::BadRequest("trust_ring required".to_owned()))?;
+                let _ = db
+                    .set_llm_account_trust_ring(target.account_id, &ring, now_ns)
+                    .map_err(|e| DaemonError::BadRequest(e.to_string()))?;
+                format!("trust_ring updated to {ring}")
+            }
+            "switch" => {
+                let _ = db
+                    .set_active_llm_account(&target.provider, &target.handle_label, now_ns)
+                    .map_err(|e| DaemonError::Store(e.to_string()))?;
+                "active account switched".to_owned()
+            }
+            "advance_epoch" => {
+                let Some(advanced) = db
+                    .cas_advance_llm_token_epoch(target.account_id, target.token_epoch, now_ns)
+                    .map_err(|e| DaemonError::Store(e.to_string()))?
+                else {
+                    drop(db);
+                    return Ok(srx_proto::PoolActionResp {
+                        ok: false,
+                        action: req.action.clone(),
+                        account_fp: req.account_fp.clone(),
+                        token_epoch: target.token_epoch,
+                        quota_revision: self
+                            .quota_revision
+                            .load(std::sync::atomic::Ordering::Acquire),
+                        detail: "token_epoch conflict".to_owned(),
+                    });
+                };
+                next_epoch = advanced;
+                format!("token_epoch advanced to {advanced}")
+            }
+            other => {
+                return Err(DaemonError::BadRequest(format!(
+                    "unknown pool action '{other}'"
+                )));
+            }
+        };
+        drop(db);
+        let rev = self.bump_quota_revision();
+        Ok(srx_proto::PoolActionResp {
+            ok: true,
+            action: req.action.clone(),
+            account_fp: req.account_fp.clone(),
+            token_epoch: next_epoch,
+            quota_revision: rev,
+            detail,
         })
     }
 
@@ -2182,6 +2438,66 @@ mod tests {
                 .iter()
                 .all(|a| a.provider != "anthropic")
         );
+
+        // Quota/pool RPCs enforce non-PII labels, TvKiosk denial, drain/ring, and epoch CAS.
+        let openai_fp =
+            srx_proto::account_fingerprint(srx_proto::canonical_account_id("openai", "work"));
+        let hydrated = rt.handle_llm_pool_hydrate()?;
+        assert_eq!(hydrated.accounts.len(), 1);
+        assert_eq!(hydrated.accounts[0].account_fp, openai_fp);
+        assert!(matches!(
+            rt.handle_pool_action(&srx_proto::PoolActionReq {
+                action: "drain".to_owned(),
+                provider: "openai".to_owned(),
+                account_fp: openai_fp.clone(),
+                trust_ring: None,
+                expected_token_epoch: None,
+                surface_kind: Some("tv_kiosk".to_owned()),
+            }),
+            Err(DaemonError::Policy(_))
+        ));
+        let drain_ok = rt.handle_pool_action(&srx_proto::PoolActionReq {
+            action: "drain".to_owned(),
+            provider: "openai".to_owned(),
+            account_fp: openai_fp.clone(),
+            trust_ring: None,
+            expected_token_epoch: None,
+            surface_kind: None,
+        })?;
+        assert!(drain_ok.ok);
+        let ring_ok = rt.handle_pool_action(&srx_proto::PoolActionReq {
+            action: "set_ring".to_owned(),
+            provider: "openai".to_owned(),
+            account_fp: openai_fp.clone(),
+            trust_ring: Some("org_zdr".to_owned()),
+            expected_token_epoch: None,
+            surface_kind: None,
+        })?;
+        assert!(ring_ok.ok);
+        let cas_fail = rt.handle_pool_action(&srx_proto::PoolActionReq {
+            action: "advance_epoch".to_owned(),
+            provider: "openai".to_owned(),
+            account_fp: openai_fp.clone(),
+            trust_ring: None,
+            expected_token_epoch: Some(99),
+            surface_kind: None,
+        })?;
+        assert!(!cas_fail.ok);
+        assert_eq!(cas_fail.detail, "token_epoch conflict");
+        let cas_ok = rt.handle_pool_action(&srx_proto::PoolActionReq {
+            action: "advance_epoch".to_owned(),
+            provider: "openai".to_owned(),
+            account_fp: openai_fp.clone(),
+            trust_ring: None,
+            expected_token_epoch: Some(0),
+            surface_kind: None,
+        })?;
+        assert!(cas_ok.ok && cas_ok.token_epoch == 1);
+        let qsum = rt.handle_quota_summary()?;
+        assert_eq!(qsum.draining_accounts, 1);
+        let pstat = rt.handle_pool_status()?;
+        assert_eq!(pstat.accounts[0].trust_ring, "org_zdr");
+        assert!(pstat.accounts[0].draining);
 
         // Voice gate blocks destructive voice-only confirm
         let v = rt.handle_voice_session(&VoiceSessionReq {

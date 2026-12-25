@@ -51,8 +51,9 @@ use srx_policy::{
     verify_org_freeze_v1, verify_org_mdm_v2, verify_org_quorum_rotate_v1,
 };
 use srx_proto::rpc_kind::{
-    CMD_AUDIT_ENVELOPE, CMD_LEASE_RELEASE, CMD_LEASE_REQUEST, CMD_LEASE_STATUS, CMD_LLM_POOL_SYNC,
-    CMD_PRESSURE_UPDATE,
+    CMD_AUDIT_ENVELOPE, CMD_LEASE_RELEASE, CMD_LEASE_REQUEST, CMD_LEASE_STATUS,
+    CMD_LLM_POOL_HYDRATE, CMD_LLM_POOL_SYNC, CMD_POOL_ACTION, CMD_POOL_STATUS,
+    CMD_PRESSURE_UPDATE, CMD_QUOTA_SUMMARY,
 };
 use srx_proto::{
     ApprovalDecideReq, AutonomyMode, CapFlags, ClientHello, ComputeReceiptDto, EXT_TAG_TRACE_CTX,
@@ -1113,6 +1114,7 @@ pub struct DaemonRuntime {
     org_wall_clock: Mutex<Instant>,
     org_last_wall_ns: Mutex<BTreeMap<String, i64>>,
     pub(crate) rpc_lanes: rpc_lanes::RpcLanes,
+    pub(crate) quota_revision: AtomicU64,
     opencode_revert_staged: Mutex<BTreeMap<[u8; 16], u32>>,
     opencode_revert_undo_stack: Mutex<BTreeMap<[u8; 16], Vec<Vec<srx_store::SessionNodeRow>>>>,
 }
@@ -1481,9 +1483,15 @@ impl DaemonRuntime {
             org_wall_clock: Mutex::new(Instant::now()),
             org_last_wall_ns: Mutex::new(BTreeMap::new()),
             rpc_lanes: rpc_lanes::RpcLanes::new(),
+            quota_revision: AtomicU64::new(1),
             opencode_revert_staged: Mutex::new(BTreeMap::new()),
             opencode_revert_undo_stack: Mutex::new(BTreeMap::new()),
         })
+    }
+
+    /// Increments and returns the monotonic `quota_revision` counter.
+    pub fn bump_quota_revision(&self) -> u64 {
+        self.quota_revision.fetch_add(1, Ordering::AcqRel) + 1
     }
 
     /// Publishes one live swarm push event into the bounded in-memory ring and broadcast hub.
@@ -2048,7 +2056,8 @@ impl DaemonRuntime {
             | CapFlags::AIRGAP_BUNDLE_V1.bits()
             | CapFlags::PROXIMITY_V1.bits()
             | CapFlags::MORPH_FIDELITY_V1.bits()
-            | CapFlags::IDENTITY_V1.bits(),
+            | CapFlags::IDENTITY_V1.bits()
+            | CapFlags::QUOTA_POOL_V1.bits(),
     );
 
     /// Evaluates the two-step greeting for local IPC connections using [`Self::DAEMON_SUPPORTED_CAPS`].
@@ -4003,8 +4012,27 @@ impl DaemonRuntime {
                 }
                 #[derive(Deserialize)]
                 #[serde(deny_unknown_fields)]
+                struct PoolSyncQuotaWindow {
+                    window_kind: String,
+                    billing_class: String,
+                    trust_ring: String,
+                    source: String,
+                    draining: bool,
+                    limit_requests: Option<u64>,
+                    remaining_requests: Option<u64>,
+                    limit_tokens: Option<u64>,
+                    remaining_tokens: Option<u64>,
+                    reset_at_ns: Option<i64>,
+                    pool_epoch: u64,
+                    #[serde(default)]
+                    header_parse_fallbacks: u32,
+                }
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
                 struct PoolSyncReq {
                     account_id: [u8; 16],
+                    #[serde(default)]
+                    account_fp: Option<String>,
                     provider: String,
                     handle_label: String,
                     auth_kind: String,
@@ -4014,6 +4042,14 @@ impl DaemonRuntime {
                     retry_wall_ms: u64,
                     cooldown_until_ns: Option<i64>,
                     weight: u32,
+                    #[serde(default)]
+                    expected_min_epoch: Option<u64>,
+                    #[serde(default)]
+                    trust_ring: Option<String>,
+                    #[serde(default)]
+                    draining: Option<bool>,
+                    #[serde(default)]
+                    quota_window: Option<PoolSyncQuotaWindow>,
                 }
                 let req: PoolSyncReq = decode_json(&env.body_bytes)?;
                 if !matches!(req.auth_kind.as_str(), "static_api_key" | "oauth") {
@@ -4025,16 +4061,19 @@ impl DaemonRuntime {
                 ) {
                     return Err(DaemonError::BadRequest("invalid status".to_owned()));
                 }
+                let _ = req.account_fp;
                 let now_ns = SystemClock.now_ns();
+                let safe_label =
+                    srx_proto::scrub_handle_label(&req.handle_label, req.account_id);
                 let kernel = self
                     .kernel_db
                     .lock()
                     .map_err(|_| DaemonError::Store("kernel lock poisoned".to_owned()))?;
-                kernel
-                    .sync_llm_account(
+                let applied = kernel
+                    .sync_llm_account_with_epoch(
                         req.account_id,
                         &req.provider,
-                        &req.handle_label,
+                        &safe_label,
                         &req.auth_kind,
                         &req.status,
                         req.reason_code.as_deref(),
@@ -4042,10 +4081,62 @@ impl DaemonRuntime {
                         req.retry_wall_ms,
                         req.cooldown_until_ns,
                         req.weight,
+                        req.expected_min_epoch,
                         now_ns,
                     )
                     .map_err(|e| DaemonError::Store(e.to_string()))?;
-                encode_json(&serde_json::json!({ "ok": true }))
+                if applied {
+                    if let Some(ref ring) = req.trust_ring {
+                        let _ = kernel
+                            .set_llm_account_trust_ring(req.account_id, ring, now_ns)
+                            .map_err(|e| DaemonError::Store(e.to_string()))?;
+                    }
+                    if let Some(draining) = req.draining {
+                        let _ = kernel
+                            .set_llm_account_draining(req.account_id, draining, now_ns)
+                            .map_err(|e| DaemonError::Store(e.to_string()))?;
+                    }
+                    if let Some(qw) = req.quota_window {
+                        let _ = kernel
+                            .upsert_llm_account_quota_state(&srx_store::LlmAccountQuotaRow {
+                                account_id: req.account_id,
+                                window_kind: qw.window_kind,
+                                billing_class: qw.billing_class,
+                                trust_ring: qw.trust_ring,
+                                source: qw.source,
+                                draining: qw.draining,
+                                limit_requests: qw.limit_requests,
+                                remaining_requests: qw.remaining_requests,
+                                limit_tokens: qw.limit_tokens,
+                                remaining_tokens: qw.remaining_tokens,
+                                reset_at_ns: qw.reset_at_ns,
+                                reason_code: req.reason_code,
+                                consecutive_faults: req.consecutive_faults,
+                                weight: req.weight,
+                                pool_epoch: qw.pool_epoch,
+                                header_parse_fallbacks: qw.header_parse_fallbacks,
+                                updated_ns: now_ns,
+                            })
+                            .map_err(|e| DaemonError::Store(e.to_string()))?;
+                    }
+                }
+                drop(kernel);
+                if applied {
+                    let _ = self.bump_quota_revision();
+                }
+                encode_json(&serde_json::json!({ "ok": applied }))
+            }
+            CMD_LLM_POOL_HYDRATE => {
+                if !matches!(plane, SocketPlane::Worker | SocketPlane::Admin) {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_LLM_POOL_HYDRATE));
+                }
+                encode_json(&self.handle_llm_pool_hydrate()?)
+            }
+            CMD_QUOTA_SUMMARY => encode_json(&self.handle_quota_summary()?),
+            CMD_POOL_STATUS => encode_json(&self.handle_pool_status()?),
+            CMD_POOL_ACTION => {
+                let req: srx_proto::PoolActionReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_pool_action(&req)?)
             }
             CMD_AUDIT_ENVELOPE => {
                 if !matches!(plane, SocketPlane::Worker | SocketPlane::Admin) {

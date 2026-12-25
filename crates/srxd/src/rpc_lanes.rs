@@ -3,11 +3,13 @@
 //! A handler holds one permit of its lane while it runs. Lanes do not wait for each other.
 
 use srx_proto::rpc_kind::{
-    CMD_AUDIT_ENVELOPE, CMD_LEASE_RELEASE, CMD_LEASE_REQUEST, CMD_LLM_POOL_SYNC,
-    CMD_PRESSURE_UPDATE, SWARM_LOOP_START, SWARM_WORK_DISPATCH,
+    CMD_AUDIT_ENVELOPE, CMD_LEASE_RELEASE, CMD_LEASE_REQUEST, CMD_LLM_POOL_HYDRATE,
+    CMD_LLM_POOL_SYNC, CMD_POOL_ACTION, CMD_POOL_STATUS, CMD_PRESSURE_UPDATE, CMD_QUOTA_SUMMARY,
+    SWARM_LOOP_START, SWARM_WORK_DISPATCH,
 };
 use srx_proto::{
-    CMD_MCP_CALL, CMD_MCP_PROBE, CMD_PING, CMD_SHUTDOWN, CMD_WORKTREE_DIFF, CMD_WORKTREE_STATUS,
+    CMD_MCP_CALL, CMD_MCP_PROBE, CMD_PING, CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_RESIZE,
+    CMD_SESSION_WRITE, CMD_SHUTDOWN, CMD_USAGE_SUMMARY, CMD_WORKTREE_DIFF, CMD_WORKTREE_STATUS,
 };
 use std::sync::Arc;
 #[cfg(any(unix, test))]
@@ -20,6 +22,10 @@ const CONTROL_LANE_PERMITS: u16 = 4;
 const MCP_LANE_PERMITS: u16 = 4;
 /// Git reads are short and local; two lets one stall without stopping the other.
 const GIT_LANE_PERMITS: u16 = 2;
+/// Concurrent PTY read/write/list/resize operations isolated from `Serial`.
+const PTY_LANE_PERMITS: u16 = 8;
+/// Concurrent quota and credential-pool status/action operations isolated from `Serial`.
+const QUOTA_LANE_PERMITS: u16 = 4;
 
 /// The lane that admits one RPC kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +48,10 @@ pub(crate) enum Lane {
     /// One permit: swarm runs do not overlap each other. Serial handlers (PTY, subagent,
     /// webview, and llama spawns) can run beside a swarm run; its memory cap ignores them.
     Swarm,
+    /// Concurrent PTY I/O, resize, and listing isolated from slow `Serial` operations.
+    Pty,
+    /// Concurrent quota summaries and pool status/actions isolated from `Serial`.
+    Quota,
 }
 
 impl Lane {
@@ -49,10 +59,16 @@ impl Lane {
         match kind {
             CMD_PING | CMD_SHUTDOWN => Self::Control,
             CMD_LEASE_REQUEST | CMD_LEASE_RELEASE | CMD_PRESSURE_UPDATE | CMD_LLM_POOL_SYNC
-            | CMD_AUDIT_ENVELOPE => Self::Relay,
+            | CMD_LLM_POOL_HYDRATE | CMD_AUDIT_ENVELOPE => Self::Relay,
             CMD_MCP_PROBE | CMD_MCP_CALL => Self::Mcp,
             CMD_WORKTREE_STATUS | CMD_WORKTREE_DIFF => Self::Git,
             SWARM_WORK_DISPATCH | SWARM_LOOP_START => Self::Swarm,
+            CMD_SESSION_LIST | CMD_SESSION_READ | CMD_SESSION_WRITE | CMD_SESSION_RESIZE => {
+                Self::Pty
+            }
+            CMD_USAGE_SUMMARY | CMD_QUOTA_SUMMARY | CMD_POOL_STATUS | CMD_POOL_ACTION => {
+                Self::Quota
+            }
             _ => Self::Serial,
         }
     }
@@ -66,6 +82,8 @@ pub(crate) struct RpcLanes {
     mcp: Arc<Semaphore>,
     git: Arc<Semaphore>,
     swarm: Arc<Semaphore>,
+    pty: Arc<Semaphore>,
+    quota: Arc<Semaphore>,
 }
 
 impl RpcLanes {
@@ -77,6 +95,8 @@ impl RpcLanes {
             mcp: Arc::new(Semaphore::new(usize::from(MCP_LANE_PERMITS))),
             git: Arc::new(Semaphore::new(usize::from(GIT_LANE_PERMITS))),
             swarm: Arc::new(Semaphore::new(1)),
+            pty: Arc::new(Semaphore::new(usize::from(PTY_LANE_PERMITS))),
+            quota: Arc::new(Semaphore::new(usize::from(QUOTA_LANE_PERMITS))),
         }
     }
 
@@ -88,6 +108,8 @@ impl RpcLanes {
             Lane::Mcp => &self.mcp,
             Lane::Git => &self.git,
             Lane::Swarm => &self.swarm,
+            Lane::Pty => &self.pty,
+            Lane::Quota => &self.quota,
         }
     }
 
@@ -102,6 +124,8 @@ impl RpcLanes {
             (&self.swarm, 1),
             (&self.mcp, MCP_LANE_PERMITS),
             (&self.git, GIT_LANE_PERMITS),
+            (&self.pty, PTY_LANE_PERMITS),
+            (&self.quota, QUOTA_LANE_PERMITS),
         ];
         let mut held = Vec::with_capacity(lanes.len());
         let _ = tokio::time::timeout(budget, async {
@@ -136,6 +160,7 @@ mod tests {
             (CMD_LEASE_RELEASE, Lane::Relay),
             (CMD_PRESSURE_UPDATE, Lane::Relay),
             (CMD_LLM_POOL_SYNC, Lane::Relay),
+            (CMD_LLM_POOL_HYDRATE, Lane::Relay),
             (CMD_AUDIT_ENVELOPE, Lane::Relay),
             (CMD_MCP_PROBE, Lane::Mcp),
             (CMD_MCP_CALL, Lane::Mcp),
@@ -143,6 +168,14 @@ mod tests {
             (CMD_WORKTREE_DIFF, Lane::Git),
             (SWARM_WORK_DISPATCH, Lane::Swarm),
             (SWARM_LOOP_START, Lane::Swarm),
+            (CMD_SESSION_LIST, Lane::Pty),
+            (CMD_SESSION_READ, Lane::Pty),
+            (CMD_SESSION_WRITE, Lane::Pty),
+            (CMD_SESSION_RESIZE, Lane::Pty),
+            (CMD_USAGE_SUMMARY, Lane::Quota),
+            (CMD_QUOTA_SUMMARY, Lane::Quota),
+            (CMD_POOL_STATUS, Lane::Quota),
+            (CMD_POOL_ACTION, Lane::Quota),
             (srx_proto::CMD_WORKTREE_CREATE, Lane::Serial),
         ];
 
