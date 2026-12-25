@@ -269,6 +269,19 @@ const VER_SURF_GATES: &[GateStep] = &[
     },
     GateStep {
         gate: "VER-SURF-76",
+        label: "srx-ui GPUI morph radii and opaque safety-floor tokens",
+        args: &[
+            "test",
+            "-p",
+            "srx-ui",
+            "--features",
+            "gpui-headless",
+            "--lib",
+            "morph_tokens_scale_radii_and_preserve_opaque_safety_floors",
+        ],
+    },
+    GateStep {
+        gate: "VER-SURF-76",
         label: "srx-kit user-global [surface] TOML reader and atomic writer",
         args: &[
             "test",
