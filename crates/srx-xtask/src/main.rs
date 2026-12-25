@@ -431,7 +431,14 @@ fn run_mesh(repo_root: &std::path::Path, args: &[String]) -> Result<(), String> 
             )?;
             let default_tree = capture_cargo_stdout(
                 repo_root,
-                &["tree", "--no-default-features", "-p", "srx-collab"],
+                &[
+                    "tree",
+                    "--edges",
+                    "normal",
+                    "--no-default-features",
+                    "-p",
+                    "srx-collab",
+                ],
             )?;
             for banned in [
                 "tokio",
@@ -451,7 +458,15 @@ fn run_mesh(repo_root: &std::path::Path, args: &[String]) -> Result<(), String> 
             }
             let mesh_tree = capture_cargo_stdout(
                 repo_root,
-                &["tree", "--features", "compute-mesh", "-p", "srx-collab"],
+                &[
+                    "tree",
+                    "--edges",
+                    "normal",
+                    "--features",
+                    "compute-mesh",
+                    "-p",
+                    "srx-collab",
+                ],
             )?;
             for banned in [
                 "srxd",

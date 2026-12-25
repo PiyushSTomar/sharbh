@@ -47,10 +47,10 @@ pub use fit::{
     LOCAL_MODEL_CATALOG, LocalModelSpec, ModelRecommendation, QUANT_LADDER, QuantLevel,
     ScoreBreakdown, UseCase, compute_hardware_budgets, detect_hardware, infer_amd_bandwidth_gb_s,
     infer_apple_silicon_bandwidth_gb_s, infer_nvidia_bandwidth_gb_s,
-    open_verified_regular_readonly, parse_gguf_header,
-    parse_nvidia_smi_csv, parse_proc_meminfo_total_mib, predict_fit,
-    predict_fit_calibrated_with_kv_quant, predict_fit_from_summary,
-    predict_fit_from_summary_with_kv_quant, recommend_models, recommend_models_with_kv_quant,
+    open_verified_regular_readonly, parse_gguf_header, parse_nvidia_smi_csv,
+    parse_proc_meminfo_total_mib, predict_fit, predict_fit_calibrated_with_kv_quant,
+    predict_fit_from_summary, predict_fit_from_summary_with_kv_quant, recommend_models,
+    recommend_models_with_kv_quant,
 };
 pub use gateway::{
     AmberBackpressureController, CanaryProbeSpec, check_pack_bulk_admission,
@@ -58,10 +58,14 @@ pub use gateway::{
 };
 #[cfg(feature = "local-infer")]
 pub use gqa::{
-    ArchSpec, GqaModel, GqaStage, GqaStageSession, StageWireOutput, validate_stage_plan,
+    ArchSpec, GqaModel, GqaSpecVerifierSession, GqaStage, GqaStageSession, StageWireOutput,
+    gguf_tokenizer_sha256, validate_stage_plan,
 };
 #[cfg(all(feature = "local-infer", unix))]
-pub use gqa::{bind_stage_session_uds, serve_stage_session_listener, serve_stage_session_uds};
+pub use gqa::{
+    bind_spec_verifier_uds, bind_stage_session_uds, serve_spec_verifier_listener,
+    serve_stage_session_listener, serve_stage_session_uds,
+};
 pub use guard::{
     AirgapLlmGate, DEFAULT_SOFT_UNLOAD_MS, GrammarValidator, ModelResidencyRequest,
     SPIKE_RESERVE_MIB, TWO_TIER_HYSTERESIS_MS, UNIFIED_16GB_MB, VramLeaseGuard,
@@ -118,8 +122,11 @@ pub use router::{
     estimate_cost_micros_with_cache_write, select_route,
 };
 pub use speculative::{
-    BPS_ONE, SpeculativeAdmission, SpeculativeGateConfig, SpeculativeRejectReason,
-    build_frontier_replay, check_speculative_admission, verify_draft_tokens_bps,
+    BPS_ONE, SPEC_FLAG_FRONTIER_SYNC, SPEC_FLAG_OK, SPEC_FLAG_VERIFY_BATCH,
+    SPEC_FLAG_VERIFY_GREEDY, SRXM_HEADER_LEN, SpeculativeAdmission, SpeculativeGateConfig,
+    SpeculativeRejectReason, SrxmSpecFrame, build_frontier_replay, check_speculative_admission,
+    deterministic_spec_draws_bps, read_spec_srxm_frame, verify_draft_tokens_bps,
+    write_spec_srxm_frame,
 };
 pub use srx_proto::{HubTrustTier, WeightProvenance};
 pub use sse::{

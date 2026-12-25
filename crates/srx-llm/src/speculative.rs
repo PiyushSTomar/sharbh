@@ -11,6 +11,130 @@ use srx_proto::{EgressTier, HoldReason, TokenFrontierSnapshot};
 /// Basis-point denominator representing `1.0` (`100.00%`).
 pub const BPS_ONE: u32 = 10_000;
 
+/// Fixed byte length of the `sharbh/mesh/1` (`SRXM`) binary frame header.
+pub const SRXM_HEADER_LEN: usize = 12;
+
+/// `SRXM` `SpecDraftVerify` flag requesting stochastic Leviathan bps rejection sampling.
+pub const SPEC_FLAG_VERIFY_BATCH: u16 = 0;
+
+/// `SRXM` `SpecDraftVerify` reply flag indicating success.
+pub const SPEC_FLAG_OK: u16 = 1;
+
+/// `SRXM` `SpecDraftVerify` flag carrying a [`TokenFrontierSnapshot`] init or failover replay.
+pub const SPEC_FLAG_FRONTIER_SYNC: u16 = 2;
+
+/// `SRXM` `SpecDraftVerify` flag requesting greedy exact-match speculative verification.
+pub const SPEC_FLAG_VERIFY_GREEDY: u16 = 3;
+
+const SPEC_READ_CHUNK_BYTES: usize = 16 * 1024;
+
+/// Framed `SRXM` `SpecDraftVerify` (`0x07`) message used on local UDS worker sockets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SrxmSpecFrame {
+    pub flags: u16,
+    pub payload: Vec<u8>,
+}
+
+/// Writes one `SRXM` `SpecDraftVerify` (`0x07`) frame to `writer`, enforcing the `64 KiB` cap.
+pub fn write_spec_srxm_frame<W: std::io::Write>(
+    writer: &mut W,
+    frame: &SrxmSpecFrame,
+) -> Result<(), String> {
+    if frame.payload.len() > srx_proto::MAX_SPEC_DRAFT_FRAME_BYTES {
+        return Err(format!(
+            "spec frame payload {} exceeds cap {}",
+            frame.payload.len(),
+            srx_proto::MAX_SPEC_DRAFT_FRAME_BYTES
+        ));
+    }
+    let len_u32 =
+        u32::try_from(frame.payload.len()).map_err(|_| "spec frame length overflow".to_owned())?;
+    let mut header = [0u8; SRXM_HEADER_LEN];
+    header[0..4].copy_from_slice(&srx_proto::MESH_FRAME_MAGIC);
+    header[4] = srx_proto::MESH_FRAME_VERSION;
+    header[5] = srx_proto::MeshFrameKind::SpecDraftVerify as u8;
+    header[6..8].copy_from_slice(&frame.flags.to_be_bytes());
+    header[8..12].copy_from_slice(&len_u32.to_be_bytes());
+    writer
+        .write_all(&header)
+        .map_err(|e| format!("write spec frame header: {e}"))?;
+    if !frame.payload.is_empty() {
+        writer
+            .write_all(&frame.payload)
+            .map_err(|e| format!("write spec frame payload: {e}"))?;
+    }
+    writer.flush().map_err(|e| format!("flush spec frame: {e}"))
+}
+
+/// Reads one `SRXM` `SpecDraftVerify` (`0x07`) frame from `reader` with bounded chunked reads.
+pub fn read_spec_srxm_frame<R: std::io::Read>(reader: &mut R) -> Result<SrxmSpecFrame, String> {
+    let mut header = [0u8; SRXM_HEADER_LEN];
+    reader
+        .read_exact(&mut header)
+        .map_err(|e| format!("read spec frame header: {e}"))?;
+    if header[0..4] != srx_proto::MESH_FRAME_MAGIC {
+        return Err("invalid spec frame magic".to_owned());
+    }
+    if header[4] != srx_proto::MESH_FRAME_VERSION {
+        return Err(format!("unsupported spec frame version {}", header[4]));
+    }
+    if header[5] != srx_proto::MeshFrameKind::SpecDraftVerify as u8 {
+        return Err(format!(
+            "unexpected spec frame kind {:#04x}: expected SpecDraftVerify",
+            header[5]
+        ));
+    }
+    let flags = u16::from_be_bytes([header[6], header[7]]);
+    let payload_len = u32::from_be_bytes([header[8], header[9], header[10], header[11]]) as usize;
+    if payload_len > srx_proto::MAX_SPEC_DRAFT_FRAME_BYTES {
+        return Err(format!(
+            "spec frame payload {payload_len} exceeds cap {}",
+            srx_proto::MAX_SPEC_DRAFT_FRAME_BYTES
+        ));
+    }
+    let mut payload = Vec::with_capacity(payload_len.min(SPEC_READ_CHUNK_BYTES));
+    let mut remaining = payload_len;
+    let mut chunk = [0u8; SPEC_READ_CHUNK_BYTES];
+    while remaining > 0 {
+        let want = remaining.min(chunk.len());
+        reader
+            .read_exact(&mut chunk[..want])
+            .map_err(|e| format!("read spec frame payload: {e}"))?;
+        payload.extend_from_slice(&chunk[..want]);
+        remaining -= want;
+    }
+    Ok(SrxmSpecFrame { flags, payload })
+}
+
+/// Generates deterministic SplitMix64 uniform draws in `1..=10_000` bps for one draft round.
+///
+/// Using `1..=10_000` avoids falsely accepting a zero-probability draft token (`p == 0 && q > 0`).
+pub fn deterministic_spec_draws_bps(
+    session_id: &[u8; 16],
+    round_seq: u32,
+    count: usize,
+) -> Vec<u16> {
+    let mut lo_bytes = [0u8; 8];
+    let mut hi_bytes = [0u8; 8];
+    lo_bytes.copy_from_slice(&session_id[..8]);
+    hi_bytes.copy_from_slice(&session_id[8..]);
+    let mut state = u64::from_le_bytes(lo_bytes)
+        ^ u64::from_le_bytes(hi_bytes).rotate_left(17)
+        ^ u64::from(round_seq).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        ^ 0xD1B5_4A32_D192_ED03;
+    let mut out = Vec::with_capacity(count);
+    for _ in 0..count {
+        state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^= z >> 31;
+        let bps = (1 + (z % u64::from(BPS_ONE))) as u16;
+        out.push(bps);
+    }
+    out
+}
+
 /// Configuration governing Phase 1.5 speculative decoding admission and break-even checks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SpeculativeGateConfig {

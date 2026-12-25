@@ -9,8 +9,8 @@ use srx_proto::{
     ActivationQuantHeader, CapacityProbeReq, CapacityProbeResp, DEFAULT_RELAY_DAILY_CAP_MIB,
     DEFAULT_RELAY_TRANSFER_CAP_MIB, DonorProfile, HoldReason, MAX_MESH_CONTROL_FRAME_BYTES,
     MAX_SPEC_DRAFT_FRAME_BYTES, MESH_FRAME_MAGIC, MESH_FRAME_VERSION, MeshFrameKind,
-    PipelineStagePlan, PressureLevel, SpecDraftBatchReq, SpecVerifyBatchResp, TryReserveReq,
-    TryReserveResp,
+    PipelineStagePlan, PressureLevel, SpecDraftBatchReq, SpecVerifyBatchResp,
+    TokenFrontierSnapshot, TryReserveReq, TryReserveResp,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -44,6 +44,18 @@ const FRAME_READ_CHUNK_BYTES: usize = 64 * 1024;
 
 /// Maximum serialized `PipelineStagePlan` JSON accepted in `StageInit`.
 const MAX_TENSOR_STAGE_INIT_BYTES: usize = MAX_SPEC_DRAFT_FRAME_BYTES;
+
+/// `SRXM` `SpecDraftVerify` flag requesting stochastic Leviathan bps rejection sampling.
+pub const SPEC_FLAG_VERIFY_BATCH: u16 = 0;
+
+/// `SRXM` `SpecDraftVerify` reply flag indicating success.
+pub const SPEC_FLAG_OK: u16 = 1;
+
+/// `SRXM` `SpecDraftVerify` flag carrying a [`TokenFrontierSnapshot`] init or failover replay.
+pub const SPEC_FLAG_FRONTIER_SYNC: u16 = 2;
+
+/// `SRXM` `SpecDraftVerify` flag requesting greedy exact-match speculative verification.
+pub const SPEC_FLAG_VERIFY_GREEDY: u16 = 3;
 
 /// Maximum size of persisted `<data_dir>/mesh-relay-usage.json`.
 const MAX_RELAY_USAGE_FILE_BYTES: u64 = 64 * 1024;
@@ -762,6 +774,7 @@ fn decode_hex_nibble(b: u8) -> Result<u8, CollabError> {
 #[derive(Debug)]
 pub struct DaemonBridgeMeshFrameHandler {
     worker_sock: PathBuf,
+    spec_sock: Option<PathBuf>,
     relay_ledger: Option<RelayUsageLedger>,
     allow_relay_bulk: bool,
 }
@@ -775,9 +788,16 @@ impl DaemonBridgeMeshFrameHandler {
     ) -> Self {
         Self {
             worker_sock,
+            spec_sock: None,
             relay_ledger,
             allow_relay_bulk,
         }
+    }
+
+    /// Configures an optional local `SRXM` speculative verifier UDS target.
+    pub fn with_spec_sock(mut self, spec_sock: Option<PathBuf>) -> Self {
+        self.spec_sock = spec_sock;
+        self
     }
 
     #[cfg(unix)]
@@ -1140,7 +1160,34 @@ impl MeshFrameHandler for DaemonBridgeMeshFrameHandler {
                         _ => abort_hold("PolicyDenied"),
                     }
                 }
-                MeshFrameKind::SpecDraftVerify | MeshFrameKind::TrailerOrAbort => {
+                MeshFrameKind::SpecDraftVerify => {
+                    if let Err(reason) =
+                        validate_spec_draft_verify_request(frame.flags, &frame.payload)
+                    {
+                        return deny_spec_draft_verify(reason);
+                    }
+                    let Some(ref sock) = self.spec_sock else {
+                        return DefaultMeshFrameHandler.handle_frame(remote_peer, frame, leases);
+                    };
+                    match forward_spec_uds(sock, &frame) {
+                        Ok(resp) => {
+                            if let Some(ref ledger) = self.relay_ledger
+                                && ledger
+                                    .check_and_record(
+                                        resp.payload.len() as u64,
+                                        &current_utc_day(),
+                                        self.allow_relay_bulk,
+                                    )
+                                    .is_err()
+                            {
+                                return abort_hold("RelayCapExceeded");
+                            }
+                            resp
+                        }
+                        Err(_) => deny_spec_draft_verify(HoldReason::PlatformUnavailable),
+                    }
+                }
+                MeshFrameKind::TrailerOrAbort => {
                     DefaultMeshFrameHandler.handle_frame(remote_peer, frame, leases)
                 }
             }
@@ -1164,6 +1211,343 @@ fn deny_try_reserve(lease_id: [u8; 16], reason: HoldReason) -> MeshFrame {
         flags: 1,
         payload: serde_json::to_vec(&resp).unwrap_or_default(),
     }
+}
+
+/// Validates an incoming `SpecDraftVerify` (`0x07`) request payload before touching local UDS.
+pub fn validate_spec_draft_verify_request(flags: u16, payload: &[u8]) -> Result<(), HoldReason> {
+    if payload.len() > MAX_SPEC_DRAFT_FRAME_BYTES {
+        return Err(HoldReason::PolicyDenied);
+    }
+    match flags {
+        SPEC_FLAG_VERIFY_BATCH | SPEC_FLAG_VERIFY_GREEDY => {
+            let req = serde_json::from_slice::<SpecDraftBatchReq>(payload)
+                .map_err(|_| HoldReason::PolicyDenied)?;
+            if req.draft_tokens.is_empty() || req.draft_tokens.len() != req.draft_probs_bps.len() {
+                return Err(HoldReason::PolicyDenied);
+            }
+            Ok(())
+        }
+        SPEC_FLAG_FRONTIER_SYNC => {
+            let snap = serde_json::from_slice::<TokenFrontierSnapshot>(payload)
+                .map_err(|_| HoldReason::PolicyDenied)?;
+            if snap.prompt_tokens.is_empty() {
+                return Err(HoldReason::PolicyDenied);
+            }
+            Ok(())
+        }
+        _ => Err(HoldReason::PolicyDenied),
+    }
+}
+
+fn deny_spec_draft_verify(reason: HoldReason) -> MeshFrame {
+    let resp = SpecVerifyBatchResp {
+        session_id: [0u8; 16],
+        round_seq: 0,
+        accepted_count: 0,
+        bonus_token: None,
+        hold_reason: Some(reason),
+    };
+    MeshFrame {
+        kind: MeshFrameKind::SpecDraftVerify,
+        flags: 0,
+        payload: serde_json::to_vec(&resp).unwrap_or_default(),
+    }
+}
+
+#[cfg(unix)]
+fn forward_spec_uds(spec_sock: &Path, frame: &MeshFrame) -> Result<MeshFrame, CollabError> {
+    use std::os::unix::net::UnixStream;
+    use std::time::Duration;
+
+    validate_worker_sock_path(spec_sock)?;
+    let wire = encode_mesh_frame(frame)?;
+    let mut stream = UnixStream::connect(spec_sock)
+        .map_err(|e| CollabError::Transport(format!("connect spec socket: {e}")))?;
+    let timeout = Duration::from_secs(30);
+    let _ = stream.set_read_timeout(Some(timeout));
+    let _ = stream.set_write_timeout(Some(timeout));
+    stream
+        .write_all(&wire)
+        .map_err(|e| CollabError::Transport(format!("write spec uds frame: {e}")))?;
+    stream
+        .flush()
+        .map_err(|e| CollabError::Transport(format!("flush spec uds frame: {e}")))?;
+
+    let mut header = [0u8; MESH_HEADER_LEN];
+    stream
+        .read_exact(&mut header)
+        .map_err(|e| CollabError::Transport(format!("read spec uds header: {e}")))?;
+    let (kind, flags, payload_len) = decode_header(&header)?;
+    if kind != MeshFrameKind::SpecDraftVerify || payload_len > MAX_SPEC_DRAFT_FRAME_BYTES {
+        return Err(CollabError::Transport(
+            "unexpected spec uds response frame".to_owned(),
+        ));
+    }
+    let mut payload = Vec::with_capacity(payload_len.min(FRAME_READ_CHUNK_BYTES));
+    let mut remaining = payload_len;
+    let mut buf = [0u8; FRAME_READ_CHUNK_BYTES];
+    while remaining > 0 {
+        let chunk = remaining.min(buf.len());
+        stream
+            .read_exact(&mut buf[..chunk])
+            .map_err(|e| CollabError::Transport(format!("read spec uds payload: {e}")))?;
+        payload.extend_from_slice(&buf[..chunk]);
+        remaining -= chunk;
+    }
+    let _resp: SpecVerifyBatchResp = serde_json::from_slice(&payload)
+        .map_err(|e| CollabError::Transport(format!("invalid spec uds response JSON: {e}")))?;
+    Ok(MeshFrame {
+        kind,
+        flags,
+        payload,
+    })
+}
+
+/// Bridges `sharbh/mesh/1` `SpecDraftVerify` frames onto a local `0o600` verifier UDS socket
+/// without requiring `--worker-sock`.
+#[derive(Debug)]
+pub struct SpecBridgeMeshFrameHandler {
+    spec_sock: PathBuf,
+    relay_ledger: Option<RelayUsageLedger>,
+    allow_relay_bulk: bool,
+}
+
+impl SpecBridgeMeshFrameHandler {
+    /// Creates a speculative verifier bridge targeting `spec_sock`.
+    pub fn new(
+        spec_sock: PathBuf,
+        relay_ledger: Option<RelayUsageLedger>,
+        allow_relay_bulk: bool,
+    ) -> Self {
+        Self {
+            spec_sock,
+            relay_ledger,
+            allow_relay_bulk,
+        }
+    }
+}
+
+impl MeshFrameHandler for SpecBridgeMeshFrameHandler {
+    fn handle_frame(
+        &self,
+        remote_peer: [u8; 32],
+        frame: MeshFrame,
+        leases: &MeshLeaseTracker,
+    ) -> MeshFrame {
+        if frame.kind != MeshFrameKind::SpecDraftVerify {
+            return DefaultMeshFrameHandler.handle_frame(remote_peer, frame, leases);
+        }
+        if let Err(reason) = validate_spec_draft_verify_request(frame.flags, &frame.payload) {
+            return deny_spec_draft_verify(reason);
+        }
+        #[cfg(unix)]
+        {
+            match forward_spec_uds(&self.spec_sock, &frame) {
+                Ok(resp) => {
+                    if let Some(ref ledger) = self.relay_ledger
+                        && ledger
+                            .check_and_record(
+                                resp.payload.len() as u64,
+                                &current_utc_day(),
+                                self.allow_relay_bulk,
+                            )
+                            .is_err()
+                    {
+                        return deny_spec_draft_verify(HoldReason::RelayCapExceeded);
+                    }
+                    resp
+                }
+                Err(_) => deny_spec_draft_verify(HoldReason::PlatformUnavailable),
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            deny_spec_draft_verify(HoldReason::PlatformUnavailable)
+        }
+    }
+}
+
+/// Sends one validated `SpecDraftVerify` (`0x07`) frame over `sharbh/mesh/1`.
+pub async fn send_spec_draft_verify(
+    conn: &Connection,
+    flags: u16,
+    payload: Vec<u8>,
+) -> Result<SpecVerifyBatchResp, CollabError> {
+    if validate_spec_draft_verify_request(flags, &payload).is_err() {
+        return Err(CollabError::Transport(
+            "invalid SpecDraftVerify request payload".to_owned(),
+        ));
+    }
+    let (mut send, mut recv) = conn
+        .open_bi()
+        .await
+        .map_err(|e| CollabError::Transport(format!("open SpecDraftVerify stream: {e}")))?;
+    write_mesh_frame(
+        &mut send,
+        &MeshFrame {
+            kind: MeshFrameKind::SpecDraftVerify,
+            flags,
+            payload,
+        },
+    )
+    .await?;
+    let _ = send.finish();
+    let resp_frame = read_mesh_frame(&mut recv).await?;
+    if resp_frame.kind != MeshFrameKind::SpecDraftVerify {
+        return Err(CollabError::Transport(format!(
+            "unexpected SpecDraftVerify reply kind {:?}",
+            resp_frame.kind
+        )));
+    }
+    serde_json::from_slice(&resp_frame.payload)
+        .map_err(|e| CollabError::Transport(format!("decode SpecVerifyBatchResp: {e}")))
+}
+
+/// Validates and binds a private (`0o600`) local `SRXM` speculative proxy UDS socket.
+#[cfg(unix)]
+pub fn bind_spec_proxy_uds(sock_path: &Path) -> Result<tokio::net::UnixListener, CollabError> {
+    bind_tensor_proxy_uds(sock_path)
+}
+
+#[cfg(unix)]
+async fn read_spec_uds_frame_async(
+    stream: &mut tokio::net::UnixStream,
+) -> Result<MeshFrame, CollabError> {
+    use tokio::io::AsyncReadExt;
+
+    let mut header = [0u8; MESH_HEADER_LEN];
+    stream
+        .read_exact(&mut header)
+        .await
+        .map_err(|e| CollabError::Transport(format!("read spec proxy header: {e}")))?;
+    let (kind, flags, payload_len) = decode_header(&header)?;
+    if kind != MeshFrameKind::SpecDraftVerify || payload_len > MAX_SPEC_DRAFT_FRAME_BYTES {
+        return Err(CollabError::Transport(
+            "unexpected spec proxy request frame".to_owned(),
+        ));
+    }
+    let mut payload = Vec::with_capacity(payload_len.min(FRAME_READ_CHUNK_BYTES));
+    let mut remaining = payload_len;
+    let mut chunk = [0u8; FRAME_READ_CHUNK_BYTES];
+    while remaining > 0 {
+        let want = remaining.min(chunk.len());
+        stream
+            .read_exact(&mut chunk[..want])
+            .await
+            .map_err(|e| CollabError::Transport(format!("read spec proxy payload: {e}")))?;
+        payload.extend_from_slice(&chunk[..want]);
+        remaining -= want;
+    }
+    Ok(MeshFrame {
+        kind,
+        flags,
+        payload,
+    })
+}
+
+#[cfg(unix)]
+async fn write_spec_uds_frame_async(
+    stream: &mut tokio::net::UnixStream,
+    frame: &MeshFrame,
+) -> Result<(), CollabError> {
+    use tokio::io::AsyncWriteExt;
+
+    let bytes = encode_mesh_frame(frame)?;
+    stream
+        .write_all(&bytes)
+        .await
+        .map_err(|e| CollabError::Transport(format!("write spec proxy frame: {e}")))?;
+    stream
+        .flush()
+        .await
+        .map_err(|e| CollabError::Transport(format!("flush spec proxy frame: {e}")))
+}
+
+#[cfg(unix)]
+async fn forward_spec_proxy_over_quic(
+    node: &crate::iroh::IrohBlobNode,
+    peer_addr: &iroh::EndpointAddr,
+    cached_conn: &mut Option<Connection>,
+    req: &MeshFrame,
+) -> Result<MeshFrame, CollabError> {
+    let (mut send, mut recv) = match cached_conn {
+        Some(conn) => match conn.open_bi().await {
+            Ok(pair) => pair,
+            Err(_) => {
+                let fresh = node.connect_mesh(peer_addr.clone()).await?;
+                let pair = fresh
+                    .open_bi()
+                    .await
+                    .map_err(|e| CollabError::Transport(format!("open mesh spec stream: {e}")))?;
+                *cached_conn = Some(fresh);
+                pair
+            }
+        },
+        None => {
+            let fresh = node.connect_mesh(peer_addr.clone()).await?;
+            let pair = fresh
+                .open_bi()
+                .await
+                .map_err(|e| CollabError::Transport(format!("open mesh spec stream: {e}")))?;
+            *cached_conn = Some(fresh);
+            pair
+        }
+    };
+    write_mesh_frame(&mut send, req).await?;
+    let _ = send.finish();
+    read_mesh_frame(&mut recv).await
+}
+
+/// Proxies local synchronous `SRXM` `SpecDraftVerify` UDS requests onto an authenticated
+/// `sharbh/mesh/1` QUIC peer.
+#[cfg(unix)]
+pub async fn serve_spec_proxy_listener(
+    listener: tokio::net::UnixListener,
+    sock_path: PathBuf,
+    node: Arc<crate::iroh::IrohBlobNode>,
+    peer_addr: iroh::EndpointAddr,
+    shutdown: Arc<std::sync::atomic::AtomicBool>,
+) -> Result<(), CollabError> {
+    use std::sync::atomic::Ordering;
+    use std::time::Duration;
+
+    let io_timeout = Duration::from_secs(30);
+    let mut cached_conn: Option<Connection> = None;
+
+    while !shutdown.load(Ordering::Acquire) {
+        let accept = tokio::time::timeout(Duration::from_millis(50), listener.accept()).await;
+        let Ok(Ok((mut stream, _))) = accept else {
+            continue;
+        };
+        if shutdown.load(Ordering::Acquire) {
+            break;
+        }
+        let req =
+            match tokio::time::timeout(io_timeout, read_spec_uds_frame_async(&mut stream)).await {
+                Ok(Ok(frame)) => frame,
+                _ => continue,
+            };
+        let resp = match validate_spec_draft_verify_request(req.flags, &req.payload) {
+            Err(reason) => deny_spec_draft_verify(reason),
+            Ok(()) => match tokio::time::timeout(
+                io_timeout,
+                forward_spec_proxy_over_quic(&node, &peer_addr, &mut cached_conn, &req),
+            )
+            .await
+            {
+                Ok(Ok(frame)) if frame.kind == MeshFrameKind::SpecDraftVerify => frame,
+                _ => {
+                    cached_conn = None;
+                    deny_spec_draft_verify(HoldReason::PlatformUnavailable)
+                }
+            },
+        };
+        let _ =
+            tokio::time::timeout(io_timeout, write_spec_uds_frame_async(&mut stream, &resp)).await;
+    }
+
+    let _ = fs::remove_file(&sock_path);
+    Ok(())
 }
 
 /// Built-in fail-closed handler implementing `CapacityProbe`, `TryReserve`, `Heartbeat`, and `Cancel`.

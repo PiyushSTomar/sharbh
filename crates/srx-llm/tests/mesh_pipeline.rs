@@ -2261,9 +2261,14 @@ fn mesh_quic_pipeline_soak() -> Result<(), Box<dyn std::error::Error>> {
     let stage2_sock = dir.join("s2.sock");
     let proxy1_sock = dir.join("p1.sock");
     let proxy2_sock = dir.join("p2.sock");
+    let verify_sock = dir.join("sv.sock");
+    let spec_proxy_sock = dir.join("sp.sock");
+    let draft_gguf_path = dir.join("draft.gguf");
     let donor1_addr_path = dir.join("d1_addr.json");
     let donor2_addr_path = dir.join("d2_addr.json");
     std::fs::write(&gguf_path, &gguf_bytes)?;
+    let draft_bytes = build_synthetic_qwen3moe_gguf_with_tokenizer(1, true)?;
+    std::fs::write(&draft_gguf_path, &draft_bytes)?;
 
     let print_id = |store: &std::path::Path| -> Result<String, Box<dyn std::error::Error>> {
         let out = Command::new(&mesh_bin)
@@ -2331,14 +2336,31 @@ fn mesh_quic_pipeline_soak() -> Result<(), Box<dyn std::error::Error>> {
     let _g_stage1 = spawn_stage("1", "1", "2", &stage1_sock)?;
     let _g_stage2 = spawn_stage("2", "2", "3", &stage2_sock)?;
 
+    let mut verify_proc = Command::new(llm_bin)
+        .args(["serve-verify", "--gguf"])
+        .arg(&gguf_path)
+        .args(["--spec-sock"])
+        .arg(&verify_sock)
+        .args(["--device", "cpu", "--max-ctx", "64"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let v_out = verify_proc.stdout.take().ok_or("missing verify stdout")?;
+    let _g_verify = ChildGuard(Some(verify_proc));
+    let mut v_line = String::new();
+    BufReader::new(v_out).read_line(&mut v_line)?;
+    let v_ready: serde_json::Value = serde_json::from_str(v_line.trim())?;
+    assert_eq!(v_ready["ready"], true);
+
     let spawn_donor = |store: &std::path::Path,
                        data: &std::path::Path,
                        staging: &std::path::Path,
                        sock: &std::path::Path,
+                       spec_sock: Option<&std::path::Path>,
                        addr_out: &std::path::Path|
      -> Result<ChildGuard, Box<dyn std::error::Error>> {
-        let mut proc = Command::new(&mesh_bin)
-            .args(["--store-dir"])
+        let mut cmd = Command::new(&mesh_bin);
+        cmd.args(["--store-dir"])
             .arg(store)
             .args(["--data-dir"])
             .arg(data)
@@ -2350,7 +2372,11 @@ fn mesh_quic_pipeline_soak() -> Result<(), Box<dyn std::error::Error>> {
                 "--enable-tensor",
                 "--tensor-sock",
             ])
-            .arg(sock)
+            .arg(sock);
+        if let Some(sp) = spec_sock {
+            cmd.args(["--spec-sock"]).arg(sp);
+        }
+        let mut proc = cmd
             .args(["--allow-peer", &coord_id])
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -2368,6 +2394,7 @@ fn mesh_quic_pipeline_soak() -> Result<(), Box<dyn std::error::Error>> {
         &donor1_data,
         &donor1_stage,
         &stage1_sock,
+        Some(&verify_sock),
         &donor1_addr_path,
     )?;
     let _g_donor2 = spawn_donor(
@@ -2375,6 +2402,7 @@ fn mesh_quic_pipeline_soak() -> Result<(), Box<dyn std::error::Error>> {
         &donor2_data,
         &donor2_stage,
         &stage2_sock,
+        None,
         &donor2_addr_path,
     )?;
 
@@ -2397,6 +2425,12 @@ fn mesh_quic_pipeline_soak() -> Result<(), Box<dyn std::error::Error>> {
             &format!("{}={}", proxy1_sock.display(), donor1_addr_path.display()),
             "--tensor-proxy",
             &format!("{}={}", proxy2_sock.display(), donor2_addr_path.display()),
+            "--spec-proxy",
+            &format!(
+                "{}={}",
+                spec_proxy_sock.display(),
+                donor1_addr_path.display()
+            ),
         ])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -2473,22 +2507,57 @@ fn mesh_quic_pipeline_soak() -> Result<(), Box<dyn std::error::Error>> {
     let r3_json: serde_json::Value = serde_json::from_str(r3_text)?;
     assert!(r3_json["a"] == 0 || r3_json["a"] == 1);
 
+    // Fourth request verifies Phase 1.5 SpecDraftVerify over live sharbh/mesh/1 QUIC.
+    let run4_out = Command::new(llm_bin)
+        .args(["spec-run", "--draft-gguf"])
+        .arg(&draft_gguf_path)
+        .args(["--spec-sock"])
+        .arg(&spec_proxy_sock)
+        .args([
+            "--prompt",
+            "abc",
+            "--steps",
+            "6",
+            "--draft-len",
+            "3",
+            "--greedy",
+            "--ignore-eos",
+            "--verify-gguf",
+        ])
+        .arg(&gguf_path)
+        .args(["--device", "cpu", "--max-ctx", "64", "--json"])
+        .output()?;
+    if !run4_out.status.success() {
+        return Err(format!(
+            "soak spec-run failed: stdout={} stderr={}",
+            String::from_utf8_lossy(&run4_out.stdout),
+            String::from_utf8_lossy(&run4_out.stderr)
+        )
+        .into());
+    }
+    let run4: serde_json::Value = serde_json::from_slice(&run4_out.stdout)?;
+    assert_eq!(run4["verified_full_match"], true);
+    assert!(run4["rounds"].as_u64().is_some_and(|n| n >= 1));
+
     println!(
         "{}",
         serde_json::json!({
             "soak_pass": true,
             "topology": "ring",
             "stages": 3,
-            "requests_verified": 3,
+            "requests_verified": 4,
+            "spec_quic_verified": true,
             "run1": run1,
             "run2": run2,
             "run3": run3,
+            "run4": run4,
         })
     );
 
     drop(_g_coord);
     drop(_g_donor2);
     drop(_g_donor1);
+    drop(_g_verify);
     drop(_g_stage2);
     drop(_g_stage1);
     let _ = std::fs::remove_dir_all(&dir);
@@ -2803,6 +2872,188 @@ fn pipe_run_ring_llguidance_grammar_forces_valid_json_and_skips_remote_hops()
     );
 
     drop(_guard);
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+#[cfg(all(feature = "local-infer", unix))]
+#[test]
+fn spec_run_serve_verify_matches_full_target_and_supports_failover()
+-> Result<(), Box<dyn std::error::Error>> {
+    use candle_core::Device;
+    use candle_core::quantized::gguf_file;
+    use srx_llm::{
+        GqaModel, SPEC_FLAG_FRONTIER_SYNC, SPEC_FLAG_OK, SPEC_FLAG_VERIFY_GREEDY, SrxmSpecFrame,
+        gguf_tokenizer_sha256, read_spec_srxm_frame, write_spec_srxm_frame,
+    };
+    use srx_proto::{SpecDraftBatchReq, SpecVerifyBatchResp, TokenFrontierSnapshot};
+    use std::io::{BufRead, BufReader, Cursor};
+    use std::os::unix::net::UnixStream;
+    use std::process::{Child, Command, Stdio};
+
+    struct ChildGuard(Option<Child>);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            if let Some(mut child) = self.0.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+
+    let target_bytes = build_synthetic_qwen3moe_gguf_with_tokenizer(2, true)?;
+    let draft_bytes = build_synthetic_qwen3moe_gguf_with_tokenizer(1, true)?;
+    let dir = std::path::PathBuf::from(format!(
+        "/tmp/srx-sp-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos() % 1_000_000_000)
+    ));
+    std::fs::create_dir_all(&dir)?;
+    let target_path = dir.join("target.gguf");
+    let draft_path = dir.join("draft.gguf");
+    let v1_sock = dir.join("v1.sock");
+    let v2_sock = dir.join("v2.sock");
+    let sym_sock = dir.join("sym.sock");
+    std::fs::write(&target_path, &target_bytes)?;
+    std::fs::write(&draft_path, &draft_bytes)?;
+    std::os::unix::fs::symlink(&v1_sock, &sym_sock)?;
+
+    let bin = env!("CARGO_BIN_EXE_srx-llm");
+
+    // Reject symlink --spec-sock fail-closed.
+    let bad_sym = Command::new(bin)
+        .args(["serve-verify", "--gguf"])
+        .arg(&target_path)
+        .args(["--spec-sock"])
+        .arg(&sym_sock)
+        .output()?;
+    assert!(!bad_sym.status.success());
+
+    let spawn_verifier =
+        |sock: &std::path::Path| -> Result<ChildGuard, Box<dyn std::error::Error>> {
+            let mut proc = Command::new(bin)
+                .args(["serve-verify", "--gguf"])
+                .arg(&target_path)
+                .args(["--spec-sock"])
+                .arg(sock)
+                .args(["--device", "cpu", "--max-ctx", "64"])
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()?;
+            let out = proc.stdout.take().ok_or("missing verifier stdout")?;
+            let guard = ChildGuard(Some(proc));
+            let mut line = String::new();
+            BufReader::new(out).read_line(&mut line)?;
+            let ready: serde_json::Value = serde_json::from_str(line.trim())?;
+            assert_eq!(ready["ready"], true);
+            assert_eq!(ready["mode"], "serve-verify");
+            Ok(guard)
+        };
+    let _g1 = spawn_verifier(&v1_sock)?;
+
+    let run_out = Command::new(bin)
+        .args(["spec-run", "--draft-gguf"])
+        .arg(&draft_path)
+        .args(["--spec-sock"])
+        .arg(&v1_sock)
+        .args([
+            "--prompt",
+            "abc",
+            "--steps",
+            "7",
+            "--draft-len",
+            "3",
+            "--greedy",
+            "--ignore-eos",
+            "--verify-gguf",
+        ])
+        .arg(&target_path)
+        .args(["--device", "cpu", "--max-ctx", "64", "--json"])
+        .output()?;
+    if !run_out.status.success() {
+        return Err(format!(
+            "spec-run failed: stdout={} stderr={}",
+            String::from_utf8_lossy(&run_out.stdout),
+            String::from_utf8_lossy(&run_out.stderr)
+        )
+        .into());
+    }
+    let val: serde_json::Value = serde_json::from_slice(&run_out.stdout)?;
+    assert_eq!(val["verified_full_match"], true);
+    assert!(val["rounds"].as_u64().is_some_and(|n| n >= 1));
+    let prompt_tokens: Vec<u32> = serde_json::from_value(val["prompt_tokens"].clone())?;
+    let emitted_tokens: Vec<u32> = serde_json::from_value(val["emitted_tokens"].clone())?;
+    assert_eq!(emitted_tokens.len(), 7);
+
+    // Mid-stream TokenFrontierSnapshot failover onto a fresh verifier v2.
+    let _g2 = spawn_verifier(&v2_sock)?;
+    let mut cursor = Cursor::new(target_bytes.as_slice());
+    let ct = gguf_file::Content::read(&mut cursor)?;
+    let target = GqaModel::from_gguf("qwen3moe", &ct, &mut cursor, &Device::Cpu)?;
+    let tok_sha = gguf_tokenizer_sha256(&ct, target.vocab_size());
+
+    let call_v2 =
+        |frame: &SrxmSpecFrame| -> Result<SpecVerifyBatchResp, Box<dyn std::error::Error>> {
+            let mut st = UnixStream::connect(&v2_sock)?;
+            write_spec_srxm_frame(&mut st, frame)?;
+            let resp_f = read_spec_srxm_frame(&mut st)?;
+            assert_eq!(resp_f.flags, SPEC_FLAG_OK);
+            Ok(serde_json::from_slice(&resp_f.payload)?)
+        };
+
+    let split = 3usize;
+    let session_id = [0x99u8; 16];
+    let sync = call_v2(&SrxmSpecFrame {
+        flags: SPEC_FLAG_FRONTIER_SYNC,
+        payload: serde_json::to_vec(&TokenFrontierSnapshot {
+            session_id,
+            tokenizer_sha256: tok_sha,
+            prompt_tokens: prompt_tokens.clone(),
+            emitted_tokens: emitted_tokens[..split].to_vec(),
+        })?,
+    })?;
+    assert_eq!(sync.hold_reason, None);
+    assert_eq!(sync.bonus_token, Some(emitted_tokens[split - 1]));
+
+    let prefix_len = u32::try_from(prompt_tokens.len() + split - 1)?;
+    let verify_next = call_v2(&SrxmSpecFrame {
+        flags: SPEC_FLAG_VERIFY_GREEDY,
+        payload: serde_json::to_vec(&SpecDraftBatchReq {
+            session_id,
+            round_seq: 1,
+            tokenizer_sha256: tok_sha,
+            prefix_len,
+            draft_tokens: vec![emitted_tokens[split], emitted_tokens[split + 1]],
+            draft_probs_bps: vec![10_000, 10_000],
+        })?,
+    })?;
+    assert_eq!(verify_next.hold_reason, None);
+    assert_eq!(verify_next.accepted_count, 2);
+    assert_eq!(verify_next.bonus_token, Some(emitted_tokens[split + 2]));
+
+    // Cross-check tokenizer mismatch fails closed on v2.
+    let mut bad_sha = tok_sha;
+    bad_sha[0] ^= 0xff;
+    let mut st = UnixStream::connect(&v2_sock)?;
+    write_spec_srxm_frame(
+        &mut st,
+        &SrxmSpecFrame {
+            flags: SPEC_FLAG_FRONTIER_SYNC,
+            payload: serde_json::to_vec(&TokenFrontierSnapshot {
+                session_id: [0x88u8; 16],
+                tokenizer_sha256: bad_sha,
+                prompt_tokens,
+                emitted_tokens: Vec::new(),
+            })?,
+        },
+    )?;
+    let bad_resp_f = read_spec_srxm_frame(&mut st)?;
+    assert_eq!(bad_resp_f.flags, 0);
+
+    drop(_g2);
+    drop(_g1);
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }

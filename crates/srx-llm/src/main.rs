@@ -44,6 +44,12 @@ fn print_help() {
         "  srx-llm pipe-run --gguf <path> --stage-spec <start:end:sock>... (--tokens <t0,t1,...> | --prompt <text>) [--steps <n>] [--group-size <n>] [--device <cpu|metal>] [--max-ctx <n>] [--kv-quant <f16|q8_0|q4_0>] [--grammar <json-object|json-schema:<json>|lark:<rules>>] [--ring] [--ignore-eos] [--verify-full] [--json]"
     );
     println!(
+        "  srx-llm serve-verify --gguf <path> --spec-sock <path> [--device <cpu|metal>] [--max-ctx <n>] [--kv-quant <f16|q8_0|q4_0>]"
+    );
+    println!(
+        "  srx-llm spec-run --draft-gguf <path> --spec-sock <path> (--tokens <t0,t1,...> | --prompt <text>) [--steps <n>] [--draft-len <n>] [--greedy] [--verify-gguf <path>] [--device <cpu|metal>] [--max-ctx <n>] [--kv-quant <f16|q8_0|q4_0>] [--ignore-eos] [--json]"
+    );
+    println!(
         "  srx-llm bench-pipe --model <path> [--worker-bin <path>] [--kv-quant <f16|q8_0|q4_0>]"
     );
     println!("  srx-llm --help");
@@ -4666,6 +4672,639 @@ fn run_pipe_run(_args: &[String]) -> Result<(), String> {
     Err("pipe-run requires a Unix build with feature local-infer".to_owned())
 }
 
+#[cfg(all(feature = "local-infer", unix))]
+fn parse_spec_device(raw: &str) -> Result<candle_core::Device, String> {
+    use candle_core::Device;
+    reject_cli_control(raw, "--device")?;
+    match raw.to_ascii_lowercase().as_str() {
+        "cpu" => Ok(Device::Cpu),
+        "metal" => {
+            #[cfg(feature = "local-infer-metal")]
+            {
+                Device::new_metal(0).map_err(|e| format!("open metal device: {e}"))
+            }
+            #[cfg(not(feature = "local-infer-metal"))]
+            {
+                Err("metal device requires feature local-infer-metal".to_owned())
+            }
+        }
+        other => Err(format!(
+            "invalid --device '{other}': expected 'cpu' or 'metal'"
+        )),
+    }
+}
+
+#[cfg(all(feature = "local-infer", unix))]
+fn hex_encode_32(bytes: &[u8; 32]) -> String {
+    let mut out = String::with_capacity(64);
+    for b in bytes {
+        use std::fmt::Write;
+        let _ = write!(out, "{b:02x}");
+    }
+    out
+}
+
+#[cfg(all(feature = "local-infer", unix))]
+fn run_serve_verify(args: &[String]) -> Result<(), String> {
+    use candle_core::DType;
+    use candle_core::quantized::gguf_file;
+    use srx_llm::kv::KvSlot;
+    use srx_llm::{
+        GqaModel, GqaSpecVerifierSession, bind_spec_verifier_uds, gguf_tokenizer_sha256,
+        serve_spec_verifier_listener,
+    };
+    use std::fs;
+    use std::io::{BufReader, Write};
+    use std::path::Component;
+    use std::sync::atomic::AtomicBool;
+
+    let gguf_raw =
+        parse_flag_val(args, "--gguf")?.ok_or_else(|| "missing required --gguf".to_owned())?;
+    reject_cli_control(gguf_raw, "--gguf")?;
+    if gguf_raw.is_empty() {
+        return Err("--gguf must not be empty".to_owned());
+    }
+    let gguf_path = PathBuf::from(gguf_raw);
+    if gguf_path
+        .components()
+        .any(|c| matches!(c, Component::ParentDir))
+    {
+        return Err("--gguf must not contain parent traversal".to_owned());
+    }
+    let sock_raw = parse_flag_val(args, "--spec-sock")?
+        .ok_or_else(|| "missing required --spec-sock".to_owned())?;
+    reject_cli_control(sock_raw, "--spec-sock")?;
+    if sock_raw.is_empty() {
+        return Err("--spec-sock must not be empty".to_owned());
+    }
+    let spec_sock = PathBuf::from(sock_raw);
+    if spec_sock
+        .components()
+        .any(|c| matches!(c, Component::ParentDir))
+    {
+        return Err("--spec-sock must not contain parent traversal".to_owned());
+    }
+    if let Ok(meta) = fs::symlink_metadata(&spec_sock)
+        && meta.file_type().is_symlink()
+    {
+        return Err(format!(
+            "--spec-sock must not be a symlink: {}",
+            spec_sock.display()
+        ));
+    }
+
+    let device = parse_spec_device(parse_flag_val(args, "--device")?.unwrap_or("cpu"))?;
+    let kv_quant = resolve_stage_kv_quant(args)?;
+    let max_ctx: Option<usize> = match parse_flag_val(args, "--max-ctx")? {
+        Some(raw) => {
+            reject_cli_control(raw, "--max-ctx")?;
+            let ctx = raw
+                .parse::<usize>()
+                .map_err(|_| format!("invalid --max-ctx '{raw}'"))?;
+            if ctx == 0 {
+                return Err("--max-ctx must be greater than zero".to_owned());
+            }
+            Some(ctx)
+        }
+        None => None,
+    };
+
+    let (file, _) =
+        srx_llm::open_verified_regular_readonly(&gguf_path, "--gguf").map_err(|e| e.to_string())?;
+    let mut reader = BufReader::new(file);
+    let ct = gguf_file::Content::read(&mut reader)
+        .map_err(|e| format!("read gguf header {}: {e}", gguf_path.display()))?;
+    let arch = match ct.metadata.get("general.architecture") {
+        Some(gguf_file::Value::String(s)) if !s.is_empty() => s.to_ascii_lowercase(),
+        _ => return Err("missing or invalid general.architecture in gguf metadata".to_owned()),
+    };
+    let model = GqaModel::from_gguf(&arch, &ct, &mut reader, &device)
+        .map_err(|e| format!("load verifier gguf: {e}"))?;
+    let tok_sha = gguf_tokenizer_sha256(&ct, model.vocab_size());
+    let eff_ctx = max_ctx
+        .unwrap_or_else(|| model.spec().context_length.min(4_096))
+        .min(model.spec().context_length)
+        .min(model.max_rope_len())
+        .max(1);
+    let kv_dtype = if device.is_metal() {
+        DType::F16
+    } else {
+        DType::F32
+    };
+    let kv = KvSlot::new_with_quant(
+        model.spec().block_count,
+        model.spec().head_count_kv,
+        model.spec().head_dim,
+        eff_ctx,
+        kv_dtype,
+        kv_quant,
+        device,
+    );
+    let mut session = GqaSpecVerifierSession::new(model, kv, tok_sha);
+    let listener = bind_spec_verifier_uds(&spec_sock)?;
+    println!(
+        "{}",
+        serde_json::json!({
+            "ready": true,
+            "mode": "serve-verify",
+            "arch": arch,
+            "vocab_size": session.model().vocab_size(),
+            "layers": session.model().spec().block_count,
+            "max_ctx": eff_ctx,
+            "kv_quant": session.kv().quant_label(),
+            "tokenizer_sha256": hex_encode_32(&tok_sha),
+            "spec_sock": spec_sock.to_string_lossy(),
+        })
+    );
+    std::io::stdout()
+        .flush()
+        .map_err(|e| format!("flush serve-verify ready line: {e}"))?;
+    let shutdown = AtomicBool::new(false);
+    serve_spec_verifier_listener(&mut session, listener, &spec_sock, &shutdown)
+}
+
+#[cfg(not(all(feature = "local-infer", unix)))]
+fn run_serve_verify(_args: &[String]) -> Result<(), String> {
+    Err("serve-verify requires a Unix build with feature local-infer".to_owned())
+}
+
+#[cfg(all(feature = "local-infer", unix))]
+fn run_spec_run(args: &[String]) -> Result<(), String> {
+    use candle_core::DType;
+    use candle_core::quantized::gguf_file;
+    use srx_llm::kv::KvSlot;
+    use srx_llm::{
+        GqaModel, SPEC_FLAG_FRONTIER_SYNC, SPEC_FLAG_OK, SPEC_FLAG_VERIFY_BATCH,
+        SPEC_FLAG_VERIFY_GREEDY, SrxmSpecFrame, gguf_tokenizer_sha256, read_spec_srxm_frame,
+        write_spec_srxm_frame,
+    };
+    use srx_proto::{SpecDraftBatchReq, SpecVerifyBatchResp, TokenFrontierSnapshot};
+    use std::io::BufReader;
+    use std::os::unix::net::UnixStream;
+    use std::path::{Component, Path};
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+    const MAX_PROMPT_TOKENS: usize = 4_096;
+    const MAX_STEPS: usize = 512;
+    const MAX_DRAFT_LEN: usize = 32;
+
+    let draft_raw = parse_flag_val(args, "--draft-gguf")?
+        .ok_or_else(|| "missing required --draft-gguf".to_owned())?;
+    reject_cli_control(draft_raw, "--draft-gguf")?;
+    let draft_path = PathBuf::from(draft_raw);
+    if draft_raw.is_empty()
+        || draft_path
+            .components()
+            .any(|c| matches!(c, Component::ParentDir))
+    {
+        return Err("invalid --draft-gguf path".to_owned());
+    }
+    let sock_raw = parse_flag_val(args, "--spec-sock")?
+        .ok_or_else(|| "missing required --spec-sock".to_owned())?;
+    reject_cli_control(sock_raw, "--spec-sock")?;
+    let spec_sock = PathBuf::from(sock_raw);
+    if sock_raw.is_empty()
+        || spec_sock
+            .components()
+            .any(|c| matches!(c, Component::ParentDir))
+    {
+        return Err("invalid --spec-sock path".to_owned());
+    }
+    if let Ok(meta) = std::fs::symlink_metadata(&spec_sock)
+        && meta.file_type().is_symlink()
+    {
+        return Err(format!(
+            "--spec-sock must not be a symlink: {}",
+            spec_sock.display()
+        ));
+    }
+
+    let tokens_opt = parse_flag_val(args, "--tokens")?;
+    let prompt_opt = parse_flag_val(args, "--prompt")?;
+    if tokens_opt.is_some() == prompt_opt.is_some() {
+        return Err("specify exactly one of --tokens or --prompt".to_owned());
+    }
+
+    let steps: usize = match parse_flag_val(args, "--steps")? {
+        Some(raw) => {
+            reject_cli_control(raw, "--steps")?;
+            let n = raw
+                .parse::<usize>()
+                .map_err(|_| format!("invalid --steps '{raw}'"))?;
+            if n == 0 || n > MAX_STEPS {
+                return Err(format!("--steps must be 1..={MAX_STEPS}"));
+            }
+            n
+        }
+        None => 8,
+    };
+    let draft_len: usize = match parse_flag_val(args, "--draft-len")? {
+        Some(raw) => {
+            reject_cli_control(raw, "--draft-len")?;
+            let n = raw
+                .parse::<usize>()
+                .map_err(|_| format!("invalid --draft-len '{raw}'"))?;
+            if n == 0 || n > MAX_DRAFT_LEN {
+                return Err(format!("--draft-len must be 1..={MAX_DRAFT_LEN}"));
+            }
+            n
+        }
+        None => 4,
+    };
+    let max_ctx: Option<usize> = match parse_flag_val(args, "--max-ctx")? {
+        Some(raw) => {
+            reject_cli_control(raw, "--max-ctx")?;
+            let ctx = raw
+                .parse::<usize>()
+                .map_err(|_| format!("invalid --max-ctx '{raw}'"))?;
+            if ctx == 0 {
+                return Err("--max-ctx must be greater than zero".to_owned());
+            }
+            Some(ctx)
+        }
+        None => None,
+    };
+    let device = parse_spec_device(parse_flag_val(args, "--device")?.unwrap_or("cpu"))?;
+    let kv_quant = resolve_stage_kv_quant(args)?;
+    let greedy = args.iter().any(|a| a == "--greedy");
+    let ignore_eos = args.iter().any(|a| a == "--ignore-eos");
+    let as_json = args.iter().any(|a| a == "--json");
+    let verify_path_opt: Option<PathBuf> = match parse_flag_val(args, "--verify-gguf")? {
+        Some(raw) => {
+            reject_cli_control(raw, "--verify-gguf")?;
+            let p = PathBuf::from(raw);
+            if raw.is_empty() || p.components().any(|c| matches!(c, Component::ParentDir)) {
+                return Err("invalid --verify-gguf path".to_owned());
+            }
+            Some(p)
+        }
+        None => None,
+    };
+
+    let (file, _) = srx_llm::open_verified_regular_readonly(&draft_path, "--draft-gguf")
+        .map_err(|e| e.to_string())?;
+    let mut reader = BufReader::new(file);
+    let ct = gguf_file::Content::read(&mut reader)
+        .map_err(|e| format!("read draft gguf header {}: {e}", draft_path.display()))?;
+    let arch = match ct.metadata.get("general.architecture") {
+        Some(gguf_file::Value::String(s)) if !s.is_empty() => s.to_ascii_lowercase(),
+        _ => return Err("missing or invalid general.architecture in draft gguf".to_owned()),
+    };
+    let draft_model = GqaModel::from_gguf(&arch, &ct, &mut reader, &device)
+        .map_err(|e| format!("load draft gguf: {e}"))?;
+    let tok_sha = gguf_tokenizer_sha256(&ct, draft_model.vocab_size());
+
+    let meta_token_u32 = |key: &str| -> Option<u32> {
+        match ct.metadata.get(key)? {
+            gguf_file::Value::U32(v) => Some(*v),
+            gguf_file::Value::I32(v) => u32::try_from(*v).ok(),
+            gguf_file::Value::U64(v) => u32::try_from(*v).ok(),
+            gguf_file::Value::I64(v) => u32::try_from(*v).ok(),
+            _ => None,
+        }
+    };
+    let bos_token_id = meta_token_u32("tokenizer.ggml.bos_token_id");
+    let eos_token_id = meta_token_u32("tokenizer.ggml.eos_token_id");
+
+    let (tokenizer_opt, prompt_tokens): (Option<tokenizers::Tokenizer>, Vec<u32>) =
+        if let Some(prompt_text) = prompt_opt {
+            use candle_core::quantized::tokenizer::TokenizerFromGguf;
+            reject_cli_control(prompt_text, "--prompt")?;
+            let tok = tokenizers::Tokenizer::from_gguf(&ct)
+                .map_err(|e| format!("load gguf tokenizer: {e}"))?;
+            let enc = tok
+                .encode(prompt_text, false)
+                .map_err(|e| format!("encode --prompt: {e}"))?;
+            let mut ids: Vec<u32> = enc.get_ids().to_vec();
+            if let Some(bos) = bos_token_id
+                && ids.first() != Some(&bos)
+            {
+                ids.insert(0, bos);
+            }
+            if ids.is_empty() || ids.len() > MAX_PROMPT_TOKENS {
+                return Err(format!(
+                    "--prompt token count {} must be 1..={MAX_PROMPT_TOKENS}",
+                    ids.len()
+                ));
+            }
+            (Some(tok), ids)
+        } else {
+            let raw = tokens_opt.unwrap_or("");
+            reject_cli_control(raw, "--tokens")?;
+            let mut ids = Vec::new();
+            for part in raw.split(',') {
+                let t = part.trim();
+                if t.is_empty() {
+                    continue;
+                }
+                ids.push(
+                    t.parse::<u32>()
+                        .map_err(|_| format!("invalid token id '{t}'"))?,
+                );
+            }
+            if ids.is_empty() || ids.len() > MAX_PROMPT_TOKENS {
+                return Err(format!(
+                    "--tokens count {} must be 1..={MAX_PROMPT_TOKENS}",
+                    ids.len()
+                ));
+            }
+            (None, ids)
+        };
+
+    let eff_ctx = max_ctx
+        .unwrap_or_else(|| draft_model.spec().context_length.min(4_096))
+        .min(draft_model.spec().context_length)
+        .min(draft_model.max_rope_len())
+        .max(1);
+    if prompt_tokens.len() >= eff_ctx {
+        return Err("prompt length must be less than --max-ctx".to_owned());
+    }
+    let kv_dtype = if device.is_metal() {
+        DType::F16
+    } else {
+        DType::F32
+    };
+    let mut draft_kv = KvSlot::new_with_quant(
+        draft_model.spec().block_count,
+        draft_model.spec().head_count_kv,
+        draft_model.spec().head_dim,
+        eff_ctx,
+        kv_dtype,
+        kv_quant,
+        device.clone(),
+    );
+
+    let io_timeout = Duration::from_secs(30);
+    let call_spec = |sock: &Path, frame: &SrxmSpecFrame| -> Result<SpecVerifyBatchResp, String> {
+        let mut stream = UnixStream::connect(sock)
+            .map_err(|e| format!("connect spec socket {}: {e}", sock.display()))?;
+        let _ = stream.set_read_timeout(Some(io_timeout));
+        let _ = stream.set_write_timeout(Some(io_timeout));
+        write_spec_srxm_frame(&mut stream, frame)?;
+        let resp_frame = read_spec_srxm_frame(&mut stream)?;
+        let resp: SpecVerifyBatchResp = serde_json::from_slice(&resp_frame.payload)
+            .map_err(|e| format!("decode verifier response: {e}"))?;
+        if resp_frame.flags != SPEC_FLAG_OK || resp.hold_reason.is_some() {
+            return Err(format!(
+                "verifier rejected request: hold={:?}",
+                resp.hold_reason
+            ));
+        }
+        Ok(resp)
+    };
+
+    let mut session_id = [0u8; 16];
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0u128, |d| d.as_nanos());
+    session_id[..4].copy_from_slice(&std::process::id().to_le_bytes());
+    session_id[4..16].copy_from_slice(&nanos.to_le_bytes()[..12]);
+    if session_id == [0u8; 16] {
+        session_id[0] = 1;
+    }
+
+    let sync_payload = serde_json::to_vec(&TokenFrontierSnapshot {
+        session_id,
+        tokenizer_sha256: tok_sha,
+        prompt_tokens: prompt_tokens.clone(),
+        emitted_tokens: Vec::new(),
+    })
+    .map_err(|e| format!("encode frontier snapshot: {e}"))?;
+    let init_resp = call_spec(
+        &spec_sock,
+        &SrxmSpecFrame {
+            flags: SPEC_FLAG_FRONTIER_SYNC,
+            payload: sync_payload,
+        },
+    )?;
+    if init_resp.session_id != session_id {
+        return Err("verifier session id mismatch on frontier sync".to_owned());
+    }
+
+    let prefill = &prompt_tokens[..prompt_tokens.len() - 1];
+    if !prefill.is_empty() {
+        draft_model
+            .forward_prefill_chunk(&mut draft_kv, prefill, 0)
+            .map_err(|e| format!("draft prefill: {e}"))?;
+    }
+    let Some(&first_anchor) = prompt_tokens.last() else {
+        return Err("prompt tokens must not be empty".to_owned());
+    };
+    let mut cur_tok = first_anchor;
+
+    let argmax_and_bps = |row: &[f32]| -> Result<(u32, u16), String> {
+        let (idx, &max_v) = row
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(b.1))
+            .ok_or_else(|| "empty draft logits row".to_owned())?;
+        let denom: f32 = row.iter().map(|&v| (v - max_v).exp()).sum();
+        if !denom.is_finite() || denom <= 0.0 {
+            return Err("non-finite softmax denominator in draft model".to_owned());
+        }
+        let prob = (1.0 / denom).clamp(0.0, 1.0);
+        let bps = (prob * 10_000.0).round().clamp(1.0, 10_000.0) as u16;
+        let tok = u32::try_from(idx).map_err(|_| "draft token index overflow".to_owned())?;
+        Ok((tok, bps))
+    };
+
+    let mut emitted_tokens: Vec<u32> = Vec::with_capacity(steps);
+    let mut rounds: u64 = 0;
+    let mut drafted_total: u64 = 0;
+    let mut accepted_total: u64 = 0;
+    let mut round_seq: u32 = 0;
+    let mut hit_eos = false;
+
+    while emitted_tokens.len() < steps && !hit_eos {
+        let prefix_len = draft_kv.valid_len();
+        let avail = eff_ctx.saturating_sub(prefix_len + 1);
+        let k = draft_len.min(steps - emitted_tokens.len()).min(avail);
+        if k == 0 {
+            break;
+        }
+        let mut draft_tokens = Vec::with_capacity(k);
+        let mut draft_probs_bps = Vec::with_capacity(k);
+        let mut step_tok = cur_tok;
+        for j in 0..k {
+            let logits = draft_model
+                .forward_last_logits(&mut draft_kv, &[step_tok], prefix_len + j)
+                .and_then(|t| t.to_vec1::<f32>())
+                .map_err(|e| format!("draft step {j}: {e}"))?;
+            let (next_tok, prob_bps) = argmax_and_bps(&logits)?;
+            draft_tokens.push(next_tok);
+            draft_probs_bps.push(prob_bps);
+            step_tok = next_tok;
+        }
+
+        round_seq = round_seq.saturating_add(1);
+        let req_payload = serde_json::to_vec(&SpecDraftBatchReq {
+            session_id,
+            round_seq,
+            tokenizer_sha256: tok_sha,
+            prefix_len: u32::try_from(prefix_len)
+                .map_err(|_| "prefix length overflow".to_owned())?,
+            draft_tokens: draft_tokens.clone(),
+            draft_probs_bps,
+        })
+        .map_err(|e| format!("encode SpecDraftBatchReq: {e}"))?;
+        let req_flags = if greedy {
+            SPEC_FLAG_VERIFY_GREEDY
+        } else {
+            SPEC_FLAG_VERIFY_BATCH
+        };
+        let resp = call_spec(
+            &spec_sock,
+            &SrxmSpecFrame {
+                flags: req_flags,
+                payload: req_payload,
+            },
+        )?;
+        let acc = usize::from(resp.accepted_count);
+        if resp.session_id != session_id || resp.round_seq != round_seq || acc > k {
+            return Err("invalid verifier reply metadata".to_owned());
+        }
+        let Some(bonus) = resp.bonus_token else {
+            return Err("verifier reply missing bonus token".to_owned());
+        };
+
+        rounds = rounds.saturating_add(1);
+        drafted_total = drafted_total.saturating_add(k as u64);
+        accepted_total = accepted_total.saturating_add(acc as u64);
+
+        for &tok in &draft_tokens[..acc] {
+            if emitted_tokens.len() >= steps {
+                break;
+            }
+            if !ignore_eos && eos_token_id == Some(tok) {
+                hit_eos = true;
+                break;
+            }
+            emitted_tokens.push(tok);
+        }
+        if !hit_eos && emitted_tokens.len() < steps {
+            if !ignore_eos && eos_token_id == Some(bonus) {
+                hit_eos = true;
+            } else {
+                emitted_tokens.push(bonus);
+            }
+        }
+
+        if emitted_tokens.len() < steps && !hit_eos {
+            if acc == k {
+                draft_model
+                    .forward_prefill_chunk(&mut draft_kv, &[draft_tokens[k - 1]], prefix_len + k)
+                    .map_err(|e| format!("sync draft kv after full accept: {e}"))?;
+            } else {
+                let mut committed = Vec::with_capacity(1 + acc);
+                committed.push(cur_tok);
+                committed.extend_from_slice(&draft_tokens[..acc]);
+                draft_kv.commit_tokens(&committed, prefix_len);
+            }
+        }
+        cur_tok = bonus;
+    }
+
+    let mut verified_full_match: Option<bool> = None;
+    if let Some(ref verify_path) = verify_path_opt {
+        let (vf, _) = srx_llm::open_verified_regular_readonly(verify_path, "--verify-gguf")
+            .map_err(|e| e.to_string())?;
+        let mut vr = BufReader::new(vf);
+        let vct = gguf_file::Content::read(&mut vr)
+            .map_err(|e| format!("read verify gguf header {}: {e}", verify_path.display()))?;
+        let varch = match vct.metadata.get("general.architecture") {
+            Some(gguf_file::Value::String(s)) if !s.is_empty() => s.to_ascii_lowercase(),
+            _ => return Err("missing or invalid general.architecture in verify gguf".to_owned()),
+        };
+        let target = GqaModel::from_gguf(&varch, &vct, &mut vr, &device)
+            .map_err(|e| format!("load verify gguf: {e}"))?;
+        let mut vkv = KvSlot::new_with_quant(
+            target.spec().block_count,
+            target.spec().head_count_kv,
+            target.spec().head_dim,
+            eff_ctx,
+            kv_dtype,
+            kv_quant,
+            device,
+        );
+        let mut expected_tokens = Vec::with_capacity(emitted_tokens.len());
+        if !emitted_tokens.is_empty() {
+            let pre_logits = target
+                .forward_last_logits(&mut vkv, &prompt_tokens, 0)
+                .and_then(|t| t.to_vec1::<f32>())
+                .map_err(|e| format!("verify prefill: {e}"))?;
+            let (first_tok, _) = argmax_and_bps(&pre_logits)?;
+            expected_tokens.push(first_tok);
+            for step in 1..emitted_tokens.len() {
+                let pos = prompt_tokens.len() + step - 1;
+                let step_logits = target
+                    .forward_last_logits(&mut vkv, &[expected_tokens[step - 1]], pos)
+                    .and_then(|t| t.to_vec1::<f32>())
+                    .map_err(|e| format!("verify decode step {step}: {e}"))?;
+                let (tok, _) = argmax_and_bps(&step_logits)?;
+                expected_tokens.push(tok);
+            }
+        }
+        let matched = expected_tokens == emitted_tokens;
+        if greedy && !matched {
+            return Err(format!(
+                "greedy speculative mismatch: spec={emitted_tokens:?}, full={expected_tokens:?}"
+            ));
+        }
+        verified_full_match = Some(matched);
+    }
+
+    let decoded_text: Option<String> = match tokenizer_opt {
+        Some(ref tok) => Some(
+            tok.decode(&emitted_tokens, true)
+                .map_err(|e| format!("decode emitted tokens: {e}"))?,
+        ),
+        None => None,
+    };
+    let acceptance_rate = if drafted_total > 0 {
+        (accepted_total as f64) / (drafted_total as f64)
+    } else {
+        0.0
+    };
+    let tokens_per_round = if rounds > 0 {
+        (emitted_tokens.len() as f64) / (rounds as f64)
+    } else {
+        0.0
+    };
+
+    if as_json {
+        let mut out = serde_json::json!({
+            "mode": "spec-run",
+            "greedy": greedy,
+            "prompt_tokens": prompt_tokens,
+            "emitted_tokens": emitted_tokens,
+            "rounds": rounds,
+            "drafted_total": drafted_total,
+            "accepted_total": accepted_total,
+            "acceptance_rate": acceptance_rate,
+            "verifier_calls": rounds + 1,
+            "tokens_per_round": tokens_per_round,
+            "verified_full_match": verified_full_match,
+            "tokenizer_sha256": hex_encode_32(&tok_sha),
+        });
+        if let Some(ref text) = decoded_text
+            && let Some(obj) = out.as_object_mut()
+        {
+            obj.insert("text".to_owned(), serde_json::Value::String(text.clone()));
+        }
+        println!("{out}");
+    } else {
+        println!(
+            "spec-run greedy={greedy} rounds={rounds} drafted={drafted_total} accepted={accepted_total} rate={acceptance_rate:.2} tokens={emitted_tokens:?} verified={verified_full_match:?}"
+        );
+    }
+    Ok(())
+}
+
+#[cfg(not(all(feature = "local-infer", unix)))]
+fn run_spec_run(_args: &[String]) -> Result<(), String> {
+    Err("spec-run requires a Unix build with feature local-infer".to_owned())
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -4886,6 +5525,20 @@ async fn main() -> ExitCode {
             }
         },
         "pipe-run" => match run_pipe_run(rest) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("error: {err}");
+                ExitCode::FAILURE
+            }
+        },
+        "serve-verify" => match run_serve_verify(rest) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("error: {err}");
+                ExitCode::FAILURE
+            }
+        },
+        "spec-run" => match run_spec_run(rest) {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
                 eprintln!("error: {err}");

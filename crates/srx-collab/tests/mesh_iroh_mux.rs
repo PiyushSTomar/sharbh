@@ -2050,4 +2050,276 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         Ok(())
     }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn spec_draft_verify_bridge_and_proxy_over_live_iroh_quic()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use srx_collab::compute::{
+            MESH_HEADER_LEN, MeshFrame, MeshProtocolHandler, SPEC_FLAG_FRONTIER_SYNC, SPEC_FLAG_OK,
+            SPEC_FLAG_VERIFY_GREEDY, SpecBridgeMeshFrameHandler, bind_spec_proxy_uds,
+            encode_mesh_frame, send_spec_draft_verify, serve_spec_proxy_listener,
+        };
+        use srx_proto::{
+            HoldReason, MAX_SPEC_DRAFT_FRAME_BYTES, SpecDraftBatchReq, SpecVerifyBatchResp,
+            TokenFrontierSnapshot,
+        };
+        use std::io::{Read, Write};
+        use std::os::unix::fs::PermissionsExt;
+        use std::os::unix::net::{UnixListener, UnixStream};
+        use std::process::Command;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+        let root = unique_temp_dir("spec-quic-bridge")?;
+        let donor_dir = root.join("donor");
+        let coord_dir = root.join("coord");
+        let short_nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.subsec_nanos())
+            .unwrap_or(0);
+        let sock_dir =
+            std::path::PathBuf::from(format!("/tmp/srx-spq-{}-{short_nanos}", std::process::id()));
+        fs::create_dir_all(&sock_dir)?;
+        let spec_sock = sock_dir.join("v.sock");
+        let proxy_sock = sock_dir.join("p.sock");
+        let sym_sock = sock_dir.join("sym.sock");
+        std::os::unix::fs::symlink(&spec_sock, &sym_sock)?;
+
+        // 1. CLI rejects symlink --spec-sock fail-closed.
+        let bin = env!("CARGO_BIN_EXE_srx-mesh");
+        let bad_sym = Command::new(bin)
+            .args([
+                "--store-dir",
+                &donor_dir.to_string_lossy(),
+                "--data-dir",
+                &root.join("dd").to_string_lossy(),
+                "--staging-dir",
+                &root.join("dg").to_string_lossy(),
+                "--egress",
+                "lan-vpn-mesh",
+                "--spec-sock",
+                &sym_sock.to_string_lossy(),
+            ])
+            .output()?;
+        assert!(!bad_sym.status.success());
+
+        // 2. Mock 0o600 SRXM SpecDraftVerify UDS server.
+        let listener = UnixListener::bind(&spec_sock)?;
+        fs::set_permissions(&spec_sock, fs::Permissions::from_mode(0o600))?;
+        let hits = Arc::new(AtomicUsize::new(0));
+        let stop = Arc::new(AtomicBool::new(false));
+        let hits_bg = Arc::clone(&hits);
+        let stop_bg = Arc::clone(&stop);
+
+        let server = std::thread::spawn(move || {
+            for incoming in listener.incoming() {
+                if stop_bg.load(Ordering::Acquire) {
+                    break;
+                }
+                let Ok(mut stream) = incoming else {
+                    break;
+                };
+                if stop_bg.load(Ordering::Acquire) {
+                    break;
+                }
+                let mut hdr = [0u8; MESH_HEADER_LEN];
+                if stream.read_exact(&mut hdr).is_err() {
+                    continue;
+                }
+                let flags = u16::from_be_bytes([hdr[6], hdr[7]]);
+                let len = u32::from_be_bytes([hdr[8], hdr[9], hdr[10], hdr[11]]) as usize;
+                if len > MAX_SPEC_DRAFT_FRAME_BYTES {
+                    continue;
+                }
+                let mut payload = vec![0u8; len];
+                if stream.read_exact(&mut payload).is_err() {
+                    continue;
+                }
+                hits_bg.fetch_add(1, Ordering::AcqRel);
+                let resp = if flags == SPEC_FLAG_FRONTIER_SYNC {
+                    let Ok(snap) = serde_json::from_slice::<TokenFrontierSnapshot>(&payload) else {
+                        continue;
+                    };
+                    SpecVerifyBatchResp {
+                        session_id: snap.session_id,
+                        round_seq: 0,
+                        accepted_count: 0,
+                        bonus_token: snap.prompt_tokens.last().copied(),
+                        hold_reason: None,
+                    }
+                } else {
+                    let Ok(req) = serde_json::from_slice::<SpecDraftBatchReq>(&payload) else {
+                        continue;
+                    };
+                    SpecVerifyBatchResp {
+                        session_id: req.session_id,
+                        round_seq: req.round_seq,
+                        accepted_count: u16::try_from(req.draft_tokens.len()).unwrap_or(0),
+                        bonus_token: Some(7),
+                        hold_reason: None,
+                    }
+                };
+                let Ok(resp_bytes) = serde_json::to_vec(&resp) else {
+                    continue;
+                };
+                let Ok(wire) = encode_mesh_frame(&MeshFrame {
+                    kind: MeshFrameKind::SpecDraftVerify,
+                    flags: SPEC_FLAG_OK,
+                    payload: resp_bytes,
+                }) else {
+                    continue;
+                };
+                let _ = stream.write_all(&wire);
+                let _ = stream.flush();
+            }
+        });
+
+        // 3. Spin up paired donor + coordinator iroh nodes and spec proxy.
+        let coord_leases = Arc::new(MeshLeaseTracker::new());
+        let coord_handler = MeshProtocolHandler::new(
+            coord_leases,
+            Some(BTreeSet::new()),
+            Arc::new(DefaultMeshFrameHandler),
+        );
+        let coord_node = Arc::new(
+            IrohBlobNode::start_with_mesh(&coord_dir, coord_handler, iroh::RelayMode::Disabled)
+                .await?,
+        );
+        let mut allow = BTreeSet::new();
+        allow.insert(*coord_node.endpoint_id().as_bytes());
+        let donor_leases = Arc::new(MeshLeaseTracker::new());
+        let donor_handler = MeshProtocolHandler::new(
+            donor_leases,
+            Some(allow),
+            Arc::new(SpecBridgeMeshFrameHandler::new(
+                spec_sock.clone(),
+                None,
+                false,
+            )),
+        );
+        let donor_node =
+            IrohBlobNode::start_with_mesh(&donor_dir, donor_handler, iroh::RelayMode::Disabled)
+                .await?;
+        let donor_addr = donor_node.endpoint_addr();
+
+        // 4. Direct QUIC roundtrip via send_spec_draft_verify.
+        let conn = coord_node.connect_mesh(donor_addr.clone()).await?;
+        let session_id = [0x33u8; 16];
+        let tok_sha = [0x44u8; 32];
+        let sync_bytes = serde_json::to_vec(&TokenFrontierSnapshot {
+            session_id,
+            tokenizer_sha256: tok_sha,
+            prompt_tokens: vec![1, 2, 3],
+            emitted_tokens: Vec::new(),
+        })?;
+        let init_resp = send_spec_draft_verify(&conn, SPEC_FLAG_FRONTIER_SYNC, sync_bytes).await?;
+        assert_eq!(init_resp.session_id, session_id);
+        assert_eq!(init_resp.bonus_token, Some(3));
+        assert_eq!(init_resp.hold_reason, None);
+
+        let verify_bytes = serde_json::to_vec(&SpecDraftBatchReq {
+            session_id,
+            round_seq: 1,
+            tokenizer_sha256: tok_sha,
+            prefix_len: 2,
+            draft_tokens: vec![4, 5],
+            draft_probs_bps: vec![9_000, 8_000],
+        })?;
+        let v_resp = send_spec_draft_verify(&conn, SPEC_FLAG_VERIFY_GREEDY, verify_bytes).await?;
+        assert_eq!(v_resp.accepted_count, 2);
+        assert_eq!(v_resp.bonus_token, Some(7));
+        assert_eq!(v_resp.hold_reason, None);
+        assert_eq!(hits.load(Ordering::Acquire), 2);
+
+        // 5. Malformed and oversize frames fail closed without touching UDS.
+        assert!(
+            send_spec_draft_verify(&conn, SPEC_FLAG_VERIFY_GREEDY, b"{bad".to_vec())
+                .await
+                .is_err()
+        );
+        assert!(
+            send_spec_draft_verify(
+                &conn,
+                SPEC_FLAG_VERIFY_GREEDY,
+                vec![b'a'; MAX_SPEC_DRAFT_FRAME_BYTES + 1]
+            )
+            .await
+            .is_err()
+        );
+        let (mut s, mut r) = conn.open_bi().await?;
+        write_mesh_frame(
+            &mut s,
+            &MeshFrame {
+                kind: MeshFrameKind::SpecDraftVerify,
+                flags: SPEC_FLAG_VERIFY_GREEDY,
+                payload: b"{bad".to_vec(),
+            },
+        )
+        .await?;
+        let _ = s.finish();
+        let bad_resp_frame = read_mesh_frame(&mut r).await?;
+        let bad_resp: SpecVerifyBatchResp = serde_json::from_slice(&bad_resp_frame.payload)?;
+        assert_eq!(bad_resp.hold_reason, Some(HoldReason::PolicyDenied));
+        assert_eq!(hits.load(Ordering::Acquire), 2);
+
+        // 6. Local 0o600 UDS spec proxy forwards over QUIC.
+        let proxy_listener = bind_spec_proxy_uds(&proxy_sock)?;
+        assert_eq!(
+            fs::metadata(&proxy_sock)?.permissions().mode() & 0o777,
+            0o600
+        );
+        let proxy_sd = Arc::new(AtomicBool::new(false));
+        let proxy_task = tokio::spawn(serve_spec_proxy_listener(
+            proxy_listener,
+            proxy_sock.clone(),
+            Arc::clone(&coord_node),
+            donor_addr,
+            Arc::clone(&proxy_sd),
+        ));
+        let req_wire = encode_mesh_frame(&MeshFrame {
+            kind: MeshFrameKind::SpecDraftVerify,
+            flags: SPEC_FLAG_VERIFY_GREEDY,
+            payload: serde_json::to_vec(&SpecDraftBatchReq {
+                session_id,
+                round_seq: 2,
+                tokenizer_sha256: tok_sha,
+                prefix_len: 5,
+                draft_tokens: vec![9],
+                draft_probs_bps: vec![10_000],
+            })?,
+        })?;
+        let proxy_sock_c = proxy_sock.clone();
+        let proxy_resp_bytes = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
+            let mut st = UnixStream::connect(&proxy_sock_c).map_err(|e| e.to_string())?;
+            st.write_all(&req_wire).map_err(|e| e.to_string())?;
+            st.flush().map_err(|e| e.to_string())?;
+            let mut hdr = [0u8; MESH_HEADER_LEN];
+            st.read_exact(&mut hdr).map_err(|e| e.to_string())?;
+            let len = u32::from_be_bytes([hdr[8], hdr[9], hdr[10], hdr[11]]) as usize;
+            let mut buf = vec![0u8; len];
+            st.read_exact(&mut buf).map_err(|e| e.to_string())?;
+            Ok(buf)
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+        let proxy_resp: SpecVerifyBatchResp = serde_json::from_slice(&proxy_resp_bytes)?;
+        assert_eq!(proxy_resp.round_seq, 2);
+        assert_eq!(proxy_resp.accepted_count, 1);
+        assert_eq!(proxy_resp.bonus_token, Some(7));
+        assert_eq!(hits.load(Ordering::Acquire), 3);
+
+        proxy_sd.store(true, Ordering::Release);
+        let _ = proxy_task.await;
+        stop.store(true, Ordering::Release);
+        let _ = UnixStream::connect(&spec_sock);
+        let _ = server.join();
+        drop(conn);
+        if let Ok(owned) = Arc::try_unwrap(coord_node) {
+            let _ = owned.shutdown().await;
+        }
+        let _ = donor_node.shutdown().await;
+        let _ = fs::remove_dir_all(&sock_dir);
+        let _ = fs::remove_dir_all(&root);
+        Ok(())
+    }
 }

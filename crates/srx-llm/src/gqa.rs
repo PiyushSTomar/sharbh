@@ -209,6 +209,13 @@ enum TokenEmbedding {
 }
 
 impl TokenEmbedding {
+    fn vocab_size(&self) -> usize {
+        match self {
+            Self::Quantized(q) => q.shape().dims().first().copied().unwrap_or(0),
+            Self::Dense(w) => w.dims().first().copied().unwrap_or(0),
+        }
+    }
+
     fn forward(&self, ids: &Tensor) -> candle_core::Result<Tensor> {
         match self {
             Self::Quantized(q) => q.embedding(ids),
@@ -466,6 +473,11 @@ impl GqaModel {
         })
     }
 
+    /// Returns the vocabulary size inferred from the token embedding matrix.
+    pub fn vocab_size(&self) -> usize {
+        self.tok_embeddings.vocab_size()
+    }
+
     /// Returns parsed architecture metadata.
     pub fn spec(&self) -> &ArchSpec {
         &self.spec
@@ -654,6 +666,91 @@ impl GqaModel {
             round_seq: req.round_seq,
             accepted_count,
             bonus_token: Some(bonus_token),
+            hold_reason: None,
+        })
+    }
+
+    /// Verifies a Phase 1.5 speculative draft batch with greedy exact-match acceptance
+    /// and rolls back `kv` to `prefix_len + 1 + accepted_count`.
+    pub fn verify_speculative_batch_greedy(
+        &self,
+        kv: &mut KvSlot,
+        anchor_token: u32,
+        req: &SpecDraftBatchReq,
+        local_tokenizer_sha256: &[u8; 32],
+    ) -> candle_core::Result<SpecVerifyBatchResp> {
+        let deny = || SpecVerifyBatchResp {
+            session_id: req.session_id,
+            round_seq: req.round_seq,
+            accepted_count: 0,
+            bonus_token: None,
+            hold_reason: Some(HoldReason::PolicyDenied),
+        };
+        if &req.tokenizer_sha256 != local_tokenizer_sha256
+            || req.draft_tokens.is_empty()
+            || req.draft_tokens.len() != req.draft_probs_bps.len()
+            || req.prefix_len as usize != kv.valid_len()
+        {
+            return Ok(deny());
+        }
+
+        let prefix_len = req.prefix_len as usize;
+        let k = req.draft_tokens.len();
+        let max_ctx = kv.max_tokens().min(self.max_rope_len);
+        if prefix_len
+            .checked_add(k + 1)
+            .is_none_or(|end| end > max_ctx)
+        {
+            return Ok(deny());
+        }
+        let mut batch = Vec::with_capacity(k + 1);
+        batch.push(anchor_token);
+        batch.extend_from_slice(&req.draft_tokens);
+
+        let logits_2d = self.forward_all_logits(kv, &batch, prefix_len)?;
+        let (rows, vocab_size) = logits_2d.dims2()?;
+        if rows != k + 1 {
+            candle_core::bail!("unexpected logits row count {rows} for batch len {}", k + 1);
+        }
+
+        let row_argmax = |row_idx: usize| -> candle_core::Result<u32> {
+            let row = logits_2d.get(row_idx)?.to_vec1::<f32>()?;
+            let (idx, _) = row
+                .iter()
+                .copied()
+                .enumerate()
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+                .ok_or_else(|| candle_core::Error::Msg("empty verifier logits row".to_owned()))?;
+            u32::try_from(idx)
+                .map_err(|_| candle_core::Error::Msg("argmax token index overflow".to_owned()))
+        };
+
+        let mut accepted_count: u16 = 0;
+        let mut bonus_token: Option<u32> = None;
+        for (i, &draft_tok) in req.draft_tokens.iter().enumerate() {
+            if (draft_tok as usize) >= vocab_size {
+                kv.commit_tokens(&[], prefix_len);
+                return Ok(deny());
+            }
+            let target_tok = row_argmax(i)?;
+            if draft_tok == target_tok {
+                accepted_count = accepted_count.saturating_add(1);
+            } else {
+                bonus_token = Some(target_tok);
+                break;
+            }
+        }
+        if bonus_token.is_none() {
+            bonus_token = Some(row_argmax(usize::from(accepted_count))?);
+        }
+
+        kv.commit_tokens(&batch[..=usize::from(accepted_count)], prefix_len);
+
+        Ok(SpecVerifyBatchResp {
+            session_id: req.session_id,
+            round_seq: req.round_seq,
+            accepted_count,
+            bonus_token,
             hold_reason: None,
         })
     }
@@ -1257,6 +1354,282 @@ pub fn serve_stage_session_uds(
 ) -> Result<(), String> {
     let listener = bind_stage_session_uds(sock_path)?;
     serve_stage_session_listener(session, listener, sock_path, shutdown)
+}
+
+/// Computes a deterministic SHA-256 digest of a GGUF file's tokenizer vocabulary and merges.
+pub fn gguf_tokenizer_sha256(ct: &gguf_file::Content, fallback_vocab: usize) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+
+    let mut hasher = Sha256::new();
+    hasher.update(b"sharbh/spec-tok/v1\0");
+    let hash_str = |h: &mut Sha256, s: &str| {
+        h.update((s.len() as u64).to_le_bytes());
+        h.update(s.as_bytes());
+    };
+    let meta_u32 = |key: &str| -> Option<u32> {
+        match ct.metadata.get(key)? {
+            gguf_file::Value::U32(v) => Some(*v),
+            gguf_file::Value::I32(v) => u32::try_from(*v).ok(),
+            gguf_file::Value::U64(v) => u32::try_from(*v).ok(),
+            gguf_file::Value::I64(v) => u32::try_from(*v).ok(),
+            _ => None,
+        }
+    };
+
+    if let Some(gguf_file::Value::Array(tokens)) = ct.metadata.get("tokenizer.ggml.tokens") {
+        if let Some(gguf_file::Value::String(model)) = ct.metadata.get("tokenizer.ggml.model") {
+            hash_str(&mut hasher, model);
+        }
+        hasher.update((tokens.len() as u64).to_le_bytes());
+        for entry in tokens {
+            if let gguf_file::Value::String(tok) = entry {
+                hash_str(&mut hasher, tok);
+            }
+        }
+        if let Some(gguf_file::Value::Array(merges)) = ct.metadata.get("tokenizer.ggml.merges") {
+            hasher.update((merges.len() as u64).to_le_bytes());
+            for entry in merges {
+                if let gguf_file::Value::String(merge) = entry {
+                    hash_str(&mut hasher, merge);
+                }
+            }
+        }
+        if let Some(bos) = meta_u32("tokenizer.ggml.bos_token_id") {
+            hasher.update(b"bos\0");
+            hasher.update(bos.to_le_bytes());
+        }
+        if let Some(eos) = meta_u32("tokenizer.ggml.eos_token_id") {
+            hasher.update(b"eos\0");
+            hasher.update(eos.to_le_bytes());
+        }
+    } else {
+        hasher.update(b"no-tokenizer\0");
+        hasher.update((fallback_vocab as u64).to_le_bytes());
+    }
+
+    hasher.finalize().into()
+}
+
+/// Stateful Phase 1.5 target verifier session serving `SRXM` `SpecDraftVerify` frames.
+#[derive(Debug)]
+pub struct GqaSpecVerifierSession {
+    model: GqaModel,
+    kv: KvSlot,
+    tokenizer_sha256: [u8; 32],
+    active_session_id: Option<[u8; 16]>,
+    anchor_token: Option<u32>,
+    last_round_seq: u32,
+}
+
+impl GqaSpecVerifierSession {
+    /// Creates a new speculative verifier session owning `model` and `kv`.
+    pub fn new(model: GqaModel, kv: KvSlot, tokenizer_sha256: [u8; 32]) -> Self {
+        Self {
+            model,
+            kv,
+            tokenizer_sha256,
+            active_session_id: None,
+            anchor_token: None,
+            last_round_seq: 0,
+        }
+    }
+
+    /// Returns the loaded target model.
+    pub fn model(&self) -> &GqaModel {
+        &self.model
+    }
+
+    /// Returns the target verifier KV slot.
+    pub fn kv(&self) -> &KvSlot {
+        &self.kv
+    }
+
+    /// Returns the verifier's canonical tokenizer SHA-256 digest.
+    pub fn tokenizer_sha256(&self) -> &[u8; 32] {
+        &self.tokenizer_sha256
+    }
+
+    fn deny_resp(session_id: [u8; 16], round_seq: u32) -> crate::speculative::SrxmSpecFrame {
+        let resp = SpecVerifyBatchResp {
+            session_id,
+            round_seq,
+            accepted_count: 0,
+            bonus_token: None,
+            hold_reason: Some(HoldReason::PolicyDenied),
+        };
+        crate::speculative::SrxmSpecFrame {
+            flags: 0,
+            payload: serde_json::to_vec(&resp).unwrap_or_default(),
+        }
+    }
+
+    /// Handles one `SRXM` `SpecDraftVerify` (`0x07`) request frame and produces the reply.
+    pub fn handle_spec_frame(
+        &mut self,
+        frame: &crate::speculative::SrxmSpecFrame,
+    ) -> crate::speculative::SrxmSpecFrame {
+        use crate::speculative::{
+            SPEC_FLAG_FRONTIER_SYNC, SPEC_FLAG_OK, SPEC_FLAG_VERIFY_BATCH, SPEC_FLAG_VERIFY_GREEDY,
+            SrxmSpecFrame, build_frontier_replay, deterministic_spec_draws_bps,
+        };
+        use srx_proto::TokenFrontierSnapshot;
+
+        match frame.flags {
+            SPEC_FLAG_FRONTIER_SYNC => {
+                let Ok(snapshot) = serde_json::from_slice::<TokenFrontierSnapshot>(&frame.payload)
+                else {
+                    self.active_session_id = None;
+                    self.anchor_token = None;
+                    return Self::deny_resp([0u8; 16], 0);
+                };
+                let max_ctx = self.kv.max_tokens().min(self.model.max_rope_len());
+                let Ok(replay) = build_frontier_replay(&snapshot, &self.tokenizer_sha256, max_ctx)
+                else {
+                    self.active_session_id = None;
+                    self.anchor_token = None;
+                    return Self::deny_resp(snapshot.session_id, 0);
+                };
+                let vocab_size = self.model.vocab_size();
+                if replay.is_empty() || replay.iter().any(|&id| (id as usize) >= vocab_size) {
+                    self.active_session_id = None;
+                    self.anchor_token = None;
+                    return Self::deny_resp(snapshot.session_id, 0);
+                }
+                let Some(&anchor) = replay.last() else {
+                    self.active_session_id = None;
+                    self.anchor_token = None;
+                    return Self::deny_resp(snapshot.session_id, 0);
+                };
+                self.kv.truncate(0);
+                let prefill = &replay[..replay.len() - 1];
+                if !prefill.is_empty()
+                    && self
+                        .model
+                        .forward_prefill_chunk(&mut self.kv, prefill, 0)
+                        .is_err()
+                {
+                    self.kv.truncate(0);
+                    self.active_session_id = None;
+                    self.anchor_token = None;
+                    return Self::deny_resp(snapshot.session_id, 0);
+                }
+                self.active_session_id = Some(snapshot.session_id);
+                self.anchor_token = Some(anchor);
+                self.last_round_seq = 0;
+                let resp = SpecVerifyBatchResp {
+                    session_id: snapshot.session_id,
+                    round_seq: 0,
+                    accepted_count: 0,
+                    bonus_token: Some(anchor),
+                    hold_reason: None,
+                };
+                SrxmSpecFrame {
+                    flags: SPEC_FLAG_OK,
+                    payload: serde_json::to_vec(&resp).unwrap_or_default(),
+                }
+            }
+            SPEC_FLAG_VERIFY_BATCH | SPEC_FLAG_VERIFY_GREEDY => {
+                let Ok(req) = serde_json::from_slice::<SpecDraftBatchReq>(&frame.payload) else {
+                    return Self::deny_resp([0u8; 16], 0);
+                };
+                let Some(anchor) = self.anchor_token else {
+                    return Self::deny_resp(req.session_id, req.round_seq);
+                };
+                if self.active_session_id != Some(req.session_id)
+                    || req.round_seq <= self.last_round_seq
+                {
+                    return Self::deny_resp(req.session_id, req.round_seq);
+                }
+                let result = if frame.flags == SPEC_FLAG_VERIFY_GREEDY {
+                    self.model.verify_speculative_batch_greedy(
+                        &mut self.kv,
+                        anchor,
+                        &req,
+                        &self.tokenizer_sha256,
+                    )
+                } else {
+                    let draws = deterministic_spec_draws_bps(
+                        &req.session_id,
+                        req.round_seq,
+                        req.draft_tokens.len(),
+                    );
+                    self.model.verify_speculative_batch(
+                        &mut self.kv,
+                        anchor,
+                        &req,
+                        &self.tokenizer_sha256,
+                        &draws,
+                    )
+                };
+                let Ok(resp) = result else {
+                    return Self::deny_resp(req.session_id, req.round_seq);
+                };
+                if resp.hold_reason.is_none()
+                    && let Some(bonus) = resp.bonus_token
+                {
+                    self.anchor_token = Some(bonus);
+                    self.last_round_seq = req.round_seq;
+                    SrxmSpecFrame {
+                        flags: SPEC_FLAG_OK,
+                        payload: serde_json::to_vec(&resp).unwrap_or_default(),
+                    }
+                } else {
+                    SrxmSpecFrame {
+                        flags: 0,
+                        payload: serde_json::to_vec(&resp).unwrap_or_default(),
+                    }
+                }
+            }
+            _ => Self::deny_resp([0u8; 16], 0),
+        }
+    }
+}
+
+/// Validates and binds a private (`0o600`) non-blocking local `SRXM` speculative verifier socket.
+#[cfg(unix)]
+pub fn bind_spec_verifier_uds(
+    sock_path: &std::path::Path,
+) -> Result<std::os::unix::net::UnixListener, String> {
+    bind_stage_session_uds(sock_path)
+}
+
+/// Serves one [`GqaSpecVerifierSession`] on an already-bound local `SRXM` Unix listener.
+#[cfg(unix)]
+pub fn serve_spec_verifier_listener(
+    session: &mut GqaSpecVerifierSession,
+    listener: std::os::unix::net::UnixListener,
+    sock_path: &std::path::Path,
+    shutdown: &std::sync::atomic::AtomicBool,
+) -> Result<(), String> {
+    use std::fs;
+    use std::io::ErrorKind;
+    use std::sync::atomic::Ordering;
+    use std::time::Duration;
+
+    let io_timeout = Duration::from_secs(30);
+    while !shutdown.load(Ordering::Acquire) {
+        match listener.accept() {
+            Ok((mut stream, _)) => {
+                if shutdown.load(Ordering::Acquire) {
+                    break;
+                }
+                let _ = stream.set_nonblocking(false);
+                let _ = stream.set_read_timeout(Some(io_timeout));
+                let _ = stream.set_write_timeout(Some(io_timeout));
+                if let Ok(req) = crate::speculative::read_spec_srxm_frame(&mut stream) {
+                    let resp = session.handle_spec_frame(&req);
+                    let _ = crate::speculative::write_spec_srxm_frame(&mut stream, &resp);
+                }
+            }
+            Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(_) => break,
+        }
+    }
+
+    let _ = fs::remove_file(sock_path);
+    Ok(())
 }
 
 fn load_gqa_layers<R: Read + Seek>(
