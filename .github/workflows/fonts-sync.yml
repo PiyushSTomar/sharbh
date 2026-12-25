@@ -275,3 +275,21 @@ jobs:
             -H "Authorization: Bearer ${TRINITY_DISPATCH_TOKEN}" \
             https://api.github.com/repos/SharbhDev/prangri/dispatches \
             -d '{"event_type":"sharbh-fonts-updated"}'
+
+  dispatch-hub:
+    needs: [build-fonts]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch SharbhDev/hub rebuild (optional)
+        env:
+          TRINITY_DISPATCH_TOKEN: ${{ secrets.TRINITY_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$TRINITY_DISPATCH_TOKEN" ]; then
+            echo "TRINITY_DISPATCH_TOKEN not configured; skipping SharbhDev/hub repository_dispatch."
+            exit 0
+          fi
+          curl -fsSL -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${TRINITY_DISPATCH_TOKEN}" \
+            https://api.github.com/repos/SharbhDev/hub/dispatches \
+            -d '{"event_type":"sharbh-fonts-updated"}'
