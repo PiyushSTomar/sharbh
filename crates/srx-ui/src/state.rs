@@ -839,7 +839,7 @@ impl WorkbenchLayoutV2 {
             repo_root_hash,
             workspace_mode: "thread_first".to_owned(),
             rail_width_px: DEFAULT_RAIL_WIDTH_PX,
-            rail_collapsed: false,
+            rail_collapsed: true,
             drawer_width_px: DEFAULT_INSPECTOR_WIDTH_PX,
             drawer_open: false,
             active_drawer_tool: "review".to_owned(),

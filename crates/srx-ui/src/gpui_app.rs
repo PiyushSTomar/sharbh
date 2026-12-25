@@ -5,12 +5,13 @@
 //! `gpui_platform_apple` and zero-`option-ext` `zed-font-kit`.
 
 use crate::backend::GpuiSurfaceBackend;
-use crate::daemon::{DesktopDaemonClient, DesktopLiveAction, DesktopLiveResult};
+use crate::daemon::{
+    DesktopDaemonClient, DesktopLiveAction, DesktopLiveResult, DesktopLiveState, WorkerRequestMeta,
+};
 use crate::fonts::DesktopFontProfile;
 #[cfg(feature = "gpui-native")]
 use crate::fonts::{
-    ResolvedFontProfile, default_sidecar_font_dirs, load_verified_sidecar_font_bytes,
-    resolve_desktop_font_profile,
+    default_sidecar_font_dirs, load_verified_sidecar_font_bytes, resolve_desktop_font_profile,
 };
 use crate::security::PreviewRenderOutput;
 use crate::shell::DesktopShell;
@@ -18,8 +19,9 @@ use crate::state::{
     DEFAULT_INSPECTOR_WIDTH_PX, DEFAULT_RAIL_WIDTH_PX, DEFAULT_SPLIT_RATIO, MAX_INSPECTOR_WIDTH_PX,
     MAX_RAIL_WIDTH_PX, MAX_SPLIT_RATIO, MIN_INSPECTOR_WIDTH_PX, MIN_RAIL_WIDTH_PX, MIN_SPLIT_RATIO,
     QUOTA_PANEL_FILENAME, QuotaPanelStateV1, SrxCapWriteReport, WORKBENCH_LAYOUT_FILENAME,
-    WorkbenchLayoutV1, load_or_default_quota_panel_file, load_or_rotate_workbench_layout_file,
-    save_quota_panel_file, save_workbench_layout_file,
+    WORKBENCH_LAYOUT_V2_FILENAME, WorkbenchLayoutV1, WorkbenchLayoutV2,
+    load_or_default_quota_panel_file, load_or_migrate_workbench_layout_v2,
+    save_quota_panel_file, save_workbench_layout_v2,
 };
 use crate::terminal::{
     DEFAULT_TERM_COLS, DEFAULT_TERM_ROWS, MAX_TERM_COLS, MAX_TERM_ROWS, MIN_TERM_COLS,
@@ -386,6 +388,68 @@ pub struct VsCodeImportUiSummary {
     pub notes: Vec<String>,
 }
 
+/// Computes the deterministic `blake3` key used to scope `workbench-layout.v2.json` entries.
+pub fn compute_repo_root_hash(
+    workspace_root: Option<&Path>,
+    state_dir: Option<&Path>,
+) -> [u8; 32] {
+    if let Some(root) = workspace_root {
+        let key_path = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+        return *blake3::hash(key_path.to_string_lossy().as_bytes()).as_bytes();
+    }
+    if let Some(dir) = state_dir {
+        let key_path = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+        return *blake3::hash(key_path.to_string_lossy().as_bytes()).as_bytes();
+    }
+    *blake3::hash(b"srx:detached").as_bytes()
+}
+
+/// Zero-dependency async wakeup flag signaled by [`crate::daemon::DaemonWorker`].
+#[derive(Default)]
+struct WakeupFlag {
+    state: std::sync::Mutex<(bool, Option<std::task::Waker>)>,
+}
+
+impl WakeupFlag {
+    fn notify(&self) {
+        let waker = {
+            let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            guard.0 = true;
+            guard.1.take()
+        };
+        if let Some(w) = waker {
+            w.wake();
+        }
+    }
+
+    fn wait(&self) -> WakeupFuture<'_> {
+        WakeupFuture { flag: self }
+    }
+}
+
+struct WakeupFuture<'a> {
+    flag: &'a WakeupFlag,
+}
+
+impl std::future::Future for WakeupFuture<'_> {
+    type Output = ();
+
+    fn poll(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Self::Output> {
+        let mut guard = self.flag.state.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.0 {
+            guard.0 = false;
+            guard.1 = None;
+            std::task::Poll::Ready(())
+        } else {
+            guard.1 = Some(cx.waker().clone());
+            std::task::Poll::Pending
+        }
+    }
+}
+
 /// Root GPUI view wrapping [`DesktopShell`] and live `srxd` orchestration actions.
 pub struct SharbhDesktopView {
     pub shell: DesktopShell,
@@ -453,6 +517,12 @@ pub struct SharbhDesktopView {
     pending_term_resize_seq: u64,
     pending_term_resize_dims: Option<(String, u16, u16)>,
     term_resize_task: Option<Task<()>>,
+    pub terminal_height_px: f32,
+    repo_root_hash: [u8; 32],
+    daemon_worker: Option<crate::daemon::DaemonWorker>,
+    daemon_wakeup: std::sync::Arc<WakeupFlag>,
+    daemon_req_seq: u64,
+    daemon_worker_drain_task: Option<Task<()>>,
     pub rail_scroll: ScrollHandle,
     pub code_scroll: UniformListScrollHandle,
     pub diff_scroll: UniformListScrollHandle,
@@ -624,42 +694,36 @@ impl SharbhDesktopView {
             .first()
             .map(|s| s.session_id.clone());
 
-        let mut layout = WorkbenchLayoutV1::default();
+        let state_dir_owned = shell.daemon_state_dir();
+        let repo_root_hash =
+            compute_repo_root_hash(workspace.root.as_deref(), state_dir_owned.as_deref());
+        let mut layout_v2 = WorkbenchLayoutV2::default_for_repo(repo_root_hash);
         let mut quota_panel = QuotaPanelStateV1::default();
         if let Some(dir) = shell.daemon_state_dir() {
-            if let Ok(outcome) =
-                load_or_rotate_workbench_layout_file(&dir.join(WORKBENCH_LAYOUT_FILENAME))
-            {
-                layout = outcome.layout;
+            if let Ok(outcome) = load_or_migrate_workbench_layout_v2(
+                &dir.join(WORKBENCH_LAYOUT_V2_FILENAME),
+                Some(&dir.join(WORKBENCH_LAYOUT_FILENAME)),
+                repo_root_hash,
+            ) {
+                layout_v2 = outcome.layout;
             }
             if let Ok(qp) = load_or_default_quota_panel_file(&dir.join(QUOTA_PANEL_FILENAME)) {
                 quota_panel = qp;
             }
         }
-        let center_split = match layout.center_split.as_str() {
-            "stacked" => CenterSplitMode::Stacked,
-            "terminal_only" => CenterSplitMode::TerminalOnly,
-            "code_only" => CenterSplitMode::CodeOnly,
-            _ => CenterSplitMode::SideBySide,
+        let target_mode = if layout_v2.workspace_mode == "ide_full" {
+            WorkspaceMode::IdeFull
+        } else {
+            WorkspaceMode::ThreadFirst
         };
-        let inspector_tab = match layout.inspector_tab.as_str() {
-            "diff" => InspectorTab::Diff,
-            "plan" => InspectorTab::Plan,
-            "agents" => InspectorTab::Agents,
-            "debug" => InspectorTab::Debug,
-            "tests" => InspectorTab::Tests,
-            "notebooks" => InspectorTab::Notebooks,
+        shell.sync_layout_mode(target_mode);
+        let center_split = CenterSplitMode::CodeOnly;
+        let inspector_tab = match layout_v2.active_drawer_tool.as_str() {
             "plugins" => InspectorTab::Plugins,
-            _ => InspectorTab::Approvals,
+            "background_tasks" => InspectorTab::Agents,
+            _ => InspectorTab::Diff,
         };
-        let bottom_drawer_tab = match layout.bottom_drawer_tab.as_str() {
-            "problems" => BottomDrawerTab::Problems,
-            "output" => BottomDrawerTab::Output,
-            "debug_console" => BottomDrawerTab::DebugConsole,
-            "tasks" => BottomDrawerTab::Tasks,
-            "processes" => BottomDrawerTab::Processes,
-            _ => BottomDrawerTab::Terminal,
-        };
+        let bottom_drawer_tab = BottomDrawerTab::Terminal;
         let ag = crate::antigravity::AntigravityDeskState::default().with_aux_pane(false);
         shell.ide_mut().settings_search = srx_kit::SettingsSearchModel::new(vec![
             srx_kit::SettingSchemaItem {
@@ -752,19 +816,19 @@ impl SharbhDesktopView {
             selected_session,
             session_cursors: BTreeMap::new(),
             terminal_emulators: BTreeMap::new(),
-            terminal_drawer_open: false,
+            terminal_drawer_open: layout_v2.terminal_drawer_open,
             terminal_drawer_expanded: false,
-            sidebar_collapsed: layout.rail_collapsed,
-            rail_width_px: layout.rail_width_px,
-            inspector_width_px: layout.inspector_width_px,
+            sidebar_collapsed: layout_v2.rail_collapsed,
+            rail_width_px: layout_v2.rail_width_px,
+            inspector_width_px: layout_v2.drawer_width_px,
             open_tabs: Vec::new(),
             center_split,
-            split_ratio: layout.split_ratio,
+            split_ratio: layout_v2.split_ratio,
             active_resize: None,
             resize_origin_px: 0.0,
             resize_start_val: 0.0,
             center_stage_size_px: (900.0, 600.0),
-            inspector_open: layout.inspector_open,
+            inspector_open: layout_v2.drawer_open,
             inspector_tab,
             quota_panel,
             bottom_drawer_tab,
@@ -817,6 +881,12 @@ impl SharbhDesktopView {
             pending_term_resize_seq: 0,
             pending_term_resize_dims: None,
             term_resize_task: None,
+            terminal_height_px: layout_v2.terminal_height_px,
+            repo_root_hash,
+            daemon_worker: None,
+            daemon_wakeup: std::sync::Arc::new(WakeupFlag::default()),
+            daemon_req_seq: 0,
+            daemon_worker_drain_task: None,
             rail_scroll: ScrollHandle::new(),
             code_scroll: UniformListScrollHandle::new(),
             diff_scroll: UniformListScrollHandle::new(),
@@ -2838,7 +2908,212 @@ impl SharbhDesktopView {
         .sanitized()
     }
 
-    /// Persists the active workbench layout atomically (no-op on TV kiosks or detached views).
+    /// Applies a [`DesktopLiveState`] snapshot to selections, emulators, and thread lists.
+    pub fn apply_daemon_snapshot(&mut self, state: DesktopLiveState) {
+        let is_kiosk = self.shell.is_kiosk_tv();
+        let connected = state.connected;
+        let wt_count = state.worktrees.len();
+        let th_count = state.threads.len();
+        let sess_count = state.sessions.len();
+        let approval_count = state.pending_approval_count;
+        let gate_count = state.open_gate_count;
+
+        let live_worktrees: BTreeSet<String> =
+            state.worktrees.iter().map(|w| w.id.clone()).collect();
+        let live_runs: BTreeSet<String> = state.runs.iter().map(|r| r.id.clone()).collect();
+        let live_sessions: BTreeSet<String> =
+            state.sessions.iter().map(|s| s.session_id.clone()).collect();
+        let first_wt = state.worktrees.first().map(|w| w.id.clone());
+        let first_run = state.runs.first().map(|r| r.id.clone());
+        let first_sess = state.sessions.first().map(|s| s.session_id.clone());
+
+        self.ag.threads = state.threads.clone();
+        self.ag.thread_checkpoints = state.thread_checkpoints.clone();
+        self.ag.thread_queue = state.thread_queue.clone();
+        if let Some(id) = &self.ag.active_thread_id
+            && !self.ag.threads.iter().any(|t| &t.id == id)
+        {
+            self.ag.active_thread_id = None;
+        }
+        if self.ag.active_thread_id.is_none() {
+            self.ag.active_thread_id = self.ag.threads.first().map(|t| t.id.clone());
+        }
+
+        let _ = self.shell.apply_live_state_snapshot(state);
+        if is_kiosk {
+            self.tv_disconnected_secs = 0;
+        }
+        if let Some(id) = &self.selected_worktree
+            && !live_worktrees.contains(id)
+        {
+            self.selected_worktree = None;
+        }
+        if self.selected_worktree.is_none() {
+            self.selected_worktree = first_wt;
+        }
+        if let Some(id) = &self.selected_run
+            && !live_runs.contains(id)
+        {
+            self.selected_run = None;
+        }
+        if self.selected_run.is_none() {
+            self.selected_run = first_run;
+        }
+        if connected {
+            self.evict_removed_sessions(&live_sessions);
+        }
+        if self.selected_session.is_none() {
+            self.selected_session = first_sess;
+        }
+        self.status_message = format!(
+            "Synced: {wt_count} worktrees, {th_count} threads, {sess_count} sessions, {approval_count} approvals, {gate_count} open gates."
+        );
+        self.mark_region_dirty(PartRegion::TopBar);
+        self.mark_region_dirty(PartRegion::MainStage);
+        self.mark_region_dirty(PartRegion::StatusBar);
+    }
+
+    /// Starts the persistent 3-lane [`crate::daemon::DaemonWorker`] and async wakeup drain task.
+    pub fn start_daemon_worker(&mut self, cx: &mut Context<'_, Self>) {
+        if self.daemon_worker.is_some() {
+            return;
+        }
+        let Some(dir) = self.shell.daemon_state_dir() else {
+            return;
+        };
+        let wakeup = std::sync::Arc::clone(&self.daemon_wakeup);
+        let notify_cb: crate::daemon::WorkerWakeupFn = std::sync::Arc::new(move || {
+            wakeup.notify();
+        });
+        let worker = DesktopDaemonClient::new(dir).spawn_worker_with_wakeup(Some(notify_cb));
+        self.daemon_worker = Some(worker);
+        let drain_wakeup = std::sync::Arc::clone(&self.daemon_wakeup);
+        self.daemon_worker_drain_task = Some(cx.spawn(
+            async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                loop {
+                    drain_wakeup.wait().await;
+                    let Ok(keep_going) = this.update(cx, |view, cx| {
+                        if view.daemon_worker.is_none() {
+                            return false;
+                        }
+                        if view.drain_daemon_worker_responses() > 0 {
+                            cx.notify();
+                        }
+                        true
+                    }) else {
+                        break;
+                    };
+                    if !keep_going {
+                        break;
+                    }
+                }
+            },
+        ));
+    }
+
+    /// Queues one action onto the persistent 3-lane [`crate::daemon::DaemonWorker`].
+    pub fn submit_daemon_action(
+        &mut self,
+        action: DesktopLiveAction,
+        session_id: Option<String>,
+        is_global_control: bool,
+    ) -> Result<u64, SurfaceError> {
+        let Some(worker) = self.daemon_worker.as_ref() else {
+            return Err(SurfaceError::Platform("daemon worker not running".to_owned()));
+        };
+        self.daemon_req_seq = self.daemon_req_seq.wrapping_add(1);
+        let req_id = self.daemon_req_seq;
+        let meta = WorkerRequestMeta {
+            req_id,
+            worktree_id: self.selected_worktree.clone(),
+            session_id,
+            view_epoch: None,
+            stream_seq: 0,
+            is_global_control,
+        };
+        worker.submit_with_meta(meta, action)?;
+        Ok(req_id)
+    }
+
+    /// Drains completed envelopes from [`crate::daemon::DaemonWorker`] without blocking.
+    pub fn drain_daemon_worker_responses(&mut self) -> usize {
+        let Some(worker) = self.daemon_worker.as_ref() else {
+            return 0;
+        };
+        let mut drained = Vec::new();
+        while let Some(env) = worker.try_recv_envelope() {
+            drained.push(env);
+        }
+        let metrics = worker.metrics();
+        self.shell.record_ipc_metrics(&metrics);
+        let count = drained.len();
+        for env in drained {
+            match env.result {
+                Ok(DesktopLiveResult::Snapshot(snapshot)) => {
+                    self.apply_daemon_snapshot(*snapshot);
+                }
+                Ok(DesktopLiveResult::SessionOutput(resp)) => {
+                    if let Some(sid) = env.meta.session_id {
+                        let after_seq = *self.session_cursors.get(&sid).unwrap_or(&0);
+                        self.session_cursors.insert(sid.clone(), resp.next_seq);
+                        if !resp.data_utf8.is_empty() {
+                            self.terminal_emulators
+                                .entry(sid)
+                                .or_insert_with(|| {
+                                    TerminalScreen::new(DEFAULT_TERM_COLS, DEFAULT_TERM_ROWS)
+                                })
+                                .feed(&resp.data_utf8);
+                            self.stream_poll_count = self.stream_poll_count.saturating_add(1);
+                            self.mark_region_dirty(PartRegion::TerminalDock);
+                        } else if resp.next_seq != after_seq || !resp.alive {
+                            self.mark_region_dirty(PartRegion::TerminalDock);
+                        }
+                    }
+                }
+                Ok(DesktopLiveResult::SwarmEvents(events)) => {
+                    if !events.is_empty() && self.apply_polled_swarm_events(events) > 0 {
+                        self.mark_region_dirty(PartRegion::StatusBar);
+                    }
+                }
+                Err(_) if self.shell.is_kiosk_tv() => {
+                    self.tv_disconnected_secs = self.tv_disconnected_secs.saturating_add(1);
+                    self.mark_region_dirty(PartRegion::StatusBar);
+                }
+                _ => {}
+            }
+        }
+        count
+    }
+
+    /// Builds a validated [`WorkbenchLayoutV2`] snapshot scoped to `repo_root_hash`.
+    pub fn workbench_layout_v2_snapshot(&self) -> WorkbenchLayoutV2 {
+        let workspace_mode = match self.shell.layout.mode {
+            WorkspaceMode::IdeFull => "ide_full",
+            WorkspaceMode::ThreadFirst => "thread_first",
+        };
+        let active_drawer_tool = match self.inspector_tab {
+            InspectorTab::Plugins => "plugins",
+            InspectorTab::Agents => "background_tasks",
+            _ => "review",
+        };
+        WorkbenchLayoutV2 {
+            schema_ver: crate::state::WORKBENCH_LAYOUT_V2_SCHEMA_VER,
+            repo_root_hash: self.repo_root_hash,
+            workspace_mode: workspace_mode.to_owned(),
+            rail_width_px: self.rail_width_px,
+            rail_collapsed: self.sidebar_collapsed,
+            drawer_width_px: self.inspector_width_px,
+            drawer_open: self.inspector_open,
+            active_drawer_tool: active_drawer_tool.to_owned(),
+            terminal_drawer_open: self.terminal_drawer_open,
+            terminal_height_px: self.terminal_height_px,
+            pin_lock: true,
+            split_ratio: self.split_ratio,
+        }
+    }
+
+    /// Persists the active workbench layout atomically to `workbench-layout.v2.json`
+    /// without mutating read-only `workbench-layout.v1.json` (no-op on TV kiosks or detached views).
     pub fn persist_workbench_layout(&self) {
         if self.shell.is_kiosk_tv() {
             return;
@@ -2846,9 +3121,9 @@ impl SharbhDesktopView {
         let Some(dir) = self.shell.daemon_state_dir() else {
             return;
         };
-        let _ = save_workbench_layout_file(
-            &dir.join(WORKBENCH_LAYOUT_FILENAME),
-            &self.workbench_layout_snapshot(),
+        let _ = save_workbench_layout_v2(
+            &dir.join(WORKBENCH_LAYOUT_V2_FILENAME),
+            &self.workbench_layout_v2_snapshot(),
         );
     }
 
@@ -5894,9 +6169,22 @@ impl SharbhDesktopView {
                 view.mark_region_dirty(PartRegion::TerminalDock);
                 cx.notify();
                 if view.shell.live_state().connected {
-                    view.shell
-                        .daemon_state_dir()
-                        .map(|state_dir| (state_dir, sid.clone(), c, r))
+                    if view.daemon_worker.is_some() {
+                        let _ = view.submit_daemon_action(
+                            DesktopLiveAction::ResizeSession(SessionResizeReq {
+                                session_id: sid.clone(),
+                                cols: c,
+                                rows: r,
+                            }),
+                            Some(sid),
+                            false,
+                        );
+                        None
+                    } else {
+                        view.shell
+                            .daemon_state_dir()
+                            .map(|state_dir| (state_dir, sid.clone(), c, r))
+                    }
                 } else {
                     None
                 }
@@ -6032,13 +6320,14 @@ impl SharbhDesktopView {
         if self.live_stream_loop_running || self.stream_interval_ms().is_none() {
             return;
         }
+        self.start_daemon_worker(cx);
         self.live_stream_loop_running = true;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let started = std::time::Instant::now();
             let mut swarm_elapsed_ms: u64 = 0;
             let mut pressure_elapsed_ms: u64 = 0;
             loop {
-                let Ok((interval, tier, kiosk_tv, state_dir_opt, targets)) =
+                let Ok((interval, tier, kiosk_tv, state_dir_opt, has_worker, targets)) =
                     this.read_with(cx, |view, _| {
                         let mut reqs = Vec::new();
                         for sess in view.shell.live_state().sessions.iter().take(4) {
@@ -6050,6 +6339,7 @@ impl SharbhDesktopView {
                             view.active_pacing_tier(),
                             view.shell.is_kiosk_tv(),
                             view.shell.daemon_state_dir(),
+                            view.daemon_worker.is_some(),
                             reqs,
                         )
                     })
@@ -6084,7 +6374,19 @@ impl SharbhDesktopView {
                 pressure_elapsed_ms = pressure_elapsed_ms.saturating_add(wait_ms);
 
                 if kiosk_tv {
-                    if let Some(state_dir) = state_dir_opt {
+                    if has_worker {
+                        let updated = this.update(cx, |view, _| {
+                            view.tv_minute_tick = started.elapsed().as_secs() / 60;
+                            let _ = view.submit_daemon_action(
+                                DesktopLiveAction::Refresh,
+                                None,
+                                true,
+                            );
+                        });
+                        if updated.is_err() {
+                            break;
+                        }
+                    } else if let Some(state_dir) = state_dir_opt {
                         let refresh_res = cx
                             .background_executor()
                             .spawn(async move {
@@ -6115,90 +6417,38 @@ impl SharbhDesktopView {
                     continue;
                 }
 
-                if !targets.is_empty()
-                    && let Some(state_dir) = state_dir_opt.clone()
-                {
-                    let batch = cx
-                        .background_executor()
-                        .spawn(async move {
-                            let client = DesktopDaemonClient::new(state_dir);
-                            let mut results = Vec::with_capacity(targets.len());
-                            for (sid, after_seq) in targets {
-                                if let Ok(DesktopLiveResult::SessionOutput(resp)) =
-                                    client.execute(DesktopLiveAction::ReadSession(SessionReadReq {
-                                        session_id: sid.clone(),
-                                        after_seq,
-                                        max_bytes: Some(16_384),
-                                    }))
-                                {
-                                    results.push((sid, after_seq, resp));
-                                }
-                            }
-                            results
-                        })
-                        .await;
-                    if !batch.is_empty() {
-                        let updated = this.update(cx, |view, cx| {
-                            let mut any_changed = false;
-                            for (sid, after_seq, resp) in batch {
-                                view.session_cursors.insert(sid.clone(), resp.next_seq);
-                                if !resp.data_utf8.is_empty() {
-                                    view.terminal_emulators
-                                        .entry(sid)
-                                        .or_insert_with(|| {
-                                            TerminalScreen::new(
-                                                DEFAULT_TERM_COLS,
-                                                DEFAULT_TERM_ROWS,
-                                            )
-                                        })
-                                        .feed(&resp.data_utf8);
-                                    view.stream_poll_count =
-                                        view.stream_poll_count.saturating_add(1);
-                                    view.mark_region_dirty(PartRegion::TerminalDock);
-                                    any_changed = true;
-                                } else if resp.next_seq != after_seq || !resp.alive {
-                                    view.mark_region_dirty(PartRegion::TerminalDock);
-                                    any_changed = true;
-                                }
-                            }
-                            if any_changed {
-                                cx.notify();
-                            }
-                        });
-                        if updated.is_err() {
-                            break;
+                if !targets.is_empty() && has_worker {
+                    let queued = this.update(cx, |view, _| {
+                        for (sid, after_seq) in targets {
+                            let _ = view.submit_daemon_action(
+                                DesktopLiveAction::ReadSession(SessionReadReq {
+                                    session_id: sid.clone(),
+                                    after_seq,
+                                    max_bytes: Some(16_384),
+                                }),
+                                Some(sid),
+                                false,
+                            );
                         }
+                    });
+                    if queued.is_err() {
+                        break;
                     }
                 }
-                if swarm_elapsed_ms >= 1000
-                    && let Some(state_dir) = state_dir_opt.clone()
-                {
+                if swarm_elapsed_ms >= 1000 && has_worker {
                     swarm_elapsed_ms = 0;
-                    let fetched = cx
-                        .background_executor()
-                        .spawn(async move {
-                            DesktopDaemonClient::new(state_dir).execute(
-                                DesktopLiveAction::SubscribeSwarmEvents(
-                                    SwarmEventSubscribeRequest {
-                                        run_id: None,
-                                        max_events: 16,
-                                    },
-                                ),
-                            )
-                        })
-                        .await;
-                    if let Ok(DesktopLiveResult::SwarmEvents(events)) = fetched
-                        && !events.is_empty()
-                    {
-                        let push_res = this.update(cx, |view, cx| {
-                            if view.apply_polled_swarm_events(events) > 0 {
-                                view.mark_region_dirty(PartRegion::StatusBar);
-                                cx.notify();
-                            }
-                        });
-                        if push_res.is_err() {
-                            break;
-                        }
+                    let queued = this.update(cx, |view, _| {
+                        let _ = view.submit_daemon_action(
+                            DesktopLiveAction::SubscribeSwarmEvents(SwarmEventSubscribeRequest {
+                                run_id: None,
+                                max_events: 16,
+                            }),
+                            None,
+                            true,
+                        );
+                    });
+                    if queued.is_err() {
+                        break;
                     }
                 }
                 if pressure_elapsed_ms >= 2_000
@@ -12694,24 +12944,6 @@ impl Render for SharbhDesktopView {
     }
 }
 
-/// Loads TOCTOU-reverified sidecar font bytes and registers them with GPUI's `text_system`.
-#[cfg(feature = "gpui-native")]
-fn register_verified_sidecar_fonts(
-    cx: &App,
-    profile: &ResolvedFontProfile,
-) -> Result<usize, String> {
-    if profile.sidecar_fonts.is_empty() {
-        return Ok(0);
-    }
-    let raw_fonts = load_verified_sidecar_font_bytes(profile)?;
-    let count = raw_fonts.len();
-    let cows: Vec<Cow<'static, [u8]>> = raw_fonts.into_iter().map(Cow::Owned).collect();
-    cx.text_system()
-        .add_fonts(cows)
-        .map_err(|e| format!("GPUI text_system add_fonts failed: {e}"))?;
-    Ok(count)
-}
-
 /// Launches the native GPUI desktop window connected to optional `state_dir` and `workspace_root`.
 #[cfg(feature = "gpui-native")]
 pub fn run_native_window(
@@ -12832,22 +13064,14 @@ pub fn run_native_window_with_morph_level(
     gpui_platform::application()
         .with_quit_mode(gpui::QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
+            crate::daemon::register_ui_main_thread();
+            let boot_started = std::time::Instant::now();
             let font_dirs = default_sidecar_font_dirs(std::env::current_exe().ok().as_deref());
-            let mut active_profile = font_profile.clone();
-            if let Some(ref slug) = font_profile {
-                let resolved = resolve_desktop_font_profile(slug, &font_dirs);
-                if !resolved.sidecar_fonts.is_empty()
-                    && let Err(err) = register_verified_sidecar_fonts(cx, &resolved)
-                {
-                    eprintln!(
-                        "warning: sidecar font registration failed (falling back to system-native): {err}"
-                    );
-                    active_profile = Some("system-native".to_owned());
-                }
-            }
+            let requested_font_profile = font_profile.clone();
             let bounds = Bounds::centered(None, size(px(1360.0), px(860.0)), cx);
             let dir = state_dir.clone();
             let ws = workspace_root.clone();
+            let ws_for_scan = workspace_root.clone();
             #[cfg(target_os = "macos")]
             let titlebar = Some(TitlebarOptions {
                 title: Some(SharedString::from("Sharbh")),
@@ -12884,13 +13108,14 @@ pub fn run_native_window_with_morph_level(
                 move |window, cx| {
                     cx.new(|cx| {
                         let handle = cx.focus_handle();
+                        // Boot Frame 0 immediately on SystemNative fonts; verify sidecars & scan off-thread.
                         let mut view = SharbhDesktopView::with_workspace_and_fonts_deferred(
                             dir,
                             ws,
                             kiosk_tv,
                             theme_id,
                             cvd_safe,
-                            active_profile.as_deref(),
+                            None,
                             &font_dirs,
                         );
                         view.restore_surface_preferences(srx_kit::read_user_global_surface_config());
@@ -12915,13 +13140,110 @@ pub fn run_native_window_with_morph_level(
                         view.attach_native_platform_probes(window, cx);
                         view.set_focus_handle(handle.clone());
                         view.bootstrap_interactive_window();
+                        let open_ms = boot_started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+                        view.shell.record_boot_phase_ms("window_open", open_ms);
                         window.focus(&handle, cx);
+                        let bg_font_dirs = font_dirs.clone();
+                        let bg_font_slug = requested_font_profile.clone();
+                        let bg_ws = ws_for_scan.clone();
                         cx.spawn(async move |this: WeakEntity<SharbhDesktopView>, cx: &mut AsyncApp| {
+                            // 1. Start persistent 3-lane DaemonWorker and queue initial Refresh (Lane 2).
                             let _ = this.update(cx, |this, cx| {
-                                this.run_deferred_initial_sync();
+                                this.pending_deferred_sync = false;
+                                this.start_daemon_worker(cx);
+                                if this.shell.daemon_state_dir().is_some() {
+                                    let _ = this.submit_daemon_action(
+                                        DesktopLiveAction::Refresh,
+                                        None,
+                                        true,
+                                    );
+                                }
                                 this.start_live_stream_loop(cx);
                                 cx.notify();
                             });
+                            // 2. Run bg_font_verify off-thread BEFORE workspace.rescan().
+                            if let Some(slug) = bg_font_slug
+                                && slug != "system-native"
+                            {
+                                let font_t0 = std::time::Instant::now();
+                                let font_res = cx
+                                    .background_executor()
+                                    .spawn(async move {
+                                        let resolved = resolve_desktop_font_profile(&slug, &bg_font_dirs);
+                                        let raw_bytes = if resolved.sidecar_fonts.is_empty() {
+                                            Ok(Vec::new())
+                                        } else {
+                                            load_verified_sidecar_font_bytes(&resolved)
+                                        };
+                                        (resolved, raw_bytes)
+                                    })
+                                    .await;
+                                let verify_ms =
+                                    font_t0.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+                                let _ = this.update(cx, |this, cx| {
+                                    let (mut resolved, raw_bytes) = font_res;
+                                    if let Ok(bytes) = raw_bytes {
+                                        if !bytes.is_empty() {
+                                            let cows: Vec<Cow<'static, [u8]>> =
+                                                bytes.into_iter().map(Cow::Owned).collect();
+                                            if let Err(err) = cx.text_system().add_fonts(cows) {
+                                                eprintln!(
+                                                    "warning: sidecar font registration failed: {err}"
+                                                );
+                                                resolved = resolve_desktop_font_profile(
+                                                    "system-native",
+                                                    &[],
+                                                );
+                                            }
+                                        }
+                                    } else {
+                                        resolved =
+                                            resolve_desktop_font_profile("system-native", &[]);
+                                    }
+                                    this.shell.apply_resolved_font_profile(resolved);
+                                    this.shell
+                                        .record_boot_phase_ms("bg_font_verify", verify_ms);
+                                    this.mark_region_dirty(PartRegion::MainStage);
+                                    this.mark_region_dirty(PartRegion::TerminalDock);
+                                    cx.notify();
+                                });
+                            }
+                            // 3. Scan workspace off-thread after font verification.
+                            if let Some(root) = bg_ws {
+                                let scan_t0 = std::time::Instant::now();
+                                let scan_res = cx
+                                    .background_executor()
+                                    .spawn(async move {
+                                        crate::workspace::WorkspaceExplorer::scan_dir(&root)
+                                    })
+                                    .await;
+                                let scan_ms =
+                                    scan_t0.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+                                let _ = this.update(cx, |this, cx| {
+                                    match scan_res {
+                                        Ok(files) => {
+                                            let count = files.len();
+                                            this.workspace.files = files;
+                                            this.shell.boot_state.workspace_scan_deferred = false;
+                                            if this.status_message.starts_with("No daemon path set.")
+                                                || this.status_message.starts_with("Connecting")
+                                            {
+                                                this.status_message =
+                                                    format!("Indexed {count} workspace files.");
+                                            }
+                                        }
+                                        Err(err) => {
+                                            this.status_message =
+                                                format!("Workspace scan failed: {err}");
+                                        }
+                                    }
+                                    this.shell.record_boot_phase_ms("workspace_scan", scan_ms);
+                                    this.mark_region_dirty(PartRegion::WorkspaceRail);
+                                    this.mark_region_dirty(PartRegion::MainStage);
+                                    this.mark_region_dirty(PartRegion::StatusBar);
+                                    cx.notify();
+                                });
+                            }
                         })
                         .detach();
                         view

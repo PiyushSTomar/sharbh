@@ -775,6 +775,9 @@ fn workbench_layout_persists_resizes_and_hides_legacy_aux_by_default() {
     view.cycle_center_split();
     view.toggle_inspector(Some(InspectorTab::Diff));
 
+    assert!(dir.join(WORKBENCH_LAYOUT_V2_FILENAME).exists());
+    assert!(!dir.join(WORKBENCH_LAYOUT_FILENAME).exists());
+
     let reloaded = SharbhDesktopView::new(Some(dir.clone()), false, ThemeId::SharbhDark, false);
     assert_eq!(reloaded.rail_width_px, MAX_RAIL_WIDTH_PX);
     assert_eq!(
@@ -782,8 +785,10 @@ fn workbench_layout_persists_resizes_and_hides_legacy_aux_by_default() {
         (DEFAULT_INSPECTOR_WIDTH_PX + 100.0).min(MAX_INSPECTOR_WIDTH_PX)
     );
     assert!((reloaded.split_ratio - 0.65).abs() < 0.001);
-    assert_eq!(reloaded.center_split, CenterSplitMode::SideBySide);
-    assert!(reloaded.inspector_open);
+    assert_eq!(reloaded.center_split, CenterSplitMode::CodeOnly);
+    // Wave 3 cold-start rule: drawers always start closed while active tool persists.
+    assert!(!reloaded.inspector_open);
+    assert!(!reloaded.terminal_drawer_open);
     assert_eq!(reloaded.inspector_tab, InspectorTab::Diff);
 
     // Reset restores defaults and persists them.
@@ -795,7 +800,7 @@ fn workbench_layout_persists_resizes_and_hides_legacy_aux_by_default() {
 
     let _ = std::fs::remove_dir_all(&dir);
 
-    // Kiosk TV must never persist workbench-layout.v1.json.
+    // Kiosk TV must never persist workbench-layout.v1.json or workbench-layout.v2.json.
     let kdir = std::env::temp_dir().join(format!("srx-ui-layout-kiosk-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&kdir);
     assert!(std::fs::create_dir_all(&kdir).is_ok());
@@ -803,7 +808,84 @@ fn workbench_layout_persists_resizes_and_hides_legacy_aux_by_default() {
     kiosk.toggle_inspector(Some(InspectorTab::Plan));
     kiosk.persist_workbench_layout();
     assert!(!kdir.join(WORKBENCH_LAYOUT_FILENAME).exists());
+    assert!(!kdir.join(WORKBENCH_LAYOUT_V2_FILENAME).exists());
     let _ = std::fs::remove_dir_all(&kdir);
+}
+
+#[test]
+fn workbench_layout_v2_migrates_from_v1_readonly_in_desktop_view() {
+    let dir = std::env::temp_dir().join(format!("srx-ui-layout-v2-mig-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(std::fs::create_dir_all(&dir).is_ok());
+
+    let v1_path = dir.join(WORKBENCH_LAYOUT_FILENAME);
+    let v2_path = dir.join(WORKBENCH_LAYOUT_V2_FILENAME);
+    let v1 = WorkbenchLayoutV1 {
+        schema_ver: crate::state::WORKBENCH_LAYOUT_SCHEMA_VER,
+        rail_width_px: 312.0,
+        rail_collapsed: false,
+        inspector_width_px: 360.0,
+        inspector_open: true,
+        inspector_tab: "plugins".to_owned(),
+        center_split: "side_by_side".to_owned(),
+        split_ratio: 0.62,
+        bottom_drawer_tab: "terminal".to_owned(),
+    };
+    assert!(crate::state::save_workbench_layout_file(&v1_path, &v1).is_ok());
+    let orig_v1_bytes = std::fs::read(&v1_path).unwrap_or_else(|e| panic!("read v1: {e}"));
+
+    let view = SharbhDesktopView::new(Some(dir.clone()), false, ThemeId::SharbhDark, false);
+    assert_eq!(view.rail_width_px, 312.0);
+    assert!(!view.sidebar_collapsed);
+    assert_eq!(view.inspector_width_px, 360.0);
+    assert_eq!(view.inspector_tab, InspectorTab::Plugins);
+    assert!((view.split_ratio - 0.62).abs() < 0.001);
+    // Cold start keeps drawers forced closed even when migrating from open v1.
+    assert!(!view.inspector_open);
+    assert!(!view.terminal_drawer_open);
+
+    view.persist_workbench_layout();
+    assert!(v2_path.exists());
+    let after_v1_bytes = std::fs::read(&v1_path).unwrap_or_else(|e| panic!("read v1 after: {e}"));
+    assert_eq!(orig_v1_bytes, after_v1_bytes);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn daemon_worker_snapshot_apply_updates_state_and_evicts_dead_sessions() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    view.terminal_emulators
+        .insert("stale-s".to_owned(), TerminalScreen::new(80, 24));
+    view.session_cursors.insert("stale-s".to_owned(), 42);
+    view.selected_session = Some("stale-s".to_owned());
+
+    let snap = DesktopLiveState {
+        connected: true,
+        pending_approval_count: 2,
+        sessions: vec![srx_proto::LiveSessionInfo {
+            session_id: "live-s".to_owned(),
+            worktree_id: None,
+            cwd: "/tmp".to_owned(),
+            program: "/bin/sh".to_owned(),
+            pid: 1234,
+            cols: 80,
+            rows: 24,
+            last_seq: 1,
+            alive: true,
+            exit_code: None,
+            created_ns: 1,
+        }],
+        ..DesktopLiveState::default()
+    };
+    view.apply_daemon_snapshot(snap);
+
+    assert!(view.shell.live_state().connected);
+    assert!(!view.shell.boot_state.daemon_attach_deferred);
+    assert!(!view.terminal_emulators.contains_key("stale-s"));
+    assert!(!view.session_cursors.contains_key("stale-s"));
+    assert_eq!(view.selected_session.as_deref(), Some("live-s"));
+    assert!(view.status_message.contains("2 approvals"));
 }
 
 #[test]

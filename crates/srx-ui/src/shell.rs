@@ -409,6 +409,15 @@ impl DesktopShell {
         search_dirs: &[PathBuf],
     ) -> &ResolvedFontProfile {
         let resolved = resolve_desktop_font_profile(raw_slug, search_dirs);
+        self.apply_resolved_font_profile(resolved)
+    }
+
+    /// Installs an already-resolved font profile (e.g. from background verification) and bumps
+    /// `font_profile_epoch` when resolved font metrics change.
+    pub fn apply_resolved_font_profile(
+        &mut self,
+        resolved: ResolvedFontProfile,
+    ) -> &ResolvedFontProfile {
         let fallback = resolved.fallback_reason.map_or("none", |r| r.as_str());
         self.telemetry.record(UiTelemetryEvent {
             timestamp_sec: 0,
@@ -428,6 +437,8 @@ impl DesktopShell {
         {
             self.font_profile_epoch = self.font_profile_epoch.wrapping_add(1);
         }
+        self.boot_state.active_font_profile = resolved.effective;
+        self.boot_state.sidecar_fonts_verified = true;
         self.font_profile = resolved;
         &self.font_profile
     }
@@ -837,12 +848,8 @@ impl DesktopShell {
         self.set_identity_view(identity_view);
     }
 
-    /// Pulls fresh live state from the attached `srxd` daemon.
-    pub fn sync_daemon(&mut self) -> Result<&DesktopLiveState, SurfaceError> {
-        let Some(client) = &self.daemon_client else {
-            return Err(SurfaceError::Platform("daemon not attached".to_owned()));
-        };
-        let state = client.refresh()?;
+    /// Applies a [`DesktopLiveState`] snapshot fetched off the UI thread.
+    pub fn apply_live_state_snapshot(&mut self, state: DesktopLiveState) -> &DesktopLiveState {
         self.daemon_proto = state.daemon_proto;
         self.apply_daemon_posture(
             state.egress_tier,
@@ -852,7 +859,17 @@ impl DesktopShell {
         );
         self.daemon_snapshot = state.to_snapshot();
         self.live_state = state;
-        Ok(&self.live_state)
+        self.boot_state.daemon_attach_deferred = false;
+        &self.live_state
+    }
+
+    /// Pulls fresh live state from the attached `srxd` daemon.
+    pub fn sync_daemon(&mut self) -> Result<&DesktopLiveState, SurfaceError> {
+        let Some(client) = &self.daemon_client else {
+            return Err(SurfaceError::Platform("daemon not attached".to_owned()));
+        };
+        let state = client.refresh()?;
+        Ok(self.apply_live_state_snapshot(state))
     }
 
     /// Dispatches one ORCA-parity live daemon action with TV kiosk read-only enforcement.
@@ -1777,5 +1794,35 @@ mod sublime_shell_tests {
         shell.font_profile.mono_family = "SentinelMono";
         let _ = shell.apply_font_profile("system-native", &[]);
         assert_eq!(shell.font_profile_epoch(), after_change.wrapping_add(1));
+    }
+
+    #[test]
+    fn apply_resolved_font_profile_and_live_snapshot_update_boot_state() {
+        let theme_id = match ThemeId::from_slug("sharbh-dark") {
+            Some(id) => id,
+            None => panic!("expected sharbh-dark theme"),
+        };
+        let mut shell =
+            DesktopShell::new(Box::new(HeadlessDesktopBackend::default()), false, theme_id);
+        assert!(!shell.boot_state.sidecar_fonts_verified);
+        assert!(shell.boot_state.daemon_attach_deferred);
+
+        let resolved = crate::fonts::ResolvedFontProfile {
+            mono_family: "AsyncMono",
+            ..crate::fonts::ResolvedFontProfile::default()
+        };
+        let _ = shell.apply_resolved_font_profile(resolved);
+        assert!(shell.boot_state.sidecar_fonts_verified);
+        assert_eq!(shell.font_profile_epoch(), 1);
+
+        let snap = DesktopLiveState {
+            connected: true,
+            pending_approval_count: 3,
+            ..DesktopLiveState::default()
+        };
+        let _ = shell.apply_live_state_snapshot(snap);
+        assert!(!shell.boot_state.daemon_attach_deferred);
+        assert!(shell.live_state().connected);
+        assert_eq!(shell.daemon_snapshot.pending_approvals, 3);
     }
 }
