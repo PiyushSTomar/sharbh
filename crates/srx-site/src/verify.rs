@@ -117,6 +117,7 @@ pub fn verify_site_full(
         font_bytes,
         total_bytes,
         html_files,
+        svg_files,
     } = acc;
 
     if font_bytes > crate::webfont::MAX_WEBFONT_TOTAL_BYTES {
@@ -305,6 +306,20 @@ pub fn verify_site_full(
                 }
             }
         }
+    }
+
+    for svg_path in &svg_files {
+        let rel_out = svg_path
+            .strip_prefix(out_dir)
+            .unwrap_or(svg_path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let svg_text = fs::read_to_string(svg_path).map_err(|e| {
+            SiteError::SecurityViolation(format!(
+                "{rel_out}: cannot read emitted SVG as UTF-8: {e}"
+            ))
+        })?;
+        verify_emitted_svg(&rel_out, svg_path, &svg_text)?;
     }
 
     let mut broken = 0usize;
@@ -1026,6 +1041,7 @@ struct WalkAcc {
     font_bytes: u64,
     total_bytes: u64,
     html_files: Vec<std::path::PathBuf>,
+    svg_files: Vec<std::path::PathBuf>,
 }
 
 fn check_css_urls(out_dir: &Path, css_path: &Path, css: &str) -> Result<(), SiteError> {
@@ -1140,6 +1156,7 @@ fn walk_out(root: &Path, dir: &Path, acc: &mut WalkAcc) -> Result<(), SiteError>
                     }
                 }
                 Some("html") => acc.html_files.push(path),
+                Some(ext) if ext.eq_ignore_ascii_case("svg") => acc.svg_files.push(path),
                 _ => {}
             }
         }
@@ -1268,6 +1285,97 @@ fn check_external_assets(path: &Path, html: &str) -> Result<(), SiteError> {
     Ok(())
 }
 
+fn verify_emitted_svg(rel_out: &str, path: &Path, content: &str) -> Result<(), SiteError> {
+    let trimmed = content.trim();
+    let has_open =
+        trimmed.starts_with("<svg") || (trimmed.starts_with("<?xml") && trimmed.contains("<svg"));
+    let has_close = trimmed.ends_with("</svg>");
+    if !has_open || !has_close {
+        return Err(SiteError::SecurityViolation(format!(
+            "{rel_out}: invalid SVG root wrapper (expected <svg ...>...</svg>)."
+        )));
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    for banned in [
+        "<script",
+        "<!doctype",
+        "<!entity",
+        "<!element",
+        "<![cdata[",
+        "foreignobject",
+        "<?xml-stylesheet",
+        "http://",
+        "https://",
+        "data:",
+        "javascript:",
+        "vbscript:",
+    ] {
+        if banned == "http://" {
+            let cleaned = lower
+                .replace("http://www.w3.org/2000/svg", "")
+                .replace("http://www.w3.org/1999/xlink", "");
+            if cleaned.contains("http://") {
+                return Err(SiteError::SecurityViolation(format!(
+                    "{rel_out}: forbidden external http:// reference in SVG."
+                )));
+            }
+            continue;
+        }
+        if lower.contains(banned) {
+            return Err(SiteError::SecurityViolation(format!(
+                "{rel_out}: forbidden SVG construct '{banned}'."
+            )));
+        }
+    }
+    check_inline_event_handlers(path, trimmed)?;
+    Ok(())
+}
+
+fn check_internal_target(
+    out_dir: &Path,
+    page_path: &Path,
+    raw: &str,
+    bp: &str,
+    checked: &mut HashSet<String>,
+    broken: &mut usize,
+) {
+    if raw.is_empty()
+        || raw.starts_with('#')
+        || raw.starts_with("http://")
+        || raw.starts_with("https://")
+        || raw.starts_with("mailto:")
+    {
+        return;
+    }
+    let path_part = raw.split(['#', '?']).next().unwrap_or(raw);
+    if !checked.insert(path_part.to_owned()) {
+        return;
+    }
+    let stripped = if !bp.is_empty() {
+        path_part.strip_prefix(bp).unwrap_or(path_part)
+    } else {
+        path_part
+    };
+    let rel = stripped.trim_start_matches('/');
+    let escapes = rel.split('/').any(|seg| seg == "..") || rel.contains('\\');
+    let exists = if escapes {
+        false
+    } else if rel.is_empty() {
+        out_dir.join("index.html").is_file()
+    } else if rel == "build-manifest.json" {
+        // Emitted immediately after verify_site completes.
+        true
+    } else if rel.ends_with('/') {
+        out_dir.join(rel).join("index.html").is_file()
+    } else {
+        out_dir.join(rel).is_file() || out_dir.join(rel).join("index.html").is_file()
+    };
+    if !exists {
+        eprintln!("BROKEN LINK in {}: '{raw}'", page_path.display());
+        *broken += 1;
+    }
+}
+
 fn check_internal_links(
     out_dir: &Path,
     page_path: &Path,
@@ -1284,40 +1392,18 @@ fn check_internal_links(
             let Some(end) = after.find('"') else { break };
             let raw = &after[..end];
             rest = &after[end + 1..];
-            if raw.is_empty()
-                || raw.starts_with('#')
-                || raw.starts_with("http://")
-                || raw.starts_with("https://")
-                || raw.starts_with("mailto:")
-            {
-                continue;
-            }
-            let path_part = raw.split(['#', '?']).next().unwrap_or(raw);
-            if !checked.insert(path_part.to_owned()) {
-                continue;
-            }
-            let stripped = if !bp.is_empty() {
-                path_part.strip_prefix(bp).unwrap_or(path_part)
-            } else {
-                path_part
-            };
-            let rel = stripped.trim_start_matches('/');
-            let escapes = rel.split('/').any(|seg| seg == "..") || rel.contains('\\');
-            let exists = if escapes {
-                false
-            } else if rel.is_empty() {
-                out_dir.join("index.html").is_file()
-            } else if rel == "build-manifest.json" {
-                // Emitted immediately after verify_site completes.
-                true
-            } else if rel.ends_with('/') {
-                out_dir.join(rel).join("index.html").is_file()
-            } else {
-                out_dir.join(rel).is_file() || out_dir.join(rel).join("index.html").is_file()
-            };
-            if !exists {
-                eprintln!("BROKEN LINK in {}: '{raw}'", page_path.display());
-                *broken += 1;
+            check_internal_target(out_dir, page_path, raw, bp, &mut checked, broken);
+        }
+    }
+    let mut rest = html;
+    while let Some(pos) = rest.find("srcset=\"") {
+        let after = &rest[pos + "srcset=\"".len()..];
+        let Some(end) = after.find('"') else { break };
+        let val = &after[..end];
+        rest = &after[end + 1..];
+        for cand in val.split(',') {
+            if let Some(url) = cand.split_whitespace().next() {
+                check_internal_target(out_dir, page_path, url, bp, &mut checked, broken);
             }
         }
     }
@@ -1545,9 +1631,11 @@ fn contains_standalone_consumer_srx(html: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        check_external_assets, check_inline_event_handlers, check_media_elements,
-        contains_standalone_consumer_srx, verify_website_headers,
+        check_external_assets, check_inline_event_handlers, check_internal_links,
+        check_media_elements, contains_standalone_consumer_srx, verify_emitted_svg,
+        verify_website_headers,
     };
+    use std::fs;
     use std::path::Path;
 
     #[test]
@@ -1632,5 +1720,75 @@ mod tests {
             check_inline_event_handlers(p, r#"<meta content="ok" data-action="onclick=1">"#)
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn emitted_svg_verifier_accepts_clean_svg_and_rejects_active_or_external_content() {
+        let p = Path::new("assets/brand/test.svg");
+        let clean = r#"<svg xmlns="http://www.w3.org/2000/svg"><rect width="8" height="8"/></svg>"#;
+        assert!(verify_emitted_svg("assets/brand/test.svg", p, clean).is_ok());
+
+        for bad in [
+            r#"<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>"#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" onmouseover="alert(1)"></svg>"#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" onload = "alert(1)"></svg>"#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg"><!DOCTYPE svg></svg>"#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg"><!ENTITY xxe "x"></svg>"#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg"><![CDATA[x]]></svg>"#,
+            r#"<?xml-stylesheet href="a.css"?><svg xmlns="http://www.w3.org/2000/svg"></svg>"#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg"><foreignObject/></svg>"#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg"><a href="vbscript:x">x</a></svg>"#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg"><image href="https://example.com/a.png"/></svg>"#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg"><image href="http://example.com/a.png"/></svg>"#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/svg+xml;base64,AA=="/></svg>"#,
+            r#"<div>not an svg</div>"#,
+        ] {
+            assert!(
+                verify_emitted_svg("assets/brand/test.svg", p, bad).is_err(),
+                "expected verify_emitted_svg to reject: {bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn internal_link_checker_validates_srcset_candidates() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-site-srcset-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("assets/brand"))?;
+        fs::write(
+            dir.join("assets/brand/ok-dark.svg"),
+            r#"<svg xmlns="http://www.w3.org/2000/svg"></svg>"#,
+        )?;
+        let index = dir.join("index.html");
+        fs::write(&index, "<!doctype html><title>Test</title>")?;
+
+        let mut broken = 0usize;
+        check_internal_links(
+            &dir,
+            &index,
+            r#"<picture><source srcset="/assets/brand/ok-dark.svg 1x"></picture>"#,
+            "/",
+            &mut broken,
+        )?;
+        assert_eq!(broken, 0);
+
+        check_internal_links(
+            &dir,
+            &index,
+            r#"<picture><source srcset="/assets/brand/ok-dark.svg 1x, /assets/brand/missing-light.svg 2x"></picture>"#,
+            "/",
+            &mut broken,
+        )?;
+        assert_eq!(broken, 1);
+
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
     }
 }

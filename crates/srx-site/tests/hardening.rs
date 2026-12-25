@@ -544,3 +544,59 @@ fn attack_proof_validation_accepts_wave2_and_multi_os_and_rejects_bad_inputs() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn verify_site_rejects_malicious_emitted_svg_in_output() {
+    use srx_site::cli::{BuildMode, SiteTarget};
+    use srx_site::error::SiteError;
+    use srx_site::verify::verify_site;
+
+    let repo = temp_dir("svg-repo");
+    let out = temp_dir("svg-out");
+    let brand_dir = out.join("assets/brand");
+    std::fs::create_dir_all(&brand_dir).unwrap_or_else(|e| panic!("mkdir brand: {e}"));
+    std::fs::write(out.join(".nojekyll"), "").unwrap_or_else(|e| panic!("write .nojekyll: {e}"));
+    std::fs::write(
+        out.join("index.html"),
+        r#"<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; font-src 'self'"><title>Test</title></head><body><main>ok</main></body></html>"#,
+    )
+    .unwrap_or_else(|e| panic!("write index: {e}"));
+
+    let svg_path = brand_dir.join("evil.svg");
+    std::fs::write(
+        &svg_path,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" onfocus="alert(1)"></svg>"#,
+    )
+    .unwrap_or_else(|e| panic!("write evil svg: {e}"));
+
+    let err = verify_site(
+        &repo,
+        &out,
+        SiteTarget::GhPages,
+        BuildMode::Slim,
+        "/",
+        false,
+    );
+    assert!(
+        matches!(&err, Err(SiteError::SecurityViolation(msg)) if msg.contains("evil.svg")),
+        "expected SecurityViolation mentioning evil.svg for malicious emitted SVG, got: {err:?}"
+    );
+
+    std::fs::write(
+        &svg_path,
+        r#"<svg xmlns="http://www.w3.org/2000/svg"><rect width="4" height="4"/></svg>"#,
+    )
+    .unwrap_or_else(|e| panic!("write clean svg: {e}"));
+
+    let ok = verify_site(
+        &repo,
+        &out,
+        SiteTarget::GhPages,
+        BuildMode::Slim,
+        "/",
+        false,
+    );
+    let _ = std::fs::remove_dir_all(&repo);
+    let _ = std::fs::remove_dir_all(&out);
+    assert!(ok.is_ok(), "expected clean emitted SVG to pass: {ok:?}");
+}
