@@ -4,24 +4,11 @@
 
 use serde::{Deserialize, Serialize};
 use srx_kit::SurfaceError;
+use srx_policy::{is_invisible_format, validate_relay_authority};
 use std::collections::{BTreeMap, BTreeSet};
 
-fn is_bidi(c: char) -> bool {
-    matches!(
-        c,
-        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-    )
-}
-
-fn validate_endpoint_no_zed_cloud(url: &str) -> Result<(), SurfaceError> {
-    let lower = url.to_ascii_lowercase();
-    if lower.contains("zed.dev") || lower.contains("zed.industries") {
-        return Err(SurfaceError::Platform(
-            "external Zed Cloud endpoints are refused".to_owned(),
-        ));
-    }
-    Ok(())
-}
+/// Maximum peer follow relationships retained in [`CollabWorkbenchModel`].
+pub const MAX_UI_FOLLOW_PEERS: usize = 256;
 
 /// One remote peer's presence and cursor position inside [`CollabWorkbenchModel`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,33 +72,46 @@ impl CollabWorkbenchModel {
             return Err(SurfaceError::TvKioskReadOnly);
         }
         let url = url.into();
-        if url.chars().any(is_bidi) || url.trim().is_empty() {
-            return Err(SurfaceError::Platform("invalid relay URL".to_owned()));
-        }
-        validate_endpoint_no_zed_cloud(&url)?;
-        self.relay_url = Some(url);
+        let validated = validate_relay_authority(url.trim())
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        self.relay_url = Some(validated.canonical_url);
         Ok(())
     }
 
     /// Updates incoming remote peer presence (allowed on TV kiosks for read-only viewing).
     pub fn upsert_peer_presence(&mut self, presence: UiPeerPresence) -> Result<(), SurfaceError> {
-        if presence.peer_id.trim().is_empty() || presence.display_name.chars().any(is_bidi) {
+        if presence.peer_id.trim().is_empty()
+            || presence.display_name.chars().any(is_invisible_format)
+        {
             return Err(SurfaceError::Platform("invalid peer presence".to_owned()));
         }
         self.peers.insert(presence.peer_id.clone(), presence);
         Ok(())
     }
 
+    /// Updates the peer follow graph, ignoring cycles and enforcing [`MAX_UI_FOLLOW_PEERS`].
     pub fn set_peer_follow(&mut self, follower: impl Into<String>, target: Option<String>) {
         let f = follower.into();
-        match target {
-            Some(t) if t != f => {
-                self.peer_follows.insert(f, t);
-            }
-            _ => {
-                self.peer_follows.remove(&f);
-            }
+        let Some(t) = target else {
+            self.peer_follows.remove(&f);
+            return;
+        };
+        if t == f {
+            self.peer_follows.remove(&f);
+            return;
         }
+        if !self.peer_follows.contains_key(&f) && self.peer_follows.len() >= MAX_UI_FOLLOW_PEERS {
+            return;
+        }
+        let mut cursor = Some(t.as_str());
+        let mut visited = BTreeSet::new();
+        while let Some(id) = cursor {
+            if id == f || !visited.insert(id) {
+                return;
+            }
+            cursor = self.peer_follows.get(id).map(String::as_str);
+        }
+        self.peer_follows.insert(f, t);
     }
 
     /// Starts following a remote peer unless doing so creates a follow cycle.
@@ -169,7 +169,7 @@ impl CollabWorkbenchModel {
         }
         let id = id.into();
         let name = name.into();
-        if id.trim().is_empty() || name.trim().is_empty() || name.chars().any(is_bidi) {
+        if id.trim().is_empty() || name.trim().is_empty() || name.chars().any(is_invisible_format) {
             return Err(SurfaceError::Platform("invalid channel".to_owned()));
         }
         let notes_doc_id = format!("srx:channel:{id}:notes");

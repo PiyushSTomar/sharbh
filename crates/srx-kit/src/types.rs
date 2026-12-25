@@ -1349,22 +1349,36 @@ impl WorkspaceSettingsModel {
             };
         }
         if !ov.browser_allowlist.is_empty() {
-            eff.browser_allowlist = ov.browser_allowlist.clone();
+            if trusted_repo_head {
+                eff.browser_allowlist = ov.browser_allowlist.clone();
+            } else {
+                eff.browser_allowlist.retain(|existing| {
+                    ov.browser_allowlist
+                        .iter()
+                        .any(|cand| cand.eq_ignore_ascii_case(existing))
+                });
+            }
         }
-        if let Some(ref p) = ov.default_thread_provider {
-            eff.default_thread_provider = p.clone();
-        }
-        if let Some(ref m) = ov.default_thread_env_mode {
-            eff.default_thread_env_mode = m.clone();
-        }
-        if let Some(ref d) = ov.default_prompt_delivery {
-            eff.default_prompt_delivery = d.clone();
+        if trusted_repo_head {
+            if let Some(ref p) = ov.default_thread_provider {
+                eff.default_thread_provider = p.clone();
+            }
+            if let Some(ref m) = ov.default_thread_env_mode {
+                eff.default_thread_env_mode = m.clone();
+            }
+            if let Some(ref d) = ov.default_prompt_delivery {
+                eff.default_prompt_delivery = d.clone();
+            }
+            if let Some(ref b) = ov.default_pr_base_branch {
+                eff.default_pr_base_branch = b.clone();
+            }
         }
         if let Some(ac) = ov.auto_checkpoint_per_turn {
-            eff.auto_checkpoint_per_turn = ac;
-        }
-        if let Some(ref b) = ov.default_pr_base_branch {
-            eff.default_pr_base_branch = b.clone();
+            eff.auto_checkpoint_per_turn = if trusted_repo_head {
+                ac
+            } else {
+                eff.auto_checkpoint_per_turn || ac
+            };
         }
         if let Some(blocked) = ov.t3_untrusted_hooks_blocked {
             eff.t3_untrusted_hooks_blocked = if trusted_repo_head {
@@ -1583,11 +1597,16 @@ mod antigravity_kit_tests {
         let eff2 = global.effective_for_project(&tighten, false);
         assert_eq!(eff2.non_workspace_file_access, AccessPolicyMode::Deny);
         assert_eq!(eff2.preset, PermissionPreset::Strict);
-        assert_eq!(eff2.default_thread_provider, "codex");
-        assert_eq!(eff2.default_thread_env_mode, "local");
-        assert_eq!(eff2.default_prompt_delivery, "queue");
-        assert!(!eff2.auto_checkpoint_per_turn);
-        assert_eq!(eff2.default_pr_base_branch, "develop");
+        // Untrusted repo cannot widen browser_allowlist or overwrite thread defaults / disable checkpoints.
+        assert!(eff2.browser_allowlist.is_empty());
+        assert_eq!(eff2.default_thread_provider, global.default_thread_provider);
+        assert_eq!(eff2.default_thread_env_mode, global.default_thread_env_mode);
+        assert_eq!(eff2.default_prompt_delivery, global.default_prompt_delivery);
+        assert_eq!(
+            eff2.auto_checkpoint_per_turn,
+            global.auto_checkpoint_per_turn
+        );
+        assert_eq!(eff2.default_pr_base_branch, global.default_pr_base_branch);
         assert!(!eff2.search_settings("sandbox").is_empty());
         assert!(global.require_approval_for_new_devices);
         assert!(global.t3_untrusted_hooks_blocked);
@@ -1599,9 +1618,35 @@ mod antigravity_kit_tests {
         assert!(!global.search_settings("t3.json").is_empty());
         assert!(!global.search_settings("steer").is_empty());
 
+        let mut scoped_global = global.clone();
+        scoped_global.browser_allowlist =
+            vec!["localhost".to_owned(), "docs.example.org".to_owned()];
+        let untrusted_intersect = scoped_global.effective_for_project(
+            &ProjectSettingsOverride {
+                browser_allowlist: vec!["LOCALHOST".to_owned(), "evil.example".to_owned()],
+                ..ProjectSettingsOverride::default()
+            },
+            false,
+        );
+        assert_eq!(
+            untrusted_intersect.browser_allowlist,
+            vec!["localhost".to_owned()]
+        );
+
         let trusted_eff = global.effective_for_project(&loosen, true);
         assert!(!trusted_eff.t3_untrusted_hooks_blocked);
         assert!(!trusted_eff.require_approval_for_new_devices);
+
+        let trusted_tighten = global.effective_for_project(&tighten, true);
+        assert_eq!(
+            trusted_tighten.browser_allowlist,
+            vec!["localhost".to_owned()]
+        );
+        assert_eq!(trusted_tighten.default_thread_provider, "codex");
+        assert_eq!(trusted_tighten.default_thread_env_mode, "local");
+        assert_eq!(trusted_tighten.default_prompt_delivery, "queue");
+        assert!(!trusted_tighten.auto_checkpoint_per_turn);
+        assert_eq!(trusted_tighten.default_pr_base_branch, "develop");
     }
 
     #[test]

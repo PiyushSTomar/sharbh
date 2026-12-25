@@ -100,7 +100,6 @@ pub struct AntigravityDeskState {
     pub settings_section: SettingsSection,
     pub settings_search: String,
     pub settings_project_scoped: bool,
-    pub settings_workspace_trusted: bool,
     pub settings_compact_width: bool,
     pub settings_run_in_background: bool,
     pub settings_auto_check_updates: bool,
@@ -161,7 +160,6 @@ impl Default for AntigravityDeskState {
             settings_section: SettingsSection::Preferences,
             settings_search: String::new(),
             settings_project_scoped: false,
-            settings_workspace_trusted: true,
             settings_compact_width: false,
             settings_run_in_background: false,
             settings_auto_check_updates: false,
@@ -779,7 +777,7 @@ impl AntigravityDeskState {
 
     /// Serializes current UI settings into an [`AntigravitySettingsUpdateReq`] for `srxd`.
     #[must_use]
-    pub fn to_settings_update_req(&self) -> AntigravitySettingsUpdateReq {
+    pub fn to_settings_update_req(&self, workspace_trusted: bool) -> AntigravitySettingsUpdateReq {
         let preset = match self.settings_model.preset {
             PermissionPreset::Strict => "strict",
             PermissionPreset::RequestReview => "request_review",
@@ -818,7 +816,7 @@ impl AntigravityDeskState {
             ),
             show_byo_quota_telemetry: Some(self.settings_model.show_byo_quota_telemetry),
             project_scoped: self.settings_project_scoped,
-            trusted_workspace: self.settings_workspace_trusted,
+            trusted_workspace: workspace_trusted,
             ..AntigravitySettingsUpdateReq::default()
         }
     }
@@ -3447,7 +3445,7 @@ mod gpui_views {
                             cx.notify();
                         }))
                         .child(if self.ag.settings_project_scoped {
-                            if self.ag.settings_workspace_trusted {
+                            if self.shell.workspace_trusted() {
                                 "Scope: Project"
                             } else {
                                 "Scope: Project (tighten-only)"
@@ -3575,7 +3573,9 @@ mod gpui_views {
                         .text_color(rgba8_to_gpui(chrome.fg_inverse))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
-                            let req = this.ag.to_settings_update_req();
+                            let req = this
+                                .ag
+                                .to_settings_update_req(this.shell.workspace_trusted());
                             match this
                                 .shell
                                 .dispatch_live_action(DesktopLiveAction::SettingsUpdate(req))
@@ -5246,7 +5246,7 @@ mod tests {
             ..AntigravitySettingsDto::default()
         };
         state.apply_settings_dto(&dto);
-        let req = state.to_settings_update_req();
+        let req = state.to_settings_update_req(false);
         assert_eq!(req.active_model.as_deref(), Some("gemini-4-carbon"));
         assert_eq!(req.thinking_level.as_deref(), Some("medium"));
         assert_eq!(req.preset.as_deref(), Some("strict"));
@@ -5345,8 +5345,7 @@ mod tests {
         );
 
         state.settings_project_scoped = true;
-        state.settings_workspace_trusted = false;
-        let req = state.to_settings_update_req();
+        let req = state.to_settings_update_req(false);
         assert!(req.project_scoped);
         assert!(!req.trusted_workspace);
     }

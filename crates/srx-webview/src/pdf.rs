@@ -12,6 +12,14 @@ pub const MAX_PDF_PAGES: usize = 2_000;
 pub const MAX_PDF_RENDER_DIM: u32 = 1024;
 /// Maximum UTF-8 bytes returned in `text_excerpt`.
 pub const MAX_PDF_EXCERPT_BYTES: usize = 512;
+/// Maximum decompressed bytes permitted per PDF stream (`2 MiB`).
+pub const MAX_PDF_STREAM_DECOMPRESSED_BYTES: usize = 2 * 1024 * 1024;
+/// Maximum cumulative decompressed bytes permitted across one PDF (`8 MiB`).
+pub const MAX_PDF_TOTAL_DECOMPRESSED_BYTES: usize = 8 * 1024 * 1024;
+/// Maximum decompression expansion ratio per PDF stream (`20:1`).
+pub const MAX_PDF_DECOMPRESSION_RATIO: usize = 20;
+/// Maximum chained `/Filter` stages accepted on one stream.
+pub const MAX_PDF_FILTER_CHAIN_DEPTH: usize = 4;
 
 /// Forbidden active PDF directives rejected fail-closed.
 const FORBIDDEN_PDF_ACTIONS: &[&str] = &[
@@ -33,6 +41,7 @@ const FORBIDDEN_PDF_ACTIONS: &[&str] = &[
     "/Named",
     "/SubmitForm",
     "/ImportData",
+    "/URI",
 ];
 
 fn hex_nibble(b: u8) -> Option<u8> {
@@ -248,6 +257,305 @@ fn paint_page_canvas(
     pixels
 }
 
+fn normalize_pdf_name(raw: &[u8]) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut i = 0usize;
+    while i < raw.len() {
+        let b = if raw[i] == b'#'
+            && i + 2 < raw.len()
+            && let (Some(hi), Some(lo)) = (hex_nibble(raw[i + 1]), hex_nibble(raw[i + 2]))
+        {
+            i += 3;
+            (hi << 4) | lo
+        } else {
+            let cur = raw[i];
+            i += 1;
+            cur
+        };
+        if out.len() < 64 {
+            out.push(char::from(b));
+        }
+    }
+    out
+}
+
+fn find_bytes(haystack: &[u8], needle: &[u8], start: usize) -> Option<usize> {
+    if needle.is_empty() || start >= haystack.len() {
+        return None;
+    }
+    haystack[start..]
+        .windows(needle.len())
+        .position(|w| w == needle)
+        .map(|rel| start + rel)
+}
+
+fn rfind_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || haystack.len() < needle.len() {
+        return None;
+    }
+    haystack.windows(needle.len()).rposition(|w| w == needle)
+}
+
+fn decode_ascii_hex(input: &[u8], limit: usize) -> Result<Vec<u8>, WebviewError> {
+    let mut out = Vec::new();
+    let mut hi: Option<u8> = None;
+    for &b in input {
+        if b.is_ascii_whitespace() {
+            continue;
+        }
+        if b == b'>' {
+            break;
+        }
+        let nib = hex_nibble(b)
+            .ok_or_else(|| WebviewError::PdfRejected("invalid ASCIIHexDecode byte".to_owned()))?;
+        if let Some(h) = hi.take() {
+            if out.len() >= limit {
+                return Err(WebviewError::PdfRejected(
+                    "ASCIIHexDecode stream exceeds limit".to_owned(),
+                ));
+            }
+            out.push((h << 4) | nib);
+        } else {
+            hi = Some(nib);
+        }
+    }
+    if let Some(h) = hi {
+        if out.len() >= limit {
+            return Err(WebviewError::PdfRejected(
+                "ASCIIHexDecode stream exceeds limit".to_owned(),
+            ));
+        }
+        out.push(h << 4);
+    }
+    Ok(out)
+}
+
+fn decode_ascii85(input: &[u8], limit: usize) -> Result<Vec<u8>, WebviewError> {
+    let mut out = Vec::new();
+    let mut tuple = [0u32; 5];
+    let mut count = 0usize;
+    let mut i = 0usize;
+    while i < input.len() {
+        let b = input[i];
+        i += 1;
+        if b.is_ascii_whitespace() {
+            continue;
+        }
+        if b == b'~' {
+            if i < input.len() && input[i] == b'>' {
+                break;
+            }
+            return Err(WebviewError::PdfRejected(
+                "malformed ASCII85Decode terminator".to_owned(),
+            ));
+        }
+        if b == b'z' {
+            if count != 0 {
+                return Err(WebviewError::PdfRejected(
+                    "invalid 'z' inside ASCII85Decode tuple".to_owned(),
+                ));
+            }
+            if out.len().saturating_add(4) > limit {
+                return Err(WebviewError::PdfRejected(
+                    "ASCII85Decode stream exceeds limit".to_owned(),
+                ));
+            }
+            out.extend_from_slice(&[0u8; 4]);
+            continue;
+        }
+        if !(b'!'..=b'u').contains(&b) {
+            return Err(WebviewError::PdfRejected(
+                "invalid ASCII85Decode byte".to_owned(),
+            ));
+        }
+        tuple[count] = u32::from(b - b'!');
+        count += 1;
+        if count == 5 {
+            let mut acc: u64 = 0;
+            for &d in &tuple {
+                acc = acc * 85 + u64::from(d);
+            }
+            if acc > u64::from(u32::MAX) {
+                return Err(WebviewError::PdfRejected(
+                    "ASCII85Decode tuple overflow".to_owned(),
+                ));
+            }
+            if out.len().saturating_add(4) > limit {
+                return Err(WebviewError::PdfRejected(
+                    "ASCII85Decode stream exceeds limit".to_owned(),
+                ));
+            }
+            out.extend_from_slice(&(acc as u32).to_be_bytes());
+            count = 0;
+        }
+    }
+    if count == 1 {
+        return Err(WebviewError::PdfRejected(
+            "truncated ASCII85Decode tuple".to_owned(),
+        ));
+    }
+    if count > 1 {
+        for slot in tuple.iter_mut().skip(count) {
+            *slot = 84;
+        }
+        let mut acc: u64 = 0;
+        for &d in &tuple {
+            acc = acc * 85 + u64::from(d);
+        }
+        let bytes = (acc.min(u64::from(u32::MAX)) as u32).to_be_bytes();
+        let emit = count - 1;
+        if out.len().saturating_add(emit) > limit {
+            return Err(WebviewError::PdfRejected(
+                "ASCII85Decode stream exceeds limit".to_owned(),
+            ));
+        }
+        out.extend_from_slice(&bytes[..emit]);
+    }
+    Ok(out)
+}
+
+fn parse_stream_filters(dict: &[u8]) -> Result<(Vec<String>, bool), WebviewError> {
+    let text = String::from_utf8_lossy(dict);
+    let mut is_objstm = false;
+    let mut filters = Vec::new();
+    let bytes = text.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] != b'/' {
+            i += 1;
+            continue;
+        }
+        let mut j = i + 1;
+        while j < bytes.len() && !is_pdf_name_delimiter(bytes[j]) {
+            j += 1;
+        }
+        let name = normalize_pdf_name(&bytes[i + 1..j]);
+        if name == "ObjStm" {
+            is_objstm = true;
+        } else if name == "Filter" {
+            let mut k = j;
+            while k < bytes.len() && bytes[k].is_ascii_whitespace() {
+                k += 1;
+            }
+            if k < bytes.len() && bytes[k] == b'/' {
+                let mut m = k + 1;
+                while m < bytes.len() && !is_pdf_name_delimiter(bytes[m]) {
+                    m += 1;
+                }
+                filters.push(normalize_pdf_name(&bytes[k + 1..m]));
+                j = m;
+            } else if k < bytes.len() && bytes[k] == b'[' {
+                let mut m = k + 1;
+                while m < bytes.len() && bytes[m] != b']' {
+                    if bytes[m] == b'/' {
+                        let mut n = m + 1;
+                        while n < bytes.len() && !is_pdf_name_delimiter(bytes[n]) {
+                            n += 1;
+                        }
+                        filters.push(normalize_pdf_name(&bytes[m + 1..n]));
+                        m = n;
+                    } else {
+                        m += 1;
+                    }
+                }
+                j = m.saturating_add(1);
+            }
+        }
+        i = j;
+    }
+    if filters.len() > MAX_PDF_FILTER_CHAIN_DEPTH {
+        return Err(WebviewError::PdfRejected(format!(
+            "PDF filter chain exceeds depth {MAX_PDF_FILTER_CHAIN_DEPTH}"
+        )));
+    }
+    Ok((filters, is_objstm))
+}
+
+fn decode_flate_bounded(input: &[u8], limit: usize) -> Result<Vec<u8>, WebviewError> {
+    if let Ok(decoded) = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(input, limit) {
+        return Ok(decoded);
+    }
+    miniz_oxide::inflate::decompress_to_vec_with_limit(input, limit).map_err(|e| {
+        WebviewError::PdfRejected(format!("FlateDecode failed or exceeded cap: {e:?}"))
+    })
+}
+
+fn scan_pdf_streams(pdf_bytes: &[u8]) -> Result<(), WebviewError> {
+    let mut cursor = 0usize;
+    let mut total_decoded = 0usize;
+    while let Some(pos) = find_bytes(pdf_bytes, b"stream", cursor) {
+        if pos > 0 && !is_pdf_name_delimiter(pdf_bytes[pos - 1]) {
+            cursor = pos + 6;
+            continue;
+        }
+        let after = pos + 6;
+        let data_start = if pdf_bytes.get(after..after + 2) == Some(b"\r\n") {
+            after + 2
+        } else if pdf_bytes.get(after) == Some(&b'\n') {
+            after + 1
+        } else {
+            cursor = after;
+            continue;
+        };
+        let Some(end_pos) = find_bytes(pdf_bytes, b"endstream", data_start) else {
+            break;
+        };
+        let mut data_end = end_pos;
+        if data_end >= data_start + 2 && &pdf_bytes[data_end - 2..data_end] == b"\r\n" {
+            data_end -= 2;
+        } else if data_end > data_start && pdf_bytes[data_end - 1] == b'\n' {
+            data_end -= 1;
+        }
+        let dict_slice = match (
+            rfind_bytes(&pdf_bytes[..pos], b"<<"),
+            rfind_bytes(&pdf_bytes[..pos], b">>"),
+        ) {
+            (Some(d_start), Some(d_end)) if d_end > d_start => &pdf_bytes[d_start..d_end + 2],
+            _ => b"",
+        };
+        let (filters, is_objstm) = parse_stream_filters(dict_slice)?;
+        let raw_stream = &pdf_bytes[data_start..data_end];
+        let stream_cap = MAX_PDF_STREAM_DECOMPRESSED_BYTES.min(
+            raw_stream
+                .len()
+                .saturating_mul(MAX_PDF_DECOMPRESSION_RATIO)
+                .max(4_096),
+        );
+        let mut cur = raw_stream.to_vec();
+        for filter in &filters {
+            cur = match filter.as_str() {
+                "FlateDecode" | "Fl" => decode_flate_bounded(&cur, stream_cap)?,
+                "ASCIIHexDecode" | "AHx" => decode_ascii_hex(&cur, stream_cap)?,
+                "ASCII85Decode" | "A85" => decode_ascii85(&cur, stream_cap)?,
+                other => {
+                    if is_objstm {
+                        return Err(WebviewError::PdfRejected(format!(
+                            "unsupported /ObjStm filter /{other}"
+                        )));
+                    }
+                    break;
+                }
+            };
+        }
+        if !filters.is_empty() || is_objstm {
+            total_decoded = total_decoded.saturating_add(cur.len());
+            if total_decoded > MAX_PDF_TOTAL_DECOMPRESSED_BYTES {
+                return Err(WebviewError::PdfRejected(format!(
+                    "decompressed PDF streams exceed {MAX_PDF_TOTAL_DECOMPRESSED_BYTES} B cap"
+                )));
+            }
+            let decoded_text = String::from_utf8_lossy(&cur);
+            if let Some(forbidden) = find_forbidden_pdf_action(&decoded_text) {
+                return Err(WebviewError::PdfRejected(format!(
+                    "active directive {forbidden} is forbidden inside stream"
+                )));
+            }
+        }
+        cursor = end_pos + 9;
+    }
+    Ok(())
+}
+
 /// Validates and renders a deterministic visual preview of a PDF page inside `srx-webview`.
 pub fn render_pdf_visual_preview(
     pdf_bytes: &[u8],
@@ -291,6 +599,7 @@ pub fn render_pdf_visual_preview(
             "active directive {forbidden} is forbidden"
         )));
     }
+    scan_pdf_streams(pdf_bytes)?;
     let page_count = count_pdf_pages(&lossy);
     if page_count > MAX_PDF_PAGES {
         return Err(WebviewError::PdfRejected(format!(

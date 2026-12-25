@@ -100,6 +100,55 @@ fn deep_link_and_drop_paste_guards_reject_c1_bidi_sensitive_and_oversized() {
         dl.validate("sharbh://v1/open-workspace?ok=1", 3_000)
             .is_ok()
     );
+    // srx://thread/ fail-closed under AirgapLocal and dwell-checked.
+    assert!(
+        dl.validate("srx://thread/room-1?relay=https://relay.example.org", 4_000)
+            .is_err()
+    );
+    assert!(
+        dl.validate_with_egress(
+            "srx://thread/room-1?relay=https://relay.example.org",
+            3_100,
+            srx_proto::EgressTier::InternetRelay,
+        )
+        .is_err()
+    );
+    let joined = dl.validate_with_egress(
+        "srx://thread/room-1?relay=https%3A%2F%2Frelay.example.org%2Fp2p",
+        4_000,
+        srx_proto::EgressTier::InternetRelay,
+    );
+    assert_eq!(
+        joined,
+        Ok(srx_ui::DeepLinkAction::JoinThread {
+            thread_id: "room-1".to_owned(),
+            relay_url: "https://relay.example.org/p2p".to_owned(),
+            requires_confirmation: true,
+        })
+    );
+    for bad_thread_link in [
+        "srx://thread/bad/id?relay=https://relay.example.org",
+        "srx://thread/room-1?relay=https://relay.example.org&relay=https://evil.example",
+        "srx://thread/room-1?relay=https%3A%2F%2Fdelta.dev",
+        "srx://thread/room-1?relay=https%3A%2F%2Fuser%40relay.example.org",
+        "srx://thread/room-1?relay=https%3A%2F%2F169.254.169.254",
+    ] {
+        assert!(
+            dl.validate_with_egress(
+                bad_thread_link,
+                10_000,
+                srx_proto::EgressTier::InternetRelay
+            )
+            .is_err(),
+            "expected rejection for {bad_thread_link}"
+        );
+    }
+    let osc = srx_ui::Osc8LinkGuard::new("/tmp/ws");
+    assert_eq!(
+        osc.validate("srx://thread/room-1?relay=https://relay.example.org")
+            .map(|r| r.kind),
+        Ok(srx_ui::Osc8LinkKind::DeepLink)
+    );
 
     let dp = DropPasteGuard::new();
     assert!(dp.validate_path("notes\u{0085}.txt").is_err());

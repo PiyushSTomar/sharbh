@@ -14,6 +14,9 @@ use srx_kit::{
     import_zed_debug_jsonc, import_zed_keymap_jsonc, import_zed_settings_jsonc,
     import_zed_snippets_jsonc, merge_zed_settings,
 };
+use srx_policy::{
+    LinearSecretMatcher, SecretMatcher, is_invisible_format, validate_relay_authority,
+};
 use std::collections::{BTreeMap, VecDeque};
 use std::fs::{self, OpenOptions};
 use std::io::Read;
@@ -28,49 +31,48 @@ pub const MAX_UI_ANCHORED_COMMENTS: usize = 1_024;
 /// Maximum bytes read from any single passive `.zed/*.json` config file.
 const MAX_ZED_FILE_BYTES: u64 = 512 * 1024;
 
-const FORBIDDEN_CLOUD_HOSTS: &[&str] = &["delta.dev", "zed.dev", "zed.industries"];
-
 const DEFAULT_PLAYER_COLORS: &[&str] = &[
     "#58a6ff", "#3fb950", "#d29922", "#f778ba", "#a371f7", "#39c5cf",
 ];
 
-fn is_bidi(c: char) -> bool {
-    matches!(
-        c,
-        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-    )
-}
-
-fn contains_forbidden_cloud(raw: &str) -> bool {
-    let lower = raw.to_ascii_lowercase();
-    FORBIDDEN_CLOUD_HOSTS.iter().any(|h| lower.contains(h))
+fn validate_delta_rel_path(path: &str) -> Result<(), SurfaceError> {
+    if path.is_empty()
+        || path.len() > 1_024
+        || path.starts_with('/')
+        || path.ends_with('/')
+        || path.contains('\\')
+        || path.contains(':')
+        || path
+            .split('/')
+            .any(|seg| seg.is_empty() || seg == "." || seg == "..")
+        || path
+            .chars()
+            .any(|c| c.is_control() || is_invisible_format(c))
+    {
+        return Err(SurfaceError::Platform("invalid Delta file path".to_owned()));
+    }
+    Ok(())
 }
 
 fn scrub_text(raw: &str, max_bytes: usize) -> String {
-    let mut out = String::with_capacity(raw.len().min(max_bytes));
+    let mut cleaned = String::with_capacity(raw.len().min(max_bytes));
     for c in raw.chars() {
-        if is_bidi(c) || c.is_control() {
+        if is_invisible_format(c) || c.is_control() {
             continue;
         }
-        if out.len().saturating_add(c.len_utf8()) > max_bytes {
-            break;
-        }
-        out.push(c);
+        cleaned.push(c);
     }
-    let mut toks = Vec::new();
-    for tok in out.split_whitespace() {
-        let lower = tok.to_ascii_lowercase();
-        if tok.starts_with("sk-")
-            || tok.starts_with("ghp_")
-            || tok.starts_with("AKIA")
-            || lower.starts_with("bearer")
-        {
-            toks.push("[REDACTED]");
-        } else {
-            toks.push(tok);
-        }
+    let matcher = LinearSecretMatcher::new();
+    let (redacted, _) = matcher.redact(&cleaned);
+    let trimmed = redacted.trim();
+    if trimmed.len() <= max_bytes {
+        return trimmed.to_owned();
     }
-    toks.join(" ")
+    let mut end = max_bytes;
+    while !trimmed.is_char_boundary(end) {
+        end -= 1;
+    }
+    trimmed[..end].to_owned()
 }
 
 #[cfg(unix)]
@@ -508,9 +510,7 @@ impl ZedDeltaWorkbench {
         if kiosk_tv {
             return Err(SurfaceError::TvKioskReadOnly);
         }
-        if file_path.is_empty() || file_path.chars().any(is_bidi) {
-            return Err(SurfaceError::Platform("invalid Delta file path".to_owned()));
-        }
+        validate_delta_rel_path(file_path)?;
         let op_id = self.next_op_id;
         self.next_op_id = self.next_op_id.saturating_add(1);
         let parent_op_id = self
@@ -661,9 +661,10 @@ impl ZedDeltaWorkbench {
                 detail: format!("anchored comment limit ({MAX_UI_ANCHORED_COMMENTS}) reached"),
             });
         }
-        if line_1based == 0 || file_path.is_empty() || file_path.chars().any(is_bidi) {
+        if line_1based == 0 {
             return Err(SurfaceError::Platform("invalid comment anchor".to_owned()));
         }
+        validate_delta_rel_path(file_path)?;
         let id = self.next_comment_id;
         self.next_comment_id = self.next_comment_id.saturating_add(1);
         self.comments.push(UiAnchoredComment {
@@ -713,7 +714,7 @@ impl ZedDeltaWorkbench {
             .collect()
     }
 
-    /// Generates a self-hosted `srx://thread/...` share link, blocking `delta.dev` / `zed.dev`.
+    /// Generates a self-hosted `srx://thread/...` share link, refusing cloud and SSRF endpoints.
     pub fn build_share_link(
         &mut self,
         relay_url: &str,
@@ -722,30 +723,17 @@ impl ZedDeltaWorkbench {
         if kiosk_tv {
             return Err(SurfaceError::TvKioskReadOnly);
         }
-        let trimmed = relay_url.trim();
-        if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control() || is_bidi(c)) {
-            return Err(SurfaceError::Platform("invalid relay URL".to_owned()));
-        }
-        if contains_forbidden_cloud(trimmed) {
-            return Err(SurfaceError::Platform(
-                "proprietary Zed/Delta Cloud endpoints are refused".to_owned(),
-            ));
-        }
-        let lower = trimmed.to_ascii_lowercase();
-        let scheme_ok = lower.starts_with("https://")
-            || lower.starts_with("http://127.0.0.1")
-            || lower.starts_with("http://localhost");
-        if !scheme_ok {
-            return Err(SurfaceError::Platform(
-                "relay URL must use https:// or loopback http://".to_owned(),
-            ));
-        }
-        let link = format!("srx://thread/{}?relay={trimmed}", self.active_thread_id);
+        let validated = validate_relay_authority(relay_url.trim())
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        let link = format!(
+            "srx://thread/{}?relay={}",
+            self.active_thread_id, validated.canonical_url
+        );
         self.last_share_link = Some(link.clone());
         Ok(link)
     }
 
-    /// Toggles the SSRF-guarded embedded preview tab (refuses cloud/non-loopback HTTP URLs).
+    /// Toggles the `PreviewUrlGuard`-validated embedded preview tab (`INV-GUI-07`).
     pub fn toggle_embedded_preview(
         &mut self,
         url: Option<&str>,
@@ -755,25 +743,8 @@ impl ZedDeltaWorkbench {
             return Err(SurfaceError::TvKioskReadOnly);
         }
         if let Some(raw) = url {
-            let trimmed = raw.trim();
-            if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control() || is_bidi(c)) {
-                return Err(SurfaceError::Platform("invalid preview URL".to_owned()));
-            }
-            if contains_forbidden_cloud(trimmed) {
-                return Err(SurfaceError::Platform(
-                    "proprietary Zed/Delta Cloud preview URL refused".to_owned(),
-                ));
-            }
-            let lower = trimmed.to_ascii_lowercase();
-            let allowed = lower.starts_with("https://")
-                || lower.starts_with("http://127.0.0.1")
-                || lower.starts_with("http://localhost");
-            if !allowed {
-                return Err(SurfaceError::Platform(
-                    "preview URL must use https:// or loopback http://".to_owned(),
-                ));
-            }
-            self.embedded_preview_url = Some(trimmed.to_owned());
+            let validated = crate::security::PreviewUrlGuard::new().validate(raw.trim())?;
+            self.embedded_preview_url = Some(validated);
             self.embedded_preview_open = true;
         } else {
             self.embedded_preview_open = !self.embedded_preview_open;

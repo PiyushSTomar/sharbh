@@ -25,6 +25,7 @@ srx-kit = { workspace = true, features = ["std", "editor"] }
 srx-sandbox.workspace = true
 async-trait.workspace = true
 blake3.workspace = true
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
 serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true
 thiserror = { workspace = true, features = ["std"] }

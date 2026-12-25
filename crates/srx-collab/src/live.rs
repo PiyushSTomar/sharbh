@@ -20,7 +20,6 @@ pub const MAX_FOLLOW_PEERS: usize = 256;
 pub const MAX_CHANNEL_MEMBERS: usize = 256;
 /// Maximum nesting depth permitted in [`CollabChannelTree`].
 pub const MAX_CHANNEL_DEPTH: usize = 16;
-const MAX_ENDPOINT_URL_BYTES: usize = 2_048;
 
 fn has_bad_text(s: &str, allow_newlines: bool) -> bool {
     s.chars().any(|c| {
@@ -38,96 +37,11 @@ fn validate_label(field: &str, s: &str, max_len: usize) -> Result<(), CollabErro
     Ok(())
 }
 
-/// Rejects external Zed Cloud relay URLs (`zed.dev` / `zed.industries`) under clean-room rules.
+/// Rejects external Zed/Delta Cloud and SSRF relay URLs using `srx_policy::validate_relay_authority`.
 pub fn reject_zed_cloud_endpoint(url: &str) -> Result<(), CollabError> {
-    if url.is_empty()
-        || url.len() > MAX_ENDPOINT_URL_BYTES
-        || url.contains('\\')
-        || url
-            .chars()
-            .any(|c| c.is_whitespace() || c.is_control() || crate::is_invisible_format(c))
-    {
-        return Err(CollabError::Transport(
-            "invalid collaboration endpoint URL".to_owned(),
-        ));
-    }
-    let Some((scheme, rest)) = url.split_once("://") else {
-        return Err(CollabError::Transport(
-            "collaboration endpoint must use https:// or wss://".to_owned(),
-        ));
-    };
-    let lower_scheme = scheme.to_ascii_lowercase();
-    if lower_scheme != "https" && lower_scheme != "wss" {
-        return Err(CollabError::Transport(
-            "collaboration endpoint must use https:// or wss://".to_owned(),
-        ));
-    }
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    if authority.is_empty() || authority.contains('@') || authority.contains('%') {
-        return Err(CollabError::Transport(
-            "invalid or credentialed collaboration endpoint authority".to_owned(),
-        ));
-    }
-    let host_raw = if let Some(after_open) = authority.strip_prefix('[') {
-        let Some((v6, trailing)) = after_open.split_once(']') else {
-            return Err(CollabError::Transport(
-                "malformed IPv6 collaboration endpoint host".to_owned(),
-            ));
-        };
-        if v6.parse::<std::net::Ipv6Addr>().is_err() {
-            return Err(CollabError::Transport(
-                "invalid IPv6 collaboration endpoint host".to_owned(),
-            ));
-        }
-        if !trailing.is_empty() {
-            let Some(port) = trailing.strip_prefix(':') else {
-                return Err(CollabError::Transport(
-                    "malformed IPv6 collaboration endpoint authority".to_owned(),
-                ));
-            };
-            if port.is_empty() || !port.parse::<u16>().is_ok_and(|p| p > 0) {
-                return Err(CollabError::Transport(
-                    "invalid collaboration endpoint port".to_owned(),
-                ));
-            }
-        }
-        v6
-    } else {
-        match authority.split_once(':') {
-            Some((h, port)) => {
-                if h.is_empty()
-                    || port.contains(':')
-                    || port.is_empty()
-                    || !port.parse::<u16>().is_ok_and(|p| p > 0)
-                {
-                    return Err(CollabError::Transport(
-                        "invalid collaboration endpoint host or port".to_owned(),
-                    ));
-                }
-                h
-            }
-            None => authority,
-        }
-    };
-    let host = host_raw.trim_end_matches('.').to_ascii_lowercase();
-    if host.is_empty() {
-        return Err(CollabError::Transport(
-            "empty collaboration endpoint host".to_owned(),
-        ));
-    }
-    let lower_url = url.to_ascii_lowercase();
-    if host == "zed.dev"
-        || host.ends_with(".zed.dev")
-        || host == "zed.industries"
-        || host.ends_with(".zed.industries")
-        || lower_url.contains("zed.dev")
-        || lower_url.contains("zed.industries")
-    {
-        return Err(CollabError::Transport(
-            "external Zed Cloud endpoints are refused; use self-hosted P2P relay".to_owned(),
-        ));
-    }
-    Ok(())
+    srx_policy::validate_relay_authority(url)
+        .map(|_| ())
+        .map_err(|e| CollabError::Transport(e.to_string()))
 }
 
 /// Ephemeral remote cursor and optional selection anchored to a CRDT document.

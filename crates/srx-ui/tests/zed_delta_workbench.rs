@@ -107,7 +107,21 @@ fn zed_delta_workbench_loads_configs_gates_tasks_and_tracks_provenance() -> Resu
 
     // Self-hosted share link & preview URL SSRF guards.
     assert!(wb.build_share_link("https://delta.dev", false).is_err());
+    assert!(wb.build_share_link("https://sub.delta.dev", false).is_err());
     assert!(wb.build_share_link("https://zed.dev", false).is_err());
+    assert!(
+        wb.build_share_link("https://ok@relay.local.test", false)
+            .is_err()
+    );
+    assert!(
+        wb.build_share_link("https://169.254.169.254", false)
+            .is_err()
+    );
+    assert!(
+        wb.build_share_link("https://[::ffff:127.0.0.1]", false)
+            .is_err()
+    );
+    assert!(wb.build_share_link("http://127.0.0.1:8080", false).is_err());
     assert!(
         wb.build_share_link("https://relay.local.test", false)?
             .starts_with("srx://thread/")
@@ -116,7 +130,47 @@ fn zed_delta_workbench_loads_configs_gates_tasks_and_tracks_provenance() -> Resu
         wb.toggle_embedded_preview(Some("http://169.254.169.254"), false)
             .is_err()
     );
-    assert!(wb.toggle_embedded_preview(Some("http://127.0.0.1:8080"), false)?);
+    assert!(
+        wb.toggle_embedded_preview(Some("http://127.0.0.1:8080"), false)
+            .is_err()
+    );
+    assert!(wb.toggle_embedded_preview(Some("http://main-deadbeef.localhost:8080"), false)?);
+
+    // BiDi Cf and path-traversal rejection + LinearSecretMatcher scrubbing.
+    assert!(
+        wb.add_comment("src/\u{202E}lib.rs", 1, "reviewer", "bad", false)
+            .is_err()
+    );
+    assert!(
+        wb.add_comment("../outside.rs", 1, "reviewer", "bad", false)
+            .is_err()
+    );
+    assert!(
+        wb.record_edit_op(
+            UiDeltaAuthor::Human("sarvex".to_owned()),
+            "src/\u{2066}lib.rs",
+            1,
+            2,
+            0,
+            "bad bidi",
+            false,
+        )
+        .is_err()
+    );
+    let _op3 = wb.record_edit_op(
+        UiDeltaAuthor::Human("sarvex".to_owned()),
+        "src/lib.rs",
+        1,
+        2,
+        0,
+        "scrub glpat-1234567890 xoxb-1234567890 github_pat_1234567890",
+        false,
+    )?;
+    let last_summary = wb.ops().back().map(|o| o.summary.as_str()).unwrap_or("");
+    assert!(!last_summary.contains("glpat-1234567890"));
+    assert!(!last_summary.contains("xoxb-1234567890"));
+    assert!(!last_summary.contains("github_pat_1234567890"));
+    assert!(last_summary.contains("[REDACTED:SRX]"));
 
     // TV kiosk strictly refuses mutations.
     assert_eq!(

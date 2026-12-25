@@ -1035,6 +1035,9 @@ fn render_agents_body(
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             let k = this.shell.is_kiosk_tv();
                                             let res = this.zed_delta.grant_workspace_trust(k);
+                                            if res.is_ok() {
+                                                this.shell.set_workspace_trusted(true);
+                                            }
                                             this.apply_action_status(res);
                                             cx.notify();
                                         }))

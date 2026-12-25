@@ -74,6 +74,9 @@ const SECRET_PREFIXES: &[&str] = &[
     "SRX-PQC-WRAP1:",
     "SRX-RK1-",
     "-----BEGIN ",
+    "Bearer ",
+    "bearer ",
+    "BEARER ",
 ];
 
 const REDACTION_TOKEN: &str = "[REDACTED:SRX]";
@@ -114,6 +117,15 @@ impl LinearSecretMatcher {
                 cursor = abs_start + 1;
                 continue;
             }
+            if is_bearer_prefix(matched) {
+                let Some(end) = find_bearer_token_end(bytes, abs_end) else {
+                    cursor = abs_start + 1;
+                    continue;
+                };
+                count = count.saturating_add(1);
+                cursor = end;
+                continue;
+            }
             count = count.saturating_add(1);
             if matched == b"-----BEGIN " {
                 cursor = find_pem_end(bytes, abs_end);
@@ -151,6 +163,18 @@ impl LinearSecretMatcher {
                 cursor = abs_start + 1;
                 continue;
             }
+            if is_bearer_prefix(matched) {
+                let Some(end) = find_bearer_token_end(bytes, abs_end) else {
+                    out.push_str(&input[cursor..abs_start + 1]);
+                    cursor = abs_start + 1;
+                    continue;
+                };
+                out.push_str(&input[cursor..abs_start]);
+                out.push_str(REDACTION_TOKEN);
+                count = count.saturating_add(1);
+                cursor = end;
+                continue;
+            }
             out.push_str(&input[cursor..abs_start]);
             out.push_str(REDACTION_TOKEN);
             count = count.saturating_add(1);
@@ -182,6 +206,22 @@ fn has_left_boundary(bytes: &[u8], start: usize, matched: &[u8]) -> bool {
         Some(first) if first.is_ascii_alphanumeric() => !prev.is_ascii_alphanumeric(),
         _ => true,
     }
+}
+
+fn is_bearer_prefix(matched: &[u8]) -> bool {
+    matches!(matched, b"Bearer " | b"bearer " | b"BEARER ")
+}
+
+fn find_bearer_token_end(bytes: &[u8], after_prefix: usize) -> Option<usize> {
+    let mut start = after_prefix;
+    while start < bytes.len() && matches!(bytes[start], b' ' | b'\t') {
+        start += 1;
+    }
+    let mut end = start;
+    while end < bytes.len() && is_token_byte(bytes[end]) {
+        end += 1;
+    }
+    (end > start).then_some(end)
 }
 
 fn is_token_byte(b: u8) -> bool {
@@ -374,6 +414,19 @@ mod tests {
         assert_eq!(val["nested"][0], serde_json::json!(1));
         assert_eq!(val["nested"][1], serde_json::json!(true));
         assert_eq!(val["nested"][2], serde_json::Value::Null);
+    }
+
+    #[test]
+    fn redacts_bearer_jwt_and_key_value_secrets() {
+        let matcher = LinearSecretMatcher::new();
+        let line = "Authorization: Bearer super-secret-jwt token=sk-secret999";
+        let (redacted, count) = matcher.redact(line);
+        assert_eq!(count, 2);
+        assert!(!redacted.contains("super-secret-jwt"));
+        assert!(!redacted.contains("sk-secret999"));
+        assert!(redacted.contains(REDACTION_TOKEN));
+
+        assert_eq!(matcher.scan(b"Bearer   "), ScrubStatus::Clean);
     }
 
     #[test]

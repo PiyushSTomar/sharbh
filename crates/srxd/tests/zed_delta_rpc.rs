@@ -36,7 +36,7 @@ fn delta_daemon_state_records_scrubs_forks_rewinds_blames_comments_and_refuses_c
     assert!(!op1.summary.contains("sk-secret"));
     assert!(!op1.summary.contains("ghp_abc123"));
     assert!(!op1.summary.contains('\u{202E}'));
-    assert!(op1.summary.contains("[REDACTED]"));
+    assert!(op1.summary.contains("[REDACTED:SRX]"));
     assert_eq!(op1.patch_hash_hex.len(), 64);
     assert_eq!(op1.prompt_digest_hex.len(), 64);
 
@@ -56,7 +56,7 @@ fn delta_daemon_state_records_scrubs_forks_rewinds_blames_comments_and_refuses_c
         Err(e) => panic!("add comment failed: {e}"),
     };
     assert!(!c1.body.contains("AKIAIOSFODNN7EXAMPLE"));
-    assert!(c1.body.contains("[REDACTED]"));
+    assert!(c1.body.contains("[REDACTED:SRX]"));
 
     // A second edit above line 15 shifts the anchored comment down by 3.
     let op2 = match state.record_op(&DeltaRecordOpReq {
@@ -212,13 +212,45 @@ fn delta_daemon_state_rejects_relay_bypasses_parent_flood_and_redacts_bearer_cre
                 thread_id: "thread-main".to_owned(),
                 relay_url: "http://[::1]:8080/relay".to_owned(),
             })
-            .is_ok()
+            .is_err()
+    );
+    assert!(
+        state
+            .share(&DeltaShareReq {
+                thread_id: "thread-main".to_owned(),
+                relay_url: "http://127.0.0.1:8080/relay".to_owned(),
+            })
+            .is_err()
+    );
+    assert!(
+        state
+            .share(&DeltaShareReq {
+                thread_id: "thread-main".to_owned(),
+                relay_url: "https://169.254.169.254/relay".to_owned(),
+            })
+            .is_err()
+    );
+    assert!(
+        state
+            .share(&DeltaShareReq {
+                thread_id: "thread-main".to_owned(),
+                relay_url: "https://[::ffff:127.0.0.1]/relay".to_owned(),
+            })
+            .is_err()
     );
     assert!(
         state
             .share(&DeltaShareReq {
                 thread_id: "thread-main".to_owned(),
                 relay_url: "https://relay.example.org:8443/v1".to_owned(),
+            })
+            .is_ok()
+    );
+    assert!(
+        state
+            .share(&DeltaShareReq {
+                thread_id: "thread-main".to_owned(),
+                relay_url: "wss://relay.example.org/p2p".to_owned(),
             })
             .is_ok()
     );
@@ -345,7 +377,7 @@ fn delta_daemon_state_rejects_relay_bypasses_parent_flood_and_redacts_bearer_cre
     };
     assert!(!op1.summary.contains("super-secret-jwt"));
     assert!(!op1.summary.contains("sk-secret999"));
-    assert!(op1.summary.contains("[REDACTED]"));
+    assert!(op1.summary.contains("[REDACTED:SRX]"));
 
     // Duplicate parent rejected.
     assert!(

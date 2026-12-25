@@ -6684,7 +6684,9 @@ impl SharbhDesktopView {
         if self.shell.is_kiosk_tv() || !self.shell.live_state().connected {
             return;
         }
-        let req = self.ag.to_settings_update_req();
+        let req = self
+            .ag
+            .to_settings_update_req(self.shell.workspace_trusted());
         match self
             .shell
             .dispatch_live_action(DesktopLiveAction::SettingsUpdate(req))

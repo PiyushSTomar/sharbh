@@ -103,6 +103,7 @@ pub struct DesktopShell {
     theme_ref: srx_icons::community::ThemeRef,
     cvd_safe: bool,
     kiosk_tv: bool,
+    workspace_trusted: bool,
     font_profile: ResolvedFontProfile,
     font_profile_epoch: u64,
     daemon_proto: ProtoVersion,
@@ -210,6 +211,7 @@ impl DesktopShell {
             theme_ref: srx_icons::community::ThemeRef::Builtin(theme_id),
             cvd_safe: false,
             kiosk_tv,
+            workspace_trusted: false,
             font_profile: ResolvedFontProfile::default(),
             font_profile_epoch: 0,
             daemon_proto: ProtoVersion::CURRENT,
@@ -1441,6 +1443,21 @@ impl DesktopShell {
     /// Returns whether this shell is running in read-only TV kiosk mode.
     pub const fn is_kiosk_tv(&self) -> bool {
         self.kiosk_tv
+    }
+
+    /// Returns the single fail-closed workspace trust state (defaults to `false`).
+    pub const fn workspace_trusted(&self) -> bool {
+        self.workspace_trusted
+    }
+
+    /// Updates workspace trust and propagates it to `WorkspaceTrustUiState` if initialized.
+    pub fn set_workspace_trusted(&mut self, trusted: bool) {
+        self.workspace_trusted = trusted;
+        if let Some(sub) = self.subsystems.as_mut() {
+            let _ = sub.apply(crate::subsystems::SubsystemAction::WorkspaceSetTrusted(
+                trusted,
+            ));
+        }
     }
 
     /// Returns the currently negotiated daemon wire protocol version.

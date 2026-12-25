@@ -4,6 +4,9 @@
 //! Pure Rust, zero new Cargo dependencies (`blake3` + `srx-proto` only), zero raw secret storage.
 
 use crate::DaemonError;
+use srx_policy::{
+    LinearSecretMatcher, SecretMatcher, is_invisible_format, validate_relay_authority,
+};
 use srx_proto::{
     DeltaBlameReq, DeltaBlameResp, DeltaCommentDto, DeltaCommentReq, DeltaForkReq, DeltaOpDto,
     DeltaRecordOpReq, DeltaRecordOpResp, DeltaRewindReq, DeltaShareReq, DeltaShareResp,
@@ -36,144 +39,25 @@ pub const MAX_DAEMON_DELTA_PARENT_OPS: usize = 64;
 pub const MAX_DAEMON_DELTA_ACTIVE_FILES: usize = 4_096;
 const MAX_DAEMON_DELTA_CHANGE_ID_BYTES: usize = 256;
 
-const FORBIDDEN_CLOUD_HOSTS: &[&str] = &["delta.dev", "zed.dev", "zed.industries"];
-
-fn is_bidi_or_invisible(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{061C}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{FEFF}'
-    )
-}
-
-fn validate_clean_id(id: &str, label: &str) -> Result<(), DaemonError> {
-    if id.is_empty()
-        || id.len() > 128
-        || id == "."
-        || id == ".."
-        || id.contains("..")
-        || !id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
-    {
-        return Err(DaemonError::BadRequest(format!("invalid {label}")));
-    }
-    Ok(())
-}
-
-fn validate_rel_path(path: &str) -> Result<(), DaemonError> {
-    if path.is_empty()
-        || path.len() > 1_024
-        || path.starts_with('/')
-        || path.ends_with('/')
-        || path.contains('\\')
-        || path.contains(':')
-        || path
-            .split('/')
-            .any(|s| s.is_empty() || s == "." || s == "..")
-        || path
-            .chars()
-            .any(|c| c.is_control() || is_bidi_or_invisible(c))
-    {
-        return Err(DaemonError::BadRequest(
-            "invalid Delta file path".to_owned(),
-        ));
-    }
-    Ok(())
-}
-
-fn trim_token_punct(tok: &str) -> &str {
-    tok.trim_matches(|c: char| {
-        matches!(
-            c,
-            '"' | '\'' | '(' | ')' | '[' | ']' | '{' | '}' | ',' | ';' | '<' | '>'
-        )
-    })
-}
-
-fn matches_secret_prefix(candidate: &str) -> bool {
-    const CASE_SENSITIVE_PREFIXES: &[&str] = &[
-        "sk-",
-        "ghp_",
-        "gho_",
-        "ghu_",
-        "ghs_",
-        "ghr_",
-        "github_pat_",
-        "glpat-",
-        "xoxb-",
-        "xoxp-",
-        "xoxa-",
-        "AKIA",
-        "ASIA",
-        "AIza",
-    ];
-    if CASE_SENSITIVE_PREFIXES
-        .iter()
-        .any(|p| candidate.starts_with(p))
-    {
-        return true;
-    }
-    let lower = candidate.to_ascii_lowercase();
-    lower.starts_with("bearer")
-}
-
-fn is_secret_token(raw_tok: &str) -> bool {
-    let trimmed = trim_token_punct(raw_tok);
-    if matches_secret_prefix(trimmed) {
-        return true;
-    }
-    if let Some((_, rhs)) = trimmed.split_once('=')
-        && matches_secret_prefix(trim_token_punct(rhs))
-    {
-        return true;
-    }
-    if let Some((_, rhs)) = trimmed.split_once(':')
-        && matches_secret_prefix(trim_token_punct(rhs))
-    {
-        return true;
-    }
-    false
-}
-
-fn is_bearer_label(raw_tok: &str) -> bool {
-    trim_token_punct(raw_tok)
-        .trim_end_matches(':')
-        .eq_ignore_ascii_case("bearer")
-}
-
 fn scrub_text(raw: &str, max_bytes: usize) -> String {
     let mut cleaned = String::with_capacity(raw.len().min(max_bytes));
     for ch in raw.chars() {
-        if is_bidi_or_invisible(ch) || ch.is_control() {
+        if is_invisible_format(ch) || ch.is_control() {
             continue;
-        }
-        if cleaned.len().saturating_add(ch.len_utf8()) > max_bytes {
-            break;
         }
         cleaned.push(ch);
     }
-    let mut out = Vec::new();
-    let mut redact_next = false;
-    for tok in cleaned.split_whitespace() {
-        if redact_next {
-            out.push("[REDACTED]");
-            redact_next = false;
-            continue;
-        }
-        if is_bearer_label(tok) {
-            out.push("[REDACTED]");
-            redact_next = true;
-        } else if is_secret_token(tok) {
-            out.push("[REDACTED]");
-        } else {
-            out.push(tok);
-        }
+    let matcher = LinearSecretMatcher::new();
+    let (redacted, _) = matcher.redact(&cleaned);
+    let normalized = redacted.split_whitespace().collect::<Vec<_>>().join(" ");
+    if normalized.len() <= max_bytes {
+        return normalized;
     }
-    out.join(" ")
+    let mut end = max_bytes;
+    while !normalized.is_char_boundary(end) {
+        end -= 1;
+    }
+    normalized[..end].to_owned()
 }
 
 fn hex_encode(bytes: &[u8]) -> String {
@@ -290,111 +174,54 @@ struct PersistedDeltaState {
     comments: Vec<DeltaCommentDto>,
 }
 
-fn parse_relay_host(authority: &str) -> Result<&str, DaemonError> {
-    if authority.is_empty() {
-        return Err(DaemonError::BadRequest("invalid relay URL".to_owned()));
+fn validate_clean_id(id: &str, label: &str) -> Result<(), DaemonError> {
+    if id.is_empty()
+        || id.len() > 128
+        || id == "."
+        || id == ".."
+        || id.contains("..")
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    {
+        return Err(DaemonError::BadRequest(format!("invalid {label}")));
     }
-    let host = if let Some(rest) = authority.strip_prefix('[') {
-        let Some((inner, after)) = rest.split_once(']') else {
-            return Err(DaemonError::BadRequest("invalid relay URL".to_owned()));
-        };
-        if inner.parse::<std::net::Ipv6Addr>().is_err() {
-            return Err(DaemonError::BadRequest("invalid relay URL".to_owned()));
-        }
-        if !after.is_empty() {
-            let Some(port_s) = after.strip_prefix(':') else {
-                return Err(DaemonError::BadRequest("invalid relay URL".to_owned()));
-            };
-            let port: u16 = port_s
-                .parse()
-                .map_err(|_| DaemonError::BadRequest("invalid relay URL".to_owned()))?;
-            if port == 0 {
-                return Err(DaemonError::BadRequest("invalid relay URL".to_owned()));
-            }
-        }
-        inner
-    } else {
-        if authority.contains('[') || authority.contains(']') {
-            return Err(DaemonError::BadRequest("invalid relay URL".to_owned()));
-        }
-        let host = if let Some((h, port_s)) = authority.split_once(':') {
-            if port_s.contains(':') {
-                return Err(DaemonError::BadRequest("invalid relay URL".to_owned()));
-            }
-            let port: u16 = port_s
-                .parse()
-                .map_err(|_| DaemonError::BadRequest("invalid relay URL".to_owned()))?;
-            if port == 0 {
-                return Err(DaemonError::BadRequest("invalid relay URL".to_owned()));
-            }
-            h
-        } else {
-            authority
-        };
-        if host.is_empty()
-            || host.starts_with('.')
-            || host.contains("..")
-            || !host
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'))
-        {
-            return Err(DaemonError::BadRequest("invalid relay URL".to_owned()));
-        }
-        host
-    };
-    Ok(host)
+    Ok(())
+}
+
+fn validate_rel_path(path: &str) -> Result<(), DaemonError> {
+    if path.is_empty()
+        || path.len() > 1_024
+        || path.starts_with('/')
+        || path.ends_with('/')
+        || path.contains('\\')
+        || path.contains(':')
+        || path
+            .split('/')
+            .any(|s| s.is_empty() || s == "." || s == "..")
+        || path
+            .chars()
+            .any(|c| c.is_control() || is_invisible_format(c))
+    {
+        return Err(DaemonError::BadRequest(
+            "invalid Delta file path".to_owned(),
+        ));
+    }
+    Ok(())
 }
 
 fn validate_self_hosted_link(thread_id: &str, relay_url: &str) -> Result<String, DaemonError> {
     validate_clean_id(thread_id, "thread_id")?;
     let trimmed = relay_url.trim();
-    if trimmed.is_empty()
-        || trimmed.len() > 512
-        || trimmed.chars().any(|c| {
-            c.is_control()
-                || is_bidi_or_invisible(c)
-                || c.is_whitespace()
-                || matches!(c, '@' | '\\' | '?' | '#' | '&')
-        })
-    {
+    if trimmed.len() > 512 {
         return Err(DaemonError::BadRequest("invalid relay URL".to_owned()));
     }
-    let lower = trimmed.to_ascii_lowercase();
-    let (is_https, rest) = if let Some(r) = lower.strip_prefix("https://") {
-        (true, r)
-    } else if let Some(r) = lower.strip_prefix("http://") {
-        (false, r)
-    } else {
-        return Err(DaemonError::BadRequest(
-            "relay URL must use https:// or loopback http://".to_owned(),
-        ));
-    };
-    let authority = rest.split('/').next().unwrap_or("");
-    let host = parse_relay_host(authority)?;
-    let host_norm = host.trim_end_matches('.');
-    if host_norm.is_empty() {
-        return Err(DaemonError::BadRequest("invalid relay URL".to_owned()));
-    }
-    if FORBIDDEN_CLOUD_HOSTS
-        .iter()
-        .any(|h| host_norm == *h || host_norm.ends_with(&format!(".{h}")))
-    {
-        return Err(DaemonError::BadRequest(
-            "proprietary Zed/Delta Cloud endpoints are refused".to_owned(),
-        ));
-    }
-    if !is_https {
-        let is_loopback = host_norm == "localhost"
-            || host_norm
-                .parse::<std::net::IpAddr>()
-                .is_ok_and(|ip| ip.is_loopback());
-        if !is_loopback {
-            return Err(DaemonError::BadRequest(
-                "relay URL must use https:// or loopback http://".to_owned(),
-            ));
-        }
-    }
-    Ok(format!("srx://thread/{thread_id}?relay={trimmed}"))
+    let validated =
+        validate_relay_authority(trimmed).map_err(|e| DaemonError::BadRequest(e.to_string()))?;
+    Ok(format!(
+        "srx://thread/{thread_id}?relay={}",
+        validated.canonical_url
+    ))
 }
 
 #[derive(Debug, Clone)]
@@ -494,8 +321,12 @@ impl DeltaDaemonState {
             use std::os::unix::fs::OpenOptionsExt;
             opts.custom_flags(unix_o_nofollow() | unix_o_nonblock());
         }
-        let file = opts.open(&path).map_err(|e| DaemonError::Io(e.to_string()))?;
-        let meta = file.metadata().map_err(|e| DaemonError::Io(e.to_string()))?;
+        let file = opts
+            .open(&path)
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
+        let meta = file
+            .metadata()
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
         if !meta.file_type().is_file() || meta.len() > MAX_PERSISTED_DELTA_BYTES {
             return Err(DaemonError::Io(
                 "delta_state.json failed regular-file or size check".to_owned(),
@@ -554,7 +385,11 @@ impl DeltaDaemonState {
                 max_vwt_seq = max_vwt_seq.max(seq);
             }
             let mut active_files = BTreeSet::new();
-            for fp in wt.active_files.into_iter().take(MAX_DAEMON_DELTA_ACTIVE_FILES) {
+            for fp in wt
+                .active_files
+                .into_iter()
+                .take(MAX_DAEMON_DELTA_ACTIVE_FILES)
+            {
                 validate_rel_path(&fp)?;
                 active_files.insert(fp);
             }
@@ -572,8 +407,9 @@ impl DeltaDaemonState {
                 },
             );
         }
-        worktrees.entry("vwt-main".to_owned()).or_insert_with(|| {
-            DaemonWorktree {
+        worktrees
+            .entry("vwt-main".to_owned())
+            .or_insert_with(|| DaemonWorktree {
                 id: "vwt-main".to_owned(),
                 name: "main".to_owned(),
                 base_op_id: 0,
@@ -582,8 +418,7 @@ impl DeltaDaemonState {
                 thread_id: "thread-main".to_owned(),
                 active_files: BTreeSet::new(),
                 materialized_git_branch: None,
-            }
-        });
+            });
 
         let mut ops = Vec::with_capacity(persisted.ops.len());
         let mut max_op_id = 0u64;
@@ -665,11 +500,10 @@ impl DeltaDaemonState {
             opts.mode(0o600)
                 .custom_flags(unix_o_nofollow() | unix_o_nonblock());
         }
-        let mut file = opts.open(&tmp).map_err(|e| DaemonError::Io(e.to_string()))?;
-        if let Err(err) = file
-            .write_all(&bytes)
-            .and_then(|()| file.sync_all())
-        {
+        let mut file = opts
+            .open(&tmp)
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
+        if let Err(err) = file.write_all(&bytes).and_then(|()| file.sync_all()) {
             let _ = fs::remove_file(&tmp);
             return Err(DaemonError::Io(err.to_string()));
         }

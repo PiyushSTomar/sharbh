@@ -2,7 +2,10 @@
 
 use crate::workspace::{is_bidi_override, is_sensitive_search_path};
 use srx_kit::{SurfaceError, sanitize_mermaid_block};
-use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
+use srx_policy::{
+    LinearSecretMatcher, ScrubStatus, SecretMatcher, is_invisible_format, validate_relay_authority,
+};
+use srx_proto::EgressTier;
 
 /// Maximum accepted `sharbh://v1/` deep link length (`INV-GUI-01`).
 pub const MAX_DEEP_LINK_BYTES: usize = 2048;
@@ -17,16 +20,121 @@ pub const MAX_IMAGE_DIM: u32 = 4096;
 /// Maximum Markdown preview byte size before auto-switching to raw text (`600 KiB`).
 pub const MAX_MARKDOWN_PREVIEW_BYTES: usize = 600 * 1024;
 
-/// Closed allowlist of `sharbh://v1/` deep-link verbs (`INV-GUI-01`).
+/// Closed allowlist of `sharbh://v1/` and `srx://thread/` deep-link verbs (`INV-GUI-01`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DeepLinkAction {
-    OpenWorkspace { query: String },
-    OpenSession { query: String },
-    ReviewDiff { query: String },
-    ShowPlan { query: String },
+    OpenWorkspace {
+        query: String,
+    },
+    OpenSession {
+        query: String,
+    },
+    ReviewDiff {
+        query: String,
+    },
+    ShowPlan {
+        query: String,
+    },
+    JoinThread {
+        thread_id: String,
+        relay_url: String,
+        requires_confirmation: bool,
+    },
 }
 
-/// Validates `sharbh://v1/` deep links with length cap, verb allowlist, and dwell rate limit.
+fn percent_decode_strict(raw: &str) -> Result<String, SurfaceError> {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            if i + 2 >= bytes.len() {
+                return Err(SurfaceError::PreviewHostBlocked {
+                    url: "malformed percent escape in deep link".to_owned(),
+                });
+            }
+            let hi = (bytes[i + 1] as char).to_digit(16).ok_or_else(|| {
+                SurfaceError::PreviewHostBlocked {
+                    url: "invalid percent escape in deep link".to_owned(),
+                }
+            })?;
+            let lo = (bytes[i + 2] as char).to_digit(16).ok_or_else(|| {
+                SurfaceError::PreviewHostBlocked {
+                    url: "invalid percent escape in deep link".to_owned(),
+                }
+            })?;
+            out.push(((hi << 4) | lo) as u8);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    let decoded = String::from_utf8(out).map_err(|_| SurfaceError::PreviewHostBlocked {
+        url: "invalid UTF-8 in deep link query".to_owned(),
+    })?;
+    if decoded
+        .chars()
+        .any(|c| c == '\0' || c.is_control() || is_invisible_format(c))
+    {
+        return Err(SurfaceError::PreviewHostBlocked {
+            url: "decoded deep link contains control or BiDi characters".to_owned(),
+        });
+    }
+    Ok(decoded)
+}
+
+fn parse_thread_deep_link(rest: &str, egress: EgressTier) -> Result<DeepLinkAction, SurfaceError> {
+    if egress == EgressTier::AirgapLocal {
+        return Err(SurfaceError::PreviewHostBlocked {
+            url: "thread join blocked under AirgapLocal".to_owned(),
+        });
+    }
+    let Some((thread_id, query)) = rest.split_once('?') else {
+        return Err(SurfaceError::PreviewHostBlocked {
+            url: "missing relay query parameter in srx://thread/ link".to_owned(),
+        });
+    };
+    if thread_id.is_empty()
+        || thread_id.len() > 64
+        || !thread_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    {
+        return Err(SurfaceError::PreviewHostBlocked {
+            url: "invalid thread_id in srx://thread/ link".to_owned(),
+        });
+    }
+    let mut relay_raw: Option<&str> = None;
+    for pair in query.split('&') {
+        let Some((k, v)) = pair.split_once('=') else {
+            return Err(SurfaceError::PreviewHostBlocked {
+                url: "malformed query parameter in srx://thread/ link".to_owned(),
+            });
+        };
+        if k != "relay" || v.is_empty() || relay_raw.is_some() {
+            return Err(SurfaceError::PreviewHostBlocked {
+                url: "srx://thread/ requires exactly one relay= parameter".to_owned(),
+            });
+        }
+        relay_raw = Some(v);
+    }
+    let Some(relay_encoded) = relay_raw else {
+        return Err(SurfaceError::PreviewHostBlocked {
+            url: "missing relay= parameter in srx://thread/ link".to_owned(),
+        });
+    };
+    let decoded_relay = percent_decode_strict(relay_encoded)?;
+    let validated = validate_relay_authority(&decoded_relay)
+        .map_err(|e| SurfaceError::PreviewHostBlocked { url: e.to_string() })?;
+    Ok(DeepLinkAction::JoinThread {
+        thread_id: thread_id.to_owned(),
+        relay_url: validated.canonical_url,
+        requires_confirmation: true,
+    })
+}
+
+/// Validates `sharbh://v1/` and `srx://thread/` deep links with length cap, verb allowlist, and dwell rate limit.
 #[derive(Debug, Default)]
 pub struct DeepLinkGuard {
     last_accepted_ms: Option<u64>,
@@ -38,14 +146,27 @@ impl DeepLinkGuard {
         Self::default()
     }
 
-    /// Parses and validates a deep link at `now_ms`.
+    /// Parses and validates a deep link at `now_ms` (fail-closed `AirgapLocal` for `srx://thread/`).
     pub fn validate(&mut self, raw: &str, now_ms: u64) -> Result<DeepLinkAction, SurfaceError> {
+        self.validate_with_egress(raw, now_ms, EgressTier::AirgapLocal)
+    }
+
+    /// Parses and validates a deep link at `now_ms` under the given [`EgressTier`].
+    pub fn validate_with_egress(
+        &mut self,
+        raw: &str,
+        now_ms: u64,
+        egress: EgressTier,
+    ) -> Result<DeepLinkAction, SurfaceError> {
         if raw.len() > MAX_DEEP_LINK_BYTES {
             return Err(SurfaceError::PreviewHostBlocked {
                 url: "deep link exceeds 2048 B cap".to_owned(),
             });
         }
-        if raw.chars().any(|c| c.is_control() || is_bidi_override(c)) {
+        if raw
+            .chars()
+            .any(|c| c.is_control() || is_invisible_format(c))
+        {
             return Err(SurfaceError::PreviewHostBlocked {
                 url: "deep link contains control or BiDi characters".to_owned(),
             });
@@ -57,25 +178,28 @@ impl DeepLinkGuard {
                 url: "deep link dwell interval below 500 ms".to_owned(),
             });
         }
-        let Some(rest) = raw.strip_prefix("sharbh://v1/") else {
+        let action = if let Some(rest) = raw.strip_prefix("srx://thread/") {
+            parse_thread_deep_link(rest, egress)?
+        } else if let Some(rest) = raw.strip_prefix("sharbh://v1/") {
+            let (verb, query) = match rest.split_once('?') {
+                Some((v, q)) => (v, q.to_owned()),
+                None => (rest, String::new()),
+            };
+            match verb {
+                "open-workspace" => DeepLinkAction::OpenWorkspace { query },
+                "open-session" => DeepLinkAction::OpenSession { query },
+                "review-diff" => DeepLinkAction::ReviewDiff { query },
+                "show-plan" => DeepLinkAction::ShowPlan { query },
+                _ => {
+                    return Err(SurfaceError::PreviewHostBlocked {
+                        url: raw.to_owned(),
+                    });
+                }
+            }
+        } else {
             return Err(SurfaceError::PreviewHostBlocked {
                 url: raw.to_owned(),
             });
-        };
-        let (verb, query) = match rest.split_once('?') {
-            Some((v, q)) => (v, q.to_owned()),
-            None => (rest, String::new()),
-        };
-        let action = match verb {
-            "open-workspace" => DeepLinkAction::OpenWorkspace { query },
-            "open-session" => DeepLinkAction::OpenSession { query },
-            "review-diff" => DeepLinkAction::ReviewDiff { query },
-            "show-plan" => DeepLinkAction::ShowPlan { query },
-            _ => {
-                return Err(SurfaceError::PreviewHostBlocked {
-                    url: raw.to_owned(),
-                });
-            }
         };
         self.last_accepted_ms = Some(now_ms);
         Ok(action)
@@ -267,6 +391,13 @@ impl Osc8LinkGuard {
             }
             Osc8LinkKind::Http
         } else if let Some(rest) = lower.strip_prefix("sharbh://v1/") {
+            if rest.is_empty() || rest.starts_with('/') {
+                return Err(SurfaceError::PreviewHostBlocked {
+                    url: raw.to_owned(),
+                });
+            }
+            Osc8LinkKind::DeepLink
+        } else if let Some(rest) = lower.strip_prefix("srx://thread/") {
             if rest.is_empty() || rest.starts_with('/') {
                 return Err(SurfaceError::PreviewHostBlocked {
                     url: raw.to_owned(),

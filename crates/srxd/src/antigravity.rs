@@ -1401,14 +1401,14 @@ impl DaemonRuntime {
             return Ok(BrowserSnapshotPayload {
                 profile: req.profile.clone(),
                 frame_epoch: epoch,
-                trust_rank: TrustRank::ToolOutput,
+                trust_rank: TrustRank::UntrustedExternal,
                 elements,
             });
         }
         Ok(BrowserSnapshotPayload {
             profile: req.profile.clone(),
             frame_epoch: 1,
-            trust_rank: TrustRank::ToolOutput,
+            trust_rank: TrustRank::UntrustedExternal,
             elements: Vec::new(),
         })
     }
@@ -1478,7 +1478,7 @@ impl DaemonRuntime {
                     .get("screenshot_digest")
                     .and_then(serde_json::Value::as_str)
                     .map(str::to_owned),
-                trust_rank: TrustRank::ToolOutput,
+                trust_rank: TrustRank::UntrustedExternal,
             });
         }
         Err(DaemonError::Io(

@@ -9,18 +9,19 @@ pub mod gateway;
 pub mod hub;
 mod paths;
 pub mod quorum;
+pub mod relay;
 mod report;
 mod secrets;
 pub mod sigstore;
 
-pub(crate) const fn is_bidi_override(ch: char) -> bool {
+pub const fn is_bidi_override(ch: char) -> bool {
     matches!(
         ch,
         '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
     )
 }
 
-pub(crate) const fn is_invisible_format(ch: char) -> bool {
+pub const fn is_invisible_format(ch: char) -> bool {
     is_bidi_override(ch)
         || matches!(
             ch,
@@ -92,6 +93,9 @@ pub use quorum::{
     validate_pricing_rate_card_v1_fields, verify_org_freeze_clear_v1, verify_org_freeze_v1,
     verify_org_mdm_v2, verify_org_quorum_rotate_v1, verify_pricing_rate_card_v1,
     verify_spend_lease_v1,
+};
+pub use relay::{
+    RelayAuthorityError, ValidatedRelayUrl, is_forbidden_relay_ip, validate_relay_authority,
 };
 pub use report::{ReportPolicyError, authorize_report_submission, validate_report_draft};
 pub use secrets::{
