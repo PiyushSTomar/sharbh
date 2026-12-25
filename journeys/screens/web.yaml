@@ -1,0 +1,146 @@
+schema_version: 1
+surface: web
+canvas:
+  width: 1280
+  height: 800
+screens:
+  - id: web_workspace
+    title: Web Workspace SSR
+    mode: SsrDocument
+    viewport_note: "DOCUMENT_CSP + zero inline style"
+    slots:
+      - id: header
+        label: TopBar
+        role: chrome
+        parent: null
+        rect:
+          x: 0
+          y: 0
+          w: 1280
+          h: 56
+        z_layer: 0
+        anchor: ws-header
+      - id: sidebar
+        label: WorktreeNav
+        role: nav
+        parent: null
+        rect:
+          x: 0
+          y: 56
+          w: 260
+          h: 704
+        z_layer: 0
+        anchor: ws-sidebar
+      - id: main
+        label: WorkspaceMain
+        role: primary
+        parent: null
+        rect:
+          x: 260
+          y: 56
+          w: 1020
+          h: 704
+        z_layer: 0
+        anchor: ws-main
+      - id: footer
+        label: MorphAndTrust
+        role: status
+        parent: null
+        rect:
+          x: 0
+          y: 760
+          w: 1280
+          h: 40
+        z_layer: 0
+        anchor: ws-footer
+  - id: web_editor_island
+    title: Web Editor Island
+    mode: WasmIsland
+    viewport_note: "wasm-unsafe-eval CSP"
+    slots:
+      - id: editor_root
+        label: EditorIslandRoot
+        role: primary
+        parent: null
+        rect:
+          x: 0
+          y: 0
+          w: 1280
+          h: 800
+        z_layer: 0
+        anchor: srx-editor-root
+  - id: web_marketplace
+    title: Marketplace Discovery
+    mode: StaticZeroJs
+    viewport_note: "script-src 'none'"
+    slots:
+      - id: catalog
+        label: MarketplaceGrid
+        role: primary
+        parent: null
+        rect:
+          x: 0
+          y: 0
+          w: 1280
+          h: 800
+        z_layer: 0
+        anchor: marketplace-catalog
+  - id: web_pairing
+    title: Device Pairing Page
+    mode: SsrDocument
+    viewport_note: "SAS verification code"
+    slots:
+      - id: pairing_card
+        label: PairingCard
+        role: safety
+        parent: null
+        rect:
+          x: 320
+          y: 160
+          w: 640
+          h: 440
+        z_layer: 1
+        anchor: pairing-card
+  - id: web_delta_thread
+    title: Delta Thread View
+    mode: SsrDocument
+    viewport_note: "Turn cards + ChangeId"
+    slots:
+      - id: thread_list
+        label: DeltaThread
+        role: primary
+        parent: null
+        rect:
+          x: 80
+          y: 40
+          w: 1120
+          h: 720
+        z_layer: 0
+        anchor: delta-thread
+  - id: web_tv_wallboard
+    title: Web TV Wallboard
+    mode: StaticTvReadOnly
+    viewport_note: "mode=tv, zero script/form"
+    slots:
+      - id: overscan
+        label: Overscan5Pct
+        role: overscan
+        parent: null
+        rect:
+          x: 0
+          y: 0
+          w: 1280
+          h: 800
+        z_layer: 0
+        anchor: tv-wallboard
+      - id: grid
+        label: WallboardGrid
+        role: primary
+        parent: overscan
+        rect:
+          x: 64
+          y: 40
+          w: 1152
+          h: 720
+        z_layer: 1
+        anchor: tv-wallboard-grid

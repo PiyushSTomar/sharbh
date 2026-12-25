@@ -1,0 +1,79 @@
+schema_version: 1
+id: J02
+slug: edit
+title: Next-Edit Prediction and Inline Refactor
+summary: Edit code buffers, request local FIM edit predictions, apply inline refactors, and check diagnostics.
+initial_state: editing
+states:
+  - id: editing
+    label: Buffer Editing
+    kind: initial
+  - id: predicting
+    label: Prediction Pending
+    kind: active
+  - id: applied
+    label: Edit Applied
+    kind: terminal
+transitions:
+  - id: t_predict
+    from: editing
+    to: predicting
+    event: request_fim
+    guard: null
+    mutating: false
+  - id: t_accept
+    from: predicting
+    to: applied
+    event: accept_prediction
+    guard: null
+    mutating: true
+forbidden_transitions:
+  - id: f_tv_edit
+    from: editing
+    event: accept_prediction
+    expected_outcome: TvKioskReadOnly
+    invariant_id: INV-SURF-10
+    surfaces: [tv]
+surfaces:
+  desktop:
+    projection: interactive
+    verification_tier: rendered_backend
+    maturity: planned
+    screens: [workbench_ide]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#2-micro-loop-next-edit-prediction-and-inline-refactor
+  tui:
+    projection: interactive
+    verification_tier: rendered_backend
+    maturity: planned
+    screens: [tui_full]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#2-micro-loop-next-edit-prediction-and-inline-refactor
+  web:
+    projection: interactive
+    verification_tier: rendered_backend
+    maturity: planned
+    screens: [web_editor_island]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#2-micro-loop-next-edit-prediction-and-inline-refactor
+  mobile:
+    projection: observer
+    verification_tier: view_model_abi_contract
+    maturity: planned
+    screens: [mobile_thread_hub]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#2-micro-loop-next-edit-prediction-and-inline-refactor
+  cli:
+    projection: command
+    verification_tier: live_cli_process
+    maturity: planned
+    screens: [cli_doctor]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#2-micro-loop-next-edit-prediction-and-inline-refactor
+  tv:
+    projection: policy_denied
+    verification_tier: rendered_backend
+    maturity: planned
+    screens: [tv_wallboard_gpui]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#2-micro-loop-next-edit-prediction-and-inline-refactor

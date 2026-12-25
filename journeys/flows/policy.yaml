@@ -1,0 +1,103 @@
+schema_version: 1
+id: J12
+slug: policy
+title: Team Rules, Air-Gap Compliance, and Adaptive Fidelity
+summary: Enforce AirgapLocal defaults, strict CSP profiles, adaptive fidelity bounds, and Cedar policy boundaries across all six surfaces.
+initial_state: airgap_boot
+states:
+  - id: airgap_boot
+    label: AirgapLocal Boot
+    kind: initial
+  - id: policy_active
+    label: Policy Active
+    kind: active
+  - id: verified
+    label: Compliance Verified
+    kind: terminal
+transitions:
+  - id: t_apply
+    from: airgap_boot
+    to: policy_active
+    event: load_policy
+    guard: null
+    mutating: false
+  - id: t_verify
+    from: policy_active
+    to: verified
+    event: verify_posture
+    guard: null
+    mutating: false
+forbidden_transitions:
+  - id: f_web_static_script
+    from: policy_active
+    event: load_inline_script
+    expected_outcome: CspScriptNone
+    invariant_id: INV-SURF-06
+    surfaces: [web]
+  - id: f_tv_policy_mutate
+    from: policy_active
+    event: override_morph_profile
+    expected_outcome: TvKioskReadOnly
+    invariant_id: INV-SURF-10
+    surfaces: [tv]
+surfaces:
+  desktop:
+    projection: interactive
+    verification_tier: rendered_backend
+    maturity: wired
+    screens: [morph_popover]
+    test_ref:
+      crate: srx-ui
+      test_file: journeys_desktop.rs
+      test_fn: j12_policy_desktop_morph_popover_and_status
+      receipt_id: j12_desktop_policy
+  tui:
+    projection: interactive
+    verification_tier: rendered_backend
+    maturity: wired
+    screens: [tui_full]
+    test_ref:
+      crate: srx-tui
+      test_file: journeys_tui.rs
+      test_fn: j12_policy_tui_scrub_and_morph
+      receipt_id: j12_tui_policy
+  web:
+    projection: interactive
+    verification_tier: rendered_backend
+    maturity: wired
+    screens: [web_marketplace]
+    test_ref:
+      crate: srx-web
+      test_file: journeys_web.rs
+      test_fn: j12_policy_web_static_csp_and_hygiene
+      receipt_id: j12_web_policy
+  mobile:
+    projection: interactive
+    verification_tier: view_model_abi_contract
+    maturity: wired
+    screens: [mobile_posture_morph]
+    test_ref:
+      crate: srx-mobile
+      test_file: journeys_mobile.rs
+      test_fn: j12_policy_mobile_morph_clamps
+      receipt_id: j12_mobile_policy
+  cli:
+    projection: command
+    verification_tier: live_cli_process
+    maturity: wired
+    screens: [cli_policy_airgap, cli_morph]
+    test_ref:
+      crate: srx
+      test_file: journeys_cli.rs
+      test_fn: j12_policy_cli_morph_and_policy_help
+      receipt_id: j12_cli_policy
+  tv:
+    projection: policy_denied
+    verification_tier: rendered_backend
+    maturity: wired
+    screens: [tv_wallboard_gpui]
+    test_ref:
+      crate: srx-ui
+      test_file: journeys_desktop.rs
+      test_fn: j04_tv_kiosk_gpui_overscan_and_readonly
+      receipt_id: j12_tv_readonly

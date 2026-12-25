@@ -2265,6 +2265,7 @@ pub fn render_morph_popover(
 
     div()
         .id("morph-popover-overlay")
+        .debug_selector(|| "morph-popover-overlay".to_owned())
         .absolute()
         .bottom(px(34.0))
         .right(px(12.0))

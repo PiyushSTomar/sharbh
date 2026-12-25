@@ -1,0 +1,97 @@
+schema_version: 1
+id: J05
+slug: review
+title: Diff Review, Line Comments, and Stacked PRs
+summary: Inspect diffs with provenance, accept or reject hunks, triage changes on mobile, and prevent mutations on TV Kiosk surfaces.
+initial_state: inspecting
+states:
+  - id: inspecting
+    label: Diff Inspecting
+    kind: initial
+  - id: triaging
+    label: Hunk Triaging
+    kind: active
+  - id: decided
+    label: Review Complete
+    kind: terminal
+transitions:
+  - id: t_select_hunk
+    from: inspecting
+    to: triaging
+    event: select_hunk
+    guard: null
+    mutating: false
+  - id: t_accept_hunk
+    from: triaging
+    to: decided
+    event: accept_hunk
+    guard: null
+    mutating: true
+forbidden_transitions:
+  - id: f_tv_accept_hunk
+    from: triaging
+    event: accept_hunk
+    expected_outcome: TvKioskReadOnly
+    invariant_id: INV-SURF-10
+    surfaces: [tv]
+surfaces:
+  desktop:
+    projection: interactive
+    verification_tier: rendered_backend
+    maturity: wired
+    screens: [workbench_ide]
+    test_ref:
+      crate: srx-ui
+      test_file: journeys_desktop.rs
+      test_fn: j05_review_desktop_inspector_and_tabs
+      receipt_id: j05_desktop_review
+  tui:
+    projection: interactive
+    verification_tier: rendered_backend
+    maturity: wired
+    screens: [tui_full]
+    test_ref:
+      crate: srx-tui
+      test_file: journeys_tui.rs
+      test_fn: j05_review_tui_diff_pane
+      receipt_id: j05_tui_review
+  web:
+    projection: interactive
+    verification_tier: rendered_backend
+    maturity: wired
+    screens: [web_delta_thread]
+    test_ref:
+      crate: srx-web
+      test_file: journeys_web.rs
+      test_fn: j05_review_web_delta_diff
+      receipt_id: j05_web_review
+  mobile:
+    projection: interactive
+    verification_tier: view_model_abi_contract
+    maturity: wired
+    screens: [mobile_diff_triage]
+    test_ref:
+      crate: srx-mobile
+      test_file: journeys_mobile.rs
+      test_fn: j05_review_mobile_diff_triage
+      receipt_id: j05_mobile_review
+  cli:
+    projection: command
+    verification_tier: live_cli_process
+    maturity: wired
+    screens: [cli_sessions]
+    test_ref:
+      crate: srx
+      test_file: journeys_cli.rs
+      test_fn: j05_review_cli_diff_or_verify_help
+      receipt_id: j05_cli_review
+  tv:
+    projection: policy_denied
+    verification_tier: view_model_abi_contract
+    maturity: wired
+    screens: [tv_focus_rail]
+    test_ref:
+      crate: srx-mobile
+      test_file: journeys_mobile.rs
+      test_fn: tv_mobile_focus_rail_contracts
+      receipt_id: j05_tv_readonly

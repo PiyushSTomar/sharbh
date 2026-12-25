@@ -187,6 +187,7 @@ pub fn render_approval_capsule(
 
     div()
         .id("safety-capsule-scrim")
+        .debug_selector(|| "safety-capsule-scrim".to_owned())
         .absolute()
         .inset_0()
         .flex()
@@ -203,6 +204,7 @@ pub fn render_approval_capsule(
         .child(
             div()
                 .id("safety-capsule-card")
+                .debug_selector(|| "safety-capsule-card".to_owned())
                 .flex()
                 .flex_col()
                 .w(px(560.0))
@@ -237,6 +239,7 @@ pub fn render_approval_capsule(
                         .child(
                             div()
                                 .id("capsule-btn-minimize")
+                                .debug_selector(|| "capsule-btn-minimize".to_owned())
                                 .px_2()
                                 .py_1()
                                 .rounded_sm()
@@ -258,6 +261,7 @@ pub fn render_approval_capsule(
                     el.child(
                         div()
                             .id("capsule-esc-hint")
+                            .debug_selector(|| "capsule-esc-hint".to_owned())
                             .px_3()
                             .py_2()
                             .rounded_sm()

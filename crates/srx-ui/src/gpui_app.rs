@@ -11056,6 +11056,7 @@ impl Render for SharbhDesktopView {
             let win_size = window.bounds().size;
             let mut root = div()
                 .id("sharbh-tv-kiosk-root")
+                .debug_selector(|| "sharbh-tv-kiosk-root".to_owned())
                 .size_full()
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                     let ks = &event.keystroke;
@@ -11317,6 +11318,7 @@ impl Render for SharbhDesktopView {
 
         let mut root = div()
             .id("sharbh-desktop-root")
+            .debug_selector(|| "sharbh-desktop-root".to_owned())
             .relative()
             .flex()
             .flex_col()

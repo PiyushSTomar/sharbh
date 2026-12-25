@@ -1,0 +1,118 @@
+schema_version: 1
+id: J03
+slug: plan
+title: Spec and Plan Drafting with Approval Gate
+summary: Draft a read-only plan, present a sealed ApprovalCard or SafetyCapsule that ignores Escape, and execute only after explicit approval.
+initial_state: drafting
+states:
+  - id: drafting
+    label: Read-Only Plan Draft
+    kind: initial
+  - id: awaiting_approval
+    label: Approval Capsule Open
+    kind: active
+  - id: approved
+    label: Approved To Execute
+    kind: terminal
+  - id: minimized
+    label: Beacon Minimized
+    kind: active
+transitions:
+  - id: t_submit
+    from: drafting
+    to: awaiting_approval
+    event: request_approval
+    guard: null
+    mutating: false
+  - id: t_minimize
+    from: awaiting_approval
+    to: minimized
+    event: press_alt_a
+    guard: null
+    mutating: false
+  - id: t_reopen
+    from: minimized
+    to: awaiting_approval
+    event: press_alt_a
+    guard: null
+    mutating: false
+  - id: t_approve
+    from: awaiting_approval
+    to: approved
+    event: choose_allow
+    guard: null
+    mutating: true
+forbidden_transitions:
+  - id: f_esc_dismiss
+    from: awaiting_approval
+    event: press_escape
+    expected_outcome: stay_in_state
+    invariant_id: VER-SURF-27
+    surfaces: [desktop, tui]
+  - id: f_tv_approve
+    from: awaiting_approval
+    event: choose_allow
+    expected_outcome: TvKioskReadOnly
+    invariant_id: INV-SURF-10
+    surfaces: [tv]
+surfaces:
+  desktop:
+    projection: interactive
+    verification_tier: rendered_backend
+    maturity: wired
+    screens: [safety_capsule]
+    test_ref:
+      crate: srx-ui
+      test_file: journeys_desktop.rs
+      test_fn: j03_plan_safety_capsule_blocks_escape
+      receipt_id: j03_desktop_capsule
+  tui:
+    projection: interactive
+    verification_tier: rendered_backend
+    maturity: wired
+    screens: [tui_approval_modal]
+    test_ref:
+      crate: srx-tui
+      test_file: journeys_tui.rs
+      test_fn: j03_plan_tui_approval_modal_blocks_escape
+      receipt_id: j03_tui_approval
+  web:
+    projection: interactive
+    verification_tier: rendered_backend
+    maturity: wired
+    screens: [web_delta_thread]
+    test_ref:
+      crate: srx-web
+      test_file: journeys_web.rs
+      test_fn: j03_plan_web_delta_thread_and_csp
+      receipt_id: j03_web_plan
+  mobile:
+    projection: interactive
+    verification_tier: view_model_abi_contract
+    maturity: wired
+    screens: [mobile_plan_checklist]
+    test_ref:
+      crate: srx-mobile
+      test_file: journeys_mobile.rs
+      test_fn: j03_plan_mobile_checklist_transitions
+      receipt_id: j03_mobile_plan
+  cli:
+    projection: command
+    verification_tier: live_cli_process
+    maturity: wired
+    screens: [cli_doctor]
+    test_ref:
+      crate: srx
+      test_file: journeys_cli.rs
+      test_fn: j03_plan_cli_status_help
+      receipt_id: j03_cli_plan
+  tv:
+    projection: policy_denied
+    verification_tier: rendered_backend
+    maturity: wired
+    screens: [tv_wallboard_web]
+    test_ref:
+      crate: srx-web
+      test_file: journeys_web.rs
+      test_fn: tv_web_wallboard_readonly_contracts
+      receipt_id: j03_tv_readonly

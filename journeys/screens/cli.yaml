@@ -1,0 +1,141 @@
+schema_version: 1
+surface: cli
+canvas:
+  width: 800
+  height: 480
+screens:
+  - id: cli_doctor
+    title: srx doctor
+    mode: CommandIo
+    viewport_note: "JSON stdout + exit 0"
+    slots:
+      - id: cmd
+        label: "srx doctor --json"
+        role: chrome
+        parent: null
+        rect:
+          x: 24
+          y: 24
+          w: 752
+          h: 60
+        z_layer: 0
+        anchor: "doctor --json"
+      - id: out
+        label: HealthEnvelope
+        role: primary
+        parent: null
+        rect:
+          x: 24
+          y: 100
+          w: 752
+          h: 356
+        z_layer: 0
+        anchor: adaptive_fidelity
+  - id: cli_surface
+    title: srx surface
+    mode: CommandIo
+    viewport_note: "TERM=dumb guard"
+    slots:
+      - id: cmd
+        label: "srx surface --json"
+        role: chrome
+        parent: null
+        rect:
+          x: 24
+          y: 24
+          w: 752
+          h: 60
+        z_layer: 0
+        anchor: "surface --json"
+      - id: out
+        label: SelectedSurface
+        role: primary
+        parent: null
+        rect:
+          x: 24
+          y: 100
+          w: 752
+          h: 356
+        z_layer: 0
+        anchor: term_dumb
+  - id: cli_sessions
+    title: srx sessions
+    mode: CommandIo
+    viewport_note: "Worktree + session list"
+    slots:
+      - id: cmd
+        label: "srx sessions --help"
+        role: chrome
+        parent: null
+        rect:
+          x: 24
+          y: 24
+          w: 752
+          h: 60
+        z_layer: 0
+        anchor: "sessions --help"
+      - id: out
+        label: SessionVerbs
+        role: primary
+        parent: null
+        rect:
+          x: 24
+          y: 100
+          w: 752
+          h: 356
+        z_layer: 0
+        anchor: sessions
+  - id: cli_policy_airgap
+    title: srx policy / airgap
+    mode: CommandIo
+    viewport_note: "AirgapLocal fail-closed"
+    slots:
+      - id: cmd
+        label: "srx policy --help"
+        role: safety
+        parent: null
+        rect:
+          x: 24
+          y: 24
+          w: 752
+          h: 60
+        z_layer: 0
+        anchor: "policy --help"
+      - id: out
+        label: PolicyOutput
+        role: primary
+        parent: null
+        rect:
+          x: 24
+          y: 100
+          w: 752
+          h: 356
+        z_layer: 0
+        anchor: policy
+  - id: cli_morph
+    title: srx morph flags
+    mode: CommandIo
+    viewport_note: "F0-F4 profile validation"
+    slots:
+      - id: cmd
+        label: "--fidelity-profile"
+        role: chrome
+        parent: null
+        rect:
+          x: 24
+          y: 24
+          w: 752
+          h: 60
+        z_layer: 0
+        anchor: "--fidelity-profile"
+      - id: out
+        label: MorphRejectsInvalid
+        role: safety
+        parent: null
+        rect:
+          x: 24
+          y: 100
+          w: 752
+          h: 356
+        z_layer: 0
+        anchor: adaptive_fidelity

@@ -1,0 +1,97 @@
+schema_version: 1
+id: J09
+slug: remote
+title: Long-Running AFK Execution and Mobile Remote Steering
+summary: Pair a companion device, monitor remote runs, display read-only TV wallboards with 5 percent overscan, and preserve local custody.
+initial_state: paired
+states:
+  - id: paired
+    label: Device Paired
+    kind: initial
+  - id: monitoring
+    label: Remote Monitoring
+    kind: active
+  - id: resumed
+    label: Desktop Resumed
+    kind: terminal
+transitions:
+  - id: t_monitor
+    from: paired
+    to: monitoring
+    event: open_remote_feed
+    guard: null
+    mutating: false
+  - id: t_resume
+    from: monitoring
+    to: resumed
+    event: resume_desktop
+    guard: null
+    mutating: false
+forbidden_transitions:
+  - id: f_tv_script
+    from: monitoring
+    event: inject_script_or_form
+    expected_outcome: TvKioskReadOnly
+    invariant_id: INV-SURF-10
+    surfaces: [tv, web]
+surfaces:
+  desktop:
+    projection: interactive
+    verification_tier: rendered_backend
+    maturity: wired
+    screens: [workbench_thread, settings_modal]
+    test_ref:
+      crate: srx-ui
+      test_file: journeys_desktop.rs
+      test_fn: j09_remote_desktop_settings_and_beacon
+      receipt_id: j09_desktop_remote
+  tui:
+    projection: interactive
+    verification_tier: rendered_backend
+    maturity: wired
+    screens: [tui_full, tui_mini]
+    test_ref:
+      crate: srx-tui
+      test_file: journeys_tui.rs
+      test_fn: j09_remote_tui_mini_and_status
+      receipt_id: j09_tui_remote
+  web:
+    projection: interactive
+    verification_tier: rendered_backend
+    maturity: wired
+    screens: [web_pairing, web_tv_wallboard]
+    test_ref:
+      crate: srx-web
+      test_file: journeys_web.rs
+      test_fn: j09_remote_web_pairing_and_marketplace_csp
+      receipt_id: j09_web_remote
+  mobile:
+    projection: interactive
+    verification_tier: view_model_abi_contract
+    maturity: wired
+    screens: [mobile_thread_hub, mobile_tv_focus]
+    test_ref:
+      crate: srx-mobile
+      test_file: journeys_mobile.rs
+      test_fn: j09_remote_mobile_c_abi_and_routes
+      receipt_id: j09_mobile_remote
+  cli:
+    projection: command
+    verification_tier: live_cli_process
+    maturity: wired
+    screens: [cli_surface]
+    test_ref:
+      crate: srx
+      test_file: journeys_cli.rs
+      test_fn: j09_remote_cli_pair_or_status_help
+      receipt_id: j09_cli_remote
+  tv:
+    projection: observer
+    verification_tier: rendered_backend
+    maturity: wired
+    screens: [tv_wallboard_web, tv_wallboard_gpui, tv_focus_rail]
+    test_ref:
+      crate: srx-web
+      test_file: journeys_web.rs
+      test_fn: tv_web_wallboard_readonly_contracts
+      receipt_id: j09_tv_observer

@@ -1,0 +1,112 @@
+schema_version: 1
+id: J01
+slug: onboard
+title: Cold Start, Repo Onboarding, and Trust Gate
+summary: Open a repository, inspect environment health, enforce fail-closed trust defaults before hooks run, and render the workspace.
+initial_state: cold_start
+states:
+  - id: cold_start
+    label: Cold Start
+    kind: initial
+  - id: trust_gate
+    label: Trust Gate
+    kind: active
+  - id: ready
+    label: Workspace Ready
+    kind: terminal
+  - id: rejected
+    label: Untrusted Blocked
+    kind: error
+transitions:
+  - id: t_open
+    from: cold_start
+    to: trust_gate
+    event: open_repo
+    guard: null
+    mutating: false
+  - id: t_allow
+    from: trust_gate
+    to: ready
+    event: approve_trust
+    guard: null
+    mutating: true
+  - id: t_deny
+    from: trust_gate
+    to: rejected
+    event: deny_trust
+    guard: null
+    mutating: false
+forbidden_transitions:
+  - id: f_tv_approve
+    from: trust_gate
+    event: approve_trust
+    expected_outcome: TvKioskReadOnly
+    invariant_id: INV-SURF-10
+    surfaces: [tv]
+  - id: f_pretrust_hook
+    from: cold_start
+    event: exec_repo_hook
+    expected_outcome: stay_in_state
+    invariant_id: INV-SURF-02
+    surfaces: [desktop, tui, web, cli]
+surfaces:
+  desktop:
+    projection: interactive
+    verification_tier: rendered_backend
+    maturity: wired
+    screens: [workbench_thread, workbench_ide]
+    test_ref:
+      crate: srx-ui
+      test_file: journeys_desktop.rs
+      test_fn: j01_onboard_desktop_bounds_and_modes
+      receipt_id: j01_desktop_onboard
+  tui:
+    projection: interactive
+    verification_tier: rendered_backend
+    maturity: wired
+    screens: [tui_full, tui_mini]
+    test_ref:
+      crate: srx-tui
+      test_file: journeys_tui.rs
+      test_fn: j01_onboard_tui_full_and_mini
+      receipt_id: j01_tui_onboard
+  web:
+    projection: interactive
+    verification_tier: rendered_backend
+    maturity: wired
+    screens: [web_workspace]
+    test_ref:
+      crate: srx-web
+      test_file: journeys_web.rs
+      test_fn: j01_onboard_web_workspace_and_csp
+      receipt_id: j01_web_onboard
+  mobile:
+    projection: observer
+    verification_tier: view_model_abi_contract
+    maturity: wired
+    screens: [mobile_posture_morph]
+    test_ref:
+      crate: srx-mobile
+      test_file: journeys_mobile.rs
+      test_fn: j01_onboard_mobile_abi_and_posture
+      receipt_id: j01_mobile_onboard
+  cli:
+    projection: command
+    verification_tier: live_cli_process
+    maturity: wired
+    screens: [cli_doctor, cli_surface]
+    test_ref:
+      crate: srx
+      test_file: journeys_cli.rs
+      test_fn: j01_onboard_cli_doctor_and_surface
+      receipt_id: j01_cli_onboard
+  tv:
+    projection: policy_denied
+    verification_tier: rendered_backend
+    maturity: wired
+    screens: [tv_wallboard_web]
+    test_ref:
+      crate: srx-web
+      test_file: journeys_web.rs
+      test_fn: tv_web_wallboard_readonly_contracts
+      receipt_id: j01_tv_readonly

@@ -1,0 +1,119 @@
+schema_version: 1
+surface: mobile
+canvas:
+  width: 392
+  height: 844
+screens:
+  - id: mobile_thread_hub
+    title: Mobile Thread Hub
+    mode: CompanionAbi
+    viewport_note: "8-symbol C-ABI"
+    slots:
+      - id: header
+        label: SessionHeader
+        role: chrome
+        parent: null
+        rect:
+          x: 0
+          y: 0
+          w: 392
+          h: 64
+        z_layer: 0
+        anchor: MobileThreadHubState
+      - id: timeline
+        label: ThreadTimeline
+        role: primary
+        parent: null
+        rect:
+          x: 0
+          y: 64
+          w: 392
+          h: 700
+        z_layer: 0
+        anchor: MobileThreadHubState
+      - id: bar
+        label: ActionBar
+        role: status
+        parent: null
+        rect:
+          x: 0
+          y: 764
+          w: 392
+          h: 80
+        z_layer: 0
+        anchor: MobileIdeSummary
+  - id: mobile_plan_checklist
+    title: Mobile Plan Checklist
+    mode: CompanionAbi
+    viewport_note: "ApprovalReceipt gate"
+    slots:
+      - id: checklist
+        label: PlanChecklist
+        role: safety
+        parent: null
+        rect:
+          x: 16
+          y: 80
+          w: 360
+          h: 680
+        z_layer: 1
+        anchor: MobilePlanChecklistState
+  - id: mobile_diff_triage
+    title: Mobile Diff Triage
+    mode: CompanionAbi
+    viewport_note: "Hunk accept/reject"
+    slots:
+      - id: triage
+        label: DiffTriage
+        role: primary
+        parent: null
+        rect:
+          x: 16
+          y: 80
+          w: 360
+          h: 680
+        z_layer: 0
+        anchor: MobileDiffTriageState
+  - id: mobile_posture_morph
+    title: Mobile Posture & Morph
+    mode: CompanionAbi
+    viewport_note: "Battery/thermal clamp"
+    slots:
+      - id: posture
+        label: PostureState
+        role: status
+        parent: null
+        rect:
+          x: 16
+          y: 100
+          w: 360
+          h: 300
+        z_layer: 0
+        anchor: MobilePostureState
+      - id: morph
+        label: MorphState
+        role: panel
+        parent: null
+        rect:
+          x: 16
+          y: 420
+          w: 360
+          h: 320
+        z_layer: 0
+        anchor: MobileMorphState
+  - id: mobile_tv_focus
+    title: Mobile TV Focus Rail
+    mode: TvDpadAbi
+    viewport_note: "D-pad directional focus"
+    slots:
+      - id: focus_grid
+        label: TvFocusController
+        role: overscan
+        parent: null
+        rect:
+          x: 16
+          y: 120
+          w: 360
+          h: 600
+        z_layer: 0
+        anchor: TvFocusController

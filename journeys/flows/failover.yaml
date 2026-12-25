@@ -1,0 +1,79 @@
+schema_version: 1
+id: J14
+slug: failover
+title: Multi-Account Provider Failover and Airgap Switchover
+summary: Detect quota or rate-limit faults, rotate healthy provider profiles without exposing secrets, or switch to local weights offline.
+initial_state: healthy
+states:
+  - id: healthy
+    label: Primary Provider
+    kind: initial
+  - id: cooling
+    label: Cooldown Rotate
+    kind: active
+  - id: local_fallback
+    label: Local Model Active
+    kind: terminal
+transitions:
+  - id: t_cooldown
+    from: healthy
+    to: cooling
+    event: quota_depleted
+    guard: null
+    mutating: false
+  - id: t_fallback
+    from: cooling
+    to: local_fallback
+    event: switch_local
+    guard: null
+    mutating: false
+forbidden_transitions:
+  - id: f_tv_route
+    from: cooling
+    event: switch_local
+    expected_outcome: TvKioskReadOnly
+    invariant_id: INV-SURF-10
+    surfaces: [tv]
+surfaces:
+  desktop:
+    projection: observer
+    verification_tier: rendered_backend
+    maturity: planned
+    screens: [settings_modal]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#14-multi-account-provider-failover-rate-limit-recovery-and-airgap-switchover
+  tui:
+    projection: observer
+    verification_tier: rendered_backend
+    maturity: planned
+    screens: [tui_full]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#14-multi-account-provider-failover-rate-limit-recovery-and-airgap-switchover
+  web:
+    projection: observer
+    verification_tier: rendered_backend
+    maturity: planned
+    screens: [web_workspace]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#14-multi-account-provider-failover-rate-limit-recovery-and-airgap-switchover
+  mobile:
+    projection: observer
+    verification_tier: view_model_abi_contract
+    maturity: planned
+    screens: [mobile_posture_morph]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#14-multi-account-provider-failover-rate-limit-recovery-and-airgap-switchover
+  cli:
+    projection: command
+    verification_tier: live_cli_process
+    maturity: planned
+    screens: [cli_policy_airgap]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#14-multi-account-provider-failover-rate-limit-recovery-and-airgap-switchover
+  tv:
+    projection: policy_denied
+    verification_tier: rendered_backend
+    maturity: planned
+    screens: [tv_wallboard_gpui]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#14-multi-account-provider-failover-rate-limit-recovery-and-airgap-switchover

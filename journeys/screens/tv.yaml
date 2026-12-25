@@ -1,0 +1,76 @@
+schema_version: 1
+surface: tv
+canvas:
+  width: 1920
+  height: 1080
+screens:
+  - id: tv_wallboard_gpui
+    title: TV Wallboard GPUI
+    mode: KioskReadOnly
+    viewport_note: "1920x1080, 5% overscan, 2 Hz"
+    slots:
+      - id: overscan
+        label: OverscanFrame5Pct
+        role: overscan
+        parent: null
+        rect:
+          x: 0
+          y: 0
+          w: 1920
+          h: 1080
+        z_layer: 0
+        anchor: sharbh-tv-kiosk-root
+      - id: safe_frame
+        label: SafeFrame
+        role: primary
+        parent: overscan
+        rect:
+          x: 96
+          y: 56
+          w: 1728
+          h: 968
+        z_layer: 1
+        anchor: tv-wallboard-safe-frame
+  - id: tv_wallboard_web
+    title: TV Wallboard Web SSR
+    mode: StaticTvReadOnly
+    viewport_note: "mode=tv, zero script/form"
+    slots:
+      - id: overscan
+        label: OverscanWeb
+        role: overscan
+        parent: null
+        rect:
+          x: 0
+          y: 0
+          w: 1920
+          h: 1080
+        z_layer: 0
+        anchor: tv-wallboard
+      - id: grid
+        label: WallboardGrid
+        role: primary
+        parent: overscan
+        rect:
+          x: 96
+          y: 56
+          w: 1728
+          h: 968
+        z_layer: 1
+        anchor: tv-wallboard-grid
+  - id: tv_focus_rail
+    title: TV D-Pad Focus Rail
+    mode: TvDpadAbi
+    viewport_note: "TvFocusController"
+    slots:
+      - id: rail
+        label: FocusRail
+        role: primary
+        parent: null
+        rect:
+          x: 96
+          y: 56
+          w: 1728
+          h: 968
+        z_layer: 0
+        anchor: TvFocusController

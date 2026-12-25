@@ -1,6 +1,6 @@
 use srx_xtask::{
-    airgap, arcade, backlog, bench, dispatch, enterprise, gui, hook, morph, package, pqc, release,
-    sn, validate,
+    airgap, arcade, backlog, bench, dispatch, enterprise, gui, hook, journeys, morph, package, pqc,
+    release, sn, validate,
 };
 use std::env;
 use std::io::Read;
@@ -54,6 +54,9 @@ fn print_usage() {
     );
     println!(
         "  morph <check|probe>    Run VER-SURF-72..=VER-SURF-77 adaptive fidelity gates and host probe"
+    );
+    println!(
+        "  journeys <sync|check|verify>  Compile, validate, render, and verify 14 journeys and 6-surface wireframes"
     );
     println!(
         "  pqc <check|test|kat|ct|deny|verify-archive|cross-track>  Run Track A srx-pqc-sys archive checks (ADR-0010)"
@@ -123,6 +126,7 @@ fn run() -> Result<(), String> {
         "enterprise" => enterprise::run(&repo_root, rest),
         "gui" => gui::run(&repo_root, rest),
         "morph" => morph::run(&repo_root, rest),
+        "journeys" => journeys::run(&repo_root, rest),
         "pqc" => pqc::run(&repo_root, rest),
         "sn" => sn::run(&repo_root, rest),
         "mesh" => run_mesh(&repo_root, rest),

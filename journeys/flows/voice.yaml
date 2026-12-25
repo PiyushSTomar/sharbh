@@ -1,0 +1,79 @@
+schema_version: 1
+id: J10
+slug: voice
+title: Voice, Browser QA, and Visual Design-to-Code
+summary: Capture local voice input, inspect browser elements visually, annotate designs, and patch source code.
+initial_state: idle
+states:
+  - id: idle
+    label: Voice Idle
+    kind: initial
+  - id: listening
+    label: Local Listening
+    kind: active
+  - id: patched
+    label: Source Patched
+    kind: terminal
+transitions:
+  - id: t_listen
+    from: idle
+    to: listening
+    event: hold_voice_key
+    guard: null
+    mutating: false
+  - id: t_patch
+    from: listening
+    to: patched
+    event: apply_patch
+    guard: null
+    mutating: true
+forbidden_transitions:
+  - id: f_tv_voice
+    from: idle
+    event: hold_voice_key
+    expected_outcome: TvKioskReadOnly
+    invariant_id: INV-SURF-10
+    surfaces: [tv]
+surfaces:
+  desktop:
+    projection: interactive
+    verification_tier: rendered_backend
+    maturity: planned
+    screens: [workbench_thread]
+    milestone: v0.4.0
+    gap_ref: design/journeys.md#10-voice-browser-qa-and-visual-design-to-code
+  tui:
+    projection: interactive
+    verification_tier: rendered_backend
+    maturity: planned
+    screens: [tui_full]
+    milestone: v0.4.0
+    gap_ref: design/journeys.md#10-voice-browser-qa-and-visual-design-to-code
+  web:
+    projection: interactive
+    verification_tier: rendered_backend
+    maturity: planned
+    screens: [web_workspace]
+    milestone: v0.4.0
+    gap_ref: design/journeys.md#10-voice-browser-qa-and-visual-design-to-code
+  mobile:
+    projection: interactive
+    verification_tier: view_model_abi_contract
+    maturity: planned
+    screens: [mobile_thread_hub]
+    milestone: v0.4.0
+    gap_ref: design/journeys.md#10-voice-browser-qa-and-visual-design-to-code
+  cli:
+    projection: command
+    verification_tier: live_cli_process
+    maturity: planned
+    screens: [cli_doctor]
+    milestone: v0.4.0
+    gap_ref: design/journeys.md#10-voice-browser-qa-and-visual-design-to-code
+  tv:
+    projection: policy_denied
+    verification_tier: rendered_backend
+    maturity: planned
+    screens: [tv_wallboard_gpui]
+    milestone: v0.4.0
+    gap_ref: design/journeys.md#10-voice-browser-qa-and-visual-design-to-code

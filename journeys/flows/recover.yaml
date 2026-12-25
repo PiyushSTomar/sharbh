@@ -1,0 +1,79 @@
+schema_version: 1
+id: J11
+slug: recover
+title: Crash Recovery, Memory Hygiene, and Orphan Reaping
+summary: Restart after crash or power loss, reconcile stale tool runs, preserve durability, and reap orphan processes.
+initial_state: crashed
+states:
+  - id: crashed
+    label: Interrupted Run
+    kind: initial
+  - id: reconciling
+    label: Reconciling State
+    kind: active
+  - id: recovered
+    label: Clean Recovery
+    kind: terminal
+transitions:
+  - id: t_restart
+    from: crashed
+    to: reconciling
+    event: restart_daemon
+    guard: null
+    mutating: false
+  - id: t_complete
+    from: reconciling
+    to: recovered
+    event: reap_orphans
+    guard: null
+    mutating: true
+forbidden_transitions:
+  - id: f_tv_reap
+    from: reconciling
+    event: reap_orphans
+    expected_outcome: TvKioskReadOnly
+    invariant_id: INV-SURF-10
+    surfaces: [tv]
+surfaces:
+  desktop:
+    projection: observer
+    verification_tier: rendered_backend
+    maturity: planned
+    screens: [workbench_ide]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#11-crash-recovery-memory-leaks-and-orphan-hygiene
+  tui:
+    projection: observer
+    verification_tier: rendered_backend
+    maturity: planned
+    screens: [tui_full]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#11-crash-recovery-memory-leaks-and-orphan-hygiene
+  web:
+    projection: observer
+    verification_tier: rendered_backend
+    maturity: planned
+    screens: [web_workspace]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#11-crash-recovery-memory-leaks-and-orphan-hygiene
+  mobile:
+    projection: observer
+    verification_tier: view_model_abi_contract
+    maturity: planned
+    screens: [mobile_posture_morph]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#11-crash-recovery-memory-leaks-and-orphan-hygiene
+  cli:
+    projection: command
+    verification_tier: live_cli_process
+    maturity: planned
+    screens: [cli_doctor]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#11-crash-recovery-memory-leaks-and-orphan-hygiene
+  tv:
+    projection: policy_denied
+    verification_tier: rendered_backend
+    maturity: planned
+    screens: [tv_wallboard_gpui]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#11-crash-recovery-memory-leaks-and-orphan-hygiene

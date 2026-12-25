@@ -1,0 +1,70 @@
+schema_version: 1
+id: J07
+slug: rewind
+title: Checkpointing, Rewind, Undo, and Session Forking
+summary: Rewind files, chat, and DB state atomically or fork a session transcript onto a new model or worktree.
+initial_state: active
+states:
+  - id: active
+    label: Turn Active
+    kind: initial
+  - id: forked
+    label: Checkpoint Forked
+    kind: terminal
+transitions:
+  - id: t_fork
+    from: active
+    to: forked
+    event: fork_at_turn
+    guard: null
+    mutating: true
+forbidden_transitions:
+  - id: f_tv_fork
+    from: active
+    event: fork_at_turn
+    expected_outcome: TvKioskReadOnly
+    invariant_id: INV-SURF-10
+    surfaces: [tv]
+surfaces:
+  desktop:
+    projection: interactive
+    verification_tier: rendered_backend
+    maturity: planned
+    screens: [workbench_thread]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#7-checkpointing-rewind-undo-and-session-forking
+  tui:
+    projection: interactive
+    verification_tier: rendered_backend
+    maturity: planned
+    screens: [tui_full]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#7-checkpointing-rewind-undo-and-session-forking
+  web:
+    projection: interactive
+    verification_tier: rendered_backend
+    maturity: planned
+    screens: [web_delta_thread]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#7-checkpointing-rewind-undo-and-session-forking
+  mobile:
+    projection: interactive
+    verification_tier: view_model_abi_contract
+    maturity: planned
+    screens: [mobile_thread_hub]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#7-checkpointing-rewind-undo-and-session-forking
+  cli:
+    projection: command
+    verification_tier: live_cli_process
+    maturity: planned
+    screens: [cli_sessions]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#7-checkpointing-rewind-undo-and-session-forking
+  tv:
+    projection: policy_denied
+    verification_tier: rendered_backend
+    maturity: planned
+    screens: [tv_wallboard_gpui]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#7-checkpointing-rewind-undo-and-session-forking

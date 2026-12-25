@@ -134,6 +134,7 @@ pub fn render_titlebar(
         .child(
             div()
                 .id("btn-titlebar-palette")
+                .debug_selector(|| "btn-titlebar-palette".to_owned())
                 .flex()
                 .flex_row()
                 .items_center()
@@ -198,6 +199,7 @@ pub fn render_titlebar(
                             .child(
                                 div()
                                     .id("btn-mode-thread")
+                                    .debug_selector(|| "btn-mode-thread".to_owned())
                                     .px_2()
                                     .py(px(2.0))
                                     .rounded_sm()
@@ -224,6 +226,7 @@ pub fn render_titlebar(
                             .child(
                                 div()
                                     .id("btn-mode-ide")
+                                    .debug_selector(|| "btn-mode-ide".to_owned())
                                     .px_2()
                                     .py(px(2.0))
                                     .rounded_sm()
@@ -254,6 +257,7 @@ pub fn render_titlebar(
                     el.child(
                         div()
                             .id("btn-titlebar-approval-beacon")
+                            .debug_selector(|| "btn-titlebar-approval-beacon".to_owned())
                             .flex()
                             .flex_row()
                             .items_center()
@@ -320,6 +324,7 @@ pub fn render_titlebar(
                     };
                     div()
                         .id("btn-inspector-toggle")
+                        .debug_selector(|| "btn-inspector-toggle".to_owned())
                         .flex()
                         .flex_row()
                         .items_center()
@@ -390,6 +395,7 @@ fn icon_btn(
     };
     div()
         .id(id)
+        .debug_selector(move || id.to_owned())
         .flex()
         .items_center()
         .justify_center()
@@ -517,6 +523,7 @@ pub fn render_status_bar(
                 .child(
                     div()
                         .id("status-trust-badge")
+                        .debug_selector(|| "status-trust-badge".to_owned())
                         .px_1()
                         .rounded_sm()
                         .text_color(rgba8(if trust_trusted {
@@ -755,6 +762,7 @@ pub fn render_status_bar(
                 .child(
                     div()
                         .id("status-morph-chip")
+                        .debug_selector(|| "status-morph-chip".to_owned())
                         .flex()
                         .flex_row()
                         .items_center()

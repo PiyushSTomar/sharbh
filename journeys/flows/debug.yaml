@@ -1,0 +1,79 @@
+schema_version: 1
+id: J06
+slug: debug
+title: Debugging and Failing-Test Self-Correction
+summary: Reproduce a test failure, inspect structured diagnostics or DAP breakpoints, patch, and strip temporary instrumentation.
+initial_state: failing
+states:
+  - id: failing
+    label: Test Failing
+    kind: initial
+  - id: diagnosing
+    label: Diagnosing
+    kind: active
+  - id: green
+    label: Test Passing
+    kind: terminal
+transitions:
+  - id: t_inspect
+    from: failing
+    to: diagnosing
+    event: inspect_trace
+    guard: null
+    mutating: false
+  - id: t_fix
+    from: diagnosing
+    to: green
+    event: verify_fix
+    guard: null
+    mutating: true
+forbidden_transitions:
+  - id: f_tv_debug
+    from: diagnosing
+    event: verify_fix
+    expected_outcome: TvKioskReadOnly
+    invariant_id: INV-SURF-10
+    surfaces: [tv]
+surfaces:
+  desktop:
+    projection: interactive
+    verification_tier: rendered_backend
+    maturity: planned
+    screens: [workbench_ide]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#6-debugging-and-failing-test-self-correction
+  tui:
+    projection: interactive
+    verification_tier: rendered_backend
+    maturity: planned
+    screens: [tui_full]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#6-debugging-and-failing-test-self-correction
+  web:
+    projection: observer
+    verification_tier: rendered_backend
+    maturity: planned
+    screens: [web_workspace]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#6-debugging-and-failing-test-self-correction
+  mobile:
+    projection: observer
+    verification_tier: view_model_abi_contract
+    maturity: planned
+    screens: [mobile_thread_hub]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#6-debugging-and-failing-test-self-correction
+  cli:
+    projection: command
+    verification_tier: live_cli_process
+    maturity: planned
+    screens: [cli_doctor]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#6-debugging-and-failing-test-self-correction
+  tv:
+    projection: policy_denied
+    verification_tier: rendered_backend
+    maturity: planned
+    screens: [tv_wallboard_gpui]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#6-debugging-and-failing-test-self-correction

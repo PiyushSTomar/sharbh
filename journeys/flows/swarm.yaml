@@ -1,0 +1,103 @@
+schema_version: 1
+id: J04
+slug: swarm
+title: Multi-Worktree Parallel Swarm
+summary: Create isolated worktrees, toggle workbench layouts and command overlays, monitor parallel sessions, and keep TV wallboards read-only.
+initial_state: idle
+states:
+  - id: idle
+    label: Single Worktree
+    kind: initial
+  - id: active_swarm
+    label: Parallel Worktrees
+    kind: active
+  - id: settled
+    label: Swarm Complete
+    kind: terminal
+transitions:
+  - id: t_spawn
+    from: idle
+    to: active_swarm
+    event: open_worktree
+    guard: null
+    mutating: true
+  - id: t_toggle_mode
+    from: active_swarm
+    to: active_swarm
+    event: toggle_workspace_mode
+    guard: null
+    mutating: false
+  - id: t_finish
+    from: active_swarm
+    to: settled
+    event: close_swarm
+    guard: null
+    mutating: true
+forbidden_transitions:
+  - id: f_tv_spawn
+    from: idle
+    event: open_worktree
+    expected_outcome: TvKioskReadOnly
+    invariant_id: INV-SURF-10
+    surfaces: [tv]
+surfaces:
+  desktop:
+    projection: interactive
+    verification_tier: rendered_backend
+    maturity: wired
+    screens: [workbench_thread, workbench_ide, command_palette, settings_modal]
+    test_ref:
+      crate: srx-ui
+      test_file: journeys_desktop.rs
+      test_fn: j04_swarm_desktop_overlays_and_mode_morph
+      receipt_id: j04_desktop_swarm
+  tui:
+    projection: interactive
+    verification_tier: rendered_backend
+    maturity: wired
+    screens: [tui_full, tui_leader_hud]
+    test_ref:
+      crate: srx-tui
+      test_file: journeys_tui.rs
+      test_fn: j04_swarm_tui_panes_and_leader_hud
+      receipt_id: j04_tui_swarm
+  web:
+    projection: interactive
+    verification_tier: rendered_backend
+    maturity: wired
+    screens: [web_workspace, web_editor_island]
+    test_ref:
+      crate: srx-web
+      test_file: journeys_web.rs
+      test_fn: j04_swarm_web_editor_island_csp
+      receipt_id: j04_web_swarm
+  mobile:
+    projection: interactive
+    verification_tier: view_model_abi_contract
+    maturity: wired
+    screens: [mobile_thread_hub]
+    test_ref:
+      crate: srx-mobile
+      test_file: journeys_mobile.rs
+      test_fn: j04_swarm_mobile_thread_hub
+      receipt_id: j04_mobile_swarm
+  cli:
+    projection: command
+    verification_tier: live_cli_process
+    maturity: wired
+    screens: [cli_sessions]
+    test_ref:
+      crate: srx
+      test_file: journeys_cli.rs
+      test_fn: j04_swarm_cli_sessions_help
+      receipt_id: j04_cli_swarm
+  tv:
+    projection: observer
+    verification_tier: rendered_backend
+    maturity: wired
+    screens: [tv_wallboard_gpui]
+    test_ref:
+      crate: srx-ui
+      test_file: journeys_desktop.rs
+      test_fn: j04_tv_kiosk_gpui_overscan_and_readonly
+      receipt_id: j04_tv_gpui_observer

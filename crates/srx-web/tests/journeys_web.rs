@@ -1,0 +1,207 @@
+#![cfg(not(target_arch = "wasm32"))]
+#![forbid(unsafe_code)]
+
+//! Real-surface Web SSR DOM, CSP, and `TvWallboardView` journey contract tests.
+
+use serde_json::Value;
+use srx_proto::EgressTier;
+use srx_web::ui::{
+    DeltaWebSummary, PolicyProbeInput, WorkspaceView, render_delta_thread_page,
+    render_editor_island_page, render_marketplace_page, render_pairing_page, render_workspace_page,
+};
+use srx_web::{
+    DOCUMENT_CSP, DaemonSnapshot, TvWallboardView, WebSessionSummary, WorkspacePlanBoard,
+    render_tv_wallboard,
+};
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+static RECEIPT_LOCK: Mutex<()> = Mutex::new(());
+
+fn repo_root() -> PathBuf {
+    if let Ok(p) = std::env::var("SRX_REPO_ROOT") {
+        return PathBuf::from(p);
+    }
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(|p| p.parent())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| panic!("cannot locate repo root"))
+}
+
+fn load_contracts() -> Value {
+    let path = repo_root().join("journeys/generated/contracts.json");
+    let raw = fs::read_to_string(&path).unwrap_or_else(|e| panic!("read contracts: {e}"));
+    serde_json::from_str(&raw).unwrap_or_else(|e| panic!("parse contracts: {e}"))
+}
+
+fn emit_receipt(file: &str, journey_id: &str, surface: &str, receipt_id: &str) {
+    let Ok(dir) = std::env::var("SRX_WORKFLOW_COVERAGE_DIR") else {
+        return;
+    };
+    let _guard = RECEIPT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let path = PathBuf::from(dir).join(file);
+    let mut f = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .unwrap_or_else(|e| panic!("open receipt: {e}"));
+    let line = format!(
+        "{{\"journey_id\":\"{journey_id}\",\"surface\":\"{surface}\",\"receipt_id\":\"{receipt_id}\",\"status\":\"pass\",\"oracle\":\"web_ssr_csp\"}}\n"
+    );
+    f.write_all(line.as_bytes())
+        .unwrap_or_else(|e| panic!("write receipt: {e}"));
+}
+
+fn sample_workspace_html() -> String {
+    let session = WebSessionSummary {
+        session_token: "test-token".to_owned(),
+        sas_code: "123-456".to_owned(),
+        role: "Operator".to_owned(),
+        expires_ns: 1_000_000_000,
+        gpu_backend: "webgpu-glyph-grid".to_owned(),
+        theme_family: "sharbh".to_owned(),
+    };
+    let plan_board = WorkspacePlanBoard::default();
+    let daemon = DaemonSnapshot::default();
+    let probe = PolicyProbeInput::default();
+    render_workspace_page(&WorkspaceView {
+        egress: EgressTier::AirgapLocal,
+        session: &session,
+        active_sessions: 1,
+        workspace_label: "sharbh",
+        current_dir: "",
+        entries: &[],
+        open_file: None,
+        highlight_line: None,
+        diff_view: None,
+        search_query: "",
+        search_scope_dir: false,
+        search_hits: &[],
+        plan_board: &plan_board,
+        daemon: &daemon,
+        active_session_output: None,
+        worktree_diff: None,
+        audit_events: &[],
+        probe_form: &probe,
+        decision: None,
+        minted_invite: None,
+        notice: None,
+    })
+}
+
+#[test]
+fn j01_onboard_web_workspace_and_csp() {
+    let contracts = load_contracts();
+    assert_eq!(contracts["schema_version"], 1);
+    let html = sample_workspace_html();
+    assert!(html.contains("ws-main"));
+    assert!(!html.contains("style=\""));
+    assert!(DOCUMENT_CSP.contains("connect-src 'self'"));
+    assert!(DOCUMENT_CSP.contains("frame-ancestors 'none'"));
+    emit_receipt("web.jsonl", "J01", "web", "j01_web_onboard");
+}
+
+fn sample_delta_summary(
+    daemon_connected: bool,
+    worktree_count: usize,
+    op_count: usize,
+) -> DeltaWebSummary {
+    DeltaWebSummary {
+        workspace_name: "sharbh".to_owned(),
+        zed_settings_loaded: false,
+        base_keymap: "Sharbh".to_owned(),
+        layout_style: "ThreadFirst".to_owned(),
+        theme_mode: "sharbh-dark".to_owned(),
+        tab_size: 4,
+        relative_line_numbers: false,
+        stripped_unsafe_keys: Vec::new(),
+        thread_id: "t-01".to_owned(),
+        active_worktree: "main".to_owned(),
+        daemon_connected,
+        worktree_count,
+        op_count,
+        worktrees: Vec::new(),
+        selected_worktree: None,
+        blame_result: None,
+        recent_ops: Vec::new(),
+        open_comments: Vec::new(),
+    }
+}
+
+#[test]
+fn j03_plan_web_delta_thread_and_csp() {
+    let html =
+        render_delta_thread_page(EgressTier::AirgapLocal, &sample_delta_summary(false, 0, 0));
+    assert!(!html.contains("<script"));
+    assert!(!html.contains("style=\""));
+    emit_receipt("web.jsonl", "J03", "web", "j03_web_plan");
+}
+
+#[test]
+fn j04_swarm_web_editor_island_csp() {
+    let html = render_editor_island_page(EgressTier::AirgapLocal, Some("README.md"));
+    assert!(html.contains("srx-editor-root"));
+    assert!(DOCUMENT_CSP.contains("wasm-unsafe-eval"));
+    emit_receipt("web.jsonl", "J04", "web", "j04_web_swarm");
+}
+
+#[test]
+fn j05_review_web_delta_diff() {
+    let summary = sample_delta_summary(true, 2, 3);
+    let html = render_delta_thread_page(EgressTier::AirgapLocal, &summary);
+    assert!(html.contains("2 worktrees"));
+    assert!(!html.contains("<script"));
+    emit_receipt("web.jsonl", "J05", "web", "j05_web_review");
+}
+
+#[test]
+fn j09_remote_web_pairing_and_marketplace_csp() {
+    let pairing = render_pairing_page(EgressTier::AirgapLocal, true, "abcd1234", None, 0);
+    assert!(!pairing.contains("<script"));
+    assert!(!pairing.contains("style=\""));
+    emit_receipt("web.jsonl", "J09", "web", "j09_web_remote");
+}
+
+#[test]
+fn j12_policy_web_static_csp_and_hygiene() {
+    let market = render_marketplace_page(EgressTier::AirgapLocal, None, "", "", None, None);
+    assert!(!market.contains("<script"));
+    assert!(!market.contains("style=\""));
+    assert!(market.contains("0 B JS"));
+    emit_receipt("web.jsonl", "J12", "web", "j12_web_policy");
+}
+
+#[test]
+fn tv_web_wallboard_readonly_contracts() {
+    let plan_board = WorkspacePlanBoard::default();
+    let daemon = DaemonSnapshot::default();
+    let html = render_tv_wallboard(&TvWallboardView {
+        egress: EgressTier::AirgapLocal,
+        workspace_label: "sharbh",
+        active_sessions: 1,
+        plan_board: &plan_board,
+        daemon: &daemon,
+        disconnected_secs: 0,
+        refresh_secs: Some(10),
+        focus_tile: 1,
+        oled_minute_tick: 0,
+    });
+    assert!(
+        !html.contains("<script"),
+        "INV-SURF-10: TV wallboard must emit zero scripts"
+    );
+    assert!(
+        !html.contains("<form"),
+        "INV-SURF-10: TV wallboard must emit zero forms"
+    );
+    assert!(
+        !html.contains("style=\""),
+        "TV wallboard must emit zero inline styles"
+    );
+    emit_receipt("tv_web.jsonl", "J01", "tv", "j01_tv_readonly");
+    emit_receipt("tv_web.jsonl", "J03", "tv", "j03_tv_readonly");
+    emit_receipt("tv_web.jsonl", "J09", "tv", "j09_tv_observer");
+}

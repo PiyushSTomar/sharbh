@@ -253,6 +253,7 @@ pub fn render_tv_wallboard(
         };
         div()
             .id(SharedString::from(format!("tv-tile-{tile_id}")))
+            .debug_selector(move || format!("tv-tile-{tile_id}"))
             .flex()
             .flex_col()
             .justify_between()
@@ -342,6 +343,7 @@ pub fn render_tv_wallboard(
 
     div()
         .id("tv-wallboard-safe-frame")
+        .debug_selector(|| "tv-wallboard-safe-frame".to_owned())
         .flex()
         .flex_col()
         .size_full()

@@ -1,0 +1,79 @@
+schema_version: 1
+id: J13
+slug: eval
+title: Structured Output, Prompt Compilation, and Eval Gates
+summary: Constrain token decode with typed grammars, run deterministic gates, and export traces to optional external CI evaluators.
+initial_state: schema_loaded
+states:
+  - id: schema_loaded
+    label: Grammar Loaded
+    kind: initial
+  - id: decoding
+    label: Constrained Decode
+    kind: active
+  - id: passed
+    label: Gate Passed
+    kind: terminal
+transitions:
+  - id: t_decode
+    from: schema_loaded
+    to: decoding
+    event: decode_tokens
+    guard: null
+    mutating: false
+  - id: t_eval
+    from: decoding
+    to: passed
+    event: run_eval_gate
+    guard: null
+    mutating: false
+forbidden_transitions:
+  - id: f_tv_eval
+    from: schema_loaded
+    event: run_eval_gate
+    expected_outcome: TvKioskReadOnly
+    invariant_id: INV-SURF-10
+    surfaces: [tv]
+surfaces:
+  desktop:
+    projection: observer
+    verification_tier: rendered_backend
+    maturity: planned
+    screens: [workbench_ide]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#13-structured-output-prompt-compilation-and-eval-gated-iteration
+  tui:
+    projection: observer
+    verification_tier: rendered_backend
+    maturity: planned
+    screens: [tui_full]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#13-structured-output-prompt-compilation-and-eval-gated-iteration
+  web:
+    projection: observer
+    verification_tier: rendered_backend
+    maturity: planned
+    screens: [web_workspace]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#13-structured-output-prompt-compilation-and-eval-gated-iteration
+  mobile:
+    projection: observer
+    verification_tier: view_model_abi_contract
+    maturity: planned
+    screens: [mobile_thread_hub]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#13-structured-output-prompt-compilation-and-eval-gated-iteration
+  cli:
+    projection: command
+    verification_tier: live_cli_process
+    maturity: planned
+    screens: [cli_doctor]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#13-structured-output-prompt-compilation-and-eval-gated-iteration
+  tv:
+    projection: policy_denied
+    verification_tier: rendered_backend
+    maturity: planned
+    screens: [tv_wallboard_gpui]
+    milestone: v0.2.0
+    gap_ref: design/journeys.md#13-structured-output-prompt-compilation-and-eval-gated-iteration

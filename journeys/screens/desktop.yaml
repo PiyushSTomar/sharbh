@@ -1,0 +1,250 @@
+schema_version: 1
+surface: desktop
+canvas:
+  width: 1360
+  height: 860
+screens:
+  - id: workbench_thread
+    title: Workbench ThreadFirst
+    mode: ThreadFirst
+    viewport_note: "1360x860 logical px"
+    slots:
+      - id: topbar
+        label: TopBar
+        role: chrome
+        parent: null
+        rect:
+          x: 0
+          y: 0
+          w: 1360
+          h: 48
+        z_layer: 0
+        anchor: btn-titlebar-palette
+      - id: rail
+        label: WorkspaceRail
+        role: nav
+        parent: null
+        rect:
+          x: 0
+          y: 48
+          w: 240
+          h: 780
+        z_layer: 0
+        anchor: btn-rail-toggle
+      - id: stage
+        label: ThreadStage
+        role: primary
+        parent: null
+        rect:
+          x: 240
+          y: 48
+          w: 1120
+          h: 780
+        z_layer: 0
+        anchor: btn-mode-thread
+      - id: statusbar
+        label: StatusBar
+        role: status
+        parent: null
+        rect:
+          x: 0
+          y: 828
+          w: 1360
+          h: 32
+        z_layer: 0
+        anchor: status-trust-badge
+  - id: workbench_ide
+    title: Workbench IdeFull
+    mode: IdeFull
+    viewport_note: "1360x860 logical px"
+    slots:
+      - id: topbar
+        label: TopBar
+        role: chrome
+        parent: null
+        rect:
+          x: 0
+          y: 0
+          w: 1360
+          h: 48
+        z_layer: 0
+        anchor: btn-mode-ide
+      - id: rail
+        label: WorkspaceRail
+        role: nav
+        parent: null
+        rect:
+          x: 0
+          y: 48
+          w: 240
+          h: 780
+        z_layer: 0
+        anchor: btn-rail-toggle
+      - id: stage
+        label: MainStage
+        role: primary
+        parent: null
+        rect:
+          x: 240
+          y: 48
+          w: 760
+          h: 560
+        z_layer: 0
+        anchor: sharbh-desktop-root
+      - id: inspector
+        label: DiffDrawer
+        role: panel
+        parent: null
+        rect:
+          x: 1000
+          y: 48
+          w: 360
+          h: 560
+        z_layer: 0
+        anchor: btn-inspector-toggle
+      - id: terminal
+        label: TerminalDock
+        role: stage
+        parent: null
+        rect:
+          x: 240
+          y: 608
+          w: 1120
+          h: 220
+        z_layer: 0
+        anchor: sharbh-desktop-root
+      - id: statusbar
+        label: StatusBar
+        role: status
+        parent: null
+        rect:
+          x: 0
+          y: 828
+          w: 1360
+          h: 32
+        z_layer: 0
+        anchor: status-morph-chip
+  - id: safety_capsule
+    title: SafetyCapsule Approval
+    mode: Overlay
+    viewport_note: "Esc blocked (VER-SURF-27)"
+    slots:
+      - id: scrim
+        label: CapsuleScrim
+        role: overlay
+        parent: null
+        rect:
+          x: 0
+          y: 0
+          w: 1360
+          h: 860
+        z_layer: 1
+        anchor: safety-capsule-scrim
+      - id: card
+        label: SafetyCapsuleCard
+        role: safety
+        parent: scrim
+        rect:
+          x: 400
+          y: 240
+          w: 560
+          h: 360
+        z_layer: 2
+        anchor: safety-capsule-card
+      - id: minimize
+        label: MinimizeAltA
+        role: badge
+        parent: card
+        rect:
+          x: 840
+          y: 256
+          w: 104
+          h: 28
+        z_layer: 3
+        anchor: capsule-btn-minimize
+      - id: esc_hint
+        label: EscHint
+        role: status
+        parent: card
+        rect:
+          x: 424
+          y: 548
+          w: 512
+          h: 28
+        z_layer: 3
+        anchor: capsule-esc-hint
+  - id: command_palette
+    title: Command Palette
+    mode: Overlay
+    viewport_note: "Cmd+K overlay"
+    slots:
+      - id: palette_card
+        label: PaletteCard
+        role: overlay
+        parent: null
+        rect:
+          x: 340
+          y: 120
+          w: 680
+          h: 480
+        z_layer: 2
+        anchor: palette-card
+  - id: settings_modal
+    title: Searchable Settings
+    mode: Overlay
+    viewport_note: "Cmd+, overlay"
+    slots:
+      - id: settings_card
+        label: SettingsCard
+        role: overlay
+        parent: null
+        rect:
+          x: 240
+          y: 80
+          w: 880
+          h: 680
+        z_layer: 2
+        anchor: settings-card
+  - id: morph_popover
+    title: Adaptive Fidelity Popover
+    mode: Overlay
+    viewport_note: "F0-F4 and backdrop"
+    slots:
+      - id: morph_card
+        label: MorphPopover
+        role: overlay
+        parent: null
+        rect:
+          x: 920
+          y: 520
+          w: 400
+          h: 280
+        z_layer: 2
+        anchor: morph-popover-overlay
+  - id: tv_kiosk
+    title: Desktop TV Kiosk
+    mode: KioskReadOnly
+    viewport_note: "INV-SURF-10 read-only"
+    slots:
+      - id: root
+        label: TvKioskRoot
+        role: overscan
+        parent: null
+        rect:
+          x: 0
+          y: 0
+          w: 1360
+          h: 860
+        z_layer: 0
+        anchor: sharbh-tv-kiosk-root
+      - id: safe_frame
+        label: SafeFrame5Pct
+        role: primary
+        parent: root
+        rect:
+          x: 68
+          y: 44
+          w: 1224
+          h: 772
+        z_layer: 1
+        anchor: tv-wallboard-safe-frame

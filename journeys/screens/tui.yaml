@@ -1,0 +1,147 @@
+schema_version: 1
+surface: tui
+canvas:
+  width: 960
+  height: 640
+screens:
+  - id: tui_full
+    title: TUI Full Workspace
+    mode: Full
+    viewport_note: "120x40 cells"
+    slots:
+      - id: header
+        label: HeaderBar
+        role: chrome
+        parent: null
+        rect:
+          x: 0
+          y: 0
+          w: 960
+          h: 32
+        z_layer: 0
+        anchor: tui-header
+      - id: sessions
+        label: SessionsPane
+        role: nav
+        parent: null
+        rect:
+          x: 0
+          y: 32
+          w: 240
+          h: 544
+        z_layer: 0
+        anchor: Sessions
+      - id: chat
+        label: ChatAndPlan
+        role: primary
+        parent: null
+        rect:
+          x: 240
+          y: 32
+          w: 440
+          h: 352
+        z_layer: 0
+        anchor: Chat
+      - id: diff
+        label: DiffPane
+        role: panel
+        parent: null
+        rect:
+          x: 680
+          y: 32
+          w: 280
+          h: 352
+        z_layer: 0
+        anchor: Diff
+      - id: terminal
+        label: TerminalPane
+        role: stage
+        parent: null
+        rect:
+          x: 240
+          y: 384
+          w: 720
+          h: 192
+        z_layer: 0
+        anchor: Terminal
+      - id: status
+        label: StatusBar
+        role: status
+        parent: null
+        rect:
+          x: 0
+          y: 576
+          w: 960
+          h: 64
+        z_layer: 0
+        anchor: tui-status
+  - id: tui_mini
+    title: TUI Mini Breakpoint
+    mode: Mini
+    viewport_note: "80x24 cells"
+    slots:
+      - id: header
+        label: MiniHeader
+        role: chrome
+        parent: null
+        rect:
+          x: 0
+          y: 0
+          w: 960
+          h: 48
+        z_layer: 0
+        anchor: tui-mini-header
+      - id: active_pane
+        label: ActivePane
+        role: primary
+        parent: null
+        rect:
+          x: 0
+          y: 48
+          w: 960
+          h: 528
+        z_layer: 0
+        anchor: tui-mini-active
+      - id: status
+        label: MiniStatus
+        role: status
+        parent: null
+        rect:
+          x: 0
+          y: 576
+          w: 960
+          h: 64
+        z_layer: 0
+        anchor: tui-mini-status
+  - id: tui_approval_modal
+    title: TUI Approval Modal
+    mode: Overlay
+    viewport_note: "Esc blocked + Alt+A"
+    slots:
+      - id: modal
+        label: ApprovalModal
+        role: safety
+        parent: null
+        rect:
+          x: 160
+          y: 120
+          w: 640
+          h: 400
+        z_layer: 2
+        anchor: tui-approval-modal
+  - id: tui_leader_hud
+    title: TUI Leader HUD
+    mode: Overlay
+    viewport_note: "which-key overlay"
+    slots:
+      - id: hud
+        label: LeaderHud
+        role: overlay
+        parent: null
+        rect:
+          x: 200
+          y: 360
+          w: 560
+          h: 220
+        z_layer: 2
+        anchor: tui-leader-hud
