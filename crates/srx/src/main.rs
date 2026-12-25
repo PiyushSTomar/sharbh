@@ -1508,13 +1508,15 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         }
         if let Some(prompt_text) = cli.prompt {
             let trimmed = prompt_text.trim();
+            validate_headless_prompt_and_dirs(&prompt_text, &cli.add_dirs)?;
+            let fmt = normalize_headless_output_format(&cli.output_format)?;
             if trimmed == "/usage" {
-                let use_json = cli.output_format.eq_ignore_ascii_case("json");
+                let use_json = fmt == "json";
                 antigravity_cli::cmd_usage(cli.state_dir, use_json)?;
                 return Ok(ExitCode::SUCCESS);
             }
             if trimmed == "/schedule list" {
-                let use_json = cli.output_format.eq_ignore_ascii_case("json");
+                let use_json = fmt == "json";
                 antigravity_cli::cmd_schedule(antigravity_cli::ScheduleAction::List {
                     state_dir: cli.state_dir,
                     json: use_json,
@@ -1526,14 +1528,14 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 let target_sid = if sid.is_empty() {
                     "active".to_owned()
                 } else {
-                    sid
+                    validate_headless_session_id(&sid)?
                 };
-                let use_json = cli.output_format.eq_ignore_ascii_case("json");
+                let use_json = fmt == "json";
                 antigravity_cli::cmd_fork(target_sid, None, None, cli.state_dir, use_json)?;
                 return Ok(ExitCode::SUCCESS);
             }
             if trimmed == "/settings" {
-                let use_json = cli.output_format.eq_ignore_ascii_case("json");
+                let use_json = fmt == "json";
                 antigravity_cli::cmd_settings(antigravity_cli::SettingsAction::Show {
                     state_dir: cli.state_dir,
                     json: use_json,
@@ -1541,7 +1543,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 return Ok(ExitCode::SUCCESS);
             }
             if trimmed == "/agents" || trimmed == "/agents list" {
-                let use_json = cli.output_format.eq_ignore_ascii_case("json");
+                let use_json = fmt == "json";
                 antigravity_cli::cmd_agents(antigravity_cli::AgentsAction::List {
                     state_dir: cli.state_dir,
                     json: use_json,
@@ -1553,7 +1555,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 if let (Some(kind), Some(slug), Some(body)) =
                     (parts.next(), parts.next(), parts.next())
                 {
-                    let use_json = cli.output_format.eq_ignore_ascii_case("json");
+                    let use_json = fmt == "json";
                     antigravity_cli::cmd_learn(antigravity_cli::LearnAction::Draft {
                         kind: kind.to_owned(),
                         slug: slug.to_owned(),
@@ -1565,38 +1567,17 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                     return Ok(ExitCode::SUCCESS);
                 }
             }
-            let mode = if let Some(ref explicit) = cli.mode {
-                match explicit.trim().to_ascii_lowercase().as_str() {
-                    "plan" => "Plan",
-                    "fast" => "Fast",
-                    _ => "Agent",
-                }
-            } else if trimmed.starts_with("/plan") {
-                "Plan"
-            } else if trimmed.starts_with("/fast") {
-                "Fast"
-            } else if trimmed.starts_with("/btw") {
-                "BtwReadOnly"
-            } else if trimmed.starts_with("/goal") {
-                "Goal"
-            } else if trimmed.starts_with("/compact") {
-                "Compact"
-            } else if trimmed.starts_with("/grill-me") {
-                "GrillMe"
-            } else if trimmed.starts_with("/teamwork") {
-                "Teamwork"
-            } else if trimmed.starts_with("/boost") {
-                "Boost"
-            } else if trimmed.starts_with("/schedule") {
-                "Schedule"
-            } else if trimmed.starts_with("/browser") {
-                "Browser"
-            } else {
-                "Build"
+            let mode = normalize_headless_mode(cli.mode.as_deref(), trimmed)?;
+            let validated_model = match cli.model.as_deref() {
+                Some(raw) => Some(validate_headless_model_id(raw)?),
+                None => None,
             };
-            let model = cli.model.as_deref().unwrap_or("local-default");
-            let thinking = cli.thinking.as_deref().unwrap_or("high");
-            let fmt = cli.output_format.to_ascii_lowercase();
+            let model = validated_model.as_deref().unwrap_or("local-default");
+            let thinking = normalize_headless_thinking(cli.thinking.as_deref())?;
+            let validated_session_id = match cli.session_id.as_deref() {
+                Some(raw) => Some(validate_headless_session_id(raw)?),
+                None => None,
+            };
             let live_daemon = cli
                 .state_dir
                 .as_deref()
@@ -1608,7 +1589,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                     "General" => "General",
                     _ => "Build",
                 };
-                let sid = if let Some(existing) = cli.session_id.clone() {
+                let sid = if let Some(existing) = validated_session_id {
                     existing
                 } else {
                     let created: srx_proto::ChatSessionRecord = client::rpc_call(
@@ -1631,7 +1612,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                         prompt: prompt_text.clone(),
                         delivery: srx_proto::InboxDeliveryMode::Steer,
                         agent_mode: daemon_agent_mode.to_owned(),
-                        model_id: cli.model.clone(),
+                        model_id: validated_model.clone(),
                         attachments: Vec::new(),
                         btw: trimmed.starts_with("/btw"),
                     },
@@ -1640,7 +1621,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             } else {
                 None
             };
-            match fmt.as_str() {
+            match fmt {
                 "json" => {
                     if let Some((sid, assistant_text)) = live_result {
                         println!(
@@ -6182,4 +6163,218 @@ mod cli_docs_parity_tests {
         );
         Ok(())
     }
+
+    #[test]
+    fn headless_prompt_validators_fail_closed() {
+        use super::{
+            MAX_HEADLESS_ADD_DIRS, MAX_HEADLESS_ID_BYTES, MAX_HEADLESS_PROMPT_BYTES,
+            normalize_headless_mode, normalize_headless_output_format, normalize_headless_thinking,
+            validate_headless_model_id, validate_headless_prompt_and_dirs,
+            validate_headless_session_id,
+        };
+        use std::path::PathBuf;
+
+        assert_eq!(normalize_headless_mode(Some(" Plan "), "hi"), Ok("Plan"));
+        assert_eq!(normalize_headless_mode(Some("fast"), "hi"), Ok("Fast"));
+        assert_eq!(normalize_headless_mode(Some("agent"), "hi"), Ok("Agent"));
+        assert_eq!(normalize_headless_mode(Some("build"), "hi"), Ok("Build"));
+        assert_eq!(
+            normalize_headless_mode(Some("explore"), "hi"),
+            Ok("Explore")
+        );
+        assert_eq!(
+            normalize_headless_mode(Some("general"), "hi"),
+            Ok("General")
+        );
+        assert_eq!(
+            normalize_headless_mode(None, "/grill-me spec"),
+            Ok("GrillMe")
+        );
+        assert!(normalize_headless_mode(Some("yolo"), "hi").is_err());
+
+        assert_eq!(normalize_headless_thinking(None), Ok("high"));
+        assert_eq!(normalize_headless_thinking(Some("LOW")), Ok("low"));
+        assert_eq!(normalize_headless_thinking(Some("xhigh")), Ok("xhigh"));
+        assert!(normalize_headless_thinking(Some("infinite")).is_err());
+
+        assert_eq!(normalize_headless_output_format("text"), Ok("text"));
+        assert_eq!(normalize_headless_output_format(" JSON "), Ok("json"));
+        assert_eq!(
+            normalize_headless_output_format("stream-json"),
+            Ok("stream-json")
+        );
+        assert!(normalize_headless_output_format("yaml").is_err());
+
+        assert_eq!(
+            validate_headless_session_id(" sess_0194 "),
+            Ok("sess_0194".to_owned())
+        );
+        assert!(validate_headless_session_id("").is_err());
+        assert!(validate_headless_session_id("../escape").is_err());
+        assert!(validate_headless_session_id("a/b").is_err());
+        assert!(validate_headless_session_id("a\\b").is_err());
+        assert!(validate_headless_session_id("bad\u{202e}id").is_err());
+        assert!(validate_headless_session_id(&"x".repeat(MAX_HEADLESS_ID_BYTES + 1)).is_err());
+
+        assert_eq!(
+            validate_headless_model_id("deepseek-v3"),
+            Ok("deepseek-v3".to_owned())
+        );
+        assert!(validate_headless_model_id(" ").is_err());
+        assert!(validate_headless_model_id("model\u{0007}").is_err());
+        assert!(validate_headless_model_id("model\u{202e}").is_err());
+        assert!(validate_headless_model_id(&"m".repeat(MAX_HEADLESS_ID_BYTES + 1)).is_err());
+
+        assert!(validate_headless_prompt_and_dirs("ok", &[PathBuf::from("sub")]).is_ok());
+        assert!(validate_headless_prompt_and_dirs("bad\0prompt", &[]).is_err());
+        let huge = "a".repeat(MAX_HEADLESS_PROMPT_BYTES + 1);
+        assert!(validate_headless_prompt_and_dirs(&huge, &[]).is_err());
+        let many_dirs: Vec<PathBuf> = (0..=MAX_HEADLESS_ADD_DIRS)
+            .map(|i| PathBuf::from(format!("d{i}")))
+            .collect();
+        assert!(validate_headless_prompt_and_dirs("ok", &many_dirs).is_err());
+        assert!(validate_headless_prompt_and_dirs("ok", &[PathBuf::from("")]).is_err());
+        assert!(validate_headless_prompt_and_dirs("ok", &[PathBuf::from("a\0b")]).is_err());
+    }
+}
+
+const MAX_HEADLESS_PROMPT_BYTES: usize = 256 * 1024;
+const MAX_HEADLESS_ID_BYTES: usize = 128;
+const MAX_HEADLESS_ADD_DIRS: usize = 64;
+
+fn contains_control_or_bidi(s: &str) -> bool {
+    s.chars().any(|c| {
+        c.is_control()
+            || matches!(
+                c,
+                '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+            )
+    })
+}
+
+fn normalize_headless_mode(
+    explicit: Option<&str>,
+    trimmed_prompt: &str,
+) -> Result<&'static str, String> {
+    if let Some(raw) = explicit {
+        return match raw.trim().to_ascii_lowercase().as_str() {
+            "plan" => Ok("Plan"),
+            "fast" => Ok("Fast"),
+            "agent" => Ok("Agent"),
+            "build" => Ok("Build"),
+            "explore" => Ok("Explore"),
+            "general" => Ok("General"),
+            _ => Err(
+                "invalid --mode value (expected plan, fast, agent, build, explore, or general)"
+                    .to_owned(),
+            ),
+        };
+    }
+    Ok(if trimmed_prompt.starts_with("/plan") {
+        "Plan"
+    } else if trimmed_prompt.starts_with("/fast") {
+        "Fast"
+    } else if trimmed_prompt.starts_with("/btw") {
+        "BtwReadOnly"
+    } else if trimmed_prompt.starts_with("/goal") {
+        "Goal"
+    } else if trimmed_prompt.starts_with("/compact") {
+        "Compact"
+    } else if trimmed_prompt.starts_with("/grill-me") {
+        "GrillMe"
+    } else if trimmed_prompt.starts_with("/teamwork") {
+        "Teamwork"
+    } else if trimmed_prompt.starts_with("/boost") {
+        "Boost"
+    } else if trimmed_prompt.starts_with("/schedule") {
+        "Schedule"
+    } else if trimmed_prompt.starts_with("/browser") {
+        "Browser"
+    } else {
+        "Build"
+    })
+}
+
+fn normalize_headless_thinking(raw: Option<&str>) -> Result<&'static str, String> {
+    let Some(val) = raw else {
+        return Ok("high");
+    };
+    match val.trim().to_ascii_lowercase().as_str() {
+        "low" => Ok("low"),
+        "medium" => Ok("medium"),
+        "high" => Ok("high"),
+        "xhigh" => Ok("xhigh"),
+        _ => Err("invalid --thinking level (expected low, medium, high, or xhigh)".to_owned()),
+    }
+}
+
+fn normalize_headless_output_format(raw: &str) -> Result<&'static str, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "text" => Ok("text"),
+        "json" => Ok("json"),
+        "stream-json" => Ok("stream-json"),
+        _ => Err("invalid --output-format value (expected text, json, or stream-json)".to_owned()),
+    }
+}
+
+fn validate_headless_session_id(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("invalid --session value: must not be empty".to_owned());
+    }
+    if trimmed.len() > MAX_HEADLESS_ID_BYTES {
+        return Err(format!(
+            "invalid --session value: exceeds {MAX_HEADLESS_ID_BYTES} bytes"
+        ));
+    }
+    if contains_control_or_bidi(trimmed)
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains("..")
+    {
+        return Err("invalid --session value: contains forbidden characters".to_owned());
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn validate_headless_model_id(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("invalid --model value: must not be empty".to_owned());
+    }
+    if trimmed.len() > MAX_HEADLESS_ID_BYTES {
+        return Err(format!(
+            "invalid --model value: exceeds {MAX_HEADLESS_ID_BYTES} bytes"
+        ));
+    }
+    if contains_control_or_bidi(trimmed) {
+        return Err("invalid --model value: contains control or BiDi characters".to_owned());
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn validate_headless_prompt_and_dirs(
+    prompt_text: &str,
+    add_dirs: &[PathBuf],
+) -> Result<(), String> {
+    if prompt_text.len() > MAX_HEADLESS_PROMPT_BYTES {
+        return Err(format!(
+            "prompt exceeds {MAX_HEADLESS_PROMPT_BYTES} byte limit"
+        ));
+    }
+    if prompt_text.contains('\0') {
+        return Err("prompt must not contain NUL bytes".to_owned());
+    }
+    if add_dirs.len() > MAX_HEADLESS_ADD_DIRS {
+        return Err(format!(
+            "too many --add-dir values (max {MAX_HEADLESS_ADD_DIRS})"
+        ));
+    }
+    for dir in add_dirs {
+        let s = dir.to_string_lossy();
+        if s.is_empty() || s.contains('\0') {
+            return Err("invalid --add-dir path: empty or contains NUL byte".to_owned());
+        }
+    }
+    Ok(())
 }
