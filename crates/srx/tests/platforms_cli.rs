@@ -1661,6 +1661,49 @@ fn srx_hub_cli_supports_trinity_brand_presets_and_preserves_airgap_default() -> 
         String::from_utf8_lossy(&unknown.stderr)
     );
 
+    // 6. --brand all still enforces AirgapLocal default.
+    let all_airgap = srx_bin()
+        .args(["hub", "sync", "--brand", "all", "--root"])
+        .arg(&root_path)
+        .arg("--state-dir")
+        .arg(&dir)
+        .output()?;
+    assert!(!all_airgap.status.success());
+    assert!(
+        String::from_utf8_lossy(&all_airgap.stderr).contains("airgap_local_denied"),
+        "expected airgap_local_denied for --brand all, got: {}",
+        String::from_utf8_lossy(&all_airgap.stderr)
+    );
+
+    // 7. --brand all rejects --dest and --state overrides.
+    let all_dest = srx_bin()
+        .args(["hub", "sync", "--brand", "all", "--root"])
+        .arg(&root_path)
+        .arg("--dest")
+        .arg(&dest_path)
+        .output()?;
+    assert!(!all_dest.status.success());
+    assert!(
+        String::from_utf8_lossy(&all_dest.stderr)
+            .contains("--dest cannot be combined with --brand all"),
+        "expected --dest conflict error, got: {}",
+        String::from_utf8_lossy(&all_dest.stderr)
+    );
+
+    let all_state = srx_bin()
+        .args(["hub", "sync", "--brand", "all", "--root"])
+        .arg(&root_path)
+        .arg("--state")
+        .arg(dir.join("state.json"))
+        .output()?;
+    assert!(!all_state.status.success());
+    assert!(
+        String::from_utf8_lossy(&all_state.stderr)
+            .contains("--state cannot be combined with --brand all"),
+        "expected --state conflict error, got: {}",
+        String::from_utf8_lossy(&all_state.stderr)
+    );
+
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }

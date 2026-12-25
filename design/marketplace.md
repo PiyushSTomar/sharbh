@@ -186,6 +186,7 @@ Layer 3 reuses existing workspace symbols and adds zero runtime crates.
 * **Canonical manifest reuse:** Listings reference `ADR-0015` `plugin.toml` (`schema_version = 1`, `[ext.<feature>]`) and `plugins.lock`. Author-signed manifests never contain `trust_tier` or override `manual_only`.
 * **Contribution facets:** Static browse filters mirror the nine `ADR-0015` contribution types (`Skill`, `Rule`, `Subagent`, `Hook`, `McpServer`, `UiSlot`, `Theme`, `Language`, and `WasmComponent`).
 * **Catalog-first layout and filtering:** `hub.*`, `market.*`, shard pages, and `srx-web` `/marketplace` start with a compact `.catalog-bar` instead of a marketing hero. Index pages with `<= 48` items use slot-indexed pure-CSS `:has()` filters (`#flt-s0..15`, `data-fslot="0..15"`) over all items. Larger catalogs use a stratified `24`-card preview and direct shard links.
+* **Trinity multi-tap parity:** `hub.*`, `market.*`, shard pages, and `srx-web` `/marketplace` render zero-JS Trinity tap switchers (`hub`, `shulni`, `prangri`). `srx-tui` (`/marketplace tap:<id>`) and `srx-ui` (`MarketplaceSelectTap`, TV kiosk-safe) switch cached taps offline, and `srx hub sync --brand all` populates all three taps.
 * **Pagination and detail disclosure:** `SharbhDev/hub` emits paginated shards (`<= 100` rows, `<= 120 KiB` gzip, `0 B JS`, `0 B WASM`, `connect-src 'none'`, `form-action 'none'`, `font-src 'self'`). Shard rows close by default above three items (`AUTO_OPEN_SHARD_THRESHOLD = 3`). Bounded `/p/<slug>/` and `/marketplace/p/<slug>/` pages stay under the `20,000`-file Cloudflare Pages limit, while `/marketplace/all/` remains forbidden.
 * **Typography and digest copy:** All twelve Trinity origins self-host Apache-2.0 `Sharbh Mono Nerd Font` WOFF 1.0 webfonts (`<= 1.5 MiB` budget) with immutable cache headers. SHA-256 table cells use `.sha-cell` (`user-select: all`) so one click selects all 64 characters without JavaScript.
 * **Snapshot decoupling:** Display shard metadata lives separately from the `< 2 MiB` `StaticHubSnapshot`. The signed snapshot commits shard digests only so catalog growth does not hit `HUB_MAX_SNAPSHOT_BYTES` near `1,000` packs.
@@ -227,7 +228,7 @@ The items below are prerequisites outside Layer 3. None are claimed as finished 
 
 | Dimension | Assessment |
 | :--- | :--- |
-| **Strengths** | Thin Layer 3 delta over `ADR-0014` and `ADR-0015`; zero new runtime crates (`44`); six origins intact; `0 B JS` static shards; `AirgapLocal` compatible. |
+| **Strengths** | Thin Layer 3 delta over `ADR-0014` and `ADR-0015`; zero new runtime crates (`44`); twelve origins intact; `0 B JS` static shards; `AirgapLocal` compatible. |
 | **Weaknesses** | No browser-side fuzzy search on `0 B JS` pages; shard rebuilds lag live mirror updates; commercial billing remains deferred. |
 | **Opportunities** | Unified discovery across nine `ADR-0015` plugin contribution types; low-cost static hosting on `SharbhDev/hub`; clear enterprise mirror path. |
 | **Threats** | `HubArtifactClass` version skew breaks older clients if unfixed; SPDX algebra bug admits copyleft expressions; `Pages` file cap grows past `5,000` listings. |
