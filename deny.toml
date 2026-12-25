@@ -105,7 +105,7 @@ deny = [
   { crate = "webauthn-rs-core", reason = "MPL-2.0 license banned by Sharbh allowlist; use pure-Rust identity core." },
   { crate = "webauthn-rs-proto", reason = "MPL-2.0 license banned by Sharbh allowlist; use pure-Rust identity core." },
   { crate = "samael", reason = "Links C openssl/xmlsec1/libxml2; SAML 2.0 XML-DSig is excluded." },
-  { crate = "reqwest", reason = "Use hyper + rustls + ring; reqwest is banned by P-01." },
+  { crate = "reqwest", wrappers = ["iroh", "iroh-relay", "n0-dns-resolver"], reason = "Use hyper + rustls + ring; reqwest is banned by P-01 except transitively inside iroh." },
 ]
 
 [sources]

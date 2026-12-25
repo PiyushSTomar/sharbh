@@ -2031,12 +2031,18 @@ fn build_synthetic_qwen3moe_gguf_with_tokenizer(
         let mut vocab_tokens: Vec<gguf_file::Value> = vec![
             gguf_file::Value::String("<bos>".to_owned()),
             gguf_file::Value::String("<eos>".to_owned()),
-            gguf_file::Value::String(" ".to_owned()),
-            gguf_file::Value::String("\n".to_owned()),
+            gguf_file::Value::String("Ġ".to_owned()),
+            gguf_file::Value::String("Ċ".to_owned()),
             gguf_file::Value::String(".".to_owned()),
             gguf_file::Value::String(",".to_owned()),
+            gguf_file::Value::String("{".to_owned()),
+            gguf_file::Value::String("}".to_owned()),
+            gguf_file::Value::String("\"".to_owned()),
+            gguf_file::Value::String(":".to_owned()),
+            gguf_file::Value::String("0".to_owned()),
+            gguf_file::Value::String("1".to_owned()),
         ];
-        for ch in b'a'..=b'z' {
+        for ch in b'a'..=b't' {
             vocab_tokens.push(gguf_file::Value::String((ch as char).to_string()));
         }
         debug_assert_eq!(vocab_tokens.len(), VOCAB);
@@ -2451,15 +2457,32 @@ fn mesh_quic_pipeline_soak() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(run2["verified_full_match"], true);
     assert_eq!(run2["generated_tokens"].as_array().map(Vec::len), Some(4));
 
+    // Third request verifies Stage-0 llguidance constrained JSON decoding over live QUIC.
+    let run3 = run_pipe(&[
+        "--prompt",
+        "abc",
+        "--steps",
+        "12",
+        "--grammar",
+        "lark:start: \"{\\\"a\\\":\" (\"0\" | \"1\") \"}\"",
+    ])?;
+    assert_eq!(run3["topology"], "ring");
+    assert_eq!(run3["verified_full_match"], true);
+    assert!(run3["grammar_skipped_hops"].as_u64().is_some_and(|n| n > 0));
+    let r3_text = run3["text"].as_str().ok_or("missing run3 text")?;
+    let r3_json: serde_json::Value = serde_json::from_str(r3_text)?;
+    assert!(r3_json["a"] == 0 || r3_json["a"] == 1);
+
     println!(
         "{}",
         serde_json::json!({
             "soak_pass": true,
             "topology": "ring",
             "stages": 3,
-            "requests_verified": 2,
+            "requests_verified": 3,
             "run1": run1,
             "run2": run2,
+            "run3": run3,
         })
     );
 
@@ -2645,6 +2668,141 @@ fn pipe_run_ring_topology_and_prompt_tokenizer_match_full_model()
 
     drop(_g_lin);
     drop(_g_ring);
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+#[cfg(all(feature = "local-infer", unix))]
+#[test]
+fn pipe_run_ring_llguidance_grammar_forces_valid_json_and_skips_remote_hops()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Child, Command, Stdio};
+
+    struct ChildGuard(Option<Child>);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            if let Some(mut child) = self.0.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+
+    let gguf_bytes = build_synthetic_qwen3moe_gguf_with_tokenizer(2, true)?;
+    let dir = std::path::PathBuf::from(format!(
+        "/tmp/srx-lg-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos() % 1_000_000_000)
+    ));
+    std::fs::create_dir_all(&dir)?;
+    let gguf_path = dir.join("model.gguf");
+    let sock_path = dir.join("ring1.sock");
+    std::fs::write(&gguf_path, &gguf_bytes)?;
+
+    let bin = env!("CARGO_BIN_EXE_srx-llm");
+    let mut proc = Command::new(bin)
+        .args(["serve-stage", "--gguf"])
+        .arg(&gguf_path)
+        .args([
+            "--stage-index",
+            "1",
+            "--stage-count",
+            "2",
+            "--start-layer",
+            "1",
+            "--end-layer",
+            "2",
+            "--tensor-sock",
+        ])
+        .arg(&sock_path)
+        .args([
+            "--group-size",
+            "16",
+            "--device",
+            "cpu",
+            "--max-ctx",
+            "64",
+            "--ring",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let out = proc.stdout.take().ok_or("missing stage stdout")?;
+    let _guard = ChildGuard(Some(proc));
+    let mut ready_line = String::new();
+    BufReader::new(out).read_line(&mut ready_line)?;
+    let ready: serde_json::Value = serde_json::from_str(ready_line.trim())?;
+    assert_eq!(ready["ready"], true);
+
+    // Reject --grammar without --prompt.
+    let no_prompt = Command::new(bin)
+        .args(["pipe-run", "--gguf"])
+        .arg(&gguf_path)
+        .arg("--stage-spec")
+        .arg(format!("1:2:{}", sock_path.display()))
+        .args(["--tokens", "1,2", "--grammar", "json-object", "--ring"])
+        .output()?;
+    assert!(!no_prompt.status.success());
+
+    // Reject invalid --grammar kind.
+    let bad_grammar = Command::new(bin)
+        .args(["pipe-run", "--gguf"])
+        .arg(&gguf_path)
+        .arg("--stage-spec")
+        .arg(format!("1:2:{}", sock_path.display()))
+        .args(["--prompt", "abc", "--grammar", "invalid-kind", "--ring"])
+        .output()?;
+    assert!(!bad_grammar.status.success());
+
+    let run = Command::new(bin)
+        .args(["pipe-run", "--gguf"])
+        .arg(&gguf_path)
+        .arg("--stage-spec")
+        .arg(format!("1:2:{}", sock_path.display()))
+        .args([
+            "--prompt",
+            "abc",
+            "--steps",
+            "12",
+            "--group-size",
+            "16",
+            "--device",
+            "cpu",
+            "--max-ctx",
+            "64",
+            "--grammar",
+            "lark:start: \"{\\\"a\\\":\" (\"0\" | \"1\") \"}\"",
+            "--ring",
+            "--verify-full",
+            "--json",
+        ])
+        .output()?;
+    if !run.status.success() {
+        return Err(format!(
+            "grammar pipe-run failed: stdout={} stderr={}",
+            String::from_utf8_lossy(&run.stdout),
+            String::from_utf8_lossy(&run.stderr)
+        )
+        .into());
+    }
+    let val: serde_json::Value = serde_json::from_slice(&run.stdout)?;
+    assert_eq!(val["topology"], "ring");
+    assert_eq!(val["verified_full_match"], true);
+    assert!(
+        val["grammar_skipped_hops"].as_u64().is_some_and(|n| n > 0),
+        "expected grammar_skipped_hops > 0, got {val}"
+    );
+    let text = val["text"].as_str().ok_or("missing text field")?;
+    let parsed: serde_json::Value = serde_json::from_str(text)?;
+    assert!(
+        parsed["a"] == 0 || parsed["a"] == 1,
+        "expected valid constrained JSON {{\"a\":0|1}}, got {text}"
+    );
+
+    drop(_guard);
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }

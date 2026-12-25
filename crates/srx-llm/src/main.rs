@@ -41,7 +41,7 @@ fn print_help() {
         "  srx-llm serve-stage --gguf <path> --stage-index <n> --stage-count <n> --start-layer <n> --end-layer <n> --tensor-sock <path> [--group-size <n>] [--device <cpu|metal>] [--max-ctx <n>] [--kv-quant <f16|q8_0|q4_0>] [--ring]"
     );
     println!(
-        "  srx-llm pipe-run --gguf <path> --stage-spec <start:end:sock>... (--tokens <t0,t1,...> | --prompt <text>) [--steps <n>] [--group-size <n>] [--device <cpu|metal>] [--max-ctx <n>] [--kv-quant <f16|q8_0|q4_0>] [--ring] [--ignore-eos] [--verify-full] [--json]"
+        "  srx-llm pipe-run --gguf <path> --stage-spec <start:end:sock>... (--tokens <t0,t1,...> | --prompt <text>) [--steps <n>] [--group-size <n>] [--device <cpu|metal>] [--max-ctx <n>] [--kv-quant <f16|q8_0|q4_0>] [--grammar <json-object|json-schema:<json>|lark:<rules>>] [--ring] [--ignore-eos] [--verify-full] [--json]"
     );
     println!(
         "  srx-llm bench-pipe --model <path> [--worker-bin <path>] [--kv-quant <f16|q8_0|q4_0>]"
@@ -4027,6 +4027,48 @@ fn run_pipe_run(args: &[String]) -> Result<(), String> {
         }
         None => None,
     };
+    let grammar_opt: Option<GrammarConstraint> = match parse_flag_val(args, "--grammar")? {
+        Some(raw) => {
+            const MAX_GRAMMAR_BYTES: usize = 65_536;
+            if raw.is_empty() {
+                return Err("--grammar must not be empty".to_owned());
+            }
+            if raw.len() > MAX_GRAMMAR_BYTES {
+                return Err(format!("--grammar exceeds cap {MAX_GRAMMAR_BYTES} bytes"));
+            }
+            if raw.chars().any(|c| {
+                (c.is_control() && !matches!(c, '\n' | '\r' | '\t')) || is_unsafe_cli_char(c)
+            }) {
+                return Err("control or bidi character rejected in --grammar".to_owned());
+            }
+            let parsed = if raw == "json-object" {
+                GrammarConstraint::JsonObject
+            } else if let Some(schema) = raw.strip_prefix("json-schema:") {
+                if schema.trim().is_empty() {
+                    return Err("--grammar json-schema: payload must not be empty".to_owned());
+                }
+                GrammarConstraint::JsonSchema(schema.to_owned())
+            } else if let Some(rules) = raw
+                .strip_prefix("lark:")
+                .or_else(|| raw.strip_prefix("ebnf:"))
+            {
+                if rules.trim().is_empty() {
+                    return Err("--grammar lark:/ebnf: rules must not be empty".to_owned());
+                }
+                GrammarConstraint::Ebnf(rules.to_owned())
+            } else {
+                return Err(format!(
+                    "invalid --grammar '{raw}': expected json-object, json-schema:<json>, or lark:<rules>"
+                ));
+            };
+            if prompt_text_opt.is_none() {
+                return Err("--grammar requires --prompt to load the GGUF tokenizer".to_owned());
+            }
+            Some(parsed)
+        }
+        None => None,
+    };
+
     let ring = args.iter().any(|a| a == "--ring");
     let ignore_eos = args.iter().any(|a| a == "--ignore-eos");
     let verify_full = args.iter().any(|a| a == "--verify-full");
@@ -4244,28 +4286,199 @@ fn run_pipe_run(args: &[String]) -> Result<(), String> {
     }
 
     let mut wire_bytes_total: u64 = 0;
+    let mut grammar_skipped_hops: u64 = 0;
     let mut generated_tokens: Vec<u32> = Vec::with_capacity(steps + 1);
-    let pre_start = Instant::now();
-    let w0_pre = s0.step_entry_tokens_to_wire(&prompt_tokens, 0)?;
-    let pre_logits = run_remote_chain(&s0, w0_pre, &mut wire_bytes_total)?;
-    let mut last_tok = argmax(&pre_logits)?;
-    let prefill_ms = pre_start.elapsed().as_secs_f64() * 1_000.0;
-    generated_tokens.push(last_tok);
-
-    let dec_start = Instant::now();
+    let mut prefill_ms = 0.0f64;
+    let mut total_decode_ms = 0.0f64;
     let mut decode_steps_done: usize = 0;
-    for step in 0..steps {
-        if !ignore_eos && eos_token_id == Some(last_tok) {
-            break;
+
+    let parser_factory_opt: Option<llguidance::ParserFactory> = match (&grammar_opt, &tokenizer_opt)
+    {
+        (Some(gc), Some(tok)) => {
+            use llguidance::toktrie::{ApproximateTokEnv, TokEnv, TokRxInfo, TokTrie};
+            use std::sync::Arc;
+            let tok_json_str = tok
+                .to_string(false)
+                .map_err(|e| format!("serialize gguf tokenizer: {e}"))?;
+            let tok_json: serde_json::Value = serde_json::from_str(&tok_json_str)
+                .map_err(|e| format!("parse serialized tokenizer json: {e}"))?;
+            let mut token_bytes = llguidance::token_bytes_from_tokenizer_json(&tok_json)
+                .map_err(|e| format!("extract toktrie token bytes: {e}"))?;
+            let tok_vocab = tok.get_vocab_size(true);
+            if token_bytes.len() < tok_vocab {
+                token_bytes.resize(tok_vocab, Vec::new());
+            }
+            if token_bytes.is_empty() {
+                return Err("gguf tokenizer contains zero tokens".to_owned());
+            }
+            let vocab_u32 = u32::try_from(token_bytes.len())
+                .map_err(|_| "gguf vocab exceeds u32".to_owned())?;
+            let eos = eos_token_id.unwrap_or(0).min(vocab_u32.saturating_sub(1));
+            let info = TokRxInfo {
+                vocab_size: vocab_u32,
+                tok_eos: eos,
+                tok_bos: bos_token_id.filter(|&id| id < vocab_u32),
+                tok_pad: None,
+                tok_unk: None,
+                tok_end_of_turn: None,
+            };
+            let trie = TokTrie::from(&info, &token_bytes);
+            let tok_env: TokEnv = Arc::new(ApproximateTokEnv::new(trie));
+            let mut factory = llguidance::ParserFactory::new_simple(&tok_env)
+                .map_err(|e| format!("create llguidance factory: {e}"))?;
+            factory.quiet();
+            // Validate grammar eagerly before running remote StageInit work.
+            let _ = srx_llm::gguf_engine::compile_top_level_grammar(gc)
+                .map_err(|e| format!("compile --grammar: {e}"))?
+                .ok_or_else(|| "empty grammar".to_owned())?;
+            Some(factory)
         }
-        let pos = prompt_tokens.len() + step;
-        let w0 = s0.step_entry_tokens_to_wire(&[last_tok], pos)?;
-        let logits = run_remote_chain(&s0, w0, &mut wire_bytes_total)?;
-        last_tok = argmax(&logits)?;
+        _ => None,
+    };
+
+    let make_constraint = |factory: &llguidance::ParserFactory,
+                           gc: &GrammarConstraint|
+     -> Result<llguidance::Constraint, String> {
+        let tlg = srx_llm::gguf_engine::compile_top_level_grammar(gc)
+            .map_err(|e| format!("compile --grammar: {e}"))?
+            .ok_or_else(|| "empty grammar".to_owned())?;
+        let parser = factory
+            .create_parser(tlg)
+            .map_err(|e| format!("create grammar parser: {e}"))?;
+        let mut c = llguidance::Constraint::new(parser);
+        c.start_without_prompt();
+        Ok(c)
+    };
+
+    let pick_argmax_vob = |logits: &[f32],
+                           mask: &llguidance::toktrie::SimpleVob|
+     -> Result<Option<u32>, String> {
+        let mut best_id: Option<u32> = None;
+        let mut best_val = f32::NEG_INFINITY;
+        for (idx, &val) in logits.iter().enumerate() {
+            if !val.is_finite() {
+                continue;
+            }
+            let Ok(id) = u32::try_from(idx) else {
+                break;
+            };
+            if (idx < mask.len()) && mask.is_allowed(id) && (best_id.is_none() || val > best_val) {
+                best_id = Some(id);
+                best_val = val;
+            }
+        }
+        Ok(best_id)
+    };
+
+    if let (Some(factory), Some(gc)) = (&parser_factory_opt, &grammar_opt) {
+        let mut c = make_constraint(factory, gc)?;
+        let max_gen = steps.saturating_add(1);
+        let mut pending_tokens = prompt_tokens.clone();
+        let mut pos: usize = 0;
+        let mut prefill_done = false;
+        let mut stop_now = false;
+
+        while generated_tokens.len() < max_gen && !stop_now {
+            let step_res = c
+                .compute_mask()
+                .map_err(|e| format!("grammar compute_mask: {e:?}"))?;
+            if step_res.is_stop() {
+                break;
+            }
+            let sampled: Option<u32> = if step_res.unconditional_splice().is_some() {
+                grammar_skipped_hops = grammar_skipped_hops.saturating_add(1);
+                None
+            } else if let Some(ref mask) = step_res.sample_mask {
+                if mask.num_set() == 1 {
+                    grammar_skipped_hops = grammar_skipped_hops.saturating_add(1);
+                    let Some(only) = mask.first_bit_set().and_then(|v| u32::try_from(v).ok())
+                    else {
+                        break;
+                    };
+                    Some(only)
+                } else {
+                    let t0 = Instant::now();
+                    let w0 = s0.step_entry_tokens_to_wire(&pending_tokens, pos)?;
+                    let logits = run_remote_chain(&s0, w0, &mut wire_bytes_total)?;
+                    let ms = t0.elapsed().as_secs_f64() * 1_000.0;
+                    if !prefill_done {
+                        prefill_ms = ms;
+                        prefill_done = true;
+                    } else {
+                        total_decode_ms += ms;
+                    }
+                    pos = pos.saturating_add(pending_tokens.len());
+                    pending_tokens.clear();
+                    let Some(tok) = pick_argmax_vob(&logits, mask)? else {
+                        break;
+                    };
+                    Some(tok)
+                }
+            } else {
+                let t0 = Instant::now();
+                let w0 = s0.step_entry_tokens_to_wire(&pending_tokens, pos)?;
+                let logits = run_remote_chain(&s0, w0, &mut wire_bytes_total)?;
+                let ms = t0.elapsed().as_secs_f64() * 1_000.0;
+                if !prefill_done {
+                    prefill_ms = ms;
+                    prefill_done = true;
+                } else {
+                    total_decode_ms += ms;
+                }
+                pos = pos.saturating_add(pending_tokens.len());
+                pending_tokens.clear();
+                Some(argmax(&logits)?)
+            };
+            let commit = c
+                .commit_token(sampled)
+                .map_err(|e| format!("grammar commit_token: {e:?}"))?;
+            let emitted: Vec<u32> = if !commit.ff_tokens.is_empty() {
+                commit.ff_tokens
+            } else if let Some(tok) = sampled {
+                vec![tok]
+            } else {
+                Vec::new()
+            };
+            for tok in emitted {
+                if generated_tokens.len() >= max_gen {
+                    stop_now = true;
+                    break;
+                }
+                if !ignore_eos && eos_token_id == Some(tok) {
+                    stop_now = true;
+                    break;
+                }
+                generated_tokens.push(tok);
+                pending_tokens.push(tok);
+            }
+            if commit.stop {
+                break;
+            }
+        }
+        decode_steps_done = generated_tokens.len().saturating_sub(1);
+    } else {
+        let pre_start = Instant::now();
+        let w0_pre = s0.step_entry_tokens_to_wire(&prompt_tokens, 0)?;
+        let pre_logits = run_remote_chain(&s0, w0_pre, &mut wire_bytes_total)?;
+        let mut last_tok = argmax(&pre_logits)?;
+        prefill_ms = pre_start.elapsed().as_secs_f64() * 1_000.0;
         generated_tokens.push(last_tok);
-        decode_steps_done += 1;
+
+        let dec_start = Instant::now();
+        for step in 0..steps {
+            if !ignore_eos && eos_token_id == Some(last_tok) {
+                break;
+            }
+            let pos = prompt_tokens.len() + step;
+            let w0 = s0.step_entry_tokens_to_wire(&[last_tok], pos)?;
+            let logits = run_remote_chain(&s0, w0, &mut wire_bytes_total)?;
+            last_tok = argmax(&logits)?;
+            generated_tokens.push(last_tok);
+            decode_steps_done += 1;
+        }
+        total_decode_ms = dec_start.elapsed().as_secs_f64() * 1_000.0;
     }
-    let total_decode_ms = dec_start.elapsed().as_secs_f64() * 1_000.0;
+
     let decode_tps = if total_decode_ms > 0.0 && decode_steps_done > 0 {
         (decode_steps_done as f64) / (total_decode_ms / 1_000.0)
     } else {
@@ -4291,29 +4504,106 @@ fn run_pipe_run(args: &[String]) -> Result<(), String> {
             kv_quant,
             device,
         );
-        let full_pre = full
-            .forward_last_logits(&mut kv_full, &prompt_tokens, 0)
-            .and_then(|t| t.to_vec1::<f32>())
-            .map_err(|e| format!("full prefill verify: {e}"))?;
-        let expected_pre = argmax(&full_pre)?;
-        if expected_pre != generated_tokens[0] {
-            return Err(format!(
-                "prefill argmax mismatch: pipeline={}, full={expected_pre}",
-                generated_tokens[0]
-            ));
-        }
-        for step in 0..decode_steps_done {
-            let pos = prompt_tokens.len() + step;
-            let full_step = full
-                .forward_last_logits(&mut kv_full, &[generated_tokens[step]], pos)
-                .and_then(|t| t.to_vec1::<f32>())
-                .map_err(|e| format!("full decode verify step {step}: {e}"))?;
-            let expected_tok = argmax(&full_step)?;
-            if expected_tok != generated_tokens[step + 1] {
+        if let (Some(factory), Some(gc)) = (&parser_factory_opt, &grammar_opt) {
+            let mut c = make_constraint(factory, gc)?;
+            let max_gen = steps.saturating_add(1);
+            let mut full_generated: Vec<u32> = Vec::with_capacity(max_gen);
+            let mut pending_tokens = prompt_tokens.clone();
+            let mut pos: usize = 0;
+            let mut stop_now = false;
+            while full_generated.len() < max_gen && !stop_now {
+                let step_res = c
+                    .compute_mask()
+                    .map_err(|e| format!("verify grammar compute_mask: {e:?}"))?;
+                if step_res.is_stop() {
+                    break;
+                }
+                let sampled: Option<u32> = if step_res.unconditional_splice().is_some() {
+                    None
+                } else if let Some(ref mask) = step_res.sample_mask {
+                    if mask.num_set() == 1 {
+                        let Some(only) = mask.first_bit_set().and_then(|v| u32::try_from(v).ok())
+                        else {
+                            break;
+                        };
+                        Some(only)
+                    } else {
+                        let logits = full
+                            .forward_last_logits(&mut kv_full, &pending_tokens, pos)
+                            .and_then(|t| t.to_vec1::<f32>())
+                            .map_err(|e| format!("full grammar verify forward: {e}"))?;
+                        pos = pos.saturating_add(pending_tokens.len());
+                        pending_tokens.clear();
+                        let Some(tok) = pick_argmax_vob(&logits, mask)? else {
+                            break;
+                        };
+                        Some(tok)
+                    }
+                } else {
+                    let logits = full
+                        .forward_last_logits(&mut kv_full, &pending_tokens, pos)
+                        .and_then(|t| t.to_vec1::<f32>())
+                        .map_err(|e| format!("full grammar verify forward: {e}"))?;
+                    pos = pos.saturating_add(pending_tokens.len());
+                    pending_tokens.clear();
+                    Some(argmax(&logits)?)
+                };
+                let commit = c
+                    .commit_token(sampled)
+                    .map_err(|e| format!("verify grammar commit_token: {e:?}"))?;
+                let emitted: Vec<u32> = if !commit.ff_tokens.is_empty() {
+                    commit.ff_tokens
+                } else if let Some(tok) = sampled {
+                    vec![tok]
+                } else {
+                    Vec::new()
+                };
+                for tok in emitted {
+                    if full_generated.len() >= max_gen {
+                        stop_now = true;
+                        break;
+                    }
+                    if !ignore_eos && eos_token_id == Some(tok) {
+                        stop_now = true;
+                        break;
+                    }
+                    full_generated.push(tok);
+                    pending_tokens.push(tok);
+                }
+                if commit.stop {
+                    break;
+                }
+            }
+            if full_generated != generated_tokens {
                 return Err(format!(
-                    "decode step {step} argmax mismatch: pipeline={}, full={expected_tok}",
-                    generated_tokens[step + 1]
+                    "grammar pipeline mismatch: pipeline={generated_tokens:?}, full={full_generated:?}"
                 ));
+            }
+        } else {
+            let full_pre = full
+                .forward_last_logits(&mut kv_full, &prompt_tokens, 0)
+                .and_then(|t| t.to_vec1::<f32>())
+                .map_err(|e| format!("full prefill verify: {e}"))?;
+            let expected_pre = argmax(&full_pre)?;
+            if expected_pre != generated_tokens[0] {
+                return Err(format!(
+                    "prefill argmax mismatch: pipeline={}, full={expected_pre}",
+                    generated_tokens[0]
+                ));
+            }
+            for step in 0..decode_steps_done {
+                let pos = prompt_tokens.len() + step;
+                let full_step = full
+                    .forward_last_logits(&mut kv_full, &[generated_tokens[step]], pos)
+                    .and_then(|t| t.to_vec1::<f32>())
+                    .map_err(|e| format!("full decode verify step {step}: {e}"))?;
+                let expected_tok = argmax(&full_step)?;
+                if expected_tok != generated_tokens[step + 1] {
+                    return Err(format!(
+                        "decode step {step} argmax mismatch: pipeline={}, full={expected_tok}",
+                        generated_tokens[step + 1]
+                    ));
+                }
             }
         }
         verified_full_match = Some(true);
@@ -4342,6 +4632,14 @@ fn run_pipe_run(args: &[String]) -> Result<(), String> {
             "decode_tps": decode_tps,
             "verified_full_match": verified_full_match,
         });
+        if grammar_opt.is_some()
+            && let Some(obj) = out.as_object_mut()
+        {
+            obj.insert(
+                "grammar_skipped_hops".to_owned(),
+                serde_json::Value::Number(serde_json::Number::from(grammar_skipped_hops)),
+            );
+        }
         if let Some(ref text) = decoded_text
             && let Some(obj) = out.as_object_mut()
         {
@@ -4350,7 +4648,7 @@ fn run_pipe_run(args: &[String]) -> Result<(), String> {
         println!("{out}");
     } else {
         println!(
-            "pipe-run arch={arch} topology={topology} stages={stage_count} tokens={generated_tokens:?} wire_bytes={wire_bytes_total} prefill_ms={prefill_ms:.2} decode_ms={total_decode_ms:.2} decode_tps={decode_tps:.2} verified={verified_full_match:?}"
+            "pipe-run arch={arch} topology={topology} stages={stage_count} tokens={generated_tokens:?} wire_bytes={wire_bytes_total} grammar_skipped_hops={grammar_skipped_hops} prefill_ms={prefill_ms:.2} decode_ms={total_decode_ms:.2} decode_tps={decode_tps:.2} verified={verified_full_match:?}"
         );
     }
     Ok(())
