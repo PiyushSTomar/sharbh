@@ -83,9 +83,12 @@ import dev.sharbh.app.net.IdeImportResult
 import dev.sharbh.app.net.IdeStateSummary
 import dev.sharbh.app.net.PluginSummary
 import dev.sharbh.app.net.PluginUiSlotSummary
+import dev.sharbh.app.net.PoolStatusDto
+import dev.sharbh.app.net.QuotaSummaryDto
 import dev.sharbh.app.net.RunRecord
 import dev.sharbh.app.net.SwarmEventRecord
 import dev.sharbh.app.net.UsageSummary
+import dev.sharbh.app.net.WorkspaceFileListItemDto
 import dev.sharbh.app.net.WorktreeDiffResp
 import dev.sharbh.app.net.WorktreeRecord
 import dev.sharbh.app.net.movePinDown
@@ -296,6 +299,8 @@ fun SharbhApp(
                         "Board" -> BoardScreen(sheetMod, client, worktrees, runs, onRefresh)
                         "Diff" -> DiffScreen(sheetMod, client, worktrees, morphIntent)
                         "Terminal" -> TerminalScreen(sheetMod, client, sessions, morphIntent, onRefresh)
+                        "Files" -> FilesScreen(sheetMod, client)
+                        "Quota" -> QuotaScreen(sheetMod, client)
                         "Roadmap" -> RoadmapScreen(sheetMod, client, planItems, planMermaid, swarmEvents)
                         "ADE" -> AdeScreen(sheetMod, client)
                         "Pair" -> PairScreen(
@@ -327,6 +332,8 @@ private fun WorkspaceScreen(
         "Board" to "Worktrees, runs, and MCP diagnostics",
         "Diff" to "Unified diffs and inline review",
         "Terminal" to "Live PTY sessions",
+        "Files" to "Confined worktree files",
+        "Quota" to "Subscription quota and account pool",
         "Roadmap" to "Plan DAG and task list",
         "ADE" to "Plugins, mesh, and identity",
         "Pair" to "Device pairing and host link",
@@ -3880,3 +3887,122 @@ private fun sha256LowerHex(input: String): String =
     MessageDigest.getInstance("SHA-256")
         .digest(input.toByteArray(Charsets.UTF_8))
         .joinToString("") { "%02x".format(it) }
+
+@Composable
+private fun FilesScreen(
+    modifier: Modifier,
+    client: GatewayClient,
+) {
+    var entries by remember { mutableStateOf<List<WorkspaceFileListItemDto>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        entries = runCatching { client.listWorkspaceFiles() }.getOrDefault(emptyList())
+    }
+    LazyColumn(modifier = modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item { Text("Files", style = MaterialTheme.typography.titleLarge) }
+        if (entries.isEmpty()) {
+            item { Text("No files loaded.", style = MaterialTheme.typography.bodySmall) }
+        } else {
+            items(entries) { entry ->
+                Card(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(if (entry.isDir) "[D] ${entry.name}" else entry.name, fontFamily = FontFamily.Monospace)
+                        if (!entry.isDir) Text("${entry.sizeBytes} B", fontFamily = FontFamily.Monospace)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuotaScreen(
+    modifier: Modifier,
+    client: GatewayClient,
+) {
+    var quotaSummary by remember { mutableStateOf<QuotaSummaryDto?>(null) }
+    var poolStatus by remember { mutableStateOf<PoolStatusDto?>(null) }
+    var reloadTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(reloadTick) {
+        quotaSummary = runCatching { client.fetchQuotaSummary() }.getOrNull()
+        poolStatus = runCatching { client.fetchPoolStatus() }.getOrNull()
+    }
+    LazyColumn(modifier = modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { Text("Subscription Quota", style = MaterialTheme.typography.titleLarge) }
+        val q = quotaSummary
+        if (q == null) {
+            item {
+                Text(
+                    "Quota telemetry unavailable on this daemon (N-4 fallback).",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        } else {
+            item {
+                Text(
+                    "rev ${q.quotaRevision} · draining ${q.drainingAccounts} · quarantined ${q.quarantinedAccounts}",
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
+            items(q.windows) { w ->
+                val src = when (w.source) {
+                    "official_header" -> "Measured"
+                    "reconciled" -> "Reconciled"
+                    else -> "Estimated"
+                }
+                Card(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text("${w.provider} · ${w.handleLabel} (${w.accountFp})")
+                        Text("${w.windowKind} · $src · ring ${w.trustRing}", fontFamily = FontFamily.Monospace)
+                    }
+                }
+            }
+        }
+        item { Text("Account Pool", style = MaterialTheme.typography.titleMedium) }
+        val pool = poolStatus
+        if (pool == null) {
+            item { Text("No pool accounts synced.", style = MaterialTheme.typography.bodySmall) }
+        } else {
+            items(pool.accounts) { acct ->
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("${acct.provider} · ${acct.handleLabel} (${acct.accountFp})")
+                        Text(
+                            "ring ${acct.trustRing} · ${acct.status} · faults ${acct.consecutiveFaults}",
+                            fontFamily = FontFamily.Monospace,
+                        )
+                        if (!client.tvKiosk) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    modifier = Modifier.minimumInteractiveComponentSize(),
+                                    onClick = {
+                                        runCatching { client.runPoolAction("drain", acct.provider, acct.accountFp) }
+                                        reloadTick += 1
+                                    },
+                                ) { Text("Drain") }
+                                OutlinedButton(
+                                    modifier = Modifier.minimumInteractiveComponentSize(),
+                                    onClick = {
+                                        runCatching { client.runPoolAction("reset", acct.provider, acct.accountFp) }
+                                        reloadTick += 1
+                                    },
+                                ) { Text("Reset") }
+                                Button(
+                                    modifier = Modifier.minimumInteractiveComponentSize(),
+                                    onClick = {
+                                        runCatching { client.runPoolAction("switch", acct.provider, acct.accountFp) }
+                                        reloadTick += 1
+                                    },
+                                ) { Text("Switch") }
+                            }
+                        } else {
+                            Text("TV kiosk mode is read-only", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

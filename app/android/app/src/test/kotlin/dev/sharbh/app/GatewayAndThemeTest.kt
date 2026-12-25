@@ -966,4 +966,20 @@ class GatewayAndThemeTest {
             ),
         )
     }
+
+    @Test
+    fun quotaPoolWireDecodingAndTvKioskGuard() {
+        val q = dev.sharbh.app.net.QuotaSummaryDto.fromJson(
+            JSONObject(
+                """{"quota_revision":4,"active_provider":"openai","active_account_fp":"a1b2c3d4e5f6","quarantined_accounts":0,"draining_accounts":1,"windows":[{"account_fp":"a1b2c3d4e5f6","provider":"openai","handle_label":"work","window_kind":"rolling_5h","billing_class":"quota_pack","trust_ring":"org_zdr","source":"official_header","draining":true,"limit_requests":100,"remaining_requests":25,"limit_tokens":1000,"remaining_tokens":250,"reset_at_ns":null,"staleness_ms":10,"updated_ns":100}]}""",
+            ),
+        )
+        assertEquals(4L, q.quotaRevision)
+        assertEquals("official_header", q.windows.first().source)
+
+        val kiosk = GatewayClient(baseUrl = "http://127.0.0.1:7840", token = "tok", tvKiosk = true)
+        assertThrows(IllegalStateException::class.java) {
+            kiosk.runPoolAction("drain", "openai", "a1b2c3d4e5f6")
+        }
+    }
 }

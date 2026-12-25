@@ -2362,3 +2362,128 @@ public struct IdeImportResult: Codable, Equatable, Sendable {
         case keybindingsImported = "keybindings_imported"
     }
 }
+
+/// Rolling-window quota entry returned by `GET /api/v1/quota/summary`.
+public struct QuotaWindowDto: Codable, Equatable, Sendable {
+    public let accountFp: String
+    public let provider: String
+    public let handleLabel: String
+    public let windowKind: String
+    public let billingClass: String
+    public let trustRing: String
+    public let source: String
+    public let draining: Bool
+    public let limitRequests: UInt64?
+    public let remainingRequests: UInt64?
+    public let limitTokens: UInt64?
+    public let remainingTokens: UInt64?
+    public let resetAtNs: Int64?
+    public let stalenessMs: UInt64
+    public let updatedNs: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case provider, source, draining
+        case accountFp = "account_fp"
+        case handleLabel = "handle_label"
+        case windowKind = "window_kind"
+        case billingClass = "billing_class"
+        case trustRing = "trust_ring"
+        case limitRequests = "limit_requests"
+        case remainingRequests = "remaining_requests"
+        case limitTokens = "limit_tokens"
+        case remainingTokens = "remaining_tokens"
+        case resetAtNs = "reset_at_ns"
+        case stalenessMs = "staleness_ms"
+        case updatedNs = "updated_ns"
+    }
+}
+
+/// Subscription quota summary returned by `GET /api/v1/quota/summary`.
+public struct QuotaSummaryDto: Codable, Equatable, Sendable {
+    public let quotaRevision: UInt64
+    public let activeProvider: String?
+    public let activeAccountFp: String?
+    public let quarantinedAccounts: UInt32
+    public let drainingAccounts: UInt32
+    public let windows: [QuotaWindowDto]
+
+    enum CodingKeys: String, CodingKey {
+        case windows
+        case quotaRevision = "quota_revision"
+        case activeProvider = "active_provider"
+        case activeAccountFp = "active_account_fp"
+        case quarantinedAccounts = "quarantined_accounts"
+        case drainingAccounts = "draining_accounts"
+    }
+}
+
+/// Non-PII credential pool account row returned by `GET /api/v1/auth/pool`.
+public struct PoolAccountDto: Codable, Equatable, Sendable {
+    public let accountFp: String
+    public let provider: String
+    public let handleLabel: String
+    public let authKind: String
+    public let trustRing: String
+    public let status: String
+    public let draining: Bool
+    public let reasonCode: String?
+    public let consecutiveFaults: UInt8
+    public let weight: UInt32
+    public let tokenEpoch: UInt64
+    public let cooldownUntilNs: Int64?
+    public let updatedNs: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case provider, status, draining, weight
+        case accountFp = "account_fp"
+        case handleLabel = "handle_label"
+        case authKind = "auth_kind"
+        case trustRing = "trust_ring"
+        case reasonCode = "reason_code"
+        case consecutiveFaults = "consecutive_faults"
+        case tokenEpoch = "token_epoch"
+        case cooldownUntilNs = "cooldown_until_ns"
+        case updatedNs = "updated_ns"
+    }
+}
+
+/// Credential pool status returned by `GET /api/v1/auth/pool`.
+public struct PoolStatusDto: Codable, Equatable, Sendable {
+    public let quotaRevision: UInt64
+    public let accounts: [PoolAccountDto]
+
+    enum CodingKeys: String, CodingKey {
+        case accounts
+        case quotaRevision = "quota_revision"
+    }
+}
+
+/// Response returned by `POST /api/v1/auth/pool/action`.
+public struct PoolActionResp: Codable, Equatable, Sendable {
+    public let ok: Bool
+    public let action: String
+    public let accountFp: String
+    public let tokenEpoch: UInt64
+    public let quotaRevision: UInt64
+    public let detail: String
+
+    enum CodingKeys: String, CodingKey {
+        case ok, action, detail
+        case accountFp = "account_fp"
+        case tokenEpoch = "token_epoch"
+        case quotaRevision = "quota_revision"
+    }
+}
+
+/// Worktree file entry returned by `GET /api/v1/files`.
+public struct WorkspaceFileListItemDto: Codable, Equatable, Sendable {
+    public let name: String
+    public let isDir: Bool
+    public let sizeBytes: UInt64
+
+    enum CodingKeys: String, CodingKey {
+        case name
+        case isDir = "is_dir"
+        case sizeBytes = "size_bytes"
+    }
+}

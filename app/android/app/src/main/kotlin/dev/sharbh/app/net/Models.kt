@@ -2126,3 +2126,147 @@ data class IdeImportResult(
         )
     }
 }
+
+data class QuotaWindowDto(
+    val accountFp: String,
+    val provider: String,
+    val handleLabel: String,
+    val windowKind: String,
+    val billingClass: String,
+    val trustRing: String,
+    val source: String,
+    val draining: Boolean,
+    val limitRequests: Long?,
+    val remainingRequests: Long?,
+    val limitTokens: Long?,
+    val remainingTokens: Long?,
+    val resetAtNs: Long?,
+    val stalenessMs: Long,
+    val updatedNs: Long,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = QuotaWindowDto(
+            accountFp = json.optString("account_fp"),
+            provider = json.optString("provider"),
+            handleLabel = json.optString("handle_label"),
+            windowKind = json.optString("window_kind"),
+            billingClass = json.optString("billing_class"),
+            trustRing = json.optString("trust_ring"),
+            source = json.optString("source"),
+            draining = json.optBoolean("draining", false),
+            limitRequests = if (json.isNull("limit_requests")) null else json.optLong("limit_requests"),
+            remainingRequests = if (json.isNull("remaining_requests")) null else json.optLong("remaining_requests"),
+            limitTokens = if (json.isNull("limit_tokens")) null else json.optLong("limit_tokens"),
+            remainingTokens = if (json.isNull("remaining_tokens")) null else json.optLong("remaining_tokens"),
+            resetAtNs = if (json.isNull("reset_at_ns")) null else json.optLong("reset_at_ns"),
+            stalenessMs = json.optLong("staleness_ms", 0L),
+            updatedNs = json.optLong("updated_ns", 0L),
+        )
+    }
+}
+
+data class QuotaSummaryDto(
+    val quotaRevision: Long,
+    val activeProvider: String?,
+    val activeAccountFp: String?,
+    val quarantinedAccounts: Int,
+    val drainingAccounts: Int,
+    val windows: List<QuotaWindowDto>,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): QuotaSummaryDto {
+            val arr = json.optJSONArray("windows") ?: org.json.JSONArray()
+            return QuotaSummaryDto(
+                quotaRevision = json.optLong("quota_revision", 0L),
+                activeProvider = if (json.isNull("active_provider")) null else json.optString("active_provider"),
+                activeAccountFp = if (json.isNull("active_account_fp")) null else json.optString("active_account_fp"),
+                quarantinedAccounts = json.optInt("quarantined_accounts", 0),
+                drainingAccounts = json.optInt("draining_accounts", 0),
+                windows = (0 until arr.length()).map { QuotaWindowDto.fromJson(arr.getJSONObject(it)) },
+            )
+        }
+    }
+}
+
+data class PoolAccountDto(
+    val accountFp: String,
+    val provider: String,
+    val handleLabel: String,
+    val authKind: String,
+    val trustRing: String,
+    val status: String,
+    val draining: Boolean,
+    val reasonCode: String?,
+    val consecutiveFaults: Int,
+    val weight: Long,
+    val tokenEpoch: Long,
+    val cooldownUntilNs: Long?,
+    val updatedNs: Long,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = PoolAccountDto(
+            accountFp = json.optString("account_fp"),
+            provider = json.optString("provider"),
+            handleLabel = json.optString("handle_label"),
+            authKind = json.optString("auth_kind"),
+            trustRing = json.optString("trust_ring"),
+            status = json.optString("status"),
+            draining = json.optBoolean("draining", false),
+            reasonCode = if (json.isNull("reason_code")) null else json.optString("reason_code"),
+            consecutiveFaults = json.optInt("consecutive_faults", 0),
+            weight = json.optLong("weight", 100L),
+            tokenEpoch = json.optLong("token_epoch", 0L),
+            cooldownUntilNs = if (json.isNull("cooldown_until_ns")) null else json.optLong("cooldown_until_ns"),
+            updatedNs = json.optLong("updated_ns", 0L),
+        )
+    }
+}
+
+data class PoolStatusDto(
+    val quotaRevision: Long,
+    val accounts: List<PoolAccountDto>,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): PoolStatusDto {
+            val arr = json.optJSONArray("accounts") ?: org.json.JSONArray()
+            return PoolStatusDto(
+                quotaRevision = json.optLong("quota_revision", 0L),
+                accounts = (0 until arr.length()).map { PoolAccountDto.fromJson(arr.getJSONObject(it)) },
+            )
+        }
+    }
+}
+
+data class PoolActionResp(
+    val ok: Boolean,
+    val action: String,
+    val accountFp: String,
+    val tokenEpoch: Long,
+    val quotaRevision: Long,
+    val detail: String,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = PoolActionResp(
+            ok = json.optBoolean("ok", false),
+            action = json.optString("action"),
+            accountFp = json.optString("account_fp"),
+            tokenEpoch = json.optLong("token_epoch", 0L),
+            quotaRevision = json.optLong("quota_revision", 0L),
+            detail = json.optString("detail"),
+        )
+    }
+}
+
+data class WorkspaceFileListItemDto(
+    val name: String,
+    val isDir: Boolean,
+    val sizeBytes: Long,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = WorkspaceFileListItemDto(
+            name = json.optString("name"),
+            isDir = json.optBoolean("is_dir", false),
+            sizeBytes = json.optLong("size_bytes", 0L),
+        )
+    }
+}

@@ -1611,4 +1611,45 @@ public final class GatewayClient: @unchecked Sendable {
         let data = try await postData("/api/v1/ide/import-vscode", body: [:])
         return try decoder.decode(IdeImportResult.self, from: data)
     }
+
+    /// Reads rolling-window quota summary (`GET /api/v1/quota/summary`, allowed in TV kiosk mode).
+    public func fetchQuotaSummary() async throws -> QuotaSummaryDto {
+        try decoder.decode(QuotaSummaryDto.self, from: await getData("/api/v1/quota/summary"))
+    }
+
+    /// Reads non-PII credential pool status (`GET /api/v1/auth/pool`, allowed in TV kiosk mode).
+    public func fetchPoolStatus() async throws -> PoolStatusDto {
+        try decoder.decode(PoolStatusDto.self, from: await getData("/api/v1/auth/pool"))
+    }
+
+    /// Executes an operator credential pool action (`POST /api/v1/auth/pool/action`, blocked in TV kiosk mode).
+    public func runPoolAction(
+        action: String,
+        provider: String,
+        accountFp: String,
+        trustRing: String? = nil
+    ) async throws -> PoolActionResp {
+        try ensureWritable()
+        var body: [String: Any] = [
+            "action": action,
+            "provider": provider,
+            "account_fp": accountFp,
+            "surface_kind": "mobile",
+        ]
+        if let trustRing { body["trust_ring"] = trustRing }
+        let data = try await postData("/api/v1/auth/pool/action", body: body)
+        return try decoder.decode(PoolActionResp.self, from: data)
+    }
+
+    /// Lists confined worktree files (`GET /api/v1/files`).
+    public func listWorkspaceFiles(worktreeId: String? = nil) async throws -> [WorkspaceFileListItemDto] {
+        var query: [String: String] = [:]
+        if let worktreeId { query["worktree_id"] = worktreeId }
+        let data = try await getData("/api/v1/files", query: query)
+        struct DirPayload: Codable {
+            let entries: [WorkspaceFileListItemDto]?
+        }
+        let decoded = try decoder.decode(DirPayload.self, from: data)
+        return decoded.entries ?? []
+    }
 }

@@ -18,6 +18,8 @@ pub use srx_proto::{
 
 /// Frozen C-ABI version integer returned by `srx_abi_version()`.
 pub const SRX_MOBILE_ABI_VERSION: u32 = 1;
+/// Maximum byte ceiling for a cursor-paginated `SyncBatch` response frame (`256 KiB`).
+pub const MAX_MOBILE_SYNC_BATCH_BYTES: usize = 256 * 1024;
 
 /// Interactive prompt and blast-radius card required before mobile approval (`U-11`, `VER-SURF-24`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -344,6 +346,14 @@ pub enum MobileRequest {
         fidelity_u8: Option<u8>,
     },
     ListThemes,
+    SyncQuotaPool {
+        snapshot: MobileQuotaPoolSnapshot,
+    },
+    GetQuotaPool,
+    PollSyncBatch {
+        cursor: u64,
+        max_bytes: u32,
+    },
 }
 
 /// Coarse response envelope returned by `srx_mobile_send_frame`.
@@ -414,6 +424,18 @@ pub enum MobileResponse {
     },
     AppearanceSnapshot(MobileAppearanceDto),
     ThemeCatalog(Vec<MobileThemeEntry>),
+    QuotaPoolUpdated {
+        revision: u64,
+        account_count: usize,
+        draining_count: usize,
+        quarantined_count: usize,
+    },
+    QuotaPoolState {
+        snapshot: MobileQuotaPoolSnapshot,
+    },
+    SyncBatch {
+        page: MobileSyncBatchPage,
+    },
 }
 
 /// Event emitted to host UIs via `srx_mobile_poll_event`.
@@ -431,4 +453,75 @@ pub enum MobileEvent {
     },
     NetworkResetRequired,
     SuspendedCleanly,
+    QuotaRevisionChanged {
+        revision: u64,
+        alert_active: bool,
+    },
+}
+
+/// Rolling-window quota row carried inside `MobileQuotaPoolSnapshot`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MobileQuotaWindowDto {
+    pub account_fp: String,
+    pub provider: String,
+    pub handle_label: String,
+    pub window_kind: String,
+    pub billing_class: String,
+    pub trust_ring: String,
+    pub source: String,
+    pub draining: bool,
+    pub limit_requests: Option<u64>,
+    pub remaining_requests: Option<u64>,
+    pub limit_tokens: Option<u64>,
+    pub remaining_tokens: Option<u64>,
+    pub reset_at_ns: Option<i64>,
+    pub staleness_ms: u64,
+    pub updated_ns: i64,
+}
+
+/// Non-PII credential pool account row carried inside `MobileQuotaPoolSnapshot`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MobileAccountPoolRow {
+    pub account_fp: String,
+    pub provider: String,
+    pub handle_label: String,
+    pub trust_ring: String,
+    pub status: String,
+    pub draining: bool,
+    pub consecutive_faults: u8,
+    pub token_epoch: u64,
+}
+
+/// Sanitized quota and credential pool snapshot stored per mobile session.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MobileQuotaPoolSnapshot {
+    pub quota_revision: u64,
+    pub active_provider: Option<String>,
+    pub active_account_fp: Option<String>,
+    pub quarantined_accounts: u32,
+    pub draining_accounts: u32,
+    pub windows: Vec<MobileQuotaWindowDto>,
+    pub accounts: Vec<MobileAccountPoolRow>,
+}
+
+/// One cursor-indexed delta entry returned inside `MobileSyncBatchPage`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MobileSyncBatchItem {
+    pub cursor: u64,
+    pub kind: String,
+    pub summary: String,
+}
+
+/// Cursor-paginated mobile sync batch strictly bounded under `256 KiB`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MobileSyncBatchPage {
+    pub cursor: u64,
+    pub next_cursor: Option<u64>,
+    pub quota_revision: u64,
+    pub items: Vec<MobileSyncBatchItem>,
 }

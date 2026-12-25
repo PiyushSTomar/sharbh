@@ -1422,6 +1422,38 @@ class GatewayClient(
     fun importVsCodeConfig(): IdeImportResult =
         IdeImportResult.fromJson(JSONObject(postRaw("/api/v1/ide/import-vscode", JSONObject())))
 
+    fun fetchQuotaSummary(): QuotaSummaryDto =
+        QuotaSummaryDto.fromJson(JSONObject(getRaw("/api/v1/quota/summary")))
+
+    fun fetchPoolStatus(): PoolStatusDto =
+        PoolStatusDto.fromJson(JSONObject(getRaw("/api/v1/auth/pool")))
+
+    fun runPoolAction(
+        action: String,
+        provider: String,
+        accountFp: String,
+        trustRing: String? = null,
+    ): PoolActionResp {
+        requireWritable()
+        val body = JSONObject()
+            .put("action", action)
+            .put("provider", provider)
+            .put("account_fp", accountFp)
+            .put("surface_kind", "mobile")
+        if (trustRing != null) body.put("trust_ring", trustRing)
+        return PoolActionResp.fromJson(JSONObject(postRaw("/api/v1/auth/pool/action", body)))
+    }
+
+    fun listWorkspaceFiles(worktreeId: String? = null): List<WorkspaceFileListItemDto> {
+        val raw = if (worktreeId != null) {
+            getRaw("/api/v1/files", mapOf("worktree_id" to worktreeId))
+        } else {
+            getRaw("/api/v1/files")
+        }
+        val arr = JSONObject(raw).optJSONArray("entries") ?: org.json.JSONArray()
+        return (0 until arr.length()).map { WorkspaceFileListItemDto.fromJson(arr.getJSONObject(it)) }
+    }
+
     companion object {
         private val FORBIDDEN_DELTA_CLOUD_HOSTS = listOf("delta.dev", "zed.dev", "zed.industries")
 

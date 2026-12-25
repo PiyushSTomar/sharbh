@@ -34,6 +34,8 @@ public enum WorkspaceDestination: String, CaseIterable, Identifiable {
     case board
     case diff
     case terminal
+    case files
+    case quota
     case roadmap
     case ade
     case pair
@@ -45,6 +47,8 @@ public enum WorkspaceDestination: String, CaseIterable, Identifiable {
         case .board: return "Board"
         case .diff: return "Diff"
         case .terminal: return "Terminal"
+        case .files: return "Files"
+        case .quota: return "Quota"
         case .roadmap: return "Roadmap"
         case .ade: return "ADE"
         case .pair: return "Pair"
@@ -56,6 +60,8 @@ public enum WorkspaceDestination: String, CaseIterable, Identifiable {
         case .board: return "Worktrees, runs, and MCP diagnostics"
         case .diff: return "Unified diffs and inline review"
         case .terminal: return "Live PTY sessions"
+        case .files: return "Confined worktree files"
+        case .quota: return "Subscription quota and account pool"
         case .roadmap: return "Plan DAG and task list"
         case .ade: return "Plugins, mesh, and identity"
         case .pair: return "Device pairing and host link"
@@ -67,6 +73,8 @@ public enum WorkspaceDestination: String, CaseIterable, Identifiable {
         case .board: return "rectangle.split.3x1"
         case .diff: return "doc.text.magnifyingglass"
         case .terminal: return "terminal"
+        case .files: return "folder"
+        case .quota: return "gauge.with.dots.needle.67percent"
         case .roadmap: return "point.3.connected.trianglepath.dotted"
         case .ade: return "sparkles.rectangle.stack"
         case .pair: return "qrcode"
@@ -212,6 +220,10 @@ public struct SharbhRootView: View {
             DiffScreen(store: store, palette: palette)
         case .terminal:
             TerminalScreen(store: store, palette: palette)
+        case .files:
+            FilesScreen(store: store, palette: palette)
+        case .quota:
+            QuotaScreen(store: store, palette: palette)
         case .roadmap:
             RoadmapScreen(store: store, palette: palette)
         case .ade:

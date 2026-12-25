@@ -2300,3 +2300,111 @@ struct AdeScreen: View {
         }
     }
 }
+
+struct FilesScreen: View {
+    @ObservedObject var store: SharbhStore
+    let palette: SrxThemeColors
+
+    var body: some View {
+        let minTarget = CGFloat(max(44, Int(store.appearance.touchTargetIosPt)))
+        List {
+            if store.workspaceFiles.isEmpty {
+                Text("No files loaded. Pull to refresh.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(store.workspaceFiles, id: \.name) { entry in
+                    HStack {
+                        Image(systemName: entry.isDir ? "folder" : "doc.text")
+                            .foregroundStyle(Color(srxHex: palette.primaryHex))
+                        Text(entry.name)
+                            .font(.body.monospaced())
+                        Spacer()
+                        if !entry.isDir {
+                            Text("\(entry.sizeBytes) B")
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(minHeight: minTarget)
+                }
+            }
+        }
+        .navigationTitle("Files")
+        .task { await store.loadWorkspaceFiles() }
+        .refreshable { await store.loadWorkspaceFiles() }
+    }
+}
+
+struct QuotaScreen: View {
+    @ObservedObject var store: SharbhStore
+    let palette: SrxThemeColors
+
+    var body: some View {
+        let minTarget = CGFloat(max(44, Int(store.appearance.touchTargetIosPt)))
+        List {
+            Section("Subscription Quota") {
+                if let q = store.quotaSummary {
+                    Text("rev \(q.quotaRevision) · draining \(q.drainingAccounts) · quarantined \(q.quarantinedAccounts)")
+                        .font(.caption.monospaced())
+                    ForEach(Array(q.windows.enumerated()), id: \.offset) { _, w in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("\(w.provider) · \(w.handleLabel) (\(w.accountFp))")
+                                .font(.subheadline.bold())
+                            let src = w.source == "official_header" ? "Measured" : (w.source == "reconciled" ? "Reconciled" : "Estimated")
+                            Text("\(w.windowKind) · \(src) · ring \(w.trustRing)")
+                                .font(.caption.monospaced())
+                                .foregroundStyle(w.draining ? Color(srxHex: palette.errorHex) : .secondary)
+                        }
+                        .frame(minHeight: minTarget, alignment: .leading)
+                    }
+                } else {
+                    Text("Quota telemetry unavailable on this daemon (N-4 fallback).")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Section("Account Pool") {
+                if let pool = store.poolStatus {
+                    ForEach(pool.accounts, id: \.accountFp) { acct in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("\(acct.provider) · \(acct.handleLabel) (\(acct.accountFp))")
+                                .font(.subheadline.bold())
+                            Text("ring \(acct.trustRing) · \(acct.status) · faults \(acct.consecutiveFaults)")
+                                .font(.caption.monospaced())
+                            if !store.client.tvKiosk {
+                                HStack(spacing: 8) {
+                                    Button("Drain") {
+                                        Task { await store.runPoolAction(action: "drain", provider: acct.provider, accountFp: acct.accountFp) }
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .frame(minHeight: minTarget)
+                                    Button("Reset") {
+                                        Task { await store.runPoolAction(action: "reset", provider: acct.provider, accountFp: acct.accountFp) }
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .frame(minHeight: minTarget)
+                                    Button("Switch") {
+                                        Task { await store.runPoolAction(action: "switch", provider: acct.provider, accountFp: acct.accountFp) }
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .frame(minHeight: minTarget)
+                                }
+                            } else {
+                                Text("TV kiosk mode is read-only").font(.caption2)
+                            }
+                        }
+                    }
+                } else {
+                    Text("No pool accounts synced.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .navigationTitle("Quota")
+        .task { await store.refreshQuotaAndPool() }
+        .refreshable { await store.refreshQuotaAndPool() }
+    }
+}

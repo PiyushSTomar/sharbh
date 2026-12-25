@@ -43,7 +43,63 @@ fn sanitize_last_error(raw: String) -> String {
 }
 
 fn is_control_event(ev: &MobileEvent) -> bool {
-    !matches!(ev, MobileEvent::EditorViewportUpdated { .. })
+    match ev {
+        MobileEvent::EditorViewportUpdated { .. } => false,
+        MobileEvent::QuotaRevisionChanged { alert_active, .. } => *alert_active,
+        _ => true,
+    }
+}
+
+const MAX_SYNC_LOG_ENTRIES: usize = 512;
+const MAX_QUOTA_SYNC_ROWS: usize = 64;
+
+fn sanitize_mobile_label(raw: &str, max_bytes: usize) -> String {
+    let cleaned: String = raw
+        .chars()
+        .filter(|c| !c.is_control() && !crate::security::is_bidi_or_invisible_control(*c))
+        .collect();
+    let redacted = LinearSecretMatcher::new().redact(&cleaned).0;
+    if redacted.len() <= max_bytes {
+        redacted
+    } else {
+        let mut end = max_bytes;
+        while end > 0 && !redacted.is_char_boundary(end) {
+            end -= 1;
+        }
+        redacted[..end].to_owned()
+    }
+}
+
+fn sanitize_quota_pool_snapshot(
+    mut snap: crate::MobileQuotaPoolSnapshot,
+) -> crate::MobileQuotaPoolSnapshot {
+    snap.active_provider = snap
+        .active_provider
+        .take()
+        .map(|s| sanitize_mobile_label(&s, 64));
+    snap.active_account_fp = snap
+        .active_account_fp
+        .take()
+        .map(|s| sanitize_mobile_label(&s, 32));
+    snap.windows.truncate(MAX_QUOTA_SYNC_ROWS);
+    for w in &mut snap.windows {
+        w.account_fp = sanitize_mobile_label(&w.account_fp, 32);
+        w.provider = sanitize_mobile_label(&w.provider, 64);
+        w.handle_label = sanitize_mobile_label(&w.handle_label, 64);
+        w.window_kind = sanitize_mobile_label(&w.window_kind, 32);
+        w.billing_class = sanitize_mobile_label(&w.billing_class, 32);
+        w.trust_ring = sanitize_mobile_label(&w.trust_ring, 32);
+        w.source = sanitize_mobile_label(&w.source, 32);
+    }
+    snap.accounts.truncate(MAX_QUOTA_SYNC_ROWS);
+    for a in &mut snap.accounts {
+        a.account_fp = sanitize_mobile_label(&a.account_fp, 32);
+        a.provider = sanitize_mobile_label(&a.provider, 64);
+        a.handle_label = sanitize_mobile_label(&a.handle_label, 64);
+        a.trust_ring = sanitize_mobile_label(&a.trust_ring, 32);
+        a.status = sanitize_mobile_label(&a.status, 32);
+    }
+    snap
 }
 
 struct MobileSession {
@@ -56,6 +112,9 @@ struct MobileSession {
     posture: crate::MobilePostureState,
     surface: crate::SurfaceKind,
     appearance: crate::MobileAppearanceState,
+    quota_pool: crate::MobileQuotaPoolSnapshot,
+    sync_log: VecDeque<crate::MobileSyncBatchItem>,
+    next_sync_cursor: u64,
     control_events: VecDeque<MobileEvent>,
     delta_events: VecDeque<MobileEvent>,
     last_error: Option<String>,
@@ -82,6 +141,9 @@ impl MobileSession {
             posture: crate::MobilePostureState::default(),
             surface: crate::SurfaceKind::Mobile,
             appearance: crate::MobileAppearanceState::default(),
+            quota_pool: crate::MobileQuotaPoolSnapshot::default(),
+            sync_log: VecDeque::new(),
+            next_sync_cursor: 1,
             control_events: VecDeque::new(),
             delta_events: VecDeque::new(),
             last_error: None,
@@ -511,6 +573,81 @@ pub unsafe extern "C" fn srx_mobile_send_frame(
             MobileRequest::ListThemes => Ok(MobileResponse::ThemeCatalog(
                 crate::MobileAppearanceState::theme_catalog(),
             )),
+            MobileRequest::SyncQuotaPool { snapshot } => {
+                let clean = sanitize_quota_pool_snapshot(snapshot);
+                let prev_rev = session.quota_pool.quota_revision;
+                let rev = clean.quota_revision;
+                let account_count = clean.accounts.len();
+                let draining_count = clean.draining_accounts as usize;
+                let quarantined_count = clean.quarantined_accounts as usize;
+                let alert_active = clean.quarantined_accounts > 0 || clean.draining_accounts > 0;
+                session.quota_pool = clean;
+                let cur = session.next_sync_cursor;
+                session.next_sync_cursor = session.next_sync_cursor.saturating_add(1);
+                if session.sync_log.len() >= MAX_SYNC_LOG_ENTRIES {
+                    let _ = session.sync_log.pop_front();
+                }
+                session.sync_log.push_back(crate::MobileSyncBatchItem {
+                    cursor: cur,
+                    kind: "quota_pool".to_owned(),
+                    summary: sanitize_mobile_label(
+                        &format!(
+                            "rev={rev} accts={account_count} draining={draining_count} quarantined={quarantined_count}"
+                        ),
+                        256,
+                    ),
+                });
+                if rev != prev_rev {
+                    session.push_event(MobileEvent::QuotaRevisionChanged {
+                        revision: rev,
+                        alert_active,
+                    });
+                }
+                Ok(MobileResponse::QuotaPoolUpdated {
+                    revision: rev,
+                    account_count,
+                    draining_count,
+                    quarantined_count,
+                })
+            }
+            MobileRequest::GetQuotaPool => Ok(MobileResponse::QuotaPoolState {
+                snapshot: session.quota_pool.clone(),
+            }),
+            MobileRequest::PollSyncBatch { cursor, max_bytes } => {
+                let ceiling = crate::MAX_MOBILE_SYNC_BATCH_BYTES.saturating_sub(1024);
+                let budget = (max_bytes as usize).clamp(512, ceiling);
+                let mut items = Vec::new();
+                let mut has_more = false;
+                let mut last_cursor = cursor;
+                let quota_revision = session.quota_pool.quota_revision;
+                for entry in session.sync_log.iter().filter(|e| e.cursor > cursor) {
+                    items.push(entry.clone());
+                    let probe = MobileResponse::SyncBatch {
+                        page: crate::MobileSyncBatchPage {
+                            cursor,
+                            next_cursor: Some(entry.cursor),
+                            quota_revision,
+                            items: items.clone(),
+                        },
+                    };
+                    let size = postcard::to_allocvec(&probe).map(|b| b.len()).unwrap_or(budget + 1);
+                    if size > budget && items.len() > 1 {
+                        let _ = items.pop();
+                        has_more = true;
+                        break;
+                    }
+                    last_cursor = entry.cursor;
+                }
+                let next_cursor = if has_more { Some(last_cursor) } else { None };
+                Ok(MobileResponse::SyncBatch {
+                    page: crate::MobileSyncBatchPage {
+                        cursor,
+                        next_cursor,
+                        quota_revision,
+                        items,
+                    },
+                })
+            }
         };
 
         match resp_res {
@@ -1731,6 +1868,123 @@ mod tests {
         assert!(fetched.peers.is_empty());
         assert_eq!(fetched_badge, None);
         assert!(!fetched_alert);
+
+        assert_eq!(srx_mobile_destroy(handle), SRX_MOBILE_OK);
+        Ok(())
+    }
+
+    #[test]
+    #[allow(unsafe_code)]
+    fn ffi_quota_pool_and_sync_batch_cursor_pagination_under_256kib() -> Result<(), String> {
+        let poll_ev = |handle: u64| -> Result<Option<MobileEvent>, String> {
+            let mut out_ptr: *mut u8 = ptr::null_mut();
+            let mut out_len: usize = 0;
+            // SAFETY: Valid stack output pointers passed to srx_mobile_poll_event.
+            let rc = unsafe { srx_mobile_poll_event(handle, &mut out_ptr, &mut out_len) };
+            if rc != SRX_MOBILE_OK {
+                return Err(format!("srx_mobile_poll_event rc={rc}"));
+            }
+            if out_ptr.is_null() || out_len == 0 {
+                return Ok(None);
+            }
+            // SAFETY: Non-null buffer returned by srx_mobile_poll_event with length out_len.
+            let slice = unsafe { std::slice::from_raw_parts(out_ptr, out_len) };
+            let ev: MobileEvent = postcard::from_bytes(slice).map_err(|e| e.to_string())?;
+            // SAFETY: Free buffer allocated by srx_mobile_poll_event exactly once.
+            unsafe { srx_mobile_free_buf(out_ptr, out_len) };
+            Ok(Some(ev))
+        };
+
+        let handle = srx_mobile_create();
+        assert_ne!(handle, 0);
+
+        for rev in 1..=20u64 {
+            let snap = crate::MobileQuotaPoolSnapshot {
+                quota_revision: rev,
+                active_provider: Some("openai".to_owned()),
+                active_account_fp: Some("a1b2c3d4e5f6".to_owned()),
+                quarantined_accounts: u32::from(rev == 20),
+                draining_accounts: 1,
+                windows: vec![crate::MobileQuotaWindowDto {
+                    account_fp: "a1b2c3d4e5f6".to_owned(),
+                    provider: "openai".to_owned(),
+                    handle_label: "work\u{202E}seat".to_owned(),
+                    window_kind: "rolling_5h".to_owned(),
+                    billing_class: "quota_pack".to_owned(),
+                    trust_ring: "org_zdr".to_owned(),
+                    source: "official_header".to_owned(),
+                    draining: true,
+                    limit_requests: Some(100),
+                    remaining_requests: Some(100 - rev),
+                    limit_tokens: Some(100_000),
+                    remaining_tokens: Some(90_000),
+                    reset_at_ns: None,
+                    staleness_ms: 15,
+                    updated_ns: rev as i64 * 1000,
+                }],
+                accounts: vec![crate::MobileAccountPoolRow {
+                    account_fp: "a1b2c3d4e5f6".to_owned(),
+                    provider: "openai".to_owned(),
+                    handle_label: "workseat".to_owned(),
+                    trust_ring: "org_zdr".to_owned(),
+                    status: if rev == 20 { "quarantined" } else { "active" }.to_owned(),
+                    draining: true,
+                    consecutive_faults: if rev == 20 { 3 } else { 0 },
+                    token_epoch: rev,
+                }],
+            };
+            let resp = send_roundtrip(handle, &MobileRequest::SyncQuotaPool { snapshot: snap })?;
+            assert_eq!(
+                resp,
+                MobileResponse::QuotaPoolUpdated {
+                    revision: rev,
+                    account_count: 1,
+                    draining_count: 1,
+                    quarantined_count: usize::from(rev == 20),
+                }
+            );
+        }
+
+        let ev = poll_ev(handle)?;
+        assert!(matches!(
+            ev,
+            Some(MobileEvent::QuotaRevisionChanged {
+                alert_active: true,
+                ..
+            })
+        ));
+
+        let MobileResponse::QuotaPoolState { snapshot } =
+            send_roundtrip(handle, &MobileRequest::GetQuotaPool)?
+        else {
+            return Err("expected QuotaPoolState".to_owned());
+        };
+        assert_eq!(snapshot.quota_revision, 20);
+        assert!(!snapshot.windows[0].handle_label.contains('\u{202E}'));
+
+        let mut cursor = 0u64;
+        let mut total_items = 0usize;
+        loop {
+            let resp = send_roundtrip(
+                handle,
+                &MobileRequest::PollSyncBatch {
+                    cursor,
+                    max_bytes: 512,
+                },
+            )?;
+            let byte_len = postcard::to_allocvec(&resp).map_err(|e| e.to_string())?.len();
+            assert!(byte_len < crate::MAX_MOBILE_SYNC_BATCH_BYTES);
+            let MobileResponse::SyncBatch { page } = resp else {
+                return Err("expected SyncBatch".to_owned());
+            };
+            total_items += page.items.len();
+            match page.next_cursor {
+                Some(next) if next > cursor => cursor = next,
+                Some(_) => return Err("pagination cursor did not advance".to_owned()),
+                None => break,
+            }
+        }
+        assert_eq!(total_items, 20);
 
         assert_eq!(srx_mobile_destroy(handle), SRX_MOBILE_OK);
         Ok(())

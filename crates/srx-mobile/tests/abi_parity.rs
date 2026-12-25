@@ -132,6 +132,9 @@ fn native_gateway_routes_match_srx_relay_verbatim() {
             "/api/v1/identity/vault/purge",
             "/api/v1/identity/policy/apply",
             "/api/v1/identity/sync",
+            "/api/v1/quota/summary",
+            "/api/v1/auth/pool",
+            "/api/v1/auth/pool/action",
         ] {
             assert!(
                 routes.contains(required_plugin_route),
@@ -707,4 +710,61 @@ fn android_main_activity_never_falls_back_to_unsigned_approval() {
         !main_activity.contains("decideApproval(approvalId, true)"),
         "MainActivity.kt must fail closed and never send an unsigned approval"
     );
+}
+
+#[test]
+fn native_ui_wires_quota_pool_and_tv_kiosk_guard() {
+    let root = repo_root();
+    let store_swift =
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileKit/Store.swift"))
+            .unwrap_or_else(|e| panic!("read Store.swift: {e}"));
+    let screens_swift =
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileUI/Screens.swift"))
+            .unwrap_or_else(|e| panic!("read Screens.swift: {e}"));
+    let sharbh_kt = std::fs::read_to_string(
+        root.join("app/android/app/src/main/kotlin/dev/sharbh/app/ui/SharbhApp.kt"),
+    )
+    .unwrap_or_else(|e| panic!("read SharbhApp.kt: {e}"));
+    let tests_swift = std::fs::read_to_string(
+        root.join("app/apple/Tests/SrxMobileKitTests/SrxMobileKitTests.swift"),
+    )
+    .unwrap_or_else(|e| panic!("read SrxMobileKitTests.swift: {e}"));
+    let tests_kt = std::fs::read_to_string(
+        root.join("app/android/app/src/test/kotlin/dev/sharbh/app/GatewayAndThemeTest.kt"),
+    )
+    .unwrap_or_else(|e| panic!("read GatewayAndThemeTest.kt: {e}"));
+
+    for token in ["refreshQuotaAndPool", "runPoolAction", "!client.tvKiosk"] {
+        assert!(
+            store_swift.contains(token),
+            "Store.swift missing quota/pool token {token}"
+        );
+    }
+    for token in [
+        "struct QuotaScreen",
+        "struct FilesScreen",
+        "store.quotaSummary",
+        "store.poolStatus",
+        "!store.client.tvKiosk",
+    ] {
+        assert!(
+            screens_swift.contains(token),
+            "Screens.swift missing quota/pool token {token}"
+        );
+    }
+    for token in [
+        "fun QuotaScreen",
+        "fun FilesScreen",
+        "client.fetchQuotaSummary()",
+        "client.fetchPoolStatus()",
+        "client.runPoolAction(",
+        "!client.tvKiosk",
+    ] {
+        assert!(
+            sharbh_kt.contains(token),
+            "SharbhApp.kt missing quota/pool token {token}"
+        );
+    }
+    assert!(tests_swift.contains("func testQuotaPoolWireDecodingAndTvKioskGuard()"));
+    assert!(tests_kt.contains("fun quotaPoolWireDecodingAndTvKioskGuard()"));
 }

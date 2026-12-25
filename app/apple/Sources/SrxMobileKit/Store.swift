@@ -72,6 +72,9 @@ public final class SharbhStore: ObservableObject {
     @Published public var usageSummary: UsageSummary?
     @Published public var pendingQuestion: AskQuestionCard?
     @Published public var deltaSnapshot: DeltaSnapshotResponse?
+    @Published public var quotaSummary: QuotaSummaryDto?
+    @Published public var poolStatus: PoolStatusDto?
+    @Published public var workspaceFiles: [WorkspaceFileListItemDto] = []
 
     public var pendingDeviceApprovalCount: Int {
         pairs.filter { !$0.revoked && !$0.approved }.count
@@ -267,6 +270,7 @@ public final class SharbhStore: ObservableObject {
             if let hostList = try? await client.listMachines() {
                 machines = hostList
             }
+            await refreshQuotaAndPool()
             lastErrorMessage = nil
         } catch {
             daemonConnected = false
@@ -1078,6 +1082,42 @@ public final class SharbhStore: ObservableObject {
             await refreshDelta()
         } catch {
             lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    /// Gracefully fetches quota and pool state (`N-4` fallback keeps older daemons working).
+    public func refreshQuotaAndPool() async {
+        if let q = try? await client.fetchQuotaSummary() {
+            quotaSummary = q
+        }
+        if let p = try? await client.fetchPoolStatus() {
+            poolStatus = p
+        }
+    }
+
+    public func runPoolAction(
+        action: String,
+        provider: String,
+        accountFp: String,
+        trustRing: String? = nil
+    ) async {
+        guard !client.tvKiosk else { return }
+        do {
+            _ = try await client.runPoolAction(
+                action: action,
+                provider: provider,
+                accountFp: accountFp,
+                trustRing: trustRing
+            )
+            await refreshQuotaAndPool()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func loadWorkspaceFiles(worktreeId: String? = nil) async {
+        if let items = try? await client.listWorkspaceFiles(worktreeId: worktreeId) {
+            workspaceFiles = items
         }
     }
 }
