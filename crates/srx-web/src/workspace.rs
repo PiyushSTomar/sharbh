@@ -1193,3 +1193,68 @@ pub fn diff_workspace_files(
         lines: out,
     })
 }
+
+/// Maximum raster media blob size served by `GET /api/v1/media/blob` (`10 MiB`).
+pub const MAX_MEDIA_BLOB_BYTES: usize = 10 * 1024 * 1024;
+
+/// Verified confined raster media blob returned by `read_workspace_media_blob`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkspaceMediaBlob {
+    pub rel_path: String,
+    pub content_type: &'static str,
+    pub bytes: Vec<u8>,
+}
+
+/// Reads a confined raster PNG, JPEG, or WebP blob up to `10 MiB` after Cedar and magic-byte checks.
+pub fn read_workspace_media_blob(
+    root: &Path,
+    rel: &str,
+    egress: EgressTier,
+) -> Result<WorkspaceMediaBlob, WebError> {
+    let trimmed = rel.trim().trim_matches('/');
+    let lower = trimmed.to_ascii_lowercase();
+    let expected_type = if lower.ends_with(".png") {
+        "image/png"
+    } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+        "image/jpeg"
+    } else if lower.ends_with(".webp") {
+        "image/webp"
+    } else {
+        return Err(WebError::Forbidden(
+            "Unsupported media type; only raster PNG, JPEG, and WebP are permitted.".to_owned(),
+        ));
+    };
+
+    let target = resolve_confined_workspace_path(root, trimmed)?;
+    check_cedar_read(trimmed, egress)?;
+    let file = open_regular_nofollow(&target)
+        .map_err(|_| WebError::Forbidden("Requested media file is unavailable.".to_owned()))?;
+    let mut bytes = Vec::new();
+    let read_limit = (MAX_MEDIA_BLOB_BYTES as u64).saturating_add(1);
+    file.take(read_limit)
+        .read_to_end(&mut bytes)
+        .map_err(|e| WebError::BadRequest(format!("Failed reading media blob: {e}")))?;
+    if bytes.len() > MAX_MEDIA_BLOB_BYTES {
+        return Err(WebError::BadRequest(
+            "Media blob exceeds 10 MiB cap.".to_owned(),
+        ));
+    }
+
+    let magic_ok = match expected_type {
+        "image/png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+        "image/jpeg" => bytes.starts_with(&[0xFF, 0xD8, 0xFF]),
+        "image/webp" => bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP",
+        _ => false,
+    };
+    if !magic_ok {
+        return Err(WebError::Forbidden(
+            "Media content does not match allowed raster format.".to_owned(),
+        ));
+    }
+
+    Ok(WorkspaceMediaBlob {
+        rel_path: trimmed.to_owned(),
+        content_type: expected_type,
+        bytes,
+    })
+}

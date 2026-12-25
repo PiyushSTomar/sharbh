@@ -23,8 +23,8 @@ pub mod wasm_client;
 pub mod workspace;
 
 pub use csp::{
-    DOCUMENT_CSP, FORBIDDEN_WASM_RUNTIME_TOKENS, MAX_RELAY_URL_BYTES, build_worker_csp,
-    validate_bundle_hygiene, validate_relay_url,
+    DOCUMENT_CSP, EDITOR_DOCUMENT_CSP, FORBIDDEN_WASM_RUNTIME_TOKENS, MAX_RELAY_URL_BYTES,
+    build_worker_csp, validate_bundle_hygiene, validate_relay_url,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use daemon::{
@@ -61,9 +61,10 @@ pub use market::{
 pub use security::{
     MAX_AUDIT_EVENTS, MAX_PAIRING_PER_IP, MAX_PAIRING_TTL_NS, MAX_SLUG_ENTRIES, WebAuditEvent,
     WebAuthState, WebSecurityConfig, WebSession, WebSessionKey, WebSessionSummary,
-    compute_sas_code, document_headers, is_loopback_bind, mint_signed_ticket,
-    pairing_ticket_signing_bytes, parse_ui_density, system_now_ns, theme_family_slug,
-    validate_config, validate_morph_profile, validate_theme_slug, worker_headers,
+    compute_sas_code, document_headers, editor_document_headers, is_loopback_bind,
+    mint_signed_ticket, pairing_ticket_signing_bytes, parse_ui_density, system_now_ns,
+    theme_family_slug, validate_config, validate_morph_profile, validate_theme_slug,
+    worker_headers,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use server::WebServer;
@@ -98,10 +99,10 @@ pub use wasm_client::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use workspace::{
-    DiffLineKind, MAX_DIFF_LINES, MAX_DIR_ENTRIES, MAX_PLAN_ITEMS, MAX_PREVIEW_BYTES,
-    MAX_SEARCH_FILES, MAX_SEARCH_MATCHES, MAX_SEARCH_QUERY_LEN, PlanItemSummary, WorkspaceDiffLine,
-    WorkspaceDiffView, WorkspaceEntry, WorkspaceFileView, WorkspacePlanBoard, WorkspaceSearchHit,
-    diff_workspace_files, is_sensitive_path, list_workspace_dir, load_plan_board,
-    read_workspace_file, resolve_confined_workspace_path, search_workspace_files,
-    search_workspace_files_scoped,
+    DiffLineKind, MAX_DIFF_LINES, MAX_DIR_ENTRIES, MAX_MEDIA_BLOB_BYTES, MAX_PLAN_ITEMS,
+    MAX_PREVIEW_BYTES, MAX_SEARCH_FILES, MAX_SEARCH_MATCHES, MAX_SEARCH_QUERY_LEN, PlanItemSummary,
+    WorkspaceDiffLine, WorkspaceDiffView, WorkspaceEntry, WorkspaceFileView, WorkspaceMediaBlob,
+    WorkspacePlanBoard, WorkspaceSearchHit, diff_workspace_files, is_sensitive_path,
+    list_workspace_dir, load_plan_board, read_workspace_file, read_workspace_media_blob,
+    resolve_confined_workspace_path, search_workspace_files, search_workspace_files_scoped,
 };

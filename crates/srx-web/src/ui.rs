@@ -6587,12 +6587,12 @@ pub fn render_editor_island_page(egress: EgressTier, rel_path: Option<&str>) -> 
     format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\" />\
 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\
-<title>Sharbh Web Editor</title><link rel=\"stylesheet\" href=\"/app.css\" /></head>\
+<title>Sharbh Web Editor</title><link rel=\"stylesheet\" href=\"/assets/app.css\" /></head>\
 <body><main id=\"srx-editor-root\" data-island=\"srx-editor-wasm\" data-path=\"{target}\" data-egress=\"{posture}\">\
 <header><h1>Sharbh Editor</h1><span class=\"badge\">{posture}</span></header>\
 <p>Zero browser persistent storage (INV-SURF-06, FF-185). Document CSP active.</p>\
 <p>Target: <code>{target}</code></p>\
-<nav aria-label=\"Workspace navigation\"><a href=\"/\">Home</a> <a href=\"/diff\">Diff</a> <a href=\"/plan\">Plan</a> <a href=\"/?mode=tv\">TV Wallboard</a></nav>\
+<nav aria-label=\"Workspace navigation\"><a href=\"/\">Home</a> <a href=\"/delta\">Delta</a> <a href=\"/marketplace\">Marketplace</a> <a href=\"/?mode=tv\">TV Wallboard</a></nav>\
 </main></body></html>"
     )
 }

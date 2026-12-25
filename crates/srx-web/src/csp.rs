@@ -8,8 +8,11 @@ use srx_proto::EgressTier;
 /// Maximum accepted Worker relay URL length in bytes.
 pub const MAX_RELAY_URL_BYTES: usize = 512;
 
-/// Normative Document CSP (`connect-src 'self'`; zero remote hosts).
-pub const DOCUMENT_CSP: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
+/// Normative Document CSP for default `0 B` JS SSR HTML routes (`connect-src 'self'`; zero remote hosts).
+pub const DOCUMENT_CSP: &str = "default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
+
+/// Normative Document CSP for the `/editor` `wasm32` island route.
+pub const EDITOR_DOCUMENT_CSP: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
 
 /// Forbidden runtime, bundler, and persistent storage tokens inside `srx-web` (`INV-SURF-06`).
 pub const FORBIDDEN_WASM_RUNTIME_TOKENS: &[&str] = &[

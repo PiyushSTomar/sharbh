@@ -42,8 +42,8 @@ use crate::market::{
     load_verified_hub_snapshot_from_state_dir, sanitize_catalog_text, validate_market_query,
 };
 use crate::security::{
-    WebAuthState, WebSecurityConfig, WebSessionSummary, document_headers, is_loopback_bind,
-    parse_ui_density, system_now_ns, validate_config, worker_headers,
+    WebAuthState, WebSecurityConfig, WebSessionSummary, document_headers, editor_document_headers,
+    is_loopback_bind, parse_ui_density, system_now_ns, validate_config, worker_headers,
 };
 use crate::ui::{
     DeltaWebSummary, PolicyProbeInput, TvWallboardView, WorkspaceView, build_app_css,
@@ -55,7 +55,8 @@ use crate::ui::{
 use crate::workspace::{
     WorkspaceDiffView, WorkspaceEntry, WorkspacePlanBoard, WorkspaceSearchHit,
     diff_workspace_files, is_bidi_override, list_workspace_dir, load_plan_board,
-    open_regular_nofollow, read_workspace_file, search_workspace_files_scoped,
+    open_regular_nofollow, read_workspace_file, read_workspace_media_blob,
+    search_workspace_files_scoped,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -1363,7 +1364,7 @@ fn dispatch(
                 status: 200,
                 reason: "OK",
                 content_type: "text/html; charset=utf-8",
-                headers: document_headers(),
+                headers: editor_document_headers(),
                 body: crate::ui::render_editor_island_page(cfg.egress, rel_path).into_bytes(),
             }
         }
@@ -4863,6 +4864,73 @@ fn dispatch(
                     HttpResponse::json(200, json!(summary))
                 }
                 Err(err) => HttpResponse::err_json(&err),
+            }
+        }
+        ("GET", "/api/v1/media/blob") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            let Some(path) = req
+                .query
+                .get("path")
+                .map(String::as_str)
+                .filter(|s| !s.trim().is_empty())
+            else {
+                return HttpResponse::err_json(&WebError::BadRequest(
+                    "Missing required 'path' query parameter.".to_owned(),
+                ));
+            };
+            let media_res = cfg
+                .workspace_dir
+                .as_deref()
+                .ok_or_else(|| WebError::Forbidden("No workspace directory set.".to_owned()))
+                .and_then(|root| read_workspace_media_blob(root, path, cfg.egress));
+            match media_res {
+                Ok(blob) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "media_blob_read",
+                        &session.role,
+                        &blob.rel_path,
+                        "OK",
+                    );
+                    HttpResponse {
+                        status: 200,
+                        reason: "OK",
+                        content_type: blob.content_type,
+                        headers: vec![
+                            ("Content-Security-Policy", "sandbox".to_owned()),
+                            ("X-Content-Type-Options", "nosniff".to_owned()),
+                            ("Cross-Origin-Resource-Policy", "same-origin".to_owned()),
+                            ("Cache-Control", "no-store".to_owned()),
+                            ("Content-Disposition", "inline".to_owned()),
+                        ],
+                        body: blob.bytes,
+                    }
+                }
+                Err(err) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "media_blob_read",
+                        &session.role,
+                        "media_blob",
+                        "DENY",
+                    );
+                    HttpResponse::err_json(&err)
+                }
             }
         }
         ("GET", "/api/v1/workspace/tree") => {

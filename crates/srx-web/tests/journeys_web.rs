@@ -11,9 +11,9 @@ use srx_web::ui::{
     render_opencode_hub_html, render_pairing_page, render_workspace_page,
 };
 use srx_web::{
-    DOCUMENT_CSP, DaemonSnapshot, MAX_WEBTRANSPORT_CERT_DAYS, TvWallboardView, WebEndpointTarget,
-    WebSessionSummary, WebTransportKind, WorkspacePlanBoard, render_tv_wallboard,
-    validate_web_endpoint,
+    DOCUMENT_CSP, DaemonSnapshot, EDITOR_DOCUMENT_CSP, MAX_WEBTRANSPORT_CERT_DAYS, TvWallboardView,
+    WebEndpointTarget, WebSessionSummary, WebTransportKind, WorkspacePlanBoard,
+    render_tv_wallboard, validate_web_endpoint,
 };
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -151,7 +151,10 @@ fn j03_plan_web_delta_thread_and_csp() {
 fn j04_swarm_web_editor_island_csp() {
     let html = render_editor_island_page(EgressTier::AirgapLocal, Some("README.md"));
     assert!(html.contains("srx-editor-root"));
-    assert!(DOCUMENT_CSP.contains("wasm-unsafe-eval"));
+    assert!(EDITOR_DOCUMENT_CSP.contains("wasm-unsafe-eval"));
+    assert!(DOCUMENT_CSP.contains("script-src 'none'"));
+    assert!(!DOCUMENT_CSP.contains("blob:"));
+    assert!(!DOCUMENT_CSP.contains("data:"));
     emit_receipt("web.jsonl", "J04", "web", "j04_web_swarm");
 }
 
