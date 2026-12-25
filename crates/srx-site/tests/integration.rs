@@ -1526,6 +1526,9 @@ fn learn_play_hub_links_trinity_arcades() {
     assert!(html.contains("https://shulni.dev/learn/"));
     assert!(html.contains("https://prangri.dev/play/"));
     assert!(html.contains("/learn/play/cedar/"));
+    for kw in ["3D runway", "focus ring", "clutch parry", "shader dither"] {
+        assert!(html.contains(kw), "learn/play/index.html missing '{kw}'");
+    }
     let _ = fs::remove_dir_all(&out);
 }
 
@@ -4838,6 +4841,10 @@ fn phase6_unified_funnel_bridge_preserves_isolation_and_links() {
         );
     }
     assert!(def_home.contains("Sharbh Trika"));
+    assert!(def_home.contains("trinity-lockup-dark.svg"));
+    assert!(def_home.contains("trinity-lockup-light.svg"));
+    assert!(def_home.contains("/brand/#lockups"));
+    assert!(!def_home.to_ascii_lowercase().contains("<script"));
     assert!(def_brand.contains("Trika Lockup (Dark)"));
     assert!(!def_brand.contains("Trinity Lockup"));
     assert!(def_llms.contains("## Sharbh Trika Websites"));

@@ -401,7 +401,7 @@ pub fn render_games_arcade(
         "<p class=\"breadcrumb\">{breadcrumb_prefix}Games</p>\n\
 <div class=\"eyebrow\">{} SHARBH TRIKA ARCADE &middot; SCOPED WEBGL2 + PURE-CSS FALLBACK</div>\n\
 <h1>Interactive Sharbh Simulators</h1>\n\
-<p class=\"lead\">Operate a live Cedar Firewall Console, 6-stage Token Compressor, 3-axis Trishula Control Deck, CAS <code>/undo</code> Time-Machine, Swarm Refinery, and Voice Guard across <strong>{total_rounds} rounds</strong>.</p>\n{}\
+<p class=\"lead\">Operate a live Cedar Firewall Console, 6-stage Token Compressor, 3-axis Trishula Control Deck, CAS <code>/undo</code> Time-Machine, Swarm Refinery, and Voice Guard across <strong>{total_rounds} rounds</strong>. M20 WebGL2 arcades add a 3D runway, lane portals, focus ring, clutch parry, shader dither, and instant <code>R</code> restart.</p>\n{}\
 <section class=\"trinity-arcades\">\n\
 <div class=\"section-head\"><div><div class=\"eyebrow\">SHARBH TRIKA 3D WEBGL2 ARCADES</div><h2>Play Across All Three Repositories</h2></div></div>\n\
 <div class=\"grid grid-3\">\n\

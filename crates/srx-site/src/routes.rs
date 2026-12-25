@@ -3030,8 +3030,8 @@ fn build_website(
 <div class=\"section-head\"><div><div class=\"eyebrow\">SHARBH TRIKA &middot; 10% SECONDARY SECTION</div><h2>{}</h2><p class=\"muted\">{}</p></div><a class=\"btn\" href=\"{}\">Brand &amp; Tokens {}</a></div>\n\
 <div class=\"home-brand-showcase reveal-item\">\
 <figure class=\"media-frame\"><a href=\"{brand_href}\"><img src=\"{foundry_url}\" alt=\"Sharbh Register A precision foundry 3D render\" width=\"1344\" height=\"756\" loading=\"lazy\"></a><figcaption class=\"media-caption\"><span>Register A &middot; Precision Foundry 3D</span><a href=\"{brand_href}\">Brand Studio &rarr;</a></figcaption></figure>\
-<figure class=\"media-frame media-frame--lockup\"><a href=\"{lockups_href}\">{trinity_lockup_pair}</a><figcaption class=\"media-caption\"><span>Trinity Convergence Lockup &middot; Light / Dark</span><a href=\"{lockups_href}\">Download SVG &rarr;</a></figcaption></figure>\
-</div>\n\
+<figure class=\"media-frame media-frame--lockup\"><a href=\"{lockups_href}\">{trinity_lockup_pair}</a><figcaption class=\"media-caption\"><span>Trika Convergence Lockup &middot; Light / Dark</span><a href=\"{lockups_href}\">Download SVG &rarr;</a></figcaption></figure>\
+</div>\n
 <div class=\"trinity-90-10 reveal-item\">\n{trinity_cards_html}</div>\n\
 </section>\n\
 <section id=\"verify-locally\" class=\"reveal-card\">\n
@@ -3120,7 +3120,7 @@ fn build_website(
         trinity_lockup_pair = themed_svg_pair(
             resolver,
             "trinity-lockup",
-            "Sharbh Trinity horizontal convergence lockup uniting Shulni, Sharbh, and Prangri",
+            "Sharbh Trika horizontal convergence lockup uniting Shulni, Sharbh, and Prangri",
             960,
             220
         ),
