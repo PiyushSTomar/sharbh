@@ -23,7 +23,7 @@ fn print_usage() {
     println!("  design [cmd] [args...] Delegate to srx-dossier (sync runs docs + track too)");
     println!("  site <build|check|deploy>  Delegate to srx-site (pure-HTML/CSS static portal)");
     println!(
-        "  pitch <build|check|stage-fonts|script-sheet|render-media|package-release|verify-release> [args...]"
+        "  pitch <build|check|stage-fonts|script-sheet|synth-audio|render-media|package-release|verify-release> [args...]"
     );
     println!(
         "  airgap <check> [--json]  Verify ADR-0017/0018 dependency wall, deny bans, and frozen schemas"
@@ -49,7 +49,9 @@ fn print_usage() {
     println!(
         "  enterprise <pilot|gates|fips-audit|readiness> [--json] [--skip-drill] [--strict]  Audit Pilot #1, M4/G14 gates, and OQ-B2 FIPS surfaces"
     );
-    println!("  gui <wall|check|swatches|workloads|all>  Run K-INV-15 wall, checks, swatches, and W1-W4");
+    println!(
+        "  gui <wall|check|swatches|workloads|all>  Run K-INV-15 wall, checks, swatches, and W1-W4"
+    );
     println!(
         "  morph <check|probe>    Run VER-SURF-72..=VER-SURF-77 adaptive fidelity gates and host probe"
     );

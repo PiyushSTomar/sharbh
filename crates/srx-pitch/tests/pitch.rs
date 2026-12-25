@@ -1,4 +1,5 @@
-use srx_pitch::deck::{check_compliance, load_pitch};
+use srx_pitch::deck::{check_compliance, load_pitch, parse_deck, sanitize_svg};
+use srx_pitch::error::PitchError;
 use srx_pitch::fonts::stage_fonts;
 use srx_pitch::media::{MAX_PAGES_MEDIA_BYTES, render_media, write_content_addressed};
 use srx_pitch::pdf::build_pdf;
@@ -279,4 +280,95 @@ fn slide_frame_png_is_deterministic_full_hd_1080p() {
     let h = u32::from_be_bytes([a[20], a[21], a[22], a[23]]);
     assert_eq!(w, FRAME_WIDTH);
     assert_eq!(h, FRAME_HEIGHT);
+}
+
+#[test]
+fn sanitize_svg_rejects_inline_event_handlers_xml_entities_and_external_refs() {
+    let path = PathBuf::from("pitch/assets/slide-01.svg");
+    let clean = r#"<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>"#;
+    assert!(
+        sanitize_svg(&path, clean).is_ok(),
+        "clean SVG should pass sanitize_svg"
+    );
+
+    for bad in [
+        r#"<svg xmlns="http://www.w3.org/2000/svg" onmouseover="alert(1)"></svg>"#,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" onload = "alert(1)"></svg>"#,
+        r#"<!DOCTYPE svg><svg xmlns="http://www.w3.org/2000/svg"></svg>"#,
+        r#"<svg xmlns="http://www.w3.org/2000/svg"><!ENTITY xxe "x"></svg>"#,
+        r#"<svg xmlns="http://www.w3.org/2000/svg"><![CDATA[x]]></svg>"#,
+        r#"<?xml-stylesheet href="a.css"?><svg xmlns="http://www.w3.org/2000/svg"></svg>"#,
+        r#"<svg xmlns="http://www.w3.org/2000/svg"><foreignObject/></svg>"#,
+        r#"<svg xmlns="http://www.w3.org/2000/svg"><a href="vbscript:x">x</a></svg>"#,
+        r#"<svg xmlns="http://www.w3.org/2000/svg"><image href="https://example.com/a.png"/></svg>"#,
+        r#"<svg xmlns="http://www.w3.org/2000/svg"><image href="http://example.com/a.png"/></svg>"#,
+        r#"<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/svg+xml;base64,AA=="/></svg>"#,
+    ] {
+        let res = sanitize_svg(&path, bad);
+        assert!(res.is_err(), "expected sanitize_svg to reject: {bad}");
+    }
+}
+
+#[test]
+fn parse_deck_enforces_paired_light_svg_existence_and_sanitization()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = temp_dir("light-svg");
+    let assets_dir = dir.join("pitch/assets");
+    fs::create_dir_all(&assets_dir)?;
+
+    let clean_svg =
+        r#"<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>"#;
+    let malicious_svg = r#"<svg xmlns="http://www.w3.org/2000/svg" onfocus="alert(1)"></svg>"#;
+    let deck_yaml = r#"schema_version: 1
+disclaimer: "Informational thesis only."
+legal_scope_note: "Automated checks only."
+contact_email: "investors@sharbh.dev"
+slides:
+  - id: "vision"
+    layout: "hero_split"
+    title: "Vision"
+    lead: "Pure Rust workspace."
+    epistemic_tier: "product_concept"
+    hero_visual: "assets/pitch/slide-01.svg"
+    hero_alt: "Clean diagram."
+"#;
+
+    fs::write(assets_dir.join("slide-01.svg"), clean_svg)?;
+
+    match parse_deck(&dir, deck_yaml) {
+        Err(PitchError::InvalidSpec(msg)) => {
+            assert!(
+                msg.contains("slide-01-light.svg"),
+                "expected missing light SVG error to mention slide-01-light.svg, got: {msg}"
+            );
+        }
+        other => {
+            let _ = fs::remove_dir_all(&dir);
+            return Err(
+                format!("expected InvalidSpec for missing light SVG, got: {other:?}").into(),
+            );
+        }
+    }
+
+    fs::write(assets_dir.join("slide-01-light.svg"), malicious_svg)?;
+    match parse_deck(&dir, deck_yaml) {
+        Err(PitchError::ComplianceViolation(_)) => {}
+        other => {
+            let _ = fs::remove_dir_all(&dir);
+            return Err(format!(
+                "expected ComplianceViolation for malicious light SVG, got: {other:?}"
+            )
+            .into());
+        }
+    }
+
+    fs::write(assets_dir.join("slide-01-light.svg"), clean_svg)?;
+    let parsed = parse_deck(&dir, deck_yaml);
+    let _ = fs::remove_dir_all(&dir);
+    assert!(
+        parsed.is_ok(),
+        "expected clean dark+light SVG pair to pass parse_deck: {:?}",
+        parsed.err()
+    );
+    Ok(())
 }

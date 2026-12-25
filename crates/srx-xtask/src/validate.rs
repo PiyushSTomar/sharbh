@@ -855,6 +855,7 @@ const MAX_SHOP_CATALOG_BYTES: u64 = 64 * 1024;
 fn check_brand_svgs(repo_root: &Path, errors: &mut Vec<String>) {
     check_svg_dir(repo_root, "brand/assets", true, errors);
     check_svg_dir(repo_root, "brand/print", false, errors);
+    check_svg_dir(repo_root, "pitch/assets", false, errors);
 }
 
 fn check_svg_dir(repo_root: &Path, rel_dir: &str, require_dir: bool, errors: &mut Vec<String>) {
@@ -2174,6 +2175,63 @@ skus:
                 "expected error containing '{needle}', got: {errors:?}"
             );
         }
+
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn pitch_svg_guards_reject_malicious_and_symlinked_light_slides()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-pitch-svg-val-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+        ));
+        fs::create_dir_all(dir.join("brand/assets"))?;
+        fs::create_dir_all(dir.join("pitch/assets"))?;
+        fs::write(
+            dir.join("brand/assets/mark.svg"),
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>\n",
+        )?;
+        fs::write(
+            dir.join("pitch/assets/slide-01.svg"),
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>\n",
+        )?;
+        fs::write(
+            dir.join("pitch/assets/slide-01-light.svg"),
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" onmouseover=\"alert(1)\"></svg>\n",
+        )?;
+        fs::write(
+            dir.join("pitch/assets/slide-02-light.svg"),
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"><!-- --><!DOCTYPE svg></svg>\n",
+        )?;
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("slide-01.svg", dir.join("pitch/assets/slide-03-light.svg"))?;
+
+        let mut errors = Vec::new();
+        check_brand_svgs(&dir, &mut errors);
+
+        assert!(
+            errors.iter().any(|e| {
+                e.contains("pitch/assets/slide-01-light.svg")
+                    && e.contains("inline SVG event handler")
+            }),
+            "expected inline event handler error for slide-01-light.svg, got: {errors:?}"
+        );
+        assert!(
+            errors.iter().any(|e| {
+                e.contains("pitch/assets/slide-02-light.svg") && e.contains("<!doctype")
+            }),
+            "expected <!doctype error for slide-02-light.svg, got: {errors:?}"
+        );
+        #[cfg(unix)]
+        assert!(
+            errors.iter().any(|e| {
+                e.contains("pitch/assets/slide-03-light.svg") && e.contains("Symlinked SVG")
+            }),
+            "expected symlink error for slide-03-light.svg, got: {errors:?}"
+        );
 
         let _ = fs::remove_dir_all(&dir);
         Ok(())

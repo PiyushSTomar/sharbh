@@ -256,6 +256,23 @@ pub fn parse_deck(repo_root: &Path, raw: &str) -> Result<PitchDeck, PitchError> 
         let svg_path = repo_root.join("pitch/assets").join(svg_rel);
         let svg_content = read_regular_utf8_capped(&svg_path, MAX_SVG_BYTES)?;
         sanitize_svg(&svg_path, &svg_content)?;
+        if let Some(stem) = svg_rel.strip_suffix(".svg")
+            && !stem.ends_with("-light")
+        {
+            let light_rel = format!("{stem}-light.svg");
+            let light_svg_path = repo_root.join("pitch/assets").join(&light_rel);
+            match std::fs::symlink_metadata(&light_svg_path) {
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                    return Err(PitchError::InvalidSpec(format!(
+                        "{ctx}: missing paired light SVG 'pitch/assets/{light_rel}' for '{hero_visual}'."
+                    )));
+                }
+                Err(err) => return Err(PitchError::Io(err)),
+                Ok(_) => {}
+            }
+            let light_svg_content = read_regular_utf8_capped(&light_svg_path, MAX_SVG_BYTES)?;
+            sanitize_svg(&light_svg_path, &light_svg_content)?;
+        }
 
         let mut telemetry_refs = Vec::new();
         if let Some(arr) = item.get_array("telemetry_refs") {
@@ -439,23 +456,30 @@ fn verify_deck_script_alignment(deck: &PitchDeck, script: &PitchScript) -> Resul
 }
 
 pub fn sanitize_svg(path: &Path, content: &str) -> Result<(), PitchError> {
-    let lower = content.to_ascii_lowercase();
-    if !lower.contains("<svg") || !lower.contains("</svg>") {
+    let trimmed = content.trim();
+    let has_open =
+        trimmed.starts_with("<svg") || (trimmed.starts_with("<?xml") && trimmed.contains("<svg"));
+    let has_close = trimmed.ends_with("</svg>");
+    if !has_open || !has_close {
         return Err(PitchError::InvalidSpec(format!(
             "{}: missing <svg> root element.",
             path.display()
         )));
     }
+    let lower = trimmed.to_ascii_lowercase();
     for banned in [
         "<script",
-        "onload=",
-        "onclick=",
-        "onerror=",
+        "<!doctype",
+        "<!entity",
+        "<!element",
+        "<![cdata[",
         "foreignobject",
+        "<?xml-stylesheet",
         "http://",
         "https://",
         "data:",
         "javascript:",
+        "vbscript:",
     ] {
         // Allow the standard SVG XML namespace URI only.
         if banned == "http://" {
@@ -475,7 +499,39 @@ pub fn sanitize_svg(path: &Path, content: &str) -> Result<(), PitchError> {
             )));
         }
     }
+    if has_inline_svg_event_handler(&lower) {
+        return Err(PitchError::ComplianceViolation(format!(
+            "{}: forbidden inline SVG event handler in SVG.",
+            path.display()
+        )));
+    }
     Ok(())
+}
+
+fn has_inline_svg_event_handler(lower: &str) -> bool {
+    let bytes = lower.as_bytes();
+    let mut i = 0usize;
+    while i + 3 < bytes.len() {
+        if (bytes[i].is_ascii_whitespace() || matches!(bytes[i], b'/' | b'"' | b'\''))
+            && bytes[i + 1] == b'o'
+            && bytes[i + 2] == b'n'
+        {
+            let mut j = i + 3;
+            let start = j;
+            while j < bytes.len() && bytes[j].is_ascii_alphabetic() {
+                j += 1;
+            }
+            let after_ident = j;
+            while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            if after_ident > start && bytes.get(j) == Some(&b'=') {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
 }
 
 fn resolve_git_sha(repo_root: &Path) -> String {

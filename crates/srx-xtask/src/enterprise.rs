@@ -290,7 +290,9 @@ fn audit_pilot(repo_root: &Path, skip_drill: bool) -> PilotAudit {
 
 fn parse_yaml_quoted_or_bare(raw: &str) -> String {
     let t = raw.trim();
-    if t.len() >= 2 && ((t.starts_with('"') && t.ends_with('"')) || (t.starts_with('\'') && t.ends_with('\''))) {
+    if t.len() >= 2
+        && ((t.starts_with('"') && t.ends_with('"')) || (t.starts_with('\'') && t.ends_with('\'')))
+    {
         t[1..t.len() - 1].to_owned()
     } else {
         t.to_owned()
