@@ -151,6 +151,7 @@ Both `sharbh.dev` and `gh-pages` serve self-hosted webfonts without third-party 
 * **WOFF 1.0 encoder (`crates/srx-site/src/webfont.rs`):** `srx-site` compresses each slice into content-hashed WOFF 1.0 (`font/woff`) through existing `flate2`. This step adds zero Cargo dependencies. The Regular Mono `latin` slice weighs about `16.3 KiB`. All `13` slices total about `316 KiB` under the `1.5 MiB` budget enforced by `verify.rs`.
 * **CSP, caching, and zero-JS specimen (`crates/srx-site`):** Both sites set `font-src 'self'` and serve `/assets/fonts/*` with immutable cache headers. `verify.rs` validates CSS `url(...)` targets, WOFF magic bytes, and total byte budgets. Route `/fonts/` serves a zero-JS live specimen, and `/brand/` shows updated typography previews.
 * **Automatic CI rebuilds:** `.github/workflows/pages.yml` and `.github/workflows/website.yml` watch `crates/srx-font/**`, `crates/srx-icons/**`, and `brand/**`. Each workflow runs `web-subset` before `site build` and `site check --fonts-dir`. Git and `srx-web` keep `0 B` of font binaries.
+* **Trinity-wide mono promotion and auto-sync:** `--srx-font-mono`, `--sn-font-mono`, and `--pn-font-mono` select `Sharbh Mono Nerd Font` across `sharbh.dev`, `shulni.dev`, and `prangri.dev`. `.github/workflows/fonts-sync.yml` rebuilds the `13` subsets and deploys `shulni.dev` and `prangri.dev` whenever `crates/srx-font/**`, `crates/srx-icons/**`, or `brand/fonts/**` change.
 
 ---
 

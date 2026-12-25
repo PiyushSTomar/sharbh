@@ -1,0 +1,263 @@
+name: fonts-sync
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "crates/srx-font/**"
+      - "crates/srx-icons/**"
+      - "brand/fonts/**"
+      - ".github/workflows/fonts-sync.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: fonts-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-fonts:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Sharbh repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - name: Build Sharbh Nerd Font web subsets
+        run: SRX_NO_PREBUILT=1 cargo xtask font web-subset --out-dir target/web-fonts
+
+      - name: Upload webfont subsets artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sharbh-web-fonts
+          path: target/web-fonts
+          if-no-files-found: error
+          retention-days: 1
+
+  sync-shulni:
+    needs: [build-fonts]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Sharbh webfont subsets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: sharbh-web-fonts
+          path: target/web-fonts
+
+      - name: Checkout SharbhDev/shulni
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: SharbhDev/shulni
+          ref: main
+          path: shulni-repo
+          fetch-depth: 0
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Shulni Rust artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: |
+            shulni-repo
+            shulni-repo/crates/sn-site
+            shulni-repo/crates/sn-arcade
+            shulni-repo/crates/sn-arcade-sys
+            shulni-repo/crates/sn-island
+            shulni-repo/crates/sn-island-sys
+
+      - name: Build Shulni website with updated Sharbh webfonts
+        working-directory: shulni-repo
+        run: |
+          mkdir -p target/arcade target/island
+          cargo build --manifest-path crates/sn-arcade-sys/Cargo.toml --target wasm32-unknown-unknown --release
+          cp crates/sn-arcade-sys/target/wasm32-unknown-unknown/release/sn_arcade_sys.wasm target/arcade/sn_arcade.wasm
+          cargo run --release --manifest-path crates/sn-arcade/Cargo.toml --bin sn-arcade-boot -- --out target/arcade/boot.js
+          cargo build --manifest-path crates/sn-island-sys/Cargo.toml --target wasm32-unknown-unknown --release
+          cp crates/sn-island-sys/target/wasm32-unknown-unknown/release/sn_island_sys.wasm target/island/sn_island.wasm
+          cargo run --release --manifest-path crates/sn-island/Cargo.toml --bin sn-island-boot -- --out target/island/boot.js
+          cargo run --release --manifest-path crates/sn-site/Cargo.toml -- build \
+            --target website \
+            --repo . \
+            --out dist/website \
+            --origin https://shulni.dev \
+            --base-path / \
+            --arcade-dir target/arcade \
+            --island-dir target/island \
+            --fonts-dir ../target/web-fonts
+          ls dist/website/assets/fonts/*.woff >/dev/null
+
+      - name: Deploy updated shulni.dev via Cloudflare Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF}" = "refs/heads/main" ]; then
+              echo "::error::Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID."
+              exit 1
+            fi
+            echo "::warning::Cloudflare secrets unavailable; skipping shulni.dev deploy."
+            exit 0
+          fi
+          shulni_sha="$(git -C shulni-repo rev-parse HEAD)"
+          shulni-repo/crates/sn-site/target/release/sn-site deploy \
+            --dir shulni-repo/dist/website \
+            --project shulni-web \
+            --branch main \
+            --commit-hash "${shulni_sha}"
+
+      - name: Verify live shulni.dev webfonts
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            exit 0
+          fi
+          set -euo pipefail
+          base="https://shulni.dev"
+          headers=$(curl -sSI --retry 5 --retry-delay 2 --retry-all-errors "${base}/")
+          echo "$headers" | grep -iq "font-src 'self'"
+          for wf_path in shulni-repo/dist/website/assets/fonts/*.woff; do
+            [ -f "$wf_path" ] || continue
+            wf="$(basename "$wf_path")"
+            code=$(curl -sS --retry 5 --retry-delay 2 --retry-all-errors -o /dev/null -w "%{http_code}" "${base}/assets/fonts/${wf}")
+            echo "${base}/assets/fonts/${wf} -> HTTP ${code}"
+            test "$code" -eq 200
+            wf_hdrs=$(curl -sSI --retry 5 --retry-delay 2 --retry-all-errors "${base}/assets/fonts/${wf}")
+            echo "$wf_hdrs" | grep -iq "content-type: font/woff"
+            echo "$wf_hdrs" | grep -iq "immutable"
+          done
+
+      - name: Dispatch shulni gh-pages rebuild (optional)
+        env:
+          TRINITY_DISPATCH_TOKEN: ${{ secrets.TRINITY_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$TRINITY_DISPATCH_TOKEN" ]; then
+            echo "TRINITY_DISPATCH_TOKEN not configured; skipping gh-pages repository_dispatch."
+            exit 0
+          fi
+          curl -fsSL -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${TRINITY_DISPATCH_TOKEN}" \
+            https://api.github.com/repos/SharbhDev/shulni/dispatches \
+            -d '{"event_type":"sharbh-fonts-updated"}'
+
+  sync-prangri:
+    needs: [build-fonts]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Sharbh webfont subsets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: sharbh-web-fonts
+          path: target/web-fonts
+
+      - name: Checkout SharbhDev/prangri
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: SharbhDev/prangri
+          ref: main
+          path: prangri-repo
+          fetch-depth: 0
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Prangri Rust artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: |
+            prangri-repo/crates/pn-site
+            prangri-repo/crates/pn-arcade
+            prangri-repo/crates/pn-arcade-sys
+            prangri-repo/crates/pn-island
+            prangri-repo/crates/pn-island-sys
+
+      - name: Build Prangri website with updated Sharbh webfonts
+        working-directory: prangri-repo
+        run: |
+          mkdir -p target/arcade target/island
+          cargo build --manifest-path crates/pn-arcade-sys/Cargo.toml --target wasm32-unknown-unknown --release
+          cp crates/pn-arcade-sys/target/wasm32-unknown-unknown/release/pn_arcade_sys.wasm target/arcade/pn_arcade.wasm
+          cargo run --release --manifest-path crates/pn-arcade/Cargo.toml --bin pn-arcade-boot -- --out target/arcade/boot.js
+          cargo build --manifest-path crates/pn-island-sys/Cargo.toml --target wasm32-unknown-unknown --release
+          cp crates/pn-island-sys/target/wasm32-unknown-unknown/release/pn_island_sys.wasm target/island/pn_island.wasm
+          cargo run --release --manifest-path crates/pn-island/Cargo.toml --bin pn-island-boot -- --out target/island/boot.js
+          cargo run --release --manifest-path crates/pn-site/Cargo.toml -- build \
+            --repo . \
+            --out dist/website \
+            --origin https://prangri.dev \
+            --base-path / \
+            --arcade-dir target/arcade \
+            --island-dir target/island \
+            --fonts-dir ../target/web-fonts
+          ls dist/website/assets/fonts/*.woff >/dev/null
+
+      - name: Deploy updated prangri.dev via Cloudflare Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF}" = "refs/heads/main" ]; then
+              echo "::error::Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID."
+              exit 1
+            fi
+            echo "::warning::Cloudflare secrets unavailable; skipping prangri.dev deploy."
+            exit 0
+          fi
+          prangri_sha="$(git -C prangri-repo rev-parse HEAD)"
+          prangri-repo/crates/pn-site/target/release/pn-site deploy \
+            --dir prangri-repo/dist/website \
+            --project prangri-web \
+            --branch main \
+            --commit-hash "${prangri_sha}"
+
+      - name: Verify live prangri.dev webfonts
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            exit 0
+          fi
+          set -euo pipefail
+          base="https://prangri.dev"
+          headers=$(curl -sSI --retry 5 --retry-delay 2 --retry-all-errors "${base}/")
+          echo "$headers" | grep -iq "font-src 'self'"
+          for wf_path in prangri-repo/dist/website/assets/fonts/*.woff; do
+            [ -f "$wf_path" ] || continue
+            wf="$(basename "$wf_path")"
+            code=$(curl -sS --retry 5 --retry-delay 2 --retry-all-errors -o /dev/null -w "%{http_code}" "${base}/assets/fonts/${wf}")
+            echo "${base}/assets/fonts/${wf} -> HTTP ${code}"
+            test "$code" -eq 200
+            wf_hdrs=$(curl -sSI --retry 5 --retry-delay 2 --retry-all-errors "${base}/assets/fonts/${wf}")
+            echo "$wf_hdrs" | grep -iq "content-type: font/woff"
+            echo "$wf_hdrs" | grep -iq "immutable"
+          done
+
+      - name: Dispatch prangri gh-pages rebuild (optional)
+        env:
+          TRINITY_DISPATCH_TOKEN: ${{ secrets.TRINITY_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$TRINITY_DISPATCH_TOKEN" ]; then
+            echo "TRINITY_DISPATCH_TOKEN not configured; skipping gh-pages repository_dispatch."
+            exit 0
+          fi
+          curl -fsSL -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${TRINITY_DISPATCH_TOKEN}" \
+            https://api.github.com/repos/SharbhDev/prangri/dispatches \
+            -d '{"event_type":"sharbh-fonts-updated"}'

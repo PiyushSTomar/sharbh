@@ -83,7 +83,7 @@
   --srx-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --srx-spring: linear(0, 0.015, 0.06, 0.24, 0.56, 0.88, 1.04, 1.07, 1.04, 1.01, 0.996, 1);
   --srx-font-sans: "SF Pro Display", "Segoe UI Variable", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --srx-font-mono: ui-monospace, "SF Mono", "JetBrains Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --srx-font-mono: "Sharbh Mono Nerd Font", "Sharbh Symbols Nerd Font", ui-monospace, "SF Mono", "JetBrains Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --srx-font-specimen-sans: "Sharbh Nerd Font", var(--srx-font-sans);
   --srx-font-specimen-mono: "Sharbh Mono Nerd Font", "Sharbh Mono Nerd Font Mono", "Sharbh Symbols Nerd Font", var(--srx-font-mono);
   /* Strict 4-step concentric radius scale (R_outer = R_inner + padding) */
