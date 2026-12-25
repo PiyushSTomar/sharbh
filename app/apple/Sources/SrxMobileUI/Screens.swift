@@ -1,6 +1,34 @@
 import SrxMobileKit
 import SwiftUI
 
+struct SrxMorphSurfaceModifier: ViewModifier {
+    let intent: SrxMorphEffectIntent
+    let palette: SrxThemeColors
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: intent.cardCornerRadius)
+        content
+            .background(Color(srxHex: palette.surfaceHex))
+            .clipShape(shape)
+            .overlay(
+                shape.stroke(
+                    Color(srxHex: palette.primaryHex).opacity(intent.specularGlowEnabled ? 0.55 : 0.18),
+                    style: StrokeStyle(
+                        lineWidth: intent.specularGlowEnabled ? 1.5 : 1.0,
+                        dash: intent.profile == .f0 ? [4, 3] : []
+                    )
+                )
+            )
+            .shadow(
+                color: intent.cardShadowRadius > 0
+                    ? Color(srxHex: palette.primaryHex).opacity(intent.specularGlowEnabled ? 0.28 : 0.14)
+                    : .clear,
+                radius: intent.cardShadowRadius,
+                y: intent.cardShadowRadius > 0 ? 4 : 0
+            )
+    }
+}
+
 struct BoardScreen: View {
     @ObservedObject var store: SharbhStore
     let palette: SrxThemeColors
@@ -392,8 +420,7 @@ struct TerminalScreen: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding()
                 }
-                .background(Color(srxHex: palette.surfaceHex))
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .modifier(SrxMorphSurfaceModifier(intent: store.activeMorphIntent, palette: palette))
                 .padding(.horizontal)
 
                 if !store.client.tvKiosk {
@@ -467,8 +494,7 @@ struct DiffScreen: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding()
                 }
-                .background(Color(srxHex: palette.surfaceHex))
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .modifier(SrxMorphSurfaceModifier(intent: store.activeMorphIntent, palette: palette))
                 .padding(.horizontal)
 
                 if truncated {
@@ -1350,6 +1376,17 @@ struct SettingsScreen: View {
                         Text("Active: \(intent.profile.displayName) · \(intent.targetRefreshHz) Hz · Glass \(intent.glassBlurEnabled ? "On" : "Off") · Zone-0 Opaque")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(intent.profile.displayName)
+                                .font(.caption.bold())
+                            Text("Target \(intent.targetRefreshHz) Hz · Radius \(Int(intent.cardCornerRadius)) pt · Shadow \(Int(intent.cardShadowRadius)) pt")
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                        .modifier(SrxMorphSurfaceModifier(intent: intent, palette: palette))
+                        .padding(.vertical, 4)
                     }
                 }
 

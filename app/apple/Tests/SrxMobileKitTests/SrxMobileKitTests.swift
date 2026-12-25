@@ -826,6 +826,27 @@ final class SrxMobileKitTests: XCTestCase {
         XCTAssertEqual(store.activeMorphIntent.profile, .f0)
     }
 
+    func testMorphVisualTokensScaleAcrossAllFiveProfilesAndLockZoneZero() {
+        let telemetry = SrxMorphTelemetry(refreshHz: 240, thermal: .nominal)
+        let expected: [(SrxMorphProfile, Double, Double, Bool, Bool, Bool)] = [
+            (.f0, 0, 0, false, false, false),
+            (.f1, 6, 0, false, false, false),
+            (.f2, 10, 0, false, false, true),
+            (.f3, 14, 6, true, false, true),
+            (.f4, 18, 16, true, true, true),
+        ]
+        for (profile, radius, shadow, glass, glow, anim) in expected {
+            let intent = SrxMorphPolicy.evaluate(mode: .fixed(profile), telemetry: telemetry)
+            XCTAssertEqual(intent.profile, profile)
+            XCTAssertEqual(intent.cardCornerRadius, radius)
+            XCTAssertEqual(intent.cardShadowRadius, shadow)
+            XCTAssertEqual(intent.glassBlurEnabled, glass)
+            XCTAssertEqual(intent.specularGlowEnabled, glow)
+            XCTAssertEqual(intent.animationsEnabled, anim)
+            XCTAssertTrue(intent.zone0OpaqueLocked)
+        }
+    }
+
     func testSovereignIdentityWireDecodingEncodingAndTvKioskGuard() async throws {
         let decoder = JSONDecoder()
         let encoder = JSONEncoder()

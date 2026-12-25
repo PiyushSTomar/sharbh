@@ -68,6 +68,7 @@ public struct SharbhRootView: View {
     }
 
     public var body: some View {
+        let morphIntent = store.activeMorphIntent
         Group {
             if store.client.tvKiosk {
                 TvWallboardView(store: store, palette: palette)
@@ -122,6 +123,7 @@ public struct SharbhRootView: View {
             await store.refresh()
             store.startSse()
         }
+        .transaction { if !morphIntent.animationsEnabled { $0.animation = nil } }
     }
 
     @ViewBuilder
@@ -158,6 +160,7 @@ struct TvWallboardView: View {
     let palette: SrxThemeColors
 
     var body: some View {
+        let morphIntent = store.activeMorphIntent
         GeometryReader { proxy in
             let insetX = proxy.size.width * 0.05
             let insetY = proxy.size.height * 0.05
@@ -166,6 +169,12 @@ struct TvWallboardView: View {
                     Text("Sharbh Wallboard")
                         .font(.system(size: 40, weight: .bold))
                     Spacer()
+                    Text("FX \(morphIntent.profile.shortLabel)")
+                        .font(.system(size: 20, weight: .semibold, design: .monospaced))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Color(srxHex: palette.surfaceHex))
+                        .clipShape(Capsule())
                     Text(store.daemonConnected ? "LIVE" : "STALE")
                         .font(.system(size: 24, weight: .semibold, design: .monospaced))
                         .padding(.horizontal, 16)
@@ -178,9 +187,9 @@ struct TvWallboardView: View {
                     .foregroundStyle(.secondary)
 
                 HStack(alignment: .top, spacing: 20) {
-                    wallboardColumn(title: "Worktrees", count: store.worktrees.count, lines: store.worktrees.map { "\($0.slug) [\($0.cardState)]" })
-                    wallboardColumn(title: "Runs", count: store.runs.count, lines: store.runs.map { "\($0.name) (\($0.status))" })
-                    wallboardColumn(title: "Approvals", count: store.approvals.count, lines: store.approvals.map { "\($0.title) [\($0.status)]" })
+                    wallboardColumn(title: "Worktrees", count: store.worktrees.count, lines: store.worktrees.map { "\($0.slug) [\($0.cardState)]" }, cornerRadius: morphIntent.cardCornerRadius)
+                    wallboardColumn(title: "Runs", count: store.runs.count, lines: store.runs.map { "\($0.name) (\($0.status))" }, cornerRadius: morphIntent.cardCornerRadius)
+                    wallboardColumn(title: "Approvals", count: store.approvals.count, lines: store.approvals.map { "\($0.title) [\($0.status)]" }, cornerRadius: morphIntent.cardCornerRadius)
                 }
                 Spacer()
             }
@@ -192,7 +201,7 @@ struct TvWallboardView: View {
         }
     }
 
-    private func wallboardColumn(title: String, count: Int, lines: [String]) -> some View {
+    private func wallboardColumn(title: String, count: Int, lines: [String], cornerRadius: Double) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("\(title) (\(count))")
                 .font(.system(size: 28, weight: .semibold))
@@ -206,6 +215,6 @@ struct TvWallboardView: View {
         .padding(18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(srxHex: palette.surfaceHex))
-        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
     }
 }
