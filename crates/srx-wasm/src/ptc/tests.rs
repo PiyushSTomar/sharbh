@@ -520,3 +520,116 @@ return hits;
         PtcScriptOutcome::Failed { ref diagnostic } if diagnostic.code == PtcDiagCode::E001UnsupportedSyntax
     ));
 }
+
+#[test]
+fn ptc_vm_blocks_depth_doubling_and_string_oom_bombs() {
+    use crate::ptc::stdlib::{TaggedVal, VmVal, append_log_scrubbed};
+
+    let tight_limits = PtcScriptLimits {
+        max_heap_bytes: 128 * 1024,
+        ..PtcScriptLimits::default()
+    };
+
+    // 1. Deep container nesting stops cleanly without Drop stack overflow.
+    let mut host = MockHost::inline_echo();
+    let deep_src = r#"
+let a = [1];
+for (let i = 0; i < 128; i++) {
+  a = [a];
+}
+return a;
+"#;
+    let deep_done = run_js(deep_src, tight_limits, &mut host);
+    assert!(
+        matches!(deep_done.outcome, PtcScriptOutcome::BudgetExceeded { .. }),
+        "expected BudgetExceeded for deep nesting, got {:?}",
+        deep_done.outcome
+    );
+
+    // 2. Exponential array doubling stops cleanly with heap_bytes.
+    let mut host2 = MockHost::inline_echo();
+    let dbl_src = r#"
+let a = ["0123456789abcdef"];
+for (let i = 0; i < 24; i++) {
+  a = [a, a];
+}
+return a;
+"#;
+    let dbl_done = run_js(dbl_src, tight_limits, &mut host2);
+    assert!(
+        matches!(dbl_done.outcome, PtcScriptOutcome::BudgetExceeded { .. }),
+        "expected BudgetExceeded for exponential doubling, got {:?}",
+        dbl_done.outcome
+    );
+
+    // 3. replaceAllLiteral OOM bomb fails before allocating huge output.
+    let mut host3 = MockHost::inline_echo();
+    let rep_src = r#"
+let s = "a";
+for (let i = 0; i < 4; i++) {
+  s = s.replaceAllLiteral("a", "aaaaaaaaaaaaaaaa");
+}
+return s.replaceAllLiteral("a", s);
+"#;
+    let rep_done = run_js(rep_src, tight_limits, &mut host3);
+    assert!(
+        matches!(rep_done.outcome, PtcScriptOutcome::BudgetExceeded { .. }),
+        "expected BudgetExceeded for replaceAllLiteral bomb, got {:?}",
+        rep_done.outcome
+    );
+
+    // 4. Array.join OOM bomb fails cleanly under tight heap cap.
+    let mut host4 = MockHost::inline_echo();
+    let join_src = r#"
+let sep = "x";
+for (let i = 0; i < 12; i++) {
+  sep = sep + sep;
+}
+let items = [];
+for (let i = 0; i < 64; i++) {
+  items.push("k");
+}
+return items.join(sep);
+"#;
+    let join_done = run_js(join_src, tight_limits, &mut host4);
+    assert!(
+        matches!(join_done.outcome, PtcScriptOutcome::BudgetExceeded { .. }),
+        "expected BudgetExceeded for join bomb, got {:?}",
+        join_done.outcome
+    );
+
+    // 5. String.split("") streams and trips heap_bytes under tight cap.
+    let mut host5 = MockHost::inline_echo();
+    let split_src = r#"
+let s = "abcdefgh";
+for (let i = 0; i < 10; i++) {
+  s = s + s;
+}
+return s.split("");
+"#;
+    let split_done = run_js(split_src, tight_limits, &mut host5);
+    assert!(
+        matches!(split_done.outcome, PtcScriptOutcome::BudgetExceeded { .. }),
+        "expected BudgetExceeded for split bomb, got {:?}",
+        split_done.outcome
+    );
+
+    // 6. Iterative to_js_string preserves exact JS nested array formatting and bounds log output.
+    let nested = TaggedVal::clean(VmVal::Array(vec![
+        TaggedVal::clean(VmVal::Array(vec![
+            TaggedVal::clean(VmVal::Number(1.0)),
+            TaggedVal::clean(VmVal::Null),
+            TaggedVal::clean(VmVal::Array(vec![
+                TaggedVal::clean(VmVal::Number(2.0)),
+                TaggedVal::clean(VmVal::Number(3.0)),
+            ])),
+        ])),
+        TaggedVal::clean(VmVal::Number(4.0)),
+    ]));
+    assert_eq!(nested.to_js_string(), "1,,2,3,4");
+
+    let mut log_buf = Vec::new();
+    let huge = TaggedVal::clean(VmVal::Str("Z".repeat(PTC_MAX_LOG_BYTES * 8)));
+    let _ = append_log_scrubbed(&mut log_buf, &[huge]);
+    assert!(log_buf.len() <= PTC_MAX_LOG_BYTES);
+}

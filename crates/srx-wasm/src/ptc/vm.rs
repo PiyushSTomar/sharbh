@@ -243,6 +243,30 @@ impl<'a> Vm<'a> {
         self.fuel.charge_bytes(bytes).map_err(VmAbort::Budget)
     }
 
+    fn charge_container_insert(
+        &mut self,
+        val: &TaggedVal,
+        extra_bytes: u64,
+    ) -> Result<(), VmAbort> {
+        self.charge_alloc(extra_bytes)?;
+        if matches!(val.val, VmVal::Array(_) | VmVal::Object(_)) {
+            let rem = self.heap.limit.saturating_sub(self.heap.used);
+            let tree = val
+                .metered_tree_bytes(rem, MAX_AST_DEPTH.saturating_sub(1))
+                .map_err(VmAbort::Budget)?;
+            self.charge_alloc(tree)
+        } else {
+            self.charge_alloc(val.shallow_bytes())
+        }
+    }
+
+    fn val_to_js_string(&mut self, val: &TaggedVal) -> Result<String, VmAbort> {
+        let max_bytes =
+            usize::try_from(self.heap.limit.saturating_sub(self.heap.used)).unwrap_or(usize::MAX);
+        val.to_js_string_bounded(max_bytes, MAX_AST_DEPTH, Some(&mut self.fuel))
+            .map_err(VmAbort::Budget)
+    }
+
     fn push_scope(&mut self) {
         self.scopes.push(BTreeMap::new());
     }
@@ -1043,24 +1067,50 @@ impl<'a> Vm<'a> {
         }
         match method {
             "includes" => {
-                let needle = args.first().map_or_else(String::new, TaggedVal::to_js_string);
-                self.fuel.charge_bytes(s.len() as u64).map_err(VmAbort::Budget)?;
+                let needle = match args.first() {
+                    Some(v) => self.val_to_js_string(v)?,
+                    None => String::new(),
+                };
+                self.fuel
+                    .charge_bytes(s.len() as u64)
+                    .map_err(VmAbort::Budget)?;
                 Ok(TaggedVal::tagged(VmVal::Bool(s.contains(&needle)), ro, rt))
             }
             "startsWith" => {
-                let needle = args.first().map_or_else(String::new, TaggedVal::to_js_string);
-                Ok(TaggedVal::tagged(VmVal::Bool(s.starts_with(&needle)), ro, rt))
+                let needle = match args.first() {
+                    Some(v) => self.val_to_js_string(v)?,
+                    None => String::new(),
+                };
+                self.fuel
+                    .charge_bytes(needle.len() as u64)
+                    .map_err(VmAbort::Budget)?;
+                Ok(TaggedVal::tagged(
+                    VmVal::Bool(s.starts_with(&needle)),
+                    ro,
+                    rt,
+                ))
             }
             "endsWith" => {
-                let needle = args.first().map_or_else(String::new, TaggedVal::to_js_string);
+                let needle = match args.first() {
+                    Some(v) => self.val_to_js_string(v)?,
+                    None => String::new(),
+                };
+                self.fuel
+                    .charge_bytes(needle.len() as u64)
+                    .map_err(VmAbort::Budget)?;
                 Ok(TaggedVal::tagged(VmVal::Bool(s.ends_with(&needle)), ro, rt))
             }
             "indexOf" => {
-                let needle = args.first().map_or_else(String::new, TaggedVal::to_js_string);
+                let needle = match args.first() {
+                    Some(v) => self.val_to_js_string(v)?,
+                    None => String::new(),
+                };
                 let from = args
                     .get(1)
                     .map_or(0usize, |v| v.as_f64().max(0.0) as usize);
-                self.fuel.charge_bytes(s.len() as u64).map_err(VmAbort::Budget)?;
+                self.fuel
+                    .charge_bytes(s.len() as u64)
+                    .map_err(VmAbort::Budget)?;
                 Ok(TaggedVal::tagged(
                     VmVal::Number(utf16_index_of(&s, &needle, from) as f64),
                     ro,
@@ -1081,16 +1131,24 @@ impl<'a> Vm<'a> {
                 Ok(TaggedVal::tagged(VmVal::Str(sliced), ro, rt))
             }
             "split" => {
-                let sep = args.first().map_or_else(String::new, TaggedVal::to_js_string);
-                let parts: Vec<String> = if sep.is_empty() {
-                    s.chars().map(|c| c.to_string()).collect()
-                } else {
-                    s.split(&sep).map(ToOwned::to_owned).collect()
+                let sep = match args.first() {
+                    Some(v) => self.val_to_js_string(v)?,
+                    None => String::new(),
                 };
-                let mut out = Vec::with_capacity(parts.len());
-                for p in parts {
-                    self.charge_alloc(24u64.saturating_add(p.len() as u64))?;
-                    out.push(TaggedVal::tagged(VmVal::Str(p), ro, rt));
+                self.fuel
+                    .charge_bytes(s.len() as u64)
+                    .map_err(VmAbort::Budget)?;
+                let mut out = Vec::new();
+                if sep.is_empty() {
+                    for c in s.chars() {
+                        self.charge_alloc(24u64.saturating_add(c.len_utf8() as u64))?;
+                        out.push(TaggedVal::tagged(VmVal::Str(c.to_string()), ro, rt));
+                    }
+                } else {
+                    for part in s.split(&sep) {
+                        self.charge_alloc(24u64.saturating_add(part.len() as u64))?;
+                        out.push(TaggedVal::tagged(VmVal::Str(part.to_owned()), ro, rt));
+                    }
                 }
                 Ok(TaggedVal::tagged(VmVal::Array(out), ro, rt))
             }
@@ -1100,21 +1158,45 @@ impl<'a> Vm<'a> {
                 Ok(TaggedVal::tagged(VmVal::Str(trimmed), ro, rt))
             }
             "replaceAllLiteral" | "replaceAll" => {
-                let from = args.first().map_or_else(String::new, TaggedVal::to_js_string);
-                let to = args.get(1).map_or_else(String::new, TaggedVal::to_js_string);
+                let from = match args.first() {
+                    Some(v) => self.val_to_js_string(v)?,
+                    None => String::new(),
+                };
+                let to = match args.get(1) {
+                    Some(v) => self.val_to_js_string(v)?,
+                    None => String::new(),
+                };
                 if from.is_empty() {
                     return Ok(TaggedVal::tagged(VmVal::Str(s), ro, rt));
                 }
+                self.fuel
+                    .charge_bytes(s.len() as u64)
+                    .map_err(VmAbort::Budget)?;
+                let matches = s.matches(&from).count() as u64;
+                let removed = matches.saturating_mul(from.len() as u64);
+                let added = matches
+                    .checked_mul(to.len() as u64)
+                    .ok_or(VmAbort::Budget("heap_bytes"))?;
+                let out_len = (s.len() as u64)
+                    .saturating_sub(removed)
+                    .checked_add(added)
+                    .ok_or(VmAbort::Budget("heap_bytes"))?;
+                self.charge_alloc(24u64.saturating_add(out_len))?;
                 let replaced = s.replace(&from, &to);
-                self.charge_alloc(24u64.saturating_add(replaced.len() as u64))?;
                 Ok(TaggedVal::tagged(VmVal::Str(replaced), ro, rt))
             }
             "toLowerCase" => {
+                if (s.len() as u64) > self.heap.limit.saturating_sub(self.heap.used) {
+                    return Err(VmAbort::Budget("heap_bytes"));
+                }
                 let out = s.to_lowercase();
                 self.charge_alloc(24u64.saturating_add(out.len() as u64))?;
                 Ok(TaggedVal::tagged(VmVal::Str(out), ro, rt))
             }
             "toUpperCase" => {
+                if (s.len() as u64) > self.heap.limit.saturating_sub(self.heap.used) {
+                    return Err(VmAbort::Budget("heap_bytes"));
+                }
                 let out = s.to_uppercase();
                 self.charge_alloc(24u64.saturating_add(out.len() as u64))?;
                 Ok(TaggedVal::tagged(VmVal::Str(out), ro, rt))
@@ -1389,11 +1471,13 @@ impl<'a> Vm<'a> {
                     rt = TaggedVal::join_trust(rt, a.trust);
                     match a.val {
                         VmVal::Array(sub) => {
-                            self.charge_alloc((sub.len() as u64).saturating_mul(16))?;
+                            for it in &sub {
+                                self.charge_container_insert(it, 16)?;
+                            }
                             items.extend(sub);
                         }
                         _ => {
-                            self.charge_alloc(16)?;
+                            self.charge_container_insert(&a, 16)?;
                             items.push(a);
                         }
                     }
@@ -1401,21 +1485,27 @@ impl<'a> Vm<'a> {
                 Ok(TaggedVal::tagged(VmVal::Array(items), ro, rt))
             }
             "join" => {
-                let sep = args.first().map_or_else(|| ",".to_owned(), TaggedVal::to_js_string);
+                let sep = match args.first() {
+                    Some(v) => self.val_to_js_string(v)?,
+                    None => ",".to_owned(),
+                };
                 let mut ro = orig;
                 let mut rt = trust;
+                self.charge_alloc(24)?;
                 let mut out = String::new();
                 for (i, item) in items.iter().enumerate() {
                     if i > 0 {
+                        self.charge_alloc(sep.len() as u64)?;
                         out.push_str(&sep);
                     }
                     ro = ro.join(item.origin);
                     rt = TaggedVal::join_trust(rt, item.trust);
                     if !item.is_nullish() {
-                        out.push_str(&item.to_js_string());
+                        let piece = self.val_to_js_string(item)?;
+                        self.charge_alloc(piece.len() as u64)?;
+                        out.push_str(&piece);
                     }
                 }
-                self.charge_alloc(24u64.saturating_add(out.len() as u64))?;
                 Ok(TaggedVal::tagged(VmVal::Str(out), ro, rt))
             }
             "includes" => {
@@ -1427,6 +1517,7 @@ impl<'a> Vm<'a> {
                 let mut rt = TaggedVal::join_trust(trust, needle.trust);
                 let mut found = false;
                 for item in &items {
+                    self.fuel.charge_op(1).map_err(VmAbort::Budget)?;
                     ro = ro.join(item.origin);
                     rt = TaggedVal::join_trust(rt, item.trust);
                     if item.strict_eq(&needle) {
@@ -1461,7 +1552,35 @@ impl<'a> Vm<'a> {
                             }
                         }
                     } else {
-                        Ok(a.to_js_string().cmp(&b.to_js_string()))
+                        if let Err(e) = self.fuel.charge_op(1) {
+                            abort_err = Some(VmAbort::Budget(e));
+                            return Err("sort_abort");
+                        }
+                        let rem = usize::try_from(self.heap.limit.saturating_sub(self.heap.used))
+                            .unwrap_or(usize::MAX);
+                        let sa = match a.to_js_string_bounded(
+                            rem,
+                            MAX_AST_DEPTH,
+                            Some(&mut self.fuel),
+                        ) {
+                            Ok(s) => s,
+                            Err(e) => {
+                                abort_err = Some(VmAbort::Budget(e));
+                                return Err("sort_abort");
+                            }
+                        };
+                        let sb = match b.to_js_string_bounded(
+                            rem,
+                            MAX_AST_DEPTH,
+                            Some(&mut self.fuel),
+                        ) {
+                            Ok(s) => s,
+                            Err(e) => {
+                                abort_err = Some(VmAbort::Budget(e));
+                                return Err("sort_abort");
+                            }
+                        };
+                        Ok(sa.cmp(&sb))
                     }
                 });
                 if let Some(e) = abort_err {
@@ -1650,9 +1769,14 @@ impl<'a> Vm<'a> {
                 let out = match bop {
                     crate::ptc::ast::BinaryOp::Add => {
                         if matches!(a.val, VmVal::Str(_)) || matches!(b.val, VmVal::Str(_)) {
-                            let s = format!("{}{}", a.to_js_string(), b.to_js_string());
-                            self.charge_alloc(24u64.saturating_add(s.len() as u64))?;
-                            VmVal::Str(s)
+                            let sa = self.val_to_js_string(&a)?;
+                            let sb = self.val_to_js_string(&b)?;
+                            self.charge_alloc(
+                                24u64
+                                    .saturating_add(sa.len() as u64)
+                                    .saturating_add(sb.len() as u64),
+                            )?;
+                            VmVal::Str(format!("{sa}{sb}"))
                         } else {
                             VmVal::Number(a.as_f64() + b.as_f64())
                         }
@@ -1696,7 +1820,7 @@ impl<'a> Vm<'a> {
                     .stack
                     .pop()
                     .unwrap_or_else(|| TaggedVal::clean(VmVal::Undefined));
-                self.charge_alloc(16)?;
+                self.charge_container_insert(&elem, 16)?;
                 if let Some(arr) = self.stack.last_mut() {
                     arr.origin = arr.origin.join(elem.origin);
                     arr.trust = TaggedVal::join_trust(arr.trust, elem.trust);
@@ -1711,7 +1835,9 @@ impl<'a> Vm<'a> {
                     .pop()
                     .unwrap_or_else(|| TaggedVal::clean(VmVal::Array(Vec::new())));
                 if let VmVal::Array(items) = src.val {
-                    self.charge_alloc((items.len() as u64).saturating_mul(16))?;
+                    for it in &items {
+                        self.charge_container_insert(it, 16)?;
+                    }
                     if let Some(arr) = self.stack.last_mut() {
                         arr.origin = arr.origin.join(src.origin);
                         arr.trust = TaggedVal::join_trust(arr.trust, src.trust);
@@ -1732,7 +1858,7 @@ impl<'a> Vm<'a> {
                     .pop()
                     .unwrap_or_else(|| TaggedVal::clean(VmVal::Undefined));
                 let key = self.interned_str(key_id).to_owned();
-                self.charge_alloc(24u64.saturating_add(key.len() as u64))?;
+                self.charge_container_insert(&val, 24u64.saturating_add(key.len() as u64))?;
                 if let Some(obj) = self.stack.last_mut() {
                     obj.origin = obj.origin.join(val.origin);
                     obj.trust = TaggedVal::join_trust(obj.trust, val.trust);
@@ -1747,11 +1873,9 @@ impl<'a> Vm<'a> {
                     .pop()
                     .unwrap_or_else(|| TaggedVal::clean(VmVal::Object(BTreeMap::new())));
                 if let VmVal::Object(src_map) = src.val {
-                    let mut cost = 0u64;
-                    for k in src_map.keys() {
-                        cost = cost.saturating_add(24u64.saturating_add(k.len() as u64));
+                    for (k, v) in &src_map {
+                        self.charge_container_insert(v, 24u64.saturating_add(k.len() as u64))?;
                     }
-                    self.charge_alloc(cost)?;
                     if let Some(obj) = self.stack.last_mut() {
                         obj.origin = obj.origin.join(src.origin);
                         obj.trust = TaggedVal::join_trust(obj.trust, src.trust);
@@ -1773,15 +1897,17 @@ impl<'a> Vm<'a> {
                     );
                 }
                 parts.reverse();
+                self.charge_alloc(24)?;
                 let mut out = String::new();
                 let mut orig = PtcOrigin::Clean;
                 let mut trust = TrustRank::OperatorSigned;
                 for p in parts {
                     orig = orig.join(p.origin);
                     trust = TaggedVal::join_trust(trust, p.trust);
-                    out.push_str(&p.to_js_string());
+                    let piece = self.val_to_js_string(&p)?;
+                    self.charge_alloc(piece.len() as u64)?;
+                    out.push_str(&piece);
                 }
-                self.charge_alloc(24u64.saturating_add(out.len() as u64))?;
                 self.stack.push(self.apply_pc_taint(TaggedVal::tagged(
                     VmVal::Str(out),
                     orig,
@@ -1876,7 +2002,7 @@ impl<'a> Vm<'a> {
                         }
                     }
                     VmVal::Object(map) => {
-                        let key = idx.to_js_string();
+                        let key = self.val_to_js_string(&idx)?;
                         match map.get(&key) {
                             Some(v) => {
                                 let mut c = v.clone();
@@ -1930,10 +2056,7 @@ impl<'a> Vm<'a> {
                 let val = self.apply_pc_taint(raw_val);
                 let prop = self.interned_str(prop_id).to_owned();
                 let scope_idx = self.find_container_scope(var_id, span)?;
-                let cost = 24u64
-                    .saturating_add(prop.len() as u64)
-                    .saturating_add(val.shallow_bytes());
-                self.charge_alloc(cost)?;
+                self.charge_container_insert(&val, 24u64.saturating_add(prop.len() as u64))?;
                 let (po, pt) = self.current_taint();
                 let Some(entry) = self
                     .scopes
@@ -1974,14 +2097,20 @@ impl<'a> Vm<'a> {
                     .unwrap_or_else(|| TaggedVal::clean(VmVal::Undefined));
                 let idx = self.apply_pc_taint(raw_idx);
                 let scope_idx = self.find_container_scope(var_id, span)?;
-                let key_cost = match &idx.val {
-                    VmVal::Str(s) => s.len() as u64,
-                    _ => 16,
+                let is_object = matches!(
+                    self.scopes
+                        .get(scope_idx)
+                        .and_then(|s| s.get(&var_id))
+                        .map(|e| &e.val.val),
+                    Some(VmVal::Object(_))
+                );
+                let obj_key = if is_object {
+                    Some(self.val_to_js_string(&idx)?)
+                } else {
+                    None
                 };
-                let cost = 24u64
-                    .saturating_add(key_cost)
-                    .saturating_add(val.shallow_bytes());
-                self.charge_alloc(cost)?;
+                let key_cost = obj_key.as_ref().map_or(16u64, |k| k.len() as u64);
+                self.charge_container_insert(&val, 24u64.saturating_add(key_cost))?;
                 let (po, pt) = self.current_taint();
                 let Some(entry) = self
                     .scopes
@@ -1997,7 +2126,9 @@ impl<'a> Vm<'a> {
                     VmVal::Object(map) => {
                         entry.val.origin = entry.val.origin.join(joined_orig);
                         entry.val.trust = TaggedVal::join_trust(entry.val.trust, joined_trust);
-                        map.insert(idx.to_js_string(), val);
+                        if let Some(key) = obj_key {
+                            map.insert(key, val);
+                        }
                     }
                     VmVal::Array(items) => {
                         let i = idx.as_f64();
@@ -2039,11 +2170,9 @@ impl<'a> Vm<'a> {
                 }
                 args.reverse();
                 let scope_idx = self.find_container_scope(var_id, span)?;
-                let mut cost = 0u64;
                 for a in &args {
-                    cost = cost.saturating_add(16u64.saturating_add(a.shallow_bytes()));
+                    self.charge_container_insert(a, 16)?;
                 }
-                self.charge_alloc(cost)?;
                 let (po, pt) = self.current_taint();
                 let Some(entry) = self
                     .scopes

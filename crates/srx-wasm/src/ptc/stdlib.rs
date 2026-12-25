@@ -144,30 +144,151 @@ impl TaggedVal {
         }
     }
 
-    pub fn to_js_string(&self) -> String {
-        match &self.val {
-            VmVal::Null => "null".to_owned(),
-            VmVal::Undefined => "undefined".to_owned(),
-            VmVal::Bool(true) => "true".to_owned(),
-            VmVal::Bool(false) => "false".to_owned(),
-            VmVal::Number(n) => format_js_number(*n),
-            VmVal::Str(s) => s.clone(),
-            VmVal::Array(items) => {
-                let mut out = String::new();
-                for (i, item) in items.iter().enumerate() {
-                    if i > 0 {
-                        out.push(',');
+    /// Computes an iterative depth- and byte-bounded heap estimate for this value subtree.
+    pub fn metered_tree_bytes(
+        &self,
+        max_bytes: u64,
+        max_depth: usize,
+    ) -> Result<u64, &'static str> {
+        let mut total = 0u64;
+        let mut stack: Vec<(&TaggedVal, usize)> = vec![(self, 0)];
+        while let Some((cur, depth)) = stack.pop() {
+            if depth > max_depth {
+                return Err("max_depth");
+            }
+            total = total.saturating_add(cur.shallow_bytes());
+            if total > max_bytes {
+                return Err("heap_bytes");
+            }
+            match &cur.val {
+                VmVal::Array(items) => {
+                    total = total.saturating_add((items.len() as u64).saturating_mul(16));
+                    if total > max_bytes {
+                        return Err("heap_bytes");
                     }
-                    if !item.is_nullish() {
-                        out.push_str(&item.to_js_string());
+                    let next_depth = depth.saturating_add(1);
+                    if next_depth > max_depth && !items.is_empty() {
+                        return Err("max_depth");
+                    }
+                    for item in items.iter().rev() {
+                        stack.push((item, next_depth));
                     }
                 }
-                out
+                VmVal::Object(map) => {
+                    let next_depth = depth.saturating_add(1);
+                    if next_depth > max_depth && !map.is_empty() {
+                        return Err("max_depth");
+                    }
+                    for (k, v) in map.iter().rev() {
+                        total = total.saturating_add(24u64.saturating_add(k.len() as u64));
+                        if total > max_bytes {
+                            return Err("heap_bytes");
+                        }
+                        stack.push((v, next_depth));
+                    }
+                }
+                _ => {}
             }
-            VmVal::Object(_) => "[object Object]".to_owned(),
-            VmVal::Closure(_) => "[Function]".to_owned(),
-            VmVal::Namespace(_) => "[object Namespace]".to_owned(),
         }
+        Ok(total)
+    }
+
+    /// Iteratively formats this value in JS string form under byte, depth, and optional fuel caps.
+    pub fn to_js_string_bounded(
+        &self,
+        max_bytes: usize,
+        max_depth: usize,
+        mut fuel: Option<&mut FuelMeter>,
+    ) -> Result<String, &'static str> {
+        enum StrFrame<'a> {
+            Val {
+                val: &'a TaggedVal,
+                depth: usize,
+                in_array: bool,
+            },
+            Comma,
+        }
+        let mut out = String::new();
+        let mut stack: Vec<StrFrame<'_>> = vec![StrFrame::Val {
+            val: self,
+            depth: 0,
+            in_array: false,
+        }];
+        let push_chunk = |dst: &mut String,
+                          chunk: &str,
+                          fuel_opt: &mut Option<&mut FuelMeter>|
+         -> Result<(), &'static str> {
+            if dst
+                .len()
+                .checked_add(chunk.len())
+                .is_none_or(|n| n > max_bytes)
+            {
+                return Err("heap_bytes");
+            }
+            if let Some(f) = fuel_opt.as_deref_mut() {
+                f.charge_bytes(chunk.len() as u64)?;
+            }
+            dst.push_str(chunk);
+            Ok(())
+        };
+        while let Some(frame) = stack.pop() {
+            if let Some(f) = fuel.as_deref_mut() {
+                f.charge_op(1)?;
+            }
+            match frame {
+                StrFrame::Comma => push_chunk(&mut out, ",", &mut fuel)?,
+                StrFrame::Val {
+                    val,
+                    depth,
+                    in_array,
+                } => {
+                    if depth > max_depth {
+                        return Err("max_depth");
+                    }
+                    if in_array && val.is_nullish() {
+                        continue;
+                    }
+                    match &val.val {
+                        VmVal::Null => push_chunk(&mut out, "null", &mut fuel)?,
+                        VmVal::Undefined => push_chunk(&mut out, "undefined", &mut fuel)?,
+                        VmVal::Bool(true) => push_chunk(&mut out, "true", &mut fuel)?,
+                        VmVal::Bool(false) => push_chunk(&mut out, "false", &mut fuel)?,
+                        VmVal::Number(n) => {
+                            let s = format_js_number(*n);
+                            push_chunk(&mut out, &s, &mut fuel)?;
+                        }
+                        VmVal::Str(s) => push_chunk(&mut out, s, &mut fuel)?,
+                        VmVal::Array(items) => {
+                            let next_depth = depth.saturating_add(1);
+                            if next_depth > max_depth && !items.is_empty() {
+                                return Err("max_depth");
+                            }
+                            for (i, item) in items.iter().enumerate().rev() {
+                                stack.push(StrFrame::Val {
+                                    val: item,
+                                    depth: next_depth,
+                                    in_array: true,
+                                });
+                                if i > 0 {
+                                    stack.push(StrFrame::Comma);
+                                }
+                            }
+                        }
+                        VmVal::Object(_) => push_chunk(&mut out, "[object Object]", &mut fuel)?,
+                        VmVal::Closure(_) => push_chunk(&mut out, "[Function]", &mut fuel)?,
+                        VmVal::Namespace(_) => {
+                            push_chunk(&mut out, "[object Namespace]", &mut fuel)?;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn to_js_string(&self) -> String {
+        self.to_js_string_bounded(64 * 1024, MAX_AST_DEPTH, None)
+            .unwrap_or_else(|_| "[truncated]".to_owned())
     }
 
     pub fn js_typeof(&self) -> &'static str {
@@ -295,16 +416,31 @@ pub fn append_log_scrubbed(log_buf: &mut Vec<u8>, args: &[TaggedVal]) -> u32 {
     if log_buf.len() >= PTC_MAX_LOG_BYTES {
         return 0;
     }
+    let rem = PTC_MAX_LOG_BYTES.saturating_sub(log_buf.len());
+    let line_cap = rem.saturating_add(256);
     let mut line = String::new();
     for (i, a) in args.iter().enumerate() {
+        if line.len() >= line_cap {
+            break;
+        }
         if i > 0 {
             line.push(' ');
         }
-        line.push_str(&a.to_js_string());
+        let avail = line_cap.saturating_sub(line.len());
+        let piece = a
+            .to_js_string_bounded(avail, MAX_AST_DEPTH, None)
+            .unwrap_or_else(|_| "[truncated]".to_owned());
+        line.push_str(&piece);
+    }
+    if line.len() > line_cap {
+        let mut end = line_cap;
+        while end > 0 && !line.is_char_boundary(end) {
+            end -= 1;
+        }
+        line.truncate(end);
     }
     line.push('\n');
     let (scrubbed, hits) = LinearSecretMatcher::new().redact(&line);
-    let rem = PTC_MAX_LOG_BYTES.saturating_sub(log_buf.len());
     let bytes = scrubbed.as_bytes();
     let take = bytes.len().min(rem);
     // Avoid splitting a UTF-8 code point when truncating.

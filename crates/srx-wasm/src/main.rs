@@ -103,6 +103,7 @@ const fn unix_o_nonblock() -> i32 {
 
 fn is_unsafe_path_str(path: &str) -> bool {
     path.is_empty()
+        || path.len() > 4_096
         || path.chars().any(|c| {
             c.is_control()
                 || matches!(
@@ -338,6 +339,16 @@ fn read_portable_wasm_nofollow(path: &Path) -> Result<Vec<u8>, String> {
         .map_err(|e| format!("cannot stat opened '{}': {e}", path.display()))?;
     if !opened_meta.file_type().is_file() {
         return Err(format!("non-regular file rejected: '{}'", path.display()));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        if (meta.dev(), meta.ino()) != (opened_meta.dev(), opened_meta.ino()) {
+            return Err(format!(
+                "file changed between stat and open: '{}'",
+                path.display()
+            ));
+        }
     }
     if opened_meta.len() > MAX_WASM_PLUGIN_BYTES {
         return Err(format!(
