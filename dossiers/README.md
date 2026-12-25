@@ -639,6 +639,7 @@
 | Fluentd | [fluentd](./fluentd/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | cAdvisor | [cadvisor](./cadvisor/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Logstash | [logstash](./logstash/README.md) | Split: **`Apache-2.0`** (`-oss`) / **`ELv2`** (`x-pack/` & default binaries) | **Disqualified** |
+| Zipkin | [zipkin](./zipkin/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Hugging Face (Hub and Inference Providers) | [huggingface](./huggingface/README.md) | **Proprietary** hosted platform *(model weights carry individual upstream licenses)* | **Interop** |
 | OpenCode Zen / Go | [opencode-zen](./opencode-zen/README.md) | **Proprietary** commercial SaaS model gateway *(separate from `MIT` OpenCode CLI/ADE)* | **Interop** |
 
@@ -705,6 +706,13 @@
 | Apache Doris | [doris](./doris/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Apache Flink | [flink](./flink/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Apache Spark | [spark](./spark/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Apache DataFusion | [datafusion](./datafusion/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Polars | [polars](./polars/README.md) | Open-source, **MIT** | **Interop** |
+| Apache Iceberg | [iceberg](./iceberg/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Ray | [ray](./ray/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Debezium | [debezium](./debezium/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Apache Superset | [superset](./superset/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Metabase | [metabase](./metabase/README.md) | Split: **`AGPL-3.0`** / **`Metabase Commercial License`** (`enterprise/`) | **Disqualified** |
 
 ### 11. Design-to-Code, Frontend, Mobile & Game-Engine Surfaces (Domain C)
 

@@ -596,6 +596,7 @@
 | **Fluentd** (`fluentd`) | Open-source, **Apache-2.0** | Ruby log router | CNCF unified log layer (`v1.20.1`, `13,652` stars). | **Interop** | Audit `${tag}` paths and Monitor API; prefer `Vector` (see [fluentd](../dossiers/fluentd/README.md)). |
 | **cAdvisor** (`cadvisor`) | Open-source, **Apache-2.0** | Go (`go 1.25.0`) container metrics | Kubelet/standalone cgroup analyzer (`v0.62.0`, `19,616` stars). | **Interop** | Consume `/metrics` externally; pin `v0.62.0+` (see [cadvisor](../dossiers/cadvisor/README.md)). |
 | **Logstash** (`logstash`) | Split: **`Apache-2.0`** / **`ELv2`** | Java / JRuby log pipeline | Default binaries and `x-pack/` under `ELv2` (`v9.6.0`, `14,993` stars). | **Disqualified** | Excluded by `ELv2` default/`x-pack/`; emit OTLP to `Alloy` (see [logstash](../dossiers/logstash/README.md)). |
+| **Zipkin** (`zipkin`) | Open-source, **Apache-2.0** | Java (Netty `4.2.12.Final`) | Distributed tracer + `zipkin-lens/` (`3.6.1`, `17,478` stars). | **Interop** | Optional OTLP-bridged sink; add external auth (see [zipkin](../dossiers/zipkin/README.md)). |
 
 ---
 
@@ -662,6 +663,13 @@
 | **Apache Doris** (`doris`) | Open-source, **Apache-2.0** | Java FE + C++ BE MPP | ASF real-time warehouse (`4.2.0`, `16,355` stars). | **Interop** | Verify `.asc`/`.sha512` and ASF CVEs (see [doris](../dossiers/doris/README.md)). |
 | **Apache Flink** (`flink`) | Open-source, **Apache-2.0** | Java stateful streaming | Event-time runtime (tag `release-2.4.0`, `26,543` stars). | **Interop** | Lock `flink-runtime-web/`; track ASF CVEs (see [flink](../dossiers/flink/README.md)). |
 | **Apache Spark** (`spark`) | Open-source, **Apache-2.0** | Scala / Java / Python | Unified batch/ETL/ML (tag `v4.3.0`, `44,850` stars). | **Interop** | Default local OLAP to `DuckDB`; lock RPC/UI (see [spark](../dossiers/spark/README.md)). |
+| **Apache DataFusion** (`datafusion`) | Open-source, **Apache-2.0** | Rust (`Edition 2024`, MSRV `1.95.0`) | Extensible Arrow SQL engine (`57.0.0-dev`, `9,839` stars). | **Interop** | Track for future zero-C++ `srx-index` eval (see [datafusion](../dossiers/datafusion/README.md)). |
+| **Polars** (`polars`) | Open-source, **MIT** | Rust + Python DataFrame | Out-of-core joins + Iceberg (`py-2.2.0` / `rs-0.55.2`, `40,903` stars). | **Interop** | External `polars-cli` / `nu_plugin_polars` (see [polars](../dossiers/polars/README.md)). |
+| **Apache Iceberg** (`iceberg`) | Open-source, **Apache-2.0** | Java spec + engine libs | Open lakehouse table format (`1.12.0`, `9,522` stars). | **Interop** | External format; guard REST vended creds (see [iceberg](../dossiers/iceberg/README.md)). |
+| **Ray** (`ray`) | Open-source, **Apache-2.0** | Python / C++ / Java | Distributed AI/ML (`ray-2.61.0` auth ON, `44,641` stars). | **Interop** | Require `ray-2.61.0+` token auth; ban pickle (see [ray](../dossiers/ray/README.md)). |
+| **Debezium** (`debezium`) | Open-source, **Apache-2.0** | Java CDC platform | Log-based DB CDC (tag `v3.8.0.Final`, `13,453` stars). | **Interop** | Monitor WAL slots; disable scripting hooks (see [debezium](../dossiers/debezium/README.md)). |
+| **Apache Superset** (`superset`) | Open-source, **Apache-2.0** | Python + TypeScript BI | SQL Lab + dashboards (`6.1.0`, `76,125` stars). | **Interop** | Permissive BI over `Metabase`; distinct from `superset-paradev` (see [superset](../dossiers/superset/README.md)). |
+| **Metabase** (`metabase`) | Split: **`AGPL-3.0`** / **Commercial** | Clojure + frontend BI | Self-serve BI (`v0.66.3`, `51,121` stars). | **Disqualified** | Excluded by `AGPL-3.0` + `enterprise/`; use `Superset` (see [metabase](../dossiers/metabase/README.md)). |
 
 ---
 

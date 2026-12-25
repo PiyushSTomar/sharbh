@@ -207,6 +207,13 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `prestosql/presto` | [trino](./trino/README.md) | Renamed to `trinodb/trino` (verified 2026-12-25) |
 | `apache/incubator-doris` | [doris](./doris/README.md) | Graduated to `apache/doris` (verified 2026-12-25) |
 | `apache/incubator-flink` | [flink](./flink/README.md) | Graduated to `apache/flink` (verified 2026-12-25) |
+| `apache/arrow-datafusion` | [datafusion](./datafusion/README.md) | Renamed to `apache/datafusion` (verified 2026-12-25) |
+| `ritchie46/polars` | [polars](./polars/README.md) | Transferred to `pola-rs/polars` (verified 2026-12-25) |
+| `apache/incubator-iceberg` | [iceberg](./iceberg/README.md) | Graduated to `apache/iceberg` (verified 2026-12-25) |
+| `twitter/zipkin` | [zipkin](./zipkin/README.md) | Transferred to `openzipkin/zipkin` (verified 2026-12-25) |
+| `apache/incubator-superset` | [superset](./superset/README.md) | Graduated to `apache/superset` (verified 2026-12-25) |
+| `airbnb/superset` | [superset](./superset/README.md) | Donated to `apache/superset` (verified 2026-12-25) |
+| `airbnb/caravel` | [superset](./superset/README.md) | Renamed and donated to `apache/superset` (verified 2026-12-25) |
 
 ---
 
