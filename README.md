@@ -51,7 +51,7 @@
 
 <!-- srx:sync:start:readme_status -->
 > [!NOTE]
-> **Release status (`VERSION 0.0.1`):** This repository holds architecture specs, 15 core principles, 25 accepted ADRs, and a release roadmap. **Available today:** the [Cross-ADE feature matrix](./features/matrix.md), the [768-tool audit](./dossiers/README.md), [289 papers](./research/README.md), and [10 crate specs](./specs/README.md). **Next milestone (`v0.1.0`):** a 3-OS Desktop, TUI, Mobile/Relay, Verify/Index, and full pure-Rust RSCode IDE ADE (`38` crates; `9` CLI binaries, `16` desktop binaries, `srx-mobile`, and `srx-relay`).
+> **Release status (`VERSION 0.0.1`):** This repository holds architecture specs, 15 core principles, 26 accepted ADRs, and a release roadmap. **Available today:** the [Cross-ADE feature matrix](./features/matrix.md), the [768-tool audit](./dossiers/README.md), [289 papers](./research/README.md), and [10 crate specs](./specs/README.md). **Next milestone (`v0.1.0`):** a 3-OS Desktop, TUI, Mobile/Relay, Verify/Index, and full pure-Rust RSCode IDE ADE (`38` crates; `9` CLI binaries, `16` desktop binaries, `srx-mobile`, and `srx-relay`).
 <!-- srx:sync:end:readme_status -->
 
 ---
@@ -270,7 +270,7 @@ Full budget details live in [design/architecture.md](./design/architecture.md).
 
 <!-- srx:sync:start:readme_adr_drawer -->
 <details>
-<summary><strong>Accepted Architecture Decisions (25 ADRs)</strong></summary>
+<summary><strong>Accepted Architecture Decisions (26 ADRs)</strong></summary>
 
 Each external library sits behind a first-party Sharbh trait in [adr/README.md](./adr/README.md):
 
@@ -301,6 +301,7 @@ Each external library sits behind a first-party Sharbh trait in [adr/README.md](
 | [ADR-0023](./adr/0023-benchmarks.md) | Independent ADE Benchmark Boundary, Phase 0 Verification Tier, and Phased Rollout | Unmounted neutral benchmark repository (`<org>/<mark>`), sole `Apache-2.0` code and `CC-BY-4.0` data licenses, Phase 0 `EvidenceTier::DynamicTest` fix in `crates/srx-verify`, zero-stub CI in `.github/workflows/bench-interop.yml`, `Blocked_MissingPrereq` hooks in `crates/srx-xtask`, and zero-crypto `crates/srx-site`. |
 | [ADR-0024](./adr/0024-fix.md) | Lean Unified /fix Workflow and Pure-Rust Issue/PR Pipeline | Canonical zero-dependency `srx-flow` issue and read-only PR pipeline, multi-repo `doors.rs` and `worktree.rs` parameterization, `.github/` pure-Rust script policy, aligned Issue Forms, four upgraded front-doors (`/fix`, `/triage`, `/review`, `/land`), and preservation of `ADR-0019` Decision #6. |
 | [ADR-0025](./adr/0025-identity.md) | Sharbh Identity Core and Two-Vault Sync | Local `SrxId`, three-role key custody, causal DAG `IdLog`, `SRX-RK1-` Recovery Kit, two-vault `O(N)` `ChaCha20-Poly1305` sync, `srx-identity.db`, `Cedar` `inv-6`/`inv-16a`–`inv-16d`, `0x0D70..=0x0D78` RPCs, `srx id` CLI, `TvEnrollmentView`, and `FF-217`–`FF-222`. |
+| [ADR-0026](./adr/0026-tdd.md) | Trinity TDD and Real-Surface UI Testing | `gpui-headless` feature isolation (`K-INV-15` zero `test-support` in `gpui-native`), real-surface oracles (`VisualTestContext`, `srx-tui` `TestBackend` plus Unix PTY `AlacrittyVtBackend`, single `srx-xtask` headless-browser smoke runner, `prangri` `OverlayDispatcher` hit-tests, `shulni` `sn_diff.rs`), and stateless `tests/*.rs` CI Red-First gate. |
 
 </details>
 <!-- srx:sync:end:readme_adr_drawer -->
@@ -434,7 +435,7 @@ The **Sharbh Trika** pairs [**Sharbh**](https://sharbh.dev/) (`sr` / `srx`, cent
 | [specs/README.md](./specs/README.md) | 10 normative Rust crate specifications, workspace DAG, and config map. |
 | [design/architecture.md](./design/architecture.md) | Master system architecture, CUJs, alternatives, NFRs, and file-by-file plan. |
 | [features/matrix.md](./features/matrix.md) | Cross-ADE feature matrix, token-overhead matrix, and auth-rotation matrix. |
-| [adr/README.md](./adr/README.md) | 25 accepted Architecture Decision Records and exit triggers. |
+| [adr/README.md](./adr/README.md) | 26 accepted Architecture Decision Records and exit triggers. |
 | [AGENTS.md](./AGENTS.md) | Clean-room rules, license allowlist, Mermaid standard, and ASD-STE100 rules. |
 <!-- srx:sync:end:readme_docs_table -->
 

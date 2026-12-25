@@ -44,6 +44,7 @@ Code correctness is established by deterministic checks, never by an agent gradi
 | `MutationRunner` and `Lean 4`/`Verus` `VerifyLane 2` gates (`V-TEST-13`, `V-TEST-14`, `V-TEST-29`) | Live | `crates/srx-verify/tests/{formal,lanes}.rs`, `srx-verify lane2`, and `srx-verify --self-test` (`ci.yml`) |
 | `v1.0.0` fuzz targets, corpus proptests, and pure-logic `Miri` checks | Live | `crates/srx-proto/tests/fuzz_wire.rs`, `fuzz/`, and `.github/workflows/miri.yml` |
 | `v1.0.0` wire protocol `1.0` golden frames and rebuildable cache DB checks | Live | `crates/srx-proto/tests/wire_freeze.rs` and `crates/srx-verify/tests/cache_rebuild.rs` |
+| Stateless `tests/*.rs` CI Red-First gate and `gpui-headless` E2E suite ([ADR-0026](../adr/0026-tdd.md)) | Live (Phase 0) / Planned (Phase 2) | `crates/srx-ui/tests/gpui_headless_e2e.rs`, `cargo xtask gui wall`, and `cargo xtask tdd verify-range` |
 
 ## 4. Refused Anti-Patterns
 
@@ -80,4 +81,4 @@ Code correctness is established by deterministic checks, never by an agent gradi
 
 ## 7. Cross-References
 
-* [Principles Index](./README.md) · [Design Brief](../design/principles.md) · [specs/verify.md](../specs/verify.md) · [specs/pty.md](../specs/pty.md) · [features/verification.md](../features/verification.md) · [DEFERRED.md](../DEFERRED.md)
+* [Principles Index](./README.md) · [Design Brief](../design/principles.md) · [adr/0026-tdd.md](../adr/0026-tdd.md) · [design/testing.md](../design/testing.md) · [specs/verify.md](../specs/verify.md) · [specs/pty.md](../specs/pty.md) · [features/verification.md](../features/verification.md) · [DEFERRED.md](../DEFERRED.md)

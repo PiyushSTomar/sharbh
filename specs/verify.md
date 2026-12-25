@@ -900,6 +900,7 @@ Every invariant below is mandatory and fail-closed.
 | `V-TEST-39` | `ADR-0017` air-gap suite | Run `airgap_cedar`, `airgap_ledger`, `depot_streaming`, `airgap_cli`, `<= 16 MiB` streaming RAM cap check, and `cargo tree -p srxd -e features` | All suites pass; streaming IO stays bounded (`64 KiB` buffers); `srxd` links zero `depot`, `pqc-compsig`, or `CoreBluetooth` code | `DeterministicProof` | `Lane1` |
 | `V-TEST-40` | `ADR-0018` proximity suite | Run `proximity_cedar`, `proximity_dtn`, `proximity_audit`, `proximity_cli`, check `deny.toml` bans, check `srxd`/`srx`/`srx-ui` feature trees, and confirm `SRX_MOBILE_ABI_VERSION == 1` | All suites pass; `btleplug`/`bluer`/`libdbus-sys` stay banned; `srx-mobile` keeps `8` exported symbols untouched | `DeterministicProof` | `Lane1` |
 | `V-TEST-41` | Offline 4-layer proof ([proof.md](../design/proof.md)) | Run `srx verify drill --keep-evidence ./proof` (`cargo xtask bench proof`) and verify `./proof/audit.dsse.json` with `srx audit verify-bundle --verifying-key-hex <pk>` | `sharbh.attack-proof/v1` reports `passed == true`, `canary_leaked_bytes == 0`, `A1a`–`A4` `"pass"`, honest OS `egress_enforcement`, and `pinned_key_verified == true` | `DeterministicProof` | `Lane1` |
+| `V-TEST-42` | `ADR-0026` Trinity TDD and `gpui-headless` isolation | Run `cargo test -p srx-ui --features gpui-headless --test gpui_headless_e2e`, `cargo xtask gui wall`, and (Phase 2) `cargo xtask tdd verify-range --base <sha>` | All `gpui_headless_e2e` tests pass; `gui wall` rejects `test-support`, `postage`, and `futures-concurrency` in `gpui-native`; `tests/*.rs` replay enforces `BASE_SHA + ΔT` failure and zero assertion drops | `DeterministicProof` | `Lane1` |
 | `V-VER-REPLAY-01` | Offline replay tape | Record 3-turn run with planted canary; replay under `AirgapLocal` | Reproduces tree OIDs and exit codes in `<500 ms`; `0` live upstream calls; `0` canary matches | `DeterministicProof` | `Lane1` |
 
 ### 5.2 AppSec, Quality, and `SARIF 2.1.0` Contracts (`/egm-brainstorm`)
@@ -916,7 +917,7 @@ Every invariant below is mandatory and fail-closed.
 * `srx-lint` passes paired planted-positive and clean-twin fixtures for every ASD-STE100 rule with zero bundled ASD dictionary files.
 * All three supply-chain gates (`cargo-deny`, `cargo-about` + non-Cargo SBOM, external binary/weight manifest) pass on `main`.
 * `verify_receipts` hash chain passes integrity checks after fault-injection runs.
-* `V-TEST-01` through `V-TEST-41` and `V-VER-REPLAY-01` pass with zero unattributed failures.
+* `V-TEST-01` through `V-TEST-42` and `V-VER-REPLAY-01` pass with zero unattributed failures.
 
 ---
 

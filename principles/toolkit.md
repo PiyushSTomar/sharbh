@@ -70,4 +70,4 @@ All presentation state, ViewModels, layout semantics, focus stacks, and user int
 
 ## 7. Cross-References
 
-* [Principles Index](./README.md) · [Design Brief](../design/principles.md) · [adr/0001-ui.md](../adr/0001-ui.md) · [adr/0009-shulini.md](../adr/0009-shulini.md) · [design/renderer.md](../design/renderer.md) · [design/gui.md](../design/gui.md) · [specs/surfaces.md](../specs/surfaces.md)
+* [Principles Index](./README.md) · [Design Brief](../design/principles.md) · [adr/0001-ui.md](../adr/0001-ui.md) · [adr/0009-shulini.md](../adr/0009-shulini.md) · [adr/0026-tdd.md](../adr/0026-tdd.md) · [design/testing.md](../design/testing.md) · [design/renderer.md](../design/renderer.md) · [design/gui.md](../design/gui.md) · [specs/surfaces.md](../specs/surfaces.md)

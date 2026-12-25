@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Proposed
+* **Status:** Accepted (Phase 0 complete; Phases 1–2 planned)
 * **Date:** 2026-12-24
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 
@@ -267,7 +267,7 @@ flowchart LR
   Do not replay old submodule SHAs in shallow PR clones.
 
 * **ADR slots and governance:**
-  Target `sharbh/adr/0023-tdd.md` (next free slot after `design/morph.md` proposed `adr/0021-morph.md` and `design/mesh.md` proposed `adr/0022-mesh.md` in `design/README.md`).
+  Target `sharbh/adr/0026-tdd.md` (`ADR-0026` landed after `adr/0025-identity.md`).
   Register it in `adr/README.md`.
   Target `prangri/adr/0008-testing.md` and `shulni/adr/0007-testing.md` (`shulni/adr/0006-airgap-proximity.md` is already accepted).
   Keep `.agents/doors/{fix,ship,land}.md` below `MAX_DOOR_BYTES = 3500` (`crates/srx-flow/src/doors.rs`).
@@ -404,7 +404,7 @@ flowchart LR
 
 #### Phase 0 — Spec Freeze, `gpui-headless` Split, and Four `srx-ui` Fixes (`sharbh`)
 
-##### 1. `adr/0023-tdd.md` (Create) and `adr/README.md` (Modify)
+##### 1. `adr/0026-tdd.md` (Create) and `adr/README.md` (Modify)
 
 * **Scope:** Architecture Decision Record (ASD-STE100 Issue 9).
 * **Changes:** Record the `gpui-headless` split, single `srx-xtask` browser runner, `sn_diff.rs` reuse, and stateless `tests/*.rs` CI Red-First gate. Note `design/morph.md` proposes `adr/0021-morph.md` and `design/mesh.md` proposes `adr/0022-mesh.md`. Register the ADR in `adr/README.md`.
@@ -439,7 +439,7 @@ flowchart LR
 ##### 7. `shulni/adr/0007-testing.md` (Create), `shulni/adr/README.md`, `shulni/specs/sn.md`, `shulni/.srx/ste-glossary.toml` (Modify)
 
 * **Scope:** `SharbhDev/shulni` governance (`shulni/adr/0006-airgap-proximity.md` is already accepted).
-* **Changes:** Add thin adoption ADR linked to `sharbh/adr/0023-tdd.md`, specify differential checks, and register terms. Keep `shulni/.srx/gates.yaml` (`18 + 7`) and `tasks.yaml` (`30`) unchanged.
+* **Changes:** Add thin adoption ADR linked to `sharbh/adr/0026-tdd.md`, specify differential checks, and register terms. Keep `shulni/.srx/gates.yaml` (`18 + 7`) and `tasks.yaml` (`30`) unchanged.
 
 ##### 8. `shulni/crates/sn-xtask/src/sn_diff.rs` and `shulni/.github/workflows/ci.yml` (Modify)
 
@@ -449,7 +449,7 @@ flowchart LR
 ##### 9. `prangri/adr/0008-testing.md` (Create), `prangri/adr/README.md`, `prangri/specs/renderer.md`, `prangri/.srx/shulni.lock` (Create), `prangri/.srx/ste-glossary.toml` (Modify)
 
 * **Scope:** `SharbhDev/prangri` governance and submodule pin.
-* **Changes:** Add thin adoption ADR linked to `sharbh/adr/0023-tdd.md`, specify `OverlayDispatcher` hit-test invariants, create `shulni.lock` (`sha=<40-hex-sha>`), and register terms. Keep `prangri/.srx/gates.yaml` (`20 + 8`) unchanged.
+* **Changes:** Add thin adoption ADR linked to `sharbh/adr/0026-tdd.md`, specify `OverlayDispatcher` hit-test invariants, create `shulni.lock` (`sha=<40-hex-sha>`), and register terms. Keep `prangri/.srx/gates.yaml` (`20 + 8`) unchanged.
 
 ##### 10. `prangri/crates/pn-shell/tests/hittest_and_overlay.rs` (Create) and `prangri/.github/workflows/ci.yml` (Modify)
 
