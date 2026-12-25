@@ -91,8 +91,11 @@ fn run_command_bounded(
     })
 }
 
-/// Surface crates governed by the `K-INV-15` GUI dependency wall.
-pub const SURFACE_CRATES: &[&str] = &["srx-kit", "srx-ui", "srx-drive", "srx-web"];
+/// Surface crates governed by the `K-INV-15` GUI dependency wall (forbids `ratatui`).
+pub const SURFACE_CRATES: &[&str] = &["srx-kit", "srx-ui", "srx-web"];
+
+/// Terminal and multi-surface verification crates governed by [`FORBIDDEN_TUI_CRATES`].
+pub const TUI_SURFACE_CRATES: &[&str] = &["srx-tui", "srx-drive"];
 
 /// Crates forbidden anywhere in the transitive dependency tree of `srx-ui --features gpui-native`.
 pub const FORBIDDEN_GPUI_NATIVE_CRATES: &[&str] = &[
@@ -400,30 +403,32 @@ pub fn run_wall(repo_root: &Path) -> Result<(), String> {
     let gpui_feat_stdout = String::from_utf8_lossy(&gpui_feat_out.stdout);
     check_gpui_native_features_text(&gpui_feat_stdout)?;
 
-    let mut tui_cmd = Command::new("cargo");
-    tui_cmd
-        .args(["tree", "--prefix", "none", "-p", "srx-tui"])
-        .current_dir(repo_root);
-    let tui_out = run_command_bounded(
-        &mut tui_cmd,
-        CARGO_TREE_TIMEOUT,
-        MAX_SUBPROCESS_STDOUT_BYTES,
-        MAX_SUBPROCESS_STDERR_BYTES,
-    )
-    .map_err(|e| format!("Failed running cargo tree for srx-tui: {e}"))?;
-    if !tui_out.status.success() {
-        return Err(format!(
-            "cargo tree failed for srx-tui: {}",
-            String::from_utf8_lossy(&tui_out.stderr).trim()
-        ));
+    for pkg in TUI_SURFACE_CRATES {
+        let mut tui_cmd = Command::new("cargo");
+        tui_cmd
+            .args(["tree", "--prefix", "none", "-p", pkg])
+            .current_dir(repo_root);
+        let tui_out = run_command_bounded(
+            &mut tui_cmd,
+            CARGO_TREE_TIMEOUT,
+            MAX_SUBPROCESS_STDOUT_BYTES,
+            MAX_SUBPROCESS_STDERR_BYTES,
+        )
+        .map_err(|e| format!("Failed running cargo tree for {pkg}: {e}"))?;
+        if !tui_out.status.success() {
+            return Err(format!(
+                "cargo tree failed for {pkg}: {}",
+                String::from_utf8_lossy(&tui_out.stderr).trim()
+            ));
+        }
+        if tui_out.stdout_truncated {
+            return Err(format!(
+                "cargo tree output for {pkg} exceeded {MAX_SUBPROCESS_STDOUT_BYTES} bytes"
+            ));
+        }
+        let tui_stdout = String::from_utf8_lossy(&tui_out.stdout);
+        check_dependency_tree_against(pkg, &tui_stdout, FORBIDDEN_TUI_CRATES)?;
     }
-    if tui_out.stdout_truncated {
-        return Err(format!(
-            "cargo tree output for srx-tui exceeded {MAX_SUBPROCESS_STDOUT_BYTES} bytes"
-        ));
-    }
-    let tui_stdout = String::from_utf8_lossy(&tui_out.stdout);
-    check_dependency_tree_against("srx-tui", &tui_stdout, FORBIDDEN_TUI_CRATES)?;
 
     println!(
         "OK: K-INV-15 surface dependency wall clean (srx-kit, srx-ui, srx-ui[gpui-native], srx-tui, srx-drive, srx-web)."
