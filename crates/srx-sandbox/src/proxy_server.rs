@@ -1903,4 +1903,64 @@ mod scrub_tests {
             );
         }
     }
+
+    fn encode_b64_std(data: &[u8]) -> String {
+        const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        let mut i = 0;
+        while i < data.len() {
+            let b0 = data[i];
+            let b1 = if i + 1 < data.len() { data[i + 1] } else { 0 };
+            let b2 = if i + 2 < data.len() { data[i + 2] } else { 0 };
+            out.push(T[(b0 >> 2) as usize] as char);
+            out.push(T[(((b0 & 0x03) << 4) | (b1 >> 4)) as usize] as char);
+            if i + 1 < data.len() {
+                out.push(T[(((b1 & 0x0F) << 2) | (b2 >> 6)) as usize] as char);
+            } else {
+                out.push('=');
+            }
+            if i + 2 < data.len() {
+                out.push(T[(b2 & 0x3F) as usize] as char);
+            } else {
+                out.push('=');
+            }
+            i += 3;
+        }
+        out
+    }
+
+    #[test]
+    fn scrub_sse_line_preserves_blank_separators_and_fails_closed_on_encoded_or_binary_secrets() {
+        use super::scrub_sse_line;
+
+        assert_eq!(scrub_sse_line(b"\n", Some("custom-canary-99")), &b"\n"[..]);
+        assert_eq!(
+            scrub_sse_line(b"\r\n", Some("custom-canary-99")),
+            &b"\r\n"[..]
+        );
+
+        let plain = scrub_sse_line(
+            b"data: {\"delta\":\"custom-canary-99\"}\n",
+            Some("custom-canary-99"),
+        );
+        assert_eq!(&plain[..], b"data: {\"delta\":\"[REDACTED_SECRET]\"}\n");
+
+        let b64_secret = encode_b64_std(b"srx_gw_1234567890abcdef1234567890");
+        let encoded_line = format!("data: {{\"b64\":\"{b64_secret}\"}}\n");
+        let scrubbed_b64 = scrub_sse_line(encoded_line.as_bytes(), None);
+        assert_eq!(&scrubbed_b64[..], b": [REDACTED_SECRET]\n");
+
+        let mut binary_secret = vec![0xff, 0xfe, b' '];
+        binary_secret.extend_from_slice(b"srx_gw_1234567890abcdef1234567890\n");
+        assert_eq!(
+            &scrub_sse_line(&binary_secret, None)[..],
+            b": [REDACTED_SECRET]\n"
+        );
+
+        let benign_binary = [0xff, 0xfe, b'\n'];
+        assert_eq!(
+            &scrub_sse_line(&benign_binary, None)[..],
+            &benign_binary[..]
+        );
+    }
 }
