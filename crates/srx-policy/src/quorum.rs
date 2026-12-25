@@ -30,6 +30,8 @@ pub const PRICING_RATE_CARD_V1_DOMAIN: &[u8] = b"sharbh-pricing-rate-card-v1\n";
 pub const MAX_PRICING_OVERRIDES: usize = 256;
 /// Maximum permitted TTL for a single [`PricingRateCardV1`] (`90 days`).
 pub const MAX_PRICING_RATE_CARD_TTL_NS: i64 = 90 * 24 * 3600 * 1_000_000_000;
+/// Maximum permitted price per million tokens in a [`PricingRateCardV1`] (`$10,000 / MTok`).
+pub const MAX_PRICING_RATE_MICRO_USD_PER_MTOK: u64 = 10_000_000_000;
 
 /// Maximum accepted byte length for `OrgMdmEnvelopeV2.cedar_payload` (`256 KiB`).
 pub const MAX_ORG_MDM_V2_CEDAR_BYTES: usize = 256 * 1024;
@@ -341,6 +343,11 @@ pub fn validate_pricing_rate_card_v1_fields(
         )));
     }
     validate_safe_ident("org_scope", &card.org_scope, false)?;
+    if card.org_scope.chars().any(char::is_whitespace) {
+        return Err(OrgQuorumError::InvalidField(
+            "org_scope must not contain whitespace".to_owned(),
+        ));
+    }
     if !card.zero_byok_markup {
         return Err(OrgQuorumError::InvalidField(
             "zero_byok_markup must be true".to_owned(),
@@ -352,8 +359,20 @@ pub fn validate_pricing_rate_card_v1_fields(
             card.overrides.len()
         )));
     }
-    for model_id in card.overrides.keys() {
+    for (model_id, price) in &card.overrides {
         validate_safe_ident("model_id", model_id, false)?;
+        if model_id.chars().any(char::is_whitespace) {
+            return Err(OrgQuorumError::InvalidField(
+                "model_id must not contain whitespace".to_owned(),
+            ));
+        }
+        if price.input_micro_usd_per_mtok > MAX_PRICING_RATE_MICRO_USD_PER_MTOK
+            || price.output_micro_usd_per_mtok > MAX_PRICING_RATE_MICRO_USD_PER_MTOK
+        {
+            return Err(OrgQuorumError::InvalidField(format!(
+                "price override for '{model_id}' exceeds {MAX_PRICING_RATE_MICRO_USD_PER_MTOK} micro-USD/MTok"
+            )));
+        }
     }
     if card.issued_ns <= 0 {
         return Err(OrgQuorumError::InvalidField(
@@ -1516,11 +1535,55 @@ permit (
                 signature_hex: String::new(),
             },
         };
-        let mut cross = card;
+        let mut cross = card.clone();
         cross.signature = sign_org_freeze_v1(&freeze_frame, keys[0].0, &keys[0].1);
         assert!(matches!(
             verify_pricing_rate_card_v1(&cross, &root, 1, issued_ns + 1),
             Err(OrgQuorumError::InvalidSignature(_))
+        ));
+
+        // Excessive input/output prices rejected.
+        let mut high_in = card.clone();
+        if let Some(entry) = high_in.overrides.get_mut("gpt-5") {
+            entry.input_micro_usd_per_mtok = MAX_PRICING_RATE_MICRO_USD_PER_MTOK + 1;
+        }
+        high_in.signature = sign_pricing_rate_card_v1(&high_in, keys[0].0, &keys[0].1);
+        assert!(matches!(
+            verify_pricing_rate_card_v1(&high_in, &root, 1, issued_ns + 1),
+            Err(OrgQuorumError::InvalidField(_))
+        ));
+
+        let mut high_out = card.clone();
+        if let Some(entry) = high_out.overrides.get_mut("gpt-5") {
+            entry.output_micro_usd_per_mtok = MAX_PRICING_RATE_MICRO_USD_PER_MTOK + 1;
+        }
+        high_out.signature = sign_pricing_rate_card_v1(&high_out, keys[0].0, &keys[0].1);
+        assert!(matches!(
+            verify_pricing_rate_card_v1(&high_out, &root, 1, issued_ns + 1),
+            Err(OrgQuorumError::InvalidField(_))
+        ));
+
+        // Embedded whitespace in model_id and org_scope rejected.
+        let mut bad_model = card.clone();
+        bad_model.overrides.insert(
+            "gpt 5".to_owned(),
+            ModelPriceOverride {
+                input_micro_usd_per_mtok: 100,
+                output_micro_usd_per_mtok: 200,
+            },
+        );
+        bad_model.signature = sign_pricing_rate_card_v1(&bad_model, keys[0].0, &keys[0].1);
+        assert!(matches!(
+            verify_pricing_rate_card_v1(&bad_model, &root, 1, issued_ns + 1),
+            Err(OrgQuorumError::InvalidField(_))
+        ));
+
+        let mut bad_scope = card;
+        bad_scope.org_scope = "acme corp".to_owned();
+        bad_scope.signature = sign_pricing_rate_card_v1(&bad_scope, keys[0].0, &keys[0].1);
+        assert!(matches!(
+            verify_pricing_rate_card_v1(&bad_scope, &root, 1, issued_ns + 1),
+            Err(OrgQuorumError::InvalidField(_))
         ));
         Ok(())
     }
