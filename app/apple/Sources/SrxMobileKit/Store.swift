@@ -907,7 +907,7 @@ public final class SharbhStore: ObservableObject {
     public func syncIdentityVaults(writeIntent: Bool = false) async {
         guard !client.tvKiosk else { return }
         do {
-            _ = try await client.syncIdentityVaults(actorSurface: "Mobile", writeIntent: writeIntent)
+            _ = try await client.syncIdentityVaults(actorSurface: .mobile, writeIntent: writeIntent)
             await refreshIdentity()
         } catch {
             lastErrorMessage = error.localizedDescription

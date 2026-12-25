@@ -1140,15 +1140,16 @@ class GatewayClient(
     fun addIdentityDevice(
         nodeIdHex: String,
         deviceLabel: String,
-        surfaceKind: String = "Mobile",
+        surfaceKind: IdentitySurfaceKind = IdentitySurfaceKind.MOBILE,
         vaultMask: Int? = null,
     ): IdentityDeviceAddResponse {
         ensureWritable()
-        val body = JSONObject()
-            .put("node_id_hex", nodeIdHex)
-            .put("device_label", deviceLabel)
-            .put("surface_kind", surfaceKind)
-        if (vaultMask != null) body.put("vault_mask", vaultMask)
+        val body = buildAddIdentityDeviceBody(
+            nodeIdHex = nodeIdHex,
+            deviceLabel = deviceLabel,
+            surfaceKind = surfaceKind,
+            vaultMask = vaultMask,
+        )
         return IdentityDeviceAddResponse.fromJson(JSONObject(postRaw("/api/v1/identity/devices/add", body)))
     }
 
@@ -1179,14 +1180,16 @@ class GatewayClient(
         IdentityRecoveryExportResponse.fromJson(JSONObject(getRaw("/api/v1/identity/recovery/export")))
 
     fun syncIdentityVaults(
-        vaultId: String? = null,
-        actorSurface: String? = "Mobile",
+        vaultId: IdentityVaultId? = null,
+        actorSurface: IdentitySurfaceKind? = IdentitySurfaceKind.MOBILE,
         writeIntent: Boolean = false,
     ): IdentityVaultSyncResponse {
         ensureWritable()
-        val body = JSONObject().put("write_intent", writeIntent)
-        if (vaultId != null) body.put("vault_id", vaultId)
-        if (actorSurface != null) body.put("actor_surface", actorSurface)
+        val body = buildSyncIdentityVaultsBody(
+            vaultId = vaultId,
+            actorSurface = actorSurface,
+            writeIntent = writeIntent,
+        )
         return IdentityVaultSyncResponse.fromJson(JSONObject(postRaw("/api/v1/identity/sync", body)))
     }
 
@@ -1375,6 +1378,31 @@ class GatewayClient(
 
     companion object {
         private val FORBIDDEN_DELTA_CLOUD_HOSTS = listOf("delta.dev", "zed.dev", "zed.industries")
+
+        fun buildAddIdentityDeviceBody(
+            nodeIdHex: String,
+            deviceLabel: String,
+            surfaceKind: IdentitySurfaceKind = IdentitySurfaceKind.MOBILE,
+            vaultMask: Int? = null,
+        ): JSONObject {
+            val body = JSONObject()
+                .put("node_id_hex", nodeIdHex)
+                .put("device_label", deviceLabel)
+                .put("surface_kind", surfaceKind.wire)
+            if (vaultMask != null) body.put("vault_mask", vaultMask)
+            return body
+        }
+
+        fun buildSyncIdentityVaultsBody(
+            vaultId: IdentityVaultId? = null,
+            actorSurface: IdentitySurfaceKind? = IdentitySurfaceKind.MOBILE,
+            writeIntent: Boolean = false,
+        ): JSONObject {
+            val body = JSONObject().put("write_intent", writeIntent)
+            if (vaultId != null) body.put("vault_id", vaultId.wire)
+            if (actorSurface != null) body.put("actor_surface", actorSurface.wire)
+            return body
+        }
 
         fun validateSelfHostedDeltaRelay(relayUrl: String): String {
             val trimmed = relayUrl.trim()

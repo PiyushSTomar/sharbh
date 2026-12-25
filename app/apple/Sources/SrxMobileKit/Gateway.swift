@@ -1395,7 +1395,7 @@ public final class GatewayClient: @unchecked Sendable {
     public func pauseMesh(durationSecs: UInt64 = 900) async throws -> MeshStatusResponse {
         try ensureWritable()
         guard (1...86_400).contains(durationSecs) else {
-            throw GatewayError.serverError(status: 400, message: "duration_secs must be between 1 and 86400")
+            throw GatewayError.httpStatus(400, "duration_secs must be between 1 and 86400")
         }
         let data = try await postData("/api/v1/mesh/pause", body: ["duration_secs": durationSecs])
         return try decoder.decode(MeshStatusResponse.self, from: data)
@@ -1427,19 +1427,45 @@ public final class GatewayClient: @unchecked Sendable {
         try decoder.decode(IdentityDeviceListResponse.self, from: await getData("/api/v1/identity/devices"))
     }
 
-    public func addIdentityDevice(
+    public static func identityDeviceAddBody(
         nodeIdHex: String,
         deviceLabel: String,
-        surfaceKind: String = "Mobile",
+        surfaceKind: IdentitySurfaceKind = .mobile,
         vaultMask: UInt8? = nil
-    ) async throws -> IdentityDeviceAddResponse {
-        try ensureWritable()
+    ) -> [String: Any] {
         var body: [String: Any] = [
             "node_id_hex": nodeIdHex,
             "device_label": deviceLabel,
-            "surface_kind": surfaceKind,
+            "surface_kind": Int(surfaceKind.rawValue),
         ]
-        if let vaultMask { body["vault_mask"] = vaultMask }
+        if let vaultMask { body["vault_mask"] = Int(vaultMask) }
+        return body
+    }
+
+    public static func identityVaultSyncBody(
+        vaultId: IdentityVaultId? = nil,
+        actorSurface: IdentitySurfaceKind? = .mobile,
+        writeIntent: Bool = false
+    ) -> [String: Any] {
+        var body: [String: Any] = ["write_intent": writeIntent]
+        if let vaultId { body["vault_id"] = Int(vaultId.rawValue) }
+        if let actorSurface { body["actor_surface"] = Int(actorSurface.rawValue) }
+        return body
+    }
+
+    public func addIdentityDevice(
+        nodeIdHex: String,
+        deviceLabel: String,
+        surfaceKind: IdentitySurfaceKind = .mobile,
+        vaultMask: UInt8? = nil
+    ) async throws -> IdentityDeviceAddResponse {
+        try ensureWritable()
+        let body = Self.identityDeviceAddBody(
+            nodeIdHex: nodeIdHex,
+            deviceLabel: deviceLabel,
+            surfaceKind: surfaceKind,
+            vaultMask: vaultMask
+        )
         let data = try await postData("/api/v1/identity/devices/add", body: body)
         return try decoder.decode(IdentityDeviceAddResponse.self, from: data)
     }
@@ -1478,14 +1504,16 @@ public final class GatewayClient: @unchecked Sendable {
     }
 
     public func syncIdentityVaults(
-        vaultId: String? = nil,
-        actorSurface: String? = "Mobile",
+        vaultId: IdentityVaultId? = nil,
+        actorSurface: IdentitySurfaceKind? = .mobile,
         writeIntent: Bool = false
     ) async throws -> IdentityVaultSyncResponse {
         try ensureWritable()
-        var body: [String: Any] = ["write_intent": writeIntent]
-        if let vaultId { body["vault_id"] = vaultId }
-        if let actorSurface { body["actor_surface"] = actorSurface }
+        let body = Self.identityVaultSyncBody(
+            vaultId: vaultId,
+            actorSurface: actorSurface,
+            writeIntent: writeIntent
+        )
         let data = try await postData("/api/v1/identity/sync", body: body)
         return try decoder.decode(IdentityVaultSyncResponse.self, from: data)
     }

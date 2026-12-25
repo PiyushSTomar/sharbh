@@ -3269,8 +3269,9 @@ private fun AdeScreen(
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                     Text("Sovereign Identity", style = MaterialTheme.typography.titleSmall)
                     val idActive = identityStatus?.active == true
+                    val egressLabel = identityStatus?.egressDisplayName ?: "AirgapLocal"
                     Text(
-                        "Status: ${if (idActive) "Active" else "Unlinked"} · Devices: ${identityStatus?.deviceCount ?: 0} · Revoked: ${identityStatus?.revokedCount ?: 0}",
+                        "Status: ${if (idActive) "Active" else "Unlinked"} · Egress: $egressLabel · Devices: ${identityStatus?.deviceCount ?: 0} · Revoked: ${identityStatus?.revokedCount ?: 0}",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     identityStatus?.srxId?.let { srxId ->
@@ -3279,7 +3280,7 @@ private fun AdeScreen(
                     identityDevices.forEach { dev ->
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(
-                                "${dev.deviceLabel} · ${dev.surfaceKind} · ${dev.role}${if (dev.revoked) " · revoked" else ""}",
+                                "${dev.deviceLabel} · ${dev.surfaceDisplayName} · ${dev.roleDisplayName}${if (dev.revoked) " · revoked" else ""}",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             if (!client.tvKiosk && !dev.revoked) {

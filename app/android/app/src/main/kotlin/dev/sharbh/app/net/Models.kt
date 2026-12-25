@@ -1681,14 +1681,149 @@ data class MeshPeersResponse(
     }
 }
 
+enum class IdentityVaultId(val wire: Int, val displayName: String) {
+    APPEARANCE_WALLBOARD(0, "AppearanceWallboard"),
+    WORKSPACE(1, "Workspace"),
+    ;
+
+    companion object {
+        fun fromJsonValue(raw: Any?): IdentityVaultId = when (raw) {
+            is Number -> {
+                val code = raw.toInt()
+                entries.firstOrNull { it.wire == code }
+                    ?: throw IllegalArgumentException("Unknown IdentityVaultId wire value: $code")
+            }
+            is String -> when (raw.lowercase()) {
+                "0", "appearancewallboard", "appearance_wallboard" -> APPEARANCE_WALLBOARD
+                "1", "workspace" -> WORKSPACE
+                else -> throw IllegalArgumentException("Unknown IdentityVaultId value: $raw")
+            }
+            else -> throw IllegalArgumentException("Invalid IdentityVaultId value: $raw")
+        }
+    }
+}
+
+enum class IdentityEgressTier(val wire: Int, val displayName: String) {
+    AIRGAP_LOCAL(0, "AirgapLocal"),
+    LAN_VPN_MESH(1, "LanVpnMesh"),
+    INTERNET_RELAY(2, "InternetRelay"),
+    ;
+
+    companion object {
+        fun fromJsonValue(raw: Any?): IdentityEgressTier = when (raw) {
+            is Number -> {
+                val code = raw.toInt()
+                entries.firstOrNull { it.wire == code }
+                    ?: throw IllegalArgumentException("Unknown IdentityEgressTier wire value: $code")
+            }
+            is String -> when (raw.lowercase()) {
+                "0", "airgaplocal", "airgap_local" -> AIRGAP_LOCAL
+                "1", "lanvpnmesh", "lan_vpn_mesh" -> LAN_VPN_MESH
+                "2", "internetrelay", "internet_relay" -> INTERNET_RELAY
+                else -> throw IllegalArgumentException("Unknown IdentityEgressTier value: $raw")
+            }
+            else -> throw IllegalArgumentException("Invalid IdentityEgressTier value: $raw")
+        }
+    }
+}
+
+enum class IdentitySurfaceKind(val wire: Int, val displayName: String) {
+    CLI(1, "Cli"),
+    TUI(2, "Tui"),
+    DESKTOP_GUI(3, "DesktopGui"),
+    WEB(4, "Web"),
+    MOBILE(5, "Mobile"),
+    TABLET(6, "Tablet"),
+    TV_KIOSK(7, "TvKiosk"),
+    ;
+
+    companion object {
+        fun fromJsonValue(raw: Any?): IdentitySurfaceKind = when (raw) {
+            is Number -> {
+                val code = raw.toInt()
+                entries.firstOrNull { it.wire == code }
+                    ?: throw IllegalArgumentException("Unknown IdentitySurfaceKind wire value: $code")
+            }
+            is String -> when (raw.lowercase()) {
+                "1", "cli" -> CLI
+                "2", "tui" -> TUI
+                "3", "desktopgui", "desktop_gui" -> DESKTOP_GUI
+                "4", "web" -> WEB
+                "5", "mobile" -> MOBILE
+                "6", "tablet" -> TABLET
+                "7", "tvkiosk", "tv_kiosk" -> TV_KIOSK
+                else -> throw IllegalArgumentException("Unknown IdentitySurfaceKind value: $raw")
+            }
+            else -> throw IllegalArgumentException("Invalid IdentitySurfaceKind value: $raw")
+        }
+    }
+}
+
+enum class IdentitySignerRole(val wire: Int, val displayName: String) {
+    OFFLINE_ROOT(0, "OfflineRoot"),
+    DEVICE_ADMIN(1, "DeviceAdmin"),
+    OPERATIONAL(2, "Operational"),
+    ;
+
+    companion object {
+        fun fromJsonValue(raw: Any?): IdentitySignerRole = when (raw) {
+            is Number -> {
+                val code = raw.toInt()
+                entries.firstOrNull { it.wire == code }
+                    ?: throw IllegalArgumentException("Unknown IdentitySignerRole wire value: $code")
+            }
+            is String -> when (raw.lowercase()) {
+                "0", "offlineroot", "offline_root" -> OFFLINE_ROOT
+                "1", "deviceadmin", "device_admin" -> DEVICE_ADMIN
+                "2", "operational" -> OPERATIONAL
+                else -> throw IllegalArgumentException("Unknown IdentitySignerRole value: $raw")
+            }
+            else -> throw IllegalArgumentException("Invalid IdentitySignerRole value: $raw")
+        }
+    }
+}
+
+enum class IdentityFailureCode(val wire: Int, val displayName: String) {
+    AEAD_TAG_MISMATCH(1, "ID_AEAD_TAG_MISMATCH"),
+    EPOCH_ROLLBACK_REJECTED(2, "ID_EPOCH_ROLLBACK_REJECTED"),
+    KEY_EQUIVOCATION_DETECTED(3, "ID_KEY_EQUIVOCATION_DETECTED"),
+    TV_WRITE_REJECTED(4, "ID_TV_WRITE_REJECTED"),
+    AIRGAP_BLOCKED(5, "ID_AIRGAP_BLOCKED"),
+    ;
+
+    companion object {
+        fun fromJsonValueOrNull(raw: Any?): IdentityFailureCode? {
+            if (raw == null || raw === JSONObject.NULL) return null
+            return when (raw) {
+                is Number -> {
+                    val code = raw.toInt()
+                    entries.firstOrNull { it.wire == code }
+                        ?: throw IllegalArgumentException("Unknown IdentityFailureCode wire value: $code")
+                }
+                is String -> when (raw.lowercase()) {
+                    "1", "aeadtagmismatch", "aead_tag_mismatch", "id_aead_tag_mismatch" -> AEAD_TAG_MISMATCH
+                    "2", "epochrollbackrejected", "epoch_rollback_rejected", "id_epoch_rollback_rejected" -> EPOCH_ROLLBACK_REJECTED
+                    "3", "keyequivocationdetected", "key_equivocation_detected", "id_key_equivocation_detected" -> KEY_EQUIVOCATION_DETECTED
+                    "4", "tvwriterejected", "tv_write_rejected", "id_tv_write_rejected" -> TV_WRITE_REJECTED
+                    "5", "airgapblocked", "airgap_blocked", "id_airgap_blocked" -> AIRGAP_BLOCKED
+                    else -> throw IllegalArgumentException("Unknown IdentityFailureCode value: $raw")
+                }
+                else -> throw IllegalArgumentException("Invalid IdentityFailureCode value: $raw")
+            }
+        }
+    }
+}
+
 data class VaultEpochSummaryDto(
-    val vaultId: String,
+    val vaultId: IdentityVaultId,
     val currentEpoch: Long,
     val envelopeVer: Int,
 ) {
+    val vaultDisplayName: String get() = vaultId.displayName
+
     companion object {
         fun fromJson(json: JSONObject) = VaultEpochSummaryDto(
-            vaultId = json.optString("vault_id"),
+            vaultId = IdentityVaultId.fromJsonValue(json.opt("vault_id")),
             currentEpoch = json.optLong("current_epoch", 0L),
             envelopeVer = json.optInt("envelope_ver", 0),
         )
@@ -1698,18 +1833,20 @@ data class VaultEpochSummaryDto(
 data class IdentityStatusResponse(
     val active: Boolean,
     val srxId: String?,
-    val egressTier: String,
+    val egressTier: IdentityEgressTier,
     val deviceCount: Int,
     val revokedCount: Int,
     val vaultEpochs: List<VaultEpochSummaryDto>,
 ) {
+    val egressDisplayName: String get() = egressTier.displayName
+
     companion object {
         fun fromJson(json: JSONObject): IdentityStatusResponse {
             val arr = json.optJSONArray("vault_epochs") ?: org.json.JSONArray()
             return IdentityStatusResponse(
                 active = json.optBoolean("active", false),
                 srxId = if (json.isNull("srx_id")) null else json.optString("srx_id"),
-                egressTier = json.optString("egress_tier"),
+                egressTier = IdentityEgressTier.fromJsonValue(json.opt("egress_tier")),
                 deviceCount = json.optInt("device_count", 0),
                 revokedCount = json.optInt("revoked_count", 0),
                 vaultEpochs = (0 until arr.length()).map { VaultEpochSummaryDto.fromJson(arr.getJSONObject(it)) },
@@ -1751,18 +1888,21 @@ data class IdentityUnlinkResponse(
 data class IdentityDeviceDto(
     val nodeIdHex: String,
     val deviceLabel: String,
-    val surfaceKind: String,
+    val surfaceKind: IdentitySurfaceKind,
     val vaultMask: Int,
-    val role: String,
+    val role: IdentitySignerRole,
     val revoked: Boolean,
 ) {
+    val surfaceDisplayName: String get() = surfaceKind.displayName
+    val roleDisplayName: String get() = role.displayName
+
     companion object {
         fun fromJson(json: JSONObject) = IdentityDeviceDto(
             nodeIdHex = json.optString("node_id_hex"),
             deviceLabel = json.optString("device_label"),
-            surfaceKind = json.optString("surface_kind"),
+            surfaceKind = IdentitySurfaceKind.fromJsonValue(json.opt("surface_kind")),
             vaultMask = json.optInt("vault_mask", 0),
-            role = json.optString("role"),
+            role = IdentitySignerRole.fromJsonValue(json.opt("role")),
             revoked = json.optBoolean("revoked", false),
         )
     }
@@ -1849,15 +1989,17 @@ data class IdentityRecoveryExportResponse(
 data class IdentityVaultSyncResponse(
     val ok: Boolean,
     val syncedVaults: List<VaultEpochSummaryDto>,
-    val failureCode: String?,
+    val failureCode: IdentityFailureCode?,
 ) {
+    val failureCodeDisplayName: String? get() = failureCode?.displayName
+
     companion object {
         fun fromJson(json: JSONObject): IdentityVaultSyncResponse {
             val arr = json.optJSONArray("synced_vaults") ?: org.json.JSONArray()
             return IdentityVaultSyncResponse(
                 ok = json.optBoolean("ok", false),
                 syncedVaults = (0 until arr.length()).map { VaultEpochSummaryDto.fromJson(arr.getJSONObject(it)) },
-                failureCode = if (json.isNull("failure_code")) null else json.optString("failure_code"),
+                failureCode = if (json.isNull("failure_code")) null else IdentityFailureCode.fromJsonValueOrNull(json.opt("failure_code")),
             )
         }
     }

@@ -1815,11 +1815,273 @@ public struct MeshPeersResponse: Codable, Equatable, Sendable {
     public let peers: [MeshPeerDto]
 }
 
+/// Canonical `serde_repr` `u8` vault identifiers matching `srx-proto::identity::VaultId`.
+public enum IdentityVaultId: UInt8, Codable, Equatable, Sendable {
+    case appearanceWallboard = 0
+    case workspace = 1
+
+    public var displayName: String {
+        switch self {
+        case .appearanceWallboard: return "AppearanceWallboard"
+        case .workspace: return "Workspace"
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let raw = try? container.decode(UInt8.self) {
+            guard let parsed = Self(rawValue: raw) else {
+                throw DecodingError.dataCorruptedError(
+                    in: container,
+                    debugDescription: "Unknown IdentityVaultId wire value: \(raw)"
+                )
+            }
+            self = parsed
+            return
+        }
+        let text = try container.decode(String.self)
+        switch text.lowercased() {
+        case "0", "appearancewallboard", "appearance_wallboard":
+            self = .appearanceWallboard
+        case "1", "workspace":
+            self = .workspace
+        default:
+            throw DecodingError.dataCorruptedError(
+                in: container,
+                debugDescription: "Unknown IdentityVaultId value: \(text)"
+            )
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+/// Canonical `serde_repr` `u8` egress tiers matching `srx-proto::policy::EgressTier`.
+public enum IdentityEgressTier: UInt8, Codable, Equatable, Sendable {
+    case airgapLocal = 0
+    case lanVpnMesh = 1
+    case internetRelay = 2
+
+    public var displayName: String {
+        switch self {
+        case .airgapLocal: return "AirgapLocal"
+        case .lanVpnMesh: return "LanVpnMesh"
+        case .internetRelay: return "InternetRelay"
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let raw = try? container.decode(UInt8.self) {
+            guard let parsed = Self(rawValue: raw) else {
+                throw DecodingError.dataCorruptedError(
+                    in: container,
+                    debugDescription: "Unknown IdentityEgressTier wire value: \(raw)"
+                )
+            }
+            self = parsed
+            return
+        }
+        let text = try container.decode(String.self)
+        switch text.lowercased() {
+        case "0", "airgaplocal", "airgap_local":
+            self = .airgapLocal
+        case "1", "lanvpnmesh", "lan_vpn_mesh":
+            self = .lanVpnMesh
+        case "2", "internetrelay", "internet_relay":
+            self = .internetRelay
+        default:
+            throw DecodingError.dataCorruptedError(
+                in: container,
+                debugDescription: "Unknown IdentityEgressTier value: \(text)"
+            )
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+/// Canonical `serde_repr` `u8` surface kinds matching `srx-proto::surfaces::SurfaceKind`.
+public enum IdentitySurfaceKind: UInt8, Codable, Equatable, Sendable {
+    case cli = 1
+    case tui = 2
+    case desktopGui = 3
+    case web = 4
+    case mobile = 5
+    case tablet = 6
+    case tvKiosk = 7
+
+    public var displayName: String {
+        switch self {
+        case .cli: return "Cli"
+        case .tui: return "Tui"
+        case .desktopGui: return "DesktopGui"
+        case .web: return "Web"
+        case .mobile: return "Mobile"
+        case .tablet: return "Tablet"
+        case .tvKiosk: return "TvKiosk"
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let raw = try? container.decode(UInt8.self) {
+            guard let parsed = Self(rawValue: raw) else {
+                throw DecodingError.dataCorruptedError(
+                    in: container,
+                    debugDescription: "Unknown IdentitySurfaceKind wire value: \(raw)"
+                )
+            }
+            self = parsed
+            return
+        }
+        let text = try container.decode(String.self)
+        switch text.lowercased() {
+        case "1", "cli":
+            self = .cli
+        case "2", "tui":
+            self = .tui
+        case "3", "desktopgui", "desktop_gui":
+            self = .desktopGui
+        case "4", "web":
+            self = .web
+        case "5", "mobile":
+            self = .mobile
+        case "6", "tablet":
+            self = .tablet
+        case "7", "tvkiosk", "tv_kiosk":
+            self = .tvKiosk
+        default:
+            throw DecodingError.dataCorruptedError(
+                in: container,
+                debugDescription: "Unknown IdentitySurfaceKind value: \(text)"
+            )
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+/// Canonical `serde_repr` `u8` signer roles matching `srx-proto::identity::SignerRole`.
+public enum IdentitySignerRole: UInt8, Codable, Equatable, Sendable {
+    case offlineRoot = 0
+    case deviceAdmin = 1
+    case operational = 2
+
+    public var displayName: String {
+        switch self {
+        case .offlineRoot: return "OfflineRoot"
+        case .deviceAdmin: return "DeviceAdmin"
+        case .operational: return "Operational"
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let raw = try? container.decode(UInt8.self) {
+            guard let parsed = Self(rawValue: raw) else {
+                throw DecodingError.dataCorruptedError(
+                    in: container,
+                    debugDescription: "Unknown IdentitySignerRole wire value: \(raw)"
+                )
+            }
+            self = parsed
+            return
+        }
+        let text = try container.decode(String.self)
+        switch text.lowercased() {
+        case "0", "offlineroot", "offline_root":
+            self = .offlineRoot
+        case "1", "deviceadmin", "device_admin":
+            self = .deviceAdmin
+        case "2", "operational":
+            self = .operational
+        default:
+            throw DecodingError.dataCorruptedError(
+                in: container,
+                debugDescription: "Unknown IdentitySignerRole value: \(text)"
+            )
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+/// Canonical `serde_repr` `u8` failure codes matching `srx-proto::identity::IdentityFailureCode`.
+public enum IdentityFailureCode: UInt8, Codable, Equatable, Sendable {
+    case aeadTagMismatch = 1
+    case epochRollbackRejected = 2
+    case keyEquivocationDetected = 3
+    case tvWriteRejected = 4
+    case airgapBlocked = 5
+
+    public var displayName: String {
+        switch self {
+        case .aeadTagMismatch: return "ID_AEAD_TAG_MISMATCH"
+        case .epochRollbackRejected: return "ID_EPOCH_ROLLBACK_REJECTED"
+        case .keyEquivocationDetected: return "ID_KEY_EQUIVOCATION_DETECTED"
+        case .tvWriteRejected: return "ID_TV_WRITE_REJECTED"
+        case .airgapBlocked: return "ID_AIRGAP_BLOCKED"
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let raw = try? container.decode(UInt8.self) {
+            guard let parsed = Self(rawValue: raw) else {
+                throw DecodingError.dataCorruptedError(
+                    in: container,
+                    debugDescription: "Unknown IdentityFailureCode wire value: \(raw)"
+                )
+            }
+            self = parsed
+            return
+        }
+        let text = try container.decode(String.self)
+        switch text.lowercased() {
+        case "1", "aeadtagmismatch", "aead_tag_mismatch", "id_aead_tag_mismatch":
+            self = .aeadTagMismatch
+        case "2", "epochrollbackrejected", "epoch_rollback_rejected", "id_epoch_rollback_rejected":
+            self = .epochRollbackRejected
+        case "3", "keyequivocationdetected", "key_equivocation_detected", "id_key_equivocation_detected":
+            self = .keyEquivocationDetected
+        case "4", "tvwriterejected", "tv_write_rejected", "id_tv_write_rejected":
+            self = .tvWriteRejected
+        case "5", "airgapblocked", "airgap_blocked", "id_airgap_blocked":
+            self = .airgapBlocked
+        default:
+            throw DecodingError.dataCorruptedError(
+                in: container,
+                debugDescription: "Unknown IdentityFailureCode value: \(text)"
+            )
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
 /// Summary of one vault epoch inside `IdentityStatusResponse`.
 public struct VaultEpochSummaryDto: Codable, Equatable, Sendable {
-    public let vaultId: String
+    public let vaultId: IdentityVaultId
     public let currentEpoch: UInt64
     public let envelopeVer: UInt16
+
+    public var vaultDisplayName: String { vaultId.displayName }
 
     enum CodingKeys: String, CodingKey {
         case vaultId = "vault_id"
@@ -1832,10 +2094,12 @@ public struct VaultEpochSummaryDto: Codable, Equatable, Sendable {
 public struct IdentityStatusResponse: Codable, Equatable, Sendable {
     public let active: Bool
     public let srxId: String?
-    public let egressTier: String
+    public let egressTier: IdentityEgressTier
     public let deviceCount: UInt32
     public let revokedCount: UInt32
     public let vaultEpochs: [VaultEpochSummaryDto]
+
+    public var egressDisplayName: String { egressTier.displayName }
 
     enum CodingKeys: String, CodingKey {
         case active
@@ -1879,12 +2143,14 @@ public struct IdentityUnlinkResponse: Codable, Equatable, Sendable {
 public struct IdentityDeviceDto: Codable, Equatable, Identifiable, Sendable {
     public let nodeIdHex: String
     public let deviceLabel: String
-    public let surfaceKind: String
+    public let surfaceKind: IdentitySurfaceKind
     public let vaultMask: UInt8
-    public let role: String
+    public let role: IdentitySignerRole
     public let revoked: Bool
 
     public var id: String { nodeIdHex }
+    public var surfaceDisplayName: String { surfaceKind.displayName }
+    public var roleDisplayName: String { role.displayName }
 
     enum CodingKeys: String, CodingKey {
         case nodeIdHex = "node_id_hex"
@@ -1967,7 +2233,9 @@ public struct IdentityRecoveryExportResponse: Codable, Equatable, Sendable {
 public struct IdentityVaultSyncResponse: Codable, Equatable, Sendable {
     public let ok: Bool
     public let syncedVaults: [VaultEpochSummaryDto]
-    public let failureCode: String?
+    public let failureCode: IdentityFailureCode?
+
+    public var failureCodeDisplayName: String? { failureCode?.displayName }
 
     enum CodingKeys: String, CodingKey {
         case ok

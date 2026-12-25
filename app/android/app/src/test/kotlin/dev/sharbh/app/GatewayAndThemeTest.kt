@@ -818,4 +818,73 @@ class GatewayAndThemeTest {
             GatewayClient.validateSelfHostedDeltaRelay("https://relay.example.org"),
         )
     }
+
+    @Test
+    fun sovereignIdentityWireDecodingEncodingAndTvKioskGuard() {
+        val status = dev.sharbh.app.net.IdentityStatusResponse.fromJson(
+            JSONObject(
+                """{"active":true,"srx_id":"srx-id-01","egress_tier":0,"device_count":2,"revoked_count":1,"vault_epochs":[{"vault_id":0,"current_epoch":3,"envelope_ver":1},{"vault_id":1,"current_epoch":5,"envelope_ver":1}]}""",
+            ),
+        )
+        assertTrue(status.active)
+        assertEquals("srx-id-01", status.srxId)
+        assertEquals(dev.sharbh.app.net.IdentityEgressTier.AIRGAP_LOCAL, status.egressTier)
+        assertEquals("AirgapLocal", status.egressDisplayName)
+        assertEquals(2, status.vaultEpochs.size)
+        assertEquals(dev.sharbh.app.net.IdentityVaultId.APPEARANCE_WALLBOARD, status.vaultEpochs[0].vaultId)
+        assertEquals("AppearanceWallboard", status.vaultEpochs[0].vaultDisplayName)
+        assertEquals(dev.sharbh.app.net.IdentityVaultId.WORKSPACE, status.vaultEpochs[1].vaultId)
+        assertEquals("Workspace", status.vaultEpochs[1].vaultDisplayName)
+
+        val devices = dev.sharbh.app.net.IdentityDeviceListResponse.fromJson(
+            JSONObject(
+                """{"srx_id":"srx-id-01","devices":[{"node_id_hex":"aa","device_label":"Mac Studio","surface_kind":3,"vault_mask":3,"role":1,"revoked":false},{"node_id_hex":"bb","device_label":"Living Room TV","surface_kind":7,"vault_mask":1,"role":2,"revoked":false}]}""",
+            ),
+        )
+        assertEquals(2, devices.devices.size)
+        assertEquals(dev.sharbh.app.net.IdentitySurfaceKind.DESKTOP_GUI, devices.devices[0].surfaceKind)
+        assertEquals("DesktopGui", devices.devices[0].surfaceDisplayName)
+        assertEquals(dev.sharbh.app.net.IdentitySignerRole.DEVICE_ADMIN, devices.devices[0].role)
+        assertEquals("DeviceAdmin", devices.devices[0].roleDisplayName)
+        assertEquals(dev.sharbh.app.net.IdentitySurfaceKind.TV_KIOSK, devices.devices[1].surfaceKind)
+        assertEquals("TvKiosk", devices.devices[1].surfaceDisplayName)
+        assertEquals(dev.sharbh.app.net.IdentitySignerRole.OPERATIONAL, devices.devices[1].role)
+        assertEquals("Operational", devices.devices[1].roleDisplayName)
+
+        val syncResp = dev.sharbh.app.net.IdentityVaultSyncResponse.fromJson(
+            JSONObject("""{"ok":false,"synced_vaults":[],"failure_code":5}"""),
+        )
+        assertFalse(syncResp.ok)
+        assertEquals(dev.sharbh.app.net.IdentityFailureCode.AIRGAP_BLOCKED, syncResp.failureCode)
+        assertEquals("ID_AIRGAP_BLOCKED", syncResp.failureCodeDisplayName)
+
+        val addBody = GatewayClient.buildAddIdentityDeviceBody(
+            nodeIdHex = "aa",
+            deviceLabel = "Pixel",
+            surfaceKind = dev.sharbh.app.net.IdentitySurfaceKind.MOBILE,
+            vaultMask = 3,
+        )
+        assertTrue(addBody.get("surface_kind") is Int)
+        assertEquals(5, addBody.getInt("surface_kind"))
+        assertEquals(3, addBody.getInt("vault_mask"))
+
+        val syncBody = GatewayClient.buildSyncIdentityVaultsBody(
+            vaultId = dev.sharbh.app.net.IdentityVaultId.WORKSPACE,
+            actorSurface = dev.sharbh.app.net.IdentitySurfaceKind.MOBILE,
+            writeIntent = true,
+        )
+        assertTrue(syncBody.get("vault_id") is Int)
+        assertEquals(1, syncBody.getInt("vault_id"))
+        assertTrue(syncBody.get("actor_surface") is Int)
+        assertEquals(5, syncBody.getInt("actor_surface"))
+        assertTrue(syncBody.getBoolean("write_intent"))
+
+        val kiosk = GatewayClient(baseUrl = "http://127.0.0.1:7840", token = "tok", tvKiosk = true)
+        assertThrows(IllegalStateException::class.java) { kiosk.initIdentity("TV") }
+        assertThrows(IllegalStateException::class.java) { kiosk.unlinkIdentity() }
+        assertThrows(IllegalStateException::class.java) { kiosk.addIdentityDevice("aa", "TV") }
+        assertThrows(IllegalStateException::class.java) { kiosk.revokeIdentityDevice("aa") }
+        assertThrows(IllegalStateException::class.java) { kiosk.linkTvDevice("123456", "TV") }
+        assertThrows(IllegalStateException::class.java) { kiosk.syncIdentityVaults() }
+    }
 }

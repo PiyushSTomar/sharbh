@@ -1845,14 +1845,15 @@ struct AdeScreen: View {
                     }
                     Section("Sovereign Identity") {
                         let idActive = store.identityStatus?.active == true
-                        Text("Status: \(idActive ? "Active" : "Unlinked") · Devices: \(store.identityStatus?.deviceCount ?? 0) · Revoked: \(store.identityStatus?.revokedCount ?? 0)")
+                        let egressLabel = store.identityStatus?.egressDisplayName ?? IdentityEgressTier.airgapLocal.displayName
+                        Text("Status: \(idActive ? "Active" : "Unlinked") · Egress: \(egressLabel) · Devices: \(store.identityStatus?.deviceCount ?? 0) · Revoked: \(store.identityStatus?.revokedCount ?? 0)")
                             .font(.subheadline.monospaced())
                         if let srxId = store.identityStatus?.srxId {
                             Text(srxId).font(.caption.monospaced())
                         }
                         ForEach(store.identityDevices) { dev in
                             HStack(spacing: 8) {
-                                Text("\(dev.deviceLabel) · \(dev.surfaceKind) · \(dev.role)\(dev.revoked ? " · revoked" : "")")
+                                Text("\(dev.deviceLabel) · \(dev.surfaceDisplayName) · \(dev.roleDisplayName)\(dev.revoked ? " · revoked" : "")")
                                     .font(.caption.monospaced())
                                 if !store.client.tvKiosk && !dev.revoked {
                                     Button("Revoke") {

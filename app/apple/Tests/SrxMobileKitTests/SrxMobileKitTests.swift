@@ -825,4 +825,169 @@ final class SrxMobileKitTests: XCTestCase {
         XCTAssertEqual(store.morphMode, .fixed(.f0))
         XCTAssertEqual(store.activeMorphIntent.profile, .f0)
     }
+
+    func testSovereignIdentityWireDecodingEncodingAndTvKioskGuard() async throws {
+        let decoder = JSONDecoder()
+        let encoder = JSONEncoder()
+
+        let statusJson = Data(
+            """
+            {"active":true,"srx_id":"srx-id-01","egress_tier":0,"device_count":2,"revoked_count":1,"vault_epochs":[{"vault_id":0,"current_epoch":3,"envelope_ver":1},{"vault_id":1,"current_epoch":5,"envelope_ver":1}]}
+            """.utf8
+        )
+        let status = try decoder.decode(IdentityStatusResponse.self, from: statusJson)
+        XCTAssertTrue(status.active)
+        XCTAssertEqual(status.srxId, "srx-id-01")
+        XCTAssertEqual(status.egressTier, .airgapLocal)
+        XCTAssertEqual(status.egressDisplayName, "AirgapLocal")
+        XCTAssertEqual(status.vaultEpochs.count, 2)
+        XCTAssertEqual(status.vaultEpochs[0].vaultId, .appearanceWallboard)
+        XCTAssertEqual(status.vaultEpochs[0].vaultDisplayName, "AppearanceWallboard")
+        XCTAssertEqual(status.vaultEpochs[1].vaultId, .workspace)
+        XCTAssertEqual(status.vaultEpochs[1].vaultDisplayName, "Workspace")
+
+        let reencodedStatus = try JSONSerialization.jsonObject(with: encoder.encode(status)) as? [String: Any]
+        XCTAssertEqual((reencodedStatus?["egress_tier"] as? NSNumber)?.intValue, 0)
+        let reencodedEpochs = reencodedStatus?["vault_epochs"] as? [[String: Any]]
+        XCTAssertEqual((reencodedEpochs?[0]["vault_id"] as? NSNumber)?.intValue, 0)
+        XCTAssertEqual((reencodedEpochs?[1]["vault_id"] as? NSNumber)?.intValue, 1)
+
+        let devicesJson = Data(
+            """
+            {"srx_id":"srx-id-01","devices":[{"node_id_hex":"aa","device_label":"Mac Studio","surface_kind":3,"vault_mask":3,"role":1,"revoked":false},{"node_id_hex":"bb","device_label":"Living Room TV","surface_kind":7,"vault_mask":1,"role":2,"revoked":false}]}
+            """.utf8
+        )
+        let deviceList = try decoder.decode(IdentityDeviceListResponse.self, from: devicesJson)
+        XCTAssertEqual(deviceList.devices.count, 2)
+        XCTAssertEqual(deviceList.devices[0].surfaceKind, .desktopGui)
+        XCTAssertEqual(deviceList.devices[0].surfaceDisplayName, "DesktopGui")
+        XCTAssertEqual(deviceList.devices[0].role, .deviceAdmin)
+        XCTAssertEqual(deviceList.devices[0].roleDisplayName, "DeviceAdmin")
+        XCTAssertEqual(deviceList.devices[1].surfaceKind, .tvKiosk)
+        XCTAssertEqual(deviceList.devices[1].surfaceDisplayName, "TvKiosk")
+        XCTAssertEqual(deviceList.devices[1].role, .operational)
+        XCTAssertEqual(deviceList.devices[1].roleDisplayName, "Operational")
+
+        let syncJson = Data(
+            """
+            {"ok":false,"synced_vaults":[],"failure_code":5}
+            """.utf8
+        )
+        let syncResp = try decoder.decode(IdentityVaultSyncResponse.self, from: syncJson)
+        XCTAssertFalse(syncResp.ok)
+        XCTAssertEqual(syncResp.failureCode, .airgapBlocked)
+        XCTAssertEqual(syncResp.failureCodeDisplayName, "ID_AIRGAP_BLOCKED")
+        let reencodedSync = try JSONSerialization.jsonObject(with: encoder.encode(syncResp)) as? [String: Any]
+        XCTAssertEqual((reencodedSync?["failure_code"] as? NSNumber)?.intValue, 5)
+
+        let initJson = Data(
+            """
+            {"srx_id":"srx-id-01","node_id_hex":"aa","genesis_entry_hash_hex":"cc","recovery_kit":null,"created_ns":123}
+            """.utf8
+        )
+        let initResp = try decoder.decode(IdentityInitResponse.self, from: initJson)
+        XCTAssertNil(initResp.recoveryKit)
+        XCTAssertEqual(initResp.createdNs, 123)
+
+        let revokeJson = Data(
+            """
+            {"entry_hash_hex":"dd","revoked_node_id_hex":"bb","rotated_vaults":[{"vault_id":0,"current_epoch":4,"envelope_ver":1}]}
+            """.utf8
+        )
+        let revokeResp = try decoder.decode(IdentityDeviceRevokeResponse.self, from: revokeJson)
+        XCTAssertEqual(revokeResp.rotatedVaults.first?.vaultId, .appearanceWallboard)
+
+        let linkTvJson = Data(
+            """
+            {"entry_hash_hex":"ee","tv_node_id_hex":"bb","vault_mask":1,"read_only":true}
+            """.utf8
+        )
+        let linkTvResp = try decoder.decode(IdentityLinkTvResponse.self, from: linkTvJson)
+        XCTAssertTrue(linkTvResp.readOnly)
+
+        let recJson = Data(
+            """
+            {"srx_id":"srx-id-01","key_prefix":"SRX-RK1-ABCD","pk_rec_x25519_hex":"ff","min_envelope_ver":1,"warning":"keep offline"}
+            """.utf8
+        )
+        let recResp = try decoder.decode(IdentityRecoveryExportResponse.self, from: recJson)
+        XCTAssertEqual(recResp.keyPrefix, "SRX-RK1-ABCD")
+        XCTAssertEqual(recResp.minEnvelopeVer, 1)
+
+        // Legacy string fallback decodes cleanly while encoding stays integer u8.
+        let fallbackStatusJson = Data(
+            """
+            {"active":true,"srx_id":"srx-id-01","egress_tier":"LanVpnMesh","device_count":1,"revoked_count":0,"vault_epochs":[{"vault_id":"Workspace","current_epoch":1,"envelope_ver":1}]}
+            """.utf8
+        )
+        let fallbackStatus = try decoder.decode(IdentityStatusResponse.self, from: fallbackStatusJson)
+        XCTAssertEqual(fallbackStatus.egressTier, .lanVpnMesh)
+        XCTAssertEqual(fallbackStatus.vaultEpochs[0].vaultId, .workspace)
+
+        // Outbound JSON payload builders emit exact serde_repr integer numbers (not strings).
+        let addBody = GatewayClient.identityDeviceAddBody(
+            nodeIdHex: "aa",
+            deviceLabel: "iPhone",
+            surfaceKind: .mobile,
+            vaultMask: 3
+        )
+        let addData = try JSONSerialization.data(withJSONObject: addBody)
+        let addObj = try JSONSerialization.jsonObject(with: addData) as? [String: Any]
+        XCTAssertTrue(addObj?["surface_kind"] is NSNumber)
+        XCTAssertFalse(addObj?["surface_kind"] is String)
+        XCTAssertEqual((addObj?["surface_kind"] as? NSNumber)?.intValue, 5)
+        XCTAssertEqual((addObj?["vault_mask"] as? NSNumber)?.intValue, 3)
+
+        let syncBody = GatewayClient.identityVaultSyncBody(
+            vaultId: .workspace,
+            actorSurface: .mobile,
+            writeIntent: true
+        )
+        let syncData = try JSONSerialization.data(withJSONObject: syncBody)
+        let syncObj = try JSONSerialization.jsonObject(with: syncData) as? [String: Any]
+        XCTAssertTrue(syncObj?["vault_id"] is NSNumber)
+        XCTAssertEqual((syncObj?["vault_id"] as? NSNumber)?.intValue, 1)
+        XCTAssertTrue(syncObj?["actor_surface"] is NSNumber)
+        XCTAssertEqual((syncObj?["actor_surface"] as? NSNumber)?.intValue, 5)
+        XCTAssertEqual(syncObj?["write_intent"] as? Bool, true)
+
+        // TV kiosk mode rejects all 6 mutating identity RPCs before network I/O.
+        let kiosk = GatewayClient(baseUrl: "http://127.0.0.1:7840", token: "tok", tvKiosk: true)
+        do {
+            _ = try await kiosk.initIdentity(deviceLabel: "TV")
+            XCTFail("Expected readOnlyTvKiosk error")
+        } catch {
+            XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
+        }
+        do {
+            _ = try await kiosk.unlinkIdentity()
+            XCTFail("Expected readOnlyTvKiosk error")
+        } catch {
+            XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
+        }
+        do {
+            _ = try await kiosk.addIdentityDevice(nodeIdHex: "aa", deviceLabel: "TV")
+            XCTFail("Expected readOnlyTvKiosk error")
+        } catch {
+            XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
+        }
+        do {
+            _ = try await kiosk.revokeIdentityDevice(nodeIdHex: "aa")
+            XCTFail("Expected readOnlyTvKiosk error")
+        } catch {
+            XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
+        }
+        do {
+            _ = try await kiosk.linkTvDevice(pairingCode: "123456", deviceLabel: "TV")
+            XCTFail("Expected readOnlyTvKiosk error")
+        } catch {
+            XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
+        }
+        do {
+            _ = try await kiosk.syncIdentityVaults()
+            XCTFail("Expected readOnlyTvKiosk error")
+        } catch {
+            XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
+        }
+    }
 }
