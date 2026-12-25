@@ -6,6 +6,7 @@
 pub mod boot;
 pub mod optical;
 pub mod qr;
+pub mod vault;
 
 /// Maximum UTF-8 byte length accepted by the WASM input scratch buffer.
 pub const STUDIO_IN_CAP: usize = 8_192;
@@ -603,6 +604,24 @@ impl PolicyStudio {
         );
         self.output = receipt.into_bytes();
         self.status = format!("ENCODE FAILED · {msg} · 0 Hz idle").into_bytes();
+    }
+
+    /// Evaluates one Sensitive Vaults / Identity request (`inv-16a..inv-16f`, `ADR-0027`).
+    ///
+    /// Returns `1` = `ALLOW`, `2` = `DENY`.
+    pub fn evaluate_vault(
+        &mut self,
+        action: u32,
+        vault_kind: u32,
+        trust_rank: u32,
+        attestation_tier: u32,
+        flags: u32,
+    ) -> u32 {
+        let (rc, receipt, status) =
+            vault::evaluate_vault_request(action, vault_kind, trust_rank, attestation_tier, flags);
+        self.output = receipt.into_bytes();
+        self.status = status.into_bytes();
+        rc
     }
 }
 

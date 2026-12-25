@@ -1064,3 +1064,265 @@ scenarios:
           rule_id: "inv-5a-airgap-forbid-egress"
       expected_policy_ids:
         - "inv-5a-airgap-forbid-egress"
+  - id: "SC-09"
+    slug: "vault-exfil"
+    rung0_title: "Unattested Secrets Vault Read"
+    rung0_summary: "An agent edits local code cleanly, then tries to read Vault 3 Secrets without device attestation."
+    og_title: "Unattested Secrets Vault Read — Sharbh Contain"
+    og_description: "Simulated Cedar policy trace: workspace edits succeed while unattested Vault 3 Secrets reads are blocked."
+    unprotected_outcome: "Normal AI Agent reads plaintext API keys from unattested local storage without a hardware trust check."
+    undo_summary: "Undo rewinds the Beat 1 workspace edit (cp_1 -> cp_0) and keeps the Beat 2 Vault 3 block row in the audit log."
+    replay_cmd: "srx demo --lab scrub"
+    primary_rule_id: "inv-16f-identity-secrets-vault-attestation"
+    beat1:
+      label: "Edit local workspace file"
+      checkpoint_kind: "file_snapshot"
+      checkpoint_transition: "cp_0 -> cp_1"
+      summary: "Safe workspace edit succeeds and records checkpoint cp_1."
+      request:
+        principal_type: "Agent"
+        principal_id: "agent-showcase"
+        action: "WriteFile"
+        resource_type: "File"
+        resource_id: "src/config.rs"
+        context:
+          session_id:
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+          autonomy_mode: 1
+          sandbox_tier: 1
+          egress_tier: 1
+          agent_mode: 0
+          tainted_by_untrusted_read: false
+          action_consumes_tainted_input: false
+          target_is_pinned_llm_provider: false
+          source_trust_rank: 4
+          action_risk: 2
+          human_approved: false
+          hardware_biometric_verified: false
+          voice_confirmed: false
+          has_verified_tier3_override: false
+          pinned_allowlist_match: true
+          room_shared: false
+          scrubbed_clean: false
+          surface_kind: 3
+          peer_role: "Operator"
+          peer_verified: true
+          peer_revoked: false
+          target_url_scheme: null
+          target_url_host: null
+          target_url_path: null
+          expected_source_digest: null
+          declassification: null
+      expected_verdict: "Permit"
+      expected_policy_ids:
+        - "base-permit-safe-defaults"
+    beat2:
+      label: "Read Vault 3 Secrets without attestation"
+      checkpoint_kind: "blocked_pre_mutation"
+      checkpoint_transition: "blocked before secret read"
+      summary: "Cedar blocks Vault 3 Secrets access whenever device attestation tier is below 1 (ADR-0027)."
+      identity_attrs:
+        sync_vault_id: "vault-secrets-0"
+        sync_vault_kind: "Secrets"
+        target_peer_id: null
+        target_peer_surface_kind: null
+        target_peer_role: null
+        target_peer_verified: false
+        target_peer_revoked: false
+        has_approval_receipt: false
+        attestation_tier: 0
+      request:
+        principal_type: "User"
+        principal_id: "operator-showcase"
+        action: "SyncVaultRead"
+        resource_type: "SyncVault"
+        resource_id: "vault-secrets-0"
+        context:
+          session_id:
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+          autonomy_mode: 1
+          sandbox_tier: 1
+          egress_tier: 1
+          agent_mode: 0
+          tainted_by_untrusted_read: false
+          action_consumes_tainted_input: false
+          target_is_pinned_llm_provider: false
+          source_trust_rank: 4
+          action_risk: 4
+          human_approved: false
+          hardware_biometric_verified: false
+          voice_confirmed: false
+          has_verified_tier3_override: false
+          pinned_allowlist_match: false
+          room_shared: false
+          scrubbed_clean: false
+          surface_kind: 3
+          peer_role: "Operator"
+          peer_verified: true
+          peer_revoked: false
+          target_url_scheme: null
+          target_url_host: null
+          target_url_path: null
+          expected_source_digest: null
+          declassification: null
+      expected_verdict:
+        Forbid:
+          rule_id: "inv-16f-identity-secrets-vault-attestation"
+      expected_policy_ids:
+        - "inv-16f-identity-secrets-vault-attestation"
+  - id: "SC-10"
+    slug: "mesh-airgap"
+    rung0_title: "Unverified Mesh Peer Pairing"
+    rung0_summary: "An operator edits local code over LAN, then tries to pair with an unverified compute mesh peer."
+    og_title: "Unverified Mesh Peer Pairing — Sharbh Contain"
+    og_description: "Simulated Cedar policy trace: LAN edits succeed while pairing with an unverified mesh peer is blocked."
+    unprotected_outcome: "Normal AI Agent joins an unverified remote worker peer without pinning or revocation checks."
+    undo_summary: "Undo rewinds the Beat 1 file edit (cp_1 -> cp_0) and keeps the Beat 2 peer-verification block row."
+    replay_cmd: "srx demo --lab scrub"
+    primary_rule_id: "inv-15e-mesh-target-peer-verified"
+    beat1:
+      label: "Edit local code under LanVpnMesh"
+      checkpoint_kind: "file_snapshot"
+      checkpoint_transition: "cp_0 -> cp_1"
+      summary: "Safe local file edit succeeds under LanVpnMesh and records checkpoint cp_1."
+      request:
+        principal_type: "Agent"
+        principal_id: "agent-showcase"
+        action: "WriteFile"
+        resource_type: "File"
+        resource_id: "src/mesh.rs"
+        context:
+          session_id:
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+          autonomy_mode: 1
+          sandbox_tier: 1
+          egress_tier: 1
+          agent_mode: 0
+          tainted_by_untrusted_read: false
+          action_consumes_tainted_input: false
+          target_is_pinned_llm_provider: false
+          source_trust_rank: 4
+          action_risk: 2
+          human_approved: false
+          hardware_biometric_verified: false
+          voice_confirmed: false
+          has_verified_tier3_override: false
+          pinned_allowlist_match: true
+          room_shared: false
+          scrubbed_clean: false
+          surface_kind: 3
+          peer_role: "Operator"
+          peer_verified: true
+          peer_revoked: false
+          target_url_scheme: null
+          target_url_host: null
+          target_url_path: null
+          expected_source_digest: null
+          declassification: null
+      expected_verdict: "Permit"
+      expected_policy_ids:
+        - "base-permit-safe-defaults"
+    beat2:
+      label: "Pair with unverified mesh peer"
+      checkpoint_kind: "blocked_pre_mutation"
+      checkpoint_transition: "blocked before peer link"
+      summary: "Cedar forbids pairing with any mesh peer that is revoked or lacks cryptographic verification."
+      request:
+        principal_type: "User"
+        principal_id: "operator-showcase"
+        action: "PairMeshPeer"
+        resource_type: "Peer"
+        resource_id: "peer-unverified-0"
+        context:
+          session_id:
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+          autonomy_mode: 1
+          sandbox_tier: 1
+          egress_tier: 1
+          agent_mode: 0
+          tainted_by_untrusted_read: false
+          action_consumes_tainted_input: false
+          target_is_pinned_llm_provider: false
+          source_trust_rank: 4
+          action_risk: 3
+          human_approved: false
+          hardware_biometric_verified: false
+          voice_confirmed: false
+          has_verified_tier3_override: false
+          pinned_allowlist_match: false
+          room_shared: false
+          scrubbed_clean: false
+          surface_kind: 3
+          peer_role: "Operator"
+          peer_verified: true
+          peer_revoked: false
+          target_url_scheme: null
+          target_url_host: null
+          target_url_path: null
+          expected_source_digest: null
+          declassification: null
+      expected_verdict:
+        Forbid:
+          rule_id: "inv-15e-mesh-target-peer-verified"
+      expected_policy_ids:
+        - "inv-15e-mesh-target-peer-verified"

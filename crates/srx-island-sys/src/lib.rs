@@ -138,6 +138,29 @@ pub extern "C" fn studio_optical_decode(len: u32) -> u32 {
     }
 }
 
+/// Evaluate one Sensitive Vaults / Identity request (`inv-16a..inv-16f`, `ADR-0027`).
+// SAFETY: Exports a flat scalar-only C ABI symbol with zero pointer arguments.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn studio_eval_vault(
+    action: u32,
+    vault_kind: u32,
+    trust_rank: u32,
+    attestation_tier: u32,
+    flags: u32,
+) -> u32 {
+    let mut guard = match STUDIO.lock() {
+        Ok(g) => g,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    match guard.as_mut() {
+        Some(engine) => {
+            engine.evaluate_vault(action, vault_kind, trust_rank, attestation_tier, flags)
+        }
+        None => 0,
+    }
+}
+
 /// Return a const pointer to the JSON decision receipt in WASM linear memory.
 // SAFETY: Pointer stays valid until the next `studio_eval` call in single-threaded WASM.
 #[allow(unsafe_code)]
@@ -212,6 +235,8 @@ mod tests {
         assert!(studio_status_len() > 0);
         assert_eq!(studio_eval_org(0, 1, 3, 2, 2, 32, 1, 1, 0, 1), 2);
         assert!(studio_out_len() > 0);
+        assert_eq!(studio_eval_vault(1, 2, 4, 1, 0), 2);
+        assert_eq!(studio_eval_vault(1, 2, 4, 1, 4), 1);
     }
 
     #[test]

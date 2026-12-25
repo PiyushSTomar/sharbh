@@ -3,7 +3,7 @@
 //!
 //! Mirrors `crates/srx-sys/src/depot.rs` wire format and header caps verbatim.
 
-use crate::qr::{self, QrSvgResult};
+use super::qr::{self, QrSvgResult};
 
 /// Header prefix for optical Base45 QR `SyncFrontier` frames.
 pub const FRONTIER_QR_PREFIX: &str = "SRX-FRONTIER-V1:";

@@ -4,7 +4,7 @@
 /// evaluates Sharbh Cedar, Org Lock, and Base45 optical QR labs strictly on user events,
 /// syncs 3-tab hash anchors, and leaves build-time static output visible on failure.
 pub const STUDIO_BOOT_JS: &str = r##"const $=i=>document.getElementById(i),s=document.querySelector('script[data-island="studio"]');
-const T=["org-mdm","optical","grammar"],tr=T.map((_,i)=>$("studio-tab-"+(i+1)));
+const T=["org-mdm","optical","grammar","scrub"],tr=T.map((_,i)=>$("studio-tab-"+(i+1)));
 const syncTab=h=>{const i=T.indexOf((h||"").replace(/^#/,""));if(i>=0&&tr[i])tr[i].checked=1;};
 tr.forEach((r,i)=>{if(r)r.addEventListener("change",()=>{if(r.checked)history.replaceState(null,"","#"+T[i]);});});
 const rawHash=location.hash.slice(1);if(T.includes(rawHash))syncTab(rawHash);
@@ -85,6 +85,17 @@ if(hp.has("preset")){const i=+hp.get("preset")||0;pr.value=String(i);apply(i,0);
 else if(hp.has("p")){pn.value=hp.get("p")||"0";ac.value=hp.get("a")||"0";au.value=hp.get("au")||"0";ti.value=hp.get("t")||"1";eg.value=hp.get("e")||"1";setBits(cf,+hp.get("f")||0);if(oa&&hp.has("oa"))oa.value=hp.get("oa");if(ot&&hp.has("ot"))ot.value=hp.get("ot");if(oe&&hp.has("oe"))oe.value=hp.get("oe");if(hp.has("of"))setBits(of,+hp.get("of")||0);run(0);}
 else apply(0,0);
 if(ex.studio_optical_encode&&ows)runEnc();
+const vp=$("srx-v-preset"),va=$("srx-v-act"),vk=$("srx-v-kind"),vr=$("srx-v-rank"),vt=$("srx-v-att"),vst=$("vault-status"),vout=$("vault-out");
+const vf=["srx-v-tv","srx-v-air","srx-v-app","srx-v-scr"].map($);
+const runV=()=>{
+if(!ex.studio_eval_vault||!va||!vk||!vr||!vt)return;
+const rc=ex.studio_eval_vault(+va.value||0,+vk.value||0,+vr.value||0,+vt.value||0,bits(vf));
+if(vout)vout.textContent=readOut();if(vst){vst.textContent=readMsg();vst.dataset.state=rc===1?"ok":"danger";}
+};
+const applyV=i=>{const dv=vp?.options[i]?.dataset?.v;if(!dv)return;const v=dv.split(",").map(x=>+x||0);va.value=String(v[0]);vk.value=String(v[1]);vr.value=String(v[2]);vt.value=String(v[3]);setBits(vf,v[4]);runV();};
+if(vp)vp.addEventListener("change",()=>applyV(+vp.value||0));
+for(const el of [va,vk,vr,vt,...vf])if(el)el.addEventListener("change",runV);
+if(ex.studio_eval_vault&&va)applyV(0);
 }catch(e){say("WASM studio failed ("+(e?.message||"error")+"); showing static receipt.","warn");}})();
 }
 "##;

@@ -1,5 +1,7 @@
 use serde::Deserialize;
-use srx_policy::{CedarPolicyEngine, PolicyEngine, PolicyRequest, PolicyVerdict};
+use srx_policy::{
+    CedarPolicyEngine, IdentityPolicyContext, PolicyEngine, PolicyRequest, PolicyVerdict,
+};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
@@ -47,6 +49,8 @@ struct ShowcaseStep {
     checkpoint_kind: String,
     checkpoint_transition: String,
     summary: String,
+    #[serde(default)]
+    identity_attrs: Option<IdentityPolicyContext>,
     request: PolicyRequest,
     expected_verdict: PolicyVerdict,
     expected_policy_ids: Vec<String>,
@@ -75,10 +79,12 @@ fn showcase_scenarios_match_baseline_cedar_exactly() {
         "voice-spoof",
         "plan-escape",
         "airgap-breakout",
+        "vault-exfil",
+        "mesh-airgap",
     ]
     .into_iter()
     .collect();
-    assert_eq!(catalog.scenarios.len(), 8);
+    assert_eq!(catalog.scenarios.len(), 10);
 
     let engine =
         CedarPolicyEngine::new([0u8; 32]).unwrap_or_else(|e| panic!("engine init failed: {e}"));
@@ -132,9 +138,11 @@ fn showcase_scenarios_match_baseline_cedar_exactly() {
                 "{}/{step_name}: expected_source_digest must be None",
                 sc.slug
             );
-            let dec = engine
-                .evaluate(&step.request, now_ns)
-                .unwrap_or_else(|e| panic!("{}/{step_name} eval failed: {e}", sc.slug));
+            let dec = match &step.identity_attrs {
+                Some(attrs) => engine.evaluate_with_identity_attrs(&step.request, attrs, now_ns),
+                None => engine.evaluate(&step.request, now_ns),
+            }
+            .unwrap_or_else(|e| panic!("{}/{step_name} eval failed: {e}", sc.slug));
             assert_eq!(
                 dec.verdict, step.expected_verdict,
                 "{}/{step_name}: verdict mismatch",

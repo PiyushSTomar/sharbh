@@ -393,16 +393,123 @@ fn studio_micro_evaluator_matches_cedar_policy_engine_exactly() {
 fn boot_js_presets_match_studio_parity_order() {
     let js = srx_island::boot::STUDIO_BOOT_JS;
     for expected in [
-        "{p:0,a:0,au:1,t:2,e:1,f:0}",
-        "{p:0,a:0,au:0,t:1,e:1,f:1}",
-        "{p:0,a:2,au:0,t:1,e:1,f:0}",
-        "{p:0,a:3,au:0,t:1,e:0,f:0}",
-        "{p:5,a:8,au:0,t:1,e:1,f:4}",
-        "{p:0,a:1,au:0,t:1,e:1,f:32}",
+        "[\"org-mdm\",\"optical\",\"grammar\",\"scrub\"]",
+        "dataset?.v",
+        "studio_eval_org",
+        "studio_optical_encode",
+        "studio_eval_vault",
     ] {
         assert!(
             js.contains(expected),
-            "STUDIO_BOOT_JS missing preset entry {expected}"
+            "STUDIO_BOOT_JS missing expected symbol {expected}"
+        );
+    }
+}
+
+#[test]
+fn vault_rules_match_baseline_cedar_exactly() {
+    use srx_policy::IdentityPolicyContext;
+    let eng = engine();
+    let cases: &[(u32, u32, u32, u32, u32, &str)] = &[
+        (0, 0, 4, 1, 1, "tv-read-vault0-allow"),
+        (0, 1, 4, 1, 1, "tv-read-vault1-deny"),
+        (1, 0, 4, 1, 1, "tv-write-vault0-deny"),
+        (0, 0, 4, 1, 2, "airgap-read-deny"),
+        (1, 1, 4, 1, 2, "airgap-write-deny"),
+        (2, 0, 3, 1, 0, "bind-untrusted-deny"),
+        (2, 0, 4, 1, 0, "bind-operator-allow"),
+        (1, 2, 4, 1, 0, "policy-write-no-approval-deny"),
+        (1, 2, 4, 1, 4, "policy-write-approved-allow"),
+        (0, 3, 4, 0, 0, "secrets-read-unattested-deny"),
+        (0, 3, 4, 1, 0, "secrets-read-attested-allow"),
+        (1, 4, 4, 1, 8, "history-scrub-preview-allow"),
+    ];
+    for &(action, kind, rank, att, flags, name) in cases {
+        let (island_rc, island_json, _) =
+            srx_island::vault::evaluate_vault_request(action, kind, rank, att, flags);
+        let action_str = match action {
+            0 => "SyncVaultRead",
+            1 => "SyncVaultWrite",
+            _ => "BindIdentity",
+        };
+        let kind_str = srx_island::vault::vault_kind_name(kind);
+        let mut req = PolicyRequest {
+            principal_type: if (flags & 1) != 0 { "Peer" } else { "User" }.to_owned(),
+            principal_id: "parity-vault".to_owned(),
+            action: action_str.to_owned(),
+            resource_type: if action == 2 { "Peer" } else { "SyncVault" }.to_owned(),
+            resource_id: "vault-0".to_owned(),
+            context: PolicyContext {
+                session_id: SessionId([0u8; 16]),
+                autonomy_mode: AutonomyMode::PairXp,
+                sandbox_tier: SandboxTier::Tier2OsSandbox,
+                egress_tier: if (flags & 2) != 0 {
+                    EgressTier::AirgapLocal
+                } else {
+                    EgressTier::LanVpnMesh
+                },
+                agent_mode: AgentMode::Build,
+                tainted_by_untrusted_read: false,
+                action_consumes_tainted_input: false,
+                target_is_pinned_llm_provider: false,
+                source_trust_rank: if rank >= 4 {
+                    TrustRank::OperatorSigned
+                } else {
+                    TrustRank::RepoUnverified
+                },
+                action_risk: if action == 0 {
+                    ActionRisk::ReadOnly
+                } else {
+                    ActionRisk::ExternalMutation
+                },
+                human_approved: false,
+                hardware_biometric_verified: false,
+                voice_confirmed: false,
+                has_verified_tier3_override: false,
+                pinned_allowlist_match: false,
+                room_shared: false,
+                scrubbed_clean: false,
+                surface_kind: if (flags & 1) != 0 {
+                    SurfaceKind::TvKiosk
+                } else {
+                    SurfaceKind::DesktopGui
+                },
+                peer_role: if (flags & 1) != 0 {
+                    "KioskViewer"
+                } else {
+                    "Operator"
+                }
+                .to_owned(),
+                peer_verified: true,
+                peer_revoked: false,
+                target_url_scheme: None,
+                target_url_host: None,
+                target_url_path: None,
+                expected_source_digest: None,
+                declassification: None,
+            },
+        };
+        let attrs = IdentityPolicyContext {
+            sync_vault_id: Some("vault-0".to_owned()),
+            sync_vault_kind: Some(kind_str.to_owned()),
+            has_approval_receipt: (flags & 4) != 0,
+            attestation_tier: att as u8,
+            ..IdentityPolicyContext::default()
+        };
+        if action == 2 {
+            req.resource_id = "peer-0".to_owned();
+        }
+        let cedar = eng
+            .evaluate_with_identity_attrs(&req, &attrs, NOW_NS)
+            .unwrap_or_else(|e| panic!("{name}: Cedar eval failed: {e}"));
+        let cedar_rc = match cedar.verdict {
+            PolicyVerdict::Permit => 1u32,
+            _ => 2u32,
+        };
+        assert_eq!(
+            island_rc, cedar_rc,
+            "{name}: vault verdict mismatch (island={island_rc}, cedar={:?}, ids={:?}, json={island_json})",
+            cedar.verdict, cedar.determining_policy_ids
         );
     }
 }
