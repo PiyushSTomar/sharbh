@@ -9,7 +9,7 @@ use srx_proto::EgressTier;
 pub const MAX_RELAY_URL_BYTES: usize = 512;
 
 /// Normative Document CSP (`connect-src 'self'`; zero remote hosts).
-pub const DOCUMENT_CSP: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
+pub const DOCUMENT_CSP: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
 
 /// Forbidden runtime, bundler, and persistent storage tokens inside `srx-web` (`INV-SURF-06`).
 pub const FORBIDDEN_WASM_RUNTIME_TOKENS: &[&str] = &[
@@ -205,6 +205,7 @@ mod tests {
     #[test]
     fn document_and_worker_csp_split_is_fail_closed() {
         assert!(DOCUMENT_CSP.contains("connect-src 'self'"));
+        assert!(DOCUMENT_CSP.contains("font-src 'self'"));
         assert!(DOCUMENT_CSP.contains("worker-src 'self'"));
         assert!(DOCUMENT_CSP.contains("frame-ancestors 'none'"));
         assert!(DOCUMENT_CSP.contains("object-src 'none'"));

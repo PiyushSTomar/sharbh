@@ -1600,17 +1600,28 @@ fn dispatch(
                 .into_bytes(),
             }
         }
-        ("GET", "/assets/app.css") => HttpResponse {
-            status: 200,
-            reason: "OK",
-            content_type: "text/css; charset=utf-8",
-            headers: vec![
-                ("X-Content-Type-Options", "nosniff".to_owned()),
-                ("Cross-Origin-Resource-Policy", "same-origin".to_owned()),
-                ("Cache-Control", "no-store".to_owned()),
-            ],
-            body: app_css.to_vec(),
-        },
+        ("GET", "/assets/app.css") => {
+            let font_css = build_root_font_face_css(cfg.root_dir.as_deref());
+            let body = if font_css.is_empty() {
+                app_css.to_vec()
+            } else {
+                let mut combined = Vec::with_capacity(font_css.len() + app_css.len());
+                combined.extend_from_slice(font_css.as_bytes());
+                combined.extend_from_slice(app_css);
+                combined
+            };
+            HttpResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/css; charset=utf-8",
+                headers: vec![
+                    ("X-Content-Type-Options", "nosniff".to_owned()),
+                    ("Cross-Origin-Resource-Policy", "same-origin".to_owned()),
+                    ("Cache-Control", "no-store".to_owned()),
+                ],
+                body,
+            }
+        }
         ("GET", "/assets/icons.svg") => HttpResponse {
             status: 200,
             reason: "OK",
@@ -12570,10 +12581,17 @@ fn dispatch_dynamic(
             match serve_confined_file(root, &format!("assets/{rel}")) {
                 Ok(bytes) => {
                     let content_type = guess_content_type(rel);
+                    let cache_control = if rel.starts_with("fonts/")
+                        && (rel.ends_with(".woff") || rel.ends_with(".woff2"))
+                    {
+                        "public, max-age=31536000, immutable"
+                    } else {
+                        "no-store"
+                    };
                     let mut headers = vec![
                         ("X-Content-Type-Options", "nosniff".to_owned()),
                         ("Cross-Origin-Resource-Policy", "same-origin".to_owned()),
-                        ("Cache-Control", "no-store".to_owned()),
+                        ("Cache-Control", cache_control.to_owned()),
                     ];
                     if content_type == "image/svg+xml" {
                         headers.push((
@@ -12695,6 +12713,69 @@ fn serve_confined_file(root: &Path, rel: &str) -> Result<Vec<u8>, WebError> {
     Ok(buf)
 }
 
+fn build_root_font_face_css(root_dir: Option<&Path>) -> String {
+    let Some(root) = root_dir else {
+        return String::new();
+    };
+    let fonts_dir = root.join("assets").join("fonts");
+    let Ok(meta) = fs::symlink_metadata(&fonts_dir) else {
+        return String::new();
+    };
+    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+        return String::new();
+    }
+    let Ok(entries) = fs::read_dir(&fonts_dir) else {
+        return String::new();
+    };
+    let mut names: Vec<String> = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(file_meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if file_meta.file_type().is_symlink() || !file_meta.file_type().is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if !name.starts_with("Sharbh")
+            || (!name.ends_with(".woff") && !name.ends_with(".woff2"))
+            || name.contains("..")
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        {
+            continue;
+        }
+        names.push(name.to_owned());
+    }
+    names.sort();
+    let mut css = String::new();
+    for name in names {
+        let family = if name.contains("Symbols") {
+            "Sharbh Symbols Nerd Font"
+        } else {
+            "Sharbh Mono Nerd Font"
+        };
+        let weight = if name.contains("Bold") { 700 } else { 400 };
+        let style = if name.contains("Italic") {
+            "italic"
+        } else {
+            "normal"
+        };
+        let fmt = if name.ends_with(".woff2") {
+            "woff2"
+        } else {
+            "woff"
+        };
+        css.push_str(&format!(
+            "@font-face {{ font-family: \"{family}\"; font-weight: {weight}; font-style: {style}; font-display: swap; src: url('/assets/fonts/{name}') format('{fmt}'); }}\n"
+        ));
+    }
+    css
+}
+
 fn guess_content_type(rel: &str) -> &'static str {
     if rel.ends_with(".css") {
         "text/css; charset=utf-8"
@@ -12704,6 +12785,10 @@ fn guess_content_type(rel: &str) -> &'static str {
         "image/jpeg"
     } else if rel.ends_with(".png") {
         "image/png"
+    } else if rel.ends_with(".woff") {
+        "font/woff"
+    } else if rel.ends_with(".woff2") {
+        "font/woff2"
     } else if rel.ends_with(".wasm") {
         "application/wasm"
     } else {

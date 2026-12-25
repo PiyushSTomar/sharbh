@@ -849,3 +849,64 @@ fn marketplace_api_resolves_per_tap_snapshot_cache() {
     let _ = handle.join();
     let _ = fs::remove_dir_all(&state_dir);
 }
+
+#[test]
+fn web_serves_confined_woff_webfonts_and_emits_font_face_in_app_css() {
+    let base = temp_dir("webfonts");
+    let root_dir = base.join("site");
+    let fonts_dir = root_dir.join("assets").join("fonts");
+    fs::create_dir_all(&fonts_dir).unwrap_or_else(|e| panic!("mkdir fonts: {e}"));
+    let font_name = "SharbhMonoNerdFont-Regular-latin-25a32d6a.woff";
+    fs::write(fonts_dir.join(font_name), b"wOFF\x00\x01\x00\x00dummy")
+        .unwrap_or_else(|e| panic!("write woff: {e}"));
+
+    let cfg = WebSecurityConfig {
+        bind: "127.0.0.1:0".to_owned(),
+        egress: EgressTier::AirgapLocal,
+        root_dir: Some(root_dir),
+        state_dir: Some(base.clone()),
+        workspace_dir: None,
+        relay_urls: vec![],
+        allow_remote: false,
+    };
+    let server = WebServer::bind(cfg).unwrap_or_else(|e| panic!("bind: {e}"));
+    let addr = server.local_addr();
+    let handle = thread::spawn(move || {
+        for _ in 0..3 {
+            let _ = server.serve_once();
+        }
+    });
+
+    let (st_font, head_font, body_font) = send_http(
+        addr,
+        &format!(
+            "GET /assets/fonts/{font_name} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n"
+        ),
+    );
+    assert_eq!(st_font, 200, "head={head_font} body={body_font}");
+    assert!(head_font.contains("Content-Type: font/woff"));
+    assert!(head_font.contains("Cache-Control: public, max-age=31536000, immutable"));
+    assert!(head_font.contains("X-Content-Type-Options: nosniff"));
+    assert!(body_font.starts_with("wOFF"));
+
+    let (st_css, _, css_body) = send_http(
+        addr,
+        &format!("GET /assets/app.css HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n"),
+    );
+    assert_eq!(st_css, 200);
+    assert!(css_body.contains("@font-face"));
+    assert!(css_body.contains("Sharbh Mono Nerd Font"));
+    assert!(css_body.contains(&format!("/assets/fonts/{font_name}")));
+
+    let (st_trav, _, _) = send_http(
+        addr,
+        &format!(
+            "GET /assets/fonts/../evil.woff HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n"
+        ),
+    );
+    assert_eq!(st_trav, 403);
+    assert!(DOCUMENT_CSP.contains("font-src 'self'"));
+
+    let _ = handle.join();
+    let _ = fs::remove_dir_all(&base);
+}
