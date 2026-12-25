@@ -3,7 +3,7 @@
 * **Author:** Sarvex (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-21
 * **Version:** `0.0.1`
-* **Status:** Implemented (Wave 0–2 next-gen overhaul live: canonical Precision Foundry tokens, bilateral symmetry, 3-depth pure-CSS parallax, `studio.css` split, and single-origin `sharbh.dev` consolidation; Phase 3 `app.sharbh.dev` staged for `v0.3.0`)
+* **Status:** Implemented (Wave 0–2 overhaul live: canonical Precision Foundry tokens, bilateral symmetry, 3-depth pure-CSS parallax, `studio.css` split, and single-origin `sharbh.dev` consolidation; Phase 3 `app.sharbh.dev` staged for `v0.3.0`)
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [Concept Brief](./sharbh.md) | [Showcase Design](./showcase.md) | [Adaptive Fidelity Design](./morph.md) | [Venture Readiness](./venture.md) | [Master Architecture](./architecture.md) | [GUI and Web Renderer](./renderer.md) | [Dedicated Platforms](./platforms.md) | [Marketplace Design](./marketplace.md) | [Release Roadmap](./roadmap.md) | [Brand System](./brand.md) | [Design Index](../dossiers/README.md) | [Surfaces Spec](../specs/surfaces.md) | [Collab and Relay Spec](../specs/collab.md) | [Iconography](../brand/ICONOGRAPHY.md) | [Workspace Rules](../AGENTS.md)
 
@@ -47,7 +47,14 @@ The static `/contain/` comparison page ([Showcase Design](./showcase.md)) ships 
 
 Raw Markdown on GitHub leaves five concrete user, learning, and security gaps for Sharbh:
 
-1. **Unfiltered research corpus:** Sharbh maintains `450` clean-room tool dossiers, tracked ledger items in `features/ledger.yaml`, `9` crate specs, `8` ADRs, `20` feature docs, and `124` verified papers across `12` domain briefs. GitHub visitors cannot filter tools by verdict or track, or compare dark and light brand tokens side by side.
+1. **Unfiltered research corpus:** GitHub visitors cannot filter tools by verdict or track, or compare dark and light brand tokens side by side. Current corpus counts:
+
+<!-- srx:sync:start:design_index_stats -->
+* **Total Tool Dossiers:** 808 (7 manual source-level audits + 801 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 266 | `Foundation`: 65 | `Interop`: 376 | `Disqualified`: 101
+* **Roadmap Partition:** `38 + 3 + 0 + 3 = 44` crates (`v0.1.0` through `v1.0.0`)
+* **Core Artifacts:** 15 principles | 10 crate specs | 27 ADRs | 20 feature docs (16 subsystem) | 322 papers
+<!-- srx:sync:end:design_index_stats -->
 2. **No role-based onboarding or interactive drills:** Interns, Developers, Architects, and Product Managers need different reading paths. Raw specs provide no guided exercises for Cedar policies, prompt budgets, Trishula postures, or CAS `/undo` recovery.
 3. **Pre-GA engineering bandwidth and JS supply-chain risk:** Runtime crate work has priority through Checkpoint `0C`. A Node/npm frontend, hand-written JavaScript, or premature `wasm32` + Binaryen CI stack diverts build time and expands supply-chain risk.
 4. **Origin and security header conflict (`INV-SURF-06`):** GitHub Pages cannot send `COOP`, `COEP`, or `CSP frame-ancestors` headers. Mixing static documentation and authenticated `srx-web` sessions on one origin exposes workspace sessions to XSS.
@@ -107,7 +114,10 @@ No open questions block Phases 0–2. Two post-`v0.3.0` workstreams remain defer
 * **Given:** A systems engineer visits `https://sharbh.dev/` in dark or light mode.
 * **When:** The visitor reads `/`, opens `/tools/`, selects pure-CSS verdict and track filter pills, uses native browser `Cmd+F` on visible rows, and inspects `/matrix/` and `/brand/`.
 * **Then:**
-  * The header displays the current `VERSION` pre-GA status pill with zero "Sign In", "Download", or `app.sharbh.dev` links.
+  * Cloudflare Pages `.dev` Tier-1 routes emit `script-src 'none'`, `img-src 'self'`, `media-src 'none'`, `COOP: same-origin`, `HSTS: max-age=31536000` (no `includeSubDomains`), and 8-feature `Permissions-Policy` (`bluetooth=()`). `/investors/*` retains `media-src 'self'`. Tier-2 islands retain `worker-src 'none'`. GitHub Pages emits `<meta>` CSP only plus `robots.txt` `Allow: /` and `noindex` on duplicate mirror routes.
+  * `/showcase/` `5-stop` (`F0–F4`) Morph Fidelity is a single-page preview that resets on navigation.
+  * `Verify` points to `/#verify-locally`, and removed `PARITY_HUB_LINKS` pages stay reachable unlinked.
+  * The header displays the current `VERSION` pre-GA status pill with zero "Sign In", "Download", or clickable `app.sharbh.dev`, `hub.sharbh.dev`, or `market.sharbh.dev` links at `VERSION 0.0.1`.
   * Pre-code budget charts display an embedded `Target Budget — v0.1.0 Pre-Code` badge.
   * Pure-CSS radio inputs hide non-matching rows (`display: none`) so `Cmd+F` searches only active rows; static `/tools/verdict/<tier>/` and `/tools/track/<id>/` permalinks provide direct shareable URLs.
   * Every tool row links to its GitHub dossier (and to `sharbhdev.github.io/sharbh/audit/<slug>/` once `--mode full` activates). The browser makes zero external network requests.

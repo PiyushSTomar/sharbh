@@ -10,6 +10,7 @@ use std::io::Write;
 use std::path::Path;
 
 pub const TOOLS_GZIP_HARD_CAP: usize = 153_600;
+pub const PAGE_GZIP_SOFT_WARN: usize = 61_440;
 pub const PAGE_GZIP_HARD_CAP: usize = 153_600;
 pub const SITE_CSS_GZIP_HARD_CAP: usize = 32_768;
 pub const ARCADE_WASM_GZIP_HARD_CAP: usize = 512_000;
@@ -553,6 +554,11 @@ pub fn verify_site_all(
         check_internal_links(out_dir, path, &html, base_path, &mut broken)?;
 
         let gz_len = deterministic_gzip_len(&bytes)?;
+        if gz_len > PAGE_GZIP_SOFT_WARN && gz_len <= PAGE_GZIP_HARD_CAP {
+            eprintln!(
+                "WARN: {rel_out} gzip size {gz_len} B exceeds soft target {PAGE_GZIP_SOFT_WARN} B."
+            );
+        }
         if gz_len > PAGE_GZIP_HARD_CAP {
             return Err(SiteError::BudgetExceeded(format!(
                 "{rel_out} gzip size {gz_len} B exceeds {PAGE_GZIP_HARD_CAP} B cap."
@@ -642,28 +648,25 @@ pub fn verify_site_all(
                                 .to_owned(),
                         ));
                     }
-                }
-                const ZONE1_BANNED: &[&str] = &[
-                    "Vamacara",
-                    "Dakshinacara",
-                    "Aghora",
-                    "Sharabheshwara",
-                    "Kampaharesvara",
-                    "Ugra-Shulini",
-                    "Maha-Pratyangira",
-                    "Mundamala",
-                ];
-                let visible_home = strip_style_and_svg(&index_html);
-                for term in ZONE1_BANNED {
-                    if visible_home
-                        .to_ascii_lowercase()
-                        .contains(&term.to_ascii_lowercase())
-                    {
-                        return Err(SiteError::SecurityViolation(format!(
-                            "index.html contains Zone-1 forbidden esoteric term '{term}'."
-                        )));
+                    if nar.maturity.stage == "pre_ga" {
+                        check_pre_ga_markdown_links("llms.txt", &llms)?;
                     }
+                    let llms_zone1: String = llms
+                        .lines()
+                        .filter(|line| {
+                            !line.contains("/docs/adr/0009-shulini/")
+                                && !line.contains("/docs/guides/shulini/")
+                                && !line.contains("/adr/0009-shulini/")
+                                && !line.contains("/guides/shulini/")
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    check_zone1_terms("llms.txt", &llms_zone1)?;
                 }
+                if nar.maturity.stage == "pre_ga" {
+                    check_pre_ga_html_links(&index_html, "index.html")?;
+                }
+                check_zone1_terms("index.html", &strip_style_and_svg(&index_html))?;
             }
         }
     }
@@ -800,11 +803,16 @@ fn verify_website_headers_all(
     })?;
     for required in [
         "script-src 'none'",
+        "img-src 'self'",
+        "media-src 'none'",
         "font-src 'self'",
         "frame-ancestors 'none'",
         "form-action 'none'",
         "X-Frame-Options: DENY",
+        "Cross-Origin-Opener-Policy: same-origin",
+        "Strict-Transport-Security: max-age=31536000",
         "Permissions-Policy:",
+        "bluetooth=()",
     ] {
         if !root.contains(required) {
             return Err(SiteError::SecurityViolation(format!(
@@ -875,12 +883,15 @@ fn verify_website_headers_all(
     let media_cache = sections.get("/assets/pitch/media/*").ok_or_else(|| {
         SiteError::SecurityViolation("_headers missing '/assets/pitch/media/*' section.".to_owned())
     })?;
-    if !media_cache.contains("! Cache-Control")
-        || !media_cache.contains("immutable")
-        || !media_cache.contains("Access-Control-Allow-Origin: *")
-    {
+    if !media_cache.contains("! Cache-Control") || !media_cache.contains("immutable") {
         return Err(SiteError::SecurityViolation(
-            "_headers '/assets/pitch/media/*' must detach Cache-Control, set immutable, and allow CORS (*)."
+            "_headers '/assets/pitch/media/*' must detach Cache-Control and set immutable."
+                .to_owned(),
+        ));
+    }
+    if media_cache.contains("Access-Control-Allow-Origin: *") {
+        return Err(SiteError::SecurityViolation(
+            "_headers '/assets/pitch/media/*' must not emit wildcard Access-Control-Allow-Origin: *."
                 .to_owned(),
         ));
     }
@@ -1920,6 +1931,90 @@ fn check_media_elements(rel_out: &str, html: &str) -> Result<(), SiteError> {
     Ok(())
 }
 
+const PRE_GA_BLOCKED_ORIGINS: &[&str] = &[
+    "https://app.",
+    "https://hub.",
+    "https://market.",
+    "https://sharbh.shop",
+];
+
+const ZONE1_BANNED: &[&str] = &[
+    "vamacara",
+    "dakshinacara",
+    "aghora",
+    "sharabheshwara",
+    "kampaharesvara",
+    "ugra-shulini",
+    "maha-pratyangira",
+    "mundamala",
+    "pratyangira",
+    "shulini",
+];
+
+fn contains_word_ci(haystack_lower: &str, needle_lower: &str) -> bool {
+    let bytes = haystack_lower.as_bytes();
+    let mut i = 0;
+    while let Some(pos) = haystack_lower[i..].find(needle_lower) {
+        let abs = i + pos;
+        let prev_ok = abs == 0 || !bytes[abs - 1].is_ascii_alphanumeric();
+        let next = abs + needle_lower.len();
+        let next_ok = next >= bytes.len() || !bytes[next].is_ascii_alphanumeric();
+        if prev_ok && next_ok {
+            return true;
+        }
+        i = abs + needle_lower.len();
+    }
+    false
+}
+
+fn check_zone1_terms(rel_out: &str, text: &str) -> Result<(), SiteError> {
+    let lower = text.to_ascii_lowercase();
+    for term in ZONE1_BANNED {
+        if contains_word_ci(&lower, term) {
+            return Err(SiteError::SecurityViolation(format!(
+                "{rel_out} contains Zone-1 forbidden esoteric term '{term}'."
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn check_pre_ga_html_links(html: &str, rel_out: &str) -> Result<(), SiteError> {
+    let mut rest = html;
+    while let Some(pos) = rest.find("href=\"") {
+        let after = &rest[pos + 6..];
+        let Some(end) = after.find('"') else { break };
+        let val = after[..end].to_ascii_lowercase();
+        for prefix in PRE_GA_BLOCKED_ORIGINS {
+            if val.starts_with(prefix) {
+                return Err(SiteError::SecurityViolation(format!(
+                    "{rel_out}: clickable pre-GA staged link '{val}' is forbidden at 0.0.1."
+                )));
+            }
+        }
+        rest = &after[end + 1..];
+    }
+    Ok(())
+}
+
+fn check_pre_ga_markdown_links(rel_out: &str, md: &str) -> Result<(), SiteError> {
+    let mut rest = md;
+    while let Some(pos) = rest.find("](") {
+        let after = &rest[pos + 2..];
+        let Some(end) = after.find(')') else { break };
+        let val = after[..end].trim().to_ascii_lowercase();
+        for prefix in PRE_GA_BLOCKED_ORIGINS {
+            if val.starts_with(prefix) {
+                return Err(SiteError::SecurityViolation(format!(
+                    "{rel_out}: clickable pre-GA staged link '{val}' is forbidden at 0.0.1."
+                )));
+            }
+        }
+        rest = &after[end + 1..];
+    }
+    Ok(())
+}
+
 fn check_unguarded_sharbh_email(rel_out: &str, html: &str) -> Result<(), SiteError> {
     let mut cleaned = strip_style_and_svg(html);
     while let Some(start) = cleaned.find("<!--email_off-->") {
@@ -1930,7 +2025,9 @@ fn check_unguarded_sharbh_email(rel_out: &str, html: &str) -> Result<(), SiteErr
         cleaned.replace_range(start..end, " ");
     }
     let lower = cleaned.to_ascii_lowercase();
-    if lower.contains("@sharbh.dev") && !rel_out.starts_with("docs/") {
+    if (lower.contains("@sharbh.dev") || lower.contains("&#64;sharbh.dev"))
+        && !rel_out.starts_with("docs/")
+    {
         return Err(SiteError::SecurityViolation(format!(
             "{rel_out}: unguarded @sharbh.dev email outside <!--email_off-->."
         )));
@@ -1982,8 +2079,10 @@ fn contains_standalone_consumer_srx(html: &str) -> bool {
 mod tests {
     use super::{
         check_external_assets, check_inline_event_handlers, check_internal_links,
-        check_media_elements, contains_standalone_consumer_srx, verify_emitted_svg,
-        verify_flagship_script_tag, verify_website_headers, verify_website_headers_all,
+        check_media_elements, check_pre_ga_html_links, check_pre_ga_markdown_links,
+        check_unguarded_sharbh_email, check_zone1_terms, contains_standalone_consumer_srx,
+        verify_emitted_svg, verify_flagship_script_tag, verify_website_headers,
+        verify_website_headers_all,
     };
     use std::fs;
     use std::path::Path;
@@ -2040,13 +2139,18 @@ mod tests {
         let missing = "/*\n  script-src 'none'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Permissions-Policy: camera=()\n";
         assert!(verify_website_headers(missing, false, false, false).is_err());
 
-        let missing_islands = "/*\n  script-src 'none'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Permissions-Policy: camera=()\n\n/investors/*\n  ! Content-Security-Policy\n  Content-Security-Policy: script-src 'none'; media-src 'self'\n\n/assets/pitch/media/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n  Access-Control-Allow-Origin: *\n";
+        let missing_islands = "/*\n  script-src 'none'\n  img-src 'self'\n  media-src 'none'\n  font-src 'self'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Cross-Origin-Opener-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n  Permissions-Policy: camera=(), bluetooth=()\n\n/investors/*\n  ! Content-Security-Policy\n  Content-Security-Policy: script-src 'none'; font-src 'self'; media-src 'self'\n\n/assets/pitch/media/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n";
         assert!(verify_website_headers(missing_islands, false, false, false).is_err());
 
-        let valid = "/*\n  script-src 'none'\n  font-src 'self'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Permissions-Policy: camera=()\n\n/investors/*\n  ! Content-Security-Policy\n  Content-Security-Policy: script-src 'none'; font-src 'self'; media-src 'self'\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/pitch/media/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n  Access-Control-Allow-Origin: *\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n";
+        let valid = "/*\n  script-src 'none'\n  img-src 'self'\n  media-src 'none'\n  font-src 'self'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Cross-Origin-Opener-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=(), browsing-topics=(), bluetooth=()\n\n/investors/*\n  ! Content-Security-Policy\n  Content-Security-Policy: script-src 'none'; font-src 'self'; media-src 'self'\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/pitch/media/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n";
         assert!(verify_website_headers(valid, false, false, false).is_ok());
         assert!(verify_website_headers(valid, false, true, false).is_err());
         assert!(verify_website_headers(valid, false, false, true).is_err());
+
+        let with_cors = format!(
+            "{valid}\n/assets/pitch/media/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n  Access-Control-Allow-Origin: *\n"
+        );
+        assert!(verify_website_headers(&with_cors, false, false, false).is_err());
 
         let valid_replay = format!(
             "{valid}\n/contain/replay/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; font-src 'self'; connect-src 'none'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n"
@@ -2062,7 +2166,7 @@ mod tests {
 
     #[test]
     fn website_headers_enforce_flagship_csp_isolation_and_forbid_leaks() {
-        let base = "/*\n  script-src 'none'\n  font-src 'self'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Permissions-Policy: camera=()\n\n/investors/*\n  ! Content-Security-Policy\n  Content-Security-Policy: script-src 'none'; font-src 'self'; media-src 'self'\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/pitch/media/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n  Access-Control-Allow-Origin: *\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n";
+        let base = "/*\n  script-src 'none'\n  img-src 'self'\n  media-src 'none'\n  font-src 'self'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Cross-Origin-Opener-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=(), browsing-topics=(), bluetooth=()\n\n/investors/*\n  ! Content-Security-Policy\n  Content-Security-Policy: script-src 'none'; font-src 'self'; media-src 'self'\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/pitch/media/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n";
         let csp = "  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n";
         let metro_only = format!("{base}\n/learn/play/metro/*\n{csp}");
         let valid_flagship = format!("{metro_only}\n/learn/play/vault/*\n{csp}");
@@ -2171,6 +2275,37 @@ mod tests {
                 "expected flagship script tag verifier to reject: {bad}"
             );
         }
+    }
+
+    #[test]
+    fn pre_ga_links_zone1_and_entity_email_checks() {
+        assert!(
+            check_pre_ga_html_links("<a href=\"https://app.sharbh.dev/\">App</a>", "index.html")
+                .is_err()
+        );
+        assert!(
+            check_pre_ga_html_links("<a href=\"https://sharbh.shop/\">Shop</a>", "index.html")
+                .is_err()
+        );
+        assert!(
+            check_pre_ga_html_links("<p>app.sharbh.dev (Planned)</p>", "roadmap/index.html")
+                .is_ok()
+        );
+        assert!(
+            check_pre_ga_markdown_links("llms.txt", "- [Hub](https://hub.sharbh.dev/)").is_err()
+        );
+        assert!(check_zone1_terms("index.html", "Shulini systems").is_err());
+        assert!(check_zone1_terms("index.html", "Shulni systems").is_ok());
+        assert!(
+            check_unguarded_sharbh_email("index.html", "<p>pilots&#64;sharbh.dev</p>").is_err()
+        );
+        assert!(
+            check_unguarded_sharbh_email(
+                "index.html",
+                "<p><!--email_off-->pilots&#64;sharbh.dev<!--/email_off--></p>"
+            )
+            .is_ok()
+        );
     }
 
     #[test]

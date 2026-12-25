@@ -90,6 +90,8 @@ lint_rules:
     - "supercharge"
     - "unleash"
     - "blazing"
+    - "unspoofable"
+    - "flagship"
     - "Vamacara"
     - "Dakshinacara"
     - "Aghora"

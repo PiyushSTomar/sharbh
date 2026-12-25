@@ -716,14 +716,14 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
         assert!(web_home.contains(needle), "web home missing '{needle}'");
     }
     assert!(
-        web_home.contains("href=\"https://app.sharbh.dev/\""),
-        "web home Trinity footer must cross-link app.sharbh.dev"
+        !web_home.contains("href=\"https://app.sharbh.dev/\""),
+        "pre-GA web home must not emit clickable app.sharbh.dev link"
     );
     let web_surfaces = fs::read_to_string(web_out.join("surfaces/index.html"))
         .unwrap_or_else(|e| panic!("read web surfaces failed: {e}"));
     assert!(
-        web_surfaces.contains("href=\"https://app.sharbh.dev/\""),
-        "surfaces page Trinity footer must cross-link app.sharbh.dev"
+        !web_surfaces.contains("href=\"https://app.sharbh.dev/\""),
+        "pre-GA surfaces page must not emit clickable app.sharbh.dev link"
     );
     assert!(
         web_surfaces.contains("Access-Gated"),
@@ -4609,7 +4609,8 @@ fn sublime_editor_routes_redirect_and_drill_verify_cleanly() {
 
     let editor_html = fs::read_to_string(web_out.join("editor/index.html"))
         .unwrap_or_else(|e| panic!("read editor/index.html: {e}"));
-    assert!(editor_html.contains("https://app.sharbh.dev/editor"));
+    assert!(!editor_html.contains("href=\"https://app.sharbh.dev/editor\""));
+    assert!(editor_html.contains("app.sharbh.dev/editor"));
     assert!(!editor_html.to_ascii_lowercase().contains("<script"));
     assert!(!editor_html.contains("style=\""));
 
@@ -4740,8 +4741,8 @@ fn home_migrate_and_readme_surface_capabilities_and_block_stale_drift() {
         && let Some((nav_body, _)) = nav_rest.split_once("</nav>")
     {
         assert!(
-            nav_body.contains("https://market.sharbh.dev/"),
-            "top nav missing live market.sharbh.dev link"
+            !nav_body.contains("href=\"https://market.sharbh.dev/\""),
+            "pre-GA top nav must not emit clickable market.sharbh.dev link"
         );
     }
 
@@ -4772,7 +4773,7 @@ fn home_migrate_and_readme_surface_capabilities_and_block_stale_drift() {
     assert!(llms.contains("https://sharbh.dev/"));
     assert!(llms.contains("https://prangri.dev/"));
     assert!(llms.contains("https://shulni.dev/"));
-    for live in [
+    for staged in [
         "https://hub.sharbh.dev/",
         "https://market.sharbh.dev/",
         "https://app.sharbh.dev/",
@@ -4784,8 +4785,8 @@ fn home_migrate_and_readme_surface_capabilities_and_block_stale_drift() {
         "https://app.prangri.dev/",
     ] {
         assert!(
-            llms.contains(live),
-            "llms.txt missing live Trinity origin '{live}'"
+            !llms.contains(staged),
+            "pre-GA llms.txt must not emit staged origin '{staged}'"
         );
     }
     let _ = fs::remove_dir_all(&web_out);

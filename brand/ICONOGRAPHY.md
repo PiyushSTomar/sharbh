@@ -1,6 +1,6 @@
 # Sharbh Standardized Iconography Specification
 
-* **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
+* **Author:** Sarvex Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-21
 * **Version:** `0.0.1`
 * **Status:** Active Standard

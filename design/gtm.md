@@ -1,6 +1,6 @@
 # Sharbh Go-to-Market (GTM) Strategy
 
-* **Author:** Sarvex
+* **Author:** Sarvex Jatasra
 * **Version:** `0.0.1`
 * **Status:** Active Strategic Specification
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
@@ -128,7 +128,7 @@ Sharbh gates public launch claims strictly to milestones verified in [roadmap.md
 
 ## 8. Cross-Track Displacement Matrix (All 16 Landscape Tracks)
 
-Each row summarizes how Sharbh enters and wins across the 16 tracks cataloged in [landscape.md](./landscape.md) and [dossiers/README.md](../dossiers/README.md).
+Each row summarizes how Sharbh plans to enter and win across the 16 tracks cataloged in [landscape.md](./landscape.md) and [dossiers/README.md](../dossiers/README.md). This matrix is long-term `v0.1.0+` positioning outside the active `0.0.1` zero-telemetry funnel.
 
 | Track | Primary Category | Incumbent GTM Pattern | Sharbh Entry Wedge | Migration Motion | Counter-Messaging |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -164,7 +164,7 @@ Each row summarizes how Sharbh enters and wins across the 16 tracks cataloged in
 
 ### Leading and Lagging KPIs
 
-All runtime and adoption metrics remain `Unmeasured` during pre-ADE `0.0.1` until `v0.1.0` ships and shared-hardware `ADEMark` runs finish.
+All runtime and adoption metrics remain `Unmeasured` during pre-ADE `0.0.1` until `v0.1.0` ships and shared-hardware `ADEMark` runs finish. Cloudflare Web Analytics JS beacon injection stays disabled to preserve zero-telemetry `script-src 'none'` compliance.
 
 | Metric Category | KPI | Baseline (`0.0.1`) | Target Gate |
 | :--- | :--- | :--- | :--- |

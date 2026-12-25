@@ -19,14 +19,40 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-const GH_PAGES_CSP: &str = "default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'";
-const WEBSITE_HEADERS_BASE: &str = "/*\n  Content-Security-Policy: default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n  X-Frame-Options: DENY\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n\n/investors/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; media-src 'self'; connect-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/assets/*\n  Cache-Control: public, max-age=300, must-revalidate\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/pitch/media/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n  Access-Control-Allow-Origin: *\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/build-manifest.json\n  Cache-Control: no-cache, must-revalidate\n";
-const WEBSITE_HEADERS_ARCADE: &str = "/*\n  Content-Security-Policy: default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n  X-Frame-Options: DENY\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n\n/investors/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; media-src 'self'; connect-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/cedar/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/undo/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/tokens/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/lattice/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/swarm/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/voice/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/assets/*\n  Cache-Control: public, max-age=300, must-revalidate\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/pitch/media/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n  Access-Control-Allow-Origin: *\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/build-manifest.json\n  Cache-Control: no-cache, must-revalidate\n";
+const GH_PAGES_CSP: &str = "default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; media-src 'none'; font-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'";
+const WEBSITE_HEADERS_BASE: &str = "/*\n  Content-Security-Policy: default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; media-src 'none'; font-src 'self'; connect-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n  X-Frame-Options: DENY\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  Cross-Origin-Opener-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=(), browsing-topics=(), bluetooth=()\n\n/investors/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; media-src 'self'; connect-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/assets/*\n  Cache-Control: public, max-age=300, must-revalidate\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/pitch/media/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/build-manifest.json\n  Cache-Control: no-cache, must-revalidate\n";
+const WEBSITE_HEADERS_ARCADE: &str = "/*\n  Content-Security-Policy: default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; media-src 'none'; font-src 'self'; connect-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n  X-Frame-Options: DENY\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  Cross-Origin-Opener-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=(), browsing-topics=(), bluetooth=()\n\n/investors/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; media-src 'self'; connect-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/cedar/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/undo/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/tokens/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/lattice/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/swarm/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/voice/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/assets/*\n  Cache-Control: public, max-age=300, must-revalidate\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/pitch/media/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/build-manifest.json\n  Cache-Control: no-cache, must-revalidate\n";
 const WEBSITE_REDIRECTS: &str = "/audit/* /tools/:splat 301\n/download /downloads/ 301\n/games /learn/play/ 301\n/games/* /learn/play/:splat 301\n/docs/features/matrix/ /matrix/ 301\n/docs/features/matrix /matrix/ 301\n/docs/guides/roadmap/ /roadmap/ 301\n/docs/guides/roadmap /roadmap/ 301\n/rscode /ide/ 301\n/rscode/ /ide/ 301\n";
 
 const WEBSITE_HEADERS_REPLAY_BLOCK: &str = "\n/contain/replay/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; font-src 'self'; connect-src 'none'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n";
 const WEBSITE_HEADERS_ISLAND_BLOCK: &str = "\n/learn/studio/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n";
 const WEBSITE_HEADERS_FLAGSHIP_BLOCK: &str = "\n/learn/play/metro/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/vault/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n";
+
+fn is_pre_ga(data: &SiteData) -> bool {
+    data.release_manifest.is_none()
+        || data
+            .facts
+            .narrative
+            .as_ref()
+            .and_then(|r| r.as_ref().ok())
+            .is_some_and(|n| n.maturity.stage == "pre_ga")
+}
+
+fn is_gh_pages_duplicate_route(route: &str) -> bool {
+    route == "/"
+        || route.starts_with("/learn/")
+        || route.starts_with("/contain/")
+        || route.starts_with("/brand/")
+        || route.starts_with("/showcase/")
+}
+
+fn gh_pages_robots_meta(target: SiteTarget, route: &str) -> &'static str {
+    if target == SiteTarget::GhPages && is_gh_pages_duplicate_route(route) {
+        "<meta name=\"robots\" content=\"noindex\">\n"
+    } else {
+        ""
+    }
+}
 
 fn render_website_headers(
     allow_arcade: bool,
@@ -408,15 +434,18 @@ fn page_shell_compact_with_meta(
         nav_links.push_str(&format!("<a href=\"{url}\"{current}>{label}</a>"));
         mobile_links.push_str(&format!("<a href=\"{url}\"{current}>{label}</a>"));
     }
+    let pre_ga = is_pre_ga(data);
     if target == SiteTarget::Website {
-        nav_links.push_str(
-            "<a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">Market</a>",
-        );
-        mobile_links.push_str(
-            "<a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">Market</a>\
+        if !pre_ga {
+            nav_links.push_str(
+                "<a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">Market</a>",
+            );
+            mobile_links.push_str(
+                "<a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">Market</a>\
 <a href=\"https://hub.sharbh.dev/\" rel=\"noopener noreferrer\">Sharbh Hub</a>\
 <a href=\"https://app.sharbh.dev/\" rel=\"noopener noreferrer\">Sharbh App</a>",
-        );
+            );
+        }
     } else {
         nav_links.push_str(
             "<a href=\"https://sharbh.dev/investors/\" rel=\"noopener noreferrer\">Investors</a>",
@@ -440,7 +469,10 @@ fn page_shell_compact_with_meta(
         SiteTarget::GhPages => "surface-telemetry",
     };
     let csp_meta = if target == SiteTarget::GhPages {
-        format!("<meta http-equiv=\"Content-Security-Policy\" content=\"{GH_PAGES_CSP}\">\n")
+        format!(
+            "<meta http-equiv=\"Content-Security-Policy\" content=\"{GH_PAGES_CSP}\">\n{}",
+            gh_pages_robots_meta(target, route)
+        )
     } else {
         String::new()
     };
@@ -551,7 +583,7 @@ fn page_shell_compact_with_meta(
 <main id=\"content\"><div class=\"container\">\n{body_html}\n</div></main>\n\
 <footer class=\"site-footer\"><div class=\"footer-bottom\"><div class=\"footer-inner\">\
 <span><strong>SHARBH</strong> v{} &middot; <code>{}</code> &middot; Apache-2.0 License</span>\
-<span class=\"nowrap\"><a href=\"{}\">{}</a> &middot; <a href=\"{}\">Docs</a> &middot; <a href=\"https://sharbh.dev/\">sharbh.dev</a> &middot; <a href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">Prangri</a> &middot; <a href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">Shulni</a> &middot; <a href=\"https://hub.sharbh.dev/\" rel=\"noopener noreferrer\">Hub</a> &middot; <a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">Market</a> &middot; <a href=\"https://app.sharbh.dev/\" rel=\"noopener noreferrer\">App</a></span>\
+<span class=\"nowrap\"><a href=\"{}\">{}</a> &middot; <a href=\"{}\">Docs</a> &middot; <a href=\"https://sharbh.dev/\">sharbh.dev</a> &middot; <a href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">Prangri</a> &middot; <a href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">Shulni</a></span>\
 </div></div></footer>\n</body>\n</html>\n",
         html_escape(&page_title),
         html_escape(description),
@@ -659,15 +691,18 @@ fn page_shell_with_meta(
         nav_links.push_str(&format!("<a href=\"{url}\"{current}>{label}</a>"));
         mobile_links.push_str(&format!("<a href=\"{url}\"{current}>{label}</a>"));
     }
+    let pre_ga = is_pre_ga(data);
     if target == SiteTarget::Website {
-        nav_links.push_str(
-            "<a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">Market</a>",
-        );
-        mobile_links.push_str(
-            "<a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">Market</a>\
+        if !pre_ga {
+            nav_links.push_str(
+                "<a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">Market</a>",
+            );
+            mobile_links.push_str(
+                "<a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">Market</a>\
 <a href=\"https://hub.sharbh.dev/\" rel=\"noopener noreferrer\">Sharbh Hub</a>\
 <a href=\"https://app.sharbh.dev/\" rel=\"noopener noreferrer\">Sharbh App</a>",
-        );
+            );
+        }
     } else {
         nav_links.push_str(
             "<a href=\"https://sharbh.dev/investors/\" rel=\"noopener noreferrer\">Investors</a>",
@@ -685,7 +720,10 @@ fn page_shell_with_meta(
     );
 
     let csp_meta = if target == SiteTarget::GhPages {
-        format!("<meta http-equiv=\"Content-Security-Policy\" content=\"{GH_PAGES_CSP}\">\n")
+        format!(
+            "<meta http-equiv=\"Content-Security-Policy\" content=\"{GH_PAGES_CSP}\">\n{}",
+            gh_pages_robots_meta(target, route)
+        )
     } else {
         String::new()
     };
@@ -910,11 +948,8 @@ fn page_shell_with_meta(
 <div class=\"footer-col\"><h4>Sharbh Trika</h4><ul>\
 {footer_labs_li}\
 {footer_investors_li}\
-<li><a href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">Prangri (GUI)</a></li>\
-<li><a href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">Shulni (.sn)</a></li>\
-<li><a href=\"https://hub.sharbh.dev/\" rel=\"noopener noreferrer\">Sharbh Hub</a></li>\
-<li><a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">Sharbh Marketplace</a></li>\
-<li><a href=\"https://app.sharbh.dev/\" rel=\"noopener noreferrer\">Sharbh App</a></li>\
+<li><a href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">Prangri</a></li>\
+<li><a href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">Shulni</a></li>\
 <li><a href=\"https://github.com/SharbhDev/sharbh\" rel=\"noopener noreferrer\">GitHub Source</a></li>\
 <li><a href=\"{}\">llms.txt</a></li>\
 <li><a href=\"{}\">RSS Changelog</a></li>\
@@ -2146,8 +2181,16 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
     ] {
         llms.push_str(&format!("- [{label}]({})\n", resolver.canonical(route)));
     }
-    llms.push_str(
-        "\n## Sharbh Trika Websites\n\
+    if is_pre_ga(data) {
+        llms.push_str(
+            "\n## Sharbh Trika Websites\n\
+- [Sharbh](https://sharbh.dev/)\n\
+- [Shulni](https://shulni.dev/)\n\
+- [Prangri](https://prangri.dev/)\n",
+        );
+    } else {
+        llms.push_str(
+            "\n## Sharbh Trika Websites\n\
 - [Sharbh (sharbh.dev)](https://sharbh.dev/)\n\
 - [Sharbh Hub (hub.sharbh.dev)](https://hub.sharbh.dev/)\n\
 - [Sharbh Marketplace (market.sharbh.dev)](https://market.sharbh.dev/)\n\
@@ -2160,7 +2203,8 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
 - [Prangri Hub (hub.prangri.dev)](https://hub.prangri.dev/)\n\
 - [Prangri Marketplace (market.prangri.dev)](https://market.prangri.dev/)\n\
 - [Prangri App (app.prangri.dev)](https://app.prangri.dev/)\n",
-    );
+        );
+    }
     llms
 }
 
@@ -2456,7 +2500,7 @@ fn build_gh_pages(
 <a class=\"card-link\" href=\"{}\"><div><div class=\"icon-chip\">{}</div><h3>Accepted ADRs ({})</h3><p>UI, CRDTs, search, VT, transport, sandbox, and microVMs.</p></div><span class=\"card-foot\">Read ADRs {}</span></a>\
 <a class=\"card-link\" href=\"{}\"><div><div class=\"icon-chip icon-chip--ok\">{}</div><h3>Feature Specs ({})</h3><p>Terminal, editor, tokens, VCS, voice, and auth specs.</p></div><span class=\"card-foot\">Read Features {}</span></a>\
 <a class=\"card-link\" href=\"{}\"><div><div class=\"icon-chip icon-chip--info\">{}</div><h3>Research ({} Papers)</h3><p>{} domain briefs plus pure-CSS filter and BibTeX export.</p></div><span class=\"card-foot\">Browse Research {}</span></a>\
-<a class=\"card-link\" href=\"{}\"><div><div class=\"icon-chip icon-chip--danger\">{}</div><h3>Interactive Games (4)</h3><p>Cedar Gatekeeper, Token Golf, Trishula Lattice, and CAS /undo.</p></div><span class=\"card-foot\">Launch Arcade {}</span></a>\
+<a class=\"card-link\" href=\"{}\"><div><div class=\"icon-chip icon-chip--danger\">{}</div><h3>Interactive Games (6)</h3><p>Cedar Gatekeeper, CAS /undo, Token Golf, Trishula Lattice, Swarm, and Voice.</p></div><span class=\"card-foot\">Launch Arcade {}</span></a>\
 </div>\n\
 <div class=\"section-head\"><div><div class=\"eyebrow\">SHARBH TRIKA ARTWORK</div><h2>Shulni, Sharbh, and Prangri</h2></div><a class=\"btn\" href=\"{}\">Iconography {}</a></div>\n\
 <div class=\"cinema-frame\"><img class=\"cinema-img\" src=\"{}\" alt=\"Sharbh Trika banner showing Shulni, Sharbh, and Prangri\" width=\"1280\" height=\"720\" loading=\"lazy\"></div>\n\
@@ -3086,6 +3130,7 @@ fn build_website(
 <a class=\"btn\" href=\"{}\">{} {}</a>\
 <a class=\"btn\" href=\"{}\">{} {}</a>\
 </div>\
+<p class=\"muted hero-lanes\"><strong>Technical Evaluator:</strong> <a href=\"#verify-locally\">Run <code>srx demo --json</code></a> &middot; <strong>Contributor:</strong> <a href=\"https://github.com/SharbhDev/sharbh/blob/main/CONTRIBUTING.md\" rel=\"noopener noreferrer\">CONTRIBUTING.md</a> &middot; <strong>CISO / Pilot:</strong> <!--email_off--><a href=\"mailto:pilots@sharbh.dev\">pilots@sharbh.dev</a><!--/email_off--> &middot; <a href=\"https://github.com/SharbhDev/sharbh/blob/main/SECURITY.md\" rel=\"noopener noreferrer\">SECURITY.md</a></p>\
 <div class=\"apple-hero-stage forge-beam\"><div class=\"ade-stage\">\
 <input class=\"wb-radio\" type=\"radio\" name=\"wb\" id=\"wb-5\" checked>\
 <input class=\"wb-radio\" type=\"radio\" name=\"wb\" id=\"wb-1\">\
@@ -3151,7 +3196,7 @@ fn build_website(
 <div class=\"eyebrow\">v0.1.0 CI EXIT BUDGETS (PRE-BINARY TARGETS)</div>\
 <p class=\"muted\">Pre-binary targets from <code>README.md</code> compared against Electron ADE idle baselines (741–2,397 MiB).</p>\
 <div class=\"budget-split\">\
-<div class=\"ring-gauge\"><svg viewBox=\"0 0 100 100\" role=\"img\" aria-label=\"Target desktop memory under one quarter of Electron baseline\"><circle class=\"ring-track\" cx=\"50\" cy=\"50\" r=\"40\"/><circle class=\"ring-arc\" cx=\"50\" cy=\"50\" r=\"40\"/><text class=\"ring-val\" x=\"50\" y=\"49\" text-anchor=\"middle\">38x</text><text class=\"ring-sub\" x=\"50\" y=\"63\" text-anchor=\"middle\">floor target</text></svg></div>\
+<div class=\"ring-gauge\"><svg viewBox=\"0 0 100 100\" role=\"img\" aria-label=\"Target desktop memory 4.1x ratio vs 741 MiB Electron baseline (unmeasured target)\"><circle class=\"ring-track\" cx=\"50\" cy=\"50\" r=\"40\"/><circle class=\"ring-arc\" cx=\"50\" cy=\"50\" r=\"40\"/><text class=\"ring-val\" x=\"50\" y=\"49\" text-anchor=\"middle\">4.1x</text><text class=\"ring-sub\" x=\"50\" y=\"63\" text-anchor=\"middle\">unmeasured</text></svg></div>\
 <div class=\"bar-list\">\
 <div class=\"bar-row\"><span>srx-pty target (&lt;2%)</span><div class=\"bar-track\"><div class=\"bar-fill bar-fill--ok bar-w-3\"></div></div><span class=\"bar-num\">&lt;15 MiB</span></div>\
 <div class=\"bar-row\"><span>srxd daemon (&lt;7%)</span><div class=\"bar-track\"><div class=\"bar-fill bar-fill--gold bar-w-9\"></div></div><span class=\"bar-num\">&lt;50 MiB</span></div>\
@@ -3169,7 +3214,7 @@ fn build_website(
 <a class=\"audit-row\" href=\"{}\"><span class=\"audit-row-l\"><span class=\"legend-dot legend-dot--fnd\"></span><span><strong>Go-to-Market Strategy</strong> &mdash; {}/{} tools with 6 frameworks</span></span><span class=\"audit-row-count\">GTM {}</span></a>\
 </div></div>\
 </div>\n\
-<div class=\"section-head\"><div><div class=\"eyebrow\">VERIFIED RUNTIME CAPABILITIES</div><h2>Four Pillars Shipping on main</h2><p class=\"muted\">Run these commands locally from this repository with zero cloud accounts or Docker.</p></div></div>\
+<div class=\"section-head\"><div><div class=\"eyebrow\">SOURCE-BUILD EXPERIMENTAL (0.0.1)</div><h2>Four Pillars Under Active Build</h2><p class=\"muted\">Source commands require a local clone and Rust 1.92.0+. Cedar Gate Tier-3 caveat: macOS Seatbelt and older Linux kernels report <code>BestEffort</code> and cannot enforce strict kernel airgap alone.</p></div></div>\
 <div class=\"grid grid-2 reveal-item\">\
 <div class=\"card\"><div class=\"eyebrow\">CONTAINMENT &amp; WRAPPER</div><h3>Offline Exposure Audit &amp; Wrapper</h3><p class=\"muted\"><code>srx scan</code>, <code>srx init</code>, and <code>srx wrap -- &lt;cmd&gt;</code> isolate agents offline. <code>srx demo --live --card --report --share-url</code> and <code>--lab org-mdm|optical|grammar</code> prove containment locally.</p></div>\
 <div class=\"card\"><div class=\"eyebrow\">FINOPS, MESH &amp; REPRODUCIBILITY</div><h3>SEAM-04 Receipts, Quota Pool &amp; Repro</h3><p class=\"muted\"><code>srx audit roi</code> and <code>srx-llm serve</code> emit <code>srx_finops_v1</code> receipts; <code>srx llm pool</code> and <code>srx-tui /quota</code> track pools. <code>srx-llm spec-plan</code> drives Compute Mesh failover (<code>ADR-0022</code>), and <code>verify-repro</code> checks cross-OS parity.</p></div>\
@@ -3522,7 +3567,7 @@ fn build_website(
 <article class=\"card\"><h3>Hash-Anchored Diff Comments</h3><p>Attach line-range review notes bound to content digests across Desktop, Web, and Mobile.</p></article>\n\
 <article class=\"card\"><h3>Multi-Machine Switcher</h3><p>Switch cleanly between local <code>srxd</code>, SSH, WSL, and Iroh P2P remote hosts.</p></article>\n\
 <article class=\"card\"><h3>Biometric Mobile Approvals &amp; Voice Gate</h3><p>Approve Tier-3 actions with P-256 hardware assertions. Destructive voice phrases always pause for confirmation.</p></article>\n\
-<article class=\"card\"><h3>Multi-Agent Thread Hub (T3 Code Parity)</h3><p>Run <code>srx up --yes</code>, swap providers mid-thread, steer or queue prompts, save guarded turn checkpoints, hand off with secret scrubbing, and draft offline PRs across Desktop, TUI, Web, iOS, and Android.</p></article>\n\
+<article class=\"card\"><h3>Multi-Agent Thread Hub (T3 Code Parity, Target v0.1.0+)</h3><p>Planned <code>v0.1.0</code> Checkpoint <code>0J</code>: <code>srx up --yes</code>, mid-thread provider swap, steer or queue prompts, guarded turn checkpoints, secret-scrubbed handoff, and offline PR drafts.</p></article>\n\
 </div>\n\
 <div class=\"btn-row\">{}</div>\n",
         render_parity_hub_buttons(resolver, &[("/downloads/", "Downloads")]),
@@ -3540,7 +3585,7 @@ fn build_website(
 <h2>14 Settings Categories</h2>\n\
 <div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Category</th><th>Scope</th></tr></thead><tbody>\
 <tr><td><strong>General</strong></td><td>Locale, startup mode, and safe workspace defaults.</td></tr>\
-<tr><td><strong>Appearance</strong></td><td>11 Trika families, 36 JSON themes, CVD-safe mode, and compact layout.</td></tr>\
+<tr><td><strong>Appearance</strong></td><td>11 Trika families, 22 light/dark themes (44 CVD-safe states), and compact layout.</td></tr>\
 <tr><td><strong>Providers</strong></td><td>42 offline providers with <code>keychain://</code> credential references.</td></tr>\
 <tr><td><strong>Models</strong></td><td>Favorites, recents, reasoning effort, and 20% compaction buffer.</td></tr>\
 <tr><td><strong>Agents</strong></td><td><code>Build</code>, <code>Plan</code>, <code>General</code>, and <code>Explore</code> modes.</td></tr>\
@@ -3621,7 +3666,7 @@ fn build_website(
 
     let t3code_body = format!(
         "<h1>T3 Code Multi-Surface Control-Plane Parity</h1>\n\
-<p class=\"lead\">Sharbh delivers full T3 Code parity (<code>v0.1.0</code> Checkpoint <code>0J</code>, <code>FF-187</code>–<code>FF-194</code>) in clean-room <code>Apache-2.0</code> pure Rust across Desktop, Web, Mobile, TUI, CLI, and 10-Foot TV.</p>\n\
+<p class=\"lead\">Target <code>v0.1.0+</code> (Checkpoint <code>0J</code>, <code>FF-187</code>–<code>FF-194</code>): clean-room <code>Apache-2.0</code> pure-Rust T3 Code parity planned across Desktop, Web, Mobile, TUI, CLI, and 10-Foot TV.</p>\n\
 <div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Dimension</th><th>Desktop (GPUI)</th><th>Web (0 B JS SSR)</th><th>Mobile (iOS / Android)</th><th>TUI / CLI / TV</th></tr></thead><tbody>\
 <tr><td><strong>Views</strong></td><td>Thread Hub, Checkpoints, Queue, Diffs, BYO Quota strip</td><td>Thread Hub, Checkpoints, Queue, BYO Quota strip</td><td>Provider-filtered Thread Hub, Checkpoints, Queue, Quota</td><td><code>/checkpoints</code>, <code>/queue</code>, read-only <code>/tv</code> wallboard</td></tr>\
 <tr><td><strong>Workflows</strong></td><td>Create, Swap, Steer/Queue, Handoff, Checkpoint, Revert, Archive, Commit/Push/PR</td><td>Operator HTML POST forms for all thread &amp; worktree actions</td><td>Create, Swap, Steer/Queue, Handoff, Checkpoint, Revert, Archive, Commit/Push/PR</td><td><code>srx thread</code>, <code>/thread send</code>, <code>/handoff</code>, <code>/push</code>, <code>/pr</code></td></tr>\
@@ -3874,7 +3919,7 @@ srx acp --state-dir ~/.srx</code></pre>\n\
         "/editor/",
         "Native Editor Parity",
         "Sublime-grade pure-Rust editor parity across desktop, SSH TUI, web, mobile, CLI, and TV kiosk.",
-        &crate::pages::render_editor_page(resolver),
+        &crate::pages::render_editor_page(resolver, is_pre_ga(data)),
     );
 
     insert(

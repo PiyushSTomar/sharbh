@@ -265,7 +265,7 @@ Post-deploy checks verify Cloudflare zone-level HSTS does not emit a duplicate `
 ## Non-Functional Requirements
 
 * **Security and Privacy:** Primary `.dev` pages and `gh-pages` mirrors serve `0 B JS / 0 B WASM`, set no cookies, and load zero external origins. Wrap `pilots@sharbh.dev` in `<!--email_off-->...<!--/email_off-->`. Disable Cloudflare Web Analytics JS beacon.
-* **Footprint and Budgets:** Warn to `stderr` when compressed primary HTML exceeds `61_440 B` (`60 KiB`); fail above `153_600 B` (`150 KiB`). Keep existing per-repo total-byte caps (`srx-site`: `25 MiB` slim / `48 MiB` full; `sn-site`: `25 MiB`; `pn-site`: `12 MiB` / `32 MiB`) and WASM caps (`122_880 B` in `srx-site`/`pn-site`; `sn-site` per `OQ-1`).
+* **Footprint and Budgets:** Warn to `stderr` when compressed primary HTML exceeds `61_440 B` (`60 KiB`); fail above `153_600 B` (`150 KiB`). Keep existing per-repo total-byte caps (`srx-site`: `25 MiB` slim / `56 MiB` full; `sn-site`: `25 MiB`; `pn-site`: `12 MiB` / `32 MiB`) and WASM caps (`122_880 B` in `srx-site`/`pn-site`; `sn-site` per `OQ-1`).
 * **Rollout and Rollback:** Ship independent Track 0 PRs in `shulni`, `prangri`, and `sharbh`. These repositories contain no database schemas. Roll back hosted artifacts by redeploying the previous signed commit.
 
 ---

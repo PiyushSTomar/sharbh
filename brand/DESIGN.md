@@ -41,7 +41,7 @@ max_flash_hz: 3
 ---
 # Sharbh Visual Design System (`./brand/`)
 
-* **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
+* **Author:** Sarvex Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-21
 * **Version:** `0.0.1`
 * **Status:** Active Specification

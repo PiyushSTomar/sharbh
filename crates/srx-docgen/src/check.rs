@@ -179,6 +179,13 @@ pub fn check_repo(root: &Path, facts: &RepoFacts) -> io::Result<Vec<Violation>> 
             check_pitch_solicitation(&rel, &text, &mut violations);
         }
 
+        if PUBLIC_DOCS.contains(&rel.as_str())
+            || rel.starts_with("brand/")
+            || rel == "TRADEMARKS.md"
+        {
+            check_public_ascii_author(&rel, &text, &mut violations);
+        }
+
         if STYLE_STRICT_DOCS.contains(&rel.as_str())
             || rel.starts_with("principles/")
             || rel == "design/principles.md"
@@ -1857,6 +1864,40 @@ fn contains_phrase_strict(haystack: &str, needle: &str) -> bool {
     false
 }
 
+fn strip_inline_code_spans(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut in_code = false;
+    for ch in line.chars() {
+        if ch == '`' {
+            in_code = !in_code;
+            out.push(' ');
+        } else if !in_code {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+fn check_public_ascii_author(rel: &str, text: &str, out: &mut Vec<Violation>) {
+    let (skipped, body_text) = strip_frontmatter(text);
+    let mut in_fence = false;
+    let mut fence_marker = String::new();
+    for (idx, line) in body_text.lines().enumerate() {
+        if update_fence(line, &mut in_fence, &mut fence_marker) || in_fence {
+            continue;
+        }
+        let prose = strip_inline_code_spans(line);
+        if prose.contains("Sarvex ☠") {
+            out.push(Violation::error(
+                rel.to_owned(),
+                skipped + idx + 1,
+                "PUBLIC_ASCII_AUTHOR",
+                "Use plain ASCII 'Sarvex Jatasra' in public, brand, and trademark docs.".to_owned(),
+            ));
+        }
+    }
+}
+
 fn check_public_jargon(rel: &str, text: &str, out: &mut Vec<Violation>) {
     let (skipped, body_text) = strip_frontmatter(text);
     let mut in_fence = false;
@@ -2040,5 +2081,23 @@ fn collect_html_links(line: &str, out: &mut Vec<String>) {
                 break;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn public_ascii_author_ignores_fences_and_backticks() {
+        let mut ok = Vec::new();
+        let sample_ok = "Use plain ASCII `Sarvex Jatasra`. Keep `Sarvex ☠ Jatasra` for Git.\n```toml\nname = \"Sarvex ☠ Jatasra\"\n```\n";
+        check_public_ascii_author("brand/VOICE.md", sample_ok, &mut ok);
+        assert!(ok.is_empty(), "unexpected violations: {ok:?}");
+
+        let mut bad = Vec::new();
+        check_public_ascii_author("README.md", "Copyright 2026 Sarvex ☠ Jatasra", &mut bad);
+        assert_eq!(bad.len(), 1);
+        assert_eq!(bad[0].code, "PUBLIC_ASCII_AUTHOR");
     }
 }

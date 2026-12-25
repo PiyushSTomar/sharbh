@@ -229,7 +229,7 @@ Add a `* **References:** [Verbal Identity Kit](../VOICE.md)` header bullet (use 
   * Add the Section 5 header template and a one-line `Apache-2.0` precedence note.
   * Add the flat active-surface table with `Prangri` copy and the note on bootstrap test crates in Rust.
   * Add `PRAHN-gree` phonetics. Link the `prx` ban to `https://github.com/SharbhDev/sharbh/blob/main/TRADEMARKS.md#technical-prefix-notice-srx-sn-pn-and-prx-ban`.
-  * Add an upstream link to `https://github.com/SharbhDev/sharbh/blob/main/brand/VOICE.md`. (`pn-site` `ingest_brand_docs` allowlists only `DESIGN.md` and `ICONOGRAPHY.md`, so `pn-site` needs no edit.)
+  * Add an upstream link to `https://github.com/SharbhDev/sharbh/blob/main/brand/VOICE.md`. (`pn-site` copies `brand/assets/` and generates deterministic `assets/og/` PNG cards while keeping `brand/drafts/` and `brand/social/` excluded.)
 * **`brand/DESIGN.md` and `brand/ICONOGRAPHY.md` (Modify):** Add `./VOICE.md` to `References`.
 * **`brand/social/README.md` (Modify):** Apply the `../VOICE.md` header and column-mapping rules above.
 
@@ -255,7 +255,7 @@ Add a `* **References:** [Verbal Identity Kit](../VOICE.md)` header bullet (use 
 * **`Shulni`:** Run `cargo xtask docs check` (aliases `crates/sn-xtask`). Expect exit code `0`.
 * **`Prangri`:** Run `cargo xtask docs check` (aliases `crates/pn-xtask`; emits `Err(String)` and scans `prx`). Run `cargo xtask site check` (`pn-site check --repo .`). Expect exit code `0`.
 * **Length checks (all three `brand/VOICE.md` files):**
-  * Check Unicode scalar lengths with Python `len(html.escape(text, quote=True))`: `og_title <= 60`, `slogan_readme <= 60`, `og_description <= 155`, `bio_linkedin_co <= 120`, and `bio_github <= 350`.
+  * Verify lengths with pure-Rust `cargo xtask docs check` (`srx-docgen`): `og_title <= 60`, `slogan_readme <= 60`, `og_description <= 155`, `bio_linkedin_co <= 120`, and `bio_github <= 350`.
   * Check `bio_x <= 160` with X weights (`>= 15` chars reserved for prerelease tags). Emoji and CJK count as `2`; any `t.co` URL counts as `23`.
 * **Prose and link checks:**
   * Check non-denylist prose against [AGENTS.md](../AGENTS.md) §4 (zero contractions, filler verbs, promotional adjectives, unquoted `prx`, or `#RRGGBB` hex literals).

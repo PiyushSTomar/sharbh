@@ -11,6 +11,9 @@
 
 ## Overview
 
+> [!NOTE]
+> **0.0.1 Parked Status:** `sharbh.shop` stays parked with zero live DNS, TLS, or checkout infrastructure at `VERSION 0.0.1`. All settled architecture and legal decisions remain intact below for post-Checkpoint `0C` activation.
+
 The **Sharbh Trinity** contains three repositories: **Sharbh** (Act-1 core agent runtime), **Shulni** (Act-2 systems language), and **Prangri** (Act-2 user-interface toolkit). Act-1 receives `90%` of maintainer focus, and Act-2 forms gated research under the `90/10` rule ([Business Model](./business.md) §8).
 
 This document defines the architecture, legal boundaries, launch gates, and catalog rules for **Sharbh** community merchandise on **`sharbh.shop`**. It places third-party checkout scripts and cookies on a separate registrable domain (`eTLD+1`), away from static documentation, marketing, and redirector routes on `sharbh.dev`, `shulni.dev`, and `prangri.dev`.

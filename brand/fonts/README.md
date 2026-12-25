@@ -1,6 +1,6 @@
 # Sharbh Fonts Guide (`brand/fonts/`)
 
-* **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
+* **Author:** Sarvex Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-24
 * **Version:** `0.0.1`
 * **Status:** Active Guide

@@ -2,7 +2,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./brand/assets/lockup-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="./brand/assets/lockup-light.svg" />
-    <img src="./brand/assets/lockup-dark.svg" width="460" alt="Sharbh horizontal wordmark lockup: geometric Trishula crest with SHAHRB wordmark" />
+    <img src="./brand/assets/lockup-dark.svg" width="460" alt="Sharbh horizontal wordmark lockup: geometric Trishula crest with SHARBH wordmark" />
   </picture>
 </p>
 
@@ -36,10 +36,14 @@
   <a href="#roadmap">Roadmap</a>
 </p>
 
-<p align="center">
-  <img src="./brand/assets/demo.gif" alt="Animated Sharbh demo showing live workspace validation (VERSION 0.0.1) and planned v0.1.0 srx doctor, Cedar firewall, srx-oracle holdout checks, and /context rollback workflow" width="100%" />
-</p>
-<p align="center"><sub>Live workspace verification (<code>VERSION 0.0.1</code>) and planned <code>v0.1.0</code> runtime workflow</sub></p>
+## `0.0.1` Trust Strip
+
+| Status Tier | What Exists Today (`VERSION 0.0.1`) | Proof Time &amp; Command |
+| :--- | :--- | :--- |
+| **`Docs & Specs Today`** | Architecture specs, `15` core principles, `26` ADRs, clean-room tool dossiers, and static `0 B JS` proof receipts on [sharbh.dev/contain/](https://sharbh.dev/contain/). | `< 60 s` in any browser (zero install, zero JS). |
+| **`Source-Build Experimental (0.0.1)`** | `44` workspace crates compiling from source (`srx scan`, `srx init`, `srx wrap`, `srx demo --json`). Cedar Gate Tier-3 caveat: macOS Seatbelt reports `BestEffort`. | Minutes from local clone (Rust `1.92.0+`): `cargo run -p srx -- demo --json` |
+| **`Target v0.1.0+`** | Signed multi-OS installers (`Checkpoint 0C`), `T3 Code` parity (`Checkpoint 0J`), and `app.*`/`hub.*`/`market.*` origins (not live at `0.0.1`). | Tracked in [design/roadmap.md](./design/roadmap.md). |
+| **`License & Privacy`** | Clean-room `Apache-2.0`, zero CLA (DCO `Signed-off-by:`), zero cookies, zero third-party telemetry. Pilot inquiries: `pilots@sharbh.dev`. | [LICENSE](./LICENSE) · [SECURITY.md](./SECURITY.md) |
 
 > **In one line:** One local-first pure-Rust runtime to run, isolate, and verify code agents across six native surfaces with zero Docker and zero leaked secrets.
 
@@ -57,6 +61,11 @@
 ---
 
 ## See It in Action
+
+<p align="center">
+  <img src="./brand/assets/demo.gif" alt="Animated Sharbh demo showing live workspace validation (VERSION 0.0.1) and planned v0.1.0 srx doctor, Cedar firewall, srx-oracle holdout checks, and /context rollback workflow" width="100%" />
+</p>
+<p align="center"><sub>Live workspace verification (<code>VERSION 0.0.1</code>) and planned <code>v0.1.0</code> runtime workflow</sub></p>
 
 Inspect sandbox status with `srx doctor`, check hidden holdouts with `srx-oracle`, verify policy rules with `srx-verify`, and inspect exact prompt tokens with `/context`:
 
@@ -334,11 +343,11 @@ Five security invariants govern every session:
 
 | Area | Maturity | Details |
 | :--- | :--- | :--- |
-| **Exposure audit and wrapper** | `Ships Today` | `srx scan`, `srx init`, `srx wrap -- <cmd>`, `srx demo --live --card --report --share-url`, `srx demo --lab org-mdm|optical|grammar`, and zero-JS [`/contain/`](https://sharbh.dev/contain/). |
-| **Audit, FinOps, repro, and PQC** | `Ships Today` | `srx audit roi`, `SEAM-04` `srx_finops_v1` receipts (`srx-llm serve`), `srx llm pool`, `srx-tui` `/quota` and `/accounts`, `cargo xtask release verify-repro`, `srx blob` (`BEP 52`), and `cargo xtask pqc cross-track` / `linked-e2e` (`ADR-0010`). |
-| **Mesh, PTC, and Sensitive Vaults** | `Ships Today` | Compute Mesh `srx-llm spec-plan` / `spec-run` with QUIC failover gate (`ADR-0022`); confined `srx-wasm` PTC workers and `srx doctor` PTC probe; `ADR-0027` Vaults 2–4 (`0x0D79..=0x0D7B`, `Cedar` `inv-16e`/`inv-16f`). |
-| **Sessions, 3-Way Merge, and Web SSR** | `Ships Today` | `srx sessions fork`, `interrupt`, `cancel-inbox`; GPUI 3-Way Merge conflict resolver (`crates/srx-ui/src/gpui/code.rs`); zero-JS SSR `srx-web` operator plugin lifecycle forms. |
-| **Independent confinement suite** | `Ships Today` | [`SharbhDev/cagebench`](https://github.com/SharbhDev/cagebench) (`v0.0.2`): standalone zero-dep suite, `21` Track B probes, `14` adapters, `6/6` OS×arch CI parity (`Sharbh`: `Unmeasured` per `P-06`, [ADR-0023](./adr/0023-benchmarks.md)). |
+| **Exposure audit and wrapper** | `Source-Build Experimental (0.0.1)` | `srx scan`, `srx init`, `srx wrap -- <cmd>`, `srx demo --live --card --report --share-url`, `srx demo --lab org-mdm|optical|grammar`, and zero-JS [`/contain/`](https://sharbh.dev/contain/). |
+| **Audit, FinOps, repro, and PQC** | `Source-Build Experimental (0.0.1)` | `srx audit roi`, `SEAM-04` `srx_finops_v1` receipts (`srx-llm serve`), `srx llm pool`, `srx-tui` `/quota` and `/accounts`, `cargo xtask release verify-repro`, `srx blob` (`BEP 52`), and `cargo xtask pqc cross-track` / `linked-e2e` (`ADR-0010`). |
+| **Mesh, PTC, and Sensitive Vaults** | `Source-Build Experimental (0.0.1)` | Compute Mesh `srx-llm spec-plan` / `spec-run` with QUIC failover gate (`ADR-0022`); confined `srx-wasm` PTC workers and `srx doctor` PTC probe; `ADR-0027` Vaults 2–4 (`0x0D79..=0x0D7B`, `Cedar` `inv-16e`/`inv-16f`). |
+| **Sessions, 3-Way Merge, and Web SSR** | `Source-Build Experimental (0.0.1)` | `srx sessions fork`, `interrupt`, `cancel-inbox`; GPUI 3-Way Merge conflict resolver (`crates/srx-ui/src/gpui/code.rs`); zero-JS SSR `srx-web` operator plugin lifecycle forms. |
+| **Independent confinement suite** | `Source-Build Experimental (0.0.1)` | [`SharbhDev/cagebench`](https://github.com/SharbhDev/cagebench) (`v0.0.2`): standalone zero-dep suite, `21` Track B probes, `14` adapters, `6/6` OS×arch CI parity (`Sharbh`: `Unmeasured` per `P-06`, [ADR-0023](./adr/0023-benchmarks.md)). |
 | **Sandboxed browser labs** | `Opt-In Island` | 3-Tab [Developer Proof Studio](https://sharbh.dev/learn/studio/) (`srx-island`, `connect-src 'self'`), [Offline Receipt Verifier](https://sharbh.dev/contain/replay/) (`connect-src 'none'`), and 3D Containment Labs ([`/learn/play/metro/`](https://sharbh.dev/learn/play/metro/), [`/learn/play/vault/`](https://sharbh.dev/learn/play/vault/)). Core `sharbh.dev` routes and `gh-pages` ship `0 B` JS and `0 B` WASM. |
 | **Installers and public relay** | `Planned` | Signed `v0.1.0` multi-OS installers and `v0.3.0` public Access-Gated `app.sharbh.dev` blind-relay web workspace. |
 
@@ -523,7 +532,7 @@ The **Sharbh Trika** pairs [**Sharbh**](https://sharbh.dev/) (`sr` / `srx`, cent
 
 ## License and Author
 
-Apache-2.0 License — Copyright 2026 Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`). Zero CLA required (DCO-only via `Signed-off-by:`). Clean-room `Apache-2.0` core ([LICENSE](./LICENSE), [NOTICE](./NOTICE), [DCO](./DCO), [TRADEMARKS.md](./TRADEMARKS.md)); see [AGENTS.md](./AGENTS.md) for the strict Cargo license allowlist.
+Apache-2.0 License — Copyright 2026 Sarvex Jatasra (`sarvex.jatasra@gmail.com`). Zero CLA required (DCO-only via `Signed-off-by:`). Clean-room `Apache-2.0` core ([LICENSE](./LICENSE), [NOTICE](./NOTICE), [DCO](./DCO), [TRADEMARKS.md](./TRADEMARKS.md)); see [AGENTS.md](./AGENTS.md) for the strict Cargo license allowlist.
 
 * **Follow releases:** Star or Watch this repository and track [Releases](https://github.com/SharbhDev/sharbh/releases).
 * **Contribute & security:** [CONTRIBUTING.md](./CONTRIBUTING.md) · [SECURITY.md](./SECURITY.md) · [CONDUCT.md](./CONDUCT.md) · [GOVERNANCE.md](./GOVERNANCE.md) · [MAINTAINERS.md](./MAINTAINERS.md) · [SUPPORT.md](./SUPPORT.md) · [CHANGELOG.md](./CHANGELOG.md).
