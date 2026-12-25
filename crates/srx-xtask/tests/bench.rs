@@ -450,6 +450,18 @@ fn soak_harness_evaluates_slopes_audit_chain_and_surface_coverage() {
     assert!(ok.all_audit_chains_valid);
     let encoded = format_soak_report_json(&ok);
     assert!(parse_json(&encoded).is_ok(), "invalid soak JSON: {encoded}");
+    assert!(encoded.contains("\"profile\":null"), "{encoded}");
+    let mut measured = ok.clone();
+    measured.profile = Some("release");
+    let encoded_release = format_soak_report_json(&measured);
+    assert!(
+        parse_json(&encoded_release).is_ok(),
+        "invalid soak JSON: {encoded_release}"
+    );
+    assert!(
+        encoded_release.contains("\"profile\":\"release\""),
+        "{encoded_release}"
+    );
     assert!(encoded.contains("\"schema\":\"sharbh.soak/v1\""));
     assert!(encoded.contains("\"passed\":true"));
 
@@ -560,6 +572,22 @@ fn soak_harness_evaluates_slopes_audit_chain_and_surface_coverage() {
     assert_eq!(full_cfg.cycles, 1200);
     assert!(parse_soak_args(&["--cycles".to_owned(), "1".to_owned()]).is_err());
     assert!(parse_soak_args(&["--bogus".to_owned()]).is_err());
+
+    // Build profile: release by default, debug on request.
+    assert!(smoke_cfg.release);
+    assert!(full_cfg.release);
+    let dbg = parse_soak_args(&["--profile".to_owned(), "debug".to_owned()])
+        .unwrap_or_else(|e| panic!("parse --profile debug: {e}"));
+    assert!(!dbg.release);
+    let rel = parse_soak_args(&["--profile=release".to_owned()])
+        .unwrap_or_else(|e| panic!("parse --profile=release: {e}"));
+    assert!(rel.release);
+    assert!(parse_soak_args(&["--profile".to_owned(), "fast".to_owned()]).is_err());
+    let dbg_eq = parse_soak_args(&["--profile=debug".to_owned()])
+        .unwrap_or_else(|e| panic!("parse --profile=debug: {e}"));
+    assert!(!dbg_eq.release);
+    assert!(parse_soak_args(&["--profile=".to_owned()]).is_err());
+    assert!(parse_soak_args(&["--profile".to_owned()]).is_err());
 
     // Process metrics parsers.
     assert_eq!(

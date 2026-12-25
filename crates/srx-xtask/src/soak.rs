@@ -160,6 +160,9 @@ pub struct SoakConfig {
     pub as_json: bool,
     pub out_path: Option<PathBuf>,
     pub budget: SoakBudget,
+    /// Build and run optimized `release` binaries (default), which are closer to shipped `dist` builds than
+    /// debug binaries. `--profile debug` keeps the old debug build for local diagnosis.
+    pub release: bool,
 }
 
 impl SoakConfig {
@@ -178,6 +181,7 @@ impl SoakConfig {
             as_json: false,
             out_path: None,
             budget: SoakBudget::for_mode(mode),
+            release: true,
         }
     }
 }
@@ -215,6 +219,8 @@ pub struct SoakReport {
     pub collab_ops: u64,
     pub passed: bool,
     pub failures: Vec<String>,
+    /// Build profile of the measured binaries (`release` or `debug`); `None` for offline evaluation.
+    pub profile: Option<&'static str>,
 }
 
 /// Entrypoint for `cargo xtask bench soak [flags...]`.
@@ -224,7 +230,7 @@ pub fn run(repo_root: &Path, args: &[String]) -> Result<(), String> {
         .any(|a| matches!(a.as_str(), "-h" | "--help" | "help"))
     {
         println!(
-            "Usage:\n  cargo xtask bench soak [--mode <smoke|soak-72h>] [--cycles <u32>] [--duration-secs <u64>] [--ops-per-cycle <u32>] [--sample-interval-secs <u64>] [--max-rss-slope-kib <f64>] [--max-fd-slope <f64>] [--max-peak-rss-mib <f64>] [--skip-build] [--json] [--out <path>]"
+            "Usage:\n  cargo xtask bench soak [--mode <smoke|soak-72h>] [--cycles <u32>] [--duration-secs <u64>] [--ops-per-cycle <u32>] [--sample-interval-secs <u64>] [--max-rss-slope-kib <f64>] [--max-fd-slope <f64>] [--max-peak-rss-mib <f64>] [--profile <release|debug>] [--skip-build] [--json] [--out <path>]"
         );
         return Ok(());
     }
@@ -245,8 +251,9 @@ pub fn run(repo_root: &Path, args: &[String]) -> Result<(), String> {
         println!("{json}");
     } else {
         println!(
-            "soak mode={} passed={} samples={} rss_slope_kib_per_cycle={:.3} peak_rss_mib={:.2} final_audit_rows={} ops(d={},p={},a={},c={})",
+            "soak mode={} profile={} passed={} samples={} rss_slope_kib_per_cycle={:.3} peak_rss_mib={:.2} final_audit_rows={} ops(d={},p={},a={},c={})",
             report.mode.as_str(),
+            report.profile.unwrap_or("unknown"),
             report.passed,
             report.samples,
             report.rss_slope_kib_per_cycle,
@@ -334,6 +341,10 @@ pub fn parse_soak_args(args: &[String]) -> Result<SoakConfig, String> {
             )?;
         } else if let Some(v) = arg.strip_prefix("--max-peak-rss-mib=") {
             cfg.budget.max_peak_rss_mib = parse_non_neg_f64(v, "--max-peak-rss-mib")?;
+        } else if arg == "--profile" {
+            cfg.release = parse_profile(next_val(args, &mut i, "--profile")?)?;
+        } else if let Some(v) = arg.strip_prefix("--profile=") {
+            cfg.release = parse_profile(v)?;
         } else if arg == "--skip-build" {
             cfg.skip_build = true;
         } else if arg == "--json" {
@@ -355,6 +366,16 @@ pub fn parse_soak_args(args: &[String]) -> Result<SoakConfig, String> {
         return Err("--ops-per-cycle must be in 1..=10000.".to_owned());
     }
     Ok(cfg)
+}
+
+fn parse_profile(raw: &str) -> Result<bool, String> {
+    match raw {
+        "release" => Ok(true),
+        "debug" => Ok(false),
+        other => Err(format!(
+            "Unknown --profile '{other}'. Use release or debug."
+        )),
+    }
 }
 
 fn next_val<'a>(args: &'a [String], i: &mut usize, flag: &str) -> Result<&'a str, String> {
@@ -522,6 +543,7 @@ pub fn evaluate_soak_samples(
         collab_ops,
         passed,
         failures,
+        profile: None,
     }
 }
 
@@ -611,6 +633,12 @@ pub fn probe_process_open_fds(pid: u32) -> Option<u64> {
     }
 }
 
+/// Fails closed on a missing RSS sample. A failed probe must not enter the slope and peak as 0 KiB:
+/// one such sample hides a leak in a short run, and about 2% of samples hide one in a 1,000-cycle run.
+fn require_rss_sample(sample: Option<u64>, cycle: u32, pid: u32) -> Result<u64, String> {
+    sample.ok_or_else(|| format!("srxd RSS probe failed at cycle {cycle} (pid {pid})"))
+}
+
 struct TempDirGuard(PathBuf);
 
 impl Drop for TempDirGuard {
@@ -646,21 +674,39 @@ impl Drop for DaemonChildGuard {
     }
 }
 
-fn target_bin(repo_root: &Path, name: &str, is_example: bool) -> PathBuf {
+/// Resolves Cargo's target directory like `bench hooks`: `CARGO_TARGET_DIR` when set and non-empty
+/// (relative values join `repo_root`), else `repo_root/target`.
+fn soak_target_root(repo_root: &Path, cargo_target_dir: Option<std::ffi::OsString>) -> PathBuf {
+    match cargo_target_dir.filter(|v| !v.is_empty()) {
+        Some(td) => {
+            let td = PathBuf::from(td);
+            if td.is_absolute() {
+                td
+            } else {
+                repo_root.join(td)
+            }
+        }
+        None => repo_root.join("target"),
+    }
+}
+
+fn target_bin(target_root: &Path, name: &str, is_example: bool, release: bool) -> PathBuf {
     let exe = if cfg!(windows) {
         format!("{name}.exe")
     } else {
         name.to_owned()
     };
+    let profile_dir = target_root.join(if release { "release" } else { "debug" });
     if is_example {
-        repo_root.join("target/debug/examples").join(exe)
+        profile_dir.join("examples").join(exe)
     } else {
-        repo_root.join("target/debug").join(exe)
+        profile_dir.join(exe)
     }
 }
 
-fn build_soak_binaries(repo_root: &Path) -> Result<(), String> {
+fn build_soak_binaries(repo_root: &Path, release: bool) -> Result<(), String> {
     let cargo = crate::dispatch::resolved_cargo_program();
+    let profile_args: &[&str] = if release { &["--release"] } else { &[] };
     let status = Command::new(&cargo)
         .current_dir(repo_root)
         .args([
@@ -674,6 +720,7 @@ fn build_soak_binaries(repo_root: &Path) -> Result<(), String> {
             "-p",
             "srx-agent",
         ])
+        .args(profile_args)
         .status()
         .map_err(|e| format!("Failed to invoke cargo build for soak binaries: {e}"))?;
     if !status.success() {
@@ -682,6 +729,7 @@ fn build_soak_binaries(repo_root: &Path) -> Result<(), String> {
     let status2 = Command::new(&cargo)
         .current_dir(repo_root)
         .args(["build", "-p", "srx-collab", "--example", "collab_soak"])
+        .args(profile_args)
         .status()
         .map_err(|e| format!("Failed to invoke cargo build for collab_soak example: {e}"))?;
     if !status2.success() {
@@ -746,17 +794,25 @@ fn run_json_cmd(cmd: &mut Command, label: &str) -> Result<JsonVal, String> {
 
 /// Runs the live multi-surface soak harness across `srxd`, `srx-pty`, `srx-agent`, and `srx-collab`.
 pub fn run_soak(repo_root: &Path, cfg: &SoakConfig) -> Result<SoakReport, String> {
-    if !cfg.skip_build {
-        build_soak_binaries(repo_root)?;
+    if cfg!(not(unix)) {
+        return Err("soak RSS and FD probes are not supported on this platform; run the soak on Linux or macOS.".to_owned());
     }
-    let srxd_bin = target_bin(repo_root, "srxd", false);
-    let srx_bin = target_bin(repo_root, "srx", false);
-    let pty_bin = target_bin(repo_root, "srx-pty", false);
-    let agent_bin = target_bin(repo_root, "srx-agent", false);
-    let collab_bin = target_bin(repo_root, "collab_soak", true);
+    if !cfg.skip_build {
+        build_soak_binaries(repo_root, cfg.release)?;
+    }
+    let target_root = soak_target_root(repo_root, std::env::var_os("CARGO_TARGET_DIR"));
+    let srxd_bin = target_bin(&target_root, "srxd", false, cfg.release);
+    let srx_bin = target_bin(&target_root, "srx", false, cfg.release);
+    let pty_bin = target_bin(&target_root, "srx-pty", false, cfg.release);
+    let agent_bin = target_bin(&target_root, "srx-agent", false, cfg.release);
+    let collab_bin = target_bin(&target_root, "collab_soak", true, cfg.release);
     for bin in [&srxd_bin, &srx_bin, &pty_bin, &agent_bin, &collab_bin] {
         if !bin.is_file() {
-            return Err(format!("Missing soak binary: {}", bin.display()));
+            return Err(format!(
+                "Missing soak binary: {} (expected a {} build; use --skip-build only after a matching build).",
+                bin.display(),
+                if cfg.release { "release" } else { "debug" }
+            ));
         }
     }
 
@@ -898,7 +954,7 @@ pub fn run_soak(repo_root: &Path, cfg: &SoakConfig) -> Result<SoakReport, String
         )?;
         let collab_ops = json_get_u64(&collab_val, "ops").unwrap_or(0);
 
-        let rss_kib = probe_process_rss_kib(daemon_pid).unwrap_or(0);
+        let rss_kib = require_rss_sample(probe_process_rss_kib(daemon_pid), cycle, daemon_pid)?;
         let open_fds = probe_process_open_fds(daemon_pid);
 
         samples.push(SoakCycleSample {
@@ -922,7 +978,9 @@ pub fn run_soak(repo_root: &Path, cfg: &SoakConfig) -> Result<SoakReport, String
         }
     }
 
-    Ok(evaluate_soak_samples(cfg.mode, &samples, &cfg.budget))
+    let mut report = evaluate_soak_samples(cfg.mode, &samples, &cfg.budget);
+    report.profile = Some(if cfg.release { "release" } else { "debug" });
+    Ok(report)
 }
 
 fn json_escape(raw: &str) -> String {
@@ -955,7 +1013,7 @@ pub fn format_soak_report_json(r: &SoakReport) -> String {
     };
     let failures: Vec<String> = r.failures.iter().map(|f| json_escape(f)).collect();
     format!(
-        "{{\"schema\":\"sharbh.soak/v1\",\"mode\":{},\"samples\":{},\"rss_slope_kib_per_cycle\":{:.4},\"rss_slope_mib_per_1000_cycles\":{:.4},\"fd_slope_per_cycle\":{fd_slope},\"peak_rss_mib\":{:.2},\"max_open_fds\":{max_fds},\"final_audit_rows\":{},\"all_audit_chains_valid\":{},\"daemon_ops\":{},\"pty_ops\":{},\"agent_ops\":{},\"collab_ops\":{},\"passed\":{},\"failures\":[{}]}}",
+        "{{\"schema\":\"sharbh.soak/v1\",\"mode\":{},\"samples\":{},\"rss_slope_kib_per_cycle\":{:.4},\"rss_slope_mib_per_1000_cycles\":{:.4},\"fd_slope_per_cycle\":{fd_slope},\"peak_rss_mib\":{:.2},\"max_open_fds\":{max_fds},\"final_audit_rows\":{},\"all_audit_chains_valid\":{},\"daemon_ops\":{},\"pty_ops\":{},\"agent_ops\":{},\"collab_ops\":{},\"passed\":{},\"failures\":[{}],\"profile\":{}}}",
         json_escape(r.mode.as_str()),
         r.samples,
         r.rss_slope_kib_per_cycle,
@@ -968,8 +1026,63 @@ pub fn format_soak_report_json(r: &SoakReport) -> String {
         r.agent_ops,
         r.collab_ops,
         r.passed,
-        failures.join(",")
+        failures.join(","),
+        r.profile.map_or_else(|| "null".to_owned(), json_escape),
     )
+}
+
+#[cfg(test)]
+mod profile_and_probe_tests {
+    use super::{require_rss_sample, soak_target_root, target_bin};
+    use std::path::Path;
+
+    #[test]
+    fn failed_rss_probe_stops_the_soak() {
+        assert_eq!(require_rss_sample(Some(42_168), 3, 77), Ok(42_168));
+        let Err(err) = require_rss_sample(None, 3, 77) else {
+            panic!("a failed probe must stop the soak");
+        };
+        assert!(err.contains("cycle 3") && err.contains("pid 77"), "{err}");
+    }
+
+    #[test]
+    fn target_root_honors_cargo_target_dir() {
+        let root = Path::new("/r");
+        assert_eq!(soak_target_root(root, None), root.join("target"));
+        assert_eq!(soak_target_root(root, Some("".into())), root.join("target"));
+        assert_eq!(
+            soak_target_root(root, Some("/abs/t".into())),
+            Path::new("/abs/t")
+        );
+        assert_eq!(
+            soak_target_root(root, Some("rel/t".into())),
+            root.join("rel/t")
+        );
+    }
+
+    #[test]
+    fn target_bin_follows_the_profile() {
+        let root = Path::new("/r/target");
+        let exe = |n: &str| {
+            if cfg!(windows) {
+                format!("{n}.exe")
+            } else {
+                n.to_owned()
+            }
+        };
+        assert_eq!(
+            target_bin(root, "srxd", false, true),
+            root.join("release").join(exe("srxd"))
+        );
+        assert_eq!(
+            target_bin(root, "srxd", false, false),
+            root.join("debug").join(exe("srxd"))
+        );
+        assert_eq!(
+            target_bin(root, "collab_soak", true, true),
+            root.join("release/examples").join(exe("collab_soak"))
+        );
+    }
 }
 
 #[cfg(test)]
