@@ -225,6 +225,11 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `apache/incubator-druid` | [druid](./druid/README.md) | Graduated to `apache/druid` (verified 2026-12-26) |
 | `apache/incubator-beam` | [beam](./beam/README.md) | Graduated to `apache/beam` (verified 2026-12-26) |
 | `EverythingMe/redash` | [redash](./redash/README.md) | Transferred to `getredash/redash` (verified 2026-12-26) |
+| `kubeflow/kfserving` | [kserve](./kserve/README.md) | Renamed and transferred to `kserve/kserve` (verified 2026-12-26) |
+| `NVIDIA/triton-inference-server` | [triton](./triton/README.md) | Transferred to `triton-inference-server/server` (verified 2026-12-26) |
+| `NVIDIA/tensorrt-inference-server` | [triton](./triton/README.md) | Renamed and transferred to `triton-inference-server/server` (verified 2026-12-26) |
+| `lyft/flyte` | [flyte](./flyte/README.md) | Transferred to `flyteorg/flyte` (verified 2026-12-26) |
+| `apache/incubator-nifi` | [nifi](./nifi/README.md) | Graduated to `apache/nifi` (verified 2026-12-26) |
 
 ---
 

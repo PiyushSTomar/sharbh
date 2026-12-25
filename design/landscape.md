@@ -686,6 +686,14 @@
 | **Apache Beam** (`beam`) | Open-source, **Apache-2.0** | Java / Py / Go / TS | Unified batch/stream SDK (`v2.79.0`, `8,751` stars). | **Interop** | Prefer Arrow coders; lock Expansion Service (see [beam](../dossiers/beam/README.md)). |
 | **Metaflow** (`metaflow`) | Open-source, **Apache-2.0** | Python + R ML DAGs | FlowSpec + cloud dispatch (`2.19.41`, `10,422` stars). | **Interop** | Isolate pickle artifacts; scope IAM roles (see [metaflow](../dossiers/metaflow/README.md)). |
 | **DVC** (`dvc`) | Open-source, **Apache-2.0** | Python data versioning | Git pointers + `repro` (`3.68.0`, `16,066` stars). | **Interop** | Pin `>= 3.68.0` (`GHSA-q99v-x3gx-qh5f`); sandbox pull (see [dvc](../dossiers/dvc/README.md)). |
+| **BentoML** (`bentoml`) | Open-source, **Apache-2.0** | Python model serving | Bento archives + LLM APIs (`v1.4.40`, `8,994` stars). | **Interop** | Pin `v1.4.40+`; sandbox `bentoml build` (see [bentoml](../dossiers/bentoml/README.md)). |
+| **KServe** (`kserve`) | Open-source, **Apache-2.0** | Go + Python on K8s | `InferenceService` CRDs (`v0.21.0`, `6,355` stars). | **Interop** | Allowlist `storageUri` (`GHSA-9qqf-96g5-8234`) (see [kserve](../dossiers/kserve/README.md)). |
+| **Triton Inference Server** (`triton`) | Source **BSD-3-Clause** *(NGC EULA)* | C++ + Python server | GPU/edge ensembles (`v2.76.0`, `11,226` stars). | **Interop** | Lock model control; audit NGC EULA (see [triton](../dossiers/triton/README.md)). |
+| **Flyte** (`flyte`) | Open-source, **Apache-2.0** | Go + polyglot IDL v2 | K8s ML/agent DAGs (`v2.0.60`, `7,816` stars). | **Interop** | Pin digests; scope `dataproxy/` TTLs (see [flyte](../dossiers/flyte/README.md)). |
+| **Apache ZooKeeper** (`zookeeper`) | Open-source, **Apache-2.0** | Java quorum service | Zab coordination (`release-3.10.0`, `12,856` stars). | **Interop** | Lock AdminServer/4lw; enforce mTLS/ACLs (see [zookeeper](../dossiers/zookeeper/README.md)). |
+| **Apache NiFi** (`nifi`) | Open-source, **Apache-2.0** | Java visual dataflow | FlowFiles + provenance (`rel/nifi-2.13.0`, `6,381` stars). | **Interop** | Block script/shell processors; strip secrets (see [nifi](../dossiers/nifi/README.md)). |
+| **Apache Solr** (`solr`) | Open-source, **Apache-2.0** | Java Lucene search | SolrCloud + `ui/` (`releases/solr/10.1.0`, `1,719` stars). | **Interop** | Isolate Admin/ConfigSet (`THREAT_MODEL.md`) (see [solr](../dossiers/solr/README.md)). |
+| **Typesense** (`typesense`) | Copyleft, **`GPL-3.0`** | C++ in-memory search | Fuzzy + vector (`v30.2`, `27,294` stars). | **Disqualified** | Excluded by `GPL-3.0`; route to `srx-index`/`Solr`/`Vespa` (see [typesense](../dossiers/typesense/README.md)). |
 
 ---
 

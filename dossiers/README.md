@@ -729,6 +729,14 @@
 | Apache Beam | [beam](./beam/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Metaflow | [metaflow](./metaflow/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | DVC | [dvc](./dvc/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| BentoML | [bentoml](./bentoml/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| KServe | [kserve](./kserve/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Triton Inference Server | [triton](./triton/README.md) | Open-source code, **BSD-3-Clause** *(NGC EULA separate)* | **Interop** |
+| Flyte | [flyte](./flyte/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Apache ZooKeeper | [zookeeper](./zookeeper/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Apache NiFi | [nifi](./nifi/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Apache Solr | [solr](./solr/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Typesense | [typesense](./typesense/README.md) | Copyleft, **`GPL-3.0`** | **Disqualified** |
 
 ### 11. Design-to-Code, Frontend, Mobile & Game-Engine Surfaces (Domain C)
 
