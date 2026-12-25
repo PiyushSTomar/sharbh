@@ -48,10 +48,13 @@ surfaces:
   tui:
     projection: observer
     verification_tier: rendered_backend
-    maturity: planned
+    maturity: wired
     screens: [tui_full]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#14-multi-account-provider-failover-rate-limit-recovery-and-airgap-switchover
+    test_ref:
+      crate: srx-tui
+      test_file: journeys_tui.rs
+      test_fn: j14_failover_tui_airgap_local_banner
+      receipt_id: j14_tui_failover
   web:
     projection: observer
     verification_tier: rendered_backend

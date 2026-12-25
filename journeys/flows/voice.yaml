@@ -38,24 +38,33 @@ surfaces:
   desktop:
     projection: interactive
     verification_tier: rendered_backend
-    maturity: planned
-    screens: [workbench_thread]
-    milestone: v0.4.0
-    gap_ref: design/journeys.md#10-voice-browser-qa-and-visual-design-to-code
+    maturity: wired
+    screens: [browser_qa]
+    test_ref:
+      crate: srx-ui
+      test_file: journeys_desktop.rs
+      test_fn: j10_voice_desktop_browser_qa_and_gate
+      receipt_id: j10_desktop_voice
   tui:
     projection: interactive
     verification_tier: rendered_backend
-    maturity: planned
+    maturity: wired
     screens: [tui_full]
-    milestone: v0.4.0
-    gap_ref: design/journeys.md#10-voice-browser-qa-and-visual-design-to-code
+    test_ref:
+      crate: srx-tui
+      test_file: journeys_tui.rs
+      test_fn: j10_voice_tui_browser_and_voice_commands
+      receipt_id: j10_tui_voice
   web:
     projection: interactive
     verification_tier: rendered_backend
-    maturity: planned
-    screens: [web_workspace]
-    milestone: v0.4.0
-    gap_ref: design/journeys.md#10-voice-browser-qa-and-visual-design-to-code
+    maturity: wired
+    screens: [web_browser_qa]
+    test_ref:
+      crate: srx-web
+      test_file: journeys_web.rs
+      test_fn: j10_voice_web_browser_worker_panel
+      receipt_id: j10_web_voice
   mobile:
     projection: interactive
     verification_tier: view_model_abi_contract
@@ -69,10 +78,13 @@ surfaces:
   cli:
     projection: command
     verification_tier: live_cli_process
-    maturity: planned
-    screens: [cli_doctor]
-    milestone: v0.4.0
-    gap_ref: design/journeys.md#10-voice-browser-qa-and-visual-design-to-code
+    maturity: wired
+    screens: [cli_browser_voice]
+    test_ref:
+      crate: srx
+      test_file: journeys_cli.rs
+      test_fn: j10_voice_cli_browser_and_voice_help
+      receipt_id: j10_cli_voice
   tv:
     projection: policy_denied
     verification_tier: view_model_abi_contract

@@ -354,3 +354,48 @@ fn contracts_surface_topology_and_anchors() {
         .unwrap_or_else(|e| panic!("reject_all: {e}"));
     assert!(draw_text(&app, 120, 40).contains("UndoToast"));
 }
+
+#[test]
+fn j10_voice_tui_browser_and_voice_commands() {
+    assert!(
+        srx_tui::slash_completions("/voice")
+            .iter()
+            .any(|s| s.command == "/voice"),
+        "expected /voice slash completion"
+    );
+    assert!(
+        srx_tui::slash_completions("/browser")
+            .iter()
+            .any(|s| s.command == "/browser"),
+        "expected /browser slash completion"
+    );
+
+    let mut app = TuiApp::new();
+    let res = app.handle_slash_command(
+        "/browser https://sharbh.dev",
+        srx_kernel::PathRedactionContext::default(),
+    );
+    assert_eq!(
+        res,
+        srx_tui::SlashCommandResult::BrowserCmd("https://sharbh.dev".to_owned())
+    );
+    let screen = draw_text(&app, 120, 40);
+    assert!(!screen.trim().is_empty());
+    emit_receipt("J10", "j10_tui_voice");
+}
+
+#[test]
+fn j14_failover_tui_airgap_local_banner() {
+    let mut app = TuiApp::new();
+    app.set_airgap_posture(
+        srx_proto::EgressTier::AirgapLocal,
+        srx_proto::HostRadioAdvisory::Clear,
+    );
+    let screen = draw_text(&app, 120, 40);
+    assert!(
+        screen.contains("[AIRGAP:LOCAL]"),
+        "expected [AIRGAP:LOCAL] banner in TUI render, got:\n{screen}"
+    );
+    assert!(app.proximity_disclosure_line().is_none());
+    emit_receipt("J14", "j14_tui_failover");
+}

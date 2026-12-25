@@ -599,4 +599,43 @@ fn contracts_surface_topology_and_anchors() {
     for sel in ["sharbh-tv-kiosk-root", "tv-wallboard-safe-frame"] {
         let _ = must_bounds(tv_vcx, sel);
     }
+
+    // Browser QA tab anchors.
+    let mut br_cx = TestAppContext::single();
+    let (br_view, br_vcx) = open_view(&mut br_cx, false);
+    br_view.update(br_vcx, |v, cx| {
+        v.set_workspace_mode(WorkspaceMode::IdeFull);
+        v.select_tab(DesktopTab::Browser);
+        cx.notify();
+    });
+    br_vcx.run_until_parked();
+    assert!(br_vcx.refresh().is_ok());
+    for sel in ["browser-qa-tab", "input-browser-url", "btn-browser-open"] {
+        let _ = must_bounds(br_vcx, sel);
+    }
+}
+
+#[test]
+fn j10_voice_desktop_browser_qa_and_gate() {
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_view(&mut cx, false);
+
+    view.update(vcx, |v, cx| {
+        v.set_workspace_mode(WorkspaceMode::IdeFull);
+        v.select_tab(DesktopTab::Browser);
+        assert!(v.focus_input(InputTarget::BrowserUrl).is_ok());
+        assert!(v.oc.settings.voice_safety_gate);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+
+    let _ = must_bounds(vcx, "browser-qa-tab");
+    let _ = must_bounds(vcx, "input-browser-url");
+    let _ = must_bounds(vcx, "btn-browser-open");
+    let accepts =
+        vcx.update(|window, cx| view.update(cx, |v, cx| v.accepts_text_input(window, cx)));
+    assert!(accepts, "BrowserUrl must accept IME input");
+
+    emit_receipt("desktop.jsonl", "J10", "desktop", "j10_desktop_voice");
 }

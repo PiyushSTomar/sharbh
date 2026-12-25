@@ -393,3 +393,22 @@ fn contracts_surface_topology_and_anchors() {
         }
     }
 }
+
+#[test]
+fn j10_voice_web_browser_worker_panel() {
+    let html = srx_web::ui::render_antigravity_workbench_html(
+        &DaemonSnapshot::default(),
+        "tok-test",
+        "sharbh",
+        true,
+        "local-qwen",
+        "closed",
+        "balanced",
+    );
+    assert!(html.contains("Isolated Browser Worker"));
+    assert!(html.contains("Navigate (Vault-Blocked)"));
+    assert!(html.contains("Snapshot @eN"));
+    assert!(!html.contains("<script"));
+    assert!(!html.contains("style=\""));
+    emit_receipt("web.jsonl", "J10", "web", "j10_web_voice");
+}

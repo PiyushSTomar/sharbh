@@ -266,3 +266,76 @@ fn contracts_surface_topology_and_anchors() {
     let contracts = load_contracts();
     validate_surface_topology(&contracts, "cli");
 }
+
+#[test]
+fn j02_edit_cli_ide_status_and_keybindings() {
+    let root = repo_root();
+    let status = Command::new(SRX_BIN)
+        .args(["ide", "status", "--dir"])
+        .arg(&root)
+        .arg("--json")
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx ide status: {e}"));
+    assert!(
+        status.status.success(),
+        "srx ide status failed: {}",
+        String::from_utf8_lossy(&status.stderr)
+    );
+    let status_doc: Value = serde_json::from_slice(&status.stdout)
+        .unwrap_or_else(|e| panic!("parse ide status json: {e}"));
+    assert!(status_doc.is_object());
+
+    let keys = Command::new(SRX_BIN)
+        .args(["ide", "keybindings", "--json"])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx ide keybindings: {e}"));
+    assert!(
+        keys.status.success(),
+        "srx ide keybindings failed: {}",
+        String::from_utf8_lossy(&keys.stderr)
+    );
+    let keys_doc: Value = serde_json::from_slice(&keys.stdout)
+        .unwrap_or_else(|e| panic!("parse ide keybindings json: {e}"));
+    assert!(keys_doc.is_object() || keys_doc.is_array());
+    emit_receipt("J02", "j02_cli_edit");
+}
+
+#[test]
+fn j08_land_cli_worktree_and_gate_help() {
+    let wt = Command::new(SRX_BIN)
+        .args(["worktree", "--help"])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx worktree --help: {e}"));
+    assert!(wt.status.success());
+    let wt_text = String::from_utf8_lossy(&wt.stdout).to_ascii_lowercase();
+    assert!(wt_text.contains("worktree"));
+
+    let gate = Command::new(SRX_BIN)
+        .args(["gate", "--help"])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx gate --help: {e}"));
+    assert!(gate.status.success());
+    let gate_text = String::from_utf8_lossy(&gate.stdout).to_ascii_lowercase();
+    assert!(gate_text.contains("gate"));
+    emit_receipt("J08", "j08_cli_land");
+}
+
+#[test]
+fn j10_voice_cli_browser_and_voice_help() {
+    let br = Command::new(SRX_BIN)
+        .args(["browser", "--help"])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx browser --help: {e}"));
+    assert!(br.status.success());
+    let br_text = String::from_utf8_lossy(&br.stdout).to_ascii_lowercase();
+    assert!(br_text.contains("navigate") && br_text.contains("snapshot"));
+
+    let vc = Command::new(SRX_BIN)
+        .args(["voice", "--help"])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx voice --help: {e}"));
+    assert!(vc.status.success());
+    let vc_text = String::from_utf8_lossy(&vc.stdout).to_ascii_lowercase();
+    assert!(vc_text.contains("voice"));
+    emit_receipt("J10", "j10_cli_voice");
+}

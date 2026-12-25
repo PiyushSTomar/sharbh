@@ -78,10 +78,13 @@ surfaces:
   cli:
     projection: command
     verification_tier: live_cli_process
-    maturity: planned
+    maturity: wired
     screens: [cli_sessions]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#8-merge-conflicts-and-refinery-queue-landing
+    test_ref:
+      crate: srx
+      test_file: journeys_cli.rs
+      test_fn: j08_land_cli_worktree_and_gate_help
+      receipt_id: j08_cli_land
   tv:
     projection: policy_denied
     verification_tier: rendered_backend

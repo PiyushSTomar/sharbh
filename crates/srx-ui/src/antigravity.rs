@@ -2968,6 +2968,7 @@ mod gpui_views {
                 .flex_col()
                 .gap_2()
                 .flex_1()
+                .debug_selector(|| "browser-qa-tab".to_owned())
                 .child(
                     div()
                         .text_xs()
@@ -2983,6 +2984,7 @@ mod gpui_views {
                         .child(
                             div()
                                 .id("input-browser-url")
+                                .debug_selector(|| "input-browser-url".to_owned())
                                 .flex_1()
                                 .p_2()
                                 .rounded_sm()
@@ -3009,6 +3011,7 @@ mod gpui_views {
                         .child(
                             div()
                                 .id("btn-browser-open")
+                                .debug_selector(|| "btn-browser-open".to_owned())
                                 .px_2()
                                 .py_1()
                                 .rounded_sm()

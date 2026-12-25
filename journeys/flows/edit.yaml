@@ -78,10 +78,13 @@ surfaces:
   cli:
     projection: command
     verification_tier: live_cli_process
-    maturity: planned
-    screens: [cli_doctor]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#2-micro-loop-next-edit-prediction-and-inline-refactor
+    maturity: wired
+    screens: [cli_ide]
+    test_ref:
+      crate: srx
+      test_file: journeys_cli.rs
+      test_fn: j02_edit_cli_ide_status_and_keybindings
+      receipt_id: j02_cli_edit
   tv:
     projection: policy_denied
     verification_tier: rendered_backend

@@ -64,6 +64,26 @@
             { "id": "cmd", "label": "srx verify --help", "role": "chrome", "parent": null, "rect": { "x": 24, "y": 24, "w": 752, "h": 60 }, "z_layer": 0, "anchor": "verify --help" },
             { "id": "out", "label": "VerifyVerbs", "role": "primary", "parent": null, "rect": { "x": 24, "y": 100, "w": 752, "h": 356 }, "z_layer": 0, "anchor": "verify" }
           ]
+        },
+        {
+          "id": "cli_ide",
+          "title": "srx ide",
+          "mode": "CommandIo",
+          "viewport_note": "IDE status + keybindings JSON",
+          "slots": [
+            { "id": "cmd", "label": "srx ide status --json", "role": "chrome", "parent": null, "rect": { "x": 24, "y": 24, "w": 752, "h": 60 }, "z_layer": 0, "anchor": "ide status --json" },
+            { "id": "out", "label": "IdeKeybindings", "role": "primary", "parent": null, "rect": { "x": 24, "y": 100, "w": 752, "h": 356 }, "z_layer": 0, "anchor": "keybindings" }
+          ]
+        },
+        {
+          "id": "cli_browser_voice",
+          "title": "srx browser & voice",
+          "mode": "CommandIo",
+          "viewport_note": "Isolated browser + voice gate",
+          "slots": [
+            { "id": "cmd", "label": "srx browser --help", "role": "safety", "parent": null, "rect": { "x": 24, "y": 24, "w": 752, "h": 60 }, "z_layer": 0, "anchor": "browser --help" },
+            { "id": "out", "label": "VoiceGateHelp", "role": "primary", "parent": null, "rect": { "x": 24, "y": 100, "w": 752, "h": 356 }, "z_layer": 0, "anchor": "voice --help" }
+          ]
         }
       ]
     },
@@ -166,6 +186,18 @@
             { "id": "inspector_btn", "label": "DiffInspectorToggle", "role": "panel", "parent": null, "rect": { "x": 920, "y": 0, "w": 440, "h": 828 }, "z_layer": 0, "anchor": "btn-inspector-toggle" },
             { "id": "stage", "label": "ReviewStage", "role": "primary", "parent": null, "rect": { "x": 0, "y": 0, "w": 920, "h": 828 }, "z_layer": 0, "anchor": "sharbh-desktop-root" },
             { "id": "problems_badge", "label": "ProblemsCount", "role": "status", "parent": null, "rect": { "x": 0, "y": 828, "w": 1360, "h": 32 }, "z_layer": 0, "anchor": "status-problems-count" }
+          ]
+        },
+        {
+          "id": "browser_qa",
+          "title": "Browser QA & Voice Gate",
+          "mode": "IdeFull",
+          "viewport_note": "srx-webview IPC + voice gate",
+          "slots": [
+            { "id": "url_bar", "label": "BrowserUrlInput", "role": "chrome", "parent": null, "rect": { "x": 0, "y": 0, "w": 1120, "h": 48 }, "z_layer": 0, "anchor": "input-browser-url" },
+            { "id": "open_btn", "label": "OpenProfileBtn", "role": "badge", "parent": null, "rect": { "x": 1120, "y": 0, "w": 240, "h": 48 }, "z_layer": 0, "anchor": "btn-browser-open" },
+            { "id": "browser_stage", "label": "BrowserQaTab", "role": "primary", "parent": null, "rect": { "x": 0, "y": 48, "w": 1360, "h": 780 }, "z_layer": 0, "anchor": "browser-qa-tab" },
+            { "id": "status", "label": "StatusBar", "role": "status", "parent": null, "rect": { "x": 0, "y": 828, "w": 1360, "h": 32 }, "z_layer": 0, "anchor": "status-trust-badge" }
           ]
         }
       ]
@@ -426,6 +458,15 @@
           "slots": [
             { "id": "hub", "label": "OpenCodeHub", "role": "primary", "parent": null, "rect": { "x": 64, "y": 64, "w": 1152, "h": 672 }, "z_layer": 0, "anchor": "opencode-hub" }
           ]
+        },
+        {
+          "id": "web_browser_qa",
+          "title": "Web Browser QA Panel",
+          "mode": "SsrDocument",
+          "viewport_note": "Zero-JS SSR vault-blocked browser",
+          "slots": [
+            { "id": "panel", "label": "BrowserWorkerPanel", "role": "primary", "parent": null, "rect": { "x": 64, "y": 64, "w": 1152, "h": 672 }, "z_layer": 0, "anchor": "antigravity-browser-worker" }
+          ]
         }
       ]
     }
@@ -478,7 +519,7 @@
         { "id": "f_tv_edit", "from": "editing", "event": "accept_prediction", "expected_outcome": "TvKioskReadOnly", "invariant_id": "INV-SURF-10", "surfaces": ["tv"] }
       ],
       "surfaces": {
-        "cli": { "projection": "command", "verification_tier": "live_cli_process", "maturity": "planned", "screens": ["cli_doctor"], "receipt_id": null },
+        "cli": { "projection": "command", "verification_tier": "live_cli_process", "maturity": "wired", "screens": ["cli_ide"], "receipt_id": "j02_cli_edit" },
         "desktop": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["workbench_ide", "editor_tabs"], "receipt_id": "j02_desktop_edit" },
         "mobile": { "projection": "observer", "verification_tier": "view_model_abi_contract", "maturity": "wired", "screens": ["mobile_thread_hub"], "receipt_id": "j02_mobile_edit" },
         "tui": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tui_editor"], "receipt_id": "j02_tui_edit" },
@@ -637,7 +678,7 @@
         { "id": "f_tv_promote", "from": "verifying", "event": "promote_wave", "expected_outcome": "TvKioskReadOnly", "invariant_id": "INV-SURF-10", "surfaces": ["tv"] }
       ],
       "surfaces": {
-        "cli": { "projection": "command", "verification_tier": "live_cli_process", "maturity": "planned", "screens": ["cli_sessions"], "receipt_id": null },
+        "cli": { "projection": "command", "verification_tier": "live_cli_process", "maturity": "wired", "screens": ["cli_sessions"], "receipt_id": "j08_cli_land" },
         "desktop": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["diff_review"], "receipt_id": "j08_desktop_land" },
         "mobile": { "projection": "observer", "verification_tier": "view_model_abi_contract", "maturity": "wired", "screens": ["mobile_diff_triage"], "receipt_id": "j08_mobile_land" },
         "tui": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tui_full"], "receipt_id": "j08_tui_land" },
@@ -689,12 +730,12 @@
         { "id": "f_tv_voice", "from": "idle", "event": "hold_voice_key", "expected_outcome": "TvKioskReadOnly", "invariant_id": "INV-SURF-10", "surfaces": ["tv"] }
       ],
       "surfaces": {
-        "cli": { "projection": "command", "verification_tier": "live_cli_process", "maturity": "planned", "screens": ["cli_doctor"], "receipt_id": null },
-        "desktop": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["workbench_thread"], "receipt_id": null },
+        "cli": { "projection": "command", "verification_tier": "live_cli_process", "maturity": "wired", "screens": ["cli_browser_voice"], "receipt_id": "j10_cli_voice" },
+        "desktop": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["browser_qa"], "receipt_id": "j10_desktop_voice" },
         "mobile": { "projection": "interactive", "verification_tier": "view_model_abi_contract", "maturity": "wired", "screens": ["mobile_browser_guard"], "receipt_id": "j10_mobile_qa" },
-        "tui": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["tui_full"], "receipt_id": null },
+        "tui": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tui_full"], "receipt_id": "j10_tui_voice" },
         "tv": { "projection": "policy_denied", "verification_tier": "view_model_abi_contract", "maturity": "wired", "screens": ["tv_focus_rail"], "receipt_id": "j10_tv_readonly" },
-        "web": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["web_workspace"], "receipt_id": null }
+        "web": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["web_browser_qa"], "receipt_id": "j10_web_voice" }
       }
     },
     {
@@ -797,7 +838,7 @@
         "cli": { "projection": "command", "verification_tier": "live_cli_process", "maturity": "wired", "screens": ["cli_morph", "cli_policy_airgap"], "receipt_id": "j14_cli_failover" },
         "desktop": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["settings_modal"], "receipt_id": "j14_desktop_failover" },
         "mobile": { "projection": "observer", "verification_tier": "view_model_abi_contract", "maturity": "wired", "screens": ["mobile_posture_morph"], "receipt_id": "j14_mobile_failover" },
-        "tui": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["tui_full"], "receipt_id": null },
+        "tui": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tui_full"], "receipt_id": "j14_tui_failover" },
         "tv": { "projection": "policy_denied", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tv_wallboard_web"], "receipt_id": "j14_tv_readonly" },
         "web": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["web_workspace"], "receipt_id": "j14_web_failover" }
       }

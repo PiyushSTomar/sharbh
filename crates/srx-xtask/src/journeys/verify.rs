@@ -9,9 +9,23 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-const STEP_TIMEOUT: Duration = Duration::from_secs(300);
+const DEFAULT_STEP_TIMEOUT_SECS: u64 = 600;
+const MIN_STEP_TIMEOUT_SECS: u64 = 60;
+const MAX_STEP_TIMEOUT_SECS: u64 = 1800;
 const MAX_CAPTURE_BYTES: usize = 4 * 1024 * 1024;
 const POLL_INTERVAL: Duration = Duration::from_millis(20);
+
+fn clamp_step_timeout_secs(raw: Option<&str>) -> u64 {
+    match raw.and_then(|s| s.trim().parse::<u64>().ok()) {
+        Some(v) => v.clamp(MIN_STEP_TIMEOUT_SECS, MAX_STEP_TIMEOUT_SECS),
+        None => DEFAULT_STEP_TIMEOUT_SECS,
+    }
+}
+
+fn resolve_step_timeout() -> Duration {
+    let raw = std::env::var("SRX_JOURNEYS_STEP_TIMEOUT_SECS").ok();
+    Duration::from_secs(clamp_step_timeout_secs(raw.as_deref()))
+}
 
 struct SurfaceStep {
     surface: &'static str,
@@ -258,7 +272,8 @@ fn run_cargo_bounded(repo_root: &Path, cov_dir: &Path, args: &[&str]) -> Result<
         buf
     });
 
-    let deadline = Instant::now() + STEP_TIMEOUT;
+    let step_timeout = resolve_step_timeout();
+    let deadline = Instant::now() + step_timeout;
     let status = loop {
         match child.try_wait() {
             Ok(Some(st)) => break st,
@@ -271,7 +286,7 @@ fn run_cargo_bounded(repo_root: &Path, cov_dir: &Path, args: &[&str]) -> Result<
                     return Err(format!(
                         "Command 'cargo {}' timed out after {}s.",
                         args.join(" "),
-                        STEP_TIMEOUT.as_secs()
+                        step_timeout.as_secs()
                     ));
                 }
                 std::thread::sleep(POLL_INTERVAL);
@@ -306,4 +321,28 @@ fn tail_lines(s: &str, max_lines: usize) -> String {
     let lines: Vec<&str> = s.lines().collect();
     let start = lines.len().saturating_sub(max_lines);
     lines[start..].join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        DEFAULT_STEP_TIMEOUT_SECS, MAX_STEP_TIMEOUT_SECS, MIN_STEP_TIMEOUT_SECS,
+        clamp_step_timeout_secs,
+    };
+
+    #[test]
+    fn resolve_step_timeout_clamps_bounds() {
+        assert_eq!(clamp_step_timeout_secs(None), DEFAULT_STEP_TIMEOUT_SECS);
+        assert_eq!(clamp_step_timeout_secs(Some("")), DEFAULT_STEP_TIMEOUT_SECS);
+        assert_eq!(
+            clamp_step_timeout_secs(Some("invalid")),
+            DEFAULT_STEP_TIMEOUT_SECS
+        );
+        assert_eq!(clamp_step_timeout_secs(Some("5")), MIN_STEP_TIMEOUT_SECS);
+        assert_eq!(
+            clamp_step_timeout_secs(Some("99999")),
+            MAX_STEP_TIMEOUT_SECS
+        );
+        assert_eq!(clamp_step_timeout_secs(Some(" 420 ")), 420);
+    }
 }

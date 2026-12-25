@@ -166,3 +166,57 @@ screens:
           h: 356
         z_layer: 0
         anchor: verify
+  - id: cli_ide
+    title: srx ide
+    mode: CommandIo
+    viewport_note: "IDE status + keybindings JSON"
+    slots:
+      - id: cmd
+        label: "srx ide status --json"
+        role: chrome
+        parent: null
+        rect:
+          x: 24
+          y: 24
+          w: 752
+          h: 60
+        z_layer: 0
+        anchor: "ide status --json"
+      - id: out
+        label: IdeKeybindings
+        role: primary
+        parent: null
+        rect:
+          x: 24
+          y: 100
+          w: 752
+          h: 356
+        z_layer: 0
+        anchor: keybindings
+  - id: cli_browser_voice
+    title: srx browser & voice
+    mode: CommandIo
+    viewport_note: "Isolated browser + voice gate"
+    slots:
+      - id: cmd
+        label: "srx browser --help"
+        role: safety
+        parent: null
+        rect:
+          x: 24
+          y: 24
+          w: 752
+          h: 60
+        z_layer: 0
+        anchor: "browser --help"
+      - id: out
+        label: VoiceGateHelp
+        role: primary
+        parent: null
+        rect:
+          x: 24
+          y: 100
+          w: 752
+          h: 356
+        z_layer: 0
+        anchor: "voice --help"

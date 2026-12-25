@@ -176,3 +176,19 @@ screens:
           h: 672
         z_layer: 0
         anchor: opencode-hub
+  - id: web_browser_qa
+    title: Web Browser QA Panel
+    mode: SsrDocument
+    viewport_note: "Zero-JS SSR vault-blocked browser"
+    slots:
+      - id: panel
+        label: BrowserWorkerPanel
+        role: primary
+        parent: null
+        rect:
+          x: 64
+          y: 64
+          w: 1152
+          h: 672
+        z_layer: 0
+        anchor: antigravity-browser-worker
