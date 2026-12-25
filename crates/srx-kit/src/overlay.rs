@@ -140,7 +140,7 @@ impl OverlayDispatcher {
 }
 
 /// Boolean context expression guarding keybinding activation.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ContextKeyExpr {
     Flag(String),
     Not(Box<ContextKeyExpr>),
@@ -172,7 +172,7 @@ impl ContextKeyExpr {
 }
 
 /// One root keybinding rule.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeybindingRule {
     pub chord: String,
     pub mode: Option<KeymapMode>,
@@ -223,6 +223,20 @@ pub const fn resolve_tab(
             }
         }
         TabArbitrationPolicy::ExplicitOnly => TabOwner::EditorIndent,
+    }
+}
+
+/// Routes `Tab` inside `BulletOutliner` directly to `EditorIndent`, else delegates to [`resolve_tab`].
+pub const fn resolve_outliner_tab(
+    in_bullet_outliner: bool,
+    policy: TabArbitrationPolicy,
+    lsp_open: bool,
+    zeta2_active: bool,
+) -> TabOwner {
+    if in_bullet_outliner {
+        TabOwner::EditorIndent
+    } else {
+        resolve_tab(policy, lsp_open, zeta2_active)
     }
 }
 
@@ -359,7 +373,7 @@ impl KeybindingResolver {
                 KeybindingRule {
                     chord: "Shift+Tab".to_owned(),
                     mode: None,
-                    when: None,
+                    when: Some(ContextKeyExpr::Flag("composer.focused".to_owned())),
                     command_id: "composer.cycle_safe_mode".to_owned(),
                 },
                 KeybindingRule {
@@ -1108,5 +1122,30 @@ mod overlay_phase8_tests {
         // Explicit pop_protected closes the active ApprovalCard.
         assert_eq!(disp.pop_protected(), Some(OverlayKind::ApprovalCard));
         assert!(disp.is_empty());
+    }
+
+    #[test]
+    fn shift_tab_requires_composer_focus_and_outliner_owns_tab() {
+        let resolver = KeybindingResolver::with_defaults();
+        let empty = BTreeSet::new();
+        assert_eq!(
+            resolver.resolve("Shift+Tab", KeymapMode::Cua, &empty),
+            None,
+            "Shift+Tab must not cycle safe mode when composer is unfocused"
+        );
+        let mut focused = BTreeSet::new();
+        focused.insert("composer.focused".to_owned());
+        assert_eq!(
+            resolver.resolve("Shift+Tab", KeymapMode::Cua, &focused),
+            Some("composer.cycle_safe_mode")
+        );
+        assert_eq!(
+            resolve_outliner_tab(true, TabArbitrationPolicy::LspFirst, true, true),
+            TabOwner::EditorIndent
+        );
+        assert_eq!(
+            resolve_outliner_tab(false, TabArbitrationPolicy::LspFirst, true, false),
+            TabOwner::LspMenu
+        );
     }
 }

@@ -12,9 +12,12 @@ pub mod fonts;
 pub mod hotexit;
 pub mod i18n;
 pub mod identity;
+#[cfg(all(not(target_arch = "wasm32"), feature = "editor"))]
+pub mod logseq;
 pub mod mcp_host;
 pub mod mesh;
 pub mod morph;
+pub mod outliner;
 #[cfg(feature = "editor")]
 pub mod overlay;
 #[cfg(feature = "editor")]
@@ -74,6 +77,11 @@ pub use i18n::{
     MAX_PACK_BYTES, MAX_PACK_ENTRIES, TranslationPack,
 };
 pub use identity::IdentityStatusView;
+#[cfg(all(not(target_arch = "wasm32"), feature = "editor"))]
+pub use logseq::{
+    LogseqImportError, LogseqImportOutcome, MAX_LOGSEQ_EDN_DEPTH, MAX_LOGSEQ_ENTRIES,
+    MAX_LOGSEQ_IMPORT_BYTES, import_logseq_config_edn, import_logseq_vault_dir,
+};
 pub use mcp_host::{
     DefaultMcpAppHost, MAX_ACTIVE_WIDGET_MOUNTS, MAX_SHELL_PERF_RECORDS, MAX_SRXCAP_DIR_BYTES,
     MAX_SRXCAP_RING_BYTES, MAX_WIDGET_FRAME_BYTES, MAX_WIDGET_MSGS_PER_SEC, McpAppCapability,
@@ -103,6 +111,10 @@ pub use morph::{
     read_user_global_surface_config, user_global_surface_config_path,
     write_user_global_surface_config, write_user_surface_config,
 };
+pub use outliner::{
+    BlockStackRef, BlockStackState, MAX_BLOCK_STACK_REFS, NeighborTreeEdge, NeighborTreeModel,
+    NeighborTreeNode, OutlinerFrameAction, OutlinerFrameRequest, OutlinerFrameResponse,
+};
 #[cfg(feature = "editor")]
 #[allow(deprecated)]
 pub use overlay::DensityProfile;
@@ -115,7 +127,7 @@ pub use overlay::{
     MAX_LIVE_ANNOUNCEMENTS, MAX_LIVE_REGION_BYTES, MAX_LIVE_REGION_RAW_BYTES,
     MAX_OVERLAY_STACK_DEPTH, MAX_PENDING_A11Y_BLOCKS, OverlayDispatcher, OverlayKind, PacingTier,
     PendingChord, RenderBudget, RenderGuard, SafetyCapsuleLock, TabArbitrationPolicy, TabOwner,
-    ThrottledA11yAdapter, UiIntent, Unbind, resolve_tab,
+    ThrottledA11yAdapter, UiIntent, Unbind, resolve_outliner_tab, resolve_tab,
 };
 #[cfg(feature = "editor")]
 pub use palette::{ActionEntry, CommandPalette, DEFAULT_PALETTE_LIMIT, builtin_actions};

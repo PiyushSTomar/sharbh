@@ -101,6 +101,7 @@ pub enum ToolId {
     Media,
     Plugins,
     BackgroundTasks,
+    BlockStack,
 }
 
 /// Canonical orthogonal mount location for a [`ToolId`].
@@ -122,6 +123,7 @@ impl ToolId {
             Self::Media => "media",
             Self::Plugins => "plugins",
             Self::BackgroundTasks => "background_tasks",
+            Self::BlockStack => "block_stack",
         }
     }
 
@@ -130,9 +132,12 @@ impl ToolId {
         match self {
             Self::OpenFile => ToolMountRegion::MainStageEditor,
             Self::Terminal => ToolMountRegion::BottomTerminalDock,
-            Self::Review | Self::Browser | Self::Media | Self::Plugins | Self::BackgroundTasks => {
-                ToolMountRegion::RightToolDrawer
-            }
+            Self::Review
+            | Self::Browser
+            | Self::Media
+            | Self::Plugins
+            | Self::BackgroundTasks
+            | Self::BlockStack => ToolMountRegion::RightToolDrawer,
         }
     }
 
@@ -147,6 +152,7 @@ impl ToolId {
             "plugins" => Some(Self::Plugins),
             "background_tasks" | "tasks" | "processes" | "schedules" | "agents" | "subagents"
             | "runs" => Some(Self::BackgroundTasks),
+            "block_stack" | "blockstack" | "right_sidebar" => Some(Self::BlockStack),
             _ => None,
         }
     }
@@ -420,7 +426,8 @@ pub const fn surface_tool_capability(surface: SurfaceToolKind, tool: ToolId) -> 
             | ToolId::Terminal
             | ToolId::OpenFile
             | ToolId::Plugins
-            | ToolId::BackgroundTasks => ToolCapability::Native,
+            | ToolId::BackgroundTasks
+            | ToolId::BlockStack => ToolCapability::Native,
         },
         SurfaceToolKind::Mobile | SurfaceToolKind::Tablet => match tool {
             ToolId::Browser => ToolCapability::TextFallback,
@@ -429,7 +436,8 @@ pub const fn surface_tool_capability(surface: SurfaceToolKind, tool: ToolId) -> 
             | ToolId::Media
             | ToolId::OpenFile
             | ToolId::Plugins
-            | ToolId::BackgroundTasks => ToolCapability::Native,
+            | ToolId::BackgroundTasks
+            | ToolId::BlockStack => ToolCapability::Native,
         },
         SurfaceToolKind::Web => match tool {
             ToolId::OpenFile => ToolCapability::Native,
@@ -438,7 +446,8 @@ pub const fn surface_tool_capability(surface: SurfaceToolKind, tool: ToolId) -> 
             | ToolId::Terminal
             | ToolId::Media
             | ToolId::Plugins
-            | ToolId::BackgroundTasks => ToolCapability::SsrFragment,
+            | ToolId::BackgroundTasks
+            | ToolId::BlockStack => ToolCapability::SsrFragment,
         },
         SurfaceToolKind::Tui => match tool {
             ToolId::Browser | ToolId::Media => ToolCapability::TextFallback,
@@ -446,13 +455,16 @@ pub const fn surface_tool_capability(surface: SurfaceToolKind, tool: ToolId) -> 
             | ToolId::Terminal
             | ToolId::OpenFile
             | ToolId::Plugins
-            | ToolId::BackgroundTasks => ToolCapability::Native,
+            | ToolId::BackgroundTasks
+            | ToolId::BlockStack => ToolCapability::Native,
         },
         SurfaceToolKind::TvKiosk => match tool {
             ToolId::Review | ToolId::Terminal | ToolId::Plugins | ToolId::BackgroundTasks => {
                 ToolCapability::ReadOnlyTile
             }
-            ToolId::Browser | ToolId::Media | ToolId::OpenFile => ToolCapability::Unavailable,
+            ToolId::Browser | ToolId::Media | ToolId::OpenFile | ToolId::BlockStack => {
+                ToolCapability::Unavailable
+            }
         },
     }
 }
@@ -501,6 +513,11 @@ mod tests {
             ToolId::BackgroundTasks.mount_region(),
             ToolMountRegion::RightToolDrawer
         );
+        assert_eq!(
+            ToolId::BlockStack.mount_region(),
+            ToolMountRegion::RightToolDrawer
+        );
+        assert_eq!(ToolId::BlockStack.slug(), "block_stack");
 
         assert_eq!(ToolId::from_legacy_slug("diff"), Some(ToolId::Review));
         assert_eq!(
@@ -514,6 +531,18 @@ mod tests {
         assert_eq!(
             ToolId::from_legacy_slug("runs"),
             Some(ToolId::BackgroundTasks)
+        );
+        assert_eq!(
+            ToolId::from_legacy_slug("block_stack"),
+            Some(ToolId::BlockStack)
+        );
+        assert_eq!(
+            ToolId::from_legacy_slug("blockstack"),
+            Some(ToolId::BlockStack)
+        );
+        assert_eq!(
+            ToolId::from_legacy_slug("right_sidebar"),
+            Some(ToolId::BlockStack)
         );
         assert_eq!(ToolId::from_legacy_slug("unknown_tab"), None);
     }
@@ -612,6 +641,30 @@ mod tests {
         assert_eq!(
             surface_tool_capability(SurfaceToolKind::Tui, ToolId::Media),
             ToolCapability::TextFallback
+        );
+        assert_eq!(
+            surface_tool_capability(SurfaceToolKind::Desktop, ToolId::BlockStack),
+            ToolCapability::Native
+        );
+        assert_eq!(
+            surface_tool_capability(SurfaceToolKind::Mobile, ToolId::BlockStack),
+            ToolCapability::Native
+        );
+        assert_eq!(
+            surface_tool_capability(SurfaceToolKind::Tablet, ToolId::BlockStack),
+            ToolCapability::Native
+        );
+        assert_eq!(
+            surface_tool_capability(SurfaceToolKind::Tui, ToolId::BlockStack),
+            ToolCapability::Native
+        );
+        assert_eq!(
+            surface_tool_capability(SurfaceToolKind::Web, ToolId::BlockStack),
+            ToolCapability::SsrFragment
+        );
+        assert_eq!(
+            surface_tool_capability(SurfaceToolKind::TvKiosk, ToolId::BlockStack),
+            ToolCapability::Unavailable
         );
     }
 }

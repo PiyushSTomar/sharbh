@@ -825,6 +825,20 @@ enum ImportAction {
         #[arg(long)]
         json: bool,
     },
+    /// Passively import a Logseq vault `logseq/config.edn` into `.srx/logseq.toml` (dry-run by default).
+    Logseq {
+        /// Vault root directory or direct path to `logseq/config.edn`.
+        path: PathBuf,
+        /// Write rendered `logseq.toml` into `config_dir` (never modifies source Logseq files).
+        #[arg(long)]
+        apply: bool,
+        /// Target configuration directory for `--apply` (defaults to `.srx`).
+        #[arg(long)]
+        config_dir: Option<PathBuf>,
+        /// Print structured JSON output.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -2459,6 +2473,16 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                     )?;
                     Ok(ExitCode::SUCCESS)
                 }
+                ImportAction::Logseq {
+                    path,
+                    apply,
+                    config_dir,
+                    json,
+                } => {
+                    let use_json = json || cli.output_format.eq_ignore_ascii_case("json");
+                    cmd_import_logseq(&path, apply, config_dir, use_json)?;
+                    Ok(ExitCode::SUCCESS)
+                }
             },
             HostCommands::Journal { action } => {
                 let use_json = cli.output_format.eq_ignore_ascii_case("json");
@@ -2471,6 +2495,78 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             HostCommands::DrillProbe(args) => drill::run_drill_probe(*args),
         },
     }
+}
+
+fn cmd_import_logseq(
+    path: &Path,
+    apply: bool,
+    config_dir: Option<PathBuf>,
+    use_json: bool,
+) -> Result<(), String> {
+    let meta = std::fs::symlink_metadata(path)
+        .map_err(|e| format!("cannot stat `{}`: {e}", path.display()))?;
+    if meta.file_type().is_symlink() {
+        return Err("Logseq import path cannot be a symlink".to_owned());
+    }
+    let outcome = if meta.file_type().is_dir() {
+        srx_kit::import_logseq_vault_dir(path).map_err(|e| e.to_string())?
+    } else if meta.file_type().is_file() {
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let file_name = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .ok_or_else(|| format!("invalid Logseq file path: `{}`", path.display()))?;
+        let confined = ConfinedDir::open(parent)
+            .map_err(|e| format!("cannot open import directory `{}`: {e}", parent.display()))?;
+        let raw_bytes = NativeFs
+            .read_capped_under(
+                &confined,
+                file_name,
+                (srx_kit::MAX_LOGSEQ_IMPORT_BYTES as u64).saturating_add(1),
+            )
+            .map_err(|e| format!("cannot read `{}`: {e}", path.display()))?;
+        if raw_bytes.len() > srx_kit::MAX_LOGSEQ_IMPORT_BYTES {
+            return Err(format!(
+                "Logseq config exceeds {} byte limit",
+                srx_kit::MAX_LOGSEQ_IMPORT_BYTES
+            ));
+        }
+        let raw = String::from_utf8(raw_bytes)
+            .map_err(|_| "Logseq config.edn must be valid UTF-8".to_owned())?;
+        srx_kit::import_logseq_config_edn(&raw).map_err(|e| e.to_string())?
+    } else {
+        return Err("Logseq import path must be a regular file or directory".to_owned());
+    };
+
+    let mut written_path = None;
+    if apply {
+        let target_dir = config_dir.unwrap_or_else(|| PathBuf::from(".srx"));
+        std::fs::create_dir_all(&target_dir)
+            .map_err(|e| format!("cannot create `{}`: {e}", target_dir.display()))?;
+        let confined = ConfinedDir::open(&target_dir)
+            .map_err(|e| format!("cannot confine `{}`: {e}", target_dir.display()))?;
+        NativeFs
+            .write_atomic_under(&confined, "logseq.toml", outcome.rendered_toml.as_bytes())
+            .map_err(|e| format!("cannot write logseq.toml: {e}"))?;
+        written_path = Some(target_dir.join("logseq.toml").display().to_string());
+    }
+
+    let payload = serde_json::json!({
+        "applied": apply,
+        "written_path": written_path,
+        "outcome": outcome,
+    });
+    let human = format!(
+        "logseq import: applied={apply} pages_dir={} journals_dir={} imported={} warnings={}",
+        outcome.pages_dir,
+        outcome.journals_dir,
+        outcome.report.imported_count,
+        outcome.warnings.len()
+    );
+    print_or_json(&payload, use_json, &human)
 }
 
 #[derive(Clone, Copy)]
@@ -6448,6 +6544,44 @@ mod tests {
         );
 
         assert!(cmd_import_sublime(None, None, None, None, false, None, false, false).is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn import_logseq_dry_run_and_apply_write_overlay() {
+        let parsed = Cli::try_parse_from([
+            "srx",
+            "import",
+            "logseq",
+            "/vault",
+            "--apply",
+            "--config-dir",
+            "/tmp/srx",
+            "--json",
+        ]);
+        assert!(parsed.is_ok(), "import logseq must parse");
+
+        let dir = std::env::temp_dir().join(format!("srx-cli-logseq-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let vault = dir.join("vault");
+        let out_dir = dir.join("srx-cfg");
+        std::fs::create_dir_all(vault.join("logseq")).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        std::fs::write(
+            vault.join("logseq/config.edn"),
+            "{:preferred-format :markdown :pages-directory \"wiki\"}",
+        )
+        .unwrap_or_else(|e| panic!("write config.edn: {e}"));
+
+        // Dry-run does not create config_dir.
+        assert!(cmd_import_logseq(&vault, false, Some(out_dir.clone()), true).is_ok());
+        assert!(!out_dir.join("logseq.toml").exists());
+
+        // Apply writes logseq.toml without altering source vault.
+        assert!(cmd_import_logseq(&vault, true, Some(out_dir.clone()), true).is_ok());
+        let rendered = std::fs::read_to_string(out_dir.join("logseq.toml"))
+            .unwrap_or_else(|e| panic!("read logseq.toml: {e}"));
+        assert!(rendered.contains("pages_dir = \"wiki\""));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
