@@ -1010,6 +1010,62 @@ final class SrxMobileKitTests: XCTestCase {
         } catch {
             XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
         }
+        do {
+            _ = try await kiosk.rotateIdentityRecovery(newPkRecX25519Hex: "aa", minEnvelopeVer: 2)
+            XCTFail("Expected readOnlyTvKiosk error")
+        } catch {
+            XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
+        }
+        do {
+            _ = try await kiosk.purgeIdentityVaultChunk(vaultEpoch: 1, chunkHashHex: "bb")
+            XCTFail("Expected readOnlyTvKiosk error")
+        } catch {
+            XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
+        }
+        do {
+            _ = try await kiosk.applyIdentityPolicyVault(vaultEpoch: 1, policyDigestHex: "cc")
+            XCTFail("Expected readOnlyTvKiosk error")
+        } catch {
+            XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
+        }
+
+        // ADR-0027 v0.3.0 Vault 2..=4 and FailureCode 6..=9 wire decoding and response DTOs.
+        XCTAssertEqual(try decoder.decode(IdentityVaultId.self, from: Data("2".utf8)), .securityPolicy)
+        XCTAssertEqual(try decoder.decode(IdentityVaultId.self, from: Data("3".utf8)), .secrets)
+        XCTAssertEqual(try decoder.decode(IdentityVaultId.self, from: Data("4".utf8)), .historyMemory)
+        XCTAssertEqual(try decoder.decode(IdentityFailureCode.self, from: Data("6".utf8)), .approvalReceiptRequired)
+        XCTAssertEqual(try decoder.decode(IdentityFailureCode.self, from: Data("7".utf8)), .attestationRequired)
+        XCTAssertEqual(try decoder.decode(IdentityFailureCode.self, from: Data("8".utf8)), .secretLeakBlocked)
+        XCTAssertEqual(try decoder.decode(IdentityFailureCode.self, from: Data("9".utf8)), .purgedChunkRejected)
+
+        let rotResp = try decoder.decode(
+            IdentityRecoveryRotateResponse.self,
+            from: Data(#"{"entry_hash_hex":"aa","new_pk_rec_x25519_hex":"bb","min_envelope_ver":2,"rotation_checklist":["Rotate openai"]}"#.utf8)
+        )
+        XCTAssertEqual(rotResp.minEnvelopeVer, 2)
+        XCTAssertEqual(rotResp.rotationChecklist, ["Rotate openai"])
+
+        let purgeResp = try decoder.decode(
+            IdentityVaultPurgeChunkResponse.self,
+            from: Data(#"{"purged":true,"chunk_hash_hex":"cc","vault_epoch":1,"purged_ns":42}"#.utf8)
+        )
+        XCTAssertTrue(purgeResp.purged)
+        XCTAssertEqual(purgeResp.purgedNs, 42)
+
+        let policyResp = try decoder.decode(
+            IdentityPolicyApplyResponse.self,
+            from: Data(#"{"applied":false,"vault_epoch":1,"failure_code":6}"#.utf8)
+        )
+        XCTAssertFalse(policyResp.applied)
+        XCTAssertEqual(policyResp.failureCode, .approvalReceiptRequired)
+        XCTAssertEqual(policyResp.failureCodeDisplayName, "ID_APPROVAL_RECEIPT_REQUIRED")
+
+        let policyBody = try GatewayClient.identityPolicyApplyBody(
+            vaultEpoch: 1,
+            policyDigestHex: "dd",
+            approvalReceiptJson: nil
+        )
+        XCTAssertEqual((policyBody["vault_epoch"] as? NSNumber)?.uint64Value, 1)
     }
 
     func testAppearanceBridgeRoundTripDensityTvLockAndThemeCatalog() throws {

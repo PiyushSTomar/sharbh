@@ -1193,6 +1193,52 @@ class GatewayClient(
         return IdentityVaultSyncResponse.fromJson(JSONObject(postRaw("/api/v1/identity/sync", body)))
     }
 
+    fun rotateIdentityRecovery(
+        newPkRecX25519Hex: String,
+        minEnvelopeVer: Int = 1,
+        activeSecretProviders: List<String> = emptyList(),
+    ): IdentityRecoveryRotateResponse {
+        ensureWritable()
+        val body = buildRotateIdentityRecoveryBody(
+            newPkRecX25519Hex = newPkRecX25519Hex,
+            minEnvelopeVer = minEnvelopeVer,
+            activeSecretProviders = activeSecretProviders,
+        )
+        return IdentityRecoveryRotateResponse.fromJson(
+            JSONObject(postRaw("/api/v1/identity/recovery/rotate", body)),
+        )
+    }
+
+    fun purgeIdentityVaultChunk(
+        vaultEpoch: Long,
+        chunkHashHex: String,
+    ): IdentityVaultPurgeChunkResponse {
+        ensureWritable()
+        val body = buildPurgeIdentityVaultChunkBody(
+            vaultEpoch = vaultEpoch,
+            chunkHashHex = chunkHashHex,
+        )
+        return IdentityVaultPurgeChunkResponse.fromJson(
+            JSONObject(postRaw("/api/v1/identity/vault/purge", body)),
+        )
+    }
+
+    fun applyIdentityPolicyVault(
+        vaultEpoch: Long,
+        policyDigestHex: String,
+        approvalReceipt: JSONObject? = null,
+    ): IdentityPolicyApplyResponse {
+        ensureWritable()
+        val body = buildApplyIdentityPolicyVaultBody(
+            vaultEpoch = vaultEpoch,
+            policyDigestHex = policyDigestHex,
+            approvalReceipt = approvalReceipt,
+        )
+        return IdentityPolicyApplyResponse.fromJson(
+            JSONObject(postRaw("/api/v1/identity/policy/apply", body)),
+        )
+    }
+
     fun enablePlugin(id: String): PluginActionResponse =
         PluginActionResponse.fromJson(JSONObject(postRaw("/api/v1/plugins/enable", JSONObject().put("plugin_id", id))))
 
@@ -1401,6 +1447,38 @@ class GatewayClient(
             val body = JSONObject().put("write_intent", writeIntent)
             if (vaultId != null) body.put("vault_id", vaultId.wire)
             if (actorSurface != null) body.put("actor_surface", actorSurface.wire)
+            return body
+        }
+
+        fun buildRotateIdentityRecoveryBody(
+            newPkRecX25519Hex: String,
+            minEnvelopeVer: Int = 1,
+            activeSecretProviders: List<String> = emptyList(),
+        ): JSONObject {
+            val providers = org.json.JSONArray()
+            for (provider in activeSecretProviders) providers.put(provider)
+            return JSONObject()
+                .put("new_pk_rec_x25519_hex", newPkRecX25519Hex)
+                .put("min_envelope_ver", minEnvelopeVer)
+                .put("active_secret_providers", providers)
+        }
+
+        fun buildPurgeIdentityVaultChunkBody(
+            vaultEpoch: Long,
+            chunkHashHex: String,
+        ): JSONObject = JSONObject()
+            .put("vault_epoch", vaultEpoch)
+            .put("chunk_hash_hex", chunkHashHex)
+
+        fun buildApplyIdentityPolicyVaultBody(
+            vaultEpoch: Long,
+            policyDigestHex: String,
+            approvalReceipt: JSONObject? = null,
+        ): JSONObject {
+            val body = JSONObject()
+                .put("vault_epoch", vaultEpoch)
+                .put("policy_digest_hex", policyDigestHex)
+            if (approvalReceipt != null) body.put("approval_receipt", approvalReceipt)
             return body
         }
 

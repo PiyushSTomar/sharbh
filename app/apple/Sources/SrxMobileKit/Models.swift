@@ -2272,6 +2272,51 @@ public struct IdentityVaultSyncResponse: Codable, Equatable, Sendable {
     }
 }
 
+/// Response returned by `POST /api/v1/identity/recovery/rotate`.
+public struct IdentityRecoveryRotateResponse: Codable, Equatable, Sendable {
+    public let entryHashHex: String
+    public let newPkRecX25519Hex: String
+    public let minEnvelopeVer: UInt16
+    public let rotationChecklist: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case entryHashHex = "entry_hash_hex"
+        case newPkRecX25519Hex = "new_pk_rec_x25519_hex"
+        case minEnvelopeVer = "min_envelope_ver"
+        case rotationChecklist = "rotation_checklist"
+    }
+}
+
+/// Response returned by `POST /api/v1/identity/vault/purge`.
+public struct IdentityVaultPurgeChunkResponse: Codable, Equatable, Sendable {
+    public let purged: Bool
+    public let chunkHashHex: String
+    public let vaultEpoch: UInt64
+    public let purgedNs: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case purged
+        case chunkHashHex = "chunk_hash_hex"
+        case vaultEpoch = "vault_epoch"
+        case purgedNs = "purged_ns"
+    }
+}
+
+/// Response returned by `POST /api/v1/identity/policy/apply`.
+public struct IdentityPolicyApplyResponse: Codable, Equatable, Sendable {
+    public let applied: Bool
+    public let vaultEpoch: UInt64
+    public let failureCode: IdentityFailureCode?
+
+    public var failureCodeDisplayName: String? { failureCode?.displayName }
+
+    enum CodingKeys: String, CodingKey {
+        case applied
+        case vaultEpoch = "vault_epoch"
+        case failureCode = "failure_code"
+    }
+}
+
 /// Summary returned by `GET /api/v1/ide/state`.
 public struct IdeStateSummary: Codable, Equatable, Sendable {
     public let trustDefault: String

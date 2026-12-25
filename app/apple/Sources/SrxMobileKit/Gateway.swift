@@ -1518,6 +1518,90 @@ public final class GatewayClient: @unchecked Sendable {
         return try decoder.decode(IdentityVaultSyncResponse.self, from: data)
     }
 
+    public static func identityRecoveryRotateBody(
+        newPkRecX25519Hex: String,
+        minEnvelopeVer: UInt16 = 1,
+        activeSecretProviders: [String] = []
+    ) -> [String: Any] {
+        [
+            "new_pk_rec_x25519_hex": newPkRecX25519Hex,
+            "min_envelope_ver": Int(minEnvelopeVer),
+            "active_secret_providers": activeSecretProviders,
+        ]
+    }
+
+    public static func identityVaultPurgeChunkBody(
+        vaultEpoch: UInt64,
+        chunkHashHex: String
+    ) -> [String: Any] {
+        [
+            "vault_epoch": vaultEpoch,
+            "chunk_hash_hex": chunkHashHex,
+        ]
+    }
+
+    public static func identityPolicyApplyBody(
+        vaultEpoch: UInt64,
+        policyDigestHex: String,
+        approvalReceiptJson: String? = nil
+    ) throws -> [String: Any] {
+        var body: [String: Any] = [
+            "vault_epoch": vaultEpoch,
+            "policy_digest_hex": policyDigestHex,
+        ]
+        if let approvalReceiptJson {
+            let obj = try JSONSerialization.jsonObject(with: Data(approvalReceiptJson.utf8))
+            guard let dict = obj as? [String: Any] else {
+                throw GatewayError.invalidResponse
+            }
+            body["approval_receipt"] = dict
+        }
+        return body
+    }
+
+    public func rotateIdentityRecovery(
+        newPkRecX25519Hex: String,
+        minEnvelopeVer: UInt16 = 1,
+        activeSecretProviders: [String] = []
+    ) async throws -> IdentityRecoveryRotateResponse {
+        try ensureWritable()
+        let body = Self.identityRecoveryRotateBody(
+            newPkRecX25519Hex: newPkRecX25519Hex,
+            minEnvelopeVer: minEnvelopeVer,
+            activeSecretProviders: activeSecretProviders
+        )
+        let data = try await postData("/api/v1/identity/recovery/rotate", body: body)
+        return try decoder.decode(IdentityRecoveryRotateResponse.self, from: data)
+    }
+
+    public func purgeIdentityVaultChunk(
+        vaultEpoch: UInt64,
+        chunkHashHex: String
+    ) async throws -> IdentityVaultPurgeChunkResponse {
+        try ensureWritable()
+        let body = Self.identityVaultPurgeChunkBody(
+            vaultEpoch: vaultEpoch,
+            chunkHashHex: chunkHashHex
+        )
+        let data = try await postData("/api/v1/identity/vault/purge", body: body)
+        return try decoder.decode(IdentityVaultPurgeChunkResponse.self, from: data)
+    }
+
+    public func applyIdentityPolicyVault(
+        vaultEpoch: UInt64,
+        policyDigestHex: String,
+        approvalReceiptJson: String? = nil
+    ) async throws -> IdentityPolicyApplyResponse {
+        try ensureWritable()
+        let body = try Self.identityPolicyApplyBody(
+            vaultEpoch: vaultEpoch,
+            policyDigestHex: policyDigestHex,
+            approvalReceiptJson: approvalReceiptJson
+        )
+        let data = try await postData("/api/v1/identity/policy/apply", body: body)
+        return try decoder.decode(IdentityPolicyApplyResponse.self, from: data)
+    }
+
     public func getIdeState() async throws -> IdeStateSummary {
         let data = try await getData("/api/v1/ide/state")
         return try decoder.decode(IdeStateSummary.self, from: data)

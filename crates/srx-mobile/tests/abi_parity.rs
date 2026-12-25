@@ -128,6 +128,9 @@ fn native_gateway_routes_match_srx_relay_verbatim() {
             "/api/v1/identity/devices/revoke",
             "/api/v1/identity/link-tv",
             "/api/v1/identity/recovery/export",
+            "/api/v1/identity/recovery/rotate",
+            "/api/v1/identity/vault/purge",
+            "/api/v1/identity/policy/apply",
             "/api/v1/identity/sync",
         ] {
             assert!(
@@ -644,6 +647,21 @@ fn native_identity_clients_use_serde_repr_wire_integers() {
         assert!(
             models_kt.contains(kt_case) && models_kt.contains(display),
             "Models.kt missing v0.3.0 wire case {kt_case} ({display})"
+        );
+    }
+
+    for dto_name in [
+        "IdentityRecoveryRotateResponse",
+        "IdentityVaultPurgeChunkResponse",
+        "IdentityPolicyApplyResponse",
+    ] {
+        assert!(
+            models_swift.contains(&format!("public struct {dto_name}")),
+            "Models.swift missing v0.3.0 response DTO {dto_name}"
+        );
+        assert!(
+            models_kt.contains(&format!("data class {dto_name}")),
+            "Models.kt missing v0.3.0 response DTO {dto_name}"
         );
     }
 

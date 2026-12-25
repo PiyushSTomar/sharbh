@@ -886,6 +886,44 @@ class GatewayAndThemeTest {
         assertThrows(IllegalStateException::class.java) { kiosk.revokeIdentityDevice("aa") }
         assertThrows(IllegalStateException::class.java) { kiosk.linkTvDevice("123456", "TV") }
         assertThrows(IllegalStateException::class.java) { kiosk.syncIdentityVaults() }
+        assertThrows(IllegalStateException::class.java) { kiosk.rotateIdentityRecovery("aa", 2) }
+        assertThrows(IllegalStateException::class.java) { kiosk.purgeIdentityVaultChunk(1L, "bb") }
+        assertThrows(IllegalStateException::class.java) { kiosk.applyIdentityPolicyVault(1L, "cc") }
+
+        // ADR-0027 v0.3.0 Vault 2..=4 and FailureCode 6..=9 wire decoding and response DTOs.
+        assertEquals(dev.sharbh.app.net.IdentityVaultId.SECURITY_POLICY, dev.sharbh.app.net.IdentityVaultId.fromJsonValue(2))
+        assertEquals(dev.sharbh.app.net.IdentityVaultId.SECRETS, dev.sharbh.app.net.IdentityVaultId.fromJsonValue(3))
+        assertEquals(dev.sharbh.app.net.IdentityVaultId.HISTORY_MEMORY, dev.sharbh.app.net.IdentityVaultId.fromJsonValue(4))
+        assertEquals(dev.sharbh.app.net.IdentityFailureCode.APPROVAL_RECEIPT_REQUIRED, dev.sharbh.app.net.IdentityFailureCode.fromJsonValueOrNull(6))
+        assertEquals(dev.sharbh.app.net.IdentityFailureCode.ATTESTATION_REQUIRED, dev.sharbh.app.net.IdentityFailureCode.fromJsonValueOrNull(7))
+        assertEquals(dev.sharbh.app.net.IdentityFailureCode.SECRET_LEAK_BLOCKED, dev.sharbh.app.net.IdentityFailureCode.fromJsonValueOrNull(8))
+        assertEquals(dev.sharbh.app.net.IdentityFailureCode.PURGED_CHUNK_REJECTED, dev.sharbh.app.net.IdentityFailureCode.fromJsonValueOrNull(9))
+
+        val rotResp = dev.sharbh.app.net.IdentityRecoveryRotateResponse.fromJson(
+            JSONObject("""{"entry_hash_hex":"aa","new_pk_rec_x25519_hex":"bb","min_envelope_ver":2,"rotation_checklist":["Rotate openai"]}"""),
+        )
+        assertEquals(2, rotResp.minEnvelopeVer)
+        assertEquals(listOf("Rotate openai"), rotResp.rotationChecklist)
+
+        val purgeResp = dev.sharbh.app.net.IdentityVaultPurgeChunkResponse.fromJson(
+            JSONObject("""{"purged":true,"chunk_hash_hex":"cc","vault_epoch":1,"purged_ns":42}"""),
+        )
+        assertTrue(purgeResp.purged)
+        assertEquals(42L, purgeResp.purgedNs)
+
+        val policyResp = dev.sharbh.app.net.IdentityPolicyApplyResponse.fromJson(
+            JSONObject("""{"applied":false,"vault_epoch":1,"failure_code":6}"""),
+        )
+        assertFalse(policyResp.applied)
+        assertEquals(dev.sharbh.app.net.IdentityFailureCode.APPROVAL_RECEIPT_REQUIRED, policyResp.failureCode)
+        assertEquals("ID_APPROVAL_RECEIPT_REQUIRED", policyResp.failureCodeDisplayName)
+
+        val rotBody = GatewayClient.buildRotateIdentityRecoveryBody("bb", 2, listOf("openai"))
+        assertEquals(2, rotBody.getInt("min_envelope_ver"))
+        val purgeBody = GatewayClient.buildPurgeIdentityVaultChunkBody(1L, "cc")
+        assertEquals(1L, purgeBody.getLong("vault_epoch"))
+        val policyBody = GatewayClient.buildApplyIdentityPolicyVaultBody(1L, "dd", null)
+        assertEquals("dd", policyBody.getString("policy_digest_hex"))
     }
 
     @Test

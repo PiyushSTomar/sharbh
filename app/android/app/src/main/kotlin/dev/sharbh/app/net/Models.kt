@@ -2019,6 +2019,57 @@ data class IdentityVaultSyncResponse(
     }
 }
 
+data class IdentityRecoveryRotateResponse(
+    val entryHashHex: String,
+    val newPkRecX25519Hex: String,
+    val minEnvelopeVer: Int,
+    val rotationChecklist: List<String>,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): IdentityRecoveryRotateResponse {
+            val arr = json.optJSONArray("rotation_checklist") ?: org.json.JSONArray()
+            return IdentityRecoveryRotateResponse(
+                entryHashHex = json.optString("entry_hash_hex"),
+                newPkRecX25519Hex = json.optString("new_pk_rec_x25519_hex"),
+                minEnvelopeVer = json.optInt("min_envelope_ver", 1),
+                rotationChecklist = (0 until arr.length()).map { arr.optString(it) },
+            )
+        }
+    }
+}
+
+data class IdentityVaultPurgeChunkResponse(
+    val purged: Boolean,
+    val chunkHashHex: String,
+    val vaultEpoch: Long,
+    val purgedNs: Long,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = IdentityVaultPurgeChunkResponse(
+            purged = json.optBoolean("purged", false),
+            chunkHashHex = json.optString("chunk_hash_hex"),
+            vaultEpoch = json.optLong("vault_epoch", 0L),
+            purgedNs = json.optLong("purged_ns", 0L),
+        )
+    }
+}
+
+data class IdentityPolicyApplyResponse(
+    val applied: Boolean,
+    val vaultEpoch: Long,
+    val failureCode: IdentityFailureCode?,
+) {
+    val failureCodeDisplayName: String? get() = failureCode?.displayName
+
+    companion object {
+        fun fromJson(json: JSONObject) = IdentityPolicyApplyResponse(
+            applied = json.optBoolean("applied", false),
+            vaultEpoch = json.optLong("vault_epoch", 0L),
+            failureCode = if (json.isNull("failure_code")) null else IdentityFailureCode.fromJsonValueOrNull(json.opt("failure_code")),
+        )
+    }
+}
+
 data class IdeStateSummary(
     val trustDefault: String,
     val settingsSchemaCount: Int,
