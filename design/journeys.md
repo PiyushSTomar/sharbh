@@ -7,7 +7,7 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Cross-References:** [Design Directory Index](../dossiers/README.md) | [Executable Journeys & Wireframes](../journeys/README.md) | [Cross-ADE Settings Matrix](./settings.md) | [Parallel Workflows](./workflows.md) | [Sharbh Concept Brief](./sharbh.md) | [Roadmap](./roadmap.md)
 
-This document breaks down fourteen daily developer workflows observed across Tier-1 ADEs, terminals, editors, orchestrators, foundation protocols, and the expanded multi-wave dossier catalog (`dossiers/README.md`). Each journey records step flow, latency target, rival strengths, release-note pain points, and Sharbh's build gap.
+This document breaks down sixteen daily developer workflows observed across Tier-1 ADEs, terminals, editors, orchestrators, foundation protocols, and the expanded multi-wave dossier catalog (`dossiers/README.md`). Each journey records step flow, latency target, rival strengths, release-note pain points, and Sharbh's build gap.
 
 ---
 
@@ -28,11 +28,13 @@ flowchart LR
     J1 --> J12["12. Team Policy & Air-Gap"]
     J4 --> J13["13. Structured Eval Gates"]
     J12 --> J14["14. Provider Failover"]
+    J9 --> J15["15. Compute Mesh & Proximity"]
+    J12 --> J16["16. Offline Wedge & Drill"]
 ```
 
 ---
 
-## Fourteen Canonical Developer Journeys
+## Sixteen Canonical Developer Journeys
 
 ### 1. Cold Start, Repo Onboarding, and Trust Gate
 * **Steps:** Open repository -> verify environment -> approve/deny repo hooks, MCP servers, and `.git/config` helpers -> build local symbol/file index.
@@ -132,6 +134,20 @@ flowchart LR
 * **Pain Points:** Raw API keys inside child processes risk secret exfiltration, and hosted gateways fail in air-gapped networks.
 * **Sharbh Target & Gap:** `srx-router` multi-account failover with `ByoProxyInjected` secret isolation and `AirgapLocal` local-model fallback (`srx-llm`, including `srx llm kv-quant` `F16`/`Q8_0`/`Q4_0` KV cache and `bench --kv-quant`). **Gap:** Expose per-profile failover health and cooldown counters inside `srx route`.
 
+### 15. Compute Mesh and Proximity P2P Sync
+* **Steps:** Pair peer device -> verify allowlist trust tier -> route inference or BLE DTN packets -> enforce `AirgapLocal` override when offline.
+* **Target:** Default-off `0 MiB` RSS when idle; zero TOFU peering; instant suppression under `AirgapLocal`.
+* **Rival Benchmark:** `iroh` QUIC multipath links peers across NATs; `exo` pools local inference across LAN devices without strict Cedar policy walls.
+* **Pain Points:** Unbounded LAN discovery leaks hostnames and permits unauthorized peer execution across corporate networks.
+* **Sharbh Target & Gap:** `srx-mesh` (`ADR-0022`) + BLE 5 proximity DTN (`design/proximity.md`) with `Cedar inv-15a..15f` and 6-surface `MeshBannerState` (`J15`, `96/96` wired). **Gap:** Complete multi-hop DTN soak telemetry on iOS/Android hardware (`v0.2.0`).
+
+### 16. Offline Security Wedge and Containment Drill
+* **Steps:** Audit local key and MCP exposure -> wrap agent command inside fail-closed sandbox -> run 4-layer containment drill -> inspect signed proof receipt.
+* **Target:** Four commands (`srx scan`, `srx wrap`, `srx init`, `srx demo`) finish offline in under 15 minutes with zero network egress.
+* **Rival Benchmark:** Hosted guardrails require cloud API keys and proxy traffic through vendor servers; ad-hoc Docker wrappers leak ambient credentials.
+* **Pain Points:** Teams struggle to prove sandbox containment to security reviewers before they adopt a full desktop ADE.
+* **Sharbh Target & Gap:** Offline 4-command wedge (`design/proof.md`, `design/pilot.md`) + `sharbh.attack-proof/v1` receipts + cross-surface containment contracts (`J16`). **Gap:** Publish signed offline HTML executive report bundle (`v0.1.0` `0J`).
+
 ---
 
 ## Research Evidence Base
@@ -147,6 +163,8 @@ flowchart LR
 
 ## Cross-References
 
+* [Executable Journeys and Wireframes](../journeys/README.md)
+* [Journey State Diagrams](../journeys/diagrams.md)
 * [Cross-ADE Settings Matrix](./settings.md)
 * [Parallel Workflows Brief](./workflows.md)
 * [ADE Landscape Matrix](./landscape.md)
