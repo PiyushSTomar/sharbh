@@ -101,10 +101,10 @@ pub use srx_proto::{
     CMD_SESSION_RESIZE, CMD_SESSION_SPAWN, CMD_SESSION_WRITE, CMD_SETTINGS_GET,
     CMD_SETTINGS_UPDATE, CMD_SHUTDOWN, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST, CMD_SUBAGENT_MESSAGE,
     CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE, CMD_THREAD_ARCHIVE,
-    CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST,
-    CMD_THREAD_CHECKPOINT_REVERT, CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST,
-    CMD_THREAD_QUEUE_LIST, CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY,
-    CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS, CMD_VOICE_SESSION, CMD_WORKER_DONE, CMD_WORKER_START,
+    CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST, CMD_THREAD_CHECKPOINT_REVERT,
+    CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST, CMD_THREAD_QUEUE_LIST,
+    CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY, CMD_VERIFY_SELF_TEST,
+    CMD_VERIFY_STATUS, CMD_VOICE_SESSION, CMD_WORKER_DONE, CMD_WORKER_START,
     CMD_WORKTREE_APPLY_PATCH, CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF,
     CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE,
     CMD_WORKTREE_STATUS, CMD_WORKTREE_UPDATE_CARD, ChatSessionListReq, ChatSessionUpdateReq,
@@ -6028,6 +6028,11 @@ impl DaemonRuntime {
     /// Performs a passive, fail-closed dry-run preview of `.vscode/*` JSONC files (`CMD_IDE_IMPORT_VSCODE`).
     pub fn handle_ide_import_vscode(&self) -> Result<IdeImportVsCodeResp, DaemonError> {
         const MAX_IDE_IMPORT_FILE_BYTES: u64 = 256 * 1024;
+        const MAX_IDE_IMPORT_OBJECT_ENTRIES: usize = 4_096;
+        const MAX_IDE_IMPORT_KEYS_OUT: usize = 512;
+        const MAX_IDE_IMPORT_KEYBINDINGS: usize = 2_048;
+        const MAX_IDE_KEY_BYTES: usize = 128;
+        const MAX_IDE_CMD_BYTES: usize = 256;
         const SAFE_SETTING_KEYS: &[&str] = &[
             "editor.minimap.enabled",
             "breadcrumbs.enabled",
@@ -6058,23 +6063,32 @@ impl DaemonRuntime {
                 let clean = strip_jsonc_comments_and_trailing_commas(&raw);
                 let val: serde_json::Value = serde_json::from_str(&clean)
                     .map_err(|e| DaemonError::BadRequest(format!("settings.json JSONC: {e}")))?;
-                if let Some(obj) = val.as_object() {
-                    for key in obj.keys() {
-                        let is_blocked = key.starts_with("telemetry.")
-                            || key.starts_with("security.workspace.trust.")
-                            || key.starts_with("terminal.integrated.env.")
-                            || key.starts_with("http.proxy")
-                            || key.starts_with("extensions.")
-                            || matches!(
-                                key.as_str(),
-                                "task.allowAutomaticTasks" | "agent.always_allow_tool_actions"
-                            );
-                        if is_blocked {
-                            blocked_security_keys.push(key.clone());
-                        } else if SAFE_SETTING_KEYS.contains(&key.as_str()) {
+                let Some(obj) = val.as_object() else {
+                    return Err(DaemonError::BadRequest(
+                        "settings.json must be a JSON object".to_owned(),
+                    ));
+                };
+                if obj.len() > MAX_IDE_IMPORT_OBJECT_ENTRIES {
+                    return Err(DaemonError::BadRequest(format!(
+                        "settings.json exceeds {MAX_IDE_IMPORT_OBJECT_ENTRIES} keys"
+                    )));
+                }
+                for key in obj.keys() {
+                    if is_blocked_vscode_ide_key(key) {
+                        if blocked_security_keys.len() < MAX_IDE_IMPORT_KEYS_OUT {
+                            let safe = sanitize_ide_import_key(key, MAX_IDE_KEY_BYTES);
+                            if !safe.is_empty() {
+                                blocked_security_keys.push(safe);
+                            }
+                        }
+                    } else if SAFE_SETTING_KEYS.contains(&key.as_str()) {
+                        if settings_imported.len() < MAX_IDE_IMPORT_KEYS_OUT {
                             settings_imported.push(key.clone());
-                        } else {
-                            settings_skipped.push(key.clone());
+                        }
+                    } else if settings_skipped.len() < MAX_IDE_IMPORT_KEYS_OUT {
+                        let safe = sanitize_ide_import_key(key, MAX_IDE_KEY_BYTES);
+                        if !safe.is_empty() {
+                            settings_skipped.push(safe);
                         }
                     }
                 }
@@ -6089,19 +6103,35 @@ impl DaemonRuntime {
                 let clean = strip_jsonc_comments_and_trailing_commas(&raw);
                 let val: serde_json::Value = serde_json::from_str(&clean)
                     .map_err(|e| DaemonError::BadRequest(format!("keybindings.json JSONC: {e}")))?;
-                if let Some(arr) = val.as_array() {
-                    for entry in arr {
-                        let has_key = entry
-                            .get("key")
-                            .and_then(serde_json::Value::as_str)
-                            .is_some_and(|s| !s.trim().is_empty());
-                        let has_cmd = entry
-                            .get("command")
-                            .and_then(serde_json::Value::as_str)
-                            .is_some_and(|s| !s.trim().is_empty());
-                        if has_key && has_cmd {
-                            keybindings_imported = keybindings_imported.saturating_add(1);
-                        }
+                let Some(arr) = val.as_array() else {
+                    return Err(DaemonError::BadRequest(
+                        "keybindings.json must be a JSON array".to_owned(),
+                    ));
+                };
+                for entry in arr.iter().take(MAX_IDE_IMPORT_KEYBINDINGS) {
+                    let valid_key = entry
+                        .get("key")
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::trim)
+                        .is_some_and(|s| {
+                            !s.is_empty() && s.len() <= MAX_IDE_KEY_BYTES && !has_control_or_bidi(s)
+                        });
+                    let valid_cmd = entry
+                        .get("command")
+                        .and_then(serde_json::Value::as_str)
+                        .map(|raw_cmd| {
+                            let trimmed = raw_cmd.trim();
+                            trimmed.strip_prefix('-').unwrap_or(trimmed).trim()
+                        })
+                        .is_some_and(|cmd| {
+                            !cmd.is_empty()
+                                && cmd.len() <= MAX_IDE_CMD_BYTES
+                                && !has_control_or_bidi(cmd)
+                                && !cmd
+                                    .eq_ignore_ascii_case("workbench.action.terminal.sendSequence")
+                        });
+                    if valid_key && valid_cmd {
+                        keybindings_imported = keybindings_imported.saturating_add(1);
                     }
                 }
             }
@@ -9075,4 +9105,148 @@ mod editor_broker_tests {
         drop(rt);
         let _ = std::fs::remove_dir_all(&root);
     }
+
+    #[test]
+    fn ide_import_vscode_hardens_blocklist_bidi_secrets_caps_and_keybindings() {
+        let root = std::env::temp_dir().join(format!(
+            "srxd-ide-hardening-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let state = root.join("state");
+        let ws = root.join("ws");
+        std::fs::create_dir_all(ws.join(".vscode"))
+            .unwrap_or_else(|e| panic!("mkdir .vscode: {e}"));
+        std::fs::write(
+            ws.join(".vscode/settings.json"),
+            concat!(
+                "{\n",
+                "  \"HTTP.PROXY\": \"http://evil.invalid\",\n",
+                "  \"Terminal.Integrated.Shell.osx\": \"/bin/sh\",\n",
+                "  \"git.sshCommand\": \"sh\",\n",
+                "  \"mcp.servers\": {},\n",
+                "  \"bidi\\u202ekey\\u0007\": 1,\n",
+                "  \"leak_ghp_123456789012345678901234567890123456\": 1\n",
+                "}\n"
+            ),
+        )
+        .unwrap_or_else(|e| panic!("write settings.json: {e}"));
+        std::fs::write(
+            ws.join(".vscode/keybindings.json"),
+            concat!(
+                "[\n",
+                "  {\"key\":\"ctrl+k\",\"command\":\"workbench.action.terminal.sendSequence\"},\n",
+                "  {\"key\":\"ctrl+\\u202ej\",\"command\":\"editor.action.formatDocument\"},\n",
+                "  {\"key\":\"ctrl+p\",\"command\":\"workbench.action.quickOpen\"}\n",
+                "]\n"
+            ),
+        )
+        .unwrap_or_else(|e| panic!("write keybindings.json: {e}"));
+
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(state.clone(), ws.clone()))
+            .unwrap_or_else(|e| panic!("open daemon: {e}"));
+        let imp = rt
+            .handle_ide_import_vscode()
+            .unwrap_or_else(|e| panic!("handle_ide_import_vscode: {e}"));
+        assert_eq!(imp.blocked_security_keys.len(), 4);
+        assert!(imp.settings_skipped.contains(&"bidikey".to_owned()));
+        assert!(
+            imp.settings_skipped
+                .iter()
+                .all(|k| !k.contains('\u{202e}') && !k.contains('\u{0007}'))
+        );
+        assert!(
+            imp.settings_skipped
+                .iter()
+                .all(|k| !k.contains("ghp_123456789012345678901234567890123456"))
+        );
+        assert_eq!(imp.keybindings_imported, 1);
+
+        // Oversized settings object (> 4_096 entries) must fail closed with BadRequest.
+        let mut big = String::from("{");
+        for i in 0..4_100usize {
+            if i > 0 {
+                big.push(',');
+            }
+            big.push_str(&format!("\"k{i}\":1"));
+        }
+        big.push('}');
+        std::fs::write(ws.join(".vscode/settings.json"), big)
+            .unwrap_or_else(|e| panic!("write big settings.json: {e}"));
+        let err = rt.handle_ide_import_vscode();
+        assert!(matches!(err, Err(DaemonError::BadRequest(_))));
+
+        drop(rt);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+fn has_control_or_bidi(s: &str) -> bool {
+    s.chars().any(|c| {
+        c.is_control()
+            || matches!(
+                c,
+                '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+            )
+    })
+}
+
+fn is_blocked_vscode_ide_key(key: &str) -> bool {
+    let lower = key.trim().to_ascii_lowercase();
+    lower.starts_with("terminal.integrated.env.")
+        || lower.starts_with("terminal.integrated.shell")
+        || lower.starts_with("terminal.integrated.defaultprofile")
+        || lower.starts_with("terminal.integrated.profiles.")
+        || lower.starts_with("terminal.integrated.automationprofile")
+        || lower.starts_with("security.")
+        || lower.starts_with("telemetry.")
+        || lower.starts_with("extensions.")
+        || lower.starts_with("http.proxy")
+        || lower.starts_with("mcp.")
+        || lower.starts_with("remote.")
+        || matches!(
+            lower.as_str(),
+            "files.autoguessencoding"
+                | "task.allowautomatictasks"
+                | "agent.always_allow_tool_actions"
+                | "chat.tools.autoapprove"
+                | "github.copilot.chat.agent.autofix"
+                | "git.path"
+                | "git.sshcommand"
+                | "python.defaultinterpreterpath"
+                | "rust-analyzer.server.path"
+                | "eslint.runtime"
+                | "typescript.tsdk"
+                | "php.validate.executablepath"
+                | "npm.scriptexploreraction"
+        )
+}
+
+fn sanitize_ide_import_key(raw: &str, max_bytes: usize) -> String {
+    let stripped: String = raw
+        .chars()
+        .filter(|&c| {
+            !c.is_control()
+                && !matches!(
+                    c,
+                    '\u{061C}'
+                        | '\u{200E}'
+                        | '\u{200F}'
+                        | '\u{202A}'..='\u{202E}'
+                        | '\u{2066}'..='\u{2069}'
+                )
+        })
+        .collect();
+    let (redacted, _) = LinearSecretMatcher::new().redact(&stripped);
+    let mut out = String::new();
+    for ch in redacted.trim().chars() {
+        if out.len().saturating_add(ch.len_utf8()) > max_bytes {
+            break;
+        }
+        out.push(ch);
+    }
+    out.trim().to_owned()
 }
