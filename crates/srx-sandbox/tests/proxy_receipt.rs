@@ -1558,3 +1558,158 @@ async fn srx_proxy_rejects_duplicate_and_unsafe_correlation_headers_before_upstr
         "upstream must not be dialed on invalid correlation headers"
     );
 }
+
+#[tokio::test]
+async fn srx_proxy_allows_bodyless_gateway_get_models_and_blocks_smuggled_get_body() {
+    use ed25519_dalek::SigningKey;
+    use srx_proto::{EgressTier, SessionId};
+    use srx_sandbox::proxy_server::{
+        AggregatorGuardPolicy, ProxyRunConfig, run_proxy_with_options,
+    };
+    use srx_sandbox::{PinnedAllowRule, ProxyConfig, ProxyMode};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream};
+    use tokio::sync::oneshot;
+
+    let up = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind upstream: {e}"));
+    let up_addr = up
+        .local_addr()
+        .unwrap_or_else(|e| panic!("upstream local_addr: {e}"));
+    let hits = Arc::new(AtomicUsize::new(0));
+    let saw_content_length = Arc::new(AtomicBool::new(false));
+    let hits_bg = Arc::clone(&hits);
+    let saw_cl_bg = Arc::clone(&saw_content_length);
+    let (stop_tx, mut stop_rx) = oneshot::channel::<()>();
+    let up_task = tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                _ = &mut stop_rx => break,
+                res = up.accept() => {
+                    let Ok((mut sock, _)) = res else {
+                        break;
+                    };
+                    hits_bg.fetch_add(1, Ordering::SeqCst);
+                    let mut buf = [0u8; 4096];
+                    let n = sock.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
+                    if req.contains("\r\ncontent-length:") {
+                        saw_cl_bg.store(true, Ordering::SeqCst);
+                    }
+                    let body = r#"{"object":"list","data":[{"id":"claude-sonnet-4"}]}"#;
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                }
+            }
+        }
+    });
+
+    let sk = SigningKey::from_bytes(&[33u8; 32]);
+    let pubkey = sk.verifying_key().to_bytes();
+    let run_cfg = ProxyRunConfig {
+        proxy: ProxyConfig {
+            session_id: SessionId([9u8; 16]),
+            mode: ProxyMode::ScopedReverseProxy,
+            egress_tier: EgressTier::InternetRelay,
+            allowlist: vec![PinnedAllowRule {
+                scheme: "https".to_owned(),
+                host: "api.sharbh.dev".to_owned(),
+                path_prefix: "/v1/".to_owned(),
+                credential_slot: String::new(),
+                account_handle_header: None,
+                require_cedar_permit: false,
+                max_redirects: 0,
+            }],
+            deny_private_ranges: true,
+            max_body_bytes: 65_536,
+        },
+        upstream_base_url: format!("http://{up_addr}"),
+        aggregator_policy: AggregatorGuardPolicy::default(),
+        allow_lan_rfc1918: false,
+    };
+
+    let (addr_tx, addr_rx) = oneshot::channel();
+    let proxy_task = tokio::spawn(async move {
+        let _ = run_proxy_with_options(run_cfg, pubkey, None, None, None, move |addr| {
+            let _ = addr_tx.send(addr);
+        })
+        .await;
+    });
+    let proxy_addr = addr_rx
+        .await
+        .unwrap_or_else(|e| panic!("proxy bind addr: {e}"));
+
+    let now_ns = i64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos(),
+    )
+    .unwrap_or(i64::MAX);
+
+    let ok_rcpt = sign_receipt(
+        &sk,
+        [34u8; 16],
+        b"",
+        "https://api.sharbh.dev/v1/models",
+        now_ns + 60_000_000_000,
+    );
+    let mut s1 = TcpStream::connect(proxy_addr)
+        .await
+        .unwrap_or_else(|e| panic!("connect proxy 1: {e}"));
+    let req1 = format!(
+        "GET /v1/models HTTP/1.1\r\nHost: api.sharbh.dev\r\nX-Srx-Declassification-Receipt: {ok_rcpt}\r\nConnection: close\r\n\r\n"
+    );
+    let _ = s1.write_all(req1.as_bytes()).await;
+    let mut r1 = String::new();
+    let _ = tokio::time::timeout(Duration::from_secs(3), s1.read_to_string(&mut r1))
+        .await
+        .unwrap_or_else(|e| panic!("read resp 1: {e}"));
+    assert!(r1.starts_with("HTTP/1.1 200 "), "resp 1: {r1}");
+    assert!(r1.contains("claude-sonnet-4"), "resp 1 body: {r1}");
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+    assert!(
+        !saw_content_length.load(Ordering::SeqCst),
+        "bodyless GET must not emit Content-Length upstream"
+    );
+
+    let mut s2 = TcpStream::connect(proxy_addr)
+        .await
+        .unwrap_or_else(|e| panic!("connect proxy 2: {e}"));
+    let smuggled = r#"{"model":"x"}"#;
+    let req2 = format!(
+        "GET /v1/models HTTP/1.1\r\nHost: api.sharbh.dev\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{smuggled}",
+        smuggled.len()
+    );
+    let _ = s2.write_all(req2.as_bytes()).await;
+    let mut r2 = String::new();
+    let _ = tokio::time::timeout(Duration::from_secs(3), s2.read_to_string(&mut r2))
+        .await
+        .unwrap_or_else(|e| panic!("read resp 2: {e}"));
+    assert!(r2.starts_with("HTTP/1.1 403 "), "resp 2: {r2}");
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+    let mut s3 = TcpStream::connect(proxy_addr)
+        .await
+        .unwrap_or_else(|e| panic!("connect proxy 3: {e}"));
+    let req3 =
+        "GET /v1/chat/completions HTTP/1.1\r\nHost: api.sharbh.dev\r\nConnection: close\r\n\r\n";
+    let _ = s3.write_all(req3.as_bytes()).await;
+    let mut r3 = String::new();
+    let _ = tokio::time::timeout(Duration::from_secs(3), s3.read_to_string(&mut r3))
+        .await
+        .unwrap_or_else(|e| panic!("read resp 3: {e}"));
+    assert!(r3.starts_with("HTTP/1.1 403 "), "resp 3: {r3}");
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+    let _ = stop_tx.send(());
+    let _ = up_task.await;
+    proxy_task.abort();
+}

@@ -260,6 +260,59 @@ fn is_dynamic_suffix(suffix: &str) -> bool {
         || suffix.eq_ignore_ascii_case("auto")
 }
 
+fn is_aggregator_readonly_path(clean_path: &str) -> bool {
+    if matches!(
+        clean_path,
+        "/health"
+            | "/healthz"
+            | "/readyz"
+            | "/livez"
+            | "/v1/models"
+            | "/models"
+            | "/v1/key"
+            | "/api/v1/models"
+            | "/api/v1/key"
+    ) {
+        return true;
+    }
+    for prefix in ["/v1/models/", "/models/", "/api/v1/models/"] {
+        if let Some(suffix) = clean_path.strip_prefix(prefix) {
+            return !suffix.is_empty()
+                && suffix.len() <= 256
+                && !suffix.contains("..")
+                && !suffix.contains('\\')
+                && !suffix.chars().any(|c| {
+                    c.is_whitespace() || c.is_control() || is_bidi_or_invisible_control(c)
+                });
+        }
+    }
+    false
+}
+
+/// Validates an aggregator request, allowing bodyless `GET`/`HEAD` discovery endpoints.
+pub fn validate_aggregator_request(
+    method: &hyper::Method,
+    clean_path: &str,
+    host: &str,
+    body_bytes: &[u8],
+    policy: &AggregatorGuardPolicy,
+) -> Result<Option<String>, SandboxError> {
+    if matches!(*method, hyper::Method::GET | hyper::Method::HEAD) {
+        if !body_bytes.is_empty() {
+            return Err(SandboxError::PolicyDenied(
+                "aggregator GET/HEAD request must not include a body".into(),
+            ));
+        }
+        if !is_aggregator_readonly_path(clean_path) {
+            return Err(SandboxError::PolicyDenied(
+                "aggregator GET/HEAD path is not an allowed read-only discovery endpoint".into(),
+            ));
+        }
+        return Ok(None);
+    }
+    validate_aggregator_request_body(host, body_bytes, policy).map(Some)
+}
+
 /// Inspects an aggregator JSON request body before forwarding (`ADR-0014`).
 ///
 /// Enforces non-empty `model`, rejects dynamic routing suffixes unless opted in,
@@ -885,8 +938,13 @@ async fn handle_proxy_request(
 
     let now_ns = system_now_ns();
     if is_aggregator_host(&host)
-        && let Err(err) =
-            validate_aggregator_request_body(&host, &body_bytes, &state.aggregator_policy)
+        && let Err(err) = validate_aggregator_request(
+            &parts.method,
+            clean_path,
+            &host,
+            &body_bytes,
+            &state.aggregator_policy,
+        )
     {
         return Ok(full_status_response(
             StatusCode::FORBIDDEN,
@@ -1155,6 +1213,8 @@ async fn handle_proxy_request(
     }
 
     let strip_client_auth = injected_auth.is_some();
+    let is_bodyless_read =
+        matches!(parts.method, hyper::Method::GET | hyper::Method::HEAD) && body_bytes.is_empty();
     let mut out_builder = Request::builder().method(parts.method).uri(raw_path);
     for (name, val) in header_vec {
         let lower = name.to_ascii_lowercase();
@@ -1191,7 +1251,9 @@ async fn handle_proxy_request(
         let req_id = make_opaque_request_id(state.cfg.session_id, now_ns);
         out_builder = out_builder.header("x-request-id", req_id);
     }
-    out_builder = out_builder.header(CONTENT_LENGTH, body_bytes.len());
+    if !is_bodyless_read {
+        out_builder = out_builder.header(CONTENT_LENGTH, body_bytes.len());
+    }
     let out_req = match out_builder.body(
         Full::new(body_bytes)
             .map_err(|never| match never {})
@@ -2014,5 +2076,47 @@ mod scrub_tests {
         assert!(!is_valid_correlation_header("bad/slash"));
         assert!(!is_valid_correlation_header("bad\u{202e}bidi"));
         assert!(!is_valid_correlation_header("bad\r\nheader"));
+    }
+
+    #[test]
+    fn aggregator_request_guard_permits_bodyless_discovery_and_blocks_smuggled_get_bodies() {
+        use super::{AggregatorGuardPolicy, validate_aggregator_request};
+        use crate::SandboxError;
+        use hyper::Method;
+
+        let policy = AggregatorGuardPolicy::default();
+        for (method, path) in [
+            (Method::GET, "/v1/models"),
+            (Method::GET, "/v1/models/claude-sonnet-4"),
+            (Method::HEAD, "/healthz"),
+            (Method::GET, "/api/v1/key"),
+        ] {
+            assert_eq!(
+                validate_aggregator_request(&method, path, "api.sharbh.dev", b"", &policy).ok(),
+                Some(None),
+                "expected allowed read-only discovery: {method} {path}"
+            );
+        }
+
+        for (method, path, body) in [
+            (Method::GET, "/v1/models", &br#"{"model":"x"}"#[..]),
+            (Method::GET, "/v1/chat/completions", &b""[..]),
+            (Method::GET, "/metrics", &b""[..]),
+            (Method::GET, "/v1/models/../admin", &b""[..]),
+            (Method::POST, "/v1/chat/completions", &b""[..]),
+            (
+                Method::POST,
+                "/v1/chat/completions",
+                &br#"{"model":"deepseek-ai/DeepSeek-V3:fastest"}"#[..],
+            ),
+        ] {
+            assert!(
+                matches!(
+                    validate_aggregator_request(&method, path, "api.sharbh.dev", body, &policy),
+                    Err(SandboxError::PolicyDenied(_))
+                ),
+                "expected PolicyDenied: {method} {path}"
+            );
+        }
     }
 }
