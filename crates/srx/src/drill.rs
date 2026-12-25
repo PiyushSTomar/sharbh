@@ -1934,6 +1934,7 @@ fn run_demo_lab(
     out_path: Option<&Path>,
     bin_dir: Option<&Path>,
 ) -> Result<ExitCode, String> {
+    let mut grammar_exit_ok = true;
     let payload = match lab {
         DemoLab::OrgMdm => {
             let resolver = DefaultConfigResolver;
@@ -2083,19 +2084,23 @@ fn run_demo_lab(
             })
         }
         DemoLab::Grammar => match resolve_sibling_bin("srx-llm", bin_dir)? {
-            None => json!({
-                "schema": "sharbh.proof-lab/v1",
-                "lab": "grammar",
-                "status": "Blocked_MissingPrereq",
-                "provenance": "Local Engine · Missing Prereq",
-                "reason": "missing sibling binary 'srx-llm' (build with --features local-infer)",
-                "rebuild_cmd": "cargo build -p srx-llm --features local-infer --bin srx-llm",
-                "passed": false,
-            }),
+            None => {
+                grammar_exit_ok = false;
+                json!({
+                    "schema": "sharbh.proof-lab/v1",
+                    "lab": "grammar",
+                    "status": "Blocked_MissingPrereq",
+                    "provenance": "Local Engine · Missing Prereq",
+                    "reason": "missing sibling binary 'srx-llm' (build with --features local-infer)",
+                    "rebuild_cmd": "cargo build -p srx-llm --features local-infer --bin srx-llm",
+                    "passed": false,
+                })
+            }
             Some(llm_bin) => {
                 let mut cmd = Command::new(&llm_bin);
                 cmd.args(["grammar-trace", "--json"]);
                 let out = run_drill_command_bounded(&mut cmd)?;
+                grammar_exit_ok = out.status.success();
                 let parsed: Value = serde_json::from_slice(&out.stdout).map_err(|e| {
                     format!(
                         "invalid JSON from srx-llm grammar-trace (exit={}): {e}",
@@ -2120,10 +2125,15 @@ fn run_demo_lab(
         crate::diag::write_bundle_nofollow(path, text.as_bytes())
             .map_err(|e| format!("write lab receipt failed: {e}"))?;
     }
-    let status_ok = payload
-        .get("status")
-        .and_then(Value::as_str)
-        .is_none_or(|s| s == "LocalLive");
+    let status_ok = match lab {
+        DemoLab::Grammar => {
+            grammar_exit_ok && payload.get("status").and_then(Value::as_str) == Some("LocalLive")
+        }
+        _ => payload
+            .get("status")
+            .and_then(Value::as_str)
+            .is_none_or(|s| s == "LocalLive"),
+    };
     let passed = payload
         .get("passed")
         .and_then(Value::as_bool)

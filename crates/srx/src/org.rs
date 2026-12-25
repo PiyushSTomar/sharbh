@@ -919,6 +919,98 @@ pub struct PolicyImportArgs {
     pub json: bool,
 }
 
+#[cfg(unix)]
+const fn unix_o_nofollow() -> i32 {
+    #[cfg(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly"
+    ))]
+    {
+        0x0100
+    }
+    #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
+    {
+        0o100000
+    }
+    #[cfg(all(
+        target_os = "linux",
+        not(any(target_arch = "aarch64", target_arch = "arm"))
+    ))]
+    {
+        0o400000
+    }
+    #[cfg(not(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly",
+        target_os = "linux"
+    )))]
+    {
+        0
+    }
+}
+
+#[cfg(unix)]
+const fn unix_o_nonblock() -> i32 {
+    #[cfg(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly"
+    ))]
+    {
+        0x0004
+    }
+    #[cfg(target_os = "linux")]
+    {
+        0x0800
+    }
+    #[cfg(not(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly",
+        target_os = "linux"
+    )))]
+    {
+        0
+    }
+}
+
+fn ensure_non_symlink_dir(dir: &Path, label: &str) -> Result<(), String> {
+    validate_path_clean(dir, label)?;
+    if let Ok(meta) = fs::symlink_metadata(dir)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_dir())
+    {
+        return Err(format!(
+            "{label} '{}' must be a regular non-symlink directory",
+            dir.display()
+        ));
+    }
+    fs::create_dir_all(dir)
+        .map_err(|e| format!("cannot create {label} '{}': {e}", dir.display()))?;
+    let meta = fs::symlink_metadata(dir)
+        .map_err(|e| format!("cannot stat {label} '{}': {e}", dir.display()))?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+        return Err(format!(
+            "{label} '{}' must be a regular non-symlink directory",
+            dir.display()
+        ));
+    }
+    Ok(())
+}
+
 fn write_bytes_atomic_0600(out: &Path, bytes: &[u8]) -> Result<(), String> {
     validate_path_clean(out, "output file")?;
     match fs::symlink_metadata(out) {
@@ -936,13 +1028,18 @@ fn write_bytes_atomic_0600(out: &Path, bytes: &[u8]) -> Result<(), String> {
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    fs::create_dir_all(parent)
-        .map_err(|e| format!("cannot create parent dir '{}': {e}", parent.display()))?;
+    ensure_non_symlink_dir(parent, "parent dir")?;
     let tmp = parent.join(format!(".org-{}.tmp", Uuid::now_v7()));
     let write_res = (|| -> Result<(), String> {
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600)
+                .custom_flags(unix_o_nofollow() | unix_o_nonblock());
+        }
+        let mut file = opts
             .open(&tmp)
             .map_err(|e| format!("create temp file '{}': {e}", tmp.display()))?;
         file.write_all(bytes)
@@ -1799,6 +1896,16 @@ pub fn cmd_policy_import(args: PolicyImportArgs) -> Result<(), String> {
         if args.cvc5_bin.is_some() != args.cvc5_sha256.is_some() {
             return Err("Pass both --cvc5-bin and --cvc5-sha256 together.".to_owned());
         }
+        if args.check_smt
+            && let Some(ms) = args.cvc5_timeout_ms
+            && !(srx_verify::MIN_CVC5_TIMEOUT_MS..=srx_verify::MAX_CVC5_TIMEOUT_MS).contains(&ms)
+        {
+            return Err(format!(
+                "--cvc5-timeout-ms must be between {} and {}",
+                srx_verify::MIN_CVC5_TIMEOUT_MS,
+                srx_verify::MAX_CVC5_TIMEOUT_MS
+            ));
+        }
 
         let root_map = load_quorum_roots_file(&roots_path)?;
         let env: OrgMdmEnvelopeV2 = read_envelope_json(&bundle_path, "OrgMdmEnvelopeV2")?;
@@ -1914,8 +2021,7 @@ pub fn cmd_policy_import(args: PolicyImportArgs) -> Result<(), String> {
             return Ok(());
         }
 
-        fs::create_dir_all(&dir)
-            .map_err(|e| format!("cannot create state_dir '{}': {e}", dir.display()))?;
+        ensure_non_symlink_dir(&dir, "state_dir")?;
         let db_path = dir.join("srx-kernel.db");
         let store = KernelStore::open(&db_path)
             .map_err(|e| format!("open kernel_db '{}': {e}", db_path.display()))?;
@@ -1954,16 +2060,15 @@ pub fn cmd_policy_import(args: PolicyImportArgs) -> Result<(), String> {
             schema_ver: 1,
             overlays,
         };
-        let encoded_len = serde_json::to_vec(&overlays_file)
-            .map_err(|e| format!("serialize org-overlays.json: {e}"))?
-            .len() as u64;
-        if encoded_len > MAX_ORG_OVERLAYS_FILE_BYTES {
+        let overlays_bytes = serde_json::to_vec_pretty(&overlays_file)
+            .map_err(|e| format!("serialize org-overlays.json: {e}"))?;
+        if overlays_bytes.len() as u64 > MAX_ORG_OVERLAYS_FILE_BYTES {
             return Err(format!(
                 "org-overlays.json exceeds {MAX_ORG_OVERLAYS_FILE_BYTES} byte limit"
             ));
         }
         let overlays_path = dir.join(ORG_OVERLAYS_FILE);
-        write_json_atomic_0600(&overlays_path, &overlays_file)?;
+        write_bytes_atomic_0600(&overlays_path, &overlays_bytes)?;
 
         let next_row = OrgPolicyStateRow {
             org_scope: env.org_scope.clone(),
@@ -2074,8 +2179,7 @@ pub fn cmd_policy_import(args: PolicyImportArgs) -> Result<(), String> {
 
     let sha256 = hex_lower(&Sha256::digest(&raw));
     let dir = resolve_state_dir(args.state_dir)?;
-    fs::create_dir_all(&dir)
-        .map_err(|e| format!("cannot create state_dir '{}': {e}", dir.display()))?;
+    ensure_non_symlink_dir(&dir, "state_dir")?;
     let dest_policy = dir.join("org-mdm.json");
     let dest_sig = dir.join("org-mdm.sig");
     write_bytes_atomic_0600(&dest_policy, &raw)?;
@@ -2109,4 +2213,66 @@ pub fn cmd_policy_import(args: PolicyImportArgs) -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        PolicyImportArgs, cmd_policy_import, ensure_non_symlink_dir, write_bytes_atomic_0600,
+    };
+    use std::fs;
+    use std::path::PathBuf;
+    use uuid::Uuid;
+
+    #[test]
+    fn org_import_atomic_0600_symlink_and_timeout_guards() {
+        let base = std::env::temp_dir().join(format!("srx-org-harden-{}", Uuid::now_v7()));
+        let _ = fs::remove_dir_all(&base);
+        assert!(ensure_non_symlink_dir(&base, "base").is_ok());
+
+        // Non-directory file rejected by ensure_non_symlink_dir.
+        let file_path = base.join("regular.txt");
+        assert!(write_bytes_atomic_0600(&file_path, b"secret").is_ok());
+        assert!(ensure_non_symlink_dir(&file_path, "regular").is_err());
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&file_path)
+                .map(|m| m.permissions().mode() & 0o777)
+                .unwrap_or(0);
+            assert_eq!(mode, 0o600);
+
+            let link_file = base.join("link.txt");
+            assert!(std::os::unix::fs::symlink(&file_path, &link_file).is_ok());
+            assert!(write_bytes_atomic_0600(&link_file, b"nope").is_err());
+
+            let link_dir = base.join("link-dir");
+            assert!(std::os::unix::fs::symlink(&base, &link_dir).is_ok());
+            assert!(ensure_non_symlink_dir(&link_dir, "link-dir").is_err());
+            assert!(write_bytes_atomic_0600(&link_dir.join("out.txt"), b"nope").is_err());
+        }
+
+        // Invalid --cvc5-timeout-ms rejected before reading --bundle/--roots.
+        for bad_timeout in [0u64, 999_999u64] {
+            let res = cmd_policy_import(PolicyImportArgs {
+                bundle: Some(PathBuf::from("/nonexistent/bundle.json")),
+                roots: Some(PathBuf::from("/nonexistent/roots.json")),
+                min_epoch: 0,
+                check_smt: true,
+                cvc5_bin: None,
+                cvc5_sha256: None,
+                cvc5_timeout_ms: Some(bad_timeout),
+                via_daemon: false,
+                org_mdm: None,
+                org_mdm_sig: None,
+                verifying_key_hex: None,
+                state_dir: None,
+                json: false,
+            });
+            assert!(res.is_err(), "expected error for timeout={bad_timeout}");
+        }
+
+        let _ = fs::remove_dir_all(&base);
+    }
 }
