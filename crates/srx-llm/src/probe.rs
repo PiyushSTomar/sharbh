@@ -215,7 +215,20 @@ async fn fingerprint_endpoint(ip: IpAddr, port: u16, target_name: &str) -> Optio
         }
         let val: serde_json::Value = serde_json::from_slice(&body).ok()?;
         let data = val.get("data")?.as_array()?;
-        return detect_owned_by_runner(data, &["omlx", "vllm-mlx", "mlx-lm", "ramalama"]);
+        return detect_owned_by_runner(
+            data,
+            &[
+                ("omlx", "omlx"),
+                ("vllm-mlx", "vllm-mlx"),
+                ("vllm_mlx", "vllm-mlx"),
+                ("mlx-lm", "mlx-lm"),
+                ("mlx_lm", "mlx-lm"),
+                ("ramalama", "ramalama"),
+                ("llama.cpp", "llama-server"),
+                ("llamacpp", "llama-server"),
+                ("llama-server", "llama-server"),
+            ],
+        );
     }
 
     if port == 1234
@@ -231,7 +244,15 @@ async fn fingerprint_endpoint(ip: IpAddr, port: u16, target_name: &str) -> Optio
         }
         let val: serde_json::Value = serde_json::from_slice(&body).ok()?;
         let data = val.get("data")?.as_array()?;
-        if detect_owned_by_runner(data, &["mistral.rs", "mistralrs", "mistral-rs"]).is_some()
+        if detect_owned_by_runner(
+            data,
+            &[
+                ("mistral.rs", "mistral-rs"),
+                ("mistralrs", "mistral-rs"),
+                ("mistral-rs", "mistral-rs"),
+            ],
+        )
+        .is_some()
             || lower.contains("mistral")
         {
             return Some("mistral-rs".to_owned());
@@ -246,7 +267,16 @@ async fn fingerprint_endpoint(ip: IpAddr, port: u16, target_name: &str) -> Optio
         }
         let val: serde_json::Value = serde_json::from_slice(&body).ok()?;
         let data = val.get("data")?.as_array()?;
-        if let Some(runner) = detect_owned_by_runner(data, &["omlx", "vllm-mlx", "mlx-lm"]) {
+        if let Some(runner) = detect_owned_by_runner(
+            data,
+            &[
+                ("omlx", "omlx"),
+                ("vllm-mlx", "vllm-mlx"),
+                ("vllm_mlx", "vllm-mlx"),
+                ("mlx-lm", "mlx-lm"),
+                ("mlx_lm", "mlx-lm"),
+            ],
+        ) {
             return Some(runner);
         }
         if lower.contains("omlx") {
@@ -302,14 +332,17 @@ async fn fingerprint_endpoint(ip: IpAddr, port: u16, target_name: &str) -> Optio
     None
 }
 
-fn detect_owned_by_runner(data: &[serde_json::Value], candidates: &[&str]) -> Option<String> {
-    for candidate in candidates {
+fn detect_owned_by_runner(
+    data: &[serde_json::Value],
+    candidates: &[(&str, &str)],
+) -> Option<String> {
+    for &(needle, canonical) in candidates {
         if data.iter().any(|item| {
             item.get("owned_by")
                 .and_then(serde_json::Value::as_str)
-                .is_some_and(|owner| owner.eq_ignore_ascii_case(candidate))
+                .is_some_and(|owner| owner.eq_ignore_ascii_case(needle))
         }) {
-            return Some((*candidate).to_owned());
+            return Some(canonical.to_owned());
         }
     }
     None
@@ -469,4 +502,65 @@ fn decode_simple_chunked(data: &[u8]) -> Option<Vec<u8>> {
         pos = pos.checked_add(2)?;
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detect_owned_by_runner_canonicalizes_aliases() {
+        let cases = [
+            (
+                "mlx_lm",
+                &[("mlx-lm", "mlx-lm"), ("mlx_lm", "mlx-lm")][..],
+                Some("mlx-lm"),
+            ),
+            (
+                "VLLM_MLX",
+                &[("vllm-mlx", "vllm-mlx"), ("vllm_mlx", "vllm-mlx")][..],
+                Some("vllm-mlx"),
+            ),
+            (
+                "llamacpp",
+                &[
+                    ("llama.cpp", "llama-server"),
+                    ("llamacpp", "llama-server"),
+                    ("llama-server", "llama-server"),
+                ][..],
+                Some("llama-server"),
+            ),
+            (
+                "llama.cpp",
+                &[
+                    ("llama.cpp", "llama-server"),
+                    ("llamacpp", "llama-server"),
+                    ("llama-server", "llama-server"),
+                ][..],
+                Some("llama-server"),
+            ),
+            (
+                "mistralrs",
+                &[
+                    ("mistral.rs", "mistral-rs"),
+                    ("mistralrs", "mistral-rs"),
+                    ("mistral-rs", "mistral-rs"),
+                ][..],
+                Some("mistral-rs"),
+            ),
+            (
+                "unknown-engine",
+                &[("mlx-lm", "mlx-lm"), ("llamacpp", "llama-server")][..],
+                None,
+            ),
+        ];
+        for (owner, candidates, expected) in cases {
+            let data = vec![serde_json::json!({ "id": "m", "owned_by": owner })];
+            assert_eq!(
+                detect_owned_by_runner(&data, candidates).as_deref(),
+                expected,
+                "owner={owner}"
+            );
+        }
+    }
 }

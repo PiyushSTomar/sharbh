@@ -2475,7 +2475,7 @@ mod serve_impl {
         let transport = match decision {
             RouteDecision::Local(RuntimeClass::SupervisedAirgap, _)
             | RouteDecision::Local(RuntimeClass::PersonalMeshSupervised, _) => {
-                match ensure_supervised_worker(&state, &req.model_id).await {
+                match ensure_supervised_worker(&state, &req.model_id, req.intent).await {
                     Ok(t) => t,
                     Err((code, msg)) => {
                         if state
@@ -3072,6 +3072,13 @@ mod serve_impl {
         out
     }
 
+    const fn llama_slot_for_intent(intent: ModelIntent) -> u8 {
+        match intent {
+            ModelIntent::EditPredict => 0,
+            _ => 1,
+        }
+    }
+
     const fn resolve_kv_slot_id(
         intent: ModelIntent,
         retention: CacheRetention,
@@ -3224,7 +3231,9 @@ mod serve_impl {
     async fn ensure_supervised_worker(
         state: &ServeState,
         model_id: &str,
+        intent: ModelIntent,
     ) -> Result<SupervisedTransport, (String, String)> {
+        let slot_id = llama_slot_for_intent(intent);
         let (sha256, model_path) =
             if model_id.len() == 64 && model_id.bytes().all(|b| b.is_ascii_hexdigit()) {
                 (
@@ -3281,7 +3290,7 @@ mod serve_impl {
                 r.uds_path.clone(),
                 None,
                 r.api_key.clone(),
-                0,
+                slot_id,
             )
             .map(|c| {
                 SupervisedTransport::Http(Box::new(
@@ -3424,7 +3433,7 @@ mod serve_impl {
             resident.uds_path.clone(),
             None,
             resident.api_key.clone(),
-            0,
+            slot_id,
         ) {
             Ok(c) => c.with_backpressure(Arc::clone(&state.backpressure), "gateway"),
             Err(e) => {
@@ -3489,6 +3498,14 @@ mod serve_impl {
         use super::*;
         use srx_llm::LlmUsage;
         use srx_proto::CacheMissReason;
+
+        #[test]
+        fn llama_slot_for_intent_isolates_edit_predict_from_foreground() {
+            assert_eq!(llama_slot_for_intent(ModelIntent::EditPredict), 0);
+            assert_eq!(llama_slot_for_intent(ModelIntent::Quick), 1);
+            assert_eq!(llama_slot_for_intent(ModelIntent::Standard), 1);
+            assert_eq!(llama_slot_for_intent(ModelIntent::LocalPrivate), 1);
+        }
 
         #[test]
         fn compute_receipt_covers_all_intents_with_redacted_cache_telemetry() {
@@ -5672,7 +5689,6 @@ fn run_spec_run(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(not(all(feature = "local-infer", unix)))]
 const MAX_PRICING_CARD_FILE_BYTES: u64 = 256 * 1024;
 const MAX_PRICING_ROOTS_FILE_BYTES: u64 = 64 * 1024;
 
@@ -5904,6 +5920,7 @@ fn run_catalog(args: &[String], as_json: bool) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(not(all(feature = "local-infer", unix)))]
 fn run_spec_run(_args: &[String]) -> Result<(), String> {
     Err("spec-run requires a Unix build with feature local-infer".to_owned())
 }

@@ -654,17 +654,24 @@ impl GqaModel {
         )
         .map_err(candle_core::Error::Msg)?;
 
-        let bonus_row = logits_2d
-            .get(usize::from(accepted_count))?
-            .to_vec1::<f32>()?;
-        let (argmax_idx, _) = bonus_row
-            .iter()
-            .copied()
-            .enumerate()
-            .max_by(|a, b| a.1.total_cmp(&b.1))
-            .ok_or_else(|| candle_core::Error::Msg("empty bonus logits row".to_owned()))?;
-        let bonus_token = u32::try_from(argmax_idx)
-            .map_err(|_| candle_core::Error::Msg("bonus token index overflow".to_owned()))?;
+        let bonus_row_tensor = logits_2d.get(usize::from(accepted_count))?;
+        let bonus_token = match bonus_row_tensor
+            .argmax(0)
+            .and_then(|t| t.to_scalar::<u32>())
+        {
+            Ok(tok) => tok,
+            Err(_) => {
+                let bonus_row = bonus_row_tensor.to_vec1::<f32>()?;
+                let (argmax_idx, _) = bonus_row
+                    .iter()
+                    .copied()
+                    .enumerate()
+                    .max_by(|a, b| a.1.total_cmp(&b.1))
+                    .ok_or_else(|| candle_core::Error::Msg("empty bonus logits row".to_owned()))?;
+                u32::try_from(argmax_idx)
+                    .map_err(|_| candle_core::Error::Msg("bonus token index overflow".to_owned()))?
+            }
+        };
 
         // Roll back KV strictly to anchor + accepted draft tokens.
         kv.commit_tokens(&batch[..=usize::from(accepted_count)], prefix_len);
@@ -787,6 +794,10 @@ impl GqaModel {
     ) -> candle_core::Result<Tensor> {
         if tokens.is_empty() {
             candle_core::bail!("forward_hidden called with empty token slice");
+        }
+        let vocab = self.vocab_size();
+        if let Some(&bad_tok) = tokens.iter().find(|&&t| (t as usize) >= vocab) {
+            candle_core::bail!("token id {bad_tok} exceeds model vocab size {vocab}");
         }
         let input = Tensor::new(tokens, &self.device)?.unsqueeze(0)?;
         let mut h = self.tok_embeddings.forward(&input)?;
@@ -996,6 +1007,10 @@ impl GqaStage {
         })?;
         if tokens.is_empty() {
             candle_core::bail!("forward_tokens_to_hidden called with empty token slice");
+        }
+        let vocab = emb.vocab_size();
+        if let Some(&bad_tok) = tokens.iter().find(|&&t| (t as usize) >= vocab) {
+            candle_core::bail!("token id {bad_tok} exceeds stage vocab size {vocab}");
         }
         let input = Tensor::new(tokens, &self.device)?.unsqueeze(0)?;
         let mut h = emb.forward(&input)?;

@@ -95,8 +95,8 @@ impl EngineKind {
     /// Parses an engine slug returned by [`LocalEndpointProbe`](crate::LocalEndpointProbe).
     pub fn parse_slug(raw: &str) -> Option<Self> {
         match raw.to_ascii_lowercase().as_str() {
-            "llama-server" | "llama_server" | "llama.cpp" | "ramalama" | "ik-llama-cpp"
-            | "ik_llama.cpp" => Some(Self::LlamaServer),
+            "llama-server" | "llama_server" | "llama.cpp" | "llamacpp" | "ramalama"
+            | "ik-llama-cpp" | "ik_llama.cpp" => Some(Self::LlamaServer),
             "ollama" => Some(Self::Ollama),
             "mlx-lm" | "mlx_lm" => Some(Self::MlxLm),
             "lm-studio" | "lm_studio" => Some(Self::LmStudio),

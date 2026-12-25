@@ -1276,12 +1276,7 @@ impl Supervisor {
             allow_loopback_bind = true;
         }
 
-        if help_text.contains("--lookup") {
-            args.push("--lookup".to_owned());
-        }
-        if help_text.contains("--slots") {
-            args.push("--slots".to_owned());
-        }
+        append_llama_slot_args(&mut args, &help_text);
         append_llama_kv_quant_args(&mut args, &help_text, kv_quant);
 
         let mut clean_env = collect_env_keys(&["PATH", "LANG"]);
@@ -1859,6 +1854,19 @@ fn build_llm_local_args(bin: &Path, canonical_model: &Path, kv_quant: LlmKvQuant
     ]
 }
 
+fn append_llama_slot_args(args: &mut Vec<String>, help_text: &str) {
+    if help_text.contains("--lookup") {
+        args.push("--lookup".to_owned());
+    }
+    if help_text.contains("--slots") {
+        args.push("--slots".to_owned());
+    }
+    if help_text.contains("--parallel") {
+        args.push("--parallel".to_owned());
+        args.push("2".to_owned());
+    }
+}
+
 fn append_llama_kv_quant_args(args: &mut Vec<String>, help_text: &str, kv_quant: LlmKvQuant) {
     match kv_quant {
         LlmKvQuant::F16 => {}
@@ -1929,5 +1937,20 @@ mod tests {
         let mut q4_k_only = Vec::new();
         append_llama_kv_quant_args(&mut q4_k_only, "--cache-type-k", LlmKvQuant::Q4_0);
         assert_eq!(q4_k_only, vec!["--cache-type-k", "q4_0"]);
+    }
+
+    #[test]
+    fn append_llama_slot_args_adds_two_parallel_slots_when_supported() {
+        let mut full_args = Vec::new();
+        append_llama_slot_args(&mut full_args, "--lookup --slots --parallel");
+        assert_eq!(full_args, vec!["--lookup", "--slots", "--parallel", "2"]);
+
+        let mut slots_only = Vec::new();
+        append_llama_slot_args(&mut slots_only, "--slots");
+        assert_eq!(slots_only, vec!["--slots"]);
+
+        let mut empty_args = Vec::new();
+        append_llama_slot_args(&mut empty_args, "");
+        assert!(empty_args.is_empty());
     }
 }

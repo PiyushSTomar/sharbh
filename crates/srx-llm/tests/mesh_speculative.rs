@@ -320,7 +320,7 @@ fn gqa_verify_speculative_batch_accepts_target_matches_rolls_back_kv_on_reject_a
     assert_eq!(greedy_ok.bonus_token, Some(t3));
     assert_eq!(kv_oov.valid_len(), 6);
 
-    let mut kv_greedy_rej = KvSlot::new(1, HEADS_KV, HEAD_DIM, CONTEXT, DType::F32, device);
+    let mut kv_greedy_rej = KvSlot::new(1, HEADS_KV, HEAD_DIM, CONTEXT, DType::F32, device.clone());
     model.forward_prefill_chunk(&mut kv_greedy_rej, &[2, 3], 0)?;
     let greedy_rej =
         model.verify_speculative_batch_greedy(&mut kv_greedy_rej, anchor, &rej_req, &tok_sha)?;
@@ -328,5 +328,33 @@ fn gqa_verify_speculative_batch_accepts_target_matches_rolls_back_kv_on_reject_a
     assert_eq!(greedy_rej.accepted_count, 1);
     assert_eq!(greedy_rej.bonus_token, Some(t1));
     assert_eq!(kv_greedy_rej.valid_len(), 4);
+
+    // Case F: Direct forward helpers reject out-of-vocab tokens without mutating KV,
+    // and probabilistic bonus token matches exact logits argmax at accepted_count.
+    let mut kv_fwd = KvSlot::new(1, HEADS_KV, HEAD_DIM, CONTEXT, DType::F32, device.clone());
+    model.forward_prefill_chunk(&mut kv_fwd, &[2, 3], 0)?;
+    let fwd_pos = kv_fwd.valid_len();
+    assert!(
+        model
+            .forward_last_logits(&mut kv_fwd, &[VOCAB as u32], fwd_pos)
+            .is_err()
+    );
+    assert_eq!(kv_fwd.valid_len(), 2);
+    assert!(
+        model
+            .forward_all_logits(&mut kv_fwd, &[0, VOCAB as u32], fwd_pos)
+            .is_err()
+    );
+    assert_eq!(kv_fwd.valid_len(), 2);
+
+    let mut kv_logits = KvSlot::new(1, HEADS_KV, HEAD_DIM, CONTEXT, DType::F32, device);
+    model.forward_prefill_chunk(&mut kv_logits, &[2, 3], 0)?;
+    let logits_2d = model.forward_all_logits(&mut kv_logits, &[anchor, t0, t1, t2], 2)?;
+    let expected_bonus = argmax(
+        &logits_2d
+            .get(usize::from(resp_b.accepted_count))?
+            .to_vec1::<f32>()?,
+    )?;
+    assert_eq!(resp_b.bonus_token, Some(expected_bonus));
     Ok(())
 }
