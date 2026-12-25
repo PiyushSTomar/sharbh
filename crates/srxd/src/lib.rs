@@ -3369,13 +3369,10 @@ impl DaemonRuntime {
                 }
                 let now_mono = Instant::now();
                 let now_ns = SystemClock.now_ns();
-                let active_leases = self
+                let kdb = self
                     .kernel_db
                     .lock()
-                    .ok()
-                    .and_then(|k| k.list_active_grants(now_ns).ok())
-                    .map(|g| g.len())
-                    .unwrap_or(0);
+                    .map_err(|_| DaemonError::Io("kernel_db lock poisoned".to_owned()))?;
                 let mut msup = self
                     .mesh_sup
                     .lock()
@@ -3385,6 +3382,8 @@ impl DaemonRuntime {
                     .lock()
                     .map_err(|_| DaemonError::Io("audit_db lock poisoned".to_owned()))?;
                 msup.on_egress_change(self.axes.egress, now_ns, Some(&audit));
+                let _ = msup.reap_expired_leases(Some(&kdb), now_ns, Some(&audit));
+                let active_leases = kdb.list_active_grants(now_ns).map(|g| g.len()).unwrap_or(0);
                 let peers = msup.paired_peer_count();
                 encode_json(&msup.status_json(now_mono, now_ns, active_leases, peers))
             }
@@ -3534,10 +3533,19 @@ impl DaemonRuntime {
                     .policy
                     .read()
                     .map_err(|_| DaemonError::Io("policy lock poisoned".to_owned()))?;
+                let kdb = self
+                    .kernel_db
+                    .lock()
+                    .map_err(|_| DaemonError::Io("kernel_db lock poisoned".to_owned()))?;
                 let mut msup = self
                     .mesh_sup
                     .lock()
                     .map_err(|_| DaemonError::Io("mesh_sup lock poisoned".to_owned()))?;
+                let audit = self
+                    .audit_db
+                    .lock()
+                    .map_err(|_| DaemonError::Io("audit_db lock poisoned".to_owned()))?;
+                let _ = msup.reap_expired_leases(Some(&kdb), now_ns, Some(&audit));
                 let is_worker_plane = plane == SocketPlane::Worker;
                 let target_peer = if is_worker_plane {
                     let Some(lease_id) = req.lease_id else {
@@ -3545,7 +3553,7 @@ impl DaemonRuntime {
                             "worker job submit requires active lease_id".to_owned(),
                         ));
                     };
-                    if !msup.has_active_lease(lease_id) {
+                    if !msup.has_active_lease_at(lease_id, now_ns) {
                         return Err(DaemonError::BadRequest(
                             "worker job submit requires active lease_id".to_owned(),
                         ));
@@ -3560,10 +3568,6 @@ impl DaemonRuntime {
                     req.peer_device_id
                         .or_else(|| req.lease_id.and_then(|id| msup.lease_peer(id)))
                 };
-                let audit = self
-                    .audit_db
-                    .lock()
-                    .map_err(|_| DaemonError::Io("audit_db lock poisoned".to_owned()))?;
                 let resp = msup
                     .submit_job_gate(
                         self.axes.egress,
@@ -3602,10 +3606,19 @@ impl DaemonRuntime {
                     .policy
                     .read()
                     .map_err(|_| DaemonError::Io("policy lock poisoned".to_owned()))?;
+                let kdb = self
+                    .kernel_db
+                    .lock()
+                    .map_err(|_| DaemonError::Io("kernel_db lock poisoned".to_owned()))?;
                 let mut msup = self
                     .mesh_sup
                     .lock()
                     .map_err(|_| DaemonError::Io("mesh_sup lock poisoned".to_owned()))?;
+                let audit = self
+                    .audit_db
+                    .lock()
+                    .map_err(|_| DaemonError::Io("audit_db lock poisoned".to_owned()))?;
+                let _ = msup.reap_expired_leases(Some(&kdb), now_ns, Some(&audit));
                 let is_worker_plane = plane == SocketPlane::Worker;
                 let target_peer = if is_worker_plane {
                     let Some(lease_id) = req.lease_id else {
@@ -3613,7 +3626,7 @@ impl DaemonRuntime {
                             "worker stream infer requires active lease_id".to_owned(),
                         ));
                     };
-                    if !msup.has_active_lease(lease_id) {
+                    if !msup.has_active_lease_at(lease_id, now_ns) {
                         return Err(DaemonError::BadRequest(
                             "worker stream infer requires active lease_id".to_owned(),
                         ));
@@ -3633,10 +3646,6 @@ impl DaemonRuntime {
                     private_scope: req.private_scope.as_deref().unwrap_or("local-only"),
                     runtime_class: req.runtime_class.as_deref().unwrap_or("LocalUnverified"),
                 };
-                let audit = self
-                    .audit_db
-                    .lock()
-                    .map_err(|_| DaemonError::Io("audit_db lock poisoned".to_owned()))?;
                 let resp = msup
                     .stream_infer_gate(
                         self.axes.egress,
@@ -3672,10 +3681,19 @@ impl DaemonRuntime {
                 }
                 let req: HeartbeatReq = decode_json(&env.body_bytes)?;
                 let now_ns = SystemClock.now_ns();
+                let kdb = self
+                    .kernel_db
+                    .lock()
+                    .map_err(|_| DaemonError::Io("kernel_db lock poisoned".to_owned()))?;
                 let mut msup = self
                     .mesh_sup
                     .lock()
                     .map_err(|_| DaemonError::Io("mesh_sup lock poisoned".to_owned()))?;
+                let audit = self
+                    .audit_db
+                    .lock()
+                    .map_err(|_| DaemonError::Io("audit_db lock poisoned".to_owned()))?;
+                let _ = msup.reap_expired_leases(Some(&kdb), now_ns, Some(&audit));
                 encode_json(&msup.record_heartbeat(req.lease_id, now_ns))
             }
             rpc_kind::CMD_MESH_EXPLAIN => {

@@ -1437,3 +1437,279 @@ fn mesh_rpcs_enforce_cedar_inv_15a_to_15e_and_fail_closed_tier1()
     let _ = std::fs::remove_dir_all(&state_dir);
     Ok(())
 }
+
+#[test]
+fn mesh_heartbeat_ttl_reaps_stale_leases_and_releases_kernel_grants()
+-> Result<(), Box<dyn std::error::Error>> {
+    use srx_kernel::{LeaseOrigin, ResourceLeaseBroker};
+    use srx_proto::{MeshPeerTrustUpdateReq, MeshTrustTier, SandboxTier, TryReserveReq};
+    use srx_store::KernelStore;
+    use srxd::mesh::{MESH_HEARTBEAT_TTL_MS, MeshSupervisor};
+    use std::time::Instant;
+
+    let store = KernelStore::open_in_memory().map_err(|e| e.to_string())?;
+    store.set_host_budget_bytes(32 * 1024 * 1024 * 1024);
+    let policy = srx_policy::CedarPolicyEngine::new([0u8; 32]).map_err(|e| e.to_string())?;
+    let mut sup = MeshSupervisor::new();
+    let t0_mono = Instant::now();
+    let t0_ns = 1_000_000_000_000i64;
+    let peer = [0xD1u8; 16];
+    let _ = sup.enable(EgressTier::LanVpnMesh, t0_ns, None)?;
+    sup.update_peer_trust(
+        MeshPeerTrustUpdateReq {
+            device_id: peer,
+            trust_tier: MeshTrustTier::PersonalFleet,
+            allow_compute: true,
+            allow_infer: true,
+            max_cache_mib: 4096,
+        },
+        t0_ns,
+        None,
+    );
+
+    let lease1 = [0xE1u8; 16];
+    let r1 = sup.try_reserve(
+        &store,
+        EgressTier::LanVpnMesh,
+        SandboxTier::Tier2OsSandbox,
+        &policy,
+        TryReserveReq {
+            lease_id: lease1,
+            peer_device_id: peer,
+            origin: LeaseOrigin::PersonalMesh,
+            cpu_rss_bytes: 1024,
+            gpu_vram_bytes: 1024,
+            ttl_ms: 60_000,
+            model_id: None,
+        },
+        t0_mono,
+        t0_ns,
+        None,
+    )?;
+    assert!(r1.granted);
+
+    // Within TTL: lease active and heartbeat refreshes deadline.
+    let t10 = t0_ns + 10_000_000_000;
+    assert!(sup.has_active_lease_at(lease1, t10));
+    let hb_ok = sup.record_heartbeat(lease1, t10);
+    assert_eq!(hb_ok["acked"], true);
+    assert_eq!(hb_ok["ttl_ms"], MESH_HEARTBEAT_TTL_MS);
+
+    // Past 15 s since t10: lease inactive and heartbeat reports expired=true.
+    let t26 = t10 + 16_000_000_000;
+    assert!(!sup.has_active_lease_at(lease1, t26));
+    let hb_exp = sup.record_heartbeat(lease1, t26);
+    assert_eq!(hb_exp["acked"], false);
+    assert_eq!(hb_exp["expired"], true);
+
+    // Cancel or reap releases the actual KernelStore grant_id row.
+    let t30 = t0_ns + 30_000_000_000;
+    let store2 = KernelStore::open_in_memory().map_err(|e| e.to_string())?;
+    store2.set_host_budget_bytes(32 * 1024 * 1024 * 1024);
+    let lease2 = [0xE2u8; 16];
+    let r2 = sup.try_reserve(
+        &store2,
+        EgressTier::LanVpnMesh,
+        SandboxTier::Tier2OsSandbox,
+        &policy,
+        TryReserveReq {
+            lease_id: lease2,
+            peer_device_id: peer,
+            origin: LeaseOrigin::PersonalMesh,
+            cpu_rss_bytes: 1024,
+            gpu_vram_bytes: 1024,
+            ttl_ms: 60_000,
+            model_id: None,
+        },
+        t0_mono,
+        t30,
+        None,
+    )?;
+    assert!(r2.granted);
+    let t46 = t30 + 16_000_000_000;
+    assert_eq!(store2.list_active_grants(t46)?.len(), 1);
+    assert_eq!(sup.reap_expired_leases(Some(&store2), t46, None), 1);
+    assert!(sup.lease_peer(lease2).is_none());
+    assert_eq!(store2.list_active_grants(t46)?.len(), 0);
+
+    // Freed GPU capacity can be immediately reserved again.
+    let lease3 = [0xE3u8; 16];
+    let r3 = sup.try_reserve(
+        &store2,
+        EgressTier::LanVpnMesh,
+        SandboxTier::Tier2OsSandbox,
+        &policy,
+        TryReserveReq {
+            lease_id: lease3,
+            peer_device_id: peer,
+            origin: LeaseOrigin::PersonalMesh,
+            cpu_rss_bytes: 1024,
+            gpu_vram_bytes: 1024,
+            ttl_ms: 60_000,
+            model_id: None,
+        },
+        t0_mono,
+        t46,
+        None,
+    )?;
+    assert!(r3.granted);
+    Ok(())
+}
+
+#[test]
+fn mesh_serve_inference_shard_gate_enforces_cedar_inv_15f() -> Result<(), Box<dyn std::error::Error>>
+{
+    use srx_proto::{DonorProfile, MeshPeerTrustUpdateReq, MeshTrustTier, SandboxTier};
+    use srxd::mesh::{MeshShardPolicyOpts, MeshSupervisor};
+    use std::time::Instant;
+
+    let policy = srx_policy::CedarPolicyEngine::new([0u8; 32]).map_err(|e| e.to_string())?;
+    let mut sup = MeshSupervisor::new();
+    let now_mono = Instant::now();
+    let now_ns = 1_000_000_000_000i64;
+    let _ = sup.enable(EgressTier::LanVpnMesh, now_ns, None)?;
+    sup.donor_profile = DonorProfile::Dedicated;
+
+    let personal_ok = [0xF1u8; 16];
+    let personal_no_infer = [0xF2u8; 16];
+    let team_peer = [0xF3u8; 16];
+    let unknown_peer = [0xF4u8; 16];
+    for entry in [
+        MeshPeerTrustUpdateReq {
+            device_id: personal_ok,
+            trust_tier: MeshTrustTier::PersonalFleet,
+            allow_compute: true,
+            allow_infer: true,
+            max_cache_mib: 8192,
+        },
+        MeshPeerTrustUpdateReq {
+            device_id: personal_no_infer,
+            trust_tier: MeshTrustTier::PersonalFleet,
+            allow_compute: true,
+            allow_infer: false,
+            max_cache_mib: 8192,
+        },
+        MeshPeerTrustUpdateReq {
+            device_id: team_peer,
+            trust_tier: MeshTrustTier::TeamPeer,
+            allow_compute: true,
+            allow_infer: true,
+            max_cache_mib: 4096,
+        },
+    ] {
+        sup.update_peer_trust(entry, now_ns, None);
+    }
+
+    let ok_opts = MeshShardPolicyOpts {
+        shard_id: "shard-0-16",
+        link_wired: true,
+        rtt_us: 1_200,
+        bandwidth_mbps: 10_000,
+    };
+    assert_eq!(
+        sup.serve_inference_shard_gate(
+            EgressTier::LanVpnMesh,
+            SandboxTier::Tier2OsSandbox,
+            &policy,
+            true,
+            Some(personal_ok),
+            ok_opts,
+            now_mono,
+            now_ns,
+            None,
+        )?["accepted"],
+        true
+    );
+    assert_eq!(
+        sup.serve_inference_shard_gate(
+            EgressTier::LanVpnMesh,
+            SandboxTier::Tier2OsSandbox,
+            &policy,
+            false,
+            Some(personal_ok),
+            ok_opts,
+            now_mono,
+            now_ns,
+            None,
+        )?["accepted"],
+        true
+    );
+
+    // Denied cases: TeamPeer, wifi, rtt 2001, bw 4999, allow_infer=false, unknown peer.
+    for (peer, opts) in [
+        (team_peer, ok_opts),
+        (
+            personal_ok,
+            MeshShardPolicyOpts {
+                link_wired: false,
+                ..ok_opts
+            },
+        ),
+        (
+            personal_ok,
+            MeshShardPolicyOpts {
+                rtt_us: 2_001,
+                ..ok_opts
+            },
+        ),
+        (
+            personal_ok,
+            MeshShardPolicyOpts {
+                bandwidth_mbps: 4_999,
+                ..ok_opts
+            },
+        ),
+        (personal_no_infer, ok_opts),
+        (unknown_peer, ok_opts),
+    ] {
+        assert!(
+            sup.serve_inference_shard_gate(
+                EgressTier::LanVpnMesh,
+                SandboxTier::Tier2OsSandbox,
+                &policy,
+                true,
+                Some(peer),
+                opts,
+                now_mono,
+                now_ns,
+                None,
+            )
+            .is_err()
+        );
+    }
+
+    // Denied when donor profile is Opportunistic.
+    sup.donor_profile = DonorProfile::Opportunistic;
+    assert!(
+        sup.serve_inference_shard_gate(
+            EgressTier::LanVpnMesh,
+            SandboxTier::Tier2OsSandbox,
+            &policy,
+            true,
+            Some(personal_ok),
+            ok_opts,
+            now_mono,
+            now_ns,
+            None,
+        )
+        .is_err()
+    );
+
+    // Denied under AirgapLocal (which also disables supervisor).
+    sup.donor_profile = DonorProfile::Dedicated;
+    assert!(
+        sup.serve_inference_shard_gate(
+            EgressTier::AirgapLocal,
+            SandboxTier::Tier2OsSandbox,
+            &policy,
+            true,
+            Some(personal_ok),
+            ok_opts,
+            now_mono,
+            now_ns,
+            None,
+        )
+        .is_err()
+    );
+    Ok(())
+}

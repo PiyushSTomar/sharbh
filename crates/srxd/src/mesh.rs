@@ -55,6 +55,12 @@ pub const MAX_RECORDED_JOB_HOPS_JOBS: usize = 1_024;
 /// Maximum hop trailers retained per job ID.
 pub const MAX_HOPS_PER_JOB: usize = 64;
 
+/// Heartbeat TTL in milliseconds (`15 s`, matching `srx_collab::compute::MESH_HEARTBEAT_TTL_MS`).
+pub const MESH_HEARTBEAT_TTL_MS: u64 = 15_000;
+
+/// Heartbeat TTL in nanoseconds (`15 s`).
+pub const MESH_HEARTBEAT_TTL_NS: i64 = 15_000_000_000;
+
 const BLOB_HASH_BUF_BYTES: usize = 64 * 1024;
 const MAX_JOB_ID_BYTES: usize = 128;
 
@@ -407,6 +413,23 @@ fn mesh_trust_tier_label(tier: MeshTrustTier) -> &'static str {
     }
 }
 
+fn donor_profile_label(profile: DonorProfile) -> &'static str {
+    match profile {
+        DonorProfile::Off => "Off",
+        DonorProfile::Opportunistic => "Opportunistic",
+        DonorProfile::Dedicated => "Dedicated",
+    }
+}
+
+/// Optional pipeline shard link attributes evaluated against Cedar `inv-15f`.
+#[derive(Debug, Clone, Copy)]
+pub struct MeshShardPolicyOpts<'a> {
+    pub shard_id: &'a str,
+    pub link_wired: bool,
+    pub rtt_us: i64,
+    pub bandwidth_mbps: i64,
+}
+
 /// Optional `LocalPrivate` policy inputs supplied by `CMD_MESH_STREAM_INFER`.
 #[derive(Debug, Clone, Copy)]
 pub struct MeshInferPolicyOpts<'a> {
@@ -525,6 +548,7 @@ pub struct MeshSupervisor {
     job_hops: BTreeMap<String, Vec<MeshHopTrailer>>,
     heartbeats: BTreeMap<[u8; 16], i64>,
     lease_peers: BTreeMap<[u8; 16], [u8; 16]>,
+    lease_grants: BTreeMap<[u8; 16], uuid::Uuid>,
 }
 
 impl Default for MeshSupervisor {
@@ -553,6 +577,7 @@ impl MeshSupervisor {
             job_hops: BTreeMap::new(),
             heartbeats: BTreeMap::new(),
             lease_peers: BTreeMap::new(),
+            lease_grants: BTreeMap::new(),
         }
     }
 
@@ -925,6 +950,49 @@ impl MeshSupervisor {
         lease_id != [0u8; 16] && self.heartbeats.contains_key(&lease_id)
     }
 
+    /// Returns whether `lease_id` is active and within the `15 s` heartbeat TTL at `now_ns`.
+    pub fn has_active_lease_at(&self, lease_id: [u8; 16], now_ns: i64) -> bool {
+        lease_id != [0u8; 16]
+            && self
+                .heartbeats
+                .get(&lease_id)
+                .is_some_and(|&last_hb| now_ns.saturating_sub(last_hb) <= MESH_HEARTBEAT_TTL_NS)
+    }
+
+    /// Reaps leases that missed their `15 s` heartbeat TTL and releases their `KernelStore` grants.
+    pub fn reap_expired_leases(
+        &mut self,
+        store: Option<&KernelStore>,
+        now_ns: i64,
+        audit: Option<&AuditStore>,
+    ) -> usize {
+        let expired: Vec<[u8; 16]> = self
+            .heartbeats
+            .iter()
+            .filter(|&(_, &last_hb_ns)| now_ns.saturating_sub(last_hb_ns) > MESH_HEARTBEAT_TTL_NS)
+            .map(|(lease_id, _)| *lease_id)
+            .collect();
+        for lease_id in &expired {
+            self.heartbeats.remove(lease_id);
+            self.lease_peers.remove(lease_id);
+            let grant_id = self
+                .lease_grants
+                .remove(lease_id)
+                .unwrap_or_else(|| uuid::Uuid::from_bytes(*lease_id));
+            if let Some(kdb) = store {
+                let _ = kdb.release_slot(grant_id, now_ns);
+            }
+            record_mesh_audit(
+                audit,
+                "lease_heartbeat_expired",
+                Some(&Self::short_hex(lease_id)),
+                Some("HeartbeatTimeout"),
+                now_ns,
+            );
+        }
+        expired.len()
+    }
+
     /// Returns the paired peer device ID owning an active lease, if any.
     pub fn lease_peer(&self, lease_id: [u8; 16]) -> Option<[u8; 16]> {
         if lease_id == [0u8; 16] {
@@ -1203,6 +1271,7 @@ impl MeshSupervisor {
                 cooldown_remaining_ms: 0,
             });
         }
+        self.reap_expired_leases(Some(store), now_ns, audit);
         if self.heartbeats.len() >= MAX_ACTIVE_HEARTBEATS
             && !self.heartbeats.contains_key(&req.lease_id)
         {
@@ -1238,9 +1307,10 @@ impl MeshSupervisor {
             .request_slot_or_preempt(&res_req, req.origin, now_ns)
             .map_err(|e| format!("try_reserve broker error: {e}"))?
         {
-            SlotDecision::Granted(_) => {
+            SlotDecision::Granted(grant) => {
                 self.heartbeats.insert(req.lease_id, now_ns);
                 self.lease_peers.insert(req.lease_id, req.peer_device_id);
+                self.lease_grants.insert(req.lease_id, grant.grant_id);
                 record_mesh_audit(audit, "lease_reserved", Some(&short_id), None, now_ns);
                 Ok(TryReserveResp {
                     lease_id: req.lease_id,
@@ -1280,8 +1350,12 @@ impl MeshSupervisor {
         }
         self.heartbeats.remove(&lease_id);
         self.lease_peers.remove(&lease_id);
+        let grant_id = self
+            .lease_grants
+            .remove(&lease_id)
+            .unwrap_or_else(|| uuid::Uuid::from_bytes(lease_id));
         store
-            .release_slot(uuid::Uuid::from_bytes(lease_id), now_ns)
+            .release_slot(grant_id, now_ns)
             .map_err(|e| format!("cancel_lease failed: {e}"))?;
         let short_id = Self::short_hex(&lease_id);
         record_mesh_audit(audit, "lease_cancelled", Some(&short_id), None, now_ns);
@@ -1293,9 +1367,19 @@ impl MeshSupervisor {
         if lease_id == [0u8; 16] {
             return serde_json::json!({ "acked": false, "ttl_ms": 0 });
         }
+        let expired = self
+            .heartbeats
+            .get(&lease_id)
+            .is_some_and(|&last_hb| now_ns.saturating_sub(last_hb) > MESH_HEARTBEAT_TTL_NS);
+        if expired {
+            self.heartbeats.remove(&lease_id);
+            self.lease_peers.remove(&lease_id);
+            self.lease_grants.remove(&lease_id);
+            return serde_json::json!({ "acked": false, "ttl_ms": 0, "expired": true });
+        }
         if let Some(slot) = self.heartbeats.get_mut(&lease_id) {
             *slot = now_ns;
-            serde_json::json!({ "acked": true, "ttl_ms": 15_000 })
+            serde_json::json!({ "acked": true, "ttl_ms": MESH_HEARTBEAT_TTL_MS })
         } else {
             serde_json::json!({ "acked": false, "ttl_ms": 0 })
         }
@@ -1314,6 +1398,7 @@ impl MeshSupervisor {
             .map_err(|e| format!("evict_guest_leases failed: {e}"))?;
         self.heartbeats.clear();
         self.lease_peers.clear();
+        self.lease_grants.clear();
         self.start_cooldown(now_mono, now_ns);
         record_mesh_audit(audit, "evicted", None, Some("DonorPreempted"), now_ns);
         Ok(serde_json::json!({
@@ -1394,6 +1479,7 @@ impl MeshSupervisor {
         now_ns: i64,
         audit: Option<&AuditStore>,
     ) -> Result<serde_json::Value, String> {
+        self.reap_expired_leases(None, now_ns, audit);
         let peer = self.resolve_dispatch_peer(is_worker_plane, peer_device_id);
         let peer_short_id = peer
             .as_ref()
@@ -1475,6 +1561,7 @@ impl MeshSupervisor {
         now_ns: i64,
         audit: Option<&AuditStore>,
     ) -> Result<serde_json::Value, String> {
+        self.reap_expired_leases(None, now_ns, audit);
         let peer = self.resolve_dispatch_peer(is_worker_plane, peer_device_id);
         let peer_short_id = peer
             .as_ref()
@@ -1528,6 +1615,140 @@ impl MeshSupervisor {
             egress,
             request_id,
             ("mesh_infer", "infer_stream_accepted", "infer_denied_policy"),
+            &peer_short_id,
+            now_mono,
+            now_ns,
+            audit,
+        )
+    }
+
+    /// Gates Phase 2 pipeline shard serving against Cedar `inv-15f` (`ServeInferenceShard`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn serve_inference_shard_gate(
+        &mut self,
+        egress: EgressTier,
+        sandbox_tier: SandboxTier,
+        policy: &CedarPolicyEngine,
+        is_worker_plane: bool,
+        peer_device_id: Option<[u8; 16]>,
+        shard_opts: MeshShardPolicyOpts<'_>,
+        now_mono: Instant,
+        now_ns: i64,
+        audit: Option<&AuditStore>,
+    ) -> Result<serde_json::Value, String> {
+        self.reap_expired_leases(None, now_ns, audit);
+        let peer = self.resolve_dispatch_peer(is_worker_plane, peer_device_id);
+        let peer_short_id = peer
+            .as_ref()
+            .map(|p| Self::short_hex(&p.device_id))
+            .or_else(|| peer_device_id.as_ref().map(Self::short_hex))
+            .unwrap_or_else(|| "unverified".to_owned());
+        if egress == EgressTier::AirgapLocal {
+            self.on_egress_change(egress, now_ns, audit);
+            return Err("compute mesh blocked under AirgapLocal (Cedar inv-15a)".to_owned());
+        }
+        if !self.enabled {
+            return Err("compute mesh is disabled".to_owned());
+        }
+        if self.is_paused(now_mono) || self.is_in_cooldown(now_mono, now_ns) {
+            return Err("donor is paused or in post-eviction cooldown".to_owned());
+        }
+        let effective_tier = enforceable_donor_sandbox_tier(sandbox_tier);
+        let trust_tier = peer
+            .as_ref()
+            .map(|p| mesh_trust_tier_label(p.trust_tier))
+            .unwrap_or("TeamPeer");
+        let principal_type = if is_worker_plane { "Peer" } else { "User" };
+        let principal_id = if is_worker_plane {
+            peer_short_id.as_str()
+        } else {
+            "local-user"
+        };
+        let req = PolicyRequest {
+            principal_type: principal_type.to_owned(),
+            principal_id: principal_id.to_owned(),
+            action: "ServeInferenceShard".to_owned(),
+            resource_type: "InferenceShard".to_owned(),
+            resource_id: shard_opts.shard_id.to_owned(),
+            context: PolicyContext {
+                session_id: SessionId([0u8; 16]),
+                autonomy_mode: AutonomyMode::SupervisedWave,
+                sandbox_tier: effective_tier,
+                egress_tier: egress,
+                agent_mode: AgentMode::Build,
+                tainted_by_untrusted_read: false,
+                action_consumes_tainted_input: false,
+                source_trust_rank: TrustRank::VerifiedArtifact,
+                action_risk: ActionRisk::ExternalMutation,
+                target_is_pinned_llm_provider: false,
+                has_verified_tier3_override: false,
+                human_approved: false,
+                hardware_biometric_verified: true,
+                voice_confirmed: false,
+                pinned_allowlist_match: true,
+                room_shared: false,
+                scrubbed_clean: true,
+                surface_kind: SurfaceKind::DesktopGui,
+                peer_role: "Member".to_owned(),
+                peer_verified: peer.is_some(),
+                peer_revoked: false,
+                target_url_scheme: None,
+                target_url_host: None,
+                target_url_path: None,
+                declassification: None,
+                expected_source_digest: None,
+            },
+        };
+        let mesh_ctx = MeshPolicyContext {
+            principal_peer_trust_tier: trust_tier.to_owned(),
+            target_peer_verified: peer.is_some(),
+            target_peer_revoked: false,
+            mesh_allow_infer: peer.is_some_and(|p| p.allow_infer),
+            donor_sandbox_tier: sandbox_tier_label(effective_tier).to_owned(),
+            shard_id: Some(shard_opts.shard_id.to_owned()),
+            shard_trust_tier: trust_tier.to_owned(),
+            shard_donor_profile: donor_profile_label(self.donor_profile).to_owned(),
+            shard_link_wired: shard_opts.link_wired,
+            shard_rtt_us: shard_opts.rtt_us,
+            shard_bandwidth_mbps: shard_opts.bandwidth_mbps,
+            ..MeshPolicyContext::default()
+        };
+        match policy.evaluate_with_mesh(&req, &mesh_ctx, now_ns) {
+            Ok(dec) if dec.verdict == PolicyVerdict::Permit => {}
+            Ok(dec) => {
+                record_mesh_audit(
+                    audit,
+                    "shard_denied_policy",
+                    Some(&peer_short_id),
+                    Some("PolicyDenied"),
+                    now_ns,
+                );
+                return Err(format!(
+                    "mesh Cedar policy denied ServeInferenceShard: {:?}",
+                    dec.verdict
+                ));
+            }
+            Err(e) => {
+                record_mesh_audit(
+                    audit,
+                    "shard_denied_policy",
+                    Some(&peer_short_id),
+                    Some("PolicyDenied"),
+                    now_ns,
+                );
+                return Err(format!(
+                    "mesh Cedar policy error for ServeInferenceShard: {e}"
+                ));
+            }
+        }
+        self.gate_dispatch(
+            egress,
+            shard_opts.shard_id,
+            (
+                "mesh_tensor_shard",
+                "inference_shard_accepted",
+                "shard_denied_policy",
+            ),
             &peer_short_id,
             now_mono,
             now_ns,
