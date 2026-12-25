@@ -13,6 +13,7 @@ use hyper_util::rt::TokioIo;
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use zeroize::Zeroizing;
 
 pub(crate) const fn is_bidi_override(ch: char) -> bool {
@@ -124,6 +125,9 @@ pub struct HyperLocalClient {
     active_model: Option<String>,
     api_key: Option<Zeroizing<String>>,
     slot_id: u8,
+    backpressure: Option<Arc<crate::AmberBackpressureController>>,
+    backpressure_provider: Option<String>,
+    last_gateway_meta: Arc<Mutex<Option<srx_proto::GatewayResponseMeta>>>,
 }
 
 impl std::fmt::Debug for HyperLocalClient {
@@ -277,7 +281,64 @@ impl HyperLocalClient {
             active_model,
             api_key: api_key.map(Zeroizing::new),
             slot_id,
+            backpressure: None,
+            backpressure_provider: None,
+            last_gateway_meta: Arc::new(Mutex::new(None)),
         })
+    }
+
+    /// Attaches a shared [`AmberBackpressureController`](crate::AmberBackpressureController)
+    /// updated from observed `X-Srx-Quota-State` response headers.
+    pub fn with_backpressure(
+        mut self,
+        controller: Arc<crate::AmberBackpressureController>,
+        provider: impl Into<String>,
+    ) -> Self {
+        self.backpressure = Some(controller);
+        self.backpressure_provider = Some(provider.into());
+        self
+    }
+
+    /// Returns the most recently observed `X-Srx-*` Gateway response metadata.
+    pub fn last_gateway_meta(&self) -> Option<srx_proto::GatewayResponseMeta> {
+        self.last_gateway_meta.lock().ok().and_then(|g| g.clone())
+    }
+
+    fn observe_gateway_headers(
+        &self,
+        headers: &hyper::HeaderMap,
+    ) -> srx_proto::GatewayResponseMeta {
+        let meta = parse_gateway_headers_from_map(headers);
+        let has_any = meta.upstream_provider.is_some()
+            || meta.sticky_hit.is_some()
+            || meta.zdr_assurance.is_some()
+            || meta.cost_micros.is_some()
+            || meta.quota_remaining_micros.is_some()
+            || meta.quota_reset_at_secs.is_some()
+            || meta.quota_state.is_some()
+            || meta.limit_kind.is_some()
+            || meta.route_attestation_raw.is_some();
+        if has_any {
+            if let Ok(mut guard) = self.last_gateway_meta.lock() {
+                *guard = Some(meta.clone());
+            }
+            if let Some(ref bp) = self.backpressure {
+                let provider = self.backpressure_provider.as_deref().unwrap_or("gateway");
+                bp.record_from_meta(provider, &meta);
+            }
+        }
+        meta
+    }
+
+    fn apply_gateway_usage_meta(usage: &mut LlmUsage, meta: &srx_proto::GatewayResponseMeta) {
+        if let Some(cost) = meta.cost_micros
+            && cost > 0
+        {
+            usage.estimated_usd_micros = cost;
+        }
+        if meta.sticky_hit == Some(false) && usage.cache_miss_reason.is_none() {
+            usage.cache_miss_reason = Some(crate::CacheMissReason::UpstreamHostChanged);
+        }
     }
 
     /// Returns the configured [`EngineKind`].
@@ -718,6 +779,7 @@ impl LlmTransport for HyperLocalClient {
                 traceparent.as_deref(),
             )
             .await?;
+        let gw_meta = self.observe_gateway_headers(resp.headers());
         let status = resp.status().as_u16();
         if !(200..300).contains(&status) {
             return Err(map_http_response_error(status, resp.headers()));
@@ -742,7 +804,9 @@ impl LlmTransport for HyperLocalClient {
                     detail: format!("invalid UTF-8 response: {e}"),
                 })?;
             let (text, usage_opt) = crate::sse::parse_non_stream_response(req_proto, raw_str)?;
-            return Ok((text, usage_opt.unwrap_or_else(zero_usage)));
+            let mut usage = usage_opt.unwrap_or_else(zero_usage);
+            Self::apply_gateway_usage_meta(&mut usage, &gw_meta);
+            return Ok((text, usage));
         }
         let val: serde_json::Value =
             serde_json::from_slice(&body_bytes).map_err(|e| LlmError::TransportFailed {
@@ -755,7 +819,8 @@ impl LlmTransport for HyperLocalClient {
                     .and_then(|v| v.as_str())
                     .unwrap_or("")
                     .to_owned();
-                let usage = parse_ollama_usage(&val);
+                let mut usage = parse_ollama_usage(&val);
+                Self::apply_gateway_usage_meta(&mut usage, &gw_meta);
                 Ok((text, usage))
             }
             _ => {
@@ -764,7 +829,8 @@ impl LlmTransport for HyperLocalClient {
                     .and_then(|v| v.as_str())
                     .unwrap_or("")
                     .to_owned();
-                let usage = parse_openai_usage(&val);
+                let mut usage = parse_openai_usage(&val);
+                Self::apply_gateway_usage_meta(&mut usage, &gw_meta);
                 Ok((text, usage))
             }
         }
@@ -798,6 +864,7 @@ impl LlmTransport for HyperLocalClient {
                 traceparent.as_deref(),
             )
             .await?;
+        let gw_meta = self.observe_gateway_headers(resp.headers());
         let status = resp.status().as_u16();
         if !(200..300).contains(&status) {
             return Err(map_http_response_error(status, resp.headers()));
@@ -823,6 +890,7 @@ impl LlmTransport for HyperLocalClient {
             let mut sent_done = false;
             let mut total_read = 0u64;
             let mut pending_event: Option<String> = None;
+            let stream_gw_meta = gw_meta;
 
             loop {
                 let frame_res_opt = {
@@ -954,6 +1022,9 @@ impl LlmTransport for HyperLocalClient {
             }
 
             if !sent_done {
+                if let Some(ref mut u) = last_usage {
+                    Self::apply_gateway_usage_meta(u, &stream_gw_meta);
+                }
                 let _ = tx
                     .send(Ok(StreamChunk {
                         seq,

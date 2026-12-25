@@ -3071,3 +3071,304 @@ fn wave4t_gemini_and_bedrock_system_hoist_cache_points_and_usage() {
     assert_eq!(br1, anth);
     assert_eq!(br2, anth);
 }
+
+struct MockTransport {
+    provider: &'static str,
+}
+
+#[async_trait::async_trait]
+impl LlmTransport for MockTransport {
+    async fn complete(
+        &self,
+        _account: &AccountHandle,
+        _req: LlmRequest,
+    ) -> Result<(String, LlmUsage), LlmError> {
+        Ok((
+            format!("from-{}", self.provider),
+            LlmUsage {
+                input_tokens: 10,
+                cached_input_tokens: 0,
+                cache_creation_input_tokens: 0,
+                output_tokens: 5,
+                cache_miss_reason: None,
+                estimated_usd_micros: 0,
+            },
+        ))
+    }
+
+    async fn stream(
+        &self,
+        _account: &AccountHandle,
+        _req: LlmRequest,
+        _cancel: CancelToken,
+    ) -> Result<tokio::sync::mpsc::Receiver<Result<StreamChunk, LlmError>>, LlmError> {
+        Err(LlmError::TransportFailed {
+            detail: "unused".to_owned(),
+        })
+    }
+
+    async fn soft_unload(&self, _timeout_ms: u64) -> Result<(), LlmError> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn hyper_client_captures_gateway_headers_cost_sticky_miss_and_updates_backpressure() {
+    use srx_llm::QuotaWindowKind;
+    use srx_proto::QuotaBackpressureState;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind mock gateway: {e}"));
+    let addr = listener
+        .local_addr()
+        .unwrap_or_else(|e| panic!("local_addr: {e}"));
+    let server = tokio::spawn(async move {
+        // Response 1: 200 OK with amber state, sticky_hit=false, and cost_micros=4321.
+        let Ok((mut s1, _)) = listener.accept().await else {
+            return;
+        };
+        let mut buf = [0u8; 4096];
+        let _ = s1.read(&mut buf).await;
+        let b1 = r#"{"choices":[{"message":{"content":"ok"}}],"usage":{"prompt_tokens":20,"completion_tokens":10}}"#;
+        let r1 = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nx-srx-upstream-provider: secondary\r\nx-srx-sticky-hit: false\r\nx-srx-zdr-assurance: contractual_dpa_pinned\r\nx-srx-cost-micros: 4321\r\nx-srx-quota-state: amber\r\nx-srx-limit-kind: rolling_5h\r\nx-srx-route-attestation: stub_att\r\nConnection: close\r\n\r\n{b1}",
+            b1.len()
+        );
+        let _ = s1.write_all(r1.as_bytes()).await;
+
+        // Response 2: 429 with red state and rolling_5h window.
+        let Ok((mut s2, _)) = listener.accept().await else {
+            return;
+        };
+        let _ = s2.read(&mut buf).await;
+        let b2 = r#"{"error":{"message":"rolling quota exhausted"}}"#;
+        let r2 = format!(
+            "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nContent-Length: {}\r\nx-srx-quota-state: red\r\nx-srx-limit-kind: rolling_5h\r\nretry-after: 120\r\nConnection: close\r\n\r\n{b2}",
+            b2.len()
+        );
+        let _ = s2.write_all(r2.as_bytes()).await;
+    });
+
+    let bp = Arc::new(srx_llm::AmberBackpressureController::new());
+    let client = HyperLocalClient::new(
+        format!("http://{addr}"),
+        EngineKind::Proxy,
+        None,
+        None,
+        Some("srx_gw_test_tok".to_owned()),
+        0,
+    )
+    .unwrap_or_else(|e| panic!("client: {e}"))
+    .with_backpressure(Arc::clone(&bp), "gateway");
+
+    let mut req = make_req(
+        7,
+        1,
+        1,
+        ModelIntent::Standard,
+        CacheRetention::Default,
+        GrammarConstraint::None,
+    );
+    req.upstream_host = Some("api.sharbh.dev".to_owned());
+    req.declassification_receipt_b64 = Some("cmVjZWlwdA==".to_owned());
+    let acct = AccountHandle("acct-gw".to_owned());
+
+    let (text, usage) = client
+        .complete(&acct, req.clone())
+        .await
+        .unwrap_or_else(|e| panic!("call 1: {e}"));
+    assert_eq!(text, "ok");
+    assert_eq!(usage.estimated_usd_micros, 4321);
+    assert_eq!(
+        usage.cache_miss_reason,
+        Some(CacheMissReason::UpstreamHostChanged)
+    );
+    let meta = client
+        .last_gateway_meta()
+        .unwrap_or_else(|| panic!("expected gateway meta"));
+    assert_eq!(meta.upstream_provider.as_deref(), Some("secondary"));
+    assert_eq!(meta.sticky_hit, Some(false));
+    assert_eq!(meta.cost_micros, Some(4321));
+    assert_eq!(meta.quota_state, Some(QuotaBackpressureState::Amber));
+    assert_eq!(meta.limit_kind, Some(QuotaWindowKind::Rolling5h));
+    assert_eq!(meta.route_attestation_raw.as_deref(), Some("stub_att"));
+    assert_eq!(bp.state_of("gateway"), QuotaBackpressureState::Amber);
+    assert_eq!(bp.effective_fanout_slots("gateway", 8), 2);
+
+    let err = match client.complete(&acct, req).await {
+        Err(e) => e,
+        Ok(_) => panic!("expected 429 QuotaWindowExhausted"),
+    };
+    assert!(matches!(
+        err,
+        LlmError::QuotaWindowExhausted {
+            window: QuotaWindowKind::Rolling5h,
+            ..
+        }
+    ));
+    assert_eq!(bp.state_of("gateway"), QuotaBackpressureState::Red);
+    let _ = server.await;
+}
+
+#[tokio::test]
+async fn router_offloads_quick_and_edit_predict_to_local_under_gateway_amber_backpressure() {
+    use srx_proto::QuotaBackpressureState;
+
+    let bp = Arc::new(srx_llm::AmberBackpressureController::new());
+    let refresher = Arc::new(CountingRefresher {
+        calls: AtomicU64::new(0),
+    });
+    let pool = Arc::new(StickyCredentialPool::new(refresher));
+    pool.add_account("gateway", AccountHandle("gw-1".to_owned()), 1)
+        .await;
+    pool.add_account("ollama", AccountHandle("local-1".to_owned()), 1)
+        .await;
+    let quota = Arc::new(QuotaTracker::default());
+    let ladder = FallbackLadder::default_ladder()
+        .with_candidates(
+            ModelIntent::Quick,
+            vec![
+                RouteCandidate::new("gateway", "m-gw", "gw", false),
+                RouteCandidate::new("ollama", "qwen2.5-coder:7b", "qwen", true),
+            ],
+        )
+        .with_candidates(
+            ModelIntent::Standard,
+            vec![
+                RouteCandidate::new("gateway", "m-gw", "gw", false),
+                RouteCandidate::new("ollama", "qwen2.5-coder:7b", "qwen", true),
+            ],
+        );
+    let router = LlmRouter::new(
+        Arc::new(StaticModelCatalog::new()),
+        pool,
+        Arc::new(MockTransport { provider: "cloud" }),
+        quota,
+        ladder,
+        EgressTier::InternetRelay,
+    )
+    .with_local_transport(Arc::new(MockTransport { provider: "local" }))
+    .with_backpressure(Arc::clone(&bp));
+
+    // Under Green, Quick uses gateway.
+    let out_green = router
+        .route_complete(
+            make_req(
+                10,
+                1,
+                1,
+                ModelIntent::Quick,
+                CacheRetention::Default,
+                GrammarConstraint::None,
+            ),
+            None,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("green quick: {e}"));
+    assert_eq!(out_green.provider, "gateway");
+    assert_eq!(out_green.value, "from-cloud");
+
+    // Under Amber, Quick and EditPredict offload locally while Standard stays on gateway.
+    bp.record_state("gateway", QuotaBackpressureState::Amber);
+    assert_eq!(router.effective_fanout_slots("gateway", 6), 2);
+    let out_quick = router
+        .route_complete(
+            make_req(
+                11,
+                1,
+                1,
+                ModelIntent::Quick,
+                CacheRetention::Default,
+                GrammarConstraint::None,
+            ),
+            None,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("amber quick: {e}"));
+    assert_eq!(out_quick.provider, "ollama");
+    assert_eq!(out_quick.value, "from-local");
+
+    let out_ep = router
+        .route_complete(
+            make_req(
+                12,
+                1,
+                1,
+                ModelIntent::EditPredict,
+                CacheRetention::Default,
+                GrammarConstraint::None,
+            ),
+            None,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("amber edit_predict: {e}"));
+    assert_eq!(out_ep.provider, "ollama");
+    assert_eq!(out_ep.value, "from-local");
+
+    let out_std = router
+        .route_complete(
+            make_req(
+                13,
+                1,
+                1,
+                ModelIntent::Standard,
+                CacheRetention::Default,
+                GrammarConstraint::None,
+            ),
+            None,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("amber standard: {e}"));
+    assert_eq!(out_std.provider, "gateway");
+}
+
+#[tokio::test]
+async fn router_demotes_red_gateway_candidate_behind_healthy_fallback() {
+    use srx_proto::QuotaBackpressureState;
+
+    let bp = Arc::new(srx_llm::AmberBackpressureController::new());
+    bp.record_state("gateway", QuotaBackpressureState::Red);
+    let refresher = Arc::new(CountingRefresher {
+        calls: AtomicU64::new(0),
+    });
+    let pool = Arc::new(StickyCredentialPool::new(refresher));
+    pool.add_account("gateway", AccountHandle("gw-1".to_owned()), 1)
+        .await;
+    pool.add_account("openai", AccountHandle("oa-1".to_owned()), 1)
+        .await;
+    let ladder = FallbackLadder::default_ladder().with_candidates(
+        ModelIntent::Standard,
+        vec![
+            RouteCandidate::new("gateway", "m-gw", "gw", false),
+            RouteCandidate::new("openai", "gpt-5", "gpt", false),
+        ],
+    );
+    let router = LlmRouter::new(
+        Arc::new(StaticModelCatalog::new()),
+        pool,
+        Arc::new(MockTransport { provider: "cloud" }),
+        Arc::new(QuotaTracker::default()),
+        ladder,
+        EgressTier::InternetRelay,
+    )
+    .with_backpressure(bp);
+
+    let out = router
+        .route_complete(
+            make_req(
+                20,
+                1,
+                1,
+                ModelIntent::Standard,
+                CacheRetention::Default,
+                GrammarConstraint::None,
+            ),
+            None,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("red fallback: {e}"));
+    assert_eq!(out.provider, "openai");
+    assert_eq!(out.attempts, 1);
+}

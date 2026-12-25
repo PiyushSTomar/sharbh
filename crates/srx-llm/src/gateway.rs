@@ -115,6 +115,13 @@ impl AmberBackpressureController {
         }
     }
 
+    /// Records `quota_state` from parsed Gateway response headers when present.
+    pub fn record_from_meta(&self, provider: &str, meta: &GatewayResponseMeta) {
+        if let Some(state) = meta.quota_state {
+            self.record_state(provider, state);
+        }
+    }
+
     /// Returns the active backpressure state for `provider`.
     pub fn state_of(&self, provider: &str) -> QuotaBackpressureState {
         self.states

@@ -386,6 +386,7 @@ pub struct LlmRouter {
     transport: Arc<dyn LlmTransport>,
     local_transport: Option<Arc<dyn LlmTransport>>,
     quota: Arc<QuotaTracker>,
+    backpressure: Arc<crate::AmberBackpressureController>,
     ladder: FallbackLadder,
     egress_tier: EgressTier,
     allow_paid_spillover: bool,
@@ -426,6 +427,7 @@ impl LlmRouter {
             transport,
             local_transport: None,
             quota,
+            backpressure: Arc::new(crate::AmberBackpressureController::new()),
             ladder,
             egress_tier,
             allow_paid_spillover: false,
@@ -474,6 +476,26 @@ impl LlmRouter {
     /// Returns a shared handle to the underlying [`QuotaTracker`].
     pub fn quota(&self) -> Arc<QuotaTracker> {
         Arc::clone(&self.quota)
+    }
+
+    /// Attaches a shared [`AmberBackpressureController`](crate::AmberBackpressureController).
+    pub fn with_backpressure(
+        mut self,
+        controller: Arc<crate::AmberBackpressureController>,
+    ) -> Self {
+        self.backpressure = controller;
+        self
+    }
+
+    /// Returns a shared handle to the active [`AmberBackpressureController`](crate::AmberBackpressureController).
+    pub fn backpressure(&self) -> Arc<crate::AmberBackpressureController> {
+        Arc::clone(&self.backpressure)
+    }
+
+    /// Caps concurrent fan-out slots for `provider` under `amber` (`<= 2`) or `red` (`0`).
+    pub fn effective_fanout_slots(&self, provider: &str, requested_slots: u32) -> u32 {
+        self.backpressure
+            .effective_fanout_slots(provider, requested_slots)
     }
 
     /// Estimates break-even turns to switch from a warm cached model (`V-AGT-25`).
@@ -625,9 +647,28 @@ impl LlmRouter {
                     None
                 }
             });
-        let candidates = self
+        let mut candidates = self
             .ladder
             .resolve(req.intent, self.egress_tier, inferred_family)?;
+        let has_local = candidates.iter().any(|c| c.is_local);
+        let any_local_offload = has_local
+            && candidates.iter().any(|c| {
+                !c.is_local
+                    && self
+                        .backpressure
+                        .should_route_intent_locally(&c.provider, effective_intent)
+            });
+        candidates.sort_by_key(|c| {
+            if c.is_local {
+                u8::from(!any_local_offload)
+            } else {
+                match self.backpressure.state_of(&c.provider) {
+                    srx_proto::QuotaBackpressureState::Red => 3,
+                    srx_proto::QuotaBackpressureState::Amber if any_local_offload => 2,
+                    _ => 1,
+                }
+            }
+        });
 
         let mut last_root_error: Option<LlmError> = None;
         let mut attempts: u8 = 0;
