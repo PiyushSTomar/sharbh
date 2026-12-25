@@ -65,3 +65,8 @@ libc.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = { version = "5.19.0", optional = true }
+
+[dev-dependencies]
+srx-relay = { workspace = true }
+postcard = { workspace = true, features = ["use-std"] }
+proptest.workspace = true

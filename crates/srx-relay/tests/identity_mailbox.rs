@@ -73,3 +73,33 @@ fn identity_sync_push_box_hides_vault_metadata_and_fits_ceiling()
     assert!(!push_box.ciphertext.windows(5).any(|w| w == b"epoch"));
     Ok(())
 }
+
+mod props {
+    use super::*;
+    use proptest::prelude::*;
+
+    proptest! {
+        #[test]
+        fn mailbox_padding_buckets_round_trip(
+            len in 0usize..=(MAILBOX_PAD_LARGE_BYTES - 4),
+            fill in any::<u8>(),
+        ) {
+            let payload = vec![fill; len];
+            let padded = pad_mailbox_ciphertext(&payload);
+            prop_assert!(padded.is_ok());
+            if let Ok(buf) = padded {
+                let expected_bucket = if len + 4 <= MAILBOX_PAD_SMALL_BYTES {
+                    MAILBOX_PAD_SMALL_BYTES
+                } else {
+                    MAILBOX_PAD_LARGE_BYTES
+                };
+                prop_assert_eq!(buf.len(), expected_bucket);
+                let unpadded = unpad_mailbox_ciphertext(&buf);
+                prop_assert!(unpadded.is_ok());
+                if let Ok(out) = unpadded {
+                    prop_assert_eq!(out, payload);
+                }
+            }
+        }
+    }
+}
