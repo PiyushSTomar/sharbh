@@ -1411,8 +1411,13 @@ fn lower_hex(bytes: &[u8]) -> String {
 pub const FRONTIER_QR_PREFIX: &str = "SRX-FRONTIER-V1:";
 /// Maximum binary payload per QR version-40 byte frame.
 pub const FRONTIER_QR_MAX_BINARY_BYTES: usize = 2_953;
-/// Maximum RFC 9285 Base45 alphanumeric characters per QR frame.
+/// Maximum RFC 9285 Base45 alphanumeric characters per QR frame (ISO/IEC 18004 V40-L).
 pub const FRONTIER_QR_MAX_BASE45_CHARS: usize = 4_296;
+/// Byte length of the `SRX-FRONTIER-V1:<idx>/<total>:` optical frame header.
+pub const FRONTIER_QR_HEADER_BYTES: usize = FRONTIER_QR_PREFIX.len() + 4;
+/// Maximum Base45 payload characters per frame after subtracting the optical header.
+pub const FRONTIER_QR_MAX_PAYLOAD_BASE45_CHARS: usize =
+    FRONTIER_QR_MAX_BASE45_CHARS - FRONTIER_QR_HEADER_BYTES;
 /// Maximum numbered optical frames permitted for one `SyncFrontier` waterline.
 pub const FRONTIER_QR_MAX_FRAMES: u8 = 8;
 
@@ -1570,7 +1575,7 @@ pub fn encode_frontier_optical_frames(
     let encoded = toml::to_string(waterline)
         .map_err(|e| SysError::Io(format!("encode SyncFrontier TOML failed: {e}")))?;
     let json = encoded.into_bytes();
-    let max_chunk_bytes = (FRONTIER_QR_MAX_BASE45_CHARS / 3) * 2;
+    let max_chunk_bytes = (FRONTIER_QR_MAX_PAYLOAD_BASE45_CHARS / 3) * 2;
     let max_total = max_chunk_bytes * usize::from(FRONTIER_QR_MAX_FRAMES);
     if json.is_empty() || json.len() > max_total {
         return Err(SysError::Io(format!(
@@ -1584,12 +1589,18 @@ pub fn encode_frontier_optical_frames(
     let mut frames = Vec::with_capacity(chunk_count);
     for (idx, chunk) in json.chunks(max_chunk_bytes).enumerate() {
         let b45 = encode_base45(chunk);
-        if b45.len() > FRONTIER_QR_MAX_BASE45_CHARS {
+        if b45.len() > FRONTIER_QR_MAX_PAYLOAD_BASE45_CHARS {
             return Err(SysError::Io(
-                "SyncFrontier Base45 frame exceeds QR limit".to_owned(),
+                "SyncFrontier Base45 payload exceeds QR limit".to_owned(),
             ));
         }
-        frames.push(format!("{FRONTIER_QR_PREFIX}{}/{total_u8}:{b45}", idx + 1));
+        let frame = format!("{FRONTIER_QR_PREFIX}{}/{total_u8}:{b45}", idx + 1);
+        if frame.len() > FRONTIER_QR_MAX_BASE45_CHARS {
+            return Err(SysError::Io(
+                "SyncFrontier optical frame exceeds QR V40-L limit".to_owned(),
+            ));
+        }
+        frames.push(frame);
     }
     Ok(frames)
 }
@@ -1605,7 +1616,7 @@ pub fn decode_frontier_optical_frames(
     }
     let mut expected_total: Option<u8> = None;
     let mut parts: Vec<Option<Vec<u8>>> = Vec::new();
-    let max_frame_bytes = FRONTIER_QR_PREFIX.len() + 4 + FRONTIER_QR_MAX_BASE45_CHARS;
+    let max_frame_bytes = FRONTIER_QR_MAX_BASE45_CHARS;
     for frame in frames {
         if frame.len() > max_frame_bytes {
             return Err(SysError::Io(
@@ -1618,6 +1629,11 @@ pub fn decode_frontier_optical_frames(
         let (header, b45) = rest
             .split_once(':')
             .ok_or_else(|| SysError::Io("missing frontier QR separator".to_owned()))?;
+        if b45.len() > FRONTIER_QR_MAX_PAYLOAD_BASE45_CHARS {
+            return Err(SysError::Io(
+                "frontier QR payload exceeds size cap".to_owned(),
+            ));
+        }
         let (idx_s, total_s) = header
             .split_once('/')
             .ok_or_else(|| SysError::Io("missing frontier QR fraction".to_owned()))?;
@@ -1724,6 +1740,13 @@ mod optical_tests {
         let mut frames = encode_frontier_optical_frames(&waterline)
             .unwrap_or_else(|e| panic!("encode optical frames failed: {e:?}"));
         assert!(frames.len() >= 2);
+        for frame in &frames {
+            assert!(
+                frame.len() <= FRONTIER_QR_MAX_BASE45_CHARS,
+                "frame length {} exceeds QR V40-L cap {FRONTIER_QR_MAX_BASE45_CHARS}",
+                frame.len()
+            );
+        }
         frames.reverse();
         let decoded = decode_frontier_optical_frames(&frames)
             .unwrap_or_else(|e| panic!("decode out-of-order frames failed: {e:?}"));
@@ -1748,6 +1771,10 @@ mod optical_tests {
             format!("{FRONTIER_QR_PREFIX}01/1:BB8"),
             format!("{FRONTIER_QR_PREFIX}+1/1:BB8"),
             "WRONG:1/1:BB8".to_owned(),
+            format!(
+                "{FRONTIER_QR_PREFIX}1/1:{}",
+                "0".repeat(FRONTIER_QR_MAX_PAYLOAD_BASE45_CHARS + 1)
+            ),
             format!(
                 "{FRONTIER_QR_PREFIX}1/1:{}",
                 "0".repeat(FRONTIER_QR_MAX_BASE45_CHARS + 1)
