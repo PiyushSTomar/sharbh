@@ -54,6 +54,7 @@ const AGENT_CONFIG_FILES: &[&str] = &[
 const UNPINNED_RUNNERS: &[&str] = &["npx", "uvx", "bunx", "pipx"];
 
 const NEXT_STEPS: &[&str] = &[
+    "srx init",
     "srx wrap --dry-run -- claude",
     "srx demo --keep-evidence ./proof",
     "srx doctor --airgap",
@@ -451,7 +452,7 @@ pub fn evaluate_exposure_scan(
             message: "No .srx/policy.cedar or .srx/config.toml policy baseline found in workspace."
                 .to_owned(),
             target: Some(".srx/".to_owned()),
-            remediation: "Add a tighten-only .srx/policy.cedar baseline to restrict agent reads and egress.",
+            remediation: "Run srx init to create a tighten-only .srx/policy.cedar and .srx/config.toml baseline.",
         });
     }
 
@@ -733,6 +734,7 @@ mod tests {
             assert!(!rendered.contains(sentinel_mcp));
         }
         assert!(text.contains("not listed in .gitignore"));
+        assert!(text.contains("srx init"));
         assert!(text.contains("srx demo --keep-evidence ./proof"));
         let _ = fs::remove_dir_all(&dir);
     }

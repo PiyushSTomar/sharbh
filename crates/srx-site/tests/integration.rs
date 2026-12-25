@@ -3383,6 +3383,10 @@ fn angel_investor_funnel_cross_links_on_website_and_docs() {
         "investors/index.html missing srx scan --path ."
     );
     assert!(
+        investors.contains("srx init --dry-run"),
+        "investors/index.html missing srx init --dry-run"
+    );
+    assert!(
         investors.contains("srx wrap --dry-run -- claude"),
         "investors/index.html missing srx wrap --dry-run -- claude"
     );
@@ -3425,6 +3429,10 @@ fn angel_investor_funnel_cross_links_on_website_and_docs() {
         "benchmarks/index.html missing srx scan --path ."
     );
     assert!(
+        benchmarks.contains("srx init --dry-run"),
+        "benchmarks/index.html missing srx init --dry-run"
+    );
+    assert!(
         benchmarks.contains("srx wrap --dry-run -- claude"),
         "benchmarks/index.html missing srx wrap --dry-run -- claude"
     );
@@ -3446,6 +3454,10 @@ fn angel_investor_funnel_cross_links_on_website_and_docs() {
         "contain/index.html missing srx scan --path ."
     );
     assert!(
+        contain.contains("srx init --dry-run"),
+        "contain/index.html missing srx init --dry-run"
+    );
+    assert!(
         contain.contains("srx wrap --dry-run -- claude"),
         "contain/index.html missing srx wrap --dry-run -- claude"
     );
@@ -3459,6 +3471,10 @@ fn angel_investor_funnel_cross_links_on_website_and_docs() {
     assert!(
         diligence.contains("srx scan --path ."),
         "docs/guides/diligence/index.html missing srx scan --path ."
+    );
+    assert!(
+        diligence.contains("srx init --dry-run"),
+        "docs/guides/diligence/index.html missing srx init --dry-run"
     );
     assert!(
         diligence.contains("srx wrap --dry-run -- claude"),
@@ -3507,6 +3523,10 @@ fn angel_investor_funnel_cross_links_on_website_and_docs() {
     assert!(
         benchmarks_measured.contains("srx scan --path ."),
         "measured benchmarks/index.html missing srx scan --path ."
+    );
+    assert!(
+        benchmarks_measured.contains("srx init --dry-run"),
+        "measured benchmarks/index.html missing srx init --dry-run"
     );
     assert!(
         benchmarks_measured.contains("srx wrap --dry-run -- claude"),
@@ -4547,6 +4567,7 @@ fn home_migrate_and_readme_surface_capabilities_and_block_stale_drift() {
     assert!(home.contains("btn-primary\" href=\"/contain/\""));
     for expected in [
         "srx scan",
+        "srx init",
         "srx wrap",
         "srx audit roi",
         "verify-repro",
@@ -4661,6 +4682,7 @@ fn home_migrate_and_readme_surface_capabilities_and_block_stale_drift() {
     for expected in [
         "https://sharbh.dev/learn/studio/",
         "srx scan",
+        "srx init",
         "srx wrap",
         "srx audit roi",
         "verify-repro",

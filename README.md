@@ -128,6 +128,7 @@ srx config show --defaults    # Show built-in fail-closed defaults and layers
 srx surface --ui              # Resolve gpui desktop surface (or launch srx-ui)
 srx surface --tui             # Resolve local TUI surface (or run srx on a TTY)
 srx scan                      # Audit local AI key, MCP, dotenv, and sandbox exposure offline
+srx init                      # Create tighten-only .srx/policy.cedar and .srx/config.toml baseline
 srx wrap -- cargo test        # Run any command or agent with ambient secrets stripped
 srx audit roi                 # Emit offline signed 3-bucket FinOps audit receipt
 srx demo --json               # Run offline 4-layer containment proof (8 scenarios)
@@ -328,7 +329,7 @@ Five security invariants govern every session:
 
 | Area | Maturity | Details |
 | :--- | :--- | :--- |
-| **Exposure audit and wrapper** | `Ships Today` | `srx scan`, `srx wrap -- <cmd>`, `srx demo --json` (`8` `CedarPolicyEngine`-verified scenarios), and zero-JS [`/contain/`](https://sharbh.dev/contain/). |
+| **Exposure audit and wrapper** | `Ships Today` | `srx scan`, `srx init`, `srx wrap -- <cmd>`, `srx demo --json` (`8` `CedarPolicyEngine`-verified scenarios), and zero-JS [`/contain/`](https://sharbh.dev/contain/). |
 | **Audit, repro, and PQC** | `Ships Today` | `srx audit roi`, `cargo xtask release verify-repro`, `srx blob` (`BEP 52` Magnet v2 / `HashRequest`), and `cargo xtask pqc cross-track` (`ADR-0010` `ML-KEM-768 + X25519` parity). |
 | **Sessions, 3-Way Merge, and Web SSR** | `Ships Today` | `srx sessions fork`, `interrupt`, `cancel-inbox`; GPUI 3-Way Merge conflict resolver (`crates/srx-ui/src/gpui/code.rs`); zero-JS SSR `srx-web` operator plugin lifecycle forms. |
 | **Sandboxed browser labs** | `Opt-In Island` | [`/learn/studio/`](https://sharbh.dev/learn/studio/) (`srx-island`, SHA-256 SRI, `script-src 'self' 'wasm-unsafe-eval'`, `connect-src 'self'`) and [`/contain/replay/`](https://sharbh.dev/contain/replay/) (SHA-256 SRI, `connect-src 'none'`). Core `sharbh.dev` routes and `gh-pages` ship `0 B` JS and `0 B` WASM. |
@@ -361,6 +362,7 @@ cargo xtask validate                                       # Check pure-Rust lay
 cargo test --manifest-path crates/srx-docgen/Cargo.toml    # Run zero-dependency pure-Rust doc tests
 cargo build -p srx -p srx-oracle && cargo build -p srx-sandbox --bins --features proxy,jail
 ./target/debug/srx scan --path .                           # Audit local agent key, MCP, dotenv, and sandbox exposure
+./target/debug/srx init --dry-run                          # Preview tighten-only .srx/policy.cedar and .srx/config.toml
 ./target/debug/srx wrap --dry-run -- claude                # Preview fail-closed sandbox confinement and ambient key removal
 ./target/debug/srx demo --bin-dir ./target/debug --keep-evidence ./proof --card ./proof/card.png
 cargo xtask package --target all --dry-run                 # Preview cross-platform package steps

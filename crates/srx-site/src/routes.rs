@@ -2980,7 +2980,7 @@ fn build_website(
 </div>\n\
 <div class=\"section-head\"><div><div class=\"eyebrow\">VERIFIED RUNTIME CAPABILITIES</div><h2>Four Pillars Shipping on main</h2><p class=\"muted\">Run these commands locally from this repository with zero cloud accounts or Docker.</p></div></div>\
 <div class=\"grid grid-2 reveal-item\">\
-<div class=\"card\"><div class=\"eyebrow\">CONTAINMENT &amp; WRAPPER</div><h3>Offline Exposure Audit &amp; Wrapper</h3><p class=\"muted\"><code>srx scan</code> audits ambient keys, MCP configs, dotenv files, and sandbox state offline. <code>srx wrap -- &lt;cmd&gt;</code> runs any command or agent with ambient secrets stripped.</p></div>\
+<div class=\"card\"><div class=\"eyebrow\">CONTAINMENT &amp; WRAPPER</div><h3>Offline Exposure Audit &amp; Wrapper</h3><p class=\"muted\"><code>srx scan</code> audits ambient keys, MCP configs, dotenv files, and sandbox state offline. <code>srx init</code> writes tighten-only <code>.srx/</code> baselines. <code>srx wrap -- &lt;cmd&gt;</code> runs any command or agent with ambient secrets stripped.</p></div>\
 <div class=\"card\"><div class=\"eyebrow\">FINOPS &amp; REPRODUCIBILITY</div><h3>Offline ROI &amp; Reproducible Builds</h3><p class=\"muted\"><code>srx audit roi</code> emits locally signed offline FinOps audit receipts. <code>cargo xtask release verify-repro</code> checks signature-stripped cross-OS binary parity.</p></div>\
 <div class=\"card\"><div class=\"eyebrow\">ORCHESTRATION &amp; UI</div><h3>Session Control, 3-Way Merge &amp; Zero-JS Forms</h3><p class=\"muted\"><code>srx sessions fork</code>, <code>interrupt</code>, and <code>cancel-inbox</code> pair with the GPUI 3-Way Merge conflict resolver and zero-JS SSR <code>srx-web</code> plugin forms.</p></div>\
 <div class=\"card\"><div class=\"eyebrow\">ARTIFACTS &amp; PQC</div><h3>BEP 52 Inspection &amp; Cross-Track PQC</h3><p class=\"muted\"><code>srx blob</code> inspects content-verified <code>BEP 52</code> Magnet v2 / <code>HashRequest</code> artifacts offline. <code>cargo xtask pqc cross-track</code> verifies <code>ADR-0010</code> <code>ML-KEM-768 + X25519</code> parity.</p></div>\
@@ -3975,6 +3975,7 @@ srx acp --state-dir ~/.srx</code></pre>\n\
 <h2>Reproduce and Verify Locally</h2>\n\
 <div class=\"code-frame cli-card\"><div class=\"code-head\"><span class=\"code-lang\">shell</span><span class=\"cli-hint\">Click command to select</span></div>\
 <pre><code><span class=\"cli-line\"><span class=\"cli-cmd\">srx scan --path .</span></span>\n\
+<span class=\"cli-line\"><span class=\"cli-cmd\">srx init --dry-run</span></span>\n\
 <span class=\"cli-line\"><span class=\"cli-cmd\">srx wrap --dry-run -- claude</span></span>\n\
 <span class=\"cli-line\"><span class=\"cli-cmd\">srx verify drill --keep-evidence ./proof</span></span>\n\
 <span class=\"cli-line\"><span class=\"cli-cmd\">cargo xtask bench hooks --json</span></span>\n\
@@ -4027,6 +4028,7 @@ srx acp --state-dir ~/.srx</code></pre>\n\
 <h2>Reproduce and Verify Locally</h2>\n\
 <div class=\"code-frame cli-card\"><div class=\"code-head\"><span class=\"code-lang\">shell</span><span class=\"cli-hint\">Click command to select</span></div>\
 <pre><code><span class=\"cli-line\"><span class=\"cli-cmd\">srx scan --path .</span></span>\n\
+<span class=\"cli-line\"><span class=\"cli-cmd\">srx init --dry-run</span></span>\n\
 <span class=\"cli-line\"><span class=\"cli-cmd\">srx wrap --dry-run -- claude</span></span>\n\
 <span class=\"cli-line\"><span class=\"cli-cmd\">srx verify drill --keep-evidence ./proof</span></span>\n\
 <span class=\"cli-line\"><span class=\"cli-cmd\">cargo xtask bench hooks --json</span></span>\n\
@@ -5577,7 +5579,7 @@ fn render_investors_page(
 <div class=\"pitch-surface-kicker\">01 &middot; CLI</div>\n\
 <h3><code>srx</code> / <code>srxd</code></h3>\n\
 <p class=\"pitch-surface-budget\">&lt;= 50 ms start &middot; &lt;= 35 MiB</p>\n\
-<p class=\"muted\">Offline <code>srx scan</code> exposure audit, <code>srx wrap</code> fail-closed sandbox, <code>srx demo</code> 4-layer drill, and signed PR receipts.</p>\n\
+<p class=\"muted\">Offline <code>srx scan</code> audit, <code>srx init</code> baseline, <code>srx wrap</code> fail-closed sandbox, <code>srx demo</code> 4-layer drill, and signed PR receipts.</p>\n\
 </article>\n\
 <article class=\"pitch-surface-card\">\n\
 <div class=\"pitch-surface-head\"><span class=\"pitch-surface-icon\">{ic_tui}</span><span class=\"pitch-surface-badge pitch-surface-badge--warn\">Target Budget</span></div>\n\
@@ -5732,7 +5734,7 @@ fn render_investors_page(
 <p class=\"muted\">Run every public runtime crate locally with zero accounts, zero license keys, and zero outbound telemetry.</p>\n\
 <ul class=\"inv-tier-list\">\n\
 <li>All public <code>Apache-2.0</code> runtime crates with DCO-only sign-off.</li>\n\
-<li>Offline <code>srx scan</code>, <code>srx wrap</code>, and 4-layer <code>srx demo</code> proof drill.</li>\n\
+<li>Offline <code>srx scan</code>, <code>srx init</code>, <code>srx wrap</code>, and 4-layer <code>srx demo</code> proof drill.</li>\n\
 <li>Local <code>srx-audit.db</code> ledger and open <code>V-INV-21</code> PR receipts.</li>\n\
 <li>Local <code>srx audit roi</code> FinOps receipts across API avoidance, context pruning (<code>hello_tax &lt; 1,000</code>), and runaway halts.</li>\n\
 </ul>\n\
@@ -5744,7 +5746,7 @@ fn render_investors_page(
 <div><dt>Seat Rule</dt><dd>Unlimited local agents &amp; repos</dd></div>\n\
 <div><dt>Exit Continuity</dt><dd>Perpetual Apache-2.0, zero expiry</dd></div>\n\
 </dl>\n\
-<pre class=\"inv-tier-cmd\"><code>srx scan --path . &amp;&amp; srx demo</code></pre>\n\
+<pre class=\"inv-tier-cmd\"><code>srx scan --path . &amp;&amp; srx init --dry-run &amp;&amp; srx demo</code></pre>\n\
 <a class=\"btn btn-sm\" href=\"{business_href_esc}\">Business Model {arrow}</a>\n\
 </div>\n\
 </div>\n\
@@ -6051,7 +6053,7 @@ fn render_investors_page(
 {faq}\n</section>\n\
 <section class=\"pitch-contact\" aria-label=\"Technical Verification\">\n\
 <h2>Technical Verification</h2>\n\
-<p class=\"prose\">Run <code>srx scan --path .</code> to audit local agent exposure offline, run <code>srx wrap --dry-run -- claude</code> to preview fail-closed agent confinement, run <code>srx demo</code> for 4-layer containment proof, or follow the 90-second diligence checklist.</p>\n\
+<p class=\"prose\">Run <code>srx scan --path .</code> to audit local agent exposure offline, run <code>srx init --dry-run</code> to preview tighten-only <code>.srx/</code> policy baselines, run <code>srx wrap --dry-run -- claude</code> to preview fail-closed agent confinement, run <code>srx demo</code> for 4-layer containment proof, or follow the 90-second diligence checklist.</p>\n\
 <p><a class=\"btn\" href=\"{contain_href_esc}\">Attack vs. Contain {arrow}</a> <a class=\"btn\" href=\"{proof_href_esc}\">Containment Proof {arrow}</a> <a class=\"btn\" href=\"{benchmarks_href_esc}\">Benchmarks {arrow}</a> <a class=\"btn\" href=\"{diligence_href_esc}\">90-Second Diligence {arrow}</a> <a class=\"btn\" href=\"{pilot_href_esc}\">15-Minute Pilot Kit {arrow}</a> <a class=\"btn\" href=\"{faq_href_esc}\">Enterprise FAQ {arrow}</a></p>\n\
 </section>\n\
 <section class=\"pitch-contact\">\n\
