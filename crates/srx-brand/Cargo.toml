@@ -1,0 +1,23 @@
+[workspace]
+
+[package]
+name = "srx-brand"
+version = "0.0.1"
+publish = false
+edition = "2024"
+rust-version = "1.92.0"
+license = "Apache-2.0"
+repository = "https://github.com/SharbhDev/sharbh"
+authors = ["Sarvex Jatasra <sarvex.jatasra@gmail.com>"]
+description = "Pure-Rust Sharbh Trika Foundry brand asset deriver and brand/manifest.yaml verifier."
+
+[dependencies]
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+rust_2018_idioms = { level = "deny", priority = -1 }
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"

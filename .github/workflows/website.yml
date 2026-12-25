@@ -35,15 +35,14 @@ on:
     types: [published]
   workflow_dispatch:
 
-concurrency:
-  group: website
-  cancel-in-progress: false
-
 permissions:
   contents: read
 
 jobs:
   build:
+    concurrency:
+      group: website-build-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -298,6 +297,9 @@ jobs:
 
   deploy:
     needs: build
+    concurrency:
+      group: website-deploy
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     environment:
       name: website

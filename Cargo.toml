@@ -47,6 +47,7 @@ members = [
     "crates/srx-cluster",
 ]
 exclude = [
+    "crates/srx-brand",
     "crates/srx-docgen",
     "crates/srx-dossier",
     "crates/srx-flow",

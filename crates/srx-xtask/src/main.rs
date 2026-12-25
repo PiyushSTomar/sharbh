@@ -37,6 +37,9 @@ fn print_usage() {
         "  font <cmd> [args...]   Build, check, patch, inspect, or install Sharbh Apache-2.0 Nerd Fonts"
     );
     println!(
+        "  brand <sync|check> [args...]  Derive and verify Sharbh Trika Foundry brand assets and brand/manifest.yaml"
+    );
+    println!(
         "  icons <check|preview|export> [args...] Validate, preview, or export Sharbh Trinity icons"
     );
     println!("  scout [cmd] [args...]  Discover ADEs and audit build-grade product depth");
@@ -121,6 +124,7 @@ fn run() -> Result<(), String> {
         "arcade" => arcade::run(&repo_root, rest),
         "flagship" => flagship::run(&repo_root, rest),
         "island" => island::run(&repo_root, rest),
+        "brand" => dispatch::run_tool(&repo_root, "srx-brand", "crates/srx-brand", rest),
         "font" => dispatch::run_tool(&repo_root, "srx-font", "crates/srx-font", rest),
         "icons" => {
             let mut pass = vec!["icons".to_owned()];

@@ -1,0 +1,56 @@
+name: brand-sync
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "brand/**"
+      - "crates/srx-brand/**"
+      - ".github/workflows/brand-sync.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: brand-sync-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check-brand:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Sharbh repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: |
+            crates/srx-brand
+            crates/srx-xtask
+
+      - name: Verify Sharbh brand manifest and derived assets
+        run: SRX_NO_PREBUILT=1 cargo xtask brand check --pillar sharbh --repo .
+
+  dispatch-pillars:
+    needs: [check-brand]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch sharbh-brand-updated to Prangri and Shulni
+        env:
+          GH_TOKEN: ${{ secrets.BRAND_SYNC_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::BRAND_SYNC_TOKEN is not configured; skipping pillar repository_dispatch."
+            exit 0
+          fi
+          for repo in prangri shulni; do
+            gh api "repos/SharbhDev/${repo}/dispatches" -f event_type=sharbh-brand-updated
+            echo "Dispatched sharbh-brand-updated to SharbhDev/${repo}"
+          done
