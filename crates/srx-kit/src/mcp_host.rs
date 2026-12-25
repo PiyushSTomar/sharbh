@@ -423,6 +423,46 @@ pub trait UiTelemetrySink: Send + Sync {
     fn record(&mut self, event: UiTelemetryEvent);
 }
 
+/// Maximum retained [`ShellPerfRecord`] entries inside `SrxCapRing`.
+pub const MAX_SHELL_PERF_RECORDS: usize = 32;
+
+/// Pinned cold-boot and layout-migration telemetry recorded in `.srxcap`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShellBootTelemetry {
+    pub ttfp_ms: u64,
+    pub interactive_ms: u64,
+    pub layout_migration_outcome: String,
+}
+
+/// Named shell performance metric exported in `.srxcap`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShellPerfMetric {
+    FrameP95Us,
+    DrawerOpenUs,
+    DrawerSwitchUs,
+    MemoryPssKib,
+}
+
+impl ShellPerfMetric {
+    /// Returns the canonical metric key exported in `.srxcap`.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::FrameP95Us => "frame_p95_us",
+            Self::DrawerOpenUs => "drawer.open_us",
+            Self::DrawerSwitchUs => "drawer.switch_us",
+            Self::MemoryPssKib => "memory.pss_kib",
+        }
+    }
+}
+
+/// Bounded shell performance sample bypassing the `1/s` non-pinned limiter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShellPerfRecord {
+    pub metric: ShellPerfMetric,
+    pub value: u64,
+    pub timestamp_ms: u64,
+}
+
 /// Metadata-only `.srxcap` ring (`4 MiB` ring, `K-INV-12` scrub, `1/s` rate limit, `VER-SURF-33`).
 pub struct SrxCapRing {
     startup_record: Option<UiTelemetryEvent>,
@@ -434,6 +474,8 @@ pub struct SrxCapRing {
     morph_transitions: VecDeque<crate::morph::MorphTransitionRecord>,
     density_startup_verdict: Option<crate::density::DensityTransitionRecord>,
     density_transitions: VecDeque<crate::density::DensityTransitionRecord>,
+    shell_boot_telemetry: Option<ShellBootTelemetry>,
+    shell_perf_records: VecDeque<ShellPerfRecord>,
     secrets: LinearSecretMatcher,
 }
 
@@ -456,6 +498,8 @@ impl SrxCapRing {
             morph_transitions: VecDeque::new(),
             density_startup_verdict: None,
             density_transitions: VecDeque::new(),
+            shell_boot_telemetry: None,
+            shell_perf_records: VecDeque::new(),
             secrets: LinearSecretMatcher::new(),
         }
     }
@@ -510,6 +554,50 @@ impl SrxCapRing {
     /// Returns the bounded ring of recent UI density transitions (up to 10).
     pub fn density_transitions(&self) -> &VecDeque<crate::density::DensityTransitionRecord> {
         &self.density_transitions
+    }
+
+    /// Pins cold-boot and layout-migration telemetry once (never evicted).
+    pub fn record_boot_telemetry(&mut self, mut rec: ShellBootTelemetry) {
+        if self.shell_boot_telemetry.is_some() {
+            return;
+        }
+        let stripped =
+            crate::secret_compat::strip_unsafe_before_redact(&rec.layout_migration_outcome);
+        let (clean, _) = self.secrets.redact(&stripped);
+        let mut single = sanitize_single_line(&clean);
+        if matches!(
+            self.secrets.scan(single.as_bytes()),
+            ScrubStatus::SecretFound { .. }
+        ) {
+            single = self.secrets.redact(&single).0;
+        }
+        if single.len() > 128 {
+            let mut end = 128;
+            while !single.is_char_boundary(end) {
+                end -= 1;
+            }
+            single.truncate(end);
+        }
+        rec.layout_migration_outcome = single;
+        self.shell_boot_telemetry = Some(rec);
+    }
+
+    /// Returns the pinned cold-boot shell telemetry, if recorded.
+    pub const fn boot_telemetry(&self) -> Option<&ShellBootTelemetry> {
+        self.shell_boot_telemetry.as_ref()
+    }
+
+    /// Appends a [`ShellPerfRecord`], bypassing the `1/s` non-pinned limiter.
+    pub fn record_shell_perf(&mut self, rec: ShellPerfRecord) {
+        if self.shell_perf_records.len() >= MAX_SHELL_PERF_RECORDS {
+            self.shell_perf_records.pop_front();
+        }
+        self.shell_perf_records.push_back(rec);
+    }
+
+    /// Returns the bounded ring of recent shell performance samples.
+    pub fn shell_perf_records(&self) -> &VecDeque<ShellPerfRecord> {
+        &self.shell_perf_records
     }
 
     fn format_morph_line(tag: &str, rec: &crate::morph::MorphTransitionRecord) -> String {
@@ -571,6 +659,26 @@ impl SrxCapRing {
         }
         for d in &self.density_transitions {
             self.push_checked_line(&mut out, Self::format_density_line("density_transition", d))?;
+        }
+        if let Some(b) = &self.shell_boot_telemetry {
+            self.push_checked_line(
+                &mut out,
+                format!(
+                    "[shell_boot] boot.ttfp_ms={} boot.interactive_ms={} layout_migration_outcome={}",
+                    b.ttfp_ms, b.interactive_ms, b.layout_migration_outcome
+                ),
+            )?;
+        }
+        for p in &self.shell_perf_records {
+            self.push_checked_line(
+                &mut out,
+                format!(
+                    "[shell_perf] {}={} ts_ms={}",
+                    p.metric.as_str(),
+                    p.value,
+                    p.timestamp_ms
+                ),
+            )?;
         }
         for ev in &self.ring {
             self.push_checked_line(

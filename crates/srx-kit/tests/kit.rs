@@ -1891,3 +1891,71 @@ fn srx_cap_ring_exports_morph_and_density_and_fixes_ts_zero_drop() {
     assert!(lines.iter().any(|l| l.contains("ts-one")));
     assert!(!lines.iter().any(|l| l.contains("ts-one-dup-dropped")));
 }
+
+#[test]
+fn srxcap_ring_records_boot_and_shell_perf_telemetry_with_redaction_and_bounds() {
+    use srx_kit::{MAX_SHELL_PERF_RECORDS, ShellBootTelemetry, ShellPerfMetric, ShellPerfRecord};
+
+    let mut ring = SrxCapRing::new(4096);
+    ring.record_boot_telemetry(ShellBootTelemetry {
+        ttfp_ms: 42,
+        interactive_ms: 118,
+        layout_migration_outcome: "v1_to_v2 ghp_1234567890abcdefghijklmnop".to_owned(),
+    });
+    // Second boot call must not overwrite pinned record.
+    ring.record_boot_telemetry(ShellBootTelemetry {
+        ttfp_ms: 999,
+        interactive_ms: 999,
+        layout_migration_outcome: "ignored".to_owned(),
+    });
+    let boot = ring
+        .boot_telemetry()
+        .unwrap_or_else(|| panic!("expected boot telemetry"));
+    assert_eq!(boot.ttfp_ms, 42);
+    assert_eq!(boot.interactive_ms, 118);
+    assert!(!boot.layout_migration_outcome.contains("ghp_1234567890"));
+
+    let metrics = [
+        ShellPerfMetric::FrameP95Us,
+        ShellPerfMetric::DrawerOpenUs,
+        ShellPerfMetric::DrawerSwitchUs,
+        ShellPerfMetric::MemoryPssKib,
+    ];
+    for i in 0..(MAX_SHELL_PERF_RECORDS + 4) {
+        ring.record_shell_perf(ShellPerfRecord {
+            metric: metrics[i % metrics.len()],
+            value: 100 + i as u64,
+            timestamp_ms: 500, // rapid burst bypasses 1/s limiter
+        });
+    }
+    assert_eq!(ring.shell_perf_records().len(), MAX_SHELL_PERF_RECORDS);
+
+    let lines = ring
+        .export_lines()
+        .unwrap_or_else(|e| panic!("export: {e}"));
+    assert!(lines.iter().any(|l| {
+        l.starts_with(
+            "[shell_boot] boot.ttfp_ms=42 boot.interactive_ms=118 layout_migration_outcome=",
+        ) && !l.contains("ghp_1234567890")
+    }));
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("[shell_perf] frame_p95_us="))
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("[shell_perf] drawer.open_us="))
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("[shell_perf] drawer.switch_us="))
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("[shell_perf] memory.pss_kib="))
+    );
+}

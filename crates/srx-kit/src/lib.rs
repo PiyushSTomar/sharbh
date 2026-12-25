@@ -75,9 +75,10 @@ pub use i18n::{
 };
 pub use identity::IdentityStatusView;
 pub use mcp_host::{
-    DefaultMcpAppHost, MAX_ACTIVE_WIDGET_MOUNTS, MAX_SRXCAP_DIR_BYTES, MAX_SRXCAP_RING_BYTES,
-    MAX_WIDGET_FRAME_BYTES, MAX_WIDGET_MSGS_PER_SEC, McpAppCapability, McpAppHost, McpAppManifest,
-    McpAppUri, PluginApprovalBuckets, PluginApprovalPrompt, PluginApprovalSurfacePlan, SrxCapRing,
+    DefaultMcpAppHost, MAX_ACTIVE_WIDGET_MOUNTS, MAX_SHELL_PERF_RECORDS, MAX_SRXCAP_DIR_BYTES,
+    MAX_SRXCAP_RING_BYTES, MAX_WIDGET_FRAME_BYTES, MAX_WIDGET_MSGS_PER_SEC, McpAppCapability,
+    McpAppHost, McpAppManifest, McpAppUri, PluginApprovalBuckets, PluginApprovalPrompt,
+    PluginApprovalSurfacePlan, ShellBootTelemetry, ShellPerfMetric, ShellPerfRecord, SrxCapRing,
     TuiFallbackNode, UiTelemetryEvent, UiTelemetrySink, plan_plugin_approval_for_surface,
     render_ui_slot_tree_html, render_ui_slot_tree_plain, tui_fallback_to_ui_slot_tree,
     validate_ui_slot_tree,
