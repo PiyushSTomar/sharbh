@@ -17,13 +17,14 @@ use srx_proto::{
 };
 #[cfg(unix)]
 use srx_proto::{
-    CMD_APPROVAL_DECIDE, CMD_APPROVAL_LIST, CMD_GATE_LIST, CMD_GATE_RESOLVE, CMD_INDEX_STATUS,
-    CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE,
-    CMD_MCP_STATUS, CMD_PING, CMD_PLAN_GRAPH, CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE,
-    CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ,
-    CMD_SESSION_SPAWN, CMD_SESSION_WRITE, CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS,
-    CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF, CMD_WORKTREE_LIST, CMD_WORKTREE_REMOVE,
-    CMD_WORKTREE_UPDATE_CARD, GateListReq, LocalRpcClient, McpProbeReq, SocketPlane, rpc_kind,
+    CMD_APPROVAL_DECIDE, CMD_APPROVAL_LIST, CMD_GATE_LIST, CMD_GATE_RESOLVE, CMD_ID_STATUS,
+    CMD_INDEX_STATUS, CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE,
+    CMD_MCP_REVOKE, CMD_MCP_STATUS, CMD_PING, CMD_PLAN_GRAPH, CMD_RELAY_PROBE, CMD_RELAY_STATUS,
+    CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SESSION_KILL, CMD_SESSION_LIST,
+    CMD_SESSION_READ, CMD_SESSION_SPAWN, CMD_SESSION_WRITE, CMD_VERIFY_SELF_TEST,
+    CMD_VERIFY_STATUS, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF, CMD_WORKTREE_LIST,
+    CMD_WORKTREE_REMOVE, CMD_WORKTREE_UPDATE_CARD, GateListReq, LocalRpcClient, McpProbeReq,
+    SocketPlane, rpc_kind,
 };
 use std::path::{Path, PathBuf};
 
@@ -1019,6 +1020,14 @@ impl DaemonBridge {
         } else if polled_egress == Some(srx_proto::EgressTier::AirgapLocal) {
             app.set_mesh_banner(srx_kit::MeshBannerState::for_airgap_override());
         }
+        if let Ok(bytes) = client.call_raw(CMD_ID_STATUS, Vec::new())
+            && let Ok(status) = serde_json::from_slice::<srx_proto::IdStatusResp>(&bytes)
+        {
+            app.set_identity_view(srx_kit::IdentityStatusView::from_status_resp(
+                &status,
+                polled_egress,
+            ));
+        }
         if let Ok(bytes) = client.call_raw(CMD_MCP_STATUS, Vec::new())
             && let Ok(mut mcp) = serde_json::from_slice::<McpStatusResp>(&bytes)
         {
@@ -1417,10 +1426,7 @@ impl DaemonBridge {
     }
 
     #[cfg(unix)]
-    pub fn browser_act(
-        &self,
-        req: &srx_proto::BrowserActReq,
-    ) -> Result<serde_json::Value, String> {
+    pub fn browser_act(&self, req: &srx_proto::BrowserActReq) -> Result<serde_json::Value, String> {
         self.call_json(srx_proto::CMD_BROWSER_ACT, req)
     }
 
@@ -2066,6 +2072,21 @@ impl DaemonBridge {
 
     #[cfg(not(unix))]
     pub fn query_mesh_status(&self) -> Result<srx_kit::MeshBannerState, String> {
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
+    /// Queries `CMD_ID_STATUS` (`0x0D71`) from `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn query_identity_status(&self) -> Result<srx_kit::IdentityStatusView, String> {
+        let status: srx_proto::IdStatusResp = self.call_empty_json(CMD_ID_STATUS)?;
+        Ok(srx_kit::IdentityStatusView::from_status_resp(
+            &status,
+            Some(status.egress_tier),
+        ))
+    }
+
+    #[cfg(not(unix))]
+    pub fn query_identity_status(&self) -> Result<srx_kit::IdentityStatusView, String> {
         Err("live UDS TUI client requires Unix".to_owned())
     }
 

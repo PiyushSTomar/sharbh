@@ -428,6 +428,8 @@ pub fn render_status_bar(
     let live = view.shell.live_state();
     let mesh_badge = view.shell.mesh_banner.badge_label();
     let mesh_alert = view.shell.mesh_banner.is_alert();
+    let id_badge = view.shell.identity_view.badge_label();
+    let id_airgap = view.shell.identity_view.is_airgap_paused();
     let pending = live
         .pending_approval_count
         .saturating_add(live.open_gate_count);
@@ -663,6 +665,39 @@ pub fn render_status_bar(
                                 "layers",
                                 11.0,
                                 if mesh_alert {
+                                    chrome.status_warn
+                                } else {
+                                    chrome.accent_primary
+                                },
+                            ))
+                            .child(label),
+                    )
+                })
+                .when_some(id_badge, |el, label| {
+                    el.child(
+                        div()
+                            .id("status-identity-badge")
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .px_2()
+                            .rounded_sm()
+                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                            .text_color(rgba8(if id_airgap {
+                                chrome.status_warn
+                            } else {
+                                chrome.accent_primary
+                            }))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open_settings_section(SettingsSection::Diagnostics);
+                                cx.notify();
+                            }))
+                            .child(icon(
+                                "shield",
+                                11.0,
+                                if id_airgap {
                                     chrome.status_warn
                                 } else {
                                     chrome.accent_primary

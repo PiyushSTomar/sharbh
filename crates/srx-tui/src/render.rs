@@ -140,6 +140,16 @@ fn build_header_line<'a>(
             safety_badge_style(app.theme.spec, !app.mesh_banner.is_alert(), app.output_cap),
         ));
     }
+    if let Some(label) = app.identity_view.badge_label() {
+        badge_spans.push(Span::styled(
+            format!("[{label}]"),
+            safety_badge_style(
+                app.theme.spec,
+                !app.identity_view.is_airgap_paused(),
+                app.output_cap,
+            ),
+        ));
+    }
     if app.pending_device_approvals > 0 {
         badge_spans.push(Span::styled(
             format!("[Pending Devices: {}]", app.pending_device_approvals),
@@ -1236,5 +1246,57 @@ mod plugin_render_tests {
         let airgap_text = render_text(&app);
         assert!(airgap_text.contains("[AIRGAP:LOCAL]"));
         assert!(!airgap_text.contains("[MESH:"));
+    }
+
+    #[test]
+    fn tui_identity_badge_renders_and_respects_airgap_override() {
+        let mut app = TuiApp::new();
+        app.set_airgap_posture(
+            srx_proto::EgressTier::LanVpnMesh,
+            srx_proto::HostRadioAdvisory::Partial,
+        );
+        let status = srx_proto::IdStatusResp {
+            active: true,
+            srx_id: Some("srx:id:abcdef0123456789".to_owned()),
+            egress_tier: srx_proto::EgressTier::LanVpnMesh,
+            device_count: 2,
+            revoked_count: 0,
+            vault_epochs: Vec::new(),
+        };
+        let id_view = srx_kit::IdentityStatusView::from_status_resp(
+            &status,
+            Some(srx_proto::EgressTier::LanVpnMesh),
+        );
+        app.set_identity_view(id_view.clone());
+
+        let render_text = |state: &TuiApp| -> String {
+            let backend = TestBackend::new(140, 24);
+            let mut terminal = match Terminal::new(backend) {
+                Ok(t) => t,
+                Err(_) => return String::new(),
+            };
+            let _ = terminal.draw(|f| render_app(f, state));
+            terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<Vec<_>>()
+                .join("")
+        };
+
+        assert!(render_text(&app).contains("[ID:2D]"));
+
+        app.set_airgap_posture(
+            srx_proto::EgressTier::AirgapLocal,
+            srx_proto::HostRadioAdvisory::Partial,
+        );
+        assert!(app.identity_view.is_airgap_paused());
+        app.set_identity_view(id_view);
+        assert!(app.identity_view.is_airgap_paused());
+        let airgap_text = render_text(&app);
+        assert!(airgap_text.contains("[AIRGAP:LOCAL]"));
+        assert!(airgap_text.contains("[ID:LOCAL-ONLY]"));
     }
 }

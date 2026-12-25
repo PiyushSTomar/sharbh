@@ -844,6 +844,7 @@ pub struct TuiApp {
     pub airgap_view: srx_kit::AirgapSurfaceView,
     pub proximity_view: srx_kit::ProximitySurfaceView,
     pub mesh_banner: srx_kit::MeshBannerState,
+    pub identity_view: srx_kit::IdentityStatusView,
     pub threads: Vec<srx_proto::ThreadRecord>,
     pub active_thread_id: Option<String>,
     pub pending_device_approvals: usize,
@@ -919,6 +920,7 @@ impl TuiApp {
             airgap_view: srx_kit::AirgapSurfaceView::default(),
             proximity_view: srx_kit::ProximitySurfaceView::disabled(),
             mesh_banner: srx_kit::MeshBannerState::disabled(),
+            identity_view: srx_kit::IdentityStatusView::inactive(),
             threads: Vec::new(),
             active_thread_id: None,
             pending_device_approvals: 0,
@@ -1090,6 +1092,16 @@ impl TuiApp {
         if egress_tier == srx_proto::EgressTier::AirgapLocal {
             self.proximity_view = srx_kit::ProximitySurfaceView::for_airgap_override();
             self.mesh_banner = srx_kit::MeshBannerState::for_airgap_override();
+            self.identity_view = self.identity_view.with_airgap_override();
+        }
+    }
+
+    /// Updates the displayed identity view while enforcing `AirgapLocal` precedence.
+    pub fn set_identity_view(&mut self, view: srx_kit::IdentityStatusView) {
+        if self.airgap_view.egress_tier == srx_proto::EgressTier::AirgapLocal {
+            self.identity_view = view.with_airgap_override();
+        } else {
+            self.identity_view = view;
         }
     }
 

@@ -111,6 +111,8 @@ pub struct DesktopShell {
     pub airgap_view: srx_kit::AirgapSurfaceView,
     pub proximity_view: srx_kit::ProximitySurfaceView,
     pub mesh_banner: srx_kit::MeshBannerState,
+    pub identity_view: srx_kit::IdentityStatusView,
+    pub tv_enrollment: Option<srx_kit::TvEnrollmentView>,
     pub boot_state: FirstFrameBootState,
     pub active_wait_handles: Vec<srx_proto::WaitHandleId>,
     pub distraction_free: bool,
@@ -211,6 +213,8 @@ impl DesktopShell {
             airgap_view: srx_kit::AirgapSurfaceView::default(),
             proximity_view: srx_kit::ProximitySurfaceView::disabled(),
             mesh_banner: srx_kit::MeshBannerState::disabled(),
+            identity_view: srx_kit::IdentityStatusView::inactive(),
+            tv_enrollment: None,
             boot_state: FirstFrameBootState::default(),
             active_wait_handles: Vec::new(),
             distraction_free: false,
@@ -247,7 +251,22 @@ impl DesktopShell {
         if egress_tier == srx_proto::EgressTier::AirgapLocal {
             self.proximity_view = srx_kit::ProximitySurfaceView::for_airgap_override();
             self.mesh_banner = srx_kit::MeshBannerState::for_airgap_override();
+            self.identity_view = self.identity_view.with_airgap_override();
         }
+    }
+
+    /// Updates Sharbh Identity status while enforcing `AirgapLocal` fail-closed override.
+    pub fn set_identity_view(&mut self, view: srx_kit::IdentityStatusView) {
+        if self.airgap_view.egress_tier == srx_proto::EgressTier::AirgapLocal {
+            self.identity_view = view.with_airgap_override();
+        } else {
+            self.identity_view = view;
+        }
+    }
+
+    /// Sets or clears the read-only TV enrollment screen (`INV-SURF-10`).
+    pub fn set_tv_enrollment(&mut self, view: Option<srx_kit::TvEnrollmentView>) {
+        self.tv_enrollment = view;
     }
 
     /// Updates proximity posture while enforcing `AirgapLocal` fail-closed override.
@@ -278,6 +297,9 @@ impl DesktopShell {
             badges.push(self.proximity_view.badge_label.clone());
         }
         if let Some(label) = self.mesh_banner.badge_label() {
+            badges.push(label);
+        }
+        if let Some(label) = self.identity_view.badge_label() {
             badges.push(label);
         }
         badges
@@ -669,6 +691,7 @@ impl DesktopShell {
         egress_tier: Option<srx_proto::EgressTier>,
         proximity: srx_kit::ProximitySurfaceView,
         mesh_banner: srx_kit::MeshBannerState,
+        identity_view: srx_kit::IdentityStatusView,
     ) {
         self.set_airgap_posture(
             egress_tier.unwrap_or(srx_proto::EgressTier::AirgapLocal),
@@ -676,6 +699,7 @@ impl DesktopShell {
         );
         self.set_proximity_view(proximity);
         self.set_mesh_banner(mesh_banner);
+        self.set_identity_view(identity_view);
     }
 
     /// Pulls fresh live state from the attached `srxd` daemon.
@@ -689,6 +713,7 @@ impl DesktopShell {
             state.egress_tier,
             state.proximity_view.clone(),
             state.mesh_banner.clone(),
+            state.identity_view.clone(),
         );
         self.daemon_snapshot = state.to_snapshot();
         self.live_state = state;
@@ -714,9 +739,10 @@ impl DesktopShell {
                 snapshot.egress_tier,
                 snapshot.proximity_view.clone(),
                 snapshot.mesh_banner.clone(),
+                snapshot.identity_view.clone(),
             );
             self.daemon_snapshot = snapshot.to_snapshot();
-            self.live_state = snapshot.clone();
+            self.live_state = snapshot.as_ref().clone();
         }
         match result {
             DesktopLiveResult::PlanProposal(ref resp) => {
@@ -1320,6 +1346,43 @@ mod mesh_tests {
         let err =
             kiosk.dispatch_live_action(DesktopLiveAction::MeshIntent(MeshUiIntent::EnableMesh));
         assert!(matches!(err, Err(SurfaceError::TvKioskReadOnly)));
+    }
+
+    #[test]
+    fn desktop_shell_identity_badge_and_tv_enrollment_guard() {
+        let mut shell = DesktopShell::new(
+            Box::new(HeadlessDesktopBackend::default()),
+            false,
+            ThemeId::ShunyaDark,
+        );
+        shell.set_airgap_posture(EgressTier::LanVpnMesh, HostRadioAdvisory::Partial);
+        let id_status = srx_proto::IdStatusResp {
+            active: true,
+            srx_id: Some("srx:id:1234567890abcdef".to_owned()),
+            egress_tier: EgressTier::LanVpnMesh,
+            device_count: 4,
+            revoked_count: 0,
+            vault_epochs: Vec::new(),
+        };
+        let id_view =
+            srx_kit::IdentityStatusView::from_status_resp(&id_status, Some(EgressTier::LanVpnMesh));
+        shell.set_identity_view(id_view.clone());
+        assert!(shell.posture_badges().iter().any(|b| b == "ID:4D"));
+
+        shell.set_airgap_posture(EgressTier::AirgapLocal, HostRadioAdvisory::Partial);
+        assert!(shell.identity_view.is_airgap_paused());
+        assert!(shell.posture_badges().iter().any(|b| b == "ID:LOCAL-ONLY"));
+        shell.set_identity_view(id_view);
+        assert!(shell.identity_view.is_airgap_paused());
+
+        let enrollment =
+            srx_kit::TvEnrollmentView::new("ABCD-1234", "srx:id:1234567890abcdef", 120);
+        assert!(enrollment.is_ok());
+        if let Ok(view) = enrollment {
+            assert!(view.is_enrollment_not_step_up);
+            shell.set_tv_enrollment(Some(view));
+            assert!(shell.tv_enrollment.is_some());
+        }
     }
 }
 

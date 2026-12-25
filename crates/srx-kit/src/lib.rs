@@ -9,6 +9,7 @@ pub mod fonts;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod hotexit;
 pub mod i18n;
+pub mod identity;
 pub mod mcp_host;
 pub mod mesh;
 pub mod morph;
@@ -58,6 +59,7 @@ pub use i18n::{
     I18nCatalog, LocaleTag, MAX_FORMATTED_I18N_BYTES, MAX_LOCALE_PACKS, MAX_LOCALE_TAG_BYTES,
     MAX_PACK_BYTES, MAX_PACK_ENTRIES, TranslationPack,
 };
+pub use identity::IdentityStatusView;
 pub use mcp_host::{
     DefaultMcpAppHost, MAX_ACTIVE_WIDGET_MOUNTS, MAX_SRXCAP_DIR_BYTES, MAX_SRXCAP_RING_BYTES,
     MAX_WIDGET_FRAME_BYTES, MAX_WIDGET_MSGS_PER_SEC, McpAppCapability, McpAppHost, McpAppManifest,

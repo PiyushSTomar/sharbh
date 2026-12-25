@@ -23,14 +23,14 @@ use srx_proto::{
     CMD_APPROVAL_DECIDE, CMD_APPROVAL_LIST, CMD_BROWSER_ACT, CMD_BROWSER_ADD_TO_CHAT,
     CMD_BROWSER_LOGS, CMD_BROWSER_NAVIGATE, CMD_BROWSER_OPEN, CMD_BROWSER_SNAPSHOT,
     CMD_CUSTOMIZATION_LIST, CMD_EDITOR_AUDIT_SAVE, CMD_EDITOR_OPEN, CMD_EDITOR_WAIT_EVENT,
-    CMD_GATE_CREATE, CMD_GATE_LIST, CMD_GATE_RESOLVE, CMD_INDEX_STATUS, CMD_LEARN_APPLY,
-    CMD_LEARN_DRAFT, CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE,
-    CMD_MCP_REVOKE, CMD_MCP_STATUS, CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_LIST,
-    CMD_PAIR_REVOKE, CMD_PING, CMD_PLAN_GRAPH, CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE,
-    CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST,
-    CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SESSION_KILL,
-    CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_RESIZE, CMD_SESSION_SPAWN, CMD_SESSION_WRITE,
-    CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST,
+    CMD_GATE_CREATE, CMD_GATE_LIST, CMD_GATE_RESOLVE, CMD_ID_STATUS, CMD_INDEX_STATUS,
+    CMD_LEARN_APPLY, CMD_LEARN_DRAFT, CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST,
+    CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS, CMD_PAIR_APPROVE, CMD_PAIR_CREATE,
+    CMD_PAIR_LIST, CMD_PAIR_REVOKE, CMD_PING, CMD_PLAN_GRAPH, CMD_RELAY_PROBE, CMD_RELAY_STATUS,
+    CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE,
+    CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK,
+    CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_RESIZE, CMD_SESSION_SPAWN,
+    CMD_SESSION_WRITE, CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST,
     CMD_SUBAGENT_MESSAGE, CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_THREAD_ARCHIVE,
     CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_REVERT, CMD_THREAD_CREATE,
     CMD_THREAD_HANDOFF, CMD_THREAD_LIST, CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL,
@@ -172,6 +172,20 @@ fn fetch_mesh_banner(
     mesh_wire_to_banner(&status, &peers, egress_tier)
 }
 
+#[cfg(unix)]
+fn fetch_identity_status(
+    client: &mut LocalRpcClient,
+    egress_tier: Option<srx_proto::EgressTier>,
+) -> srx_kit::IdentityStatusView {
+    let Ok(bytes) = client.call_raw(CMD_ID_STATUS, Vec::new()) else {
+        return srx_kit::IdentityStatusView::inactive();
+    };
+    let Ok(status) = serde_json::from_slice::<srx_proto::IdStatusResp>(&bytes) else {
+        return srx_kit::IdentityStatusView::inactive();
+    };
+    srx_kit::IdentityStatusView::from_status_resp(&status, egress_tier)
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DaemonSnapshot {
     pub connected: bool,
@@ -184,6 +198,7 @@ pub struct DaemonSnapshot {
     pub egress_tier: Option<srx_proto::EgressTier>,
     pub proximity_view: srx_kit::ProximitySurfaceView,
     pub mesh_banner: srx_kit::MeshBannerState,
+    pub identity_view: srx_kit::IdentityStatusView,
 }
 
 /// Polls a local `srxd` daemon's `client.sock` for worktrees, sessions, and approvals.
@@ -254,6 +269,7 @@ impl UiDaemonBridge {
             snapshot.proximity_view = srx_kit::ProximitySurfaceView::for_airgap_override();
         }
         snapshot.mesh_banner = fetch_mesh_banner(&mut client, snapshot.egress_tier);
+        snapshot.identity_view = fetch_identity_status(&mut client, snapshot.egress_tier);
         snapshot
     }
 
@@ -662,6 +678,8 @@ pub struct DesktopLiveState {
     #[serde(default)]
     pub mesh_banner: srx_kit::MeshBannerState,
     #[serde(default)]
+    pub identity_view: srx_kit::IdentityStatusView,
+    #[serde(default)]
     pub plugins_safe_mode: bool,
     #[serde(default)]
     pub plugins: Vec<srx_proto::PluginSummaryDto>,
@@ -686,6 +704,7 @@ impl Default for DesktopLiveState {
             egress_tier: None,
             proximity_view: srx_kit::ProximitySurfaceView::disabled(),
             mesh_banner: srx_kit::MeshBannerState::disabled(),
+            identity_view: srx_kit::IdentityStatusView::inactive(),
             plugins_safe_mode: false,
             plugins: Vec::new(),
             plugin_slots: Vec::new(),
@@ -707,6 +726,7 @@ impl DesktopLiveState {
             egress_tier: self.egress_tier,
             proximity_view: self.proximity_view.clone(),
             mesh_banner: self.mesh_banner.clone(),
+            identity_view: self.identity_view.clone(),
         }
     }
 }
@@ -915,7 +935,7 @@ impl DesktopLiveAction {
 /// Typed response returned by [`DesktopDaemonClient::execute`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DesktopLiveResult {
-    Snapshot(DesktopLiveState),
+    Snapshot(Box<DesktopLiveState>),
     Worktree(WorktreeRecord),
     WorktreeDiff(WorktreeDiffResp),
     WorktreePatchApplied(WorktreeApplyPatchResp),
@@ -1042,6 +1062,7 @@ impl DesktopDaemonClient {
             Err(_) => srx_kit::ProximitySurfaceView::disabled(),
         };
         let mesh_banner = fetch_mesh_banner(&mut client, egress_tier);
+        let identity_view = fetch_identity_status(&mut client, egress_tier);
         let (plugins_safe_mode, plugins) = client
             .call_raw(rpc_kind::PLUGIN_LIST, Vec::new())
             .ok()
@@ -1069,6 +1090,7 @@ impl DesktopDaemonClient {
             egress_tier,
             proximity_view,
             mesh_banner,
+            identity_view,
             plugins_safe_mode,
             plugins,
             plugin_slots,
@@ -1130,11 +1152,13 @@ impl DesktopDaemonClient {
     #[cfg(unix)]
     pub fn execute(&self, action: DesktopLiveAction) -> Result<DesktopLiveResult, SurfaceError> {
         if matches!(action, DesktopLiveAction::Refresh) {
-            return Ok(DesktopLiveResult::Snapshot(self.refresh()?));
+            return Ok(DesktopLiveResult::Snapshot(Box::new(self.refresh()?)));
         }
         let mut client = self.connect()?;
         match action {
-            DesktopLiveAction::Refresh => Ok(DesktopLiveResult::Snapshot(self.refresh()?)),
+            DesktopLiveAction::Refresh => {
+                Ok(DesktopLiveResult::Snapshot(Box::new(self.refresh()?)))
+            }
             DesktopLiveAction::CreateWorktree(req) => Ok(DesktopLiveResult::Worktree(call_json(
                 &mut client,
                 CMD_WORKTREE_CREATE,
@@ -2156,6 +2180,24 @@ impl DesktopDaemonClient {
         _surface: &str,
         _ttl_secs: u32,
     ) -> Result<srx_proto::PairedDeviceRecord, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Queries `CMD_ID_STATUS` (`0x0D71`) from `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn query_identity_status(&self) -> Result<srx_kit::IdentityStatusView, SurfaceError> {
+        let mut client = self.connect()?;
+        let status: srx_proto::IdStatusResp = call_empty(&mut client, CMD_ID_STATUS)?;
+        Ok(srx_kit::IdentityStatusView::from_status_resp(
+            &status,
+            Some(status.egress_tier),
+        ))
+    }
+
+    #[cfg(not(unix))]
+    pub fn query_identity_status(&self) -> Result<srx_kit::IdentityStatusView, SurfaceError> {
         Err(SurfaceError::Platform(
             "live UDS desktop client requires Unix".to_owned(),
         ))
