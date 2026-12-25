@@ -18,10 +18,28 @@ pub const VAULT_MASK_WORKSPACE: u8 = 1 << 1;
 /// Bitmask allowing both `v0.2.0` vaults on non-`TvKiosk` devices.
 pub const VAULT_MASK_ALL_V020: u8 = VAULT_MASK_DISPLAY | VAULT_MASK_WORKSPACE;
 
+/// Bitmask bit for Vault `2` (**Security Policy**).
+pub const VAULT_MASK_SECURITY_POLICY: u8 = 1 << 2;
+
+/// Bitmask bit for Vault `3` (**Secrets**).
+pub const VAULT_MASK_SECRETS: u8 = 1 << 3;
+
+/// Bitmask bit for Vault `4` (**History & Memory**).
+pub const VAULT_MASK_HISTORY_MEMORY: u8 = 1 << 4;
+
+/// Bitmask allowing all five `v0.3.0` vaults on eligible non-`TvKiosk` devices.
+pub const VAULT_MASK_ALL_V030: u8 = VAULT_MASK_ALL_V020
+    | VAULT_MASK_SECURITY_POLICY
+    | VAULT_MASK_SECRETS
+    | VAULT_MASK_HISTORY_MEMORY;
+
+/// Maximum JIT secret unwrap lease duration in seconds (`ADR-0027`).
+pub const MAX_SECRETS_JIT_LEASE_SECS: u32 = 300;
+
 /// Current envelope format version for `v0.2.0` `X25519` + `ChaCha20-Poly1305` wrapping.
 pub const IDENTITY_ENVELOPE_VER_V1: u16 = 1;
 
-/// Identifier of an encrypted Sharbh Identity vault in the `v0.2.0` two-vault slice.
+/// Identifier of an encrypted Sharbh Identity vault (`ADR-0025`, `ADR-0027`).
 #[derive(
     Debug,
     Clone,
@@ -38,6 +56,9 @@ pub const IDENTITY_ENVELOPE_VER_V1: u16 = 1;
 pub enum VaultId {
     AppearanceWallboard = 0,
     Workspace = 1,
+    SecurityPolicy = 2,
+    Secrets = 3,
+    HistoryMemory = 4,
 }
 
 impl VaultId {
@@ -46,6 +67,9 @@ impl VaultId {
         match raw {
             0 => Some(Self::AppearanceWallboard),
             1 => Some(Self::Workspace),
+            2 => Some(Self::SecurityPolicy),
+            3 => Some(Self::Secrets),
+            4 => Some(Self::HistoryMemory),
             _ => None,
         }
     }
@@ -55,6 +79,9 @@ impl VaultId {
         match self {
             Self::AppearanceWallboard => "AppearanceWallboard",
             Self::Workspace => "Workspace",
+            Self::SecurityPolicy => "SecurityPolicy",
+            Self::Secrets => "Secrets",
+            Self::HistoryMemory => "HistoryMemory",
         }
     }
 
@@ -63,6 +90,9 @@ impl VaultId {
         match self {
             Self::AppearanceWallboard => "srx:vault:display:v1",
             Self::Workspace => "srx:vault:workspace:v1",
+            Self::SecurityPolicy => "srx:vault:security:v1",
+            Self::Secrets => "srx:vault:secrets:v1",
+            Self::HistoryMemory => "srx:vault:history:v1",
         }
     }
 
@@ -71,6 +101,9 @@ impl VaultId {
         match self {
             Self::AppearanceWallboard => VAULT_MASK_DISPLAY,
             Self::Workspace => VAULT_MASK_WORKSPACE,
+            Self::SecurityPolicy => VAULT_MASK_SECURITY_POLICY,
+            Self::Secrets => VAULT_MASK_SECRETS,
+            Self::HistoryMemory => VAULT_MASK_HISTORY_MEMORY,
         }
     }
 }
@@ -155,6 +188,10 @@ pub enum IdentityFailureCode {
     KeyEquivocationDetected = 3,
     TvWriteRejected = 4,
     AirgapBlocked = 5,
+    ApprovalReceiptRequired = 6,
+    AttestationRequired = 7,
+    SecretLeakBlocked = 8,
+    PurgedChunkRejected = 9,
 }
 
 impl IdentityFailureCode {
@@ -166,6 +203,10 @@ impl IdentityFailureCode {
             Self::KeyEquivocationDetected => "ID_KEY_EQUIVOCATION_DETECTED",
             Self::TvWriteRejected => "ID_TV_WRITE_REJECTED",
             Self::AirgapBlocked => "ID_AIRGAP_BLOCKED",
+            Self::ApprovalReceiptRequired => "ID_APPROVAL_RECEIPT_REQUIRED",
+            Self::AttestationRequired => "ID_ATTESTATION_REQUIRED",
+            Self::SecretLeakBlocked => "ID_SECRET_LEAK_BLOCKED",
+            Self::PurgedChunkRejected => "ID_PURGED_CHUNK_REJECTED",
         }
     }
 }
@@ -436,6 +477,159 @@ pub struct IdVaultSyncResp {
     pub failure_code: Option<IdentityFailureCode>,
 }
 
+/// Request payload for `CMD_ID_POLICY_APPLY` (`0x0D7B`, Vault `2`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyVaultApplyReq {
+    pub vault_epoch: u64,
+    pub policy_digest_hex: String,
+    #[serde(default)]
+    pub approval_receipt: Option<crate::ApprovalReceipt>,
+}
+
+/// Response payload for `CMD_ID_POLICY_APPLY` (`0x0D7B`, Vault `2`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyVaultApplyResp {
+    pub applied: bool,
+    pub vault_epoch: u64,
+    pub failure_code: Option<IdentityFailureCode>,
+}
+
+/// Allowed credential class inside Vault `3` (**Secrets**, `ADR-0027`).
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde_repr::Serialize_repr,
+    serde_repr::Deserialize_repr,
+)]
+#[repr(u8)]
+pub enum ByokSecretKind {
+    StaticApiKey = 1,
+}
+
+/// One static BYOK entry stored inside Vault `3` (**Secrets**).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ByokSecretEntry {
+    pub provider: String,
+    pub key_label: String,
+    pub kind: ByokSecretKind,
+    pub secret_utf8: String,
+}
+
+/// Two-tier device attestation level required for Vault `3` JIT unwrap.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde_repr::Serialize_repr,
+    serde_repr::Deserialize_repr,
+)]
+#[repr(u8)]
+pub enum DeviceAttestationTier {
+    SoftwareLocal = 0,
+    OsKeychainBiometric = 1,
+    HardwareEnclaveStrongBox = 2,
+}
+
+/// Policy checked before unwrapping Vault `3` secrets for `srx-proxy`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecretsVaultUnwrapPolicy {
+    pub attestation_tier: DeviceAttestationTier,
+    pub lease_ttl_secs: u32,
+    pub disk_persist: bool,
+}
+
+/// Request payload for `CMD_ID_RECOVERY_ROTATE` (`0x0D79`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdRecoveryRotateReq {
+    pub new_pk_rec_x25519_hex: String,
+    pub min_envelope_ver: u16,
+    #[serde(default)]
+    pub active_secret_providers: Vec<String>,
+}
+
+/// Response payload for `CMD_ID_RECOVERY_ROTATE` (`0x0D79`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdRecoveryRotateResp {
+    pub entry_hash_hex: String,
+    pub new_pk_rec_x25519_hex: String,
+    pub min_envelope_ver: u16,
+    pub rotation_checklist: Vec<String>,
+}
+
+/// Quarantine state for `memory_facts` synced inside Vault `4` (**History & Memory**).
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde_repr::Serialize_repr,
+    serde_repr::Deserialize_repr,
+)]
+#[repr(u8)]
+pub enum MemoryFactQuarantineState {
+    Quarantined = 0,
+    PromotedLocal = 1,
+}
+
+/// One Merkle-chained chunk synced inside Vault `4` (**History & Memory**).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HistoryMemoryChunk {
+    pub chunk_hash: [u8; 32],
+    #[serde(default)]
+    pub merkle_parent: Option<[u8; 32]>,
+    pub scrubbed_utf8: String,
+    pub quarantine: MemoryFactQuarantineState,
+}
+
+/// Signed purge tombstone for one deleted Vault `4` (**History & Memory**) chunk.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VaultPurgeChunk {
+    pub srx_id: [u8; 32],
+    pub vault_epoch: u64,
+    pub chunk_hash: [u8; 32],
+    pub purged_ns: i64,
+    pub signer_node_id: [u8; 32],
+    #[serde(with = "crate::codec::fixed_bytes_64")]
+    pub sig: [u8; 64],
+}
+
+/// Request payload for `CMD_ID_VAULT_PURGE_CHUNK` (`0x0D7A`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdVaultPurgeChunkReq {
+    pub vault_epoch: u64,
+    pub chunk_hash_hex: String,
+}
+
+/// Response payload for `CMD_ID_VAULT_PURGE_CHUNK` (`0x0D7A`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdVaultPurgeChunkResp {
+    pub purged: bool,
+    pub chunk_hash_hex: String,
+    pub vault_epoch: u64,
+    pub purged_ns: i64,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -488,20 +682,45 @@ mod tests {
         assert!(jcs_expected.starts_with("{\"device_label\""));
         assert_eq!(VaultId::from_wire(0), Some(VaultId::AppearanceWallboard));
         assert_eq!(VaultId::from_wire(1), Some(VaultId::Workspace));
-        assert_eq!(VaultId::from_wire(2), None);
+        assert_eq!(VaultId::from_wire(2), Some(VaultId::SecurityPolicy));
+        assert_eq!(VaultId::from_wire(3), Some(VaultId::Secrets));
+        assert_eq!(VaultId::from_wire(4), Some(VaultId::HistoryMemory));
+        assert_eq!(VaultId::from_wire(5), None);
         assert_eq!(
             VaultId::AppearanceWallboard.as_cedar_kind(),
             "AppearanceWallboard"
         );
         assert_eq!(VaultId::Workspace.as_cedar_kind(), "Workspace");
+        assert_eq!(VaultId::SecurityPolicy.as_cedar_kind(), "SecurityPolicy");
+        assert_eq!(VaultId::Secrets.as_cedar_kind(), "Secrets");
+        assert_eq!(VaultId::HistoryMemory.as_cedar_kind(), "HistoryMemory");
         assert_eq!(
             VaultId::AppearanceWallboard.doc_id(),
             "srx:vault:display:v1"
         );
         assert_eq!(VaultId::Workspace.doc_id(), "srx:vault:workspace:v1");
+        assert_eq!(VaultId::SecurityPolicy.doc_id(), "srx:vault:security:v1");
+        assert_eq!(VaultId::Secrets.doc_id(), "srx:vault:secrets:v1");
+        assert_eq!(VaultId::HistoryMemory.doc_id(), "srx:vault:history:v1");
         assert_eq!(
             IdentityFailureCode::AirgapBlocked.as_code(),
             "ID_AIRGAP_BLOCKED"
+        );
+        assert_eq!(
+            IdentityFailureCode::ApprovalReceiptRequired.as_code(),
+            "ID_APPROVAL_RECEIPT_REQUIRED"
+        );
+        assert_eq!(
+            IdentityFailureCode::AttestationRequired.as_code(),
+            "ID_ATTESTATION_REQUIRED"
+        );
+        assert_eq!(
+            IdentityFailureCode::SecretLeakBlocked.as_code(),
+            "ID_SECRET_LEAK_BLOCKED"
+        );
+        assert_eq!(
+            IdentityFailureCode::PurgedChunkRejected.as_code(),
+            "ID_PURGED_CHUNK_REJECTED"
         );
     }
 

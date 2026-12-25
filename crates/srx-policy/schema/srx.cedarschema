@@ -86,6 +86,8 @@ namespace Srx {
     entity SyncVault = {
         vaultId: String,
         vaultKind: String,
+        hasApprovalReceipt: Bool,
+        attestationTier: Long,
     };
 
     entity Repo;

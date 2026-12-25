@@ -156,7 +156,7 @@ impl Default for MeshPolicyContext {
     }
 }
 
-/// Typed identity and two-vault sync attributes (`design/identity.md`).
+/// Typed identity and vault sync attributes (`design/identity.md`, `ADR-0027`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct IdentityPolicyContext {
@@ -167,6 +167,10 @@ pub struct IdentityPolicyContext {
     pub target_peer_role: Option<String>,
     pub target_peer_verified: bool,
     pub target_peer_revoked: bool,
+    #[serde(default)]
+    pub has_approval_receipt: bool,
+    #[serde(default)]
+    pub attestation_tier: u8,
 }
 
 impl Default for AirgapEvalAttrs {
@@ -695,11 +699,20 @@ impl CedarPolicyEngine {
             let vault_kind = identity
                 .and_then(|id| id.sync_vault_kind.as_deref())
                 .unwrap_or("Workspace");
-            if !matches!(vault_kind, "AppearanceWallboard" | "Workspace") {
+            if !matches!(
+                vault_kind,
+                "AppearanceWallboard"
+                    | "Workspace"
+                    | "SecurityPolicy"
+                    | "Secrets"
+                    | "HistoryMemory"
+            ) {
                 return Err(PolicyError::EntityParse(format!(
                     "unsupported SyncVault kind `{vault_kind}`"
                 )));
             }
+            let has_approval_receipt = identity.is_some_and(|id| id.has_approval_receipt);
+            let attestation_tier = identity.map_or(0i64, |id| i64::from(id.attestation_tier));
             let mut m = HashMap::new();
             m.insert(
                 "vaultId".to_owned(),
@@ -708,6 +721,14 @@ impl CedarPolicyEngine {
             m.insert(
                 "vaultKind".to_owned(),
                 RestrictedExpression::new_string(vault_kind.to_owned()),
+            );
+            m.insert(
+                "hasApprovalReceipt".to_owned(),
+                RestrictedExpression::new_bool(has_approval_receipt),
+            );
+            m.insert(
+                "attestationTier".to_owned(),
+                RestrictedExpression::new_long(attestation_tier),
             );
             list.push(
                 Entity::new(r_uid, m, HashSet::new())

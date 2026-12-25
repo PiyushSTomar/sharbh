@@ -69,6 +69,8 @@ fn strict_schema_validation_includes_identity_invariants() {
         "inv-16b-identity-tv-readonly",
         "inv-16c-identity-airgap-block",
         "inv-16d-identity-bind-trust-rank",
+        "inv-16e-identity-policy-vault-approval",
+        "inv-16f-identity-secrets-vault-attestation",
     ] {
         assert!(
             metas.iter().any(|m| m.id == expected && m.is_forbid),
@@ -175,6 +177,66 @@ fn secret_matcher_redacts_recovery_kit_prefix() {
 fn invalid_sync_vault_kind_fails_closed() {
     let eng = engine();
     let req = base_req("User", "SyncVaultRead", "SyncVault");
-    let res = eng.evaluate_with_identity_attrs(&req, &vault_ctx("Secrets"), 100);
+    let res = eng.evaluate_with_identity_attrs(&req, &vault_ctx("UnknownVault"), 100);
     assert!(res.is_err());
+}
+
+#[test]
+fn inv_16e_requires_approval_receipt_for_security_policy_writes() {
+    let eng = engine();
+    let req = base_req("Peer", "SyncVaultWrite", "SyncVault");
+    let mut ctx = vault_ctx("SecurityPolicy");
+    ctx.has_approval_receipt = false;
+    let denied = eng
+        .evaluate_with_identity_attrs(&req, &ctx, 100)
+        .unwrap_or_else(|e| panic!("eval policy write without receipt: {e}"));
+    assert!(matches!(denied.verdict, PolicyVerdict::Forbid { .. }));
+
+    ctx.has_approval_receipt = true;
+    let allowed = eng
+        .evaluate_with_identity_attrs(&req, &ctx, 100)
+        .unwrap_or_else(|e| panic!("eval policy write with receipt: {e}"));
+    assert_eq!(allowed.verdict, PolicyVerdict::Permit);
+}
+
+#[test]
+fn inv_16f_requires_attestation_for_secrets_vault_and_blocks_tv_and_airgap() {
+    let eng = engine();
+    for action in ["SyncVaultRead", "SyncVaultWrite"] {
+        let req = base_req("Peer", action, "SyncVault");
+        let mut ctx = vault_ctx("Secrets");
+        ctx.attestation_tier = 0;
+        let denied = eng
+            .evaluate_with_identity_attrs(&req, &ctx, 100)
+            .unwrap_or_else(|e| panic!("eval unattested secrets {action}: {e}"));
+        assert!(matches!(denied.verdict, PolicyVerdict::Forbid { .. }));
+
+        ctx.attestation_tier = 1;
+        let allowed = eng
+            .evaluate_with_identity_attrs(&req, &ctx, 100)
+            .unwrap_or_else(|e| panic!("eval attested secrets {action}: {e}"));
+        assert_eq!(allowed.verdict, PolicyVerdict::Permit);
+    }
+
+    for kind in ["SecurityPolicy", "Secrets", "HistoryMemory"] {
+        for action in ["SyncVaultRead", "SyncVaultWrite"] {
+            let mut tv_req = base_req("Peer", action, "SyncVault");
+            tv_req.context.surface_kind = SurfaceKind::TvKiosk;
+            tv_req.context.peer_role = "KioskViewer".to_owned();
+            let mut ctx = vault_ctx(kind);
+            ctx.has_approval_receipt = true;
+            ctx.attestation_tier = 2;
+            let d_tv = eng
+                .evaluate_with_identity_attrs(&tv_req, &ctx, 100)
+                .unwrap_or_else(|e| panic!("eval tv {kind} {action}: {e}"));
+            assert!(matches!(d_tv.verdict, PolicyVerdict::Forbid { .. }));
+
+            let mut air_req = base_req("User", action, "SyncVault");
+            air_req.context.egress_tier = EgressTier::AirgapLocal;
+            let d_air = eng
+                .evaluate_with_identity_attrs(&air_req, &ctx, 100)
+                .unwrap_or_else(|e| panic!("eval airgap {kind} {action}: {e}"));
+            assert!(matches!(d_air.verdict, PolicyVerdict::Forbid { .. }));
+        }
+    }
 }

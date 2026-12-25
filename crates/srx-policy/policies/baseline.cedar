@@ -631,6 +631,33 @@ forbid (
     context.sourceTrustRank < 4
 };
 
+// Invariant 16e (ADR-0027): Require ApprovalReceipt for Vault 2 SecurityPolicy writes.
+@id("inv-16e-identity-policy-vault-approval")
+forbid (
+    principal,
+    action == Srx::Action::"SyncVaultWrite",
+    resource
+) when {
+    resource is Srx::SyncVault &&
+    resource.vaultKind == "SecurityPolicy" &&
+    !resource.hasApprovalReceipt
+};
+
+// Invariant 16f (ADR-0027): Require device attestation >= 1 for Vault 3 Secrets access.
+@id("inv-16f-identity-secrets-vault-attestation")
+forbid (
+    principal,
+    action in [
+        Srx::Action::"SyncVaultRead",
+        Srx::Action::"SyncVaultWrite"
+    ],
+    resource
+) when {
+    resource is Srx::SyncVault &&
+    resource.vaultKind == "Secrets" &&
+    resource.attestationTier < 1
+};
+
 // Baseline permit allowing safe operations unless a forbid invariant fires.
 @id("base-permit-safe-defaults")
 permit (

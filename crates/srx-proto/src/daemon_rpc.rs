@@ -188,6 +188,10 @@ pub const CMD_ID_DEVICE_REVOKE: u16 = 0x0D75;
 pub const CMD_ID_LINK_TV: u16 = 0x0D76;
 pub const CMD_ID_RECOVERY_EXPORT: u16 = 0x0D77;
 pub const CMD_ID_VAULT_SYNC: u16 = 0x0D78;
+// Sensitive Vaults (`ADR-0027`, `v0.3.0`) opcodes (`0x0D7C..=0x0D8F` reserved).
+pub const CMD_ID_RECOVERY_ROTATE: u16 = 0x0D79;
+pub const CMD_ID_VAULT_PURGE_CHUNK: u16 = 0x0D7A;
+pub const CMD_ID_POLICY_APPLY: u16 = 0x0D7B;
 
 /// Structured error body returned on `FrameFlags::ERROR` responses.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
