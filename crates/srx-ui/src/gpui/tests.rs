@@ -3254,3 +3254,98 @@ fn external_launcher_rejects_sensitive_paths_and_kiosk_and_marks_pdf_svg_handoff
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn gpui_wave3_shortcuts_progressive_tabs_focus_stack_and_layout_v2() {
+    let dir = std::env::temp_dir().join(format!("srx-ui-wave3-shell-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let state_dir = dir.join("state");
+    let ws_dir = dir.join("ws");
+    std::fs::create_dir_all(&state_dir).unwrap_or_else(|e| panic!("mkdir state: {e}"));
+    std::fs::create_dir_all(&ws_dir).unwrap_or_else(|e| panic!("mkdir ws: {e}"));
+    std::fs::write(ws_dir.join("one.rs"), "pub fn one() {}\n")
+        .unwrap_or_else(|e| panic!("write one.rs: {e}"));
+    std::fs::write(ws_dir.join("two.rs"), "pub fn two() {}\n")
+        .unwrap_or_else(|e| panic!("write two.rs: {e}"));
+
+    let mut view = SharbhDesktopView::with_workspace(
+        Some(state_dir.clone()),
+        Some(ws_dir),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+
+    // 1. Canonical shortcuts: Cmd+Shift+P opens launcher; Cmd+P opens QuickOpen.
+    assert!(!view.palette_open);
+    assert!(view.handle_key_input_full("p", None, false, true, true, false));
+    assert!(view.palette_open);
+    view.close_overlays();
+    assert!(!view.palette_open);
+    assert!(view.handle_key_input_full("p", None, false, true, false, false));
+    assert_eq!(view.active_input, InputTarget::QuickOpen);
+
+    // 2. Canonical Cmd+Alt+M morphs ThreadFirst <-> IdeFull.
+    view.active_input = InputTarget::None;
+    assert_eq!(view.shell.layout.mode, WorkspaceMode::ThreadFirst);
+    assert!(view.handle_key_input_full("m", None, false, true, false, true));
+    assert_eq!(view.shell.layout.mode, WorkspaceMode::IdeFull);
+    assert!(view.handle_key_input_full("m", None, false, true, false, true));
+    assert_eq!(view.shell.layout.mode, WorkspaceMode::ThreadFirst);
+
+    // 3. Progressive Editor tab strip in ThreadFirst vs dirty vs 2nd file vs IdeFull.
+    view.open_workspace_file("one.rs")
+        .unwrap_or_else(|e| panic!("open one.rs: {e}"));
+    assert!(!view.show_editor_tab_strip());
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.dirty = true;
+    }
+    assert!(view.show_editor_tab_strip());
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.dirty = false;
+    }
+    assert!(!view.show_editor_tab_strip());
+    view.open_workspace_file("two.rs")
+        .unwrap_or_else(|e| panic!("open two.rs: {e}"));
+    assert!(view.show_editor_tab_strip());
+    view.close_editor_tab("two.rs");
+    assert!(!view.show_editor_tab_strip());
+    view.set_workspace_mode(WorkspaceMode::IdeFull);
+    assert!(view.show_editor_tab_strip());
+
+    // 4. FocusRestoreStack skips stale closed drawer frames and falls back to MainStage.
+    view.terminal_drawer_open = true;
+    view.push_focus_frame(PartRegion::TerminalDock, None);
+    view.terminal_drawer_open = false;
+    let restored = view.restore_focus_frame();
+    assert_eq!(restored.region, PartRegion::MainStage);
+
+    // 5. Repo-keyed workbench-layout.v2.json persists and forces drawers closed on cold boot.
+    view.inspector_open = true;
+    view.terminal_drawer_open = true;
+    view.persist_workbench_layout();
+    let v2_path = state_dir.join(crate::state::WORKBENCH_LAYOUT_V2_FILENAME);
+    assert!(v2_path.exists());
+    let loaded = crate::state::load_or_migrate_workbench_layout_v2(
+        &v2_path,
+        Some(&state_dir.join(WORKBENCH_LAYOUT_FILENAME)),
+        view.repo_root_hash,
+    )
+    .unwrap_or_else(|e| panic!("load v2: {e}"));
+    assert_eq!(loaded.layout.repo_root_hash, view.repo_root_hash);
+    assert!(!loaded.layout.drawer_open);
+    assert!(!loaded.layout.terminal_drawer_open);
+
+    // Kiosk TV must never persist workbench-layout.v2.json.
+    let kdir = dir.join("kiosk");
+    std::fs::create_dir_all(&kdir).unwrap_or_else(|e| panic!("mkdir kiosk: {e}"));
+    let kiosk = SharbhDesktopView::new(Some(kdir.clone()), true, ThemeId::SharbhDark, false);
+    kiosk.persist_workbench_layout();
+    assert!(
+        !kdir
+            .join(crate::state::WORKBENCH_LAYOUT_V2_FILENAME)
+            .exists()
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

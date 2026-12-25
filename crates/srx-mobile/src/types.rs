@@ -525,3 +525,113 @@ pub struct MobileSyncBatchPage {
     pub quota_revision: u64,
     pub items: Vec<MobileSyncBatchItem>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn postcard_tail_variant_discriminants_are_frozen() {
+        let approval = MobileEvent::ApprovalReady {
+            request_id: [0x11; 16],
+        };
+        let approval_bytes = postcard::to_allocvec(&approval)
+            .unwrap_or_else(|e| panic!("encode ApprovalReady: {e}"));
+        assert_eq!(approval_bytes.first().copied(), Some(1));
+        assert_eq!(
+            postcard::from_bytes::<MobileEvent>(&approval_bytes)
+                .unwrap_or_else(|e| panic!("decode ApprovalReady: {e}")),
+            approval
+        );
+
+        let viewport = MobileEvent::EditorViewportUpdated {
+            diff: crate::frames::EditorViewportDiff {
+                doc_id: "d-1".to_owned(),
+                rev: 3,
+                first_line: 0,
+                lines: vec!["fn main() {}".to_owned()],
+            },
+        };
+        let viewport_bytes = postcard::to_allocvec(&viewport)
+            .unwrap_or_else(|e| panic!("encode EditorViewportUpdated: {e}"));
+        assert_eq!(viewport_bytes.first().copied(), Some(2));
+        assert_eq!(
+            postcard::from_bytes::<MobileEvent>(&viewport_bytes)
+                .unwrap_or_else(|e| panic!("decode EditorViewportUpdated: {e}")),
+            viewport
+        );
+
+        let quota_ev = MobileEvent::QuotaRevisionChanged {
+            revision: 7,
+            alert_active: true,
+        };
+        let quota_ev_bytes = postcard::to_allocvec(&quota_ev)
+            .unwrap_or_else(|e| panic!("encode QuotaRevisionChanged: {e}"));
+        assert_eq!(quota_ev_bytes.first().copied(), Some(5));
+        assert_eq!(
+            postcard::from_bytes::<MobileEvent>(&quota_ev_bytes)
+                .unwrap_or_else(|e| panic!("decode QuotaRevisionChanged: {e}")),
+            quota_ev
+        );
+
+        let r_updated = MobileResponse::QuotaPoolUpdated {
+            revision: 2,
+            account_count: 1,
+            draining_count: 0,
+            quarantined_count: 0,
+        };
+        let r_state = MobileResponse::QuotaPoolState {
+            snapshot: MobileQuotaPoolSnapshot::default(),
+        };
+        let r_sync = MobileResponse::SyncBatch {
+            page: MobileSyncBatchPage {
+                cursor: 0,
+                next_cursor: Some(1),
+                quota_revision: 2,
+                items: vec![MobileSyncBatchItem {
+                    cursor: 1,
+                    kind: "delta".to_owned(),
+                    summary: "ok".to_owned(),
+                }],
+            },
+        };
+        let b_updated = postcard::to_allocvec(&r_updated)
+            .unwrap_or_else(|e| panic!("encode QuotaPoolUpdated: {e}"));
+        let b_state = postcard::to_allocvec(&r_state)
+            .unwrap_or_else(|e| panic!("encode QuotaPoolState: {e}"));
+        let b_sync =
+            postcard::to_allocvec(&r_sync).unwrap_or_else(|e| panic!("encode SyncBatch: {e}"));
+
+        let d_updated = b_updated
+            .first()
+            .copied()
+            .unwrap_or_else(|| panic!("empty QuotaPoolUpdated"));
+        let d_state = b_state
+            .first()
+            .copied()
+            .unwrap_or_else(|| panic!("empty QuotaPoolState"));
+        let d_sync = b_sync
+            .first()
+            .copied()
+            .unwrap_or_else(|| panic!("empty SyncBatch"));
+
+        assert_eq!(d_updated + 1, d_state);
+        assert_eq!(d_state + 1, d_sync);
+
+        assert_eq!(
+            postcard::from_bytes::<MobileResponse>(&b_updated)
+                .unwrap_or_else(|e| panic!("decode QuotaPoolUpdated: {e}")),
+            r_updated
+        );
+        assert_eq!(
+            postcard::from_bytes::<MobileResponse>(&b_state)
+                .unwrap_or_else(|e| panic!("decode QuotaPoolState: {e}")),
+            r_state
+        );
+        assert_eq!(
+            postcard::from_bytes::<MobileResponse>(&b_sync)
+                .unwrap_or_else(|e| panic!("decode SyncBatch: {e}")),
+            r_sync
+        );
+    }
+}

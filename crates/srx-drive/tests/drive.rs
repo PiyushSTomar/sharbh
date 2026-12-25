@@ -1293,3 +1293,16 @@ fn ver_surf_78_mobile_eight_symbols_and_draft_too_large() {
     assert!(report.draft_too_large_ok);
     assert!(report.passed);
 }
+
+#[test]
+fn ver_surf_79_wave3_minimal_shell_and_tool_contract() {
+    let report = DriveRunner::new()
+        .run_ver_surf_79()
+        .unwrap_or_else(|e| panic!("ver_surf_79: {e}"));
+    assert!(report.part_regions_and_shell_kit_ok);
+    assert!(report.proto_caps_and_opcodes_ok);
+    assert!(report.desktop_layout_v2_and_zero_webview_ok);
+    assert!(report.mobile_c_abi_and_postcard_ok);
+    assert!(report.web_split_csp_and_hygiene_ok);
+    assert!(report.passed);
+}

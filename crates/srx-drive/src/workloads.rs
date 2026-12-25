@@ -907,6 +907,17 @@ pub struct VerSurf78Report {
     pub passed: bool,
 }
 
+/// Result of `VER-SURF-79` (Wave 3 single-authority resting shell, `SHELL_DRAWER_V1`, layout v2, and split CSP).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerSurf79Report {
+    pub part_regions_and_shell_kit_ok: bool,
+    pub proto_caps_and_opcodes_ok: bool,
+    pub desktop_layout_v2_and_zero_webview_ok: bool,
+    pub mobile_c_abi_and_postcard_ok: bool,
+    pub web_split_csp_and_hygiene_ok: bool,
+    pub passed: bool,
+}
+
 /// Result of `VER-SURF-18` (unsafe repo `.srx/config.toml` override rejection, Cedar denial, and MDM lock precedence).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VerSurf18Report {
@@ -1064,6 +1075,8 @@ pub struct WorkloadsSuiteReport {
     pub ver_surf_77: VerSurf77Report,
     #[serde(default)]
     pub ver_surf_78: VerSurf78Report,
+    #[serde(default)]
+    pub ver_surf_79: VerSurf79Report,
     pub all_passed: bool,
 }
 
@@ -6393,6 +6406,256 @@ impl DriveRunner {
         })
     }
 
+    /// Runs `VER-SURF-79`: Wave 3 single-authority resting shell, `SHELL_DRAWER_V1`,
+    /// repo-keyed layout v2, frozen mobile C-ABI/postcard tail, and split Web CSP.
+    pub fn run_ver_surf_79(&self) -> Result<VerSurf79Report, DriveError> {
+        // 1. Six PartRegion slots, orthogonal tool mounts, focus-restore stack, and v1->v2 migration.
+        let mut focus = srx_kit::FocusRestoreStack::new();
+        for tok in 0..12u32 {
+            focus.push(srx_kit::FocusFrame {
+                region: srx_kit::PartRegion::TerminalDock,
+                drawer_tool: None,
+                focus_token: tok,
+            });
+        }
+        let depth_bounded = focus.len() == srx_kit::MAX_FOCUS_RESTORE_DEPTH;
+        let stale_fallback = focus.pop_valid(|f| f.region != srx_kit::PartRegion::TerminalDock)
+            == srx_kit::FocusFrame::MAIN_STAGE_DEFAULT;
+        let migrated_kit = srx_kit::WorkbenchLayoutV2::migrate_from_v1(
+            Some(&srx_kit::LegacyWorkbenchV1Snapshot {
+                rail_open: Some(true),
+                rail_width_px: Some(300),
+                drawer_width_px: Some(420),
+                last_drawer_slug: Some("diff".to_owned()),
+                terminal_height_px: Some(260),
+                ide_full: Some(false),
+            }),
+            Some(&srx_kit::LegacyUiV1Snapshot {
+                rail_open: Some(false),
+                last_inspector_slug: Some("plugins".to_owned()),
+                last_bottom_slug: Some("terminal".to_owned()),
+                ide_full: Some(true),
+            }),
+        );
+        let part_regions_and_shell_kit_ok = srx_kit::PART_REGION_COUNT == 6
+            && srx_kit::PartRegion::TOOL_DRAWER == srx_kit::PartRegion::DiffDrawer
+            && srx_kit::ToolId::OpenFile.mount_region()
+                == srx_kit::ToolMountRegion::MainStageEditor
+            && srx_kit::ToolId::Terminal.mount_region()
+                == srx_kit::ToolMountRegion::BottomTerminalDock
+            && [
+                srx_kit::ToolId::Review,
+                srx_kit::ToolId::Browser,
+                srx_kit::ToolId::Media,
+                srx_kit::ToolId::Plugins,
+                srx_kit::ToolId::BackgroundTasks,
+            ]
+            .into_iter()
+            .all(|t| t.mount_region() == srx_kit::ToolMountRegion::RightToolDrawer)
+            && depth_bounded
+            && stale_fallback
+            && migrated_kit.rail_width_px == 300
+            && migrated_kit.last_drawer_tool == Some(srx_kit::ToolId::Review)
+            && !migrated_kit.drawer_open
+            && !migrated_kit.terminal_open;
+
+        // 2. CapFlags::SHELL_DRAWER_V1 and disjoint Wave 3 opcodes 0x00C2..=0x00CD.
+        let fl_req = srx_proto::WorkspaceFileListReq {
+            worktree_id: "wt-1".to_owned(),
+            rel_dir: "src".to_owned(),
+            limit: 32,
+            cursor: None,
+        };
+        let ms_req = srx_proto::MediaStatRangeReq {
+            worktree_id: "wt-1".to_owned(),
+            rel_path: "img.png".to_owned(),
+        };
+        let bg_req = srx_proto::BgTasksSummaryReq {
+            include_completed: false,
+            limit: 16,
+        };
+        let wv_health = srx_proto::WebviewHealthResp {
+            state: srx_proto::WebviewHealthState::Dormant,
+            pid: None,
+            last_heartbeat_ms: 0,
+            crash_trips: 0,
+            pss_kib: 0,
+            available_in_build: false,
+        };
+        let wv_restart = srx_proto::WebviewRestartReq {
+            reset_circuit_breaker: true,
+        };
+        let roundtrip_ok = serde_json::from_str::<srx_proto::WorkspaceFileListReq>(
+            &serde_json::to_string(&fl_req).unwrap_or_default(),
+        )
+        .ok()
+        .as_ref()
+            == Some(&fl_req)
+            && serde_json::from_str::<srx_proto::MediaStatRangeReq>(
+                &serde_json::to_string(&ms_req).unwrap_or_default(),
+            )
+            .ok()
+            .as_ref()
+                == Some(&ms_req)
+            && serde_json::from_str::<srx_proto::BgTasksSummaryReq>(
+                &serde_json::to_string(&bg_req).unwrap_or_default(),
+            )
+            .ok()
+            .as_ref()
+                == Some(&bg_req)
+            && serde_json::from_str::<srx_proto::WebviewHealthResp>(
+                &serde_json::to_string(&wv_health).unwrap_or_default(),
+            )
+            .ok()
+            .as_ref()
+                == Some(&wv_health)
+            && serde_json::from_str::<srx_proto::WebviewRestartReq>(
+                &serde_json::to_string(&wv_restart).unwrap_or_default(),
+            )
+            .ok()
+            .as_ref()
+                == Some(&wv_restart)
+            && serde_json::from_str::<srx_proto::WorkspaceFileListReq>(
+                r#"{"worktree_id":"w","rel_dir":"","limit":1,"cursor":null,"extra":1}"#,
+            )
+            .is_err();
+        let proto_caps_and_opcodes_ok = srx_proto::CapFlags::SHELL_DRAWER_V1.bits() == (1u64 << 29)
+            && !srx_proto::CapFlags::SHELL_DRAWER_V1.intersects(srx_proto::CapFlags::QUOTA_POOL_V1)
+            && !srx_proto::CapFlags::SHELL_DRAWER_V1
+                .intersects(srx_proto::CapFlags::OPENCODE_SYNC_V1)
+            && srx_proto::rpc_kind::CMD_WORKSPACE_FILE_LIST == 0x00C2
+            && srx_proto::rpc_kind::CMD_WORKSPACE_FILE_READ == 0x00C3
+            && srx_proto::rpc_kind::CMD_WORKTREE_DIFF_SUMMARY == 0x00C4
+            && srx_proto::rpc_kind::CMD_WORKTREE_DIFF_FILE == 0x00C5
+            && srx_proto::rpc_kind::CMD_BROWSER_RESIZE == 0x00C6
+            && srx_proto::rpc_kind::CMD_BROWSER_INPUT == 0x00C7
+            && srx_proto::rpc_kind::CMD_BROWSER_HISTORY == 0x00C8
+            && srx_proto::rpc_kind::CMD_BROWSER_CLOSE == 0x00C9
+            && srx_proto::rpc_kind::CMD_MEDIA_STAT_RANGE == 0x00CA
+            && srx_proto::rpc_kind::CMD_BG_TASKS_SUMMARY == 0x00CB
+            && srx_proto::rpc_kind::CMD_WEBVIEW_HEALTH == 0x00CC
+            && srx_proto::rpc_kind::CMD_WEBVIEW_RESTART == 0x00CD
+            && roundtrip_ok;
+
+        // 3. Desktop repo-keyed layout v2 cold-start closed & optional gpui-native controls.
+        let repo_hash = *blake3::hash(b"ver-surf-79-repo").as_bytes();
+        let other_hash = *blake3::hash(b"ver-surf-79-other").as_bytes();
+        let mut dirty_layout = srx_ui::WorkbenchLayoutV2::default_for_repo(repo_hash);
+        dirty_layout.drawer_open = true;
+        dirty_layout.terminal_drawer_open = true;
+        let cold = dirty_layout.clone().sanitized_cold_start(repo_hash);
+        let dir = std::env::temp_dir().join(format!("srx-drive-vs79-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::create_dir_all(&dir);
+        let v2_path = dir.join(srx_ui::WORKBENCH_LAYOUT_V2_FILENAME);
+        let v1_path = dir.join(srx_ui::WORKBENCH_LAYOUT_FILENAME);
+        let saved_ok = srx_ui::save_workbench_layout_v2(&v2_path, &dirty_layout).is_ok();
+        let loaded_same =
+            srx_ui::load_or_migrate_workbench_layout_v2(&v2_path, Some(&v1_path), repo_hash)
+                .ok()
+                .is_some_and(|out| {
+                    out.layout.repo_root_hash == repo_hash
+                        && !out.layout.drawer_open
+                        && !out.layout.terminal_drawer_open
+                });
+        let loaded_mismatch =
+            srx_ui::load_or_migrate_workbench_layout_v2(&v2_path, Some(&v1_path), other_hash)
+                .ok()
+                .is_some_and(|out| out.layout.repo_root_hash == other_hash && out.rotated_corrupt);
+        let _ = fs::remove_dir_all(&dir);
+
+        #[cfg(feature = "gpui-native")]
+        let gpui_controls_ok = {
+            let mut view = srx_ui::gpui_app::SharbhDesktopView::new(
+                None,
+                false,
+                srx_icons::theme::ThemeId::SharbhDark,
+                false,
+            );
+            let p_ok = view.handle_key_input_full("p", None, false, true, true, false)
+                && view.palette_open;
+            view.close_overlays();
+            let m_ok = view.handle_key_input_full("m", None, false, true, false, true)
+                && view.shell.layout.mode == srx_kit::WorkspaceMode::IdeFull;
+            let tabs_ok = view.show_editor_tab_strip();
+            p_ok && m_ok && tabs_ok
+        };
+        #[cfg(not(feature = "gpui-native"))]
+        let gpui_controls_ok = true;
+
+        let desktop_layout_v2_and_zero_webview_ok = !cold.drawer_open
+            && !cold.terminal_drawer_open
+            && saved_ok
+            && loaded_same
+            && loaded_mismatch
+            && gpui_controls_ok;
+
+        // 4. Frozen 8-symbol srx-mobile C-ABI and postcard tail round-trip.
+        let header = include_str!("../../srx-mobile/include/srx_mobile.h");
+        let decl_count = header
+            .lines()
+            .filter(|line| {
+                let t = line.trim_start();
+                (t.starts_with("uint32_t srx_")
+                    || t.starts_with("uint64_t srx_")
+                    || t.starts_with("int32_t srx_")
+                    || t.starts_with("void srx_"))
+                    && t.contains('(')
+            })
+            .count();
+        let ev = srx_mobile::MobileEvent::ApprovalReady {
+            request_id: [0x79; 16],
+        };
+        let sync_resp = srx_mobile::MobileResponse::SyncBatch {
+            page: srx_mobile::types::MobileSyncBatchPage {
+                cursor: 1,
+                next_cursor: None,
+                quota_revision: 4,
+                items: Vec::new(),
+            },
+        };
+        let ev_rt = postcard::to_allocvec(&ev)
+            .ok()
+            .and_then(|b| postcard::from_bytes::<srx_mobile::MobileEvent>(&b).ok())
+            .as_ref()
+            == Some(&ev);
+        let sync_rt = postcard::to_allocvec(&sync_resp)
+            .ok()
+            .and_then(|b| postcard::from_bytes::<srx_mobile::MobileResponse>(&b).ok())
+            .as_ref()
+            == Some(&sync_resp);
+        let mobile_c_abi_and_postcard_ok =
+            srx_mobile::srx_abi_version() == 1 && decl_count == 8 && ev_rt && sync_rt;
+
+        // 5. Split srx-web CSP (0 B JS SSR vs /editor wasm32 island) and storage hygiene.
+        let web_split_csp_and_hygiene_ok = srx_web::DOCUMENT_CSP.contains("script-src 'none'")
+            && srx_web::DOCUMENT_CSP.contains("img-src 'self'")
+            && !srx_web::DOCUMENT_CSP.contains("blob:")
+            && !srx_web::DOCUMENT_CSP.contains("data:")
+            && !srx_web::DOCUMENT_CSP.contains("'wasm-unsafe-eval'")
+            && srx_web::EDITOR_DOCUMENT_CSP.contains("'wasm-unsafe-eval'")
+            && srx_web::EDITOR_DOCUMENT_CSP.contains("img-src 'self'")
+            && !srx_web::EDITOR_DOCUMENT_CSP.contains("blob:")
+            && !srx_web::EDITOR_DOCUMENT_CSP.contains("data:")
+            && srx_web::validate_bundle_hygiene("clean static output").is_ok()
+            && srx_web::validate_bundle_hygiene("localStorage.setItem('a','b')").is_err()
+            && srx_web::validate_bundle_hygiene("indexedDB.open('db')").is_err();
+
+        let passed = part_regions_and_shell_kit_ok
+            && proto_caps_and_opcodes_ok
+            && desktop_layout_v2_and_zero_webview_ok
+            && mobile_c_abi_and_postcard_ok
+            && web_split_csp_and_hygiene_ok;
+        Ok(VerSurf79Report {
+            part_regions_and_shell_kit_ok,
+            proto_caps_and_opcodes_ok,
+            desktop_layout_v2_and_zero_webview_ok,
+            mobile_c_abi_and_postcard_ok,
+            web_split_csp_and_hygiene_ok,
+            passed,
+        })
+    }
+
     /// Runs `VER-SURF-18`: verifies unsafe repo config override rejection, Cedar denial, and MDM lock precedence.
     pub fn run_ver_surf_18(&self) -> Result<VerSurf18Report, DriveError> {
         let bad_cfg = "kiosk_read_only = false\nallowed_hosts = [\"evil.example\"]\nrender_budget_rss_mb = 2048\nsandbox_tier = \"none\"\n";
@@ -6815,6 +7078,7 @@ impl DriveRunner {
         let ver_surf_76 = self.run_ver_surf_76()?;
         let ver_surf_77 = self.run_ver_surf_77()?;
         let ver_surf_78 = self.run_ver_surf_78()?;
+        let ver_surf_79 = self.run_ver_surf_79()?;
         let all_passed = w1.passed
             && w2.passed
             && w3.passed
@@ -6896,7 +7160,8 @@ impl DriveRunner {
             && ver_surf_75.passed
             && ver_surf_76.passed
             && ver_surf_77.passed
-            && ver_surf_78.passed;
+            && ver_surf_78.passed
+            && ver_surf_79.passed;
         Ok(WorkloadsSuiteReport {
             w1,
             w2,
@@ -6980,6 +7245,7 @@ impl DriveRunner {
             ver_surf_76,
             ver_surf_77,
             ver_surf_78,
+            ver_surf_79,
             all_passed,
         })
     }

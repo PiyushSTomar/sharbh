@@ -1472,7 +1472,7 @@ pub fn render_code_pane(
         .border_1()
         .border_color(rgba8(pane_border_ref(is_code_focused, theme_id, chrome)))
         .overflow_hidden()
-        .child(tab_strip)
+        .when(view.show_editor_tab_strip(), |el| el.child(tab_strip))
         .child(body)
 }
 

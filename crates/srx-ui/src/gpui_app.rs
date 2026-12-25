@@ -587,6 +587,7 @@ pub struct SharbhDesktopView {
     plan_task_counter: u32,
     zen_saved_sidebar_collapsed: Option<bool>,
     df_saved_chrome: Option<(bool, bool, bool)>,
+    pub focus_restore_stack: srx_kit::FocusRestoreStack,
     #[allow(dead_code)]
     platform_subscriptions: Vec<Subscription>,
 }
@@ -956,6 +957,7 @@ impl SharbhDesktopView {
             plan_task_counter: 1,
             zen_saved_sidebar_collapsed: None,
             df_saved_chrome: None,
+            focus_restore_stack: srx_kit::FocusRestoreStack::new(),
             platform_subscriptions: Vec::new(),
         }
     }
@@ -3379,8 +3381,55 @@ impl SharbhDesktopView {
         self.center_split
     }
 
+    /// Returns `true` when the progressive 1-line Editor buffer strip should be visible (`design/workbench.md` Wave 3).
+    #[must_use]
+    pub fn show_editor_tab_strip(&self) -> bool {
+        self.shell.layout.mode == WorkspaceMode::IdeFull
+            || self.open_tabs.len() > 1
+            || self.workspace.splits.root.pane_count() > 1
+            || self.workspace.active_doc.as_ref().is_some_and(|d| d.dirty)
+            || self.workspace.open_docs.values().any(|d| d.dirty)
+    }
+
+    /// Maps the currently open right drawer tab to a canonical [`srx_kit::ToolId`].
+    #[must_use]
+    pub fn current_drawer_tool(&self) -> Option<srx_kit::ToolId> {
+        if !self.inspector_open {
+            return None;
+        }
+        Some(match self.inspector_tab {
+            InspectorTab::Plugins => srx_kit::ToolId::Plugins,
+            InspectorTab::Agents => srx_kit::ToolId::BackgroundTasks,
+            _ => srx_kit::ToolId::Review,
+        })
+    }
+
+    /// Saves a focus frame onto [`Self::focus_restore_stack`].
+    pub fn push_focus_frame(&mut self, region: PartRegion, drawer_tool: Option<srx_kit::ToolId>) {
+        self.focus_restore_stack.push(srx_kit::FocusFrame {
+            region,
+            drawer_tool,
+            focus_token: 0,
+        });
+    }
+
+    /// Restores the latest still-valid focus frame or falls back to `PartRegion::MainStage`.
+    pub fn restore_focus_frame(&mut self) -> srx_kit::FocusFrame {
+        let sidebar_open = !self.sidebar_collapsed;
+        let inspector_open = self.inspector_open;
+        let terminal_open = self.terminal_drawer_open;
+        self.focus_restore_stack
+            .pop_valid(|frame| match frame.region {
+                PartRegion::WorkspaceRail => sidebar_open,
+                PartRegion::DiffDrawer => inspector_open,
+                PartRegion::TerminalDock => terminal_open,
+                PartRegion::MainStage | PartRegion::TopBar | PartRegion::StatusBar | _ => true,
+            })
+    }
+
     /// Toggles the collapsible right inspector and optionally switches its active tab.
     pub fn toggle_inspector(&mut self, tab: Option<InspectorTab>) {
+        let was_open = self.inspector_open;
         if let Some(t) = tab {
             if self.inspector_open && self.inspector_tab == t {
                 self.inspector_open = false;
@@ -3390,6 +3439,11 @@ impl SharbhDesktopView {
             }
         } else {
             self.inspector_open = !self.inspector_open;
+        }
+        if !was_open && self.inspector_open {
+            self.push_focus_frame(PartRegion::MainStage, None);
+        } else if was_open && !self.inspector_open {
+            let _ = self.restore_focus_frame();
         }
         self.mark_region_dirty(PartRegion::DiffDrawer);
         self.persist_workbench_layout();
@@ -3402,6 +3456,13 @@ impl SharbhDesktopView {
         }
         if !self.palette_open && !self.settings_open && !self.morph_popover_open {
             self.prior_input = self.active_input;
+            let region = if self.active_input == InputTarget::TerminalLive {
+                PartRegion::TerminalDock
+            } else {
+                PartRegion::MainStage
+            };
+            let tool = self.current_drawer_tool();
+            self.push_focus_frame(region, tool);
         }
         self.shell.overlays.dismiss(OverlayKind::Modal);
         self.shell.overlays.dismiss(OverlayKind::MorphPopover);
@@ -3424,6 +3485,13 @@ impl SharbhDesktopView {
         }
         if !self.palette_open && !self.settings_open && !self.morph_popover_open {
             self.prior_input = self.active_input;
+            let region = if self.active_input == InputTarget::TerminalLive {
+                PartRegion::TerminalDock
+            } else {
+                PartRegion::MainStage
+            };
+            let tool = self.current_drawer_tool();
+            self.push_focus_frame(region, tool);
         }
         self.shell.overlays.dismiss(OverlayKind::Palette);
         self.shell.overlays.dismiss(OverlayKind::MorphPopover);
@@ -3491,6 +3559,7 @@ impl SharbhDesktopView {
             self.settings_open = false;
             self.morph_popover_open = false;
             self.ime_state.clear();
+            let _ = self.restore_focus_frame();
             self.active_input = self.prior_input;
         }
     }
@@ -6445,6 +6514,7 @@ impl SharbhDesktopView {
             return;
         }
         if !self.terminal_drawer_open {
+            self.push_focus_frame(PartRegion::MainStage, self.current_drawer_tool());
             self.terminal_drawer_open = true;
             if self.shell.live_state().connected && self.selected_session.is_none() {
                 let _ = self.spawn_shell_session();
@@ -6456,6 +6526,7 @@ impl SharbhDesktopView {
             self.status_message = "Terminal focused.".to_owned();
         } else {
             self.terminal_drawer_open = false;
+            let _ = self.restore_focus_frame();
             self.active_input = InputTarget::None;
             self.status_message = "Terminal hidden.".to_owned();
         }
@@ -9062,7 +9133,11 @@ impl SharbhDesktopView {
                     self.toggle_inspector(None);
                     return true;
                 }
-                "m" if shift => {
+                "p" if shift => {
+                    self.open_palette();
+                    return true;
+                }
+                "m" if shift || alt => {
                     self.toggle_workspace_mode();
                     return true;
                 }
