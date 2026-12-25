@@ -1071,6 +1071,22 @@ pub fn parse_sse_event(
                 "message_stop" => {
                     delta.done = true;
                 }
+                "error" => {
+                    let err_type = val
+                        .get("error")
+                        .and_then(|e| e.get("type"))
+                        .and_then(serde_json::Value::as_str)
+                        .filter(|s| {
+                            !s.is_empty()
+                                && s.len() <= 64
+                                && s.bytes()
+                                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+                        })
+                        .unwrap_or("unknown");
+                    return Err(LlmError::TransportFailed {
+                        detail: format!("Anthropic stream error: {err_type}"),
+                    });
+                }
                 _ => {}
             }
             Ok(delta)

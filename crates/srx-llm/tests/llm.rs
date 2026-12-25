@@ -4617,3 +4617,32 @@ async fn hyper_client_clears_stale_gateway_meta_and_rejects_duplicate_or_non_utf
 
     let _ = server.await;
 }
+
+#[test]
+fn wave4z_anthropic_sse_error_event_fails_closed() {
+    let err = srx_llm::sse::parse_sse_event(
+        srx_llm::sse::WireProtocol::AnthropicMessages,
+        Some("error"),
+        r#"{"type":"error","error":{"type":"overloaded_error","message":"busy"}}"#,
+    );
+    assert!(
+        matches!(
+            err,
+            Err(LlmError::TransportFailed { ref detail }) if detail.contains("overloaded_error")
+        ),
+        "expected overloaded_error, got {err:?}"
+    );
+
+    let sanitized = srx_llm::sse::parse_sse_event(
+        srx_llm::sse::WireProtocol::AnthropicMessages,
+        None,
+        r#"{"type":"error","error":{"type":"bad type\r\ninjected"}}"#,
+    );
+    assert!(
+        matches!(
+            sanitized,
+            Err(LlmError::TransportFailed { ref detail }) if detail == "Anthropic stream error: unknown"
+        ),
+        "expected sanitized unknown error, got {sanitized:?}"
+    );
+}

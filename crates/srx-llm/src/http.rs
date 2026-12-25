@@ -113,6 +113,8 @@ impl EngineKind {
     }
 }
 
+const ANTHROPIC_API_VERSION: &str = "2023-06-01";
+
 /// Loopback TCP or Unix-domain-socket HTTP/1.1 client with zero env reads and zero TLS.
 type HeaderPairs = Vec<(String, String)>;
 
@@ -454,6 +456,39 @@ impl HyperLocalClient {
         }
     }
 
+    /// Erases the requested `llama-server` KV slots under one shared timeout budget.
+    ///
+    /// Missing secondary slots (`slot > 0` returning `400` or `404`) are tolerated for
+    /// single-slot external servers. Non-`llama-server` engines delegate to `soft_unload`.
+    pub async fn soft_unload_slots(&self, slots: &[u8], timeout_ms: u64) -> Result<(), LlmError> {
+        if self.kind != EngineKind::LlamaServer {
+            return self.soft_unload(timeout_ms).await;
+        }
+        if slots.is_empty() {
+            return Ok(());
+        }
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout_ms.max(1));
+        for &slot in slots {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                return Err(LlmError::UnloadTimeout { timeout_ms });
+            }
+            let path = format!("/slots/{slot}?action=erase");
+            let resp = tokio::time::timeout(
+                remaining,
+                self.send_request(Method::POST, &path, Vec::new(), None, None),
+            )
+            .await
+            .map_err(|_| LlmError::UnloadTimeout { timeout_ms })??;
+            let status = resp.status().as_u16();
+            if (200..300).contains(&status) || (slot > 0 && matches!(status, 400 | 404)) {
+                continue;
+            }
+            return Err(map_http_status(status, None));
+        }
+        Ok(())
+    }
+
     /// Returns the configured [`EngineKind`].
     pub const fn kind(&self) -> EngineKind {
         self.kind
@@ -587,8 +622,17 @@ impl HyperLocalClient {
         host_override: Option<&str>,
         receipt_hdr: Option<&str>,
     ) -> Result<hyper::Response<hyper::body::Incoming>, LlmError> {
-        self.send_request_with_id(method, path, body, host_override, receipt_hdr, None, None)
-            .await
+        self.send_request_with_id(
+            method,
+            path,
+            body,
+            host_override,
+            receipt_hdr,
+            None,
+            None,
+            false,
+        )
+        .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -601,6 +645,7 @@ impl HyperLocalClient {
         receipt_hdr: Option<&str>,
         request_id: Option<&str>,
         traceparent: Option<&str>,
+        anthropic_version: bool,
     ) -> Result<hyper::Response<hyper::body::Incoming>, LlmError> {
         reject_control_chars(path, "request path")?;
         if !path.starts_with('/') || path.chars().any(char::is_whitespace) {
@@ -645,6 +690,9 @@ impl HyperLocalClient {
         }
         if let Some(ref key) = self.api_key {
             builder = builder.header(AUTHORIZATION, format!("Bearer {}", key.as_str()));
+        }
+        if anthropic_version {
+            builder = builder.header("anthropic-version", ANTHROPIC_API_VERSION);
         }
         if let Some(receipt) = receipt_hdr {
             builder = builder.header("x-srx-declassification-receipt", receipt);
@@ -954,6 +1002,8 @@ impl LlmTransport for HyperLocalClient {
         let req_id_hex =
             (self.kind == EngineKind::Proxy).then(|| format_hex_16(&req.idempotency_key.0));
         let traceparent = req.trace_ctx.map(|ctx| derive_child_traceparent(ctx, 1));
+        let anthropic_version = self.kind == EngineKind::Proxy
+            && req_proto == crate::sse::WireProtocol::AnthropicMessages;
         let resp = self
             .send_request_with_id(
                 Method::POST,
@@ -963,6 +1013,7 @@ impl LlmTransport for HyperLocalClient {
                 receipt_hdr,
                 req_id_hex.as_deref(),
                 traceparent.as_deref(),
+                anthropic_version,
             )
             .await?;
         self.capture_rate_limit_headers(resp.headers());
@@ -1053,6 +1104,8 @@ impl LlmTransport for HyperLocalClient {
         let req_id_hex =
             (self.kind == EngineKind::Proxy).then(|| format_hex_16(&req.idempotency_key.0));
         let traceparent = req.trace_ctx.map(|ctx| derive_child_traceparent(ctx, 1));
+        let anthropic_version = self.kind == EngineKind::Proxy
+            && req_proto == crate::sse::WireProtocol::AnthropicMessages;
         let resp = self
             .send_request_with_id(
                 Method::POST,
@@ -1062,6 +1115,7 @@ impl LlmTransport for HyperLocalClient {
                 receipt_hdr,
                 req_id_hex.as_deref(),
                 traceparent.as_deref(),
+                anthropic_version,
             )
             .await?;
         self.capture_rate_limit_headers(resp.headers());
@@ -1405,9 +1459,12 @@ async fn process_stream_line(
                 match crate::sse::parse_sse_event(proto, ev_name.as_deref(), payload_str.trim()) {
                     Ok(d) => d,
                     Err(err) => {
-                        if proto == crate::sse::WireProtocol::OpenAiResponses
-                            && ev_name.as_deref() == Some("response.failed")
-                        {
+                        let is_malformed_json = matches!(
+                            &err,
+                            LlmError::TransportFailed { detail }
+                                if detail.starts_with("invalid SSE JSON payload:")
+                        );
+                        if !is_malformed_json {
                             let _ = tx.send(Err(err)).await;
                             return false;
                         }

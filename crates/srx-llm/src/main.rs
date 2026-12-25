@@ -2311,8 +2311,11 @@ mod serve_impl {
                         0,
                     )
                 {
-                    let _ =
-                        tokio::time::timeout(Duration::from_secs(2), c.soft_unload(2_000)).await;
+                    let _ = tokio::time::timeout(
+                        Duration::from_secs(2),
+                        c.soft_unload_slots(&[0, 1], 2_000),
+                    )
+                    .await;
                 }
                 let _: Result<serde_json::Value, _> = state
                     .client

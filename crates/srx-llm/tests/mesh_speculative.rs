@@ -347,7 +347,7 @@ fn gqa_verify_speculative_batch_accepts_target_matches_rolls_back_kv_on_reject_a
     );
     assert_eq!(kv_fwd.valid_len(), 2);
 
-    let mut kv_logits = KvSlot::new(1, HEADS_KV, HEAD_DIM, CONTEXT, DType::F32, device);
+    let mut kv_logits = KvSlot::new(1, HEADS_KV, HEAD_DIM, CONTEXT, DType::F32, device.clone());
     model.forward_prefill_chunk(&mut kv_logits, &[2, 3], 0)?;
     let logits_2d = model.forward_all_logits(&mut kv_logits, &[anchor, t0, t1, t2], 2)?;
     let expected_bonus = argmax(
@@ -356,5 +356,43 @@ fn gqa_verify_speculative_batch_accepts_target_matches_rolls_back_kv_on_reject_a
             .to_vec1::<f32>()?,
     )?;
     assert_eq!(resp_b.bonus_token, Some(expected_bonus));
+
+    // Verify batched on-device softmax+gather matches CPU reference probability boundary.
+    let row0 = logits_2d.get(0)?.to_vec1::<f32>()?;
+    let max0 = row0.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    let denom0: f32 = row0.iter().map(|&v| (v - max0).exp()).sum();
+    let p0 = ((row0[t0 as usize] - max0).exp() / denom0).clamp(0.0, 1.0);
+    let p0_bps = (p0 * 10_000.0).round().clamp(0.0, 10_000.0) as u16;
+    if p0_bps > 1 && p0_bps < 10_000 {
+        let single_req = SpecDraftBatchReq {
+            session_id: [0x22u8; 16],
+            round_seq: 3,
+            tokenizer_sha256: tok_sha,
+            prefix_len: 2,
+            draft_tokens: vec![t0],
+            draft_probs_bps: vec![10_000],
+        };
+        let mut kv_acc = KvSlot::new(1, HEADS_KV, HEAD_DIM, CONTEXT, DType::F32, device.clone());
+        model.forward_prefill_chunk(&mut kv_acc, &[2, 3], 0)?;
+        let r_acc = model.verify_speculative_batch(
+            &mut kv_acc,
+            anchor,
+            &single_req,
+            &tok_sha,
+            &[p0_bps - 1],
+        )?;
+        assert_eq!(r_acc.accepted_count, 1);
+
+        let mut kv_drop = KvSlot::new(1, HEADS_KV, HEAD_DIM, CONTEXT, DType::F32, device);
+        model.forward_prefill_chunk(&mut kv_drop, &[2, 3], 0)?;
+        let r_drop = model.verify_speculative_batch(
+            &mut kv_drop,
+            anchor,
+            &single_req,
+            &tok_sha,
+            &[p0_bps.saturating_add(1).min(10_000)],
+        )?;
+        assert_eq!(r_drop.accepted_count, 0);
+    }
     Ok(())
 }

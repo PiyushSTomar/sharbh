@@ -627,22 +627,41 @@ impl GqaModel {
             candle_core::bail!("unexpected logits row count {rows} for batch len {}", k + 1);
         }
 
+        if req.draft_tokens.iter().any(|&t| (t as usize) >= vocab_size) {
+            kv.commit_tokens(&[], prefix_len);
+            return Ok(deny());
+        }
+        let on_device_probs: Option<Vec<f32>> = logits_2d
+            .narrow(0, 0, k)
+            .and_then(|draft_logits| candle_nn::ops::softmax_last_dim(&draft_logits))
+            .and_then(|probs| {
+                let idx = Tensor::new(req.draft_tokens.as_slice(), &self.device)?.unsqueeze(1)?;
+                probs.gather(&idx, 1)?.squeeze(1)?.to_vec1::<f32>()
+            })
+            .ok()
+            .filter(|v| v.len() == k);
         let mut target_probs_bps = Vec::with_capacity(k);
-        for (i, &draft_tok) in req.draft_tokens.iter().enumerate() {
-            let draft_id = draft_tok as usize;
-            if draft_id >= vocab_size {
-                kv.commit_tokens(&[], prefix_len);
-                return Ok(deny());
+        if let Some(probs) = on_device_probs {
+            for prob in probs {
+                if !prob.is_finite() {
+                    candle_core::bail!("non-finite softmax probability in speculative verifier");
+                }
+                let bps = (prob.clamp(0.0, 1.0) * 10_000.0).round().clamp(0.0, 10_000.0) as u16;
+                target_probs_bps.push(bps);
             }
-            let row = logits_2d.get(i)?.to_vec1::<f32>()?;
-            let max_v = row.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-            let denom: f32 = row.iter().map(|&v| (v - max_v).exp()).sum();
-            if !denom.is_finite() || denom <= 0.0 {
-                candle_core::bail!("non-finite softmax denominator in speculative verifier");
+        } else {
+            for (i, &draft_tok) in req.draft_tokens.iter().enumerate() {
+                let draft_id = draft_tok as usize;
+                let row = logits_2d.get(i)?.to_vec1::<f32>()?;
+                let max_v = row.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+                let denom: f32 = row.iter().map(|&v| (v - max_v).exp()).sum();
+                if !denom.is_finite() || denom <= 0.0 {
+                    candle_core::bail!("non-finite softmax denominator in speculative verifier");
+                }
+                let prob = ((row[draft_id] - max_v).exp() / denom).clamp(0.0, 1.0);
+                let bps = (prob * 10_000.0).round().clamp(0.0, 10_000.0) as u16;
+                target_probs_bps.push(bps);
             }
-            let prob = ((row[draft_id] - max_v).exp() / denom).clamp(0.0, 1.0);
-            let bps = (prob * 10_000.0).round().clamp(0.0, 10_000.0) as u16;
-            target_probs_bps.push(bps);
         }
 
         let (accepted_count, _) = crate::speculative::verify_draft_tokens_bps(

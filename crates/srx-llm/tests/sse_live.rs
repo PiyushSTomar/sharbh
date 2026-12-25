@@ -499,41 +499,41 @@ async fn hyper_local_client_streams_gemini_and_bedrock_with_cache_usage() {
     assert!(r3.contains("\"system\"") && r3.contains("cachePoint"));
 }
 
+async fn read_one_http_request(sock: &mut tokio::net::TcpStream) -> String {
+    let mut raw = Vec::new();
+    let mut tmp = [0u8; 4096];
+    let mut hdr_end = None;
+    let mut content_len = 0usize;
+    while let Ok(n) = sock.read(&mut tmp).await {
+        if n == 0 {
+            break;
+        }
+        raw.extend_from_slice(&tmp[..n]);
+        if hdr_end.is_none()
+            && let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n")
+        {
+            let end = pos + 4;
+            hdr_end = Some(end);
+            for line in String::from_utf8_lossy(&raw[..end]).lines() {
+                if let Some((k, v)) = line.split_once(':')
+                    && k.trim().eq_ignore_ascii_case("content-length")
+                {
+                    content_len = v.trim().parse::<usize>().unwrap_or(0);
+                }
+            }
+        }
+        if let Some(end) = hdr_end
+            && raw.len() >= end + content_len
+        {
+            break;
+        }
+    }
+    String::from_utf8_lossy(&raw).into_owned()
+}
+
 #[tokio::test]
 async fn hyper_local_client_auto_detects_gemini_bedrock_proxy_and_pins_llama_slot() {
     use srx_llm::sse::WireProtocol;
-
-    async fn read_one_http_request(sock: &mut tokio::net::TcpStream) -> String {
-        let mut raw = Vec::new();
-        let mut tmp = [0u8; 4096];
-        let mut hdr_end = None;
-        let mut content_len = 0usize;
-        while let Ok(n) = sock.read(&mut tmp).await {
-            if n == 0 {
-                break;
-            }
-            raw.extend_from_slice(&tmp[..n]);
-            if hdr_end.is_none()
-                && let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n")
-            {
-                let end = pos + 4;
-                hdr_end = Some(end);
-                for line in String::from_utf8_lossy(&raw[..end]).lines() {
-                    if let Some((k, v)) = line.split_once(':')
-                        && k.trim().eq_ignore_ascii_case("content-length")
-                    {
-                        content_len = v.trim().parse::<usize>().unwrap_or(0);
-                    }
-                }
-            }
-            if let Some(end) = hdr_end
-                && raw.len() >= end + content_len
-            {
-                break;
-            }
-        }
-        String::from_utf8_lossy(&raw).into_owned()
-    }
 
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
@@ -913,4 +913,174 @@ async fn bedrock_stream_captures_trailing_metadata_after_message_stop() {
     assert!(usage2.is_none());
 
     server.await.unwrap_or_else(|e| panic!("server join: {e}"));
+}
+
+#[tokio::test]
+async fn wave4z_anthropic_version_stream_errors_and_two_slot_soft_unload() {
+    use srx_llm::sse::WireProtocol;
+
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind: {e}"));
+    let port = listener
+        .local_addr()
+        .unwrap_or_else(|e| panic!("addr: {e}"))
+        .port();
+
+    let server = tokio::spawn(async move {
+        let mut captured = Vec::new();
+        // 1. Anthropic complete()
+        let (mut s1, _) = listener
+            .accept()
+            .await
+            .unwrap_or_else(|e| panic!("accept s1: {e}"));
+        captured.push(read_one_http_request(&mut s1).await);
+        let c_body = r#"{"content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":5,"output_tokens":1}}"#;
+        let c_resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{c_body}",
+            c_body.len()
+        );
+        let _ = s1.write_all(c_resp.as_bytes()).await;
+
+        // 2. Anthropic stream() with mid-stream error event
+        let (mut s2, _) = listener
+            .accept()
+            .await
+            .unwrap_or_else(|e| panic!("accept s2: {e}"));
+        captured.push(read_one_http_request(&mut s2).await);
+        let sse_hdr = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n";
+        let _ = s2.write_all(sse_hdr.as_bytes()).await;
+        let a_ev = "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"busy\"}}\n\n";
+        let _ = s2.write_all(chunk(a_ev).as_bytes()).await;
+        let _ = s2.write_all(b"0\r\n\r\n").await;
+
+        // 3. OpenAI Responses stream() with data-only response.failed (no event: line)
+        let (mut s3, _) = listener
+            .accept()
+            .await
+            .unwrap_or_else(|e| panic!("accept s3: {e}"));
+        captured.push(read_one_http_request(&mut s3).await);
+        let _ = s3.write_all(sse_hdr.as_bytes()).await;
+        let o_ev = "data: {\"type\":\"response.failed\"}\n\n";
+        let _ = s3.write_all(chunk(o_ev).as_bytes()).await;
+        let _ = s3.write_all(b"0\r\n\r\n").await;
+
+        // 4. Two-slot erase (200, 200)
+        for status in [
+            "200 OK",
+            "200 OK",
+            "200 OK",
+            "404 Not Found",
+            "500 Internal Server Error",
+        ] {
+            let (mut s, _) = listener
+                .accept()
+                .await
+                .unwrap_or_else(|e| panic!("accept slot {status}: {e}"));
+            captured.push(read_one_http_request(&mut s).await);
+            let resp = format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\n\r\n");
+            let _ = s.write_all(resp.as_bytes()).await;
+        }
+        captured
+    });
+
+    let proxy = HyperLocalClient::new(
+        format!("http://127.0.0.1:{port}"),
+        EngineKind::Proxy,
+        None,
+        None,
+        None,
+        0,
+    )
+    .unwrap_or_else(|e| panic!("proxy: {e}"));
+
+    let mut a_req = sample_req("claude-sonnet-4");
+    a_req.wire_protocol = Some(WireProtocol::AnthropicMessages);
+    a_req.upstream_host = Some("api.anthropic.com".to_owned());
+    a_req.declassification_receipt_b64 = Some("receipt-ok".to_owned());
+    let (txt, _) = proxy
+        .complete(&AccountHandle("acct-a1".to_owned()), a_req.clone())
+        .await
+        .unwrap_or_else(|e| panic!("anthropic complete: {e}"));
+    assert_eq!(txt, "ok");
+
+    let mut a_rx = proxy
+        .stream(
+            &AccountHandle("acct-a2".to_owned()),
+            a_req,
+            CancelToken::new(),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("anthropic stream: {e}"));
+    let a_err = a_rx.recv().await;
+    assert!(
+        matches!(
+            a_err,
+            Some(Err(LlmError::TransportFailed { ref detail }))
+                if detail.contains("overloaded_error")
+        ),
+        "expected Anthropic overloaded_error propagation, got {a_err:?}"
+    );
+
+    let mut o_req = sample_req("gpt-5");
+    o_req.wire_protocol = Some(WireProtocol::OpenAiResponses);
+    o_req.upstream_host = Some("api.openai.com".to_owned());
+    o_req.declassification_receipt_b64 = Some("receipt-ok".to_owned());
+    let mut o_rx = proxy
+        .stream(
+            &AccountHandle("acct-o1".to_owned()),
+            o_req,
+            CancelToken::new(),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("responses stream: {e}"));
+    let o_err = o_rx.recv().await;
+    assert!(
+        matches!(
+            o_err,
+            Some(Err(LlmError::TransportFailed { ref detail }))
+                if detail.contains("OpenAI Responses stream failed")
+        ),
+        "expected data-only response.failed propagation, got {o_err:?}"
+    );
+
+    let llama = HyperLocalClient::new(
+        format!("http://127.0.0.1:{port}"),
+        EngineKind::LlamaServer,
+        None,
+        None,
+        None,
+        0,
+    )
+    .unwrap_or_else(|e| panic!("llama: {e}"));
+    llama
+        .soft_unload_slots(&[0, 1], 2_000)
+        .await
+        .unwrap_or_else(|e| panic!("two-slot erase: {e}"));
+    llama
+        .soft_unload_slots(&[0, 1], 2_000)
+        .await
+        .unwrap_or_else(|e| panic!("single-slot 404 tolerated: {e}"));
+    assert!(llama.soft_unload_slots(&[0, 1], 2_000).await.is_err());
+
+    let captured = server.await.unwrap_or_else(|e| panic!("server join: {e}"));
+    assert!(
+        captured[0]
+            .to_ascii_lowercase()
+            .contains("anthropic-version: 2023-06-01"),
+        "missing anthropic-version on complete: {}",
+        captured[0]
+    );
+    assert!(
+        captured[1]
+            .to_ascii_lowercase()
+            .contains("anthropic-version: 2023-06-01"),
+        "missing anthropic-version on stream: {}",
+        captured[1]
+    );
+    assert!(captured[3].starts_with("POST /slots/0?action=erase HTTP/1.1"));
+    assert!(captured[4].starts_with("POST /slots/1?action=erase HTTP/1.1"));
+    assert!(captured[5].starts_with("POST /slots/0?action=erase HTTP/1.1"));
+    assert!(captured[6].starts_with("POST /slots/1?action=erase HTTP/1.1"));
+    assert!(captured[7].starts_with("POST /slots/0?action=erase HTTP/1.1"));
 }
