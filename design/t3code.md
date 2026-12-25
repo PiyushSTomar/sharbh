@@ -39,7 +39,7 @@ flowchart LR
 | **UX** | Command menu, quick pairing, diff preview | `Cmd+K` palette entries, TUI slash commands, `srx up --yes`, and QR pairing approval |
 | **DX** | `t3 up`, `serve`, `status`, `connect`, env vars | `srx up --yes`, `serve`, `status`, `connect --qr`, `thread inspect`, `thread steer`, `import-t3` |
 | **Settings** | Per-repo `t3.json` and global preferences | Shared `WorkspaceSettingsModel` with tighten-only untrusted repo precedence |
-| **Website** | `https://t3.codes` product documentation | Published `0 B JS` guide at `/guides/t3code/` and `/docs/guides/t3code/` |
+| **Website** | `https://t3.codes` product documentation | Published `0 B JS` pages at `/t3code/`, `/migrate/t3code/`, `/guides/t3code/`, and `/docs/guides/t3code/` |
 
 ## Views
 
@@ -47,7 +47,8 @@ flowchart LR
 
 * **Left Rail Thread Hub:** Displays thread count, `+ New`, active thread selection, provider/model badges, turn counts, and queue depth.
 * **Quick Action Strip:** Exposes `Swap`, `Ckpt`, `Handoff`, and `PR Draft` buttons directly inside the sidebar for non-kiosk sessions.
-* **Sessions Tab Card:** Shows the active thread status, `Steer`, `Queue`, `Save Checkpoint`, `Revert`, `Handoff`, `Commit`, and `PR Draft` controls.
+* **Sessions Tab Card:** Shows provider filter chips, clickable Thread Hub inbox, composer-wired `Steer` and `Queue`, per-checkpoint `Revert`, `Archive`, queued prompts, `Commit`, `Push`, and `PR Draft`.
+* **Settings Modal:** Exposes all ten persisted T3 Code settings as interactive chips (`PR Base`, `Port`, `Device Approval`, `Hooks`, `Auto Checkpoint`, `Quota`).
 * **Latest PR Draft Preview:** Shows the offline PR draft title, head branch, and base branch after generation.
 * **Three-State Pairing Console:** Distinguishes `pending approval`, `active`, and `revoked` devices and exposes a clickable `Approve` button.
 
@@ -66,7 +67,9 @@ flowchart LR
 * **Checkpoints and Queue Views:** Lists up to four checkpoints per thread with guarded `Revert` forms and queued prompt badges.
 * **Worktree Git Actions:** Provides Operator POST routes for commit, policy-gated push, and offline PR draft generation.
 * **BYO Quota Telemetry:** Shows model name, token counts, cost versus task cap, and breaker state when `show_byo_quota_telemetry` is true.
-* **Control-Plane Settings Form:** Displays live `CMD_SETTINGS_GET` values and exposes an Operator POST form to save T3 Code defaults.
+* **Control-Plane Settings Form:** Displays live `CMD_SETTINGS_GET` values and edits all ten T3 Code keys, including port and port offset.
+* **Zero-JS Provider Filter:** Filters thread cards by `All`, `claude`, `codex`, `opencode`, or `local` with pure CSS `:has()` rules.
+* **Prefilled Defaults:** Pre-selects provider, `env_mode`, prompt delivery mode, and PR base branch from live persisted settings.
 
 ## Workflows
 
@@ -88,6 +91,7 @@ flowchart LR
 * `Thread Hub: Save Turn Checkpoint`
 * `Thread Hub: Revert Latest Checkpoint`
 * `Thread Hub: Handoff to Next Provider`
+* `Thread Hub: Archive Active Thread`
 * `Worktree: Commit Staged Changes`
 * `Worktree: Push Branch (Policy-Gated)`
 * `Worktree: Draft Pull Request`
@@ -95,7 +99,7 @@ flowchart LR
 
 ### TUI Slash Commands (`srx-tui`)
 
-* `/thread [new <title>|steer <prompt>|queue <prompt>]`
+* `/thread [new <title>|steer <prompt>|queue <prompt>|send <prompt>|archive [id]|filter <provider>]`
 * `/model <provider> [model]`
 * `/handoff <provider> [model]`
 * `/checkpoint [label]`
@@ -144,8 +148,8 @@ Sharbh persists all ten keys inside `<state_dir>/antigravity_settings.yaml` thro
 ### Mobile Surfaces (`srx-mobile`, `app/apple`, `app/android`)
 
 * **Pure-Rust Core (`srx-mobile`):** Tracks `MobileThreadHubState` (`MAX_MOBILE_THREADS = 64`), pending device counts, provider cycling, and fail-closed defaults inside the frozen 8-symbol C-ABI boundary.
-* **Apple SwiftUI (`app/apple`):** Provides `ThreadRecord`, `WorktreePushResp`, `WorktreePrDraftResp`, `PairedDeviceRecord.approved`, and 14 `GatewayClient` async methods.
-* **Android Compose (`app/android`):** Mirrors Apple parity with Kotlin models, 14 `GatewayClient` methods, Compose screens, and JSON/kiosk unit tests.
+* **Apple SwiftUI (`app/apple`):** Ships provider filter, per-checkpoint `Revert`, `Archive`, BYO quota caption, pending device approvals with `Approve`, and all ten editable settings.
+* **Android Compose (`app/android`):** Mirrors Apple with provider filter chips, `Archive`, per-checkpoint `Revert`, live `UsageSummary` quota telemetry, device approvals, and `Port Offset`.
 
 ### 10-Foot TV Wallboard (`srx-web /tv`)
 
@@ -154,8 +158,8 @@ Sharbh persists all ten keys inside `<state_dir>/antigravity_settings.yaml` thro
 
 ### Website Product Pages (`srx-site`)
 
-* Publishes `/guides/t3code/` (`gh-pages`), `/docs/guides/t3code/` (`sharbh.dev`), `/migrate/t3code/`, and `/schema/t3code.json`.
-* Adds cross-links in `/`, `/docs/`, `/surfaces/`, `/workflows/`, `/config/`, and `llms.txt` with `0 B` JavaScript and `0` broken links.
+* Publishes `/t3code/`, `/migrate/t3code/`, `/guides/t3code/` (`gh-pages`), `/docs/guides/t3code/` (`sharbh.dev`), and `/schema/t3code.json`.
+* Adds cross-links through `PARITY_HUB_LINKS` in `/`, `/docs/`, `/surfaces/`, `/workflows/`, `/config/`, and `llms.txt` with `0 B` JavaScript and `0` broken links.
 
 ## Security and Clean-Room Boundary
 

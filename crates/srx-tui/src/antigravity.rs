@@ -93,7 +93,7 @@ pub const SLASH_COMMAND_CATALOG: &[SlashCommandSpec] = &[
     },
     SlashCommandSpec {
         command: "/thread",
-        summary: "Create or list Multi-Agent Thread Hub threads",
+        summary: "Manage Multi-Agent Thread Hub (new|steer|queue|send|archive|filter)",
     },
     SlashCommandSpec {
         command: "/zed",
@@ -136,12 +136,24 @@ pub const SLASH_COMMAND_CATALOG: &[SlashCommandSpec] = &[
         summary: "Save a turn-by-turn Git tree checkpoint",
     },
     SlashCommandSpec {
+        command: "/checkpoints",
+        summary: "List turn-by-turn Git checkpoints for active thread",
+    },
+    SlashCommandSpec {
+        command: "/queue",
+        summary: "List queued and steered prompts for active thread",
+    },
+    SlashCommandSpec {
         command: "/revert",
         summary: "Revert thread to a saved checkpoint",
     },
     SlashCommandSpec {
         command: "/commit",
         summary: "Commit changes inside active worktree",
+    },
+    SlashCommandSpec {
+        command: "/push",
+        summary: "Push worktree branch (policy-gated, blocked in AirgapLocal)",
     },
     SlashCommandSpec {
         command: "/pr",
@@ -749,6 +761,10 @@ mod tests {
             "/redo",
             "/find",
             "/resume",
+            "/thread",
+            "/checkpoints",
+            "/queue",
+            "/push",
         ] {
             let matches = slash_completions(cmd);
             assert!(
