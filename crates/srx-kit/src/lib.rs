@@ -5,6 +5,7 @@
 
 pub mod airgap;
 pub mod breakpoints;
+pub mod density;
 pub mod fonts;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod hotexit;
@@ -41,6 +42,12 @@ pub use airgap::{
     sanitize_lane_b_display,
 };
 pub use breakpoints::{BreakpointClass, LayoutMetrics, LayoutPane, LayoutTree};
+pub use density::{
+    DENSITY_UNIT_PX, DensityClampReason, DensityMetrics, DensityResolution, DensitySource,
+    DensityTransitionRecord, MAX_DENSITY_TRANSITION_RECORDS, TuiDensitySpacing, UiDensity,
+    canonical_density_vectors_yaml, density_metrics, effective_touch_target_android_dp,
+    effective_touch_target_pt, effective_tui_density, resolve_effective_density,
+};
 pub use fonts::{
     DesktopFontProfile, FontFallbackReason, MAX_SIDECAR_FONT_BYTES, ResolvedFontProfile,
     SHARBH_GO_EXPECTED_FILES, SHARBH_NF_EXPECTED_FILES, VerifiedSidecarFont, audit_ttf_cleanroom,

@@ -42,6 +42,15 @@ impl BreakpointClass {
             Self::TenFoot => 64,
         }
     }
+
+    /// Returns the minimum Android touch target size in dp (`>= 48 dp` on touch/medium classes).
+    pub const fn min_touch_target_android_dp(self) -> u16 {
+        match self {
+            Self::Compact | Self::NarrowDesktop | Self::Medium => 48,
+            Self::Expanded => 28,
+            Self::TenFoot => 64,
+        }
+    }
 }
 
 /// Computed layout visibility derived from viewport width and workspace mode.

@@ -235,6 +235,103 @@ impl FidelityProfile {
     }
 }
 
+/// Orthogonal 3-mode UI spacing density (`Compact`, `Normal`, `Comfortable`).
+///
+/// Controls layout spacing on the `4 px` grid without changing font sizes.
+/// Independent of `WorkspaceMode` and [`FidelityProfile`].
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "lowercase")]
+#[repr(u8)]
+pub enum UiDensity {
+    #[serde(alias = "Compact")]
+    Compact = 0,
+    #[default]
+    #[serde(alias = "Normal")]
+    Normal = 1,
+    #[serde(alias = "Comfortable", alias = "spacious", alias = "Spacious")]
+    Comfortable = 2,
+}
+
+impl UiDensity {
+    /// All canonical density presets in increasing spacing order.
+    pub const ALL: [Self; 3] = [Self::Compact, Self::Normal, Self::Comfortable];
+
+    /// Returns the canonical lowercase configuration string for this density.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Compact => "compact",
+            Self::Normal => "normal",
+            Self::Comfortable => "comfortable",
+        }
+    }
+
+    /// Returns the display label for this density.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Compact => "Compact",
+            Self::Normal => "Normal",
+            Self::Comfortable => "Comfortable",
+        }
+    }
+
+    /// Returns the stable `u8` wire code for this density.
+    pub const fn to_u8(self) -> u8 {
+        self as u8
+    }
+
+    /// Decodes a stable `u8` wire code into [`UiDensity`].
+    pub const fn from_u8(raw: u8) -> Option<Self> {
+        match raw {
+            0 => Some(Self::Compact),
+            1 => Some(Self::Normal),
+            2 => Some(Self::Comfortable),
+            _ => None,
+        }
+    }
+
+    /// Advances to the next density preset in cycle order.
+    pub const fn cycle(self) -> Self {
+        match self {
+            Self::Compact => Self::Normal,
+            Self::Normal => Self::Comfortable,
+            Self::Comfortable => Self::Compact,
+        }
+    }
+
+    /// Parses a density preset name or `"spacious"` alias, rejecting control and BiDi chars.
+    pub fn parse_str(s: &str) -> Option<Self> {
+        if s.chars().any(|c| {
+            c.is_control()
+                || matches!(
+                    c,
+                    '\u{00AD}'
+                        | '\u{061C}'
+                        | '\u{200B}'..='\u{200F}'
+                        | '\u{202A}'..='\u{202E}'
+                        | '\u{2066}'..='\u{2069}'
+                        | '\u{FEFF}'
+                        | '\u{E0000}'..='\u{E007F}'
+                )
+        }) {
+            return None;
+        }
+        let trimmed = s.trim_matches(|c: char| c.is_ascii_whitespace());
+        if trimmed.eq_ignore_ascii_case("compact") {
+            Some(Self::Compact)
+        } else if trimmed.eq_ignore_ascii_case("normal") {
+            Some(Self::Normal)
+        } else if trimmed.eq_ignore_ascii_case("comfortable")
+            || trimmed.eq_ignore_ascii_case("spacious")
+        {
+            Some(Self::Comfortable)
+        } else {
+            None
+        }
+    }
+}
+
 /// Advisory pressure push frame sent from `srxd` to `srx-ui` (`CMD_UI_PRESSURE_PUSH = 0x032A`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1165,5 +1262,68 @@ mod plugin_tests {
             PluginRevocationTargetKind::BundleDigest,
             PluginRevocationTargetKind::SignerKeyPin
         );
+    }
+
+    #[test]
+    fn ui_density_roundtrip_aliases_and_rejections() {
+        assert_eq!(UiDensity::default(), UiDensity::Normal);
+        assert_eq!(UiDensity::ALL.len(), 3);
+        for d in UiDensity::ALL {
+            assert_eq!(UiDensity::from_u8(d.to_u8()), Some(d));
+            assert_eq!(UiDensity::parse_str(d.as_str()), Some(d));
+            assert_eq!(UiDensity::parse_str(d.label()), Some(d));
+            let json = serde_json::to_string(&d);
+            assert!(json.is_ok());
+            if let Ok(raw) = json {
+                assert_eq!(raw, alloc::format!("\"{}\"", d.as_str()));
+                let back: Result<UiDensity, _> = serde_json::from_str(&raw);
+                assert_eq!(back.ok(), Some(d));
+            }
+        }
+        for bad in 3u8..=u8::MAX {
+            assert_eq!(UiDensity::from_u8(bad), None);
+        }
+        assert_eq!(UiDensity::Compact.cycle(), UiDensity::Normal);
+        assert_eq!(UiDensity::Normal.cycle(), UiDensity::Comfortable);
+        assert_eq!(UiDensity::Comfortable.cycle(), UiDensity::Compact);
+
+        assert_eq!(UiDensity::parse_str("  COmPaCt "), Some(UiDensity::Compact));
+        assert_eq!(
+            UiDensity::parse_str("spacious"),
+            Some(UiDensity::Comfortable)
+        );
+        assert_eq!(
+            UiDensity::parse_str("Spacious"),
+            Some(UiDensity::Comfortable)
+        );
+        assert_eq!(
+            serde_json::from_str::<UiDensity>("\"spacious\"").ok(),
+            Some(UiDensity::Comfortable)
+        );
+        assert_eq!(
+            serde_json::from_str::<UiDensity>("\"Spacious\"").ok(),
+            Some(UiDensity::Comfortable)
+        );
+        assert_eq!(
+            serde_json::from_str::<UiDensity>("\"Compact\"").ok(),
+            Some(UiDensity::Compact)
+        );
+        assert_eq!(
+            serde_json::from_str::<UiDensity>("\"Normal\"").ok(),
+            Some(UiDensity::Normal)
+        );
+        assert_eq!(
+            serde_json::from_str::<UiDensity>("\"Comfortable\"").ok(),
+            Some(UiDensity::Comfortable)
+        );
+
+        // Reject control, BiDi, and invisible format characters.
+        assert_eq!(UiDensity::parse_str("normal\n"), None);
+        assert_eq!(UiDensity::parse_str("normal\0"), None);
+        assert_eq!(UiDensity::parse_str("normal\u{202E}"), None);
+        assert_eq!(UiDensity::parse_str("compact\u{200B}"), None);
+        assert_eq!(UiDensity::parse_str("comfortable\u{FEFF}"), None);
+        assert_eq!(UiDensity::parse_str("normal\u{E0001}"), None);
+        assert_eq!(UiDensity::parse_str("unknown"), None);
     }
 }
