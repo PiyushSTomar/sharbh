@@ -10,6 +10,13 @@ use std::f64::consts::PI;
 const SHIRO_Y: f64 = 1220.0;
 const BASE_Y: f64 = 80.0;
 
+const fn deva_stroke(weight: FontWeight) -> f64 {
+    match weight {
+        FontWeight::Regular => 144.0,
+        FontWeight::Bold => 216.0,
+    }
+}
+
 fn add_shirorekha(o: &mut GlyphOutline, x0: f64, x1: f64, s: f64) {
     let h = s * 0.82;
     o.add_rect(x0, SHIRO_Y - h, x1, SHIRO_Y, true);
@@ -40,8 +47,12 @@ fn add_loop(o: &mut GlyphOutline, cx: f64, cy: f64, r: f64, s: f64) {
 }
 
 /// Draws a single Devanagari glyph; returns `(advance, is_combining, outline)`.
-fn draw_deva(cp: u32, weight: FontWeight, metric_mode: GlyphMetricMode) -> (u16, bool, GlyphOutline) {
-    let s = weight.stroke();
+fn draw_deva(
+    cp: u32,
+    weight: FontWeight,
+    metric_mode: GlyphMetricMode,
+) -> (u16, bool, GlyphOutline) {
+    let s = deva_stroke(weight);
     let mut o = GlyphOutline::empty();
     let w = f64::from(MONO_ADVANCE);
     let mid = (SHIRO_Y + BASE_Y) * 0.5;
@@ -851,21 +862,21 @@ fn draw_deva(cp: u32, weight: FontWeight, metric_mode: GlyphMetricMode) -> (u16,
             add_loop(&mut o, 530.0, mid - 20.0, 320.0, s * 0.90);
         }
         0x0936 => {
-            // श
+            // श: open upper-left loop + sweeping flat-cut curved belly + crisp tail
             add_shirorekha(&mut o, 560.0, w, s);
             add_stem(&mut o, stem_x, BASE_Y, SHIRO_Y, s);
-            add_loop(&mut o, 330.0, mid + 250.0, 175.0, s * 0.82);
-            o.add_stroke_arc(
-                490.0,
-                mid + 80.0,
-                240.0,
-                220.0,
-                -PI * 0.5,
-                PI * 0.75,
-                s * 0.86,
-                14,
+            add_loop(&mut o, 290.0, 965.0, 130.0, s * 0.78);
+            o.add_cubic_chain_flat(
+                &[(
+                    (405.0, 990.0),
+                    (635.0, 995.0),
+                    (660.0, 620.0),
+                    (255.0, 390.0),
+                )],
+                s * 0.84,
+                16,
             );
-            o.add_stroke_segment(460.0, mid - 120.0, 680.0, BASE_Y, s * 0.86);
+            o.add_stroke_segment(265.0, 415.0, 660.0, BASE_Y, s * 0.84);
         }
         0x0937 => {
             // ष
@@ -967,41 +978,27 @@ fn draw_deva(cp: u32, weight: FontWeight, metric_mode: GlyphMetricMode) -> (u16,
         0x093F => {
             // ि (spacing) — ground arch directly into Shirorekha and reach following consonant.
             let (matra_adv, shiro_w, stem_x_m, rx, ry) = match metric_mode {
-                GlyphMetricMode::Mono => (MONO_ADVANCE, f64::from(MONO_ADVANCE), 600.0, 600.0, 290.0),
+                GlyphMetricMode::Mono => {
+                    (MONO_ADVANCE, f64::from(MONO_ADVANCE), 600.0, 600.0, 290.0)
+                }
                 GlyphMetricMode::Proportional => (620, 620.0, 310.0, 455.0, 285.0),
             };
             add_shirorekha(&mut o, 0.0, shiro_w, s);
             add_stem(&mut o, stem_x_m, BASE_Y, SHIRO_Y, s);
-            o.add_stroke_arc(
-                stem_x_m + rx,
-                SHIRO_Y - 12.0,
-                rx,
-                ry,
-                0.0,
-                PI,
-                s * 0.80,
-                16,
-            );
+            o.add_stroke_arc(stem_x_m + rx, SHIRO_Y - 12.0, rx, ry, 0.0, PI, s * 0.80, 16);
             return (matra_adv, false, o);
         }
         0x0940 => {
             // ी (spacing) — ground arch directly into Shirorekha and reach preceding consonant.
             let (matra_adv, shiro_w, stem_x_m, rx, ry) = match metric_mode {
-                GlyphMetricMode::Mono => (MONO_ADVANCE, f64::from(MONO_ADVANCE), 600.0, 455.0, 290.0),
+                GlyphMetricMode::Mono => {
+                    (MONO_ADVANCE, f64::from(MONO_ADVANCE), 600.0, 455.0, 290.0)
+                }
                 GlyphMetricMode::Proportional => (620, 620.0, 310.0, 330.0, 285.0),
             };
             add_shirorekha(&mut o, 0.0, shiro_w, s);
             add_stem(&mut o, stem_x_m, BASE_Y, SHIRO_Y, s);
-            o.add_stroke_arc(
-                stem_x_m - rx,
-                SHIRO_Y - 12.0,
-                rx,
-                ry,
-                0.0,
-                PI,
-                s * 0.80,
-                16,
-            );
+            o.add_stroke_arc(stem_x_m - rx, SHIRO_Y - 12.0, rx, ry, 0.0, PI, s * 0.80, 16);
             return (matra_adv, false, o);
         }
         0x0941 => {
@@ -1499,7 +1496,7 @@ pub fn build_devanagari_conjuncts(
     style: FontStyle,
     metric_mode: GlyphMetricMode,
 ) -> Vec<DevanagariLigature> {
-    let s = weight.stroke();
+    let s = deva_stroke(weight);
     let w = f64::from(MONO_ADVANCE);
     let mid = (SHIRO_Y + BASE_Y) * 0.5;
     let pivot_y = f64::from(X_HEIGHT) * 0.35;
@@ -1791,7 +1788,7 @@ pub const DEVA_RAKAR_ANCHOR: (i16, i16) = (-520, 80);
 /// positioned above the Shirorekha headline bar at `y = 1220`.
 #[must_use]
 pub fn build_devanagari_repha_mark(weight: FontWeight, style: FontStyle) -> GeneratedGlyph {
-    let s = weight.stroke();
+    let s = deva_stroke(weight);
     let pivot_y = f64::from(X_HEIGHT) * 0.35;
     let mut o = GlyphOutline::empty();
     o.add_stroke_segment(-460.0, SHIRO_Y - 10.0, -460.0, SHIRO_Y + 210.0, s * 0.72);
@@ -1820,7 +1817,7 @@ pub fn build_devanagari_repha_mark(weight: FontWeight, style: FontStyle) -> Gene
 /// for consonants that do not carry a dedicated `vatu` conjunct ligature.
 #[must_use]
 pub fn build_devanagari_rakar_mark(weight: FontWeight, style: FontStyle) -> GeneratedGlyph {
-    let s = weight.stroke();
+    let s = deva_stroke(weight);
     let pivot_y = f64::from(X_HEIGHT) * 0.35;
     let mut o = GlyphOutline::empty();
     o.add_stroke_segment(-360.0, BASE_Y + 300.0, -680.0, BASE_Y - 30.0, s * 0.76);
@@ -1843,7 +1840,7 @@ pub fn build_devanagari_rakar_forms(
     style: FontStyle,
     metric_mode: GlyphMetricMode,
 ) -> Vec<DevanagariLigature> {
-    let s = weight.stroke();
+    let s = deva_stroke(weight);
     let w = f64::from(MONO_ADVANCE);
     let mid = (SHIRO_Y + BASE_Y) * 0.5;
     let stem_x = 890.0;
@@ -1929,11 +1926,18 @@ pub fn build_devanagari_matra_i_wide(
     style: FontStyle,
     metric_mode: GlyphMetricMode,
 ) -> GeneratedGlyph {
-    let s = weight.stroke();
+    let s = deva_stroke(weight);
     let pivot_y = f64::from(X_HEIGHT) * 0.35;
     let mut o = GlyphOutline::empty();
     let (adv, shiro_w, sx, span, ry, segs) = match metric_mode {
-        GlyphMetricMode::Mono => (MONO_ADVANCE, f64::from(MONO_ADVANCE), 600.0, 2320.0, 340.0, 22),
+        GlyphMetricMode::Mono => (
+            MONO_ADVANCE,
+            f64::from(MONO_ADVANCE),
+            600.0,
+            2320.0,
+            340.0,
+            22,
+        ),
         GlyphMetricMode::Proportional => (620, 620.0, 310.0, 1700.0, 320.0, 20),
     };
     add_shirorekha(&mut o, 0.0, shiro_w, s);
@@ -1967,48 +1971,45 @@ pub fn build_devanagari_half_forms(
     style: FontStyle,
     metric_mode: GlyphMetricMode,
 ) -> Vec<DevanagariLigature> {
-    let s = weight.stroke();
+    let s = deva_stroke(weight);
     let mid = (SHIRO_Y + BASE_Y) * 0.5;
     let pivot_y = f64::from(X_HEIGHT) * 0.35;
 
     let mut out = Vec::with_capacity(16);
-    let mut push = |seq: &'static [u32],
-                    name: &str,
-                    prop_adv: u16,
-                    shiro_x0: f64,
-                    mut o: GlyphOutline| {
-        match metric_mode {
-            GlyphMetricMode::Mono => {
-                let shift = (f64::from(MONO_ADVANCE) - f64::from(prop_adv)) * 0.55;
-                o.scale_and_translate(1.0, 1.0, shift, 0.0);
-                let left = if shiro_x0 == 0.0 {
-                    0.0
-                } else {
-                    shiro_x0 + shift
-                };
-                add_shirorekha(&mut o, left, f64::from(MONO_ADVANCE), s);
+    let mut push =
+        |seq: &'static [u32], name: &str, prop_adv: u16, shiro_x0: f64, mut o: GlyphOutline| {
+            match metric_mode {
+                GlyphMetricMode::Mono => {
+                    let shift = (f64::from(MONO_ADVANCE) - f64::from(prop_adv)) * 0.55;
+                    o.scale_and_translate(1.0, 1.0, shift, 0.0);
+                    let left = if shiro_x0 == 0.0 {
+                        0.0
+                    } else {
+                        shiro_x0 + shift
+                    };
+                    add_shirorekha(&mut o, left, f64::from(MONO_ADVANCE), s);
+                }
+                GlyphMetricMode::Proportional => {
+                    add_shirorekha(&mut o, shiro_x0, f64::from(prop_adv), s);
+                }
             }
-            GlyphMetricMode::Proportional => {
-                add_shirorekha(&mut o, shiro_x0, f64::from(prop_adv), s);
+            if style.is_italic() {
+                o.shear_italic(ITALIC_SLANT_TAN * 0.65, pivot_y);
             }
-        }
-        if style.is_italic() {
-            o.shear_italic(ITALIC_SLANT_TAN * 0.65, pivot_y);
-        }
-        let advance = match metric_mode {
-            GlyphMetricMode::Mono => MONO_ADVANCE,
-            GlyphMetricMode::Proportional => prop_adv,
+            let advance = match metric_mode {
+                GlyphMetricMode::Mono => MONO_ADVANCE,
+                GlyphMetricMode::Proportional => prop_adv,
+            };
+            out.push(DevanagariLigature {
+                sequence: seq,
+                glyph: GeneratedGlyph {
+                    name: name.to_owned(),
+                    codepoints: Vec::new(),
+                    advance,
+                    outline: o,
+                },
+            });
         };
-        out.push(DevanagariLigature {
-            sequence: seq,
-            glyph: GeneratedGlyph {
-                name: name.to_owned(),
-                codepoints: Vec::new(),
-                advance,
-                outline: o,
-            },
-        });
-    };
 
     // 1. क् (ka half)
     {

@@ -50,18 +50,18 @@ flowchart LR
 
 | Filename | Family | Weight / Style | Text Metrics | Icon Width | `GSUB` / `kern` | `isFixedPitch` |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `SharbhNerdFont-Regular.ttf` | `Sharbh Nerd Font` | `400` Upright | Proportional | `Normal` (`1800`) | `kern` (`49`) | `false` |
-| `SharbhNerdFont-Bold.ttf` | `Sharbh Nerd Font` | `700` Upright | Proportional | `Normal` (`1800`) | `kern` (`49`) | `false` |
-| `SharbhNerdFont-Italic.ttf` | `Sharbh Nerd Font` | `400` Italic (`-11°`) | Proportional | `Normal` (`1800`) | `kern` (`49`) | `false` |
-| `SharbhNerdFont-BoldItalic.ttf` | `Sharbh Nerd Font` | `700` Italic (`-11°`) | Proportional | `Normal` (`1800`) | `kern` (`49`) | `false` |
+| `SharbhNerdFont-Regular.ttf` | `Sharbh Nerd Font` | `400` Upright | Proportional | `Normal` (`1800`) | `kern` (`259`) | `false` |
+| `SharbhNerdFont-Bold.ttf` | `Sharbh Nerd Font` | `700` Upright | Proportional | `Normal` (`1800`) | `kern` (`259`) | `false` |
+| `SharbhNerdFont-Italic.ttf` | `Sharbh Nerd Font` | `400` Italic (`-9.5°`) | Proportional | `Normal` (`1800`) | `kern` (`259`) | `false` |
+| `SharbhNerdFont-BoldItalic.ttf` | `Sharbh Nerd Font` | `700` Italic (`-9.5°`) | Proportional | `Normal` (`1800`) | `kern` (`259`) | `false` |
 | `SharbhMonoNerdFont-Regular.ttf` | `Sharbh Mono Nerd Font` | `400` Upright | Mono (`1200`) | `Normal` (`1800`) | `GSUB` (`19`) | `false` |
 | `SharbhMonoNerdFont-Bold.ttf` | `Sharbh Mono Nerd Font` | `700` Upright | Mono (`1200`) | `Normal` (`1800`) | `GSUB` (`19`) | `false` |
-| `SharbhMonoNerdFont-Italic.ttf` | `Sharbh Mono Nerd Font` | `400` Italic (`-11°`) | Mono (`1200`) | `Normal` (`1800`) | `GSUB` (`19`) | `false` |
-| `SharbhMonoNerdFont-BoldItalic.ttf` | `Sharbh Mono Nerd Font` | `700` Italic (`-11°`) | Mono (`1200`) | `Normal` (`1800`) | `GSUB` (`19`) | `false` |
+| `SharbhMonoNerdFont-Italic.ttf` | `Sharbh Mono Nerd Font` | `400` Italic (`-9.5°`) | Mono (`1200`) | `Normal` (`1800`) | `GSUB` (`19`) | `false` |
+| `SharbhMonoNerdFont-BoldItalic.ttf` | `Sharbh Mono Nerd Font` | `700` Italic (`-9.5°`) | Mono (`1200`) | `Normal` (`1800`) | `GSUB` (`19`) | `false` |
 | `SharbhMonoNerdFontMono-Regular.ttf` | `Sharbh Mono Nerd Font Mono` | `400` Upright | Mono (`1200`) | `Mono` (`1200`) | `GSUB` (`19`) | `true` |
 | `SharbhMonoNerdFontMono-Bold.ttf` | `Sharbh Mono Nerd Font Mono` | `700` Upright | Mono (`1200`) | `Mono` (`1200`) | `GSUB` (`19`) | `true` |
-| `SharbhMonoNerdFontMono-Italic.ttf` | `Sharbh Mono Nerd Font Mono` | `400` Italic (`-11°`) | Mono (`1200`) | `Mono` (`1200`) | `GSUB` (`19`) | `true` |
-| `SharbhMonoNerdFontMono-BoldItalic.ttf` | `Sharbh Mono Nerd Font Mono` | `700` Italic (`-11°`) | Mono (`1200`) | `Mono` (`1200`) | `GSUB` (`19`) | `true` |
+| `SharbhMonoNerdFontMono-Italic.ttf` | `Sharbh Mono Nerd Font Mono` | `400` Italic (`-9.5°`) | Mono (`1200`) | `Mono` (`1200`) | `GSUB` (`19`) | `true` |
+| `SharbhMonoNerdFontMono-BoldItalic.ttf` | `Sharbh Mono Nerd Font Mono` | `700` Italic (`-9.5°`) | Mono (`1200`) | `Mono` (`1200`) | `GSUB` (`19`) | `true` |
 | `SharbhSymbolsNerdFont-Regular.ttf` | `Sharbh Symbols Nerd Font` | `400` Upright | None | `Normal` (`1800`) | None | `false` |
 | `SharbhSymbolsNerdFontMono-Regular.ttf` | `Sharbh Symbols Nerd Font Mono` | `400` Upright | None | `Mono` (`1200`) | None | `true` |
 
@@ -78,10 +78,10 @@ flowchart LR
 
 ### 3.1 Parametric Bezier Engine and `TypefaceMaster`
 
-`crates/srx-font` builds clean closed contours instead of separate stroked polyline quads. This engine reduces `SharbhMonoNerdFont-Regular.ttf` to about `244 KiB`.
+`crates/srx-font` builds clean closed contours instead of separate stroked polyline quads. `SharbhMonoNerdFont-Regular.ttf` is about `233 KiB`.
 
-* **Continuous Bezier contours (`crates/srx-font/src/outline.rs`):** Quadratic and cubic Bezier builders emit closed contours with correct winding. Continuous ribbon strokes replace fragmented quad caps.
-* **Neo-grotesque `TypefaceMaster` (`crates/srx-font/src/latin.rs`):** One parameter struct drives Regular, Bold, Italic, BoldItalic, Proportional, and Mono masters. Native `1200`-UPEM widths prevent horizontal compression on `M`, `W`, `m`, and `w`. Flat stems, flat bars, and `±22 UPEM` overshoot pair with `SCVTCI` `cvt ` cut-in rules.
+* **Continuous Bezier contours (`crates/srx-font/src/outline.rs`):** Quadratic and cubic Bezier builders emit closed contours with correct winding. Squircle rings, flat-cut arcs, and flat-cut polylines keep stems and open counters sharp.
+* **Neo-grotesque `TypefaceMaster` (`crates/srx-font/src/latin.rs`):** One parameter struct drives Regular (`172`/`146` `UPEM`), Bold (`252`/`212` `UPEM`), Italic (`-9.5°`), Proportional, and Mono masters. Native `1200`-UPEM widths prevent horizontal compression on `M`, `W`, `m`, and `w`. Flat stems, flat bars, and `±22 UPEM` overshoot pair with `cvt ` cut-in rules.
 * **Cursive italics and coding ligatures (`crates/srx-font/src/latin.rs`, `ligatures.rs`):** Italic masters draw cursive lowercase forms for `a`, `e`, `f`, `g`, `k`, `l`, `r`, and `y`. The `&&` ligature uses paired ampersands to keep operator meaning clear.
 * **Box Drawing, Powerline, and PUA harmony (`crates/srx-font/src/latin.rs`, `nerd.rs`, `svg.rs`):** Double-line corners use clean miters. Rounded corners use Bezier quarter-arcs. Unhinted seam glyphs include sub-cell bleed to prevent hairlines. All `516` PUA icons use balanced stroke weights on the optical text midline.
 * **Anchor-composed scripts and Devanagari polish (`crates/srx-font/src/scripts.rs`, `devanagari.rs`, `variants.rs`):** Extended Latin glyphs compose base outlines with diacritic anchors. Devanagari `ि`, `ी`, and `deva_matra_i_wide` arches attach directly to `y = 1220`. Mono spacing matras and all `16` half-forms span the full `1200`-UPEM Shirorekha bar. Shared `DEVA_MKMK_MARK2_ANCHORS` constants separate `केँ`, `में`, `हैं`, `कर्मं`, and `धर्में` marks.
@@ -119,7 +119,7 @@ Both `Sharbh Mono Nerd Font` and `Sharbh Mono Nerd Font Mono` embed a `GSUB` v1.
 
 ### 5.0 Extended Scripts and TrueType Hinting (Stages 3 to 7)
 
-All 14 binaries emit TrueType hinting tables (`gasp` v1, `cvt ` with 12 entries including `CVT[8] = 1220` for Shirorekha and `CVT[9..=11]` for overshoot, `fpgm`, `prep`), OpenType `GDEF` v1.0 (`ClassDefFormat2`), `head.flags = 0x001F`, and dynamic `OS/2` `ulUnicodeRange1..3` flags. Text families (`Sharbh Nerd Font`, `Sharbh Mono Nerd Font`, `Sharbh Mono Nerd Font Mono`) carry `1,210` / `1,229` glyphs (`517` in Symbols fallback) and `516` PUA icons:
+All 14 binaries emit TrueType hinting tables (`gasp` v1, `cvt ` with 12 entries including `CVT[8] = 1220` for Shirorekha and `CVT[9..=11]` for overshoot, `fpgm`, `prep`), OpenType `GDEF` v1.0 (`ClassDefFormat2`), `head.flags = 0x001F`, and dynamic `OS/2` `ulUnicodeRange1..3` flags. Text families (`Sharbh Nerd Font`, `Sharbh Mono Nerd Font`, `Sharbh Mono Nerd Font Mono`) carry `1,215` / `1,234` glyphs (`517` in Symbols fallback) and `516` PUA icons:
 
 * **OpenType `GDEF` v1.0 (`crates/srx-font/src/sfnt.rs`):** All 14 variants emit a compact `ClassDefFormat2` table that classifies every glyph as Base (`1`), Ligature (`2`), or Mark (`3`).
 * **Devanagari `pres` pre-base matra `ि` (`crates/srx-font/src/devanagari.rs`):** Adds `deva_matra_i_wide` substituted via `GSUB` Lookup Type 6 (`ChainContextSubstFormat3`) referencing Lookup Type 1 (`SingleSubstFormat2`) before half-form clusters (`स्वि`, `त्वि`, `श्वि`, `न्मि`, `अग्नि`).
@@ -131,8 +131,8 @@ All 14 binaries emit TrueType hinting tables (`gasp` v1, `cvt ` with 12 entries 
 * **Independent `harfrust`/`skrifa` verification (`crates/srx-ui/tests/font_shaping.rs`):** Tests parse all 14 binaries with `skrifa` and shape Latin kerning, coding ligatures, PUA icons, Repha words (`शर्भ`, `धर्म`, `कर्म`), Rakar clusters (`त्र`..`भ्र`, `म्र`), `pres` wide `ि` (`स्वि`, `त्वि`, `श्वि`, `न्मि`, `अग्नि`), `mkmk` mark stacking (`में`, `हैं`, `केँ`, `कॅं`, `कर्मं`, `धर्मे`, `धर्में`), `प्रत्यङ्गिरा`, `आशीर्वाद`, `सूर्य`, and `शरभेश्वर` with `harfrust`.
 * **Expanded Nerd Font v3 PUA catalog (`crates/srx-font/src/nerd.rs`):** Total `516` unique clean-room icons (`55` Sharbh Trika + `461` compatibility icons across Seti-UI, Devicons, Codicons, Font Awesome, Octicons, and Plane-15 Material Design Icons).
 * **Extended Latin and Sanskrit IAST (`crates/srx-font/src/scripts.rs`):** Latin-1 Supplement, Latin Extended-A core, Euro `€`, and `22` IAST diacritics (`Ḍ Ḥ Ḷ Ḹ Ṃ Ṅ Ṇ Ṛ Ṝ Ṣ Ṭ`).
-* **Full Greek and Math (`crates/srx-font/src/scripts.rs`):** All `49` Greek letters (`Α..Ω`, `α..ω`, final `ς`) and `43` Mathematical Operators (`∀ ∂ ∃ ∅ ∇ ∈ ∉ ∑ ∏ √ ∞ ≠ ≡ ≤ ≥ ⊂ ⊆ ⊕ ⊢ ⊥ ⊨`).
-* **Core Devanagari (`crates/srx-font/src/devanagari.rs`):** `93` glyphs in `U+0900..=U+097F` with a unified Shirorekha bar at `y = 1220`, vowels, `37` consonants, `8` nukta consonants, matras, virama, Om `ॐ`, dandas `।`/`॥`, and digits `०–९`.
+* **Full Greek and Math (`crates/srx-font/src/scripts.rs`):** All `49` Greek letters (`Α..Ω`, `α..ω`, final `ς`), `43` Mathematical Operators (`∀ ∂ ∃ ∅ ∇ ∈ ∉ ∑ ∏ √ ∞ ≠ ≡ ≤ ≥ ⊂ ⊆ ⊕ ⊢ ⊥ ⊨`), and `5` blackboard-bold number sets (`ℂ ℕ ℚ ℝ ℤ`).
+* **Core Devanagari (`crates/srx-font/src/devanagari.rs`):** `93` glyphs in `U+0900..=U+097F` with a unified Shirorekha bar at `y = 1220`, calibrated `144`/`216` stroke weights, vowels, `37` consonants, `8` nukta consonants, matras, virama, Om `ॐ`, dandas `।`/`॥`, and digits `०–९`.
 * **Strict Mono invariant:** Every `cmap`-mapped spacing glyph uses `1200` `UPEM`; combining marks keep `0` advance width.
 
 ## 5.1 Desktop Sidecar Loading and Packaging (`VER-SURF-64`)
@@ -147,11 +147,11 @@ All 14 binaries emit TrueType hinting tables (`gasp` v1, `cvt ` with 12 entries 
 
 Both `sharbh.dev` and `gh-pages` serve self-hosted webfonts without third-party dependencies or tracked font binaries.
 
-* **SFNT web subsets (`srx-font web-subset`):** Run `cargo xtask font web-subset --out-dir target/web-fonts` to emit `13` deterministic SFNT slices and `web-manifest.toml`. Slices split into `latin`, `scripts`, and `symbols` for `unicode-range` loading.
-* **WOFF 1.0 encoder (`crates/srx-site/src/webfont.rs`):** `srx-site` compresses each slice into content-hashed WOFF 1.0 (`font/woff`) through existing `flate2`. This step adds zero Cargo dependencies. The Regular Mono `latin` slice weighs about `16.3 KiB`. All `13` slices total about `316 KiB` under the `1.5 MiB` budget enforced by `verify.rs`.
+* **SFNT web subsets (`srx-font web-subset`):** Run `cargo xtask font web-subset --out-dir target/web-fonts` to emit `17` deterministic SFNT slices and `web-manifest.toml`. Slices split into `latin`, `scripts`, and `symbols` for `unicode-range` loading, including Regular, Bold, and Italic `scripts`.
+* **WOFF 1.0 encoder (`crates/srx-site/src/webfont.rs`):** `srx-site` compresses each slice into content-hashed WOFF 1.0 (`font/woff`) through existing `flate2`. This step adds zero Cargo dependencies. The Regular Mono `latin` slice weighs about `16 KiB`. All `17` slices total about `440 KiB` under the `1.5 MiB` budget enforced by `verify.rs`.
 * **CSP, caching, and zero-JS specimen (`crates/srx-site`):** Both sites set `font-src 'self'` and serve `/assets/fonts/*` with immutable cache headers. `verify.rs` validates CSS `url(...)` targets, WOFF magic bytes, and total byte budgets. Route `/fonts/` serves a zero-JS live specimen, and `/brand/` shows updated typography previews.
 * **Automatic CI rebuilds:** `.github/workflows/pages.yml` and `.github/workflows/website.yml` watch `crates/srx-font/**`, `crates/srx-icons/**`, and `brand/**`. Each workflow runs `web-subset` before `site build` and `site check --fonts-dir`. Git and `srx-web` keep `0 B` of font binaries.
-* **Trika-wide mono promotion and auto-sync:** `--srx-font-mono`, `--sn-font-mono`, and `--pn-font-mono` select `Sharbh Mono Nerd Font` across `sharbh.dev`, `shulni.dev`, and `prangri.dev`. `.github/workflows/fonts-sync.yml` rebuilds the `13` subsets and deploys `shulni.dev` and `prangri.dev` whenever `crates/srx-font/**`, `crates/srx-icons/**`, or `brand/fonts/**` change.
+* **Trika-wide mono promotion and auto-sync:** `--srx-font-mono`, `--sn-font-mono`, and `--pn-font-mono` select `Sharbh Mono Nerd Font` across `sharbh.dev`, `shulni.dev`, and `prangri.dev`. `.github/workflows/fonts-sync.yml` rebuilds the `17` subsets and deploys `shulni.dev` and `prangri.dev` whenever `crates/srx-font/**`, `crates/srx-icons/**`, or `brand/fonts/**` change.
 
 ---
 

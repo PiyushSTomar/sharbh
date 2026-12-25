@@ -211,7 +211,9 @@ fn print_usage() {
         "  install [--dir <path>]                        Build and install all 14 TTFs locally"
     );
     println!("  specimen [--out <path.html>]                  Generate offline HTML specimen page");
-    println!("  web-subset [--out-dir <dir>]                  Build 13 compact SFNT webfont slices + web-manifest.toml");
+    println!(
+        "  web-subset [--out-dir <dir>]                  Build 17 compact SFNT webfont slices + web-manifest.toml"
+    );
     println!(
         "  icons check                                   Validate all 734 Trinity, UI, File, and Nerd v3 IR icons"
     );

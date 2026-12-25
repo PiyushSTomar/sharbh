@@ -782,8 +782,8 @@ fn stage4_per_glyph_bytecode_hinting_and_devanagari_conjuncts_verify_cleanly() {
         assert_eq!(c.glyph.advance, MONO_ADVANCE);
         assert!(!c.glyph.outline.contours.is_empty());
     }
-    assert_eq!(normal.audit.glyph_count, 1210);
-    assert_eq!(strict.audit.glyph_count, 1229);
+    assert_eq!(normal.audit.glyph_count, 1215);
+    assert_eq!(strict.audit.glyph_count, 1234);
     assert_eq!(normal.audit.pua_total_present, 516);
 }
 
@@ -1078,10 +1078,16 @@ fn wave2_neo_grotesque_mono_stems_cursive_italics_and_paired_ampersand() {
     use srx_font::ligatures::build_coding_ligatures;
     use srx_font::outline::{CAP_HEIGHT, X_HEIGHT};
 
-    let upright =
-        build_latin_and_symbols(FontWeight::Regular, FontStyle::Upright, GlyphMetricMode::Mono);
-    let italic =
-        build_latin_and_symbols(FontWeight::Regular, FontStyle::Italic, GlyphMetricMode::Mono);
+    let upright = build_latin_and_symbols(
+        FontWeight::Regular,
+        FontStyle::Upright,
+        GlyphMetricMode::Mono,
+    );
+    let italic = build_latin_and_symbols(
+        FontWeight::Regular,
+        FontStyle::Italic,
+        GlyphMetricMode::Mono,
+    );
 
     fn find_glyph(list: &[srx_font::GeneratedGlyph], ch: char) -> &srx_font::GeneratedGlyph {
         let cp = ch as u32;
@@ -1156,13 +1162,13 @@ fn wave2_neo_grotesque_mono_stems_cursive_italics_and_paired_ampersand() {
 }
 
 #[test]
-fn web_subset_emits_13_verified_compact_slices_and_manifest() {
+fn web_subset_emits_17_verified_compact_slices_and_manifest() {
     use srx_font::{WEB_SUBSET_SPECS, build_all_web_subsets, render_web_manifest_toml};
 
     let run1 = build_all_web_subsets().unwrap_or_else(|e| panic!("web-subset 1 failed: {e}"));
     let run2 = build_all_web_subsets().unwrap_or_else(|e| panic!("web-subset 2 failed: {e}"));
-    assert_eq!(run1.len(), 13);
-    assert_eq!(WEB_SUBSET_SPECS.len(), 13);
+    assert_eq!(run1.len(), 17);
+    assert_eq!(WEB_SUBSET_SPECS.len(), 17);
 
     for (a, b) in run1.iter().zip(run2.iter()) {
         assert_eq!(a.spec.filename, b.spec.filename);
@@ -1183,12 +1189,95 @@ fn web_subset_emits_13_verified_compact_slices_and_manifest() {
     assert!(mono_latin.audit.has_gsub);
 
     let manifest = render_web_manifest_toml(&run1);
-    assert!(manifest.contains("subset_count = 13"));
+    assert!(manifest.contains("subset_count = 17"));
     assert!(manifest.contains("spdx = \"Apache-2.0\""));
     for s in &run1 {
         assert!(manifest.contains(s.spec.filename));
         assert!(manifest.contains(&s.audit.sha256));
     }
+}
+
+#[test]
+fn wave7_foundry_weight_squircle_box_miters_math_and_kern_audit() {
+    use srx_font::latin::TypefaceMaster;
+    use srx_font::scripts::build_extended_scripts;
+    use srx_font::variants::LATIN_KERN_PAIRS;
+    use std::collections::BTreeSet;
+
+    // 1. Calibrated Regular & Bold typeface master stems.
+    let reg = TypefaceMaster::new(
+        FontWeight::Regular,
+        FontStyle::Upright,
+        GlyphMetricMode::Mono,
+    );
+    let bold = TypefaceMaster::new(FontWeight::Bold, FontStyle::Upright, GlyphMetricMode::Mono);
+    assert_eq!((reg.v_stem, reg.h_bar), (172.0, 146.0));
+    assert_eq!((bold.v_stem, bold.h_bar), (252.0, 212.0));
+
+    // 2. CVT[5] matches Regular v_stem (172) and CVT[8] preserves Shirorekha (1220).
+    let variants = build_all_variants().unwrap_or_else(|e| panic!("build failed: {e}"));
+    let normal = variants
+        .iter()
+        .find(|v| v.spec.filename == "SharbhNerdFont-Regular.ttf")
+        .unwrap_or_else(|| panic!("missing SharbhNerdFont-Regular.ttf"));
+    let tables = parse_sfnt_tables(&normal.bytes).unwrap_or_else(|e| panic!("tables: {e}"));
+    let cvt = table_slice(&normal.bytes, &tables, b"cvt ").unwrap_or(&[]);
+    let cvt_5 = read_u16(cvt, 10).unwrap_or(0) as i16;
+    let cvt_8 = read_u16(cvt, 16).unwrap_or(0) as i16;
+    assert_eq!(cvt_5, 172);
+    assert_eq!(cvt_8, 1220);
+
+    // 3. Expanded kerning table (>= 220 pairs, zero duplicate keys).
+    assert!(
+        LATIN_KERN_PAIRS.len() >= 220,
+        "expected >= 220 kern pairs, got {}",
+        LATIN_KERN_PAIRS.len()
+    );
+    let mut seen = BTreeSet::new();
+    for &(l, r, val) in LATIN_KERN_PAIRS {
+        assert!(val != 0, "zero kern pair ({l:?}, {r:?})");
+        assert!(
+            seen.insert((l, r)),
+            "duplicate kern pair ({l:?}, {r:?}) in LATIN_KERN_PAIRS"
+        );
+    }
+
+    // 4. Blackboard-bold math (ℂ ℕ ℚ ℝ ℤ) and cap-height Greek θ.
+    let ext = build_extended_scripts(
+        FontWeight::Regular,
+        FontStyle::Upright,
+        GlyphMetricMode::Mono,
+    );
+    for cp in [0x2102u32, 0x2115, 0x211A, 0x211D, 0x2124] {
+        let g = ext
+            .iter()
+            .find(|g| g.codepoints.contains(&cp))
+            .unwrap_or_else(|| panic!("missing blackboard math U+{cp:04X}"));
+        assert!(!g.outline.contours.is_empty());
+    }
+    let theta = ext
+        .iter()
+        .find(|g| g.codepoints.contains(&0x03B8))
+        .unwrap_or_else(|| panic!("missing Greek theta U+03B8"));
+    let tb = theta.outline.bbox();
+    assert!(
+        tb.y_max - tb.y_min >= 1350,
+        "expected cap-height theta span >= 1350, got [{}, {}]",
+        tb.y_min,
+        tb.y_max
+    );
+
+    // 5. Double-line corner ╔ (U+2554) emits exactly 4 non-overlapping bar contours with clean miter.
+    let latin = build_latin_and_symbols(
+        FontWeight::Regular,
+        FontStyle::Upright,
+        GlyphMetricMode::Mono,
+    );
+    let dbl_tl = latin
+        .iter()
+        .find(|g| g.codepoints.contains(&0x2554))
+        .unwrap_or_else(|| panic!("missing U+2554"));
+    assert_eq!(dbl_tl.outline.contours.len(), 4);
 }
 
 #[test]

@@ -20,8 +20,8 @@ pub const OVERSHOOT: i16 = 22;
 pub const MONO_ADVANCE: u16 = 1200;
 /// Normal-width Nerd Font icon advance width (1.5x mono cell).
 pub const NORMAL_ICON_ADVANCE: u16 = 1800;
-/// Horizontal shear tangent for -11 degree italic slant (`tan(11°)`).
-pub const ITALIC_SLANT_TAN: f64 = 0.194_380_309_1;
+/// Horizontal shear tangent for -9.5 degree italic slant (`tan(9.5°)`).
+pub const ITALIC_SLANT_TAN: f64 = 0.167_342_607_0;
 
 /// Four control points `(p0, p1, p2, p3)` describing one cubic Bezier segment.
 pub type CubicSegment = ((f64, f64), (f64, f64), (f64, f64), (f64, f64));
@@ -364,7 +364,8 @@ impl GlyphOutline {
         if closed && clean.len() >= 2 {
             let first = clean[0];
             let last = clean[clean.len() - 1];
-            let d2 = (last.0 - first.0) * (last.0 - first.0) + (last.1 - first.1) * (last.1 - first.1);
+            let d2 =
+                (last.0 - first.0) * (last.0 - first.0) + (last.1 - first.1) * (last.1 - first.1);
             if d2 < 0.25 {
                 clean.pop();
             }
@@ -478,7 +479,14 @@ impl GlyphOutline {
             return;
         }
         if sweep.abs() >= 2.0 * PI - 1e-3 {
-            self.add_ellipse_ring(cx, cy, rx + hw, ry + hw, (rx - hw).max(0.0), (ry - hw).max(0.0));
+            self.add_ellipse_ring(
+                cx,
+                cy,
+                rx + hw,
+                ry + hw,
+                (rx - hw).max(0.0),
+                (ry - hw).max(0.0),
+            );
             return;
         }
 
@@ -563,15 +571,7 @@ impl GlyphOutline {
     }
 
     /// Adds an optical-contrast elliptical ring with independent vertical stem and horizontal bar thicknesses.
-    pub fn add_oval_ring(
-        &mut self,
-        cx: f64,
-        cy: f64,
-        rx: f64,
-        ry: f64,
-        v_stem: f64,
-        h_bar: f64,
-    ) {
+    pub fn add_oval_ring(&mut self, cx: f64, cy: f64, rx: f64, ry: f64, v_stem: f64, h_bar: f64) {
         self.add_ellipse_ring(
             cx,
             cy,
@@ -580,6 +580,238 @@ impl GlyphOutline {
             (rx - v_stem).max(20.0),
             (ry - h_bar).max(20.0),
         );
+    }
+
+    /// Adds a modern C1-continuous Swiss/coding squircle ring (outer CW + inner CCW)
+    /// using 8-segment quadratic Beziers with exact on-curve extrema for TrueType hinting.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_squircle_ring(
+        &mut self,
+        cx: f64,
+        cy: f64,
+        rx: f64,
+        ry: f64,
+        v_stem: f64,
+        h_bar: f64,
+        flatness: f64,
+    ) {
+        let f = flatness.clamp(0.0, 0.45);
+        let m_out = (std::f64::consts::FRAC_1_SQRT_2 + f * 0.24).min(0.84);
+        let m_in = (std::f64::consts::FRAC_1_SQRT_2 + f * 0.16).min(0.80);
+        self.add_squircle(cx, cy, rx, ry, m_out, true);
+        let irx = (rx - v_stem).max(20.0);
+        let iry = (ry - h_bar).max(20.0);
+        if irx >= 20.0 && iry >= 20.0 {
+            self.add_squircle(cx, cy, irx, iry, m_in, false);
+        }
+    }
+
+    /// Adds a single closed C1-continuous superellipse contour parameterized by diagonal `m`.
+    fn add_squircle(&mut self, cx: f64, cy: f64, rx: f64, ry: f64, m: f64, clockwise: bool) {
+        if rx < 1.0 || ry < 1.0 {
+            return;
+        }
+        let c = 2.0 * m - 1.0;
+        let pts = vec![
+            Point::on(round_i16(cx + rx), round_i16(cy)),
+            Point::off(round_i16(cx + rx), round_i16(cy - ry * c)),
+            Point::on(round_i16(cx + rx * m), round_i16(cy - ry * m)),
+            Point::off(round_i16(cx + rx * c), round_i16(cy - ry)),
+            Point::on(round_i16(cx), round_i16(cy - ry)),
+            Point::off(round_i16(cx - rx * c), round_i16(cy - ry)),
+            Point::on(round_i16(cx - rx * m), round_i16(cy - ry * m)),
+            Point::off(round_i16(cx - rx), round_i16(cy - ry * c)),
+            Point::on(round_i16(cx - rx), round_i16(cy)),
+            Point::off(round_i16(cx - rx), round_i16(cy + ry * c)),
+            Point::on(round_i16(cx - rx * m), round_i16(cy + ry * m)),
+            Point::off(round_i16(cx - rx * c), round_i16(cy + ry)),
+            Point::on(round_i16(cx), round_i16(cy + ry)),
+            Point::off(round_i16(cx + rx * c), round_i16(cy + ry)),
+            Point::on(round_i16(cx + rx * m), round_i16(cy + ry * m)),
+            Point::off(round_i16(cx + rx), round_i16(cy + ry * c)),
+        ];
+        self.push_contour(Contour(pts), clockwise);
+    }
+
+    /// Expands an open polyline into a continuous ribbon contour with miter/bevel joins
+    /// and crisp perpendicular flat end caps (zero round-cap protrusion).
+    pub fn add_stroke_polyline_flat(&mut self, pts: &[(f64, f64)], width: f64) {
+        let mut clean: Vec<(f64, f64)> = Vec::with_capacity(pts.len());
+        for &p in pts {
+            if let Some(&prev) = clean.last() {
+                let d2 = (p.0 - prev.0) * (p.0 - prev.0) + (p.1 - prev.1) * (p.1 - prev.1);
+                if d2 < 0.25 {
+                    continue;
+                }
+            }
+            clean.push(p);
+        }
+        if clean.len() < 2 {
+            return;
+        }
+        let hw = (width * 0.5).max(1.0);
+        let seg_count = clean.len() - 1;
+        let mut normals: Vec<(f64, f64)> = Vec::with_capacity(seg_count);
+        for i in 0..seg_count {
+            let dx = clean[i + 1].0 - clean[i].0;
+            let dy = clean[i + 1].1 - clean[i].1;
+            let len = (dx * dx + dy * dy).sqrt().max(1e-6);
+            normals.push((-dy / len, dx / len));
+        }
+
+        let mut contour = Vec::with_capacity(clean.len() * 2 + 4);
+        let n_first = normals[0];
+        let n_last = normals[seg_count - 1];
+
+        contour.push(Point::on(
+            round_i16(clean[0].0 + n_first.0 * hw),
+            round_i16(clean[0].1 + n_first.1 * hw),
+        ));
+        for i in 1..seg_count {
+            push_offset_join(&mut contour, clean[i], normals[i - 1], normals[i], hw);
+        }
+        // Flat perpendicular end cap.
+        contour.push(Point::on(
+            round_i16(clean[seg_count].0 + n_last.0 * hw),
+            round_i16(clean[seg_count].1 + n_last.1 * hw),
+        ));
+        contour.push(Point::on(
+            round_i16(clean[seg_count].0 - n_last.0 * hw),
+            round_i16(clean[seg_count].1 - n_last.1 * hw),
+        ));
+        for i in (1..seg_count).rev() {
+            let rn0 = (-normals[i].0, -normals[i].1);
+            let rn1 = (-normals[i - 1].0, -normals[i - 1].1);
+            push_offset_join(&mut contour, clean[i], rn0, rn1, hw);
+        }
+        // Flat perpendicular start cap.
+        contour.push(Point::on(
+            round_i16(clean[0].0 - n_first.0 * hw),
+            round_i16(clean[0].1 - n_first.1 * hw),
+        ));
+        self.push_contour(Contour(contour), true);
+    }
+
+    /// Adds a smooth quadratic-Bezier stroked arc with crisp perpendicular flat end cuts.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_stroke_arc_flat(
+        &mut self,
+        cx: f64,
+        cy: f64,
+        rx: f64,
+        ry: f64,
+        start_rad: f64,
+        end_rad: f64,
+        width: f64,
+        _segments: usize,
+    ) {
+        let hw = (width * 0.5).max(1.0);
+        let sweep = end_rad - start_rad;
+        if sweep.abs() < 1e-4 {
+            return;
+        }
+        if sweep.abs() >= 2.0 * PI - 1e-3 {
+            self.add_ellipse_ring(
+                cx,
+                cy,
+                rx + hw,
+                ry + hw,
+                (rx - hw).max(0.0),
+                (ry - hw).max(0.0),
+            );
+            return;
+        }
+
+        let steps = ((sweep.abs() / (PI * 0.25)).ceil() as usize).max(1);
+        let dt = sweep / (steps as f64);
+        let inv_cos = 1.0 / crate::math::cos(dt * 0.5);
+        let orx = rx + hw;
+        let ory = ry + hw;
+        let irx = (rx - hw).max(1.0);
+        let iry = (ry - hw).max(1.0);
+
+        let mut pts = Vec::with_capacity(steps * 4 + 4);
+        for i in 0..steps {
+            let a0 = start_rad + (i as f64) * dt;
+            let am = a0 + dt * 0.5;
+            pts.push(Point::on(
+                round_i16(cx + orx * crate::math::cos(a0)),
+                round_i16(cy + ory * crate::math::sin(a0)),
+            ));
+            pts.push(Point::off(
+                round_i16(cx + orx * inv_cos * crate::math::cos(am)),
+                round_i16(cy + ory * inv_cos * crate::math::sin(am)),
+            ));
+        }
+        let ec = crate::math::cos(end_rad);
+        let es = crate::math::sin(end_rad);
+        pts.push(Point::on(
+            round_i16(cx + orx * ec),
+            round_i16(cy + ory * es),
+        ));
+        // Flat perpendicular cut to inner end.
+        for i in 0..steps {
+            let a0 = end_rad - (i as f64) * dt;
+            let am = a0 - dt * 0.5;
+            pts.push(Point::on(
+                round_i16(cx + irx * crate::math::cos(a0)),
+                round_i16(cy + iry * crate::math::sin(a0)),
+            ));
+            pts.push(Point::off(
+                round_i16(cx + irx * inv_cos * crate::math::cos(am)),
+                round_i16(cy + iry * inv_cos * crate::math::sin(am)),
+            ));
+        }
+        let sc = crate::math::cos(start_rad);
+        let ss = crate::math::sin(start_rad);
+        pts.push(Point::on(
+            round_i16(cx + irx * sc),
+            round_i16(cy + iry * ss),
+        ));
+
+        self.push_contour(Contour(pts), true);
+    }
+
+    /// Samples a single cubic Bezier curve and strokes it with flat perpendicular end caps.
+    pub fn add_cubic_ribbon_flat(
+        &mut self,
+        p0: (f64, f64),
+        p1: (f64, f64),
+        p2: (f64, f64),
+        p3: (f64, f64),
+        width: f64,
+        steps: usize,
+    ) {
+        self.add_cubic_chain_flat(&[(p0, p1, p2, p3)], width, steps);
+    }
+
+    /// Concatenates chained cubic Bezier segments into a flat-capped continuous ribbon.
+    pub fn add_cubic_chain_flat(
+        &mut self,
+        segments: &[CubicSegment],
+        width: f64,
+        steps_per_seg: usize,
+    ) {
+        if segments.is_empty() {
+            return;
+        }
+        let n = steps_per_seg.max(8);
+        let mut pts = Vec::with_capacity(segments.len() * n + 1);
+        for (idx, &(p0, p1, p2, p3)) in segments.iter().enumerate() {
+            let start_i = if idx == 0 { 0 } else { 1 };
+            for i in start_i..=n {
+                let t = (i as f64) / (n as f64);
+                let mt = 1.0 - t;
+                let mt2 = mt * mt;
+                let t2 = t * t;
+                let x =
+                    mt2 * mt * p0.0 + 3.0 * mt2 * t * p1.0 + 3.0 * mt * t2 * p2.0 + t2 * t * p3.0;
+                let y =
+                    mt2 * mt * p0.1 + 3.0 * mt2 * t * p1.1 + 3.0 * mt * t2 * p2.1 + t2 * t * p3.1;
+                pts.push((x, y));
+            }
+        }
+        self.add_stroke_polyline_flat(&pts, width);
     }
 
     /// Samples a single cubic Bezier curve and strokes it as one continuous ribbon contour.
@@ -609,14 +841,10 @@ impl GlyphOutline {
                 let mt = 1.0 - t;
                 let mt2 = mt * mt;
                 let t2 = t * t;
-                let x = mt2 * mt * p0.0
-                    + 3.0 * mt2 * t * p1.0
-                    + 3.0 * mt * t2 * p2.0
-                    + t2 * t * p3.0;
-                let y = mt2 * mt * p0.1
-                    + 3.0 * mt2 * t * p1.1
-                    + 3.0 * mt * t2 * p2.1
-                    + t2 * t * p3.1;
+                let x =
+                    mt2 * mt * p0.0 + 3.0 * mt2 * t * p1.0 + 3.0 * mt * t2 * p2.0 + t2 * t * p3.0;
+                let y =
+                    mt2 * mt * p0.1 + 3.0 * mt2 * t * p1.1 + 3.0 * mt * t2 * p2.1 + t2 * t * p3.1;
                 pts.push((x, y));
             }
         }
@@ -638,13 +866,7 @@ fn signed_poly_area_2x(pts: &[(f64, f64)]) -> f64 {
     sum
 }
 
-fn push_offset_join(
-    out: &mut Vec<Point>,
-    p: (f64, f64),
-    n0: (f64, f64),
-    n1: (f64, f64),
-    hw: f64,
-) {
+fn push_offset_join(out: &mut Vec<Point>, p: (f64, f64), n0: (f64, f64), n1: (f64, f64), hw: f64) {
     let dot = n0.0 * n1.0 + n0.1 * n1.1;
     if dot > 0.995 {
         out.push(Point::on(

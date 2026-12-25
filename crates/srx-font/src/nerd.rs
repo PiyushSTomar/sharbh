@@ -203,9 +203,15 @@ fn build_powerline_glyph(
         }
         // Solid right/left triangles
         0xE0B0 => o.add_polygon(&[(x0, y0), (x1, ym), (x0, y1)], true),
-        0xE0B1 => o.add_stroke_polyline(&[(0.0, y0 + t * 0.5), (w, ym), (0.0, y1 - t * 0.5)], t, false),
+        0xE0B1 => o.add_stroke_polyline(
+            &[(0.0, y0 + t * 0.5), (w, ym), (0.0, y1 - t * 0.5)],
+            t,
+            false,
+        ),
         0xE0B2 => o.add_polygon(&[(x1, y0), (x0, ym), (x1, y1)], true),
-        0xE0B3 => o.add_stroke_polyline(&[(w, y0 + t * 0.5), (0.0, ym), (w, y1 - t * 0.5)], t, false),
+        0xE0B3 => {
+            o.add_stroke_polyline(&[(w, y0 + t * 0.5), (0.0, ym), (w, y1 - t * 0.5)], t, false)
+        }
         // Right/left semicircles
         0xE0B4 => {
             let mut pts = vec![(x0, y1), (x0, y0)];

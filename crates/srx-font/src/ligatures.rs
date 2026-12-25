@@ -17,9 +17,9 @@ pub struct LigatureSpec {
 #[must_use]
 pub fn build_coding_ligatures(weight: FontWeight, style: FontStyle) -> Vec<LigatureSpec> {
     let master = TypefaceMaster::new(weight, style, GlyphMetricMode::Mono);
-    let v = master.v_stem * 0.90;
-    let h = master.h_bar * 0.90;
-    let d = master.diag_stem * 0.90;
+    let v = master.v_stem * 0.86;
+    let h = master.h_bar * 0.86;
+    let d = master.diag_stem * 0.86;
     let s = d;
     let cy = f64::from(X_HEIGHT) * 0.58;
     let cap = master.cap;
@@ -58,20 +58,15 @@ pub fn build_coding_ligatures(weight: FontWeight, style: FontStyle) -> Vec<Ligat
     {
         let mut o = GlyphOutline::empty();
         let w = cell * 3.0;
-        o.add_hbar(200.0, w - 200.0, cy, h);
-        o.add_stroke_polyline(
-            &[(620.0, cy + 340.0), (200.0, cy), (620.0, cy - 340.0)],
-            d,
-            false,
-        );
-        o.add_stroke_polyline(
+        o.add_hbar(200.0 + d * 0.65, w - 200.0 - d * 0.65, cy, h);
+        o.add_stroke_polyline_flat(&[(620.0, cy + 340.0), (200.0, cy), (620.0, cy - 340.0)], d);
+        o.add_stroke_polyline_flat(
             &[
                 (w - 620.0, cy + 340.0),
                 (w - 200.0, cy),
                 (w - 620.0, cy - 340.0),
             ],
             d,
-            false,
         );
         push("<->", "lig_bidir_arrow", o);
     }
@@ -91,15 +86,14 @@ pub fn build_coding_ligatures(weight: FontWeight, style: FontStyle) -> Vec<Ligat
     {
         let mut o = GlyphOutline::empty();
         let w = cell * 2.0;
-        o.add_hbar(180.0, w - 200.0, cy, h);
-        o.add_stroke_polyline(
+        o.add_hbar(180.0, w - 200.0 - d * 0.65, cy, h);
+        o.add_stroke_polyline_flat(
             &[
                 (w - 680.0, cy + 360.0),
                 (w - 200.0, cy),
                 (w - 680.0, cy - 360.0),
             ],
             d,
-            false,
         );
         push("->", "lig_arrow_right", o);
     }
@@ -107,16 +101,15 @@ pub fn build_coding_ligatures(weight: FontWeight, style: FontStyle) -> Vec<Ligat
     {
         let mut o = GlyphOutline::empty();
         let w = cell * 2.0;
-        o.add_hbar(180.0, w - 420.0, cy + 160.0, h);
-        o.add_hbar(180.0, w - 420.0, cy - 160.0, h);
-        o.add_stroke_polyline(
+        o.add_hbar(180.0, w - 380.0, cy + 160.0, h);
+        o.add_hbar(180.0, w - 380.0, cy - 160.0, h);
+        o.add_stroke_polyline_flat(
             &[
                 (w - 720.0, cy + 400.0),
                 (w - 200.0, cy),
                 (w - 720.0, cy - 400.0),
             ],
             d * 0.96,
-            false,
         );
         push("=>", "lig_fat_arrow", o);
     }
@@ -124,20 +117,19 @@ pub fn build_coding_ligatures(weight: FontWeight, style: FontStyle) -> Vec<Ligat
     {
         let mut o = GlyphOutline::empty();
         let w = cell * 2.0;
-        o.add_hbar(200.0, w - 180.0, cy, h);
-        o.add_stroke_polyline(
-            &[(680.0, cy + 360.0), (200.0, cy), (680.0, cy - 360.0)],
-            d,
-            false,
-        );
+        o.add_hbar(200.0 + d * 0.65, w - 180.0, cy, h);
+        o.add_stroke_polyline_flat(&[(680.0, cy + 360.0), (200.0, cy), (680.0, cy - 360.0)], d);
         push("<-", "lig_arrow_left", o);
     }
-    // :: (path separator)
+    // :: (path separator harmonized with single ':')
     {
         let mut o = GlyphOutline::empty();
-        for x in [cell * 0.62, cell * 1.38] {
-            o.add_circle(x, s * 0.72, s * 0.68, true);
-            o.add_circle(x, f64::from(X_HEIGHT) * 0.84, s * 0.68, true);
+        let r = (master.v_stem * 0.54)
+            .clamp(72.0, if master.v_stem > 200.0 { 138.0 } else { 104.0 })
+            * 0.96;
+        for x in [cell * 0.72, cell * 1.28] {
+            o.add_circle(x, f64::from(X_HEIGHT) * 0.14 + r, r, true);
+            o.add_circle(x, f64::from(X_HEIGHT) * 0.78 - r, r, true);
         }
         push("::", "lig_path_sep", o);
     }
@@ -188,14 +180,13 @@ pub fn build_coding_ligatures(weight: FontWeight, style: FontStyle) -> Vec<Ligat
     {
         let mut o = GlyphOutline::empty();
         let w = cell * 2.0;
-        o.add_stroke_polyline(
+        o.add_stroke_polyline_flat(
             &[
                 (w - 280.0, cy + 400.0),
                 (260.0, cy + 120.0),
                 (w - 280.0, cy - 160.0),
             ],
             d * 0.94,
-            false,
         );
         o.add_hbar(260.0, w - 280.0, cy - 360.0, h);
         push("<=", "lig_le", o);
@@ -204,14 +195,13 @@ pub fn build_coding_ligatures(weight: FontWeight, style: FontStyle) -> Vec<Ligat
     {
         let mut o = GlyphOutline::empty();
         let w = cell * 2.0;
-        o.add_stroke_polyline(
+        o.add_stroke_polyline_flat(
             &[
                 (280.0, cy + 400.0),
                 (w - 260.0, cy + 120.0),
                 (280.0, cy - 160.0),
             ],
             d * 0.94,
-            false,
         );
         o.add_hbar(280.0, w - 260.0, cy - 360.0, h);
         push(">=", "lig_ge", o);
@@ -253,12 +243,19 @@ pub fn build_coding_ligatures(weight: FontWeight, style: FontStyle) -> Vec<Ligat
         let mut o = GlyphOutline::empty();
         o.add_stroke_segment(280.0, desc * 0.55, 1080.0, cap * 0.98, s * 0.88);
         let cx = 1660.0;
-        let r = 280.0;
+        let star_y = cy + 50.0;
+        let r = 320.0;
         for k in 0..3 {
             let a = (k as f64) * std::f64::consts::PI / 3.0 + std::f64::consts::FRAC_PI_2;
             let ca = crate::math::cos(a);
             let sa = crate::math::sin(a);
-            o.add_stroke_segment(cx - r * ca, cy - r * sa, cx + r * ca, cy + r * sa, s * 0.76);
+            o.add_stroke_segment(
+                cx - r * ca,
+                star_y - r * sa,
+                cx + r * ca,
+                star_y + r * sa,
+                d * 0.80,
+            );
         }
         push("/*", "lig_comment_open", o);
     }
@@ -266,12 +263,19 @@ pub fn build_coding_ligatures(weight: FontWeight, style: FontStyle) -> Vec<Ligat
     {
         let mut o = GlyphOutline::empty();
         let cx = 740.0;
-        let r = 280.0;
+        let star_y = cy + 50.0;
+        let r = 320.0;
         for k in 0..3 {
             let a = (k as f64) * std::f64::consts::PI / 3.0 + std::f64::consts::FRAC_PI_2;
             let ca = crate::math::cos(a);
             let sa = crate::math::sin(a);
-            o.add_stroke_segment(cx - r * ca, cy - r * sa, cx + r * ca, cy + r * sa, s * 0.76);
+            o.add_stroke_segment(
+                cx - r * ca,
+                star_y - r * sa,
+                cx + r * ca,
+                star_y + r * sa,
+                d * 0.80,
+            );
         }
         o.add_stroke_segment(1320.0, desc * 0.55, 2120.0, cap * 0.98, s * 0.88);
         push("*/", "lig_comment_close", o);

@@ -538,11 +538,7 @@ fn generate_glyph_instructions(contours: &[crate::outline::Contour]) -> Vec<u8> 
             if !p.on_curve || idx > usize::from(u16::MAX) {
                 continue;
             }
-            for (target_y, cvt_idx) in [
-                (0i16, 0u8),
-                (-OVERSHOOT, 9u8),
-                (DESCENDER, 4u8),
-            ] {
+            for (target_y, cvt_idx) in [(0i16, 0u8), (-OVERSHOOT, 9u8), (DESCENDER, 4u8)] {
                 let d = (p.y - target_y).abs();
                 if d <= TOL && bot_anchor.is_none_or(|(_, best, _)| d < best) {
                     bot_anchor = Some((idx, d, cvt_idx));
@@ -776,9 +772,9 @@ fn encode_gasp() -> Vec<u8> {
 
 fn encode_cvt(bold: bool) -> Vec<u8> {
     let (stem, hbar) = if bold {
-        (196i16, 182i16)
+        (252i16, 212i16)
     } else {
-        (128i16, 118i16)
+        (172i16, 146i16)
     };
     // Index 8 (1220) pins the Devanagari Shirorekha bar; 9..=11 hold optical overshoot targets.
     let values: [i16; 12] = [

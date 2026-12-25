@@ -133,13 +133,9 @@ fn add_mark(o: &mut GlyphOutline, mark: Mark, cx: f64, base_top: f64, w: f64) {
         }
         Mark::Slash => {
             let b = o.bbox();
-            o.add_stroke_segment(
-                f64::from(b.x_min) - 60.0,
-                f64::from(b.y_min) - 55.0,
-                f64::from(b.x_max) + 60.0,
-                f64::from(b.y_max) + 55.0,
-                mw * 0.88,
-            );
+            let cx = (f64::from(b.x_min) + f64::from(b.x_max)) * 0.5;
+            let cy = (f64::from(b.y_min) + f64::from(b.y_max)) * 0.46;
+            o.add_stroke_segment(cx - 170.0, cy - 115.0, cx + 170.0, cy + 115.0, mw * 0.82);
         }
         Mark::StrokeBar => {
             let b = o.bbox();
@@ -167,16 +163,7 @@ fn compose_accented(base: char, marks: &[Mark], master: TypefaceMaster) -> (u16,
         let mut out = GlyphOutline::empty();
         if master.cursive {
             out.add_vstem(sx, 120.0, xh, v * 0.94);
-            out.add_stroke_arc(
-                sx + 115.0,
-                120.0,
-                115.0,
-                105.0,
-                PI,
-                PI * 1.72,
-                v * 0.88,
-                10,
-            );
+            out.add_stroke_arc(sx + 115.0, 120.0, 115.0, 105.0, PI, PI * 1.72, v * 0.88, 10);
         } else {
             out.add_vstem(sx, 0.0, xh, v * 0.94);
             if master.mono {
@@ -558,40 +545,40 @@ fn draw_latin_special(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
             let (_, mut a) = draw_ascii('A', weight);
             a.scale_and_translate(0.76, 1.0, 0.0, 0.0);
             let (_, mut e) = draw_ascii('E', weight);
-            e.scale_and_translate(0.76, 1.0, 620.0, 0.0);
+            e.scale_and_translate(0.76, 1.0, 740.0, 0.0);
             o.merge(a);
             o.merge(e);
-            1420.0
+            1540.0
         }
         0x00E6 => {
             // æ
             let (_, mut a) = draw_ascii('a', weight);
             a.scale_and_translate(0.74, 1.0, 0.0, 0.0);
             let (_, mut e) = draw_ascii('e', weight);
-            e.scale_and_translate(0.74, 1.0, 580.0, 0.0);
+            e.scale_and_translate(0.74, 1.0, 660.0, 0.0);
             o.merge(a);
             o.merge(e);
-            1320.0
+            1420.0
         }
         0x0152 => {
             // Œ
             let (_, mut o1) = draw_ascii('O', weight);
             o1.scale_and_translate(0.76, 1.0, 0.0, 0.0);
             let (_, mut e) = draw_ascii('E', weight);
-            e.scale_and_translate(0.76, 1.0, 690.0, 0.0);
+            e.scale_and_translate(0.76, 1.0, 790.0, 0.0);
             o.merge(o1);
             o.merge(e);
-            1480.0
+            1600.0
         }
         0x0153 => {
             // œ
             let (_, mut o1) = draw_ascii('o', weight);
             o1.scale_and_translate(0.74, 1.0, 0.0, 0.0);
             let (_, mut e) = draw_ascii('e', weight);
-            e.scale_and_translate(0.74, 1.0, 620.0, 0.0);
+            e.scale_and_translate(0.74, 1.0, 700.0, 0.0);
             o.merge(o1);
             o.merge(e);
-            1360.0
+            1460.0
         }
         0x00DE => {
             // Þ
@@ -872,9 +859,17 @@ fn draw_greek(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
             (1020, o)
         }
         0x03B8 => {
-            // θ
-            o.add_ring(520.0, cap * 0.50, 320.0, (320.0 - s * 0.84).max(80.0));
-            o.add_stroke_segment(220.0, cap * 0.50, 820.0, cap * 0.50, s * 0.80);
+            // θ: cap-height vertical squircle oval with crisp horizontal bar
+            o.add_squircle_ring(
+                520.0,
+                cap * 0.50,
+                340.0,
+                cap * 0.50 + 22.0,
+                s * 0.88,
+                s * 0.78,
+                0.28,
+            );
+            o.add_hbar(240.0, 800.0, cap * 0.50, s * 0.76);
             (1040, o)
         }
         0x03B9 => {
@@ -1672,5 +1667,101 @@ pub fn build_extended_scripts(
         out.push(finalize_glyph(cp, name, adv, o, style, metric_mode));
     }
 
+    // 5. Blackboard-bold mathematical number sets (ℂ ℕ ℚ ℝ ℤ)
+    let blackboard: &[(u32, &str)] = &[
+        (0x2102, "double_C"),
+        (0x2115, "double_N"),
+        (0x211A, "double_Q"),
+        (0x211D, "double_R"),
+        (0x2124, "double_Z"),
+    ];
+    for &(cp, name) in blackboard {
+        let (adv, o) = draw_blackboard(cp, weight);
+        out.push(finalize_glyph(cp, name, adv, o, style, metric_mode));
+    }
+
     out
+}
+
+/// Draws clean-room blackboard-bold number sets (`ℂ ℕ ℚ ℝ ℤ`) matched to `CAP_HEIGHT`.
+fn draw_blackboard(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
+    let s = match weight {
+        FontWeight::Regular => weight.stroke() * 0.68,
+        FontWeight::Bold => weight.stroke() * 0.74,
+    };
+    let cap = f64::from(CAP_HEIGHT);
+    let mut o = GlyphOutline::empty();
+    let adv: u16 = match cp {
+        0x2102 => {
+            // ℂ
+            o.add_stroke_arc_flat(
+                620.0,
+                cap * 0.5,
+                430.0,
+                cap * 0.50 + 20.0,
+                0.72,
+                2.0 * PI - 0.72,
+                s,
+                24,
+            );
+            o.add_vstem(360.0, cap * 0.16, cap * 0.84, s * 0.82);
+            1140
+        }
+        0x2115 => {
+            // ℕ
+            o.add_vstem(210.0, 0.0, cap, s);
+            o.add_vstem(990.0, 0.0, cap, s);
+            o.add_stroke_segment(210.0, cap - 20.0, 820.0, 20.0, s * 0.90);
+            o.add_stroke_segment(380.0, cap - 20.0, 990.0, 20.0, s * 0.90);
+            1200
+        }
+        0x211A => {
+            // ℚ
+            o.add_squircle_ring(
+                600.0,
+                cap * 0.5,
+                430.0,
+                cap * 0.50 + 20.0,
+                s,
+                s * 0.92,
+                0.28,
+            );
+            o.add_vstem(355.0, cap * 0.16, cap * 0.84, s * 0.78);
+            o.add_stroke_segment(680.0, cap * 0.24, 1020.0, -70.0, s * 0.92);
+            1200
+        }
+        0x211D => {
+            // ℝ
+            o.add_vstem(200.0, 0.0, cap, s);
+            o.add_vstem(385.0, 0.0, cap, s);
+            o.add_hbar(150.0, 690.0, cap - s * 0.48, s * 0.92);
+            o.add_hbar(150.0, 690.0, cap * 0.49, s * 0.90);
+            o.add_stroke_arc_flat(
+                690.0,
+                cap * 0.745,
+                310.0,
+                cap * 0.255 - s * 0.46,
+                -PI * 0.5,
+                PI * 0.5,
+                s * 0.92,
+                16,
+            );
+            o.add_stroke_segment(640.0, cap * 0.49, 1040.0, 0.0, s * 0.94);
+            1160
+        }
+        0x2124 => {
+            // ℤ
+            o.add_hbar(180.0, 1020.0, cap - s * 0.48, s);
+            o.add_hbar(180.0, 1020.0, s * 0.48, s);
+            o.add_stroke_segment(840.0, cap - s * 0.35, 190.0, s * 0.35, s * 0.88);
+            o.add_stroke_segment(1010.0, cap - s * 0.35, 360.0, s * 0.35, s * 0.88);
+            1200
+        }
+        _ => {
+            let (a, g) = draw_ascii('?', weight);
+            o = g;
+            a
+        }
+    };
+    (adv, o)
 }
