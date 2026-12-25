@@ -51,6 +51,10 @@ const MAX_CLI_PEER_HINTS: usize = 64;
 /// Maximum UTF-8 byte length accepted for an explicit CLI `--tracker` URL.
 #[cfg(any(unix, test))]
 const MAX_CLI_TRACKER_URL_BYTES: usize = 2_048;
+/// Maximum byte length accepted for one inline or `@file` `--room-peer` JSON entry (`16 KiB`).
+const MAX_ROOM_PEER_FILE_BYTES: u64 = 16 * 1024;
+/// Maximum allowed idle shutdown timeout for `srx blob anchor` (`24 h`).
+const MAX_ANCHOR_IDLE_TIMEOUT_SECS: u64 = 86_400;
 
 static NEXT_BLOB_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -311,6 +315,9 @@ pub enum BlobCommand {
         /// Explicit HTTPS BEP 19 WebSeed URL hint (repeatable).
         #[arg(long = "webseed")]
         webseeds: Vec<String>,
+        /// Room peer `EndpointAddr` JSON or `@<path>` for authenticated `HaveBlob` discovery (repeatable).
+        #[arg(long = "room-peer")]
+        room_peers: Vec<String>,
         /// Override srxd state directory.
         #[arg(long)]
         state_dir: Option<PathBuf>,
@@ -425,6 +432,264 @@ pub enum BlobCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Run a headless `iroh-private` team seed anchor (`srx-blob --anchor`) over a CAS directory.
+    Anchor {
+        /// Override read-only CAS directory (defaults to `<state_dir>/blobs/blake3`).
+        #[arg(long)]
+        cas_dir: Option<PathBuf>,
+        /// Override writable staging directory (defaults to `<state_dir>/blobs/.staging/anchor`).
+        #[arg(long)]
+        staging_dir: Option<PathBuf>,
+        /// Trusted 64-hex Ed25519 peer ID allowed to query `HaveBlob` (repeatable).
+        #[arg(long = "allow-peer")]
+        allow_peers: Vec<String>,
+        /// Optional idle shutdown timeout in seconds (`1..=86400`).
+        #[arg(long)]
+        idle_timeout_s: Option<u64>,
+        /// Explicit path to the `srx-blob` worker binary.
+        #[arg(long)]
+        bin: Option<PathBuf>,
+        /// Override srxd state directory.
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+    },
+}
+
+fn validate_lower_hex_32_nonzero(raw: &str, label: &str) -> Result<String, String> {
+    if raw.len() != 64
+        || !raw.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        || !raw.bytes().any(|b| b != b'0')
+    {
+        return Err(format!(
+            "invalid {label}: expected 64-char non-zero lowercase hex"
+        ));
+    }
+    Ok(raw.to_owned())
+}
+
+fn validate_anchor_dir_path(path: &Path, label: &str) -> Result<String, String> {
+    let raw = path
+        .to_str()
+        .ok_or_else(|| format!("{label} path must be valid UTF-8"))?;
+    if raw.is_empty()
+        || path.components().any(|c| matches!(c, Component::ParentDir))
+        || raw.chars().any(is_unsafe_blob_char)
+    {
+        return Err(format!("{label} path is empty or contains unsafe segments"));
+    }
+    if let Ok(meta) = fs::symlink_metadata(path)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_dir())
+    {
+        return Err(format!("{label} must be a regular non-symlink directory"));
+    }
+    Ok(raw.to_owned())
+}
+
+/// Validates repeatable `--room-peer` JSON values or `@<path>` files and encodes
+/// `{"room_peers":[...]}` for authenticated `HAVE_BLOB_ALPN` discovery.
+pub fn build_room_peers_hint_json(room_peers: &[String]) -> Result<Option<String>, String> {
+    if room_peers.is_empty() {
+        return Ok(None);
+    }
+    if room_peers.len() > srx_proto::MAX_HAVE_BLOB_CANDIDATE_PEERS {
+        return Err(format!(
+            "--room-peer count {} exceeds {}",
+            room_peers.len(),
+            srx_proto::MAX_HAVE_BLOB_CANDIDATE_PEERS
+        ));
+    }
+    let mut addrs = Vec::with_capacity(room_peers.len());
+    for entry in room_peers {
+        let raw_json = if let Some(path_str) = entry.strip_prefix('@') {
+            let (file, _) = open_regular_nofollow_checked(
+                Path::new(path_str),
+                Some(MAX_ROOM_PEER_FILE_BYTES),
+                "room-peer file",
+            )?;
+            let mut buf = Vec::new();
+            file.take(MAX_ROOM_PEER_FILE_BYTES + 1)
+                .read_to_end(&mut buf)
+                .map_err(|e| format!("read room-peer file: {e}"))?;
+            if buf.len() as u64 > MAX_ROOM_PEER_FILE_BYTES {
+                return Err("room-peer file exceeds size limit".to_owned());
+            }
+            String::from_utf8(buf).map_err(|_| "room-peer file must be valid UTF-8".to_owned())?
+        } else {
+            if entry.len() as u64 > MAX_ROOM_PEER_FILE_BYTES
+                || entry.chars().any(is_unsafe_blob_char)
+            {
+                return Err("invalid inline --room-peer JSON value".to_owned());
+            }
+            entry.clone()
+        };
+        let val: serde_json::Value = serde_json::from_str(raw_json.trim())
+            .map_err(|e| format!("invalid --room-peer JSON: {e}"))?;
+        let obj = val
+            .as_object()
+            .ok_or_else(|| "--room-peer JSON must be an object".to_owned())?;
+        let addr_val = if let Some(inner) = obj.get("endpoint_addr") {
+            inner
+        } else {
+            &val
+        };
+        let addr_obj = addr_val
+            .as_object()
+            .ok_or_else(|| "--room-peer endpoint_addr must be a JSON object".to_owned())?;
+        let id_ok = addr_obj
+            .get("id")
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| !s.is_empty());
+        if !id_ok {
+            return Err("--room-peer EndpointAddr must include non-empty string 'id'".to_owned());
+        }
+        addrs.push(addr_val.clone());
+    }
+    Ok(Some(serde_json::json!({ "room_peers": addrs }).to_string()))
+}
+
+/// Validates and builds the exact `argv` passed to `srx-blob --mode iroh-private --anchor`.
+pub fn build_anchor_worker_args(
+    cas_dir: &Path,
+    staging_dir: &Path,
+    allow_peers: &[String],
+    idle_timeout_s: Option<u64>,
+) -> Result<Vec<String>, String> {
+    let cas_str = validate_anchor_dir_path(cas_dir, "--cas-dir")?;
+    let staging_str = validate_anchor_dir_path(staging_dir, "--staging-dir")?;
+    if allow_peers.len() > srx_collab::MAX_HAVE_BLOB_PEERS {
+        return Err(format!(
+            "--allow-peer count {} exceeds {}",
+            allow_peers.len(),
+            srx_collab::MAX_HAVE_BLOB_PEERS
+        ));
+    }
+    if let Some(secs) = idle_timeout_s
+        && (secs == 0 || secs > MAX_ANCHOR_IDLE_TIMEOUT_SECS)
+    {
+        return Err(format!(
+            "--idle-timeout-s must be 1..={MAX_ANCHOR_IDLE_TIMEOUT_SECS}"
+        ));
+    }
+    let mut dedup_peers: Vec<String> = Vec::with_capacity(allow_peers.len());
+    for peer in allow_peers {
+        let valid = validate_lower_hex_32_nonzero(peer, "--allow-peer")?;
+        if !dedup_peers.contains(&valid) {
+            dedup_peers.push(valid);
+        }
+    }
+    let mut argv = vec![
+        "--mode".to_owned(),
+        "iroh-private".to_owned(),
+        "--anchor".to_owned(),
+        "--staging-dir".to_owned(),
+        staging_str,
+        "--cas-dir".to_owned(),
+        cas_str,
+    ];
+    if let Some(secs) = idle_timeout_s {
+        argv.push("--idle-timeout-s".to_owned());
+        argv.push(secs.to_string());
+    }
+    for peer in dedup_peers {
+        argv.push("--allow-peer".to_owned());
+        argv.push(peer);
+    }
+    Ok(argv)
+}
+
+fn resolve_anchor_bin(explicit: Option<&Path>) -> Result<PathBuf, String> {
+    let candidate = if let Some(p) = explicit {
+        p.to_path_buf()
+    } else if let Some(env_p) = std::env::var_os("SRX_BLOB_BIN") {
+        PathBuf::from(env_p)
+    } else {
+        let exe = std::env::current_exe().map_err(|e| format!("locate current exe: {e}"))?;
+        let parent = exe
+            .parent()
+            .ok_or_else(|| "current exe missing parent directory".to_owned())?;
+        #[cfg(windows)]
+        let name = "srx-blob.exe";
+        #[cfg(not(windows))]
+        let name = "srx-blob";
+        parent.join(name)
+    };
+    let raw = candidate
+        .to_str()
+        .ok_or_else(|| "srx-blob path must be valid UTF-8".to_owned())?;
+    if raw.is_empty()
+        || candidate
+            .components()
+            .any(|c| matches!(c, Component::ParentDir))
+        || raw.chars().any(is_unsafe_blob_char)
+    {
+        return Err("invalid srx-blob binary path".to_owned());
+    }
+    let meta = fs::symlink_metadata(&candidate)
+        .map_err(|e| format!("srx-blob binary not found at {}: {e}", candidate.display()))?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Err("srx-blob binary must be a regular non-symlink file".to_owned());
+    }
+    Ok(candidate)
+}
+
+fn run_blob_anchor(
+    cas_dir: Option<PathBuf>,
+    staging_dir: Option<PathBuf>,
+    allow_peers: &[String],
+    idle_timeout_s: Option<u64>,
+    bin: Option<PathBuf>,
+    state_dir: Option<PathBuf>,
+) -> ExitCode {
+    let sdir = resolve_state_dir(state_dir);
+    let cas = cas_dir.unwrap_or_else(|| sdir.join("blobs").join("blake3"));
+    let staging = staging_dir.unwrap_or_else(|| sdir.join("blobs").join(".staging").join("anchor"));
+    if let Err(e) = validate_anchor_dir_path(&cas, "--cas-dir") {
+        eprintln!("error: {e}");
+        return ExitCode::FAILURE;
+    }
+    if let Err(e) = validate_anchor_dir_path(&staging, "--staging-dir") {
+        eprintln!("error: {e}");
+        return ExitCode::FAILURE;
+    }
+    if let Err(e) = fs::create_dir_all(&staging) {
+        eprintln!("error: create staging dir: {e}");
+        return ExitCode::FAILURE;
+    }
+    match fs::symlink_metadata(&cas) {
+        Ok(m) if !m.file_type().is_symlink() && m.file_type().is_dir() => {}
+        _ => {
+            eprintln!(
+                "error: --cas-dir must be an existing non-symlink directory: {}",
+                cas.display()
+            );
+            return ExitCode::FAILURE;
+        }
+    }
+    let bin_path = match resolve_anchor_bin(bin.as_deref()) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let argv = match build_anchor_worker_args(&cas, &staging, allow_peers, idle_timeout_s) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match std::process::Command::new(&bin_path).args(&argv).status() {
+        Ok(status) if status.success() => ExitCode::SUCCESS,
+        Ok(status) => match status.code().and_then(|c| u8::try_from(c).ok()) {
+            Some(code) => ExitCode::from(code),
+            None => ExitCode::FAILURE,
+        },
+        Err(e) => {
+            eprintln!("error: spawn srx-blob anchor: {e}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// Offline verification report returned by [`verify_pointer_offline`].
@@ -1442,6 +1707,23 @@ pub fn cmd_blob(cmd: BlobCommand) -> ExitCode {
                     }
                 };
             }
+            BlobCommand::Anchor {
+                cas_dir,
+                staging_dir,
+                allow_peers,
+                idle_timeout_s,
+                bin,
+                state_dir,
+            } => {
+                return run_blob_anchor(
+                    cas_dir,
+                    staging_dir,
+                    &allow_peers,
+                    idle_timeout_s,
+                    bin,
+                    state_dir,
+                );
+            }
             _ => {}
         }
         eprintln!("error: srxd blob RPC is currently supported on Unix hosts only");
@@ -1537,10 +1819,30 @@ pub fn cmd_blob(cmd: BlobCommand) -> ExitCode {
             peers,
             trackers,
             webseeds,
+            room_peers,
             state_dir,
             json,
         } => {
-            let mut req = if peer_addr_json.is_none() && target.ends_with(".torrent") {
+            if !room_peers.is_empty()
+                && (peer_addr_json.is_some() || !peers.is_empty() || !trackers.is_empty())
+            {
+                eprintln!(
+                    "error: --room-peer cannot be combined with --peer-addr-json, --peer, or --tracker"
+                );
+                return ExitCode::FAILURE;
+            }
+            let effective_peer_addr_json = if !room_peers.is_empty() {
+                match build_room_peers_hint_json(&room_peers) {
+                    Ok(h) => h,
+                    Err(e) => {
+                        eprintln!("error: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                }
+            } else {
+                peer_addr_json
+            };
+            let mut req = if effective_peer_addr_json.is_none() && target.ends_with(".torrent") {
                 match build_bt_fetch_request_from_torrent(
                     Path::new(&target),
                     &peers,
@@ -1554,7 +1856,7 @@ pub fn cmd_blob(cmd: BlobCommand) -> ExitCode {
                         return ExitCode::FAILURE;
                     }
                 }
-            } else if peer_addr_json.is_none()
+            } else if effective_peer_addr_json.is_none()
                 && target.to_ascii_lowercase().starts_with("magnet:?")
             {
                 match build_bt_fetch_request_from_magnet(
@@ -1567,39 +1869,40 @@ pub fn cmd_blob(cmd: BlobCommand) -> ExitCode {
                     }
                 }
             } else {
-                let effective_hint =
-                    if peer_addr_json.is_none() && (!peers.is_empty() || !trackers.is_empty()) {
-                        if let Err(e) = validate_cli_peer_hints(&peers) {
-                            eprintln!("error: {e}");
-                            return ExitCode::FAILURE;
-                        }
-                        let mut valid_trackers = Vec::new();
-                        for t in &trackers {
-                            match validate_cli_tracker_hint(t) {
-                                Ok(clean) => {
-                                    if valid_trackers.len() < MAX_TORRENT_TRACKER_HINTS
-                                        && !valid_trackers.contains(&clean)
-                                    {
-                                        valid_trackers.push(clean);
-                                    }
-                                }
-                                Err(e) => {
-                                    eprintln!("error: {e}");
-                                    return ExitCode::FAILURE;
+                let effective_hint = if effective_peer_addr_json.is_none()
+                    && (!peers.is_empty() || !trackers.is_empty())
+                {
+                    if let Err(e) = validate_cli_peer_hints(&peers) {
+                        eprintln!("error: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                    let mut valid_trackers = Vec::new();
+                    for t in &trackers {
+                        match validate_cli_tracker_hint(t) {
+                            Ok(clean) => {
+                                if valid_trackers.len() < MAX_TORRENT_TRACKER_HINTS
+                                    && !valid_trackers.contains(&clean)
+                                {
+                                    valid_trackers.push(clean);
                                 }
                             }
+                            Err(e) => {
+                                eprintln!("error: {e}");
+                                return ExitCode::FAILURE;
+                            }
                         }
-                        Some(
-                            serde_json::json!({
-                                "peers": peers.iter().map(ToString::to_string).collect::<Vec<_>>(),
-                                "trackers": valid_trackers,
-                                "seed_after": seed_after,
-                            })
-                            .to_string(),
-                        )
-                    } else {
-                        peer_addr_json
-                    };
+                    }
+                    Some(
+                        serde_json::json!({
+                            "peers": peers.iter().map(ToString::to_string).collect::<Vec<_>>(),
+                            "trackers": valid_trackers,
+                            "seed_after": seed_after,
+                        })
+                        .to_string(),
+                    )
+                } else {
+                    effective_peer_addr_json
+                };
                 BlobFetchRequest {
                     target,
                     to_model,
@@ -1859,6 +2162,21 @@ pub fn cmd_blob(cmd: BlobCommand) -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        BlobCommand::Anchor {
+            cas_dir,
+            staging_dir,
+            allow_peers,
+            idle_timeout_s,
+            bin,
+            state_dir,
+        } => run_blob_anchor(
+            cas_dir,
+            staging_dir,
+            &allow_peers,
+            idle_timeout_s,
+            bin,
+            state_dir,
+        ),
     }
 }
 
@@ -1962,6 +2280,30 @@ mod tests {
                 &format!("magnet:?xt=urn:btmh:1220{}&xl=16384", "ab".repeat(32)),
                 "--peer",
                 "127.0.0.1:6881",
+            ])
+            .is_ok()
+        );
+        assert!(
+            Cli::try_parse_from([
+                "srx",
+                "blob",
+                "fetch",
+                "eval-set",
+                "--room-peer",
+                r#"{"id":"node-1"}"#,
+                "--seed-after",
+            ])
+            .is_ok()
+        );
+        assert!(
+            Cli::try_parse_from([
+                "srx",
+                "blob",
+                "anchor",
+                "--allow-peer",
+                &"ab".repeat(32),
+                "--idle-timeout-s",
+                "60",
             ])
             .is_ok()
         );
@@ -2649,5 +2991,121 @@ mod tests {
         }
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn build_room_peers_hint_json_unwraps_anchor_and_rejects_bad_inputs() {
+        let root = std::env::temp_dir().join(format!(
+            "srx-blob-room-peers-{}-{}",
+            std::process::id(),
+            now_ns()
+        ));
+        assert!(fs::create_dir_all(&root).is_ok());
+        assert_eq!(build_room_peers_hint_json(&[]), Ok(None));
+
+        let anchor_file = root.join("anchor.json");
+        assert!(
+            fs::write(
+                &anchor_file,
+                r#"{"mode":"anchor","seeded_count":1,"endpoint_addr":{"id":"node-a","addrs":[]}}"#,
+            )
+            .is_ok()
+        );
+        let inline = r#"{"id":"node-b","addrs":[]}"#.to_owned();
+        let file_arg = format!("@{}", anchor_file.display());
+        let encoded = build_room_peers_hint_json(&[inline, file_arg])
+            .unwrap_or_else(|e| panic!("build_room_peers_hint_json: {e}"))
+            .unwrap_or_else(|| panic!("expected Some hint json"));
+        let val: serde_json::Value =
+            serde_json::from_str(&encoded).unwrap_or_else(|e| panic!("decode hint: {e}"));
+        let arr = val
+            .get("room_peers")
+            .and_then(|v| v.as_array())
+            .unwrap_or_else(|| panic!("missing room_peers array: {val}"));
+        assert_eq!(arr.len(), 2);
+        assert_eq!(arr[0].get("id").and_then(|v| v.as_str()), Some("node-b"));
+        assert_eq!(arr[1].get("id").and_then(|v| v.as_str()), Some("node-a"));
+
+        assert!(build_room_peers_hint_json(&[r#"{"addrs":[]}"#.to_owned()]).is_err());
+        assert!(build_room_peers_hint_json(&["not-json".to_owned()]).is_err());
+        let too_many: Vec<String> = (0..=srx_proto::MAX_HAVE_BLOB_CANDIDATE_PEERS)
+            .map(|i| format!(r#"{{"id":"node-{i}"}}"#))
+            .collect();
+        assert!(build_room_peers_hint_json(&too_many).is_err());
+
+        #[cfg(unix)]
+        {
+            let link = root.join("anchor-link.json");
+            assert!(std::os::unix::fs::symlink(&anchor_file, &link).is_ok());
+            assert!(build_room_peers_hint_json(&[format!("@{}", link.display())]).is_err());
+        }
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn build_anchor_worker_args_validates_paths_peers_and_timeout() {
+        let p1 = "ab".repeat(32);
+        let p2 = "cd".repeat(32);
+        let argv = build_anchor_worker_args(
+            Path::new("cas"),
+            Path::new("staging"),
+            &[p1.clone(), p2.clone(), p1.clone()],
+            Some(60),
+        )
+        .unwrap_or_else(|e| panic!("build_anchor_worker_args: {e}"));
+        assert_eq!(
+            argv,
+            vec![
+                "--mode",
+                "iroh-private",
+                "--anchor",
+                "--staging-dir",
+                "staging",
+                "--cas-dir",
+                "cas",
+                "--idle-timeout-s",
+                "60",
+                "--allow-peer",
+                &p1,
+                "--allow-peer",
+                &p2,
+            ]
+        );
+
+        assert!(
+            build_anchor_worker_args(Path::new("../escape"), Path::new("staging"), &[], None)
+                .is_err()
+        );
+        assert!(
+            build_anchor_worker_args(
+                Path::new("cas"),
+                Path::new("staging"),
+                &["00".repeat(32)],
+                None,
+            )
+            .is_err()
+        );
+        assert!(
+            build_anchor_worker_args(
+                Path::new("cas"),
+                Path::new("staging"),
+                &["AB".repeat(32)],
+                None,
+            )
+            .is_err()
+        );
+        assert!(
+            build_anchor_worker_args(Path::new("cas"), Path::new("staging"), &[], Some(0)).is_err()
+        );
+        assert!(
+            build_anchor_worker_args(
+                Path::new("cas"),
+                Path::new("staging"),
+                &[],
+                Some(MAX_ANCHOR_IDLE_TIMEOUT_SECS + 1),
+            )
+            .is_err()
+        );
     }
 }
