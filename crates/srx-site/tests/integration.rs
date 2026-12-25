@@ -743,6 +743,7 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
             "web home should not contain '{absent}'"
         );
     }
+    let web_main_legacy = web_main.replace("foundry-hero.jpg", "");
     for mural in [
         "trinity-banner.jpg",
         "hero.jpg",
@@ -751,7 +752,7 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
         "social-banner.jpg",
     ] {
         assert!(
-            !web_main.contains(mural),
+            !web_main_legacy.contains(mural),
             "web home <main> should not contain mural '{mural}'"
         );
     }

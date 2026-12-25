@@ -234,7 +234,8 @@ pub fn write_theme_and_assets(
         core_css.push_str(&emit_core_token_css(bt));
         studio_css.push_str(&emit_studio_token_css(bt));
     }
-    fs::write(assets_dir.join("site.css"), core_css)?;
+    let compacted = strip_css_comments_and_blank_lines(&core_css);
+    fs::write(assets_dir.join("site.css"), compacted)?;
     fs::write(assets_dir.join("studio.css"), studio_css)?;
     if target == SiteTarget::Website {
         fs::write(assets_dir.join("pitch.css"), PITCH_CSS)?;
@@ -884,6 +885,57 @@ pub fn showcase_icon(id: &str) -> Option<String> {
     ))
 }
 
+fn strip_css_comments_and_blank_lines(input: &str) -> String {
+    let mut stripped = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    let mut in_comment = false;
+
+    while let Some(ch) = chars.next() {
+        if in_comment {
+            if ch == '*' && chars.peek() == Some(&'/') {
+                let _ = chars.next();
+                in_comment = false;
+            }
+            continue;
+        }
+        if let Some(q) = quote {
+            stripped.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == q {
+                quote = None;
+            }
+            continue;
+        }
+        if ch == '"' || ch == '\'' {
+            quote = Some(ch);
+            stripped.push(ch);
+            continue;
+        }
+        if ch == '/' && chars.peek() == Some(&'*') {
+            let _ = chars.next();
+            in_comment = true;
+            continue;
+        }
+        stripped.push(ch);
+    }
+
+    let mut out = String::with_capacity(stripped.len());
+    for line in stripped.split('\n') {
+        let trimmed = line.trim_matches(|c: char| c.is_ascii_whitespace());
+        if trimmed.is_empty() {
+            continue;
+        }
+        out.push_str(trimmed);
+        out.push('\n');
+    }
+    out
+}
+
 pub const ICON_NAMES: &[&str] = &[
     "check",
     "x",
@@ -911,3 +963,23 @@ pub const ICON_NAMES: &[&str] = &[
     "zap",
     "sparkles",
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::strip_css_comments_and_blank_lines;
+
+    #[test]
+    fn strip_css_comments_preserves_quoted_strings_and_rules() {
+        let input = "/* banner comment\n   multiline */\n\n  html { color: red; }  \n/* inline */ .a { background: url(\"data:image/svg+xml,/*keep*/\"); }\n--srx-header-bg: #0D1117;\n.carousel-viewport { scroll-behavior: auto; }\n   \n";
+        let out = strip_css_comments_and_blank_lines(input);
+        assert!(!out.contains("banner comment"));
+        assert!(!out.contains("multiline"));
+        assert!(!out.contains("inline"));
+        assert!(out.contains("url(\"data:image/svg+xml,/*keep*/\")"));
+        assert!(out.contains("html { color: red; }"));
+        assert!(out.contains("--srx-header-bg: #0D1117;"));
+        assert!(out.contains(".carousel-viewport { scroll-behavior: auto; }"));
+        assert!(!out.contains("\n\n"));
+        assert!(out.ends_with('\n'));
+    }
+}
