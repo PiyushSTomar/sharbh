@@ -1940,6 +1940,14 @@ fn serve_stage_cli_binary_executes_live_qwen3moe_stage_and_matches_full_model()
 
 #[cfg(all(feature = "local-infer", unix))]
 fn build_synthetic_qwen3moe_gguf(layers: usize) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    build_synthetic_qwen3moe_gguf_with_tokenizer(layers, false)
+}
+
+#[cfg(all(feature = "local-infer", unix))]
+fn build_synthetic_qwen3moe_gguf_with_tokenizer(
+    layers: usize,
+    with_tokenizer: bool,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     use candle_core::quantized::{GgmlDType, QTensor, gguf_file};
     use candle_core::{Device, Tensor};
     use std::io::Cursor;
@@ -1979,7 +1987,7 @@ fn build_synthetic_qwen3moe_gguf(layers: usize) -> Result<Vec<u8>, Box<dyn std::
         QTensor::quantize(&t, GgmlDType::F32)
     };
 
-    let metadata: Vec<(&str, gguf_file::Value)> = vec![
+    let mut metadata: Vec<(&str, gguf_file::Value)> = vec![
         (
             "general.architecture",
             gguf_file::Value::String("qwen3moe".to_owned()),
@@ -2019,6 +2027,31 @@ fn build_synthetic_qwen3moe_gguf(layers: usize) -> Result<Vec<u8>, Box<dyn std::
             gguf_file::Value::U32(TOP_K as u32),
         ),
     ];
+    if with_tokenizer {
+        let mut vocab_tokens: Vec<gguf_file::Value> = vec![
+            gguf_file::Value::String("<bos>".to_owned()),
+            gguf_file::Value::String("<eos>".to_owned()),
+            gguf_file::Value::String(" ".to_owned()),
+            gguf_file::Value::String("\n".to_owned()),
+            gguf_file::Value::String(".".to_owned()),
+            gguf_file::Value::String(",".to_owned()),
+        ];
+        for ch in b'a'..=b'z' {
+            vocab_tokens.push(gguf_file::Value::String((ch as char).to_string()));
+        }
+        debug_assert_eq!(vocab_tokens.len(), VOCAB);
+        metadata.push((
+            "tokenizer.ggml.model",
+            gguf_file::Value::String("gpt2".to_owned()),
+        ));
+        metadata.push((
+            "tokenizer.ggml.tokens",
+            gguf_file::Value::Array(vocab_tokens),
+        ));
+        metadata.push(("tokenizer.ggml.merges", gguf_file::Value::Array(Vec::new())));
+        metadata.push(("tokenizer.ggml.bos_token_id", gguf_file::Value::U32(0)));
+        metadata.push(("tokenizer.ggml.eos_token_id", gguf_file::Value::U32(1)));
+    }
     let metadata_refs: Vec<(&str, &gguf_file::Value)> =
         metadata.iter().map(|(k, v)| (*k, v)).collect();
 
@@ -2198,8 +2231,8 @@ fn mesh_quic_pipeline_soak() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|_| "SRX_MESH_BIN must point to built srx-mesh binary")?;
     let llm_bin = env!("CARGO_BIN_EXE_srx-llm");
 
-    // 3-stage, 6-process live QUIC soak (local stage 0 + donor 1 stage 1 + donor 2 stage 2).
-    let gguf_bytes = build_synthetic_qwen3moe_gguf(3)?;
+    // 3-stage, 6-process live QUIC soak in Ring topology (local stage 0 retains lm_head & tokenizer).
+    let gguf_bytes = build_synthetic_qwen3moe_gguf_with_tokenizer(3, true)?;
     let dir = std::path::PathBuf::from(format!(
         "/tmp/srx-sk-{}-{}",
         std::process::id(),
@@ -2269,7 +2302,15 @@ fn mesh_quic_pipeline_soak() -> Result<(), Box<dyn std::error::Error>> {
                 "--tensor-sock",
             ])
             .arg(sock)
-            .args(["--group-size", "16", "--device", "cpu", "--max-ctx", "64"])
+            .args([
+                "--group-size",
+                "16",
+                "--device",
+                "cpu",
+                "--max-ctx",
+                "64",
+                "--ring",
+            ])
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
@@ -2364,48 +2405,48 @@ fn mesh_quic_pipeline_soak() -> Result<(), Box<dyn std::error::Error>> {
         Some(2)
     );
 
-    let run_pipe =
-        |tokens: &str, steps: &str| -> Result<serde_json::Value, Box<dyn std::error::Error>> {
-            let out = Command::new(llm_bin)
-                .args(["pipe-run", "--gguf"])
-                .arg(&gguf_path)
-                .arg("--stage-spec")
-                .arg(format!("1:2:{}", proxy1_sock.display()))
-                .arg("--stage-spec")
-                .arg(format!("2:3:{}", proxy2_sock.display()))
-                .args([
-                    "--tokens",
-                    tokens,
-                    "--steps",
-                    steps,
-                    "--group-size",
-                    "16",
-                    "--device",
-                    "cpu",
-                    "--max-ctx",
-                    "64",
-                    "--verify-full",
-                    "--json",
-                ])
-                .output()?;
-            if !out.status.success() {
-                return Err(format!(
-                    "soak pipe-run failed: stdout={} stderr={}",
-                    String::from_utf8_lossy(&out.stdout),
-                    String::from_utf8_lossy(&out.stderr)
-                )
-                .into());
-            }
-            Ok(serde_json::from_slice(&out.stdout)?)
-        };
+    let run_pipe = |input_args: &[&str]| -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+        let out = Command::new(llm_bin)
+            .args(["pipe-run", "--gguf"])
+            .arg(&gguf_path)
+            .arg("--stage-spec")
+            .arg(format!("1:2:{}", proxy1_sock.display()))
+            .arg("--stage-spec")
+            .arg(format!("2:3:{}", proxy2_sock.display()))
+            .args(input_args)
+            .args([
+                "--group-size",
+                "16",
+                "--device",
+                "cpu",
+                "--max-ctx",
+                "64",
+                "--ring",
+                "--verify-full",
+                "--json",
+            ])
+            .output()?;
+        if !out.status.success() {
+            return Err(format!(
+                "soak pipe-run failed: stdout={} stderr={}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            )
+            .into());
+        }
+        Ok(serde_json::from_slice(&out.stdout)?)
+    };
 
-    let run1 = run_pipe("1,2,3", "4")?;
+    let run1 = run_pipe(&["--prompt", "abc", "--steps", "4", "--ignore-eos"])?;
+    assert_eq!(run1["topology"], "ring");
     assert_eq!(run1["stage_count"], 3);
     assert_eq!(run1["verified_full_match"], true);
+    assert!(run1["text"].is_string());
     assert_eq!(run1["generated_tokens"].as_array().map(Vec::len), Some(5));
 
     // Second back-to-back request verifies StageInit KV reset across both live QUIC donors.
-    let run2 = run_pipe("5,6", "3")?;
+    let run2 = run_pipe(&["--tokens", "5,6", "--steps", "3"])?;
+    assert_eq!(run2["topology"], "ring");
     assert_eq!(run2["stage_count"], 3);
     assert_eq!(run2["verified_full_match"], true);
     assert_eq!(run2["generated_tokens"].as_array().map(Vec::len), Some(4));
@@ -2414,6 +2455,7 @@ fn mesh_quic_pipeline_soak() -> Result<(), Box<dyn std::error::Error>> {
         "{}",
         serde_json::json!({
             "soak_pass": true,
+            "topology": "ring",
             "stages": 3,
             "requests_verified": 2,
             "run1": run1,
@@ -2426,6 +2468,183 @@ fn mesh_quic_pipeline_soak() -> Result<(), Box<dyn std::error::Error>> {
     drop(_g_donor1);
     drop(_g_stage2);
     drop(_g_stage1);
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+#[cfg(all(feature = "local-infer", unix))]
+#[test]
+fn pipe_run_ring_topology_and_prompt_tokenizer_match_full_model()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Child, Command, Stdio};
+
+    struct ChildGuard(Option<Child>);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            if let Some(mut child) = self.0.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+
+    let gguf_bytes = build_synthetic_qwen3moe_gguf_with_tokenizer(2, true)?;
+    let dir = std::path::PathBuf::from(format!(
+        "/tmp/srx-rg-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos() % 1_000_000_000)
+    ));
+    std::fs::create_dir_all(&dir)?;
+    let gguf_path = dir.join("model.gguf");
+    let ring_sock = dir.join("ring1.sock");
+    let lin_sock = dir.join("lin1.sock");
+    std::fs::write(&gguf_path, &gguf_bytes)?;
+
+    let bin = env!("CARGO_BIN_EXE_srx-llm");
+    let spawn_stage = |sock: &std::path::Path,
+                       extra: &[&str]|
+     -> Result<ChildGuard, Box<dyn std::error::Error>> {
+        let mut proc = Command::new(bin)
+            .args(["serve-stage", "--gguf"])
+            .arg(&gguf_path)
+            .args([
+                "--stage-index",
+                "1",
+                "--stage-count",
+                "2",
+                "--start-layer",
+                "1",
+                "--end-layer",
+                "2",
+                "--tensor-sock",
+            ])
+            .arg(sock)
+            .args(["--group-size", "16", "--device", "cpu", "--max-ctx", "64"])
+            .args(extra)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let out = proc.stdout.take().ok_or("missing stage stdout")?;
+        let guard = ChildGuard(Some(proc));
+        let mut line = String::new();
+        BufReader::new(out).read_line(&mut line)?;
+        let ready: serde_json::Value = serde_json::from_str(line.trim())?;
+        assert_eq!(ready["ready"], true);
+        Ok(guard)
+    };
+
+    let _g_ring = spawn_stage(&ring_sock, &["--ring"])?;
+    let _g_lin = spawn_stage(&lin_sock, &[])?;
+
+    // Reject both --prompt and --tokens together.
+    let both = Command::new(bin)
+        .args(["pipe-run", "--gguf"])
+        .arg(&gguf_path)
+        .arg("--stage-spec")
+        .arg(format!("1:2:{}", ring_sock.display()))
+        .args(["--prompt", "abc", "--tokens", "1,2", "--ring"])
+        .output()?;
+    assert!(!both.status.success());
+
+    // Mismatched topology (linear client -> ring stage) fails closed at StageInit.
+    let mismatch = Command::new(bin)
+        .args(["pipe-run", "--gguf"])
+        .arg(&gguf_path)
+        .arg("--stage-spec")
+        .arg(format!("1:2:{}", ring_sock.display()))
+        .args(["--tokens", "1,2,3"])
+        .output()?;
+    assert!(!mismatch.status.success());
+
+    // Ring run with --prompt uses embedded GGUF tokenizer and reduces return wire bytes.
+    let ring_out = Command::new(bin)
+        .args(["pipe-run", "--gguf"])
+        .arg(&gguf_path)
+        .arg("--stage-spec")
+        .arg(format!("1:2:{}", ring_sock.display()))
+        .args([
+            "--prompt",
+            "abc",
+            "--steps",
+            "3",
+            "--group-size",
+            "16",
+            "--device",
+            "cpu",
+            "--max-ctx",
+            "64",
+            "--ring",
+            "--ignore-eos",
+            "--verify-full",
+            "--json",
+        ])
+        .output()?;
+    if !ring_out.status.success() {
+        return Err(format!(
+            "ring pipe-run failed: stdout={} stderr={}",
+            String::from_utf8_lossy(&ring_out.stdout),
+            String::from_utf8_lossy(&ring_out.stderr)
+        )
+        .into());
+    }
+    let ring_val: serde_json::Value = serde_json::from_slice(&ring_out.stdout)?;
+    assert_eq!(ring_val["topology"], "ring");
+    assert_eq!(ring_val["verified_full_match"], true);
+    assert_eq!(
+        ring_val["generated_tokens"].as_array().map(Vec::len),
+        Some(4)
+    );
+    assert!(ring_val["text"].as_str().is_some_and(|s| !s.is_empty()));
+
+    let lin_out = Command::new(bin)
+        .args(["pipe-run", "--gguf"])
+        .arg(&gguf_path)
+        .arg("--stage-spec")
+        .arg(format!("1:2:{}", lin_sock.display()))
+        .args([
+            "--prompt",
+            "abc",
+            "--steps",
+            "3",
+            "--group-size",
+            "16",
+            "--device",
+            "cpu",
+            "--max-ctx",
+            "64",
+            "--ignore-eos",
+            "--verify-full",
+            "--json",
+        ])
+        .output()?;
+    if !lin_out.status.success() {
+        return Err(format!(
+            "linear pipe-run failed: stdout={} stderr={}",
+            String::from_utf8_lossy(&lin_out.stdout),
+            String::from_utf8_lossy(&lin_out.stderr)
+        )
+        .into());
+    }
+    let lin_val: serde_json::Value = serde_json::from_slice(&lin_out.stdout)?;
+    assert_eq!(lin_val["topology"], "linear");
+    assert_eq!(lin_val["verified_full_match"], true);
+
+    let ring_bytes = ring_val["wire_bytes_total"]
+        .as_u64()
+        .ok_or("missing ring wire_bytes_total")?;
+    let lin_bytes = lin_val["wire_bytes_total"]
+        .as_u64()
+        .ok_or("missing linear wire_bytes_total")?;
+    assert!(
+        ring_bytes < lin_bytes,
+        "expected ring wire_bytes ({ring_bytes}) < linear wire_bytes ({lin_bytes})"
+    );
+
+    drop(_g_lin);
+    drop(_g_ring);
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }

@@ -1038,11 +1038,56 @@ impl GqaStageSession {
                 .map_err(|e| format!("extract final logits: {e}"))?;
             let wire = crate::pipeline::encode_final_logits_wire(expected_stage, &logits)?;
             Ok(StageWireOutput::FinalLogits(wire))
+        } else if expected_stage.checked_add(1) == Some(self.stage.stage().stage_count) {
+            // Ring topology final remote stage: return only the last position's quantized hidden vector.
+            let (_, out_seq, _) = out.dims3().map_err(|e| format!("ring out dims3: {e}"))?;
+            if out_seq == 0 {
+                return Err("ring final stage emitted empty sequence".to_owned());
+            }
+            let last = out
+                .narrow(1, out_seq - 1, 1)
+                .map_err(|e| format!("ring final stage narrow: {e}"))?;
+            Ok(StageWireOutput::NextActivation(
+                self.encode_hidden_wire(&last)?,
+            ))
         } else {
             Ok(StageWireOutput::NextActivation(
                 self.encode_hidden_wire(&out)?,
             ))
         }
+    }
+
+    /// Projects a Ring-topology final-stage wire activation back to 1D `F32` logits on Stage `0`.
+    pub fn project_wire_activation_to_logits(
+        &self,
+        activation_wire: &[u8],
+    ) -> Result<Vec<f32>, String> {
+        let plan = self.stage.stage();
+        if plan.stage_index != 0 || !plan.owns_lm_head {
+            return Err(
+                "project_wire_activation_to_logits requires Stage 0 with owns_lm_head".to_owned(),
+            );
+        }
+        let block = crate::pipeline::decode_quantized_activation_wire(activation_wire)?;
+        if block.header.stage_index.checked_add(1) != Some(plan.stage_count) {
+            return Err(format!(
+                "out-of-order ring return: got stage {}, expected final stage {}",
+                block.header.stage_index,
+                plan.stage_count.saturating_sub(1)
+            ));
+        }
+        let seq_len = usize::try_from(block.header.seq_len)
+            .map_err(|_| "activation seq_len overflow".to_owned())?;
+        let hidden_dim = usize::try_from(block.header.hidden_dim)
+            .map_err(|_| "activation hidden_dim overflow".to_owned())?;
+        let recon = crate::pipeline::dequantize_activation_group_i8(&block)?;
+        let hidden = Tensor::from_vec(recon, (1, seq_len, hidden_dim), self.stage.device())
+            .map_err(|e| format!("build ring return tensor: {e}"))?;
+        self.stage
+            .project_last_logits(&hidden)
+            .map_err(|e| format!("project ring final logits: {e}"))?
+            .to_vec1::<f32>()
+            .map_err(|e| format!("extract ring final logits: {e}"))
     }
 
     fn encode_hidden_wire(&self, hidden: &Tensor) -> Result<Vec<u8>, String> {

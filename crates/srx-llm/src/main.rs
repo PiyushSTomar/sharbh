@@ -38,10 +38,10 @@ fn print_help() {
         "  srx-llm serve --worker-sock <path> --weight-cache-quota-gib <n> --engine <interop|local-infer> --standard-profile <local-only|hybrid> --egress-tier <airgap-local|lan-vpn-mesh|internet-relay> [--kv-quant <f16|q8_0|q4_0>]"
     );
     println!(
-        "  srx-llm serve-stage --gguf <path> --stage-index <n> --stage-count <n> --start-layer <n> --end-layer <n> --tensor-sock <path> [--group-size <n>] [--device <cpu|metal>] [--max-ctx <n>] [--kv-quant <f16|q8_0|q4_0>]"
+        "  srx-llm serve-stage --gguf <path> --stage-index <n> --stage-count <n> --start-layer <n> --end-layer <n> --tensor-sock <path> [--group-size <n>] [--device <cpu|metal>] [--max-ctx <n>] [--kv-quant <f16|q8_0|q4_0>] [--ring]"
     );
     println!(
-        "  srx-llm pipe-run --gguf <path> --stage-spec <start:end:sock>... --tokens <t0,t1,...> [--steps <n>] [--group-size <n>] [--device <cpu|metal>] [--max-ctx <n>] [--kv-quant <f16|q8_0|q4_0>] [--verify-full] [--json]"
+        "  srx-llm pipe-run --gguf <path> --stage-spec <start:end:sock>... (--tokens <t0,t1,...> | --prompt <text>) [--steps <n>] [--group-size <n>] [--device <cpu|metal>] [--max-ctx <n>] [--kv-quant <f16|q8_0|q4_0>] [--ring] [--ignore-eos] [--verify-full] [--json]"
     );
     println!(
         "  srx-llm bench-pipe --model <path> [--worker-bin <path>] [--kv-quant <f16|q8_0|q4_0>]"
@@ -3748,13 +3748,18 @@ fn run_serve_stage(args: &[String]) -> Result<(), String> {
         _ => return Err("missing or invalid general.architecture in gguf metadata".to_owned()),
     };
 
+    let ring = args.iter().any(|a| a == "--ring");
     let plan = PipelineStagePlan {
         stage_index,
         stage_count,
         start_layer,
         end_layer,
         owns_embedding: stage_index == 0,
-        owns_lm_head: stage_index.saturating_add(1) == stage_count,
+        owns_lm_head: if ring {
+            stage_index == 0
+        } else {
+            stage_index.saturating_add(1) == stage_count
+        },
     };
     let stage = GqaStage::from_gguf_stage(&arch, &ct, &mut reader, plan, &device)
         .map_err(|e| format!("load gguf stage {stage_index}: {e}"))?;
@@ -3788,6 +3793,7 @@ fn run_serve_stage(args: &[String]) -> Result<(), String> {
             "stage_count": stage_count,
             "start_layer": start_layer,
             "end_layer": end_layer,
+            "ring": ring,
             "kv_quant": session.kv().quant_label(),
             "tensor_sock": tensor_sock.to_string_lossy(),
         })
@@ -3907,25 +3913,51 @@ fn run_pipe_run(args: &[String]) -> Result<(), String> {
         return Err("at least one --stage-spec <start:end:sock> is required".to_owned());
     }
 
-    let tokens_raw =
-        parse_flag_val(args, "--tokens")?.ok_or_else(|| "missing required --tokens".to_owned())?;
-    reject_cli_control(tokens_raw, "--tokens")?;
-    let mut prompt_tokens: Vec<u32> = Vec::new();
-    for tok in tokens_raw.split(',') {
-        let t = tok.trim();
-        if t.is_empty() {
-            continue;
-        }
-        let id: u32 = t
-            .parse()
-            .map_err(|_| format!("invalid token id '{t}' in --tokens"))?;
-        prompt_tokens.push(id);
-        if prompt_tokens.len() > MAX_PROMPT_TOKENS {
-            return Err(format!("--tokens length exceeds cap {MAX_PROMPT_TOKENS}"));
-        }
+    let tokens_opt = parse_flag_val(args, "--tokens")?;
+    let prompt_opt = parse_flag_val(args, "--prompt")?;
+    if tokens_opt.is_some() && prompt_opt.is_some() {
+        return Err("pass either --tokens or --prompt, not both".to_owned());
     }
-    if prompt_tokens.is_empty() {
-        return Err("--tokens must contain at least one token id".to_owned());
+    if tokens_opt.is_none() && prompt_opt.is_none() {
+        return Err("missing required --tokens or --prompt".to_owned());
+    }
+    const MAX_PROMPT_BYTES: usize = 65_536;
+    let prompt_text_opt: Option<String> = match prompt_opt {
+        Some(raw) => {
+            if raw.is_empty() {
+                return Err("--prompt must not be empty".to_owned());
+            }
+            if raw.len() > MAX_PROMPT_BYTES {
+                return Err(format!("--prompt exceeds cap {MAX_PROMPT_BYTES} bytes"));
+            }
+            if raw.chars().any(|c| {
+                (c.is_control() && !matches!(c, '\n' | '\r' | '\t')) || is_unsafe_cli_char(c)
+            }) {
+                return Err("control or bidi character rejected in --prompt".to_owned());
+            }
+            Some(raw.to_owned())
+        }
+        None => None,
+    };
+    let mut raw_tokens_from_cli: Vec<u32> = Vec::new();
+    if let Some(tokens_raw) = tokens_opt {
+        reject_cli_control(tokens_raw, "--tokens")?;
+        for tok in tokens_raw.split(',') {
+            let t = tok.trim();
+            if t.is_empty() {
+                continue;
+            }
+            let id: u32 = t
+                .parse()
+                .map_err(|_| format!("invalid token id '{t}' in --tokens"))?;
+            raw_tokens_from_cli.push(id);
+            if raw_tokens_from_cli.len() > MAX_PROMPT_TOKENS {
+                return Err(format!("--tokens length exceeds cap {MAX_PROMPT_TOKENS}"));
+            }
+        }
+        if raw_tokens_from_cli.is_empty() {
+            return Err("--tokens must contain at least one token id".to_owned());
+        }
     }
 
     let steps: usize = match parse_flag_val(args, "--steps")? {
@@ -3987,6 +4019,8 @@ fn run_pipe_run(args: &[String]) -> Result<(), String> {
         }
         None => None,
     };
+    let ring = args.iter().any(|a| a == "--ring");
+    let ignore_eos = args.iter().any(|a| a == "--ignore-eos");
     let verify_full = args.iter().any(|a| a == "--verify-full");
     let as_json = args.iter().any(|a| a == "--json");
 
@@ -3998,6 +4032,43 @@ fn run_pipe_run(args: &[String]) -> Result<(), String> {
         _ => return Err("missing or invalid general.architecture in gguf metadata".to_owned()),
     };
     let spec = ArchSpec::from_gguf(&arch, &ct).map_err(|e| format!("parse arch spec: {e}"))?;
+
+    let meta_token_u32 = |key: &str| -> Option<u32> {
+        match ct.metadata.get(key)? {
+            gguf_file::Value::U32(v) => Some(*v),
+            gguf_file::Value::I32(v) => u32::try_from(*v).ok(),
+            gguf_file::Value::U64(v) => u32::try_from(*v).ok(),
+            gguf_file::Value::I64(v) => u32::try_from(*v).ok(),
+            _ => None,
+        }
+    };
+    let bos_token_id = meta_token_u32("tokenizer.ggml.bos_token_id");
+    let eos_token_id = meta_token_u32("tokenizer.ggml.eos_token_id");
+
+    let (tokenizer_opt, prompt_tokens): (Option<tokenizers::Tokenizer>, Vec<u32>) =
+        if let Some(ref prompt_text) = prompt_text_opt {
+            use candle_core::quantized::tokenizer::TokenizerFromGguf;
+            let tok = tokenizers::Tokenizer::from_gguf(&ct)
+                .map_err(|e| format!("load gguf tokenizer: {e}"))?;
+            let enc = tok
+                .encode(prompt_text.as_str(), false)
+                .map_err(|e| format!("encode --prompt: {e}"))?;
+            let mut ids: Vec<u32> = enc.get_ids().to_vec();
+            if let Some(bos) = bos_token_id
+                && ids.first() != Some(&bos)
+            {
+                ids.insert(0, bos);
+            }
+            if ids.is_empty() {
+                return Err("--prompt encoded to zero tokens".to_owned());
+            }
+            if ids.len() > MAX_PROMPT_TOKENS {
+                return Err(format!("--prompt exceeds cap {MAX_PROMPT_TOKENS} tokens"));
+            }
+            (Some(tok), ids)
+        } else {
+            (None, raw_tokens_from_cli)
+        };
 
     let stage_count = u16::try_from(stage_specs.len() + 1)
         .map_err(|_| "stage count exceeds u16::MAX".to_owned())?;
@@ -4011,7 +4082,7 @@ fn run_pipe_run(args: &[String]) -> Result<(), String> {
         start_layer: 0,
         end_layer: stage0_end,
         owns_embedding: true,
-        owns_lm_head: false,
+        owns_lm_head: ring,
     };
     let mut remote_plans: Vec<(PipelineStagePlan, PathBuf)> = Vec::with_capacity(stage_specs.len());
     let mut prev_end = stage0_end;
@@ -4030,7 +4101,7 @@ fn run_pipe_run(args: &[String]) -> Result<(), String> {
                 start_layer: start,
                 end_layer: end,
                 owns_embedding: false,
-                owns_lm_head: stage_index.saturating_add(1) == stage_count,
+                owns_lm_head: !ring && stage_index.saturating_add(1) == stage_count,
             },
             sock,
         ));
@@ -4084,9 +4155,13 @@ fn run_pipe_run(args: &[String]) -> Result<(), String> {
             .ok_or_else(|| "empty logits".to_owned())?;
         u32::try_from(idx).map_err(|_| "argmax index exceeds u32::MAX".to_owned())
     };
-    let run_remote_chain = |first_wire: Vec<u8>| -> Result<Vec<f32>, String> {
+    let run_remote_chain = |stage0_ref: &GqaStageSession,
+                            first_wire: Vec<u8>,
+                            wire_bytes_total: &mut u64|
+     -> Result<Vec<f32>, String> {
         let mut wire = first_wire;
         for (idx, (plan, sock)) in remote_plans.iter().enumerate() {
+            *wire_bytes_total = wire_bytes_total.saturating_add(wire.len() as u64);
             let resp = call_stage(
                 sock,
                 &SrxtFrame {
@@ -4095,8 +4170,18 @@ fn run_pipe_run(args: &[String]) -> Result<(), String> {
                     payload: wire,
                 },
             )?;
+            *wire_bytes_total = wire_bytes_total.saturating_add(resp.payload.len() as u64);
             let is_last = idx + 1 == remote_plans.len();
             if is_last {
+                if ring {
+                    if resp.kind != SrxtFrameKind::ActivationChunk {
+                        return Err(format!(
+                            "ring final stage {} returned unexpected frame {:?}",
+                            plan.stage_index, resp.kind
+                        ));
+                    }
+                    return stage0_ref.project_wire_activation_to_logits(&resp.payload);
+                }
                 if resp.kind != SrxtFrameKind::FinalLogits {
                     return Err(format!(
                         "final stage {} returned unexpected frame {:?}",
@@ -4150,25 +4235,31 @@ fn run_pipe_run(args: &[String]) -> Result<(), String> {
         }
     }
 
+    let mut wire_bytes_total: u64 = 0;
     let mut generated_tokens: Vec<u32> = Vec::with_capacity(steps + 1);
     let pre_start = Instant::now();
     let w0_pre = s0.step_entry_tokens_to_wire(&prompt_tokens, 0)?;
-    let pre_logits = run_remote_chain(w0_pre)?;
+    let pre_logits = run_remote_chain(&s0, w0_pre, &mut wire_bytes_total)?;
     let mut last_tok = argmax(&pre_logits)?;
     let prefill_ms = pre_start.elapsed().as_secs_f64() * 1_000.0;
     generated_tokens.push(last_tok);
 
     let dec_start = Instant::now();
+    let mut decode_steps_done: usize = 0;
     for step in 0..steps {
+        if !ignore_eos && eos_token_id == Some(last_tok) {
+            break;
+        }
         let pos = prompt_tokens.len() + step;
         let w0 = s0.step_entry_tokens_to_wire(&[last_tok], pos)?;
-        let logits = run_remote_chain(w0)?;
+        let logits = run_remote_chain(&s0, w0, &mut wire_bytes_total)?;
         last_tok = argmax(&logits)?;
         generated_tokens.push(last_tok);
+        decode_steps_done += 1;
     }
     let total_decode_ms = dec_start.elapsed().as_secs_f64() * 1_000.0;
-    let decode_tps = if total_decode_ms > 0.0 && steps > 0 {
-        (steps as f64) / (total_decode_ms / 1_000.0)
+    let decode_tps = if total_decode_ms > 0.0 && decode_steps_done > 0 {
+        (decode_steps_done as f64) / (total_decode_ms / 1_000.0)
     } else {
         0.0
     };
@@ -4203,7 +4294,7 @@ fn run_pipe_run(args: &[String]) -> Result<(), String> {
                 generated_tokens[0]
             ));
         }
-        for step in 0..steps {
+        for step in 0..decode_steps_done {
             let pos = prompt_tokens.len() + step;
             let full_step = full
                 .forward_last_logits(&mut kv_full, &[generated_tokens[step]], pos)
@@ -4220,24 +4311,38 @@ fn run_pipe_run(args: &[String]) -> Result<(), String> {
         verified_full_match = Some(true);
     }
 
+    let decoded_text: Option<String> = match tokenizer_opt {
+        Some(ref tok) => Some(
+            tok.decode(&generated_tokens, true)
+                .map_err(|e| format!("decode generated tokens: {e}"))?,
+        ),
+        None => None,
+    };
+    let topology = if ring { "ring" } else { "linear" };
+
     if as_json {
-        println!(
-            "{}",
-            serde_json::json!({
-                "arch": arch,
-                "stage_count": stage_count,
-                "prompt_len": prompt_tokens.len(),
-                "decode_steps": steps,
-                "generated_tokens": generated_tokens,
-                "prefill_ms": prefill_ms,
-                "decode_ms": total_decode_ms,
-                "decode_tps": decode_tps,
-                "verified_full_match": verified_full_match,
-            })
-        );
+        let mut out = serde_json::json!({
+            "arch": arch,
+            "topology": topology,
+            "stage_count": stage_count,
+            "prompt_len": prompt_tokens.len(),
+            "decode_steps": decode_steps_done,
+            "generated_tokens": generated_tokens,
+            "wire_bytes_total": wire_bytes_total,
+            "prefill_ms": prefill_ms,
+            "decode_ms": total_decode_ms,
+            "decode_tps": decode_tps,
+            "verified_full_match": verified_full_match,
+        });
+        if let Some(ref text) = decoded_text
+            && let Some(obj) = out.as_object_mut()
+        {
+            obj.insert("text".to_owned(), serde_json::Value::String(text.clone()));
+        }
+        println!("{out}");
     } else {
         println!(
-            "pipe-run arch={arch} stages={stage_count} tokens={generated_tokens:?} prefill_ms={prefill_ms:.2} decode_ms={total_decode_ms:.2} decode_tps={decode_tps:.2} verified={verified_full_match:?}"
+            "pipe-run arch={arch} topology={topology} stages={stage_count} tokens={generated_tokens:?} wire_bytes={wire_bytes_total} prefill_ms={prefill_ms:.2} decode_ms={total_decode_ms:.2} decode_tps={decode_tps:.2} verified={verified_full_match:?}"
         );
     }
     Ok(())

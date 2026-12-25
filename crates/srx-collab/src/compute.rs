@@ -1575,7 +1575,10 @@ impl TensorFrameHandler for DefaultTensorFrameHandler {
                             && plan.stage_index < plan.stage_count
                             && plan.start_layer < plan.end_layer
                             && plan.owns_embedding == (plan.stage_index == 0)
-                            && plan.owns_lm_head == (plan.stage_index + 1 == plan.stage_count) =>
+                            && (plan.owns_lm_head
+                                == (plan.stage_index + 1 == plan.stage_count)
+                                || (plan.stage_count >= 2
+                                    && plan.owns_lm_head == (plan.stage_index == 0))) =>
                     {
                         match serde_json::to_vec(&plan) {
                             Ok(canonical) => TensorFrame {
