@@ -595,12 +595,15 @@ fn normalize_webseed_host(raw: &str) -> Result<String, KernelError> {
     }
     let lower = raw.to_ascii_lowercase();
     if let Some(inner) = lower.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-        if inner.is_empty() || !inner.bytes().all(|b| b.is_ascii_hexdigit() || b == b':') {
+        if inner.is_empty() || inner.contains('%') {
             return Err(KernelError::ConfigWeakenDenied(
                 "collab.blob.allowed_webseed_hosts".into(),
             ));
         }
-        return Ok(lower);
+        let ip = inner.parse::<std::net::Ipv6Addr>().map_err(|_| {
+            KernelError::ConfigWeakenDenied("collab.blob.allowed_webseed_hosts".into())
+        })?;
+        return Ok(format!("[{ip}]"));
     }
     if lower.contains(':')
         || lower.starts_with('.')
@@ -610,6 +613,30 @@ fn normalize_webseed_host(raw: &str) -> Result<String, KernelError> {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
     {
+        return Err(KernelError::ConfigWeakenDenied(
+            "collab.blob.allowed_webseed_hosts".into(),
+        ));
+    }
+    let labels: Vec<&str> = lower.split('.').collect();
+    if labels
+        .iter()
+        .any(|l| l.is_empty() || l.len() > 63 || l.starts_with('-') || l.ends_with('-'))
+    {
+        return Err(KernelError::ConfigWeakenDenied(
+            "collab.blob.allowed_webseed_hosts".into(),
+        ));
+    }
+    if let Ok(ip) = lower.parse::<std::net::Ipv4Addr>() {
+        if lower != ip.to_string() {
+            return Err(KernelError::ConfigWeakenDenied(
+                "collab.blob.allowed_webseed_hosts".into(),
+            ));
+        }
+    } else if labels.iter().all(|l| {
+        l.bytes().all(|b| b.is_ascii_digit())
+            || l.strip_prefix("0x")
+                .is_some_and(|h| !h.is_empty() && h.bytes().all(|b| b.is_ascii_hexdigit()))
+    }) {
         return Err(KernelError::ConfigWeakenDenied(
             "collab.blob.allowed_webseed_hosts".into(),
         ));
@@ -2517,6 +2544,43 @@ index_url = "https://hub.sharbh.dev/index.cbor.zst"
                 .resolve_blob(None, None, Some(&wild_jcs), Some(&user_jcs), true)
                 .is_err()
         );
+
+        let ipv6_user_jcs =
+            toml_to_jcs("[collab.blob]\nallowed_webseed_hosts = [\"[2001:0DB8::1]\"]\n")?;
+        let ipv6_cfg = resolver.resolve_blob(None, None, None, Some(&ipv6_user_jcs), false)?;
+        assert_eq!(ipv6_cfg.allowed_webseed_hosts, vec!["[2001:db8::1]"]);
+        let ipv6_canon_repo =
+            toml_to_jcs("[collab.blob]\nallowed_webseed_hosts = [\"[2001:db8::1]\"]\n")?;
+        let ipv6_repo_cfg = resolver.resolve_blob(
+            None,
+            None,
+            Some(&ipv6_canon_repo),
+            Some(&ipv6_user_jcs),
+            true,
+        )?;
+        assert_eq!(ipv6_repo_cfg.allowed_webseed_hosts, vec!["[2001:db8::1]"]);
+
+        let long_label = format!("{}.example", "a".repeat(64));
+        for bad_host in [
+            "[:::]",
+            "[2001:db8::1%eth0]",
+            "0x7f000001",
+            "2130706433",
+            "0177.0.0.1",
+            "127.1",
+            "-bad.example",
+            "bad-.example",
+            long_label.as_str(),
+        ] {
+            let raw = format!("[collab.blob]\nallowed_webseed_hosts = [\"{bad_host}\"]\n");
+            let jcs = toml_to_jcs(&raw)?;
+            assert!(
+                resolver
+                    .resolve_blob(None, None, None, Some(&jcs), false)
+                    .is_err(),
+                "expected invalid webseed host to be rejected: {bad_host}"
+            );
+        }
         Ok(())
     }
 

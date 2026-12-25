@@ -62,6 +62,8 @@ const MAX_TORRENT_META_BYTES: u64 = 10 * 1024 * 1024;
 const MAX_WEBSEED_PIECE_LENGTH: u32 = 4 * 1024 * 1024;
 const MAX_PROXY_IO_BYTES: u64 = 64 * 1024;
 const MAX_WEBSEED_URL_BYTES: usize = 2_048;
+const MAX_WEBSEED_MIRRORS: usize = 8;
+const WEBSEED_PROXY_TIMEOUT: Duration = Duration::from_secs(120);
 const BLOB_SIGNING_KEY_FILENAME: &str = "blob_signing.key";
 
 fn count_stripped_hints(
@@ -242,6 +244,87 @@ pub fn build_webseed_proxy_jail_plan(
     }
 }
 
+fn canonicalize_webseed_host(raw: &str) -> Result<String, BlobError> {
+    if raw.is_empty()
+        || raw.len() > 253
+        || raw
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || is_invisible_format(c))
+    {
+        return Err(BlobError::InvalidPath("invalid webseed host".to_owned()));
+    }
+    if raw.contains(['/', '\\', '?', '#', '@', '*']) {
+        return Err(BlobError::InvalidPath(
+            "webseed host contains forbidden delimiter".to_owned(),
+        ));
+    }
+    let lower = raw.to_ascii_lowercase();
+    if let Some(inner) = lower.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+        if inner.is_empty() || inner.contains('%') {
+            return Err(BlobError::InvalidPath(
+                "invalid IPv6 host in webseed URL".to_owned(),
+            ));
+        }
+        let ip = inner
+            .parse::<std::net::Ipv6Addr>()
+            .map_err(|_| BlobError::InvalidPath("invalid IPv6 host in webseed URL".to_owned()))?;
+        return Ok(format!("[{ip}]"));
+    }
+    if lower.contains(':')
+        || lower.starts_with('.')
+        || lower.ends_with('.')
+        || lower.contains("..")
+        || !lower
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+    {
+        return Err(BlobError::InvalidPath("invalid webseed host".to_owned()));
+    }
+    let labels: Vec<&str> = lower.split('.').collect();
+    if labels
+        .iter()
+        .any(|l| l.is_empty() || l.len() > 63 || l.starts_with('-') || l.ends_with('-'))
+    {
+        return Err(BlobError::InvalidPath(
+            "invalid webseed host label".to_owned(),
+        ));
+    }
+    if let Ok(ip) = lower.parse::<std::net::Ipv4Addr>() {
+        if lower != ip.to_string() {
+            return Err(BlobError::InvalidPath(
+                "non-canonical IPv4 host in webseed URL".to_owned(),
+            ));
+        }
+    } else if labels.iter().all(|l| {
+        l.bytes().all(|b| b.is_ascii_digit())
+            || l.strip_prefix("0x")
+                .is_some_and(|h| !h.is_empty() && h.bytes().all(|b| b.is_ascii_hexdigit()))
+    }) {
+        return Err(BlobError::InvalidPath(
+            "non-canonical numeric IPv4 host in webseed URL".to_owned(),
+        ));
+    }
+    Ok(lower)
+}
+
+fn validate_webseed_port(port_str: &str) -> Result<u16, BlobError> {
+    if port_str.is_empty()
+        || port_str.starts_with('0')
+        || !port_str.bytes().all(|b| b.is_ascii_digit())
+    {
+        return Err(BlobError::InvalidPath("invalid webseed port".to_owned()));
+    }
+    let port: u16 = port_str
+        .parse()
+        .map_err(|_| BlobError::InvalidPath("invalid webseed port".to_owned()))?;
+    if port == 0 {
+        return Err(BlobError::InvalidPath(
+            "webseed port must be non-zero".to_owned(),
+        ));
+    }
+    Ok(port)
+}
+
 fn extract_https_host_and_path(raw: &str) -> Result<(String, String), BlobError> {
     if raw.is_empty()
         || raw.len() > MAX_WEBSEED_URL_BYTES
@@ -259,12 +342,12 @@ fn extract_https_host_and_path(raw: &str) -> Result<(String, String), BlobError>
             "webseed URL must use https://".to_owned(),
         ));
     }
-    if rest.contains('\\') {
+    if rest.contains(['\\', '?', '#']) {
         return Err(BlobError::InvalidPath(
-            "webseed URL must not contain backslash".to_owned(),
+            "webseed URL must not contain backslash, query, or fragment".to_owned(),
         ));
     }
-    let (authority, tail) = match rest.find(['/', '?', '#']) {
+    let (authority, tail) = match rest.find('/') {
         Some(idx) => (&rest[..idx], &rest[idx..]),
         None => (rest, "/"),
     };
@@ -279,52 +362,40 @@ fn extract_https_host_and_path(raw: &str) -> Result<(String, String), BlobError>
                 "unterminated IPv6 host in webseed URL".to_owned(),
             ));
         };
-        if ipv6.is_empty() || !ipv6.bytes().all(|b| b.is_ascii_hexdigit() || b == b':') {
-            return Err(BlobError::InvalidPath(
-                "invalid IPv6 host in webseed URL".to_owned(),
-            ));
-        }
         if !port_tail.is_empty() {
             let port_str = port_tail
                 .strip_prefix(':')
                 .ok_or_else(|| BlobError::InvalidPath("invalid IPv6 port".to_owned()))?;
-            let port: u16 = port_str
-                .parse()
-                .map_err(|_| BlobError::InvalidPath("invalid webseed port".to_owned()))?;
-            if port == 0 {
-                return Err(BlobError::InvalidPath(
-                    "webseed port must be non-zero".to_owned(),
-                ));
-            }
+            let _ = validate_webseed_port(port_str)?;
         }
-        format!("[{}]", ipv6.to_ascii_lowercase())
+        canonicalize_webseed_host(&format!("[{ipv6}]"))?
     } else if let Some((h, port_str)) = authority.split_once(':') {
         if port_str.contains(':') || h.is_empty() {
             return Err(BlobError::InvalidPath(
                 "invalid webseed host or port".to_owned(),
             ));
         }
-        let port: u16 = port_str
-            .parse()
-            .map_err(|_| BlobError::InvalidPath("invalid webseed port".to_owned()))?;
-        if port == 0 {
-            return Err(BlobError::InvalidPath(
-                "webseed port must be non-zero".to_owned(),
-            ));
-        }
-        h.to_ascii_lowercase()
+        let _ = validate_webseed_port(port_str)?;
+        canonicalize_webseed_host(h)?
     } else {
-        authority.to_ascii_lowercase()
+        canonicalize_webseed_host(authority)?
     };
-    let path_clean = tail.split(['?', '#']).next().unwrap_or("/");
-    let path_prefix = if path_clean.is_empty() {
-        "/".to_owned()
-    } else if path_clean.starts_with('/') {
-        path_clean.to_owned()
-    } else {
-        "/".to_owned()
-    };
-    Ok((host_raw, path_prefix))
+    let path_lower = tail.to_ascii_lowercase();
+    if path_lower.contains("%2e")
+        || path_lower.contains("%2f")
+        || path_lower.contains("%5c")
+        || path_lower.contains("%00")
+    {
+        return Err(BlobError::InvalidPath(
+            "webseed URL path contains forbidden percent-encoding".to_owned(),
+        ));
+    }
+    if tail.split('/').any(|seg| seg == "." || seg == "..") {
+        return Err(BlobError::InvalidPath(
+            "webseed URL path must not contain dot segments".to_owned(),
+        ));
+    }
+    Ok((host_raw, tail.to_owned()))
 }
 
 fn percent_encode_path_segment(seg: &str) -> String {
@@ -370,10 +441,16 @@ fn select_allowlisted_webseeds(candidates: &[String], allowed_hosts: &[String]) 
     }
     let allowed: BTreeSet<String> = allowed_hosts
         .iter()
-        .map(|h| h.to_ascii_lowercase())
+        .filter_map(|h| canonicalize_webseed_host(h).ok())
         .collect();
+    if allowed.is_empty() {
+        return Vec::new();
+    }
     let mut out = Vec::new();
     for raw in candidates {
+        if out.len() >= MAX_WEBSEED_MIRRORS {
+            break;
+        }
         let Ok((host, _)) = extract_https_host_and_path(raw) else {
             continue;
         };
@@ -455,18 +532,30 @@ fn build_webseed_file_plan(
     parsed_piece_layers: Option<&BTreeMap<[u8; 32], Vec<[u8; 32]>>>,
     cas_root: &Path,
 ) -> Option<Vec<(Bep52FileEntry, Vec<String>)>> {
-    if manifest.piece_length == 0 || manifest.piece_length > MAX_WEBSEED_PIECE_LENGTH {
+    if !is_valid_piece_length(manifest.piece_length)
+        || manifest.piece_length > MAX_WEBSEED_PIECE_LENGTH
+    {
         return None;
     }
     let piece_len_u64 = u64::from(manifest.piece_length);
     let resolve_from = |files: &[Bep52FileEntry], layers: &BTreeMap<[u8; 32], Vec<[u8; 32]>>| {
+        if files.is_empty()
+            || files.len() > MAX_BLOB_FILE_COUNT as usize
+            || u32::try_from(files.len()).ok()? != manifest.file_count
+        {
+            return None;
+        }
+        let mut sum_bytes = 0u64;
         let mut out = Vec::with_capacity(files.len());
         for entry in files {
+            validate_torrent_rel_path(&entry.rel_path).ok()?;
+            sum_bytes = sum_bytes.checked_add(entry.byte_len)?;
             if entry.byte_len == 0 {
                 out.push((entry.clone(), Vec::new()));
                 continue;
             }
             let root = entry.pieces_root?;
+            let expected_pieces = entry.byte_len.div_ceil(piece_len_u64);
             let hashes: Vec<String> = if let Some(layer) = layers.get(&root) {
                 layer.iter().map(|h| hex_lower(h)).collect()
             } else if entry.byte_len <= piece_len_u64 {
@@ -474,10 +563,13 @@ fn build_webseed_file_plan(
             } else {
                 return None;
             };
-            if hashes.is_empty() {
+            if hashes.is_empty() || hashes.len() as u64 != expected_pieces {
                 return None;
             }
             out.push((entry.clone(), hashes));
+        }
+        if sum_bytes != manifest.total_bytes {
+            return None;
         }
         Some(out)
     };
@@ -488,6 +580,7 @@ fn build_webseed_file_plan(
     if manifest.file_count == 1 && manifest.total_bytes > 0 && manifest.total_bytes <= piece_len_u64
     {
         let root_bytes = decode_hex_32(&manifest.digests.btmh_sha256).ok()?;
+        let root_hex = hex_lower(&root_bytes);
         let clean_name = validate_torrent_rel_path(&manifest.name).ok()?;
         return Some(vec![(
             Bep52FileEntry {
@@ -495,10 +588,18 @@ fn build_webseed_file_plan(
                 byte_len: manifest.total_bytes,
                 pieces_root: Some(root_bytes),
             },
-            vec![manifest.digests.btmh_sha256.clone()],
+            vec![root_hex],
         )]);
     }
     if let Some(meta_b3_hex) = &manifest.torrent_meta_blake3 {
+        if meta_b3_hex.len() != 64
+            || !meta_b3_hex
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        {
+            return None;
+        }
+        let expected_meta = decode_hex_32(meta_b3_hex).ok()?;
         let meta_path = cas_root.join(meta_b3_hex);
         let (f, fmeta) = open_read_nofollow_nonblock(&meta_path, "companion torrent").ok()?;
         if fmeta.len() > MAX_TORRENT_META_BYTES {
@@ -511,11 +612,13 @@ fn build_webseed_file_plan(
         if raw.len() as u64 > MAX_TORRENT_META_BYTES {
             return None;
         }
-        let expected_meta = decode_hex_32(meta_b3_hex).ok()?;
         if !ct_eq_32(blake3::hash(&raw).as_bytes(), &expected_meta) {
             return None;
         }
         let parsed = parse_bep52_torrent(&raw).ok()?;
+        if parsed.piece_length != manifest.piece_length {
+            return None;
+        }
         let expected_root = decode_hex_32(&manifest.digests.btmh_sha256).ok()?;
         if !ct_eq_32(&parsed.btmh_sha256, &expected_root) {
             return None;
@@ -2836,6 +2939,10 @@ impl BlobRuntime {
             (BlobWorkerMode::BtPublic, WORKER_ID_BLOB_BT_BYTES)
         };
 
+        if self.is_quarantined(worker_id, now_ns) {
+            return Err(BlobError::WorkerQuarantined);
+        }
+
         let mut webseed_candidates = torrent_webseeds;
         for ws in &manifest.hints.webseeds {
             if !webseed_candidates.contains(ws) {
@@ -2899,10 +3006,6 @@ impl BlobRuntime {
                 self.finish_fetch(&root_digest);
                 return res;
             }
-        }
-
-        if self.is_quarantined(worker_id, now_ns) {
-            return Err(BlobError::WorkerQuarantined);
         }
 
         let Some(peer_addr_json) = req.peer_addr_json.clone() else {
@@ -3354,6 +3457,11 @@ impl BlobRuntime {
         use_seatbelt: bool,
         staging_dir: &Path,
     ) -> Result<BlobFetchResponse, BlobError> {
+        if webseed_files.is_empty() || webseed_files.len() > MAX_BLOB_FILE_COUNT as usize {
+            return Err(BlobError::InvalidPath(format!(
+                "webseed file count must be in 1..={MAX_BLOB_FILE_COUNT}"
+            )));
+        }
         ensure_non_symlink_dir(&self.blobs_dir(), "blobs dir")?;
         let cas_root = self.blobs_dir().join("blake3");
         ensure_non_symlink_dir(&cas_root, "CAS dir")?;
@@ -3395,6 +3503,7 @@ impl BlobRuntime {
             let mut file_ok = false;
             let mut last_err: Option<BlobError> = None;
             for ws_base in allowlisted_webseeds {
+                let _ = fs::remove_file(&slot_path);
                 let file_url = resolve_bep19_file_url(ws_base, &entry.rel_path, multi_file)?;
                 let (host, path_prefix) = extract_https_host_and_path(&file_url)?;
                 let spec_val = serde_json::json!({
@@ -3437,28 +3546,74 @@ impl BlobRuntime {
                     Ok(h) => h,
                     Err(e) => {
                         let _ = fs::remove_file(&spec_path);
+                        let _ = fs::remove_file(&slot_path);
                         return Err(BlobError::Io(format!("spawn srx-proxy webseed: {e}")));
                     }
                 };
-                let mut stdout_buf = Vec::new();
-                if let Some(out) = handle.take_stdout() {
-                    let _ = out.take(MAX_PROXY_IO_BYTES).read_to_end(&mut stdout_buf);
+                let stdout_reader = handle.take_stdout().and_then(|out| {
+                    std::thread::Builder::new()
+                        .name("srxd-webseed-out".to_owned())
+                        .spawn(move || {
+                            let mut buf = Vec::new();
+                            let _ = out.take(MAX_PROXY_IO_BYTES).read_to_end(&mut buf);
+                            buf
+                        })
+                        .ok()
+                });
+                let stderr_reader = handle.take_stderr().and_then(|err| {
+                    std::thread::Builder::new()
+                        .name("srxd-webseed-err".to_owned())
+                        .spawn(move || {
+                            let mut buf = Vec::new();
+                            let _ = err.take(MAX_PROXY_IO_BYTES).read_to_end(&mut buf);
+                            buf
+                        })
+                        .ok()
+                });
+                let deadline = Instant::now() + WEBSEED_PROXY_TIMEOUT;
+                let mut timed_out = false;
+                let exit_code = loop {
+                    match handle.try_wait() {
+                        Ok(Some(code)) => break code,
+                        Ok(None) => {
+                            if Instant::now() >= deadline {
+                                timed_out = true;
+                                let _ = terminate_process_group(
+                                    &mut handle,
+                                    Duration::from_millis(250),
+                                );
+                                break -1;
+                            }
+                            std::thread::sleep(Duration::from_millis(10));
+                        }
+                        Err(_) => {
+                            let _ =
+                                terminate_process_group(&mut handle, Duration::from_millis(250));
+                            break -1;
+                        }
+                    }
+                };
+                if let Some(t) = stdout_reader {
+                    let _ = t.join();
                 }
-                let mut stderr_buf = Vec::new();
-                if let Some(err) = handle.take_stderr() {
-                    let _ = err.take(MAX_PROXY_IO_BYTES).read_to_end(&mut stderr_buf);
-                }
-                let exit_code = handle.wait().unwrap_or(-1);
+                let stderr_buf = stderr_reader
+                    .and_then(|t| t.join().ok())
+                    .unwrap_or_default();
                 let _ = fs::remove_file(&spec_path);
                 if audit_webseeds.len() < MAX_AUDIT_TRACKER_HOSTS {
                     audit_webseeds.push(sanitize_url_for_audit(&file_url));
                 }
-                if exit_code == 0 {
+                if !timed_out && exit_code == 0 {
                     file_ok = true;
                     break;
                 }
-                let stderr_text = String::from_utf8_lossy(&stderr_buf);
-                last_err = Some(classify_proxy_webseed_error(&stderr_text));
+                let _ = fs::remove_file(&slot_path);
+                if timed_out {
+                    last_err = Some(BlobError::Io("srx-proxy webseed timed out".to_owned()));
+                } else {
+                    let stderr_text = String::from_utf8_lossy(&stderr_buf);
+                    last_err = Some(classify_proxy_webseed_error(&stderr_text));
+                }
             }
             if !file_ok {
                 return Err(last_err.unwrap_or_else(|| {
@@ -3603,5 +3758,121 @@ mod tests {
             ]
         );
         assert!(select_allowlisted_webseeds(&candidates, &[]).is_empty());
+    }
+
+    #[test]
+    fn extract_https_host_and_path_rejects_query_traversal_and_bad_hosts() {
+        assert_eq!(
+            extract_https_host_and_path("https://[2001:0DB8::1]:443/weights/a.bin").ok(),
+            Some(("[2001:db8::1]".to_owned(), "/weights/a.bin".to_owned()))
+        );
+        for bad in [
+            "https://cdn.example/dir?token=secret",
+            "https://cdn.example/dir#frag",
+            "https://cdn.example/a/../b",
+            "https://cdn.example/a/./b",
+            "https://cdn.example/a/%2e%2e/b",
+            "https://cdn.example/a/%2E/b",
+            "https://cdn.example/a%2fb",
+            "https://cdn.example/a%5cb",
+            "https://cdn.example/a%00b",
+            "https://0x7f000001/a.bin",
+            "https://2130706433/a.bin",
+            "https://0177.0.0.1/a.bin",
+            "https://127.1/a.bin",
+            "https://cdn.example:0443/a.bin",
+            "https://cdn.example:/a.bin",
+            "https://[::1%eth0]/a.bin",
+            "https://[:::]//a.bin",
+            "https://-bad.example/a.bin",
+        ] {
+            assert!(
+                extract_https_host_and_path(bad).is_err(),
+                "expected URL to be rejected: {bad}"
+            );
+        }
+        assert!(
+            resolve_bep19_file_url("https://cdn.example/dir?token=secret", "a.bin", true).is_err()
+        );
+        assert!(resolve_bep19_file_url("https://cdn.example/dir#frag", "a.bin", true).is_err());
+    }
+
+    #[test]
+    fn select_allowlisted_webseeds_canonicalizes_ipv6_and_caps_mirrors() {
+        let candidates = vec!["https://[2001:0DB8::1]/model.bin".to_owned()];
+        let allowed = vec!["[2001:db8::1]".to_owned()];
+        assert_eq!(
+            select_allowlisted_webseeds(&candidates, &allowed),
+            candidates
+        );
+
+        let many: Vec<String> = (0..(MAX_WEBSEED_MIRRORS + 4))
+            .map(|i| format!("https://cdn.example/m{i}/model.bin"))
+            .collect();
+        let selected = select_allowlisted_webseeds(&many, &["cdn.example".to_owned()]);
+        assert_eq!(selected.len(), MAX_WEBSEED_MIRRORS);
+    }
+
+    #[test]
+    fn build_webseed_file_plan_validates_piece_len_counts_totals_and_meta_hex() {
+        let root = [0x11u8; 32];
+        let root_hex = hex_lower(&root);
+        let cas_dir = std::env::temp_dir().join(format!("srxd-ws-plan-{}", Uuid::now_v7()));
+        let make_manifest =
+            |piece_length: u32, total_bytes: u64, meta: Option<String>| BlobPointerManifest {
+                schema_version: BLOB_POINTER_SCHEMA_VERSION,
+                name: "model.bin".to_owned(),
+                private: false,
+                total_bytes,
+                piece_length,
+                file_count: 1,
+                artifact_kind: BlobArtifactKind::Dataset,
+                digests: BlobDigestSet {
+                    btmh_sha256: root_hex.clone(),
+                    iroh_blake3: hex_lower(&[0x22u8; 32]),
+                    btih_sha1: None,
+                    file_sha256: None,
+                },
+                torrent_meta_blake3: meta,
+                hints: BlobHints::default(),
+                sshsig: None,
+            };
+
+        // Non-power-of-two piece length must be rejected.
+        let bad_pl = make_manifest(20_000, 1024, None);
+        assert!(build_webseed_file_plan(&bad_pl, None, None, &cas_dir).is_none());
+
+        // Mismatched piece hash count must be rejected.
+        let multi = make_manifest(16_384, 32_768, None);
+        let files = vec![Bep52FileEntry {
+            rel_path: "model.bin".to_owned(),
+            byte_len: 32_768,
+            pieces_root: Some(root),
+        }];
+        let mut layers = BTreeMap::new();
+        layers.insert(root, vec![[0x33u8; 32]]);
+        assert!(build_webseed_file_plan(&multi, Some(&files), Some(&layers), &cas_dir).is_none());
+
+        // Mismatched total_bytes must be rejected.
+        layers.insert(root, vec![[0x33u8; 32], [0x44u8; 32]]);
+        let wrong_total = make_manifest(16_384, 16_384, None);
+        assert!(
+            build_webseed_file_plan(&wrong_total, Some(&files), Some(&layers), &cas_dir).is_none()
+        );
+
+        // Valid plan succeeds.
+        let ok_plan = build_webseed_file_plan(&multi, Some(&files), Some(&layers), &cas_dir);
+        assert_eq!(ok_plan.as_ref().map(|v| v.len()), Some(1));
+        assert_eq!(
+            ok_plan
+                .as_ref()
+                .and_then(|v| v.first())
+                .map(|(_, h)| h.len()),
+            Some(2)
+        );
+
+        // Path traversal torrent_meta_blake3 must be rejected before touching filesystem.
+        let traversal = make_manifest(16_384, 32_768, Some("../../etc/passwd".to_owned()));
+        assert!(build_webseed_file_plan(&traversal, None, None, &cas_dir).is_none());
     }
 }
