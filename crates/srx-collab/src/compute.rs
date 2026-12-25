@@ -57,6 +57,14 @@ pub const SPEC_FLAG_FRONTIER_SYNC: u16 = 2;
 /// `SRXM` `SpecDraftVerify` flag requesting greedy exact-match speculative verification.
 pub const SPEC_FLAG_VERIFY_GREEDY: u16 = 3;
 
+/// Maximum draft tokens permitted inside one `SpecDraftBatchReq`.
+pub const MAX_SPEC_DRAFT_TOKENS: usize = 64;
+
+/// Maximum combined prompt + emitted tokens permitted inside one `TokenFrontierSnapshot`.
+pub const MAX_SPEC_FRONTIER_TOKENS: usize = 16_384;
+
+const MAX_SPEC_BPS: u16 = 10_000;
+
 /// Maximum size of persisted `<data_dir>/mesh-relay-usage.json`.
 const MAX_RELAY_USAGE_FILE_BYTES: u64 = 64 * 1024;
 
@@ -1169,6 +1177,17 @@ impl MeshFrameHandler for DaemonBridgeMeshFrameHandler {
                     let Some(ref sock) = self.spec_sock else {
                         return DefaultMeshFrameHandler.handle_frame(remote_peer, frame, leases);
                     };
+                    if let Some(ref ledger) = self.relay_ledger
+                        && ledger
+                            .check_and_record(
+                                frame.payload.len() as u64,
+                                &current_utc_day(),
+                                self.allow_relay_bulk,
+                            )
+                            .is_err()
+                    {
+                        return abort_hold("RelayCapExceeded");
+                    }
                     match forward_spec_uds(sock, &frame) {
                         Ok(resp) => {
                             if let Some(ref ledger) = self.relay_ledger
@@ -1222,7 +1241,11 @@ pub fn validate_spec_draft_verify_request(flags: u16, payload: &[u8]) -> Result<
         SPEC_FLAG_VERIFY_BATCH | SPEC_FLAG_VERIFY_GREEDY => {
             let req = serde_json::from_slice::<SpecDraftBatchReq>(payload)
                 .map_err(|_| HoldReason::PolicyDenied)?;
-            if req.draft_tokens.is_empty() || req.draft_tokens.len() != req.draft_probs_bps.len() {
+            if req.draft_tokens.is_empty()
+                || req.draft_tokens.len() > MAX_SPEC_DRAFT_TOKENS
+                || req.draft_tokens.len() != req.draft_probs_bps.len()
+                || req.draft_probs_bps.iter().any(|&bps| bps > MAX_SPEC_BPS)
+            {
                 return Err(HoldReason::PolicyDenied);
             }
             Ok(())
@@ -1230,13 +1253,37 @@ pub fn validate_spec_draft_verify_request(flags: u16, payload: &[u8]) -> Result<
         SPEC_FLAG_FRONTIER_SYNC => {
             let snap = serde_json::from_slice::<TokenFrontierSnapshot>(payload)
                 .map_err(|_| HoldReason::PolicyDenied)?;
-            if snap.prompt_tokens.is_empty() {
+            if snap.prompt_tokens.is_empty()
+                || snap.prompt_tokens.len() > MAX_SPEC_FRONTIER_TOKENS
+                || snap.emitted_tokens.len() > MAX_SPEC_FRONTIER_TOKENS
+                || snap
+                    .prompt_tokens
+                    .len()
+                    .saturating_add(snap.emitted_tokens.len())
+                    > MAX_SPEC_FRONTIER_TOKENS
+            {
                 return Err(HoldReason::PolicyDenied);
             }
             Ok(())
         }
         _ => Err(HoldReason::PolicyDenied),
     }
+}
+
+/// Validates a `SpecDraftVerify` (`0x07`) reply frame's kind, flags, size, and JSON payload.
+pub fn validate_spec_verify_reply_frame(
+    frame: &MeshFrame,
+) -> Result<SpecVerifyBatchResp, CollabError> {
+    if frame.kind != MeshFrameKind::SpecDraftVerify
+        || frame.payload.len() > MAX_SPEC_DRAFT_FRAME_BYTES
+        || !matches!(frame.flags, 0 | SPEC_FLAG_OK)
+    {
+        return Err(CollabError::Transport(
+            "unexpected SpecDraftVerify reply frame".to_owned(),
+        ));
+    }
+    serde_json::from_slice::<SpecVerifyBatchResp>(&frame.payload)
+        .map_err(|e| CollabError::Transport(format!("decode SpecVerifyBatchResp: {e}")))
 }
 
 fn deny_spec_draft_verify(reason: HoldReason) -> MeshFrame {
@@ -1294,13 +1341,13 @@ fn forward_spec_uds(spec_sock: &Path, frame: &MeshFrame) -> Result<MeshFrame, Co
         payload.extend_from_slice(&buf[..chunk]);
         remaining -= chunk;
     }
-    let _resp: SpecVerifyBatchResp = serde_json::from_slice(&payload)
-        .map_err(|e| CollabError::Transport(format!("invalid spec uds response JSON: {e}")))?;
-    Ok(MeshFrame {
+    let frame = MeshFrame {
         kind,
         flags,
         payload,
-    })
+    };
+    let _resp = validate_spec_verify_reply_frame(&frame)?;
+    Ok(frame)
 }
 
 /// Bridges `sharbh/mesh/1` `SpecDraftVerify` frames onto a local `0o600` verifier UDS socket
@@ -1342,6 +1389,17 @@ impl MeshFrameHandler for SpecBridgeMeshFrameHandler {
         }
         #[cfg(unix)]
         {
+            if let Some(ref ledger) = self.relay_ledger
+                && ledger
+                    .check_and_record(
+                        frame.payload.len() as u64,
+                        &current_utc_day(),
+                        self.allow_relay_bulk,
+                    )
+                    .is_err()
+            {
+                return deny_spec_draft_verify(HoldReason::RelayCapExceeded);
+            }
             match forward_spec_uds(&self.spec_sock, &frame) {
                 Ok(resp) => {
                     if let Some(ref ledger) = self.relay_ledger
@@ -1393,14 +1451,7 @@ pub async fn send_spec_draft_verify(
     .await?;
     let _ = send.finish();
     let resp_frame = read_mesh_frame(&mut recv).await?;
-    if resp_frame.kind != MeshFrameKind::SpecDraftVerify {
-        return Err(CollabError::Transport(format!(
-            "unexpected SpecDraftVerify reply kind {:?}",
-            resp_frame.kind
-        )));
-    }
-    serde_json::from_slice(&resp_frame.payload)
-        .map_err(|e| CollabError::Transport(format!("decode SpecVerifyBatchResp: {e}")))
+    validate_spec_verify_reply_frame(&resp_frame)
 }
 
 /// Validates and binds a private (`0o600`) local `SRXM` speculative proxy UDS socket.
@@ -1535,7 +1586,7 @@ pub async fn serve_spec_proxy_listener(
             )
             .await
             {
-                Ok(Ok(frame)) if frame.kind == MeshFrameKind::SpecDraftVerify => frame,
+                Ok(Ok(frame)) if validate_spec_verify_reply_frame(&frame).is_ok() => frame,
                 _ => {
                     cached_conn = None;
                     deny_spec_draft_verify(HoldReason::PlatformUnavailable)
@@ -1546,7 +1597,12 @@ pub async fn serve_spec_proxy_listener(
             tokio::time::timeout(io_timeout, write_spec_uds_frame_async(&mut stream, &resp)).await;
     }
 
-    let _ = fs::remove_file(&sock_path);
+    if let Ok(meta) = fs::symlink_metadata(&sock_path)
+        && !meta.file_type().is_symlink()
+        && !meta.file_type().is_dir()
+    {
+        let _ = fs::remove_file(&sock_path);
+    }
     Ok(())
 }
 
@@ -2770,6 +2826,106 @@ mod tests {
             assert_eq!(resp.hold_reason, Some(HoldReason::PolicyDenied));
         }
         assert_eq!(leases.active_count(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn spec_draft_verify_request_and_reply_validators_enforce_bounds() -> Result<(), String> {
+        let valid_batch = serde_json::to_vec(&SpecDraftBatchReq {
+            session_id: [1u8; 16],
+            round_seq: 1,
+            tokenizer_sha256: [2u8; 32],
+            prefix_len: 4,
+            draft_tokens: vec![10, 11],
+            draft_probs_bps: vec![9_500, MAX_SPEC_BPS],
+        })
+        .map_err(|e| e.to_string())?;
+        assert!(validate_spec_draft_verify_request(SPEC_FLAG_VERIFY_BATCH, &valid_batch).is_ok());
+        assert!(validate_spec_draft_verify_request(99, &valid_batch).is_err());
+
+        let too_many_draft = serde_json::to_vec(&SpecDraftBatchReq {
+            session_id: [1u8; 16],
+            round_seq: 1,
+            tokenizer_sha256: [2u8; 32],
+            prefix_len: 4,
+            draft_tokens: vec![1; MAX_SPEC_DRAFT_TOKENS + 1],
+            draft_probs_bps: vec![5_000; MAX_SPEC_DRAFT_TOKENS + 1],
+        })
+        .map_err(|e| e.to_string())?;
+        assert!(
+            validate_spec_draft_verify_request(SPEC_FLAG_VERIFY_GREEDY, &too_many_draft).is_err()
+        );
+
+        let bad_bps = serde_json::to_vec(&SpecDraftBatchReq {
+            session_id: [1u8; 16],
+            round_seq: 1,
+            tokenizer_sha256: [2u8; 32],
+            prefix_len: 4,
+            draft_tokens: vec![10],
+            draft_probs_bps: vec![MAX_SPEC_BPS + 1],
+        })
+        .map_err(|e| e.to_string())?;
+        assert!(validate_spec_draft_verify_request(SPEC_FLAG_VERIFY_BATCH, &bad_bps).is_err());
+
+        let frontier_too_big = serde_json::to_vec(&TokenFrontierSnapshot {
+            session_id: [1u8; 16],
+            tokenizer_sha256: [2u8; 32],
+            prompt_tokens: vec![1; MAX_SPEC_FRONTIER_TOKENS],
+            emitted_tokens: vec![2],
+        })
+        .map_err(|e| e.to_string())?;
+        assert!(
+            validate_spec_draft_verify_request(SPEC_FLAG_FRONTIER_SYNC, &frontier_too_big).is_err()
+        );
+
+        let ok_reply_payload = serde_json::to_vec(&SpecVerifyBatchResp {
+            session_id: [1u8; 16],
+            round_seq: 1,
+            accepted_count: 2,
+            bonus_token: Some(12),
+            hold_reason: None,
+        })
+        .map_err(|e| e.to_string())?;
+        assert!(
+            validate_spec_verify_reply_frame(&MeshFrame {
+                kind: MeshFrameKind::SpecDraftVerify,
+                flags: SPEC_FLAG_OK,
+                payload: ok_reply_payload.clone(),
+            })
+            .is_ok()
+        );
+        assert!(
+            validate_spec_verify_reply_frame(&MeshFrame {
+                kind: MeshFrameKind::SpecDraftVerify,
+                flags: 0,
+                payload: ok_reply_payload.clone(),
+            })
+            .is_ok()
+        );
+        assert!(
+            validate_spec_verify_reply_frame(&MeshFrame {
+                kind: MeshFrameKind::SpecDraftVerify,
+                flags: 9,
+                payload: ok_reply_payload.clone(),
+            })
+            .is_err()
+        );
+        assert!(
+            validate_spec_verify_reply_frame(&MeshFrame {
+                kind: MeshFrameKind::TryReserve,
+                flags: SPEC_FLAG_OK,
+                payload: ok_reply_payload,
+            })
+            .is_err()
+        );
+        assert!(
+            validate_spec_verify_reply_frame(&MeshFrame {
+                kind: MeshFrameKind::SpecDraftVerify,
+                flags: SPEC_FLAG_OK,
+                payload: b"{bad".to_vec(),
+            })
+            .is_err()
+        );
         Ok(())
     }
 }
