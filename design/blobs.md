@@ -347,7 +347,7 @@ Config follows the `LlmConfig` / `PartialLlmConfig` pattern with `BlobConfig`, `
 | `0x0A1A` | `CMD_BLOB_WORKER_SOFT_UNLOAD` | `WorkerPipe` | `SoftUnloadRequest` -> `()` |
 
 * **DTO name collision fix:** Name the manifest digest struct `BlobDigestSet` in `crates/srx-proto/src/blob.rs` to avoid colliding with `srx_proto::BlobDigest` (`crates/srx-proto/src/llm.rs:36`). Full `.torrent` files stream via staged paths rather than `INLINE_PAYLOAD_CAP` (`64 KiB`).
-* **Single-word CLI commands:** `srx blob import <path>`, `srx blob export <name> --out <file>`, `srx blob fetch <target> [--to-model] [--seed]`, `srx blob seed <name>`, `srx blob status [--json]`, `srx blob stop <id>`, and `srx blob explain <name-or-uri>`.
+* **Single-word CLI commands:** `srx blob import <path>`, `export <name> --out <file>`, `fetch <target> [--to-model] [--seed-after] [--out <dir>] [--room-peer <json|@file>] [--webseed <url>] [--peer <addr>] [--tracker <url>]`, `seed <name>`, `status [--json]`, `stop <id>`, `explain <target>`, `verify <path> --pubkey-hex <hex>`, `anchor [--allow-peer <hex>]`, `inspect-torrent <path>`, `create-torrent <src> --out <file>`, and `magnet <path>`.
 * **Audit & URL redaction:** Add `AuditCategory::BlobTransfer` in `crates/srx-kernel/src/audit.rs`. Propagate `EXT_TAG_TRACE_CTX` (`0x0001`) across `srx -> srxd -> srx-blob -> CAS`. Append `BlobAuditCounters` (`dht_packets_sent`, `pex_peers_exchanged`, `lsd_packets_sent`, `ssrf_tracker_blocks`, `byzantine_pieces_dropped`, `egress_enforcement`, `tracker_host_sanitized`) to frozen 7-table `srx-audit.db` (`ext_jcs`). Strip URL query strings and userinfo with `sanitize_url_for_audit` inside blob logging; do **not** modify `LinearSecretMatcher`.
 
 ---
@@ -453,10 +453,11 @@ Config follows the `LlmConfig` / `PartialLlmConfig` pattern with `BlobConfig`, `
 
 ## Future Improvements
 
-* **Phase 5 `--features blob-bt` peer-wire engine:** Implement a clean-room `Apache-2.0` pure-Rust `BEP 52` peer-wire engine (or adopt a compliant upstream release passing all Phase 0 gates).
-* **Windows AppContainer network filtering:** Upgrade Windows `srx-blob` from `EgressEnforcement::BestEffort` to kernel-level WFP / AppContainer egress rules.
-* **Dedicated team seed anchor mode (`srx-blob --anchor`):** Provide a headless NAS/CI container profile for persistent `LanVpnMesh` pinning and warn on `import --private` when no anchor is configured.
-* **Multi-file safetensors model indexing:** Extend `WeightCasStore` beyond single-file `.gguf` weights so multi-shard safetensors bundles in CAS bind to local inference engines.
+Default-off `--features blob-bt` (`crates/srx-collab/src/bt.rs`) and headless `srx-blob --anchor` (`srx blob anchor`) are now implemented. Three follow-up items remain:
+
+* **Windows AppContainer network filters:** Upgrade Windows `srx-blob` from `EgressEnforcement::BestEffort` to kernel-level WFP or AppContainer egress rules.
+* **Container anchor profiles and warnings:** Ship NAS and CI container manifests for `srx blob anchor` and warn on `import --private` when no anchor exists.
+* **Multi-file safetensors model index:** Extend `WeightCasStore` beyond single-file `.gguf` weights so multi-shard safetensors bundles in CAS bind to local inference engines.
 
 ---
 
@@ -470,7 +471,7 @@ Reproducible scratch crate preserved outside the workspace verified:
 2. `librqbit 9.1.0` failed `origin/main:deny.toml` (`aws-lc-rs`, `aws-lc-sys`, `MPL-2.0` `option-ext`, `axum`, unexempted `Zlib` crates, missing crates.io `LICENSE`) and failed API checks (missing `peer_filter`, swallowed `on_piece_completed` errors, raw tracker sockets).
 3. Workspace `toml = "0.8"` selected for `.srx/blobs/<name>.toml` pointers.
 
-### Phase 1: Protocol, `Cedar` Policy, Lease Priority, Config, and Audit
+### Phase 1: Protocol, `Cedar` Policy, Lease Priority, Config, and Audit (Implemented)
 
 1. `crates/srx-proto/src/version.rs` (`Modify`): Add `CapFlags::BLOB_SWARM_V1 = 1 << 19`, opcodes `CMD_BLOB_IMPORT (0x0A10)` through `CMD_BLOB_WORKER_SOFT_UNLOAD (0x0A1A)`, and `WORKER_ID_BLOB_IROH_BYTES` / `WORKER_ID_BLOB_BT_BYTES` (`..._0004` / `..._0005`).
 2. `crates/srx-proto/src/blob.rs` (`Create`) and `crates/srx-proto/src/lib.rs` (`Modify`): Define `#![no_std]` postcard and serde DTOs (`BlobPointerManifest`, `BlobDigestSet`, `BlobArtifactKind`, `BlobHints`, `BlobFetchRequest`, `BlobSeedRequest`, `BlobWorkerProgress`, `StagedBlobReport`, `BlobAuditCounters`, `BlobError`, `BlobImportRequest`, `BlobExportRequest`, `BlobExportResponse`, `BlobStatusRequest`, `BlobStatusResponse`, `BlobStopRequest`, `BlobExplainRequest`, `BlobExplainResponse`, `SeedSessionStats`, `SoftUnloadRequest`).
@@ -479,36 +480,36 @@ Reproducible scratch crate preserved outside the workspace verified:
 5. `crates/srx-kernel/src/broker.rs`, `crates/srx-kernel/src/audit.rs`, `crates/srx-kernel/src/config.rs`, `crates/srx-store/src/kernel_db.rs`, and `crates/srx-store/src/lib.rs` (`Modify`): Add `ResourcePriority::BackgroundIo = 0`, `AuditCategory::BlobTransfer`, `BlobConfig` / `PartialBlobConfig` / `ConfigResolver::resolve_blob` (`public_inflight_upload_ratio_bps: u32`), skip `BackgroundIo` in `promote_aged_batch`, and add staged eviction in `KernelStore::update_pressure`. Zero `srx-kernel.db` schema bump (`v4`).
 * **Phase 1 Checkpoint:** `cargo check -p srx-proto --no-default-features`, `cargo test -p srx-proto -p srx-policy -p srx-kernel -p srx-store`, and `cargo clippy -p srx-proto -p srx-policy -p srx-kernel -p srx-store --all-targets -- -D warnings`.
 
-### Phase 2: OS Sandbox and `ssrf.rs` Extension
+### Phase 2: OS Sandbox and `ssrf.rs` Extension (Implemented)
 
 6. `crates/srx-sandbox/src/ssrf.rs` (`Modify`): Add `SsrfPolicy::LanVpnMesh` (RFC 1918, ULA `fc00::/7`, CGNAT `100.64.0.0/10`, user-global VPN CIDRs; block loopback and link-local).
 7. `crates/srx-sandbox-sys/src/process.rs`, `crates/srx-sandbox-sys/src/sbpl.rs`, `crates/srx-sandbox-sys/src/lib.rs`, `crates/srx-sandbox/src/srx_jail.rs`, and `crates/srx-sandbox/src/provider.rs` (`Modify`): Add `writable_dirs`, `allow_network_bind`, `allow_network_inbound`, and `allow_udp` to `JailPlan` and `SbplConfig`. Suppress `worktree_root` RW when `writable_dirs` is non-empty. Deny `remote unix-socket` and unpinned loopback in Seatbelt. Scope Linux `seccomp` `SOCK_DGRAM` (`MaskedEq(0xF)`) to TCP/proxy-only profiles. Reuse `Win32_System_JobObjects` on Windows.
 * **Phase 2 Checkpoint:** `cargo test -p srx-sandbox-sys -p srx-sandbox` and `cargo clippy -p srx-sandbox-sys -p srx-sandbox --all-targets -- -D warnings`.
 
-### Phase 3: `srx-collab` `iroh-blobs`, `BEP 52` Codec, File-Tree Store, and `hub_download.rs`
+### Phase 3: `srx-collab` `iroh-blobs`, `BEP 52` Codec, File-Tree Store, and `hub_download.rs` (Implemented)
 
 8. `crates/srx-collab/Cargo.toml` (`Modify`), `NOTICE` (`Modify`): Add optional `iroh = "1.7"` (`default-features = false`, `features = ["tls-ring-ml-kem", "fast-apple-datapath"]`), `iroh-blobs = "0.105"` (`default-features = false`, `features = ["fs-store", "rpc"]`), and `ssh-key` behind `blob-iroh`. Update `NOTICE` for `iroh` / `webpki-roots` attribution. Declare `[[bin]] name = "srx-blob"`, `required-features = ["blob-iroh"]`.
 9. `crates/srx-collab/src/store.rs` and `crates/srx-collab/src/lib.rs` (`Modify`): Add `(manifest_root, file_idx, rel_path, byte_len, cas_digest)` table in `srx-collab.db` (`CollabDb`). Keep `cas_pins` in `srx-kernel.db`.
 10. `crates/srx-collab/src/swarm.rs` and `crates/srx-collab/src/bencode.rs` (`Modify` / `Create`): Implement strict `.srx/blobs/<name>.toml` loader/writer, `JCS` + `SSHSIG` verification, `#![forbid(unsafe_code)]` `BEP 52` / hybrid `.torrent` codec (`MAX_PIECE_LENGTH = 16 MiB`, `piece_count <= 262_144`, 3-OS path aliasing and `BEP 47` strip), deterministic export, and `sanitize_url_for_audit`.
-11. `crates/srx-collab/src/iroh.rs`, `crates/srx-collab/src/mesh.rs`, and `crates/srx-collab/src/bin/blob.rs` (`Create` / `Modify`): Implement `iroh-blobs` transport, direct `HaveBlob(root)` control messages (`4 req/min/peer`), lazy `--mode iroh-private --seed-oneshot` binary with `F_NOCACHE` / `sync_file_range + POSIX_FADV_DONTNEED`, and exit-before-verify flush.
+11. `crates/srx-collab/src/iroh.rs`, `crates/srx-collab/src/mesh.rs`, and `crates/srx-collab/src/bin/blob.rs` (`Create` / `Modify`): Implement `iroh-blobs` transport, authenticated `HAVE_BLOB_ALPN` (`sharbh/have-blob/1`) discovery via `HaveBlobProtocolHandler` (`4 req/min/peer` by `conn.remote_id()`, anti-spoof checks, optional peer allowlist), `--anchor`, `--seed-oneshot`, `F_NOCACHE` / `sync_file_range + POSIX_FADV_DONTNEED`, and exit-before-verify flush.
 12. `crates/srx-sandbox/src/hub_download.rs` (`Modify`): Add optional `BEP 52` `16 KiB` `SHA-256` Merkle range verification for allowlisted `BEP 19` WebSeeds.
 * **Phase 3 Checkpoint:** `cargo deny check licenses bans advisories` with `--features blob-iroh`, `cargo test -p srx-collab --features blob-iroh`, and `cargo clippy -p srx-collab --features blob-iroh --all-targets -- -D warnings`.
 
-### Phase 4: `srxd` Supervision, Atomic Promotion, `srx-llm`, and `srx blob` CLI
+### Phase 4: `srxd` Supervision, Atomic Promotion, `srx-llm`, and `srx blob` CLI (Implemented)
 
-13. `crates/srxd/src/sup.rs` (`Modify`) and `crates/srxd/src/blob.rs` (`Create`): Supervise `srx-blob` over `WorkerPipe`, route `BackgroundIo` revocations to `blob_worker_tx`, reap `srx-blob` before one bounded off-loop cache-bypassed verify pass, apply `chmod 0400` + `rename()`, run pre-flight `WeightCasStore` quota and `estimate_model_mib(total_bytes)` checks, deduplicate concurrent fetches, run startup orphan-staging GC, abort on `EgressTier` tightening, and enforce 5-in-60-s crash quarantine.
+13. `crates/srxd/src/sup.rs`, `crates/srxd/src/lib.rs`, and `crates/srxd/src/blob.rs`: Wire `BackgroundIo` leases (`ResourceLeaseBroker`), `CMD_PRESSURE_UPDATE` and supervisor poll-tick soft-unload, `seed_after` read-only seeder respawn, `status` seeder rows, allowlisted `BEP 19` WebSeed proxy routing, `SSHSIG` pointer signing and hint-strip audits, exit-before-verify promotion, pre-flight quota checks, dedup, orphan-staging GC, `EgressTier` abort, and 5-in-60-s crash quarantine.
 14. `crates/srx-llm/src/main.rs` and `crates/srx-llm/src/cas.rs` (`Modify`): Support `ModelImportRequest::move_from_staging` on the unified `<data_dir>/weights/` mount with zero redundant byte copy.
-15. `crates/srx/src/main.rs`, `crates/srx/src/client.rs`, and `crates/srx/src/blob.rs` (`Modify` / `Create`): Implement `srx blob import|export|fetch|seed|status|stop|explain` and `srx-sys::NativeCowClone` checkout.
+15. `crates/srx/src/main.rs`, `crates/srx/src/client.rs`, `crates/srx/src/blob.rs`, and `crates/srx/tests/blob_cli.rs`: Implement all 12 `srx blob` subcommands (`--room-peer`, `--webseed`, `verify`, `anchor`), `NativeCowClone` checkout, and offline plus live UDS CLI tests.
 * **Phase 4 Checkpoint:** Full workspace tests for touched crates, `cargo tree -p srxd --no-default-features` confirming zero `rustls`/`iroh`, and `cargo xtask docs check`.
 
-### Phase 5 (Optional / Default-Off `--features blob-bt`): Future BitTorrent Peer-Wire Backend
+### Phase 5 (Implemented, Default-Off `--features blob-bt`): BitTorrent v2 Peer-Wire Backend
 
-16. Only after a clean-room `Apache-2.0` engine or compliant upstream release passes all Phase 0 gates (`cargo deny --features blob-bt check`, post-DNS IP-class dialer, piece rejection before `Have`), add `crates/srx-collab/src/bt.rs` with `dht = None` and `disable_local_service_discovery = true` on all `private = true` swarms, disabling `udp://` trackers unless socket-verified.
+16. `crates/srx-collab/src/bt.rs` implements a clean-room `Apache-2.0` pure-Rust `BEP 52` peer-wire engine (`BtLeechClient`, `BtSeedServer`) behind default-off `--features blob-bt`. It includes `BEP 10` + `BEP 9` `ut_metadata` discovery, checked HTTP and `BEP 15` UDP tracker announces, chunked Merkle `proof_layers`, multi-file fast-resume, and cooperative `SoftUnload`. `private = true` swarms keep DHT, PEX, and LSD disabled.
 
 ### Verification Plan
 
 * `#![no_std]` check: `cargo check -p srx-proto --no-default-features`.
-* Supply-chain check: `cargo deny check licenses bans advisories` run with `--features blob-iroh` (since `deny.toml` sets `all-features = false`).
+* Supply-chain check: `deny.toml` sets `all-features = true` and explicitly bans `librqbit`, `aws-lc-rs`, `aws-lc-sys`, `openssl-sys`, `native-tls`, and `MPL-2.0` crates. Run `cargo deny check licenses bans advisories` and `cargo tree -p srx-collab --features blob-iroh,blob-bt`.
 * Unit & lint checks: `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test` across touched crates.
 * Required integration & security tests:
   1. `Cedar` matrix for `inv-12a..12d` across `AirgapLocal`, `LanVpnMesh`, `InternetRelay`, `Plan`, `Explore`, `Agent`, `Worker`, `Plugin`, `User`, and `Peer`.

@@ -32,7 +32,7 @@ Sharbh adopts the following architecture for `v0.3.0` blob and torrent distribut
 1. **Default private swarm transport (`blob-iroh`):** Use authenticated `iroh 1.7.0` + `iroh-blobs 0.105.0` (`tls-ring-ml-kem`, `fs-store`, `rpc`) behind `BlobSwarm` inside `crates/srx-collab`. Reuse the active `srx-collab` `iroh::Endpoint` with direct `HaveBlob(root)` control messages (`4 req/min/peer`) instead of Bloom filters or a second endpoint. Spawn lazy `srx-blob --mode iroh-private` only when no room endpoint holds the NodeID.
 2. **HTTPS weights and allowlisted `BEP 19` WebSeeds:** Reuse `crates/srx-sandbox/src/hub_download.rs` and `srx-proxy` ([ADR-0014](./0014-platforms.md)). Extend that path with `BEP 52` `16 KiB` `SHA-256` Merkle range verification.
 3. **First-party pure-Rust offline `.torrent` codec:** Implement `#![forbid(unsafe_code)]` `BEP 52` / hybrid `.torrent` parsing, path/alias validation (`MAX_PIECE_LENGTH = 16 MiB`, `piece_count <= 262_144`), and deterministic export in `crates/srx-collab/src/swarm.rs`. Fail closed with `BlobError::V2WirePeersUnsupported` when a pure-v2 external `.torrent` lacks `iroh` peers, allowlisted WebSeeds, or an enabled `blob-bt` backend.
-4. **Exclude `librqbit 9.1.0`; gate BitTorrent peer-wire behind `--features blob-bt`:** Do not link `librqbit 9.1.0` in default or optional builds. Reserve default-off `--features blob-bt` (Phase 5) for a clean-room `MIT` pure-Rust `BEP 52` peer-wire engine or a future compliant upstream release that passes `cargo deny --features blob-bt check`, exposes post-DNS IP-class dialers for peers and trackers, and rejects corrupt pieces before `Have` broadcast.
+4. **Exclude `librqbit 9.1.0`; gate BitTorrent peer-wire behind `--features blob-bt`:** `deny.toml` explicitly bans `librqbit`. Default-off `--features blob-bt` ships the clean-room `Apache-2.0` pure-Rust `BEP 52` engine (`crates/srx-collab/src/bt.rs`) with post-DNS IP-class dialers, `ut_metadata`, checked HTTP and `BEP 15` UDP trackers, multi-file fast-resume, and piece checks before `Have`.
 5. **Canonical `.srx/blobs/<name>.toml` pointers:** Store `<= 4 KiB` TOML manifests (`schema_version = 1`) parsed with existing workspace `toml = "0.8"` (zero YAML crate, matching `.srx/plugins.toml`). Sign and verify `sshsig` over RFC 8785 `JCS` bytes excluding `sshsig` and advisory `hints`.
 6. **Exit-before-verify promotion, `Cedar` `inv-12a..12d`, and zero kernel DB bump:** Reap `srx-blob` before `srxd` runs one cache-bypassed sequential verify pass, applies `chmod 0400`, and calls same-mount `rename()` (or `CMD_LLM_MODEL_IMPORT` `move_from_staging` on `<data_dir>/weights/`). Add `inv-12a..12d` in [baseline.cedar](../crates/srx-policy/policies/baseline.cedar) (`AirgapLocal` blocks all principals; `Agent`/`Worker`/`Plugin` need `HEAD` + `SSHSIG` or `humanApproved`). Add `ResourcePriority::BackgroundIo = 0` in [broker.rs](../crates/srx-kernel/src/broker.rs) and persist file-tree metadata in `srx-collab.db` (`srx-kernel.db` stays at version `4`).
 
@@ -55,15 +55,16 @@ Sharbh adopts the following architecture for `v0.3.0` blob and torrent distribut
 ## First-Party Library and Fork Path
 
 * Wrap `iroh` and `iroh-blobs` behind `BlobSwarm` in `crates/srx-collab`.
-* Keep the `BEP 52` bencode codec, path sanitizer, and deterministic exporter strictly first-party (`MIT`, `#![forbid(unsafe_code)]`) in `crates/srx-collab/src/swarm.rs` and `bencode.rs`.
+* Keep the `BEP 52` bencode codec, path sanitizer, and deterministic exporter strictly first-party (`Apache-2.0`, `#![forbid(unsafe_code)]`) in `crates/srx-collab/src/swarm.rs` and `bencode.rs`.
 * If `iroh-blobs` introduces incompatible licensing or runtime regressions, fork the last permissive tag under `MIT`/`Apache-2.0` attribution or implement a clean-room `BLAKE3`-over-QUIC stream transport behind `BlobSwarm`.
 
 ## Future Enhancements
 
-* Phase 5 default-off `--features blob-bt` with a clean-room `MIT` `BEP 52` peer-wire engine (`bt.rs`, `dht = None` and `disable_local_service_discovery = true` on `private = true`).
-* Windows AppContainer / WFP network filtering to move Windows from `EgressEnforcement::BestEffort` to `Strict`.
-* Headless `srx-blob --anchor` container profile for persistent `LanVpnMesh` pinning.
-* Multi-file safetensors CAS indexing for `WeightCasStore`.
+Default-off `--features blob-bt` (`crates/srx-collab/src/bt.rs`, `Apache-2.0`) and headless `srx-blob --anchor` (`srx blob anchor`) are now implemented. Remaining items:
+
+* Windows AppContainer / WFP network filters to move Windows from `EgressEnforcement::BestEffort` to `Strict`.
+* Container and Helm deployment profiles for persistent `LanVpnMesh` anchor pinning, plus `import --private` anchor warnings.
+* Multi-file safetensors CAS index support for `WeightCasStore`.
 
 ## Alternatives Rejected
 
@@ -76,7 +77,7 @@ Sharbh adopts the following architecture for `v0.3.0` blob and torrent distribut
 
 ## Exit Trigger
 
-Re-open this ADR and evaluate a clean-room `MIT` `BEP 52` peer-wire engine (or a replacement for `iroh-blobs`) when any of the following occurs:
+Re-open this ADR and evaluate a replacement for `bt.rs` or `iroh-blobs` when any of these conditions occurs:
 
 1. An upstream `librqbit` or alternative permissive BitTorrent crate passes `cargo deny --features blob-bt check` with zero banned crates, provides a post-DNS IP-class dialer for HTTP/UDP trackers and peers, and rejects corrupt pieces before `Have` broadcast.
 2. Two or more production team workflows require live public BitTorrent peer-wire leeching without HTTPS WebSeeds or `iroh` peers.
