@@ -22,6 +22,7 @@ pub mod palette;
 pub mod part;
 pub mod plan;
 mod secret_compat;
+pub mod shell;
 #[cfg(all(not(target_arch = "wasm32"), feature = "editor"))]
 pub mod sublime;
 pub mod term_import;
@@ -107,15 +108,20 @@ pub use overlay::{
 #[cfg(feature = "editor")]
 pub use palette::{ActionEntry, CommandPalette, DEFAULT_PALETTE_LIMIT, builtin_actions};
 #[cfg(feature = "editor")]
-pub use part::{
-    FocusRegionRing, PART_PANE_ID_BASE, PART_REGION_COUNT, PartFlushReport, PartRegion,
-    PartViewHost, RovingTabIndex,
-};
+pub use part::{FocusRegionRing, PartFlushReport, PartViewHost, RovingTabIndex};
 pub use plan::{
     KanbanBoardView, KanbanColumnKind, LaidOutNode, MAX_PLAN_DAG_BYTES, MAX_PLAN_DAG_EDGES,
     MAX_PLAN_DAG_NODES, ManhattanPoint, PlanBoardModel, PlanDagLayout, PlanEdge, PlanNode,
     PlanNodeRect, PlanProposalReviewModel, PlanViewport, ProposalReviewAction, RoutedPlanEdge,
     VisiblePlanFrame, parse_mermaid_flowchart_to_board, sanitize_mermaid_block,
+};
+pub use shell::{
+    DEFAULT_DRAWER_WIDTH_PX, DEFAULT_RAIL_WIDTH_PX, DEFAULT_TERMINAL_HEIGHT_PX, FocusFrame,
+    FocusRestoreStack, LegacyUiV1Snapshot, LegacyWorkbenchV1Snapshot, MAX_DRAWER_WIDTH_PX,
+    MAX_FOCUS_RESTORE_DEPTH, MAX_RAIL_WIDTH_PX, MAX_TERMINAL_HEIGHT_PX,
+    MAX_WORKBENCH_LAYOUT_V2_BYTES, MIN_DRAWER_WIDTH_PX, MIN_RAIL_WIDTH_PX, MIN_TERMINAL_HEIGHT_PX,
+    PART_PANE_ID_BASE, PART_REGION_COUNT, PartRegion, ToolBadgeCounts, ToolId, ToolMountRegion,
+    WORKBENCH_LAYOUT_V2_SCHEMA, WorkbenchLayoutV2,
 };
 pub use srx_proto::{
     MAX_UI_SLOT_NODES, MAX_UI_SLOT_PAYLOAD_BYTES, MAX_UI_SLOT_TEXT_BYTES, UiSlotNode, UiSlotTree,

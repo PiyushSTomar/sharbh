@@ -119,9 +119,30 @@ pub const CMD_DELTA_BLAME: u16 = 0x00BD;
 pub const CMD_DELTA_COMMENT: u16 = 0x00BE;
 pub const CMD_DELTA_SHARE: u16 = 0x00BF;
 
-// Native IDE workbench state and passive VS Code JSONC import preview opcodes (0x00C0..=0x00C1; 0x00C2..=0x00CF free).
+// Native IDE workbench state and passive VS Code JSONC import preview opcodes (0x00C0..=0x00C1).
 pub const CMD_IDE_STATE: u16 = 0x00C0;
 pub const CMD_IDE_IMPORT_VSCODE: u16 = 0x00C1;
+
+// Wave 3 default shell drawer, confined file, diff, media, task, and webview opcodes (0x00C2..=0x00CD; 0x00B7 and 0x00CE..=0x00CF free).
+pub const CMD_WORKSPACE_FILE_LIST: u16 = 0x00C2;
+pub const CMD_WORKSPACE_FILE_READ: u16 = 0x00C3;
+pub const CMD_WORKTREE_DIFF_SUMMARY: u16 = 0x00C4;
+pub const CMD_WORKTREE_DIFF_FILE: u16 = 0x00C5;
+pub const CMD_BROWSER_RESIZE: u16 = 0x00C6;
+pub const CMD_BROWSER_INPUT: u16 = 0x00C7;
+pub const CMD_BROWSER_HISTORY: u16 = 0x00C8;
+pub const CMD_BROWSER_CLOSE: u16 = 0x00C9;
+pub const CMD_MEDIA_STAT_RANGE: u16 = 0x00CA;
+pub const CMD_BG_TASKS_SUMMARY: u16 = 0x00CB;
+pub const CMD_WEBVIEW_HEALTH: u16 = 0x00CC;
+pub const CMD_WEBVIEW_RESTART: u16 = 0x00CD;
+
+/// Maximum inline byte budget for Wave 3 shell drawer RPC payloads (`64 KiB`).
+pub const MAX_SHELL_RPC_INLINE_BYTES: usize = 64 * 1024;
+/// Maximum entries returned in one `BgTasksSummaryResp` rollup.
+pub const MAX_BG_TASK_ROLLUP_ENTRIES: usize = 256;
+/// Maximum input byte size for inline decoded raster media previews (`10 MiB`).
+pub const MAX_INLINE_MEDIA_BYTES: u64 = 10 * 1024 * 1024;
 
 /// Maximum concurrent active wait handles brokered by `srxd` (disjoint from `MAX_CONCURRENT_CONNS`).
 pub const MAX_ACTIVE_WAIT_FDS: usize = 64;
@@ -3207,4 +3228,284 @@ pub struct IdeImportVsCodeResp {
     pub settings_skipped: Vec<String>,
     pub blocked_security_keys: Vec<String>,
     pub keybindings_imported: u32,
+}
+
+/// Request payload for `CMD_WORKSPACE_FILE_LIST` (`0x00C2`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceFileListReq {
+    pub worktree_id: String,
+    pub rel_dir: String,
+    pub limit: u16,
+    pub cursor: Option<String>,
+}
+
+/// Single entry inside [`WorkspaceFileListResp`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceFileEntry {
+    pub rel_path: String,
+    pub is_dir: bool,
+    pub size_bytes: u64,
+}
+
+/// Response payload for `CMD_WORKSPACE_FILE_LIST` (`0x00C2`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceFileListResp {
+    pub entries: Vec<WorkspaceFileEntry>,
+    pub next_cursor: Option<String>,
+    pub truncated: bool,
+}
+
+/// Request payload for `CMD_WORKSPACE_FILE_READ` (`0x00C3`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceFileReadReq {
+    pub worktree_id: String,
+    pub rel_path: String,
+    pub offset: u64,
+    pub max_bytes: u32,
+}
+
+/// Response payload for `CMD_WORKSPACE_FILE_READ` (`0x00C3`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceFileReadResp {
+    pub rel_path: String,
+    pub offset: u64,
+    pub total_bytes: u64,
+    pub eof: bool,
+    pub content_utf8: String,
+}
+
+/// Request payload for `CMD_WORKTREE_DIFF_SUMMARY` (`0x00C4`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorktreeDiffSummaryReq {
+    pub worktree_id: String,
+    pub base_ref: Option<String>,
+}
+
+/// Per-file summary row inside [`WorktreeDiffSummaryResp`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorktreeDiffFileSummary {
+    pub rel_path: String,
+    pub added_lines: u32,
+    pub removed_lines: u32,
+    pub hunk_count: u16,
+    pub binary: bool,
+}
+
+/// Response payload for `CMD_WORKTREE_DIFF_SUMMARY` (`0x00C4`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorktreeDiffSummaryResp {
+    pub worktree_id: String,
+    pub files: Vec<WorktreeDiffFileSummary>,
+    pub truncated: bool,
+}
+
+/// Request payload for `CMD_WORKTREE_DIFF_FILE` (`0x00C5`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorktreeDiffFileReq {
+    pub worktree_id: String,
+    pub rel_path: String,
+    pub base_ref: Option<String>,
+}
+
+/// Canonical diff hunk with `srxd`-computed hash inside [`WorktreeDiffFileResp`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorktreeDiffHunk {
+    pub hunk_hash: String,
+    pub old_start: u32,
+    pub old_lines: u32,
+    pub new_start: u32,
+    pub new_lines: u32,
+    pub unified_patch: String,
+}
+
+/// Response payload for `CMD_WORKTREE_DIFF_FILE` (`0x00C5`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorktreeDiffFileResp {
+    pub worktree_id: String,
+    pub rel_path: String,
+    pub hunks: Vec<WorktreeDiffHunk>,
+    pub truncated: bool,
+}
+
+/// Request payload for `CMD_MEDIA_STAT_RANGE` (`0x00CA`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MediaStatRangeReq {
+    pub worktree_id: String,
+    pub rel_path: String,
+}
+
+/// Response payload for `CMD_MEDIA_STAT_RANGE` (`0x00CA`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MediaStatRangeResp {
+    pub rel_path: String,
+    pub mime_type: String,
+    pub size_bytes: u64,
+    pub inline_preview_allowed: bool,
+    pub os_handoff_required: bool,
+    pub token_id: Option<String>,
+}
+
+/// Request payload for `CMD_BG_TASKS_SUMMARY` (`0x00CB`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BgTasksSummaryReq {
+    pub include_completed: bool,
+    pub limit: u16,
+}
+
+/// Canonical background-task constituent categories.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum BgTaskRollupKind {
+    Run,
+    Task,
+    Schedule,
+    Subagent,
+    Process,
+}
+
+/// Single summary row inside [`BgTasksSummaryResp`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BgTaskRollupEntry {
+    pub id: String,
+    pub kind: BgTaskRollupKind,
+    pub label: String,
+    pub state: String,
+    pub failed: bool,
+}
+
+/// Response payload for `CMD_BG_TASKS_SUMMARY` (`0x00CB`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BgTasksSummaryResp {
+    pub active_count: u16,
+    pub failed_count: u16,
+    pub entries: Vec<BgTaskRollupEntry>,
+    pub truncated: bool,
+}
+
+/// Lifecycle state for the lazy `srx-webview` worker (`ADR-0001` `v0.2.0` live backend).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum WebviewHealthState {
+    Dormant,
+    Spawning,
+    Ready,
+    Stalled,
+    Reaping,
+    Failed,
+}
+
+/// Response payload for `CMD_WEBVIEW_HEALTH` (`0x00CC`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WebviewHealthResp {
+    pub state: WebviewHealthState,
+    pub pid: Option<u32>,
+    pub last_heartbeat_ms: u64,
+    pub crash_trips: u8,
+    pub pss_kib: u64,
+    pub available_in_build: bool,
+}
+
+/// Request payload for `CMD_WEBVIEW_RESTART` (`0x00CD`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WebviewRestartReq {
+    pub reset_circuit_breaker: bool,
+}
+
+/// Response payload for `CMD_WEBVIEW_RESTART` (`0x00CD`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WebviewRestartResp {
+    pub accepted: bool,
+    pub state: WebviewHealthState,
+}
+
+#[cfg(test)]
+mod shell_drawer_v1_tests {
+    use super::*;
+    use crate::version::{CapFlags, rpc_kind};
+
+    #[test]
+    fn shell_drawer_v1_cap_and_disjoint_opcodes() {
+        assert_eq!(CapFlags::SHELL_DRAWER_V1.bits(), 1u64 << 29);
+        assert_ne!(
+            CapFlags::SHELL_DRAWER_V1.bits(),
+            CapFlags::QUOTA_POOL_V1.bits()
+        );
+        let opcodes = [
+            rpc_kind::CMD_WORKSPACE_FILE_LIST,
+            rpc_kind::CMD_WORKSPACE_FILE_READ,
+            rpc_kind::CMD_WORKTREE_DIFF_SUMMARY,
+            rpc_kind::CMD_WORKTREE_DIFF_FILE,
+            rpc_kind::CMD_BROWSER_RESIZE,
+            rpc_kind::CMD_BROWSER_INPUT,
+            rpc_kind::CMD_BROWSER_HISTORY,
+            rpc_kind::CMD_BROWSER_CLOSE,
+            rpc_kind::CMD_MEDIA_STAT_RANGE,
+            rpc_kind::CMD_BG_TASKS_SUMMARY,
+            rpc_kind::CMD_WEBVIEW_HEALTH,
+            rpc_kind::CMD_WEBVIEW_RESTART,
+        ];
+        for (idx, op) in opcodes.iter().enumerate() {
+            assert_eq!(*op, 0x00C2 + idx as u16);
+        }
+        assert_eq!(MAX_SHELL_RPC_INLINE_BYTES, 64 * 1024);
+        assert_eq!(MAX_INLINE_MEDIA_BYTES, 10 * 1024 * 1024);
+    }
+
+    #[test]
+    fn shell_drawer_v1_dtos_roundtrip_and_deny_unknown_fields() {
+        let tasks = BgTasksSummaryResp {
+            active_count: 1,
+            failed_count: 0,
+            entries: alloc::vec![BgTaskRollupEntry {
+                id: String::from("run-1"),
+                kind: BgTaskRollupKind::Run,
+                label: String::from("build"),
+                state: String::from("running"),
+                failed: false,
+            }],
+            truncated: false,
+        };
+        let encoded = serde_json::to_string(&tasks).unwrap_or_default();
+        let decoded: BgTasksSummaryResp = serde_json::from_str(&encoded).unwrap_or_else(|e| {
+            panic!("roundtrip decode failed: {e}");
+        });
+        assert_eq!(decoded, tasks);
+
+        let health = WebviewHealthResp {
+            state: WebviewHealthState::Dormant,
+            pid: None,
+            last_heartbeat_ms: 0,
+            crash_trips: 0,
+            pss_kib: 0,
+            available_in_build: false,
+        };
+        let h_json = serde_json::to_string(&health).unwrap_or_default();
+        let h_dec: WebviewHealthResp = serde_json::from_str(&h_json).unwrap_or_else(|e| {
+            panic!("health decode failed: {e}");
+        });
+        assert_eq!(h_dec, health);
+
+        let extra = r#"{"reset_circuit_breaker":true,"unexpected":1}"#;
+        assert!(serde_json::from_str::<WebviewRestartReq>(extra).is_err());
+
+        let media_extra = r#"{"worktree_id":"w1","rel_path":"a.png","extra":true}"#;
+        assert!(serde_json::from_str::<MediaStatRangeReq>(media_extra).is_err());
+    }
 }
