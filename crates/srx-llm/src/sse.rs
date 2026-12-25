@@ -410,17 +410,10 @@ pub fn build_provider_request_body_ext(
             validate_provider_model_id(&req.model_id)?;
             let mut messages = parse_messages_value(&req.messages_json);
             if !extras.attachments.is_empty()
-                && let Some(last_obj) = messages
-                    .as_array_mut()
-                    .and_then(|arr| arr.last_mut())
-                    .and_then(serde_json::Value::as_object_mut)
+                && let Some(arr) = messages.as_array_mut()
+                && let Some(last_obj) = find_last_user_obj_mut(arr)
             {
-                let text = last_obj
-                    .get("content")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned();
-                let mut parts = vec![serde_json::json!({ "type": "text", "text": text })];
+                let mut parts = content_to_parts_vec(last_obj.get("content"), "text");
                 for att in &extras.attachments {
                     parts.push(serde_json::json!({
                         "type": "image_url",
@@ -484,6 +477,18 @@ pub fn build_provider_request_body_ext(
                         input.push(item);
                     }
                 }
+            }
+            if !extras.attachments.is_empty()
+                && let Some(last_obj) = find_last_user_obj_mut(&mut input)
+            {
+                let mut parts = content_to_parts_vec(last_obj.get("content"), "input_text");
+                for att in &extras.attachments {
+                    parts.push(serde_json::json!({
+                        "type": "input_image",
+                        "image_url": format!("data:{};base64,{}", att.media_type, att.base64_data),
+                    }));
+                }
+                last_obj.insert("content".to_owned(), serde_json::Value::Array(parts));
             }
             let mut body = serde_json::Map::new();
             body.insert("model".to_owned(), serde_json::json!(req.model_id));
@@ -552,16 +557,9 @@ pub fn build_provider_request_body_ext(
                 }
             }
             if !extras.attachments.is_empty()
-                && let Some(last_obj) = messages
-                    .last_mut()
-                    .and_then(serde_json::Value::as_object_mut)
+                && let Some(last_obj) = find_last_user_obj_mut(&mut messages)
             {
-                let text = last_obj
-                    .get("content")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned();
-                let mut blocks = vec![serde_json::json!({ "type": "text", "text": text })];
+                let mut blocks = content_to_parts_vec(last_obj.get("content"), "text");
                 for att in &extras.attachments {
                     blocks.push(serde_json::json!({
                         "type": "image",
@@ -741,6 +739,44 @@ pub fn build_provider_request_body_ext(
                     content.push(serde_json::json!({ "cachePoint": { "type": "default" } }));
                 }
             }
+            if !extras.attachments.is_empty()
+                && let Some(last_obj) = find_last_user_obj_mut(&mut messages)
+                && let Some(content) = last_obj
+                    .get_mut("content")
+                    .and_then(serde_json::Value::as_array_mut)
+            {
+                for att in &extras.attachments {
+                    let block = match att.media_type.to_ascii_lowercase().as_str() {
+                        "image/png" => serde_json::json!({
+                            "image": { "format": "png", "source": { "bytes": att.base64_data } }
+                        }),
+                        "image/jpeg" | "image/jpg" => serde_json::json!({
+                            "image": { "format": "jpeg", "source": { "bytes": att.base64_data } }
+                        }),
+                        "image/gif" => serde_json::json!({
+                            "image": { "format": "gif", "source": { "bytes": att.base64_data } }
+                        }),
+                        "image/webp" => serde_json::json!({
+                            "image": { "format": "webp", "source": { "bytes": att.base64_data } }
+                        }),
+                        "application/pdf" => serde_json::json!({
+                            "document": {
+                                "format": "pdf",
+                                "name": "attachment",
+                                "source": { "bytes": att.base64_data },
+                            }
+                        }),
+                        other => {
+                            return Err(LlmError::TransportFailed {
+                                detail: format!(
+                                    "unsupported Bedrock attachment media_type: {other}"
+                                ),
+                            });
+                        }
+                    };
+                    content.push(block);
+                }
+            }
             let mut body = serde_json::Map::new();
             if !system_blocks.is_empty() {
                 if use_cache {
@@ -771,6 +807,29 @@ pub fn build_provider_request_body_ext(
                 }
             })
         }
+    }
+}
+
+fn find_last_user_obj_mut(
+    items: &mut [serde_json::Value],
+) -> Option<&mut serde_json::Map<String, serde_json::Value>> {
+    let idx = items
+        .iter()
+        .rposition(|item| item.get("role").and_then(serde_json::Value::as_str) == Some("user"))
+        .or_else(|| (!items.is_empty()).then_some(items.len() - 1))?;
+    items[idx].as_object_mut()
+}
+
+fn content_to_parts_vec(
+    content: Option<&serde_json::Value>,
+    text_block_type: &str,
+) -> Vec<serde_json::Value> {
+    match content {
+        Some(serde_json::Value::Array(arr)) => arr.clone(),
+        Some(serde_json::Value::String(s)) => {
+            vec![serde_json::json!({ "type": text_block_type, "text": s })]
+        }
+        _ => Vec::new(),
     }
 }
 

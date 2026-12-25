@@ -4103,3 +4103,214 @@ async fn router_fails_closed_immediately_on_invalid_route_attestation() {
     };
     assert!(matches!(err, LlmError::RouteAttestationInvalid { .. }));
 }
+
+#[test]
+fn wave4w_multimodal_attachments_preserve_array_blocks_and_validate_strictly() {
+    use srx_llm::sse::{WireProtocol, build_provider_request_body_ext};
+    use srx_llm::{LlmAttachment, LlmRequestExtras};
+
+    for ok_mime in ["image/png", "image/jpeg", "application/pdf"] {
+        assert!(
+            LlmAttachment {
+                media_type: ok_mime.to_owned(),
+                base64_data: "iVBORw0KGgo=".to_owned(),
+            }
+            .validate()
+            .is_ok(),
+            "expected valid attachment for {ok_mime}"
+        );
+    }
+    for (bad_mime, bad_data) in [
+        ("image/png;charset=utf-8", "iVBORw0KGgo="),
+        ("image/png,evil", "iVBORw0KGgo="),
+        ("image/\u{202E}png", "iVBORw0KGgo="),
+        ("image/png/extra", "iVBORw0KGgo="),
+        ("image/png", ""),
+        ("image/png", "bad data!"),
+    ] {
+        assert!(
+            LlmAttachment {
+                media_type: bad_mime.to_owned(),
+                base64_data: bad_data.to_owned(),
+            }
+            .validate()
+            .is_err(),
+            "expected rejection for mime={bad_mime:?} data={bad_data:?}"
+        );
+    }
+
+    let mut req = make_req(
+        42,
+        1,
+        1,
+        ModelIntent::Standard,
+        CacheRetention::Default,
+        GrammarConstraint::None,
+    );
+    req.model_id = "claude-sonnet-4".to_owned();
+    req.messages_json = serde_json::json!([
+        { "role": "system", "content": "Stay concise." },
+        { "role": "user", "content": "Earlier user turn" },
+        { "role": "assistant", "content": "Earlier assistant reply" },
+        {
+            "role": "user",
+            "content": [
+                { "type": "text", "text": "Existing block 1" },
+                { "type": "text", "text": "Existing block 2" }
+            ]
+        }
+    ])
+    .to_string();
+
+    let png_extras = LlmRequestExtras {
+        attachments: vec![LlmAttachment {
+            media_type: "image/png".to_owned(),
+            base64_data: "iVBORw0KGgo=".to_owned(),
+        }],
+        ..LlmRequestExtras::default()
+    };
+
+    let chat_body: serde_json::Value = serde_json::from_str(
+        &build_provider_request_body_ext(WireProtocol::OpenAiChat, &req, &png_extras, true)
+            .unwrap_or_else(|e| panic!("openai chat body: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("openai chat json: {e}"));
+    let chat_last = chat_body
+        .pointer("/messages/3/content")
+        .and_then(serde_json::Value::as_array)
+        .unwrap_or_else(|| panic!("missing openai chat last content"));
+    assert_eq!(chat_last.len(), 3);
+    assert_eq!(
+        chat_last[0].get("text").and_then(|v| v.as_str()),
+        Some("Existing block 1")
+    );
+    assert_eq!(
+        chat_last[1].get("text").and_then(|v| v.as_str()),
+        Some("Existing block 2")
+    );
+    assert_eq!(
+        chat_last[2]
+            .pointer("/image_url/url")
+            .and_then(|v| v.as_str()),
+        Some("data:image/png;base64,iVBORw0KGgo=")
+    );
+    assert_eq!(
+        chat_body
+            .pointer("/messages/1/content")
+            .and_then(|v| v.as_str()),
+        Some("Earlier user turn")
+    );
+
+    let anth_body: serde_json::Value = serde_json::from_str(
+        &build_provider_request_body_ext(WireProtocol::AnthropicMessages, &req, &png_extras, true)
+            .unwrap_or_else(|e| panic!("anthropic body: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("anthropic json: {e}"));
+    let anth_last = anth_body
+        .pointer("/messages/2/content")
+        .and_then(serde_json::Value::as_array)
+        .unwrap_or_else(|| panic!("missing anthropic last content"));
+    assert_eq!(anth_last.len(), 3);
+    assert_eq!(
+        anth_last[0].get("text").and_then(|v| v.as_str()),
+        Some("Existing block 1")
+    );
+    assert_eq!(
+        anth_last[1].get("text").and_then(|v| v.as_str()),
+        Some("Existing block 2")
+    );
+    assert_eq!(
+        anth_last[2]
+            .pointer("/source/type")
+            .and_then(|v| v.as_str()),
+        Some("base64")
+    );
+    assert_eq!(
+        anth_body
+            .pointer("/messages/1/content/0/cache_control/type")
+            .and_then(|v| v.as_str()),
+        Some("ephemeral")
+    );
+
+    let resp_body: serde_json::Value = serde_json::from_str(
+        &build_provider_request_body_ext(WireProtocol::OpenAiResponses, &req, &png_extras, true)
+            .unwrap_or_else(|e| panic!("responses body: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("responses json: {e}"));
+    let resp_last = resp_body
+        .pointer("/input/2/content")
+        .and_then(serde_json::Value::as_array)
+        .unwrap_or_else(|| panic!("missing responses last content"));
+    assert_eq!(resp_last.len(), 3);
+    assert_eq!(
+        resp_last[0].get("text").and_then(|v| v.as_str()),
+        Some("Existing block 1")
+    );
+    assert_eq!(
+        resp_last[1].get("text").and_then(|v| v.as_str()),
+        Some("Existing block 2")
+    );
+    assert_eq!(
+        resp_last[2].get("type").and_then(|v| v.as_str()),
+        Some("input_image")
+    );
+    assert_eq!(
+        resp_last[2].get("image_url").and_then(|v| v.as_str()),
+        Some("data:image/png;base64,iVBORw0KGgo=")
+    );
+
+    let br_body: serde_json::Value = serde_json::from_str(
+        &build_provider_request_body_ext(WireProtocol::AwsBedrockConverse, &req, &png_extras, true)
+            .unwrap_or_else(|e| panic!("bedrock png body: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("bedrock png json: {e}"));
+    assert_eq!(
+        br_body
+            .pointer("/messages/1/content/1/cachePoint/type")
+            .and_then(|v| v.as_str()),
+        Some("default")
+    );
+    assert_eq!(
+        br_body
+            .pointer("/messages/2/content/1/image/format")
+            .and_then(|v| v.as_str()),
+        Some("png")
+    );
+    assert_eq!(
+        br_body
+            .pointer("/messages/2/content/1/image/source/bytes")
+            .and_then(|v| v.as_str()),
+        Some("iVBORw0KGgo=")
+    );
+
+    let pdf_extras = LlmRequestExtras {
+        attachments: vec![LlmAttachment {
+            media_type: "application/pdf".to_owned(),
+            base64_data: "JVBERi0xLjQK".to_owned(),
+        }],
+        ..LlmRequestExtras::default()
+    };
+    let br_pdf: serde_json::Value = serde_json::from_str(
+        &build_provider_request_body_ext(WireProtocol::AwsBedrockConverse, &req, &pdf_extras, true)
+            .unwrap_or_else(|e| panic!("bedrock pdf body: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("bedrock pdf json: {e}"));
+    assert_eq!(
+        br_pdf
+            .pointer("/messages/2/content/1/document/format")
+            .and_then(|v| v.as_str()),
+        Some("pdf")
+    );
+
+    let bad_br = LlmRequestExtras {
+        attachments: vec![LlmAttachment {
+            media_type: "audio/wav".to_owned(),
+            base64_data: "UklGRg==".to_owned(),
+        }],
+        ..LlmRequestExtras::default()
+    };
+    assert!(
+        build_provider_request_body_ext(WireProtocol::AwsBedrockConverse, &req, &bad_br, true)
+            .is_err()
+    );
+}

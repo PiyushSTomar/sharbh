@@ -228,10 +228,18 @@ pub struct LlmAttachment {
 impl LlmAttachment {
     /// Validates attachment MIME type and size cap.
     pub fn validate(&self) -> Result<(), LlmError> {
-        if self.media_type.trim().is_empty()
-            || !self.media_type.contains('/')
-            || self.media_type.chars().any(char::is_control)
-        {
+        let valid_token = |part: &str| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'+' | b'-'))
+        };
+        let valid_media = self.media_type.len() <= 128
+            && self
+                .media_type
+                .split_once('/')
+                .is_some_and(|(kind, subtype)| valid_token(kind) && valid_token(subtype));
+        if !valid_media {
             return Err(LlmError::TransportFailed {
                 detail: "invalid attachment media_type".to_owned(),
             });
@@ -240,6 +248,16 @@ impl LlmAttachment {
             return Err(LlmError::PromptTooLarge {
                 bytes: self.base64_data.len(),
                 cap_bytes: MAX_ATTACHMENT_BASE64_BYTES,
+            });
+        }
+        if self.base64_data.is_empty()
+            || !self
+                .base64_data
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=' | b'-' | b'_'))
+        {
+            return Err(LlmError::TransportFailed {
+                detail: "invalid attachment base64_data".to_owned(),
             });
         }
         Ok(())
