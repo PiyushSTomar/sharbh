@@ -3,7 +3,8 @@
 use crate::antigravity::format_short_change_id;
 use crate::gpui::assets::{file_icon, icon, icon_id_styled, resolve_icon_id};
 use crate::gpui::tokens::{
-    cedar_capsule, chrome_border, morph_chip_radius_px, morph_chrome_bg, rgba8, zone1_accent_border,
+    cedar_capsule, chrome_border, morph_card_radius_px, morph_chip_radius_px, morph_chrome_bg,
+    rgba8, zone1_accent_border,
 };
 use crate::gpui_app::{InspectorTab, SharbhDesktopView};
 use gpui::{
@@ -291,6 +292,9 @@ fn render_diff_body(
     let syn = spec.syntax();
     let diff = spec.diff();
     let border = chrome_border(theme_id, chrome);
+    let intent = view.shell.active_effect_intent();
+    let card_r = morph_card_radius_px(intent);
+    let chip_r = morph_chip_radius_px(intent);
     let hunks = &view.shell.diff_review.hunks;
     let ordered = view.shell.diff_review.prioritized_hunk_indices();
     let high_cnt = view.shell.diff_review.high_risk_count();
@@ -308,7 +312,7 @@ fn render_diff_body(
                     .id("insp-diff-load")
                     .px_2()
                     .py_1()
-                    .rounded_sm()
+                    .rounded(px(chip_r))
                     .bg(rgba8(chrome.bg_elevated))
                     .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                     .text_xs()
@@ -328,7 +332,7 @@ fn render_diff_body(
                     div()
                         .px_2()
                         .py_1()
-                        .rounded_sm()
+                        .rounded(px(chip_r))
                         .bg(rgba8(chrome.bg_elevated))
                         .text_xs()
                         .font_weight(FontWeight::SEMIBOLD)
@@ -342,7 +346,7 @@ fn render_diff_body(
                         .id("insp-diff-toggle-fold")
                         .px_2()
                         .py_1()
-                        .rounded_sm()
+                        .rounded(px(chip_r))
                         .bg(rgba8(chrome.bg_elevated))
                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                         .text_xs()
@@ -365,7 +369,7 @@ fn render_diff_body(
                         .id("insp-diff-reject-all")
                         .px_2()
                         .py_1()
-                        .rounded_sm()
+                        .rounded(px(chip_r))
                         .bg(rgba8(chrome.bg_elevated))
                         .text_xs()
                         .text_color(rgba8(chrome.status_fail))
@@ -427,7 +431,7 @@ fn render_diff_body(
             div()
                 .flex()
                 .flex_col()
-                .rounded_md()
+                .rounded(px(card_r))
                 .border_1()
                 .border_color(rgba8(border))
                 .overflow_hidden()
@@ -460,7 +464,7 @@ fn render_diff_body(
                                     el.child(
                                         div()
                                             .px_1()
-                                            .rounded_sm()
+                                            .rounded(px(chip_r))
                                             .bg(rgba8(chrome.bg_recessed))
                                             .text_xs()
                                             .font_weight(FontWeight::SEMIBOLD)
@@ -481,7 +485,7 @@ fn render_diff_body(
                                 .items_center()
                                 .gap_1()
                                 .px_1()
-                                .rounded_sm()
+                                .rounded(px(chip_r))
                                 .bg(rgba8(chrome.bg_recessed))
                                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                 .text_xs()
@@ -507,7 +511,7 @@ fn render_diff_body(
                 .flex_col()
                 .gap_1()
                 .p_2()
-                .rounded_sm()
+                .rounded(px(card_r))
                 .bg(rgba8(chrome.bg_elevated))
                 .text_xs()
                 .child(
@@ -538,6 +542,9 @@ fn render_plan_body(
     let spec = view.shell.active_theme();
     let chrome = spec.chrome();
     let border = chrome_border(theme_id, chrome);
+    let intent = view.shell.active_effect_intent();
+    let card_r = morph_card_radius_px(intent);
+    let chip_r = morph_chip_radius_px(intent);
     let kiosk = view.shell.is_kiosk_tv();
     let mut col = div().flex().flex_col().gap_2();
 
@@ -550,7 +557,7 @@ fn render_plan_body(
             .flex_col()
             .gap_1()
             .p_2()
-            .rounded_sm()
+            .rounded(px(card_r))
             .bg(rgba8(chrome.bg_elevated))
             .border_1()
             .border_color(rgba8(border))
@@ -587,7 +594,7 @@ fn render_plan_body(
                             .id("insp-plan-prop-all")
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8(chrome.bg_recessed))
                             .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                             .text_color(rgba8(chrome.accent_primary))
@@ -603,7 +610,7 @@ fn render_plan_body(
                             .id("insp-plan-prop-none")
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8(chrome.bg_recessed))
                             .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                             .text_color(rgba8(chrome.fg_secondary))
@@ -620,7 +627,7 @@ fn render_plan_body(
                                 .id("insp-plan-prop-apply")
                                 .px_2()
                                 .py_1()
-                                .rounded_sm()
+                                .rounded(px(chip_r))
                                 .bg(rgba8(if sel > 0 {
                                     chrome.accent_primary
                                 } else {
@@ -645,7 +652,7 @@ fn render_plan_body(
                             .id("insp-plan-prop-discard")
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8(chrome.bg_recessed))
                             .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                             .text_color(rgba8(chrome.status_fail))
@@ -677,7 +684,7 @@ fn render_plan_body(
                     .gap_2()
                     .px_1()
                     .py_1()
-                    .rounded_sm()
+                    .rounded(px(chip_r))
                     .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -712,7 +719,7 @@ fn render_plan_body(
             .id("insp-plan-load")
             .px_2()
             .py_1()
-            .rounded_sm()
+            .rounded(px(chip_r))
             .bg(rgba8(chrome.bg_elevated))
             .text_xs()
             .text_color(rgba8(chrome.accent_primary))
@@ -735,7 +742,7 @@ fn render_plan_body(
                 .justify_between()
                 .px_2()
                 .py_1()
-                .rounded_sm()
+                .rounded(px(chip_r))
                 .bg(rgba8(chrome.bg_elevated))
                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                 .text_xs()
@@ -764,6 +771,9 @@ fn render_agents_body(
     cx: &mut Context<'_, SharbhDesktopView>,
 ) -> impl IntoElement {
     let chrome = view.shell.active_theme().chrome();
+    let intent = view.shell.active_effect_intent();
+    let card_r = morph_card_radius_px(intent);
+    let chip_r = morph_chip_radius_px(intent);
     let live = view.shell.live_state();
     let kiosk = view.shell.is_kiosk_tv();
     let mut col = div().flex().flex_col().gap_2();
@@ -777,7 +787,7 @@ fn render_agents_body(
                 .gap_1()
                 .px_2()
                 .py_1()
-                .rounded_sm()
+                .rounded(px(chip_r))
                 .bg(rgba8(chrome.accent_primary))
                 .text_xs()
                 .text_color(rgba8(chrome.accent_on_primary))
@@ -801,7 +811,7 @@ fn render_agents_body(
                 .justify_between()
                 .px_2()
                 .py_1()
-                .rounded_sm()
+                .rounded(px(chip_r))
                 .bg(rgba8(chrome.bg_elevated))
                 .text_xs()
                 .child(
@@ -858,7 +868,7 @@ fn render_agents_body(
             .flex_col()
             .gap_1()
             .p_2()
-            .rounded_sm()
+            .rounded(px(card_r))
             .bg(rgba8(chrome.bg_elevated))
             .text_xs()
             .child(
@@ -897,7 +907,7 @@ fn render_agents_body(
                             div()
                                 .id("insp-zed-agent-cycle")
                                 .px_1()
-                                .rounded_sm()
+                                .rounded(px(chip_r))
                                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                 .text_color(rgba8(chrome.accent_primary))
                                 .cursor_pointer()
@@ -926,7 +936,7 @@ fn render_agents_body(
                             div()
                                 .id("insp-zed-dap-step")
                                 .px_1()
-                                .rounded_sm()
+                                .rounded(px(chip_r))
                                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                 .text_color(rgba8(chrome.accent_primary))
                                 .cursor_pointer()
@@ -965,7 +975,7 @@ fn render_agents_body(
                                 div()
                                     .id("insp-zed-collab-follow")
                                     .px_1()
-                                    .rounded_sm()
+                                    .rounded(px(chip_r))
                                     .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                     .text_color(rgba8(chrome.accent_primary))
                                     .cursor_pointer()
@@ -982,7 +992,7 @@ fn render_agents_body(
                                     div()
                                         .id("insp-zed-collab-mute")
                                         .px_1()
-                                        .rounded_sm()
+                                        .rounded(px(chip_r))
                                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                         .text_color(rgba8(chrome.accent_primary))
                                         .cursor_pointer()
@@ -1025,7 +1035,7 @@ fn render_agents_body(
                                     div()
                                         .id("insp-zed-trust")
                                         .px_1()
-                                        .rounded_sm()
+                                        .rounded(px(chip_r))
                                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                         .text_color(rgba8(chrome.accent_primary))
                                         .cursor_pointer()
@@ -1041,7 +1051,7 @@ fn render_agents_body(
                                     div()
                                         .id("insp-zed-task")
                                         .px_1()
-                                        .rounded_sm()
+                                        .rounded(px(chip_r))
                                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                         .text_color(rgba8(chrome.accent_primary))
                                         .cursor_pointer()
@@ -1056,7 +1066,7 @@ fn render_agents_body(
                                     div()
                                         .id("insp-zed-debug")
                                         .px_1()
-                                        .rounded_sm()
+                                        .rounded(px(chip_r))
                                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                         .text_color(rgba8(chrome.accent_primary))
                                         .cursor_pointer()
@@ -1081,7 +1091,7 @@ fn render_agents_body(
                         div()
                             .id("insp-delta-blame")
                             .px_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                             .text_color(rgba8(chrome.accent_primary))
                             .cursor_pointer()
@@ -1096,7 +1106,7 @@ fn render_agents_body(
                         div()
                             .id("insp-delta-sync")
                             .px_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                             .text_color(rgba8(chrome.accent_primary))
                             .cursor_pointer()
@@ -1119,7 +1129,7 @@ fn render_agents_body(
                             div()
                                 .id("insp-delta-fork")
                                 .px_1()
-                                .rounded_sm()
+                                .rounded(px(chip_r))
                                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                 .text_color(rgba8(chrome.accent_primary))
                                 .cursor_pointer()
@@ -1134,7 +1144,7 @@ fn render_agents_body(
                             div()
                                 .id("insp-delta-switch")
                                 .px_1()
-                                .rounded_sm()
+                                .rounded(px(chip_r))
                                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                 .text_color(rgba8(chrome.accent_primary))
                                 .cursor_pointer()
@@ -1149,7 +1159,7 @@ fn render_agents_body(
                             div()
                                 .id("insp-delta-rewind")
                                 .px_1()
-                                .rounded_sm()
+                                .rounded(px(chip_r))
                                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                 .text_color(rgba8(chrome.accent_primary))
                                 .cursor_pointer()
@@ -1164,7 +1174,7 @@ fn render_agents_body(
                             div()
                                 .id("insp-delta-comment")
                                 .px_1()
-                                .rounded_sm()
+                                .rounded(px(chip_r))
                                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                 .text_color(rgba8(chrome.accent_primary))
                                 .cursor_pointer()
@@ -1179,7 +1189,7 @@ fn render_agents_body(
                             div()
                                 .id("insp-delta-share")
                                 .px_1()
-                                .rounded_sm()
+                                .rounded(px(chip_r))
                                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                 .text_color(rgba8(chrome.accent_primary))
                                 .cursor_pointer()
@@ -1230,6 +1240,7 @@ fn render_debug_body(
     cx: &mut Context<'_, SharbhDesktopView>,
 ) -> impl IntoElement {
     let chrome = view.shell.active_theme().chrome();
+    let chip_r = morph_chip_radius_px(view.shell.active_effect_intent());
     let kiosk = view.shell.is_kiosk_tv();
     let dbg = &view.shell.subsystems().debug;
     let mut col = div().flex().flex_col().gap_2();
@@ -1259,7 +1270,7 @@ fn render_debug_body(
                                 .id("insp-debug-step-over")
                                 .px_2()
                                 .py_1()
-                                .rounded_sm()
+                                .rounded(px(chip_r))
                                 .bg(rgba8(chrome.bg_elevated))
                                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                 .text_xs()
@@ -1277,7 +1288,7 @@ fn render_debug_body(
                                 .id("insp-debug-add-bp")
                                 .px_2()
                                 .py_1()
-                                .rounded_sm()
+                                .rounded(px(chip_r))
                                 .bg(rgba8(chrome.bg_elevated))
                                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                 .text_xs()
@@ -1319,7 +1330,7 @@ fn render_debug_body(
                 .justify_between()
                 .px_2()
                 .py_1()
-                .rounded_sm()
+                .rounded(px(chip_r))
                 .bg(rgba8(chrome.bg_elevated))
                 .text_xs()
                 .cursor_pointer()
@@ -1359,7 +1370,7 @@ fn render_debug_body(
                 div()
                     .px_2()
                     .py_1()
-                    .rounded_sm()
+                    .rounded(px(chip_r))
                     .bg(rgba8(chrome.bg_canvas))
                     .text_xs()
                     .text_color(rgba8(chrome.fg_secondary))
@@ -1375,6 +1386,9 @@ fn render_tests_body(
     cx: &mut Context<'_, SharbhDesktopView>,
 ) -> impl IntoElement {
     let chrome = view.shell.active_theme().chrome();
+    let intent = view.shell.active_effect_intent();
+    let card_r = morph_card_radius_px(intent);
+    let chip_r = morph_chip_radius_px(intent);
     let kiosk = view.shell.is_kiosk_tv();
     let tests = &view.shell.subsystems().tests;
     let visible = tests.visible_cases();
@@ -1405,7 +1419,7 @@ fn render_tests_body(
                         .id("insp-tests-watch")
                         .px_2()
                         .py_1()
-                        .rounded_sm()
+                        .rounded(px(chip_r))
                         .bg(rgba8(if tests.continuous_watch {
                             chrome.bg_selection
                         } else {
@@ -1440,7 +1454,7 @@ fn render_tests_body(
                 .flex_col()
                 .gap_1()
                 .p_2()
-                .rounded_sm()
+                .rounded(px(card_r))
                 .bg(rgba8(chrome.bg_elevated))
                 .border_1()
                 .border_color(rgba8(chrome.status_fail))
@@ -1474,7 +1488,7 @@ fn render_tests_body(
                 .justify_between()
                 .px_2()
                 .py_1()
-                .rounded_sm()
+                .rounded(px(chip_r))
                 .bg(rgba8(chrome.bg_elevated))
                 .text_xs()
                 .child(
@@ -1497,6 +1511,9 @@ fn render_notebooks_body(
     _cx: &mut Context<'_, SharbhDesktopView>,
 ) -> impl IntoElement {
     let chrome = view.shell.active_theme().chrome();
+    let intent = view.shell.active_effect_intent();
+    let card_r = morph_card_radius_px(intent);
+    let chip_r = morph_chip_radius_px(intent);
     let nb = &view.shell.subsystems().notebook;
     let mut col = div().flex().flex_col().gap_2();
 
@@ -1508,7 +1525,7 @@ fn render_notebooks_body(
                     .flex_col()
                     .gap_1()
                     .p_2()
-                    .rounded_sm()
+                    .rounded(px(card_r))
                     .bg(rgba8(chrome.bg_elevated))
                     .text_xs()
                     .child(
@@ -1532,7 +1549,7 @@ fn render_notebooks_body(
                     div()
                         .px_2()
                         .py_1()
-                        .rounded_sm()
+                        .rounded(px(chip_r))
                         .bg(rgba8(chrome.bg_canvas))
                         .text_xs()
                         .text_color(rgba8(chrome.fg_secondary))
@@ -1574,6 +1591,9 @@ fn render_plugins_body(
     cx: &mut Context<'_, SharbhDesktopView>,
 ) -> impl IntoElement {
     let chrome = view.shell.active_theme().chrome();
+    let intent = view.shell.active_effect_intent();
+    let card_r = morph_card_radius_px(intent);
+    let chip_r = morph_chip_radius_px(intent);
     let kiosk = view.shell.is_kiosk_tv();
     let plugins = view.shell.subsystems().plugins.visible_plugins();
     let mut col = div().flex().flex_col().gap_2();
@@ -1610,7 +1630,7 @@ fn render_plugins_body(
                     .flex_col()
                     .gap_1()
                     .p_2()
-                    .rounded_sm()
+                    .rounded(px(card_r))
                     .bg(rgba8(chrome.bg_elevated))
                     .text_xs()
                     .child(
@@ -1653,7 +1673,7 @@ fn render_plugins_body(
                                 .id(SharedString::from(format!("insp-plugin-{pid}")))
                                 .px_2()
                                 .py_1()
-                                .rounded_sm()
+                                .rounded(px(chip_r))
                                 .bg(rgba8(chrome.bg_canvas))
                                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                 .text_color(rgba8(chrome.accent_primary))
@@ -1711,7 +1731,7 @@ fn render_plugins_body(
                     .id("insp-market-sync")
                     .px_2()
                     .py_1()
-                    .rounded_sm()
+                    .rounded(px(chip_r))
                     .bg(rgba8(chrome.bg_elevated))
                     .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                     .text_xs()
@@ -1733,7 +1753,7 @@ fn render_plugins_body(
                 .id("insp-market-shard-all")
                 .px_2()
                 .py_1()
-                .rounded_sm()
+                .rounded(px(chip_r))
                 .text_xs()
                 .bg(rgba8(if all_active {
                     chrome.accent_primary
@@ -1765,7 +1785,7 @@ fn render_plugins_body(
                     .id(SharedString::from(format!("insp-market-shard-{sid}")))
                     .px_2()
                     .py_1()
-                    .rounded_sm()
+                    .rounded(px(chip_r))
                     .text_xs()
                     .bg(rgba8(if active {
                         chrome.accent_primary
@@ -1808,7 +1828,7 @@ fn render_plugins_body(
                 .flex_col()
                 .gap_1()
                 .p_2()
-                .rounded_sm()
+                .rounded(px(card_r))
                 .bg(rgba8(chrome.bg_elevated))
                 .text_xs()
                 .child(

@@ -126,6 +126,8 @@ pub fn render_rail(
     let syn = spec.syntax();
     let border = chrome_border(theme_id, chrome);
     let intent = view.shell.active_effect_intent();
+    let chip_r = morph_chip_radius_px(intent);
+    let row_r = chip_r.min(6.0);
     let live = view.shell.live_state();
     let kiosk = view.shell.is_kiosk_tv();
     let selected_wt = view.selected_worktree.clone();
@@ -292,7 +294,7 @@ pub fn render_rail(
                         .pl(px(pad_left))
                         .pr_2()
                         .py_1()
-                        .rounded_sm()
+                        .rounded(px(row_r))
                         .bg(rgba8(chrome.bg_recessed))
                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                         .cursor_pointer()
@@ -332,7 +334,7 @@ pub fn render_rail(
                         .pl(px(pad_left))
                         .pr_2()
                         .py_1()
-                        .rounded_sm()
+                        .rounded(px(row_r))
                         .bg(rgba8(if is_active {
                             chrome.bg_selection
                         } else {
@@ -400,7 +402,7 @@ pub fn render_rail(
                                 div()
                                     .id("rail-new-wt")
                                     .p_1()
-                                    .rounded_sm()
+                                    .rounded(px(chip_r))
                                     .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                     .cursor_pointer()
                                     .on_click(cx.listener(|this, _, _, cx| {
@@ -451,7 +453,7 @@ pub fn render_rail(
                                     div()
                                         .id("rail-trust-badge")
                                         .px_1()
-                                        .rounded_sm()
+                                        .rounded(px(chip_r))
                                         .text_xs()
                                         .text_color(rgba8(
                                             if view.shell.subsystems().workspace_trust.trusted {
@@ -483,7 +485,7 @@ pub fn render_rail(
                                     div()
                                         .id("rail-rescan")
                                         .p_1()
-                                        .rounded_sm()
+                                        .rounded(px(chip_r))
                                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                         .cursor_pointer()
                                         .on_click(cx.listener(|this, _, _, cx| {

@@ -13,7 +13,7 @@ use srx_kit::WorkspaceMode;
 use srx_ui::gpui::input::{
     TextInputImeState, byte_to_utf16_offset, utf16_len, utf16_to_byte_offset,
 };
-use srx_ui::gpui_app::{DesktopTab, InputTarget, SharbhDesktopView};
+use srx_ui::gpui_app::{DesktopTab, InputTarget, InspectorTab, SharbhDesktopView};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -467,18 +467,24 @@ fn morph_popover_renders_persists_surface_config_and_restores_focus_in_headless_
     assert!(is_open, "morph popover must be open");
     assert_eq!(active_input, InputTarget::None);
 
-    for (profile, pct) in [
-        (srx_proto::FidelityProfile::Terminal, 0),
-        (srx_proto::FidelityProfile::Embedded, 20),
-        (srx_proto::FidelityProfile::Flat, 40),
-        (srx_proto::FidelityProfile::Balanced, 60),
-        (srx_proto::FidelityProfile::Full, 100),
+    for (profile, pct, insp_tab) in [
+        (srx_proto::FidelityProfile::Terminal, 0, InspectorTab::Diff),
+        (srx_proto::FidelityProfile::Embedded, 20, InspectorTab::Plan),
+        (srx_proto::FidelityProfile::Flat, 40, InspectorTab::Agents),
+        (
+            srx_proto::FidelityProfile::Balanced,
+            60,
+            InspectorTab::Plugins,
+        ),
+        (srx_proto::FidelityProfile::Full, 100, InspectorTab::Diff),
     ] {
         for mode in [
             srx_kit::WorkspaceMode::ThreadFirst,
             srx_kit::WorkspaceMode::IdeFull,
         ] {
             view.update(vcx, |v, cx| {
+                v.inspector_open = true;
+                v.inspector_tab = insp_tab;
                 v.set_workspace_mode(mode);
                 v.apply_morph_slider_change(false, pct, Some(profile));
                 cx.notify();
@@ -486,7 +492,7 @@ fn morph_popover_renders_persists_surface_config_and_restores_focus_in_headless_
             vcx.run_until_parked();
             assert!(
                 vcx.refresh().is_ok(),
-                "morph sweep render must succeed for {profile:?} in {mode:?}"
+                "morph sweep render must succeed for {profile:?} in {mode:?} ({insp_tab:?})"
             );
         }
     }
