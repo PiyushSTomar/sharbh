@@ -2774,6 +2774,152 @@ pub fn validate_workspace_env_ref(
     Ok(())
 }
 
+/// Maximum number of user-global allowlisted executables accepted in `[desktop.launchers]`.
+pub const MAX_DESKTOP_LAUNCHER_ENTRIES: usize = 32;
+
+/// Maximum byte length of one launcher executable identifier.
+pub const MAX_DESKTOP_LAUNCHER_LEN: usize = 128;
+
+/// Resolved `[desktop.launchers]` policy across `OrgMdm`, `UserGlobal`, and untrusted repo layers (`INV-SURF-02`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DesktopLaunchersConfig {
+    pub open_in_enabled: bool,
+    pub allowed_executables: Vec<String>,
+    pub org_mdm_disabled: bool,
+    pub rejected_repo_keys: Vec<String>,
+}
+
+impl Default for DesktopLaunchersConfig {
+    fn default() -> Self {
+        Self {
+            open_in_enabled: true,
+            allowed_executables: Vec::new(),
+            org_mdm_disabled: false,
+            rejected_repo_keys: Vec::new(),
+        }
+    }
+}
+
+fn sanitize_launcher_exec(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > MAX_DESKTOP_LAUNCHER_LEN {
+        return None;
+    }
+    if trimmed.contains("..")
+        || trimmed.chars().any(|c| {
+            matches!(c, ';' | '&' | '|' | '$' | '`' | '\n' | '\r' | '\0')
+                || c.is_control()
+                || crate::is_invisible_format(c)
+        })
+    {
+        return None;
+    }
+    Some(trimmed.to_owned())
+}
+
+fn collect_sanitized_launchers(list: &[toml::Value]) -> Vec<String> {
+    let mut out = Vec::new();
+    for item in list {
+        if out.len() >= MAX_DESKTOP_LAUNCHER_ENTRIES {
+            break;
+        }
+        if let Some(s) = item.as_str().and_then(sanitize_launcher_exec)
+            && !out.contains(&s)
+        {
+            out.push(s);
+        }
+    }
+    out
+}
+
+/// Parses `[desktop.launchers]` across `OrgMdm`, `UserGlobal`, and untrusted repo TOML layers.
+///
+/// Repo-local `[desktop.launchers]` keys are always rejected and scrubbed with [`LinearSecretMatcher`] (`INV-SURF-02`).
+/// `OrgMdm` acts strictly tighten-only: it can disable `"Open in..."` or intersect `allowed_executables`.
+pub fn parse_desktop_launchers_config_layers(
+    org_mdm_toml: Option<&str>,
+    user_global_toml: Option<&str>,
+    repo_toml: Option<&str>,
+) -> DesktopLaunchersConfig {
+    let mut cfg = DesktopLaunchersConfig::default();
+
+    if let Some(raw) = user_global_toml
+        && let Ok(val) = toml::from_str::<toml::Value>(raw)
+        && let Some(tbl) = val
+            .get("desktop")
+            .and_then(|d| d.get("launchers"))
+            .and_then(toml::Value::as_table)
+    {
+        if let Some(enabled) = tbl.get("open_in_enabled").and_then(toml::Value::as_bool) {
+            cfg.open_in_enabled = enabled;
+        }
+        if let Some(arr) = tbl
+            .get("allowed_executables")
+            .and_then(toml::Value::as_array)
+        {
+            cfg.allowed_executables = collect_sanitized_launchers(arr);
+        }
+    }
+
+    if let Some(raw) = org_mdm_toml
+        && let Ok(val) = toml::from_str::<toml::Value>(raw)
+        && let Some(tbl) = val
+            .get("desktop")
+            .and_then(|d| d.get("launchers"))
+            .and_then(toml::Value::as_table)
+    {
+        if tbl
+            .get("disable_open_in")
+            .and_then(toml::Value::as_bool)
+            .unwrap_or(false)
+        {
+            cfg.open_in_enabled = false;
+            cfg.org_mdm_disabled = true;
+        }
+        if let Some(arr) = tbl
+            .get("allowed_executables")
+            .and_then(toml::Value::as_array)
+        {
+            let org_allowed = collect_sanitized_launchers(arr);
+            cfg.allowed_executables
+                .retain(|entry| org_allowed.contains(entry));
+        }
+    }
+
+    if let Some(raw) = repo_toml
+        && let Ok(val) = toml::from_str::<toml::Value>(raw)
+    {
+        let scrubber = LinearSecretMatcher::new();
+        let mut push_rejected = |key: &str| {
+            let (clean, _) = scrubber.redact(key);
+            if !cfg.rejected_repo_keys.contains(&clean) {
+                cfg.rejected_repo_keys.push(clean);
+            }
+        };
+        if let Some(root) = val.as_table() {
+            for k in root.keys() {
+                if k == "desktop.launchers" || k.starts_with("desktop.launchers.") {
+                    push_rejected(k);
+                }
+            }
+        }
+        if let Some(desktop) = val.get("desktop").and_then(toml::Value::as_table)
+            && let Some(launchers) = desktop.get("launchers")
+        {
+            match launchers.as_table() {
+                Some(tbl) if !tbl.is_empty() => {
+                    for k in tbl.keys() {
+                        push_rejected(&format!("desktop.launchers.{k}"));
+                    }
+                }
+                _ => push_rejected("desktop.launchers"),
+            }
+        }
+    }
+
+    cfg
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3641,5 +3787,53 @@ gw-evil = "{pk2}"
         );
         assert!(matches!(err_cap, Err(KernelError::ConfigWeakenDenied(_))));
         Ok(())
+    }
+
+    #[test]
+    fn desktop_launchers_sanitizes_tightens_and_rejects_repo_layer() {
+        let user = r#"
+[desktop.launchers]
+open_in_enabled = true
+allowed_executables = ["code", "zed", "bad;rm -rf /", "../escape", "ok`id`", "preview"]
+"#;
+        let org = r#"
+[desktop.launchers]
+allowed_executables = ["zed", "preview"]
+"#;
+        let repo = r#"
+[desktop.launchers]
+open_in_enabled = true
+allowed_executables = ["evil"]
+"#;
+        let resolved = parse_desktop_launchers_config_layers(Some(org), Some(user), Some(repo));
+        assert!(resolved.open_in_enabled);
+        assert!(!resolved.org_mdm_disabled);
+        assert_eq!(resolved.allowed_executables, vec!["zed", "preview"]);
+        assert!(
+            resolved
+                .rejected_repo_keys
+                .contains(&"desktop.launchers.open_in_enabled".to_owned())
+        );
+        assert!(
+            resolved
+                .rejected_repo_keys
+                .contains(&"desktop.launchers.allowed_executables".to_owned())
+        );
+
+        let org_disable = "[desktop.launchers]\ndisable_open_in = true\n";
+        let locked = parse_desktop_launchers_config_layers(Some(org_disable), Some(user), None);
+        assert!(!locked.open_in_enabled);
+        assert!(locked.org_mdm_disabled);
+
+        let secret_repo =
+            "[desktop.launchers]\n\"sk-ant-api03-1234567890abcdefghijklmnop\" = true\n";
+        let scrubbed = parse_desktop_launchers_config_layers(None, None, Some(secret_repo));
+        assert!(!scrubbed.rejected_repo_keys.is_empty());
+        assert!(
+            scrubbed
+                .rejected_repo_keys
+                .iter()
+                .all(|k| !k.contains("sk-ant-api03-"))
+        );
     }
 }

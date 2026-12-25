@@ -1686,6 +1686,7 @@ impl SharbhDesktopView {
                 session_id: sid.clone(),
                 phase,
                 target_node_id: None,
+                expected_worktree_digest: None,
             }) {
                 Ok(r) => {
                     if let Ok(detail) = client.get_chat_session(&sid) {
@@ -2274,6 +2275,7 @@ impl SharbhDesktopView {
                 line_end: 1,
                 author: "desktop-reviewer".to_owned(),
                 body,
+                session_id: None,
             }) {
                 Ok(c) => {
                     if let Ok(comments) = client.list_diff_comments(None) {

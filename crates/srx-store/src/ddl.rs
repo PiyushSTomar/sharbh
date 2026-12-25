@@ -287,8 +287,11 @@ pub const KERNEL_V8_USER_VERSION: u32 = 8;
 /// `srx-kernel.db` schema version for `llm_account_quota_state` (`QUOTA_POOL_V1`).
 pub const KERNEL_V9_USER_VERSION: u32 = 9;
 
-/// Active `srx-kernel.db` schema version (`user_version = 9`).
-pub const KERNEL_SCHEMA_VERSION: u32 = KERNEL_V9_USER_VERSION;
+/// `srx-kernel.db` schema version for OpenCode session tool bindings and diff-comment scoping (`OPENCODE_SYNC_V1`).
+pub const KERNEL_V10_USER_VERSION: u32 = 10;
+
+/// Active `srx-kernel.db` schema version (`user_version = 10`).
+pub const KERNEL_SCHEMA_VERSION: u32 = KERNEL_V10_USER_VERSION;
 
 /// Expected total user table count in `srx-kernel.db` at `user_version = 2` (`46 + 6`).
 pub const KERNEL_V2_TABLE_COUNT: usize = 52;
@@ -313,6 +316,9 @@ pub const KERNEL_V8_TABLE_COUNT: usize = 66;
 
 /// Expected total user table count in `srx-kernel.db` at `user_version = 9` (`66 + 1`).
 pub const KERNEL_V9_TABLE_COUNT: usize = 67;
+
+/// Expected total user table count in `srx-kernel.db` at `user_version = 10` (`67`, additive columns + index).
+pub const KERNEL_V10_TABLE_COUNT: usize = 67;
 
 /// `v1 -> v2` `ALTER TABLE` statements and additive `v0.2.0` `STRICT` tables.
 pub const KERNEL_V2_DDL: &str = r#"
@@ -651,6 +657,18 @@ CREATE TABLE llm_account_quota_state (
 
 CREATE INDEX IF NOT EXISTS idx_llm_account_quota_updated
     ON llm_account_quota_state(updated_ns DESC);
+"#;
+
+/// `v9 -> v10` additive columns on `sessions` and `diff_annotations` (`OPENCODE_SYNC_V1`).
+pub const KERNEL_V10_DDL: &str = r#"
+ALTER TABLE sessions ADD COLUMN worktree_id TEXT NULL;
+ALTER TABLE sessions ADD COLUMN terminal_session_id TEXT NULL;
+ALTER TABLE sessions ADD COLUMN browser_profile_id TEXT NULL;
+ALTER TABLE diff_annotations ADD COLUMN session_id BLOB NULL CHECK (session_id IS NULL OR length(session_id) = 16);
+ALTER TABLE diff_annotations ADD COLUMN worktree_id TEXT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_diff_annotations_session_worktree
+    ON diff_annotations (session_id, worktree_id);
 "#;
 
 /// Opens connection pragmas mandated by `specs/kernel.md` Section 3.1.

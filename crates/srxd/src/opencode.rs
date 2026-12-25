@@ -222,6 +222,9 @@ fn to_session_record(row: SessionRow) -> ChatSessionRecord {
         archived: row.archived_ns.is_some(),
         created_ns: row.created_ns,
         updated_ns: row.updated_ns,
+        worktree_id: row.worktree_id,
+        terminal_session_id: row.terminal_session_id,
+        browser_profile_id: row.browser_profile_id,
     }
 }
 
@@ -1433,6 +1436,11 @@ impl DaemonRuntime {
         prefix.copy_from_slice(&b3.as_bytes()[..8]);
         let aid = *uuid::Uuid::now_v7().as_bytes();
         let now_ns = SystemClock.now_ns();
+        let parsed_sid = req
+            .session_id
+            .as_deref()
+            .and_then(|s| uuid::Uuid::parse_str(s.trim()).ok())
+            .map(|u| *u.as_bytes());
         let row = DiffAnnotationRow {
             annotation_id: aid,
             file_path: req.file_path.trim().to_owned(),
@@ -1444,6 +1452,8 @@ impl DaemonRuntime {
             body: body.clone(),
             resolved: false,
             created_ns: now_ns,
+            session_id: parsed_sid,
+            worktree_id: req.worktree_id.clone(),
         };
         let db = self
             .kernel_db
@@ -1463,6 +1473,10 @@ impl DaemonRuntime {
             body,
             created_ns: now_ns,
             resolved: false,
+            session_id: row
+                .session_id
+                .map(|s| uuid::Uuid::from_bytes(s).to_string()),
+            worktree_id: row.worktree_id,
         })
     }
 
@@ -1471,12 +1485,21 @@ impl DaemonRuntime {
         &self,
         req: &DiffCommentListReq,
     ) -> Result<Vec<DiffCommentRecord>, DaemonError> {
+        let parsed_sid = req
+            .session_id
+            .as_deref()
+            .and_then(|s| uuid::Uuid::parse_str(s.trim()).ok())
+            .map(|u| *u.as_bytes());
         let db = self
             .kernel_db
             .lock()
             .map_err(|_| DaemonError::Store("kernel_db lock poisoned".to_owned()))?;
         let rows = db
-            .list_diff_annotations(req.file_path.as_deref())
+            .list_diff_annotations_filtered(
+                req.file_path.as_deref(),
+                parsed_sid.as_ref(),
+                req.worktree_id.as_deref(),
+            )
             .map_err(|e| DaemonError::Store(e.to_string()))?;
         Ok(rows
             .into_iter()
@@ -1492,6 +1515,8 @@ impl DaemonRuntime {
                 body: r.body,
                 created_ns: r.created_ns,
                 resolved: r.resolved,
+                session_id: r.session_id.map(|s| uuid::Uuid::from_bytes(s).to_string()),
+                worktree_id: r.worktree_id,
             })
             .collect())
     }
@@ -2329,6 +2354,7 @@ mod tests {
             session_id: sess.session_id.clone(),
             phase: RevertPhaseDto::Undo,
             target_node_id: None,
+            expected_worktree_digest: None,
         })?;
         assert_eq!(rev.status, "undone");
         assert_eq!(rev.affected_turns, 1);
@@ -2337,6 +2363,7 @@ mod tests {
             session_id: sess.session_id.clone(),
             phase: RevertPhaseDto::Redo,
             target_node_id: None,
+            expected_worktree_digest: None,
         })?;
         assert_eq!(redo.status, "redone");
         assert_eq!(redo.affected_turns, 1);
@@ -2345,6 +2372,7 @@ mod tests {
             session_id: sess.session_id.clone(),
             phase: RevertPhaseDto::Redo,
             target_node_id: None,
+            expected_worktree_digest: None,
         })?;
         assert_eq!(redo_empty.status, "redo_noop");
         assert_eq!(redo_empty.affected_turns, 0);
@@ -2354,6 +2382,7 @@ mod tests {
             session_id: sess.session_id.clone(),
             phase: RevertPhaseDto::Stage,
             target_node_id: None,
+            expected_worktree_digest: None,
         })?;
         assert_eq!(stage_clear.status, "staged");
         assert_eq!(stage_clear.affected_turns, 1);
@@ -2361,6 +2390,7 @@ mod tests {
             session_id: sess.session_id.clone(),
             phase: RevertPhaseDto::Clear,
             target_node_id: None,
+            expected_worktree_digest: None,
         })?;
         assert_eq!(cleared.status, "cleared");
         assert_eq!(cleared.affected_turns, 0);
@@ -2384,6 +2414,7 @@ mod tests {
             session_id: sess.session_id.clone(),
             phase: RevertPhaseDto::Stage,
             target_node_id: Some(first_node_id),
+            expected_worktree_digest: None,
         })?;
         assert_eq!(staged.status, "staged");
         assert_eq!(staged.affected_turns, 2);
@@ -2391,6 +2422,7 @@ mod tests {
             session_id: sess.session_id.clone(),
             phase: RevertPhaseDto::Commit,
             target_node_id: None,
+            expected_worktree_digest: None,
         })?;
         assert_eq!(committed.status, "committed");
         assert_eq!(committed.affected_turns, 2);
@@ -2405,6 +2437,7 @@ mod tests {
             session_id: sess.session_id.clone(),
             phase: RevertPhaseDto::Redo,
             target_node_id: None,
+            expected_worktree_digest: None,
         })?;
         assert_eq!(redone_all.status, "redone");
         assert_eq!(redone_all.affected_turns, 2);
@@ -2433,6 +2466,7 @@ mod tests {
             line_end: 12,
             author: "dev".to_owned(),
             body: "Add check here".to_owned(),
+            session_id: None,
         })?;
         assert_eq!(c.line_start, 10);
         assert!(!c.resolved);

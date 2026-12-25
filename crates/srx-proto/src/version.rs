@@ -208,6 +208,7 @@ bitflags! {
         const PTC_V1                = 1 << 27;
         const QUOTA_POOL_V1         = 1 << 28;
         const SHELL_DRAWER_V1       = 1 << 29;
+        const OPENCODE_SYNC_V1      = 1 << 30;
     }
 }
 

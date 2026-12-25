@@ -8070,6 +8070,9 @@ impl DaemonRuntime {
             windows_job_objects: doctor.windows_job_objects,
             cedar_schema_valid: doctor.cedar_schema_valid,
             kdf_min_memory_kib: doctor.kdf_min_memory_kib,
+            uds_connects_total: None,
+            kernel_db_lock_wait_us: None,
+            webview_worker_state: None,
         })
     }
 

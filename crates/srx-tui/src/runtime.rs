@@ -1714,6 +1714,7 @@ pub fn dispatch_submitted_line(
                         line_end: 1,
                         author: "tui-reviewer".to_owned(),
                         body,
+                        session_id: None,
                     }) {
                         Ok(c) => app.push_chat_line(&format!(
                             "[review] added {} on {}:{}",

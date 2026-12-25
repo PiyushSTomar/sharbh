@@ -10630,6 +10630,7 @@ fn dispatch(
                                 session_id,
                                 phase,
                                 target_node_id: None,
+                                expected_worktree_digest: None,
                             },
                         ) {
                             Ok(r) => ("alert-ok", format!("Revert completed: phase={}.", r.phase)),
@@ -10691,6 +10692,7 @@ fn dispatch(
                                 line_end,
                                 author: session.sas_code.clone(),
                                 body,
+                                session_id: None,
                             },
                         ) {
                             Ok(c) => (

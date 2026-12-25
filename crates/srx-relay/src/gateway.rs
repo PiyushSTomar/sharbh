@@ -1285,6 +1285,8 @@ fn route_rest(req: &HttpRequest) -> Option<(u16, Vec<u8>)> {
         ("GET", "/api/v1/diffs/comments") => {
             let bytes = serde_json::to_vec(&DiffCommentListReq {
                 file_path: req.query.get("file_path").cloned(),
+                session_id: req.query.get("session_id").cloned(),
+                worktree_id: req.query.get("worktree_id").cloned(),
             })
             .ok()?;
             Some((CMD_DIFF_COMMENT_LIST, bytes))

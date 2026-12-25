@@ -6,8 +6,8 @@ use crate::ddl::{
     KERNEL_V3_USER_VERSION, KERNEL_V4_DDL, KERNEL_V4_USER_VERSION, KERNEL_V5_DDL,
     KERNEL_V5_USER_VERSION, KERNEL_V6_DDL, KERNEL_V6_USER_VERSION, KERNEL_V7_DDL,
     KERNEL_V7_USER_VERSION, KERNEL_V8_DDL, KERNEL_V8_USER_VERSION, KERNEL_V9_DDL,
-    KERNEL_V9_USER_VERSION, apply_pragmas, chmod_sidecars_0600_nofollow, is_invisible_format,
-    open_db_nofollow,
+    KERNEL_V9_USER_VERSION, KERNEL_V10_DDL, KERNEL_V10_USER_VERSION, apply_pragmas,
+    chmod_sidecars_0600_nofollow, is_invisible_format, open_db_nofollow,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::json;
@@ -520,10 +520,10 @@ impl KernelStore {
                     }
                     if live_ver == 0 {
                         conn.execute_batch(&format!(
-                            "{KERNEL_V1_DDL}\n{KERNEL_V2_DDL}\n{KERNEL_V2_SINGLE_HEAVY_GPU_INDEX_DDL}\n{KERNEL_V3_DDL}\n{KERNEL_V4_DDL}\n{KERNEL_V5_DDL}\n{KERNEL_V6_DDL}\n{KERNEL_V7_DDL}\n{KERNEL_V8_DDL}\n{KERNEL_V9_DDL}\nPRAGMA user_version = {KERNEL_SCHEMA_VERSION};"
+                            "{KERNEL_V1_DDL}\n{KERNEL_V2_DDL}\n{KERNEL_V2_SINGLE_HEAVY_GPU_INDEX_DDL}\n{KERNEL_V3_DDL}\n{KERNEL_V4_DDL}\n{KERNEL_V5_DDL}\n{KERNEL_V6_DDL}\n{KERNEL_V7_DDL}\n{KERNEL_V8_DDL}\n{KERNEL_V9_DDL}\n{KERNEL_V10_DDL}\nPRAGMA user_version = {KERNEL_SCHEMA_VERSION};"
                         ))
                         .map_err(|e| {
-                            KernelError::Storage(format!("kernel v9 init failed: {e}"))
+                            KernelError::Storage(format!("kernel v10 init failed: {e}"))
                         })?;
                     }
                     Ok(())
@@ -1153,6 +1153,76 @@ impl KernelStore {
                                     backup_path_created,
                                     KernelError::Storage(format!(
                                         "kernel v8->v9 commit failed: {e}"
+                                    )),
+                                );
+                            }
+                        }
+                        Err(e) => return restore_backup(conn, backup_path_created, e),
+                    }
+                }
+                let ver_after_v9: u32 = conn
+                    .pragma_query_value(None, "user_version", |row| row.get(0))
+                    .map_err(|e| {
+                        KernelError::Storage(format!("read user_version after v9 failed: {e}"))
+                    })?;
+                if ver_after_v9 == KERNEL_V9_USER_VERSION {
+                    if let Err(e) = conn.execute_batch("BEGIN IMMEDIATE;") {
+                        return restore_backup(
+                            conn,
+                            backup_path_created,
+                            KernelError::Storage(format!("kernel v9->v10 begin failed: {e}")),
+                        );
+                    }
+                    let result = (|| -> Result<(), KernelError> {
+                        let live_ver: u32 = conn
+                            .pragma_query_value(None, "user_version", |row| row.get(0))
+                            .map_err(|e| {
+                                KernelError::Storage(format!("read user_version failed: {e}"))
+                            })?;
+                        if live_ver > KERNEL_SCHEMA_VERSION {
+                            return Err(KernelError::Storage(format!(
+                                "unsupported future user_version {live_ver} (max {KERNEL_SCHEMA_VERSION})"
+                            )));
+                        }
+                        if live_ver == KERNEL_V9_USER_VERSION {
+                            conn.execute_batch(&format!(
+                                "{KERNEL_V10_DDL}\nPRAGMA user_version = {KERNEL_V10_USER_VERSION};"
+                            ))
+                            .map_err(|e| {
+                                KernelError::Storage(format!("kernel v9->v10 ddl failed: {e}"))
+                            })?;
+                            if let Some(ref bpath) = backup_path_created {
+                                let bstr = bpath.to_string_lossy().into_owned();
+                                conn.execute(
+                                    "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+                                    params![MIGRATION_BACKUP_PATH_KEY, bstr],
+                                )
+                                .map_err(|e| {
+                                    KernelError::Storage(format!(
+                                        "store migration backup path: {e}"
+                                    ))
+                                })?;
+                                conn.execute(
+                                    "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+                                    params![MIGRATION_COMPLETED_NS_KEY, now_ns.to_string()],
+                                )
+                                .map_err(|e| {
+                                    KernelError::Storage(format!(
+                                        "store migration completed_ns: {e}"
+                                    ))
+                                })?;
+                            }
+                        }
+                        Ok(())
+                    })();
+                    match result {
+                        Ok(()) => {
+                            if let Err(e) = conn.execute_batch("COMMIT;") {
+                                return restore_backup(
+                                    conn,
+                                    backup_path_created,
+                                    KernelError::Storage(format!(
+                                        "kernel v9->v10 commit failed: {e}"
                                     )),
                                 );
                             }
@@ -5767,6 +5837,9 @@ pub struct SessionRow {
     pub archived_ns: Option<i64>,
     pub created_ns: i64,
     pub updated_ns: i64,
+    pub worktree_id: Option<String>,
+    pub terminal_session_id: Option<String>,
+    pub browser_profile_id: Option<String>,
 }
 
 /// Persisted `session_nodes` row (`user_version = 1`).
@@ -5817,6 +5890,8 @@ pub struct DiffAnnotationRow {
     pub body: String,
     pub resolved: bool,
     pub created_ns: i64,
+    pub session_id: Option<[u8; 16]>,
+    pub worktree_id: Option<String>,
 }
 
 /// Persisted `llm_accounts` reference row (never stores plaintext secrets).
@@ -5997,7 +6072,35 @@ impl KernelStore {
             archived_ns: None,
             created_ns: now_ns,
             updated_ns: now_ns,
+            worktree_id: None,
+            terminal_session_id: None,
+            browser_profile_id: None,
         })
+    }
+
+    /// Updates optional `worktree_id`, `terminal_session_id`, and `browser_profile_id` bindings on one session.
+    pub fn update_session_bindings(
+        &self,
+        session_id: &[u8; 16],
+        worktree_id: Option<&str>,
+        terminal_session_id: Option<&str>,
+        browser_profile_id: Option<&str>,
+    ) -> Result<bool, KernelError> {
+        let conn = self.lock()?;
+        let changed = conn
+            .execute(
+                "UPDATE sessions
+                 SET worktree_id = ?1, terminal_session_id = ?2, browser_profile_id = ?3
+                 WHERE session_id = ?4",
+                params![
+                    worktree_id,
+                    terminal_session_id,
+                    browser_profile_id,
+                    session_id.as_slice(),
+                ],
+            )
+            .map_err(|e| KernelError::Storage(format!("update_session_bindings: {e}")))?;
+        Ok(changed > 0)
     }
 
     /// Lists non-archived chat sessions ordered by most recently updated first.
@@ -6015,13 +6118,15 @@ impl KernelStore {
         let conn = self.lock()?;
         let sql = if include_archived {
             "SELECT session_id, parent_session_id, repo_id, title, autonomy_mode, agent_mode,
-                    sandbox_tier, egress_tier, tainted, archived_ns, created_ns, updated_ns
+                    sandbox_tier, egress_tier, tainted, archived_ns, created_ns, updated_ns,
+                    worktree_id, terminal_session_id, browser_profile_id
              FROM sessions
              ORDER BY updated_ns DESC
              LIMIT ?1"
         } else {
             "SELECT session_id, parent_session_id, repo_id, title, autonomy_mode, agent_mode,
-                    sandbox_tier, egress_tier, tainted, archived_ns, created_ns, updated_ns
+                    sandbox_tier, egress_tier, tainted, archived_ns, created_ns, updated_ns,
+                    worktree_id, terminal_session_id, browser_profile_id
              FROM sessions
              WHERE archived_ns IS NULL
              ORDER BY updated_ns DESC
@@ -6045,6 +6150,9 @@ impl KernelStore {
                     r.get::<_, Option<i64>>(9)?,
                     r.get::<_, i64>(10)?,
                     r.get::<_, i64>(11)?,
+                    r.get::<_, Option<String>>(12)?,
+                    r.get::<_, Option<String>>(13)?,
+                    r.get::<_, Option<String>>(14)?,
                 ))
             })
             .map_err(|e| KernelError::Storage(format!("query list_chat_sessions: {e}")))?;
@@ -6063,6 +6171,9 @@ impl KernelStore {
                 archived_ns,
                 created_ns,
                 updated_ns,
+                worktree_id,
+                terminal_session_id,
+                browser_profile_id,
             ) = item.map_err(|e| KernelError::Storage(format!("row list_chat_sessions: {e}")))?;
             out.push(SessionRow {
                 session_id: bytes_to_arr16(&sid)?,
@@ -6077,6 +6188,9 @@ impl KernelStore {
                 archived_ns,
                 created_ns,
                 updated_ns,
+                worktree_id,
+                terminal_session_id,
+                browser_profile_id,
             });
         }
         Ok(out)
@@ -6091,7 +6205,8 @@ impl KernelStore {
         let row = conn
             .query_row(
                 "SELECT session_id, parent_session_id, repo_id, title, autonomy_mode, agent_mode,
-                        sandbox_tier, egress_tier, tainted, archived_ns, created_ns, updated_ns
+                        sandbox_tier, egress_tier, tainted, archived_ns, created_ns, updated_ns,
+                        worktree_id, terminal_session_id, browser_profile_id
                  FROM sessions WHERE session_id = ?1",
                 params![session_id.as_slice()],
                 |r| {
@@ -6108,6 +6223,9 @@ impl KernelStore {
                         r.get::<_, Option<i64>>(9)?,
                         r.get::<_, i64>(10)?,
                         r.get::<_, i64>(11)?,
+                        r.get::<_, Option<String>>(12)?,
+                        r.get::<_, Option<String>>(13)?,
+                        r.get::<_, Option<String>>(14)?,
                     ))
                 },
             )
@@ -6128,6 +6246,9 @@ impl KernelStore {
                 archived_ns,
                 created_ns,
                 updated_ns,
+                worktree_id,
+                terminal_session_id,
+                browser_profile_id,
             )) => Ok(Some(SessionRow {
                 session_id: bytes_to_arr16(&sid)?,
                 parent_session_id: pid.as_deref().map(bytes_to_arr16).transpose()?,
@@ -6141,6 +6262,9 @@ impl KernelStore {
                 archived_ns,
                 created_ns,
                 updated_ns,
+                worktree_id,
+                terminal_session_id,
+                browser_profile_id,
             })),
         }
     }
@@ -6538,8 +6662,9 @@ impl KernelStore {
         conn.execute(
             "INSERT INTO diff_annotations (
                 annotation_id, file_path, base_oid, line_start, line_end,
-                line_blake3_prefix, trust_rank, body, resolved, created_ns
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                line_blake3_prefix, trust_rank, body, resolved, created_ns,
+                session_id, worktree_id
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             params![
                 row.annotation_id.as_slice(),
                 row.file_path,
@@ -6551,6 +6676,8 @@ impl KernelStore {
                 row.body,
                 i64::from(row.resolved),
                 row.created_ns,
+                row.session_id.as_ref().map(|s| s.as_slice()),
+                row.worktree_id.as_deref(),
             ],
         )
         .map_err(|e| KernelError::Storage(format!("insert_diff_annotation: {e}")))?;
@@ -6578,46 +6705,53 @@ impl KernelStore {
         &self,
         file_path: Option<&str>,
     ) -> Result<Vec<DiffAnnotationRow>, KernelError> {
+        self.list_diff_annotations_filtered(file_path, None, None)
+    }
+
+    /// Lists hash-anchored diff annotations filtered by optional `file_path`, `session_id`, and `worktree_id`.
+    pub fn list_diff_annotations_filtered(
+        &self,
+        file_path: Option<&str>,
+        session_id: Option<&[u8; 16]>,
+        worktree_id: Option<&str>,
+    ) -> Result<Vec<DiffAnnotationRow>, KernelError> {
         let conn = self.lock()?;
         let mut out = Vec::new();
-        let sql = match file_path {
-            Some(_) => {
-                "SELECT annotation_id, file_path, base_oid, line_start, line_end,
-                        line_blake3_prefix, trust_rank, body, resolved, created_ns
-                 FROM diff_annotations WHERE file_path = ?1
-                 ORDER BY line_start ASC, created_ns ASC"
-            }
-            None => {
-                "SELECT annotation_id, file_path, base_oid, line_start, line_end,
-                        line_blake3_prefix, trust_rank, body, resolved, created_ns
-                 FROM diff_annotations
-                 ORDER BY created_ns DESC LIMIT 200"
-            }
-        };
+        let sql = "SELECT annotation_id, file_path, base_oid, line_start, line_end,
+                          line_blake3_prefix, trust_rank, body, resolved, created_ns,
+                          session_id, worktree_id
+                   FROM diff_annotations
+                   WHERE (?1 IS NULL OR file_path = ?1)
+                     AND (?2 IS NULL OR session_id = ?2)
+                     AND (?3 IS NULL OR worktree_id = ?3)
+                   ORDER BY line_start ASC, created_ns ASC
+                   LIMIT 200";
         let mut stmt = conn
             .prepare(sql)
             .map_err(|e| KernelError::Storage(format!("prepare list_diff_annotations: {e}")))?;
-        let mapper = |r: &rusqlite::Row<'_>| {
-            Ok((
-                r.get::<_, Vec<u8>>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, Vec<u8>>(2)?,
-                r.get::<_, i64>(3)?,
-                r.get::<_, i64>(4)?,
-                r.get::<_, Vec<u8>>(5)?,
-                r.get::<_, i64>(6)?,
-                r.get::<_, String>(7)?,
-                r.get::<_, i64>(8)? != 0,
-                r.get::<_, i64>(9)?,
-            ))
-        };
-        let rows = match file_path {
-            Some(fp) => stmt.query_map(params![fp], mapper),
-            None => stmt.query_map([], mapper),
-        }
-        .map_err(|e| KernelError::Storage(format!("query list_diff_annotations: {e}")))?;
+        let rows = stmt
+            .query_map(
+                params![file_path, session_id.map(|s| s.as_slice()), worktree_id,],
+                |r: &rusqlite::Row<'_>| {
+                    Ok((
+                        r.get::<_, Vec<u8>>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, Vec<u8>>(2)?,
+                        r.get::<_, i64>(3)?,
+                        r.get::<_, i64>(4)?,
+                        r.get::<_, Vec<u8>>(5)?,
+                        r.get::<_, i64>(6)?,
+                        r.get::<_, String>(7)?,
+                        r.get::<_, i64>(8)? != 0,
+                        r.get::<_, i64>(9)?,
+                        r.get::<_, Option<Vec<u8>>>(10)?,
+                        r.get::<_, Option<String>>(11)?,
+                    ))
+                },
+            )
+            .map_err(|e| KernelError::Storage(format!("query list_diff_annotations: {e}")))?;
         for item in rows {
-            let (aid, fp, oid, ls, le, prefix, rank, body, resolved, created_ns) =
+            let (aid, fp, oid, ls, le, prefix, rank, body, resolved, created_ns, sid, wid) =
                 item.map_err(|e| KernelError::Storage(format!("row list_diff_annotations: {e}")))?;
             out.push(DiffAnnotationRow {
                 annotation_id: bytes_to_arr16(&aid)?,
@@ -6630,6 +6764,8 @@ impl KernelStore {
                 body,
                 resolved,
                 created_ns,
+                session_id: sid.as_deref().map(bytes_to_arr16).transpose()?,
+                worktree_id: wid,
             });
         }
         Ok(out)
@@ -6918,6 +7054,8 @@ mod local_automation_tests {
             body: "Check bounds here.".to_owned(),
             resolved: false,
             created_ns: 240,
+            session_id: Some(sid),
+            worktree_id: Some("wt-main".to_owned()),
         };
         store.insert_diff_annotation(&ann)?;
         assert_eq!(store.list_diff_annotations(Some("src/lib.rs"))?.len(), 1);

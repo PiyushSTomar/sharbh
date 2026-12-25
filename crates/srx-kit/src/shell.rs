@@ -386,6 +386,77 @@ fn drawer_tool_from_slug(slug: Option<&str>) -> Option<ToolId> {
         .filter(|tool| tool.mount_region() == ToolMountRegion::RightToolDrawer)
 }
 
+/// Capability grade for one `(surface, tool)` pair across Sharbh surfaces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ToolCapability {
+    Native,
+    OutOfProcess,
+    SsrFragment,
+    TextFallback,
+    ReadOnlyTile,
+    Unavailable,
+}
+
+/// Client surface taxonomy for the six-surface tool capability matrix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SurfaceToolKind {
+    Desktop,
+    Mobile,
+    Tablet,
+    Web,
+    Tui,
+    TvKiosk,
+}
+
+/// Resolves the canonical capability grade for `(surface, tool)`.
+///
+/// `TvKiosk` strictly denies all interactive tools (`INV-SURF-10`).
+#[must_use]
+pub const fn surface_tool_capability(surface: SurfaceToolKind, tool: ToolId) -> ToolCapability {
+    match surface {
+        SurfaceToolKind::Desktop => match tool {
+            ToolId::Browser | ToolId::Media => ToolCapability::OutOfProcess,
+            ToolId::Review
+            | ToolId::Terminal
+            | ToolId::OpenFile
+            | ToolId::Plugins
+            | ToolId::BackgroundTasks => ToolCapability::Native,
+        },
+        SurfaceToolKind::Mobile | SurfaceToolKind::Tablet => match tool {
+            ToolId::Browser => ToolCapability::TextFallback,
+            ToolId::Review
+            | ToolId::Terminal
+            | ToolId::Media
+            | ToolId::OpenFile
+            | ToolId::Plugins
+            | ToolId::BackgroundTasks => ToolCapability::Native,
+        },
+        SurfaceToolKind::Web => match tool {
+            ToolId::OpenFile => ToolCapability::Native,
+            ToolId::Browser => ToolCapability::TextFallback,
+            ToolId::Review
+            | ToolId::Terminal
+            | ToolId::Media
+            | ToolId::Plugins
+            | ToolId::BackgroundTasks => ToolCapability::SsrFragment,
+        },
+        SurfaceToolKind::Tui => match tool {
+            ToolId::Browser | ToolId::Media => ToolCapability::TextFallback,
+            ToolId::Review
+            | ToolId::Terminal
+            | ToolId::OpenFile
+            | ToolId::Plugins
+            | ToolId::BackgroundTasks => ToolCapability::Native,
+        },
+        SurfaceToolKind::TvKiosk => match tool {
+            ToolId::Review | ToolId::Terminal | ToolId::Plugins | ToolId::BackgroundTasks => {
+                ToolCapability::ReadOnlyTile
+            }
+            ToolId::Browser | ToolId::Media | ToolId::OpenFile => ToolCapability::Unavailable,
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -502,5 +573,45 @@ mod tests {
             pending_approvals: 2,
         };
         assert_eq!(badges.total_attention(), 7);
+    }
+
+    #[test]
+    fn six_surface_capability_matrix_locks_tv_kiosk() {
+        assert_eq!(
+            surface_tool_capability(SurfaceToolKind::TvKiosk, ToolId::Browser),
+            ToolCapability::Unavailable
+        );
+        assert_eq!(
+            surface_tool_capability(SurfaceToolKind::TvKiosk, ToolId::Media),
+            ToolCapability::Unavailable
+        );
+        assert_eq!(
+            surface_tool_capability(SurfaceToolKind::TvKiosk, ToolId::OpenFile),
+            ToolCapability::Unavailable
+        );
+        assert_eq!(
+            surface_tool_capability(SurfaceToolKind::TvKiosk, ToolId::Review),
+            ToolCapability::ReadOnlyTile
+        );
+        assert_eq!(
+            surface_tool_capability(SurfaceToolKind::Desktop, ToolId::Browser),
+            ToolCapability::OutOfProcess
+        );
+        assert_eq!(
+            surface_tool_capability(SurfaceToolKind::Mobile, ToolId::Browser),
+            ToolCapability::TextFallback
+        );
+        assert_eq!(
+            surface_tool_capability(SurfaceToolKind::Web, ToolId::OpenFile),
+            ToolCapability::Native
+        );
+        assert_eq!(
+            surface_tool_capability(SurfaceToolKind::Web, ToolId::Review),
+            ToolCapability::SsrFragment
+        );
+        assert_eq!(
+            surface_tool_capability(SurfaceToolKind::Tui, ToolId::Media),
+            ToolCapability::TextFallback
+        );
     }
 }

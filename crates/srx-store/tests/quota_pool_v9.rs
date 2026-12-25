@@ -5,7 +5,7 @@ use rusqlite::{Connection, params};
 use srx_store::{
     KERNEL_SCHEMA_VERSION, KERNEL_V1_DDL, KERNEL_V2_DDL, KERNEL_V2_SINGLE_HEAVY_GPU_INDEX_DDL,
     KERNEL_V3_DDL, KERNEL_V4_DDL, KERNEL_V5_DDL, KERNEL_V6_DDL, KERNEL_V7_DDL, KERNEL_V8_DDL,
-    KERNEL_V8_USER_VERSION, KERNEL_V9_TABLE_COUNT, KERNEL_V9_USER_VERSION, KernelStore,
+    KERNEL_V8_USER_VERSION, KERNEL_V10_TABLE_COUNT, KERNEL_V10_USER_VERSION, KernelStore,
     LlmAccountQuotaRow, migration_backup_path_for,
 };
 use std::fs;
@@ -45,10 +45,10 @@ fn v8_to_v9_migration_dedups_creates_backup_and_enforces_epoch_cas() -> TestResu
     }
 
     let store = KernelStore::open(&db_path)?;
-    assert_eq!(KERNEL_SCHEMA_VERSION, KERNEL_V9_USER_VERSION);
-    assert_eq!(store.user_version()?, KERNEL_V9_USER_VERSION);
-    assert_eq!(store.table_count()?, KERNEL_V9_TABLE_COUNT);
-    let bak = migration_backup_path_for(&db_path, KERNEL_V9_USER_VERSION);
+    assert_eq!(KERNEL_SCHEMA_VERSION, KERNEL_V10_USER_VERSION);
+    assert_eq!(store.user_version()?, KERNEL_V10_USER_VERSION);
+    assert_eq!(store.table_count()?, KERNEL_V10_TABLE_COUNT);
+    let bak = migration_backup_path_for(&db_path, KERNEL_V10_USER_VERSION);
     assert!(bak.is_file(), "missing v9 backup: {}", bak.display());
 
     // Dedup kept the newer row and cleared orphaned prefix pin cleanly.

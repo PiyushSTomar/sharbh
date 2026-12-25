@@ -125,8 +125,9 @@ pub use shell::{
     FocusRestoreStack, LegacyUiV1Snapshot, LegacyWorkbenchV1Snapshot, MAX_DRAWER_WIDTH_PX,
     MAX_FOCUS_RESTORE_DEPTH, MAX_RAIL_WIDTH_PX, MAX_TERMINAL_HEIGHT_PX,
     MAX_WORKBENCH_LAYOUT_V2_BYTES, MIN_DRAWER_WIDTH_PX, MIN_RAIL_WIDTH_PX, MIN_TERMINAL_HEIGHT_PX,
-    PART_PANE_ID_BASE, PART_REGION_COUNT, PartRegion, ToolBadgeCounts, ToolId, ToolMountRegion,
-    WORKBENCH_LAYOUT_V2_SCHEMA, WorkbenchLayoutV2,
+    PART_PANE_ID_BASE, PART_REGION_COUNT, PartRegion, SurfaceToolKind, ToolBadgeCounts,
+    ToolCapability, ToolId, ToolMountRegion, WORKBENCH_LAYOUT_V2_SCHEMA, WorkbenchLayoutV2,
+    surface_tool_capability,
 };
 pub use srx_proto::{
     MAX_UI_SLOT_NODES, MAX_UI_SLOT_PAYLOAD_BYTES, MAX_UI_SLOT_TEXT_BYTES, UiSlotNode, UiSlotTree,

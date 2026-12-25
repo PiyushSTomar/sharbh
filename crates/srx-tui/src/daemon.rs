@@ -689,6 +689,7 @@ impl DaemonBridge {
             session_id: session_id.to_owned(),
             phase,
             target_node_id: None,
+            expected_worktree_digest: None,
         };
         let raw = client
             .call_raw(
@@ -807,8 +808,12 @@ impl DaemonBridge {
         let sock = self.state_dir.join("client.sock");
         let mut client =
             LocalRpcClient::connect(&sock, SocketPlane::Client).map_err(|e| e.to_string())?;
-        let payload = serde_json::to_vec(&srx_proto::DiffCommentListReq { file_path })
-            .map_err(|e| e.to_string())?;
+        let payload = serde_json::to_vec(&srx_proto::DiffCommentListReq {
+            file_path,
+            session_id: None,
+            worktree_id: None,
+        })
+        .map_err(|e| e.to_string())?;
         let raw = client
             .call_raw(srx_proto::CMD_DIFF_COMMENT_LIST, payload)
             .map_err(|e| e.to_string())?;

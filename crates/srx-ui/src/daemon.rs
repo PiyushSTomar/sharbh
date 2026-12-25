@@ -2352,7 +2352,11 @@ impl DesktopDaemonClient {
         call_json(
             &mut client,
             srx_proto::CMD_DIFF_COMMENT_LIST,
-            &srx_proto::DiffCommentListReq { file_path },
+            &srx_proto::DiffCommentListReq {
+                file_path,
+                session_id: None,
+                worktree_id: None,
+            },
         )
     }
 

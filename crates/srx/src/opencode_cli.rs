@@ -525,6 +525,7 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
                     session_id,
                     phase: phase_dto,
                     target_node_id: target_node,
+                    expected_worktree_digest: None,
                 },
             )?;
             println!(
@@ -1327,7 +1328,11 @@ pub fn run_diff_comments(action: DiffCommentsAction) -> Result<(), String> {
                 &dir,
                 SocketPlane::Client,
                 CMD_DIFF_COMMENT_LIST,
-                &DiffCommentListReq { file_path: file },
+                &DiffCommentListReq {
+                    file_path: file,
+                    session_id: None,
+                    worktree_id: None,
+                },
             )?;
             if json {
                 println!(
@@ -1370,6 +1375,7 @@ pub fn run_diff_comments(action: DiffCommentsAction) -> Result<(), String> {
                     line_end,
                     author,
                     body,
+                    session_id: None,
                 },
             )?;
             if json {

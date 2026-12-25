@@ -127,6 +127,7 @@ mod unix_ui_opencode_tests {
                 session_id: sid.clone(),
                 phase: RevertPhaseDto::Undo,
                 target_node_id: None,
+                expected_worktree_digest: None,
             })
             .unwrap_or_else(|e| panic!("revert_chat undo: {e}"));
         assert_eq!(undone.phase, "undo");
@@ -138,6 +139,7 @@ mod unix_ui_opencode_tests {
                 session_id: sid.clone(),
                 phase: RevertPhaseDto::Redo,
                 target_node_id: None,
+                expected_worktree_digest: None,
             })
             .unwrap_or_else(|e| panic!("revert_chat redo: {e}"));
         assert_eq!(redone.phase, "redo");
@@ -167,6 +169,7 @@ mod unix_ui_opencode_tests {
                 line_end: 12,
                 author: "reviewer".to_owned(),
                 body: "Check error bound.".to_owned(),
+                session_id: None,
             })
             .unwrap_or_else(|e| panic!("add_diff_comment: {e}"));
         let comments = client

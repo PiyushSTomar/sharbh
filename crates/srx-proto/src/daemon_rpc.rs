@@ -123,7 +123,7 @@ pub const CMD_DELTA_SHARE: u16 = 0x00BF;
 pub const CMD_IDE_STATE: u16 = 0x00C0;
 pub const CMD_IDE_IMPORT_VSCODE: u16 = 0x00C1;
 
-// Wave 3 default shell drawer, confined file, diff, media, task, and webview opcodes (0x00C2..=0x00CD; 0x00B7 and 0x00CE..=0x00CF free).
+// Wave 3 default shell drawer, confined file, diff, media, task, and webview opcodes (0x00C2..=0x00CD; 0x00B7 free).
 pub const CMD_WORKSPACE_FILE_LIST: u16 = 0x00C2;
 pub const CMD_WORKSPACE_FILE_READ: u16 = 0x00C3;
 pub const CMD_WORKTREE_DIFF_SUMMARY: u16 = 0x00C4;
@@ -137,8 +137,14 @@ pub const CMD_BG_TASKS_SUMMARY: u16 = 0x00CB;
 pub const CMD_WEBVIEW_HEALTH: u16 = 0x00CC;
 pub const CMD_WEBVIEW_RESTART: u16 = 0x00CD;
 
+// OpenCode push subscription and P-256 device-approval check opcodes (`0x00CE..=0x00CF`, gated by `CapFlags::OPENCODE_SYNC_V1`).
+pub const CMD_EVENTS_SUBSCRIBE: u16 = 0x00CE;
+pub const CMD_DEVICE_APPROVAL_CHECK: u16 = 0x00CF;
+
 /// Maximum inline byte budget for Wave 3 shell drawer RPC payloads (`64 KiB`).
 pub const MAX_SHELL_RPC_INLINE_BYTES: usize = 64 * 1024;
+/// Inline payload page ceiling (`48 KiB`) keeping replies under `SocketPlane::Client`'s `64 KiB` cap.
+pub const MAX_CLIENT_INLINE_PAGE_BYTES: usize = 48 * 1024;
 /// Maximum entries returned in one `BgTasksSummaryResp` rollup.
 pub const MAX_BG_TASK_ROLLUP_ENTRIES: usize = 256;
 /// Maximum input byte size for inline decoded raster media previews (`10 MiB`).
@@ -1296,6 +1302,12 @@ pub struct DiagBundleDto {
     pub windows_job_objects: bool,
     pub cedar_schema_valid: bool,
     pub kdf_min_memory_kib: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uds_connects_total: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kernel_db_lock_wait_us: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub webview_worker_state: Option<String>,
 }
 
 // ============================================================================
@@ -1464,6 +1476,12 @@ pub struct ChatSessionRecord {
     pub archived: bool,
     pub created_ns: i64,
     pub updated_ns: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal_session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub browser_profile_id: Option<String>,
 }
 
 /// One chat turn node inside a session transcript.
@@ -1623,6 +1641,8 @@ pub struct ChatRevertReq {
     pub phase: RevertPhaseDto,
     #[serde(default)]
     pub target_node_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_worktree_digest: Option<String>,
 }
 
 /// Response returned by `CMD_CHAT_REVERT` (`0x008A`).
@@ -1684,6 +1704,8 @@ pub struct DiffCommentAddReq {
     pub line_end: u32,
     pub author: String,
     pub body: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
 }
 
 /// Request payload for `CMD_DIFF_COMMENT_LIST` (`0x008E`).
@@ -1692,6 +1714,10 @@ pub struct DiffCommentAddReq {
 pub struct DiffCommentListReq {
     #[serde(default)]
     pub file_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_id: Option<String>,
 }
 
 /// One persisted hash-anchored diff comment (`diff_annotations`).
@@ -1710,6 +1736,10 @@ pub struct DiffCommentRecord {
     pub created_ns: i64,
     #[serde(default)]
     pub resolved: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_id: Option<String>,
 }
 
 /// Request payload for `CMD_DIFF_COMMENT_RESOLVE` (`0x0097`).
@@ -3511,5 +3541,175 @@ mod shell_drawer_v1_tests {
 
         let media_extra = r#"{"worktree_id":"w1","rel_path":"a.png","extra":true}"#;
         assert!(serde_json::from_str::<MediaStatRangeReq>(media_extra).is_err());
+    }
+}
+
+// ============================================================================
+// OpenCode sync RPCs (`0x00CE..=0x00CF`, gated by `CapFlags::OPENCODE_SYNC_V1`)
+// ============================================================================
+
+/// Request payload for `CMD_EVENTS_SUBSCRIBE` (`0x00CE`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EventsSubscribeReq {
+    pub last_seq: u64,
+    #[serde(default)]
+    pub topics: Vec<String>,
+}
+
+/// One event frame streamed from `srxd` to `srx-relay` (`0x00CE`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DaemonEventFrame {
+    pub seq: u64,
+    pub topic: String,
+    pub payload_json: String,
+}
+
+/// Request payload for `CMD_DEVICE_APPROVAL_CHECK` (`0x00CF`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeviceApprovalCheckReq {
+    pub device_id: [u8; 16],
+    pub request_id: [u8; 16],
+    pub nonce: [u8; 32],
+    pub sig_der: Vec<u8>,
+}
+
+/// Response payload for `CMD_DEVICE_APPROVAL_CHECK` (`0x00CF`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeviceApprovalCheckResp {
+    pub accepted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+#[cfg(test)]
+mod opencode_phase1_tests {
+    use super::*;
+    use crate::CapFlags;
+
+    #[test]
+    fn cap_flags_bits_28_29_30_are_distinct() {
+        assert_eq!(CapFlags::QUOTA_POOL_V1.bits(), 1 << 28);
+        assert_eq!(CapFlags::SHELL_DRAWER_V1.bits(), 1 << 29);
+        assert_eq!(CapFlags::OPENCODE_SYNC_V1.bits(), 1 << 30);
+        assert!(!CapFlags::SHELL_DRAWER_V1.intersects(CapFlags::OPENCODE_SYNC_V1));
+        assert!(!CapFlags::QUOTA_POOL_V1.intersects(CapFlags::SHELL_DRAWER_V1));
+        assert!(!CapFlags::QUOTA_POOL_V1.intersects(CapFlags::OPENCODE_SYNC_V1));
+    }
+
+    #[test]
+    fn rollback_safe_dtos_omit_none_fields() {
+        let sess = ChatSessionRecord {
+            session_id: String::from("s1"),
+            parent_session_id: None,
+            repo_id: String::from("r1"),
+            title: String::from("t"),
+            agent_mode: String::from("Build"),
+            autonomy_mode: String::from("PairXp"),
+            sandbox_tier: String::from("Tier2OsSandbox"),
+            egress_tier: String::from("AirgapLocal"),
+            tainted: false,
+            archived: false,
+            created_ns: 1,
+            updated_ns: 2,
+            worktree_id: None,
+            terminal_session_id: None,
+            browser_profile_id: None,
+        };
+        let sess_json = serde_json::to_string(&sess).unwrap_or_default();
+        assert!(!sess_json.contains("worktree_id"));
+        assert!(!sess_json.contains("terminal_session_id"));
+        assert!(!sess_json.contains("browser_profile_id"));
+
+        let rev = ChatRevertReq {
+            session_id: String::from("s1"),
+            phase: RevertPhaseDto::Stage,
+            target_node_id: None,
+            expected_worktree_digest: None,
+        };
+        assert!(
+            !serde_json::to_string(&rev)
+                .unwrap_or_default()
+                .contains("expected_worktree_digest")
+        );
+
+        let list = DiffCommentListReq {
+            file_path: Some(String::from("src/lib.rs")),
+            session_id: None,
+            worktree_id: None,
+        };
+        let list_json = serde_json::to_string(&list).unwrap_or_default();
+        assert!(!list_json.contains("session_id"));
+        assert!(!list_json.contains("worktree_id"));
+
+        let add = DiffCommentAddReq {
+            worktree_id: None,
+            file_path: String::from("src/lib.rs"),
+            content_hash: String::from("abc"),
+            line_start: 1,
+            line_end: 2,
+            author: String::from("dev"),
+            body: String::from("note"),
+            session_id: None,
+        };
+        assert!(
+            !serde_json::to_string(&add)
+                .unwrap_or_default()
+                .contains("session_id")
+        );
+    }
+
+    #[test]
+    fn phase1_opcodes_and_dtos_roundtrip() {
+        assert_eq!(CMD_EVENTS_SUBSCRIBE, 0x00CE);
+        assert_eq!(CMD_DEVICE_APPROVAL_CHECK, 0x00CF);
+        assert_eq!(MAX_CLIENT_INLINE_PAGE_BYTES, 48 * 1024);
+
+        let sub = EventsSubscribeReq {
+            last_seq: 10,
+            topics: alloc::vec![String::from("approval"), String::from("chat.node")],
+        };
+        let sub_json = serde_json::to_string(&sub).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<EventsSubscribeReq>(&sub_json).ok(),
+            Some(sub)
+        );
+
+        let ev = DaemonEventFrame {
+            seq: 42,
+            topic: String::from("approval"),
+            payload_json: String::from("{}"),
+        };
+        let ev_json = serde_json::to_string(&ev).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<DaemonEventFrame>(&ev_json).ok(),
+            Some(ev)
+        );
+
+        let chk = DeviceApprovalCheckReq {
+            device_id: [1u8; 16],
+            request_id: [2u8; 16],
+            nonce: [3u8; 32],
+            sig_der: alloc::vec![0x30, 0x06],
+        };
+        let chk_json = serde_json::to_string(&chk).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<DeviceApprovalCheckReq>(&chk_json).ok(),
+            Some(chk)
+        );
+
+        let resp = DeviceApprovalCheckResp {
+            accepted: true,
+            reason: None,
+        };
+        let resp_json = serde_json::to_string(&resp).unwrap_or_default();
+        assert!(!resp_json.contains("reason"));
+        assert_eq!(
+            serde_json::from_str::<DeviceApprovalCheckResp>(&resp_json).ok(),
+            Some(resp)
+        );
     }
 }
