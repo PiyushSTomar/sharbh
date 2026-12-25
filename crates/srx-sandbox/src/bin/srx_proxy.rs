@@ -406,6 +406,8 @@ struct HubFetchCliSpec {
 
 const MAX_ENV_NAME_BYTES: usize = 128;
 const MAX_BEARER_TOKEN_BYTES: usize = 8 * 1024;
+const MAX_BROKER_ENTRIES: usize = 256;
+const MAX_BROKER_REF_BYTES: usize = 256;
 
 fn is_valid_env_name(name: &str) -> bool {
     if name.len() > MAX_ENV_NAME_BYTES {
@@ -647,16 +649,23 @@ fn parse_broker_map_json(raw: &str) -> Result<InMemoryBrokerResolver, String> {
     }
     let map: BTreeMap<String, String> = serde_json::from_str(raw)
         .map_err(|e| format!("invalid --broker-stdin-json payload: {e}"))?;
+    if map.len() > MAX_BROKER_ENTRIES {
+        return Err(format!(
+            "--broker-stdin-json exceeds {MAX_BROKER_ENTRIES} entries"
+        ));
+    }
     let mut resolver = InMemoryBrokerResolver::new();
     for (raw_ref, secret) in map {
         let secret = Zeroizing::new(secret);
         if raw_ref.is_empty()
+            || raw_ref.len() > MAX_BROKER_REF_BYTES
             || raw_ref.chars().any(is_bidi_or_invisible_control)
             || secret.is_empty()
+            || secret.len() > MAX_BEARER_TOKEN_BYTES
             || secret.chars().any(is_bidi_or_invisible_control)
         {
             return Err(
-                "broker map entries must be non-empty without control or BiDi characters"
+                "broker map entries must be non-empty, bounded, and free of control or BiDi characters"
                     .to_owned(),
             );
         }
@@ -714,7 +723,13 @@ fn main() -> ExitCode {
         } => (pubkey_hex, config_path, broker_stdin_json),
     };
     let pubkey = match decode_hex_32(&pubkey_hex) {
-        Ok(k) if k != [0u8; 32] => k,
+        Ok(k) if k != [0u8; 32] => match ed25519_dalek::VerifyingKey::from_bytes(&k) {
+            Ok(vk) if !vk.is_weak() => k,
+            _ => {
+                eprintln!("ERROR: --receipt-pubkey-hex must be a non-weak Ed25519 public key");
+                return ExitCode::FAILURE;
+            }
+        },
         Ok(_) => {
             eprintln!("ERROR: --receipt-pubkey-hex must not be all-zero");
             return ExitCode::FAILURE;

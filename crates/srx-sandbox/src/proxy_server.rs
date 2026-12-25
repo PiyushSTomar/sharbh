@@ -44,6 +44,7 @@ pub const MAX_CONSUMED_RECEIPTS: usize = 65_536;
 pub const MAX_PROXY_SESSIONS: usize = 256;
 
 const MAX_CONCURRENT_PROXY_CONNS: usize = 256;
+const MAX_PROXY_REQUEST_HEADERS: usize = 128;
 const UPSTREAM_IO_TIMEOUT: Duration = Duration::from_secs(30);
 const UPSTREAM_SSE_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 const UPSTREAM_SSE_MAX_DURATION: Duration = Duration::from_secs(300);
@@ -685,6 +686,23 @@ pub fn parse_upstream_loopback_addr(raw: &str) -> Result<SocketAddr, SandboxErro
     Ok(addr)
 }
 
+fn validate_receipt_verifying_key(pubkey: &[u8; 32]) -> Result<(), SandboxError> {
+    if *pubkey == [0u8; 32] {
+        return Err(SandboxError::PolicyDenied(
+            "all-zero receipt verification public key rejected".into(),
+        ));
+    }
+    let vk = ed25519_dalek::VerifyingKey::from_bytes(pubkey).map_err(|_| {
+        SandboxError::PolicyDenied("invalid Ed25519 receipt verification public key".into())
+    })?;
+    if vk.is_weak() {
+        return Err(SandboxError::PolicyDenied(
+            "weak small-order Ed25519 receipt verification public key rejected".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// Verifies the signed `DeclassificationReceipt`, wire body digest, scope, TTL, and replay cache.
 pub fn verify_proxy_receipt(
     receipt_b64: Option<&str>,
@@ -699,11 +717,7 @@ pub fn verify_proxy_receipt(
             "missing X-Srx-Declassification-Receipt header".into(),
         ));
     };
-    if *pubkey == [0u8; 32] {
-        return Err(SandboxError::PolicyDenied(
-            "all-zero receipt verification public key rejected".into(),
-        ));
-    }
+    validate_receipt_verifying_key(pubkey)?;
     if b64.len() > MAX_RECEIPT_B64_BYTES {
         return Err(SandboxError::PolicyDenied(
             "declassification receipt header exceeds size limit".into(),
@@ -1471,6 +1485,33 @@ async fn handle_proxy_request(
     }
 }
 
+struct ProxySleep(Pin<Box<tokio::time::Sleep>>);
+
+impl std::future::Future for ProxySleep {
+    type Output = ();
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        self.0.as_mut().poll(cx)
+    }
+}
+
+impl hyper::rt::Sleep for ProxySleep {}
+
+#[derive(Clone, Copy)]
+struct ProxyTimer;
+
+impl hyper::rt::Timer for ProxyTimer {
+    fn sleep(&self, duration: Duration) -> Pin<Box<dyn hyper::rt::Sleep>> {
+        Box::pin(ProxySleep(Box::pin(tokio::time::sleep(duration))))
+    }
+
+    fn sleep_until(&self, deadline: std::time::Instant) -> Pin<Box<dyn hyper::rt::Sleep>> {
+        Box::pin(ProxySleep(Box::pin(tokio::time::sleep_until(
+            tokio::time::Instant::from_std(deadline),
+        ))))
+    }
+}
+
 /// Runs `srx-proxy` with optional broker credential injection, custom TLS config, and test override address.
 pub async fn run_proxy_with_options(
     run_cfg: ProxyRunConfig,
@@ -1480,9 +1521,10 @@ pub async fn run_proxy_with_options(
     tls_override_addr: Option<SocketAddr>,
     on_bound: impl FnOnce(SocketAddr),
 ) -> Result<(), SandboxError> {
-    if pubkey == [0u8; 32] {
+    validate_receipt_verifying_key(&pubkey)?;
+    if run_cfg.allow_lan_rfc1918 && run_cfg.proxy.egress_tier != EgressTier::LanVpnMesh {
         return Err(SandboxError::PolicyDenied(
-            "all-zero receipt verification public key rejected".into(),
+            "allow_lan_rfc1918 is only permitted with LanVpnMesh egress tier".into(),
         ));
     }
     let upstream = parse_upstream_target(
@@ -1527,6 +1569,9 @@ pub async fn run_proxy_with_options(
                 handle_proxy_request(req, st_inner)
             });
             let _ = hyper::server::conn::http1::Builder::new()
+                .timer(ProxyTimer)
+                .header_read_timeout(UPSTREAM_IO_TIMEOUT)
+                .max_headers(MAX_PROXY_REQUEST_HEADERS)
                 .serve_connection(io, svc)
                 .await;
         });

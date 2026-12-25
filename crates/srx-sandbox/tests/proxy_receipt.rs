@@ -1713,3 +1713,152 @@ async fn srx_proxy_allows_bodyless_gateway_get_models_and_blocks_smuggled_get_bo
     let _ = up_task.await;
     proxy_task.abort();
 }
+
+#[tokio::test]
+async fn srx_proxy_rejects_weak_receipt_key_lan_flag_mismatch_and_excess_request_headers() {
+    use ed25519_dalek::SigningKey;
+    use srx_proto::{EgressTier, SessionId};
+    use srx_sandbox::proxy_server::{
+        AggregatorGuardPolicy, ProxyRunConfig, run_proxy_with_options,
+    };
+    use srx_sandbox::{PinnedAllowRule, ProxyConfig, ProxyMode, SandboxError};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::Duration;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream};
+    use tokio::sync::oneshot;
+
+    let make_cfg = |tier: EgressTier, allow_lan: bool, upstream_url: String| ProxyRunConfig {
+        proxy: ProxyConfig {
+            session_id: SessionId([11u8; 16]),
+            mode: ProxyMode::ScopedReverseProxy,
+            egress_tier: tier,
+            allowlist: vec![PinnedAllowRule {
+                scheme: "https".to_owned(),
+                host: "api.sharbh.dev".to_owned(),
+                path_prefix: "/v1/".to_owned(),
+                credential_slot: String::new(),
+                account_handle_header: None,
+                require_cedar_permit: false,
+                max_redirects: 0,
+            }],
+            deny_private_ranges: true,
+            max_body_bytes: 65_536,
+        },
+        upstream_base_url: upstream_url,
+        aggregator_policy: AggregatorGuardPolicy::default(),
+        allow_lan_rfc1918: allow_lan,
+    };
+
+    // 1. Weak small-order Ed25519 receipt verification key rejected before bind.
+    let mut weak_key = [0u8; 32];
+    weak_key[0] = 1;
+    let weak_res = run_proxy_with_options(
+        make_cfg(
+            EgressTier::InternetRelay,
+            false,
+            "http://127.0.0.1:9".to_owned(),
+        ),
+        weak_key,
+        None,
+        None,
+        None,
+        |_| {},
+    )
+    .await;
+    assert!(
+        matches!(weak_res, Err(SandboxError::PolicyDenied(ref msg)) if msg.contains("weak") || msg.contains("invalid")),
+        "expected weak key rejection, got {weak_res:?}"
+    );
+
+    // 2. allow_lan_rfc1918 outside LanVpnMesh rejected before bind.
+    let sk = SigningKey::from_bytes(&[37u8; 32]);
+    let pubkey = sk.verifying_key().to_bytes();
+    let lan_res = run_proxy_with_options(
+        make_cfg(
+            EgressTier::InternetRelay,
+            true,
+            "http://127.0.0.1:9".to_owned(),
+        ),
+        pubkey,
+        None,
+        None,
+        None,
+        |_| {},
+    )
+    .await;
+    assert!(
+        matches!(lan_res, Err(SandboxError::PolicyDenied(ref msg)) if msg.contains("LanVpnMesh")),
+        "expected LAN tier mismatch rejection, got {lan_res:?}"
+    );
+
+    // 3. Request with > 128 headers rejected before upstream dial.
+    let up = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind upstream: {e}"));
+    let up_addr = up
+        .local_addr()
+        .unwrap_or_else(|e| panic!("upstream local_addr: {e}"));
+    let hits = Arc::new(AtomicU64::new(0));
+    let hits_bg = Arc::clone(&hits);
+    let (stop_tx, mut stop_rx) = oneshot::channel::<()>();
+    let up_task = tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                _ = &mut stop_rx => break,
+                res = up.accept() => {
+                    if res.is_ok() {
+                        hits_bg.fetch_add(1, Ordering::SeqCst);
+                    } else {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+
+    let (addr_tx, addr_rx) = oneshot::channel();
+    let run_cfg = make_cfg(
+        EgressTier::InternetRelay,
+        false,
+        format!("http://{up_addr}"),
+    );
+    let proxy_task = tokio::spawn(async move {
+        let _ = run_proxy_with_options(run_cfg, pubkey, None, None, None, move |addr| {
+            let _ = addr_tx.send(addr);
+        })
+        .await;
+    });
+    let proxy_addr = addr_rx
+        .await
+        .unwrap_or_else(|e| panic!("proxy bind addr: {e}"));
+
+    let mut raw_req = String::from("GET /v1/models HTTP/1.1\r\nHost: api.sharbh.dev\r\n");
+    for i in 0..135 {
+        raw_req.push_str(&format!("X-Pad-{i}: v\r\n"));
+    }
+    raw_req.push_str("Connection: close\r\n\r\n");
+
+    let mut sock = TcpStream::connect(proxy_addr)
+        .await
+        .unwrap_or_else(|e| panic!("connect proxy: {e}"));
+    let _ = sock.write_all(raw_req.as_bytes()).await;
+    let mut resp = String::new();
+    let _ = tokio::time::timeout(Duration::from_secs(3), sock.read_to_string(&mut resp))
+        .await
+        .unwrap_or_else(|e| panic!("read resp: {e}"));
+    assert!(
+        resp.is_empty() || resp.starts_with("HTTP/1.1 4"),
+        "expected close or 4xx on >128 headers, got: {resp}"
+    );
+
+    let _ = stop_tx.send(());
+    let _ = up_task.await;
+    proxy_task.abort();
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        0,
+        "upstream must not be dialed on excessive headers"
+    );
+}
