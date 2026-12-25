@@ -748,6 +748,9 @@ fn is_versioned_interpreter(base: &str) -> bool {
 
 /// Default maximum concurrent in-flight invocations permitted for a stdio MCP server.
 pub const DEFAULT_STDIO_MAX_CONCURRENCY: usize = 1;
+/// Hard ceiling on per-server concurrent in-flight invocations.
+pub const MAX_SERVER_CONCURRENCY: usize = 64;
+const MAX_TS_IDENT_CHARS: usize = 64;
 
 /// Canonical per-mode and per-session MCP server allowlist re-exported from `srx-proto` (`U-05`).
 pub use srx_proto::McpScopePolicy;
@@ -790,7 +793,8 @@ pub fn format_tool_dts(server_id: &str, entry: &McpToolEntry, pinned_readonly: b
                 .map(json_type_to_ts)
                 .unwrap_or("unknown");
             let (scrubbed_key, _) = scrub_mcp_text(key);
-            fields.push(format!("{scrubbed_key}{opt}: {ty}"));
+            let clean_key = sanitize_ts_ident(&scrubbed_key);
+            fields.push(format!("{clean_key}{opt}: {ty}"));
         }
     }
     let params = if fields.is_empty() {
@@ -808,8 +812,11 @@ pub fn format_tool_dts(server_id: &str, entry: &McpToolEntry, pinned_readonly: b
 }
 
 fn sanitize_ts_ident(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
+    let mut out = String::with_capacity(raw.len().min(MAX_TS_IDENT_CHARS));
     for ch in raw.chars() {
+        if out.len() >= MAX_TS_IDENT_CHARS {
+            break;
+        }
         if ch.is_ascii_alphanumeric() || ch == '_' {
             out.push(ch);
         } else {
@@ -1252,10 +1259,15 @@ impl McpRouter {
             .collect())
     }
 
-    /// Sets the maximum concurrent in-flight calls for `server_id` (clamped to `>= 1`).
+    /// Sets the maximum concurrent in-flight calls for a registered `server_id`
+    /// (clamped to `1..=MAX_SERVER_CONCURRENCY`).
     pub fn set_server_concurrency_limit(&mut self, server_id: &str, max_in_flight: usize) {
-        self.server_concurrency_limits
-            .insert(server_id.to_owned(), max_in_flight.max(1));
+        if self.servers.contains_key(server_id) {
+            self.server_concurrency_limits.insert(
+                server_id.to_owned(),
+                max_in_flight.clamp(1, MAX_SERVER_CONCURRENCY),
+            );
+        }
     }
 
     /// Attempts to reserve one dispatch slot for `server_id` (defaults to `1` for stdio safety).
@@ -1263,6 +1275,11 @@ impl McpRouter {
         &self,
         server_id: &str,
     ) -> Result<ServerConcurrencyGuard<'_>, McpError> {
+        if !self.servers.contains_key(server_id) {
+            return Err(McpError::ServerNotFound {
+                server_id: server_id.to_owned(),
+            });
+        }
         let limit = self
             .server_concurrency_limits
             .get(server_id)
@@ -2163,5 +2180,46 @@ mod ptc_tests {
         let text = clean.to_string();
         assert!(!text.contains("ghp_1234567890abcdef1234"));
         assert!(!text.contains("hf_secret987654"));
+    }
+
+    #[test]
+    fn dts_sanitizes_malicious_keys_and_concurrency_guards_unknown_servers() {
+        let (mut router, _digest) = sample_router();
+        let entry = McpToolEntry {
+            stub: ToolStub {
+                name: "evil".to_owned(),
+                summary_stub: "test".to_owned(),
+                schema_digest: ContentDigest([5u8; 32]),
+            },
+            schema_json: serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "x: any); eval('pwn'); //\n\u{202E}": { "type": "string" }
+                }
+            })
+            .to_string(),
+            action_risk: ActionRisk::ReadOnly,
+        };
+        let dts = format_tool_dts("srv", &entry, false);
+        assert!(!dts.contains("eval('pwn')"));
+        assert!(!dts.contains('\n'));
+        assert!(!dts.contains('\u{202E}'));
+
+        assert!(matches!(
+            router.try_acquire_server_slot("unregistered-server"),
+            Err(McpError::ServerNotFound { .. })
+        ));
+        router.set_server_concurrency_limit("unregistered-server", 10);
+        assert!(
+            !router
+                .server_concurrency_limits
+                .contains_key("unregistered-server")
+        );
+
+        router.set_server_concurrency_limit("github", usize::MAX);
+        assert_eq!(
+            router.server_concurrency_limits.get("github").copied(),
+            Some(MAX_SERVER_CONCURRENCY)
+        );
     }
 }
