@@ -313,3 +313,204 @@ fn hex_32(bytes: &[u8; 32]) -> String {
     }
     out
 }
+
+#[test]
+fn recovery_kit_and_idlog_strict_bounds_reject_malformed_inputs() -> Result<(), IdentityError> {
+    use srx_collab::{MAX_IDLOG_PARENTS, MAX_IDLOG_PAYLOAD_BYTES, verify_id_log_entry};
+
+    let seed = [0x44u8; 32];
+    let kit = encode_recovery_kit(&seed);
+    assert_eq!(kit.len(), "SRX-RK1-".len() + 58);
+
+    // Oversized body rejected before decoding.
+    let mut too_long = (*kit).clone();
+    too_long.push('A');
+    assert!(decode_recovery_kit(&too_long).is_err());
+
+    // Non-canonical trailing bits rejected (36 bytes = 288 bits -> 58 Base32 chars = 290 bits,
+    // so the lowest 2 bits of the 58th char must be zero).
+    let alpha = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    let mut non_canonical = (*kit).clone();
+    let last_ch = non_canonical.pop().unwrap_or('A') as u8;
+    let idx = alpha.iter().position(|&c| c == last_ch).unwrap_or(0);
+    let flipped = alpha[idx ^ 0x01] as char;
+    non_canonical.push(flipped);
+    assert!(decode_recovery_kit(&non_canonical).is_err());
+
+    let root_sk = SigningKey::from_bytes(&derive_root_ed25519_seed(&[0x19u8; 32]));
+    let genesis = sign_id_log_entry(
+        &root_sk,
+        vec![],
+        IdLogKind::Genesis,
+        SignerRole::OfflineRoot,
+        "{\"v\":1}".to_owned(),
+    )?;
+
+    // Duplicate parent hash rejected.
+    let mut dup_parent = genesis.clone();
+    dup_parent.parent_hashes = vec![[0xAA; 32], [0xAA; 32]];
+    assert!(verify_id_log_entry(&dup_parent).is_err());
+
+    // Self-parent rejected.
+    let mut self_parent = genesis.clone();
+    self_parent.parent_hashes = vec![self_parent.entry_hash];
+    assert!(verify_id_log_entry(&self_parent).is_err());
+
+    // Too many parents rejected.
+    let mut many_parents = genesis.clone();
+    many_parents.parent_hashes = (0..=MAX_IDLOG_PARENTS).map(|i| [i as u8; 32]).collect();
+    assert!(verify_id_log_entry(&many_parents).is_err());
+
+    // Oversized payload rejected.
+    let mut big_payload = genesis.clone();
+    big_payload.payload_jcs = "x".repeat(MAX_IDLOG_PAYLOAD_BYTES + 1);
+    assert!(verify_id_log_entry(&big_payload).is_err());
+
+    // DeviceAdd attempting OfflineRoot privilege escalation rejected.
+    let esc = sign_id_log_entry(
+        &root_sk,
+        vec![genesis.entry_hash],
+        IdLogKind::DeviceAdd,
+        SignerRole::OfflineRoot,
+        serde_json::to_string(&DeviceAddPayload {
+            node_id_hex: hex_32(&[0x71; 32]),
+            device_label: "Evil Root".to_owned(),
+            surface_kind: SurfaceKind::DesktopGui,
+            vault_mask: VAULT_MASK_ALL_V020,
+            role: SignerRole::OfflineRoot,
+        })
+        .unwrap_or_default(),
+    )?;
+    assert!(merge_id_log_dag(&[genesis.clone(), esc]).is_err());
+
+    // BiDi / control characters in device_label rejected.
+    let bidi_add = sign_id_log_entry(
+        &root_sk,
+        vec![genesis.entry_hash],
+        IdLogKind::DeviceAdd,
+        SignerRole::OfflineRoot,
+        serde_json::to_string(&DeviceAddPayload {
+            node_id_hex: hex_32(&[0x72; 32]),
+            device_label: "Desk\u{202E}tv".to_owned(),
+            surface_kind: SurfaceKind::DesktopGui,
+            vault_mask: VAULT_MASK_ALL_V020,
+            role: SignerRole::Operational,
+        })
+        .unwrap_or_default(),
+    )?;
+    assert!(merge_id_log_dag(&[genesis.clone(), bidi_add]).is_err());
+
+    // Invalid hex and min_envelope_ver == 0 in RecoveryKeySet rejected.
+    let bad_hex_rec = sign_id_log_entry(
+        &root_sk,
+        vec![genesis.entry_hash],
+        IdLogKind::RecoveryKeySet,
+        SignerRole::OfflineRoot,
+        serde_json::to_string(&RecoveryKeySetPayload {
+            pk_rec_x25519_hex: "not-hex".to_owned(),
+            min_envelope_ver: 1,
+        })
+        .unwrap_or_default(),
+    )?;
+    assert!(merge_id_log_dag(&[genesis.clone(), bad_hex_rec]).is_err());
+
+    let bad_ver_rec = sign_id_log_entry(
+        &root_sk,
+        vec![genesis.entry_hash],
+        IdLogKind::RecoveryKeySet,
+        SignerRole::OfflineRoot,
+        serde_json::to_string(&RecoveryKeySetPayload {
+            pk_rec_x25519_hex: hex_32(&[0xAA; 32]),
+            min_envelope_ver: 0,
+        })
+        .unwrap_or_default(),
+    )?;
+    assert!(merge_id_log_dag(&[genesis.clone(), bad_ver_rec]).is_err());
+
+    // Monotonic max min_envelope_ver preserved across RecoveryKeySet history.
+    let rec_v3 = sign_id_log_entry(
+        &root_sk,
+        vec![genesis.entry_hash],
+        IdLogKind::RecoveryKeySet,
+        SignerRole::OfflineRoot,
+        serde_json::to_string(&RecoveryKeySetPayload {
+            pk_rec_x25519_hex: hex_32(&[0xAA; 32]),
+            min_envelope_ver: 3,
+        })
+        .unwrap_or_default(),
+    )?;
+    let rec_v2 = sign_id_log_entry(
+        &root_sk,
+        vec![rec_v3.entry_hash],
+        IdLogKind::RecoveryKeySet,
+        SignerRole::OfflineRoot,
+        serde_json::to_string(&RecoveryKeySetPayload {
+            pk_rec_x25519_hex: hex_32(&[0xBB; 32]),
+            min_envelope_ver: 2,
+        })
+        .unwrap_or_default(),
+    )?;
+    let merged = merge_id_log_dag(&[genesis, rec_v3, rec_v2])?;
+    assert_eq!(merged.min_envelope_ver, 3);
+    assert_eq!(merged.recovery_key_hex, Some(hex_32(&[0xBB; 32])));
+    Ok(())
+}
+
+#[cfg(feature = "identity-sync")]
+#[test]
+fn envelope_rejects_duplicate_zero_recipients_bad_version_and_empty_stanzas()
+-> Result<(), IdentityError> {
+    use srx_collab::{
+        X25519Key, open_vault_snapshot, seal_vault_snapshot, wrap_dek_for_recipients,
+    };
+
+    let srx_id = [0x33u8; 32];
+    let dek = [0x44u8; 32];
+    let pk = X25519Key::from_secret_bytes([0x55u8; 32]).public_key();
+
+    // All-zero recipient_id rejected.
+    assert!(
+        wrap_dek_for_recipients(srx_id, VaultId::Workspace, 1, &dek, &[([0u8; 32], pk)]).is_err()
+    );
+    // Duplicate recipient_id rejected.
+    assert!(
+        wrap_dek_for_recipients(
+            srx_id,
+            VaultId::Workspace,
+            1,
+            &dek,
+            &[([1u8; 32], pk), ([1u8; 32], pk)]
+        )
+        .is_err()
+    );
+
+    let desk_sk = SigningKey::from_bytes(&[0x66u8; 32]);
+    let desk_cert = DeviceCert {
+        srx_id,
+        node_id: desk_sk.verifying_key().to_bytes(),
+        device_label: "Desk".to_owned(),
+        surface_kind: SurfaceKind::DesktopGui,
+        vault_mask: VAULT_MASK_ALL_V020,
+        role: SignerRole::Operational,
+        issued_entry_hash: [0u8; 32],
+    };
+    let dev_key = X25519Key::from_secret_bytes([0x77u8; 32]);
+    let env = seal_vault_snapshot(
+        srx_id,
+        VaultId::Workspace,
+        1,
+        &desk_cert,
+        &desk_sk,
+        &[([2u8; 32], dev_key.public_key())],
+        b"{}",
+    )?;
+
+    let mut bad_ver = env.clone();
+    bad_ver.header.envelope_ver = 0;
+    assert!(open_vault_snapshot(&bad_ver, &desk_cert, [2u8; 32], &dev_key, 1).is_err());
+
+    let mut empty_stanzas = env;
+    empty_stanzas.header.stanzas.clear();
+    assert!(open_vault_snapshot(&empty_stanzas, &desk_cert, [2u8; 32], &dev_key, 1).is_err());
+    Ok(())
+}

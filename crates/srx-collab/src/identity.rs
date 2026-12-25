@@ -10,6 +10,7 @@ use srx_proto::{
     SignerRole, SurfaceKind, VaultEpochHeader, crc32c_pure,
 };
 use std::collections::{BTreeMap, BTreeSet};
+use subtle::ConstantTimeEq;
 use thiserror::Error;
 use zeroize::Zeroizing;
 
@@ -27,12 +28,61 @@ pub const VAULT_WRITER_DOMAIN: &[u8] = b"SRX-VAULT-WRITE-V1\0";
 pub const RECOVERY_KIT_PREFIX: &str = "SRX-RK1-";
 /// Maximum recipient stanzas per `VaultEpochHeader` (`16` devices plus `PK_rec`).
 pub const MAX_RECIPIENT_STANZAS: usize = 17;
+/// Maximum `IdLogEntry` items accepted in a single DAG merge.
+pub const MAX_IDLOG_ENTRIES: usize = 16_384;
+/// Maximum parent hashes allowed on one `IdLogEntry`.
+pub const MAX_IDLOG_PARENTS: usize = 64;
+/// Maximum serialized JCS payload size in bytes for one `IdLogEntry`.
+pub const MAX_IDLOG_PAYLOAD_BYTES: usize = 64 * 1024;
+/// Maximum UTF-8 byte length for a device label in `DeviceAdd`.
+pub const MAX_DEVICE_LABEL_BYTES: usize = 128;
+/// Maximum UTF-8 byte length for an optional revocation reason.
+pub const MAX_REVOKE_REASON_BYTES: usize = 256;
+/// Maximum plaintext vault snapshot size in bytes accepted for sealing or opening.
+pub const MAX_VAULT_SNAPSHOT_BYTES: usize = 16 * 1024 * 1024;
 /// `LocalCrdtStore` document ID for Vault `0` (**Appearance & Wallboard**).
 pub const VAULT_DISPLAY_DOC_ID: &str = "srx:vault:display:v1";
 /// `LocalCrdtStore` document ID for Vault `1` (**Workspace**).
 pub const VAULT_WORKSPACE_DOC_ID: &str = "srx:vault:workspace:v1";
 
 const BASE32_ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+const RECOVERY_KIT_BASE32_LEN: usize = 58;
+
+fn is_unsafe_identity_char(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{061C}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{FEFF}'
+        )
+}
+
+fn validate_identity_text(
+    field: &str,
+    value: &str,
+    max_bytes: usize,
+    allow_empty: bool,
+) -> Result<(), IdentityError> {
+    if !allow_empty && value.trim().is_empty() {
+        return Err(IdentityError::InvalidInput(format!(
+            "{field} must not be empty"
+        )));
+    }
+    if value.len() > max_bytes {
+        return Err(IdentityError::InvalidInput(format!(
+            "{field} exceeds maximum length of {max_bytes} bytes"
+        )));
+    }
+    if value.chars().any(is_unsafe_identity_char) {
+        return Err(IdentityError::InvalidInput(format!(
+            "{field} contains forbidden control or BiDi characters"
+        )));
+    }
+    Ok(())
+}
 
 /// Error returned by Sharbh Identity cryptographic and DAG operations.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -98,6 +148,12 @@ pub fn decode_recovery_kit(kit: &str) -> Result<Zeroizing<[u8; 32]>, IdentityErr
             "recovery kit must start with 'SRX-RK1-'".to_owned(),
         ));
     };
+    if body.len() != RECOVERY_KIT_BASE32_LEN {
+        return Err(IdentityError::RecoveryKit(format!(
+            "recovery kit body length {} must equal {RECOVERY_KIT_BASE32_LEN}",
+            body.len()
+        )));
+    }
     let raw = Zeroizing::new(base32_decode_no_pad(body)?);
     if raw.len() != 36 {
         return Err(IdentityError::RecoveryKit(format!(
@@ -226,6 +282,31 @@ pub fn verify_id_log_entry(entry: &IdLogEntry) -> Result<(), IdentityError> {
             entry.signer_role, entry.kind
         )));
     }
+    if entry.parent_hashes.len() > MAX_IDLOG_PARENTS {
+        return Err(IdentityError::InvalidInput(format!(
+            "IdLogEntry parent count {} exceeds {MAX_IDLOG_PARENTS}",
+            entry.parent_hashes.len()
+        )));
+    }
+    if entry.payload_jcs.len() > MAX_IDLOG_PAYLOAD_BYTES {
+        return Err(IdentityError::InvalidInput(format!(
+            "IdLogEntry payload length {} exceeds {MAX_IDLOG_PAYLOAD_BYTES}",
+            entry.payload_jcs.len()
+        )));
+    }
+    let mut seen_parents = BTreeSet::new();
+    for parent in &entry.parent_hashes {
+        if *parent == entry.entry_hash {
+            return Err(IdentityError::InvalidInput(
+                "IdLogEntry cannot list itself as a parent".to_owned(),
+            ));
+        }
+        if !seen_parents.insert(*parent) {
+            return Err(IdentityError::InvalidInput(
+                "IdLogEntry contains duplicate parent_hashes".to_owned(),
+            ));
+        }
+    }
     let pk_bytes: [u8; 32] =
         entry.signer_pk.as_slice().try_into().map_err(|_| {
             IdentityError::InvalidSignature("signer_pk must be 32 bytes".to_owned())
@@ -243,13 +324,18 @@ pub fn verify_id_log_entry(entry: &IdLogEntry) -> Result<(), IdentityError> {
         &entry.payload_jcs,
         &entry.sig,
     );
-    if expected_hash != entry.entry_hash {
+    if !bool::from(expected_hash.ct_eq(&entry.entry_hash)) {
         return Err(IdentityError::InvalidSignature(
             "IdLogEntry entry_hash mismatch".to_owned(),
         ));
     }
     let vk = VerifyingKey::from_bytes(&pk_bytes)
         .map_err(|_| IdentityError::InvalidSignature("invalid Ed25519 signer_pk".to_owned()))?;
+    if vk.is_weak() {
+        return Err(IdentityError::InvalidSignature(
+            "weak Ed25519 signer_pk".to_owned(),
+        ));
+    }
     let msg = id_log_signing_bytes(
         &entry.parent_hashes,
         entry.kind,
@@ -299,6 +385,11 @@ pub fn sign_bind_intent(srx_id: [u8; 32], host_signing_key: &SigningKey) -> Bind
 pub fn verify_bind_intent(intent: &BindIntent) -> Result<(), IdentityError> {
     let vk = VerifyingKey::from_bytes(&intent.node_id)
         .map_err(|_| IdentityError::InvalidSignature("invalid BindIntent node_id".to_owned()))?;
+    if vk.is_weak() {
+        return Err(IdentityError::InvalidSignature(
+            "weak BindIntent node_id".to_owned(),
+        ));
+    }
     let msg = bind_intent_signing_bytes(&intent.srx_id, &intent.node_id);
     vk.verify_strict(&msg, &Signature::from_bytes(&intent.sig_ed25519))
         .map_err(|_| IdentityError::InvalidSignature("BindIntent signature invalid".to_owned()))
@@ -362,6 +453,12 @@ pub struct IdLogDagState {
 /// * Conflicting concurrent `RecoveryKeySet` heads without a resolving `OfflineRoot`
 ///   descendant return `IdentityFailureCode::KeyEquivocationDetected`.
 pub fn merge_id_log_dag(entries: &[IdLogEntry]) -> Result<IdLogDagState, IdentityError> {
+    if entries.len() > MAX_IDLOG_ENTRIES {
+        return Err(IdentityError::InvalidInput(format!(
+            "IdLog entry count {} exceeds {MAX_IDLOG_ENTRIES}",
+            entries.len()
+        )));
+    }
     let mut by_hash: BTreeMap<[u8; 32], &IdLogEntry> = BTreeMap::new();
     let mut referenced_as_parent: BTreeSet<[u8; 32]> = BTreeSet::new();
 
@@ -386,25 +483,51 @@ pub fn merge_id_log_dag(entries: &[IdLogEntry]) -> Result<IdLogDagState, Identit
         if entry.kind == IdLogKind::DeviceRevoke {
             let payload: DeviceRevokePayload = serde_json::from_str(&entry.payload_jcs)
                 .map_err(|e| IdentityError::InvalidInput(format!("DeviceRevoke payload: {e}")))?;
+            if let Some(reason) = payload.reason.as_deref() {
+                validate_identity_text(
+                    "DeviceRevoke reason",
+                    reason,
+                    MAX_REVOKE_REASON_BYTES,
+                    true,
+                )?;
+            }
             revoked_nodes.insert(decode_hex_32(&payload.node_id_hex)?);
         }
     }
 
-    // Check concurrent unresolved RecoveryKeySet equivocation.
+    // Validate all RecoveryKeySet entries and check concurrent unresolved equivocation.
     let rec_entries: Vec<&&IdLogEntry> = by_hash
         .values()
         .filter(|e| e.kind == IdLogKind::RecoveryKeySet)
         .collect();
+    let mut max_min_envelope_ver = IDENTITY_ENVELOPE_VER_V1;
+    let mut parsed_rec: BTreeMap<[u8; 32], (String, u16)> = BTreeMap::new();
+    for entry in &rec_entries {
+        let payload: RecoveryKeySetPayload = serde_json::from_str(&entry.payload_jcs)
+            .map_err(|e| IdentityError::InvalidInput(format!("RecoveryKeySet payload: {e}")))?;
+        let _ = decode_hex_32(&payload.pk_rec_x25519_hex)?;
+        if payload.min_envelope_ver < IDENTITY_ENVELOPE_VER_V1 {
+            return Err(IdentityError::InvalidInput(format!(
+                "RecoveryKeySet min_envelope_ver {} below minimum {IDENTITY_ENVELOPE_VER_V1}",
+                payload.min_envelope_ver
+            )));
+        }
+        if payload.min_envelope_ver > max_min_envelope_ver {
+            max_min_envelope_ver = payload.min_envelope_ver;
+        }
+        parsed_rec.insert(
+            entry.entry_hash,
+            (payload.pk_rec_x25519_hex, payload.min_envelope_ver),
+        );
+    }
     let mut rec_tips: Vec<(&IdLogEntry, String, u16)> = Vec::new();
     for entry in &rec_entries {
         let is_ancestor_of_other_rec = rec_entries.iter().any(|other| {
             other.entry_hash != entry.entry_hash
                 && is_ancestor(&by_hash, entry.entry_hash, other.entry_hash)
         });
-        if !is_ancestor_of_other_rec {
-            let payload: RecoveryKeySetPayload = serde_json::from_str(&entry.payload_jcs)
-                .map_err(|e| IdentityError::InvalidInput(format!("RecoveryKeySet payload: {e}")))?;
-            rec_tips.push((**entry, payload.pk_rec_x25519_hex, payload.min_envelope_ver));
+        if !is_ancestor_of_other_rec && let Some((pk, ver)) = parsed_rec.get(&entry.entry_hash) {
+            rec_tips.push((**entry, pk.clone(), *ver));
         }
     }
     if rec_tips.len() > 1 {
@@ -431,6 +554,17 @@ pub fn merge_id_log_dag(entries: &[IdLogEntry]) -> Result<IdLogDagState, Identit
         }
         let payload: DeviceAddPayload = serde_json::from_str(&entry.payload_jcs)
             .map_err(|e| IdentityError::InvalidInput(format!("DeviceAdd payload: {e}")))?;
+        if payload.role == SignerRole::OfflineRoot {
+            return Err(IdentityError::InvalidInput(
+                "DeviceAdd cannot delegate OfflineRoot role".to_owned(),
+            ));
+        }
+        validate_identity_text(
+            "DeviceAdd device_label",
+            &payload.device_label,
+            MAX_DEVICE_LABEL_BYTES,
+            false,
+        )?;
         let node_id = decode_hex_32(&payload.node_id_hex)?;
         let revoked = revoked_nodes.contains(&node_id);
         devices.insert(
@@ -461,17 +595,14 @@ pub fn merge_id_log_dag(entries: &[IdLogEntry]) -> Result<IdLogDagState, Identit
         .copied()
         .filter(|h| !referenced_as_parent.contains(h))
         .collect();
-    let (recovery_key_hex, min_envelope_ver) = match rec_tips.first() {
-        Some((_, pk, ver)) => (Some(pk.clone()), *ver),
-        None => (None, IDENTITY_ENVELOPE_VER_V1),
-    };
+    let recovery_key_hex = rec_tips.first().map(|(_, pk, _)| pk.clone());
 
     Ok(IdLogDagState {
         head_hashes,
         devices,
         revoked_nodes,
         recovery_key_hex,
-        min_envelope_ver,
+        min_envelope_ver: max_min_envelope_ver,
     })
 }
 
@@ -538,6 +669,18 @@ pub fn verify_vault_writer_sig(
             "TvKiosk peers cannot sign vault updates".to_owned(),
         ));
     }
+    if header.envelope_ver < IDENTITY_ENVELOPE_VER_V1 {
+        return Err(IdentityError::InvalidInput(format!(
+            "VaultEpochHeader envelope_ver {} below minimum {IDENTITY_ENVELOPE_VER_V1}",
+            header.envelope_ver
+        )));
+    }
+    if header.stanzas.len() > MAX_RECIPIENT_STANZAS {
+        return Err(IdentityError::InvalidInput(format!(
+            "VaultEpochHeader stanza count {} exceeds {MAX_RECIPIENT_STANZAS}",
+            header.stanzas.len()
+        )));
+    }
     if cert.srx_id != header.srx_id || cert.node_id != header.writer_node_id {
         return Err(IdentityError::InvalidSignature(
             "writer DeviceCert does not match VaultEpochHeader".to_owned(),
@@ -550,6 +693,11 @@ pub fn verify_vault_writer_sig(
     }
     let vk = VerifyingKey::from_bytes(&header.writer_node_id)
         .map_err(|_| IdentityError::InvalidSignature("invalid writer_node_id".to_owned()))?;
+    if vk.is_weak() {
+        return Err(IdentityError::InvalidSignature(
+            "weak writer_node_id".to_owned(),
+        ));
+    }
     let msg = vault_header_signing_bytes(header);
     vk.verify_strict(&msg, &Signature::from_bytes(&header.writer_sig))
         .map_err(|_| {
@@ -632,8 +780,19 @@ mod envelope {
             )));
         }
         let rng = SystemRandom::new();
+        let mut seen_ids = BTreeSet::new();
         let mut stanzas = Vec::with_capacity(recipients.len());
         for (recipient_id, recipient_pk) in recipients {
+            if *recipient_id == [0u8; 32] {
+                return Err(IdentityError::InvalidInput(
+                    "recipient_id must not be all-zero".to_owned(),
+                ));
+            }
+            if !seen_ids.insert(*recipient_id) {
+                return Err(IdentityError::InvalidInput(
+                    "duplicate recipient_id in DEK wrap list".to_owned(),
+                ));
+            }
             let mut ephem_sk = Zeroizing::new([0u8; 32]);
             rng.fill(ephem_sk.as_mut())
                 .map_err(|_| IdentityError::InvalidInput("CSPRNG failure".to_owned()))?;
@@ -685,6 +844,18 @@ mod envelope {
         recipient_key: &X25519Key,
         stanzas: &[RecipientStanza],
     ) -> Result<Zeroizing<[u8; 32]>, IdentityError> {
+        if stanzas.len() > MAX_RECIPIENT_STANZAS {
+            return Err(IdentityError::InvalidInput(format!(
+                "stanza count {} exceeds {MAX_RECIPIENT_STANZAS}",
+                stanzas.len()
+            )));
+        }
+        if stanzas.is_empty() {
+            return Err(IdentityError::Failure(
+                IdentityFailureCode::AeadTagMismatch,
+                "no DEK stanzas present".to_owned(),
+            ));
+        }
         let Some(stanza) = stanzas.iter().find(|s| s.recipient_id == recipient_id) else {
             return Err(IdentityError::Failure(
                 IdentityFailureCode::AeadTagMismatch,
@@ -753,6 +924,24 @@ mod envelope {
                 "TvKiosk peers cannot seal vault snapshots".to_owned(),
             ));
         }
+        if plaintext_snapshot.len() > MAX_VAULT_SNAPSHOT_BYTES {
+            return Err(IdentityError::InvalidInput(format!(
+                "vault snapshot size {} exceeds {MAX_VAULT_SNAPSHOT_BYTES}",
+                plaintext_snapshot.len()
+            )));
+        }
+        if writer_cert.srx_id != srx_id
+            || writer_cert.node_id != writer_key.verifying_key().to_bytes()
+        {
+            return Err(IdentityError::InvalidSignature(
+                "writer DeviceCert does not match signer or srx_id".to_owned(),
+            ));
+        }
+        if writer_cert.vault_mask & vault_id.mask_bit() == 0 {
+            return Err(IdentityError::InvalidSignature(
+                "writer DeviceCert lacks permission for this vault".to_owned(),
+            ));
+        }
         let rng = SystemRandom::new();
         let mut dek = Zeroizing::new([0u8; 32]);
         rng.fill(dek.as_mut())
@@ -799,6 +988,24 @@ mod envelope {
         recipient_key: &X25519Key,
         min_expected_epoch: u64,
     ) -> Result<Vec<u8>, IdentityError> {
+        if env.header.envelope_ver < IDENTITY_ENVELOPE_VER_V1 {
+            return Err(IdentityError::InvalidInput(format!(
+                "envelope_ver {} below minimum {IDENTITY_ENVELOPE_VER_V1}",
+                env.header.envelope_ver
+            )));
+        }
+        if env.header.stanzas.is_empty() || env.header.stanzas.len() > MAX_RECIPIENT_STANZAS {
+            return Err(IdentityError::InvalidInput(format!(
+                "envelope stanza count {} must be in 1..={MAX_RECIPIENT_STANZAS}",
+                env.header.stanzas.len()
+            )));
+        }
+        if env.ciphertext.len() > MAX_VAULT_SNAPSHOT_BYTES + 16 {
+            return Err(IdentityError::InvalidInput(format!(
+                "vault ciphertext size {} exceeds maximum",
+                env.ciphertext.len()
+            )));
+        }
         if env.header.vault_epoch < min_expected_epoch {
             return Err(IdentityError::Failure(
                 IdentityFailureCode::EpochRollbackRejected,
@@ -821,7 +1028,7 @@ mod envelope {
             .map_err(|_| IdentityError::InvalidInput("AEAD key init failed".to_owned()))?;
         let key = LessSafeKey::new(unbound);
         let aad = vault_payload_aad(&env.header);
-        let mut in_out = env.ciphertext.clone();
+        let mut in_out = Zeroizing::new(env.ciphertext.clone());
         let plain = key
             .open_in_place(
                 Nonce::assume_unique_for_key(env.nonce),
@@ -883,6 +1090,11 @@ fn base32_decode_no_pad(input: &str) -> Result<Vec<u8>, IdentityError> {
             bits -= 8;
             out.push(((buf >> bits) & 0xFF) as u8);
         }
+    }
+    if bits > 0 && (buf & ((1u32 << bits) - 1)) != 0 {
+        return Err(IdentityError::RecoveryKit(
+            "non-canonical Base32 trailing bits".to_owned(),
+        ));
     }
     Ok(out)
 }

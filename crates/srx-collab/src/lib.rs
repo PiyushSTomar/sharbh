@@ -54,13 +54,14 @@ pub use crl::{
 };
 pub use identity::{
     BIND_INTENT_DOMAIN, DeviceAddPayload, DeviceRevokePayload, IDLOG_SIGN_DOMAIN, IdLogDagState,
-    IdentityError, MAX_RECIPIENT_STANZAS, MergedDeviceState, RECOVERY_KIT_PREFIX,
-    RecoveryKeySetPayload, SRX_ID_DOMAIN, SRX_ID_TEXT_PREFIX, VAULT_DISPLAY_DOC_ID,
-    VAULT_WORKSPACE_DOC_ID, VAULT_WRITER_DOMAIN, compute_entry_hash, decode_recovery_kit,
-    derive_recovery_x25519_keypair, derive_recovery_xwing_seed, derive_root_ed25519_seed,
-    derive_srx_id, encode_recovery_kit, format_srx_id, merge_id_log_dag, parse_srx_id,
-    sign_bind_intent, sign_id_log_entry, sign_vault_header, verify_bind_intent,
-    verify_id_log_entry, verify_vault_writer_sig,
+    IdentityError, MAX_DEVICE_LABEL_BYTES, MAX_IDLOG_ENTRIES, MAX_IDLOG_PARENTS,
+    MAX_IDLOG_PAYLOAD_BYTES, MAX_RECIPIENT_STANZAS, MAX_REVOKE_REASON_BYTES,
+    MAX_VAULT_SNAPSHOT_BYTES, MergedDeviceState, RECOVERY_KIT_PREFIX, RecoveryKeySetPayload,
+    SRX_ID_DOMAIN, SRX_ID_TEXT_PREFIX, VAULT_DISPLAY_DOC_ID, VAULT_WORKSPACE_DOC_ID,
+    VAULT_WRITER_DOMAIN, compute_entry_hash, decode_recovery_kit, derive_recovery_x25519_keypair,
+    derive_recovery_xwing_seed, derive_root_ed25519_seed, derive_srx_id, encode_recovery_kit,
+    format_srx_id, merge_id_log_dag, parse_srx_id, sign_bind_intent, sign_id_log_entry,
+    sign_vault_header, verify_bind_intent, verify_id_log_entry, verify_vault_writer_sig,
 };
 #[cfg(feature = "identity-sync")]
 pub use identity::{
