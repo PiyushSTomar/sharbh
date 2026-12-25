@@ -549,7 +549,7 @@ forbid (
 ) when {
     (principal is Srx::Peer && (principal.role == "Observer" || principal.role == "KioskViewer")) ||
     (resource is Srx::Peer && (resource.role == "Observer" || resource.role == "KioskViewer" || resource.surfaceKind == "TvKiosk")) ||
-    (action == Srx::Action::"AcceptMeshJob" && !context.meshAllowCompute) ||
+    ((action == Srx::Action::"AcceptMeshJob" || action == Srx::Action::"DispatchMeshJob") && !context.meshAllowCompute) ||
     ((action == Srx::Action::"OffloadInference" || action == Srx::Action::"ServeInferenceShard") && !context.meshAllowInfer)
 };
 

@@ -191,6 +191,14 @@ fn inv_15d_blocks_observer_kiosk_roles_and_disabled_flags() {
             .verdict,
         PolicyVerdict::Forbid { .. }
     ));
+
+    let dispatch_no_compute = base_req("User", "DispatchMeshJob", "Peer");
+    assert!(matches!(
+        eng.evaluate_with_mesh(&dispatch_no_compute, &mesh, 10)
+            .unwrap_or_else(|e| panic!("eval dispatch no_compute: {e}"))
+            .verdict,
+        PolicyVerdict::Forbid { .. }
+    ));
 }
 
 #[test]

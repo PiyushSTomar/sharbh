@@ -3452,6 +3452,10 @@ impl DaemonRuntime {
                 let req: srx_proto::TryReserveReq = decode_json(&env.body_bytes)?;
                 let now_mono = Instant::now();
                 let now_ns = SystemClock.now_ns();
+                let pol = self
+                    .policy
+                    .read()
+                    .map_err(|_| DaemonError::Io("policy lock poisoned".to_owned()))?;
                 let kdb = self
                     .kernel_db
                     .lock()
@@ -3465,7 +3469,16 @@ impl DaemonRuntime {
                     .lock()
                     .map_err(|_| DaemonError::Io("audit_db lock poisoned".to_owned()))?;
                 let resp = msup
-                    .try_reserve(&kdb, req, now_mono, now_ns, Some(&audit))
+                    .try_reserve(
+                        &kdb,
+                        self.axes.egress,
+                        self.axes.sandbox,
+                        &pol,
+                        req,
+                        now_mono,
+                        now_ns,
+                        Some(&audit),
+                    )
                     .map_err(DaemonError::BadRequest)?;
                 encode_json(&resp)
             }
@@ -3500,15 +3513,22 @@ impl DaemonRuntime {
                     job_id: String,
                     #[serde(default)]
                     lease_id: Option<[u8; 16]>,
+                    #[serde(default)]
+                    peer_device_id: Option<[u8; 16]>,
                 }
                 let req: SubmitJobReq = decode_json(&env.body_bytes)?;
                 let now_mono = Instant::now();
                 let now_ns = SystemClock.now_ns();
+                let pol = self
+                    .policy
+                    .read()
+                    .map_err(|_| DaemonError::Io("policy lock poisoned".to_owned()))?;
                 let mut msup = self
                     .mesh_sup
                     .lock()
                     .map_err(|_| DaemonError::Io("mesh_sup lock poisoned".to_owned()))?;
-                if plane == SocketPlane::Worker {
+                let is_worker_plane = plane == SocketPlane::Worker;
+                let target_peer = if is_worker_plane {
                     let Some(lease_id) = req.lease_id else {
                         return Err(DaemonError::BadRequest(
                             "worker job submit requires active lease_id".to_owned(),
@@ -3519,7 +3539,16 @@ impl DaemonRuntime {
                             "worker job submit requires active lease_id".to_owned(),
                         ));
                     }
-                }
+                    let Some(peer_id) = msup.lease_peer(lease_id) else {
+                        return Err(DaemonError::BadRequest(
+                            "worker job submit requires lease peer mapping".to_owned(),
+                        ));
+                    };
+                    Some(peer_id)
+                } else {
+                    req.peer_device_id
+                        .or_else(|| req.lease_id.and_then(|id| msup.lease_peer(id)))
+                };
                 let audit = self
                     .audit_db
                     .lock()
@@ -3527,7 +3556,11 @@ impl DaemonRuntime {
                 let resp = msup
                     .submit_job_gate(
                         self.axes.egress,
+                        self.axes.sandbox,
+                        &pol,
+                        is_worker_plane,
                         &req.job_id,
+                        target_peer,
                         now_mono,
                         now_ns,
                         Some(&audit),
@@ -3542,15 +3575,28 @@ impl DaemonRuntime {
                     request_id: String,
                     #[serde(default)]
                     lease_id: Option<[u8; 16]>,
+                    #[serde(default)]
+                    peer_device_id: Option<[u8; 16]>,
+                    #[serde(default)]
+                    is_local_private: bool,
+                    #[serde(default)]
+                    private_scope: Option<String>,
+                    #[serde(default)]
+                    runtime_class: Option<String>,
                 }
                 let req: StreamInferReq = decode_json(&env.body_bytes)?;
                 let now_mono = Instant::now();
                 let now_ns = SystemClock.now_ns();
+                let pol = self
+                    .policy
+                    .read()
+                    .map_err(|_| DaemonError::Io("policy lock poisoned".to_owned()))?;
                 let mut msup = self
                     .mesh_sup
                     .lock()
                     .map_err(|_| DaemonError::Io("mesh_sup lock poisoned".to_owned()))?;
-                if plane == SocketPlane::Worker {
+                let is_worker_plane = plane == SocketPlane::Worker;
+                let target_peer = if is_worker_plane {
                     let Some(lease_id) = req.lease_id else {
                         return Err(DaemonError::BadRequest(
                             "worker stream infer requires active lease_id".to_owned(),
@@ -3561,7 +3607,21 @@ impl DaemonRuntime {
                             "worker stream infer requires active lease_id".to_owned(),
                         ));
                     }
-                }
+                    let Some(peer_id) = msup.lease_peer(lease_id) else {
+                        return Err(DaemonError::BadRequest(
+                            "worker stream infer requires lease peer mapping".to_owned(),
+                        ));
+                    };
+                    Some(peer_id)
+                } else {
+                    req.peer_device_id
+                        .or_else(|| req.lease_id.and_then(|id| msup.lease_peer(id)))
+                };
+                let infer_opts = crate::mesh::MeshInferPolicyOpts {
+                    is_local_private: req.is_local_private,
+                    private_scope: req.private_scope.as_deref().unwrap_or("local-only"),
+                    runtime_class: req.runtime_class.as_deref().unwrap_or("LocalUnverified"),
+                };
                 let audit = self
                     .audit_db
                     .lock()
@@ -3569,7 +3629,12 @@ impl DaemonRuntime {
                 let resp = msup
                     .stream_infer_gate(
                         self.axes.egress,
+                        self.axes.sandbox,
+                        &pol,
+                        is_worker_plane,
                         &req.request_id,
+                        target_peer,
+                        infer_opts,
                         now_mono,
                         now_ns,
                         Some(&audit),

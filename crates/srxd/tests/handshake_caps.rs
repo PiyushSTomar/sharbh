@@ -614,6 +614,7 @@ fn mesh_supervisor_blocks_local_origin_spoofed_hb_flag_injection_and_hardlinks()
     use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
     let store = KernelStore::open_in_memory().map_err(|e| e.to_string())?;
+    let policy = srx_policy::CedarPolicyEngine::new([0u8; 32]).map_err(|e| e.to_string())?;
     let mut sup = MeshSupervisor::new();
     let now_mono = Instant::now();
     let now_ns = 1_000_000_000_000i64;
@@ -649,7 +650,16 @@ fn mesh_supervisor_blocks_local_origin_spoofed_hb_flag_injection_and_hardlinks()
             model_id: None,
         },
     ] {
-        let resp = sup.try_reserve(&store, bad_req, now_mono, now_ns, None)?;
+        let resp = sup.try_reserve(
+            &store,
+            EgressTier::LanVpnMesh,
+            srx_proto::SandboxTier::Tier2OsSandbox,
+            &policy,
+            bad_req,
+            now_mono,
+            now_ns,
+            None,
+        )?;
         assert!(!resp.granted);
         assert_eq!(resp.hold_reason, Some(HoldReason::PolicyDenied));
     }
@@ -967,7 +977,39 @@ fn mesh_worker_plane_bridges_capacity_probe_and_lease_gated_job_and_infer()
         .is_err()
     );
 
-    // 5. Reserve lease on worker plane, then JobSubmit and StreamInfer succeed and record hops.
+    // 5. Unregistered peer is denied; register paired peer trust, reserve lease, then JobSubmit and StreamInfer succeed.
+    let unreg_reserve = TryReserveReq {
+        lease_id: [0x63u8; 16],
+        peer_device_id: [0x74u8; 16],
+        origin: LeaseOrigin::PersonalMesh,
+        cpu_rss_bytes: 1024,
+        gpu_vram_bytes: 0,
+        ttl_ms: 15_000,
+        model_id: None,
+    };
+    let unreg_resp = call(
+        SocketPlane::Worker,
+        rpc_kind::CMD_MESH_TRY_RESERVE,
+        serde_json::to_vec(&unreg_reserve)?,
+    )?;
+    assert_eq!(unreg_resp["granted"], false);
+    assert_eq!(unreg_resp["hold_reason"], "PolicyDenied");
+
+    let peer_trust = srx_proto::MeshPeerTrustUpdateReq {
+        device_id: [0x73u8; 16],
+        trust_tier: srx_proto::MeshTrustTier::PersonalFleet,
+        allow_compute: true,
+        allow_infer: true,
+        max_cache_mib: 4096,
+    };
+    assert_eq!(
+        call(
+            SocketPlane::Client,
+            rpc_kind::CMD_MESH_UPDATE_PEER_TRUST,
+            serde_json::to_vec(&peer_trust)?
+        )?["updated"],
+        true
+    );
     let reserve = TryReserveReq {
         lease_id,
         peer_device_id: [0x73u8; 16],
@@ -1079,6 +1121,318 @@ fn mesh_worker_plane_bridges_capacity_probe_and_lease_gated_job_and_infer()
             rpc_kind::CMD_MESH_LIST_PEERS
         ))
     ));
+
+    let _ = std::fs::remove_dir_all(&state_dir);
+    Ok(())
+}
+
+#[test]
+fn mesh_rpcs_enforce_cedar_inv_15a_to_15e_and_fail_closed_tier1()
+-> Result<(), Box<dyn std::error::Error>> {
+    use srx_kernel::LeaseOrigin;
+    use srx_proto::{MeshPeerTrustUpdateReq, MeshTrustTier, SandboxTier, TryReserveReq};
+    use srxd::mesh::enforceable_donor_sandbox_tier;
+
+    assert_eq!(
+        enforceable_donor_sandbox_tier(SandboxTier::Tier1MicroVm),
+        SandboxTier::Tier2OsSandbox
+    );
+    assert_eq!(
+        enforceable_donor_sandbox_tier(SandboxTier::Tier2OsSandbox),
+        SandboxTier::Tier2OsSandbox
+    );
+    assert_eq!(
+        enforceable_donor_sandbox_tier(SandboxTier::Tier3WorktreeOnly),
+        SandboxTier::Tier3WorktreeOnly
+    );
+
+    let state_dir = std::env::temp_dir().join(format!(
+        "srxd-mesh-cedar-{}-{}",
+        std::process::id(),
+        uuid::Uuid::now_v7()
+    ));
+    let ws = state_dir.join("ws");
+    std::fs::create_dir_all(&ws)?;
+
+    // Configure LanVpnMesh + Tier1MicroVm; runtime must still fail closed on TeamPeer compute.
+    let mut cfg = srxd::DaemonConfig::zero_config(state_dir.clone(), ws.clone());
+    cfg.cli_overrides_jcs = Some(r#"{"egress":"LanVpnMesh","sandbox":"Tier1MicroVm"}"#.to_owned());
+    let rt = DaemonRuntime::open(cfg)?;
+
+    let call = |plane: SocketPlane, kind: u16, body: Vec<u8>| {
+        let env = RpcEnvelope {
+            proto_version: DAEMON_PROTO_VERSION,
+            kind,
+            body_bytes: body,
+            ext_bytes: Vec::new(),
+        };
+        let (bytes, _) = rt.handle_rpc(plane, &env)?;
+        serde_json::from_slice::<serde_json::Value>(&bytes)
+            .map_err(|e| srxd::DaemonError::Io(e.to_string()))
+    };
+
+    assert_eq!(
+        call(SocketPlane::Client, rpc_kind::CMD_MESH_ENABLE, vec![])?["enabled"],
+        true
+    );
+
+    // inv-15e: unregistered peer denied on try_reserve, submit_job, and stream_infer.
+    let unknown_peer = [0x99u8; 16];
+    let unknown_reserve = TryReserveReq {
+        lease_id: [0x01u8; 16],
+        peer_device_id: unknown_peer,
+        origin: LeaseOrigin::PersonalMesh,
+        cpu_rss_bytes: 1024,
+        gpu_vram_bytes: 0,
+        ttl_ms: 15_000,
+        model_id: None,
+    };
+    let unknown_resp = call(
+        SocketPlane::Worker,
+        rpc_kind::CMD_MESH_TRY_RESERVE,
+        serde_json::to_vec(&unknown_reserve)?,
+    )?;
+    assert_eq!(unknown_resp["granted"], false);
+    assert_eq!(unknown_resp["hold_reason"], "PolicyDenied");
+    assert!(
+        call(
+            SocketPlane::Client,
+            rpc_kind::CMD_MESH_SUBMIT_JOB,
+            serde_json::to_vec(&serde_json::json!({
+                "job_id": "cedar-unknown-job",
+                "peer_device_id": unknown_peer,
+            }))?
+        )
+        .is_err()
+    );
+    assert!(
+        call(
+            SocketPlane::Client,
+            rpc_kind::CMD_MESH_STREAM_INFER,
+            serde_json::to_vec(&serde_json::json!({
+                "request_id": "cedar-unknown-infer",
+                "peer_device_id": unknown_peer,
+            }))?
+        )
+        .is_err()
+    );
+
+    // Register TeamPeer with allow_compute=true and allow_infer=true.
+    let team_peer = [0xB1u8; 16];
+    call(
+        SocketPlane::Client,
+        rpc_kind::CMD_MESH_UPDATE_PEER_TRUST,
+        serde_json::to_vec(&MeshPeerTrustUpdateReq {
+            device_id: team_peer,
+            trust_tier: MeshTrustTier::TeamPeer,
+            allow_compute: true,
+            allow_infer: true,
+            max_cache_mib: 1024,
+        })?,
+    )?;
+
+    // Origin-tier spoofing denied (TeamPeer claiming PersonalMesh).
+    let spoof_resp = call(
+        SocketPlane::Worker,
+        rpc_kind::CMD_MESH_TRY_RESERVE,
+        serde_json::to_vec(&TryReserveReq {
+            lease_id: [0x02u8; 16],
+            peer_device_id: team_peer,
+            origin: LeaseOrigin::PersonalMesh,
+            cpu_rss_bytes: 1024,
+            gpu_vram_bytes: 0,
+            ttl_ms: 15_000,
+            model_id: None,
+        })?,
+    )?;
+    assert_eq!(spoof_resp["granted"], false);
+    assert_eq!(spoof_resp["hold_reason"], "PolicyDenied");
+
+    // inv-15b + fail-closed Tier1MicroVm: TeamPeer may reserve TeamMesh & infer, NOT compute.
+    let team_lease = [0x03u8; 16];
+    let team_reserve = call(
+        SocketPlane::Worker,
+        rpc_kind::CMD_MESH_TRY_RESERVE,
+        serde_json::to_vec(&TryReserveReq {
+            lease_id: team_lease,
+            peer_device_id: team_peer,
+            origin: LeaseOrigin::TeamMesh,
+            cpu_rss_bytes: 1024,
+            gpu_vram_bytes: 0,
+            ttl_ms: 15_000,
+            model_id: None,
+        })?,
+    )?;
+    assert_eq!(team_reserve["granted"], true);
+    assert_eq!(
+        call(
+            SocketPlane::Worker,
+            rpc_kind::CMD_MESH_STREAM_INFER,
+            serde_json::to_vec(&serde_json::json!({
+                "request_id": "cedar-team-infer",
+                "lease_id": team_lease,
+            }))?
+        )?["accepted"],
+        true
+    );
+    assert!(
+        call(
+            SocketPlane::Worker,
+            rpc_kind::CMD_MESH_SUBMIT_JOB,
+            serde_json::to_vec(&serde_json::json!({
+                "job_id": "cedar-team-job-w",
+                "lease_id": team_lease,
+            }))?
+        )
+        .is_err()
+    );
+    assert!(
+        call(
+            SocketPlane::Client,
+            rpc_kind::CMD_MESH_SUBMIT_JOB,
+            serde_json::to_vec(&serde_json::json!({
+                "job_id": "cedar-team-job-c",
+                "peer_device_id": team_peer,
+            }))?
+        )
+        .is_err()
+    );
+
+    // Register PersonalFleet peer for inv-15c tests.
+    let personal_peer = [0xA1u8; 16];
+    call(
+        SocketPlane::Client,
+        rpc_kind::CMD_MESH_UPDATE_PEER_TRUST,
+        serde_json::to_vec(&MeshPeerTrustUpdateReq {
+            device_id: personal_peer,
+            trust_tier: MeshTrustTier::PersonalFleet,
+            allow_compute: true,
+            allow_infer: true,
+            max_cache_mib: 4096,
+        })?,
+    )?;
+
+    // inv-15c: LocalPrivate denied by default, allowed with personal-fleet + PersonalMeshSupervised,
+    // and still denied for TeamPeer even with opt-in fields set.
+    assert!(
+        call(
+            SocketPlane::Client,
+            rpc_kind::CMD_MESH_STREAM_INFER,
+            serde_json::to_vec(&serde_json::json!({
+                "request_id": "cedar-priv-default",
+                "peer_device_id": personal_peer,
+                "is_local_private": true,
+            }))?
+        )
+        .is_err()
+    );
+    assert_eq!(
+        call(
+            SocketPlane::Client,
+            rpc_kind::CMD_MESH_STREAM_INFER,
+            serde_json::to_vec(&serde_json::json!({
+                "request_id": "cedar-priv-ok",
+                "peer_device_id": personal_peer,
+                "is_local_private": true,
+                "private_scope": "personal-fleet",
+                "runtime_class": "PersonalMeshSupervised",
+            }))?
+        )?["accepted"],
+        true
+    );
+    assert!(
+        call(
+            SocketPlane::Client,
+            rpc_kind::CMD_MESH_STREAM_INFER,
+            serde_json::to_vec(&serde_json::json!({
+                "request_id": "cedar-priv-team",
+                "peer_device_id": team_peer,
+                "is_local_private": true,
+                "private_scope": "personal-fleet",
+                "runtime_class": "PersonalMeshSupervised",
+            }))?
+        )
+        .is_err()
+    );
+
+    // inv-15d: PersonalFleet with allow_compute=false and allow_infer=false denied everywhere.
+    let disabled_peer = [0xA2u8; 16];
+    call(
+        SocketPlane::Client,
+        rpc_kind::CMD_MESH_UPDATE_PEER_TRUST,
+        serde_json::to_vec(&MeshPeerTrustUpdateReq {
+            device_id: disabled_peer,
+            trust_tier: MeshTrustTier::PersonalFleet,
+            allow_compute: false,
+            allow_infer: false,
+            max_cache_mib: 0,
+        })?,
+    )?;
+    let disabled_resp = call(
+        SocketPlane::Worker,
+        rpc_kind::CMD_MESH_TRY_RESERVE,
+        serde_json::to_vec(&TryReserveReq {
+            lease_id: [0x04u8; 16],
+            peer_device_id: disabled_peer,
+            origin: LeaseOrigin::PersonalMesh,
+            cpu_rss_bytes: 1024,
+            gpu_vram_bytes: 0,
+            ttl_ms: 15_000,
+            model_id: None,
+        })?,
+    )?;
+    assert_eq!(disabled_resp["granted"], false);
+    assert_eq!(disabled_resp["hold_reason"], "PolicyDenied");
+    assert!(
+        call(
+            SocketPlane::Client,
+            rpc_kind::CMD_MESH_SUBMIT_JOB,
+            serde_json::to_vec(&serde_json::json!({
+                "job_id": "cedar-disabled-job",
+                "peer_device_id": disabled_peer,
+            }))?
+        )
+        .is_err()
+    );
+    assert!(
+        call(
+            SocketPlane::Client,
+            rpc_kind::CMD_MESH_STREAM_INFER,
+            serde_json::to_vec(&serde_json::json!({
+                "request_id": "cedar-disabled-infer",
+                "peer_device_id": disabled_peer,
+            }))?
+        )
+        .is_err()
+    );
+
+    drop(rt);
+
+    // inv-15a: AirgapLocal denies try_reserve even with a trusted peer.
+    let airgap_dir = state_dir.join("airgap");
+    let airgap_ws = airgap_dir.join("ws");
+    std::fs::create_dir_all(&airgap_ws)?;
+    let mut airgap_cfg = srxd::DaemonConfig::zero_config(airgap_dir, airgap_ws);
+    airgap_cfg.cli_overrides_jcs = Some(r#"{"egress":"AirgapLocal"}"#.to_owned());
+    let airgap_rt = DaemonRuntime::open(airgap_cfg)?;
+    let airgap_reserve_env = RpcEnvelope {
+        proto_version: DAEMON_PROTO_VERSION,
+        kind: rpc_kind::CMD_MESH_TRY_RESERVE,
+        body_bytes: serde_json::to_vec(&TryReserveReq {
+            lease_id: [0x05u8; 16],
+            peer_device_id: personal_peer,
+            origin: LeaseOrigin::PersonalMesh,
+            cpu_rss_bytes: 1024,
+            gpu_vram_bytes: 0,
+            ttl_ms: 15_000,
+            model_id: None,
+        })?,
+        ext_bytes: Vec::new(),
+    };
+    let (bytes, _) = airgap_rt.handle_rpc(SocketPlane::Worker, &airgap_reserve_env)?;
+    let airgap_resp: serde_json::Value = serde_json::from_slice(&bytes)?;
+    assert_eq!(airgap_resp["granted"], false);
+    assert_eq!(airgap_resp["hold_reason"], "PolicyDenied");
 
     let _ = std::fs::remove_dir_all(&state_dir);
     Ok(())

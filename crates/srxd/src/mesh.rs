@@ -13,9 +13,14 @@ use srx_kernel::{
     ResourceGrant, ResourceLeaseBroker, ResourcePriority, ResourceRequest, SlotDecision, WorkerId,
     to_jcs,
 };
+use srx_policy::{
+    ActionRisk, AgentMode, AutonomyMode, CedarPolicyEngine, MeshPolicyContext, PolicyContext,
+    PolicyRequest, PolicyVerdict, SurfaceKind, TrustRank,
+};
 use srx_proto::{
     CapacityProbeReq, CapacityProbeResp, DonorProfile, EgressTier, HoldReason, MeshHopTrailer,
-    MeshPeerTrustUpdateReq, PressureLevel, TryReserveReq, TryReserveResp,
+    MeshPeerTrustUpdateReq, MeshTrustTier, PressureLevel, SandboxTier, SessionId, TryReserveReq,
+    TryReserveResp,
 };
 use srx_remote::{FederatedDispatchRouter, MeshRetryTracker, PeerRateLimiter};
 use srx_store::{AuditStore, KernelStore};
@@ -376,6 +381,132 @@ fn record_mesh_audit(
     });
 }
 
+/// Maps configured `SandboxTier` to the strongest tier enforced by local spawn backends.
+///
+/// `LocalSandboxProvider::spawn()` never launches a microVM yet, so `Tier1MicroVm` fails closed
+/// to `Tier2OsSandbox` when evaluating Cedar `inv-15b`.
+pub fn enforceable_donor_sandbox_tier(configured: SandboxTier) -> SandboxTier {
+    match configured {
+        SandboxTier::Tier1MicroVm => SandboxTier::Tier2OsSandbox,
+        other => other,
+    }
+}
+
+fn sandbox_tier_label(tier: SandboxTier) -> &'static str {
+    match tier {
+        SandboxTier::Tier1MicroVm => "Tier1MicroVm",
+        SandboxTier::Tier2OsSandbox => "Tier2OsSandbox",
+        SandboxTier::Tier3WorktreeOnly => "Tier3WorktreeOnly",
+    }
+}
+
+fn mesh_trust_tier_label(tier: MeshTrustTier) -> &'static str {
+    match tier {
+        MeshTrustTier::PersonalFleet => "PersonalFleet",
+        MeshTrustTier::TeamPeer => "TeamPeer",
+    }
+}
+
+/// Optional `LocalPrivate` policy inputs supplied by `CMD_MESH_STREAM_INFER`.
+#[derive(Debug, Clone, Copy)]
+pub struct MeshInferPolicyOpts<'a> {
+    pub is_local_private: bool,
+    pub private_scope: &'a str,
+    pub runtime_class: &'a str,
+}
+
+impl Default for MeshInferPolicyOpts<'_> {
+    fn default() -> Self {
+        Self {
+            is_local_private: false,
+            private_scope: "local-only",
+            runtime_class: "LocalUnverified",
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn evaluate_mesh_cedar(
+    policy: &CedarPolicyEngine,
+    egress: EgressTier,
+    sandbox_tier: SandboxTier,
+    action: &str,
+    principal_type: &str,
+    principal_id: &str,
+    resource_type: &str,
+    resource_id: &str,
+    peer: Option<&MeshPeerTrustUpdateReq>,
+    infer_opts: MeshInferPolicyOpts<'_>,
+    now_ns: i64,
+) -> Result<(), String> {
+    let effective_tier = enforceable_donor_sandbox_tier(sandbox_tier);
+    let trust_tier = peer
+        .map(|p| mesh_trust_tier_label(p.trust_tier))
+        .unwrap_or("TeamPeer");
+    let req = PolicyRequest {
+        principal_type: principal_type.to_owned(),
+        principal_id: principal_id.to_owned(),
+        action: action.to_owned(),
+        resource_type: resource_type.to_owned(),
+        resource_id: resource_id.to_owned(),
+        context: PolicyContext {
+            session_id: SessionId([0u8; 16]),
+            autonomy_mode: AutonomyMode::SupervisedWave,
+            sandbox_tier: effective_tier,
+            egress_tier: egress,
+            agent_mode: AgentMode::Build,
+            tainted_by_untrusted_read: false,
+            action_consumes_tainted_input: false,
+            source_trust_rank: TrustRank::VerifiedArtifact,
+            action_risk: ActionRisk::ExternalMutation,
+            target_is_pinned_llm_provider: false,
+            has_verified_tier3_override: false,
+            human_approved: false,
+            hardware_biometric_verified: true,
+            voice_confirmed: false,
+            pinned_allowlist_match: true,
+            room_shared: false,
+            scrubbed_clean: true,
+            surface_kind: SurfaceKind::DesktopGui,
+            peer_role: "Member".to_owned(),
+            peer_verified: peer.is_some(),
+            peer_revoked: false,
+            target_url_scheme: None,
+            target_url_host: None,
+            target_url_path: None,
+            declassification: None,
+            expected_source_digest: None,
+        },
+    };
+    let mesh_ctx = MeshPolicyContext {
+        principal_peer_trust_tier: trust_tier.to_owned(),
+        target_peer_id: (resource_type == "Peer").then(|| resource_id.to_owned()),
+        target_peer_surface_kind: None,
+        target_peer_role: Some("Member".to_owned()),
+        target_peer_trust_tier: (resource_type == "Peer").then(|| trust_tier.to_owned()),
+        target_peer_verified: peer.is_some(),
+        target_peer_revoked: false,
+        job_id: (resource_type == "MeshJob").then(|| resource_id.to_owned()),
+        job_trust_tier: (resource_type == "MeshJob").then(|| trust_tier.to_owned()),
+        job_clean_head: false,
+        mesh_is_local_private: infer_opts.is_local_private,
+        mesh_private_scope: infer_opts.private_scope.to_owned(),
+        mesh_runtime_class: infer_opts.runtime_class.to_owned(),
+        mesh_allow_compute: peer.is_some_and(|p| p.allow_compute),
+        mesh_allow_infer: peer.is_some_and(|p| p.allow_infer),
+        donor_sandbox_tier: sandbox_tier_label(effective_tier).to_owned(),
+        ..MeshPolicyContext::default()
+    };
+    match policy.evaluate_with_mesh(&req, &mesh_ctx, now_ns) {
+        Ok(dec) if dec.verdict == PolicyVerdict::Permit => Ok(()),
+        Ok(dec) => Err(format!(
+            "mesh Cedar policy denied {action}: {:?}",
+            dec.verdict
+        )),
+        Err(e) => Err(format!("mesh Cedar policy error for {action}: {e}")),
+    }
+}
+
 /// Resident daemon supervisor tracking compute-mesh enablement, pauses, cooldowns, and hops.
 pub struct MeshSupervisor {
     pub enabled: bool,
@@ -393,6 +524,7 @@ pub struct MeshSupervisor {
     peer_trust: BTreeMap<[u8; 16], MeshPeerTrustUpdateReq>,
     job_hops: BTreeMap<String, Vec<MeshHopTrailer>>,
     heartbeats: BTreeMap<[u8; 16], i64>,
+    lease_peers: BTreeMap<[u8; 16], [u8; 16]>,
 }
 
 impl Default for MeshSupervisor {
@@ -420,6 +552,7 @@ impl MeshSupervisor {
             peer_trust: BTreeMap::new(),
             job_hops: BTreeMap::new(),
             heartbeats: BTreeMap::new(),
+            lease_peers: BTreeMap::new(),
         }
     }
 
@@ -792,6 +925,14 @@ impl MeshSupervisor {
         lease_id != [0u8; 16] && self.heartbeats.contains_key(&lease_id)
     }
 
+    /// Returns the paired peer device ID owning an active lease, if any.
+    pub fn lease_peer(&self, lease_id: [u8; 16]) -> Option<[u8; 16]> {
+        if lease_id == [0u8; 16] {
+            return None;
+        }
+        self.lease_peers.get(&lease_id).copied()
+    }
+
     /// Answers an inbound worker-plane `CapacityProbe` with live donor headroom and cooldown state.
     pub fn answer_capacity_probe(
         &mut self,
@@ -886,15 +1027,35 @@ impl MeshSupervisor {
     }
 
     /// Reserves a guest donor lease for `CMD_MESH_TRY_RESERVE` (`0x0B08`).
+    #[allow(clippy::too_many_arguments)]
     pub fn try_reserve(
         &mut self,
         store: &KernelStore,
+        egress: EgressTier,
+        sandbox_tier: SandboxTier,
+        policy: &CedarPolicyEngine,
         req: TryReserveReq,
         now_mono: Instant,
         now_ns: i64,
         audit: Option<&AuditStore>,
     ) -> Result<TryReserveResp, String> {
         let short_id = Self::short_hex(&req.peer_device_id);
+        if egress == EgressTier::AirgapLocal {
+            self.on_egress_change(egress, now_ns, audit);
+            record_mesh_audit(
+                audit,
+                "reserve_denied_airgap",
+                Some(&short_id),
+                Some("PolicyDenied"),
+                now_ns,
+            );
+            return Ok(TryReserveResp {
+                lease_id: req.lease_id,
+                granted: false,
+                hold_reason: Some(HoldReason::PolicyDenied),
+                cooldown_remaining_ms: 0,
+            });
+        }
         if !self.enabled {
             record_mesh_audit(
                 audit,
@@ -946,6 +1107,102 @@ impl MeshSupervisor {
                 cooldown_remaining_ms: 0,
             });
         }
+        let Some(peer) = self.peer_trust.get(&req.peer_device_id).cloned() else {
+            record_mesh_audit(
+                audit,
+                "reserve_denied_unverified_peer",
+                Some(&short_id),
+                Some("PolicyDenied"),
+                now_ns,
+            );
+            return Ok(TryReserveResp {
+                lease_id: req.lease_id,
+                granted: false,
+                hold_reason: Some(HoldReason::PolicyDenied),
+                cooldown_remaining_ms: 0,
+            });
+        };
+        let origin_matches = matches!(
+            (req.origin, peer.trust_tier),
+            (LeaseOrigin::PersonalMesh, MeshTrustTier::PersonalFleet)
+                | (LeaseOrigin::TeamMesh, MeshTrustTier::TeamPeer)
+        );
+        if !origin_matches {
+            record_mesh_audit(
+                audit,
+                "reserve_denied_origin_mismatch",
+                Some(&short_id),
+                Some("PolicyDenied"),
+                now_ns,
+            );
+            return Ok(TryReserveResp {
+                lease_id: req.lease_id,
+                granted: false,
+                hold_reason: Some(HoldReason::PolicyDenied),
+                cooldown_remaining_ms: 0,
+            });
+        }
+        let lease_hex = Self::hex_16(&req.lease_id);
+        let policy_allowed = if req.model_id.is_some() {
+            evaluate_mesh_cedar(
+                policy,
+                egress,
+                sandbox_tier,
+                "OffloadInference",
+                "Peer",
+                &short_id,
+                "Peer",
+                "local-donor",
+                Some(&peer),
+                MeshInferPolicyOpts::default(),
+                now_ns,
+            )
+            .is_ok()
+        } else {
+            evaluate_mesh_cedar(
+                policy,
+                egress,
+                sandbox_tier,
+                "AcceptMeshJob",
+                "Peer",
+                &short_id,
+                "MeshJob",
+                &lease_hex,
+                Some(&peer),
+                MeshInferPolicyOpts::default(),
+                now_ns,
+            )
+            .is_ok()
+                || evaluate_mesh_cedar(
+                    policy,
+                    egress,
+                    sandbox_tier,
+                    "OffloadInference",
+                    "Peer",
+                    &short_id,
+                    "Peer",
+                    "local-donor",
+                    Some(&peer),
+                    MeshInferPolicyOpts::default(),
+                    now_ns,
+                )
+                .is_ok()
+        };
+        if !policy_allowed {
+            record_mesh_audit(
+                audit,
+                "reserve_denied_policy",
+                Some(&short_id),
+                Some("PolicyDenied"),
+                now_ns,
+            );
+            return Ok(TryReserveResp {
+                lease_id: req.lease_id,
+                granted: false,
+                hold_reason: Some(HoldReason::PolicyDenied),
+                cooldown_remaining_ms: 0,
+            });
+        }
         if self.heartbeats.len() >= MAX_ACTIVE_HEARTBEATS
             && !self.heartbeats.contains_key(&req.lease_id)
         {
@@ -983,6 +1240,7 @@ impl MeshSupervisor {
         {
             SlotDecision::Granted(_) => {
                 self.heartbeats.insert(req.lease_id, now_ns);
+                self.lease_peers.insert(req.lease_id, req.peer_device_id);
                 record_mesh_audit(audit, "lease_reserved", Some(&short_id), None, now_ns);
                 Ok(TryReserveResp {
                     lease_id: req.lease_id,
@@ -1021,6 +1279,7 @@ impl MeshSupervisor {
             return Err("invalid zero lease_id".to_owned());
         }
         self.heartbeats.remove(&lease_id);
+        self.lease_peers.remove(&lease_id);
         store
             .release_slot(uuid::Uuid::from_bytes(lease_id), now_ns)
             .map_err(|e| format!("cancel_lease failed: {e}"))?;
@@ -1054,6 +1313,7 @@ impl MeshSupervisor {
             .release_active_guest_grants(now_ns)
             .map_err(|e| format!("evict_guest_leases failed: {e}"))?;
         self.heartbeats.clear();
+        self.lease_peers.clear();
         self.start_cooldown(now_mono, now_ns);
         record_mesh_audit(audit, "evicted", None, Some("DonorPreempted"), now_ns);
         Ok(serde_json::json!({
@@ -1063,16 +1323,30 @@ impl MeshSupervisor {
         }))
     }
 
+    fn resolve_dispatch_peer(
+        &self,
+        is_worker_plane: bool,
+        peer_device_id: Option<[u8; 16]>,
+    ) -> Option<MeshPeerTrustUpdateReq> {
+        match peer_device_id {
+            Some(id) => self.peer_trust.get(&id).cloned(),
+            None if is_worker_plane => None,
+            None => self.peer_trust.values().next().cloned(),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn gate_dispatch(
         &mut self,
         egress: EgressTier,
         id: &str,
-        kind: (&str, &str),
+        kind: (&str, &str, &str),
+        peer_short_id: &str,
         now_mono: Instant,
         now_ns: i64,
         audit: Option<&AuditStore>,
     ) -> Result<serde_json::Value, String> {
-        let (transport_path, event_kind) = kind;
+        let (transport_path, event_kind, _denied_kind) = kind;
         if egress == EgressTier::AirgapLocal {
             self.on_egress_change(egress, now_ns, audit);
             return Err("compute mesh blocked under AirgapLocal (Cedar inv-15a)".to_owned());
@@ -1083,16 +1357,10 @@ impl MeshSupervisor {
         if self.is_paused(now_mono) || self.is_in_cooldown(now_mono, now_ns) {
             return Err("donor is paused or in post-eviction cooldown".to_owned());
         }
-        let peer_short_id = self
-            .peer_trust
-            .keys()
-            .next()
-            .map(Self::short_hex)
-            .unwrap_or_else(|| "local".to_owned());
         self.record_job_hop(
             id,
             MeshHopTrailer {
-                peer_short_id: peer_short_id.clone(),
+                peer_short_id: peer_short_id.to_owned(),
                 transport_path: transport_path.to_owned(),
                 active_device: "pending".to_owned(),
                 grammar_mode: "constrained".to_owned(),
@@ -1104,7 +1372,7 @@ impl MeshSupervisor {
                 abort_reason: None,
             },
         );
-        record_mesh_audit(audit, event_kind, Some(&peer_short_id), None, now_ns);
+        record_mesh_audit(audit, event_kind, Some(peer_short_id), None, now_ns);
         Ok(serde_json::json!({
             "accepted": true,
             "id": id,
@@ -1113,18 +1381,79 @@ impl MeshSupervisor {
     }
 
     /// Gates compute job submission for `CMD_MESH_SUBMIT_JOB` (`0x0B0A`).
+    #[allow(clippy::too_many_arguments)]
     pub fn submit_job_gate(
         &mut self,
         egress: EgressTier,
+        sandbox_tier: SandboxTier,
+        policy: &CedarPolicyEngine,
+        is_worker_plane: bool,
         job_id: &str,
+        peer_device_id: Option<[u8; 16]>,
         now_mono: Instant,
         now_ns: i64,
         audit: Option<&AuditStore>,
     ) -> Result<serde_json::Value, String> {
+        let peer = self.resolve_dispatch_peer(is_worker_plane, peer_device_id);
+        let peer_short_id = peer
+            .as_ref()
+            .map(|p| Self::short_hex(&p.device_id))
+            .or_else(|| peer_device_id.as_ref().map(Self::short_hex))
+            .unwrap_or_else(|| "unverified".to_owned());
+        if egress == EgressTier::AirgapLocal {
+            self.on_egress_change(egress, now_ns, audit);
+            return Err("compute mesh blocked under AirgapLocal (Cedar inv-15a)".to_owned());
+        }
+        if !self.enabled {
+            return Err("compute mesh is disabled".to_owned());
+        }
+        if self.is_paused(now_mono) || self.is_in_cooldown(now_mono, now_ns) {
+            return Err("donor is paused or in post-eviction cooldown".to_owned());
+        }
+        let cedar_res = if is_worker_plane {
+            evaluate_mesh_cedar(
+                policy,
+                egress,
+                sandbox_tier,
+                "AcceptMeshJob",
+                "Peer",
+                &peer_short_id,
+                "MeshJob",
+                job_id,
+                peer.as_ref(),
+                MeshInferPolicyOpts::default(),
+                now_ns,
+            )
+        } else {
+            evaluate_mesh_cedar(
+                policy,
+                egress,
+                sandbox_tier,
+                "DispatchMeshJob",
+                "User",
+                "local-user",
+                "Peer",
+                &peer_short_id,
+                peer.as_ref(),
+                MeshInferPolicyOpts::default(),
+                now_ns,
+            )
+        };
+        if let Err(err) = cedar_res {
+            record_mesh_audit(
+                audit,
+                "job_denied_policy",
+                Some(&peer_short_id),
+                Some("PolicyDenied"),
+                now_ns,
+            );
+            return Err(err);
+        }
         self.gate_dispatch(
             egress,
             job_id,
-            ("mesh_compute", "job_submitted"),
+            ("mesh_compute", "job_submitted", "job_denied_policy"),
+            &peer_short_id,
             now_mono,
             now_ns,
             audit,
@@ -1132,18 +1461,74 @@ impl MeshSupervisor {
     }
 
     /// Gates inference streaming for `CMD_MESH_STREAM_INFER` (`0x0B0B`).
+    #[allow(clippy::too_many_arguments)]
     pub fn stream_infer_gate(
         &mut self,
         egress: EgressTier,
+        sandbox_tier: SandboxTier,
+        policy: &CedarPolicyEngine,
+        is_worker_plane: bool,
         request_id: &str,
+        peer_device_id: Option<[u8; 16]>,
+        infer_opts: MeshInferPolicyOpts<'_>,
         now_mono: Instant,
         now_ns: i64,
         audit: Option<&AuditStore>,
     ) -> Result<serde_json::Value, String> {
+        let peer = self.resolve_dispatch_peer(is_worker_plane, peer_device_id);
+        let peer_short_id = peer
+            .as_ref()
+            .map(|p| Self::short_hex(&p.device_id))
+            .or_else(|| peer_device_id.as_ref().map(Self::short_hex))
+            .unwrap_or_else(|| "unverified".to_owned());
+        if egress == EgressTier::AirgapLocal {
+            self.on_egress_change(egress, now_ns, audit);
+            return Err("compute mesh blocked under AirgapLocal (Cedar inv-15a)".to_owned());
+        }
+        if !self.enabled {
+            return Err("compute mesh is disabled".to_owned());
+        }
+        if self.is_paused(now_mono) || self.is_in_cooldown(now_mono, now_ns) {
+            return Err("donor is paused or in post-eviction cooldown".to_owned());
+        }
+        let principal_type = if is_worker_plane { "Peer" } else { "User" };
+        let principal_id = if is_worker_plane {
+            peer_short_id.as_str()
+        } else {
+            "local-user"
+        };
+        let resource_id = if is_worker_plane {
+            "local-donor"
+        } else {
+            peer_short_id.as_str()
+        };
+        if let Err(err) = evaluate_mesh_cedar(
+            policy,
+            egress,
+            sandbox_tier,
+            "OffloadInference",
+            principal_type,
+            principal_id,
+            "Peer",
+            resource_id,
+            peer.as_ref(),
+            infer_opts,
+            now_ns,
+        ) {
+            record_mesh_audit(
+                audit,
+                "infer_denied_policy",
+                Some(&peer_short_id),
+                Some("PolicyDenied"),
+                now_ns,
+            );
+            return Err(err);
+        }
         self.gate_dispatch(
             egress,
             request_id,
-            ("mesh_infer", "infer_stream_accepted"),
+            ("mesh_infer", "infer_stream_accepted", "infer_denied_policy"),
+            &peer_short_id,
             now_mono,
             now_ns,
             audit,
