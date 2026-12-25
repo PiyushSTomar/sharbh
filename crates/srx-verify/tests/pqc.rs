@@ -731,6 +731,22 @@ fn pqc_cli_evaluates_g17_2_ct_and_g17_4_rp2350_reports() {
         .unwrap_or_else(|e| panic!("spawn pqc dual: {e}"));
     assert!(!dual_mode.status.success());
 
+    let missing_manifest_args = Command::new(bin)
+        .args(["pqc", "--manifest-json"])
+        .arg(&ct_ok_path)
+        .output()
+        .unwrap_or_else(|e| panic!("spawn pqc manifest missing args: {e}"));
+    assert!(!missing_manifest_args.status.success());
+
+    let manifest_dual_mode = Command::new(bin)
+        .args(["pqc", "--ct-json"])
+        .arg(&ct_ok_path)
+        .arg("--manifest-json")
+        .arg(&rp_ok_path)
+        .output()
+        .unwrap_or_else(|e| panic!("spawn pqc manifest dual: {e}"));
+    assert!(!manifest_dual_mode.status.success());
+
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
@@ -829,6 +845,14 @@ fn live_archive_hybrid_release_manifest_end_to_end() -> Result<(), String> {
 
     let mut replay = NonceReplayStore::new(32);
 
+    let bin = env!("CARGO_BIN_EXE_srx-verify");
+    let cli_tmp = std::env::temp_dir().join(format!("srx-verify-pqc-cli-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&cli_tmp);
+    std::fs::create_dir_all(&cli_tmp).map_err(|e| format!("create cli_tmp: {e}"))?;
+    let manifest_path = cli_tmp.join("manifest.json");
+    let signer_path = cli_tmp.join("signer_key.json");
+    let trust_path = cli_tmp.join("trust_root.json");
+
     if !srx_sandbox_sys::pqc::is_pqc_archive_linked() {
         let (manifest, key, root, _) = fixture("nonce-unlinked-1");
         let res = verify_hybrid_release_manifest(
@@ -849,6 +873,42 @@ fn live_archive_hybrid_release_manifest_end_to_end() -> Result<(), String> {
             b"msg",
             &[0x22u8; srx_sandbox_sys::pqc::PQC_SLHDSA_SHAKE_192S_SIG_BYTES],
         ));
+
+        std::fs::write(
+            &manifest_path,
+            serde_json::to_vec(&manifest).map_err(|e| format!("ser manifest: {e}"))?,
+        )
+        .map_err(|e| format!("write manifest: {e}"))?;
+        std::fs::write(
+            &signer_path,
+            serde_json::to_vec(&key).map_err(|e| format!("ser key: {e}"))?,
+        )
+        .map_err(|e| format!("write key: {e}"))?;
+        std::fs::write(
+            &trust_path,
+            serde_json::to_vec(&root).map_err(|e| format!("ser root: {e}"))?,
+        )
+        .map_err(|e| format!("write root: {e}"))?;
+        let out = std::process::Command::new(bin)
+            .args(["pqc", "--manifest-json"])
+            .arg(&manifest_path)
+            .arg("--signer-key-json")
+            .arg(&signer_path)
+            .arg("--trust-root-json")
+            .arg(&trust_path)
+            .args([
+                "--release-version",
+                "0.0.1",
+                "--min-trust-root-version",
+                "2",
+                "--eval-now-ns",
+                "500",
+                "--json",
+            ])
+            .output()
+            .map_err(|e| format!("spawn unlinked pqc manifest cli: {e}"))?;
+        assert!(!out.status.success());
+        let _ = std::fs::remove_dir_all(&cli_tmp);
         return Ok(());
     }
 
@@ -988,5 +1048,137 @@ fn live_archive_hybrid_release_manifest_end_to_end() -> Result<(), String> {
         b"shulni-fips205-release-manifest",
         &bad_slh_sig
     ));
+
+    // CLI live verification via `srx-verify pqc --manifest-json`.
+    let (mut cli_manifest, mut cli_key, cli_root, cli_ed_sk) = fixture("nonce-live-cli-1");
+    cli_key.mldsa65_vk = key.mldsa65_vk.clone();
+    let (_, cli_mldsa_sig) =
+        sign_hybrid_manifest_live(&mut cli_manifest, &cli_ed_sk, &mldsa_sk, &rand32)?;
+    std::fs::write(
+        &signer_path,
+        serde_json::to_vec(&cli_key).map_err(|e| format!("ser cli key: {e}"))?,
+    )
+    .map_err(|e| format!("write cli key: {e}"))?;
+    std::fs::write(
+        &trust_path,
+        serde_json::to_vec(&cli_root).map_err(|e| format!("ser cli root: {e}"))?,
+    )
+    .map_err(|e| format!("write cli root: {e}"))?;
+    std::fs::write(
+        &manifest_path,
+        serde_json::to_vec(&cli_manifest).map_err(|e| format!("ser cli manifest: {e}"))?,
+    )
+    .map_err(|e| format!("write cli manifest: {e}"))?;
+
+    let ok_out = std::process::Command::new(bin)
+        .args(["pqc", "--manifest-json"])
+        .arg(&manifest_path)
+        .arg("--signer-key-json")
+        .arg(&signer_path)
+        .arg("--trust-root-json")
+        .arg(&trust_path)
+        .args([
+            "--release-version",
+            "0.0.1",
+            "--min-trust-root-version",
+            "2",
+            "--eval-now-ns",
+            "500",
+            "--json",
+        ])
+        .output()
+        .map_err(|e| format!("spawn live pqc manifest cli: {e}"))?;
+    assert!(
+        ok_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&ok_out.stderr)
+    );
+    let parsed: serde_json::Value =
+        serde_json::from_slice(&ok_out.stdout).map_err(|e| format!("parse cli json: {e}"))?;
+    assert_eq!(parsed["ok"], true);
+    assert_eq!(parsed["release_version"], "0.0.1");
+    assert_eq!(parsed["key_id"], "rel-k1");
+    assert_eq!(parsed["min_envelope_version"], 2);
+    assert_eq!(parsed["slh_dsa_verified"], false);
+
+    // Missing required detached SLH-DSA slot must fail closed.
+    let req_slh_out = std::process::Command::new(bin)
+        .args(["pqc", "--manifest-json"])
+        .arg(&manifest_path)
+        .arg("--signer-key-json")
+        .arg(&signer_path)
+        .arg("--trust-root-json")
+        .arg(&trust_path)
+        .args([
+            "--release-version",
+            "0.0.1",
+            "--min-trust-root-version",
+            "2",
+            "--eval-now-ns",
+            "500",
+            "--require-slh-dsa",
+        ])
+        .output()
+        .map_err(|e| format!("spawn require-slh cli: {e}"))?;
+    assert!(!req_slh_out.status.success());
+
+    // Tampered ML-DSA-65 signature must fail closed via CLI.
+    let mut bad_cli_mldsa = cli_mldsa_sig;
+    bad_cli_mldsa[0] ^= 0x01;
+    let mut tampered = cli_manifest.clone();
+    tampered.mldsa65_sig_b64 = encode_base64(&bad_cli_mldsa);
+    std::fs::write(
+        &manifest_path,
+        serde_json::to_vec(&tampered).map_err(|e| format!("ser tampered: {e}"))?,
+    )
+    .map_err(|e| format!("write tampered: {e}"))?;
+    let tamper_out = std::process::Command::new(bin)
+        .args(["pqc", "--manifest-json"])
+        .arg(&manifest_path)
+        .arg("--signer-key-json")
+        .arg(&signer_path)
+        .arg("--trust-root-json")
+        .arg(&trust_path)
+        .args([
+            "--release-version",
+            "0.0.1",
+            "--min-trust-root-version",
+            "2",
+            "--eval-now-ns",
+            "500",
+        ])
+        .output()
+        .map_err(|e| format!("spawn tampered cli: {e}"))?;
+    assert!(!tamper_out.status.success());
+
+    // Downgraded min_envelope_version = 1 (re-signed) must fail closed via CLI.
+    let mut downgraded = cli_manifest;
+    downgraded.min_envelope_version = 1;
+    let _ = sign_hybrid_manifest_live(&mut downgraded, &cli_ed_sk, &mldsa_sk, &rand32)?;
+    std::fs::write(
+        &manifest_path,
+        serde_json::to_vec(&downgraded).map_err(|e| format!("ser downgraded: {e}"))?,
+    )
+    .map_err(|e| format!("write downgraded: {e}"))?;
+    let down_out = std::process::Command::new(bin)
+        .args(["pqc", "--manifest-json"])
+        .arg(&manifest_path)
+        .arg("--signer-key-json")
+        .arg(&signer_path)
+        .arg("--trust-root-json")
+        .arg(&trust_path)
+        .args([
+            "--release-version",
+            "0.0.1",
+            "--min-trust-root-version",
+            "2",
+            "--eval-now-ns",
+            "500",
+        ])
+        .output()
+        .map_err(|e| format!("spawn downgraded cli: {e}"))?;
+    assert!(!down_out.status.success());
+
+    let _ = std::fs::remove_dir_all(&cli_tmp);
     Ok(())
 }

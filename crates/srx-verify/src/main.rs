@@ -95,7 +95,7 @@ fn print_help() {
         "  srx-verify bench (--ademark-json <path> [--budget-json <path>] | --ade-bench-json <path> | --adebench-json <path>) [--cache-db <path>] [--json]"
     );
     println!(
-        "  srx-verify pqc (--ct-json <path> | --rp2350-json <path>) [--cache-db <path>] [--json]"
+        "  srx-verify pqc (--ct-json <path> | --rp2350-json <path> | --manifest-json <path> --signer-key-json <path> --trust-root-json <path> --release-version <semver> [--min-trust-root-version <u64>] [--eval-now-ns <i64>] [--require-slh-dsa] [--slh-ctx <str>]) [--cache-db <path>] [--json]"
     );
     println!("  srx-verify --self-test");
     println!("  srx-verify --help");
@@ -2178,9 +2178,33 @@ fn run_cli_bench(args: &[String]) -> Result<ExitCode, String> {
     emit_verify_report("bench", &report, cache_db, json_out)
 }
 
+#[cfg(not(feature = "pqc-archive"))]
+struct FailClosedMlDsa65Verifier;
+
+#[cfg(not(feature = "pqc-archive"))]
+impl MlDsa65Verifier for FailClosedMlDsa65Verifier {
+    fn verify_mldsa65(
+        &self,
+        _vk: &[u8; MLDSA65_VK_BYTES],
+        _msg: &[u8],
+        _ctx: &[u8],
+        _sig: &[u8; MLDSA65_SIG_BYTES],
+    ) -> bool {
+        false
+    }
+}
+
 fn run_cli_pqc(args: &[String]) -> Result<ExitCode, String> {
     let mut ct_path: Option<PathBuf> = None;
     let mut rp2350_path: Option<PathBuf> = None;
+    let mut manifest_path: Option<PathBuf> = None;
+    let mut signer_key_path: Option<PathBuf> = None;
+    let mut trust_root_path: Option<PathBuf> = None;
+    let mut release_version: Option<String> = None;
+    let mut min_trust_root_version: Option<u64> = None;
+    let mut eval_now_ns: Option<i64> = None;
+    let mut require_slh_dsa = false;
+    let mut slh_ctx: Option<String> = None;
     let mut cache_db: Option<PathBuf> = None;
     let mut json_out = false;
 
@@ -2197,6 +2221,50 @@ fn run_cli_pqc(args: &[String]) -> Result<ExitCode, String> {
                 PathBuf::from(next_flag(args, &mut i, "--rp2350-json")?),
                 "--rp2350-json",
             )?,
+            "--manifest-json" => set_once(
+                &mut manifest_path,
+                PathBuf::from(next_flag(args, &mut i, "--manifest-json")?),
+                "--manifest-json",
+            )?,
+            "--signer-key-json" => set_once(
+                &mut signer_key_path,
+                PathBuf::from(next_flag(args, &mut i, "--signer-key-json")?),
+                "--signer-key-json",
+            )?,
+            "--trust-root-json" => set_once(
+                &mut trust_root_path,
+                PathBuf::from(next_flag(args, &mut i, "--trust-root-json")?),
+                "--trust-root-json",
+            )?,
+            "--release-version" => set_once(
+                &mut release_version,
+                next_flag(args, &mut i, "--release-version")?.to_owned(),
+                "--release-version",
+            )?,
+            "--min-trust-root-version" => {
+                let raw = next_flag(args, &mut i, "--min-trust-root-version")?;
+                let parsed = raw
+                    .parse::<u64>()
+                    .map_err(|e| format!("invalid --min-trust-root-version '{raw}': {e}"))?;
+                set_once(
+                    &mut min_trust_root_version,
+                    parsed,
+                    "--min-trust-root-version",
+                )?;
+            }
+            "--eval-now-ns" => {
+                let raw = next_flag(args, &mut i, "--eval-now-ns")?;
+                let parsed = raw
+                    .parse::<i64>()
+                    .map_err(|e| format!("invalid --eval-now-ns '{raw}': {e}"))?;
+                set_once(&mut eval_now_ns, parsed, "--eval-now-ns")?;
+            }
+            "--require-slh-dsa" => require_slh_dsa = true,
+            "--slh-ctx" => set_once(
+                &mut slh_ctx,
+                next_flag(args, &mut i, "--slh-ctx")?.to_owned(),
+                "--slh-ctx",
+            )?,
             "--cache-db" => set_once(
                 &mut cache_db,
                 PathBuf::from(next_flag(args, &mut i, "--cache-db")?),
@@ -2208,9 +2276,114 @@ fn run_cli_pqc(args: &[String]) -> Result<ExitCode, String> {
         i += 1;
     }
 
-    let mode_count = usize::from(ct_path.is_some()) + usize::from(rp2350_path.is_some());
+    let mode_count = usize::from(ct_path.is_some())
+        + usize::from(rp2350_path.is_some())
+        + usize::from(manifest_path.is_some());
     if mode_count != 1 {
-        return Err("pqc requires exactly one of --ct-json or --rp2350-json".to_owned());
+        return Err(
+            "pqc requires exactly one of --ct-json, --rp2350-json, or --manifest-json".to_owned(),
+        );
+    }
+
+    let has_manifest_opts = signer_key_path.is_some()
+        || trust_root_path.is_some()
+        || release_version.is_some()
+        || min_trust_root_version.is_some()
+        || eval_now_ns.is_some()
+        || require_slh_dsa
+        || slh_ctx.is_some();
+    if manifest_path.is_none() && has_manifest_opts {
+        return Err("manifest flags require --manifest-json".to_owned());
+    }
+    if manifest_path.is_some() && cache_db.is_some() {
+        return Err("--cache-db is only valid with --ct-json or --rp2350-json".to_owned());
+    }
+
+    if let Some(path) = manifest_path {
+        let sk_path = signer_key_path
+            .ok_or_else(|| "--manifest-json requires --signer-key-json".to_owned())?;
+        let tr_path = trust_root_path
+            .ok_or_else(|| "--manifest-json requires --trust-root-json".to_owned())?;
+        let expected_ver = release_version
+            .ok_or_else(|| "--manifest-json requires --release-version".to_owned())?;
+        let slh_ctx_bytes = slh_ctx.unwrap_or_default().into_bytes();
+        if slh_ctx_bytes.len() > 255 {
+            return Err(format!(
+                "--slh-ctx length {} exceeds 255 bytes",
+                slh_ctx_bytes.len()
+            ));
+        }
+
+        let manifest_raw = read_regular_text_bounded(&path, "manifest-json", MAX_CLI_FILE_BYTES)?;
+        let manifest: HybridReleaseManifest = serde_json::from_str(&manifest_raw)
+            .map_err(|e| format!("invalid HybridReleaseManifest JSON: {e}"))?;
+        let signer_raw =
+            read_regular_text_bounded(&sk_path, "signer-key-json", MAX_CLI_FILE_BYTES)?;
+        let signer_key: HybridSignerKey = serde_json::from_str(&signer_raw)
+            .map_err(|e| format!("invalid HybridSignerKey JSON: {e}"))?;
+        let tr_raw = read_regular_text_bounded(&tr_path, "trust-root-json", MAX_CLI_FILE_BYTES)?;
+        let trust_root: TrustRoot =
+            serde_json::from_str(&tr_raw).map_err(|e| format!("invalid TrustRoot JSON: {e}"))?;
+
+        let now_ns = eval_now_ns.unwrap_or_else(|| now_utc_and_ns().1);
+        let min_ver = min_trust_root_version.unwrap_or(1);
+        let mut replay = NonceReplayStore::new(16);
+
+        #[cfg(feature = "pqc-archive")]
+        let verify_res = {
+            use srx_verify::{ArchiveMlDsa65Verifier, ArchiveSlhDsaShake192sVerifier};
+            let slh = ArchiveSlhDsaShake192sVerifier::new(slh_ctx_bytes);
+            verify_hybrid_release_manifest(
+                &manifest,
+                &signer_key,
+                &expected_ver,
+                now_ns,
+                &trust_root,
+                min_ver,
+                require_slh_dsa,
+                &ArchiveMlDsa65Verifier,
+                Some(&slh as &dyn srx_verify::SlhDsaVerifier),
+                &mut replay,
+            )
+        };
+        #[cfg(not(feature = "pqc-archive"))]
+        let verify_res = {
+            let _ = &slh_ctx_bytes;
+            verify_hybrid_release_manifest(
+                &manifest,
+                &signer_key,
+                &expected_ver,
+                now_ns,
+                &trust_root,
+                min_ver,
+                require_slh_dsa,
+                &FailClosedMlDsa65Verifier,
+                None,
+                &mut replay,
+            )
+        };
+
+        verify_res.map_err(|e| format!("pqc manifest verification failed: {e}"))?;
+        let slh_verified = require_slh_dsa || manifest.slh_dsa.is_some();
+        if json_out {
+            let out = serde_json::json!({
+                "ok": true,
+                "schema_version": manifest.schema_version,
+                "release_version": manifest.release_version,
+                "key_id": manifest.key_id,
+                "min_envelope_version": manifest.min_envelope_version,
+                "slh_dsa_verified": slh_verified,
+            });
+            let text = serde_json::to_string_pretty(&out)
+                .map_err(|e| format!("json encode failed: {e}"))?;
+            println!("{text}");
+        } else {
+            println!(
+                "pqc manifest: ok release={} key_id={} slh_dsa_verified={slh_verified}",
+                manifest.release_version, manifest.key_id
+            );
+        }
+        return Ok(ExitCode::SUCCESS);
     }
 
     let report = if let Some(path) = ct_path {
