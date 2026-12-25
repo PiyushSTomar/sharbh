@@ -819,7 +819,7 @@ pub fn format_golden_vectors_yaml(
     out
 }
 
-/// Emits the canonical 10-scenario conformance fixture covering `F0`-`F4` constraints.
+/// Emits the canonical 18-scenario conformance fixture covering `F0`-`F4` constraints.
 pub fn canonical_golden_vectors_yaml() -> String {
     let base = HostCapabilitySnapshot {
         display_refresh_mhz: 144_000,
@@ -880,13 +880,38 @@ pub fn canonical_golden_vectors_yaml() -> String {
     let mut ssh = base.clone();
     ssh.remote_session = RemoteKind::Ssh;
 
+    let mut hz240 = base.clone();
+    hz240.display_refresh_mhz = 240_000;
+
+    let mut hz240_vibrancy = hz240.clone();
+    hz240_vibrancy.backdrop_mode = BackdropMode::Vibrancy;
+
+    let mut hz360 = base.clone();
+    hz360.display_refresh_mhz = 360_000;
+
+    let mut hz540 = base.clone();
+    hz540.display_refresh_mhz = 540_000;
+
+    let mut hz0 = base.clone();
+    hz0.display_refresh_mhz = 0;
+
+    let mut mdm_flat = base.clone();
+    mdm_flat.org_mdm_max_fidelity = Some(FidelityProfile::Flat);
+
+    let mut thermal_critical = base.clone();
+    thermal_critical.thermal_state = ThermalLevel::Critical;
+
+    let mut reduced_a11y = base.clone();
+    reduced_a11y.os_reduced_motion = true;
+    reduced_a11y.os_reduced_transparency = true;
+
     let cases: [(
         &str,
         &HostCapabilitySnapshot,
         &MorphSliderState,
         &[ExternalPressureEvent],
         bool,
-    ); 10] = [
+    ); 18] = [
         (
             "auto_live_144hz_starts_balanced",
             &base,
@@ -915,6 +940,38 @@ pub fn canonical_golden_vectors_yaml() -> String {
             true,
         ),
         ("remote_ssh_terminal_flat", &ssh, &manual_full, &[], true),
+        ("manual_240hz_full_opaque", &hz240, &manual_full, &[], true),
+        (
+            "manual_240hz_explicit_vibrancy",
+            &hz240_vibrancy,
+            &manual_full,
+            &[],
+            true,
+        ),
+        ("manual_360hz_full_opaque", &hz360, &manual_full, &[], true),
+        ("manual_540hz_full_opaque", &hz540, &manual_full, &[], true),
+        ("zero_refresh_fallback_60hz", &hz0, &manual_full, &[], true),
+        (
+            "org_mdm_tighten_only_flat",
+            &mdm_flat,
+            &manual_full,
+            &[],
+            true,
+        ),
+        (
+            "thermal_critical_clamp",
+            &thermal_critical,
+            &manual_full,
+            &[],
+            true,
+        ),
+        (
+            "os_reduced_motion_and_transparency",
+            &reduced_a11y,
+            &manual_full,
+            &[],
+            true,
+        ),
     ];
 
     let mut out = String::from("vectors:\n");

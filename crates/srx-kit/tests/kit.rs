@@ -1609,9 +1609,23 @@ fn morph_canonical_golden_vectors_match_checked_in_fixture() {
     let actual = srx_kit::morph::canonical_golden_vectors_yaml();
     let expected = include_str!("fixtures/morph_golden_vectors.yaml");
     assert_eq!(actual, expected);
-    assert!(actual.contains("name: manual_480hz_full_opaque"));
-    assert!(actual.contains("blur_enabled: false"));
-    assert!(actual.contains("pacing_us: 4170"));
+    assert_eq!(actual.matches("  - name: ").count(), 18);
+    for needle in [
+        "name: manual_240hz_full_opaque",
+        "name: manual_240hz_explicit_vibrancy",
+        "name: manual_360hz_full_opaque",
+        "name: manual_480hz_full_opaque",
+        "name: manual_540hz_full_opaque",
+        "name: zero_refresh_fallback_60hz",
+        "name: org_mdm_tighten_only_flat",
+        "name: thermal_critical_clamp",
+        "name: os_reduced_motion_and_transparency",
+        "blur_enabled: false",
+        "pacing_us: 4170",
+        "pacing_us: 16666",
+    ] {
+        assert!(actual.contains(needle), "missing vector fragment: {needle}");
+    }
 }
 
 #[test]
