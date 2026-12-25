@@ -686,6 +686,23 @@ swept:
     admitted: 7
     rejected: 0
     notes: "Batch 31 peer-reviewed T1 DOI sweep admitting 7 papers across agents, crdt, decoding, fuzzing, memory, orchestration, and terminal to raise strict floors to >=24 papers, >=11 peer-reviewed, and >=8 adopt per domain."
+  - from: 2025-01-01
+    to: 2026-12-26
+    run: 2026-12-25
+    battery: targeted
+    domains:
+      - decoding
+      - editor
+      - fuzzing
+      - memory
+      - security
+      - transport
+      - verification
+      - voice
+    hits_evaluated: 120
+    admitted: 8
+    rejected: 0
+    notes: "Batch 32 targeted validation sweep admitting 8 recent (2025+) validate papers across decoding, editor, fuzzing, memory, security, transport, verification, and voice to raise strict floors to >=25 papers, >=12 recent, and >=5 validate per domain."
 papers:
   - canonical_id: arxiv:2310.06770
     pinned_id: "2310.06770"
@@ -15745,6 +15762,346 @@ papers:
         sharbh_implication: Model filesystem preconditions explicitly when `srx-pty` audits automated shell install and hook commands.
         target_artifact: specs/pty.md
     limitations: Scripts outside the formal CoLiS shell subset require sandboxed runtime execution.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: arxiv:2612.40477
+    pinned_id: 2612.40477v1
+    channel: arxiv
+    title: "KVSteer: Configuration-Aware Mixed-Precision KV Cache Allocation for Sparse MoE Models"
+    authors:
+      - An He
+      - Yao Wang
+      - Haibin Zhang
+      - Yufei Cheng
+    published: 2026-12-24
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.AI
+    abs_url: https://arxiv.org/abs/2612.40477v1
+    pdf_url: https://arxiv.org/pdf/2612.40477v1
+    doi: null
+    code_url: null
+    domain: decoding
+    subdomain: kv-cache-quant
+    sharbh_components:
+      - srx-llm
+    target_artifacts:
+      - specs/agent.md
+      - adr/0006-transport.md
+    relation: validate
+    trust_tier: T2
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: KVSteer validates configuration-aware mixed-precision KV cache allocation on six sparse MoE models via functional end-to-end feedback.
+    claims:
+      - id: C1
+        claim: Configuration-aware KV precision cuts KL divergence by 7.2% at 5 bits over static sensitivity heuristics.
+        evidence: Evaluated six sparse MoE models across three cache budgets with a 3.31x search speedup.
+        sharbh_implication: Validate `srx llm kv-quant` profiles via end-to-end task divergence rather than local layer error alone.
+        target_artifact: specs/agent.md
+    limitations: Search targets sparse MoE models; dense local model gains require separate measurement.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: arxiv:2612.37066
+    pinned_id: 2612.37066v1
+    channel: arxiv
+    title: "Code Review Comment Smells: Bridging Context-Aware LLM Classification and Practitioner Perspectives"
+    authors:
+      - Şükrü Eren Gökırmak
+      - Semih Çağlar
+      - Eray Tüzün
+    published: 2026-12-22
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.SE
+    abs_url: https://arxiv.org/abs/2612.37066v1
+    pdf_url: https://arxiv.org/pdf/2612.37066v1
+    doi: null
+    code_url: null
+    domain: editor
+    subdomain: code-review-quality
+    sharbh_components:
+      - srx-editor
+      - srx-agent
+    target_artifacts:
+      - specs/surfaces.md
+      - adr/0004-buffer.md
+    relation: validate
+    trust_tier: T2
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: This empirical study evaluates code-review comment smell detection on 448 OpenStack Nova comments with 43 practitioner surveys.
+    claims:
+      - id: C1
+        claim: Bounded thread context beats unconditional PR context; 83.7% of practitioners favor real-time draft comment checks.
+        evidence: Three LLMs evaluated over five runs per setup; 86.0% endorsed the taxonomy for human comments.
+        sharbh_implication: Limit inline `srx-editor` review context to bounded reply threads and flag vague or wrong draft notes.
+        target_artifact: specs/surfaces.md
+    limitations: Single OpenStack Nova corpus; macro-F1 remains below 0.50 on nuanced smell classes.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: arxiv:2612.19864
+    pinned_id: 2612.19864v1
+    channel: arxiv
+    title: Are We Testing the Target or the Stub? A Study of LLM-Generated Fuzz Harnesses for Autonomous Driving Software Stack
+    authors:
+      - Md Wasiul Haque
+      - Sagar Dasgupta
+      - Mizanur Rahman
+      - Md Rayhanur Rahman
+    published: 2026-12-12
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.SE
+    abs_url: https://arxiv.org/abs/2612.19864v1
+    pdf_url: https://arxiv.org/pdf/2612.19864v1
+    doi: null
+    code_url: null
+    domain: fuzzing
+    subdomain: harness-fidelity
+    sharbh_components:
+      - srx-verify
+      - cargo-fuzz
+    target_artifacts:
+      - specs/verify.md
+      - adr/0007-sandbox.md
+    relation: validate
+    trust_tier: T2
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: FIDAGENT validates target fidelity of LLM-generated fuzz harnesses from source provenance through binary link and runtime execution.
+    claims:
+      - id: C1
+        claim: Only 1 of 652 compiled LLM fuzz harnesses reached its target file under the evaluated link setup.
+        evidence: "Evaluated 2,960 harnesses across 740 Autoware code sites with two open-weight LLMs."
+        sharbh_implication: Verify target-code reachability in `srx-verify` instead of green compile checks for generated fuzz harnesses.
+        target_artifact: specs/verify.md
+    limitations: Case study covers Autoware C++ builds; Rust crate link behavior needs separate checks.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: arxiv:2612.33656
+    pinned_id: 2612.33656v1
+    channel: arxiv
+    title: "Hidden Positives: Why Code Retrieval Benchmarks Underestimate Model Quality"
+    authors:
+      - Maria Ivanova
+      - Vitaly Kadulin
+      - Dmitrii Babaev
+    published: 2026-12-20
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.AI
+    abs_url: https://arxiv.org/abs/2612.33656v1
+    pdf_url: https://arxiv.org/pdf/2612.33656v1
+    doi: null
+    code_url: null
+    domain: memory
+    subdomain: code-retrieval-eval
+    sharbh_components:
+      - srx-index
+      - adebench
+    target_artifacts:
+      - specs/agent.md
+      - adr/0003-search.md
+    relation: validate
+    trust_tier: T2
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: This audit shows that six code-retrieval benchmarks label many valid alternative implementations as false negatives.
+    claims:
+      - id: C1
+        claim: Between 58.9% and 92.6% of relevant top-10 candidates are absent from original benchmark positive labels.
+        evidence: "Six-benchmark audit of 11,861 query-code pairs plus MegaCode evaluation across 0.5B to 7B embedding models."
+        sharbh_implication: Supplement exact-match `srx-index` retrieval checks with multi-reference relevance labels in offline evaluations.
+        target_artifact: specs/agent.md
+    limitations: Unified LLM judge annotations can introduce shared model-preference bias across evaluated rankers.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: arxiv:2612.38059
+    pinned_id: 2612.38059v1
+    channel: arxiv
+    title: "AgentBridged Sandbox: Multi-Agent Isolation for Secure AI Workflows"
+    authors:
+      - Leo de Castro
+      - Yue Guo
+      - Harish Karthikeyan
+      - Antigoni Polychroniadou
+      - Sumitra Ganesh
+    published: 2026-12-22
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.CR
+    abs_url: https://arxiv.org/abs/2612.38059v1
+    pdf_url: https://arxiv.org/pdf/2612.38059v1
+    doi: null
+    code_url: null
+    domain: security
+    subdomain: multi-agent-sandbox
+    sharbh_components:
+      - srx-sandbox
+      - srx-policy
+      - AgentPolicyGate
+    target_artifacts:
+      - specs/sandbox.md
+      - adr/0007-sandbox.md
+    relation: validate
+    trust_tier: T2
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: AgentBridged Sandbox splits private-data access from external network access across kernel-isolated agents linked by screened templates.
+    claims:
+      - id: C1
+        claim: Kernel-enforced private and public agent split restricts secret disclosure through screened inter-agent templates.
+        evidence: Implemented architecture with security boundary analysis and test evaluations across external MCP and client links.
+        sharbh_implication: Validate `srx-sandbox` private-vs-egress worker splits alongside `Cedar` `AgentPolicyGate` taint rules.
+        target_artifact: specs/sandbox.md
+    limitations: Screened templates limit arbitrary unstructured data transfer between private and public agents.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: arxiv:2612.01665
+    pinned_id: 2612.01665v1
+    channel: arxiv
+    title: "Revisiting the Performance of Privacy-Preserving DNS Resolution: An Evaluation of ODoQ"
+    authors:
+      - Prakriti Tripathi
+      - Aditya Kulkarni
+      - Tamal Das
+    published: 2026-12-01
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.CR
+    abs_url: https://arxiv.org/abs/2612.01665v1
+    pdf_url: https://arxiv.org/pdf/2612.01665v1
+    doi: null
+    code_url: null
+    domain: transport
+    subdomain: oblivious-quic
+    sharbh_components:
+      - srx-relay
+      - iroh
+    target_artifacts:
+      - specs/collab.md
+      - adr/0006-transport.md
+    relation: validate
+    trust_tier: T2
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: "This controlled evaluation measures 144,000 oblivious DNS queries across ODoQ, ODoH over HTTP/3, and ODoH over HTTP/2."
+    claims:
+      - id: C1
+        claim: QUIC cuts 95th-percentile latency up to 2.3x under 5% loss; oblivious relay compute adds under 1.5 ms.
+        evidence: "Controlled testbed across 50 and 100 ms RTT with reused, full-handshake, and 0-RTT sessions."
+        sharbh_implication: Keep persistent upstream connections inside `srx-relay` blind proxies to capture QUIC tail-latency gains.
+        target_artifact: specs/collab.md
+    limitations: RSA-OAEP key transport doubles wire query size (406 versus 216 bytes) relative to ODoH.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: arxiv:2611.25599
+    pinned_id: 2611.25599v1
+    channel: arxiv
+    title: "Tether: Verified Stateful Policy Engine for System-Level Monitoring of Agents"
+    authors:
+      - Meghana Aparna Sistla
+      - Alaia Solko-Breslin
+      - Somesh Jha
+      - Aditya Kanade
+      - Krishnamurthy Dj Dvijotham
+    published: 2026-11-19
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.CR
+    abs_url: https://arxiv.org/abs/2611.25599v1
+    pdf_url: https://arxiv.org/pdf/2611.25599v1
+    doi: null
+    code_url: null
+    domain: verification
+    subdomain: verified-policy-engine
+    sharbh_components:
+      - srx-verify
+      - srx-policy
+    target_artifacts:
+      - specs/verify.md
+      - adr/0007-sandbox.md
+    relation: validate
+    trust_tier: T2
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: Tether encodes stateful IFC and security policies in Lean 4 and validates them over syscall side effects in ephemeral sandboxes.
+    claims:
+      - id: C1
+        claim: One verified stateful policy blocks 100% of in-scope agent attacks with under 5% benign false positives.
+        evidence: Evaluated on benign and adversarial coding-agent benchmarks over syscall-derived abstract semantics.
+        sharbh_implication: Validate stateful `Cedar` taint invariants in `srx-verify` against syscall side effects from ephemeral runs.
+        target_artifact: specs/verify.md
+    limitations: Ephemeral replay before commit adds sandbox latency for long multi-step shell actions.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: arxiv:2612.30293
+    pinned_id: 2612.30293v1
+    channel: arxiv
+    title: "AICC Bench: Do Full-Duplex Assistants Search When Needed and Deliver Correct Answers in Time?"
+    authors:
+      - Sungguk Cha
+    published: 2026-12-18
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.CL
+    abs_url: https://arxiv.org/abs/2612.30293v1
+    pdf_url: https://arxiv.org/pdf/2612.30293v1
+    doi: null
+    code_url: null
+    domain: voice
+    subdomain: duplex-deadline-eval
+    sharbh_components:
+      - srx-voice
+      - srx-vad
+    target_artifacts:
+      - specs/collab.md
+      - adr/0006-transport.md
+    relation: validate
+    trust_tier: T2
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: "AICC Bench evaluates full-duplex voice assistants across 1,092 calls by answer deadline and retrieval decision quality."
+    claims:
+      - id: C1
+        claim: Only half of correct full-duplex replies finish within 5 s even though most start by 2 s.
+        evidence: Evaluated three full-duplex assistants across web queries and six software products; retrieval skips exceed 20%.
+        sharbh_implication: Score `srx-voice` latency by complete correct answer deadline rather than first-audio onset alone.
+        target_artifact: specs/collab.md
+    limitations: Scripted English calls omit noisy hands-free environments and multi-speaker code-review sessions.
     cache_pdf_sha256: null
     cache_text_sha256: null
     admitted_on: 2026-12-26

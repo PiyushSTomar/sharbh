@@ -1566,6 +1566,30 @@
   relation: baseline
   sharbh_components: "srx-sandbox, srx-policy"
   summary: Separates authenticated agent delegation from task-level policy synthesis outside the model and cuts AgentDojo injection success near zero.
+- id: 2612.38059v1
+  canonical_id: arxiv:2612.38059
+  channel: arxiv
+  title: "AgentBridged Sandbox: Multi-Agent Isolation for Secure AI Workflows"
+  authors:
+    - Leo de Castro
+    - Yue Guo
+    - Harish Karthikeyan
+    - Antigoni Polychroniadou
+    - Sumitra Ganesh
+  published: 2026-12-22
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.CR
+  abs_url: https://arxiv.org/abs/2612.38059v1
+  pdf_url: https://arxiv.org/pdf/2612.38059v1
+  doi: null
+  domain: security
+  subdomain: multi-agent-sandbox
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: validate
+  sharbh_components: "srx-sandbox, srx-policy, AgentPolicyGate"
+  summary: AgentBridged Sandbox splits private-data access from external network access across kernel-isolated agents linked by screened templates.
 - id: 2612.31553v1
   canonical_id: arxiv:2612.31553
   channel: arxiv
@@ -2584,6 +2608,30 @@
   relation: adopt
   sharbh_components: srx-verify
   summary: Verifies RustCrypto Fixsliced AES-128 in ACL2 through an Aeneas backend and executable Rust MIR semantics.
+- id: 2611.25599v1
+  canonical_id: arxiv:2611.25599
+  channel: arxiv
+  title: "Tether: Verified Stateful Policy Engine for System-Level Monitoring of Agents"
+  authors:
+    - Meghana Aparna Sistla
+    - Alaia Solko-Breslin
+    - Somesh Jha
+    - Aditya Kanade
+    - Krishnamurthy Dj Dvijotham
+  published: 2026-11-19
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.CR
+  abs_url: https://arxiv.org/abs/2611.25599v1
+  pdf_url: https://arxiv.org/pdf/2611.25599v1
+  doi: null
+  domain: verification
+  subdomain: verified-policy-engine
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: validate
+  sharbh_components: "srx-verify, srx-policy"
+  summary: Tether encodes stateful IFC and security policies in Lean 4 and validates them over syscall side effects in ephemeral sandboxes.
 - id: 10.1145/3798277
   canonical_id: doi:10.1145/3798277
   channel: doi
@@ -3000,6 +3048,28 @@
   relation: counterpoint
   sharbh_components: "srx-index, srx-dream"
   summary: This study shows that stale or unscoped agent memory cards cause silent failures when local environment rules drift.
+- id: 2612.33656v1
+  canonical_id: arxiv:2612.33656
+  channel: arxiv
+  title: "Hidden Positives: Why Code Retrieval Benchmarks Underestimate Model Quality"
+  authors:
+    - Maria Ivanova
+    - Vitaly Kadulin
+    - Dmitrii Babaev
+  published: 2026-12-20
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.AI
+  abs_url: https://arxiv.org/abs/2612.33656v1
+  pdf_url: https://arxiv.org/pdf/2612.33656v1
+  doi: null
+  domain: memory
+  subdomain: code-retrieval-eval
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: validate
+  sharbh_components: "srx-index, adebench"
+  summary: This audit shows that six code-retrieval benchmarks label many valid alternative implementations as false negatives.
 - id: 2612.21492v1
   canonical_id: arxiv:2612.21492
   channel: arxiv
@@ -3554,6 +3624,29 @@
   relation: adopt
   sharbh_components: "srx-index, srx-vcs"
   summary: Zimmermann et al. mine version-history association rules to predict co-changing files and program entities across software edits.
+- id: 2612.40477v1
+  canonical_id: arxiv:2612.40477
+  channel: arxiv
+  title: "KVSteer: Configuration-Aware Mixed-Precision KV Cache Allocation for Sparse MoE Models"
+  authors:
+    - An He
+    - Yao Wang
+    - Haibin Zhang
+    - Yufei Cheng
+  published: 2026-12-24
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.AI
+  abs_url: https://arxiv.org/abs/2612.40477v1
+  pdf_url: https://arxiv.org/pdf/2612.40477v1
+  doi: null
+  domain: decoding
+  subdomain: kv-cache-quant
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: validate
+  sharbh_components: srx-llm
+  summary: KVSteer validates configuration-aware mixed-precision KV cache allocation on six sparse MoE models via functional end-to-end feedback.
 - id: 2612.26615v1
   canonical_id: arxiv:2612.26615
   channel: arxiv
@@ -5017,6 +5110,29 @@
   relation: adopt
   sharbh_components: "srx-verify, srx-sandbox"
   summary: Pairs coverage-guided DSL library fuzzing with continuous LLM guidance to target underexplored APIs and uncover upstream library bugs.
+- id: 2612.19864v1
+  canonical_id: arxiv:2612.19864
+  channel: arxiv
+  title: Are We Testing the Target or the Stub? A Study of LLM-Generated Fuzz Harnesses for Autonomous Driving Software Stack
+  authors:
+    - Md Wasiul Haque
+    - Sagar Dasgupta
+    - Mizanur Rahman
+    - Md Rayhanur Rahman
+  published: 2026-12-12
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.SE
+  abs_url: https://arxiv.org/abs/2612.19864v1
+  pdf_url: https://arxiv.org/pdf/2612.19864v1
+  doi: null
+  domain: fuzzing
+  subdomain: harness-fidelity
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: validate
+  sharbh_components: "srx-verify, cargo-fuzz"
+  summary: FIDAGENT validates target fidelity of LLM-generated fuzz harnesses from source provenance through binary link and runtime execution.
 - id: 2612.18102v1
   canonical_id: arxiv:2612.18102
   channel: arxiv
@@ -5487,6 +5603,28 @@
   relation: adopt
   sharbh_components: "srx-verify, proptest"
   summary: QuickCheck introduced executable property-based testing with randomized input generation and automatic shrinking.
+- id: 2612.37066v1
+  canonical_id: arxiv:2612.37066
+  channel: arxiv
+  title: "Code Review Comment Smells: Bridging Context-Aware LLM Classification and Practitioner Perspectives"
+  authors:
+    - Şükrü Eren Gökırmak
+    - Semih Çağlar
+    - Eray Tüzün
+  published: 2026-12-22
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.SE
+  abs_url: https://arxiv.org/abs/2612.37066v1
+  pdf_url: https://arxiv.org/pdf/2612.37066v1
+  doi: null
+  domain: editor
+  subdomain: code-review-quality
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: validate
+  sharbh_components: "srx-editor, srx-agent"
+  summary: This empirical study evaluates code-review comment smell detection on 448 OpenStack Nova comments with 43 practitioner surveys.
 - id: 2612.33110v1
   canonical_id: arxiv:2612.33110
   channel: arxiv
@@ -6929,6 +7067,28 @@
   relation: validate
   sharbh_components: "srx-collab, srx-relay"
   summary: Measures Media over QUIC conferencing and shows inaccurate QUIC bandwidth estimates destabilize bitrate adaptation under real networks.
+- id: 2612.01665v1
+  canonical_id: arxiv:2612.01665
+  channel: arxiv
+  title: "Revisiting the Performance of Privacy-Preserving DNS Resolution: An Evaluation of ODoQ"
+  authors:
+    - Prakriti Tripathi
+    - Aditya Kulkarni
+    - Tamal Das
+  published: 2026-12-01
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.CR
+  abs_url: https://arxiv.org/abs/2612.01665v1
+  pdf_url: https://arxiv.org/pdf/2612.01665v1
+  doi: null
+  domain: transport
+  subdomain: oblivious-quic
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: validate
+  sharbh_components: "srx-relay, iroh"
+  summary: "This controlled evaluation measures 144,000 oblivious DNS queries across ODoQ, ODoH over HTTP/3, and ODoH over HTTP/2."
 - id: 2611.01989v1
   canonical_id: arxiv:2611.01989
   channel: arxiv
@@ -7532,6 +7692,26 @@
   relation: validate
   sharbh_components: "srx-voice, srx-vad"
   summary: "Evaluates nine full-duplex voice agents across Web and macOS apps for stop handling, side-talk resistance, and action adjustment."
+- id: 2612.30293v1
+  canonical_id: arxiv:2612.30293
+  channel: arxiv
+  title: "AICC Bench: Do Full-Duplex Assistants Search When Needed and Deliver Correct Answers in Time?"
+  authors:
+    - Sungguk Cha
+  published: 2026-12-18
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.CL
+  abs_url: https://arxiv.org/abs/2612.30293v1
+  pdf_url: https://arxiv.org/pdf/2612.30293v1
+  doi: null
+  domain: voice
+  subdomain: duplex-deadline-eval
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: validate
+  sharbh_components: "srx-voice, srx-vad"
+  summary: "AICC Bench evaluates full-duplex voice assistants across 1,092 calls by answer deadline and retrieval decision quality."
 - id: 2612.13684v1
   canonical_id: arxiv:2612.13684
   channel: arxiv

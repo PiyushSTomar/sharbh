@@ -1221,3 +1221,5 @@ pub trait ForgeProvider: Send + Sync + 'static {
 | [`10.1109/tse.2020.2987862`](https://doi.org/10.1109/tse.2020.2987862) | `adopt` | [agents](../research/agents.md) | Restore reuses failed patch tests for fault localization; feed `srx-oracle` failures into `srx-agent` retries. |
 | [`10.1145/3689031.3696086`](https://doi.org/10.1145/3689031.3696086) | `adopt` | [decoding](../research/decoding.md) | Pensieve caches multi-turn KV state across GPU and CPU RAM; adopt tiered prefix caches in `srx-llm`. |
 | [`10.18653/v1/2022.emnlp-main.187`](https://doi.org/10.18653/v1/2022.emnlp-main.187) | `adopt` | [memory](../research/memory.md) | CodeRetriever pairs code-to-code and code-to-text contrastive objectives; index function chunks in `srx-index`. |
+| [`2612.40477v1`](https://arxiv.org/abs/2612.40477v1) | `validate` | [decoding](../research/decoding.md) | KVSteer validates mixed-precision KV budgets via end-to-end KL divergence inside `srx-llm` checks. |
+| [`2612.33656v1`](https://arxiv.org/abs/2612.33656v1) | `validate` | [memory](../research/memory.md) | Code benchmarks miss valid positives; evaluate `srx-index` retrieval with multi-reference labels. |
