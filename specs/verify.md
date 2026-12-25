@@ -760,7 +760,7 @@ CI generates Apache-2.0 `NOTICE` bundles via `cargo-about`. It also emits a Cycl
 
 #### Gate 3: External Binary, Weight, and Attestation Policy
 
-Release archives never bundle external copyleft, source-available, EULA, or proprietary binaries. Excluded tools include `git`, `bwrap`, `semgrep`, `shannon`, `cbmc`, `espeak-ng`, `codeql`, `atlas`, and `unsloth_cli`. They also include `vvaharness`, `strix`, `lean`, `verus`, `kani`, `dafny`, `cosign`, `nats-server`, `agentgateway`, and `cargo-nextest`. `srx doctor` discovers user-installed `Interop` binaries at runtime. Optional `Apache-2.0` `sccache` acts as a user-installed `Interop` build cache that `srx-flow doctor` discovers at runtime and release archives exclude.
+Release archives never bundle external copyleft, source-available, EULA, or proprietary binaries. Excluded tools include `git`, `bwrap`, `semgrep`, `shannon`, `cbmc`, `espeak-ng`, `codeql`, `atlas`, and `unsloth_cli`. They also include `vvaharness`, `strix`, `lean`, `verus`, `kani`, `dafny`, `cosign`, `nats-server`, `agentgateway`, `cargo-nextest`, and `cargo-mutants` (`MIT`, nightly `CiTier 2` `VerifyLane::Lane2` mutation runner). `srx doctor` discovers user-installed `Interop` binaries at runtime. Optional `Apache-2.0` `sccache` acts as a user-installed `Interop` build cache that `srx-flow doctor` discovers at runtime and release archives exclude.
 
 External model weight manifests track `CC-BY-4.0` (Parakeet), `Apache-2.0` (Kokoro/Mellum), and `MIT` (Silero/GLM-5) with attribution. Restricted `LiveKit` turn-detection weights stay excluded from standalone Rust builds.
 
@@ -849,7 +849,7 @@ Every invariant below is mandatory and fail-closed.
 * **`V-INV-16` (Attribution Integrity):** `VerifyReport` records `FailureAttribution` separately from task difficulty. `srx-audit.db` triggers reject every `UPDATE` and `DELETE` on `verify_receipts`.
 * **`V-INV-17` (Diff-Scope Ceiling):** `DiffScopeCeiling` runs before PR draft creation. Breaches of `max_files`, `max_changed_lines`, `forbidden_globs`, or `protected_paths` emit `VerificationStatus::Violated` and `Disposition::Block`.
 * **`V-INV-18` (Assertion-Balance Anti-Cheat):** `AssertionBalanceGate` rejects `.skip`, `#[ignore]`, `xfail`, bare `except: pass`, widened timeouts, `sys.exit(0)`, and per-file net assertion drops inside `VerifyLane::Lane0`.
-* **`V-INV-19` (Mutation Survival Cap):** `MutationRunner` executes in `VerifyLane::Lane2` and records every mutant that survives as `AssuranceRank::UnverifiedCandidate`.
+* **`V-INV-19` (Mutation Survival Cap):** Nightly external `cargo-mutants` (`MIT`, Gate 3) executes in `VerifyLane::Lane2` and feeds `srx-verify lane2 --cargo-mutants-json`, recording every surviving mutant as `AssuranceRank::UnverifiedCandidate` (proposed [ADR-0028](../adr/0028-testing.md) supersedes `DeterministicMutationRunner`).
 * **`V-INV-20` (Expand-Contract Migration Safety):** `MigrationCheck` runs forward and backward-compatible checks on ephemeral `DbBranchProvider` clones and blocks destructive unguarded schema drops.
 * **`V-INV-21` (Tautology Guard, Bug Refutation, `DESIGN.md` Gate, and Portable Proof Bundle):** `AssertionBalanceGate` blocks tautological assertions (`assert!(true)`, `x == x`) and flags unapproved test-only diffs. Bug-fix tasks run a `Bucket D` Red-to-Green check (`Fail(base_oid) && Pass(candidate_oid)`). `VerifyLane::Lane0` validates `DESIGN.md` token adherence and WCAG `>= 4.5:1` contrast without an LLM. `srx audit export --change-id <id>` (`--format dsse-bundle`) emits an offline-verifiable `in-toto` v1 + `DSSE`/`SSHSIG` bundle with zero raw prompts (`INV-GUI-09`). The bundle records `policy_bundle_sha256`, `org_mdm_sha256`, and `advisory_db_sha256` (sourced from the live daemon when `--via-daemon` is set). `srx audit verify-bundle --json` outputs those verified digests. Opt-in (`default = false`), `K-INV-12`-scrubbed boundary replay tapes (`<= 256 MiB` LRU) enable `$0` offline replay (`V-VER-REPLAY-01`).
 
@@ -900,7 +900,7 @@ Every invariant below is mandatory and fail-closed.
 | `V-TEST-39` | `ADR-0017` air-gap suite | Run `airgap_cedar`, `airgap_ledger`, `depot_streaming`, `airgap_cli`, `<= 16 MiB` streaming RAM cap check, and `cargo tree -p srxd -e features` | All suites pass; streaming IO stays bounded (`64 KiB` buffers); `srxd` links zero `depot`, `pqc-compsig`, or `CoreBluetooth` code | `DeterministicProof` | `Lane1` |
 | `V-TEST-40` | `ADR-0018` proximity suite | Run `proximity_cedar`, `proximity_dtn`, `proximity_audit`, `proximity_cli`, check `deny.toml` bans, check `srxd`/`srx`/`srx-ui` feature trees, and confirm `SRX_MOBILE_ABI_VERSION == 1` | All suites pass; `btleplug`/`bluer`/`libdbus-sys` stay banned; `srx-mobile` keeps `8` exported symbols untouched | `DeterministicProof` | `Lane1` |
 | `V-TEST-41` | Offline 4-layer proof ([proof.md](../design/proof.md)) | Run `srx verify drill --keep-evidence ./proof` (`cargo xtask bench proof`) and verify `./proof/audit.dsse.json` with `srx audit verify-bundle --verifying-key-hex <pk>` | `sharbh.attack-proof/v1` reports `passed == true`, `canary_leaked_bytes == 0`, `A1a`–`A4` `"pass"`, honest OS `egress_enforcement`, and `pinned_key_verified == true` | `DeterministicProof` | `Lane1` |
-| `V-TEST-42` | `ADR-0026` Trinity TDD and `gpui-headless` isolation | Run `cargo test -p srx-ui --features gpui-headless --test gpui_headless_e2e`, `cargo xtask gui wall`, and (Phase 2) `cargo xtask tdd verify-range --base <sha>` | All `gpui_headless_e2e` tests pass; `gui wall` rejects `test-support`, `postage`, and `futures-concurrency` in `gpui-native`; `tests/*.rs` replay enforces `BASE_SHA + ΔT` failure and zero assertion drops | `DeterministicProof` | `Lane1` |
+| `V-TEST-42` | `ADR-0026` / `ADR-0028` Trika TDD and `gpui-headless` isolation | Run `cargo test -p srx-ui --features gpui-headless --test gpui_headless_e2e`, `cargo xtask gui wall`, and (Phase 2) `cargo xtask tdd verify-range --base <sha>` | All `gpui_headless_e2e` tests pass; `gui wall` rejects `test-support`, `postage`, and `futures-concurrency` in `gpui-native`; `tests/*.rs` replay enforces `merge_base + ΔT` failure and zero assertion drops | `DeterministicProof` | `Lane1` |
 | `V-VER-REPLAY-01` | Offline replay tape | Record 3-turn run with planted canary; replay under `AirgapLocal` | Reproduces tree OIDs and exit codes in `<500 ms`; `0` live upstream calls; `0` canary matches | `DeterministicProof` | `Lane1` |
 
 ### 5.2 AppSec, Quality, and `SARIF 2.1.0` Contracts (`/egm-brainstorm`)
@@ -918,6 +918,26 @@ Every invariant below is mandatory and fail-closed.
 * All three supply-chain gates (`cargo-deny`, `cargo-about` + non-Cargo SBOM, external binary/weight manifest) pass on `main`.
 * `verify_receipts` hash chain passes integrity checks after fault-injection runs.
 * `V-TEST-01` through `V-TEST-42` and `V-VER-REPLAY-01` pass with zero unattributed failures.
+
+### 5.3 Adversarial Test Template and `CiTier 1` Diagnostic Codes (`ADR-0028`)
+
+Every `Tier 1` change in `sharbh`, `prangri`, and `shulni` covers the relevant rows below in `tests/*.rs` (or `shulni` `sn_diff.rs` / `prangri` `hittest_and_overlay.rs`).
+`.agents/doors/fix.md` and `.agents/doors/ship.md` link to this section rather than duplicating checklists.
+
+* **Bounds and truncation:** Test `0`, `max - 1`, `max`, and `max + 1` bytes; verify fail-closed errors instead of silent truncation (`srx_sys::read_regular_file_capped`).
+* **Symlink and TOCTOU races:** Test symlink target swaps, FIFO non-blocking opens, and `(dev, ino)` mismatches before read.
+* **File permissions:** Verify private files enforce `0600` mode and reject `0644` or group/world-readable modes.
+* **Text and locale edge cases:** Cover RTL, CJK, combining marks, and IME preedit sequences where text or layout changes.
+* **Concurrency and cleanup:** Test parallel access, lock contention, cancellation, and process-group or temp-directory cleanup on drop.
+* **Property seeds:** Save failing `proptest` seeds and keep deterministic counterexamples under `20` lines.
+
+| Diagnostic Code | Exit | Meaning |
+| :--- | :--- | :--- |
+| `[T1:CLIPPY]` | `2` | Workspace `clippy.toml` or `.srx/clippy-std/clippy.toml` banned API violation. |
+| `[T1:TDD]` | `2` | Red-First replay failed (`merge_base + ΔT` passed), assertion dropped, or tautology detected. |
+| `[T1:TDD-INFRA]` | `3` | Infrastructure fault during replay (OOM `137`, timeout, apply conflict, or offline cache miss). |
+| `[T1:TRUST]` | `4` | Change touches `.cargo/config.toml`, `build.rs`, `[dev-dependencies]`, `crates/srx-xtask/`, or `crates/srx-verify/`. |
+| `[T1:SHULNI]` | `2` | Differential mismatch between `shulni` SSA IR and strict ISO C11 output in `sn_diff.rs`. |
 
 ---
 

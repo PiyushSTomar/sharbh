@@ -39,6 +39,7 @@ All presentation state, ViewModels, layout semantics, focus stacks, and user int
 | Desktop `W1`–`W4`, `IME`, `AccessKit`, and `0 Hz` gates | Live | `crates/srx-kit/tests/kit.rs`, `crates/srx-ui/tests/ui.rs`, `crates/srx-drive/tests/def_005.rs` (`DEF-005` closed) |
 | `W5` single-bundle Web size (`<= 2.0 MiB` gzip) and DOM/`Canvas2D` failover check | Live | `crates/srx-web/tests/w5_bundle.rs`, `crates/srx-xtask/tests/web.rs` (`package/web.rs`) |
 | `v0.2.0` Plan DAG culling, Manhattan routes, `srx-media://` grants, `json_edit`, CSV, formatters, Markdown, notebooks, Test Explorer, SCM swimlane, and opt-in `ghostty-vt` | Live | `crates/srx-editor/tests/v02_features.rs`, `crates/srx-vcs/tests/swimlane.rs`, `crates/srx-kit/tests/kit.rs`, `crates/srx-ui/tests/ui.rs`, `crates/srx-pty/src/vt.rs` (`--features ghostty-vt`) |
+| Linux `gpui-headless` and `prangri` `OverlayDispatcher` hit-test alignment (`V-INV-17`–`V-INV-21`, proposed [ADR-0028](../adr/0028-testing.md)) | Planned (Phase 1) | `crates/srx-ui/tests/gpui_headless_e2e.rs`, `prangri/crates/pn-shell/tests/hittest_and_overlay.rs`, and `cargo xtask gui wall` |
 
 ## 4. Refused Anti-Patterns
 
@@ -70,4 +71,4 @@ All presentation state, ViewModels, layout semantics, focus stacks, and user int
 
 ## 7. Cross-References
 
-* [Principles Index](./README.md) · [Design Brief](../design/principles.md) · [adr/0001-ui.md](../adr/0001-ui.md) · [adr/0009-shulini.md](../adr/0009-shulini.md) · [adr/0026-tdd.md](../adr/0026-tdd.md) · [design/testing.md](../design/testing.md) · [design/renderer.md](../design/renderer.md) · [design/gui.md](../design/gui.md) · [specs/surfaces.md](../specs/surfaces.md)
+* [Principles Index](./README.md) · [Design Brief](../design/principles.md) · [adr/0001-ui.md](../adr/0001-ui.md) · [adr/0009-shulini.md](../adr/0009-shulini.md) · [adr/0026-tdd.md](../adr/0026-tdd.md) · [adr/0028-testing.md](../adr/0028-testing.md) · [design/testing.md](../design/testing.md) · [design/renderer.md](../design/renderer.md) · [design/gui.md](../design/gui.md) · [specs/surfaces.md](../specs/surfaces.md)

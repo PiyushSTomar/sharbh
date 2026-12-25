@@ -170,6 +170,7 @@ technical_names = [
   "ScopedReverseProxy",
   "ScreenWireframe",
   "Seatbelt",
+  "SecretDigest",
   "SecretLease",
   "Semantic",
   "SessionManifest",
