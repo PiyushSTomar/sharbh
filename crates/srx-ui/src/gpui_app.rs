@@ -2831,6 +2831,90 @@ impl SharbhDesktopView {
         }
     }
 
+    fn sync_delta_record_op(
+        &self,
+        author: &UiDeltaAuthor,
+        file_path: &str,
+        line_start: usize,
+        line_end: usize,
+        line_delta: isize,
+        summary: &str,
+    ) {
+        #[cfg(unix)]
+        if let Some(sd) = self.shell.daemon_state_dir() {
+            let (author_kind, author_label, acp_source) = match author {
+                UiDeltaAuthor::Human(name) => ("human".to_owned(), name.clone(), None),
+                UiDeltaAuthor::Agent {
+                    model,
+                    profile,
+                    acp_source,
+                } => (
+                    "agent".to_owned(),
+                    format!("{model}/{profile}"),
+                    acp_source.clone(),
+                ),
+            };
+            let timestamp_ns = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX));
+            let start = line_start.max(1);
+            let req = srx_proto::DeltaRecordOpReq {
+                parent_op_ids: Vec::new(),
+                thread_id: self.zed_delta.active_thread_id.clone(),
+                turn_id: 0,
+                worktree_id: self.zed_delta.active_worktree_id.clone(),
+                author_kind,
+                author_label,
+                acp_source,
+                change_id_hex: "gpui-edit".to_owned(),
+                diff_bytes_b64: String::new(),
+                prompt_text: String::new(),
+                file_path: file_path.to_owned(),
+                line_start: start,
+                line_end: line_end.max(start),
+                line_delta,
+                summary: summary.to_owned(),
+                timestamp_ns,
+            };
+            let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_record_op(&req);
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = (author, file_path, line_start, line_end, line_delta, summary);
+        }
+    }
+
+    pub(crate) fn resolve_delta_comment(
+        &mut self,
+        cid: u64,
+        resolved: bool,
+    ) -> Result<(), SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        self.zed_delta.resolve_comment(cid, resolved, kiosk)?;
+        #[cfg(unix)]
+        if let Some(sd) = self.shell.daemon_state_dir() {
+            let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_comment(
+                &srx_proto::DeltaCommentReq {
+                    action: "resolve".to_owned(),
+                    comment_id: Some(cid),
+                    thread_id: self.zed_delta.active_thread_id.clone(),
+                    file_path: String::new(),
+                    line_1based: 1,
+                    op_id: 0,
+                    author: "local-peer".to_owned(),
+                    body: String::new(),
+                    resolved,
+                },
+            );
+        }
+        self.status_message = if resolved {
+            format!("Resolved review comment #{cid}.")
+        } else {
+            format!("Reopened review comment #{cid}.")
+        };
+        Ok(())
+    }
+
     /// Returns filtered `(label, shortcut_or_hint, icon_name)` rows for the `Cmd+K` palette.
     pub fn filtered_palette_entries(&self) -> Vec<(String, String, &'static str)> {
         let (prefix, rest) = srx_kit::parse_quick_access_query(&self.palette_query);
@@ -3893,18 +3977,27 @@ impl SharbhDesktopView {
                         None
                     };
                     if let Some((path, line_no, n)) = applied_meta {
+                        let author = UiDeltaAuthor::Agent {
+                            model: "edit-prediction".to_owned(),
+                            profile: self.zed_agent.profile.label().to_ascii_lowercase(),
+                            acp_source: None,
+                        };
                         let _ = self.zed_delta.record_edit_op(
-                            UiDeltaAuthor::Agent {
-                                model: "edit-prediction".to_owned(),
-                                profile: self.zed_agent.profile.label().to_ascii_lowercase(),
-                                acp_source: None,
-                            },
+                            author.clone(),
                             &path,
                             line_no,
                             line_no,
                             0,
                             "Accepted edit prediction",
                             kiosk,
+                        );
+                        self.sync_delta_record_op(
+                            &author,
+                            &path,
+                            line_no,
+                            line_no,
+                            0,
+                            "Accepted edit prediction",
                         );
                         self.workspace.sync_active_doc_into_map();
                         self.refresh_active_code_lenses();
@@ -4244,15 +4337,18 @@ impl SharbhDesktopView {
                 doc.insert_text_at_cursor(&expanded.text, kiosk)?;
                 let rel = doc.rel_path.clone();
                 let ln = doc.cursor_line + 1;
+                let line_delta = expanded.text.matches('\n').count() as isize;
+                let author = UiDeltaAuthor::Human("local-user".to_owned());
                 let _ = self.zed_delta.record_edit_op(
-                    UiDeltaAuthor::Human("local-user".to_owned()),
+                    author.clone(),
                     &rel,
                     ln,
                     ln,
-                    expanded.text.matches('\n').count() as isize,
+                    line_delta,
                     "Inserted snippet",
                     kiosk,
                 );
+                self.sync_delta_record_op(&author, &rel, ln, ln, line_delta, "Inserted snippet");
                 self.workspace.sync_active_doc_into_map();
                 self.refresh_active_code_lenses();
                 self.status_message = format!("Inserted snippet ({} B).", expanded.text.len());
@@ -4271,18 +4367,27 @@ impl SharbhDesktopView {
                 doc.refresh_derived();
                 let rel = doc.rel_path.clone();
                 let ln = doc.cursor_line + 1;
+                let author = UiDeltaAuthor::Agent {
+                    model: "inline-assistant".to_owned(),
+                    profile: self.zed_agent.profile.label().to_ascii_lowercase(),
+                    acp_source: None,
+                };
                 let _ = self.zed_delta.record_edit_op(
-                    UiDeltaAuthor::Agent {
-                        model: "inline-assistant".to_owned(),
-                        profile: self.zed_agent.profile.label().to_ascii_lowercase(),
-                        acp_source: None,
-                    },
+                    author.clone(),
                     &rel,
                     ln,
                     ln,
                     0,
                     "Accepted Inline Assistant transform",
                     kiosk,
+                );
+                self.sync_delta_record_op(
+                    &author,
+                    &rel,
+                    ln,
+                    ln,
+                    0,
+                    "Accepted Inline Assistant transform",
                 );
                 self.workspace.sync_active_doc_into_map();
                 self.refresh_active_code_lenses();
@@ -4307,7 +4412,31 @@ impl SharbhDesktopView {
                 {
                     doc.dirty = true;
                     doc.refresh_derived();
+                    let rel = doc.rel_path.clone();
+                    let ln = doc.cursor_line + 1;
                     let _ = self.zed_collab.on_local_edit();
+                    let author = UiDeltaAuthor::Agent {
+                        model: "edit-prediction".to_owned(),
+                        profile: self.zed_agent.profile.label().to_ascii_lowercase(),
+                        acp_source: None,
+                    };
+                    let _ = self.zed_delta.record_edit_op(
+                        author.clone(),
+                        &rel,
+                        ln,
+                        ln,
+                        0,
+                        "Accepted Edit Prediction word",
+                        kiosk,
+                    );
+                    self.sync_delta_record_op(
+                        &author,
+                        &rel,
+                        ln,
+                        ln,
+                        0,
+                        "Accepted Edit Prediction word",
+                    );
                     self.workspace.sync_active_doc_into_map();
                     self.refresh_active_code_lenses();
                     self.status_message = format!("Accepted prediction word: {chunk}");
@@ -4376,8 +4505,7 @@ impl SharbhDesktopView {
                     .rev()
                     .find(|op| op.op_id < cur_head)
                     .map_or(0, |op| op.op_id);
-                self.zed_delta
-                    .rewind_active_worktree(target_op_id, kiosk)?;
+                self.zed_delta.rewind_active_worktree(target_op_id, kiosk)?;
                 #[cfg(unix)]
                 if let Some(sd) = self.shell.daemon_state_dir() {
                     let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_rewind(
@@ -6740,14 +6868,23 @@ impl SharbhDesktopView {
         let rel_for_delta = doc.rel_path.clone();
         self.refresh_active_code_lenses();
         let _ = self.zed_collab.on_local_edit();
+        let author = UiDeltaAuthor::Human("local-user".to_owned());
         let _ = self.zed_delta.record_edit_op(
-            UiDeltaAuthor::Human("local-user".to_owned()),
+            author.clone(),
             &rel_for_delta,
             line_idx + 1,
             line_idx + 1,
             0,
             "Edited line",
             kiosk,
+        );
+        self.sync_delta_record_op(
+            &author,
+            &rel_for_delta,
+            line_idx + 1,
+            line_idx + 1,
+            0,
+            "Edited line",
         );
         Ok(())
     }
@@ -7680,8 +7817,9 @@ impl SharbhDesktopView {
                     let res = doc.newline_with_auto_indent(kiosk);
                     if res.is_ok() {
                         let _ = self.zed_collab.on_local_edit();
+                        let author = UiDeltaAuthor::Human("local-user".to_owned());
                         let _ = self.zed_delta.record_edit_op(
-                            UiDeltaAuthor::Human("local-user".to_owned()),
+                            author.clone(),
                             &rel,
                             ln,
                             ln + 1,
@@ -7689,6 +7827,7 @@ impl SharbhDesktopView {
                             "Inserted newline",
                             kiosk,
                         );
+                        self.sync_delta_record_op(&author, &rel, ln, ln + 1, 1, "Inserted newline");
                     }
                     self.workspace.sync_active_doc_into_map();
                     self.refresh_active_code_lenses();

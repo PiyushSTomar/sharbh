@@ -353,7 +353,7 @@ pub fn render_thread_stage(
                             .text_color(rgba8(chrome.accent_primary))
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                let res = this.zed_delta.resolve_comment(cid, true, false);
+                                let res = this.resolve_delta_comment(cid, true);
                                 this.apply_action_status(res);
                                 cx.notify();
                             }))
@@ -405,6 +405,40 @@ pub fn render_thread_stage(
                                 cx.notify();
                             }))
                             .child("Fork Worktree"),
+                    )
+                    .child(
+                        div()
+                            .id("delta-btn-switch")
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .bg(rgba8(chrome.bg_elevated))
+                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                            .text_color(rgba8(chrome.fg_secondary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let res = this.execute_palette_action("delta: switch worktree");
+                                this.apply_action_status(res);
+                                cx.notify();
+                            }))
+                            .child("Switch"),
+                    )
+                    .child(
+                        div()
+                            .id("delta-btn-rewind")
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .bg(rgba8(chrome.bg_elevated))
+                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                            .text_color(rgba8(chrome.fg_secondary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let res = this.execute_palette_action("delta: rewind worktree");
+                                this.apply_action_status(res);
+                                cx.notify();
+                            }))
+                            .child("Rewind"),
                     )
                 })
                 .child(

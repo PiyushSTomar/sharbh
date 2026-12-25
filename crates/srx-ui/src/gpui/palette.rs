@@ -1098,8 +1098,9 @@ pub fn render_settings(
                             }))
                             .when(!kiosk, |el| {
                                 el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
-                                    let r1 = this.zed_delta.grant_workspace_trust(false);
-                                    let r2 = this.zed_repl.grant_trust("settings", false);
+                                    let k = this.shell.is_kiosk_tv();
+                                    let r1 = this.zed_delta.grant_workspace_trust(k);
+                                    let r2 = this.zed_repl.grant_trust("settings", k);
                                     this.apply_action_status(r1.and(r2));
                                     cx.notify();
                                 }))

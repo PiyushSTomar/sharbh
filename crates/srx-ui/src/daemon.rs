@@ -2104,6 +2104,26 @@ impl DesktopDaemonClient {
         ))
     }
 
+    /// Records one immutable causal Delta operation inside `srxd` (`CMD_DELTA_RECORD_OP`).
+    #[cfg(unix)]
+    pub fn delta_record_op(
+        &self,
+        req: &srx_proto::DeltaRecordOpReq,
+    ) -> Result<srx_proto::DeltaRecordOpResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_DELTA_RECORD_OP, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn delta_record_op(
+        &self,
+        _req: &srx_proto::DeltaRecordOpReq,
+    ) -> Result<srx_proto::DeltaRecordOpResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
     /// Forks a virtual worktree inside `srxd` (`CMD_DELTA_WORKTREE_FORK`).
     #[cfg(unix)]
     pub fn delta_fork_worktree(

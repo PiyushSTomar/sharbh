@@ -570,18 +570,19 @@ pub fn render_code_pane(
                         .filter(|p| p.rel_path == rel_path)
                         .map(|p| p.replacement.lines().next().unwrap_or("").to_owned());
                     let peer_cursors = this.zed_collab.remote_cursors_for_doc(&rel_path);
-                    let peer_labels: Vec<(usize, String, &'static str)> = peer_cursors
+                    let peer_labels: Vec<(usize, String, srx_icons::theme::Rgba8)> = peer_cursors
                         .iter()
                         .enumerate()
                         .map(|(i, p)| {
                             let label = p.display_name.clone();
-                            let _ = this.zed_delta.player_color_hex(i);
-                            let color_slot = match i % 3 {
-                                0 => "accent",
-                                1 => "pass",
-                                _ => "warn",
-                            };
-                            (p.line, label, color_slot)
+                            let color = parse_hex_rgba8(this.zed_delta.player_color_hex(i))
+                                .map(|[r, g, b, a]| srx_icons::theme::Rgba8 { r, g, b, a })
+                                .unwrap_or_else(|| match i % 3 {
+                                    0 => chrome.accent_primary,
+                                    1 => chrome.status_pass,
+                                    _ => chrome.status_warn,
+                                });
+                            (p.line, label, color)
                         })
                         .collect();
                     let lines = doc.visible_lines_with_folds(range.start, range.len());
@@ -627,16 +628,10 @@ pub fn render_code_pane(
                         } else {
                             None
                         };
-                        let peer_here = peer_labels.iter().find(|(pl, _, _)| *pl == line_no).map(
-                            |(_, name, slot)| {
-                                let col = match *slot {
-                                    "pass" => chrome.status_pass,
-                                    "warn" => chrome.status_warn,
-                                    _ => chrome.accent_primary,
-                                };
-                                (name.clone(), col)
-                            },
-                        );
+                        let peer_here = peer_labels
+                            .iter()
+                            .find(|(pl, _, _)| *pl == line_no)
+                            .map(|(_, name, col)| (name.clone(), *col));
                         let ghost_here = is_cursor.then(|| prediction_ghost.clone()).flatten();
                         let rel_bp = rel_path.clone();
                         let qd_mark = this.shell.ide().buffers.get(&rel_path).and_then(|b| {
@@ -1327,4 +1322,38 @@ pub fn render_code_pane(
         .overflow_hidden()
         .child(tab_strip)
         .child(body)
+}
+
+pub(crate) fn parse_hex_rgba8(hex: &str) -> Option<[u8; 4]> {
+    let raw = hex.strip_prefix('#')?;
+    match raw.len() {
+        6 => {
+            let r = u8::from_str_radix(&raw[0..2], 16).ok()?;
+            let g = u8::from_str_radix(&raw[2..4], 16).ok()?;
+            let b = u8::from_str_radix(&raw[4..6], 16).ok()?;
+            Some([r, g, b, 0xFF])
+        }
+        8 => {
+            let r = u8::from_str_radix(&raw[0..2], 16).ok()?;
+            let g = u8::from_str_radix(&raw[2..4], 16).ok()?;
+            let b = u8::from_str_radix(&raw[4..6], 16).ok()?;
+            let a = u8::from_str_radix(&raw[6..8], 16).ok()?;
+            Some([r, g, b, a])
+        }
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_hex_rgba8;
+
+    #[test]
+    fn parse_hex_rgba8_accepts_rgb_and_rgba_and_rejects_invalid() {
+        assert_eq!(parse_hex_rgba8("#3b82f6"), Some([0x3b, 0x82, 0xf6, 0xFF]));
+        assert_eq!(parse_hex_rgba8("#10b98180"), Some([0x10, 0xb9, 0x81, 0x80]));
+        assert_eq!(parse_hex_rgba8("3b82f6"), None);
+        assert_eq!(parse_hex_rgba8("#fff"), None);
+        assert_eq!(parse_hex_rgba8("#zzzzzz"), None);
+    }
 }
