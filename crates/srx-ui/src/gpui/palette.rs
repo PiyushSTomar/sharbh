@@ -11,7 +11,6 @@ use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
 };
-use srx_icons::theme::ThemeId;
 use srx_kit::BackdropMode;
 use srx_proto::FidelityProfile;
 
@@ -1133,37 +1132,61 @@ pub fn render_settings(
                     .into_any_element()
             }
             SettingsSection::Appearance => {
-                let mut themes_grid = div().flex().flex_wrap().gap_1();
-                for tid in ThemeId::ALL {
-                    let active = view.shell.theme_id() == tid;
-                    themes_grid = themes_grid.child(
-                        div()
-                            .id(SharedString::from(format!("set-theme-{}", tid.slug())))
-                            .px_2()
-                            .py_1()
-                            .rounded(px(chip_r))
-                            .bg(rgba8(if active {
-                                chrome.accent_primary
-                            } else {
-                                chrome.bg_elevated
-                            }))
-                            .border_1()
-                            .border_color(rgba8(chrome.border_subtle))
-                            .text_xs()
-                            .text_color(rgba8(if active {
-                                chrome.accent_on_primary
-                            } else {
-                                chrome.fg_primary
-                            }))
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let cvd = this.shell.is_cvd_safe();
-                                this.shell.set_theme(tid, cvd);
-                                this.status_message = format!("Theme: {}", tid.slug());
-                                cx.notify();
-                            }))
-                            .child(tid.slug()),
-                    );
+                let active_ref = view.shell.theme_ref();
+                let mut trinity_grid = div().flex().flex_wrap().gap_1();
+                let mut community_grid = div().flex().flex_wrap().gap_1();
+                for tref in srx_icons::community::ThemeRef::all_catalog()
+                    .iter()
+                    .copied()
+                {
+                    let active = active_ref == tref;
+                    let pal = srx_icons::community::palette_for(tref, view.shell.is_cvd_safe());
+                    let slug = tref.slug();
+                    let pill = div()
+                        .id(SharedString::from(format!("set-theme-{slug}")))
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(if active {
+                            chrome.accent_primary
+                        } else {
+                            chrome.bg_elevated
+                        }))
+                        .border_1()
+                        .border_color(rgba8(chrome.border_subtle))
+                        .text_xs()
+                        .text_color(rgba8(if active {
+                            chrome.accent_on_primary
+                        } else {
+                            chrome.fg_primary
+                        }))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let cvd = this.shell.is_cvd_safe();
+                            this.shell.set_theme_ref(tref, cvd);
+                            this.status_message = format!("Theme: {}", tref.slug());
+                            cx.notify();
+                        }))
+                        .child(
+                            div()
+                                .w(px(8.0))
+                                .h(px(8.0))
+                                .rounded_full()
+                                .bg(rgba8(pal.chrome().accent_primary)),
+                        )
+                        .child(slug);
+                    match tref {
+                        srx_icons::community::ThemeRef::Builtin(_) => {
+                            trinity_grid = trinity_grid.child(pill);
+                        }
+                        srx_icons::community::ThemeRef::Community(_) => {
+                            community_grid = community_grid.child(pill);
+                        }
+                    }
                 }
                 div()
                     .flex()
@@ -1173,9 +1196,16 @@ pub fn render_settings(
                         div()
                             .text_xs()
                             .text_color(rgba8(chrome.fg_muted))
-                            .child("THEMES (22 TRINITY + HIGH CONTRAST)"),
+                            .child("SHARBH TRINITY (22)"),
                     )
-                    .child(themes_grid)
+                    .child(trinity_grid)
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_muted))
+                            .child("COMMUNITY OPEN SOURCE (40)"),
+                    )
+                    .child(community_grid)
                     .child(
                         div()
                             .flex()

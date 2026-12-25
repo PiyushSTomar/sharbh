@@ -37,10 +37,10 @@ mod zed_dx;
 
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use sha2::{Digest, Sha256};
+use srx_icons::community::{CommunityThemeId, ResolvedThemeRef, ThemeRef, resolve_ref};
 use srx_icons::theme::{
-    AnsiTokens, OutputCapability, ResolveInput, ResolvedTheme, TOKENS_SCHEMA_SHA256, ThemeFamily,
-    ThemeId, ThemeResolver, detect_output_capability, format_ansi_fg, format_safety_capsule_line,
-    spec_for,
+    AnsiTokens, OutputCapability, ResolveInput, TOKENS_SCHEMA_SHA256, ThemeFamily,
+    detect_output_capability, format_ansi_fg, format_safety_capsule_line,
 };
 use srx_icons::{DefaultIconRegistry, IconMode, IconRegistry};
 use srx_kernel::{
@@ -69,10 +69,11 @@ use std::process::ExitCode;
     name = "srx",
     version,
     about = "Unified Sharbh terminal UI (TTY) and scriptable CLI (subcommands or piped output).",
-    subcommand_precedence_over_arg = true
+    subcommand_precedence_over_arg = true,
+    after_help = "Quick Start:\n  srx                              Start the interactive TUI\n  srx -p \"summarize git status\"    Run a one-shot prompt\n  srx theme list                   List all 62 Trinity and community themes\n  srx --theme catppuccin-mocha     Run with an open-source community theme\n  srx --density compact            Override UI spacing density (compact, normal, comfortable)\n  srx doctor                       Check local runtime health and config layers"
 )]
 struct Cli {
-    /// Override active built-in theme slug (e.g. sharbh-dark, patra-light, shulni, prangri, hc-dark).
+    /// Override active theme slug (e.g. sharbh-dark, catppuccin-mocha, nord, ayu-dark, rose-pine, hc-dark).
     #[arg(long, global = true)]
     theme: Option<String>,
     /// Explicitly enable or disable CVD-safe signal colors.
@@ -1381,7 +1382,7 @@ fn main() -> ExitCode {
 }
 
 struct CliThemeContext {
-    resolved: ResolvedTheme,
+    resolved_ref: ResolvedThemeRef,
     output_cap: OutputCapability,
     icon_mode: IconMode,
     font_resolution: ResolvedFontProfile,
@@ -1532,7 +1533,7 @@ fn resolve_cli_theme(
     let style_cfg = parse_style_config_layers(None, user_raw.as_deref(), repo_raw.as_deref());
 
     let explicit_cvd_safe = cli_cvd_safe.or(style_cfg.user_cvd_safe);
-    let resolved = ThemeResolver::resolve(ResolveInput {
+    let resolved_ref = resolve_ref(ResolveInput {
         org_mdm_locked: style_cfg.org_mdm_locked.as_deref(),
         org_mdm_locked_cvd_safe: style_cfg.org_mdm_locked_cvd_safe,
         org_mdm_locked_auto_hc: style_cfg.org_mdm_locked_auto_hc,
@@ -1558,7 +1559,7 @@ fn resolve_cli_theme(
     let font_resolution = resolve_desktop_font_profile(requested_font, &search_dirs);
 
     CliThemeContext {
-        resolved,
+        resolved_ref,
         output_cap,
         icon_mode,
         font_resolution,
@@ -1568,15 +1569,20 @@ fn resolve_cli_theme(
 }
 
 fn theme_telemetry_json(ctx: &CliThemeContext) -> serde_json::Value {
+    let theme_catalog = match ctx.resolved_ref.theme_ref {
+        ThemeRef::Builtin(_) => "trinity",
+        ThemeRef::Community(_) => "community",
+    };
     serde_json::json!({
-        "theme_id": ctx.resolved.selection.id.slug(),
-        "theme_family": ctx.resolved.family.map(ThemeFamily::slug),
-        "theme_source": ctx.resolved.source.as_str(),
-        "polarity": ctx.resolved.polarity.as_str(),
-        "auto_polarity": ctx.resolved.auto_polarity,
-        "capsule_variant": ctx.resolved.capsule_variant.as_str(),
-        "alias_resolved_from": ctx.resolved.alias_resolved_from,
-        "cvd_safe": ctx.resolved.selection.cvd_safe,
+        "theme_id": ctx.resolved_ref.theme_ref.slug(),
+        "theme_catalog": theme_catalog,
+        "theme_family": ctx.resolved_ref.family.map(ThemeFamily::slug).or(ctx.resolved_ref.community_family),
+        "theme_source": ctx.resolved_ref.source.as_str(),
+        "polarity": ctx.resolved_ref.polarity.as_str(),
+        "auto_polarity": ctx.resolved_ref.auto_polarity,
+        "capsule_variant": ctx.resolved_ref.capsule_variant.as_str(),
+        "alias_resolved_from": ctx.resolved_ref.alias_resolved_from,
+        "cvd_safe": ctx.resolved_ref.cvd_safe,
         "output_capability": format!("{:?}", ctx.output_cap),
         "tokens_schema_sha256": TOKENS_SCHEMA_SHA256,
         "font_profile": ctx.font_resolution.requested.as_str(),
@@ -1585,9 +1591,9 @@ fn theme_telemetry_json(ctx: &CliThemeContext) -> serde_json::Value {
         "verified_sidecar_count": ctx.font_resolution.sidecar_fonts.len(),
         "icon_mode": icon_mode_slug(ctx.icon_mode),
         "icon_catalog": icons::catalog_health_json(),
-        "deprecated_alias": ctx.resolved.deprecated_alias,
+        "deprecated_alias": ctx.resolved_ref.deprecated_alias,
         "legacy_icons_theme_warning": ctx.legacy_icons_theme_warning,
-        "fallback_reason": ctx.resolved.fallback_reason,
+        "fallback_reason": ctx.resolved_ref.fallback_reason,
         "safety_capsule_lock_enforced": true,
         "rejected_repo_style_keys": ctx.rejected_repo_style_keys,
     })
@@ -2748,9 +2754,9 @@ fn cmd_swarm_slash(
 
 fn closest_theme_slug(query: &str) -> &'static str {
     let q = query.to_ascii_lowercase();
-    ThemeId::ALL
+    ThemeRef::all_catalog()
         .iter()
-        .map(|id| id.slug())
+        .map(|r| r.slug())
         .min_by_key(|cand| edit_distance(&q, cand))
         .unwrap_or("sharbh-dark")
 }
@@ -2972,10 +2978,23 @@ fn cmd_theme(action: ThemeAction, ctx: &CliThemeContext) -> Result<ExitCode, Str
                         })
                     })
                     .collect();
+                let community_themes: Vec<_> = CommunityThemeId::ALL
+                    .iter()
+                    .map(|id| {
+                        serde_json::json!({
+                            "slug": id.slug(),
+                            "display_name": id.display_name(),
+                            "family": id.family(),
+                            "polarity": if id.is_dark() { "dark" } else { "light" },
+                        })
+                    })
+                    .collect();
                 let doc = serde_json::json!({
                     "families": families,
                     "hc_baselines": ["hc-dark", "hc-light"],
-                    "theme_count": ThemeId::ALL.len(),
+                    "community_themes": community_themes,
+                    "community_count": CommunityThemeId::ALL.len(),
+                    "theme_count": ThemeRef::all_catalog().len(),
                 });
                 println!(
                     "{}",
@@ -2992,6 +3011,18 @@ fn cmd_theme(action: ThemeAction, ctx: &CliThemeContext) -> Result<ExitCode, Str
                     );
                 }
                 println!("  hc        dark=hc-dark         light=hc-light");
+                println!(
+                    "\nCommunity Open-Source Themes ({} MIT/Apache-2.0 flavors):",
+                    CommunityThemeId::ALL.len()
+                );
+                for id in CommunityThemeId::ALL {
+                    let pol = if id.is_dark() { "dark" } else { "light" };
+                    println!(
+                        "  {:<24}  family={:<14}  polarity={pol}",
+                        id.slug(),
+                        id.family()
+                    );
+                }
             }
             Ok(ExitCode::SUCCESS)
         }
@@ -3003,36 +3034,51 @@ fn cmd_theme(action: ThemeAction, ctx: &CliThemeContext) -> Result<ExitCode, Str
                         .map_err(|e| e.to_string())?
                 );
             } else {
-                println!("Active theme: {}", ctx.resolved.selection.id.slug());
-                println!("  source:      {}", ctx.resolved.source.as_str());
-                println!("  polarity:    {}", ctx.resolved.polarity.as_str());
-                println!("  cvd_safe:    {}", ctx.resolved.selection.cvd_safe);
-                println!("  capsule:     {}", ctx.resolved.capsule_variant.as_str());
+                let catalog = match ctx.resolved_ref.theme_ref {
+                    ThemeRef::Builtin(_) => "trinity",
+                    ThemeRef::Community(_) => "community",
+                };
+                println!("Active theme: {}", ctx.resolved_ref.theme_ref.slug());
+                println!("  catalog:     {catalog}");
+                println!("  source:      {}", ctx.resolved_ref.source.as_str());
+                println!("  polarity:    {}", ctx.resolved_ref.polarity.as_str());
+                println!("  cvd_safe:    {}", ctx.resolved_ref.cvd_safe);
+                println!(
+                    "  capsule:     {}",
+                    ctx.resolved_ref.capsule_variant.as_str()
+                );
                 println!("  capability:  {:?}", ctx.output_cap);
             }
             Ok(ExitCode::SUCCESS)
         }
         ThemeAction::Preview { slug } => {
-            let (id_opt, is_dep, _is_cvd, _is_auto, alias) =
-                ThemeResolver::parse_slug_detailed(&slug, true);
-            let Some(id) = id_opt else {
+            if ThemeRef::from_slug(&slug).is_none() {
                 let suggestion = closest_theme_slug(&slug);
                 return Err(format!(
                     "Unknown theme slug '{slug}'. Did you mean '{suggestion}'?"
                 ));
-            };
-            let spec = spec_for(id, ctx.resolved.selection.cvd_safe);
+            }
+            let resolved = resolve_ref(ResolveInput {
+                cli_theme: Some(&slug),
+                os_prefers_dark: Some(true),
+                explicit_cvd_safe: Some(ctx.resolved_ref.cvd_safe),
+                ..ResolveInput::default()
+            });
+            let palette = resolved.palette;
             let cap = ctx.output_cap;
             println!(
                 "Theme Preview: {} (polarity={}, capsule={})",
-                id.slug(),
-                id.polarity().as_str(),
-                id.capsule_variant().as_str()
+                resolved.theme_ref.slug(),
+                resolved.polarity.as_str(),
+                resolved.capsule_variant.as_str()
             );
-            if is_dep {
-                println!("Note: '{slug}' is a deprecated alias for '{}'.", id.slug());
-            } else if let Some(target) = alias {
-                println!("Alias: '{slug}' -> '{target}'.");
+            if resolved.deprecated_alias {
+                println!(
+                    "Note: '{slug}' is a deprecated alias for '{}'.",
+                    resolved.theme_ref.slug()
+                );
+            } else if let Some(origin) = resolved.alias_resolved_from {
+                println!("Alias: '{origin}' -> '{}'.", resolved.theme_ref.slug());
             }
             println!("Output fidelity: {cap:?}");
             let reset = if cap == OutputCapability::NoColor {
@@ -3041,14 +3087,30 @@ fn cmd_theme(action: ThemeAction, ctx: &CliThemeContext) -> Result<ExitCode, Str
                 "\x1b[0m"
             };
             let swatches = [
-                ("pass", spec.ansi().role_pass, spec.chrome().status_pass),
-                ("warn", spec.ansi().role_warn, spec.chrome().status_warn),
-                ("fail", spec.ansi().role_fail, spec.chrome().status_fail),
-                ("info", spec.ansi().role_info, spec.chrome().status_info),
+                (
+                    "pass",
+                    palette.ansi().role_pass,
+                    palette.chrome().status_pass,
+                ),
+                (
+                    "warn",
+                    palette.ansi().role_warn,
+                    palette.chrome().status_warn,
+                ),
+                (
+                    "fail",
+                    palette.ansi().role_fail,
+                    palette.chrome().status_fail,
+                ),
+                (
+                    "info",
+                    palette.ansi().role_info,
+                    palette.chrome().status_info,
+                ),
             ];
             print!("Swatches:");
             for (name, role, rgb) in swatches {
-                let idx256 = spec.ansi().palette256_indices[role.max(0) as usize];
+                let idx256 = palette.ansi().palette256_indices[role.max(0) as usize];
                 let seq = if cap == OutputCapability::NoColor {
                     String::new()
                 } else {
@@ -3061,9 +3123,9 @@ fn cmd_theme(action: ThemeAction, ctx: &CliThemeContext) -> Result<ExitCode, Str
                 String::new()
             } else {
                 format_ansi_fg(AnsiTokens::project_role(
-                    spec.ansi().role_accent,
-                    spec.syntax().keyword,
-                    spec.ansi().palette256_indices[spec.ansi().role_accent.max(0) as usize],
+                    palette.ansi().role_accent,
+                    palette.syntax().keyword,
+                    palette.ansi().palette256_indices[palette.ansi().role_accent.max(0) as usize],
                     cap,
                 ))
             };
@@ -3071,9 +3133,9 @@ fn cmd_theme(action: ThemeAction, ctx: &CliThemeContext) -> Result<ExitCode, Str
                 String::new()
             } else {
                 format_ansi_fg(AnsiTokens::project_role(
-                    spec.ansi().role_warn,
-                    spec.syntax().type_name,
-                    spec.ansi().palette256_indices[spec.ansi().role_warn.max(0) as usize],
+                    palette.ansi().role_warn,
+                    palette.syntax().type_name,
+                    palette.ansi().palette256_indices[palette.ansi().role_warn.max(0) as usize],
                     cap,
                 ))
             };
@@ -3081,9 +3143,9 @@ fn cmd_theme(action: ThemeAction, ctx: &CliThemeContext) -> Result<ExitCode, Str
                 String::new()
             } else {
                 format_ansi_fg(AnsiTokens::project_role(
-                    spec.ansi().role_info,
-                    spec.syntax().function,
-                    spec.ansi().palette256_indices[spec.ansi().role_info.max(0) as usize],
+                    palette.ansi().role_info,
+                    palette.syntax().function,
+                    palette.ansi().palette256_indices[palette.ansi().role_info.max(0) as usize],
                     cap,
                 ))
             };
@@ -3091,9 +3153,9 @@ fn cmd_theme(action: ThemeAction, ctx: &CliThemeContext) -> Result<ExitCode, Str
                 String::new()
             } else {
                 format_ansi_fg(AnsiTokens::project_role(
-                    spec.ansi().role_pass,
-                    spec.syntax().string,
-                    spec.ansi().palette256_indices[spec.ansi().role_pass.max(0) as usize],
+                    palette.ansi().role_pass,
+                    palette.syntax().string,
+                    palette.ansi().palette256_indices[palette.ansi().role_pass.max(0) as usize],
                     cap,
                 ))
             };
@@ -3741,11 +3803,11 @@ fn cmd_doctor(
     );
     println!(
         "  theme:              {}",
-        theme_ctx.resolved.selection.id.slug()
+        theme_ctx.resolved_ref.theme_ref.slug()
     );
     println!(
         "  cvd_safe:           {}",
-        theme_ctx.resolved.selection.cvd_safe
+        theme_ctx.resolved_ref.cvd_safe
     );
     println!("  output_capability:  {:?}", theme_ctx.output_cap);
     println!("  tokens_sha256:      {}", TOKENS_SCHEMA_SHA256);
@@ -3786,16 +3848,16 @@ fn cmd_doctor(
         raw_remote_state_str(hw_probes.remote_state)
     );
     println!("  safety_lock:        true");
-    if theme_ctx.resolved.deprecated_alias {
+    if theme_ctx.resolved_ref.deprecated_alias {
         println!(
             "  warn:               deprecated theme alias used (prefer {})",
-            theme_ctx.resolved.selection.id.slug()
+            theme_ctx.resolved_ref.theme_ref.slug()
         );
     }
     if theme_ctx.legacy_icons_theme_warning {
         println!("  warn:               legacy [icons].theme used (move to [theme].theme)");
     }
-    if let Some(reason) = theme_ctx.resolved.fallback_reason {
+    if let Some(reason) = theme_ctx.resolved_ref.fallback_reason {
         println!("  fallback_reason:    {reason}");
     }
     if !theme_ctx.rejected_repo_style_keys.is_empty() {
@@ -3914,8 +3976,8 @@ fn cmd_config(action: ConfigAction, theme_ctx: &CliThemeContext) -> Result<(), S
                 println!("autonomy: {:?}", resolved.autonomy);
                 println!("sandbox:  {:?}", resolved.sandbox);
                 println!("egress:   {:?}", resolved.egress);
-                println!("theme:    {}", theme_ctx.resolved.selection.id.slug());
-                println!("cvd_safe: {}", theme_ctx.resolved.selection.cvd_safe);
+                println!("theme:    {}", theme_ctx.resolved_ref.theme_ref.slug());
+                println!("cvd_safe: {}", theme_ctx.resolved_ref.cvd_safe);
                 println!("output:   {:?}", theme_ctx.output_cap);
                 println!("tokens:   {TOKENS_SCHEMA_SHA256}");
                 if !theme_ctx.rejected_repo_style_keys.is_empty() {
@@ -3998,7 +4060,7 @@ fn cmd_policy(action: PolicyAction, theme_ctx: &CliThemeContext) -> Result<(), S
                     serde_json::to_string_pretty(&decision).map_err(|e| e.to_string())?
                 );
             } else {
-                let spec = theme_ctx.resolved.spec;
+                let spec = theme_ctx.resolved_ref.palette;
                 let fail_color = AnsiTokens::project_role(
                     spec.ansi().role_fail,
                     spec.chrome().status_fail,
@@ -4060,7 +4122,7 @@ fn cmd_policy(action: PolicyAction, theme_ctx: &CliThemeContext) -> Result<(), S
                     serde_json::to_string_pretty(&card).map_err(|e| e.to_string())?
                 );
             } else {
-                let spec = theme_ctx.resolved.spec;
+                let spec = theme_ctx.resolved_ref.palette;
                 let fail_color = AnsiTokens::project_role(
                     spec.ansi().role_fail,
                     spec.chrome().status_fail,
@@ -6515,6 +6577,47 @@ mod cli_docs_parity_tests {
             Some(srx_kit::DensityClampReason::TvKioskLocked)
         );
         Ok(())
+    }
+
+    #[test]
+    fn cli_theme_catalog_resolution_alias_exclusion_and_size() {
+        use super::{Cli, closest_theme_slug};
+        use srx_icons::community::{CommunityThemeId, ThemeRef, resolve_ref};
+        use srx_icons::theme::ResolveInput;
+
+        assert_eq!(ThemeRef::all_catalog().len(), 62);
+        assert!(std::mem::size_of::<Cli>() <= 512);
+
+        let catppuccin = resolve_ref(ResolveInput {
+            cli_theme: Some("catppuccin-mocha"),
+            os_prefers_dark: Some(true),
+            ..ResolveInput::default()
+        });
+        assert_eq!(
+            catppuccin.theme_ref,
+            ThemeRef::Community(CommunityThemeId::CatppuccinMocha)
+        );
+
+        let nord_alias = resolve_ref(ResolveInput {
+            cli_theme: Some("nord-frost"),
+            os_prefers_dark: Some(true),
+            ..ResolveInput::default()
+        });
+        assert_eq!(
+            nord_alias.theme_ref,
+            ThemeRef::Community(CommunityThemeId::Nord)
+        );
+        assert_eq!(nord_alias.alias_resolved_from, Some("nord"));
+
+        let excluded = resolve_ref(ResolveInput {
+            cli_theme: Some("zenburn"),
+            os_prefers_dark: Some(true),
+            ..ResolveInput::default()
+        });
+        assert_eq!(excluded.theme_ref.slug(), "sharbh-dark");
+        assert!(excluded.fallback_reason.is_some());
+
+        assert_eq!(closest_theme_slug("catppucin-mocha"), "catppuccin-mocha");
     }
 
     #[test]

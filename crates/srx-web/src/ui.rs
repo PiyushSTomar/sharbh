@@ -6,7 +6,9 @@
 use crate::daemon::{DaemonSnapshot, sanitize_terminal_output};
 use crate::highlight::highlight_line;
 use crate::market::MarketCatalogPage;
-use crate::security::{WebAuditEvent, WebSessionSummary, theme_family_slug, validate_theme_slug};
+use crate::security::{
+    WebAuditEvent, WebSessionSummary, theme_ref_family_slug, validate_theme_slug,
+};
 use crate::workspace::{
     DiffLineKind, WorkspaceDiffView, WorkspaceEntry, WorkspaceFileView, WorkspacePlanBoard,
     WorkspaceSearchHit, parent_rel_dir,
@@ -666,11 +668,97 @@ fn emit_syntax_vars(out: &mut String, selector: &str, id: ThemeId, cvd: bool) {
     ));
 }
 
+/// Emits CSS custom properties for any unified [`srx_icons::community::ThemeRef`].
+fn emit_palette_vars(
+    out: &mut String,
+    selector: &str,
+    theme_ref: srx_icons::community::ThemeRef,
+    cvd: bool,
+) {
+    let palette = srx_icons::community::palette_for(theme_ref, cvd);
+    let chrome = palette.chrome();
+    let syn = palette.syntax();
+    let diff = palette.diff();
+    let is_light = !palette.is_dark();
+    let is_hc = palette.is_high_contrast;
+    let panel = if is_light {
+        chrome.bg_recessed
+    } else {
+        chrome.bg_elevated
+    };
+    let elev = if is_light {
+        chrome.bg_elevated
+    } else {
+        chrome.bg_overlay
+    };
+    let border = if is_hc {
+        hex(chrome.border_default)
+    } else {
+        rgba(chrome.border_subtle, "0.30")
+    };
+    let border_hi = if is_hc {
+        if is_light {
+            hex(chrome.fg_primary)
+        } else {
+            hex(chrome.focus_ring)
+        }
+    } else {
+        rgba(chrome.accent_primary, "0.45")
+    };
+    let shadow_override =
+        if theme_ref == srx_icons::community::ThemeRef::Builtin(ThemeId::ShunyaDark) || is_hc {
+            " --shadow-card: none;"
+        } else {
+            ""
+        };
+    out.push_str(&format!(
+        "{selector} {{\n  color-scheme: {};\n  --bg: {}; --panel: {}; --elev: {}; --border: {border}; --border-hi: {border_hi};\n  --ink: {}; --prose: {}; --muted: {};\n  --accent: {}; --accent-hi: {}; --cta-bg: {}; --cta-ink: {};\n  --ok: {}; --ok-soft: {}; --warn: {}; --warn-soft: {};\n  --bad: {}; --bad-soft: {}; --info: {}; --info-soft: {};\n  --syn-kw: {}; --syn-fn: {}; --syn-ty: {}; --syn-str: {}; --syn-num: {}; --syn-cmt: {}; --syn-prop: {}; --syn-op: {}; --syn-attr: {}; --syn-tag: {}; --syn-doc: {};\n  --diff-add-bg: {}; --diff-add-fg: {}; --diff-add-gutter: {};\n  --diff-del-bg: {}; --diff-del-fg: {}; --diff-del-gutter: {};\n  --diff-hunk-bg: {}; --diff-hunk-fg: {};{shadow_override}\n}}\n",
+        if is_light { "light" } else { "dark" },
+        hex(chrome.bg_canvas),
+        hex(panel),
+        hex(elev),
+        hex(chrome.fg_primary),
+        hex(chrome.fg_secondary),
+        hex(chrome.fg_muted),
+        hex(chrome.accent_primary),
+        hex(chrome.accent_primary),
+        hex(chrome.fg_primary),
+        hex(chrome.fg_inverse),
+        hex(chrome.status_pass),
+        rgba(chrome.status_pass, "0.12"),
+        hex(chrome.status_warn),
+        rgba(chrome.status_warn, "0.12"),
+        hex(chrome.status_fail),
+        rgba(chrome.status_fail, "0.12"),
+        hex(chrome.status_info),
+        rgba(chrome.status_info, "0.12"),
+        hex(syn.keyword),
+        hex(syn.function),
+        hex(syn.type_name),
+        hex(syn.string),
+        hex(syn.number),
+        hex(syn.comment),
+        hex(syn.property),
+        hex(syn.operator),
+        hex(syn.attribute),
+        hex(syn.tag),
+        hex(syn.comment_doc),
+        hex(diff.add_bg),
+        hex(diff.add_fg),
+        hex(diff.add_gutter),
+        hex(diff.del_bg),
+        hex(diff.del_fg),
+        hex(diff.del_gutter),
+        hex(diff.hunk_bg),
+        hex(diff.hunk_fg),
+    ));
+}
+
 /// Parses and validates `/assets/theme/<slug>/<polarity>/<cvd>.css` against the compiled allowlist.
 ///
 /// Rejects path traversal, unknown slugs, mismatched polarity, or extra segments (`None` -> 404).
 #[must_use]
-pub fn parse_theme_css_route(path: &str) -> Option<(ThemeId, bool)> {
+pub fn parse_theme_css_route(path: &str) -> Option<(srx_icons::community::ThemeRef, bool)> {
     let inner = path.strip_prefix("/assets/theme/")?.strip_suffix(".css")?;
     let mut parts = inner.split('/');
     let slug = parts.next()?;
@@ -696,34 +784,42 @@ pub fn parse_theme_css_route(path: &str) -> Option<(ThemeId, bool)> {
         "cvd" => true,
         _ => return None,
     };
-    let id = if let Some(family) = ThemeFamily::from_slug(slug) {
-        if want_dark {
+    let theme_ref = if let Some(family) = ThemeFamily::from_slug(slug) {
+        srx_icons::community::ThemeRef::Builtin(if want_dark {
             family.dark_theme()
         } else {
             family.light_theme()
-        }
+        })
     } else if slug == "hc" {
-        if want_dark {
+        srx_icons::community::ThemeRef::Builtin(if want_dark {
             ThemeId::HcDark
         } else {
             ThemeId::HcLight
-        }
-    } else {
-        let exact = ThemeId::from_slug(slug)?;
+        })
+    } else if let Some(exact) = ThemeId::from_slug(slug) {
         if exact.is_dark() != want_dark {
             return None;
         }
-        exact
+        srx_icons::community::ThemeRef::Builtin(exact)
+    } else {
+        let exact = srx_icons::community::CommunityThemeId::from_slug(slug)?;
+        if exact.is_dark() != want_dark {
+            return None;
+        }
+        srx_icons::community::ThemeRef::Community(exact)
     };
-    Some((id, cvd))
+    Some((theme_ref, cvd))
 }
 
 /// Returns the canonical sessionless stylesheet href for `(theme_slug, cvd_safe)`.
 #[must_use]
 pub fn theme_css_href(theme_slug: &str, cvd_safe: bool) -> String {
-    let (id, _) = validate_theme_slug(theme_slug).unwrap_or((ThemeId::SharbhDark, "sharbh-dark"));
-    let family = theme_family_slug(id);
-    let polarity = match id.polarity() {
+    let (theme_ref, _) = validate_theme_slug(theme_slug).unwrap_or((
+        srx_icons::community::ThemeRef::Builtin(ThemeId::SharbhDark),
+        "sharbh-dark",
+    ));
+    let family = theme_ref_family_slug(theme_ref);
+    let polarity = match theme_ref.polarity() {
         ThemePolarity::Dark => "dark",
         ThemePolarity::Light => "light",
     };
@@ -731,25 +827,27 @@ pub fn theme_css_href(theme_slug: &str, cvd_safe: bool) -> String {
     format!("/assets/theme/{family}/{polarity}/{cvd}.css")
 }
 
-/// Builds a standalone sessionless stylesheet for one compiled `(ThemeId, cvd_safe)` state.
+/// Builds a standalone sessionless stylesheet for one compiled `(ThemeRef, cvd_safe)` state.
 ///
-/// Emits strictly pre-compiled `srx-icons::theme::spec_for` values with zero user interpolation.
+/// Emits strictly pre-compiled `srx-icons::community::palette_for` values with zero user interpolation.
 #[must_use]
-pub fn build_theme_css(id: ThemeId, cvd: bool) -> String {
-    let polarity = match id.polarity() {
+pub fn build_theme_css(theme_ref: srx_icons::community::ThemeRef, cvd: bool) -> String {
+    let polarity = match theme_ref.polarity() {
         ThemePolarity::Dark => "dark",
         ThemePolarity::Light => "light",
     };
     let cvd_label = if cvd { "cvd" } else { "std" };
     let mut out = format!(
         "/* Sharbh Theme: {} polarity={polarity} cvd={cvd_label} */\n",
-        id.slug()
+        theme_ref.slug()
     );
-    emit_family_vars(&mut out, ":root", id, cvd);
+    emit_palette_vars(&mut out, ":root", theme_ref, cvd);
     if cvd {
         out.push_str(".card, .morph-pop, .ws-pop { border-color: var(--border-hi); }\n");
     }
-    if id == ThemeId::ShunyaDark || id.is_high_contrast() {
+    if theme_ref == srx_icons::community::ThemeRef::Builtin(ThemeId::ShunyaDark)
+        || theme_ref.is_high_contrast()
+    {
         out.push_str("body { background: var(--bg); }\n");
     }
     out
@@ -2991,7 +3089,7 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
     let v_chk = |name: &str| {
         if active_view == name { " checked" } else { "" }
     };
-    let mut theme_opts = String::new();
+    let mut theme_opts = String::from("<optgroup label=\"Sharbh Trinity\">");
     for id in ThemeId::ALL {
         let slug = id.slug();
         let sel = if slug == view.session.theme_slug {
@@ -3001,6 +3099,18 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
         };
         theme_opts.push_str(&format!("<option value=\"{slug}\"{sel}>{slug}</option>"));
     }
+    theme_opts.push_str("</optgroup><optgroup label=\"Community Open Source\">");
+    for cid in srx_icons::community::CommunityThemeId::ALL {
+        let slug = cid.slug();
+        let name = cid.display_name();
+        let sel = if slug == view.session.theme_slug {
+            " selected"
+        } else {
+            ""
+        };
+        theme_opts.push_str(&format!("<option value=\"{slug}\"{sel}>{name}</option>"));
+    }
+    theme_opts.push_str("</optgroup>");
     let mut density_opts = String::new();
     for d in UiDensity::ALL {
         let name = d.as_str();

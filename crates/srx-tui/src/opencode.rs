@@ -1,8 +1,5 @@
 //! OpenCode TUI parity state: multiline composer, cursor/history, `@`/`/` autocomplete,
-//! `!` shell mode, interactive pickers (all 36 JSON themes), `/btw` overlay, and scrollable diff.
-
-use crate::theme::{builtin_json_theme, builtin_json_theme_slugs, parse_hex_rgb};
-use srx_icons::theme::ThemeId;
+//! `!` shell mode, interactive pickers (all 62 catalog themes), `/btw` overlay, and scrollable diff.
 
 /// Interactive picker modal kind (`Ctrl+P` command palette, models, agents, themes, sessions,
 /// settings, and machines).
@@ -23,7 +20,7 @@ impl PickerKind {
             Self::CommandPalette => "Command Palette (Ctrl+P)",
             Self::ModelPicker => "Select Model (42 Providers)",
             Self::AgentPicker => "Select Agent Mode",
-            Self::ThemePicker => "Select Theme (36 JSON themes)",
+            Self::ThemePicker => "Select Theme (22 Trinity + 40 OSS)",
             Self::SessionPicker => "Switch Session",
             Self::SettingsPicker => "Settings (14 Categories)",
             Self::MachinePicker => "Switch Machine (Local/SSH/WSL/Iroh)",
@@ -76,7 +73,7 @@ impl PickerModal {
                     "Switch Agent Mode",
                     "Build / Plan / General / Explore",
                 ),
-                item("/themes", "Switch Theme", "All 36 WCAG JSON themes"),
+                item("/themes", "Switch Theme", "All 62 Trinity + OSS themes"),
                 item(
                     "/sessions",
                     "Switch Session",
@@ -150,40 +147,35 @@ impl PickerModal {
                 item("General", "General", "Balanced multi-step reasoning"),
                 item("Explore", "Explore", "Read-only fast search and mapping"),
             ],
-            PickerKind::ThemePicker => builtin_json_theme_slugs()
+            PickerKind::ThemePicker => srx_icons::community::ThemeRef::all_catalog()
                 .iter()
-                .map(|slug| {
-                    let is_trinity = ThemeId::from_slug(slug).is_some();
-                    let (polarity, swatch) = match builtin_json_theme(slug) {
-                        Ok(doc) => {
-                            let pol = if doc.is_dark { "Dark" } else { "Light" };
-                            let rgb = match (
-                                parse_hex_rgb(&doc.colors.bg),
-                                parse_hex_rgb(&doc.colors.accent),
-                                parse_hex_rgb(&doc.colors.fg),
-                            ) {
-                                (Ok(bg), Ok(ac), Ok(fg)) => Some([
-                                    (bg.r, bg.g, bg.b),
-                                    (ac.r, ac.g, ac.b),
-                                    (fg.r, fg.g, fg.b),
-                                ]),
-                                _ => None,
-                            };
-                            (pol, rgb)
-                        }
-                        Err(_) => ("Dark", None),
+                .copied()
+                .map(|theme_ref| {
+                    let palette = srx_icons::community::palette_for(theme_ref, false);
+                    let chrome = palette.chrome();
+                    let pol = if palette.is_dark() { "Dark" } else { "Light" };
+                    let kind = match theme_ref {
+                        srx_icons::community::ThemeRef::Builtin(_) => "Trinity",
+                        srx_icons::community::ThemeRef::Community(_) => "OSS",
                     };
-                    let detail = if is_trinity {
-                        format!("{polarity} · Trinity theme")
-                    } else {
-                        // Ready for Worker 1 ThemeRef integration; never claim applied silently.
-                        format!("{polarity} · JSON preview (ThemeRef pending)")
-                    };
+                    let slug = theme_ref.slug();
                     PickerItem {
-                        id: (*slug).to_owned(),
+                        id: slug.to_owned(),
                         label: format!("[■■■] {slug}"),
-                        detail,
-                        swatch_rgb: swatch,
+                        detail: format!("{pol} · {kind}"),
+                        swatch_rgb: Some([
+                            (chrome.bg_canvas.r, chrome.bg_canvas.g, chrome.bg_canvas.b),
+                            (
+                                chrome.accent_primary.r,
+                                chrome.accent_primary.g,
+                                chrome.accent_primary.b,
+                            ),
+                            (
+                                chrome.fg_primary.r,
+                                chrome.fg_primary.g,
+                                chrome.fg_primary.b,
+                            ),
+                        ]),
                     }
                 })
                 .collect(),
@@ -193,7 +185,7 @@ impl PickerModal {
                 .collect(),
             PickerKind::SettingsPicker => vec![
                 item("general", "General", "Locale and startup defaults"),
-                item("appearance", "Appearance", "36 JSON + 10 Sharbh themes"),
+                item("appearance", "Appearance", "22 Trinity + 40 OSS themes"),
                 item("providers", "Providers", "42 offline providers"),
                 item("models", "Models", "Effort, favorites, 20% buffer"),
                 item("agents", "Agents", "Build / Plan / General / Explore"),
@@ -472,9 +464,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn picker_has_all_36_themes_and_filters() {
+    fn picker_has_all_62_themes_and_filters() {
         let mut p = PickerModal::open(PickerKind::ThemePicker, &[]);
-        assert_eq!(p.items.len(), 36);
+        assert_eq!(p.items.len(), 62);
         assert!(p.items.iter().all(|it| it.label.starts_with("[■■■] ")));
         assert!(
             p.items
@@ -489,10 +481,15 @@ mod tests {
         assert!(
             p.items
                 .iter()
-                .any(|it| it.id == "oled-night" && it.detail.contains("ThemeRef pending"))
+                .any(|it| it.id == "catppuccin-mocha" && it.detail.contains("OSS"))
         );
-        p.query = "sharbh".to_owned();
-        assert!(!p.filtered().is_empty());
+        assert!(
+            p.items
+                .iter()
+                .any(|it| it.id == "nord" && it.detail.contains("OSS"))
+        );
+        p.query = "catppuccin".to_owned();
+        assert_eq!(p.filtered().len(), 4);
         assert!(p.confirm().is_some());
     }
 

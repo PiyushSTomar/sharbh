@@ -209,15 +209,40 @@ fn appearance_persists_server_side_without_cookies_and_rejects_hostile_inputs() 
 fn sessionless_theme_css_route_allowlist_headers_and_budgets() {
     assert_eq!(
         parse_theme_css_route("/assets/theme/sharbh/dark/std.css"),
-        Some((srx_icons::theme::ThemeId::SharbhDark, false))
+        Some((
+            srx_icons::community::ThemeRef::Builtin(srx_icons::theme::ThemeId::SharbhDark),
+            false
+        ))
     );
     assert_eq!(
         parse_theme_css_route("/assets/theme/patra-light/light/cvd.css"),
-        Some((srx_icons::theme::ThemeId::PatraLight, true))
+        Some((
+            srx_icons::community::ThemeRef::Builtin(srx_icons::theme::ThemeId::PatraLight),
+            true
+        ))
     );
     assert_eq!(
         parse_theme_css_route("/assets/theme/hc/dark/std.css"),
-        Some((srx_icons::theme::ThemeId::HcDark, false))
+        Some((
+            srx_icons::community::ThemeRef::Builtin(srx_icons::theme::ThemeId::HcDark),
+            false
+        ))
+    );
+    assert_eq!(
+        parse_theme_css_route("/assets/theme/catppuccin-mocha/dark/std.css"),
+        Some((
+            srx_icons::community::ThemeRef::Community(
+                srx_icons::community::CommunityThemeId::CatppuccinMocha
+            ),
+            false
+        ))
+    );
+    assert_eq!(
+        parse_theme_css_route("/assets/theme/nord/dark/std.css"),
+        Some((
+            srx_icons::community::ThemeRef::Community(srx_icons::community::CommunityThemeId::Nord),
+            false
+        ))
     );
     assert_eq!(
         parse_theme_css_route("/assets/theme/sharbh-dark/light/std.css"),
@@ -231,7 +256,7 @@ fn sessionless_theme_css_route_allowlist_headers_and_budgets() {
     };
     let server = Arc::new(WebServer::bind(cfg).unwrap_or_else(|e| panic!("bind: {e}")));
     let addr = server.local_addr();
-    let h = serve_n(Arc::clone(&server), 6);
+    let h = serve_n(Arc::clone(&server), 9);
 
     let ok = send_http(addr, "GET", "/assets/theme/patra/light/cvd.css", "");
     assert_eq!(ok.status, 200);
@@ -243,9 +268,23 @@ fn sessionless_theme_css_route_allowlist_headers_and_budgets() {
     assert!(ok.body.contains("/* Sharbh Theme: patra-light"));
     assert!(!ok.body.contains("session_token"));
 
+    for (path, marker) in [
+        (
+            "/assets/theme/catppuccin-mocha/dark/std.css",
+            "/* Sharbh Theme: catppuccin-mocha",
+        ),
+        ("/assets/theme/nord/dark/std.css", "/* Sharbh Theme: nord"),
+    ] {
+        let comm = send_http(addr, "GET", path, "");
+        assert_eq!(comm.status, 200, "expected 200 for {path}");
+        assert!(comm.body.contains(marker));
+        assert!(gzip_len(comm.body.as_bytes()) <= 1024);
+    }
+
     for bad_path in [
         "/assets/theme/../app.css",
         "/assets/theme/evil/dark/std.css",
+        "/assets/theme/zenburn/dark/std.css",
         "/assets/theme/sharbh-dark/light/std.css",
         "/assets/theme/sharbh/dark/xss.css",
         "/assets/theme/sharbh/dark/std/extra.css",
@@ -257,7 +296,10 @@ fn sessionless_theme_css_route_allowlist_headers_and_budgets() {
 
     let app_css = build_app_css();
     let app_gz = gzip_len(app_css.as_bytes());
-    let theme_css = build_theme_css(srx_icons::theme::ThemeId::SharbhDark, false);
+    let theme_css = build_theme_css(
+        srx_icons::community::ThemeRef::Builtin(srx_icons::theme::ThemeId::SharbhDark),
+        false,
+    );
     let theme_gz = gzip_len(theme_css.as_bytes());
     println!(
         "measured_css_bytes app_raw={} app_gzip={app_gz} theme_raw={} theme_gzip={theme_gz}",

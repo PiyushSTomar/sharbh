@@ -100,6 +100,7 @@ pub struct DesktopShell {
     focus_ring: FocusRegionRing,
     a11y: ThrottledA11yAdapter,
     theme_id: ThemeId,
+    theme_ref: srx_icons::community::ThemeRef,
     cvd_safe: bool,
     kiosk_tv: bool,
     font_profile: ResolvedFontProfile,
@@ -205,6 +206,7 @@ impl DesktopShell {
             focus_ring,
             a11y,
             theme_id,
+            theme_ref: srx_icons::community::ThemeRef::Builtin(theme_id),
             cvd_safe: false,
             kiosk_tv,
             font_profile: ResolvedFontProfile::default(),
@@ -1236,22 +1238,48 @@ impl DesktopShell {
         self.cvd_safe
     }
 
+    /// Returns the active unified theme reference (built-in or community).
+    pub const fn theme_ref(&self) -> srx_icons::community::ThemeRef {
+        self.theme_ref
+    }
+
+    /// Returns the materialized active palette (built-in or community).
+    pub fn active_palette(&self) -> srx_icons::community::ThemePalette {
+        srx_icons::community::palette_for(self.theme_ref, self.cvd_safe)
+    }
+
     /// Updates the active theme identifier and CVD-safe mode.
     ///
     /// Marks all workbench parts dirty and queues a polite announcement only when the pair changes.
     pub fn set_theme(&mut self, theme_id: ThemeId, cvd_safe: bool) {
-        if self.theme_id == theme_id && self.cvd_safe == cvd_safe {
+        self.set_theme_ref(srx_icons::community::ThemeRef::Builtin(theme_id), cvd_safe);
+    }
+
+    /// Updates the active unified theme reference (Trinity or Community OSS) and CVD-safe mode.
+    pub fn set_theme_ref(&mut self, theme_ref: srx_icons::community::ThemeRef, cvd_safe: bool) {
+        if self.theme_ref == theme_ref && self.cvd_safe == cvd_safe {
             return;
         }
-        self.theme_id = theme_id;
+        self.theme_ref = theme_ref;
+        self.theme_id = match theme_ref {
+            srx_icons::community::ThemeRef::Builtin(id) => id,
+            srx_icons::community::ThemeRef::Community(_) => {
+                if theme_ref.is_dark() {
+                    ThemeId::SharbhDark
+                } else {
+                    ThemeId::SharbhLight
+                }
+            }
+        };
         self.cvd_safe = cvd_safe;
-        self.host_snapshot.high_contrast = theme_id.is_high_contrast();
-        self.host_snapshot.true_black_oled = theme_id == ThemeId::ShunyaDark;
+        self.host_snapshot.high_contrast = theme_ref.is_high_contrast();
+        self.host_snapshot.true_black_oled =
+            theme_ref == srx_icons::community::ThemeRef::Builtin(ThemeId::ShunyaDark);
         self.parts.mark_all_dirty();
         let message = if cvd_safe {
-            format!("Theme: {} (CVD)", theme_id.slug())
+            format!("Theme: {} (CVD)", theme_ref.slug())
         } else {
-            format!("Theme: {}", theme_id.slug())
+            format!("Theme: {}", theme_ref.slug())
         };
         let _ = self
             .a11y

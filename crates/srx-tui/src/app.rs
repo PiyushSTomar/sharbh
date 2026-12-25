@@ -178,10 +178,7 @@ pub enum LayoutMode {
 /// Resolves terminal density spacing for the active [`LayoutMode`].
 ///
 /// Allows `Normal` in single-column [`LayoutMode::Minimal`] at `>= 80x24` without
-/// force-clamping to `Compact`. Delegates multi-pane [`LayoutMode::Full`] and
-/// [`LayoutMode::Mini`] to [`srx_kit::effective_tui_density`].
-///
-/// Swap the `Minimal` branch to `srx_kit::effective_tui_density_for_layout` once Worker 2 merges.
+/// force-clamping to `Compact`. Delegates to [`srx_kit::effective_tui_density_for_layout`].
 #[must_use]
 pub fn effective_density_for_tui_layout(
     requested: srx_kit::UiDensity,
@@ -189,45 +186,13 @@ pub fn effective_density_for_tui_layout(
     rows: u16,
     layout_mode: LayoutMode,
 ) -> srx_kit::TuiDensitySpacing {
-    if layout_mode == LayoutMode::Minimal && cols >= 80 && rows >= 24 {
-        if matches!(requested, srx_kit::UiDensity::Comfortable) && (cols < 110 || rows < 30) {
-            return srx_kit::TuiDensitySpacing {
-                effective: srx_kit::UiDensity::Normal,
-                clamp_reason: Some(srx_kit::DensityClampReason::TerminalTooNarrow),
-                pane_gap_cells: 1,
-                pad_x_cells: 1,
-                pad_y_cells: 0,
-                compact_chrome: false,
-            };
-        }
-        return match requested {
-            srx_kit::UiDensity::Compact => srx_kit::TuiDensitySpacing {
-                effective: srx_kit::UiDensity::Compact,
-                clamp_reason: None,
-                pane_gap_cells: 0,
-                pad_x_cells: 0,
-                pad_y_cells: 0,
-                compact_chrome: true,
-            },
-            srx_kit::UiDensity::Normal => srx_kit::TuiDensitySpacing {
-                effective: srx_kit::UiDensity::Normal,
-                clamp_reason: None,
-                pane_gap_cells: 1,
-                pad_x_cells: 1,
-                pad_y_cells: 0,
-                compact_chrome: false,
-            },
-            srx_kit::UiDensity::Comfortable => srx_kit::TuiDensitySpacing {
-                effective: srx_kit::UiDensity::Comfortable,
-                clamp_reason: None,
-                pane_gap_cells: 2,
-                pad_x_cells: 2,
-                pad_y_cells: 1,
-                compact_chrome: false,
-            },
-        };
-    }
-    srx_kit::effective_tui_density(requested, cols, rows, layout_mode == LayoutMode::Mini)
+    srx_kit::effective_tui_density_for_layout(
+        requested,
+        cols,
+        rows,
+        layout_mode == LayoutMode::Mini,
+        layout_mode == LayoutMode::Minimal,
+    )
 }
 
 /// Formats an inline clamp notice when terminal dimensions clamp the requested density.
@@ -971,6 +936,7 @@ pub struct TuiApp {
     pub context_overlay: ContextAuditOverlay,
     pub sparkline: Option<ResourceSparkline>,
     pub theme: ResolvedTheme,
+    pub theme_ref: srx_icons::community::ThemeRef,
     pub os_prefers_dark: bool,
     pub output_cap: OutputCapability,
     pub icon_mode: IconMode,
@@ -1009,6 +975,7 @@ impl TuiApp {
             explicit_cvd_safe: Some(false),
             ..ResolveInput::default()
         });
+        let theme_ref = srx_icons::community::ThemeRef::Builtin(theme.selection.id);
         let (requested_density, density_source) = resolve_initial_density(
             srx_kit::read_user_global_surface_config().density,
             std::env::var("SRX_DENSITY").ok().as_deref(),
@@ -1055,6 +1022,7 @@ impl TuiApp {
                 source: "srx diag top",
             }),
             theme,
+            theme_ref,
             os_prefers_dark: true,
             output_cap: OutputCapability::TrueColor,
             icon_mode: IconMode::BmpUnicode,
@@ -1369,15 +1337,53 @@ impl TuiApp {
         self
     }
 
-    /// Updates the active theme from a slug and optional explicit CVD-safe override.
+    /// Updates the active theme from a built-in, community, or alias slug.
     pub fn set_theme(&mut self, slug: &str, cvd_safe: Option<bool>) {
-        self.theme = ThemeResolver::resolve(ResolveInput {
+        let resolved_ref = srx_icons::community::resolve_ref(ResolveInput {
             auto_hc: true,
             cli_theme: Some(slug),
             os_prefers_dark: Some(self.os_prefers_dark),
             explicit_cvd_safe: cvd_safe,
             ..ResolveInput::default()
         });
+        self.theme_ref = resolved_ref.theme_ref;
+        match resolved_ref.theme_ref {
+            srx_icons::community::ThemeRef::Builtin(_) => {
+                self.theme = ThemeResolver::resolve(ResolveInput {
+                    auto_hc: true,
+                    cli_theme: Some(slug),
+                    os_prefers_dark: Some(self.os_prefers_dark),
+                    explicit_cvd_safe: Some(resolved_ref.cvd_safe),
+                    ..ResolveInput::default()
+                });
+                self.theme.deprecated_alias = resolved_ref.deprecated_alias;
+                self.theme.alias_resolved_from = resolved_ref.alias_resolved_from;
+                self.theme.fallback_reason = resolved_ref.fallback_reason;
+            }
+            srx_icons::community::ThemeRef::Community(_) => {
+                let fallback_id = if resolved_ref.palette.is_dark() {
+                    srx_icons::theme::ThemeId::SharbhDark
+                } else {
+                    srx_icons::theme::ThemeId::SharbhLight
+                };
+                self.theme = ThemeResolver::resolve(ResolveInput {
+                    auto_hc: true,
+                    cli_theme: Some(fallback_id.slug()),
+                    os_prefers_dark: Some(self.os_prefers_dark),
+                    explicit_cvd_safe: Some(resolved_ref.cvd_safe),
+                    ..ResolveInput::default()
+                });
+                self.theme.deprecated_alias = resolved_ref.deprecated_alias;
+                self.theme.alias_resolved_from = resolved_ref.alias_resolved_from;
+                self.theme.fallback_reason = resolved_ref.fallback_reason;
+            }
+        }
+    }
+
+    /// Returns the active unified theme palette (built-in or community).
+    #[must_use]
+    pub fn active_palette(&self) -> srx_icons::community::ThemePalette {
+        srx_icons::community::palette_for(self.theme_ref, self.theme.selection.cvd_safe)
     }
 
     /// Returns `true` when an approval modal is currently open and capturing keys.
@@ -1615,23 +1621,9 @@ impl TuiApp {
                 }
             }
             "/theme" if !rest.is_empty() => {
-                let (parsed_id, _dep, parsed_cvd, _auto, _alias) =
-                    ThemeResolver::parse_slug_detailed(rest, self.os_prefers_dark);
-                if parsed_id.is_none()
-                    && !parsed_cvd
-                    && rest != "system"
-                    && crate::theme::builtin_json_theme(rest).is_ok()
-                {
-                    let active = self.theme.selection.id.slug();
-                    self.push_chat_line(&format!(
-                        "[theme] '{}' is a JSON preview; ThemeRef integration pending (active: {active}).",
-                        self.scrub_single_line(rest)
-                    ));
-                    SlashCommandResult::None
-                } else {
-                    self.set_theme(rest, None);
-                    SlashCommandResult::ThemeChanged(self.theme.selection.id.slug().to_owned())
-                }
+                self.set_theme(rest, None);
+                let active_slug = self.theme_ref.slug().to_owned();
+                SlashCommandResult::ThemeChanged(active_slug)
             }
             "/morph" => {
                 if rest.is_empty() {

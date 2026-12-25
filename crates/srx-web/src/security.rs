@@ -281,7 +281,8 @@ fn default_morph_profile() -> String {
     "f2".to_owned()
 }
 
-/// Maps any compiled [`ThemeId`] to its canonical family slug (`"hc"` for high-contrast).
+/// Returns the canonical family slug for a built-in [`ThemeId`].
+#[must_use]
 pub const fn theme_family_slug(id: ThemeId) -> &'static str {
     match id.family() {
         Some(f) => f.slug(),
@@ -289,11 +290,21 @@ pub const fn theme_family_slug(id: ThemeId) -> &'static str {
     }
 }
 
+/// Returns the canonical family slug for a unified [`srx_icons::community::ThemeRef`].
+#[must_use]
+pub const fn theme_ref_family_slug(theme_ref: srx_icons::community::ThemeRef) -> &'static str {
+    match theme_ref {
+        srx_icons::community::ThemeRef::Builtin(id) => theme_family_slug(id),
+        srx_icons::community::ThemeRef::Community(id) => id.slug(),
+    }
+}
+
 /// Validates a theme identifier strictly against the compiled `srx-icons` allowlist.
 ///
-/// Accepts either a full `ThemeId` slug (for example `"sharbh-dark"`) or a family slug
-/// (for example `"sharbh"` or `"hc"`), rejecting any unknown or hostile input.
-pub fn validate_theme_slug(raw: &str) -> Result<(ThemeId, &'static str), WebError> {
+/// Accepts built-in Trinity/HC slugs, community OSS theme slugs, bare family slugs, or legacy aliases.
+pub fn validate_theme_slug(
+    raw: &str,
+) -> Result<(srx_icons::community::ThemeRef, &'static str), WebError> {
     let trimmed = raw.trim();
     if trimmed.is_empty()
         || trimmed.len() > 64
@@ -303,15 +314,18 @@ pub fn validate_theme_slug(raw: &str) -> Result<(ThemeId, &'static str), WebErro
     {
         return Err(WebError::BadRequest("Invalid theme slug.".to_owned()));
     }
-    if let Some(id) = ThemeId::from_slug(trimmed) {
-        return Ok((id, id.slug()));
+    if let Some(theme_ref) = srx_icons::community::ThemeRef::from_slug(trimmed) {
+        return Ok((theme_ref, theme_ref.slug()));
     }
     if let Some(family) = ThemeFamily::from_slug(trimmed) {
         let id = family.dark_theme();
-        return Ok((id, id.slug()));
+        return Ok((srx_icons::community::ThemeRef::Builtin(id), id.slug()));
     }
     if trimmed == "hc" {
-        return Ok((ThemeId::HcDark, ThemeId::HcDark.slug()));
+        return Ok((
+            srx_icons::community::ThemeRef::Builtin(ThemeId::HcDark),
+            ThemeId::HcDark.slug(),
+        ));
     }
     Err(WebError::BadRequest("Unknown theme slug.".to_owned()))
 }
@@ -655,9 +669,9 @@ impl WebAuthState {
             .sessions
             .get_mut(token)
             .ok_or_else(|| WebError::Unauthorized("Session expired or logged out.".to_owned()))?;
-        if let Some((id, slug)) = validated_theme {
+        if let Some((theme_ref, slug)) = validated_theme {
             session.theme_slug = slug.to_owned();
-            session.theme_family = theme_family_slug(id).to_owned();
+            session.theme_family = theme_ref_family_slug(theme_ref).to_owned();
         }
         if let Some(cvd) = cvd_safe {
             session.cvd_safe = cvd;

@@ -3949,7 +3949,7 @@ const fn theme_display_name(id: srx_icons::theme::ThemeId) -> &'static str {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MobileAppearanceState {
     surface_kind: SurfaceKind,
-    theme_id: srx_icons::theme::ThemeId,
+    theme_ref: srx_icons::community::ThemeRef,
     cvd_safe: bool,
     density: srx_kit::density::UiDensity,
     fidelity: FidelityProfile,
@@ -3968,7 +3968,9 @@ impl MobileAppearanceState {
         let is_tv = surface_kind == SurfaceKind::TvKiosk;
         Self {
             surface_kind,
-            theme_id: srx_icons::theme::ThemeId::SharbhDark,
+            theme_ref: srx_icons::community::ThemeRef::Builtin(
+                srx_icons::theme::ThemeId::SharbhDark,
+            ),
             cvd_safe: false,
             density: if is_tv {
                 srx_kit::density::UiDensity::Comfortable
@@ -4013,9 +4015,9 @@ impl MobileAppearanceState {
             srx_kit::density::UiDensity::Comfortable,
             srx_kit::BreakpointClass::TenFoot,
         );
-        let spec = srx_icons::theme::spec_for(self.theme_id, self.cvd_safe);
-        let chrome = spec.chrome();
-        let safety = spec.safety();
+        let palette = srx_icons::community::palette_for(self.theme_ref, self.cvd_safe);
+        let chrome = palette.chrome();
+        let safety = palette.safety();
         let effective_fidelity = if is_tv {
             FidelityProfile::Flat
         } else {
@@ -4027,8 +4029,8 @@ impl MobileAppearanceState {
             .or_else(|| self.fallback_clamp_reason.clone());
 
         crate::MobileAppearanceDto {
-            theme_slug: self.theme_id.slug().to_owned(),
-            is_dark: spec.is_dark(),
+            theme_slug: self.theme_ref.slug().to_owned(),
+            is_dark: palette.is_dark(),
             cvd_safe: self.cvd_safe,
             density_u8: density_res.effective.to_u8(),
             density_card_pad_px: density_res.metrics.card_pad_px,
@@ -4090,44 +4092,46 @@ impl MobileAppearanceState {
             None => self.fidelity,
         };
         let normalized = trimmed.to_ascii_lowercase();
-        let (parsed_id, _deprecated, is_cvd_preset, _auto, _alias) =
-            srx_icons::theme::ThemeResolver::parse_slug_detailed(&normalized, true);
-        let mut clamp_reason = None;
-        let next_theme = match parsed_id {
-            Some(id) => id,
-            None => {
-                if !is_cvd_preset {
-                    clamp_reason = Some("unknown_theme_fallback".to_owned());
-                }
-                srx_icons::theme::ThemeId::SharbhDark
-            }
-        };
-        self.theme_id = next_theme;
-        self.cvd_safe = cvd_safe || is_cvd_preset;
+        let resolved = srx_icons::community::resolve_ref(srx_icons::theme::ResolveInput {
+            cli_theme: Some(&normalized),
+            os_prefers_dark: Some(true),
+            explicit_cvd_safe: Some(cvd_safe),
+            ..srx_icons::theme::ResolveInput::default()
+        });
+        let clamp_reason = resolved.fallback_reason.map(str::to_owned);
+        self.theme_ref = resolved.theme_ref;
+        self.cvd_safe = resolved.cvd_safe;
         self.density = density;
         self.fidelity = fidelity;
         self.fallback_clamp_reason = clamp_reason;
         Ok(self.snapshot())
     }
 
-    /// Returns the static catalog of all 22 compiled themes with packed `0xRRGGBBAA` swatches.
-    ///
-    /// Hook point for `ThemeRef` + community theme packs once `srx-icons` exposes them.
+    /// Returns the static catalog of all 62 compiled themes (22 Trinity + 40 MIT Community).
     pub fn theme_catalog() -> Vec<crate::MobileThemeEntry> {
-        srx_icons::theme::ThemeId::ALL
+        srx_icons::community::ThemeRef::all_catalog()
             .iter()
             .copied()
-            .map(|id| {
-                let spec = srx_icons::theme::spec_for(id, false);
-                let chrome = spec.chrome();
-                let family = id.family().map(|f| f.slug()).unwrap_or("accessibility");
+            .map(|theme_ref| {
+                let palette = srx_icons::community::palette_for(theme_ref, false);
+                let chrome = palette.chrome();
+                let (display_name, family, group) = match theme_ref {
+                    srx_icons::community::ThemeRef::Builtin(id) => (
+                        theme_display_name(id).to_owned(),
+                        id.family().map(|f| f.slug()).unwrap_or("accessibility"),
+                        "trinity",
+                    ),
+                    srx_icons::community::ThemeRef::Community(id) => {
+                        (id.display_name().to_owned(), id.family(), "community")
+                    }
+                };
                 crate::MobileThemeEntry {
-                    slug: id.slug().to_owned(),
-                    display_name: theme_display_name(id).to_owned(),
+                    slug: theme_ref.slug().to_owned(),
+                    display_name,
                     family: family.to_owned(),
-                    group: "trinity".to_owned(),
-                    is_dark: spec.is_dark(),
-                    is_high_contrast: id.is_high_contrast(),
+                    group: group.to_owned(),
+                    is_dark: palette.is_dark(),
+                    is_high_contrast: theme_ref.is_high_contrast(),
                     swatch_bg_rgba: pack_rgba8(chrome.bg_canvas),
                     swatch_accent_rgba: pack_rgba8(chrome.accent_primary),
                     swatch_fg_rgba: pack_rgba8(chrome.fg_primary),

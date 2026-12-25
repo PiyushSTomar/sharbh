@@ -195,14 +195,36 @@ fn ffi_appearance_defaults_density_tokens_and_catalog() {
     assert!(comfortable.touch_target_android_dp >= 48);
     assert!(comfortable.tv_touch_target_pt >= 64);
 
-    // ThemeCatalog returns all 22 compiled themes with swatch colors.
+    // ThemeCatalog returns all 62 compiled themes (22 trinity + 40 community) with swatch colors.
     let themes: Vec<MobileThemeEntry> = match call_frame(handle, &MobileRequest::ListThemes) {
         Ok(MobileResponse::ThemeCatalog(list)) => list,
         other => panic!("unexpected theme catalog response: {other:?}"),
     };
-    assert_eq!(themes.len(), 22);
+    assert_eq!(themes.len(), 62);
+    assert_eq!(themes.iter().filter(|t| t.group == "trinity").count(), 22);
+    assert_eq!(themes.iter().filter(|t| t.group == "community").count(), 40);
     assert!(themes.iter().any(|t| t.slug == "sharbh-dark" && t.is_dark));
     assert!(themes.iter().any(|t| t.slug == "patra-light" && !t.is_dark));
+    assert!(
+        themes
+            .iter()
+            .any(|t| t.slug == "catppuccin-mocha" && t.group == "community")
+    );
+    assert!(
+        themes
+            .iter()
+            .any(|t| t.slug == "nord" && t.group == "community")
+    );
+    assert!(
+        themes
+            .iter()
+            .any(|t| t.slug == "ayu-dark" && t.group == "community")
+    );
+    assert!(
+        themes
+            .iter()
+            .any(|t| t.slug == "rose-pine" && t.group == "community")
+    );
     assert!(
         themes
             .iter()
@@ -210,6 +232,24 @@ fn ffi_appearance_defaults_density_tokens_and_catalog() {
     );
     assert!(themes.iter().all(|t| !t.display_name.is_empty()));
     assert!(themes.iter().all(|t| (t.swatch_bg_rgba & 0xFF) == 0xFF));
+
+    // Community theme resolves live over postcard without falling back.
+    for slug in ["catppuccin-mocha", "nord", "ayu-dark", "rose-pine"] {
+        let dto = match call_frame(
+            handle,
+            &MobileRequest::SetAppearance {
+                theme_slug: slug.to_owned(),
+                cvd_safe: false,
+                density_u8: 1,
+                fidelity_u8: None,
+            },
+        ) {
+            Ok(MobileResponse::AppearanceSnapshot(dto)) => dto,
+            other => panic!("unexpected community theme response for {slug}: {other:?}"),
+        };
+        assert_eq!(dto.theme_slug, slug);
+        assert!(dto.clamp_reason.is_none());
+    }
 
     // Invalid density and control characters are rejected.
     assert!(

@@ -241,6 +241,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)]
     fn density_profile_maps_workspace_modes() {
         use crate::gpui::tokens::DensityProfile;
         use srx_kit::WorkspaceMode;

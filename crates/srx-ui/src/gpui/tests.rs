@@ -994,6 +994,7 @@ fn adaptive_frame_pacer_halts_dormant_0hz_and_caps_kiosk_2hz() {
 }
 
 #[test]
+#[allow(deprecated)]
 fn palette_routes_settings_sections_capsule_and_workspace_modes() {
     use crate::gpui::tokens::DensityProfile;
 

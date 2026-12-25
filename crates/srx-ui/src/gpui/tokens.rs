@@ -4,6 +4,7 @@ use crate::fonts::{DesktopFontProfile, ResolvedFontProfile};
 use gpui::{Hsla, Rgba, SharedString};
 use srx_icons::FileTint;
 use srx_icons::theme::{ChromeTokens, Rgba8, SafetyCapsuleStyle, SyntaxTokens, ThemeId, ThemeSpec};
+#[allow(deprecated)]
 pub use srx_kit::DensityProfile;
 pub use srx_kit::density::{
     DensityClampReason, DensityMetrics, DensityResolution, DensitySource, UiDensity,

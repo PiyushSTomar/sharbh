@@ -461,22 +461,23 @@ fn tab_context_local_shift_tab_safe_mode_palette_help_and_theme_picker_swatches(
     assert!(app.picker.is_some());
     assert!(buffer_text(&render_to_term(&app, 100, 30)).contains("Command Palette"));
 
-    // ThemePicker renders [■■■] swatches, Dark/Light polarity, and truthful ThemeRef pending tag.
+    // ThemePicker renders [■■■] swatches, Dark/Light polarity, and unified 62-theme catalog.
     app.picker = Some(PickerModal::open(PickerKind::ThemePicker, &[]));
     let theme_screen = buffer_text(&render_to_term(&app, 120, 40));
     assert!(theme_screen.contains("[■■■] sharbh-dark"));
     assert!(theme_screen.contains("Dark"));
     assert!(theme_screen.contains("Light"));
-    assert!(theme_screen.contains("ThemeRef pending"));
+    assert!(theme_screen.contains("22 Trinity + 40 OSS"));
+    assert!(theme_screen.contains("Trinity"));
 
-    // Selecting a non-Trinity JSON theme does NOT silently claim it applied.
+    // Legacy TUI alias and community OSS theme resolve directly via ThemeRef.
     assert_eq!(
-        app.handle_slash_command("/theme oled-night", ctx),
-        SlashCommandResult::None
+        app.handle_slash_command("/theme oled-night", ctx.clone()),
+        SlashCommandResult::ThemeChanged("shunya-dark".to_owned())
     );
-    assert!(
-        app.chat_lines
-            .iter()
-            .any(|l| l.contains("ThemeRef integration pending"))
+    assert_eq!(
+        app.handle_slash_command("/theme catppuccin-mocha", ctx),
+        SlashCommandResult::ThemeChanged("catppuccin-mocha".to_owned())
     );
+    assert_eq!(app.theme_ref.slug(), "catppuccin-mocha");
 }
