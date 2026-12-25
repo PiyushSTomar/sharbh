@@ -1315,6 +1315,30 @@ impl DaemonBridge {
     }
 
     #[cfg(unix)]
+    pub fn schedule_toggle(
+        &self,
+        req: &srx_proto::ScheduleToggleReq,
+    ) -> Result<srx_proto::ScheduleRecord, String> {
+        self.call_json(srx_proto::CMD_SCHEDULE_TOGGLE, req)
+    }
+
+    #[cfg(unix)]
+    pub fn schedule_run_now(
+        &self,
+        req: &srx_proto::ScheduleIdReq,
+    ) -> Result<srx_proto::ScheduleRecord, String> {
+        self.call_json(srx_proto::CMD_SCHEDULE_RUN_NOW, req)
+    }
+
+    #[cfg(unix)]
+    pub fn schedule_delete(
+        &self,
+        req: &srx_proto::ScheduleIdReq,
+    ) -> Result<serde_json::Value, String> {
+        self.call_json(srx_proto::CMD_SCHEDULE_DELETE, req)
+    }
+
+    #[cfg(unix)]
     pub fn customization_list(&self) -> Result<srx_proto::CustomizationListResp, String> {
         self.call_json_empty(srx_proto::CMD_CUSTOMIZATION_LIST)
     }
@@ -1328,11 +1352,35 @@ impl DaemonBridge {
     }
 
     #[cfg(unix)]
+    pub fn browser_open(
+        &self,
+        req: &srx_proto::BrowserOpenReq,
+    ) -> Result<serde_json::Value, String> {
+        self.call_json(srx_proto::CMD_BROWSER_OPEN, req)
+    }
+
+    #[cfg(unix)]
     pub fn browser_navigate(
         &self,
         req: &srx_proto::BrowserNavigateReq,
     ) -> Result<serde_json::Value, String> {
         self.call_json(srx_proto::CMD_BROWSER_NAVIGATE, req)
+    }
+
+    #[cfg(unix)]
+    pub fn browser_act(
+        &self,
+        req: &srx_proto::BrowserActReq,
+    ) -> Result<serde_json::Value, String> {
+        self.call_json(srx_proto::CMD_BROWSER_ACT, req)
+    }
+
+    #[cfg(unix)]
+    pub fn browser_logs(
+        &self,
+        req: &srx_proto::BrowserLogsReq,
+    ) -> Result<srx_proto::BrowserLogsPayload, String> {
+        self.call_json(srx_proto::CMD_BROWSER_LOGS, req)
     }
 
     #[cfg(unix)]
@@ -1365,6 +1413,14 @@ impl DaemonBridge {
     }
 
     #[cfg(unix)]
+    pub fn subagent_message(
+        &self,
+        req: &srx_proto::SubagentMessageReq,
+    ) -> Result<srx_proto::SubagentMessageResp, String> {
+        self.call_json(srx_proto::CMD_SUBAGENT_MESSAGE, req)
+    }
+
+    #[cfg(unix)]
     pub fn subagent_kill(
         &self,
         req: &srx_proto::SubagentKillReq,
@@ -1378,6 +1434,14 @@ impl DaemonBridge {
         req: &srx_proto::LearnDraftReq,
     ) -> Result<srx_proto::LearnDraftResp, String> {
         self.call_json(srx_proto::CMD_LEARN_DRAFT, req)
+    }
+
+    #[cfg(unix)]
+    pub fn learn_apply(
+        &self,
+        req: &srx_proto::LearnApplyReq,
+    ) -> Result<srx_proto::LearnApplyResp, String> {
+        self.call_json(srx_proto::CMD_LEARN_APPLY, req)
     }
 
     #[cfg(unix)]

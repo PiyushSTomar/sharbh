@@ -9,7 +9,8 @@ mod unix_tui_antigravity_tests {
     use ratatui::backend::TestBackend;
     use srx_kernel::PathRedactionContext;
     use srx_proto::{
-        AntigravitySettingsUpdateReq, LearnDraftReq, ScheduleCreateReq, SubagentKillReq,
+        AntigravitySettingsUpdateReq, BrowserLogsReq, BrowserOpenReq, LearnApplyReq, LearnDraftReq,
+        ScheduleCreateReq, ScheduleIdReq, ScheduleToggleReq, SubagentKillReq, SubagentMessageReq,
         SubagentSpawnReq,
     };
     use srx_tui::{DaemonBridge, TuiApp, TuiOverlay, render_app};
@@ -102,6 +103,8 @@ mod unix_tui_antigravity_tests {
                 active_model: Some("gemini-4-neon".to_owned()),
                 preset: Some("auto".to_owned()),
                 sandbox_enabled: Some(false),
+                notifications_enabled: Some(false),
+                keep_awake: Some(true),
                 project_scoped: true,
                 trusted_workspace: false,
                 ..AntigravitySettingsUpdateReq::default()
@@ -110,8 +113,10 @@ mod unix_tui_antigravity_tests {
         assert_eq!(updated.active_model, "gemini-4-neon");
         assert_eq!(updated.preset, "request_review");
         assert!(updated.sandbox_enabled);
+        assert!(!updated.notifications_enabled);
+        assert!(updated.keep_awake);
 
-        // 2. Subagent spawn -> list -> kill
+        // 2. Subagent spawn -> list -> message -> kill
         let spawned = bridge
             .subagent_spawn(&SubagentSpawnReq {
                 type_name: "research".to_owned(),
@@ -128,6 +133,13 @@ mod unix_tui_antigravity_tests {
                 .iter()
                 .any(|s| s.conversation_id == spawned.conversation_id)
         );
+        let msg_resp = bridge
+            .subagent_message(&SubagentMessageReq {
+                conversation_id: spawned.conversation_id.clone(),
+                message: "Status please".to_owned(),
+            })
+            .unwrap_or_else(|e| panic!("subagent_message: {e}"));
+        assert_eq!(msg_resp.inbox_len, 2);
         let killed = bridge
             .subagent_kill(&SubagentKillReq {
                 conversation_id: Some(spawned.conversation_id),
@@ -136,7 +148,7 @@ mod unix_tui_antigravity_tests {
             .unwrap_or_else(|e| panic!("subagent_kill: {e}"));
         assert_eq!(killed.killed_count, 1);
 
-        // 3. Schedule create -> list
+        // 3. Schedule create -> list -> toggle -> run-now -> delete
         let sched = bridge
             .schedule_create(&ScheduleCreateReq {
                 repo_root: work_dir.to_string_lossy().into_owned(),
@@ -152,8 +164,25 @@ mod unix_tui_antigravity_tests {
             .schedule_list()
             .unwrap_or_else(|e| panic!("schedule_list: {e}"));
         assert!(scheds.iter().any(|s| s.automation_id == sched.automation_id));
+        let toggled = bridge
+            .schedule_toggle(&ScheduleToggleReq {
+                automation_id: sched.automation_id.clone(),
+                enabled: false,
+            })
+            .unwrap_or_else(|e| panic!("schedule_toggle: {e}"));
+        assert!(!toggled.enabled);
+        let _ran = bridge
+            .schedule_run_now(&ScheduleIdReq {
+                automation_id: sched.automation_id.clone(),
+            })
+            .unwrap_or_else(|e| panic!("schedule_run_now: {e}"));
+        let _del = bridge
+            .schedule_delete(&ScheduleIdReq {
+                automation_id: sched.automation_id,
+            })
+            .unwrap_or_else(|e| panic!("schedule_delete: {e}"));
 
-        // 4. Customizations + /learn draft + usage
+        // 4. Customizations + /learn draft -> bad digest fails -> confirmed apply + browser open/logs + usage
         let _customs = bridge
             .customization_list()
             .unwrap_or_else(|e| panic!("customization_list: {e}"));
@@ -166,6 +195,40 @@ mod unix_tui_antigravity_tests {
             })
             .unwrap_or_else(|e| panic!("learn_draft: {e}"));
         assert!(!draft.content_sha256_hex.is_empty());
+        assert!(
+            bridge
+                .learn_apply(&LearnApplyReq {
+                    kind: "rule".to_owned(),
+                    slug: "tui-note".to_owned(),
+                    markdown: draft.markdown.clone(),
+                    confirmed_sha256_hex: "0".repeat(64),
+                })
+                .is_err()
+        );
+        let applied = bridge
+            .learn_apply(&LearnApplyReq {
+                kind: "rule".to_owned(),
+                slug: "tui-note".to_owned(),
+                markdown: draft.markdown,
+                confirmed_sha256_hex: draft.content_sha256_hex,
+            })
+            .unwrap_or_else(|e| panic!("learn_apply: {e}"));
+        assert!(applied.bytes_written > 0);
+        assert!(work_dir.join(".agents/rules/tui-note.md").is_file());
+
+        let _bo = bridge
+            .browser_open(&BrowserOpenReq {
+                profile: "default".to_owned(),
+                user_agent_override: None,
+                preview_proxy_only: true,
+                allow_downloads: false,
+            })
+            .unwrap_or_else(|e| panic!("browser_open: {e}"));
+        let _bl = bridge
+            .browser_logs(&BrowserLogsReq {
+                profile: "default".to_owned(),
+            })
+            .unwrap_or_else(|e| panic!("browser_logs: {e}"));
 
         let usage = bridge
             .usage_summary()

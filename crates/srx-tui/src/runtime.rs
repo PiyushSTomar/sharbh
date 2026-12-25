@@ -334,6 +334,47 @@ pub fn handle_key_event(
         }
         return TuiLoopAction::Continue;
     }
+    if app.overlay == crate::app::TuiOverlay::AskQuestion {
+        match key.code {
+            KeyCode::Esc => {
+                app.dismiss_question();
+                app.push_chat_line("[question] dismissed.");
+                return TuiLoopAction::Continue;
+            }
+            KeyCode::Enter => {
+                if let Some(ans) = app.answer_question(0) {
+                    app.push_chat_line(&format!("[question] selected: {ans}"));
+                }
+                return TuiLoopAction::Continue;
+            }
+            KeyCode::Char(c) if ('1'..='9').contains(&c) => {
+                let idx = (c as u8 - b'1') as usize;
+                if let Some(ans) = app.answer_question(idx) {
+                    app.push_chat_line(&format!("[question] selected: {ans}"));
+                }
+                return TuiLoopAction::Continue;
+            }
+            _ => {}
+        }
+    }
+    if app.overlay == crate::app::TuiOverlay::AuxPane {
+        let count = crate::antigravity::TUI_AUX_TABS.len();
+        match key.code {
+            KeyCode::Esc => {
+                app.overlay = crate::app::TuiOverlay::None;
+                return TuiLoopAction::Continue;
+            }
+            KeyCode::Tab | KeyCode::Right => {
+                app.aux_tab_index = (app.aux_tab_index + 1) % count;
+                return TuiLoopAction::Continue;
+            }
+            KeyCode::BackTab | KeyCode::Left => {
+                app.aux_tab_index = (app.aux_tab_index + count - 1) % count;
+                return TuiLoopAction::Continue;
+            }
+            _ => {}
+        }
+    }
     if app.overlay != crate::app::TuiOverlay::None && key.code == KeyCode::Esc {
         app.overlay = crate::app::TuiOverlay::None;
         return TuiLoopAction::Continue;
@@ -601,6 +642,22 @@ pub fn dispatch_submitted_line(
                                 sa.conversation_id, sa.role
                             ));
                         }
+                        Err(e) => app.push_chat_line(&format!("[agents] {e}")),
+                    }
+                } else if let Some(msg_rest) = rest.strip_prefix("message ") {
+                    let mut parts = msg_rest.splitn(2, ' ');
+                    let (Some(cid), Some(msg)) = (parts.next(), parts.next()) else {
+                        app.push_chat_line("[agents] usage: /agents message <id> <text>");
+                        return TuiLoopAction::Continue;
+                    };
+                    match b.subagent_message(&srx_proto::SubagentMessageReq {
+                        conversation_id: cid.trim().to_owned(),
+                        message: msg.trim().to_owned(),
+                    }) {
+                        Ok(r) => app.push_chat_line(&format!(
+                            "[agents] delivered to {} (inbox={})",
+                            r.conversation_id, r.inbox_len
+                        )),
                         Err(e) => app.push_chat_line(&format!("[agents] {e}")),
                     }
                 } else if let Some(target) = rest.strip_prefix("kill ") {
@@ -2195,6 +2252,20 @@ pub fn dispatch_submitted_line(
                             return TuiLoopAction::Continue;
                         }
                     },
+                    "notifications" => match parse_bool("notifications", val) {
+                        Ok(b) => req.notifications_enabled = Some(b),
+                        Err(msg) => {
+                            app.push_chat_line(&msg);
+                            return TuiLoopAction::Continue;
+                        }
+                    },
+                    "keep_awake" => match parse_bool("keep_awake", val) {
+                        Ok(b) => req.keep_awake = Some(b),
+                        Err(msg) => {
+                            app.push_chat_line(&msg);
+                            return TuiLoopAction::Continue;
+                        }
+                    },
                     other => {
                         app.push_chat_line(&format!("[settings] unknown key '{other}'."));
                         return TuiLoopAction::Continue;
@@ -2949,6 +3020,41 @@ pub fn dispatch_submitted_line(
                                 "[schedule] usage: /schedule create <m h dom mon dow> <prompt>",
                             );
                         }
+                    } else if let Some(rest) = arg.strip_prefix("toggle ") {
+                        let mut parts = rest.splitn(2, ' ');
+                        if let (Some(id), Some(flag)) = (parts.next(), parts.next())
+                            && let Ok(enabled) = flag.trim().parse::<bool>()
+                        {
+                            match b.schedule_toggle(&srx_proto::ScheduleToggleReq {
+                                automation_id: id.trim().to_owned(),
+                                enabled,
+                            }) {
+                                Ok(rec) => app.push_chat_line(&format!(
+                                    "[schedule] {} enabled={}",
+                                    rec.automation_id, rec.enabled
+                                )),
+                                Err(e) => app.push_chat_line(&format!("[schedule] {e}")),
+                            }
+                        } else {
+                            app.push_chat_line("[schedule] usage: /schedule toggle <id> <true|false>");
+                        }
+                    } else if let Some(id) = arg.strip_prefix("run ") {
+                        match b.schedule_run_now(&srx_proto::ScheduleIdReq {
+                            automation_id: id.trim().to_owned(),
+                        }) {
+                            Ok(rec) => app.push_chat_line(&format!(
+                                "[schedule] triggered {}",
+                                rec.automation_id
+                            )),
+                            Err(e) => app.push_chat_line(&format!("[schedule] {e}")),
+                        }
+                    } else if let Some(id) = arg.strip_prefix("delete ") {
+                        match b.schedule_delete(&srx_proto::ScheduleIdReq {
+                            automation_id: id.trim().to_owned(),
+                        }) {
+                            Ok(_) => app.push_chat_line("[schedule] deleted task."),
+                            Err(e) => app.push_chat_line(&format!("[schedule] {e}")),
+                        }
                     } else {
                         match b.schedule_list() {
                             Ok(rows) => app.push_chat_line(&format!(
@@ -2985,11 +3091,36 @@ pub fn dispatch_submitted_line(
             {
                 #[cfg(unix)]
                 if let Some(b) = bridge {
+                    if let Some(sha_raw) = arg.strip_prefix("apply ") {
+                        let sha = sha_raw.trim();
+                        let Some(draft) = app.last_learn_draft.clone() else {
+                            app.push_chat_line("[learn] no pending draft to apply.");
+                            return TuiLoopAction::Continue;
+                        };
+                        match b.learn_apply(&srx_proto::LearnApplyReq {
+                            kind: draft.kind,
+                            slug: draft.slug,
+                            markdown: draft.markdown,
+                            confirmed_sha256_hex: sha.to_owned(),
+                        }) {
+                            Ok(r) => {
+                                app.last_learn_draft = None;
+                                app.push_chat_line(&format!(
+                                    "[learn] applied {} ({} B)",
+                                    r.target_rel_path, r.bytes_written
+                                ));
+                            }
+                            Err(e) => app.push_chat_line(&format!("[learn] {e}")),
+                        }
+                        return TuiLoopAction::Continue;
+                    }
                     let mut parts = arg.splitn(3, ' ');
                     let (Some(kind), Some(slug), Some(summary)) =
                         (parts.next(), parts.next(), parts.next())
                     else {
-                        app.push_chat_line("[learn] usage: /learn <rule|skill> <slug> <summary>");
+                        app.push_chat_line(
+                            "[learn] usage: /learn <rule|skill> <slug> <summary> | /learn apply <sha256>",
+                        );
                         return TuiLoopAction::Continue;
                     };
                     match b.learn_draft(&srx_proto::LearnDraftReq {
@@ -2998,12 +3129,14 @@ pub fn dispatch_submitted_line(
                         title: slug.replace('-', " "),
                         body: summary.to_owned(),
                     }) {
-                        Ok(d) => app.push_chat_line(&format!(
-                            "[learn] draft {} sha256={} (redactions={})",
-                            d.target_rel_path,
-                            &d.content_sha256_hex[..d.content_sha256_hex.len().min(12)],
-                            d.redaction_count
-                        )),
+                        Ok(d) => {
+                            let short = &d.content_sha256_hex[..d.content_sha256_hex.len().min(12)];
+                            app.push_chat_line(&format!(
+                                "[learn] draft {} sha256={short} (redactions={})",
+                                d.target_rel_path, d.redaction_count
+                            ));
+                            app.last_learn_draft = Some(d);
+                        }
                         Err(e) => app.push_chat_line(&format!("[learn] {e}")),
                     }
                 } else {
@@ -3023,18 +3156,78 @@ pub fn dispatch_submitted_line(
             SlashCommandResult::BrowserCmd(arg) => {
                 app.push_chat_line(&format!("[browser] {arg}"));
                 #[cfg(unix)]
-                if let Some(b) = bridge
-                    && let Some(url) = arg
+                if let Some(b) = bridge {
+                    if let Some(url) = arg
                         .strip_prefix("open ")
                         .or_else(|| arg.strip_prefix("nav "))
-                {
-                    match b.browser_navigate(&srx_proto::BrowserNavigateReq {
-                        profile: "default".to_owned(),
-                        url: url.trim().to_owned(),
-                        elements: Vec::new(),
-                    }) {
-                        Ok(v) => app.push_chat_line(&format!("[browser] {v}")),
-                        Err(e) => app.push_chat_line(&format!("[browser] {e}")),
+                    {
+                        match b.browser_navigate(&srx_proto::BrowserNavigateReq {
+                            profile: "default".to_owned(),
+                            url: url.trim().to_owned(),
+                            elements: Vec::new(),
+                        }) {
+                            Ok(v) => app.push_chat_line(&format!("[browser] {v}")),
+                            Err(e) => app.push_chat_line(&format!("[browser] {e}")),
+                        }
+                    } else if let Some(rest) = arg.strip_prefix("profile") {
+                        let profile = rest.trim();
+                        let name = if profile.is_empty() {
+                            "default".to_owned()
+                        } else {
+                            profile.to_owned()
+                        };
+                        match b.browser_open(&srx_proto::BrowserOpenReq {
+                            profile: name,
+                            user_agent_override: None,
+                            preview_proxy_only: true,
+                            allow_downloads: false,
+                        }) {
+                            Ok(v) => app.push_chat_line(&format!("[browser] profile {v}")),
+                            Err(e) => app.push_chat_line(&format!("[browser] {e}")),
+                        }
+                    } else if arg.trim() == "snapshot" {
+                        match b.browser_snapshot(&srx_proto::BrowserSnapshotReq {
+                            profile: "default".to_owned(),
+                            max_tokens: 1500,
+                        }) {
+                            Ok(s) => app.push_chat_line(&format!(
+                                "[browser] snapshot {} ref(s)",
+                                s.elements.len()
+                            )),
+                            Err(e) => app.push_chat_line(&format!("[browser] {e}")),
+                        }
+                    } else if arg.trim() == "logs" {
+                        match b.browser_logs(&srx_proto::BrowserLogsReq {
+                            profile: "default".to_owned(),
+                        }) {
+                            Ok(l) => app.push_chat_line(&format!(
+                                "[browser] logs console={} network={}",
+                                l.console.len(),
+                                l.network.len()
+                            )),
+                            Err(e) => app.push_chat_line(&format!("[browser] {e}")),
+                        }
+                    } else if let Some(rest) = arg.strip_prefix("add-to-chat ") {
+                        let mut parts = rest.splitn(2, ' ');
+                        if let (Some(handle), Some(epoch_raw)) = (parts.next(), parts.next())
+                            && let Ok(frame_epoch) = epoch_raw.trim().parse::<u64>()
+                        {
+                            match b.browser_add_to_chat(&srx_proto::BrowserAddToChatReq {
+                                profile: "default".to_owned(),
+                                handle: handle.trim().to_owned(),
+                                frame_epoch,
+                            }) {
+                                Ok(sel) => app.push_chat_line(&format!(
+                                    "[browser] attached {}",
+                                    sel.element_handle
+                                )),
+                                Err(e) => app.push_chat_line(&format!("[browser] {e}")),
+                            }
+                        } else {
+                            app.push_chat_line(
+                                "[browser] usage: /browser add-to-chat <@eN> <epoch>",
+                            );
+                        }
                     }
                 }
             }
