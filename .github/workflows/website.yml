@@ -27,6 +27,8 @@ on:
       - "crates/srx-arcade-sys/**"
       - "crates/srx-island/**"
       - "crates/srx-island-sys/**"
+      - "crates/srx-flagship/**"
+      - "crates/srx-flagship-sys/**"
       - "crates/srx-xtask/**"
       - ".github/workflows/website.yml"
   release:
@@ -205,6 +207,12 @@ jobs:
           SRX_NO_PREBUILT=1 cargo xtask island build --out-dir target/island
           SRX_NO_PREBUILT=1 cargo xtask island check --out-dir target/island
 
+      - name: Build and check srx-flagship WASM assets
+        shell: bash
+        run: |
+          SRX_NO_PREBUILT=1 cargo xtask flagship build --out-dir target/flagship
+          SRX_NO_PREBUILT=1 cargo xtask flagship check --out-dir target/flagship
+
       - name: Build Sharbh Nerd Font web subsets
         shell: bash
         run: SRX_NO_PREBUILT=1 cargo xtask font web-subset --out-dir target/web-fonts
@@ -240,6 +248,7 @@ jobs:
             --base-path / \
             --arcade-dir target/arcade \
             --island-dir target/island \
+            --flagship-dir target/flagship \
             --fonts-dir target/web-fonts \
             --enable-replay \
             "${EXTRA[@]}"
@@ -260,6 +269,11 @@ jobs:
           test -f dist/website/learn/studio/index.html
           ls dist/website/assets/islands/*-srx_island.wasm
           ls dist/website/assets/islands/*-srx_island.js
+          test -f dist/website/learn/play/metro/index.html
+          test -f dist/website/learn/play/vault/index.html
+          test -f dist/website/assets/flagship.css
+          ls dist/website/assets/flagship/*-srx_flagship.wasm
+          ls dist/website/assets/flagship/*-srx_flagship.js
 
       - name: Upload built website artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -349,7 +363,7 @@ jobs:
             echo "ERROR: build-manifest.json did not match git_sha=${GITHUB_SHA}"
             exit 1
           fi
-          for path in "/" "/docs/" "/tools/" "/tools/alacritty/" "/matrix/" "/learn/" "/learn/studio/" "/learn/play/cedar/" "/learn/play/undo/" "/learn/play/tokens/" "/learn/play/lattice/" "/learn/play/swarm/" "/learn/play/voice/" "/contain/" "/contain/exfil/" "/contain/replay/" "/assets/replay/verify.js" "/brand/" "/fonts/" "/benchmarks/" "/labs/" "/investors/" "/showcase/" "/llms.txt" "/rss.xml" "/assets/arcade/srx_arcade.wasm" "/assets/arcade/boot.js"; do
+          for path in "/" "/docs/" "/tools/" "/tools/alacritty/" "/matrix/" "/learn/" "/learn/studio/" "/learn/play/cedar/" "/learn/play/undo/" "/learn/play/tokens/" "/learn/play/lattice/" "/learn/play/swarm/" "/learn/play/voice/" "/learn/play/metro/" "/learn/play/vault/" "/assets/flagship.css" "/contain/" "/contain/exfil/" "/contain/replay/" "/assets/replay/verify.js" "/brand/" "/fonts/" "/benchmarks/" "/labs/" "/investors/" "/showcase/" "/llms.txt" "/rss.xml" "/assets/arcade/srx_arcade.wasm" "/assets/arcade/boot.js"; do
             code="000"
             for route_try in 1 2 3 4 5 6; do
               code=$(curl -sS -o /dev/null -w "%{http_code}" "${base}${path}")
@@ -398,6 +412,27 @@ jobs:
             test "$isl_code" -eq 200
             isl_hdrs=$(curl -sSI "${base}/assets/islands/${isl}")
             echo "$isl_hdrs" | grep -qi "immutable"
+          done
+          for fpath in "/learn/play/metro/" "/learn/play/vault/"; do
+            fs_hdrs=$(curl -sSI "${base}${fpath}")
+            echo "$fs_hdrs" | grep -qi "script-src 'self' 'wasm-unsafe-eval'"
+            echo "$fs_hdrs" | grep -qi "worker-src 'none'"
+          done
+          for fs_path in dist/website/assets/flagship/*-srx_flagship.wasm dist/website/assets/flagship/*-srx_flagship.js; do
+            [ -f "$fs_path" ] || continue
+            fs_file="$(basename "$fs_path")"
+            fs_code="000"
+            for fs_try in 1 2 3 4 5 6; do
+              fs_code=$(curl -sS -o /dev/null -w "%{http_code}" "${base}/assets/flagship/${fs_file}")
+              echo "${base}/assets/flagship/${fs_file} -> HTTP ${fs_code} (attempt ${fs_try})"
+              if [ "$fs_code" -eq 200 ]; then
+                break
+              fi
+              sleep 5
+            done
+            test "$fs_code" -eq 200
+            fs_asset_hdrs=$(curl -sSI "${base}/assets/flagship/${fs_file}")
+            echo "$fs_asset_hdrs" | grep -qi "immutable"
           done
           for og_rel in "og/studio.png" "og/tools.png" "og/docs.png"; do
             og_code="000"

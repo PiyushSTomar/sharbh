@@ -73,17 +73,22 @@ jobs:
             shulni-repo/crates/sn-arcade-sys
             shulni-repo/crates/sn-island
             shulni-repo/crates/sn-island-sys
+            shulni-repo/crates/sn-flagship
+            shulni-repo/crates/sn-flagship-sys
 
       - name: Build Shulni website with updated Sharbh webfonts
         working-directory: shulni-repo
         run: |
-          mkdir -p target/arcade target/island
+          mkdir -p target/arcade target/island target/flagship
           cargo build --manifest-path crates/sn-arcade-sys/Cargo.toml --target wasm32-unknown-unknown --release
           cp crates/sn-arcade-sys/target/wasm32-unknown-unknown/release/sn_arcade_sys.wasm target/arcade/sn_arcade.wasm
           cargo run --release --manifest-path crates/sn-arcade/Cargo.toml --bin sn-arcade-boot -- --out target/arcade/boot.js
           cargo build --manifest-path crates/sn-island-sys/Cargo.toml --target wasm32-unknown-unknown --release
           cp crates/sn-island-sys/target/wasm32-unknown-unknown/release/sn_island_sys.wasm target/island/sn_island.wasm
           cargo run --release --manifest-path crates/sn-island/Cargo.toml --bin sn-island-boot -- --out target/island/boot.js
+          cargo build --manifest-path crates/sn-flagship-sys/Cargo.toml --target wasm32-unknown-unknown --release
+          cp crates/sn-flagship-sys/target/wasm32-unknown-unknown/release/sn_flagship_sys.wasm target/flagship/sn_flagship.wasm
+          cargo run --release --manifest-path crates/sn-flagship/Cargo.toml --bin sn-flagship-boot -- --out target/flagship/boot.js
           cargo run --release --manifest-path crates/sn-site/Cargo.toml -- build \
             --target website \
             --repo . \
@@ -92,6 +97,7 @@ jobs:
             --base-path / \
             --arcade-dir target/arcade \
             --island-dir target/island \
+            --flagship-dir target/flagship \
             --fonts-dir ../target/web-fonts
           ls dist/website/assets/fonts/*.woff >/dev/null
 
@@ -191,17 +197,22 @@ jobs:
             prangri-repo/crates/pn-arcade-sys
             prangri-repo/crates/pn-island
             prangri-repo/crates/pn-island-sys
+            prangri-repo/crates/pn-flagship
+            prangri-repo/crates/pn-flagship-sys
 
       - name: Build Prangri website with updated Sharbh webfonts
         working-directory: prangri-repo
         run: |
-          mkdir -p target/arcade target/island
+          mkdir -p target/arcade target/island target/flagship
           cargo build --manifest-path crates/pn-arcade-sys/Cargo.toml --target wasm32-unknown-unknown --release
           cp crates/pn-arcade-sys/target/wasm32-unknown-unknown/release/pn_arcade_sys.wasm target/arcade/pn_arcade.wasm
           cargo run --release --manifest-path crates/pn-arcade/Cargo.toml --bin pn-arcade-boot -- --out target/arcade/boot.js
           cargo build --manifest-path crates/pn-island-sys/Cargo.toml --target wasm32-unknown-unknown --release
           cp crates/pn-island-sys/target/wasm32-unknown-unknown/release/pn_island_sys.wasm target/island/pn_island.wasm
           cargo run --release --manifest-path crates/pn-island/Cargo.toml --bin pn-island-boot -- --out target/island/boot.js
+          cargo build --manifest-path crates/pn-flagship-sys/Cargo.toml --target wasm32-unknown-unknown --release
+          cp crates/pn-flagship-sys/target/wasm32-unknown-unknown/release/pn_flagship_sys.wasm target/flagship/pn_flagship.wasm
+          cargo run --release --manifest-path crates/pn-flagship/Cargo.toml --bin pn-flagship-boot -- --out target/flagship/boot.js
           cargo run --release --manifest-path crates/pn-site/Cargo.toml -- build \
             --repo . \
             --out dist/website \
@@ -209,6 +220,7 @@ jobs:
             --base-path / \
             --arcade-dir target/arcade \
             --island-dir target/island \
+            --flagship-dir target/flagship \
             --fonts-dir ../target/web-fonts
           ls dist/website/assets/fonts/*.woff >/dev/null
 
