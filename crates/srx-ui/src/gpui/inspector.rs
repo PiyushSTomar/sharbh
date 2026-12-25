@@ -9,11 +9,15 @@ use crate::gpui::tokens::{
 use crate::gpui_app::{InspectorTab, SharbhDesktopView};
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
+    StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px, uniform_list,
 };
 use srx_icons::IconStyle;
-use srx_kit::{DiffHunkRisk, PlanProposalReviewModel};
+use srx_kit::{
+    DiffHunkRisk, PlanProposalReviewModel, VirtualDiffProjection, VirtualDiffRowKind,
+    standardized_risk_label,
+};
 use srx_proto::GateStatus;
+use std::ops::Range;
 
 /// Renders the collapsible 328 px right contextual inspector panel.
 pub fn render_inspector(
@@ -285,16 +289,20 @@ fn render_diff_body(
     let spec = view.shell.active_palette();
     let spec = &spec;
     let chrome = spec.chrome();
-    let syn = spec.syntax();
-    let diff = spec.diff();
     let border = chrome_border_ref(theme_id, chrome);
     let intent = view.shell.active_effect_intent();
     let card_r = morph_card_radius_px(intent);
     let chip_r = morph_chip_radius_px(intent);
+    let kiosk = view.shell.is_kiosk_tv();
+    let projection = VirtualDiffProjection::from_review(
+        &view.shell.diff_review,
+        view.show_boilerplate_hunks,
+        view.diff_truncated,
+    );
+    let total_rows = projection.total_rows();
+    let high_cnt = projection.high_risk_count();
+    let boil_cnt = projection.boilerplate_count();
     let hunks = &view.shell.diff_review.hunks;
-    let ordered = view.shell.diff_review.prioritized_hunk_indices();
-    let high_cnt = view.shell.diff_review.high_risk_count();
-    let boil_cnt = view.shell.diff_review.boilerplate_count();
     let mut col = div().flex().flex_col().gap_2();
     col = col.child(
         div()
@@ -333,7 +341,7 @@ fn render_diff_body(
                         .text_xs()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgba8(chrome.status_warn))
-                        .child(format!("{high_cnt} high-risk")),
+                        .child(format!("{high_cnt} High Risk")),
                 )
             })
             .when(boil_cnt > 0, |el| {
@@ -359,7 +367,7 @@ fn render_diff_body(
                         }),
                 )
             })
-            .when(!view.shell.is_kiosk_tv() && !hunks.is_empty(), |el| {
+            .when(!kiosk && !hunks.is_empty(), |el| {
                 el.child(
                     div()
                         .id("insp-diff-reject-all")
@@ -380,6 +388,74 @@ fn render_diff_body(
             }),
     );
 
+    if view.diff_truncated {
+        col = col.child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_1()
+                .px_2()
+                .py_1()
+                .rounded(px(chip_r))
+                .border_1()
+                .border_color(rgba8(chrome.status_warn))
+                .bg(rgba8(chrome.bg_elevated))
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgba8(chrome.status_warn))
+                .child(format!(
+                    "TRUNCATED — showing {} hunk(s) within viewport budget.",
+                    projection.hunk_count()
+                )),
+        );
+    }
+
+    if let Some(toast) = &view.shell.diff_review.active_toast {
+        let secs = toast.remaining_ms.div_ceil(1_000);
+        col = col.child(
+            div()
+                .id("insp-diff-undo-toast")
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .px_2()
+                .py_1()
+                .rounded(px(card_r))
+                .border_1()
+                .border_color(rgba8(chrome.status_warn))
+                .bg(rgba8(chrome.bg_elevated))
+                .text_xs()
+                .child(
+                    div()
+                        .text_color(rgba8(chrome.fg_primary))
+                        .child(format!("Rejected agent hunks · UndoToast ({secs}s)")),
+                )
+                .when(!kiosk, |el| {
+                    el.child(
+                        div()
+                            .id("insp-diff-undo-restore")
+                            .px_2()
+                            .py_1()
+                            .rounded(px(chip_r))
+                            .bg(rgba8(chrome.accent_primary))
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgba8(chrome.accent_on_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let res = this.undo_reject_all();
+                                this.apply_action_status(res);
+                                cx.notify();
+                            }))
+                            .child("Restore"),
+                    )
+                }),
+        );
+    }
+
     if hunks.is_empty() {
         return col.child(
             div()
@@ -389,115 +465,250 @@ fn render_diff_body(
         );
     }
 
-    for (idx, risk) in ordered.into_iter().take(12) {
-        let Some(hunk) = hunks.get(idx) else {
-            continue;
-        };
-        let collapsed = risk == DiffHunkRisk::Boilerplate && !view.show_boilerplate_hunks;
-        let change_id = hunk.change_id;
-        let short_id = format_short_change_id(&change_id);
-        let prov_label = match view.ag.provenance_for(&change_id) {
-            Some(prov) => {
-                let short_prompt: String = prov.prompt_title.chars().take(18).collect();
-                format!("Turn {} · {} · {}", prov.turn_id, short_prompt, short_id)
-            }
-            None => format!("ChangeId · {short_id}"),
-        };
-        let mut lines = div().flex().flex_col();
-        for line in hunk.text.lines().take(12) {
-            let (bg, fg) = if line.starts_with("@@") {
-                (diff.hunk_bg, diff.hunk_fg)
-            } else if line.starts_with('+') {
-                (diff.add_bg, diff.add_fg)
-            } else if line.starts_with('-') {
-                (diff.del_bg, diff.del_fg)
-            } else {
-                (chrome.bg_canvas, chrome.fg_secondary)
-            };
-            lines = lines.child(
-                div()
-                    .px_2()
-                    .bg(rgba8(bg))
-                    .text_xs()
-                    .text_color(rgba8(fg))
-                    .child(line.to_owned()),
+    let list_el = uniform_list(
+        "insp-diff-virtual-list",
+        total_rows,
+        cx.processor(|this, range: Range<usize>, _window, cx| {
+            let theme_id = this.shell.theme_ref();
+            let spec = this.shell.active_palette();
+            let chrome = spec.chrome();
+            let syn = spec.syntax();
+            let diff = spec.diff();
+            let border = chrome_border_ref(theme_id, chrome);
+            let intent = this.shell.active_effect_intent();
+            let chip_r = morph_chip_radius_px(intent);
+            let kiosk = this.shell.is_kiosk_tv();
+            let projection = VirtualDiffProjection::from_review(
+                &this.shell.diff_review,
+                this.show_boilerplate_hunks,
+                this.diff_truncated,
             );
-        }
-        col = col.child(
-            div()
-                .flex()
-                .flex_col()
-                .rounded(px(card_r))
-                .border_1()
-                .border_color(rgba8(border))
-                .overflow_hidden()
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .px_2()
-                        .py_1()
-                        .bg(rgba8(chrome.bg_elevated))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap_1()
-                                .min_w_0()
-                                .child(file_icon(&hunk.path, false, false, 12.0, syn, chrome))
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .text_xs()
-                                        .text_color(rgba8(chrome.fg_primary))
-                                        .child(hunk.path.clone()),
-                                )
-                                .when(risk != DiffHunkRisk::Normal, |el| {
-                                    el.child(
+            projection
+                .slice(&this.shell.diff_review, range)
+                .into_iter()
+                .map(|row| match row.kind {
+                    VirtualDiffRowKind::HunkHeader {
+                        hunk_index: _,
+                        path,
+                        risk,
+                        line_count,
+                        change_id,
+                        is_human_edit,
+                    } => {
+                        let short_id = format_short_change_id(&change_id);
+                        let prov_label = match this.ag.provenance_for(&change_id) {
+                            Some(prov) => {
+                                let short_prompt: String =
+                                    prov.prompt_title.chars().take(18).collect();
+                                format!("Turn {} · {} · {}", prov.turn_id, short_prompt, short_id)
+                            }
+                            None => format!("ChangeId · {short_id}"),
+                        };
+                        let risk_label = standardized_risk_label(risk, false);
+                        div()
+                            .id(SharedString::from(format!(
+                                "insp-hunk-hdr-{}",
+                                row.row_index
+                            )))
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .px_2()
+                            .py_1()
+                            .border_t_1()
+                            .border_color(rgba8(border))
+                            .bg(rgba8(chrome.bg_elevated))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_1()
+                                    .min_w_0()
+                                    .child(file_icon(&path, false, false, 12.0, syn, chrome))
+                                    .child(
                                         div()
+                                            .min_w_0()
+                                            .text_xs()
+                                            .text_color(rgba8(chrome.fg_primary))
+                                            .child(format!("{path} ({line_count})")),
+                                    )
+                                    .when(risk != DiffHunkRisk::Normal, |el| {
+                                        el.child(
+                                            div()
+                                                .px_1()
+                                                .rounded(px(chip_r))
+                                                .bg(rgba8(chrome.bg_recessed))
+                                                .text_xs()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(rgba8(if risk == DiffHunkRisk::High {
+                                                    chrome.status_warn
+                                                } else {
+                                                    chrome.fg_muted
+                                                }))
+                                                .child(risk_label),
+                                        )
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .id(SharedString::from(format!(
+                                                "insp-hunk-prov-{short_id}-{}",
+                                                row.row_index
+                                            )))
+                                            .flex()
+                                            .flex_row()
+                                            .items_center()
+                                            .gap_1()
                                             .px_1()
                                             .rounded(px(chip_r))
                                             .bg(rgba8(chrome.bg_recessed))
+                                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                             .text_xs()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgba8(if risk == DiffHunkRisk::High {
-                                                chrome.status_warn
-                                            } else {
-                                                chrome.fg_muted
+                                            .text_color(rgba8(chrome.accent_primary))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.jump_to_change_provenance(change_id);
+                                                cx.notify();
                                             }))
-                                            .child(format!("[{}]", risk.label())),
+                                            .child(icon(
+                                                "sharbh-change-id",
+                                                10.0,
+                                                chrome.accent_primary,
+                                            ))
+                                            .child(prov_label),
                                     )
-                                }),
-                        )
-                        .child(
-                            div()
-                                .id(SharedString::from(format!("insp-hunk-prov-{short_id}")))
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap_1()
-                                .px_1()
-                                .rounded(px(chip_r))
-                                .bg(rgba8(chrome.bg_recessed))
-                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                                .text_xs()
-                                .text_color(rgba8(chrome.accent_primary))
-                                .cursor_pointer()
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.jump_to_change_provenance(change_id);
-                                    cx.notify();
-                                }))
-                                .child(icon("sharbh-change-id", 10.0, chrome.accent_primary))
-                                .child(prov_label),
-                        ),
-                )
-                .when(!collapsed, |el| el.child(lines)),
-        );
-    }
+                                    .when(!kiosk, |el| {
+                                        el.child(
+                                            div()
+                                                .id(SharedString::from(format!(
+                                                    "insp-hunk-accept-{short_id}-{}",
+                                                    row.row_index
+                                                )))
+                                                .px_1()
+                                                .rounded(px(chip_r))
+                                                .bg(rgba8(chrome.bg_recessed))
+                                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                                .text_xs()
+                                                .text_color(rgba8(chrome.status_pass))
+                                                .cursor_pointer()
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    let res = this.accept_diff_hunk(change_id);
+                                                    this.apply_action_status(res);
+                                                    cx.notify();
+                                                }))
+                                                .child("Accept"),
+                                        )
+                                        .when(
+                                            !is_human_edit,
+                                            |el| {
+                                                el.child(
+                                                    div()
+                                                        .id(SharedString::from(format!(
+                                                            "insp-hunk-reject-{short_id}-{}",
+                                                            row.row_index
+                                                        )))
+                                                        .px_1()
+                                                        .rounded(px(chip_r))
+                                                        .bg(rgba8(chrome.bg_recessed))
+                                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                                        .text_xs()
+                                                        .text_color(rgba8(chrome.status_fail))
+                                                        .cursor_pointer()
+                                                        .on_click(cx.listener(
+                                                            move |this, _, _, cx| {
+                                                                let res = this
+                                                                    .reject_diff_hunk(change_id);
+                                                                this.apply_action_status(res);
+                                                                cx.notify();
+                                                            },
+                                                        ))
+                                                        .child("Reject"),
+                                                )
+                                            },
+                                        )
+                                    }),
+                            )
+                            .into_any_element()
+                    }
+                    VirtualDiffRowKind::FoldedBanner {
+                        hunk_index: _,
+                        path,
+                        line_count,
+                        change_id: _,
+                    } => div()
+                        .id(SharedString::from(format!(
+                            "insp-hunk-folded-{}",
+                            row.row_index
+                        )))
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .px_2()
+                        .py_1()
+                        .border_t_1()
+                        .border_color(rgba8(border))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_muted))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.toggle_boilerplate_hunks();
+                            cx.notify();
+                        }))
+                        .child(format!(
+                            "{} · {path} ({line_count} lines) — click to expand",
+                            standardized_risk_label(DiffHunkRisk::Boilerplate, true)
+                        ))
+                        .into_any_element(),
+                    VirtualDiffRowKind::DiffLine {
+                        hunk_index: _,
+                        line_index: _,
+                        text,
+                    } => {
+                        let (bg, fg) = if text.starts_with("@@") {
+                            (diff.hunk_bg, diff.hunk_fg)
+                        } else if text.starts_with('+') {
+                            (diff.add_bg, diff.add_fg)
+                        } else if text.starts_with('-') {
+                            (diff.del_bg, diff.del_fg)
+                        } else {
+                            (chrome.bg_canvas, chrome.fg_secondary)
+                        };
+                        div()
+                            .px_2()
+                            .bg(rgba8(bg))
+                            .text_xs()
+                            .text_color(rgba8(fg))
+                            .child(text)
+                            .into_any_element()
+                    }
+                })
+                .collect()
+        }),
+    )
+    .track_scroll(&view.diff_scroll)
+    .h(px(360.0));
+
+    col = col.child(
+        div()
+            .flex()
+            .flex_col()
+            .rounded(px(card_r))
+            .border_1()
+            .border_color(rgba8(border))
+            .overflow_hidden()
+            .child(list_el),
+    );
     let scm_commits = view.shell.ide().scm_graph.visible_commits();
     let timeline_entries = view.shell.ide().timeline.entries();
     if !scm_commits.is_empty() || !timeline_entries.is_empty() {

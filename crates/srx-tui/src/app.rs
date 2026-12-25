@@ -931,6 +931,8 @@ pub struct TuiApp {
     pub worker_diag: WorkerDiagState,
     pub last_swarm_event_seq: u64,
     pub diff_review: TuiDiffReview,
+    pub diff_scroll_offset: usize,
+    pub diff_truncated: bool,
     pub mcp_app: Option<McpAppManifest>,
     pub composer: ComposerState,
     pub approval_modal: Option<ApprovalModal>,
@@ -1013,6 +1015,8 @@ impl TuiApp {
             worker_diag: WorkerDiagState::default(),
             last_swarm_event_seq: 0,
             diff_review: TuiDiffReview::default(),
+            diff_scroll_offset: 0,
+            diff_truncated: false,
             mcp_app: None,
             composer: ComposerState::default(),
             approval_modal: None,
@@ -1389,6 +1393,23 @@ impl TuiApp {
     #[must_use]
     pub fn active_palette(&self) -> srx_icons::community::ThemePalette {
         srx_icons::community::palette_for(self.theme_ref, self.theme.selection.cvd_safe)
+    }
+
+    /// Scrolls the diff pane viewport by `delta`, clamping safely within `[0, max_scroll]`.
+    pub fn scroll_diff(&mut self, delta: isize, total_rows: usize, viewport_rows: usize) {
+        let max_scroll = total_rows.saturating_sub(viewport_rows);
+        let base = self.diff_scroll_offset.min(max_scroll);
+        let next = if delta >= 0 {
+            base.saturating_add(delta.unsigned_abs())
+        } else {
+            base.saturating_sub(delta.unsigned_abs())
+        };
+        self.diff_scroll_offset = next.min(max_scroll);
+    }
+
+    /// Resets the diff pane scroll offset to the top row.
+    pub fn reset_diff_scroll(&mut self) {
+        self.diff_scroll_offset = 0;
     }
 
     /// Returns `true` when an approval modal is currently open and capturing keys.

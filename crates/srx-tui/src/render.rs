@@ -838,11 +838,12 @@ fn render_dag(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
 fn render_diff(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
     let spec = app.active_palette();
     let spec = &spec;
-    let mut lines: Vec<Line<'_>> = Vec::new();
+    let header_line_text;
+    let mut body_lines: Vec<Line<'_>> = Vec::new();
     let sections = app.diff_review.prioritized_sections();
     if sections.is_empty() {
-        lines.push(Line::from(format!("Scope: {:?}", app.diff_review.scope)));
-        lines.push(Line::from("No pending hunks."));
+        header_line_text = format!("Scope: {:?}", app.diff_review.scope);
+        body_lines.push(Line::from("No pending hunks."));
     } else {
         let mut high = 0usize;
         let mut normal = 0usize;
@@ -859,16 +860,29 @@ fn render_diff(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
         } else {
             ""
         };
-        lines.push(Line::from(format!(
+        header_line_text = format!(
             "Scope: {:?} | High: {high} | Std: {normal} | Folded: {boilerplate}{fold_hint}",
             app.diff_review.scope
-        )));
+        );
         let muted_style = fg_style(
             spec.ansi().role_muted,
             spec.chrome().fg_muted,
             idx256_for_palette_role(spec, spec.ansi().role_muted),
             app.output_cap,
         );
+        if app.diff_truncated {
+            let warn_role = spec.ansi().role_warn;
+            body_lines.push(Line::from(Span::styled(
+                "[TRUNCATED] Showing bounded diff projection.",
+                fg_style(
+                    warn_role,
+                    spec.chrome().status_warn,
+                    idx256_for_palette_role(spec, warn_role),
+                    app.output_cap,
+                )
+                .add_modifier(Modifier::BOLD),
+            )));
+        }
         for section in &sections {
             let show_header = sections.len() > 1 || section.risk != srx_kit::DiffHunkRisk::Normal;
             if show_header {
@@ -876,20 +890,20 @@ fn render_diff(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                 let count = section.lines.len();
                 match section.risk {
                     srx_kit::DiffHunkRisk::High => {
-                        lines.push(Line::from(Span::styled(
+                        body_lines.push(Line::from(Span::styled(
                             format!("[HIGH] {path_clean} ({count} lines)"),
                             safety_badge_style_for_palette(spec, false, app.output_cap),
                         )));
                     }
                     srx_kit::DiffHunkRisk::Normal => {
-                        lines.push(Line::from(Span::styled(
+                        body_lines.push(Line::from(Span::styled(
                             format!("[STD] {path_clean} ({count} lines)"),
                             muted_style,
                         )));
                     }
                     srx_kit::DiffHunkRisk::Boilerplate => {
                         if !app.diff_review.show_boilerplate_hunks {
-                            lines.push(Line::from(Span::styled(
+                            body_lines.push(Line::from(Span::styled(
                                 format!(
                                     "[AUTO-FOLD] {path_clean} ({count} lines) — press f or /diff-fold to expand"
                                 ),
@@ -897,7 +911,7 @@ fn render_diff(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                             )));
                             continue;
                         }
-                        lines.push(Line::from(Span::styled(
+                        body_lines.push(Line::from(Span::styled(
                             format!("[AUTO-FOLD] {path_clean} ({count} lines) [expanded]"),
                             muted_style,
                         )));
@@ -908,7 +922,7 @@ fn render_diff(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                 let clean = app.scrub_text(h);
                 if clean.starts_with("@@") {
                     let role = spec.ansi().role_hunk;
-                    lines.push(Line::from(Span::styled(
+                    body_lines.push(Line::from(Span::styled(
                         clean,
                         fg_style(
                             role,
@@ -919,7 +933,7 @@ fn render_diff(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                     )));
                 } else if clean.starts_with('+') && !clean.starts_with("+++") {
                     let role = spec.ansi().role_diff_add;
-                    lines.push(Line::from(Span::styled(
+                    body_lines.push(Line::from(Span::styled(
                         clean,
                         fg_style(
                             role,
@@ -930,7 +944,7 @@ fn render_diff(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                     )));
                 } else if clean.starts_with('-') && !clean.starts_with("---") {
                     let role = spec.ansi().role_diff_del;
-                    lines.push(Line::from(Span::styled(
+                    body_lines.push(Line::from(Span::styled(
                         clean,
                         fg_style(
                             role,
@@ -940,11 +954,33 @@ fn render_diff(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                         ),
                     )));
                 } else {
-                    lines.push(Line::from(clean));
+                    body_lines.push(Line::from(clean));
                 }
             }
         }
     }
+
+    let inner_rows = usize::from(area.height.saturating_sub(2));
+    let pinned_toast = app.diff_review.active_toast.is_some();
+    let chrome_rows = 1 + usize::from(pinned_toast);
+    let viewport_rows = inner_rows.saturating_sub(chrome_rows).max(1);
+    let total_body = body_lines.len();
+    let max_scroll = total_body.saturating_sub(viewport_rows);
+    let start = app.diff_scroll_offset.min(max_scroll);
+    let end = start.saturating_add(viewport_rows).min(total_body);
+    let mut block = pane_block(TuiPane::DiffReview, app);
+    if total_body > viewport_rows {
+        let shown_start = start.saturating_add(1);
+        block = block.title(format!(
+            "{} [{shown_start}-{end}/{total_body} j/k]",
+            TuiPane::DiffReview.title()
+        ));
+    }
+
+    let mut lines: Vec<Line<'_>> =
+        Vec::with_capacity(1 + (end - start) + usize::from(pinned_toast));
+    lines.push(Line::from(header_line_text));
+    lines.extend(body_lines.into_iter().skip(start).take(end - start));
     if let Some(toast) = &app.diff_review.active_toast {
         let role = spec.ansi().role_warn;
         let toast_style = fg_style(
@@ -959,9 +995,7 @@ fn render_diff(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
             toast_style,
         )));
     }
-    let widget = Paragraph::new(lines)
-        .block(pane_block(TuiPane::DiffReview, app))
-        .wrap(Wrap { trim: true });
+    let widget = Paragraph::new(lines).block(block).wrap(Wrap { trim: true });
     frame.render_widget(widget, area);
 }
 

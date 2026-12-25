@@ -18,6 +18,10 @@ pub const MAX_SLASH_ROUNDS: u32 = 1_000;
 pub const MAX_NAV_HISTORY_ENTRIES: usize = 256;
 /// Minimum WCAG contrast percentage (`450` = `4.5:1`) for inline Mermaid themes (`U-09`).
 pub const MIN_MERMAID_CONTRAST_PCT: u16 = 450;
+/// Unified maximum diff payload bytes across desktop, TUI, and daemon consumers (`2 MiB`).
+pub const UNIFIED_MAX_DIFF_BYTES: usize = 2 * 1024 * 1024;
+/// Maximum parsed diff hunks retained inside one interactive review projection.
+pub const MAX_PARSED_HUNKS: usize = 512;
 
 /// Typed error shared across UI, widget host, design preview, and mobile bridge traits.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -517,6 +521,253 @@ impl HeadlessDiffReview {
             .iter()
             .filter(|h| classify_hunk_risk(&h.path, &h.text) == DiffHunkRisk::Boilerplate)
             .count()
+    }
+}
+
+/// Visual position of a flattened row within its owning diff hunk card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowPosition {
+    Single,
+    First,
+    Middle,
+    Last,
+}
+
+/// Returns the standardized cross-surface risk label for a hunk or folded banner.
+#[must_use]
+pub const fn standardized_risk_label(risk: DiffHunkRisk, folded: bool) -> &'static str {
+    match (risk, folded) {
+        (DiffHunkRisk::High, _) => "High Risk",
+        (DiffHunkRisk::Normal, _) => "Standard",
+        (DiffHunkRisk::Boilerplate, true) => "Boilerplate (folded)",
+        (DiffHunkRisk::Boilerplate, false) => "Boilerplate",
+    }
+}
+
+/// Payload variant for one flattened viewport row in [`VirtualDiffProjection`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VirtualDiffRowKind {
+    HunkHeader {
+        hunk_index: usize,
+        path: String,
+        risk: DiffHunkRisk,
+        line_count: usize,
+        change_id: ChangeId,
+        is_human_edit: bool,
+    },
+    FoldedBanner {
+        hunk_index: usize,
+        path: String,
+        line_count: usize,
+        change_id: ChangeId,
+    },
+    DiffLine {
+        hunk_index: usize,
+        line_index: usize,
+        text: String,
+    },
+}
+
+/// One uniform-height row returned by [`VirtualDiffProjection::row_at`] or [`VirtualDiffProjection::slice`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VirtualDiffRow {
+    pub row_index: usize,
+    pub position: RowPosition,
+    pub kind: VirtualDiffRowKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ProjectedHunkMeta {
+    hunk_index: usize,
+    risk: DiffHunkRisk,
+    line_count: usize,
+    folded: bool,
+}
+
+/// Pure-data `O(log H + viewport_rows)` projection over [`HeadlessDiffReview`].
+///
+/// Flattens risk-sorted hunks into uniform virtual rows and skips line splitting for collapsed
+/// `Boilerplate` hunks until expanded.
+#[derive(Debug, Clone)]
+pub struct VirtualDiffProjection {
+    ordered: Vec<ProjectedHunkMeta>,
+    hunk_row_starts: Vec<usize>,
+    total_rows: usize,
+    high_risk_count: usize,
+    normal_count: usize,
+    boilerplate_count: usize,
+    folded_boilerplate_count: usize,
+    truncated: bool,
+}
+
+impl VirtualDiffProjection {
+    /// Builds a prefix-sum row projection over `review` sorted `High -> Normal -> Boilerplate`.
+    #[must_use]
+    pub fn from_review(
+        review: &HeadlessDiffReview,
+        show_boilerplate: bool,
+        truncated: bool,
+    ) -> Self {
+        let prioritized = review.prioritized_hunk_indices();
+        let mut ordered = Vec::with_capacity(prioritized.len());
+        let mut hunk_row_starts = Vec::with_capacity(prioritized.len());
+        let mut total_rows = 0usize;
+        let mut high_risk_count = 0usize;
+        let mut normal_count = 0usize;
+        let mut boilerplate_count = 0usize;
+        let mut folded_boilerplate_count = 0usize;
+
+        for (hunk_index, risk) in prioritized {
+            let Some(hunk) = review.hunks.get(hunk_index) else {
+                continue;
+            };
+            match risk {
+                DiffHunkRisk::High => high_risk_count += 1,
+                DiffHunkRisk::Normal => normal_count += 1,
+                DiffHunkRisk::Boilerplate => boilerplate_count += 1,
+            }
+            let folded = risk == DiffHunkRisk::Boilerplate && !show_boilerplate;
+            hunk_row_starts.push(total_rows);
+            let line_count = if folded {
+                folded_boilerplate_count += 1;
+                0
+            } else {
+                hunk.text.lines().count().max(1)
+            };
+            ordered.push(ProjectedHunkMeta {
+                hunk_index,
+                risk,
+                line_count,
+                folded,
+            });
+            total_rows = total_rows.saturating_add(1 + line_count);
+        }
+
+        Self {
+            ordered,
+            hunk_row_starts,
+            total_rows,
+            high_risk_count,
+            normal_count,
+            boilerplate_count,
+            folded_boilerplate_count,
+            truncated,
+        }
+    }
+
+    #[must_use]
+    pub const fn total_rows(&self) -> usize {
+        self.total_rows
+    }
+
+    #[must_use]
+    pub fn hunk_count(&self) -> usize {
+        self.ordered.len()
+    }
+
+    #[must_use]
+    pub const fn high_risk_count(&self) -> usize {
+        self.high_risk_count
+    }
+
+    #[must_use]
+    pub const fn normal_count(&self) -> usize {
+        self.normal_count
+    }
+
+    #[must_use]
+    pub const fn boilerplate_count(&self) -> usize {
+        self.boilerplate_count
+    }
+
+    #[must_use]
+    pub const fn folded_boilerplate_count(&self) -> usize {
+        self.folded_boilerplate_count
+    }
+
+    #[must_use]
+    pub const fn is_truncated(&self) -> bool {
+        self.truncated
+    }
+
+    /// Materializes a single virtual row in `O(log H)` via prefix-sum binary search.
+    #[must_use]
+    pub fn row_at(&self, review: &HeadlessDiffReview, row_index: usize) -> Option<VirtualDiffRow> {
+        if row_index >= self.total_rows || self.ordered.is_empty() {
+            return None;
+        }
+        let slot = self
+            .hunk_row_starts
+            .partition_point(|&start| start <= row_index)
+            .saturating_sub(1);
+        let meta = self.ordered.get(slot)?;
+        let start = *self.hunk_row_starts.get(slot)?;
+        let local = row_index.saturating_sub(start);
+        let hunk = review.hunks.get(meta.hunk_index)?;
+        let span = 1 + meta.line_count;
+
+        let position = if span == 1 {
+            RowPosition::Single
+        } else if local == 0 {
+            RowPosition::First
+        } else if local + 1 == span {
+            RowPosition::Last
+        } else {
+            RowPosition::Middle
+        };
+
+        let kind = if meta.folded {
+            VirtualDiffRowKind::FoldedBanner {
+                hunk_index: meta.hunk_index,
+                path: hunk.path.clone(),
+                line_count: hunk.text.lines().count().max(1),
+                change_id: hunk.change_id,
+            }
+        } else if local == 0 {
+            VirtualDiffRowKind::HunkHeader {
+                hunk_index: meta.hunk_index,
+                path: hunk.path.clone(),
+                risk: meta.risk,
+                line_count: meta.line_count,
+                change_id: hunk.change_id,
+                is_human_edit: hunk.is_human_edit,
+            }
+        } else {
+            let line_index = local - 1;
+            let text = hunk.text.lines().nth(line_index).unwrap_or("").to_owned();
+            VirtualDiffRowKind::DiffLine {
+                hunk_index: meta.hunk_index,
+                line_index,
+                text,
+            }
+        };
+
+        Some(VirtualDiffRow {
+            row_index,
+            position,
+            kind,
+        })
+    }
+
+    /// Materializes a contiguous viewport range in `O(log H + range.len())`.
+    #[must_use]
+    pub fn slice(
+        &self,
+        review: &HeadlessDiffReview,
+        range: core::ops::Range<usize>,
+    ) -> Vec<VirtualDiffRow> {
+        let start = range.start.min(self.total_rows);
+        let end = range.end.min(self.total_rows);
+        if start >= end {
+            return Vec::new();
+        }
+        let mut out = Vec::with_capacity(end - start);
+        for row_idx in start..end {
+            if let Some(row) = self.row_at(review, row_idx) {
+                out.push(row);
+            }
+        }
+        out
     }
 }
 
@@ -1721,5 +1972,99 @@ mod antigravity_kit_tests {
             format_ambient_usage_badge(1_500_000, 0, 1_230_000, 0, "closed");
         assert_eq!(nocap_lbl, "1.5M tok · $1.23");
         assert!(!nocap_alert);
+    }
+
+    #[test]
+    fn virtual_diff_projection_scales_to_512_hunks_and_folds_boilerplate_lazily() {
+        let mut hunks = Vec::with_capacity(MAX_PARSED_HUNKS);
+        for i in 0..MAX_PARSED_HUNKS {
+            let path = if i % 16 == 0 {
+                format!("crates/srx-policy/auth_{i}.rs")
+            } else if i % 5 == 0 {
+                "Cargo.lock".to_owned()
+            } else {
+                format!("src/mod_{i}.rs")
+            };
+            let mut text = String::new();
+            for line in 0..97 {
+                if line > 0 {
+                    text.push('\n');
+                }
+                text.push_str("+let x = ");
+                text.push_str(&line.to_string());
+                text.push(';');
+            }
+            let mut cid = [0u8; 16];
+            cid[0..8].copy_from_slice(&(i as u64).to_le_bytes());
+            hunks.push(ReviewHunkEntry {
+                path,
+                text,
+                is_human_edit: i == 0,
+                change_id: ChangeId(cid),
+            });
+        }
+        let review = HeadlessDiffReview {
+            hunks,
+            ..HeadlessDiffReview::default()
+        };
+
+        let folded = VirtualDiffProjection::from_review(&review, false, true);
+        assert_eq!(folded.hunk_count(), MAX_PARSED_HUNKS);
+        assert!(folded.is_truncated());
+        assert!(folded.high_risk_count() > 0);
+        assert!(folded.boilerplate_count() > 0);
+        assert_eq!(
+            folded.folded_boilerplate_count(),
+            folded.boilerplate_count()
+        );
+        assert_eq!(
+            folded.high_risk_count() + folded.normal_count() + folded.boilerplate_count(),
+            MAX_PARSED_HUNKS
+        );
+
+        let expanded = VirtualDiffProjection::from_review(&review, true, false);
+        assert!(!expanded.is_truncated());
+        assert_eq!(expanded.folded_boilerplate_count(), 0);
+        assert!(expanded.total_rows() > 50_000);
+
+        let top = folded.slice(&review, 0..3);
+        assert_eq!(top.len(), 3);
+        assert_eq!(top[0].position, RowPosition::First);
+        assert!(matches!(
+            top[0].kind,
+            VirtualDiffRowKind::HunkHeader {
+                risk: DiffHunkRisk::High,
+                ..
+            }
+        ));
+        assert_eq!(top[1].position, RowPosition::Middle);
+        assert!(matches!(top[1].kind, VirtualDiffRowKind::DiffLine { .. }));
+
+        let tail_start = folded.total_rows() - folded.folded_boilerplate_count();
+        let Some(banner) = folded.row_at(&review, tail_start) else {
+            panic!("folded banner row");
+        };
+        assert_eq!(banner.position, RowPosition::Single);
+        assert!(matches!(
+            banner.kind,
+            VirtualDiffRowKind::FoldedBanner { .. }
+        ));
+        assert_eq!(
+            standardized_risk_label(DiffHunkRisk::High, false),
+            "High Risk"
+        );
+        assert_eq!(
+            standardized_risk_label(DiffHunkRisk::Boilerplate, true),
+            "Boilerplate (folded)"
+        );
+        assert_eq!(
+            standardized_risk_label(DiffHunkRisk::Boilerplate, false),
+            "Boilerplate"
+        );
+        assert_eq!(
+            standardized_risk_label(DiffHunkRisk::Normal, false),
+            "Standard"
+        );
+        assert!(folded.row_at(&review, folded.total_rows()).is_none());
     }
 }

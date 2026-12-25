@@ -192,9 +192,10 @@ fn compute_hunk_change_id(path: &str, text: &str) -> ChangeId {
 
 type HunkHeaderMap = BTreeMap<[u8; 16], (String, String)>;
 
-fn parse_unified_diff_with_headers(diff_text: &str) -> (Vec<ReviewHunkEntry>, HunkHeaderMap) {
+fn parse_unified_diff_with_headers(diff_text: &str) -> (Vec<ReviewHunkEntry>, HunkHeaderMap, bool) {
     let mut hunks = Vec::new();
     let mut headers = BTreeMap::new();
+    let mut truncated_hunks = false;
     let mut current_path = "unknown".to_owned();
     let mut current_old_hdr = "--- a/unknown".to_owned();
     let mut current_new_hdr = "+++ b/unknown".to_owned();
@@ -205,8 +206,14 @@ fn parse_unified_diff_with_headers(diff_text: &str) -> (Vec<ReviewHunkEntry>, Hu
                  new_hdr: &str,
                  lines: &mut Vec<&str>,
                  out: &mut Vec<ReviewHunkEntry>,
-                 hdr_map: &mut HunkHeaderMap| {
-        if lines.is_empty() || out.len() >= MAX_PARSED_HUNKS {
+                 hdr_map: &mut HunkHeaderMap,
+                 truncated: &mut bool| {
+        if lines.is_empty() {
+            lines.clear();
+            return;
+        }
+        if out.len() >= MAX_PARSED_HUNKS {
+            *truncated = true;
             lines.clear();
             return;
         }
@@ -231,8 +238,10 @@ fn parse_unified_diff_with_headers(diff_text: &str) -> (Vec<ReviewHunkEntry>, Hu
                 &mut current_lines,
                 &mut hunks,
                 &mut headers,
+                &mut truncated_hunks,
             );
             if hunks.len() >= MAX_PARSED_HUNKS {
+                truncated_hunks = true;
                 break;
             }
             let mut parts = rest.split_whitespace();
@@ -259,8 +268,10 @@ fn parse_unified_diff_with_headers(diff_text: &str) -> (Vec<ReviewHunkEntry>, Hu
                 &mut current_lines,
                 &mut hunks,
                 &mut headers,
+                &mut truncated_hunks,
             );
             if hunks.len() >= MAX_PARSED_HUNKS {
+                truncated_hunks = true;
                 break;
             }
             current_lines.push(line);
@@ -280,8 +291,9 @@ fn parse_unified_diff_with_headers(diff_text: &str) -> (Vec<ReviewHunkEntry>, Hu
         &mut current_lines,
         &mut hunks,
         &mut headers,
+        &mut truncated_hunks,
     );
-    (hunks, headers)
+    (hunks, headers, truncated_hunks)
 }
 
 /// Parses unified diff text into bounded [`ReviewHunkEntry`] items.
@@ -439,6 +451,8 @@ pub struct SharbhDesktopView {
     term_resize_task: Option<Task<()>>,
     pub rail_scroll: ScrollHandle,
     pub code_scroll: UniformListScrollHandle,
+    pub diff_scroll: UniformListScrollHandle,
+    pub diff_truncated: bool,
     pub inspector_scroll: ScrollHandle,
     pub thread_scroll: ScrollHandle,
     pub collapsed_dirs: BTreeSet<String>,
@@ -796,6 +810,8 @@ impl SharbhDesktopView {
             term_resize_task: None,
             rail_scroll: ScrollHandle::new(),
             code_scroll: UniformListScrollHandle::new(),
+            diff_scroll: UniformListScrollHandle::new(),
+            diff_truncated: false,
             inspector_scroll: ScrollHandle::new(),
             thread_scroll: ScrollHandle::new(),
             collapsed_dirs: BTreeSet::new(),
@@ -5915,7 +5931,7 @@ impl SharbhDesktopView {
     pub fn load_unified_diff(&mut self, diff_text: &str) -> usize {
         let (bounded, dropped_files) =
             Self::sort_diff_by_risk_manifest(diff_text, MAX_WORKTREE_DIFF_BYTES);
-        let (hunks, headers) = parse_unified_diff_with_headers(&bounded);
+        let (hunks, headers, parser_truncated) = parse_unified_diff_with_headers(&bounded);
         let count = hunks.len();
         if let Some((turn_id, title)) = self.ag.latest_prompt_turn() {
             let wt_id = self.selected_worktree.clone();
@@ -5932,11 +5948,14 @@ impl SharbhDesktopView {
         }
         self.shell.diff_review.hunks = hunks;
         self.hunk_headers = headers;
+        self.diff_truncated = dropped_files > 0 || parser_truncated;
         self.last_rejected_patches.clear();
         self.selected_hunk_index = 0;
         self.mark_region_dirty(PartRegion::DiffDrawer);
-        self.status_message = if dropped_files > 0 {
-            format!("Loaded {count} diff hunks ({dropped_files} low-risk file(s) deferred).")
+        self.status_message = if self.diff_truncated {
+            format!(
+                "Loaded {count} diff hunks (truncated; {dropped_files} low-risk file(s) deferred)."
+            )
         } else {
             format!("Loaded {count} diff hunks.")
         };
@@ -5973,8 +5992,13 @@ impl SharbhDesktopView {
         match result {
             DesktopLiveResult::WorktreeDiff(resp) => {
                 let count = self.load_unified_diff(&resp.diff_utf8);
+                self.diff_truncated |= resp.truncated;
                 let kind = if cached { "staged" } else { "working tree" };
-                let suffix = if resp.truncated { ", truncated" } else { "" };
+                let suffix = if self.diff_truncated {
+                    ", truncated"
+                } else {
+                    ""
+                };
                 self.status_message = format!("Loaded {count} {kind} diff hunk(s){suffix}.");
                 Ok(count)
             }
@@ -6081,6 +6105,73 @@ impl SharbhDesktopView {
         {
             self.selected_hunk_index -= 1;
         }
+        self.status_message = format!("Rejected hunk in {}.", removed.path);
+        Ok(())
+    }
+
+    /// Accepts one pending diff hunk identified by `change_id` (blocked in TV kiosk mode).
+    pub fn accept_diff_hunk(&mut self, change_id: ChangeId) -> Result<(), SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some(pos) = self
+            .shell
+            .diff_review
+            .hunks
+            .iter()
+            .position(|h| h.change_id == change_id)
+        else {
+            return Ok(());
+        };
+        let hunk = self.shell.diff_review.hunks[pos].clone();
+        if self.shell.daemon_state_dir().is_some() && self.active_worktree_id().is_some() {
+            let patch = self.format_hunk_patch(&hunk);
+            self.apply_worktree_patch_via_daemon(patch, true, false)?;
+        }
+        let removed = self.shell.diff_review.hunks.remove(pos);
+        self.hunk_headers.remove(&removed.change_id.0);
+        if self.selected_hunk_index >= self.shell.diff_review.hunks.len()
+            && self.selected_hunk_index > 0
+        {
+            self.selected_hunk_index -= 1;
+        }
+        self.mark_region_dirty(PartRegion::DiffDrawer);
+        self.status_message = format!("Accepted hunk in {}.", removed.path);
+        Ok(())
+    }
+
+    /// Rejects one pending agent hunk identified by `change_id` (`INV-SURF-17`, blocked in TV kiosk).
+    pub fn reject_diff_hunk(&mut self, change_id: ChangeId) -> Result<(), SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some(pos) = self
+            .shell
+            .diff_review
+            .hunks
+            .iter()
+            .position(|h| h.change_id == change_id)
+        else {
+            return Ok(());
+        };
+        let hunk = self.shell.diff_review.hunks[pos].clone();
+        if hunk.is_human_edit {
+            return Err(SurfaceError::Platform(
+                "cannot reject human edit hunk".to_owned(),
+            ));
+        }
+        if self.shell.daemon_state_dir().is_some() && self.active_worktree_id().is_some() {
+            let patch = self.format_hunk_patch(&hunk);
+            self.apply_worktree_patch_via_daemon(patch, false, true)?;
+        }
+        let removed = self.shell.diff_review.hunks.remove(pos);
+        self.hunk_headers.remove(&removed.change_id.0);
+        if self.selected_hunk_index >= self.shell.diff_review.hunks.len()
+            && self.selected_hunk_index > 0
+        {
+            self.selected_hunk_index -= 1;
+        }
+        self.mark_region_dirty(PartRegion::DiffDrawer);
         self.status_message = format!("Rejected hunk in {}.", removed.path);
         Ok(())
     }

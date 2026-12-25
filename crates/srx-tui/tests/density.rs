@@ -546,3 +546,53 @@ fn community_theme_renders_distinct_rgb_cells_and_header_slug() {
     let nord_term = render_to_term(&app, 100, 30);
     assert!(buffer_text(&nord_term).contains("nord"));
 }
+
+#[test]
+fn diff_pane_windows_and_scrolls_past_row_20_with_clamping() {
+    let ctx = PathRedactionContext::default();
+    let mut app = TuiApp::new();
+    app.active_pane = TuiPane::DiffReview;
+    app.diff_truncated = true;
+    app.diff_review.hunks.push("@@ -1,50 +1,50 @@".to_owned());
+    for i in 1..=50 {
+        app.diff_review.hunks.push(format!("+diff_line_{i:02}"));
+    }
+
+    let top = buffer_text(&render_to_term(&app, 80, 24));
+    assert!(top.contains("[TRUNCATED]"));
+    assert!(top.contains("+diff_line_01"));
+    assert!(top.contains("j/k"));
+    assert!(top.contains("1-"));
+    assert!(!top.contains("+diff_line_49"));
+
+    for _ in 0..4 {
+        handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE),
+            &ctx,
+            None,
+            None,
+        );
+    }
+    let scrolled = buffer_text(&render_to_term(&app, 80, 24));
+    assert!(scrolled.contains("+diff_line_50"));
+
+    // Clamp cleanly on End + Home.
+    handle_key_event(
+        &mut app,
+        KeyEvent::new(KeyCode::Char('G'), KeyModifiers::NONE),
+        &ctx,
+        None,
+        None,
+    );
+    let eof = buffer_text(&render_to_term(&app, 80, 24));
+    assert!(eof.contains("+diff_line_50"));
+    handle_key_event(
+        &mut app,
+        KeyEvent::new(KeyCode::Char('g'), KeyModifiers::NONE),
+        &ctx,
+        None,
+        None,
+    );
+    assert_eq!(app.diff_scroll_offset, 0);
+}

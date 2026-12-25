@@ -437,15 +437,44 @@ pub fn handle_key_event(
         && app.composer.buffer.is_empty()
         && !key.modifiers.contains(KeyModifiers::CONTROL)
         && !key.modifiers.contains(KeyModifiers::ALT)
-        && key.code == KeyCode::Char('f')
     {
-        let expanded = app.diff_review.toggle_boilerplate_hunks();
-        if expanded {
-            app.push_chat_line("[diff] Expanded boilerplate hunks.");
-        } else {
-            app.push_chat_line("[diff] Folded boilerplate hunks.");
+        match key.code {
+            KeyCode::Char('f') => {
+                let expanded = app.diff_review.toggle_boilerplate_hunks();
+                app.reset_diff_scroll();
+                if expanded {
+                    app.push_chat_line("[diff] Expanded boilerplate hunks.");
+                } else {
+                    app.push_chat_line("[diff] Folded boilerplate hunks.");
+                }
+                return TuiLoopAction::Continue;
+            }
+            KeyCode::Char('j') | KeyCode::Down => {
+                app.diff_scroll_offset = app.diff_scroll_offset.saturating_add(1);
+                return TuiLoopAction::Continue;
+            }
+            KeyCode::Char('k') | KeyCode::Up => {
+                app.diff_scroll_offset = app.diff_scroll_offset.saturating_sub(1);
+                return TuiLoopAction::Continue;
+            }
+            KeyCode::PageDown => {
+                app.diff_scroll_offset = app.diff_scroll_offset.saturating_add(12);
+                return TuiLoopAction::Continue;
+            }
+            KeyCode::PageUp => {
+                app.diff_scroll_offset = app.diff_scroll_offset.saturating_sub(12);
+                return TuiLoopAction::Continue;
+            }
+            KeyCode::Char('g') | KeyCode::Home => {
+                app.reset_diff_scroll();
+                return TuiLoopAction::Continue;
+            }
+            KeyCode::Char('G') | KeyCode::End => {
+                app.diff_scroll_offset = usize::MAX;
+                return TuiLoopAction::Continue;
+            }
+            _ => {}
         }
-        return TuiLoopAction::Continue;
     }
 
     if app.active_pane == crate::app::TuiPane::Editor

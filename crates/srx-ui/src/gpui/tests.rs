@@ -2796,3 +2796,90 @@ fn community_theme_ref_materializes_distinct_palette_and_preserves_opaque_floors
         );
     }
 }
+
+#[test]
+fn virtual_diff_triage_unbounded_per_hunk_actions_and_undo_toast() {
+    use srx_kit::{MAX_PARSED_HUNKS, VirtualDiffProjection, VirtualDiffRowKind};
+
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    let mut big_diff = String::new();
+    for i in 0..30usize {
+        big_diff.push_str(&format!(
+            "diff --git a/src/file_{i}.rs b/src/file_{i}.rs\n--- a/src/file_{i}.rs\n+++ b/src/file_{i}.rs\n@@ -1,25 +1,25 @@\n"
+        ));
+        for line in 0..25usize {
+            big_diff.push_str(&format!("+let line_{i}_{line} = {line};\n"));
+        }
+    }
+    let loaded = view.load_unified_diff(&big_diff);
+    assert_eq!(loaded, 30);
+    assert!(!view.diff_truncated);
+
+    let proj =
+        VirtualDiffProjection::from_review(&view.shell.diff_review, true, view.diff_truncated);
+    assert_eq!(proj.hunk_count(), 30);
+    // 30 * (1 header + 26 lines incl @@) > 12*12 cap.
+    assert!(proj.total_rows() > 750);
+    let sample_row = proj.slice(&view.shell.diff_review, 20..21);
+    assert!(matches!(
+        sample_row.first().map(|r| &r.kind),
+        Some(VirtualDiffRowKind::DiffLine { line_index: 19, .. })
+    ));
+
+    // > MAX_PARSED_HUNKS sets diff_truncated.
+    let mut many_hunks = String::new();
+    for i in 0..(MAX_PARSED_HUNKS + 4) {
+        many_hunks.push_str(&format!(
+            "diff --git a/h/f{i}.rs b/h/f{i}.rs\n--- a/h/f{i}.rs\n+++ b/h/f{i}.rs\n@@ -1,1 +1,1 @@\n+x{i}\n"
+        ));
+    }
+    let capped = view.load_unified_diff(&many_hunks);
+    assert_eq!(capped, MAX_PARSED_HUNKS);
+    assert!(view.diff_truncated);
+
+    // Per-hunk Accept / Reject protects manual human edits and blocks TV kiosk.
+    let mut act = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    let _ = act.load_unified_diff(
+        "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1 +1 @@\n+a\n\
+         diff --git a/b.rs b/b.rs\n--- a/b.rs\n+++ b/b.rs\n@@ -1 +1 @@\n+b\n\
+         diff --git a/c.rs b/c.rs\n--- a/c.rs\n+++ b/c.rs\n@@ -1 +1 @@\n+c\n",
+    );
+    act.shell.diff_review.hunks[0].is_human_edit = true;
+    let cid_human = act.shell.diff_review.hunks[0].change_id;
+    let cid_accept = act.shell.diff_review.hunks[1].change_id;
+    let cid_reject = act.shell.diff_review.hunks[2].change_id;
+
+    assert!(act.reject_diff_hunk(cid_human).is_err());
+    assert!(act.accept_diff_hunk(cid_accept).is_ok());
+    assert!(act.reject_diff_hunk(cid_reject).is_ok());
+    assert_eq!(act.shell.diff_review.hunks.len(), 1);
+    assert_eq!(act.shell.diff_review.hunks[0].change_id, cid_human);
+
+    // Add an agent hunk and round-trip reject_all_agent_hunks + undo_reject_all.
+    act.shell.diff_review.hunks.push(srx_kit::ReviewHunkEntry {
+        path: "agent.rs".to_owned(),
+        text: "+agent".to_owned(),
+        is_human_edit: false,
+        change_id: srx_proto::ChangeId([9u8; 16]),
+    });
+    assert!(act.reject_all_agent_hunks().is_ok());
+    assert!(act.shell.diff_review.active_toast.is_some());
+    assert_eq!(act.shell.diff_review.hunks.len(), 1);
+    assert!(act.undo_reject_all().is_ok());
+    assert!(act.shell.diff_review.active_toast.is_none());
+    assert_eq!(act.shell.diff_review.hunks.len(), 2);
+
+    // TV Kiosk denies mutations.
+    let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+    let _ = kiosk
+        .load_unified_diff("diff --git a/k.rs b/k.rs\n--- a/k.rs\n+++ b/k.rs\n@@ -1 +1 @@\n+k\n");
+    let cid_k = kiosk.shell.diff_review.hunks[0].change_id;
+    assert_eq!(
+        kiosk.accept_diff_hunk(cid_k),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.reject_diff_hunk(cid_k),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+}
