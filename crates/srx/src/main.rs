@@ -912,6 +912,77 @@ enum LlmAction {
         #[arg(long)]
         json: bool,
     },
+    /// Inspect and manage the multi-account credential pool and rolling-window quotas.
+    Pool {
+        #[command(subcommand)]
+        action: LlmPoolAction,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum LlmPoolAction {
+    /// List non-PII credential pool account statuses.
+    Status {
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show active account, Trust Rings, draining/quarantined counts, and quota provenance.
+    Explain {
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Switch the active account for a provider.
+    Switch {
+        #[arg(long)]
+        provider: String,
+        #[arg(long)]
+        account: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Reset a quarantined or cooled-down account to healthy.
+    Reset {
+        #[arg(long)]
+        provider: String,
+        #[arg(long)]
+        account: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Mark an account as draining (or clear draining with --undrain).
+    Drain {
+        #[arg(long)]
+        provider: String,
+        #[arg(long)]
+        account: String,
+        #[arg(long)]
+        undrain: bool,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Set the TrustRing (`local`, `org_zdr`, `personal`, `mesh`) for an account.
+    Ring {
+        #[arg(long)]
+        provider: String,
+        #[arg(long)]
+        account: String,
+        #[arg(long)]
+        ring: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -5606,6 +5677,206 @@ fn cmd_llm(action: LlmAction) -> ExitCode {
             }
             ExitCode::SUCCESS
         }
+        LlmAction::Pool { action } => cmd_llm_pool(action),
+    }
+}
+
+fn cmd_llm_pool(action: LlmPoolAction) -> ExitCode {
+    match action {
+        LlmPoolAction::Status { state_dir, json } => {
+            let dir = state_dir.unwrap_or_else(default_state_dir);
+            let resp: srx_proto::PoolStatusResp = match client::rpc_call_empty_structured(
+                &dir,
+                srx_proto::SocketPlane::Client,
+                srx_proto::rpc_kind::CMD_POOL_STATUS,
+            ) {
+                Ok(r) => r,
+                Err(err) => return emit_rpc_error(&err),
+            };
+            if json {
+                match serde_json::to_string_pretty(&resp) {
+                    Ok(s) => println!("{s}"),
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        return ExitCode::from(1);
+                    }
+                }
+            } else {
+                println!(
+                    "quota_revision={} accounts={}",
+                    resp.quota_revision,
+                    resp.accounts.len()
+                );
+                for a in resp.accounts {
+                    println!(
+                        "  {} / {} ({}) ring={} status={} draining={} epoch={} faults={}",
+                        a.provider,
+                        a.handle_label,
+                        a.account_fp,
+                        a.trust_ring,
+                        a.status,
+                        a.draining,
+                        a.token_epoch,
+                        a.consecutive_faults
+                    );
+                }
+            }
+            ExitCode::SUCCESS
+        }
+        LlmPoolAction::Explain { state_dir, json } => {
+            let dir = state_dir.unwrap_or_else(default_state_dir);
+            let qsum: srx_proto::QuotaSummaryResp = match client::rpc_call_empty_structured(
+                &dir,
+                srx_proto::SocketPlane::Client,
+                srx_proto::rpc_kind::CMD_QUOTA_SUMMARY,
+            ) {
+                Ok(r) => r,
+                Err(err) => return emit_rpc_error(&err),
+            };
+            let pstat: srx_proto::PoolStatusResp = match client::rpc_call_empty_structured(
+                &dir,
+                srx_proto::SocketPlane::Client,
+                srx_proto::rpc_kind::CMD_POOL_STATUS,
+            ) {
+                Ok(r) => r,
+                Err(err) => return emit_rpc_error(&err),
+            };
+            if json {
+                let combined = serde_json::json!({
+                    "quota": qsum,
+                    "pool": pstat,
+                });
+                match serde_json::to_string_pretty(&combined) {
+                    Ok(s) => println!("{s}"),
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        return ExitCode::from(1);
+                    }
+                }
+            } else {
+                println!(
+                    "quota_revision={} active={}/{} quarantined={} draining={}",
+                    qsum.quota_revision,
+                    qsum.active_provider.as_deref().unwrap_or("none"),
+                    qsum.active_account_fp.as_deref().unwrap_or("none"),
+                    qsum.quarantined_accounts,
+                    qsum.draining_accounts
+                );
+                for a in pstat.accounts {
+                    println!(
+                        "  account={} / {} ({}) ring={} status={} draining={} epoch={}",
+                        a.provider,
+                        a.handle_label,
+                        a.account_fp,
+                        a.trust_ring,
+                        a.status,
+                        a.draining,
+                        a.token_epoch
+                    );
+                }
+                for w in qsum.windows {
+                    let prov = match w.source.as_str() {
+                        "official_header" => "Measured",
+                        "local_ledger" => "Estimated",
+                        "reconciled" => "Reconciled",
+                        _ => "Estimated",
+                    };
+                    println!(
+                        "  window={} / {} ({}) {} rem_tok={:?} rem_req={:?} source={} staleness_ms={}",
+                        w.provider,
+                        w.handle_label,
+                        w.account_fp,
+                        w.window_kind,
+                        w.remaining_tokens,
+                        w.remaining_requests,
+                        prov,
+                        w.staleness_ms
+                    );
+                }
+            }
+            ExitCode::SUCCESS
+        }
+        LlmPoolAction::Switch {
+            provider,
+            account,
+            state_dir,
+            json,
+        } => dispatch_pool_action(state_dir, "switch", provider, account, None, json),
+        LlmPoolAction::Reset {
+            provider,
+            account,
+            state_dir,
+            json,
+        } => dispatch_pool_action(state_dir, "reset", provider, account, None, json),
+        LlmPoolAction::Drain {
+            provider,
+            account,
+            undrain,
+            state_dir,
+            json,
+        } => {
+            let act = if undrain { "undrain" } else { "drain" };
+            dispatch_pool_action(state_dir, act, provider, account, None, json)
+        }
+        LlmPoolAction::Ring {
+            provider,
+            account,
+            ring,
+            state_dir,
+            json,
+        } => dispatch_pool_action(state_dir, "set_ring", provider, account, Some(ring), json),
+    }
+}
+
+fn dispatch_pool_action(
+    state_dir: Option<PathBuf>,
+    action: &str,
+    provider: String,
+    account_fp: String,
+    trust_ring: Option<String>,
+    json: bool,
+) -> ExitCode {
+    let dir = state_dir.unwrap_or_else(default_state_dir);
+    let req = srx_proto::PoolActionReq {
+        action: action.to_owned(),
+        provider,
+        account_fp,
+        trust_ring,
+        expected_token_epoch: None,
+        surface_kind: None,
+    };
+    let resp: srx_proto::PoolActionResp = match client::rpc_call_structured(
+        &dir,
+        srx_proto::SocketPlane::Client,
+        srx_proto::rpc_kind::CMD_POOL_ACTION,
+        &req,
+    ) {
+        Ok(r) => r,
+        Err(err) => return emit_rpc_error(&err),
+    };
+    if json {
+        match serde_json::to_string_pretty(&resp) {
+            Ok(s) => println!("{s}"),
+            Err(e) => {
+                eprintln!("ERROR: {e}");
+                return ExitCode::from(1);
+            }
+        }
+    } else {
+        println!(
+            "ok={} action={} account_fp={} token_epoch={} rev={} detail={}",
+            resp.ok,
+            resp.action,
+            resp.account_fp,
+            resp.token_epoch,
+            resp.quota_revision,
+            resp.detail
+        );
+    }
+    if resp.ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
     }
 }
 
@@ -6459,4 +6730,66 @@ fn validate_headless_prompt_and_dirs(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod llm_pool_cli_tests {
+    use super::*;
+
+    #[test]
+    fn llm_pool_subcommands_parse_cleanly() {
+        let cases: &[&[&str]] = &[
+            &["srx", "llm", "pool", "status", "--json"],
+            &["srx", "llm", "pool", "explain"],
+            &[
+                "srx",
+                "llm",
+                "pool",
+                "switch",
+                "--provider",
+                "openai",
+                "--account",
+                "a1b2c3d4e5f6",
+            ],
+            &[
+                "srx",
+                "llm",
+                "pool",
+                "reset",
+                "--provider",
+                "openai",
+                "--account",
+                "a1b2c3d4e5f6",
+            ],
+            &[
+                "srx",
+                "llm",
+                "pool",
+                "drain",
+                "--provider",
+                "openai",
+                "--account",
+                "a1b2c3d4e5f6",
+                "--undrain",
+            ],
+            &[
+                "srx",
+                "llm",
+                "pool",
+                "ring",
+                "--provider",
+                "openai",
+                "--account",
+                "a1b2c3d4e5f6",
+                "--ring",
+                "org_zdr",
+            ],
+        ];
+        for argv in cases {
+            assert!(
+                Cli::try_parse_from(*argv).is_ok(),
+                "failed parsing argv: {argv:?}"
+            );
+        }
+    }
 }

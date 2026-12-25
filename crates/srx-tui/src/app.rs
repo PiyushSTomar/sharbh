@@ -238,6 +238,8 @@ pub enum SlashCommandResult {
     OpenedIdeWorkbench(IdeOverlayTab),
     ZenModeToggled(bool),
     UsageCmd,
+    QuotaCmd,
+    AccountsCmd(String),
     ThreadCmd(String),
     ModelCmd(String),
     HandoffCmd(String),
@@ -1546,6 +1548,8 @@ impl TuiApp {
             }
             "/browser" => SlashCommandResult::BrowserCmd(rest.to_owned()),
             "/usage" => SlashCommandResult::UsageCmd,
+            "/quota" => SlashCommandResult::QuotaCmd,
+            "/accounts" => SlashCommandResult::AccountsCmd(rest.to_owned()),
             "/thread" => SlashCommandResult::ThreadCmd(rest.to_owned()),
             "/model" => SlashCommandResult::ModelCmd(rest.to_owned()),
             "/handoff" => SlashCommandResult::HandoffCmd(rest.to_owned()),
@@ -1580,7 +1584,7 @@ impl TuiApp {
             }
             "/help" => {
                 self.push_chat_line(
-                    "Commands: /plan /fast /goal /compact /btw /diff /agents /swarm /thread /model /handoff /checkpoint /checkpoints /queue /revert /commit /push /pr /connect /schedule /fork /learn /grill-me /add-dir /usage /config /plugin /marketplace /browser /clear /exit",
+                    "Commands: /plan /fast /goal /compact /btw /diff /agents /swarm /thread /model /handoff /checkpoint /checkpoints /queue /revert /commit /push /pr /connect /schedule /fork /learn /grill-me /add-dir /usage /quota /accounts /config /plugin /marketplace /browser /clear /exit",
                 );
                 SlashCommandResult::ShowHelp
             }

@@ -1446,6 +1446,24 @@ impl DaemonBridge {
     }
 
     #[cfg(unix)]
+    pub fn quota_summary(&self) -> Result<srx_proto::QuotaSummaryResp, String> {
+        self.call_json_empty(srx_proto::rpc_kind::CMD_QUOTA_SUMMARY)
+    }
+
+    #[cfg(unix)]
+    pub fn pool_status(&self) -> Result<srx_proto::PoolStatusResp, String> {
+        self.call_json_empty(srx_proto::rpc_kind::CMD_POOL_STATUS)
+    }
+
+    #[cfg(unix)]
+    pub fn pool_action(
+        &self,
+        req: &srx_proto::PoolActionReq,
+    ) -> Result<srx_proto::PoolActionResp, String> {
+        self.call_json(srx_proto::rpc_kind::CMD_POOL_ACTION, req)
+    }
+
+    #[cfg(unix)]
     pub fn schedule_list(&self) -> Result<Vec<srx_proto::ScheduleRecord>, String> {
         self.call_json_empty(srx_proto::CMD_SCHEDULE_LIST)
     }

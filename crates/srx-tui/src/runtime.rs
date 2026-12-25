@@ -2537,6 +2537,106 @@ pub fn dispatch_submitted_line(
                     app.push_chat_line("[usage] Standalone mode (no --state-dir configured).");
                 }
             }
+            SlashCommandResult::QuotaCmd =>
+            {
+                #[cfg(unix)]
+                if let Some(b) = bridge {
+                    match b.quota_summary() {
+                        Ok(q) => {
+                            app.push_chat_line(&format!(
+                                "[quota] rev={} active={}/{} quarantined={} draining={}",
+                                q.quota_revision,
+                                q.active_provider.as_deref().unwrap_or("none"),
+                                q.active_account_fp.as_deref().unwrap_or("none"),
+                                q.quarantined_accounts,
+                                q.draining_accounts
+                            ));
+                            for w in q.windows {
+                                let prov = match w.source.as_str() {
+                                    "official_header" => "Measured",
+                                    "local_ledger" => "Estimated",
+                                    "reconciled" => "Reconciled",
+                                    _ => "Estimated",
+                                };
+                                app.push_chat_line(&format!(
+                                    "[quota] {}/{} {} rem_tok={:?} rem_req={:?} {} age={}ms",
+                                    w.provider,
+                                    w.handle_label,
+                                    w.window_kind,
+                                    w.remaining_tokens,
+                                    w.remaining_requests,
+                                    prov,
+                                    w.staleness_ms
+                                ));
+                            }
+                        }
+                        Err(e) => app.push_chat_line(&format!("[quota] {e}")),
+                    }
+                } else {
+                    app.push_chat_line("[quota] Standalone mode (no --state-dir configured).");
+                }
+            }
+            SlashCommandResult::AccountsCmd(arg) =>
+            {
+                #[cfg(unix)]
+                if let Some(b) = bridge {
+                    let parts: Vec<&str> = arg.split_whitespace().collect();
+                    if parts.is_empty() {
+                        match b.pool_status() {
+                            Ok(p) => {
+                                app.push_chat_line(&format!(
+                                    "[accounts] rev={} count={}",
+                                    p.quota_revision,
+                                    p.accounts.len()
+                                ));
+                                for a in p.accounts {
+                                    app.push_chat_line(&format!(
+                                        "[accounts] {} / {} ({}) ring={} status={} draining={}",
+                                        a.provider,
+                                        a.handle_label,
+                                        a.account_fp,
+                                        a.trust_ring,
+                                        a.status,
+                                        a.draining
+                                    ));
+                                }
+                            }
+                            Err(e) => app.push_chat_line(&format!("[accounts] {e}")),
+                        }
+                    } else if parts.len() >= 3 {
+                        let action = match parts[0] {
+                            "ring" => "set_ring",
+                            other => other,
+                        };
+                        let ring = if action == "set_ring" {
+                            parts.get(3).map(|s| (*s).to_owned())
+                        } else {
+                            None
+                        };
+                        let req = srx_proto::PoolActionReq {
+                            action: action.to_owned(),
+                            provider: parts[1].to_owned(),
+                            account_fp: parts[2].to_owned(),
+                            trust_ring: ring,
+                            expected_token_epoch: None,
+                            surface_kind: None,
+                        };
+                        match b.pool_action(&req) {
+                            Ok(r) => app.push_chat_line(&format!(
+                                "[accounts] ok={} {} {} rev={} ({})",
+                                r.ok, r.action, r.account_fp, r.quota_revision, r.detail
+                            )),
+                            Err(e) => app.push_chat_line(&format!("[accounts] {e}")),
+                        }
+                    } else {
+                        app.push_chat_line(
+                            "[accounts] Usage: /accounts | /accounts <reset|drain|undrain|switch|ring> <provider> <account_fp> [ring]",
+                        );
+                    }
+                } else {
+                    app.push_chat_line("[accounts] Standalone mode (no --state-dir configured).");
+                }
+            }
             SlashCommandResult::ThreadCmd(arg) => {
                 let trimmed = arg.trim();
                 if let Some(pf) = trimmed

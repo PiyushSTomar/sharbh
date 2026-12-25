@@ -72,6 +72,14 @@ pub const SLASH_COMMAND_CATALOG: &[SlashCommandSpec] = &[
         summary: "Show quota, spend, and breaker state",
     },
     SlashCommandSpec {
+        command: "/quota",
+        summary: "Show rolling-window quotas and provenance",
+    },
+    SlashCommandSpec {
+        command: "/accounts",
+        summary: "List or manage credential pool accounts",
+    },
+    SlashCommandSpec {
         command: "/config",
         summary: "Open settings overlay",
     },
@@ -533,6 +541,14 @@ mod tests {
         assert_eq!(
             app.handle_slash_command("/usage", ctx.clone()),
             SlashCommandResult::UsageCmd
+        );
+        assert_eq!(
+            app.handle_slash_command("/quota", ctx.clone()),
+            SlashCommandResult::QuotaCmd
+        );
+        assert_eq!(
+            app.handle_slash_command("/accounts drain openai a1b2c3d4e5f6", ctx.clone()),
+            SlashCommandResult::AccountsCmd("drain openai a1b2c3d4e5f6".to_owned())
         );
         assert_eq!(
             app.handle_slash_command("/help", ctx.clone()),
