@@ -1405,6 +1405,68 @@ impl DesktopShell {
         self.subsystems = None;
     }
 
+    /// Pins structured cold-boot and layout-migration telemetry in `SrxCapRing`.
+    pub fn record_shell_boot_telemetry(
+        &mut self,
+        ttfp_ms: u64,
+        interactive_ms: u64,
+        layout_migration_outcome: &str,
+    ) {
+        self.telemetry
+            .record_boot_telemetry(srx_kit::ShellBootTelemetry {
+                ttfp_ms,
+                interactive_ms,
+                layout_migration_outcome: layout_migration_outcome.to_owned(),
+            });
+    }
+
+    /// Records a bounded shell performance metric in `SrxCapRing` (bypasses `1/s` limiter).
+    pub fn record_shell_perf(
+        &mut self,
+        metric: srx_kit::ShellPerfMetric,
+        value: u64,
+        timestamp_ms: u64,
+    ) {
+        self.telemetry.record_shell_perf(srx_kit::ShellPerfRecord {
+            metric,
+            value,
+            timestamp_ms,
+        });
+    }
+
+    /// Logs `pss_kib` and evicts closed-drawer lazy IDE caches above `IDLE_PSS_EVICT_THRESHOLD_KIB`.
+    pub fn check_pss_and_evict_if_over_budget(
+        &mut self,
+        pss_kib: u64,
+        drawer_open: bool,
+        timestamp_ms: u64,
+    ) -> bool {
+        self.record_shell_perf(
+            srx_kit::ShellPerfMetric::MemoryPssKib,
+            pss_kib,
+            timestamp_ms,
+        );
+        if !drawer_open && pss_kib > IDLE_PSS_EVICT_THRESHOLD_KIB {
+            self.release_ide_state();
+            return true;
+        }
+        false
+    }
+
+    /// Samples self PSS through `srx-sys` and enforces `IDLE_PSS_EVICT_THRESHOLD_KIB`.
+    pub fn sample_and_enforce_pss_budget(
+        &mut self,
+        drawer_open: bool,
+        timestamp_ms: u64,
+    ) -> Option<(u64, bool)> {
+        srx_sys::detect_self_pss_kib().map(|pss_kib| {
+            (
+                pss_kib,
+                self.check_pss_and_evict_if_over_budget(pss_kib, drawer_open, timestamp_ms),
+            )
+        })
+    }
+
     /// Records a cold-boot phase duration in `SrxCapRing`.
     pub fn record_boot_phase_ms(&mut self, phase: &str, elapsed_ms: u64) {
         self.telemetry.record(UiTelemetryEvent {
@@ -1825,4 +1887,53 @@ mod sublime_shell_tests {
         assert!(shell.live_state().connected);
         assert_eq!(shell.daemon_snapshot.pending_approvals, 3);
     }
+
+    #[test]
+    fn pss_budget_evicts_closed_drawer_caches_and_exports_boot_telemetry() {
+        let theme_id = match ThemeId::from_slug("sharbh-dark") {
+            Some(id) => id,
+            None => panic!("expected sharbh-dark theme"),
+        };
+        let mut shell =
+            DesktopShell::new(Box::new(HeadlessDesktopBackend::default()), false, theme_id);
+        shell.record_shell_boot_telemetry(38, 112, "migrated_v1_to_v2");
+        let _ = shell.ide_mut();
+        assert!(shell.ide.is_some());
+
+        assert!(!shell.check_pss_and_evict_if_over_budget(IDLE_PSS_EVICT_THRESHOLD_KIB, false, 10));
+        assert!(shell.ide.is_some());
+
+        assert!(!shell.check_pss_and_evict_if_over_budget(
+            IDLE_PSS_EVICT_THRESHOLD_KIB + 1,
+            true,
+            20
+        ));
+        assert!(shell.ide.is_some());
+
+        assert!(shell.check_pss_and_evict_if_over_budget(
+            IDLE_PSS_EVICT_THRESHOLD_KIB + 1,
+            false,
+            30
+        ));
+        assert!(shell.ide.is_none());
+        assert!(shell.subsystems.is_none());
+
+        let lines = shell
+            .telemetry
+            .export_lines()
+            .unwrap_or_else(|e| panic!("export: {e}"));
+        assert!(lines.iter().any(|l| {
+            l.starts_with(
+                "[shell_boot] boot.ttfp_ms=38 boot.interactive_ms=112 layout_migration_outcome=migrated_v1_to_v2",
+            )
+        }));
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.starts_with("[shell_perf] memory.pss_kib="))
+        );
+    }
 }
+
+/// Idle PSS threshold (`160 MiB`) above which closed-drawer lazy caches are evicted.
+pub const IDLE_PSS_EVICT_THRESHOLD_KIB: u64 = 160 * 1_024;

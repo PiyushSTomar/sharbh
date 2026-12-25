@@ -71,7 +71,9 @@ pub use security::{
     MAX_DEEP_LINK_BYTES, MAX_IMAGE_BYTES, MAX_IMAGE_DIM, MAX_MARKDOWN_PREVIEW_BYTES, Osc8LinkGuard,
     Osc8LinkKind, Osc8LinkResult, PreviewRenderOutput, PreviewRenderer, PreviewUrlGuard,
 };
-pub use shell::{DesktopShell, FirstFrameBootState, SmokeSummary, parse_theme_slug};
+pub use shell::{
+    DesktopShell, FirstFrameBootState, IDLE_PSS_EVICT_THRESHOLD_KIB, SmokeSummary, parse_theme_slug,
+};
 pub use shm::{
     MAX_SEQLOCK_RETRIES, MAX_VIEWPORT_COLS, MAX_VIEWPORT_ROWS, PACKED_CELL_LEN, ShmViewportReader,
     VIEWPORT_HEADER_LEN, VIEWPORT_MAGIC, VIEWPORT_VERSION, ViewportSnapshot, encode_viewport_frame,

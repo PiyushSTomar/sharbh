@@ -346,6 +346,36 @@ pub fn detect_self_rss_bytes() -> Option<u64> {
     }
 }
 
+/// Parses Linux `/proc/self/smaps_rollup` `Pss: <N> kB` into KiB.
+pub fn parse_proc_smaps_rollup_pss_kib(text: &str) -> Option<u64> {
+    text.lines().find_map(|line| {
+        let rest = line.strip_prefix("Pss:")?;
+        let token = rest.split_whitespace().next()?;
+        token.parse::<u64>().ok()
+    })
+}
+
+/// Samples the current process proportional set size (PSS) in KiB, falling back to RSS KiB.
+pub fn detect_self_pss_kib() -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::io::Read;
+        if let Ok(file) = std::fs::File::open("/proc/self/smaps_rollup") {
+            let mut buf = String::new();
+            if file.take(16_384).read_to_string(&mut buf).is_ok()
+                && let Some(pss_kib) = parse_proc_smaps_rollup_pss_kib(&buf)
+            {
+                return Some(pss_kib);
+            }
+        }
+        detect_self_rss_bytes().map(|b| b / 1_024)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        detect_self_rss_bytes().map(|b| b / 1_024)
+    }
+}
+
 /// Samples available safe OS probes without `unsafe` or GPU crate dependencies.
 /// Collects in-process host probes without spawning OS subprocesses for fast frame-0 startup.
 pub fn detect_host_probes_fast() -> RawHostProbes {
@@ -782,9 +812,15 @@ Pages purgeable:                                 240.
             None
         );
         assert_eq!(parse_windows_tasklist_rss_bytes("\"only\",\"two\""), None);
+        assert_eq!(
+            parse_proc_smaps_rollup_pss_kib("Rss:\t50000 kB\nPss:\t   31240 kB\n"),
+            Some(31_240)
+        );
+        assert_eq!(parse_proc_smaps_rollup_pss_kib("Rss:\t50000 kB\n"), None);
         #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
         {
             assert!(detect_self_rss_bytes().is_some_and(|b| b > 0));
+            assert!(detect_self_pss_kib().is_some_and(|k| k > 0));
         }
     }
 }
