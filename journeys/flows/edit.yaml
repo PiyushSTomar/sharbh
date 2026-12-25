@@ -38,31 +38,43 @@ surfaces:
   desktop:
     projection: interactive
     verification_tier: rendered_backend
-    maturity: planned
-    screens: [workbench_ide]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#2-micro-loop-next-edit-prediction-and-inline-refactor
+    maturity: wired
+    screens: [workbench_ide, editor_tabs]
+    test_ref:
+      crate: srx-ui
+      test_file: journeys_desktop.rs
+      test_fn: j02_edit_desktop_tabs_and_ime
+      receipt_id: j02_desktop_edit
   tui:
     projection: interactive
     verification_tier: rendered_backend
-    maturity: planned
-    screens: [tui_full]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#2-micro-loop-next-edit-prediction-and-inline-refactor
+    maturity: wired
+    screens: [tui_editor]
+    test_ref:
+      crate: srx-tui
+      test_file: journeys_tui.rs
+      test_fn: j02_edit_tui_editor_pane
+      receipt_id: j02_tui_edit
   web:
     projection: interactive
     verification_tier: rendered_backend
-    maturity: planned
+    maturity: wired
     screens: [web_editor_island]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#2-micro-loop-next-edit-prediction-and-inline-refactor
+    test_ref:
+      crate: srx-web
+      test_file: journeys_web.rs
+      test_fn: j02_edit_web_editor_island
+      receipt_id: j02_web_edit
   mobile:
     projection: observer
     verification_tier: view_model_abi_contract
-    maturity: planned
+    maturity: wired
     screens: [mobile_thread_hub]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#2-micro-loop-next-edit-prediction-and-inline-refactor
+    test_ref:
+      crate: srx-mobile
+      test_file: journeys_mobile.rs
+      test_fn: j02_edit_mobile_ide_summary
+      receipt_id: j02_mobile_edit
   cli:
     projection: command
     verification_tier: live_cli_process
@@ -73,7 +85,10 @@ surfaces:
   tv:
     projection: policy_denied
     verification_tier: rendered_backend
-    maturity: planned
+    maturity: wired
     screens: [tv_wallboard_gpui]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#2-micro-loop-next-edit-prediction-and-inline-refactor
+    test_ref:
+      crate: srx-ui
+      test_file: journeys_desktop.rs
+      test_fn: j04_tv_kiosk_gpui_overscan_and_readonly
+      receipt_id: j02_tv_readonly

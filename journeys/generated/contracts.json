@@ -54,6 +54,16 @@
             { "id": "cmd", "label": "--fidelity-profile", "role": "chrome", "parent": null, "rect": { "x": 24, "y": 24, "w": 752, "h": 60 }, "z_layer": 0, "anchor": "--fidelity-profile" },
             { "id": "out", "label": "MorphRejectsInvalid", "role": "safety", "parent": null, "rect": { "x": 24, "y": 100, "w": 752, "h": 356 }, "z_layer": 0, "anchor": "adaptive_fidelity" }
           ]
+        },
+        {
+          "id": "cli_verify_drill",
+          "title": "srx verify",
+          "mode": "CommandIo",
+          "viewport_note": "Deterministic verify gate",
+          "slots": [
+            { "id": "cmd", "label": "srx verify --help", "role": "chrome", "parent": null, "rect": { "x": 24, "y": 24, "w": 752, "h": 60 }, "z_layer": 0, "anchor": "verify --help" },
+            { "id": "out", "label": "VerifyVerbs", "role": "primary", "parent": null, "rect": { "x": 24, "y": 100, "w": 752, "h": 356 }, "z_layer": 0, "anchor": "verify" }
+          ]
         }
       ]
     },
@@ -135,6 +145,28 @@
             { "id": "root", "label": "TvKioskRoot", "role": "overscan", "parent": null, "rect": { "x": 0, "y": 0, "w": 1360, "h": 860 }, "z_layer": 0, "anchor": "sharbh-tv-kiosk-root" },
             { "id": "safe_frame", "label": "SafeFrame5Pct", "role": "primary", "parent": "root", "rect": { "x": 68, "y": 44, "w": 1224, "h": 772 }, "z_layer": 1, "anchor": "tv-wallboard-safe-frame" }
           ]
+        },
+        {
+          "id": "editor_tabs",
+          "title": "Code Editor & Tabs",
+          "mode": "IdeFull",
+          "viewport_note": "Multi-tab + IME canvas",
+          "slots": [
+            { "id": "tab_bar", "label": "EditorTabBar", "role": "chrome", "parent": null, "rect": { "x": 0, "y": 0, "w": 1360, "h": 40 }, "z_layer": 0, "anchor": "code-tab-close-a.rs" },
+            { "id": "editor_canvas", "label": "EditorCanvas", "role": "primary", "parent": null, "rect": { "x": 0, "y": 40, "w": 1360, "h": 788 }, "z_layer": 0, "anchor": "sharbh-desktop-root" },
+            { "id": "statusbar", "label": "EditorStatus", "role": "status", "parent": null, "rect": { "x": 0, "y": 828, "w": 1360, "h": 32 }, "z_layer": 0, "anchor": "status-trust-badge" }
+          ]
+        },
+        {
+          "id": "diff_review",
+          "title": "Diagnostics & Diff Review",
+          "mode": "IdeFull",
+          "viewport_note": "Problems + DiffDrawer",
+          "slots": [
+            { "id": "inspector_btn", "label": "DiffInspectorToggle", "role": "panel", "parent": null, "rect": { "x": 920, "y": 0, "w": 440, "h": 828 }, "z_layer": 0, "anchor": "btn-inspector-toggle" },
+            { "id": "stage", "label": "ReviewStage", "role": "primary", "parent": null, "rect": { "x": 0, "y": 0, "w": 920, "h": 828 }, "z_layer": 0, "anchor": "sharbh-desktop-root" },
+            { "id": "problems_badge", "label": "ProblemsCount", "role": "status", "parent": null, "rect": { "x": 0, "y": 828, "w": 1360, "h": 32 }, "z_layer": 0, "anchor": "status-problems-count" }
+          ]
         }
       ]
     },
@@ -189,6 +221,24 @@
           "slots": [
             { "id": "focus_grid", "label": "TvFocusController", "role": "overscan", "parent": null, "rect": { "x": 16, "y": 120, "w": 360, "h": 600 }, "z_layer": 0, "anchor": "TvFocusController" }
           ]
+        },
+        {
+          "id": "mobile_offline_recovery",
+          "title": "Mobile Offline Draft Queue",
+          "mode": "CompanionAbi",
+          "viewport_note": "Queue replay + dedup",
+          "slots": [
+            { "id": "queue", "label": "OfflineDraftQueue", "role": "primary", "parent": null, "rect": { "x": 16, "y": 96, "w": 360, "h": 640 }, "z_layer": 0, "anchor": "OfflineDraftQueue" }
+          ]
+        },
+        {
+          "id": "mobile_browser_guard",
+          "title": "Mobile Browser Guard",
+          "mode": "CompanionAbi",
+          "viewport_note": "SSRF / scheme guard",
+          "slots": [
+            { "id": "guard", "label": "MobileBrowserGuard", "role": "safety", "parent": null, "rect": { "x": 16, "y": 96, "w": 360, "h": 640 }, "z_layer": 1, "anchor": "MobileBrowserGuard" }
+          ]
         }
       ]
     },
@@ -237,6 +287,27 @@
           "viewport_note": "which-key overlay",
           "slots": [
             { "id": "hud", "label": "LeaderHud", "role": "overlay", "parent": null, "rect": { "x": 200, "y": 360, "w": 560, "h": 220 }, "z_layer": 2, "anchor": "tui-leader-hud" }
+          ]
+        },
+        {
+          "id": "tui_editor",
+          "title": "TUI Code Editor Pane",
+          "mode": "Full",
+          "viewport_note": "TuiPane::Editor",
+          "slots": [
+            { "id": "header", "label": "EditorHeader", "role": "chrome", "parent": null, "rect": { "x": 0, "y": 0, "w": 960, "h": 32 }, "z_layer": 0, "anchor": "tui-header" },
+            { "id": "editor", "label": "EditorBuffer", "role": "primary", "parent": null, "rect": { "x": 0, "y": 32, "w": 960, "h": 544 }, "z_layer": 0, "anchor": "Editor" },
+            { "id": "status", "label": "StatusBar", "role": "status", "parent": null, "rect": { "x": 0, "y": 576, "w": 960, "h": 64 }, "z_layer": 0, "anchor": "tui-status" }
+          ]
+        },
+        {
+          "id": "tui_undo_toast",
+          "title": "TUI UndoToast Recovery",
+          "mode": "Overlay",
+          "viewport_note": "Reject All + Restore",
+          "slots": [
+            { "id": "diff_area", "label": "DiffReview", "role": "primary", "parent": null, "rect": { "x": 0, "y": 0, "w": 960, "h": 520 }, "z_layer": 0, "anchor": "DiffReview" },
+            { "id": "toast", "label": "UndoToast", "role": "safety", "parent": null, "rect": { "x": 200, "y": 536, "w": 560, "h": 88 }, "z_layer": 2, "anchor": "UndoToast" }
           ]
         }
       ]
@@ -337,6 +408,24 @@
             { "id": "overscan", "label": "Overscan5Pct", "role": "overscan", "parent": null, "rect": { "x": 0, "y": 0, "w": 1280, "h": 800 }, "z_layer": 0, "anchor": "tv-wallboard" },
             { "id": "grid", "label": "WallboardGrid", "role": "primary", "parent": "overscan", "rect": { "x": 64, "y": 40, "w": 1152, "h": 720 }, "z_layer": 1, "anchor": "tv-wallboard-grid" }
           ]
+        },
+        {
+          "id": "web_error_recovery",
+          "title": "Web Error Recovery Page",
+          "mode": "StaticZeroJs",
+          "viewport_note": "zero script, zero inline style",
+          "slots": [
+            { "id": "card", "label": "ErrorRecoveryCard", "role": "safety", "parent": null, "rect": { "x": 240, "y": 200, "w": 800, "h": 360 }, "z_layer": 0, "anchor": "error-page" }
+          ]
+        },
+        {
+          "id": "web_opencode_hub",
+          "title": "Web Session Hub",
+          "mode": "SsrDocument",
+          "viewport_note": "Session hub SSR",
+          "slots": [
+            { "id": "hub", "label": "OpenCodeHub", "role": "primary", "parent": null, "rect": { "x": 64, "y": 64, "w": 1152, "h": 672 }, "z_layer": 0, "anchor": "opencode-hub" }
+          ]
         }
       ]
     }
@@ -390,11 +479,11 @@
       ],
       "surfaces": {
         "cli": { "projection": "command", "verification_tier": "live_cli_process", "maturity": "planned", "screens": ["cli_doctor"], "receipt_id": null },
-        "desktop": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["workbench_ide"], "receipt_id": null },
-        "mobile": { "projection": "observer", "verification_tier": "view_model_abi_contract", "maturity": "planned", "screens": ["mobile_thread_hub"], "receipt_id": null },
-        "tui": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["tui_full"], "receipt_id": null },
-        "tv": { "projection": "policy_denied", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["tv_wallboard_gpui"], "receipt_id": null },
-        "web": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["web_editor_island"], "receipt_id": null }
+        "desktop": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["workbench_ide", "editor_tabs"], "receipt_id": "j02_desktop_edit" },
+        "mobile": { "projection": "observer", "verification_tier": "view_model_abi_contract", "maturity": "wired", "screens": ["mobile_thread_hub"], "receipt_id": "j02_mobile_edit" },
+        "tui": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tui_editor"], "receipt_id": "j02_tui_edit" },
+        "tv": { "projection": "policy_denied", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tv_wallboard_gpui"], "receipt_id": "j02_tv_readonly" },
+        "web": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["web_editor_island"], "receipt_id": "j02_web_edit" }
       }
     },
     {
@@ -498,12 +587,12 @@
         { "id": "f_tv_debug", "from": "diagnosing", "event": "verify_fix", "expected_outcome": "TvKioskReadOnly", "invariant_id": "INV-SURF-10", "surfaces": ["tv"] }
       ],
       "surfaces": {
-        "cli": { "projection": "command", "verification_tier": "live_cli_process", "maturity": "planned", "screens": ["cli_doctor"], "receipt_id": null },
-        "desktop": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["workbench_ide"], "receipt_id": null },
+        "cli": { "projection": "command", "verification_tier": "live_cli_process", "maturity": "wired", "screens": ["cli_verify_drill"], "receipt_id": "j06_cli_debug" },
+        "desktop": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["diff_review"], "receipt_id": "j06_desktop_debug" },
         "mobile": { "projection": "observer", "verification_tier": "view_model_abi_contract", "maturity": "planned", "screens": ["mobile_thread_hub"], "receipt_id": null },
-        "tui": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["tui_full"], "receipt_id": null },
-        "tv": { "projection": "policy_denied", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["tv_wallboard_gpui"], "receipt_id": null },
-        "web": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["web_workspace"], "receipt_id": null }
+        "tui": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tui_full"], "receipt_id": "j06_tui_debug" },
+        "tv": { "projection": "policy_denied", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tv_wallboard_gpui"], "receipt_id": "j06_tv_readonly" },
+        "web": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["web_workspace"], "receipt_id": "j06_web_debug" }
       }
     },
     {
@@ -522,12 +611,12 @@
         { "id": "f_tv_fork", "from": "active", "event": "fork_at_turn", "expected_outcome": "TvKioskReadOnly", "invariant_id": "INV-SURF-10", "surfaces": ["tv"] }
       ],
       "surfaces": {
-        "cli": { "projection": "command", "verification_tier": "live_cli_process", "maturity": "planned", "screens": ["cli_sessions"], "receipt_id": null },
-        "desktop": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["workbench_thread"], "receipt_id": null },
-        "mobile": { "projection": "interactive", "verification_tier": "view_model_abi_contract", "maturity": "planned", "screens": ["mobile_thread_hub"], "receipt_id": null },
-        "tui": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["tui_full"], "receipt_id": null },
-        "tv": { "projection": "policy_denied", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["tv_wallboard_gpui"], "receipt_id": null },
-        "web": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["web_delta_thread"], "receipt_id": null }
+        "cli": { "projection": "command", "verification_tier": "live_cli_process", "maturity": "wired", "screens": ["cli_sessions"], "receipt_id": "j07_cli_rewind" },
+        "desktop": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["workbench_thread", "command_palette"], "receipt_id": "j07_desktop_rewind" },
+        "mobile": { "projection": "interactive", "verification_tier": "view_model_abi_contract", "maturity": "wired", "screens": ["mobile_thread_hub"], "receipt_id": "j07_mobile_rewind" },
+        "tui": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tui_undo_toast"], "receipt_id": "j07_tui_rewind" },
+        "tv": { "projection": "policy_denied", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tv_wallboard_gpui"], "receipt_id": "j07_tv_readonly" },
+        "web": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["web_opencode_hub"], "receipt_id": "j07_web_rewind" }
       }
     },
     {
@@ -550,9 +639,9 @@
       "surfaces": {
         "cli": { "projection": "command", "verification_tier": "live_cli_process", "maturity": "planned", "screens": ["cli_sessions"], "receipt_id": null },
         "desktop": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["workbench_ide"], "receipt_id": null },
-        "mobile": { "projection": "observer", "verification_tier": "view_model_abi_contract", "maturity": "planned", "screens": ["mobile_thread_hub"], "receipt_id": null },
-        "tui": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["tui_full"], "receipt_id": null },
-        "tv": { "projection": "policy_denied", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["tv_wallboard_gpui"], "receipt_id": null },
+        "mobile": { "projection": "observer", "verification_tier": "view_model_abi_contract", "maturity": "wired", "screens": ["mobile_diff_triage"], "receipt_id": "j08_mobile_land" },
+        "tui": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tui_full"], "receipt_id": "j08_tui_land" },
+        "tv": { "projection": "policy_denied", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tv_wallboard_web"], "receipt_id": "j08_tv_readonly" },
         "web": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["web_workspace"], "receipt_id": null }
       }
     },
@@ -602,9 +691,9 @@
       "surfaces": {
         "cli": { "projection": "command", "verification_tier": "live_cli_process", "maturity": "planned", "screens": ["cli_doctor"], "receipt_id": null },
         "desktop": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["workbench_thread"], "receipt_id": null },
-        "mobile": { "projection": "interactive", "verification_tier": "view_model_abi_contract", "maturity": "planned", "screens": ["mobile_thread_hub"], "receipt_id": null },
+        "mobile": { "projection": "interactive", "verification_tier": "view_model_abi_contract", "maturity": "wired", "screens": ["mobile_browser_guard"], "receipt_id": "j10_mobile_qa" },
         "tui": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["tui_full"], "receipt_id": null },
-        "tv": { "projection": "policy_denied", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["tv_wallboard_gpui"], "receipt_id": null },
+        "tv": { "projection": "policy_denied", "verification_tier": "view_model_abi_contract", "maturity": "wired", "screens": ["tv_focus_rail"], "receipt_id": "j10_tv_readonly" },
         "web": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["web_workspace"], "receipt_id": null }
       }
     },
@@ -626,12 +715,12 @@
         { "id": "f_tv_reap", "from": "reconciling", "event": "reap_orphans", "expected_outcome": "TvKioskReadOnly", "invariant_id": "INV-SURF-10", "surfaces": ["tv"] }
       ],
       "surfaces": {
-        "cli": { "projection": "command", "verification_tier": "live_cli_process", "maturity": "planned", "screens": ["cli_doctor"], "receipt_id": null },
-        "desktop": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["workbench_ide"], "receipt_id": null },
-        "mobile": { "projection": "observer", "verification_tier": "view_model_abi_contract", "maturity": "planned", "screens": ["mobile_posture_morph"], "receipt_id": null },
-        "tui": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["tui_full"], "receipt_id": null },
-        "tv": { "projection": "policy_denied", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["tv_wallboard_gpui"], "receipt_id": null },
-        "web": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["web_workspace"], "receipt_id": null }
+        "cli": { "projection": "command", "verification_tier": "live_cli_process", "maturity": "wired", "screens": ["cli_doctor"], "receipt_id": "j11_cli_recover" },
+        "desktop": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["workbench_ide"], "receipt_id": "j11_desktop_recover" },
+        "mobile": { "projection": "observer", "verification_tier": "view_model_abi_contract", "maturity": "wired", "screens": ["mobile_offline_recovery"], "receipt_id": "j11_mobile_recover" },
+        "tui": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tui_mini"], "receipt_id": "j11_tui_recover" },
+        "tv": { "projection": "policy_denied", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tv_wallboard_web"], "receipt_id": "j11_tv_readonly" },
+        "web": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["web_error_recovery"], "receipt_id": "j11_web_recover" }
       }
     },
     {
@@ -679,11 +768,11 @@
         { "id": "f_tv_eval", "from": "schema_loaded", "event": "run_eval_gate", "expected_outcome": "TvKioskReadOnly", "invariant_id": "INV-SURF-10", "surfaces": ["tv"] }
       ],
       "surfaces": {
-        "cli": { "projection": "command", "verification_tier": "live_cli_process", "maturity": "planned", "screens": ["cli_doctor"], "receipt_id": null },
+        "cli": { "projection": "command", "verification_tier": "live_cli_process", "maturity": "wired", "screens": ["cli_doctor", "cli_surface"], "receipt_id": "j13_cli_eval" },
         "desktop": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["workbench_ide"], "receipt_id": null },
         "mobile": { "projection": "observer", "verification_tier": "view_model_abi_contract", "maturity": "planned", "screens": ["mobile_thread_hub"], "receipt_id": null },
         "tui": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["tui_full"], "receipt_id": null },
-        "tv": { "projection": "policy_denied", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["tv_wallboard_gpui"], "receipt_id": null },
+        "tv": { "projection": "policy_denied", "verification_tier": "view_model_abi_contract", "maturity": "wired", "screens": ["tv_focus_rail"], "receipt_id": "j13_tv_readonly" },
         "web": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["web_workspace"], "receipt_id": null }
       }
     },
@@ -705,12 +794,12 @@
         { "id": "f_tv_route", "from": "cooling", "event": "switch_local", "expected_outcome": "TvKioskReadOnly", "invariant_id": "INV-SURF-10", "surfaces": ["tv"] }
       ],
       "surfaces": {
-        "cli": { "projection": "command", "verification_tier": "live_cli_process", "maturity": "planned", "screens": ["cli_policy_airgap"], "receipt_id": null },
-        "desktop": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["settings_modal"], "receipt_id": null },
-        "mobile": { "projection": "observer", "verification_tier": "view_model_abi_contract", "maturity": "planned", "screens": ["mobile_posture_morph"], "receipt_id": null },
+        "cli": { "projection": "command", "verification_tier": "live_cli_process", "maturity": "wired", "screens": ["cli_morph", "cli_policy_airgap"], "receipt_id": "j14_cli_failover" },
+        "desktop": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["settings_modal"], "receipt_id": "j14_desktop_failover" },
+        "mobile": { "projection": "observer", "verification_tier": "view_model_abi_contract", "maturity": "wired", "screens": ["mobile_posture_morph"], "receipt_id": "j14_mobile_failover" },
         "tui": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["tui_full"], "receipt_id": null },
-        "tv": { "projection": "policy_denied", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["tv_wallboard_gpui"], "receipt_id": null },
-        "web": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["web_workspace"], "receipt_id": null }
+        "tv": { "projection": "policy_denied", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tv_wallboard_web"], "receipt_id": "j14_tv_readonly" },
+        "web": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["web_workspace"], "receipt_id": "j14_web_failover" }
       }
     }
   ]

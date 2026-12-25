@@ -546,6 +546,7 @@ pub fn render_status_bar(
                 .child(
                     div()
                         .id("status-problems-count")
+                        .debug_selector(|| "status-problems-count".to_owned())
                         .px_1()
                         .rounded_sm()
                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))

@@ -38,10 +38,13 @@ surfaces:
   desktop:
     projection: observer
     verification_tier: rendered_backend
-    maturity: planned
+    maturity: wired
     screens: [settings_modal]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#14-multi-account-provider-failover-rate-limit-recovery-and-airgap-switchover
+    test_ref:
+      crate: srx-ui
+      test_file: journeys_desktop.rs
+      test_fn: j14_failover_desktop_trust_and_settings
+      receipt_id: j14_desktop_failover
   tui:
     projection: observer
     verification_tier: rendered_backend
@@ -52,28 +55,40 @@ surfaces:
   web:
     projection: observer
     verification_tier: rendered_backend
-    maturity: planned
+    maturity: wired
     screens: [web_workspace]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#14-multi-account-provider-failover-rate-limit-recovery-and-airgap-switchover
+    test_ref:
+      crate: srx-web
+      test_file: journeys_web.rs
+      test_fn: j14_failover_web_airgap_endpoint_policy
+      receipt_id: j14_web_failover
   mobile:
     projection: observer
     verification_tier: view_model_abi_contract
-    maturity: planned
+    maturity: wired
     screens: [mobile_posture_morph]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#14-multi-account-provider-failover-rate-limit-recovery-and-airgap-switchover
+    test_ref:
+      crate: srx-mobile
+      test_file: journeys_mobile.rs
+      test_fn: j14_failover_mobile_airgap_posture
+      receipt_id: j14_mobile_failover
   cli:
     projection: command
     verification_tier: live_cli_process
-    maturity: planned
-    screens: [cli_policy_airgap]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#14-multi-account-provider-failover-rate-limit-recovery-and-airgap-switchover
+    maturity: wired
+    screens: [cli_morph, cli_policy_airgap]
+    test_ref:
+      crate: srx
+      test_file: journeys_cli.rs
+      test_fn: j14_failover_cli_profile_override
+      receipt_id: j14_cli_failover
   tv:
     projection: policy_denied
     verification_tier: rendered_backend
-    maturity: planned
-    screens: [tv_wallboard_gpui]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#14-multi-account-provider-failover-rate-limit-recovery-and-airgap-switchover
+    maturity: wired
+    screens: [tv_wallboard_web]
+    test_ref:
+      crate: srx-web
+      test_file: journeys_web.rs
+      test_fn: tv_web_wallboard_readonly_contracts
+      receipt_id: j14_tv_readonly

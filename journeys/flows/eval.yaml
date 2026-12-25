@@ -66,14 +66,20 @@ surfaces:
   cli:
     projection: command
     verification_tier: live_cli_process
-    maturity: planned
-    screens: [cli_doctor]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#13-structured-output-prompt-compilation-and-eval-gated-iteration
+    maturity: wired
+    screens: [cli_doctor, cli_surface]
+    test_ref:
+      crate: srx
+      test_file: journeys_cli.rs
+      test_fn: j13_eval_cli_structured_json_contracts
+      receipt_id: j13_cli_eval
   tv:
     projection: policy_denied
-    verification_tier: rendered_backend
-    maturity: planned
-    screens: [tv_wallboard_gpui]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#13-structured-output-prompt-compilation-and-eval-gated-iteration
+    verification_tier: view_model_abi_contract
+    maturity: wired
+    screens: [tv_focus_rail]
+    test_ref:
+      crate: srx-mobile
+      test_file: journeys_mobile.rs
+      test_fn: tv_mobile_focus_rail_contracts
+      receipt_id: j13_tv_readonly

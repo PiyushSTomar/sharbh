@@ -38,24 +38,33 @@ surfaces:
   desktop:
     projection: interactive
     verification_tier: rendered_backend
-    maturity: planned
-    screens: [workbench_ide]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#6-debugging-and-failing-test-self-correction
+    maturity: wired
+    screens: [diff_review]
+    test_ref:
+      crate: srx-ui
+      test_file: journeys_desktop.rs
+      test_fn: j06_debug_desktop_problems_and_inspector
+      receipt_id: j06_desktop_debug
   tui:
     projection: interactive
     verification_tier: rendered_backend
-    maturity: planned
+    maturity: wired
     screens: [tui_full]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#6-debugging-and-failing-test-self-correction
+    test_ref:
+      crate: srx-tui
+      test_file: journeys_tui.rs
+      test_fn: j06_debug_tui_dag_and_chat_panes
+      receipt_id: j06_tui_debug
   web:
     projection: observer
     verification_tier: rendered_backend
-    maturity: planned
+    maturity: wired
     screens: [web_workspace]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#6-debugging-and-failing-test-self-correction
+    test_ref:
+      crate: srx-web
+      test_file: journeys_web.rs
+      test_fn: j06_debug_web_workspace_diagnostics
+      receipt_id: j06_web_debug
   mobile:
     projection: observer
     verification_tier: view_model_abi_contract
@@ -66,14 +75,20 @@ surfaces:
   cli:
     projection: command
     verification_tier: live_cli_process
-    maturity: planned
-    screens: [cli_doctor]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#6-debugging-and-failing-test-self-correction
+    maturity: wired
+    screens: [cli_verify_drill]
+    test_ref:
+      crate: srx
+      test_file: journeys_cli.rs
+      test_fn: j06_debug_cli_verify_help
+      receipt_id: j06_cli_debug
   tv:
     projection: policy_denied
     verification_tier: rendered_backend
-    maturity: planned
+    maturity: wired
     screens: [tv_wallboard_gpui]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#6-debugging-and-failing-test-self-correction
+    test_ref:
+      crate: srx-ui
+      test_file: journeys_desktop.rs
+      test_fn: j04_tv_kiosk_gpui_overscan_and_readonly
+      receipt_id: j06_tv_readonly

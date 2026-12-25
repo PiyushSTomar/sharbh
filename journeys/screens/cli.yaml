@@ -139,3 +139,30 @@ screens:
           h: 356
         z_layer: 0
         anchor: adaptive_fidelity
+  - id: cli_verify_drill
+    title: srx verify
+    mode: CommandIo
+    viewport_note: "Deterministic verify gate"
+    slots:
+      - id: cmd
+        label: "srx verify --help"
+        role: chrome
+        parent: null
+        rect:
+          x: 24
+          y: 24
+          w: 752
+          h: 60
+        z_layer: 0
+        anchor: "verify --help"
+      - id: out
+        label: VerifyVerbs
+        role: primary
+        parent: null
+        rect:
+          x: 24
+          y: 100
+          w: 752
+          h: 356
+        z_layer: 0
+        anchor: verify

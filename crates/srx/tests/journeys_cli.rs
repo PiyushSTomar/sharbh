@@ -128,3 +128,67 @@ fn j12_policy_cli_morph_and_policy_help() {
     assert!(pol.status.success());
     emit_receipt("J12", "j12_cli_policy");
 }
+
+#[test]
+fn j06_debug_cli_verify_help() {
+    let out = Command::new(SRX_BIN)
+        .args(["verify", "--help"])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx verify --help: {e}"));
+    assert!(out.status.success());
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.to_ascii_lowercase().contains("verify"));
+    emit_receipt("J06", "j06_cli_debug");
+}
+
+#[test]
+fn j07_rewind_cli_sessions_fork_help() {
+    let out = Command::new(SRX_BIN)
+        .args(["sessions", "--help"])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx sessions --help: {e}"));
+    assert!(out.status.success());
+    emit_receipt("J07", "j07_cli_rewind");
+}
+
+#[test]
+fn j11_recover_cli_doctor_json() {
+    let out = Command::new(SRX_BIN)
+        .args(["doctor", "--json"])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx doctor --json: {e}"));
+    assert!(out.status.success());
+    let doc: Value =
+        serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("parse doctor json: {e}"));
+    assert!(doc.is_object());
+    emit_receipt("J11", "j11_cli_recover");
+}
+
+#[test]
+fn j13_eval_cli_structured_json_contracts() {
+    let out = Command::new(SRX_BIN)
+        .args(["surface", "--json"])
+        .env("TERM", "dumb")
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx surface --json: {e}"));
+    assert!(out.status.success());
+    let doc: Value =
+        serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("parse surface json: {e}"));
+    assert_eq!(doc["term_dumb"], true);
+    assert_ne!(doc["selected"], "Gui");
+    emit_receipt("J13", "j13_cli_eval");
+}
+
+#[test]
+fn j14_failover_cli_profile_override() {
+    let out = Command::new(SRX_BIN)
+        .args(["--fidelity-profile", "flat", "doctor", "--json"])
+        .env_remove("SRX_RENDER_PROFILE")
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx flat doctor: {e}"));
+    assert!(out.status.success());
+    let doc: Value = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("parse flat doctor json: {e}"));
+    assert_eq!(doc["adaptive_fidelity"]["requested_profile"], "flat");
+    emit_receipt("J14", "j14_cli_failover");
+}

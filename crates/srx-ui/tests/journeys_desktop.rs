@@ -3,17 +3,26 @@
 
 //! Real-surface GPUI headless journey contract tests (`journeys/generated/contracts.json`).
 
-use gpui::{Bounds, Modifiers, Pixels, Point, TestAppContext, VisualTestContext, point, px, size};
+use gpui::{
+    Bounds, EntityInputHandler, Modifiers, Pixels, Point, TestAppContext, VisualTestContext, point,
+    px, size,
+};
 use serde_json::Value;
 use srx_icons::theme::ThemeId;
+use srx_kit::hotexit::{
+    HOT_EXIT_SCHEMA_VERSION, HotExitDeltaEntry, HotExitManifest, decode_manifest,
+    encode_manifest_checked,
+};
 use srx_kit::{APPROVAL_ESC_MICRO_HINT, WorkspaceMode};
-use srx_ui::gpui_app::SharbhDesktopView;
+use srx_ui::gpui_app::{DesktopTab, InputTarget, SharbhDesktopView};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 static RECEIPT_LOCK: Mutex<()> = Mutex::new(());
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 fn repo_root() -> PathBuf {
     if let Ok(p) = std::env::var("SRX_REPO_ROOT") {
@@ -258,4 +267,146 @@ fn j04_tv_kiosk_gpui_overscan_and_readonly() {
 
     emit_receipt("tv_gpui.jsonl", "J04", "tv", "j04_tv_gpui_observer");
     emit_receipt("tv_gpui.jsonl", "J12", "tv", "j12_tv_readonly");
+    emit_receipt("tv_gpui.jsonl", "J02", "tv", "j02_tv_readonly");
+    emit_receipt("tv_gpui.jsonl", "J06", "tv", "j06_tv_readonly");
+    emit_receipt("tv_gpui.jsonl", "J07", "tv", "j07_tv_readonly");
+}
+
+#[test]
+fn j02_edit_desktop_tabs_and_ime() {
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let dir =
+        std::env::temp_dir().join(format!("srx-ui-journeys-j02-{}-{seq}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    assert!(fs::create_dir_all(&dir).is_ok());
+    assert!(fs::write(dir.join("a.rs"), "fn alpha() {}\n").is_ok());
+    assert!(fs::write(dir.join("b.rs"), "fn beta() {}\n").is_ok());
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = cx.add_window_view(|window, cx| {
+        let handle = cx.focus_handle();
+        let mut view = SharbhDesktopView::with_workspace(
+            None,
+            Some(dir.clone()),
+            false,
+            ThemeId::SharbhDark,
+            false,
+        );
+        view.set_focus_handle(handle.clone());
+        window.focus(&handle, cx);
+        view
+    });
+    vcx.simulate_resize(size(px(1360.0), px(860.0)));
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+
+    view.update(vcx, |v, cx| {
+        assert!(v.open_workspace_file("a.rs").is_ok(), "open a.rs");
+        assert!(v.open_workspace_file("b.rs").is_ok(), "open b.rs");
+        v.set_workspace_mode(WorkspaceMode::IdeFull);
+        v.select_tab(DesktopTab::Editor);
+        assert!(v.focus_input(InputTarget::EditorCanvas).is_ok());
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    let close_a = must_bounds(vcx, "code-tab-close-a.rs");
+    vcx.simulate_click(center(close_a), Modifiers::none());
+    vcx.run_until_parked();
+    let still_has_a = view.read_with(vcx, |v, _| v.open_tabs.iter().any(|t| t == "a.rs"));
+    assert!(!still_has_a, "closing tab a.rs must not reopen it");
+
+    let accepts =
+        vcx.update(|window, cx| view.update(cx, |v, cx| v.accepts_text_input(window, cx)));
+    assert!(accepts, "EditorCanvas must accept IME input");
+    let _ = fs::remove_dir_all(&dir);
+    emit_receipt("desktop.jsonl", "J02", "desktop", "j02_desktop_edit");
+}
+
+#[test]
+fn j06_debug_desktop_problems_and_inspector() {
+    let mut cx = TestAppContext::single();
+    let (_view, vcx) = open_view(&mut cx, false);
+    let root = must_bounds(vcx, "sharbh-desktop-root");
+    let problems = must_bounds(vcx, "status-problems-count");
+    let insp = must_bounds(vcx, "btn-inspector-toggle");
+    assert!(f32::from(problems.origin.y + problems.size.height) <= f32::from(root.size.height));
+    assert!(f32::from(insp.origin.x + insp.size.width) <= f32::from(root.size.width));
+    assert!(
+        f32::from(problems.origin.y) >= f32::from(insp.origin.y + insp.size.height),
+        "status-problems-count must sit below titlebar inspector toggle"
+    );
+    emit_receipt("desktop.jsonl", "J06", "desktop", "j06_desktop_debug");
+}
+
+#[test]
+fn j07_rewind_desktop_mode_and_focus_restore() {
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_view(&mut cx, false);
+    view.update(vcx, |v, cx| {
+        v.active_input = InputTarget::ChatComposer;
+        v.open_morph_popover();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert!(view.read_with(vcx, |v, _| v.morph_popover_open));
+    let handled = view.update(vcx, |v, cx| {
+        let h = v.handle_key_input_full("escape", None, false, false, false, false);
+        cx.notify();
+        h
+    });
+    assert!(handled, "Esc must close morph popover");
+    vcx.run_until_parked();
+    let (open, target) = view.read_with(vcx, |v, _| (v.morph_popover_open, v.active_input));
+    assert!(!open);
+    assert_eq!(target, InputTarget::ChatComposer);
+    emit_receipt("desktop.jsonl", "J07", "desktop", "j07_desktop_rewind");
+}
+
+#[test]
+fn j11_recover_desktop_hotexit_and_resize() {
+    let manifest = HotExitManifest {
+        schema_version: HOT_EXIT_SCHEMA_VERSION,
+        profile_hash: "0123abcd".to_owned(),
+        entries: vec![HotExitDeltaEntry {
+            doc_id: "doc-1".to_owned(),
+            path: Some("src/lib.rs".to_owned()),
+            base_blake3_hex: "00".repeat(32),
+            delta_bytes: b"pub fn recovered() {}\n".to_vec(),
+            updated_unix_ms: 1_000,
+        }],
+    };
+    let encoded = encode_manifest_checked(&manifest, 64 * 1024)
+        .unwrap_or_else(|e| panic!("encode hotexit: {e}"));
+    let decoded = decode_manifest(&encoded).unwrap_or_else(|e| panic!("decode hotexit: {e}"));
+    assert_eq!(decoded, manifest);
+
+    let mut cx = TestAppContext::single();
+    let (_view, vcx) = open_view(&mut cx, false);
+    for (w, h) in [(320.0, 240.0), (800.0, 600.0), (1360.0, 860.0)] {
+        vcx.simulate_resize(size(px(w), px(h)));
+        vcx.run_until_parked();
+        assert!(vcx.refresh().is_ok(), "headless resize failed at {w}x{h}");
+    }
+    emit_receipt("desktop.jsonl", "J11", "desktop", "j11_desktop_recover");
+}
+
+#[test]
+fn j14_failover_desktop_trust_and_settings() {
+    let contracts = load_contracts();
+    let screens = contracts["surfaces"]["desktop"]["screens"]
+        .as_array()
+        .unwrap_or_else(|| panic!("desktop screens missing"));
+    assert!(screens.len() >= 9, "expected >= 9 desktop wireframes");
+
+    let mut cx = TestAppContext::single();
+    let (_view, vcx) = open_view(&mut cx, false);
+    let _ = must_bounds(vcx, "status-trust-badge");
+    let settings_btn = must_bounds(vcx, "btn-settings-toggle");
+    vcx.simulate_click(center(settings_btn), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    let _ = must_bounds(vcx, "settings-card");
+    emit_receipt("desktop.jsonl", "J14", "desktop", "j14_desktop_failover");
 }

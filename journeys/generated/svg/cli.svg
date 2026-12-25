@@ -52,4 +52,14 @@
   <text x="56" y="898" fill="#F8FAFC" font-family="monospace" font-size="9">--fidelity-profile</text>
   <rect x="52" y="930" width="503" height="207" fill="#0D1117" stroke="#F87171" stroke-width="1"/>
   <text x="56" y="942" fill="#F8FAFC" font-family="monospace" font-size="9">MorphRejectsInvalid</text>
+  <rect x="608" y="824" width="560" height="340" rx="6" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
+  <text x="620" y="846" fill="#F8FAFC" font-family="monospace" font-size="13" font-weight="700">srx verify (cli_verify_drill)</text>
+  <rect x="1088" y="834" width="68" height="18" rx="4" fill="#16A34A"/>
+  <text x="1122" y="847" fill="#070A0F" font-family="monospace" font-size="10" font-weight="700" text-anchor="middle">WIRED</text>
+  <text x="620" y="862" fill="#94A3B8" font-family="monospace" font-size="10">CommandIo | Deterministic verify gate</text>
+  <rect x="620" y="872" width="536" height="280" fill="#070A0F" stroke="#30363D" stroke-width="1"/>
+  <rect x="636" y="886" width="503" height="35" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
+  <text x="640" y="898" fill="#F8FAFC" font-family="monospace" font-size="9">srx verify --help</text>
+  <rect x="636" y="930" width="503" height="207" fill="#0D1117" stroke="#38BDF8" stroke-width="1"/>
+  <text x="640" y="942" fill="#F8FAFC" font-family="monospace" font-size="9">VerifyVerbs</text>
 </svg>

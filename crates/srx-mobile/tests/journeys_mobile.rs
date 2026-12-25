@@ -5,10 +5,12 @@
 
 use serde_json::Value;
 use srx_mobile::{
-    DpadDirection, MobileDiffTriageState, MobileError, MobileMorphState, MobilePlanChecklistState,
-    MobilePlanStep, MobilePostureState, MobileThreadHubState, SRX_MOBILE_ABI_VERSION, SurfaceKind,
-    TvFocusController, TvResolution, TvSafeArea, srx_abi_version,
+    DpadDirection, MobileBrowserGuard, MobileDiffTriageState, MobileError, MobileIdeSummary,
+    MobileMorphState, MobilePlanChecklistState, MobilePlanStep, MobilePostureState,
+    MobileThreadHubState, MobileThreadSummary, OfflineDraftQueue, SRX_MOBILE_ABI_VERSION,
+    SurfaceKind, TvFocusController, TvResolution, TvSafeArea, srx_abi_version,
 };
+use srx_proto::IdempotencyKey;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
@@ -145,4 +147,66 @@ fn tv_mobile_focus_rail_contracts() {
         Err(MobileError::TvRemoteConfirmRejected)
     );
     emit_receipt("tv_mobile.jsonl", "J05", "tv", "j05_tv_readonly");
+    emit_receipt("tv_mobile.jsonl", "J10", "tv", "j10_tv_readonly");
+    emit_receipt("tv_mobile.jsonl", "J13", "tv", "j13_tv_readonly");
+}
+
+#[test]
+fn j02_edit_mobile_ide_summary() {
+    let summary = MobileIdeSummary::default();
+    assert!(summary.tasks_auto_run_denied);
+    emit_receipt("mobile.jsonl", "J02", "mobile", "j02_mobile_edit");
+}
+
+#[test]
+fn j07_rewind_mobile_thread_sync() {
+    let mut hub = MobileThreadHubState::default();
+    hub.sync_threads(vec![MobileThreadSummary {
+        id: "thr-1".to_owned(),
+        title: "Forked thread".to_owned(),
+        provider: "claude".to_owned(),
+        model: "sonnet".to_owned(),
+        env_mode: "local".to_owned(),
+        turn_count: 2,
+        queued_count: 0,
+    }]);
+    assert_eq!(hub.threads.len(), 1);
+    emit_receipt("mobile.jsonl", "J07", "mobile", "j07_mobile_rewind");
+}
+
+#[test]
+fn j08_land_mobile_diff_risk() {
+    let diff = "diff --git a/Cargo.toml b/Cargo.toml\n+++ b/Cargo.toml\n@@ -1 +1 @@\n+version = \"0.0.1\"\n";
+    let triage = MobileDiffTriageState::from_unified_diff(diff);
+    assert_eq!(triage.sections.len(), 1);
+    let _ = triage.sections[0].risk();
+    emit_receipt("mobile.jsonl", "J08", "mobile", "j08_mobile_land");
+}
+
+#[test]
+fn j10_voice_mobile_browser_guard() {
+    assert!(MobileBrowserGuard::validate_url("https://sharbh.dev").is_ok());
+    assert!(MobileBrowserGuard::validate_url("javascript:alert(1)").is_err());
+    assert!(MobileBrowserGuard::validate_url("file:///etc/passwd").is_err());
+    emit_receipt("mobile.jsonl", "J10", "mobile", "j10_mobile_qa");
+}
+
+#[test]
+fn j11_recover_mobile_offline_draft_queue() {
+    let mut q = OfflineDraftQueue::new();
+    let key = IdempotencyKey([7u8; 16]);
+    assert!(q.enqueue(key, "retry message", false).is_ok());
+    assert_eq!(q.len(), 1);
+    let replayed = q.replay_once();
+    assert_eq!(replayed.len(), 1);
+    assert!(q.is_empty());
+    emit_receipt("mobile.jsonl", "J11", "mobile", "j11_mobile_recover");
+}
+
+#[test]
+fn j14_failover_mobile_airgap_posture() {
+    let posture = MobilePostureState::default();
+    assert!(posture.dtn_spool_summary().is_none());
+    assert!(posture.proximity_disclosures().is_empty());
+    emit_receipt("mobile.jsonl", "J14", "mobile", "j14_mobile_failover");
 }

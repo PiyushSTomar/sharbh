@@ -7,11 +7,13 @@ use serde_json::Value;
 use srx_proto::EgressTier;
 use srx_web::ui::{
     DeltaWebSummary, PolicyProbeInput, WorkspaceView, render_delta_thread_page,
-    render_editor_island_page, render_marketplace_page, render_pairing_page, render_workspace_page,
+    render_editor_island_page, render_error_page, render_marketplace_page,
+    render_opencode_hub_html, render_pairing_page, render_workspace_page,
 };
 use srx_web::{
-    DOCUMENT_CSP, DaemonSnapshot, TvWallboardView, WebSessionSummary, WorkspacePlanBoard,
-    render_tv_wallboard,
+    DOCUMENT_CSP, DaemonSnapshot, MAX_WEBTRANSPORT_CERT_DAYS, TvWallboardView, WebEndpointTarget,
+    WebSessionSummary, WebTransportKind, WorkspacePlanBoard, render_tv_wallboard,
+    validate_web_endpoint,
 };
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -125,6 +127,7 @@ fn sample_delta_summary(
         op_count,
         worktrees: Vec::new(),
         selected_worktree: None,
+        selected_thread: None,
         blame_result: None,
         recent_ops: Vec::new(),
         open_comments: Vec::new(),
@@ -204,4 +207,67 @@ fn tv_web_wallboard_readonly_contracts() {
     emit_receipt("tv_web.jsonl", "J01", "tv", "j01_tv_readonly");
     emit_receipt("tv_web.jsonl", "J03", "tv", "j03_tv_readonly");
     emit_receipt("tv_web.jsonl", "J09", "tv", "j09_tv_observer");
+    emit_receipt("tv_web.jsonl", "J08", "tv", "j08_tv_readonly");
+    emit_receipt("tv_web.jsonl", "J11", "tv", "j11_tv_readonly");
+    emit_receipt("tv_web.jsonl", "J14", "tv", "j14_tv_readonly");
+}
+
+#[test]
+fn j02_edit_web_editor_island() {
+    let html = render_editor_island_page(EgressTier::AirgapLocal, Some("crates/srx/src/main.rs"));
+    assert!(html.contains("srx-editor-root"));
+    assert!(html.contains("main.rs"));
+    emit_receipt("web.jsonl", "J02", "web", "j02_web_edit");
+}
+
+#[test]
+fn j06_debug_web_workspace_diagnostics() {
+    let html = sample_workspace_html();
+    assert!(html.contains("ws-main"));
+    assert!(html.contains("AirgapLocal") || html.contains("AIRGAP") || html.contains("sharbh"));
+    assert!(!html.contains("style=\""));
+    emit_receipt("web.jsonl", "J06", "web", "j06_web_debug");
+}
+
+#[test]
+fn j07_rewind_web_opencode_hub() {
+    let html = render_opencode_hub_html("tok-test", "sharbh", true);
+    assert!(!html.contains("<script"));
+    assert!(!html.contains("style=\""));
+    emit_receipt("web.jsonl", "J07", "web", "j07_web_rewind");
+}
+
+#[test]
+fn j11_recover_web_error_page_zero_js() {
+    let html = render_error_page(EgressTier::AirgapLocal, "503", "Daemon restarting");
+    assert!(html.contains("503"));
+    assert!(html.contains("Daemon restarting"));
+    assert!(!html.contains("<script"));
+    assert!(!html.contains("style=\""));
+    emit_receipt("web.jsonl", "J11", "web", "j11_web_recover");
+}
+
+#[test]
+fn j14_failover_web_airgap_endpoint_policy() {
+    let relay = vec!["https://relay.sharbh.dev".to_owned()];
+    let remote = WebEndpointTarget {
+        transport: WebTransportKind::WebTransport,
+        url: "https://relay.sharbh.dev/wt".to_owned(),
+        cert_validity_days: Some(MAX_WEBTRANSPORT_CERT_DAYS),
+        authenticated_session: true,
+        register_service_worker: false,
+    };
+    assert!(
+        validate_web_endpoint(&remote, EgressTier::AirgapLocal, &relay).is_err(),
+        "AirgapLocal must block remote relay failover"
+    );
+    let local_ws = WebEndpointTarget {
+        transport: WebTransportKind::WebSocket,
+        url: "ws://127.0.0.1:8443/ws".to_owned(),
+        cert_validity_days: None,
+        authenticated_session: true,
+        register_service_worker: false,
+    };
+    assert!(validate_web_endpoint(&local_ws, EgressTier::AirgapLocal, &relay).is_ok());
+    emit_receipt("web.jsonl", "J14", "web", "j14_web_failover");
 }

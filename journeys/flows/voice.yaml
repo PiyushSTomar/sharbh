@@ -59,10 +59,13 @@ surfaces:
   mobile:
     projection: interactive
     verification_tier: view_model_abi_contract
-    maturity: planned
-    screens: [mobile_thread_hub]
-    milestone: v0.4.0
-    gap_ref: design/journeys.md#10-voice-browser-qa-and-visual-design-to-code
+    maturity: wired
+    screens: [mobile_browser_guard]
+    test_ref:
+      crate: srx-mobile
+      test_file: journeys_mobile.rs
+      test_fn: j10_voice_mobile_browser_guard
+      receipt_id: j10_mobile_qa
   cli:
     projection: command
     verification_tier: live_cli_process
@@ -72,8 +75,11 @@ surfaces:
     gap_ref: design/journeys.md#10-voice-browser-qa-and-visual-design-to-code
   tv:
     projection: policy_denied
-    verification_tier: rendered_backend
-    maturity: planned
-    screens: [tv_wallboard_gpui]
-    milestone: v0.4.0
-    gap_ref: design/journeys.md#10-voice-browser-qa-and-visual-design-to-code
+    verification_tier: view_model_abi_contract
+    maturity: wired
+    screens: [tv_focus_rail]
+    test_ref:
+      crate: srx-mobile
+      test_file: journeys_mobile.rs
+      test_fn: tv_mobile_focus_rail_contracts
+      receipt_id: j10_tv_readonly

@@ -29,42 +29,60 @@ surfaces:
   desktop:
     projection: interactive
     verification_tier: rendered_backend
-    maturity: planned
-    screens: [workbench_thread]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#7-checkpointing-rewind-undo-and-session-forking
+    maturity: wired
+    screens: [workbench_thread, command_palette]
+    test_ref:
+      crate: srx-ui
+      test_file: journeys_desktop.rs
+      test_fn: j07_rewind_desktop_mode_and_focus_restore
+      receipt_id: j07_desktop_rewind
   tui:
     projection: interactive
     verification_tier: rendered_backend
-    maturity: planned
-    screens: [tui_full]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#7-checkpointing-rewind-undo-and-session-forking
+    maturity: wired
+    screens: [tui_undo_toast]
+    test_ref:
+      crate: srx-tui
+      test_file: journeys_tui.rs
+      test_fn: j07_rewind_tui_undo_toast_and_restore
+      receipt_id: j07_tui_rewind
   web:
     projection: interactive
     verification_tier: rendered_backend
-    maturity: planned
-    screens: [web_delta_thread]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#7-checkpointing-rewind-undo-and-session-forking
+    maturity: wired
+    screens: [web_opencode_hub]
+    test_ref:
+      crate: srx-web
+      test_file: journeys_web.rs
+      test_fn: j07_rewind_web_opencode_hub
+      receipt_id: j07_web_rewind
   mobile:
     projection: interactive
     verification_tier: view_model_abi_contract
-    maturity: planned
+    maturity: wired
     screens: [mobile_thread_hub]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#7-checkpointing-rewind-undo-and-session-forking
+    test_ref:
+      crate: srx-mobile
+      test_file: journeys_mobile.rs
+      test_fn: j07_rewind_mobile_thread_sync
+      receipt_id: j07_mobile_rewind
   cli:
     projection: command
     verification_tier: live_cli_process
-    maturity: planned
+    maturity: wired
     screens: [cli_sessions]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#7-checkpointing-rewind-undo-and-session-forking
+    test_ref:
+      crate: srx
+      test_file: journeys_cli.rs
+      test_fn: j07_rewind_cli_sessions_fork_help
+      receipt_id: j07_cli_rewind
   tv:
     projection: policy_denied
     verification_tier: rendered_backend
-    maturity: planned
+    maturity: wired
     screens: [tv_wallboard_gpui]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#7-checkpointing-rewind-undo-and-session-forking
+    test_ref:
+      crate: srx-ui
+      test_file: journeys_desktop.rs
+      test_fn: j04_tv_kiosk_gpui_overscan_and_readonly
+      receipt_id: j07_tv_readonly

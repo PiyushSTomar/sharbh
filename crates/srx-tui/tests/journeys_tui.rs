@@ -7,7 +7,9 @@ use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use serde_json::Value;
 use srx_proto::{ContentDigest, SessionId, Sha256Digest};
-use srx_tui::{ApprovalModal, TuiApp, TuiPane, render_app, smoke_render_summary};
+use srx_tui::{
+    ApprovalModal, DiffReviewController, TuiApp, TuiPane, render_app, smoke_render_summary,
+};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
@@ -188,4 +190,61 @@ fn j12_policy_tui_scrub_and_morph() {
     assert!(!screen.contains("sk-proj-secret1234567890"));
     assert!(screen.contains("Theme: sharbh-dark+cvd"));
     emit_receipt("J12", "j12_tui_policy");
+}
+
+#[test]
+fn j02_edit_tui_editor_pane() {
+    let mut app = TuiApp::new();
+    app.active_pane = TuiPane::Editor;
+    let screen = draw_text(&app, 120, 40);
+    assert!(screen.contains(TuiPane::Editor.title()));
+    emit_receipt("J02", "j02_tui_edit");
+}
+
+#[test]
+fn j06_debug_tui_dag_and_chat_panes() {
+    let app = TuiApp::new();
+    let screen = draw_text(&app, 120, 40);
+    assert!(screen.contains(TuiPane::DagPlan.title()));
+    assert!(screen.contains(TuiPane::ChatPty.title()));
+    emit_receipt("J06", "j06_tui_debug");
+}
+
+#[test]
+fn j07_rewind_tui_undo_toast_and_restore() {
+    let mut app = TuiApp::new();
+    app.diff_review
+        .set_scope(srx_tui::DiffScopeMode::CumulativeUnreviewed);
+    app.diff_review.hunks.push("@@ -1 +1 @@".to_owned());
+    let toast = app
+        .diff_review
+        .reject_all()
+        .unwrap_or_else(|e| panic!("reject_all: {e}"));
+    let screen = draw_text(&app, 120, 40);
+    assert!(screen.contains("UndoToast"));
+    app.diff_review
+        .restore_toast(toast.toast_id)
+        .unwrap_or_else(|e| panic!("restore_toast: {e}"));
+    assert_eq!(app.diff_review.hunks.len(), 1);
+    emit_receipt("J07", "j07_tui_rewind");
+}
+
+#[test]
+fn j08_land_tui_diff_review_scope() {
+    let mut app = TuiApp::new();
+    app.diff_review
+        .set_scope(srx_tui::DiffScopeMode::CumulativeUnreviewed);
+    app.diff_review.hunks.push("+ready for batch".to_owned());
+    let screen = draw_text(&app, 120, 40);
+    assert!(screen.contains(TuiPane::DiffReview.title()));
+    assert!(screen.contains("+ready for batch"));
+    emit_receipt("J08", "j08_tui_land");
+}
+
+#[test]
+fn j11_recover_tui_tiny_viewport_smoke() {
+    let app = TuiApp::new();
+    let tiny = draw_text(&app, 40, 12);
+    assert!(!tiny.trim().is_empty());
+    emit_receipt("J11", "j11_tui_recover");
 }

@@ -17,24 +17,24 @@ These contracts are subordinate to `principles/`, `adr/`, and `specs/`. They bin
 ## Generated Summary and Surface Matrix
 
 <!-- srx:journeys:start:summary -->
-* **Journeys:** `14` | **Surface cells:** `84` (`36` wired, `48` planned, `12` policy-denied) | **Wireframe SVGs:** `6` atlases
+* **Journeys:** `14` | **Surface cells:** `84` (`70` wired, `14` planned, `12` policy-denied) | **Wireframe SVGs:** `6` atlases
 
 | ID | Journey | Desktop | TUI | Web | Mobile | CLI | TV |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `J01` | Cold Start, Repo Onboarding, and Trust Gate | `wired` | `wired` | `wired` | `wired` | `wired` | `wired (deny)` |
-| `J02` | Next-Edit Prediction and Inline Refactor | `planned` | `planned` | `planned` | `planned` | `planned` | `planned (deny)` |
+| `J02` | Next-Edit Prediction and Inline Refactor | `wired` | `wired` | `wired` | `wired` | `planned` | `wired (deny)` |
 | `J03` | Spec and Plan Drafting with Approval Gate | `wired` | `wired` | `wired` | `wired` | `wired` | `wired (deny)` |
 | `J04` | Multi-Worktree Parallel Swarm | `wired` | `wired` | `wired` | `wired` | `wired` | `wired` |
 | `J05` | Diff Review, Line Comments, and Stacked PRs | `wired` | `wired` | `wired` | `wired` | `wired` | `wired (deny)` |
-| `J06` | Debugging and Failing-Test Self-Correction | `planned` | `planned` | `planned` | `planned` | `planned` | `planned (deny)` |
-| `J07` | Checkpointing, Rewind, Undo, and Session Forking | `planned` | `planned` | `planned` | `planned` | `planned` | `planned (deny)` |
-| `J08` | Merge Conflicts and Refinery Queue Landing | `planned` | `planned` | `planned` | `planned` | `planned` | `planned (deny)` |
+| `J06` | Debugging and Failing-Test Self-Correction | `wired` | `wired` | `wired` | `planned` | `wired` | `wired (deny)` |
+| `J07` | Checkpointing, Rewind, Undo, and Session Forking | `wired` | `wired` | `wired` | `wired` | `wired` | `wired (deny)` |
+| `J08` | Merge Conflicts and Refinery Queue Landing | `planned` | `wired` | `planned` | `wired` | `planned` | `wired (deny)` |
 | `J09` | Long-Running AFK Execution and Mobile Remote Steering | `wired` | `wired` | `wired` | `wired` | `wired` | `wired` |
-| `J10` | Voice, Browser QA, and Visual Design-to-Code | `planned` | `planned` | `planned` | `planned` | `planned` | `planned (deny)` |
-| `J11` | Crash Recovery, Memory Hygiene, and Orphan Reaping | `planned` | `planned` | `planned` | `planned` | `planned` | `planned (deny)` |
+| `J10` | Voice, Browser QA, and Visual Design-to-Code | `planned` | `planned` | `planned` | `wired` | `planned` | `wired (deny)` |
+| `J11` | Crash Recovery, Memory Hygiene, and Orphan Reaping | `wired` | `wired` | `wired` | `wired` | `wired` | `wired (deny)` |
 | `J12` | Team Rules, Air-Gap Compliance, and Adaptive Fidelity | `wired` | `wired` | `wired` | `wired` | `wired` | `wired (deny)` |
-| `J13` | Structured Output, Prompt Compilation, and Eval Gates | `planned` | `planned` | `planned` | `planned` | `planned` | `planned (deny)` |
-| `J14` | Multi-Account Provider Failover and Airgap Switchover | `planned` | `planned` | `planned` | `planned` | `planned` | `planned (deny)` |
+| `J13` | Structured Output, Prompt Compilation, and Eval Gates | `planned` | `planned` | `planned` | `planned` | `wired` | `wired (deny)` |
+| `J14` | Multi-Account Provider Failover and Airgap Switchover | `wired` | `planned` | `wired` | `wired` | `wired` | `wired (deny)` |
 
 ### Generated Surface Wireframe Atlases
 

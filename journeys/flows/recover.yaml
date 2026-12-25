@@ -38,42 +38,60 @@ surfaces:
   desktop:
     projection: observer
     verification_tier: rendered_backend
-    maturity: planned
+    maturity: wired
     screens: [workbench_ide]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#11-crash-recovery-memory-leaks-and-orphan-hygiene
+    test_ref:
+      crate: srx-ui
+      test_file: journeys_desktop.rs
+      test_fn: j11_recover_desktop_hotexit_and_resize
+      receipt_id: j11_desktop_recover
   tui:
     projection: observer
     verification_tier: rendered_backend
-    maturity: planned
-    screens: [tui_full]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#11-crash-recovery-memory-leaks-and-orphan-hygiene
+    maturity: wired
+    screens: [tui_mini]
+    test_ref:
+      crate: srx-tui
+      test_file: journeys_tui.rs
+      test_fn: j11_recover_tui_tiny_viewport_smoke
+      receipt_id: j11_tui_recover
   web:
     projection: observer
     verification_tier: rendered_backend
-    maturity: planned
-    screens: [web_workspace]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#11-crash-recovery-memory-leaks-and-orphan-hygiene
+    maturity: wired
+    screens: [web_error_recovery]
+    test_ref:
+      crate: srx-web
+      test_file: journeys_web.rs
+      test_fn: j11_recover_web_error_page_zero_js
+      receipt_id: j11_web_recover
   mobile:
     projection: observer
     verification_tier: view_model_abi_contract
-    maturity: planned
-    screens: [mobile_posture_morph]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#11-crash-recovery-memory-leaks-and-orphan-hygiene
+    maturity: wired
+    screens: [mobile_offline_recovery]
+    test_ref:
+      crate: srx-mobile
+      test_file: journeys_mobile.rs
+      test_fn: j11_recover_mobile_offline_draft_queue
+      receipt_id: j11_mobile_recover
   cli:
     projection: command
     verification_tier: live_cli_process
-    maturity: planned
+    maturity: wired
     screens: [cli_doctor]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#11-crash-recovery-memory-leaks-and-orphan-hygiene
+    test_ref:
+      crate: srx
+      test_file: journeys_cli.rs
+      test_fn: j11_recover_cli_doctor_json
+      receipt_id: j11_cli_recover
   tv:
     projection: policy_denied
     verification_tier: rendered_backend
-    maturity: planned
-    screens: [tv_wallboard_gpui]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#11-crash-recovery-memory-leaks-and-orphan-hygiene
+    maturity: wired
+    screens: [tv_wallboard_web]
+    test_ref:
+      crate: srx-web
+      test_file: journeys_web.rs
+      test_fn: tv_web_wallboard_readonly_contracts
+      receipt_id: j11_tv_readonly

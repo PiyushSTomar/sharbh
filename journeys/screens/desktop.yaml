@@ -248,3 +248,79 @@ screens:
           h: 772
         z_layer: 1
         anchor: tv-wallboard-safe-frame
+  - id: editor_tabs
+    title: Code Editor & Tabs
+    mode: IdeFull
+    viewport_note: "Multi-tab + IME canvas"
+    slots:
+      - id: tab_bar
+        label: EditorTabBar
+        role: chrome
+        parent: null
+        rect:
+          x: 0
+          y: 0
+          w: 1360
+          h: 40
+        z_layer: 0
+        anchor: code-tab-close-a.rs
+      - id: editor_canvas
+        label: EditorCanvas
+        role: primary
+        parent: null
+        rect:
+          x: 0
+          y: 40
+          w: 1360
+          h: 788
+        z_layer: 0
+        anchor: sharbh-desktop-root
+      - id: statusbar
+        label: EditorStatus
+        role: status
+        parent: null
+        rect:
+          x: 0
+          y: 828
+          w: 1360
+          h: 32
+        z_layer: 0
+        anchor: status-trust-badge
+  - id: diff_review
+    title: Diagnostics & Diff Review
+    mode: IdeFull
+    viewport_note: "Problems + DiffDrawer"
+    slots:
+      - id: inspector_btn
+        label: DiffInspectorToggle
+        role: panel
+        parent: null
+        rect:
+          x: 920
+          y: 0
+          w: 440
+          h: 828
+        z_layer: 0
+        anchor: btn-inspector-toggle
+      - id: stage
+        label: ReviewStage
+        role: primary
+        parent: null
+        rect:
+          x: 0
+          y: 0
+          w: 920
+          h: 828
+        z_layer: 0
+        anchor: sharbh-desktop-root
+      - id: problems_badge
+        label: ProblemsCount
+        role: status
+        parent: null
+        rect:
+          x: 0
+          y: 828
+          w: 1360
+          h: 32
+        z_layer: 0
+        anchor: status-problems-count

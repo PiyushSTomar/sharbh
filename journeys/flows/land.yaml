@@ -45,10 +45,13 @@ surfaces:
   tui:
     projection: observer
     verification_tier: rendered_backend
-    maturity: planned
+    maturity: wired
     screens: [tui_full]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#8-merge-conflicts-and-refinery-queue-landing
+    test_ref:
+      crate: srx-tui
+      test_file: journeys_tui.rs
+      test_fn: j08_land_tui_diff_review_scope
+      receipt_id: j08_tui_land
   web:
     projection: observer
     verification_tier: rendered_backend
@@ -59,10 +62,13 @@ surfaces:
   mobile:
     projection: observer
     verification_tier: view_model_abi_contract
-    maturity: planned
-    screens: [mobile_thread_hub]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#8-merge-conflicts-and-refinery-queue-landing
+    maturity: wired
+    screens: [mobile_diff_triage]
+    test_ref:
+      crate: srx-mobile
+      test_file: journeys_mobile.rs
+      test_fn: j08_land_mobile_diff_risk
+      receipt_id: j08_mobile_land
   cli:
     projection: command
     verification_tier: live_cli_process
@@ -73,7 +79,10 @@ surfaces:
   tv:
     projection: policy_denied
     verification_tier: rendered_backend
-    maturity: planned
-    screens: [tv_wallboard_gpui]
-    milestone: v0.2.0
-    gap_ref: design/journeys.md#8-merge-conflicts-and-refinery-queue-landing
+    maturity: wired
+    screens: [tv_wallboard_web]
+    test_ref:
+      crate: srx-web
+      test_file: journeys_web.rs
+      test_fn: tv_web_wallboard_readonly_contracts
+      receipt_id: j08_tv_readonly

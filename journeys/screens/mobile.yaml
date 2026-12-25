@@ -117,3 +117,35 @@ screens:
           h: 600
         z_layer: 0
         anchor: TvFocusController
+  - id: mobile_offline_recovery
+    title: Mobile Offline Draft Queue
+    mode: CompanionAbi
+    viewport_note: "Queue replay + dedup"
+    slots:
+      - id: queue
+        label: OfflineDraftQueue
+        role: primary
+        parent: null
+        rect:
+          x: 16
+          y: 96
+          w: 360
+          h: 640
+        z_layer: 0
+        anchor: OfflineDraftQueue
+  - id: mobile_browser_guard
+    title: Mobile Browser Guard
+    mode: CompanionAbi
+    viewport_note: "SSRF / scheme guard"
+    slots:
+      - id: guard
+        label: MobileBrowserGuard
+        role: safety
+        parent: null
+        rect:
+          x: 16
+          y: 96
+          w: 360
+          h: 640
+        z_layer: 1
+        anchor: MobileBrowserGuard
