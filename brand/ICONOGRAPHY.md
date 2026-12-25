@@ -94,7 +94,7 @@ Store all `22` official Sharbh and shared Trika assets in `brand/assets/`. Store
 | Asset File | Format and Ratio | Register | Role | Sizing and Clear-Space Rule |
 | :--- | :--- | :--- | :--- | :--- |
 | `./assets/hero.jpg` | JPEG, `16:9` | `Register B` | `Sharbh` hero banner (marbled emerald/sapphire `8×8` winged lion-centaur amid twin volcanoes). | Full container width (`100%`). Dark frame only. |
-| `./assets/foundry-hero.jpg` | JPEG, `16:9` | `Register A` | Precision foundry 3D obsidian-glass and machined-metal render (no text or figures). | Full container width (`100%`). Dark frame preferred. |
+| `./assets/foundry-hero.jpg` | JPEG, `16:9` | `Register A` | Hybrid Wave 5 + Cobra 3D foundry render: obsidian-titanium monolith, frosted glass wings, Trishula on top, crescent moon, crystal cobra, and zero base. | Full container width (`100%`). Dark frame preferred. |
 | `./assets/lockup-dark.svg` | SVG, `520×128` | `Register A` | Horizontal `Sharbh` wordmark lockup for dark backgrounds. | Keep `20%` clear-space margin. Do not stretch or recolor. |
 | `./assets/lockup-light.svg` | SVG, `520×128` | `Register A` | Horizontal `Sharbh` wordmark lockup for light backgrounds. | Keep `20%` clear-space margin. Do not stretch or recolor. |
 | `./assets/trinity-lockup-dark.svg` | SVG, `960×220` | `Register A` | Converging Trinity lockup (`Shulni · Sharbh · Prangri`) for dark backgrounds. | Keep `20%` clear-space margin. Do not crop any wing. |
@@ -102,9 +102,9 @@ Store all `22` official Sharbh and shared Trika assets in `brand/assets/`. Store
 | `./assets/face.jpg` | JPEG, `3:4` | `Register B` | `Sharbh` dark-oil close-up face card portrait. | Centered portrait card (`864×1152`). Dark frame only. |
 | `./assets/trinity-banner.jpg` | JPEG, `16:9` | `Register B` | Converging hellfire Trinity banner (`Shulni · Sharbh · Prangri`). | Full container width (`100%`). Dark frame only. |
 | `./assets/social-banner.jpg` | JPEG, `16:9` | `Register A` | Minimalist triad icon social and OpenGraph banner. | Social card width (`1200×630` safe crop). |
-| `./assets/social-preview.png` | PNG, `1280×640` | `Register A` | GitHub repository social preview card and default `sharbh.dev` `og:image` / `twitter:image`. | Upload in repository social settings. |
+| `./assets/social-preview.png` | PNG, `1280×640` | `Register A` | GitHub repository social preview card and default `sharbh.dev` `og:image` / `twitter:image` (Hybrid Wave 5 + Cobra foundry render with matching squircle icon). | Upload in repository social settings. |
 | `./assets/emblem.jpg` | JPEG, `1:1` | `Register B` | Detailed `Sharbh` crest artwork and social cards. | Render at `96–160 px` with `20%` obsidian margin. |
-| `./assets/icon.jpg` | JPEG, `1:1` | `Register B` | Sculpted macOS/Linux app icon (`Register B`; README header uses `lockup-dark.svg` and `lockup-light.svg`). | Render at `16`, `32`, `64`, `112`, `128`, and `512 px`. |
+| `./assets/icon.jpg` | JPEG, `1:1` | `Register A` | Hybrid Wave 5 + Cobra app icon and `sharbh.dev` navbar mark (`brand/mark.svg` stays the favicon and vector mark). | Render at `16`, `32`, `64`, `112`, `128`, and `512 px`. |
 | `./assets/mark.svg` | SVG, `256×256` | `Register A` | Minimalist `Sharbh` geometric vector mark (Trishula, crescent, emerald left and sapphire right wing blades). | Scale cleanly at `16`, `24`, `32`, `64`, `128`, and `512 px`. |
 | `./assets/mono.svg` | SVG, `256×256` | `Register A` | Monochrome `currentColor` `Sharbh` tray, menu-bar, and CLI badge mark. | Transparent background with `20%` clear-space padding. |
 | `./assets/terminal-dark.svg` | SVG, `880×410` | `Register A` | `README.md` dark-theme terminal workflow preview (`v0.1.0` design target). | Use inside `<picture>` with `prefers-color-scheme: dark`. |
