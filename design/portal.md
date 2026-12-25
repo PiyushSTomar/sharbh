@@ -92,7 +92,7 @@ This design explicitly excludes:
 * Hand-written JavaScript (`.js`), TypeScript, or Node/npm dependencies on `sharbhdev.github.io/sharbh` and `sharbh.dev` (only build-time generated `boot.js` and `srx_arcade.wasm` may mount on `sharbh.dev/learn/play/cedar/*` via `--arcade-dir`, per [arcade.md](./arcade.md)).
 * Authenticated RPCs, `SharedArrayBuffer`, `ServiceWorker`, cookies, Web Storage, or `srxd` connections on either static surface.
 * Complete multi-chapter persona handbooks (`learn/*.md`), full-corpus dossier HTML pages (`--mode full`), or custom Mermaid layout engines before Checkpoint `0C` delivers runnable `srx` binaries.
-* Building a custom HTTP preview server inside `crates/srx-site` (use `python3 -m http.server`).
+* Building a custom HTTP preview server inside `crates/srx-site` (local loopback preview lives in `cargo xtask site serve` per `AGENTS.md` pure-Rust policy).
 * Committing generated `releases/v<VERSION>.json` manifests back into Git `main` or hosting release binary installers inside GitHub Pages or Cloudflare Pages.
 * Specifying internal `v0.3.0` `srx-web` / `srx-relay` protocols or managed cloud `Firecracker` microVM fleets inside this document.
 

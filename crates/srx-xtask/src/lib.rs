@@ -16,6 +16,7 @@ pub mod pqc;
 pub mod release;
 pub mod repro;
 pub mod sha256;
+pub mod site;
 pub mod sn;
 pub mod soak;
 pub mod validate;

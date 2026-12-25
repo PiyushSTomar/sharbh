@@ -372,242 +372,7 @@ struct ShellMeta<'a> {
     og_title: Option<&'a str>,
     og_description: Option<&'a str>,
     og_image: Option<&'a str>,
-}
-
-fn page_shell_compact(
-    ctx: &ShellCtx<'_>,
-    route: &str,
-    title: &str,
-    description: &str,
-    body_html: &str,
-) -> String {
-    page_shell_compact_with_meta(
-        ctx,
-        route,
-        title,
-        description,
-        body_html,
-        ShellMeta::default(),
-    )
-}
-
-fn page_shell_compact_with_meta(
-    ctx: &ShellCtx<'_>,
-    route: &str,
-    title: &str,
-    description: &str,
-    body_html: &str,
-    meta: ShellMeta<'_>,
-) -> String {
-    let ShellCtx {
-        target,
-        resolver,
-        data,
-        git_sha,
-    } = *ctx;
-    let nav_items: &[(&str, &str)] = match target {
-        SiteTarget::Website => &[
-            ("/docs/", "Docs"),
-            ("/tools/", "Tools"),
-            ("/matrix/", "Matrix"),
-            ("/learn/", "Learn"),
-            ("/brand/", "Brand"),
-            ("/investors/", "Investors"),
-        ],
-        SiteTarget::GhPages => &[
-            ("/docs/", "Docs"),
-            ("/specs/", "Specs"),
-            ("/adr/", "ADRs"),
-            ("/features/", "Features"),
-            ("/research/", "Research"),
-            ("/audit/", "Audit"),
-        ],
-    };
-    let mut nav_links = String::new();
-    let mut mobile_links = String::new();
-    for (path, label) in nav_items {
-        let current = if route == *path || (path != &"/" && route.starts_with(path)) {
-            " aria-current=\"page\""
-        } else {
-            ""
-        };
-        let url = html_escape(&resolver.href(path));
-        nav_links.push_str(&format!("<a href=\"{url}\"{current}>{label}</a>"));
-        mobile_links.push_str(&format!("<a href=\"{url}\"{current}>{label}</a>"));
-    }
-    let pre_ga = is_pre_ga(data);
-    if target == SiteTarget::Website {
-        if !pre_ga {
-            nav_links.push_str(
-                "<a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">Market</a>",
-            );
-            mobile_links.push_str(
-                "<a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">Market</a>\
-<a href=\"https://hub.sharbh.dev/\" rel=\"noopener noreferrer\">Sharbh Hub</a>\
-<a href=\"https://app.sharbh.dev/\" rel=\"noopener noreferrer\">Sharbh App</a>",
-            );
-        }
-    } else {
-        nav_links.push_str(
-            "<a href=\"https://sharbh.dev/investors/\" rel=\"noopener noreferrer\">Investors</a>",
-        );
-        mobile_links.push_str(
-            "<a href=\"https://sharbh.dev/investors/\" rel=\"noopener noreferrer\">Investors</a>",
-        );
-    }
-    mobile_links.push_str(
-        "<a href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">Prangri (GUI)</a>\
-<a href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">Shulni (.sn)</a>",
-    );
-    mobile_links.push_str(
-        "<a href=\"https://github.com/SharbhDev/sharbh\" rel=\"noopener noreferrer\">GitHub Source</a>",
-    );
-    let page_title = format!("{title} — Sharbh");
-    let short_sha: String = git_sha.chars().take(7).collect();
-    let canonical = resolver.canonical(route);
-    let body_cls = match target {
-        SiteTarget::Website => "surface-flagship",
-        SiteTarget::GhPages => "surface-telemetry",
-    };
-    let csp_meta = if target == SiteTarget::GhPages {
-        format!(
-            "<meta http-equiv=\"Content-Security-Policy\" content=\"{GH_PAGES_CSP}\">\n{}",
-            gh_pages_robots_meta(target, route)
-        )
-    } else {
-        String::new()
-    };
-    let index_href = match target {
-        SiteTarget::Website => ("/tools/", "Tool Explorer"),
-        SiteTarget::GhPages => ("/audit/", "Audit Index"),
-    };
-    let theme_radios = "<input class=\"theme-radio\" type=\"radio\" name=\"srx-theme\" id=\"theme-light\">\
-<input class=\"theme-radio\" type=\"radio\" name=\"srx-theme\" id=\"theme-auto\" checked>\
-<input class=\"theme-radio\" type=\"radio\" name=\"srx-theme\" id=\"theme-obsidian\">\
-<input class=\"theme-radio\" type=\"checkbox\" id=\"cvd-safe\">\n\
-<input class=\"morph-radio\" type=\"radio\" name=\"srx-morph\" id=\"morph-auto\" checked>\
-<input class=\"morph-radio\" type=\"radio\" name=\"srx-morph\" id=\"morph-f0\">\
-<input class=\"morph-radio\" type=\"radio\" name=\"srx-morph\" id=\"morph-f1\">\
-<input class=\"morph-radio\" type=\"radio\" name=\"srx-morph\" id=\"morph-f2\">\
-<input class=\"morph-radio\" type=\"radio\" name=\"srx-morph\" id=\"morph-f3\">\
-<input class=\"morph-radio\" type=\"radio\" name=\"srx-morph\" id=\"morph-f4\">\n";
-    let mobile_nav = format!(
-        "<nav id=\"mobile-nav\" class=\"mobile-nav\" popover=\"auto\" aria-label=\"Mobile\">\
-<div class=\"pop-head\"><strong>Navigation</strong><button type=\"button\" class=\"pop-close\" popovertarget=\"mobile-nav\" popovertargetaction=\"hide\">Esc</button></div>\
-<div class=\"mobile-nav-list\">{mobile_links}</div>\
-<div class=\"mobile-mode-row\" role=\"group\" aria-label=\"Color mode\">\
-<label class=\"mode-opt\" for=\"theme-light\">{}<span>Light</span></label>\
-<label class=\"mode-opt\" for=\"theme-auto\">{}<span>Auto</span></label>\
-<label class=\"mode-opt\" for=\"theme-obsidian\">{}<span>Dark</span></label>\
-</div>\
-<label class=\"cvd-toggle mobile-cvd-btn\" for=\"cvd-safe\">{}<span>Colorblind-safe (CVD)</span></label>\
-</nav>\n",
-        icon("sun"),
-        icon("sun-moon"),
-        icon("moon"),
-        icon("eye"),
-    );
-    let theme_meta = theme_color_meta(data);
-    let (og_w, og_h) = if meta.og_image.is_some() {
-        ("1200", "630")
-    } else {
-        ("1280", "640")
-    };
-    let og_image_url = html_escape(&format!(
-        "{}{}",
-        resolver.origin,
-        resolver.asset(meta.og_image.unwrap_or("brand/social-preview.png"))
-    ));
-    let og_alt = html_escape(meta.og_title.unwrap_or(&page_title));
-    let rss_href = html_escape(&resolver.href("/rss.xml"));
-    format!(
-        "<!doctype html>\n<html lang=\"en\">\n<head>\n\
-<meta charset=\"utf-8\">\n\
-<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-{theme_meta}<title>{}</title>\n\
-<meta name=\"description\" content=\"{}\">\n\
-<link rel=\"canonical\" href=\"{}\">\n\
-{csp_meta}\
-<meta property=\"og:site_name\" content=\"Sharbh\">\n\
-<meta property=\"og:title\" content=\"{}\">\n\
-<meta property=\"og:description\" content=\"{}\">\n\
-<meta property=\"og:url\" content=\"{}\">\n\
-<meta property=\"og:type\" content=\"article\">\n\
-<meta property=\"og:image\" content=\"{og_image_url}\">\n\
-<meta property=\"og:image:width\" content=\"{og_w}\">\n\
-<meta property=\"og:image:height\" content=\"{og_h}\">\n\
-<meta property=\"og:image:alt\" content=\"{og_alt}\">\n\
-<meta name=\"twitter:card\" content=\"summary_large_image\">\n\
-<meta name=\"twitter:image\" content=\"{og_image_url}\">\n\
-<link rel=\"alternate\" type=\"application/rss+xml\" title=\"Sharbh Changelog\" href=\"{rss_href}\">\n\
-<link rel=\"icon\" type=\"image/svg+xml\" href=\"{}\">\n\
-<link rel=\"stylesheet\" href=\"{}\">\n\
-</head>\n<body class=\"{body_cls}\">\n\
-<a class=\"skip-link\" href=\"#content\">Skip to content</a>\n\
-{theme_radios}\
-<header class=\"site-header\"><div class=\"header-inner\">\
-<a class=\"brand-link\" href=\"{}\"><img src=\"{}\" alt=\"\" width=\"26\" height=\"26\"><span>SHARBH</span></a>\
-<nav class=\"nav-primary\" aria-label=\"Primary\">{nav_links}</nav>\
-<div class=\"nav-actions\">\
-<button type=\"button\" class=\"morph-trigger\" popovertarget=\"morph-popover\" aria-label=\"Morph fidelity level\"><span class=\"morph-trigger-dot\" aria-hidden=\"true\"></span><span>FX</span><span class=\"morph-trigger-val\" aria-hidden=\"true\"></span></button>\
-<div class=\"mode-switch\" role=\"group\" aria-label=\"Color mode\">\
-<label class=\"mode-opt\" for=\"theme-light\" title=\"Light mode (page preview)\">{}<span class=\"sr-only\">Light</span></label>\
-<label class=\"mode-opt\" for=\"theme-auto\" title=\"Follow OS color mode\">{}<span class=\"sr-only\">Auto</span></label>\
-<label class=\"mode-opt\" for=\"theme-obsidian\" title=\"Dark mode (page preview)\">{}<span class=\"sr-only\">Dark</span></label>\
-</div>\
-<label class=\"cvd-toggle\" for=\"cvd-safe\" title=\"Colorblind-safe palette (page preview)\">{}<span>CVD</span></label>\
-<a class=\"nav-icon-btn\" href=\"https://github.com/SharbhDev/sharbh\" rel=\"noopener noreferrer\" aria-label=\"GitHub Repository\">{}</a>\
-<button type=\"button\" class=\"mobile-menu-btn\" popovertarget=\"mobile-nav\" aria-label=\"Open menu\">Menu</button>\
-</div></div></header>\n\
-{mobile_nav}\
-<div id=\"morph-popover\" class=\"morph-popover\" popover=\"auto\" aria-label=\"Morph fidelity level\">\
-<div class=\"pop-head\"><strong>Morph Fidelity</strong><button type=\"button\" class=\"pop-close\" popovertarget=\"morph-popover\" popovertargetaction=\"hide\">Esc</button></div>\
-<div class=\"morph-slider\" role=\"radiogroup\" aria-label=\"Morph fidelity level\">\
-<span class=\"morph-thumb\" aria-hidden=\"true\"></span>\
-<label class=\"morph-opt\" for=\"morph-auto\" title=\"Auto adaptive fidelity\">Auto</label>\
-<label class=\"morph-opt\" for=\"morph-f0\" title=\"F0 Terminal\">F0</label>\
-<label class=\"morph-opt\" for=\"morph-f1\" title=\"F1 Embedded\">F1</label>\
-<label class=\"morph-opt\" for=\"morph-f2\" title=\"F2 Flat\">F2</label>\
-<label class=\"morph-opt\" for=\"morph-f3\" title=\"F3 Balanced\">F3</label>\
-<label class=\"morph-opt\" for=\"morph-f4\" title=\"F4 Full\">F4</label>\
-</div>\
-<p class=\"morph-caption\">\
-<span class=\"morph-cap morph-cap--auto\">Auto follows system motion, contrast, and display capabilities.</span>\
-<span class=\"morph-cap morph-cap--f0\">F0 Terminal switches to monospace wireframe with 0 px corners, dashed borders, and zero motion.</span>\
-<span class=\"morph-cap morph-cap--f1\">F1 Embedded keeps static flat panels for low-power devices.</span>\
-<span class=\"morph-cap morph-cap--f2\">F2 Flat disables shadows and glass blur for sharp contrast.</span>\
-<span class=\"morph-cap morph-cap--f3\">F3 Balanced keeps subtle depth with static borders.</span>\
-<span class=\"morph-cap morph-cap--f4\">F4 Full unlocks frosted glass cards, specular highlights, radiant auras, and fast orbital glow.</span>\
-</p>\
-<a class=\"morph-pop-link\" href=\"{}\">Open Interactive Showcase &rarr;</a>\
-</div>\n\
-<main id=\"content\"><div class=\"container\">\n{body_html}\n</div></main>\n\
-<footer class=\"site-footer\"><div class=\"footer-bottom\"><div class=\"footer-inner\">\
-<span><strong>SHARBH</strong> v{} &middot; <code>{}</code> &middot; Apache-2.0 License</span>\
-<span class=\"nowrap\"><a href=\"{}\">{}</a> &middot; <a href=\"{}\">Docs</a> &middot; <a href=\"https://sharbh.dev/\">sharbh.dev</a> &middot; <a href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">Prangri</a> &middot; <a href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">Shulni</a></span>\
-</div></div></footer>\n</body>\n</html>\n",
-        html_escape(&page_title),
-        html_escape(description),
-        html_escape(&canonical),
-        html_escape(meta.og_title.unwrap_or(&page_title)),
-        html_escape(meta.og_description.unwrap_or(description)),
-        html_escape(&canonical),
-        html_escape(&resolver.asset("brand/mark.svg")),
-        html_escape(&resolver.asset("site.css")),
-        html_escape(&resolver.href("/")),
-        html_escape(&resolver.asset("brand/icon.jpg")),
-        icon("sun"),
-        icon("sun-moon"),
-        icon("moon"),
-        icon("eye"),
-        icon("github"),
-        html_escape(&resolver.href("/showcase/")),
-        html_escape(&data.facts.version),
-        html_escape(&short_sha),
-        html_escape(&resolver.href(index_href.0)),
-        index_href.1,
-        html_escape(&resolver.href("/docs/")),
-    )
+    compact_footer: bool,
 }
 
 fn page_shell(
@@ -919,8 +684,25 @@ fn page_shell_with_meta(
                 .to_owned()
         }
     };
-    let footer_html = format!(
-        "<footer class=\"site-footer\">\
+    let footer_html = if meta.compact_footer {
+        let index_href = match target {
+            SiteTarget::Website => ("/tools/", "Tool Explorer"),
+            SiteTarget::GhPages => ("/audit/", "Audit Index"),
+        };
+        format!(
+            "<footer class=\"site-footer\"><div class=\"footer-bottom\"><div class=\"footer-inner\">\
+<span><strong>SHARBH</strong> v{} &middot; <code>{}</code> &middot; Apache-2.0 License</span>\
+<span class=\"nowrap\"><a href=\"{}\">{}</a> &middot; <a href=\"{}\">Docs</a> &middot; <a href=\"https://sharbh.dev/\">sharbh.dev</a> &middot; <a href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">Prangri</a> &middot; <a href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">Shulni</a></span>\
+</div></div></footer>\n",
+            html_escape(&data.facts.version),
+            html_escape(&short_sha),
+            html_escape(&resolver.href(index_href.0)),
+            index_href.1,
+            html_escape(&resolver.href("/docs/")),
+        )
+    } else {
+        format!(
+            "<footer class=\"site-footer\">\
 <div class=\"footer-cols\">\
 <div class=\"footer-col\"><h4>Platform</h4><ul>\
 <li><a href=\"{}\">Overview</a></li>\
@@ -961,18 +743,19 @@ fn page_shell_with_meta(
 <span><strong>SHARBH</strong> &middot; Apache-2.0 License &middot; NOTICE &middot; ASD-STE100 Issue 9</span>\
 <span class=\"nowrap\">{footer_mode_note} &middot; Commit <code>{}</code></span>\
 </div></div></footer>\n",
-        html_escape(&resolver.href("/")),
-        html_escape(&resolver.href("/docs/")),
-        html_escape(&resolver.href(&format!("{}/", p.specs))),
-        html_escape(&resolver.href(&format!("{}/", p.adr))),
-        html_escape(&resolver.href(&format!("{}/", p.features))),
-        html_escape(&resolver.href(&format!("{}/", p.research))),
-        html_escape(&resolver.href(&format!("{}/agents/", p.guides))),
-        html_escape(&resolver.href("/llms.txt")),
-        html_escape(&resolver.href("/rss.xml")),
-        html_escape(&resolver.href("/build-manifest.json")),
-        html_escape(&short_sha),
-    );
+            html_escape(&resolver.href("/")),
+            html_escape(&resolver.href("/docs/")),
+            html_escape(&resolver.href(&format!("{}/", p.specs))),
+            html_escape(&resolver.href(&format!("{}/", p.adr))),
+            html_escape(&resolver.href(&format!("{}/", p.features))),
+            html_escape(&resolver.href(&format!("{}/", p.research))),
+            html_escape(&resolver.href(&format!("{}/agents/", p.guides))),
+            html_escape(&resolver.href("/llms.txt")),
+            html_escape(&resolver.href("/rss.xml")),
+            html_escape(&resolver.href("/build-manifest.json")),
+            html_escape(&short_sha),
+        )
+    };
 
     let mobile_nav = format!(
         "<nav id=\"mobile-nav\" class=\"mobile-nav\" popover=\"auto\" aria-label=\"Mobile\">\
@@ -2514,6 +2297,7 @@ fn emit_contain_routes(
                 og_title: Some("Attack vs. Contain — Sharbh"),
                 og_description: Some(&idx_desc),
                 og_image: Some(idx_card_rel),
+                compact_footer: false,
             },
         ),
     );
@@ -2544,6 +2328,7 @@ fn emit_contain_routes(
                     og_title: Some("Offline Receipt Verifier — Sharbh"),
                     og_description: Some(replay_desc),
                     og_image: Some(idx_card_rel),
+                    compact_footer: false,
                 },
             ),
         );
@@ -2567,6 +2352,7 @@ fn emit_contain_routes(
                     og_title: Some(&sc.og_title),
                     og_description: Some(&sc.og_description),
                     og_image: Some(&card_rel),
+                    compact_footer: false,
                 },
             ),
         );
@@ -5492,7 +5278,17 @@ fn emit_audit_dossiers(
         );
         pages.insert(
             route.clone(),
-            page_shell_compact(ctx, &route, &tool.name, &desc, &body),
+            page_shell_with_meta(
+                ctx,
+                &route,
+                &tool.name,
+                &desc,
+                &body,
+                ShellMeta {
+                    compact_footer: true,
+                    ..ShellMeta::default()
+                },
+            ),
         );
     }
     Ok(())
