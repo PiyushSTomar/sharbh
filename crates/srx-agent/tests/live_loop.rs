@@ -169,6 +169,39 @@ async fn loop_thrash_guard_halts_after_three_identical_errors() {
     let _ = std::fs::remove_dir_all(&ws);
 }
 
+async fn read_full_http_req(sock: &mut tokio::net::TcpStream) -> String {
+    let mut raw = Vec::new();
+    let mut tmp = [0u8; 4096];
+    let mut header_end = None;
+    let mut content_len = 0usize;
+    while let Ok(n) = sock.read(&mut tmp).await {
+        if n == 0 {
+            break;
+        }
+        raw.extend_from_slice(&tmp[..n]);
+        if header_end.is_none()
+            && let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n")
+        {
+            let end = pos + 4;
+            header_end = Some(end);
+            let hdr = String::from_utf8_lossy(&raw[..end]);
+            for line in hdr.lines() {
+                if let Some((k, v)) = line.split_once(':')
+                    && k.trim().eq_ignore_ascii_case("content-length")
+                {
+                    content_len = v.trim().parse::<usize>().unwrap_or(0);
+                }
+            }
+        }
+        if let Some(end) = header_end
+            && raw.len() >= end + content_len
+        {
+            break;
+        }
+    }
+    String::from_utf8_lossy(&raw).into_owned()
+}
+
 #[tokio::test]
 async fn loopback_transport_hoists_anthropic_cache_control_and_parses_cache_usage() {
     use srx_agent::{
@@ -176,39 +209,6 @@ async fn loopback_transport_hoists_anthropic_cache_control_and_parses_cache_usag
         ModelIntent,
     };
     use srx_proto::{ContentDigest, IdempotencyKey, SessionId};
-
-    async fn read_full_http_req(sock: &mut tokio::net::TcpStream) -> String {
-        let mut raw = Vec::new();
-        let mut tmp = [0u8; 4096];
-        let mut header_end = None;
-        let mut content_len = 0usize;
-        while let Ok(n) = sock.read(&mut tmp).await {
-            if n == 0 {
-                break;
-            }
-            raw.extend_from_slice(&tmp[..n]);
-            if header_end.is_none()
-                && let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n")
-            {
-                let end = pos + 4;
-                header_end = Some(end);
-                let hdr = String::from_utf8_lossy(&raw[..end]);
-                for line in hdr.lines() {
-                    if let Some((k, v)) = line.split_once(':')
-                        && k.trim().eq_ignore_ascii_case("content-length")
-                    {
-                        content_len = v.trim().parse::<usize>().unwrap_or(0);
-                    }
-                }
-            }
-            if let Some(end) = header_end
-                && raw.len() >= end + content_len
-            {
-                break;
-            }
-        }
-        String::from_utf8_lossy(&raw).into_owned()
-    }
 
     let make_req = |retention: CacheRetention| LlmRequest {
         session: SessionId([1u8; 16]),
@@ -272,6 +272,12 @@ async fn loopback_transport_hoists_anthropic_cache_control_and_parses_cache_usag
         .await
         .unwrap_or_else(|e| panic!("anth stream: {e}"));
     let req1_raw = srv1.await.unwrap_or_else(|e| panic!("srv1: {e}"));
+    assert!(
+        req1_raw
+            .to_ascii_lowercase()
+            .contains("anthropic-version: 2023-06-01"),
+        "missing anthropic-version header: {req1_raw}"
+    );
     let (_, req1_body) = req1_raw
         .split_once("\r\n\r\n")
         .unwrap_or_else(|| panic!("missing body in req1"));
@@ -355,4 +361,162 @@ async fn loopback_transport_hoists_anthropic_cache_control_and_parses_cache_usag
     assert_eq!(u2.input_tokens, 120);
     assert_eq!(u2.cached_input_tokens, 96);
     assert_eq!(u2.output_tokens, 12);
+}
+
+#[tokio::test]
+async fn wave5b_loopback_transport_tools_cache_grammar_thinking_and_stream_errors() {
+    use srx_agent::{
+        AccountHandle, BlobDigest, CacheRetention, GrammarConstraint, LlmError, LlmRequest,
+        LlmTransport, ModelIntent,
+    };
+    use srx_proto::{ContentDigest, IdempotencyKey, SessionId};
+
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind: {e}"));
+    let port = listener
+        .local_addr()
+        .unwrap_or_else(|e| panic!("addr: {e}"))
+        .port();
+
+    let srv = tokio::spawn(async move {
+        let mut captured = Vec::new();
+        // 1. Anthropic complete with leading thinking block.
+        let (mut s1, _) = listener
+            .accept()
+            .await
+            .unwrap_or_else(|e| panic!("accept s1: {e}"));
+        captured.push(read_full_http_req(&mut s1).await);
+        let body1 = r#"{"content":[{"type":"thinking","thinking":"plan"},{"type":"text","text":"final answer"}],"usage":{"input_tokens":10,"output_tokens":4}}"#;
+        let resp1 = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body1}",
+            body1.len()
+        );
+        let _ = s1.write_all(resp1.as_bytes()).await;
+        drop(s1);
+
+        // 2. Anthropic stream returning mid-stream error.
+        let (mut s2, _) = listener
+            .accept()
+            .await
+            .unwrap_or_else(|e| panic!("accept s2: {e}"));
+        captured.push(read_full_http_req(&mut s2).await);
+        let body2 = "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\"}}\n\n";
+        let resp2 = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\n\r\n{body2}",
+            body2.len()
+        );
+        let _ = s2.write_all(resp2.as_bytes()).await;
+        drop(s2);
+
+        // 3. OpenAI stream returning mid-stream error.
+        let (mut s3, _) = listener
+            .accept()
+            .await
+            .unwrap_or_else(|e| panic!("accept s3: {e}"));
+        captured.push(read_full_http_req(&mut s3).await);
+        let body3 = "data: {\"error\":{\"type\":\"server_error\"}}\n\n";
+        let resp3 = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\n\r\n{body3}",
+            body3.len()
+        );
+        let _ = s3.write_all(resp3.as_bytes()).await;
+        drop(s3);
+
+        captured
+    });
+
+    let base_req = |grammar: GrammarConstraint| LlmRequest {
+        session: SessionId([2u8; 16]),
+        idempotency_key: IdempotencyKey([3u8; 16]),
+        prefix_hash: BlobDigest(ContentDigest([0xcdu8; 32])),
+        model_id: "claude-sonnet-4".to_owned(),
+        intent: ModelIntent::Standard,
+        cache_retention: CacheRetention::Default,
+        grammar,
+        max_output_tokens: 64,
+        messages_json: r#"[{"role":"user","content":"hello"}]"#.to_owned(),
+        tools_json: Some(srx_agent::prompt::zone0_tools_json()),
+    };
+
+    let anth = LoopbackProxyTransport::new("127.0.0.1", port)
+        .unwrap_or_else(|e| panic!("anth: {e}"))
+        .with_protocol(WireProtocol::AnthropicMessages);
+
+    // BiDi override account handle and invalid grammar fail closed before connecting.
+    let bidi_err = anth
+        .complete(
+            &AccountHandle("acct\u{202E}bad".to_owned()),
+            base_req(GrammarConstraint::None),
+        )
+        .await;
+    assert!(matches!(bidi_err, Err(LlmError::TransportFailed { .. })));
+    let ebnf_err = anth
+        .complete(
+            &AccountHandle("acct-ok".to_owned()),
+            base_req(GrammarConstraint::Ebnf("root ::= \"a\"".to_owned())),
+        )
+        .await;
+    assert!(matches!(ebnf_err, Err(LlmError::GrammarRejected)));
+
+    // 1. Anthropic complete: version header, tools[] cache_control, thinking skipped.
+    let (txt, _) = anth
+        .complete(
+            &AccountHandle("acct-ok".to_owned()),
+            base_req(GrammarConstraint::None),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("anth complete: {e}"));
+    assert_eq!(txt, "final answer");
+
+    // 2. Anthropic stream: mid-stream error propagated.
+    let a_err = anth
+        .stream(
+            &AccountHandle("acct-ok".to_owned()),
+            base_req(GrammarConstraint::None),
+            CancelToken::new(),
+        )
+        .await;
+    assert!(matches!(
+        a_err,
+        Err(LlmError::TransportFailed { ref detail }) if detail.contains("overloaded_error")
+    ));
+
+    // 3. OpenAI stream: response_format emitted and mid-stream error propagated.
+    let oai = LoopbackProxyTransport::new("127.0.0.1", port)
+        .unwrap_or_else(|e| panic!("oai: {e}"))
+        .with_protocol(WireProtocol::OpenAiChat);
+    let schema = r#"{"type":"object","properties":{"ok":{"type":"boolean"}}}"#;
+    let o_err = oai
+        .stream(
+            &AccountHandle("acct-ok".to_owned()),
+            base_req(GrammarConstraint::JsonSchema(schema.to_owned())),
+            CancelToken::new(),
+        )
+        .await;
+    assert!(matches!(
+        o_err,
+        Err(LlmError::TransportFailed { ref detail }) if detail.contains("server_error")
+    ));
+
+    let captured = srv.await.unwrap_or_else(|e| panic!("srv join: {e}"));
+    assert!(
+        captured[0]
+            .to_ascii_lowercase()
+            .contains("anthropic-version: 2023-06-01")
+    );
+    let (_, b0) = captured[0]
+        .split_once("\r\n\r\n")
+        .unwrap_or_else(|| panic!("missing b0"));
+    let v0: serde_json::Value =
+        serde_json::from_str(b0).unwrap_or_else(|e| panic!("parse b0: {e}"));
+    assert_eq!(v0["tools"][8]["cache_control"]["type"], "ephemeral");
+
+    let (_, b2) = captured[2]
+        .split_once("\r\n\r\n")
+        .unwrap_or_else(|| panic!("missing b2"));
+    let v2: serde_json::Value =
+        serde_json::from_str(b2).unwrap_or_else(|e| panic!("parse b2: {e}"));
+    assert_eq!(v2["response_format"]["type"], "json_schema");
+    assert_eq!(v2["response_format"]["json_schema"]["strict"], true);
 }

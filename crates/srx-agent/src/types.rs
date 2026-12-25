@@ -122,6 +122,8 @@ pub enum LlmError {
     BillingExhausted,
     #[error("permission denied with HTTP {status}")]
     PermissionDenied { status: u16 },
+    #[error("grammar constraint rejected")]
+    GrammarRejected,
 }
 
 /// Agent-local transport trait preserving `Vec<StreamChunk>` semantics for `AgentLoopRunner`.
@@ -181,7 +183,39 @@ fn content_to_ephemeral_blocks(content: serde_json::Value) -> serde_json::Value 
     }
 }
 
-fn build_loopback_request_body(protocol: WireProtocol, req: &LlmRequest, stream: bool) -> String {
+const ANTHROPIC_API_VERSION: &str = "2023-06-01";
+
+fn is_bidi_override(c: char) -> bool {
+    matches!(
+        c,
+        '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}'
+    )
+}
+
+fn parse_validated_json_schema(raw: &str) -> Result<serde_json::Value, LlmError> {
+    let val: serde_json::Value =
+        serde_json::from_str(raw).map_err(|_| LlmError::GrammarRejected)?;
+    if !val.is_object() {
+        return Err(LlmError::GrammarRejected);
+    }
+    Ok(val)
+}
+
+fn sanitize_stream_error_code(raw: Option<&str>) -> &str {
+    raw.filter(|s| {
+        !s.is_empty()
+            && s.len() <= 64
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+    })
+    .unwrap_or("unknown")
+}
+
+fn build_loopback_request_body(
+    protocol: WireProtocol,
+    req: &LlmRequest,
+    stream: bool,
+) -> Result<String, LlmError> {
     let raw_messages: serde_json::Value = serde_json::from_str(&req.messages_json)
         .unwrap_or_else(|_| serde_json::json!([{ "role": "user", "content": req.messages_json }]));
     let use_cache = req.cache_retention != CacheRetention::None;
@@ -215,8 +249,27 @@ fn build_loopback_request_body(protocol: WireProtocol, req: &LlmRequest, stream:
                     }
                 }
             }
+            match &req.grammar {
+                GrammarConstraint::None | GrammarConstraint::JsonObject => {}
+                GrammarConstraint::JsonSchema(s) => {
+                    let _ = parse_validated_json_schema(s)?;
+                }
+                GrammarConstraint::Ebnf(_) => return Err(LlmError::GrammarRejected),
+            }
+            let mut parsed_tools = parse_anthropic_tools_json(req.tools_json.as_deref());
             let mut breakpoints_used = 0usize;
             if use_cache
+                && let Some(ref mut tools) = parsed_tools
+                && let Some(last_tool) = tools.last_mut().and_then(serde_json::Value::as_object_mut)
+            {
+                last_tool.insert(
+                    "cache_control".to_owned(),
+                    serde_json::json!({ "type": "ephemeral" }),
+                );
+                breakpoints_used += 1;
+            }
+            if use_cache
+                && breakpoints_used < 4
                 && let Some(last) = system_blocks
                     .last_mut()
                     .and_then(serde_json::Value::as_object_mut)
@@ -246,10 +299,10 @@ fn build_loopback_request_body(protocol: WireProtocol, req: &LlmRequest, stream:
                 serde_json::json!(req.max_output_tokens),
             );
             body.insert("stream".to_owned(), serde_json::json!(stream));
-            if let Some(tools) = parse_anthropic_tools_json(req.tools_json.as_deref()) {
+            if let Some(tools) = parsed_tools {
                 body.insert("tools".to_owned(), serde_json::Value::Array(tools));
             }
-            serde_json::Value::Object(body).to_string()
+            Ok(serde_json::Value::Object(body).to_string())
         }
         WireProtocol::OpenAiChat | WireProtocol::SrxRaw => {
             let mut body = serde_json::Map::new();
@@ -278,7 +331,31 @@ fn build_loopback_request_body(protocol: WireProtocol, req: &LlmRequest, stream:
             if !use_cache {
                 body.insert("cache_prompt".to_owned(), serde_json::json!(false));
             }
-            serde_json::Value::Object(body).to_string()
+            match &req.grammar {
+                GrammarConstraint::None => {}
+                GrammarConstraint::JsonObject => {
+                    body.insert(
+                        "response_format".to_owned(),
+                        serde_json::json!({ "type": "json_object" }),
+                    );
+                }
+                GrammarConstraint::JsonSchema(s) => {
+                    let schema = parse_validated_json_schema(s)?;
+                    body.insert(
+                        "response_format".to_owned(),
+                        serde_json::json!({
+                            "type": "json_schema",
+                            "json_schema": {
+                                "name": "srx_structured_output",
+                                "strict": true,
+                                "schema": schema,
+                            },
+                        }),
+                    );
+                }
+                GrammarConstraint::Ebnf(_) => return Err(LlmError::GrammarRejected),
+            }
+            Ok(serde_json::Value::Object(body).to_string())
         }
     }
 }
@@ -339,22 +416,65 @@ mod tools_json_tests {
             messages_json: r#"[{"role":"user","content":"hi"}]"#.to_owned(),
             tools_json: Some(crate::prompt::zone0_tools_json()),
         };
-        let oai: serde_json::Value = serde_json::from_str(&build_loopback_request_body(
-            WireProtocol::OpenAiChat,
-            &req,
-            false,
-        ))
+        let oai: serde_json::Value = serde_json::from_str(
+            &build_loopback_request_body(WireProtocol::OpenAiChat, &req, false)
+                .unwrap_or_else(|e| panic!("oai body: {e}")),
+        )
         .unwrap_or_else(|e| panic!("oai json: {e}"));
         assert_eq!(oai["tools"].as_array().map(Vec::len), Some(9));
-        let anth: serde_json::Value = serde_json::from_str(&build_loopback_request_body(
-            WireProtocol::AnthropicMessages,
-            &req,
-            false,
-        ))
+        let anth: serde_json::Value = serde_json::from_str(
+            &build_loopback_request_body(WireProtocol::AnthropicMessages, &req, false)
+                .unwrap_or_else(|e| panic!("anth body: {e}")),
+        )
         .unwrap_or_else(|e| panic!("anth json: {e}"));
         assert_eq!(anth["tools"].as_array().map(Vec::len), Some(9));
         assert!(anth["tools"][0].get("input_schema").is_some());
         assert!(anth["tools"][0].get("name").is_some());
+        assert_eq!(anth["tools"][8]["cache_control"]["type"], "ephemeral");
+
+        let mut eph_req = req.clone();
+        eph_req.cache_retention = CacheRetention::None;
+        let anth_none: serde_json::Value = serde_json::from_str(
+            &build_loopback_request_body(WireProtocol::AnthropicMessages, &eph_req, false)
+                .unwrap_or_else(|e| panic!("anth none body: {e}")),
+        )
+        .unwrap_or_else(|e| panic!("anth none json: {e}"));
+        assert!(anth_none["tools"][8].get("cache_control").is_none());
+
+        let mut g_req = req.clone();
+        g_req.grammar = GrammarConstraint::JsonObject;
+        let oai_obj: serde_json::Value = serde_json::from_str(
+            &build_loopback_request_body(WireProtocol::OpenAiChat, &g_req, false)
+                .unwrap_or_else(|e| panic!("oai json_object: {e}")),
+        )
+        .unwrap_or_else(|e| panic!("parse oai json_object: {e}"));
+        assert_eq!(oai_obj["response_format"]["type"], "json_object");
+
+        g_req.grammar = GrammarConstraint::JsonSchema(r#"{"type":"object"}"#.to_owned());
+        let oai_sch: serde_json::Value = serde_json::from_str(
+            &build_loopback_request_body(WireProtocol::OpenAiChat, &g_req, false)
+                .unwrap_or_else(|e| panic!("oai json_schema: {e}")),
+        )
+        .unwrap_or_else(|e| panic!("parse oai json_schema: {e}"));
+        assert_eq!(oai_sch["response_format"]["type"], "json_schema");
+        assert_eq!(oai_sch["response_format"]["json_schema"]["strict"], true);
+
+        for bad in [
+            GrammarConstraint::Ebnf("root ::= \"a\"".to_owned()),
+            GrammarConstraint::JsonSchema("{bad".to_owned()),
+            GrammarConstraint::JsonSchema("123".to_owned()),
+        ] {
+            let mut bad_req = req.clone();
+            bad_req.grammar = bad;
+            assert!(matches!(
+                build_loopback_request_body(WireProtocol::OpenAiChat, &bad_req, false),
+                Err(LlmError::GrammarRejected)
+            ));
+            assert!(matches!(
+                build_loopback_request_body(WireProtocol::AnthropicMessages, &bad_req, false),
+                Err(LlmError::GrammarRejected)
+            ));
+        }
     }
 }
 
@@ -465,9 +585,13 @@ impl LoopbackProxyTransport {
         stream: bool,
     ) -> Result<(u16, String), LlmError> {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        if account.0.chars().any(|c| c == '\0' || c.is_control()) {
+        if account
+            .0
+            .chars()
+            .any(|c| c == '\0' || c.is_control() || is_bidi_override(c))
+        {
             return Err(LlmError::TransportFailed {
-                detail: "control character in account handle".to_owned(),
+                detail: "control or bidi override character in account handle".to_owned(),
             });
         }
         let addr = std::net::SocketAddr::new(
@@ -482,14 +606,19 @@ impl LoopbackProxyTransport {
             WireProtocol::AnthropicMessages => "/v1/messages",
             WireProtocol::OpenAiChat | WireProtocol::SrxRaw => "/v1/chat/completions",
         };
-        let body = build_loopback_request_body(self.protocol, req, stream);
+        let body = build_loopback_request_body(self.protocol, req, stream)?;
         let host_hdr = if self.host.contains(':') {
             format!("[{}]:{}", self.host, self.port)
         } else {
             format!("{}:{}", self.host, self.port)
         };
+        let anth_hdr = if self.protocol == WireProtocol::AnthropicMessages {
+            format!("anthropic-version: {ANTHROPIC_API_VERSION}\r\n")
+        } else {
+            String::new()
+        };
         let http_req = format!(
-            "POST {path} HTTP/1.1\r\nHost: {host_hdr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\nX-Srx-Account: {}\r\n\r\n{body}",
+            "POST {path} HTTP/1.1\r\nHost: {host_hdr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n{anth_hdr}X-Srx-Account: {}\r\n\r\n{body}",
             body.len(),
             account.0
         );
@@ -567,12 +696,26 @@ impl LlmTransport for LoopbackProxyTransport {
     ) -> Result<(String, LlmUsage), LlmError> {
         let (_status, body) = self.send_http(account, &req, false).await?;
         if let Ok(val) = serde_json::from_str::<serde_json::Value>(&body) {
-            let text = val
-                .pointer("/choices/0/message/content")
-                .or_else(|| val.pointer("/content/0/text"))
-                .and_then(|v| v.as_str())
-                .unwrap_or(&body)
-                .to_owned();
+            let text = if self.protocol == WireProtocol::AnthropicMessages
+                && let Some(blocks) = val.get("content").and_then(serde_json::Value::as_array)
+            {
+                let mut out = String::new();
+                for block in blocks {
+                    let kind = block.get("type").and_then(serde_json::Value::as_str);
+                    if kind != Some("thinking")
+                        && let Some(t) = block.get("text").and_then(serde_json::Value::as_str)
+                    {
+                        out.push_str(t);
+                    }
+                }
+                if out.is_empty() { body.clone() } else { out }
+            } else {
+                val.pointer("/choices/0/message/content")
+                    .or_else(|| val.pointer("/content/0/text"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(&body)
+                    .to_owned()
+            };
             let mut usage = LlmUsage {
                 input_tokens: 0,
                 cached_input_tokens: 0,
@@ -629,6 +772,17 @@ impl LlmTransport for LoopbackProxyTransport {
                     break;
                 }
                 if let Ok(val) = serde_json::from_str::<serde_json::Value>(data) {
+                    if let Some(err_obj) = val.get("error").filter(|v| !v.is_null()) {
+                        let code = sanitize_stream_error_code(
+                            err_obj
+                                .get("type")
+                                .or_else(|| err_obj.get("code"))
+                                .and_then(serde_json::Value::as_str),
+                        );
+                        return Err(LlmError::TransportFailed {
+                            detail: format!("loopback stream error: {code}"),
+                        });
+                    }
                     merge_loopback_usage(&mut usage, &val);
                     let delta = val
                         .pointer("/choices/0/delta/content")
