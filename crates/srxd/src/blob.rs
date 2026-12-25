@@ -6,10 +6,11 @@
 
 use sha2::{Digest, Sha256};
 use srx_collab::bencode::{
-    Bep52FileEntry, MAX_BENCODE_METADATA_BYTES, MAX_TORRENT_PATH_DEPTH, ParsedBep52Torrent,
-    compute_bep52_file_piece_hashes, compute_bep52_merkle_root_from_pieces,
-    compute_bep52_piece_hash, encode_bep52_torrent_v2, parse_bep52_info_dict, parse_bep52_torrent,
-    validate_file_list_collisions, validate_torrent_rel_path,
+    Bep52FileEntry, Bep52TorrentHints, MAX_BENCODE_METADATA_BYTES, MAX_TORRENT_PATH_DEPTH,
+    ParsedBep52Torrent, compute_bep52_file_piece_hashes, compute_bep52_merkle_root_from_pieces,
+    compute_bep52_piece_hash, encode_bep52_torrent_v2, extract_bep52_torrent_hints,
+    parse_bep52_info_dict, parse_bep52_torrent, validate_file_list_collisions,
+    validate_torrent_rel_path,
 };
 use srx_collab::{
     BlobManifestFileRow, CollabDb, blob_manifest_signing_jcs, compute_bep52_merkle_root,
@@ -23,16 +24,16 @@ use srx_proto::rpc_kind::{
 };
 use srx_proto::{
     ActionRisk, AgentMode, AutonomyMode, BLOB_POINTER_SCHEMA_VERSION, BlobArtifactKind,
-    BlobCheckoutFile, BlobDigestSet, BlobError, BlobExplainRequest, BlobExplainResponse,
-    BlobExportRequest, BlobExportResponse, BlobFetchRequest, BlobFetchResponse, BlobHints,
-    BlobImportRequest, BlobPointerManifest, BlobSeedRequest, BlobSeedResponse, BlobStageState,
-    BlobStatusRequest, BlobStatusResponse, BlobStopRequest, BlobSwarmSummary,
-    BlobWorkerFetchRequest, BlobWorkerMode, BlobWorkerSeedFile, BlobWorkerSeedRequest,
-    EXT_TAG_TRACE_CTX, EgressTier, FRAME_HEADER_LEN, FrameFlags, MAX_BLOB_FILE_COUNT,
-    MAX_BLOB_POINTER_BYTES, MIN_BLOB_PIECE_LENGTH, ProtoVersion, RpcEnvelope, SandboxTier,
-    SessionId, SoftUnloadRequest, StagedBlobReport, StreamSeqTracker, SurfaceKind, TrustRank,
-    WORKER_ID_BLOB_BT_BYTES, WORKER_ID_BLOB_IROH_BYTES, decode_ext_tlv, decode_worker_frame,
-    decode_worker_frame_header, encode_worker_frame,
+    BlobAuditCounters, BlobCheckoutFile, BlobDigestSet, BlobError, BlobExplainRequest,
+    BlobExplainResponse, BlobExportRequest, BlobExportResponse, BlobFetchRequest,
+    BlobFetchResponse, BlobHints, BlobImportRequest, BlobPointerManifest, BlobSeedRequest,
+    BlobSeedResponse, BlobStageState, BlobStatusRequest, BlobStatusResponse, BlobStopRequest,
+    BlobSwarmSummary, BlobWorkerFetchRequest, BlobWorkerMode, BlobWorkerSeedFile,
+    BlobWorkerSeedRequest, EXT_TAG_TRACE_CTX, EgressTier, FRAME_HEADER_LEN, FrameFlags,
+    MAX_BLOB_FILE_COUNT, MAX_BLOB_POINTER_BYTES, MIN_BLOB_PIECE_LENGTH, ProtoVersion, RpcEnvelope,
+    SandboxTier, SessionId, SoftUnloadRequest, StagedBlobFile, StagedBlobReport, StreamSeqTracker,
+    SurfaceKind, TrustRank, WORKER_ID_BLOB_BT_BYTES, WORKER_ID_BLOB_IROH_BYTES, decode_ext_tlv,
+    decode_worker_frame, decode_worker_frame_header, encode_worker_frame,
 };
 use srx_sandbox_sys::{
     ChildProcessHandle, JailPlan, apply_nocache_hint, flush_and_drop_page_cache,
@@ -55,6 +56,9 @@ const MAX_TRACKED_WORKERS: usize = 64;
 const MAX_AUDIT_TRACKER_HOSTS: usize = 32;
 const MAX_SINGLE_FILE_MERKLE_MEM_BYTES: usize = 64 * 1024 * 1024;
 const MAX_TORRENT_META_BYTES: u64 = 10 * 1024 * 1024;
+const MAX_WEBSEED_PIECE_LENGTH: u32 = 4 * 1024 * 1024;
+const MAX_PROXY_IO_BYTES: u64 = 64 * 1024;
+const MAX_WEBSEED_URL_BYTES: usize = 2_048;
 
 fn collect_regular_files_no_symlinks(
     top_name: &str,
@@ -132,7 +136,9 @@ fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
         == 0
 }
 
-fn parse_local_torrent_for_fetch(path: &Path) -> Result<(ParsedBep52Torrent, [u8; 32]), BlobError> {
+fn parse_local_torrent_for_fetch(
+    path: &Path,
+) -> Result<(ParsedBep52Torrent, [u8; 32], Bep52TorrentHints), BlobError> {
     validate_clean_path(path, "torrent file")?;
     let (file, fmeta) = open_read_nofollow_nonblock(path, "torrent file")?;
     if fmeta.len() > MAX_TORRENT_META_BYTES {
@@ -152,8 +158,352 @@ fn parse_local_torrent_for_fetch(path: &Path) -> Result<(ParsedBep52Torrent, [u8
         });
     }
     let parsed = parse_bep52_torrent(&raw).map_err(|e| BlobError::InvalidPath(e.to_string()))?;
+    let hints =
+        extract_bep52_torrent_hints(&raw).map_err(|e| BlobError::InvalidPath(e.to_string()))?;
     let meta_b3 = *blake3::hash(&raw).as_bytes();
-    Ok((parsed, meta_b3))
+    Ok((parsed, meta_b3, hints))
+}
+
+/// Resolves `srx-proxy` from validated `SRX_PROXY_BIN` override or `srx_sys::resolve_helper_bin`.
+pub fn resolve_proxy_bin() -> Result<PathBuf, String> {
+    if let Some(raw) = std::env::var_os("SRX_PROXY_BIN").filter(|v| !v.is_empty()) {
+        let candidate = PathBuf::from(raw);
+        if srx_sys::is_safe_helper_file(&candidate) {
+            return Ok(candidate);
+        }
+        return Err(format!(
+            "SRX_PROXY_BIN '{}' is missing, a symlink, or not a safe executable",
+            candidate.display()
+        ));
+    }
+    srx_sys::resolve_helper_bin("srx-proxy").ok_or_else(|| {
+        "srx-proxy binary not found; build with `cargo build -p srx-sandbox --features proxy --bin srx-proxy`"
+            .to_owned()
+    })
+}
+
+/// Builds a confined [`JailPlan`] for `srx-proxy --hub-fetch-json` restricting writes strictly to
+/// `staging_dir` and denying network under `EgressTier::AirgapLocal`.
+pub fn build_webseed_proxy_jail_plan(
+    bin_path: &Path,
+    spec_path: &Path,
+    staging_dir: &Path,
+    egress_tier: EgressTier,
+    use_seatbelt: bool,
+) -> JailPlan {
+    let mut read_only_mounts = Vec::new();
+    if let Some(bin_parent) = bin_path.parent()
+        && !bin_parent.as_os_str().is_empty()
+    {
+        read_only_mounts.push(bin_parent.to_string_lossy().into_owned());
+    }
+    let allow_net = egress_tier != EgressTier::AirgapLocal;
+    JailPlan {
+        worktree_root: staging_dir.to_string_lossy().into_owned(),
+        read_only_mounts,
+        writable_dirs: vec![staging_dir.to_string_lossy().into_owned()],
+        command: vec![
+            bin_path.to_string_lossy().into_owned(),
+            "--hub-fetch-json".to_owned(),
+            spec_path.to_string_lossy().into_owned(),
+        ],
+        clean_env: BTreeMap::new(),
+        deny_network: !allow_net,
+        allow_loopback_port: None,
+        allow_loopback_bind: false,
+        allow_network_bind: false,
+        allow_network_inbound: false,
+        allow_udp: false,
+        allow_unix_socket_dir: None,
+        allow_metal: false,
+        metal_cache_dir: None,
+        restrict_socket_umask: false,
+        stdio_piped: true,
+        use_seatbelt_if_available: use_seatbelt,
+    }
+}
+
+fn extract_https_host_and_path(raw: &str) -> Result<(String, String), BlobError> {
+    if raw.is_empty()
+        || raw.len() > MAX_WEBSEED_URL_BYTES
+        || raw
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || is_invisible_format(c))
+    {
+        return Err(BlobError::InvalidPath("invalid webseed URL".to_owned()));
+    }
+    let (scheme, rest) = raw
+        .split_once("://")
+        .ok_or_else(|| BlobError::InvalidPath("webseed URL missing scheme".to_owned()))?;
+    if !scheme.eq_ignore_ascii_case("https") {
+        return Err(BlobError::InvalidPath(
+            "webseed URL must use https://".to_owned(),
+        ));
+    }
+    if rest.contains('\\') {
+        return Err(BlobError::InvalidPath(
+            "webseed URL must not contain backslash".to_owned(),
+        ));
+    }
+    let (authority, tail) = match rest.find(['/', '?', '#']) {
+        Some(idx) => (&rest[..idx], &rest[idx..]),
+        None => (rest, "/"),
+    };
+    if authority.is_empty() || authority.contains('@') {
+        return Err(BlobError::InvalidPath(
+            "webseed URL authority must be non-empty without userinfo".to_owned(),
+        ));
+    }
+    let host_raw = if let Some(after_open) = authority.strip_prefix('[') {
+        let Some((ipv6, port_tail)) = after_open.split_once(']') else {
+            return Err(BlobError::InvalidPath(
+                "unterminated IPv6 host in webseed URL".to_owned(),
+            ));
+        };
+        if ipv6.is_empty() || !ipv6.bytes().all(|b| b.is_ascii_hexdigit() || b == b':') {
+            return Err(BlobError::InvalidPath(
+                "invalid IPv6 host in webseed URL".to_owned(),
+            ));
+        }
+        if !port_tail.is_empty() {
+            let port_str = port_tail
+                .strip_prefix(':')
+                .ok_or_else(|| BlobError::InvalidPath("invalid IPv6 port".to_owned()))?;
+            let port: u16 = port_str
+                .parse()
+                .map_err(|_| BlobError::InvalidPath("invalid webseed port".to_owned()))?;
+            if port == 0 {
+                return Err(BlobError::InvalidPath(
+                    "webseed port must be non-zero".to_owned(),
+                ));
+            }
+        }
+        format!("[{}]", ipv6.to_ascii_lowercase())
+    } else if let Some((h, port_str)) = authority.split_once(':') {
+        if port_str.contains(':') || h.is_empty() {
+            return Err(BlobError::InvalidPath(
+                "invalid webseed host or port".to_owned(),
+            ));
+        }
+        let port: u16 = port_str
+            .parse()
+            .map_err(|_| BlobError::InvalidPath("invalid webseed port".to_owned()))?;
+        if port == 0 {
+            return Err(BlobError::InvalidPath(
+                "webseed port must be non-zero".to_owned(),
+            ));
+        }
+        h.to_ascii_lowercase()
+    } else {
+        authority.to_ascii_lowercase()
+    };
+    let path_clean = tail.split(['?', '#']).next().unwrap_or("/");
+    let path_prefix = if path_clean.is_empty() {
+        "/".to_owned()
+    } else if path_clean.starts_with('/') {
+        path_clean.to_owned()
+    } else {
+        "/".to_owned()
+    };
+    Ok((host_raw, path_prefix))
+}
+
+fn percent_encode_path_segment(seg: &str) -> String {
+    let mut out = String::with_capacity(seg.len());
+    for &b in seg.as_bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            use std::fmt::Write;
+            let _ = write!(&mut out, "%{b:02X}");
+        }
+    }
+    out
+}
+
+fn resolve_bep19_file_url(
+    base_url: &str,
+    rel_path: &str,
+    multi_file: bool,
+) -> Result<String, BlobError> {
+    let _ = extract_https_host_and_path(base_url)?;
+    let clean_rel =
+        validate_torrent_rel_path(rel_path).map_err(|e| BlobError::InvalidPath(e.to_string()))?;
+    let encoded_rel = clean_rel
+        .split('/')
+        .map(percent_encode_path_segment)
+        .collect::<Vec<_>>()
+        .join("/");
+    let url = if multi_file {
+        format!("{}/{}", base_url.trim_end_matches('/'), encoded_rel)
+    } else if base_url.ends_with('/') {
+        format!("{base_url}{encoded_rel}")
+    } else {
+        base_url.to_owned()
+    };
+    let _ = extract_https_host_and_path(&url)?;
+    Ok(url)
+}
+
+fn select_allowlisted_webseeds(candidates: &[String], allowed_hosts: &[String]) -> Vec<String> {
+    if allowed_hosts.is_empty() {
+        return Vec::new();
+    }
+    let allowed: BTreeSet<String> = allowed_hosts
+        .iter()
+        .map(|h| h.to_ascii_lowercase())
+        .collect();
+    let mut out = Vec::new();
+    for raw in candidates {
+        let Ok((host, _)) = extract_https_host_and_path(raw) else {
+            continue;
+        };
+        if allowed.contains(&host) && !out.contains(raw) {
+            out.push(raw.clone());
+        }
+    }
+    out
+}
+
+fn peer_hint_has_no_swarm_peers(peer_addr_json: Option<&str>) -> bool {
+    let Some(raw) = peer_addr_json else {
+        return true;
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(trimmed)
+    else {
+        return false;
+    };
+    if map.contains_key("id") || map.contains_key("endpoint_addr") {
+        return false;
+    }
+    let peers_empty = match map.get("peers") {
+        None => true,
+        Some(serde_json::Value::Array(arr)) => arr.is_empty(),
+        Some(_) => return false,
+    };
+    let trackers_empty = match map.get("trackers") {
+        None => true,
+        Some(serde_json::Value::Array(arr)) => arr.is_empty(),
+        Some(_) => return false,
+    };
+    peers_empty && trackers_empty
+}
+
+fn classify_proxy_webseed_error(stderr: &str) -> BlobError {
+    let trimmed = stderr.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.contains("airgap") {
+        return BlobError::PolicyDenied(trimmed.to_owned());
+    }
+    if lower.contains("ssrf")
+        || lower.contains("loopback")
+        || lower.contains("link-local")
+        || lower.contains("private")
+        || lower.contains("disallowed ip")
+    {
+        return BlobError::SsrfBlocked(trimmed.to_owned());
+    }
+    BlobError::Io(if trimmed.is_empty() {
+        "srx-proxy webseed fetch failed".to_owned()
+    } else {
+        trimmed.to_owned()
+    })
+}
+
+fn write_private_new_file(path: &Path, bytes: &[u8], label: &str) -> Result<(), BlobError> {
+    let mut opts = OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600).custom_flags(UNIX_O_NOFOLLOW);
+    }
+    let mut f = opts
+        .open(path)
+        .map_err(|e| BlobError::Io(format!("create {label}: {e}")))?;
+    f.write_all(bytes)
+        .and_then(|()| f.sync_data())
+        .map_err(|e| BlobError::Io(format!("write {label}: {e}")))
+}
+
+fn build_webseed_file_plan(
+    manifest: &BlobPointerManifest,
+    expected_bep52_files: Option<&[Bep52FileEntry]>,
+    parsed_piece_layers: Option<&BTreeMap<[u8; 32], Vec<[u8; 32]>>>,
+    cas_root: &Path,
+) -> Option<Vec<(Bep52FileEntry, Vec<String>)>> {
+    if manifest.piece_length == 0 || manifest.piece_length > MAX_WEBSEED_PIECE_LENGTH {
+        return None;
+    }
+    let piece_len_u64 = u64::from(manifest.piece_length);
+    let resolve_from = |files: &[Bep52FileEntry], layers: &BTreeMap<[u8; 32], Vec<[u8; 32]>>| {
+        let mut out = Vec::with_capacity(files.len());
+        for entry in files {
+            if entry.byte_len == 0 {
+                out.push((entry.clone(), Vec::new()));
+                continue;
+            }
+            let root = entry.pieces_root?;
+            let hashes: Vec<String> = if let Some(layer) = layers.get(&root) {
+                layer.iter().map(|h| hex_lower(h)).collect()
+            } else if entry.byte_len <= piece_len_u64 {
+                vec![hex_lower(&root)]
+            } else {
+                return None;
+            };
+            if hashes.is_empty() {
+                return None;
+            }
+            out.push((entry.clone(), hashes));
+        }
+        Some(out)
+    };
+
+    if let (Some(files), Some(layers)) = (expected_bep52_files, parsed_piece_layers) {
+        return resolve_from(files, layers);
+    }
+    if manifest.file_count == 1 && manifest.total_bytes > 0 && manifest.total_bytes <= piece_len_u64
+    {
+        let root_bytes = decode_hex_32(&manifest.digests.btmh_sha256).ok()?;
+        let clean_name = validate_torrent_rel_path(&manifest.name).ok()?;
+        return Some(vec![(
+            Bep52FileEntry {
+                rel_path: clean_name,
+                byte_len: manifest.total_bytes,
+                pieces_root: Some(root_bytes),
+            },
+            vec![manifest.digests.btmh_sha256.clone()],
+        )]);
+    }
+    if let Some(meta_b3_hex) = &manifest.torrent_meta_blake3 {
+        let meta_path = cas_root.join(meta_b3_hex);
+        let (f, fmeta) = open_read_nofollow_nonblock(&meta_path, "companion torrent").ok()?;
+        if fmeta.len() > MAX_TORRENT_META_BYTES {
+            return None;
+        }
+        let mut raw = Vec::new();
+        f.take(MAX_TORRENT_META_BYTES.saturating_add(1))
+            .read_to_end(&mut raw)
+            .ok()?;
+        if raw.len() as u64 > MAX_TORRENT_META_BYTES {
+            return None;
+        }
+        let expected_meta = decode_hex_32(meta_b3_hex).ok()?;
+        if !ct_eq_32(blake3::hash(&raw).as_bytes(), &expected_meta) {
+            return None;
+        }
+        let parsed = parse_bep52_torrent(&raw).ok()?;
+        let expected_root = decode_hex_32(&manifest.digests.btmh_sha256).ok()?;
+        if !ct_eq_32(&parsed.btmh_sha256, &expected_root) {
+            return None;
+        }
+        return resolve_from(&parsed.files, &parsed.piece_layers);
+    }
+    None
 }
 
 #[cfg(any(
@@ -2035,14 +2385,17 @@ impl BlobRuntime {
         }
 
         let mut expected_bep52_files: Option<Vec<Bep52FileEntry>> = None;
+        let mut parsed_piece_layers: Option<BTreeMap<[u8; 32], Vec<[u8; 32]>>> = None;
+        let mut torrent_webseeds: Vec<String> = Vec::new();
         let mut magnet_ut_metadata_mode = false;
         let mut magnet_root_bytes: Option<[u8; 32]> = None;
         let verify_aggregate_blake3 = !(req.target.ends_with(".torrent")
             || req.target.to_ascii_lowercase().starts_with("magnet:?"));
         let manifest = if req.target.ends_with(".torrent") {
-            let (parsed, meta_b3) = parse_local_torrent_for_fetch(Path::new(&req.target))?;
+            let (parsed, meta_b3, hints) = parse_local_torrent_for_fetch(Path::new(&req.target))?;
             let parsed_root_hex = hex_lower(&parsed.btmh_sha256);
             let meta_b3_hex = hex_lower(&meta_b3);
+            torrent_webseeds = hints.webseeds.clone();
             let m = if let Some(inline) = req.manifest.clone() {
                 if inline.digests.btmh_sha256 != parsed_root_hex
                     || inline.total_bytes != parsed.total_bytes
@@ -2076,10 +2429,14 @@ impl BlobRuntime {
                         file_sha256: None,
                     },
                     torrent_meta_blake3: Some(meta_b3_hex),
-                    hints: BlobHints::default(),
+                    hints: BlobHints {
+                        trackers: hints.trackers,
+                        webseeds: hints.webseeds,
+                    },
                     sshsig: None,
                 }
             };
+            parsed_piece_layers = Some(parsed.piece_layers);
             expected_bep52_files = Some(parsed.files);
             m
         } else if req.target.to_ascii_lowercase().starts_with("magnet:?") {
@@ -2235,6 +2592,72 @@ impl BlobRuntime {
             }
             (BlobWorkerMode::BtPublic, WORKER_ID_BLOB_BT_BYTES)
         };
+
+        let mut webseed_candidates = torrent_webseeds;
+        for ws in &manifest.hints.webseeds {
+            if !webseed_candidates.contains(ws) {
+                webseed_candidates.push(ws.clone());
+            }
+        }
+        let allowlisted_webseeds =
+            select_allowlisted_webseeds(&webseed_candidates, &self.config.allowed_webseed_hosts);
+        if peer_hint_has_no_swarm_peers(req.peer_addr_json.as_deref())
+            && !allowlisted_webseeds.is_empty()
+            && !magnet_ut_metadata_mode
+        {
+            if !self.config.enabled {
+                return Err(BlobError::PolicyDenied(
+                    "blob distribution disabled by [collab.blob] enabled = false".to_owned(),
+                ));
+            }
+            let cas_root = self.blobs_dir().join("blake3");
+            if let Some(webseed_files) = build_webseed_file_plan(
+                &manifest,
+                expected_bep52_files.as_deref(),
+                parsed_piece_layers.as_ref(),
+                &cas_root,
+            ) {
+                let is_model =
+                    manifest.artifact_kind == BlobArtifactKind::ModelGguf || req.to_model;
+                self.preflight_fetch(manifest.total_bytes, is_model, None, None)?;
+                let root_digest = manifest.digests.btmh_sha256.clone();
+                let summary = BlobSwarmSummary {
+                    name: manifest.name.clone(),
+                    root_digest: root_digest.clone(),
+                    mode,
+                    state: BlobStageState::Staging,
+                    bytes_done: 0,
+                    total_bytes: manifest.total_bytes,
+                    peers: 1,
+                };
+                if !self.begin_fetch_dedup(summary).map_err(BlobError::Io)? {
+                    return Err(BlobError::Io(format!(
+                        "fetch already active for root {root_digest}"
+                    )));
+                }
+                let staging_dir = self
+                    .staging_root()
+                    .join(format!("webseed-{}", Uuid::now_v7()));
+                let res = self.fetch_via_webseed_proxy(
+                    &manifest,
+                    &webseed_files,
+                    &allowlisted_webseeds,
+                    expected_bep52_files.as_deref(),
+                    verify_aggregate_blake3,
+                    req.to_model,
+                    egress_tier,
+                    audit_db,
+                    ext_bytes,
+                    now_ns,
+                    use_seatbelt,
+                    &staging_dir,
+                );
+                let _ = fs::remove_dir_all(&staging_dir);
+                self.finish_fetch(&root_digest);
+                return res;
+            }
+        }
+
         if self.is_quarantined(worker_id, now_ns) {
             return Err(BlobError::WorkerQuarantined);
         }
@@ -2671,6 +3094,206 @@ impl BlobRuntime {
             .map_err(|e| BlobError::Io(format!("append blob audit: {e}")))?;
         Ok(dest)
     }
+
+    #[allow(clippy::too_many_arguments)]
+    fn fetch_via_webseed_proxy(
+        &self,
+        manifest: &BlobPointerManifest,
+        webseed_files: &[(Bep52FileEntry, Vec<String>)],
+        allowlisted_webseeds: &[String],
+        expected_bep52_files: Option<&[Bep52FileEntry]>,
+        verify_aggregate_blake3: bool,
+        to_model: bool,
+        egress_tier: EgressTier,
+        audit_db: &Mutex<AuditStore>,
+        ext_bytes: &[u8],
+        now_ns: i64,
+        use_seatbelt: bool,
+        staging_dir: &Path,
+    ) -> Result<BlobFetchResponse, BlobError> {
+        ensure_non_symlink_dir(&self.blobs_dir(), "blobs dir")?;
+        let cas_root = self.blobs_dir().join("blake3");
+        ensure_non_symlink_dir(&cas_root, "CAS dir")?;
+        ensure_non_symlink_dir(&self.staging_root(), "staging root")?;
+        ensure_non_symlink_dir(staging_dir, "webseed staging dir")?;
+        let proxy_bin = resolve_proxy_bin().map_err(BlobError::Io)?;
+        let tier_str = match egress_tier {
+            EgressTier::AirgapLocal => {
+                return Err(BlobError::PolicyDenied(
+                    "webseed fetch denied under EgressTier::AirgapLocal".to_owned(),
+                ));
+            }
+            EgressTier::LanVpnMesh => "lan_vpn_mesh",
+            EgressTier::InternetRelay => "internet_relay",
+        };
+        let multi_file = webseed_files.len() > 1;
+        let mut staged_files = Vec::with_capacity(webseed_files.len());
+        let mut audit_webseeds = Vec::new();
+
+        for (idx, (entry, piece_hashes_hex)) in webseed_files.iter().enumerate() {
+            let slot_path = staging_dir.join(format!("{idx}.part"));
+            let file_idx = u32::try_from(idx)
+                .map_err(|_| BlobError::InvalidPath("webseed file index overflow".to_owned()))?;
+            if entry.byte_len == 0 {
+                write_private_new_file(&slot_path, &[], "empty webseed slot")?;
+                staged_files.push(StagedBlobFile {
+                    file_idx,
+                    rel_path: entry.rel_path.clone(),
+                    byte_len: 0,
+                    staging_slot: slot_path.to_string_lossy().into_owned(),
+                });
+                continue;
+            }
+            let root_bytes = entry
+                .pieces_root
+                .ok_or_else(|| BlobError::InvalidPath("missing pieces_root".to_owned()))?;
+            let root_hex = hex_lower(&root_bytes);
+
+            let mut file_ok = false;
+            let mut last_err: Option<BlobError> = None;
+            for ws_base in allowlisted_webseeds {
+                let file_url = resolve_bep19_file_url(ws_base, &entry.rel_path, multi_file)?;
+                let (host, path_prefix) = extract_https_host_and_path(&file_url)?;
+                let spec_val = serde_json::json!({
+                    "mode": "webseed",
+                    "egress_tier": tier_str,
+                    "allow_lan_rfc1918": false,
+                    "allowlist": [{
+                        "scheme": "https",
+                        "host": host,
+                        "path_prefix": path_prefix,
+                        "credential_slot": "",
+                        "account_handle_header": null,
+                        "require_cedar_permit": false,
+                        "max_redirects": 5
+                    }],
+                    "redirect_host_allowlist": [],
+                    "max_redirects": 5,
+                    "url": file_url,
+                    "dest_path": slot_path.to_string_lossy(),
+                    "expected_bytes": entry.byte_len,
+                    "piece_length": manifest.piece_length,
+                    "piece_hashes": piece_hashes_hex,
+                    "expected_merkle_root": root_hex
+                });
+                let spec_bytes = serde_json::to_vec(&spec_val)
+                    .map_err(|e| BlobError::Io(format!("encode webseed spec: {e}")))?;
+                let spec_path = staging_dir.join(format!(".webseed-spec-{idx}.json"));
+                let _ = fs::remove_file(&spec_path);
+                write_private_new_file(&spec_path, &spec_bytes, "webseed spec")?;
+
+                let plan = build_webseed_proxy_jail_plan(
+                    &proxy_bin,
+                    &spec_path,
+                    staging_dir,
+                    egress_tier,
+                    use_seatbelt,
+                );
+                let spawn_res = spawn_confined_process(&plan);
+                let mut handle = match spawn_res {
+                    Ok(h) => h,
+                    Err(e) => {
+                        let _ = fs::remove_file(&spec_path);
+                        return Err(BlobError::Io(format!("spawn srx-proxy webseed: {e}")));
+                    }
+                };
+                let mut stdout_buf = Vec::new();
+                if let Some(out) = handle.take_stdout() {
+                    let _ = out.take(MAX_PROXY_IO_BYTES).read_to_end(&mut stdout_buf);
+                }
+                let mut stderr_buf = Vec::new();
+                if let Some(err) = handle.take_stderr() {
+                    let _ = err.take(MAX_PROXY_IO_BYTES).read_to_end(&mut stderr_buf);
+                }
+                let exit_code = handle.wait().unwrap_or(-1);
+                let _ = fs::remove_file(&spec_path);
+                if audit_webseeds.len() < MAX_AUDIT_TRACKER_HOSTS {
+                    audit_webseeds.push(sanitize_url_for_audit(&file_url));
+                }
+                if exit_code == 0 {
+                    file_ok = true;
+                    break;
+                }
+                let stderr_text = String::from_utf8_lossy(&stderr_buf);
+                last_err = Some(classify_proxy_webseed_error(&stderr_text));
+            }
+            if !file_ok {
+                return Err(last_err.unwrap_or_else(|| {
+                    BlobError::Io("all allowlisted webseed mirrors failed".to_owned())
+                }));
+            }
+            staged_files.push(StagedBlobFile {
+                file_idx,
+                rel_path: entry.rel_path.clone(),
+                byte_len: entry.byte_len,
+                staging_slot: slot_path.to_string_lossy().into_owned(),
+            });
+        }
+
+        let report = StagedBlobReport {
+            transfer_id: *Uuid::now_v7().as_bytes(),
+            manifest: manifest.clone(),
+            staging_dir: staging_dir.to_string_lossy().into_owned(),
+            files: staged_files,
+            audit: BlobAuditCounters {
+                dht_packets_sent: 0,
+                pex_peers_exchanged: 0,
+                lsd_packets_sent: 0,
+                ssrf_tracker_blocks: 0,
+                byzantine_pieces_dropped: 0,
+                egress_enforcement: "srx_proxy_webseed_checked".to_owned(),
+                tracker_hosts_sanitized: audit_webseeds,
+            },
+        };
+        let echoed_trace = extract_trace_ctx_hex(ext_bytes);
+        let audit_guard = audit_db
+            .lock()
+            .map_err(|_| BlobError::Io("audit_db poisoned".to_owned()))?;
+        if to_model {
+            let clean_rel = validate_torrent_rel_path(&manifest.name)
+                .map_err(|e| BlobError::InvalidPath(e.to_string()))?;
+            let staged_model = self.verify_staged_to_model_path(&report, &audit_guard, now_ns)?;
+            return Ok(BlobFetchResponse {
+                manifest: report.manifest,
+                cas_dir: cas_root.to_string_lossy().into_owned(),
+                files: vec![BlobCheckoutFile {
+                    rel_path: clean_rel,
+                    cas_digest: manifest.digests.iroh_blake3.clone(),
+                    byte_len: manifest.total_bytes,
+                }],
+                staged_model_path: Some(staged_model.to_string_lossy().into_owned()),
+                trace_ctx_hex: echoed_trace,
+            });
+        }
+        let promoted = self.promote_staged_blob_with_bep52_files(
+            None,
+            &report,
+            expected_bep52_files,
+            verify_aggregate_blake3,
+            &audit_guard,
+            now_ns,
+        )?;
+        let files = report
+            .files
+            .iter()
+            .zip(promoted.iter())
+            .map(|(sf, dest)| BlobCheckoutFile {
+                rel_path: sf.rel_path.clone(),
+                cas_digest: dest
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                byte_len: sf.byte_len,
+            })
+            .collect();
+        Ok(BlobFetchResponse {
+            manifest: report.manifest,
+            cas_dir: cas_root.to_string_lossy().into_owned(),
+            files,
+            staged_model_path: None,
+            trace_ctx_hex: echoed_trace,
+        })
+    }
 }
 
 fn decode_hex_32(s: &str) -> Result<[u8; 32], BlobError> {
@@ -2692,4 +3315,50 @@ fn decode_hex_32(s: &str) -> Result<[u8; 32], BlobError> {
         return Err(BlobError::InvalidPath("zero digest rejected".to_owned()));
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_bep19_file_url_handles_single_and_multi_file_paths() {
+        assert_eq!(
+            resolve_bep19_file_url("https://cdn.example/weights/model.bin", "model.bin", false)
+                .ok(),
+            Some("https://cdn.example/weights/model.bin".to_owned())
+        );
+        assert_eq!(
+            resolve_bep19_file_url("https://cdn.example/weights/", "my model.bin", false).ok(),
+            Some("https://cdn.example/weights/my%20model.bin".to_owned())
+        );
+        assert_eq!(
+            resolve_bep19_file_url("https://cdn.example/bundle", "dir/a b.bin", true).ok(),
+            Some("https://cdn.example/bundle/dir/a%20b.bin".to_owned())
+        );
+        assert!(resolve_bep19_file_url("http://cdn.example/a.bin", "a.bin", false).is_err());
+        assert!(resolve_bep19_file_url("https://user@cdn.example/a.bin", "a.bin", false).is_err());
+        assert!(resolve_bep19_file_url("https://cdn.example/", "../escape", false).is_err());
+    }
+
+    #[test]
+    fn select_allowlisted_webseeds_enforces_exact_https_hosts() {
+        let candidates = vec![
+            "https://CDN.EXAMPLE/model.bin".to_owned(),
+            "https://cdn.example/model.bin".to_owned(),
+            "https://CDN.EXAMPLE/model.bin".to_owned(),
+            "http://cdn.example/insecure.bin".to_owned(),
+            "https://evil.example/model.bin".to_owned(),
+            "https://user:pw@cdn.example/model.bin".to_owned(),
+        ];
+        let allowed = vec!["cdn.example".to_owned()];
+        assert_eq!(
+            select_allowlisted_webseeds(&candidates, &allowed),
+            vec![
+                "https://CDN.EXAMPLE/model.bin".to_owned(),
+                "https://cdn.example/model.bin".to_owned(),
+            ]
+        );
+        assert!(select_allowlisted_webseeds(&candidates, &[]).is_empty());
+    }
 }

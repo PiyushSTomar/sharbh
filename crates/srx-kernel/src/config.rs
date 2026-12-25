@@ -503,6 +503,7 @@ fn apply_llm_layer(
         }
         cfg.llama_server_path = Some(path);
     }
+
     cfg.schema_version = sv;
     Ok(())
 }
@@ -512,6 +513,8 @@ const MIN_BLOB_RING_BUFFER_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_BLOB_RING_BUFFER_BYTES: u64 = 32 * 1024 * 1024;
 /// Hard ceiling for `soft_unload` grace period aligned to `ADR-0011` (`5000 ms`).
 const MAX_BLOB_SOFT_UNLOAD_GRACE_MS: u32 = 5000;
+
+const MAX_ALLOWED_WEBSEED_HOSTS: usize = 64;
 
 /// Resolved `[collab.blob]` configuration (`schema_version == 1`, `ADR-0016`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -527,6 +530,8 @@ pub struct BlobConfig {
     pub public_inflight_upload_ratio_bps: u32,
     pub private_seed_idle_timeout_s: u32,
     pub soft_unload_grace_ms: u32,
+    #[serde(default)]
+    pub allowed_webseed_hosts: Vec<String>,
 }
 
 impl Default for BlobConfig {
@@ -542,6 +547,7 @@ impl Default for BlobConfig {
             public_inflight_upload_ratio_bps: 10_000,
             private_seed_idle_timeout_s: 300,
             soft_unload_grace_ms: 2000,
+            allowed_webseed_hosts: Vec::new(),
         }
     }
 }
@@ -567,6 +573,48 @@ struct PartialBlobConfig {
     private_seed_idle_timeout_s: Option<u32>,
     #[serde(rename = "collab.blob.soft_unload_grace_ms")]
     soft_unload_grace_ms: Option<u32>,
+    #[serde(rename = "collab.blob.allowed_webseed_hosts")]
+    allowed_webseed_hosts: Option<Vec<String>>,
+}
+
+fn normalize_webseed_host(raw: &str) -> Result<String, KernelError> {
+    if raw.is_empty()
+        || raw.len() > 253
+        || raw
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || crate::is_invisible_format(c))
+    {
+        return Err(KernelError::ConfigWeakenDenied(
+            "collab.blob.allowed_webseed_hosts".into(),
+        ));
+    }
+    if raw.contains(['/', '\\', '?', '#', '@', '*']) {
+        return Err(KernelError::ConfigWeakenDenied(
+            "collab.blob.allowed_webseed_hosts".into(),
+        ));
+    }
+    let lower = raw.to_ascii_lowercase();
+    if let Some(inner) = lower.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+        if inner.is_empty() || !inner.bytes().all(|b| b.is_ascii_hexdigit() || b == b':') {
+            return Err(KernelError::ConfigWeakenDenied(
+                "collab.blob.allowed_webseed_hosts".into(),
+            ));
+        }
+        return Ok(lower);
+    }
+    if lower.contains(':')
+        || lower.starts_with('.')
+        || lower.ends_with('.')
+        || lower.contains("..")
+        || !lower
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+    {
+        return Err(KernelError::ConfigWeakenDenied(
+            "collab.blob.allowed_webseed_hosts".into(),
+        ));
+    }
+    Ok(lower)
 }
 
 fn apply_blob_layer(
@@ -697,6 +745,31 @@ fn apply_blob_layer(
         cfg.soft_unload_grace_ms = v;
     }
 
+    if let Some(raw_hosts) = parsed.allowed_webseed_hosts {
+        if raw_hosts.len() > MAX_ALLOWED_WEBSEED_HOSTS {
+            return Err(KernelError::ConfigWeakenDenied(
+                "collab.blob.allowed_webseed_hosts".into(),
+            ));
+        }
+        let mut normalized = Vec::with_capacity(raw_hosts.len());
+        for raw in &raw_hosts {
+            let host = normalize_webseed_host(raw)?;
+            if !normalized.contains(&host) {
+                normalized.push(host);
+            }
+        }
+        if tighten_only
+            && normalized
+                .iter()
+                .any(|h| !cfg.allowed_webseed_hosts.contains(h))
+        {
+            return Err(KernelError::ConfigWeakenDenied(
+                "collab.blob.allowed_webseed_hosts".into(),
+            ));
+        }
+        cfg.allowed_webseed_hosts = normalized;
+    }
+
     cfg.schema_version = sv;
     Ok(())
 }
@@ -783,6 +856,7 @@ pub fn toml_to_jcs(raw_toml: &str) -> Result<String, KernelError> {
                 "public_inflight_upload_ratio_bps",
                 "private_seed_idle_timeout_s",
                 "soft_unload_grace_ms",
+                "allowed_webseed_hosts",
             ] {
                 if let Some(v) = blob_tbl.get(key) {
                     let json_v = serde_json::to_value(v).map_err(|e| {
@@ -2354,6 +2428,46 @@ index_url = "https://hub.sharbh.dev/index.cbor.zst"
         assert!(
             resolver
                 .resolve_blob(None, None, None, Some(&bad_sv), false)
+                .is_err()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn resolve_blob_allowed_webseed_hosts_enforces_tighten_only() -> Result<(), KernelError> {
+        let resolver = DefaultConfigResolver;
+        let def = resolver.resolve_blob(None, None, None, None, false)?;
+        assert!(def.allowed_webseed_hosts.is_empty());
+
+        let user_jcs = toml_to_jcs(
+            "[collab.blob]\nallowed_webseed_hosts = [\"CDN.EXAMPLE\", \"hub.sharbh.dev\", \"cdn.example\"]\n",
+        )?;
+        let user_cfg = resolver.resolve_blob(None, None, None, Some(&user_jcs), false)?;
+        assert_eq!(
+            user_cfg.allowed_webseed_hosts,
+            vec!["cdn.example".to_owned(), "hub.sharbh.dev".to_owned()]
+        );
+
+        let narrow_jcs =
+            toml_to_jcs("[collab.blob]\nallowed_webseed_hosts = [\"hub.sharbh.dev\"]\n")?;
+        let narrowed =
+            resolver.resolve_blob(None, None, Some(&narrow_jcs), Some(&user_jcs), true)?;
+        assert_eq!(
+            narrowed.allowed_webseed_hosts,
+            vec!["hub.sharbh.dev".to_owned()]
+        );
+
+        let widen_jcs = toml_to_jcs("[collab.blob]\nallowed_webseed_hosts = [\"evil.example\"]\n")?;
+        assert!(
+            resolver
+                .resolve_blob(None, None, Some(&widen_jcs), Some(&user_jcs), true)
+                .is_err()
+        );
+
+        let wild_jcs = toml_to_jcs("[collab.blob]\nallowed_webseed_hosts = [\"*.example\"]\n")?;
+        assert!(
+            resolver
+                .resolve_blob(None, None, Some(&wild_jcs), Some(&user_jcs), true)
                 .is_err()
         );
         Ok(())

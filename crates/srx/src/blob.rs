@@ -156,6 +156,54 @@ fn validate_cli_tracker_hint(raw: &str) -> Result<String, String> {
     Ok(trimmed.to_owned())
 }
 
+fn validate_cli_webseed_hint(raw: &str) -> Result<String, String> {
+    if raw.is_empty()
+        || raw.len() > MAX_CLI_TRACKER_URL_BYTES
+        || raw
+            .chars()
+            .any(|c| is_unsafe_blob_char(c) || c.is_whitespace())
+    {
+        return Err("invalid CLI webseed URL hint".to_owned());
+    }
+    let lower = raw.to_ascii_lowercase();
+    let rest = lower
+        .strip_prefix("https://")
+        .ok_or_else(|| "webseed URL hint must use https://".to_owned())?;
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') || rest.contains('\\') {
+        return Err("webseed URL hint must have a valid authority without userinfo".to_owned());
+    }
+    Ok(raw.to_owned())
+}
+
+/// Validates and merges CLI `--webseed` hints into `req.manifest.hints.webseeds`.
+pub fn merge_cli_webseed_hints(
+    req: &mut BlobFetchRequest,
+    webseeds: &[String],
+) -> Result<(), String> {
+    if webseeds.is_empty() {
+        return Ok(());
+    }
+    let mut validated = Vec::with_capacity(webseeds.len().min(MAX_TORRENT_TRACKER_HINTS));
+    for ws in webseeds {
+        let clean = validate_cli_webseed_hint(ws)?;
+        if validated.len() < MAX_TORRENT_TRACKER_HINTS && !validated.contains(&clean) {
+            validated.push(clean);
+        }
+    }
+    if let Some(manifest) = req.manifest.as_mut() {
+        for clean in validated {
+            if manifest.hints.webseeds.len() >= MAX_TORRENT_TRACKER_HINTS {
+                break;
+            }
+            if !manifest.hints.webseeds.contains(&clean) {
+                manifest.hints.webseeds.push(clean);
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(any(unix, test))]
 fn validate_cli_peer_hints(peers: &[std::net::SocketAddr]) -> Result<(), String> {
     if peers.len() > MAX_CLI_PEER_HINTS {
@@ -260,6 +308,9 @@ pub enum BlobCommand {
         /// Explicit HTTP(S) tracker announce URL hint (repeatable).
         #[arg(long = "tracker")]
         trackers: Vec<String>,
+        /// Explicit HTTPS BEP 19 WebSeed URL hint (repeatable).
+        #[arg(long = "webseed")]
+        webseeds: Vec<String>,
         /// Override srxd state directory.
         #[arg(long)]
         state_dir: Option<PathBuf>,
@@ -1369,10 +1420,11 @@ pub fn cmd_blob(cmd: BlobCommand) -> ExitCode {
             peer_addr_json,
             peers,
             trackers,
+            webseeds,
             state_dir,
             json,
         } => {
-            let req = if peer_addr_json.is_none() && target.ends_with(".torrent") {
+            let mut req = if peer_addr_json.is_none() && target.ends_with(".torrent") {
                 match build_bt_fetch_request_from_torrent(
                     Path::new(&target),
                     &peers,
@@ -1441,6 +1493,10 @@ pub fn cmd_blob(cmd: BlobCommand) -> ExitCode {
                     manifest: None,
                 }
             };
+            if let Err(e) = merge_cli_webseed_hints(&mut req, &webseeds) {
+                eprintln!("error: {e}");
+                return ExitCode::FAILURE;
+            }
             let sdir = resolve_state_dir(state_dir);
             let resp = match crate::client::rpc_call_structured::<_, BlobFetchResponse>(
                 &sdir,
@@ -1738,6 +1794,8 @@ mod tests {
             "127.0.0.1:6881",
             "--tracker",
             "http://trk.example/announce",
+            "--webseed",
+            "https://cdn.example/models/",
         ]);
         assert!(fetch_torrent.is_ok());
 
@@ -2301,5 +2359,68 @@ mod tests {
         }
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn merge_cli_webseed_hints_validates_and_deduplicates() {
+        let digest = "ab".repeat(32);
+        let mut req = BlobFetchRequest {
+            target: "model.torrent".to_owned(),
+            to_model: false,
+            seed_after: false,
+            approval_receipt_id: None,
+            peer_addr_json: None,
+            manifest: Some(BlobPointerManifest {
+                schema_version: BLOB_POINTER_SCHEMA_VERSION,
+                name: "model.bin".to_owned(),
+                private: false,
+                total_bytes: 16_384,
+                piece_length: 16_384,
+                file_count: 1,
+                artifact_kind: BlobArtifactKind::Dataset,
+                digests: BlobDigestSet {
+                    btmh_sha256: digest.clone(),
+                    iroh_blake3: digest,
+                    btih_sha1: None,
+                    file_sha256: None,
+                },
+                torrent_meta_blake3: None,
+                hints: BlobHints {
+                    trackers: Vec::new(),
+                    webseeds: vec!["https://cdn.example/a".to_owned()],
+                },
+                sshsig: None,
+            }),
+        };
+        assert!(
+            merge_cli_webseed_hints(
+                &mut req,
+                &[
+                    "https://cdn.example/a".to_owned(),
+                    "https://cdn.example/b".to_owned()
+                ]
+            )
+            .is_ok()
+        );
+        assert_eq!(
+            req.manifest
+                .as_ref()
+                .map(|m| m.hints.webseeds.clone())
+                .unwrap_or_default(),
+            vec![
+                "https://cdn.example/a".to_owned(),
+                "https://cdn.example/b".to_owned()
+            ]
+        );
+        assert!(
+            merge_cli_webseed_hints(&mut req, &["http://insecure.example/a".to_owned()]).is_err()
+        );
+        assert!(
+            merge_cli_webseed_hints(&mut req, &["https://user:pw@cdn.example/a".to_owned()])
+                .is_err()
+        );
+        assert!(
+            merge_cli_webseed_hints(&mut req, &["https://cdn.example/a\n".to_owned()]).is_err()
+        );
     }
 }

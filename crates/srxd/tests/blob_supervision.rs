@@ -2329,3 +2329,116 @@ fn live_srxd_iroh_private_multi_file_directory_pointer_fetch_and_reexport() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn live_srxd_webseed_allowlist_strips_untrusted_and_enforces_srx_proxy_ssrf() {
+    use srx_collab::bencode::{
+        Bep52FileEntry, Bep52TorrentHints, compute_bep52_file_piece_hashes,
+        encode_bep52_torrent_v2_with_hints,
+    };
+    use srxd::blob::resolve_proxy_bin;
+
+    let dir = unique_temp_dir("webseed-allowlist-ssrf");
+    let piece_len = 16_384u32;
+    let payload: Vec<u8> = (0..(piece_len as usize * 2))
+        .map(|i| ((i * 29 + 7) & 0xFF) as u8)
+        .collect();
+    let (pieces_root_opt, piece_hashes) = compute_bep52_file_piece_hashes(&payload, piece_len)
+        .unwrap_or_else(|e| panic!("piece hashes: {e}"));
+    let pieces_root = pieces_root_opt.unwrap_or_else(|| panic!("missing pieces_root"));
+    let entries = vec![Bep52FileEntry {
+        rel_path: "model.bin".to_owned(),
+        byte_len: payload.len() as u64,
+        pieces_root: Some(pieces_root),
+    }];
+    let mut layers = std::collections::BTreeMap::new();
+    layers.insert(pieces_root, piece_hashes);
+    let hints = Bep52TorrentHints {
+        trackers: Vec::new(),
+        webseeds: vec!["https://127.0.0.1:443/weights/model.bin".to_owned()],
+    };
+    let torrent_bytes = encode_bep52_torrent_v2_with_hints(
+        "model.bin",
+        false,
+        piece_len,
+        &entries,
+        &layers,
+        &hints,
+    )
+    .unwrap_or_else(|e| panic!("encode torrent: {e}"));
+    let torrent_path = dir.join("model.torrent");
+    fs::write(&torrent_path, &torrent_bytes).unwrap_or_else(|e| panic!("write torrent: {e}"));
+
+    let audit_db = Mutex::new(
+        AuditStore::open_in_memory(BreakerConfig::default())
+            .unwrap_or_else(|e| panic!("audit open: {e}")),
+    );
+    let req = BlobFetchRequest {
+        target: torrent_path.to_string_lossy().into_owned(),
+        to_model: false,
+        seed_after: false,
+        approval_receipt_id: None,
+        peer_addr_json: None,
+        manifest: None,
+    };
+
+    // 1. Default empty allowed_webseed_hosts strips untrusted WebSeed -> V2WirePeersUnsupported.
+    let default_dir = dir.join("default");
+    let allow_dir = dir.join("allow");
+    fs::create_dir_all(&default_dir).unwrap_or_else(|e| panic!("mkdir default: {e}"));
+    fs::create_dir_all(&allow_dir).unwrap_or_else(|e| panic!("mkdir allow: {e}"));
+    let rt_default = BlobRuntime::open(default_dir, BlobConfig::default())
+        .unwrap_or_else(|e| panic!("rt_default: {e}"));
+    let err_default = rt_default.fetch_via_worker(
+        &req,
+        EgressTier::InternetRelay,
+        &audit_db,
+        &[],
+        1_000,
+        false,
+    );
+    assert_eq!(err_default, Err(BlobError::V2WirePeersUnsupported));
+
+    // 2. Allowlisted host under LanVpnMesh still fails closed for public torrent.
+    let allow_cfg = BlobConfig {
+        allowed_webseed_hosts: vec!["127.0.0.1".to_owned()],
+        ..BlobConfig::default()
+    };
+    let rt_allow =
+        BlobRuntime::open(allow_dir, allow_cfg).unwrap_or_else(|e| panic!("rt_allow: {e}"));
+    let err_lan =
+        rt_allow.fetch_via_worker(&req, EgressTier::LanVpnMesh, &audit_db, &[], 2_000, false);
+    assert!(
+        matches!(err_lan, Err(BlobError::PolicyDenied(_))),
+        "expected PolicyDenied under LanVpnMesh, got {err_lan:?}"
+    );
+
+    // 3. Under InternetRelay with live srx-proxy, spec schema succeeds and SSRF blocks ipv4_loopback.
+    if resolve_proxy_bin().is_err() {
+        eprintln!("skipping live srx-proxy webseed test: srx-proxy binary not built");
+        let _ = fs::remove_dir_all(&dir);
+        return;
+    }
+    let err_ssrf = rt_allow.fetch_via_worker(
+        &req,
+        EgressTier::InternetRelay,
+        &audit_db,
+        &[],
+        3_000,
+        false,
+    );
+    assert!(
+        matches!(err_ssrf, Err(BlobError::SsrfBlocked(ref m)) if m.contains("loopback")),
+        "expected SsrfBlocked(loopback) from srx-proxy, got {err_ssrf:?}"
+    );
+
+    let cas_dir = dir.join("allow").join("blobs").join("blake3");
+    let cas_entries = fs::read_dir(&cas_dir).map(|rd| rd.count()).unwrap_or(0);
+    assert_eq!(cas_entries, 0, "blocked webseed must leave CAS empty");
+
+    let staging_dir = dir.join("allow").join("blobs").join(".staging");
+    let leftover = fs::read_dir(&staging_dir).map(|rd| rd.count()).unwrap_or(0);
+    assert_eq!(leftover, 0, "staging dir must be cleaned after SSRF block");
+
+    let _ = fs::remove_dir_all(&dir);
+}
