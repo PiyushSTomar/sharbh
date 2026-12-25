@@ -64,6 +64,8 @@ This domain covers repository-level coding agents, benchmark reliability, test o
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`tier-default`) | Relation `adopt`
 * **Summary:** Combines task-oriented repository navigation with reusable historical review knowledge to improve agentic code-review localization and comments.
 * **Claim C1:** Repository navigation plus reusable historical review knowledge improves agentic code-review identification and localization. **Evidence:** Experiments across three LLMs report average F1 gains of 44.2% for identification and 39.3% for localization. **Sharbh Implication:** Feed `srx-index` task maps and curated repository review notes into `srx-agent` code-review prompts. ([`specs/agent.md`](../specs/agent.md))
+* **Claim C2:** Historical review knowledge improves human-rated usefulness of automated review comments beyond local diff inspection. **Evidence:** RAVEN human evaluation confirms higher comment usefulness when repository navigation guides cross-file evidence collection. **Sharbh Implication:** Attach repository-specific review patterns from `srx-index` to `EGM` and `Refinery` critique prompts. ([`specs/agent.md`](../specs/agent.md))
+* **Local Cache Verification:** PDF SHA-256 `4ca271def4cb5610` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2612.26127v1`](https://arxiv.org/abs/2612.26127v1) — Delegation Is the Attack Surface: Indirect Prompt Injection as Forgery in Coding Agents
 

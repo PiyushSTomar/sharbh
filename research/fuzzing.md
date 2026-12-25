@@ -62,6 +62,8 @@ This domain covers automated penetration testing, coverage-guided property-based
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`tier-default`) | Relation `adopt`
 * **Summary:** Pairs coverage-guided DSL library fuzzing with continuous LLM guidance to target underexplored APIs and uncover upstream library bugs.
 * **Claim C1:** Continuous LLM guidance driven by coverage feedback improves branch coverage over pure interpretive library fuzzing. **Evidence:** Across 17 libraries in 24-hour campaigns, Hopper++ gained 81.59% branch coverage and found 10 bugs, nine confirmed. **Sharbh Implication:** Feed `LibAFL` uncovered-branch summaries back into bounded `srx-verify` harness mutation loops. ([`specs/verify.md`](../specs/verify.md))
+* **Claim C2:** Effective prior call examples help LLM-guided fuzzers reach deeper argument sequences on underexplored library APIs. **Evidence:** Hopper++ pairs runtime coverage targets with example-guided DSL synthesis in 24-hour fuzzing campaigns. **Sharbh Implication:** Seed `srx-verify` fuzz-harness repair prompts with minimized high-coverage corpus entries from `LibAFL`. ([`specs/verify.md`](../specs/verify.md))
+* **Local Cache Verification:** PDF SHA-256 `0fc66f15fbb2a451` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2612.18102v1`](https://arxiv.org/abs/2612.18102v1) — CyberPlayground: A Controllable Benchmark for Repository-Level Agentic Vulnerability Discovery
 

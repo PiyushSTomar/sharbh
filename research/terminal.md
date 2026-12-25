@@ -49,6 +49,8 @@ This domain covers command-line agent benchmarks, general terminal computer use,
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`tier-default`) | Relation `validate`
 * **Summary:** Introduces 122 CLI and hybrid GUI-CLI tasks across 18 apps and shows CLI access improves mobile agent success and efficiency.
 * **Claim C1:** Hybrid GUI-CLI tasks expose coordination gaps where the best tested model reaches only 55.7% success on MobiCLI. **Evidence:** Evaluation across 122 tasks in 18 apps shows CLI access raises efficiency while hybrid GUI-CLI coordination lags. **Sharbh Implication:** Test `srx-pty` and GUI surface handoffs together inside `srx-oracle` multi-surface agent benchmarks. ([`specs/pty.md`](../specs/pty.md))
+* **Claim C2:** Task verification paired with continual experience memory improves hybrid GUI-CLI agent completion rates substantially. **Evidence:** MobiMux improves general-purpose model success rates on MobiCLI by up to 16.4 percentage points. **Sharbh Implication:** Couple deterministic `srx-pty` exit checks with verified command-recipe reuse inside `srx-oracle` tasks. ([`specs/pty.md`](../specs/pty.md))
+* **Local Cache Verification:** PDF SHA-256 `4833db897f199cd9` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2612.19426v1`](https://arxiv.org/abs/2612.19426v1) — ShellSleuth: A Pipeline and Dataset for Command Line Behavior Analysis
 

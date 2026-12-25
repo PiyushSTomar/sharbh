@@ -51,6 +51,8 @@ This domain covers grammar-constrained decoding speed, parser bias correction, d
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`tier-default`) | Relation `validate`
 * **Summary:** Precompiles function-call schemas into compact GPU-resident DFA tables and validates 2.02x average throughput gain with 100% schema-valid outputs.
 * **Claim C1:** Tokenizer-aware DFA tables on GPUs eliminate CPU grammar bubbles while keeping 100% schema-valid agent function calls. **Evidence:** Large-batch multi-schema workloads raise average tokens per second by 2.02x with 100.00% schema-valid outputs. **Sharbh Implication:** Benchmark `llguidance` grammar mask overhead in `srx-llm` under batched multi-schema tool-call workloads. ([`specs/agent.md`](../specs/agent.md))
+* **Claim C2:** Precompiled bounded tool schemas eliminate per-step CPU grammar stalls across concurrent multi-schema requests. **Evidence:** FACT separates its Compact Schema Builder from batched GPU valid-token mask and state-update execution. **Sharbh Implication:** Cache compiled `llguidance` grammars in `srx-llm` across turns instead of rebuild per tool call. ([`specs/agent.md`](../specs/agent.md))
+* **Local Cache Verification:** PDF SHA-256 `fec8e8546fa243f9` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2609.39869v1`](https://arxiv.org/abs/2609.39869v1) — GrammarRL: Effective Grammar-Constrained Decoding via Reinforcement Learning
 

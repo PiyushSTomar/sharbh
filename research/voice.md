@@ -53,6 +53,8 @@ This domain covers linear-complexity conformer encoders, token-and-duration tran
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`tier-default`) | Relation `validate`
 * **Summary:** Evaluates nine full-duplex voice agents across Web and macOS apps for stop handling, side-talk resistance, and action adjustment.
 * **Claim C1:** Similar overall voice-agent pass rates mask wide gaps in stop-command handling and side-talk interruption resilience. **Evidence:** On English Web human speech, top models passed 26/30 versus 4/30 stop tasks and 1/20 versus 10/19 side-talk tasks. **Sharbh Implication:** Test `srx-voice` and `srx-vad` separately for barge-in stop obedience and background speech rejection. ([`specs/collab.md`](../specs/collab.md))
+* **Claim C2:** Joint evaluation of speech timing and programmatic GUI state reveals full-duplex regressions missed by text-only tests. **Evidence:** DuplexCUA-Bench aligns timed speech playback with element-level Web and macOS actions across nine evaluated systems. **Sharbh Implication:** Verify `srx-voice` interruption actions against deterministic app-state assertions rather than transcript similarity. ([`specs/collab.md`](../specs/collab.md))
+* **Local Cache Verification:** PDF SHA-256 `3a0d5780526f3dd9` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2612.13684v1`](https://arxiv.org/abs/2612.13684v1) — AmphionLive: An Open-Source Full-Duplex Voice Interaction Agent
 

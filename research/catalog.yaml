@@ -12970,8 +12970,13 @@ papers:
         evidence: "Across 2,326 test cases and 11 models (7 open-source, 4 proprietary), the winning choice depended on model size, context length, task type, and chunk traits."
         sharbh_implication: Support adaptive routing between compact srx-index retrieval and direct file loading in srx-kernel instead of one fixed rule.
         target_artifact: specs/kernel.md
+      - id: C2
+        claim: Model scale and chunk traits shift optimal retrieval-versus-long-context routing across identical software tasks.
+        evidence: "LaRA evaluates seven open-source and four proprietary models across 2,326 test cases with varied chunk properties."
+        sharbh_implication: Include active model tier and file-size bounds inside `srx-kernel` context-packing router policies.
+        target_artifact: specs/kernel.md
     limitations: Focuses on QA over long natural text rather than multi-file repository refactoring.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: a40d65f934c6532bc3f2b3204770f10eb43037114fb258af43429c3c70f399fc
     cache_text_sha256: null
     admitted_on: 2026-12-24
   - canonical_id: arxiv:2612.09306
@@ -13477,8 +13482,13 @@ papers:
         evidence: Large-batch multi-schema workloads raise average tokens per second by 2.02x with 100.00% schema-valid outputs.
         sharbh_implication: Benchmark `llguidance` grammar mask overhead in `srx-llm` under batched multi-schema tool-call workloads.
         target_artifact: specs/agent.md
+      - id: C2
+        claim: Precompiled bounded tool schemas eliminate per-step CPU grammar stalls across concurrent multi-schema requests.
+        evidence: FACT separates its Compact Schema Builder from batched GPU valid-token mask and state-update execution.
+        sharbh_implication: Cache compiled `llguidance` grammars in `srx-llm` across turns instead of rebuild per tool call.
+        target_artifact: specs/agent.md
     limitations: ""
-    cache_pdf_sha256: null
+    cache_pdf_sha256: fec8e8546fa243f9f57e949c68418c807a5fbf004f9b235939acb09abac111fc
     cache_text_sha256: null
     admitted_on: 2026-12-25
   - canonical_id: arxiv:2610.17831
@@ -13523,8 +13533,13 @@ papers:
         evidence: Public edit-completion benchmarks show 2.78x faster inference and online validation reports 39.0% lower P50 latency.
         sharbh_implication: Track P50 inline edit latency and sparse patch formats inside `srx-editor` next-edit prediction evaluations.
         target_artifact: specs/surfaces.md
+      - id: C2
+        claim: Structured edit-operation denoising enables parallel multi-position updates without wasteful full-file token regeneration.
+        evidence: Diff Diffusion predicts edit paths from original snippets to revised code across multi-stage evaluations.
+        sharbh_implication: Prefer sparse hunk diffs over whole-file rewrites in `srx-editor` inline edit APIs and IPC payloads.
+        target_artifact: specs/surfaces.md
     limitations: ""
-    cache_pdf_sha256: null
+    cache_pdf_sha256: 9572277717b6ac07225e78e063d64fca294612ad166f353fa38c40d09397ab08
     cache_text_sha256: null
     admitted_on: 2026-12-25
   - canonical_id: arxiv:2612.37049
@@ -13567,8 +13582,13 @@ papers:
         evidence: Evaluation across 122 tasks in 18 apps shows CLI access raises efficiency while hybrid GUI-CLI coordination lags.
         sharbh_implication: Test `srx-pty` and GUI surface handoffs together inside `srx-oracle` multi-surface agent benchmarks.
         target_artifact: specs/pty.md
+      - id: C2
+        claim: Task verification paired with continual experience memory improves hybrid GUI-CLI agent completion rates substantially.
+        evidence: MobiMux improves general-purpose model success rates on MobiCLI by up to 16.4 percentage points.
+        sharbh_implication: Couple deterministic `srx-pty` exit checks with verified command-recipe reuse inside `srx-oracle` tasks.
+        target_artifact: specs/pty.md
     limitations: ""
-    cache_pdf_sha256: null
+    cache_pdf_sha256: 4833db897f199cd974da27d09fca1f9982f2a746ab630201cd77be05535e017a
     cache_text_sha256: null
     admitted_on: 2026-12-25
   - canonical_id: arxiv:2612.12013
@@ -13609,8 +13629,13 @@ papers:
         evidence: Measurement study across varied network conditions shows timing stability matters as much as raw throughput for conferencing.
         sharbh_implication: "Validate `srx-relay` real-time voice and stream pacing for jitter stability, not peak throughput alone."
         target_artifact: specs/collab.md
+      - id: C2
+        claim: Application-level pacing must compensate for underutilization and jitter in QUIC congestion-control bandwidth estimates.
+        evidence: MoQ conferencing measurements pinpoint network regimes where inaccurate QUIC estimates degrade interactive media timing.
+        sharbh_implication: Add bounded jitter buffers and packet-loss tests to `srx-relay` audio and live-stream verification suites.
+        target_artifact: specs/collab.md
     limitations: ""
-    cache_pdf_sha256: null
+    cache_pdf_sha256: 9c8918cfed0a25c61f2df4c79115b4b8f401120846b9146b7371369ee5e02578
     cache_text_sha256: null
     admitted_on: 2026-12-25
   - canonical_id: arxiv:2611.00287
@@ -13651,8 +13676,13 @@ papers:
         evidence: VerusWeave validates four coding-agent harnesses with Verus and a change checker across four open-source projects.
         sharbh_implication: Keep `srx-verify` proof-repair tasks scoped to small modules and require change-checker guards on specs.
         target_artifact: specs/verify.md
+      - id: C2
+        claim: Automated change checkers stop proof-repair agents from altering executable code or weakening target specifications.
+        evidence: VerusWeave pairs Verus execution with a change checker while recording traces and resource usage across 92 tasks.
+        sharbh_implication: Enforce immutable AST diffs on specs and production signatures during `srx-verify` automated proof runs.
+        target_artifact: specs/verify.md
     limitations: ""
-    cache_pdf_sha256: null
+    cache_pdf_sha256: 3c9ae84aabe99a7accb26c331f3f32153f15dbeec5d33158919cd942daef4958
     cache_text_sha256: null
     admitted_on: 2026-12-25
   - canonical_id: arxiv:2612.32416
@@ -13698,8 +13728,13 @@ papers:
         evidence: "On English Web human speech, top models passed 26/30 versus 4/30 stop tasks and 1/20 versus 10/19 side-talk tasks."
         sharbh_implication: Test `srx-voice` and `srx-vad` separately for barge-in stop obedience and background speech rejection.
         target_artifact: specs/collab.md
+      - id: C2
+        claim: Joint evaluation of speech timing and programmatic GUI state reveals full-duplex regressions missed by text-only tests.
+        evidence: DuplexCUA-Bench aligns timed speech playback with element-level Web and macOS actions across nine evaluated systems.
+        sharbh_implication: Verify `srx-voice` interruption actions against deterministic app-state assertions rather than transcript similarity.
+        target_artifact: specs/collab.md
     limitations: ""
-    cache_pdf_sha256: null
+    cache_pdf_sha256: 3a0d5780526f3dd97d1099aae64537b3ab1b73065c361f92c35818538482f9fe
     cache_text_sha256: null
     admitted_on: 2026-12-25
   - canonical_id: arxiv:2608.16357
@@ -13740,8 +13775,13 @@ papers:
         evidence: Partition-heal trials report 30/30 reconvergence versus 11/30 for last-writer-wins with 0.968 merge AUC and 11% less storage.
         sharbh_implication: Preserve contradictory agent claims inside `CrdtStore` status records instead of silent last-writer-wins overwrites.
         target_artifact: specs/collab.md
+      - id: C2
+        claim: Semantic routing over authenticated Patch objects cuts federation sync traffic while peers remain sovereign.
+        evidence: MELD continuum trials report about 3x fewer messages at matched recall over publish-subscribe transports.
+        sharbh_implication: Filter `srx-collab` delta broadcasts by claim scope instead of full-graph replication between workspaces.
+        target_artifact: specs/collab.md
     limitations: ""
-    cache_pdf_sha256: null
+    cache_pdf_sha256: 0533bb58b906cc72d6dca739e3ba14868dd6d8e85b36a79017c9b299ee885e49
     cache_text_sha256: null
     admitted_on: 2026-12-25
   - canonical_id: arxiv:2612.34761
@@ -13786,8 +13826,13 @@ papers:
         evidence: Experiments across three LLMs report average F1 gains of 44.2% for identification and 39.3% for localization.
         sharbh_implication: Feed `srx-index` task maps and curated repository review notes into `srx-agent` code-review prompts.
         target_artifact: specs/agent.md
+      - id: C2
+        claim: Historical review knowledge improves human-rated usefulness of automated review comments beyond local diff inspection.
+        evidence: RAVEN human evaluation confirms higher comment usefulness when repository navigation guides cross-file evidence collection.
+        sharbh_implication: Attach repository-specific review patterns from `srx-index` to `EGM` and `Refinery` critique prompts.
+        target_artifact: specs/agent.md
     limitations: ""
-    cache_pdf_sha256: null
+    cache_pdf_sha256: 4ca271def4cb56100263862e9c50daae0f9f80e706aed3f8b529b0adf3aa50ba
     cache_text_sha256: null
     admitted_on: 2026-12-25
   - canonical_id: arxiv:2612.26650
@@ -13828,8 +13873,13 @@ papers:
         evidence: "Across 17 libraries in 24-hour campaigns, Hopper++ gained 81.59% branch coverage and found 10 bugs, nine confirmed."
         sharbh_implication: Feed `LibAFL` uncovered-branch summaries back into bounded `srx-verify` harness mutation loops.
         target_artifact: specs/verify.md
+      - id: C2
+        claim: Effective prior call examples help LLM-guided fuzzers reach deeper argument sequences on underexplored library APIs.
+        evidence: Hopper++ pairs runtime coverage targets with example-guided DSL synthesis in 24-hour fuzzing campaigns.
+        sharbh_implication: Seed `srx-verify` fuzz-harness repair prompts with minimized high-coverage corpus entries from `LibAFL`.
+        target_artifact: specs/verify.md
     limitations: ""
-    cache_pdf_sha256: null
+    cache_pdf_sha256: 0fc66f15fbb2a4512365d338af636636dea9a41615f2fbf499d0499b1ed2ed69
     cache_text_sha256: null
     admitted_on: 2026-12-25
   - canonical_id: arxiv:2612.02273
@@ -13869,8 +13919,13 @@ papers:
         evidence: Controlled tests cut median cost 13.0%-13.6% on SWE-Bench Pro and 44.8%-82.6% on c-CRAB code review.
         sharbh_implication: Allow `srx-kernel` planners to offload read-only inspection subtasks to smaller local or low-cost worker tiers.
         target_artifact: specs/kernel.md
+      - id: C2
+        claim: Cost savings from read-only delegation come from shorter orchestrator trajectories with fewer repeated commands.
+        evidence: Controlled trajectory analysis records reduced command repetition and fewer closing-step loops when workers offload inspection.
+        sharbh_implication: Measure orchestrator turn count and repeated tool calls alongside token cost inside `srx-kernel` telemetry.
+        target_artifact: specs/kernel.md
     limitations: ""
-    cache_pdf_sha256: null
+    cache_pdf_sha256: cc49ceb00c157e3169843dd626b6fbd50f9f993aa9d970fe296f685ab9e11e98
     cache_text_sha256: null
     admitted_on: 2026-12-25
   - canonical_id: arxiv:2211.10438
@@ -14043,8 +14098,13 @@ papers:
         evidence: "Across six LLMs on AgentDojo, attack success fell near zero while utility stayed within one percentage point of baseline."
         sharbh_implication: Keep `srx-policy` delegation enforcement deterministic and out-of-band while targeting lower overhead than ASP synthesis.
         target_artifact: specs/sandbox.md
+      - id: C2
+        claim: Just-in-time task policies avoid brittle injection classifiers while adding modest agent context growth.
+        evidence: AgentGuard formally verifies synthesized policies via answer set programming and expands agent context by about 14%.
+        sharbh_implication: Compile operator-defined `Cedar` policy templates outside model prompts with compact capability descriptors in `srx-policy`.
+        target_artifact: specs/sandbox.md
     limitations: ""
-    cache_pdf_sha256: null
+    cache_pdf_sha256: 586beb2fdea97691e5fd24a0df7e87de7d2efcf9c2728152d4091ee0c0a3fe23
     cache_text_sha256: null
     admitted_on: 2026-12-25
   - canonical_id: arxiv:2611.01989

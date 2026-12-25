@@ -112,6 +112,8 @@ This domain covers specification-driven agent workflows, structured multi-agent 
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`tier-default`) | Relation `adopt`
 * **Summary:** Studies training-free offloading to cheaper read-only delegates and measures lower median software-engineering agent costs without accuracy loss.
 * **Claim C1:** Training-free delegation to cheaper read-only ephemeral workers lowers median orchestration cost with unchanged pass rates. **Evidence:** Controlled tests cut median cost 13.0%-13.6% on SWE-Bench Pro and 44.8%-82.6% on c-CRAB code review. **Sharbh Implication:** Allow `srx-kernel` planners to offload read-only inspection subtasks to smaller local or low-cost worker tiers. ([`specs/kernel.md`](../specs/kernel.md))
+* **Claim C2:** Cost savings from read-only delegation come from shorter orchestrator trajectories with fewer repeated commands. **Evidence:** Controlled trajectory analysis records reduced command repetition and fewer closing-step loops when workers offload inspection. **Sharbh Implication:** Measure orchestrator turn count and repeated tool calls alongside token cost inside `srx-kernel` telemetry. ([`specs/kernel.md`](../specs/kernel.md))
+* **Local Cache Verification:** PDF SHA-256 `cc49ceb00c157e31` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2611.35056v1`](https://arxiv.org/abs/2611.35056v1) — Capturing Design Intent Before The Code
 

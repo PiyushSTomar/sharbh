@@ -109,6 +109,8 @@ This domain covers Rust verification harnesses, aliasing semantics, SMT solvers,
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`tier-default`) | Relation `validate`
 * **Summary:** Introduces 75 focused tasks and 17 full-module concurrent Verus proof-repair tasks and validates four coding-agent harnesses.
 * **Claim C1:** Agent harnesses pass 75-85% of focused concurrent Verus proof repairs but only 29-47% of full-module variants. **Evidence:** VerusWeave validates four coding-agent harnesses with Verus and a change checker across four open-source projects. **Sharbh Implication:** Keep `srx-verify` proof-repair tasks scoped to small modules and require change-checker guards on specs. ([`specs/verify.md`](../specs/verify.md))
+* **Claim C2:** Automated change checkers stop proof-repair agents from altering executable code or weakening target specifications. **Evidence:** VerusWeave pairs Verus execution with a change checker while recording traces and resource usage across 92 tasks. **Sharbh Implication:** Enforce immutable AST diffs on specs and production signatures during `srx-verify` automated proof runs. ([`specs/verify.md`](../specs/verify.md))
+* **Local Cache Verification:** PDF SHA-256 `3c9ae84aabe99a7a` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2610.29755v1`](https://arxiv.org/abs/2610.29755v1) — VeruSteer: Learning What to Repair Next in Verus
 

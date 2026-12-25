@@ -82,6 +82,8 @@ This domain covers sequence CRDTs, Eg-walker, undo semantics, OT-vs-CRDT trade-o
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`tier-default`) | Relation `adopt`
 * **Summary:** Reconciles distributed agent knowledge graphs via authenticated Patch objects and per-claim status CRDTs without silent contradiction overwrite.
 * **Claim C1:** Per-claim status CRDTs reconverge cleanly across network partitions while preserving explicit contradictions for adjudication. **Evidence:** Partition-heal trials report 30/30 reconvergence versus 11/30 for last-writer-wins with 0.968 merge AUC and 11% less storage. **Sharbh Implication:** Preserve contradictory agent claims inside `CrdtStore` status records instead of silent last-writer-wins overwrites. ([`specs/collab.md`](../specs/collab.md))
+* **Claim C2:** Semantic routing over authenticated Patch objects cuts federation sync traffic while peers remain sovereign. **Evidence:** MELD continuum trials report about 3x fewer messages at matched recall over publish-subscribe transports. **Sharbh Implication:** Filter `srx-collab` delta broadcasts by claim scope instead of full-graph replication between workspaces. ([`specs/collab.md`](../specs/collab.md))
+* **Local Cache Verification:** PDF SHA-256 `0533bb58b906cc72` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2607.28101v1`](https://arxiv.org/abs/2607.28101v1) — ESBT: A Scalable and Deterministic Sequence CRDT for Distributed Collaborative Editing
 

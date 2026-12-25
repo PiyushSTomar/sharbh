@@ -73,6 +73,8 @@ This domain covers QUIC transport, HTTP/3 framing, NAT hole punching, and Messag
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`tier-default`) | Relation `validate`
 * **Summary:** Measures Media over QUIC conferencing and shows inaccurate QUIC bandwidth estimates destabilize bitrate adaptation under real networks.
 * **Claim C1:** QUIC congestion-control bandwidth estimates can cause unstable bitrate adaptation and timing jitter for interactive media streams. **Evidence:** Measurement study across varied network conditions shows timing stability matters as much as raw throughput for conferencing. **Sharbh Implication:** Validate `srx-relay` real-time voice and stream pacing for jitter stability, not peak throughput alone. ([`specs/collab.md`](../specs/collab.md))
+* **Claim C2:** Application-level pacing must compensate for underutilization and jitter in QUIC congestion-control bandwidth estimates. **Evidence:** MoQ conferencing measurements pinpoint network regimes where inaccurate QUIC estimates degrade interactive media timing. **Sharbh Implication:** Add bounded jitter buffers and packet-loss tests to `srx-relay` audio and live-stream verification suites. ([`specs/collab.md`](../specs/collab.md))
+* **Local Cache Verification:** PDF SHA-256 `9c8918cfed0a25c6` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2611.01989v1`](https://arxiv.org/abs/2611.01989v1) — Accelerating QUIC Encryption in WebAssembly Using WASM-SIMD
 

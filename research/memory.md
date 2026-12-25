@@ -102,7 +102,9 @@ This domain covers hierarchical agent memory, temporal knowledge graphs, hybrid 
 * **Assessment:** Tier `T1` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`tier-default`) | Relation `counterpoint`
 * **Summary:** LaRA compares retrieval-augmented generation against long-context LLMs across 2,326 test cases. Neither strategy dominates across model sizes, task types, or chunk properties.
 * **Claim C1:** Neither pure RAG nor full long-context packing dominates uniformly across tasks, models, and context lengths. **Evidence:** Across 2,326 test cases and 11 models (7 open-source, 4 proprietary), the winning choice depended on model size, context length, task type, and chunk traits. **Sharbh Implication:** Support adaptive routing between compact srx-index retrieval and direct file loading in srx-kernel instead of one fixed rule. ([`specs/kernel.md`](../specs/kernel.md))
+* **Claim C2:** Model scale and chunk traits shift optimal retrieval-versus-long-context routing across identical software tasks. **Evidence:** LaRA evaluates seven open-source and four proprietary models across 2,326 test cases with varied chunk properties. **Sharbh Implication:** Include active model tier and file-size bounds inside `srx-kernel` context-packing router policies. ([`specs/kernel.md`](../specs/kernel.md))
 * **Limitations:** Focuses on QA over long natural text rather than multi-file repository refactoring.
+* **Local Cache Verification:** PDF SHA-256 `a40d65f934c6532b` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2501.13956`](https://arxiv.org/abs/2501.13956) — Zep: A Temporal Knowledge Graph Architecture for Agent Memory
 

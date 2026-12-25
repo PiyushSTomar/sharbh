@@ -91,6 +91,8 @@ This domain covers rope buffers, versioned text structures, incremental GLR pars
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`tier-default`) | Relation `validate`
 * **Summary:** Validates edit-path prediction over sparse local changes, cutting P50 production latency by 39.0% with 2.78x faster inference.
 * **Claim C1:** Sparse edit-path prediction reduces inline code-edit latency compared with full-segment autoregressive regeneration. **Evidence:** Public edit-completion benchmarks show 2.78x faster inference and online validation reports 39.0% lower P50 latency. **Sharbh Implication:** Track P50 inline edit latency and sparse patch formats inside `srx-editor` next-edit prediction evaluations. ([`specs/surfaces.md`](../specs/surfaces.md))
+* **Claim C2:** Structured edit-operation denoising enables parallel multi-position updates without wasteful full-file token regeneration. **Evidence:** Diff Diffusion predicts edit paths from original snippets to revised code across multi-stage evaluations. **Sharbh Implication:** Prefer sparse hunk diffs over whole-file rewrites in `srx-editor` inline edit APIs and IPC payloads. ([`specs/surfaces.md`](../specs/surfaces.md))
+* **Local Cache Verification:** PDF SHA-256 `9572277717b6ac07` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2607.25130v3`](https://arxiv.org/abs/2607.25130v3) — How Do Developers Edit AI-Generated Code, and How Well Do LLMs Infer Their Edits? Insights from 53.6K Developer Edits
 

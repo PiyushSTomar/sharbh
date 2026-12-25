@@ -58,6 +58,8 @@ This domain covers prompt injection defenses, capability-scoped harnesses, autho
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`tier-default`) | Relation `baseline`
 * **Summary:** Separates authenticated agent delegation from task-level policy synthesis outside the model and cuts AgentDojo injection success near zero.
 * **Claim C1:** External task-scoped authorization blocks indirect prompt injection without content classification but adds 5.6x episode latency. **Evidence:** Across six LLMs on AgentDojo, attack success fell near zero while utility stayed within one percentage point of baseline. **Sharbh Implication:** Keep `srx-policy` delegation enforcement deterministic and out-of-band while targeting lower overhead than ASP synthesis. ([`specs/sandbox.md`](../specs/sandbox.md))
+* **Claim C2:** Just-in-time task policies avoid brittle injection classifiers while adding modest agent context growth. **Evidence:** AgentGuard formally verifies synthesized policies via answer set programming and expands agent context by about 14%. **Sharbh Implication:** Compile operator-defined `Cedar` policy templates outside model prompts with compact capability descriptors in `srx-policy`. ([`specs/sandbox.md`](../specs/sandbox.md))
+* **Local Cache Verification:** PDF SHA-256 `586beb2fdea97691` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2612.27877v1`](https://arxiv.org/abs/2612.27877v1) — CyberTempt: Measuring Whether Agents Exploit Software Vulnerabilities as Shortcuts on Benign Operational Tasks
 
