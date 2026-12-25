@@ -99,6 +99,27 @@
   relation: baseline
   sharbh_components: "srx-agent, srx-kernel"
   summary: "Comprehensive ACM TOSEM survey categorizing LLM-based software engineering agents across planning, tool execution, memory, and evaluation."
+- id: 2612.23238v1
+  canonical_id: arxiv:2612.23238
+  channel: arxiv
+  title: "Vetting What AI Coding Agents Install: Threats, Requirements and a Reference Implementation"
+  authors:
+    - Mohannad Alhanahnah
+    - Yazan Boshmaf
+  published: 2026-12-14
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.CR
+  abs_url: https://arxiv.org/abs/2612.23238v1
+  pdf_url: https://arxiv.org/pdf/2612.23238v1
+  doi: null
+  domain: agents
+  subdomain: supply-chain-threats
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: threat
+  sharbh_components: "srx-agent, srx-policy"
+  summary: "Shows coding agents install malicious, vulnerable, or hallucinated packages unless a non-LLM policy guard vets the full dependency tree."
 - id: 2612.05192v1
   canonical_id: arxiv:2612.05192
   channel: arxiv
@@ -817,6 +838,33 @@
   relation: threat
   sharbh_components: "srxd, srx-tui, srx-relay"
   summary: "Analyzes empirical failure modes of human-automation interaction including over-reliance (misuse), false-alarm neglect (disuse), and excessive automation (abuse)."
+- id: 2612.37946v1
+  canonical_id: arxiv:2612.37946
+  channel: arxiv
+  title: "Beyond a Single Agent: Information-Flow Control Against Prompt Infection in Multi-Agent LLM Systems"
+  authors:
+    - Marlena Flüh
+    - Tolga Erdönmez
+    - Johannes Lohmöller
+    - Soo-Yon Kim
+    - Sandra Geisler
+    - Daniel Truhn
+    - Klaus Wehrle
+    - Jan Pennekamp
+  published: 2026-12-22
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.CR
+  abs_url: https://arxiv.org/abs/2612.37946v1
+  pdf_url: https://arxiv.org/pdf/2612.37946v1
+  doi: null
+  domain: orchestration
+  subdomain: prompt-infection
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: threat
+  sharbh_components: "srx-kernel, srx-daemon"
+  summary: Shows single-agent information-flow controls break down across inter-agent messages as untrusted taint labels drop and prompt infection spreads.
 - id: 2612.28759v1
   canonical_id: arxiv:2612.28759
   channel: arxiv
@@ -2317,6 +2365,28 @@
   relation: baseline
   sharbh_components: srx-verify
   summary: PL-Bench evaluates LLM agents constructing mechanized proofs of programming-language type system metatheory.
+- id: 2612.15219v1
+  canonical_id: arxiv:2612.15219
+  channel: arxiv
+  title: "Diffo: Differential Auditing of Formalizations of Code"
+  authors:
+    - Yifeng He
+    - Yinzhe Zhao
+    - Hao Chen
+  published: 2026-12-09
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.SE
+  abs_url: https://arxiv.org/abs/2612.15219v1
+  pdf_url: https://arxiv.org/pdf/2612.15219v1
+  doi: null
+  domain: verification
+  subdomain: proof-transfer
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: threat
+  sharbh_components: "srx-verify, srx-sandbox"
+  summary: Exposes model-versus-code discrepancies across Lean formalizations where valid proofs coexist with bugs because few projects run differential execution checks.
 - id: 2612.15912v1
   canonical_id: arxiv:2612.15912
   channel: arxiv
@@ -2821,6 +2891,29 @@
   relation: validate
   sharbh_components: "srx-index, srx-agent"
   summary: This study diagnoses information loss between repository retrieval and final prompt construction in single-pass bug fixing.
+- id: 2612.19745v1
+  canonical_id: arxiv:2612.19745
+  channel: arxiv
+  title: "Divide and Poison: Dispersed RAG Poisoning Evades Similarity-Based Defenses"
+  authors:
+    - Joonhyung Park
+    - Yena Cho
+    - Byungchan Choi
+    - Hyoungshick Kim
+  published: 2026-12-12
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.CR
+  abs_url: https://arxiv.org/abs/2612.19745v1
+  pdf_url: https://arxiv.org/pdf/2612.19745v1
+  doi: null
+  domain: memory
+  subdomain: rag-poisoning
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: threat
+  sharbh_components: "srx-index, srx-agent"
+  summary: Shows dispersed RAG corpus poisoning bypasses embedding-clustering defenses while preserving high attack success across retrievers and generators.
 - id: 2612.13381v1
   canonical_id: arxiv:2612.13381
   channel: arxiv
@@ -3280,6 +3373,28 @@
   relation: adopt
   sharbh_components: "srx-index, srx-vcs"
   summary: Zimmermann et al. mine version-history association rules to predict co-changing files and program entities across software edits.
+- id: 2612.26615v1
+  canonical_id: arxiv:2612.26615
+  channel: arxiv
+  title: "Beyond KV Isolation: Cross-Tenant Leakage from Shared Speculative Corpora in LLM Serving"
+  authors:
+    - Yunlong Lyu
+    - Peng Chen
+    - Hao Chen
+  published: 2026-12-16
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.CR
+  abs_url: https://arxiv.org/abs/2612.26615v1
+  pdf_url: https://arxiv.org/pdf/2612.26615v1
+  doi: null
+  domain: decoding
+  subdomain: side-channels
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: threat
+  sharbh_components: "srx-llm, srx-agent"
+  summary: Demonstrates cross-tenant secret leakage through shared history-based speculative decoding corpora even when serving engines enforce strict KV-cache isolation.
 - id: 2612.09790v1
   canonical_id: arxiv:2612.09790
   channel: arxiv
@@ -4072,6 +4187,26 @@
   relation: threat
   sharbh_components: "srx-collab, srx-relay"
   summary: Studies Byzantine CRDTs under post-compromise scenarios where a previously trusted peer turns malicious and retroactive exclusion risks breaking causal dependencies.
+- id: 2606.18966v3
+  canonical_id: arxiv:2606.18966
+  channel: arxiv
+  title: A Composable CRDT Layer for Byzantine-Resilient Deterministic Reconstruction
+  authors:
+    - Amos Brocco
+  published: 2026-06-17
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.DC
+  abs_url: https://arxiv.org/abs/2606.18966v3
+  pdf_url: https://arxiv.org/pdf/2606.18966v3
+  doi: null
+  domain: crdt
+  subdomain: byzantine-crdt
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: threat
+  sharbh_components: "srx-collab, srx-store"
+  summary: "Analyzes Byzantine update injection, equivocation, and omission threats in JSON delta-state CRDTs and decouples propagation from deterministic reconstruction."
 - id: 2605.31569v2
   canonical_id: arxiv:2605.31569
   channel: arxiv
@@ -4497,6 +4632,33 @@
   relation: baseline
   sharbh_components: "srx-collab, loro"
   summary: This foundational report defines CRDTs via commuting concurrent operations and presents the Treedoc edit buffer.
+- id: 2612.27850v1
+  canonical_id: arxiv:2612.27850
+  channel: arxiv
+  title: "Breaking the Harness Ceiling: Formalizing Crash Capabilities with API Recomposition"
+  authors:
+    - Zian Luo
+    - Yunlong Lyu
+    - Yinuo Liu
+    - Yang Liu
+    - Juanru Li
+    - Peng Chen
+    - Ting Liu
+    - Hao Chen
+  published: 2026-12-17
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.CR
+  abs_url: https://arxiv.org/abs/2612.27850v1
+  pdf_url: https://arxiv.org/pdf/2612.27850v1
+  doi: null
+  domain: fuzzing
+  subdomain: harness-limits
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: threat
+  sharbh_components: "srx-verify, srx-sandbox"
+  summary: Shows fixed fuzzing harnesses understate exploit severity when dangerous memory-corruption capabilities require unexercised library API call sequences.
 - id: 2612.28153v1
   canonical_id: arxiv:2612.28153
   channel: arxiv
@@ -5008,6 +5170,28 @@
   relation: adopt
   sharbh_components: "srx-verify, proptest"
   summary: QuickCheck introduced executable property-based testing with randomized input generation and automatic shrinking.
+- id: 2612.33110v1
+  canonical_id: arxiv:2612.33110
+  channel: arxiv
+  title: "Measuring and Explaining the Detection Boundary of Static Security Analysis for Model Context Protocol Servers: A Mutation-Based Study"
+  authors:
+    - Farid Feyzi
+    - Elaheh Moharamkhani
+    - Hirad Azarnoush
+  published: 2026-12-20
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.CR
+  abs_url: https://arxiv.org/abs/2612.33110v1
+  pdf_url: https://arxiv.org/pdf/2612.33110v1
+  doi: null
+  domain: editor
+  subdomain: mcp-security
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: threat
+  sharbh_components: "srx-editor, srx-mcp"
+  summary: Mutation-tests static security analyzers on real MCP servers and shows off-the-shelf batteries miss all 52 oracle-validated violations.
 - id: 2612.22547v1
   canonical_id: arxiv:2612.22547
   channel: arxiv
@@ -6379,6 +6563,28 @@
   relation: threat
   sharbh_components: "srx-collab, srx-relay"
   summary: This IEEE MILCOM 2026 paper analyzes hub key-swapping risks in cross-provider MIMI messaging and proposes federated key transparency.
+- id: 2609.06322v1
+  canonical_id: arxiv:2609.06322
+  channel: arxiv
+  title: Inevitability of Encrypted Traffic Side-Channel Leakage in the Multi-Class Setting
+  authors:
+    - Guangjie Liu
+    - Guang Cheng
+    - Weiwei Liu
+  published: 2026-09-06
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.CR
+  abs_url: https://arxiv.org/abs/2609.06322v1
+  pdf_url: https://arxiv.org/pdf/2609.06322v1
+  doi: null
+  domain: transport
+  subdomain: traffic-analysis
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: threat
+  sharbh_components: "srx-collab, srx-relay"
+  summary: Proves multi-class side-channel mutual information remains strictly positive under budgeted traffic defenses and validates leakage on 100-class QUIC/TCP traces.
 - id: 2608.10741v1
   canonical_id: arxiv:2608.10741
   channel: arxiv
@@ -6948,6 +7154,29 @@
   relation: threat
   sharbh_components: "srx-voice, srx-policy"
   summary: "Presents Cloak, showing that transferable acoustic perturbations bypass test-time defenses across multiple large audio-language models."
+- id: 2612.11193v1
+  canonical_id: arxiv:2612.11193
+  channel: arxiv
+  title: Adversarial Vulnerabilities of Neural Audio Codecs in Waveform Reconstruction and Downstream Tasks
+  authors:
+    - Tomoki Tanaka
+    - Natsuki Yoshino
+    - Kohei Yatabe
+    - Tomohiko Nakamura
+  published: 2026-12-07
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.SD
+  abs_url: https://arxiv.org/abs/2612.11193v1
+  pdf_url: https://arxiv.org/pdf/2612.11193v1
+  doi: null
+  domain: voice
+  subdomain: audio-adversarial
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: threat
+  sharbh_components: "srx-voice, srx-vad"
+  summary: Demonstrates white-box adversarial perturbations against neural audio codecs that degrade waveform reconstruction and downstream discrete-token ASR accuracy.
 - id: 2612.05869v1
   canonical_id: arxiv:2612.05869
   channel: arxiv

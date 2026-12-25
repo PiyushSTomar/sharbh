@@ -960,3 +960,5 @@ Every invariant below is mandatory and fail-closed.
 | [`2611.00287v1`](https://arxiv.org/abs/2611.00287v1) | `validate` | [verification](../research/verification.md) | VerusWeave validates scoped concurrent Verus proof repair with change-checker guards inside `srx-verify`. |
 | [`2612.26650v1`](https://arxiv.org/abs/2612.26650v1) | `adopt` | [fuzzing](../research/fuzzing.md) | Hopper++ guides `srx-verify` hybrid library fuzzing with `LibAFL` uncovered-branch summaries. |
 | [`2612.32969v1`](https://arxiv.org/abs/2612.32969v1) | `baseline` | [verification](../research/verification.md) | Gyres VeroFS sets a joint code-and-proof Rust baseline over two-stage `srx-verify` proof patching. |
+| [`2612.27850v1`](https://arxiv.org/abs/2612.27850v1) | `threat` | [fuzzing](../research/fuzzing.md) | Fixed fuzz harnesses understate crash severity; treat every `srx-verify` memory-safety crash as high-severity. |
+| [`2612.15219v1`](https://arxiv.org/abs/2612.15219v1) | `threat` | [verification](../research/verification.md) | Diffo shows separate Lean models drift from code; pair `srx-verify` models with differential Rust tests. |
