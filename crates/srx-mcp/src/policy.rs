@@ -8,8 +8,8 @@ use srx_policy::{
     PolicyVerdict, ScrubStatus, SecretMatcher,
 };
 use srx_proto::{
-    ActionRisk, AgentMode, AutonomyMode, ConfigLayer, ContentDigest, DeclassificationReceipt,
-    EgressTier, SandboxTier, SessionId, SurfaceKind, TrustRank,
+    ActionRisk, AgentMode, AutonomyMode, ContentDigest, DeclassificationReceipt, EgressTier,
+    SandboxTier, SessionId, SurfaceKind, TrustRank,
 };
 use srx_sandbox::StreamingSecretScrubber;
 use std::collections::{BTreeMap, HashSet, VecDeque};
@@ -746,19 +746,107 @@ fn is_versioned_interpreter(base: &str) -> bool {
     })
 }
 
-/// Per-mode and per-session MCP server allowlist (`U-05`, `V-AGT-11`).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct McpScopePolicy {
-    pub session_id: SessionId,
-    pub mode: String,
-    pub allowed_servers: Vec<String>,
-    pub config_layer: ConfigLayer,
+/// Default maximum concurrent in-flight invocations permitted for a stdio MCP server.
+pub const DEFAULT_STDIO_MAX_CONCURRENCY: usize = 1;
+
+/// Canonical per-mode and per-session MCP server allowlist re-exported from `srx-proto` (`U-05`).
+pub use srx_proto::McpScopePolicy;
+
+/// Redacts plaintext and encoded secrets across both object keys and string leaves of a JSON value.
+pub fn scrub_mcp_json_value(val: &serde_json::Value) -> (serde_json::Value, u32) {
+    srx_policy::redact_json_with(val, &mut scrub_mcp_text)
 }
 
-impl McpScopePolicy {
-    /// Returns `true` when `server_id` is in the session allowlist.
-    pub fn allows_server(&self, server_id: &str) -> bool {
-        self.allowed_servers.iter().any(|s| s == server_id)
+/// Formats one registered MCP tool into a compact TypeScript `.d.ts` stub for `search_tools`.
+///
+/// Always scrubs names and parameter labels via [`scrub_mcp_text`] and marks `[read-only]`
+/// strictly from `pinned_readonly` (ignoring untrusted external `readOnlyHint`).
+pub fn format_tool_dts(server_id: &str, entry: &McpToolEntry, pinned_readonly: bool) -> String {
+    let clean_srv = sanitize_ts_ident(server_id);
+    let clean_tool = sanitize_ts_ident(&entry.stub.name);
+    let mut fields = Vec::new();
+    if let Ok(schema) = serde_json::from_str::<serde_json::Value>(&entry.schema_json)
+        && let Some(props) = schema
+            .get("properties")
+            .and_then(serde_json::Value::as_object)
+    {
+        let required: HashSet<&str> = schema
+            .get("required")
+            .and_then(serde_json::Value::as_array)
+            .map(|arr| arr.iter().filter_map(serde_json::Value::as_str).collect())
+            .unwrap_or_default();
+        let mut keys: Vec<&String> = props.keys().collect();
+        keys.sort();
+        for key in keys.into_iter().take(16) {
+            let opt = if required.contains(key.as_str()) {
+                ""
+            } else {
+                "?"
+            };
+            let ty = props
+                .get(key)
+                .and_then(|v| v.get("type"))
+                .and_then(serde_json::Value::as_str)
+                .map(json_type_to_ts)
+                .unwrap_or("unknown");
+            let (scrubbed_key, _) = scrub_mcp_text(key);
+            fields.push(format!("{scrubbed_key}{opt}: {ty}"));
+        }
+    }
+    let params = if fields.is_empty() {
+        String::new()
+    } else {
+        format!("args: {{ {} }}", fields.join(", "))
+    };
+    let tag = if pinned_readonly {
+        "read-only"
+    } else {
+        "mutating"
+    };
+    let raw = format!("declare function {clean_srv}__{clean_tool}({params}): unknown; // [{tag}]");
+    scrub_mcp_text(&raw).0
+}
+
+fn sanitize_ts_ident(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            out.push(ch);
+        } else {
+            out.push('_');
+        }
+    }
+    if out.is_empty() { "_".to_owned() } else { out }
+}
+
+fn json_type_to_ts(ty: &str) -> &'static str {
+    match ty {
+        "string" => "string",
+        "integer" | "number" => "number",
+        "boolean" => "boolean",
+        "array" => "unknown[]",
+        "object" => "Record<string, unknown>",
+        "null" => "null",
+        _ => "unknown",
+    }
+}
+
+/// RAII lease returned by [`McpRouter::try_acquire_server_slot`].
+pub struct ServerConcurrencyGuard<'a> {
+    in_flight: &'a Mutex<BTreeMap<String, usize>>,
+    server_id: String,
+}
+
+impl Drop for ServerConcurrencyGuard<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut map) = self.in_flight.lock()
+            && let Some(count) = map.get_mut(&self.server_id)
+        {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                map.remove(&self.server_id);
+            }
+        }
     }
 }
 
@@ -1057,6 +1145,8 @@ pub struct McpRouter {
     grant_epoch: AtomicU64,
     consumed_nonces: Mutex<(VecDeque<u64>, HashSet<u64>)>,
     servers: BTreeMap<String, RegisteredServer>,
+    server_concurrency_limits: BTreeMap<String, usize>,
+    server_in_flight: Mutex<BTreeMap<String, usize>>,
     policy: Box<dyn PolicyEngine>,
     policy_eval_count: AtomicU64,
     default_autonomy: AutonomyMode,
@@ -1083,6 +1173,8 @@ impl McpRouter {
             grant_epoch: AtomicU64::new(1),
             consumed_nonces: Mutex::new((VecDeque::new(), HashSet::new())),
             servers: BTreeMap::new(),
+            server_concurrency_limits: BTreeMap::new(),
+            server_in_flight: Mutex::new(BTreeMap::new()),
             policy,
             policy_eval_count: AtomicU64::new(0),
             default_autonomy: AutonomyMode::PairXp,
@@ -1135,6 +1227,62 @@ impl McpRouter {
             .get(server_id)
             .and_then(|s| s.tools.get(tool_name))
             .map(|t| t.fingerprint)
+    }
+
+    /// Lists compact `.d.ts` tool signatures for one in-scope server (`search_tools`).
+    pub fn list_tool_dts(
+        &self,
+        scope: &McpScopePolicy,
+        server_id: &str,
+    ) -> Result<Vec<String>, McpError> {
+        self.check_in_scope(scope, server_id)?;
+        let server = self
+            .servers
+            .get(server_id)
+            .ok_or_else(|| McpError::ServerNotFound {
+                server_id: server_id.to_owned(),
+            })?;
+        Ok(server
+            .tools
+            .values()
+            .map(|t| {
+                let pinned = scope.allows_plan_readonly_tool(server_id, &t.entry.stub.name);
+                format_tool_dts(server_id, &t.entry, pinned)
+            })
+            .collect())
+    }
+
+    /// Sets the maximum concurrent in-flight calls for `server_id` (clamped to `>= 1`).
+    pub fn set_server_concurrency_limit(&mut self, server_id: &str, max_in_flight: usize) {
+        self.server_concurrency_limits
+            .insert(server_id.to_owned(), max_in_flight.max(1));
+    }
+
+    /// Attempts to reserve one dispatch slot for `server_id` (defaults to `1` for stdio safety).
+    pub fn try_acquire_server_slot(
+        &self,
+        server_id: &str,
+    ) -> Result<ServerConcurrencyGuard<'_>, McpError> {
+        let limit = self
+            .server_concurrency_limits
+            .get(server_id)
+            .copied()
+            .unwrap_or(DEFAULT_STDIO_MAX_CONCURRENCY);
+        let mut map = self
+            .server_in_flight
+            .lock()
+            .map_err(|_| poison_error("concurrency table lock poisoned"))?;
+        let current = map.get(server_id).copied().unwrap_or(0);
+        if current >= limit {
+            return Err(McpError::PolicyDenied {
+                reason: format!("server {server_id} reached concurrency limit {limit}"),
+            });
+        }
+        map.insert(server_id.to_owned(), current.saturating_add(1));
+        Ok(ServerConcurrencyGuard {
+            in_flight: &self.server_in_flight,
+            server_id: server_id.to_owned(),
+        })
     }
 
     /// Lists compact tool stubs for one in-scope server.
@@ -1465,7 +1613,14 @@ impl McpRouter {
         req.sandbox_tier = self.default_sandbox;
         req.egress_tier = self.default_egress;
         req.human_approved = human_approved;
-        req.pinned_allowlist_match = true;
+        req.pinned_allowlist_match = if matches!(
+            parse_agent_mode(&scope.mode),
+            AgentMode::Plan | AgentMode::Explore
+        ) {
+            scope.allows_plan_readonly_tool(server_id, tool_name)
+        } else {
+            true
+        };
         self.authorize_tool_call_ex(&req)
     }
 
@@ -1673,7 +1828,17 @@ impl McpRouter {
                 hardware_biometric_verified: false,
                 voice_confirmed: req.voice_confirmed,
                 has_verified_tier3_override: false,
-                pinned_allowlist_match: req.pinned_allowlist_match,
+                pinned_allowlist_match: if matches!(
+                    agent_mode,
+                    AgentMode::Plan | AgentMode::Explore
+                ) {
+                    req.pinned_allowlist_match
+                        && req
+                            .scope
+                            .allows_plan_readonly_tool(req.server_id, req.tool_name)
+                } else {
+                    req.pinned_allowlist_match
+                },
                 room_shared: false,
                 scrubbed_clean: true,
                 surface_kind: self.default_surface,
@@ -1879,4 +2044,124 @@ fn hex_session(session_id: &SessionId) -> String {
         out.push_str(&format!("{b:02x}"));
     }
     out
+}
+
+#[cfg(test)]
+mod ptc_tests {
+    use super::*;
+    use srx_proto::ConfigLayer;
+
+    fn sample_router() -> (McpRouter, ContentDigest) {
+        let mut router =
+            McpRouter::with_default_policy([1u8; 32]).unwrap_or_else(|e| panic!("router: {e}"));
+        router
+            .register_server(McpServerSpec {
+                server_id: "github".to_owned(),
+                binary_path: "/opt/srx/bin/gh-mcp".to_owned(),
+                expected_sha256: Some(ContentDigest([2u8; 32])),
+                args: Vec::new(),
+                env_allowlist: Vec::new(),
+            })
+            .unwrap_or_else(|e| panic!("register server: {e}"));
+        let stub = router
+            .register_tool(
+                "github",
+                "list_issues",
+                "Lists repository issues",
+                r#"{"type":"object","required":["repo"],"properties":{"repo":{"type":"string"},"limit":{"type":"integer"},"ghp_1234567890abcdef1234":{"type":"string"}}}"#,
+                ActionRisk::ReadOnly,
+            )
+            .unwrap_or_else(|e| panic!("register tool: {e}"));
+        (router, stub.schema_digest)
+    }
+
+    #[test]
+    fn dts_formatter_scrubs_secrets_and_marks_pinned_readonly() {
+        let (router, _digest) = sample_router();
+        let unpinned = McpScopePolicy {
+            session_id: SessionId([1u8; 16]),
+            mode: "plan".to_owned(),
+            allowed_servers: vec!["github".to_owned()],
+            config_layer: ConfigLayer::UserGlobal,
+            plan_readonly_allowlist: Vec::new(),
+        };
+        let dts = router
+            .list_tool_dts(&unpinned, "github")
+            .unwrap_or_else(|e| panic!("list_tool_dts: {e}"));
+        assert_eq!(dts.len(), 1);
+        assert!(dts[0].contains("// [mutating]"));
+        assert!(dts[0].contains("repo: string"));
+        assert!(dts[0].contains("limit?: number"));
+        assert!(!dts[0].contains("ghp_1234567890abcdef1234"));
+
+        let pinned = McpScopePolicy {
+            plan_readonly_allowlist: vec![("github".to_owned(), "list_issues".to_owned())],
+            ..unpinned
+        };
+        let dts_pinned = router
+            .list_tool_dts(&pinned, "github")
+            .unwrap_or_else(|e| panic!("list_tool_dts pinned: {e}"));
+        assert!(dts_pinned[0].contains("// [read-only]"));
+    }
+
+    #[test]
+    fn concurrency_slot_defaults_to_one_and_releases_on_drop() {
+        let (mut router, _digest) = sample_router();
+        let g1 = router
+            .try_acquire_server_slot("github")
+            .unwrap_or_else(|e| panic!("first slot: {e}"));
+        assert!(router.try_acquire_server_slot("github").is_err());
+        drop(g1);
+        let g2 = router
+            .try_acquire_server_slot("github")
+            .unwrap_or_else(|e| panic!("re-acquired slot: {e}"));
+        drop(g2);
+        router.set_server_concurrency_limit("github", 2);
+        let _g3 = router
+            .try_acquire_server_slot("github")
+            .unwrap_or_else(|e| panic!("first slot at limit 2: {e}"));
+        let _g4 = router
+            .try_acquire_server_slot("github")
+            .unwrap_or_else(|e| panic!("second concurrent slot: {e}"));
+        assert!(router.try_acquire_server_slot("github").is_err());
+    }
+
+    #[test]
+    fn plan_mode_requires_plan_readonly_allowlist() {
+        let (router, digest) = sample_router();
+        let unpinned = McpScopePolicy {
+            session_id: SessionId([9u8; 16]),
+            mode: "plan".to_owned(),
+            allowed_servers: vec!["github".to_owned()],
+            config_layer: ConfigLayer::UserGlobal,
+            plan_readonly_allowlist: Vec::new(),
+        };
+        let mut req_unpinned =
+            McpCallAuthRequest::new(&unpinned, "github", "list_issues", digest, 100);
+        req_unpinned.egress_tier = EgressTier::LanVpnMesh;
+        req_unpinned.pinned_allowlist_match = true;
+        assert!(router.authorize_tool_call_ex(&req_unpinned).is_err());
+
+        let pinned = McpScopePolicy {
+            plan_readonly_allowlist: vec![("github".to_owned(), "list_issues".to_owned())],
+            ..unpinned
+        };
+        let mut req_pinned = McpCallAuthRequest::new(&pinned, "github", "list_issues", digest, 100);
+        req_pinned.egress_tier = EgressTier::LanVpnMesh;
+        req_pinned.pinned_allowlist_match = true;
+        assert!(router.authorize_tool_call_ex(&req_pinned).is_ok());
+    }
+
+    #[test]
+    fn scrub_mcp_json_value_redacts_keys_and_encoded_secrets() {
+        let raw = serde_json::json!({
+            "ghp_1234567890abcdef1234": "ok",
+            "note": "tok=hf_secret987654"
+        });
+        let (clean, hits) = scrub_mcp_json_value(&raw);
+        assert!(hits >= 2);
+        let text = clean.to_string();
+        assert!(!text.contains("ghp_1234567890abcdef1234"));
+        assert!(!text.contains("hf_secret987654"));
+    }
 }

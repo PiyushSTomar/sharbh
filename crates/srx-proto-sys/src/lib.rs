@@ -135,15 +135,16 @@ pub use mdm_acl::{
 mod unix;
 #[cfg(unix)]
 pub use unix::{
-    query_unix_peer_cred, recv_with_fds, send_with_fds, socketpair_cloexec,
-    verify_private_socket_dir,
+    adopt_inherited_worker_fd, query_unix_peer_cred, recv_with_fds, send_with_fds,
+    socketpair_cloexec, verify_private_socket_dir,
 };
 
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
 pub use windows::{
-    probe_windows_pipe_owner, query_windows_pipe_peer, verify_windows_admin_owned_handle,
+    adopt_inherited_worker_handle, probe_windows_pipe_owner, query_windows_pipe_peer,
+    verify_windows_admin_owned_handle,
 };
 
 #[cfg(test)]

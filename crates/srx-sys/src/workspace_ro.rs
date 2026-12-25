@@ -1,0 +1,578 @@
+//! Root-confined pure-Rust read-only workspace tools shared by `srxd` and `srx-agent` (`FF-039`).
+//!
+//! Enforces non-symlink root confinement (`ConfinedDir`), blocks traversal, and denies
+//! sensitive credential, VCS, and keychain paths across all four read-only operations.
+
+use crate::fs::validate_rel_components;
+use crate::{ConfinedDir, NativeFs, OsFs, SysError};
+use std::path::Path;
+
+/// Default maximum bytes returned by [`read_file_ro`] (`256 KiB`).
+pub const DEFAULT_RO_MAX_READ_BYTES: u64 = 256 * 1024;
+/// Default maximum directory entries returned by [`list_dir_ro`].
+pub const DEFAULT_RO_MAX_LIST_ENTRIES: usize = 500;
+/// Default maximum paths returned by [`glob_files_ro`].
+pub const DEFAULT_RO_MAX_GLOB_RESULTS: usize = 500;
+/// Default maximum matches returned by [`grep_search_ro`].
+pub const DEFAULT_RO_MAX_GREP_MATCHES: usize = 200;
+/// Default maximum directory recursion depth for workspace walks.
+pub const DEFAULT_RO_MAX_WALK_DEPTH: usize = 32;
+
+const DENIED_EXACT_NAMES: &[&str] = &[
+    ".env",
+    ".git",
+    ".ssh",
+    ".aws",
+    ".gnupg",
+    ".kube",
+    "id_rsa",
+    "id_ed25519",
+    "id_ecdsa",
+    ".netrc",
+    ".npmrc",
+    ".pypirc",
+    "credentials",
+    "credentials.json",
+];
+
+const DENIED_EXTENSIONS: &[&str] = &[
+    ".pem",
+    ".key",
+    ".p12",
+    ".pfx",
+    ".jks",
+    ".kdbx",
+    ".keychain",
+    ".keychain-db",
+];
+
+/// Returns `true` when `rel_path` targets a sensitive credential, VCS, or keychain path.
+pub fn is_denied_ro_path(rel_path: &str) -> bool {
+    for raw_seg in rel_path.split(['/', '\\']) {
+        if raw_seg.is_empty() || raw_seg == "." {
+            continue;
+        }
+        let seg = raw_seg.to_ascii_lowercase();
+        if DENIED_EXACT_NAMES.contains(&seg.as_str()) {
+            return true;
+        }
+        if seg.starts_with(".env.") || seg.starts_with("secrets.") {
+            return true;
+        }
+        if DENIED_EXTENSIONS.iter().any(|ext| seg.ends_with(ext)) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Output returned by [`read_file_ro`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReadFileRoOutput {
+    pub content: String,
+    pub total_lines: usize,
+    pub start_line: usize,
+    pub end_line: usize,
+    pub truncated: bool,
+}
+
+/// One literal substring match returned by [`grep_search_ro`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GrepMatchRo {
+    pub rel_path: String,
+    pub line_no: usize,
+    pub line: String,
+}
+
+fn validate_rel_allow_dot(rel_path: &str) -> Result<Vec<String>, SysError> {
+    if rel_path.is_empty() || rel_path == "." {
+        return Ok(Vec::new());
+    }
+    let parts = validate_rel_components(rel_path)?;
+    if is_denied_ro_path(&parts.join("/")) {
+        return Err(SysError::PathTraversal(format!(
+            "sensitive read-only path denied: {rel_path}"
+        )));
+    }
+    Ok(parts)
+}
+
+fn resolve_existing_dir(
+    root: &ConfinedDir,
+    parts: &[String],
+) -> Result<std::path::PathBuf, SysError> {
+    let mut cur = root.as_path().to_path_buf();
+    for seg in parts {
+        cur.push(seg);
+        let meta = std::fs::symlink_metadata(&cur)
+            .map_err(|e| SysError::Io(format!("stat {}: {e}", cur.display())))?;
+        if meta.file_type().is_symlink() {
+            return Err(SysError::PathTraversal(format!(
+                "symlink rejected: {}",
+                cur.display()
+            )));
+        }
+        if !meta.file_type().is_dir() {
+            return Err(SysError::Io(format!("not a directory: {}", cur.display())));
+        }
+    }
+    Ok(cur)
+}
+
+/// Reads a bounded regular file strictly beneath `root`, denying symlinks and sensitive paths.
+pub fn read_file_ro(
+    root: &ConfinedDir,
+    rel_path: &str,
+    start_line: Option<usize>,
+    end_line: Option<usize>,
+    max_bytes: u64,
+) -> Result<ReadFileRoOutput, SysError> {
+    let parts = validate_rel_components(rel_path)?;
+    let norm = parts.join("/");
+    if is_denied_ro_path(&norm) {
+        return Err(SysError::PathTraversal(format!(
+            "sensitive read-only path denied: {rel_path}"
+        )));
+    }
+    let cap = max_bytes.max(1);
+    let mut bytes = NativeFs.read_capped_under(root, &norm, cap.saturating_add(1))?;
+    let truncated = bytes.len() as u64 > cap;
+    if truncated {
+        bytes.truncate(cap as usize);
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    let lines: Vec<&str> = text.lines().collect();
+    let total_lines = lines.len();
+    let start = start_line.unwrap_or(1).max(1);
+    let end = end_line.unwrap_or(total_lines).min(total_lines);
+    let mut content = String::new();
+    if start <= end {
+        for (idx, line) in lines.iter().enumerate() {
+            let line_no = idx + 1;
+            if line_no < start || line_no > end {
+                continue;
+            }
+            content.push_str(line);
+            content.push('\n');
+        }
+    }
+    Ok(ReadFileRoOutput {
+        content,
+        total_lines,
+        start_line: start,
+        end_line: if start <= end {
+            end
+        } else {
+            start.saturating_sub(1)
+        },
+        truncated,
+    })
+}
+
+/// Lists non-symlink, non-sensitive entries inside a directory strictly beneath `root`.
+pub fn list_dir_ro(
+    root: &ConfinedDir,
+    rel_path: Option<&str>,
+    max_entries: usize,
+) -> Result<Vec<String>, SysError> {
+    let parts = validate_rel_allow_dot(rel_path.unwrap_or("."))?;
+    let dir = resolve_existing_dir(root, &parts)?;
+    let rd = std::fs::read_dir(&dir)
+        .map_err(|e| SysError::Io(format!("read_dir {}: {e}", dir.display())))?;
+    let cap = max_entries.max(1);
+    let mut out = Vec::new();
+    for entry in rd {
+        let entry = entry.map_err(|e| SysError::Io(format!("dir entry: {e}")))?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if is_denied_ro_path(&name) {
+            continue;
+        }
+        let ft = entry
+            .file_type()
+            .map_err(|e| SysError::Io(format!("file_type {name}: {e}")))?;
+        if ft.is_symlink() {
+            continue;
+        }
+        let mut label = name;
+        if ft.is_dir() {
+            label.push('/');
+        }
+        out.push(label);
+        if out.len() >= cap {
+            break;
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+fn validate_glob_pattern(pattern: &str) -> Result<(), SysError> {
+    if pattern.is_empty()
+        || pattern.contains('\0')
+        || pattern.contains("..")
+        || pattern.contains(':')
+        || pattern.starts_with('/')
+        || pattern.starts_with('\\')
+        || pattern
+            .chars()
+            .any(|c| c.is_control() || crate::is_bidi_or_invisible(c))
+    {
+        return Err(SysError::PathTraversal(format!(
+            "invalid glob pattern: {pattern}"
+        )));
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+enum GlobTok {
+    /// `**/` — zero or more directory segments ending with `/`.
+    DoubleStarSlash,
+    /// `**` — zero or more characters including `/`.
+    DoubleStar,
+    /// `*` — zero or more non-`/` characters.
+    Star,
+    /// `?` — exactly one non-`/` character.
+    AnyNonSlash,
+    /// Exact literal character.
+    Lit(char),
+}
+
+fn tokenize_glob(pattern: &str) -> Vec<GlobTok> {
+    let chars: Vec<char> = pattern.chars().collect();
+    let mut toks = Vec::with_capacity(chars.len());
+    let mut i = 0usize;
+    while i < chars.len() {
+        if chars[i] == '*' {
+            if i + 1 < chars.len() && chars[i + 1] == '*' {
+                if i + 2 < chars.len() && chars[i + 2] == '/' {
+                    toks.push(GlobTok::DoubleStarSlash);
+                    i += 3;
+                } else {
+                    toks.push(GlobTok::DoubleStar);
+                    i += 2;
+                }
+            } else {
+                toks.push(GlobTok::Star);
+                i += 1;
+            }
+        } else if chars[i] == '?' {
+            toks.push(GlobTok::AnyNonSlash);
+            i += 1;
+        } else {
+            toks.push(GlobTok::Lit(chars[i]));
+            i += 1;
+        }
+    }
+    toks
+}
+
+/// Pure-Rust O(|pattern| * |text|) glob matcher supporting `*`, `**`, `**/`, and `?`.
+fn glob_match(pattern: &str, text: &str) -> bool {
+    let toks = tokenize_glob(pattern);
+    let chars: Vec<char> = text.chars().collect();
+    let m = toks.len();
+    let n = chars.len();
+    // `dp[i][j]` = `toks[0..i]` matches `chars[0..j]`.
+    let mut prev = vec![false; n + 1];
+    prev[0] = true;
+
+    for tok in toks {
+        let mut curr = vec![false; n + 1];
+        match tok {
+            GlobTok::DoubleStarSlash => {
+                // Zero segments (`curr[j] |= prev[j]`), or consume up to and including any `/`.
+                let mut seen_match_before_slash = prev[0];
+                curr[0] = prev[0];
+                for j in 1..=n {
+                    if chars[j - 1] == '/' && seen_match_before_slash {
+                        curr[j] = true;
+                    }
+                    if prev[j] {
+                        curr[j] = true;
+                        seen_match_before_slash = true;
+                    }
+                }
+            }
+            GlobTok::DoubleStar => {
+                let mut matched = false;
+                for j in 0..=n {
+                    matched = matched || prev[j];
+                    curr[j] = matched;
+                }
+            }
+            GlobTok::Star => {
+                let mut matched = false;
+                for j in 0..=n {
+                    if j > 0 && chars[j - 1] == '/' {
+                        matched = false;
+                    }
+                    matched = matched || prev[j];
+                    curr[j] = matched;
+                }
+            }
+            GlobTok::AnyNonSlash => {
+                for j in 1..=n {
+                    if prev[j - 1] && chars[j - 1] != '/' {
+                        curr[j] = true;
+                    }
+                }
+            }
+            GlobTok::Lit(expected) => {
+                for j in 1..=n {
+                    if prev[j - 1] && chars[j - 1] == expected {
+                        curr[j] = true;
+                    }
+                }
+            }
+        }
+        prev = curr;
+    }
+    let _ = m;
+    prev[n]
+}
+
+fn collect_regular_files(
+    root: &ConfinedDir,
+    start_dir: &Path,
+    start_rel: &str,
+    max_depth: usize,
+) -> Result<Vec<String>, SysError> {
+    let mut files = Vec::new();
+    let mut stack = vec![(start_dir.to_path_buf(), start_rel.to_owned(), 0usize)];
+    while let Some((dir, rel_prefix, depth)) = stack.pop() {
+        let rd = match std::fs::read_dir(&dir) {
+            Ok(r) => r,
+            Err(_) => continue,
+        };
+        let mut children = Vec::new();
+        for entry in rd.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let child_rel = if rel_prefix.is_empty() {
+                name.clone()
+            } else {
+                format!("{rel_prefix}/{name}")
+            };
+            if is_denied_ro_path(&child_rel) {
+                continue;
+            }
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            if ft.is_symlink() {
+                continue;
+            }
+            children.push((entry.path(), child_rel, ft.is_dir(), ft.is_file()));
+        }
+        children.sort_by(|a, b| a.1.cmp(&b.1));
+        for (path, child_rel, is_dir, is_file) in children.into_iter().rev() {
+            if is_dir {
+                if depth < max_depth {
+                    stack.push((path, child_rel, depth + 1));
+                }
+            } else if is_file {
+                files.push(child_rel);
+            }
+        }
+    }
+    let _ = root;
+    files.sort();
+    Ok(files)
+}
+
+/// Finds regular files strictly beneath `root` matching `pattern` (`*`, `**`, `?`).
+pub fn glob_files_ro(
+    root: &ConfinedDir,
+    pattern: &str,
+    max_results: usize,
+) -> Result<Vec<String>, SysError> {
+    validate_glob_pattern(pattern)?;
+    let norm_pat = pattern.replace('\\', "/");
+    let files = collect_regular_files(root, root.as_path(), "", DEFAULT_RO_MAX_WALK_DEPTH)?;
+    let cap = max_results.max(1);
+    let mut out = Vec::new();
+    for rel in files {
+        if glob_match(&norm_pat, &rel) {
+            out.push(rel);
+            if out.len() >= cap {
+                break;
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Performs deterministic literal substring search beneath `root`, skipping sensitive and binary files.
+pub fn grep_search_ro(
+    root: &ConfinedDir,
+    query: &str,
+    rel_path: Option<&str>,
+    max_matches: usize,
+    max_file_bytes: u64,
+) -> Result<Vec<GrepMatchRo>, SysError> {
+    if query.is_empty() {
+        return Err(SysError::Io("grep query must not be empty".to_owned()));
+    }
+    let parts = validate_rel_allow_dot(rel_path.unwrap_or("."))?;
+    let targets = if parts.is_empty() {
+        collect_regular_files(root, root.as_path(), "", DEFAULT_RO_MAX_WALK_DEPTH)?
+    } else {
+        let joined = parts.join("/");
+        let candidate = root.as_path().join(&joined);
+        let meta = std::fs::symlink_metadata(&candidate)
+            .map_err(|e| SysError::Io(format!("stat {joined}: {e}")))?;
+        if meta.file_type().is_symlink() {
+            return Err(SysError::PathTraversal(format!(
+                "symlink rejected: {joined}"
+            )));
+        }
+        if meta.file_type().is_file() {
+            vec![joined]
+        } else if meta.file_type().is_dir() {
+            let dir = resolve_existing_dir(root, &parts)?;
+            collect_regular_files(root, &dir, &joined, DEFAULT_RO_MAX_WALK_DEPTH)?
+        } else {
+            return Ok(Vec::new());
+        }
+    };
+
+    let cap = max_matches.max(1);
+    let file_cap = max_file_bytes.max(1);
+    let mut matches = Vec::new();
+    for rel in targets {
+        if is_denied_ro_path(&rel) {
+            continue;
+        }
+        let Ok(bytes) = NativeFs.read_capped_under(root, &rel, file_cap) else {
+            continue;
+        };
+        if bytes.contains(&0) {
+            continue;
+        }
+        let text = String::from_utf8_lossy(&bytes);
+        for (idx, line) in text.lines().enumerate() {
+            if line.contains(query) {
+                matches.push(GrepMatchRo {
+                    rel_path: rel.clone(),
+                    line_no: idx + 1,
+                    line: line.to_owned(),
+                });
+                if matches.len() >= cap {
+                    return Ok(matches);
+                }
+            }
+        }
+    }
+    Ok(matches)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static COUNTER: AtomicU64 = AtomicU64::new(1);
+
+    fn temp_root() -> std::path::PathBuf {
+        let id = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "srx-sys-workspace-ro-test-{}-{id}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir temp: {e}"));
+        dir
+    }
+
+    #[test]
+    fn denies_sensitive_paths_across_all_ro_tools() {
+        let root_dir = temp_root();
+        let sensitive = [
+            ".env",
+            ".env.local",
+            ".git/config",
+            ".ssh/id_ed25519",
+            "certs/server.pem",
+            "login.keychain-db",
+            "secrets.yaml",
+        ];
+        for rel in sensitive {
+            let full = root_dir.join(rel);
+            if let Some(parent) = full.parent() {
+                fs::create_dir_all(parent).unwrap_or_else(|e| panic!("mkdir parent: {e}"));
+            }
+            fs::write(&full, "needle SECRET_VALUE").unwrap_or_else(|e| panic!("write {rel}: {e}"));
+        }
+        fs::create_dir_all(root_dir.join("src")).unwrap_or_else(|e| panic!("mkdir src: {e}"));
+        fs::write(root_dir.join("src/main.rs"), "alpha\nneedle beta\ngamma\n")
+            .unwrap_or_else(|e| panic!("write main.rs: {e}"));
+
+        let root = ConfinedDir::open(&root_dir).unwrap_or_else(|e| panic!("open root: {e}"));
+        for rel in sensitive {
+            assert!(is_denied_ro_path(rel), "expected denied: {rel}");
+            assert!(matches!(
+                read_file_ro(&root, rel, None, None, DEFAULT_RO_MAX_READ_BYTES),
+                Err(SysError::PathTraversal(_))
+            ));
+        }
+
+        let entries = list_dir_ro(&root, None, DEFAULT_RO_MAX_LIST_ENTRIES)
+            .unwrap_or_else(|e| panic!("list_dir_ro: {e}"));
+        assert_eq!(entries, vec!["certs/".to_owned(), "src/".to_owned()]);
+        let cert_entries = list_dir_ro(&root, Some("certs"), DEFAULT_RO_MAX_LIST_ENTRIES)
+            .unwrap_or_else(|e| panic!("list_dir_ro certs: {e}"));
+        assert!(cert_entries.is_empty());
+
+        let globbed = glob_files_ro(&root, "**/*.rs", DEFAULT_RO_MAX_GLOB_RESULTS)
+            .unwrap_or_else(|e| panic!("glob_files_ro: {e}"));
+        assert_eq!(globbed, vec!["src/main.rs".to_owned()]);
+
+        let found = grep_search_ro(
+            &root,
+            "needle",
+            None,
+            DEFAULT_RO_MAX_GREP_MATCHES,
+            64 * 1024,
+        )
+        .unwrap_or_else(|e| panic!("grep_search_ro: {e}"));
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].rel_path, "src/main.rs");
+        assert_eq!(found[0].line_no, 2);
+
+        let sliced = read_file_ro(&root, "src/main.rs", Some(2), Some(2), 1024)
+            .unwrap_or_else(|e| panic!("read_file_ro: {e}"));
+        assert_eq!(sliced.content, "needle beta\n");
+        assert_eq!(sliced.total_lines, 3);
+        assert!(!sliced.truncated);
+
+        assert!(read_file_ro(&root, "../etc/passwd", None, None, 1024).is_err());
+        assert!(glob_files_ro(&root, "../**/*.rs", 10).is_err());
+
+        let _ = fs::remove_dir_all(&root_dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_symlink_escape_in_read_and_walk() {
+        let root_dir = temp_root();
+        let outside = temp_root();
+        let secret_file = outside.join("outside.txt");
+        fs::write(&secret_file, "needle outside").unwrap_or_else(|e| panic!("write outside: {e}"));
+        let link = root_dir.join("escape.txt");
+        std::os::unix::fs::symlink(&secret_file, &link).unwrap_or_else(|e| panic!("symlink: {e}"));
+
+        let root = ConfinedDir::open(&root_dir).unwrap_or_else(|e| panic!("open root: {e}"));
+        assert!(read_file_ro(&root, "escape.txt", None, None, 1024).is_err());
+        assert!(list_dir_ro(&root, None, 10).unwrap_or_default().is_empty());
+        assert!(glob_files_ro(&root, "*", 10).unwrap_or_default().is_empty());
+        assert!(
+            grep_search_ro(&root, "needle", None, 10, 1024)
+                .unwrap_or_default()
+                .is_empty()
+        );
+
+        let _ = fs::remove_dir_all(&root_dir);
+        let _ = fs::remove_dir_all(&outside);
+    }
+}

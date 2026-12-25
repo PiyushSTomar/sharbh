@@ -4,6 +4,7 @@
 //! `Cedar` policy engine, receipt verification, protected-path guards, and `K-INV-12` secret matcher.
 
 mod engine;
+pub mod gate;
 pub mod gateway;
 pub mod hub;
 mod paths;
@@ -54,6 +55,10 @@ pub use engine::{
     PolicyEngine, PolicyError, PolicyRequest, PolicyVerdict, inspect_cedar_policies,
     verify_declassification_receipt, verify_session_tier_override,
 };
+pub use gate::{
+    AgentPolicyGate, AgentToolPolicyInput, PTC_READ_ONLY_TOOLS, classify_agent_tool,
+    is_ptc_readonly_tool,
+};
 pub use gateway::{
     GatewayAttestationError, MAX_ROUTE_ATTESTATION_HEADER_BYTES, encode_route_attestation_header,
     evaluate_pack_job_admission, format_attestation_ext_jcs, route_attestation_signing_bytes,
@@ -84,7 +89,10 @@ pub use quorum::{
     verify_org_freeze_v1, verify_org_mdm_v2, verify_org_quorum_rotate_v1, verify_spend_lease_v1,
 };
 pub use report::{ReportPolicyError, authorize_report_submission, validate_report_draft};
-pub use secrets::{LinearSecretMatcher, PolicySecretBytes, ScrubStatus, SecretMatcher};
+pub use secrets::{
+    LinearSecretMatcher, PolicySecretBytes, ScrubStatus, SecretMatcher,
+    redact_json_leaves_in_place, redact_json_value, redact_json_with,
+};
 pub use sigstore::{
     MAX_SIGSTORE_BUNDLE_BYTES, MAX_SIGSTORE_PROOF_HASHES, OFFLINE_SIGSTORE_SCHEMA_VERSION,
     OfflineSigstoreBundle, OfflineSigstoreTrustedRoot, REKOR_CHECKPOINT_DOMAIN,

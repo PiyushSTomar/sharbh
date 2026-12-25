@@ -22,6 +22,7 @@ pub mod offsets;
 pub mod osc;
 pub mod plan;
 pub mod policy;
+pub mod ptc;
 pub mod report;
 pub mod surfaces;
 pub mod verify;
@@ -44,7 +45,7 @@ pub use ids::*;
 #[cfg(feature = "std")]
 pub use ipc::{
     KIND_CLIENT_HELLO, KIND_READY, KIND_SERVER_HELLO, LocalIpcTransport, OwnedIpcHandle,
-    read_wire_frame, write_wire_frame,
+    adopt_inherited_worker_fd, read_wire_frame, write_wire_frame,
 };
 #[cfg(all(feature = "std", unix))]
 pub use ipc::{LocalRpcClient, UnixUdsTransport};
@@ -56,6 +57,7 @@ pub use offsets::*;
 pub use osc::{MAX_OSC_BYTES, Osc133Marker, Osc7501State, OscEvent, parse_osc_sequence};
 pub use plan::*;
 pub use policy::*;
+pub use ptc::*;
 pub use report::*;
 pub use surfaces::*;
 pub use verify::*;

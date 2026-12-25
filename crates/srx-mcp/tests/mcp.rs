@@ -54,6 +54,7 @@ fn scope(allowed: &[&str]) -> McpScopePolicy {
         mode: "build".to_owned(),
         allowed_servers: allowed.iter().map(|s| (*s).to_owned()).collect(),
         config_layer: ConfigLayer::UserGlobal,
+        plan_readonly_allowlist: Vec::new(),
     }
 }
 

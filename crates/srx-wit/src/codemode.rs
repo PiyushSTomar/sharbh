@@ -16,12 +16,21 @@ const MAX_CODEMODE_ARGS_JSON_DEPTH: usize = 32;
 
 /// Hard upper bound on [`PtcLimits::max_instruction_steps`].
 pub const HARD_MAX_PTC_STEPS: u64 = 1_000_000;
-/// Hard upper bound on [`PtcLimits::max_heap_bytes`] (`64 MiB`).
-pub const HARD_MAX_PTC_HEAP_BYTES: u64 = 64 * 1024 * 1024;
 /// Hard upper bound on [`PtcLimits::wall_timeout_ms`] (`60 s`).
 pub const HARD_MAX_PTC_WALL_TIMEOUT_MS: u64 = 60_000;
-/// Hard upper bound on [`PtcLimits::max_host_calls`].
-pub const HARD_MAX_PTC_HOST_CALLS: u32 = 256;
+
+// Re-export single-source `0A` PTC wire contracts and limits (`crates/srx-proto/src/ptc.rs`).
+pub use srx_proto::ptc::{
+    HARD_MAX_PTC_BINDINGS, HARD_MAX_PTC_HEAP_BYTES, HARD_MAX_PTC_HOST_CALL_TIMEOUT_MS,
+    HARD_MAX_PTC_HOST_CALLS, HARD_MAX_PTC_OUTPUT_BYTES, HARD_MAX_PTC_PARALLEL_FANOUT,
+    HARD_MAX_PTC_TOTAL_WALL_TIMEOUT_MS, HARD_MAX_PTC_VM_CPU_TIMEOUT_MS, HARD_MAX_PTC_VM_OPS,
+    McpSearchRep, McpSearchReq, McpSearchStub, PTC_BATCH_INLINE_CAP_BYTES, PTC_MAX_LOG_BYTES,
+    PTC_MAX_SCRIPT_BYTES, PtcBatchItemError, PtcCallSummary, PtcCancelReq, PtcCasHandle,
+    PtcDiagCode, PtcDiagnostic, PtcExecutionTrace, PtcLimitsError, PtcOrigin, PtcRunRep, PtcRunReq,
+    PtcScriptLimits, PtcScriptOutcome, PtcStatusRep, PtcStatusReq, PtcWorkerBatchRep,
+    PtcWorkerBatchReq, PtcWorkerCallItem, PtcWorkerCallReply, PtcWorkerCancel, PtcWorkerDone,
+    PtcWorkerStart,
+};
 
 /// Execution limits enforced by `PtcRuntime` (`specs/sandbox.md` §2.5).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

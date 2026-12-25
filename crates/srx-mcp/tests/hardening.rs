@@ -321,6 +321,7 @@ fn manager_on_disk_binary_verification_blocks_zero_digest_symlink_and_fifo() {
                 mode: "build".to_owned(),
                 allowed_servers: vec![id.to_owned()],
                 config_layer: ConfigLayer::UserGlobal,
+                plan_readonly_allowlist: Vec::new(),
             };
             assert!(
                 matches!(
@@ -502,6 +503,7 @@ fn launcher_manifest_and_router_reject_bidi_deep_args_and_scrub_tool_stubs() {
         mode: "build".to_owned(),
         allowed_servers: vec!["alpha".to_owned()],
         config_layer: ConfigLayer::UserGlobal,
+        plan_readonly_allowlist: Vec::new(),
     };
     let stubs = router
         .list_tool_stubs(&scope, "alpha")
@@ -664,6 +666,7 @@ fn skill_installer_blocks_disk_amplification_bare_cr_tampered_cas_companion_and_
         mode: "plan".to_owned(),
         allowed_servers: Vec::new(),
         config_layer: ConfigLayer::UserGlobal,
+        plan_readonly_allowlist: Vec::new(),
     };
     assert!(matches!(
         installer.authorize_skill_script("comp-skill", "scripts/run.sh", &plan, false, true, 100),

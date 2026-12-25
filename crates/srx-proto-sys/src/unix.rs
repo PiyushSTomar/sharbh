@@ -67,6 +67,56 @@ fn set_nosigpipe(fd: RawFd) -> Result<(), SysIpcError> {
     Ok(())
 }
 
+/// Validates and adopts an inherited anonymous worker socket or pipe descriptor.
+///
+/// Rejects stdio descriptors (`0..=2`), out-of-range values, closed descriptors,
+/// and non-socket/non-pipe descriptors. Sets `FD_CLOEXEC` after adoption.
+pub fn adopt_inherited_worker_fd(raw_fd: u64) -> Result<OwnedFd, SysIpcError> {
+    if raw_fd < 3 || raw_fd > i32::MAX as u64 {
+        return Err(SysIpcError::Io(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "worker fd must be an open non-stdio descriptor",
+        )));
+    }
+    let fd = raw_fd as RawFd;
+    #[allow(unsafe_code)]
+    // SAFETY: `fd` is range-checked above; `F_GETFD` probes whether `fd` is open.
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
+    if flags < 0 {
+        return Err(SysIpcError::Io(io::Error::last_os_error()));
+    }
+    let mut stat: libc::stat = {
+        #[allow(unsafe_code)]
+        // SAFETY: `libc::stat` is a plain C struct valid when zero-initialized.
+        unsafe {
+            mem::zeroed()
+        }
+    };
+    #[allow(unsafe_code)]
+    // SAFETY: `fd` is verified open and `stat` is writable stack storage.
+    let stat_rc = unsafe { libc::fstat(fd, &mut stat) };
+    if stat_rc != 0 {
+        return Err(SysIpcError::Io(io::Error::last_os_error()));
+    }
+    let file_type = stat.st_mode & libc::S_IFMT;
+    if file_type != libc::S_IFSOCK && file_type != libc::S_IFIFO {
+        return Err(SysIpcError::Io(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "worker fd must reference a socket or pipe",
+        )));
+    }
+    #[allow(unsafe_code)]
+    // SAFETY: `fd` is verified open and `FD_CLOEXEC` is a valid descriptor flag bit.
+    let set_rc = unsafe { libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC) };
+    if set_rc != 0 {
+        return Err(SysIpcError::Io(io::Error::last_os_error()));
+    }
+    #[allow(unsafe_code)]
+    // SAFETY: `fd` is verified open, non-stdio, a socket or pipe, and exclusively
+    // transferred to this worker process via `--worker-fd`.
+    Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+}
+
 #[cfg(not(target_os = "linux"))]
 fn set_cloexec(fd: RawFd) -> Result<(), SysIpcError> {
     #[allow(unsafe_code)]
@@ -954,6 +1004,42 @@ mod tests {
             recv_flags & libc::FD_CLOEXEC,
             0,
             "received SCM_RIGHTS fd missing CLOEXEC"
+        );
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "invokes OS socket/stat syscalls unsupported by Miri")]
+    fn adopt_inherited_worker_fd_validates_and_sets_cloexec() {
+        for bad in [0u64, 1, 2, (i32::MAX as u64) + 1] {
+            let err = adopt_inherited_worker_fd(bad);
+            assert!(
+                matches!(err, Err(SysIpcError::Io(ref e)) if e.kind() == io::ErrorKind::InvalidInput),
+                "expected InvalidInput for fd {bad}, got {err:?}"
+            );
+        }
+
+        let (a, _b) = match socketpair_cloexec() {
+            Ok(pair) => pair,
+            Err(e) => panic!("socketpair failed: {e}"),
+        };
+        #[allow(unsafe_code)]
+        // SAFETY: `a` is a valid open socket descriptor owned by this test.
+        let dup_fd = unsafe { libc::dup(a.as_raw_fd()) };
+        assert!(dup_fd >= 3);
+        let adopted = match adopt_inherited_worker_fd(dup_fd as u64) {
+            Ok(fd) => fd,
+            Err(e) => panic!("adopt_inherited_worker_fd failed: {e}"),
+        };
+        #[allow(unsafe_code)]
+        // SAFETY: `adopted` is a valid open descriptor owned by this test.
+        let flags = unsafe { libc::fcntl(adopted.as_raw_fd(), libc::F_GETFD) };
+        assert!(flags >= 0);
+        assert_ne!(flags & libc::FD_CLOEXEC, 0, "adopted fd missing CLOEXEC");
+        drop(adopted);
+
+        assert!(
+            adopt_inherited_worker_fd(dup_fd as u64).is_err(),
+            "closed fd must be rejected"
         );
     }
 }

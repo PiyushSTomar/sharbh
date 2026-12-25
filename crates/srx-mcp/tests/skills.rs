@@ -338,6 +338,7 @@ fn skill_anti_toctou_and_cedar_script_gate() -> Result<(), Box<dyn std::error::E
         mode: "plan".to_owned(),
         allowed_servers: Vec::new(),
         config_layer: ConfigLayer::UserGlobal,
+        plan_readonly_allowlist: Vec::new(),
     };
     assert!(matches!(
         installer.authorize_skill_script("script-skill", "scripts/run.sh", &plan, false, false, 50),

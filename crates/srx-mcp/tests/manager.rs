@@ -142,6 +142,7 @@ fn scope(id: u8, mode: &str, allowed: &[&str]) -> McpScopePolicy {
         mode: mode.to_owned(),
         allowed_servers: allowed.iter().map(|s| (*s).to_owned()).collect(),
         config_layer: ConfigLayer::UserGlobal,
+        plan_readonly_allowlist: Vec::new(),
     }
 }
 

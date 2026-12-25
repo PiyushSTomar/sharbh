@@ -6,8 +6,11 @@ use crate::{
 };
 use std::ffi::c_void;
 use std::io;
-use std::os::windows::io::{AsRawHandle, BorrowedHandle};
-use windows_sys::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, HANDLE, LocalFree};
+use std::os::windows::io::{AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHandle};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, ERROR_SUCCESS, GetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT, LocalFree,
+    SetHandleInformation,
+};
 use windows_sys::Win32::Security::Authorization::{GetSecurityInfo, SE_FILE_OBJECT};
 use windows_sys::Win32::Security::{
     ACCESS_ALLOWED_ACE, ACCESS_DENIED_ACE, ACE_HEADER, ACL, ACL_SIZE_INFORMATION,
@@ -19,6 +22,36 @@ use windows_sys::Win32::System::Pipes::GetNamedPipeClientProcessId;
 use windows_sys::Win32::System::Threading::{
     OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
 };
+
+/// Validates and adopts an inherited Windows anonymous worker pipe handle.
+///
+/// Rejects null and `INVALID_HANDLE_VALUE` handles, probes validity via
+/// `GetHandleInformation`, clears `HANDLE_FLAG_INHERIT`, and wraps ownership.
+pub fn adopt_inherited_worker_handle(raw_handle: u64) -> Result<OwnedHandle, SysIpcError> {
+    if raw_handle == 0 || raw_handle == u64::MAX {
+        return Err(SysIpcError::Io(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "worker handle must be non-null and valid",
+        )));
+    }
+    let handle = raw_handle as usize as HANDLE;
+    let mut flags: u32 = 0;
+    #[allow(unsafe_code)]
+    // SAFETY: `handle` is non-null and `flags` is writable stack storage.
+    let ok = unsafe { GetHandleInformation(handle, &mut flags) };
+    if ok == 0 {
+        return Err(SysIpcError::Io(io::Error::last_os_error()));
+    }
+    #[allow(unsafe_code)]
+    // SAFETY: `handle` was verified valid by `GetHandleInformation` above.
+    let clear_ok = unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0) };
+    if clear_ok == 0 {
+        return Err(SysIpcError::Io(io::Error::last_os_error()));
+    }
+    #[allow(unsafe_code)]
+    // SAFETY: `handle` is verified valid and exclusively transferred to this worker process.
+    Ok(unsafe { OwnedHandle::from_raw_handle(handle as std::os::windows::io::RawHandle) })
+}
 
 /// Queries the Windows Named Pipe client PID and token user SID bytes.
 pub fn query_windows_pipe_peer(handle: BorrowedHandle<'_>) -> Result<OsPeerCred, SysIpcError> {

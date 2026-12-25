@@ -205,6 +205,7 @@ bitflags! {
         const COMPUTE_MESH_V1       = 1 << 24;
         const PIPELINE_INFER_V1     = 1 << 25;
         const IDENTITY_V1           = 1 << 26;
+        const PTC_V1                = 1 << 27;
     }
 }
 
@@ -307,6 +308,17 @@ pub mod rpc_kind {
     // UI adaptive fidelity pressure push (`0x0329..=0x032A`; Phase B reserves `0x032B`).
     pub const CMD_UI_PRESSURE_SUBSCRIBE: u16 = 0x0329;
     pub const CMD_UI_PRESSURE_PUSH: u16 = 0x032A;
+    // Programmatic Tool Calling (`Code Mode`, `FF-039`, `0x0330..=0x0339`).
+    pub const CMD_PTC_RUN: u16 = crate::ptc::CMD_PTC_RUN;
+    pub const CMD_PTC_RESUME: u16 = crate::ptc::CMD_PTC_RESUME;
+    pub const CMD_PTC_CANCEL: u16 = crate::ptc::CMD_PTC_CANCEL;
+    pub const CMD_PTC_STATUS: u16 = crate::ptc::CMD_PTC_STATUS;
+    pub const CMD_PTC_WORKER_START: u16 = crate::ptc::CMD_PTC_WORKER_START;
+    pub const CMD_PTC_WORKER_BATCH_REQ: u16 = crate::ptc::CMD_PTC_WORKER_BATCH_REQ;
+    pub const CMD_PTC_WORKER_BATCH_REP: u16 = crate::ptc::CMD_PTC_WORKER_BATCH_REP;
+    pub const CMD_PTC_WORKER_DONE: u16 = crate::ptc::CMD_PTC_WORKER_DONE;
+    pub const CMD_PTC_WORKER_CANCEL: u16 = crate::ptc::CMD_PTC_WORKER_CANCEL;
+    pub const CMD_MCP_SEARCH: u16 = crate::ptc::CMD_MCP_SEARCH;
     pub const CMD_MCP_STATUS: u16 = crate::daemon_rpc::CMD_MCP_STATUS;
     pub const CMD_MCP_PROBE: u16 = crate::daemon_rpc::CMD_MCP_PROBE;
     pub const CMD_MCP_GRANT: u16 = crate::daemon_rpc::CMD_MCP_GRANT;

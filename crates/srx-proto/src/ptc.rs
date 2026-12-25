@@ -1,0 +1,726 @@
+//! Shared `no_std`-compatible Programmatic Tool Calling (`Code Mode`, `FF-039`) contracts.
+//!
+//! Co-locates `HARD_MAX_PTC_*`, [`PtcScriptLimits`], [`McpScopePolicy`], opcode constants
+//! (`0x0330..=0x0339`), [`WORKER_ID_WASM_PTC_BYTES`], and all binary IPC DTOs in `srx-proto`
+//! (`0A`) so `srxd`, `srx-agent`, `srx-wit`, `srx-mcp`, and `srx-wasm` share one source of truth.
+
+use crate::{ConfigLayer, ContentDigest, SessionId, TrustRank};
+use alloc::string::String;
+use alloc::vec::Vec;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+/// Deterministic supervisor worker ID for disposable `srx-wasm` PTC workers (`...0007`).
+pub const WORKER_ID_WASM_PTC_BYTES: [u8; 16] =
+    0x0194_0000_0000_7000_8000_0000_0000_0007u128.to_be_bytes();
+
+/// `srx-agent -> srxd`: run a `ptc-js/v1` script or lowered `CodemodePlan`.
+pub const CMD_PTC_RUN: u16 = 0x0330;
+/// Reserved for `v0.2.0` checkpoint resume (rejected as unsupported in `0G`).
+pub const CMD_PTC_RESUME: u16 = 0x0331;
+/// `srx-agent -> srxd`: cancel an active PTC execution.
+pub const CMD_PTC_CANCEL: u16 = 0x0332;
+/// `srx-agent -> srxd`: query active PTC worker status and resource meters.
+pub const CMD_PTC_STATUS: u16 = 0x0333;
+/// `srxd -> srx-wasm`: first frame after anonymous pipe spawn (`exec_id`, script, limits).
+pub const CMD_PTC_WORKER_START: u16 = 0x0334;
+/// `srx-wasm -> srxd`: yield a sequential call, `Promise.all` wave, or `read_cas_span`.
+pub const CMD_PTC_WORKER_BATCH_REQ: u16 = 0x0335;
+/// `srxd -> srx-wasm`: return scrubbed inline replies (`<= 48 KiB` total) or `PtcCasHandle`.
+pub const CMD_PTC_WORKER_BATCH_REP: u16 = 0x0336;
+/// `srx-wasm -> srxd`: return final [`PtcScriptOutcome`], usage meters, and trace.
+pub const CMD_PTC_WORKER_DONE: u16 = 0x0337;
+/// `srxd -> srx-wasm`: signal cooperative cancellation before grace timer kill.
+pub const CMD_PTC_WORKER_CANCEL: u16 = 0x0338;
+/// `srx-agent -> srxd`: query compact MCP `.d.ts` stubs for `search_tools`.
+pub const CMD_MCP_SEARCH: u16 = 0x0339;
+
+/// Maximum UTF-8 script size accepted by `srx-ptc` (`64 KiB`).
+pub const PTC_MAX_SCRIPT_BYTES: usize = 64 * 1024;
+/// Aggregate inline payload budget inside one `CMD_PTC_WORKER_BATCH_REP` (`48 KiB`).
+pub const PTC_BATCH_INLINE_CAP_BYTES: usize = 48 * 1024;
+/// Maximum `log()` / `console.log()` output buffer retained per run (`4 KiB`).
+pub const PTC_MAX_LOG_BYTES: usize = 4 * 1024;
+
+/// Hard ceiling on [`PtcScriptLimits::max_vm_ops`].
+pub const HARD_MAX_PTC_VM_OPS: u64 = 1_000_000;
+/// Hard ceiling on [`PtcScriptLimits::max_heap_bytes`] (`64 MiB`).
+pub const HARD_MAX_PTC_HEAP_BYTES: u64 = 64 * 1024 * 1024;
+/// Hard ceiling on [`PtcScriptLimits::max_bindings`].
+pub const HARD_MAX_PTC_BINDINGS: u32 = 2_048;
+/// Hard ceiling on [`PtcScriptLimits::vm_cpu_timeout_ms`] (`10 s`).
+pub const HARD_MAX_PTC_VM_CPU_TIMEOUT_MS: u64 = 10_000;
+/// Hard ceiling on [`PtcScriptLimits::per_host_call_timeout_ms`] (`60 s`).
+pub const HARD_MAX_PTC_HOST_CALL_TIMEOUT_MS: u64 = 60_000;
+/// Hard ceiling on [`PtcScriptLimits::total_wall_timeout_ms`] (`120 s`).
+pub const HARD_MAX_PTC_TOTAL_WALL_TIMEOUT_MS: u64 = 120_000;
+/// Hard ceiling on [`PtcScriptLimits::max_host_calls`].
+pub const HARD_MAX_PTC_HOST_CALLS: u32 = 256;
+/// Hard ceiling on [`PtcScriptLimits::max_parallel_fanout`].
+pub const HARD_MAX_PTC_PARALLEL_FANOUT: u32 = 16;
+/// Hard ceiling on [`PtcScriptLimits::max_output_bytes`] (`64 KiB`).
+pub const HARD_MAX_PTC_OUTPUT_BYTES: u32 = 64 * 1024;
+
+/// Typed validation error for [`PtcScriptLimits`].
+#[derive(Clone, Debug, PartialEq, Eq, Error, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum PtcLimitsError {
+    #[error("ptc limit `{field}` value {value} must be within 1..={max}")]
+    OutOfRange { field: String, value: u64, max: u64 },
+}
+
+/// Execution budget enforced across `srx-agent`, `srxd`, `srx-wit`, and `srx-wasm`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PtcScriptLimits {
+    pub max_vm_ops: u64,
+    pub max_heap_bytes: u64,
+    pub max_bindings: u32,
+    pub vm_cpu_timeout_ms: u64,
+    pub per_host_call_timeout_ms: u64,
+    pub total_wall_timeout_ms: u64,
+    pub max_host_calls: u32,
+    pub max_parallel_fanout: u32,
+    pub max_output_bytes: u32,
+}
+
+impl Default for PtcScriptLimits {
+    fn default() -> Self {
+        Self {
+            max_vm_ops: 100_000,
+            max_heap_bytes: 16 * 1024 * 1024,
+            max_bindings: 512,
+            vm_cpu_timeout_ms: 2_000,
+            per_host_call_timeout_ms: 10_000,
+            total_wall_timeout_ms: 30_000,
+            max_host_calls: 32,
+            max_parallel_fanout: 16,
+            max_output_bytes: 4 * 1024,
+        }
+    }
+}
+
+impl PtcScriptLimits {
+    /// Checks every axis is strictly within `1..=HARD_MAX_PTC_*`.
+    pub fn validate(&self) -> Result<(), PtcLimitsError> {
+        check_range("max_vm_ops", self.max_vm_ops, HARD_MAX_PTC_VM_OPS)?;
+        check_range(
+            "max_heap_bytes",
+            self.max_heap_bytes,
+            HARD_MAX_PTC_HEAP_BYTES,
+        )?;
+        check_range(
+            "max_bindings",
+            u64::from(self.max_bindings),
+            u64::from(HARD_MAX_PTC_BINDINGS),
+        )?;
+        check_range(
+            "vm_cpu_timeout_ms",
+            self.vm_cpu_timeout_ms,
+            HARD_MAX_PTC_VM_CPU_TIMEOUT_MS,
+        )?;
+        check_range(
+            "per_host_call_timeout_ms",
+            self.per_host_call_timeout_ms,
+            HARD_MAX_PTC_HOST_CALL_TIMEOUT_MS,
+        )?;
+        check_range(
+            "total_wall_timeout_ms",
+            self.total_wall_timeout_ms,
+            HARD_MAX_PTC_TOTAL_WALL_TIMEOUT_MS,
+        )?;
+        check_range(
+            "max_host_calls",
+            u64::from(self.max_host_calls),
+            u64::from(HARD_MAX_PTC_HOST_CALLS),
+        )?;
+        check_range(
+            "max_parallel_fanout",
+            u64::from(self.max_parallel_fanout),
+            u64::from(HARD_MAX_PTC_PARALLEL_FANOUT),
+        )?;
+        check_range(
+            "max_output_bytes",
+            u64::from(self.max_output_bytes),
+            u64::from(HARD_MAX_PTC_OUTPUT_BYTES),
+        )?;
+        Ok(())
+    }
+
+    /// Clamps `requested` so callers can only tighten, never widen, these bounds.
+    pub fn clamp(&self, requested: &Self) -> Self {
+        Self {
+            max_vm_ops: self.max_vm_ops.min(requested.max_vm_ops.max(1)),
+            max_heap_bytes: self.max_heap_bytes.min(requested.max_heap_bytes.max(1)),
+            max_bindings: self.max_bindings.min(requested.max_bindings.max(1)),
+            vm_cpu_timeout_ms: self
+                .vm_cpu_timeout_ms
+                .min(requested.vm_cpu_timeout_ms.max(1)),
+            per_host_call_timeout_ms: self
+                .per_host_call_timeout_ms
+                .min(requested.per_host_call_timeout_ms.max(1)),
+            total_wall_timeout_ms: self
+                .total_wall_timeout_ms
+                .min(requested.total_wall_timeout_ms.max(1)),
+            max_host_calls: self.max_host_calls.min(requested.max_host_calls.max(1)),
+            max_parallel_fanout: self
+                .max_parallel_fanout
+                .min(requested.max_parallel_fanout.max(1)),
+            max_output_bytes: self.max_output_bytes.min(requested.max_output_bytes.max(1)),
+        }
+    }
+}
+
+fn check_range(field: &str, value: u64, max: u64) -> Result<(), PtcLimitsError> {
+    if value == 0 || value > max {
+        return Err(PtcLimitsError::OutOfRange {
+            field: String::from(field),
+            value,
+            max,
+        });
+    }
+    Ok(())
+}
+
+/// Canonical per-mode and per-session MCP server allowlist (`U-05`, `FF-133`, `FF-039`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpScopePolicy {
+    pub session_id: SessionId,
+    pub mode: String,
+    pub allowed_servers: Vec<String>,
+    pub config_layer: ConfigLayer,
+    /// Operator-pinned `(server_id, tool_name)` pairs permitted as read-only in `Plan`/`Explore` and `0G` PTC.
+    #[serde(default)]
+    pub plan_readonly_allowlist: Vec<(String, String)>,
+}
+
+impl McpScopePolicy {
+    /// Returns `true` when `server_id` is in the session allowlist.
+    pub fn allows_server(&self, server_id: &str) -> bool {
+        self.allowed_servers.iter().any(|s| s == server_id)
+    }
+
+    /// Returns `true` when `server_id` is in scope and `(server_id, tool_name)` is pinned read-only.
+    pub fn allows_plan_readonly_tool(&self, server_id: &str, tool_name: &str) -> bool {
+        self.allows_server(server_id)
+            && self
+                .plan_readonly_allowlist
+                .iter()
+                .any(|(srv, tool)| srv == server_id && tool == tool_name)
+    }
+}
+
+/// Compact `srxd`-owned taint origin tag tracked per VM value (`Clean | Single(slot_id) | Multi`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum PtcOrigin {
+    #[default]
+    Clean,
+    Single(u32),
+    Multi,
+}
+
+impl PtcOrigin {
+    /// Joins two origin tags in the fail-closed lattice.
+    pub const fn join(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Clean, x) | (x, Self::Clean) => x,
+            (Self::Single(a), Self::Single(b)) if a == b => Self::Single(a),
+            _ => Self::Multi,
+        }
+    }
+}
+
+/// Opaque per-`exec_id` handle minted solely inside `srxd` for a spilled `CAS` reply.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PtcCasHandle {
+    pub slot_id: u32,
+    pub byte_len: u64,
+}
+
+/// Stable diagnostic codes emitted by `srx-ptc` and `srxd` (`design/ptc.md` §3).
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    serde_repr::Serialize_repr,
+    serde_repr::Deserialize_repr,
+)]
+#[repr(u8)]
+pub enum PtcDiagCode {
+    E001UnsupportedSyntax = 1,
+    E002DynamicToolLookup = 2,
+    E003UnknownTool = 3,
+    E004MutationForbidden = 4,
+    E005MixedPromiseAll = 5,
+    E006UndeclaredCapability = 6,
+    E007UndefinedBinding = 7,
+    E008BudgetExceeded = 8,
+    E009PolicyBlocked = 9,
+    E010TaintViolation = 10,
+}
+
+impl PtcDiagCode {
+    /// Returns the canonical wire identifier string.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::E001UnsupportedSyntax => "PTC_E001_UNSUPPORTED_SYNTAX",
+            Self::E002DynamicToolLookup => "PTC_E002_DYNAMIC_TOOL_LOOKUP",
+            Self::E003UnknownTool => "PTC_E003_UNKNOWN_TOOL",
+            Self::E004MutationForbidden => "PTC_E004_MUTATION_FORBIDDEN",
+            Self::E005MixedPromiseAll => "PTC_E005_MIXED_PROMISE_ALL",
+            Self::E006UndeclaredCapability => "PTC_E006_UNDECLARED_CAPABILITY",
+            Self::E007UndefinedBinding => "PTC_E007_UNDEFINED_BINDING",
+            Self::E008BudgetExceeded => "PTC_E008_BUDGET_EXCEEDED",
+            Self::E009PolicyBlocked => "PTC_E009_POLICY_BLOCKED",
+            Self::E010TaintViolation => "PTC_E010_TAINT_VIOLATION",
+        }
+    }
+}
+
+/// Compact summary of one completed inner host tool call.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PtcCallSummary {
+    pub index: u32,
+    pub tool_name: String,
+    pub ok: bool,
+    pub byte_len: u64,
+    pub trust_rank: TrustRank,
+}
+
+/// One failing item reported inside a `Promise.all` preflight diagnostic.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PtcBatchItemError {
+    pub index: u32,
+    pub tool_name: String,
+    pub code: PtcDiagCode,
+    pub rule_id: String,
+}
+
+/// Structured, secret-scrubbed diagnostic returned on `srx-ptc` errors.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PtcDiagnostic {
+    pub code: PtcDiagCode,
+    pub line: u32,
+    pub col: u32,
+    pub span_len: u32,
+    pub message: String,
+    pub fix_hint: String,
+    pub batch_errors: Vec<PtcBatchItemError>,
+    pub completed_calls: Vec<PtcCallSummary>,
+    pub retryable: bool,
+}
+
+/// Terminal execution outcome for `v0.1.0` `0G` (no `Suspended` variant).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum PtcScriptOutcome {
+    Completed { output_json: Vec<u8> },
+    Failed { diagnostic: PtcDiagnostic },
+    PolicyBlocked { diagnostic: PtcDiagnostic },
+    BudgetExceeded { kind: String },
+    Cancelled { reason: String },
+}
+
+/// Audit-grade resource and taint trace captured per `execute_code` run.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PtcExecutionTrace {
+    pub exec_id: u64,
+    pub script_sha256: ContentDigest,
+    pub vm_ops_used: u64,
+    pub host_calls_used: u32,
+    pub peak_heap_bytes: u64,
+    pub wall_ms: u64,
+    pub taint_rank_in: TrustRank,
+    pub taint_rank_out: TrustRank,
+    pub rule_id: Option<String>,
+    pub redacted_hits: u32,
+    pub completed_calls: Vec<PtcCallSummary>,
+}
+
+/// Request payload for `CMD_PTC_RUN` (`0x0330`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PtcRunReq {
+    pub exec_id: u64,
+    pub session_id: SessionId,
+    pub script_utf8: Vec<u8>,
+    pub is_codemode_plan_json: bool,
+    pub limits: PtcScriptLimits,
+    pub declared_capabilities: Vec<String>,
+}
+
+/// Response payload for `CMD_PTC_RUN` (`0x0330`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PtcRunRep {
+    pub outcome: PtcScriptOutcome,
+    pub log_utf8: Vec<u8>,
+    pub trace: PtcExecutionTrace,
+}
+
+/// Request payload for `CMD_PTC_CANCEL` (`0x0332`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PtcCancelReq {
+    pub exec_id: u64,
+    pub session_id: SessionId,
+}
+
+/// Request payload for `CMD_PTC_STATUS` (`0x0333`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PtcStatusReq {
+    pub exec_id: Option<u64>,
+}
+
+/// Response payload for `CMD_PTC_STATUS` (`0x0333`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PtcStatusRep {
+    pub active_workers: u32,
+    pub max_workers: u32,
+    pub vm_ops_used: u64,
+    pub host_calls_used: u32,
+    pub peak_heap_bytes: u64,
+}
+
+/// Payload for `CMD_PTC_WORKER_START` (`0x0334`, `srxd -> srx-wasm`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PtcWorkerStart {
+    pub exec_id: u64,
+    pub script_utf8: Vec<u8>,
+    pub is_codemode_plan_json: bool,
+    pub limits: PtcScriptLimits,
+    pub allowed_tool_names: Vec<String>,
+}
+
+/// One tool call inside [`PtcWorkerBatchReq`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PtcWorkerCallItem {
+    pub tool_name: String,
+    pub server_id: Option<String>,
+    pub args_json: Vec<u8>,
+    pub origin: PtcOrigin,
+    pub min_trust_rank: TrustRank,
+}
+
+/// Payload for `CMD_PTC_WORKER_BATCH_REQ` (`0x0335`, `srx-wasm -> srxd`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PtcWorkerBatchReq {
+    pub exec_id: u64,
+    pub batch_id: u32,
+    pub calls: Vec<PtcWorkerCallItem>,
+}
+
+/// One reply entry inside [`PtcWorkerBatchRep`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum PtcWorkerCallReply {
+    Inline {
+        json_utf8: Vec<u8>,
+        slot_id: u32,
+        trust_rank: TrustRank,
+    },
+    Spilled {
+        handle: PtcCasHandle,
+        trust_rank: TrustRank,
+    },
+    ToolError {
+        message: String,
+        retryable: bool,
+    },
+}
+
+/// Payload for `CMD_PTC_WORKER_BATCH_REP` (`0x0336`, `srxd -> srx-wasm`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PtcWorkerBatchRep {
+    pub exec_id: u64,
+    pub batch_id: u32,
+    pub replies: Vec<PtcWorkerCallReply>,
+    pub redacted_hits: u32,
+    pub policy_abort: Option<PtcDiagnostic>,
+}
+
+/// Payload for `CMD_PTC_WORKER_DONE` (`0x0337`, `srx-wasm -> srxd`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PtcWorkerDone {
+    pub exec_id: u64,
+    pub outcome: PtcScriptOutcome,
+    pub log_utf8: Vec<u8>,
+    pub vm_ops_used: u64,
+    pub peak_heap_bytes: u64,
+    pub completed_calls: Vec<PtcCallSummary>,
+}
+
+/// Payload for `CMD_PTC_WORKER_CANCEL` (`0x0338`, `srxd -> srx-wasm`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PtcWorkerCancel {
+    pub exec_id: u64,
+    pub reason: String,
+}
+
+/// Request payload for `CMD_MCP_SEARCH` (`0x0339`, `srx-agent -> srxd`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct McpSearchReq {
+    pub session_id: SessionId,
+    pub query: String,
+    pub max_results: u32,
+}
+
+/// Compact `.d.ts` tool stub returned by `CMD_MCP_SEARCH`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct McpSearchStub {
+    pub server_id: String,
+    pub tool_name: String,
+    pub dts_signature: String,
+    pub pinned_readonly: bool,
+    pub schema_digest: ContentDigest,
+}
+
+/// Response payload for `CMD_MCP_SEARCH` (`0x0339`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct McpSearchRep {
+    pub stubs: Vec<McpSearchStub>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::vec;
+
+    #[test]
+    fn limits_validate_and_clamp_tighten_only() {
+        let def = PtcScriptLimits::default();
+        assert!(def.validate().is_ok());
+
+        let mut bad = def;
+        bad.max_vm_ops = 0;
+        assert!(matches!(
+            bad.validate(),
+            Err(PtcLimitsError::OutOfRange { field, .. }) if field == "max_vm_ops"
+        ));
+
+        let mut over = def;
+        over.total_wall_timeout_ms = HARD_MAX_PTC_TOTAL_WALL_TIMEOUT_MS + 1;
+        assert!(matches!(
+            over.validate(),
+            Err(PtcLimitsError::OutOfRange { field, .. }) if field == "total_wall_timeout_ms"
+        ));
+
+        let wider = PtcScriptLimits {
+            max_vm_ops: HARD_MAX_PTC_VM_OPS,
+            max_heap_bytes: HARD_MAX_PTC_HEAP_BYTES,
+            max_bindings: HARD_MAX_PTC_BINDINGS,
+            vm_cpu_timeout_ms: HARD_MAX_PTC_VM_CPU_TIMEOUT_MS,
+            per_host_call_timeout_ms: HARD_MAX_PTC_HOST_CALL_TIMEOUT_MS,
+            total_wall_timeout_ms: HARD_MAX_PTC_TOTAL_WALL_TIMEOUT_MS,
+            max_host_calls: HARD_MAX_PTC_HOST_CALLS,
+            max_parallel_fanout: HARD_MAX_PTC_PARALLEL_FANOUT,
+            max_output_bytes: HARD_MAX_PTC_OUTPUT_BYTES,
+        };
+        assert_eq!(def.clamp(&wider), def);
+
+        let tighter = PtcScriptLimits {
+            max_vm_ops: 5_000,
+            max_parallel_fanout: 4,
+            ..def
+        };
+        let clamped = def.clamp(&tighter);
+        assert_eq!(clamped.max_vm_ops, 5_000);
+        assert_eq!(clamped.max_parallel_fanout, 4);
+        assert_eq!(clamped.max_host_calls, def.max_host_calls);
+    }
+
+    #[test]
+    fn origin_lattice_joins_fail_closed() {
+        assert_eq!(
+            PtcOrigin::Clean.join(PtcOrigin::Single(3)),
+            PtcOrigin::Single(3)
+        );
+        assert_eq!(
+            PtcOrigin::Single(3).join(PtcOrigin::Clean),
+            PtcOrigin::Single(3)
+        );
+        assert_eq!(
+            PtcOrigin::Single(3).join(PtcOrigin::Single(3)),
+            PtcOrigin::Single(3)
+        );
+        assert_eq!(
+            PtcOrigin::Single(3).join(PtcOrigin::Single(4)),
+            PtcOrigin::Multi
+        );
+        assert_eq!(
+            PtcOrigin::Multi.join(PtcOrigin::Single(3)),
+            PtcOrigin::Multi
+        );
+    }
+
+    #[test]
+    fn mcp_scope_policy_allowlist_and_serde_compat() {
+        let legacy = serde_json::json!({
+            "session_id": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+            "mode": "plan",
+            "allowed_servers": ["alpha"],
+            "config_layer": ConfigLayer::UserGlobal as u8
+        });
+        let scope: McpScopePolicy =
+            serde_json::from_value(legacy).unwrap_or_else(|e| panic!("deserialize legacy: {e}"));
+        assert!(scope.plan_readonly_allowlist.is_empty());
+        assert!(!scope.allows_plan_readonly_tool("alpha", "read_item"));
+
+        let pinned = McpScopePolicy {
+            plan_readonly_allowlist: vec![(String::from("alpha"), String::from("read_item"))],
+            ..scope
+        };
+        assert!(pinned.allows_plan_readonly_tool("alpha", "read_item"));
+        assert!(!pinned.allows_plan_readonly_tool("alpha", "write_item"));
+        assert!(!pinned.allows_plan_readonly_tool("beta", "read_item"));
+    }
+
+    #[test]
+    fn postcard_roundtrip_all_ptc_dtos() {
+        let diag = PtcDiagnostic {
+            code: PtcDiagCode::E005MixedPromiseAll,
+            line: 2,
+            col: 5,
+            span_len: 10,
+            message: String::from("mixed batch"),
+            fix_hint: String::from("remove write call"),
+            batch_errors: vec![PtcBatchItemError {
+                index: 1,
+                tool_name: String::from("write_file"),
+                code: PtcDiagCode::E004MutationForbidden,
+                rule_id: String::from("ptc-mutation-forbidden"),
+            }],
+            completed_calls: vec![PtcCallSummary {
+                index: 0,
+                tool_name: String::from("read_file"),
+                ok: true,
+                byte_len: 42,
+                trust_rank: TrustRank::RepoUnverified,
+            }],
+            retryable: false,
+        };
+        let trace = PtcExecutionTrace {
+            exec_id: 7,
+            script_sha256: ContentDigest([0xAA; 32]),
+            vm_ops_used: 99,
+            host_calls_used: 1,
+            peak_heap_bytes: 1024,
+            wall_ms: 12,
+            taint_rank_in: TrustRank::OperatorSigned,
+            taint_rank_out: TrustRank::RepoUnverified,
+            rule_id: Some(String::from("ptc-mutation-forbidden")),
+            redacted_hits: 0,
+            completed_calls: diag.completed_calls.clone(),
+        };
+        let run_req = PtcRunReq {
+            exec_id: 7,
+            session_id: SessionId([2u8; 16]),
+            script_utf8: b"return 1;".to_vec(),
+            is_codemode_plan_json: false,
+            limits: PtcScriptLimits::default(),
+            declared_capabilities: vec![String::from("read_file")],
+        };
+        let run_rep = PtcRunRep {
+            outcome: PtcScriptOutcome::PolicyBlocked {
+                diagnostic: diag.clone(),
+            },
+            log_utf8: b"hi".to_vec(),
+            trace,
+        };
+        let batch_req = PtcWorkerBatchReq {
+            exec_id: 7,
+            batch_id: 1,
+            calls: vec![PtcWorkerCallItem {
+                tool_name: String::from("read_file"),
+                server_id: None,
+                args_json: b"{}".to_vec(),
+                origin: PtcOrigin::Single(1),
+                min_trust_rank: TrustRank::RepoUnverified,
+            }],
+        };
+        let batch_rep = PtcWorkerBatchRep {
+            exec_id: 7,
+            batch_id: 1,
+            replies: vec![
+                PtcWorkerCallReply::Inline {
+                    json_utf8: b"{}".to_vec(),
+                    slot_id: 1,
+                    trust_rank: TrustRank::RepoUnverified,
+                },
+                PtcWorkerCallReply::Spilled {
+                    handle: PtcCasHandle {
+                        slot_id: 2,
+                        byte_len: 90_000,
+                    },
+                    trust_rank: TrustRank::UntrustedExternal,
+                },
+            ],
+            redacted_hits: 1,
+            policy_abort: Some(diag),
+        };
+        let search_rep = McpSearchRep {
+            stubs: vec![McpSearchStub {
+                server_id: String::from("alpha"),
+                tool_name: String::from("list"),
+                dts_signature: String::from(
+                    "declare function alpha__list(): unknown; // [read-only]",
+                ),
+                pinned_readonly: true,
+                schema_digest: ContentDigest([3u8; 32]),
+            }],
+        };
+
+        let bytes = postcard::to_allocvec(&run_req).unwrap_or_else(|e| panic!("enc run_req: {e}"));
+        let dec: PtcRunReq =
+            postcard::from_bytes(&bytes).unwrap_or_else(|e| panic!("dec run_req: {e}"));
+        assert_eq!(dec, run_req);
+
+        let bytes = postcard::to_allocvec(&run_rep).unwrap_or_else(|e| panic!("enc run_rep: {e}"));
+        let dec: PtcRunRep =
+            postcard::from_bytes(&bytes).unwrap_or_else(|e| panic!("dec run_rep: {e}"));
+        assert_eq!(dec, run_rep);
+
+        let bytes =
+            postcard::to_allocvec(&batch_req).unwrap_or_else(|e| panic!("enc batch_req: {e}"));
+        let dec: PtcWorkerBatchReq =
+            postcard::from_bytes(&bytes).unwrap_or_else(|e| panic!("dec batch_req: {e}"));
+        assert_eq!(dec, batch_req);
+
+        let bytes =
+            postcard::to_allocvec(&batch_rep).unwrap_or_else(|e| panic!("enc batch_rep: {e}"));
+        let dec: PtcWorkerBatchRep =
+            postcard::from_bytes(&bytes).unwrap_or_else(|e| panic!("dec batch_rep: {e}"));
+        assert_eq!(dec, batch_rep);
+
+        let bytes =
+            postcard::to_allocvec(&search_rep).unwrap_or_else(|e| panic!("enc search_rep: {e}"));
+        let dec: McpSearchRep =
+            postcard::from_bytes(&bytes).unwrap_or_else(|e| panic!("dec search_rep: {e}"));
+        assert_eq!(dec, search_rep);
+        assert_eq!(WORKER_ID_WASM_PTC_BYTES[15], 0x07);
+        assert_eq!(
+            PtcDiagCode::E010TaintViolation.as_str(),
+            "PTC_E010_TAINT_VIOLATION"
+        );
+    }
+}

@@ -2,7 +2,6 @@
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
-use srx_kernel::ConfigLayer;
 use srx_policy::PolicyVerdict;
 use srx_proto::{
     ActionRisk, ApprovalReceipt, ChangeId, ContentDigest, IdempotencyKey, ReportDraft, SessionId,
@@ -679,14 +678,8 @@ pub enum RuleApplyMode {
     Manual,
 }
 
-/// Per-mode and per-session MCP server allowlist (`U-05`).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct McpScopePolicy {
-    pub session_id: SessionId,
-    pub mode: String,
-    pub allowed_servers: Vec<String>,
-    pub config_layer: ConfigLayer,
-}
+/// Canonical per-mode and per-session MCP server allowlist re-exported from `srx-proto` (`U-05`).
+pub use srx_proto::McpScopePolicy;
 
 /// Compact tool stub for lazy discovery (`50-100` tokens).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

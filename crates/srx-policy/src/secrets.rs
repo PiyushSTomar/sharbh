@@ -253,6 +253,59 @@ impl SecretMatcher for LinearSecretMatcher {
     }
 }
 
+/// Recursively scrubs both object keys and string leaves inside a JSON value using `scrub`.
+pub fn redact_json_with<F>(val: &serde_json::Value, scrub: &mut F) -> (serde_json::Value, u32)
+where
+    F: FnMut(&str) -> (String, u32),
+{
+    match val {
+        serde_json::Value::String(s) => {
+            let (out, hits) = scrub(s);
+            (serde_json::Value::String(out), hits)
+        }
+        serde_json::Value::Array(items) => {
+            let mut total = 0u32;
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                let (clean, hits) = redact_json_with(item, scrub);
+                total = total.saturating_add(hits);
+                out.push(clean);
+            }
+            (serde_json::Value::Array(out), total)
+        }
+        serde_json::Value::Object(map) => {
+            let mut total = 0u32;
+            let mut out = serde_json::Map::with_capacity(map.len());
+            for (k, v) in map {
+                let (clean_key, k_hits) = scrub(k);
+                let (clean_val, v_hits) = redact_json_with(v, scrub);
+                total = total.saturating_add(k_hits).saturating_add(v_hits);
+                out.insert(clean_key, clean_val);
+            }
+            (serde_json::Value::Object(out), total)
+        }
+        other => (other.clone(), 0),
+    }
+}
+
+/// Recursively redacts both object keys and string leaves using `matcher` (`K-INV-12`).
+pub fn redact_json_value(
+    matcher: &dyn SecretMatcher,
+    val: &serde_json::Value,
+) -> (serde_json::Value, u32) {
+    redact_json_with(val, &mut |s| matcher.redact(s))
+}
+
+/// Redacts object keys and string leaves in place, returning the total replacement count.
+pub fn redact_json_leaves_in_place(
+    matcher: &dyn SecretMatcher,
+    val: &mut serde_json::Value,
+) -> u32 {
+    let (clean, hits) = redact_json_value(matcher, val);
+    *val = clean;
+    hits
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -282,5 +335,23 @@ mod tests {
         for benign in ["my_hf_notes", "cargo_build_flag", "sharbh_gateway_mode"] {
             assert_eq!(matcher.scan(benign.as_bytes()), ScrubStatus::Clean);
         }
+    }
+
+    #[test]
+    fn redacts_json_keys_and_nested_string_values() {
+        let matcher = LinearSecretMatcher::new();
+        let mut val = serde_json::json!({
+            "ghp_1234567890abcdef1234": "ok",
+            "nested": [1, true, null, { "tok": "hf_secretvalue999" }]
+        });
+        let hits = redact_json_leaves_in_place(&matcher, &mut val);
+        assert_eq!(hits, 2);
+        let text = val.to_string();
+        assert!(!text.contains("ghp_1234567890abcdef1234"));
+        assert!(!text.contains("hf_secretvalue999"));
+        assert!(text.contains(REDACTION_TOKEN));
+        assert_eq!(val["nested"][0], serde_json::json!(1));
+        assert_eq!(val["nested"][1], serde_json::json!(true));
+        assert_eq!(val["nested"][2], serde_json::Value::Null);
     }
 }

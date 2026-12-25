@@ -13,6 +13,29 @@ pub type OwnedIpcHandle = std::os::windows::io::OwnedHandle;
 #[derive(Debug)]
 pub struct OwnedIpcHandle(());
 
+/// Safely validates and adopts an inherited anonymous worker socket or pipe handle.
+///
+/// Allows `#![forbid(unsafe_code)]` worker binaries (such as `srx-wasm`) to adopt
+/// `--worker-fd` without linking `unsafe` code directly.
+pub fn adopt_inherited_worker_fd(raw_fd: u64) -> Result<OwnedIpcHandle, ProtoError> {
+    #[cfg(unix)]
+    {
+        srx_proto_sys::adopt_inherited_worker_fd(raw_fd).map_err(map_sys_err)
+    }
+    #[cfg(windows)]
+    {
+        srx_proto_sys::adopt_inherited_worker_handle(raw_fd)
+            .map_err(|e| ProtoError::Io(e.to_string()))
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = raw_fd;
+        Err(ProtoError::Io(
+            "inherited worker handles are unsupported on this target".to_owned(),
+        ))
+    }
+}
+
 /// Local IPC transport trait implemented by Unix UDS and Windows Named Pipes.
 pub trait LocalIpcTransport: Send + Sync {
     type Stream;
