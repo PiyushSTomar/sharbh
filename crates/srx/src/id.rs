@@ -1265,9 +1265,8 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                     return Ok(());
                 }
                 let relay_status = if let Some((host, port)) = validated_relay {
-                    let bearer = token
+                    let raw_bearer = token
                         .or_else(|| std::env::var("SRX_RELAY_TOKEN").ok())
-                        .filter(|t| !t.trim().is_empty() && !t.chars().any(is_unsafe_identity_char))
                         .ok_or_else(|| {
                             ste_err(
                                 "Relay token missing",
@@ -1275,7 +1274,8 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                                 "Pass --token <value> or set SRX_RELAY_TOKEN",
                             )
                         })?;
-                    Some(fetch_relay_mailbox_status(&host, port, bearer.trim())?)
+                    let bearer = validate_relay_token(&raw_bearer)?;
+                    Some(fetch_relay_mailbox_status(&host, port, &bearer)?)
                 } else {
                     None
                 };
@@ -1326,12 +1326,40 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
     }
 }
 
+const MAX_RELAY_URL_BYTES: usize = 256;
+const MAX_RELAY_TOKEN_BYTES: usize = 4_096;
+const MAX_RELAY_STATUS_RESP_BYTES: usize = 64 * 1024;
+
+fn validate_relay_token(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > MAX_RELAY_TOKEN_BYTES {
+        return Err(ste_err(
+            "Invalid relay token",
+            "Bearer token must be between 1 and 4096 printable ASCII bytes",
+            "Pass --token <value> or set SRX_RELAY_TOKEN",
+        ));
+    }
+    if !trimmed.bytes().all(|b| (b'!'..=b'~').contains(&b)) {
+        return Err(ste_err(
+            "Invalid relay token",
+            "Bearer token must contain printable non-whitespace ASCII only",
+            "Remove spaces, controls, or non-ASCII characters from the token",
+        ));
+    }
+    Ok(trimmed.to_owned())
+}
+
 fn parse_loopback_relay_url(raw: &str) -> Result<(String, u16), String> {
     let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.chars().any(is_unsafe_identity_char) {
+    if trimmed.is_empty()
+        || trimmed.len() > MAX_RELAY_URL_BYTES
+        || trimmed
+            .chars()
+            .any(|c| c.is_whitespace() || is_unsafe_identity_char(c))
+    {
         return Err(ste_err(
             "Invalid relay URL",
-            "Relay URL is empty or contains unsafe characters",
+            "Relay URL is empty, oversized, or contains unsafe characters",
             "Pass http://127.0.0.1:<port> or http://localhost:<port>",
         ));
     }
@@ -1363,6 +1391,16 @@ fn parse_loopback_relay_url(raw: &str) -> Result<(String, u16), String> {
             "Use 127.0.0.1, localhost, or [::1]",
         ));
     }
+    if port_str.is_empty()
+        || port_str.starts_with('0')
+        || !port_str.bytes().all(|b| b.is_ascii_digit())
+    {
+        return Err(ste_err(
+            "Invalid relay port",
+            "Port must be canonical ASCII digits between 1 and 65535",
+            "Pass a valid TCP port",
+        ));
+    }
     let port: u16 = port_str.parse().map_err(|_| {
         ste_err(
             "Invalid relay port",
@@ -1380,6 +1418,13 @@ fn parse_loopback_relay_url(raw: &str) -> Result<(String, u16), String> {
     Ok((host.to_owned(), port))
 }
 
+fn sanitize_relay_status_line(raw: &str) -> String {
+    raw.chars()
+        .filter(|&c| !c.is_control() && !is_unsafe_identity_char(c))
+        .take(128)
+        .collect()
+}
+
 fn fetch_relay_mailbox_status(
     host: &str,
     port: u16,
@@ -1389,11 +1434,12 @@ fn fetch_relay_mailbox_status(
     use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
     use std::time::Duration;
 
+    let clean_token = validate_relay_token(token)?;
     let connect_host = host
         .strip_prefix('[')
         .and_then(|s| s.strip_suffix(']'))
         .unwrap_or(host);
-    let addr: SocketAddr = (connect_host, port)
+    let addrs: Vec<SocketAddr> = (connect_host, port)
         .to_socket_addrs()
         .map_err(|e| {
             ste_err(
@@ -1402,26 +1448,47 @@ fn fetch_relay_mailbox_status(
                 "Check the loopback relay host and port",
             )
         })?
-        .next()
-        .ok_or_else(|| {
-            ste_err(
-                "Relay lookup failed",
-                "Loopback address resolved to no sockets",
-                "Use http://127.0.0.1:<port>",
-            )
-        })?;
+        .collect();
+    if addrs.is_empty() {
+        return Err(ste_err(
+            "Relay lookup failed",
+            "Loopback address resolved to no sockets",
+            "Use http://127.0.0.1:<port>",
+        ));
+    }
+    if addrs.iter().any(|addr| !addr.ip().is_loopback()) {
+        return Err(ste_err(
+            "Non-loopback relay refused",
+            "Relay hostname resolved to a non-loopback address",
+            "Use http://127.0.0.1:<port> or http://[::1]:<port>",
+        ));
+    }
     let timeout = Duration::from_secs(10);
-    let mut stream = TcpStream::connect_timeout(&addr, timeout).map_err(|e| {
+    let mut connected: Option<TcpStream> = None;
+    let mut last_err: Option<std::io::Error> = None;
+    for addr in addrs {
+        match TcpStream::connect_timeout(&addr, timeout) {
+            Ok(s) => {
+                connected = Some(s);
+                break;
+            }
+            Err(e) => last_err = Some(e),
+        }
+    }
+    let mut stream = connected.ok_or_else(|| {
+        let detail = last_err
+            .map(|e| e.to_string())
+            .unwrap_or_else(|| "no loopback endpoint accepted connection".to_owned());
         ste_err(
             "Relay connection failed",
-            &e.to_string(),
+            &detail,
             "Verify srx-relay gateway is running",
         )
     })?;
     let _ = stream.set_read_timeout(Some(timeout));
     let _ = stream.set_write_timeout(Some(timeout));
     let req = format!(
-        "GET /api/v1/identity/mailbox/status HTTP/1.1\r\nHost: {host}:{port}\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n"
+        "GET /api/v1/identity/mailbox/status HTTP/1.1\r\nHost: {host}:{port}\r\nAuthorization: Bearer {clean_token}\r\nConnection: close\r\n\r\n"
     );
     stream.write_all(req.as_bytes()).map_err(|e| {
         ste_err(
@@ -1431,13 +1498,23 @@ fn fetch_relay_mailbox_status(
         )
     })?;
     let mut buf = Vec::new();
-    stream.take(64 * 1024).read_to_end(&mut buf).map_err(|e| {
-        ste_err(
-            "Relay read failed",
-            &e.to_string(),
-            "Retry after checking the relay process",
-        )
-    })?;
+    stream
+        .take((MAX_RELAY_STATUS_RESP_BYTES + 1) as u64)
+        .read_to_end(&mut buf)
+        .map_err(|e| {
+            ste_err(
+                "Relay read failed",
+                &e.to_string(),
+                "Retry after checking the relay process",
+            )
+        })?;
+    if buf.len() > MAX_RELAY_STATUS_RESP_BYTES {
+        return Err(ste_err(
+            "Relay response too large",
+            "Relay response exceeds 64 KiB cap",
+            "Verify the URL points to srx-relay gateway",
+        ));
+    }
     let text = String::from_utf8(buf).map_err(|_| {
         ste_err(
             "Invalid relay response",
@@ -1452,21 +1529,33 @@ fn fetch_relay_mailbox_status(
             "Verify the URL points to srx-relay gateway",
         )
     })?;
-    if !head.starts_with("HTTP/1.1 200") && !head.starts_with("HTTP/1.0 200") {
-        let status_line = head.lines().next().unwrap_or("unknown status");
+    let status_line = head.lines().next().unwrap_or("unknown status");
+    let mut parts = status_line.split_ascii_whitespace();
+    let version = parts.next().unwrap_or("");
+    let code = parts.next().unwrap_or("");
+    if (version != "HTTP/1.1" && version != "HTTP/1.0") || code != "200" {
+        let safe_status = sanitize_relay_status_line(status_line);
         return Err(ste_err(
             "Relay status request rejected",
-            status_line,
+            &safe_status,
             "Check the Bearer token and relay gateway logs",
         ));
     }
-    serde_json::from_str(body).map_err(|e| {
+    let val: serde_json::Value = serde_json::from_str(body).map_err(|e| {
         ste_err(
             "Invalid relay JSON",
             &e.to_string(),
             "Verify the URL points to srx-relay gateway",
         )
-    })
+    })?;
+    if !val.is_object() {
+        return Err(ste_err(
+            "Invalid relay JSON",
+            "Expected a JSON object from mailbox status endpoint",
+            "Verify the URL points to srx-relay gateway",
+        ));
+    }
+    Ok(val)
 }
 
 fn add_device(
@@ -1585,4 +1674,124 @@ fn revoke_device(
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    fn serve_one_raw_response(raw_response: Vec<u8>) -> (u16, std::thread::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .unwrap_or_else(|e| panic!("bind mock relay failed: {e}"));
+        let port = listener
+            .local_addr()
+            .unwrap_or_else(|e| panic!("local_addr failed: {e}"))
+            .port();
+        let handle = std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut req_buf = [0u8; 4096];
+                let _ = stream.read(&mut req_buf);
+                let _ = stream.write_all(&raw_response);
+            }
+        });
+        (port, handle)
+    }
+
+    #[test]
+    fn parse_loopback_relay_url_enforces_strict_loopback_and_port() {
+        assert_eq!(
+            parse_loopback_relay_url("http://127.0.0.1:8080").ok(),
+            Some(("127.0.0.1".to_owned(), 8080))
+        );
+        assert_eq!(
+            parse_loopback_relay_url("http://localhost:9001").ok(),
+            Some(("localhost".to_owned(), 9001))
+        );
+        assert_eq!(
+            parse_loopback_relay_url("http://[::1]:7070").ok(),
+            Some(("[::1]".to_owned(), 7070))
+        );
+        let too_long = format!("http://127.0.0.1:{}", "1".repeat(MAX_RELAY_URL_BYTES));
+        for bad in [
+            "http://127.0.0.1:+8080",
+            "http://127.0.0.1:08080",
+            "http://127.0.0.1:0",
+            "http://127.0.0.1: 8080",
+            "http://10.0.0.1:8080",
+            "http://127.0.0.1:8080/status",
+            "http://127.0.0.1:8080?x=1",
+            "http://user@127.0.0.1:8080",
+            too_long.as_str(),
+        ] {
+            assert!(
+                parse_loopback_relay_url(bad).is_err(),
+                "expected invalid relay URL to be rejected: {bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_relay_token_rejects_whitespace_controls_non_ascii_and_oversize() {
+        assert_eq!(
+            validate_relay_token("tok_abc-123").ok(),
+            Some("tok_abc-123".to_owned())
+        );
+        let oversized = "a".repeat(MAX_RELAY_TOKEN_BYTES + 1);
+        for bad in [
+            "",
+            "   ",
+            "tok with space",
+            "tok\r\nX-Injected: 1",
+            "tok\u{00e9}",
+            oversized.as_str(),
+        ] {
+            assert!(
+                validate_relay_token(bad).is_err(),
+                "expected invalid relay token to be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn fetch_relay_mailbox_status_validates_status_size_json_and_sanitizes_errors() {
+        // Reject HTTP/1.1 2000 Evil
+        let (port, h) =
+            serve_one_raw_response(b"HTTP/1.1 2000 Evil\r\nContent-Length: 2\r\n\r\n{}".to_vec());
+        assert!(fetch_relay_mailbox_status("127.0.0.1", port, "tok-test").is_err());
+        let _ = h.join();
+
+        // Reject oversized >64 KiB response
+        let big = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{}",
+            MAX_RELAY_STATUS_RESP_BYTES + 10,
+            "a".repeat(MAX_RELAY_STATUS_RESP_BYTES + 10)
+        );
+        let (port, h) = serve_one_raw_response(big.into_bytes());
+        let err = fetch_relay_mailbox_status("127.0.0.1", port, "tok-test")
+            .err()
+            .unwrap_or_default();
+        assert!(err.contains("64 KiB"), "unexpected error: {err}");
+        let _ = h.join();
+
+        // Reject non-object JSON
+        let (port, h) =
+            serve_one_raw_response(b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\n\r\n[1,2,3]".to_vec());
+        assert!(fetch_relay_mailbox_status("127.0.0.1", port, "tok-test").is_err());
+        let _ = h.join();
+
+        // Strip ANSI controls from non-200 status line
+        let (port, h) = serve_one_raw_response(
+            b"HTTP/1.1 403 \x1b[31mDenied\x07\r\nContent-Length: 2\r\n\r\n{}".to_vec(),
+        );
+        let err = fetch_relay_mailbox_status("127.0.0.1", port, "tok-test")
+            .err()
+            .unwrap_or_default();
+        assert!(
+            !err.contains('\x1b') && !err.contains('\x07'),
+            "unstripped control: {err:?}"
+        );
+        let _ = h.join();
+    }
 }

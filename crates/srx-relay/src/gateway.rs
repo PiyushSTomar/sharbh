@@ -250,10 +250,10 @@ fn decode_hex_vec(raw: &str) -> Result<Vec<u8>, &'static str> {
 }
 
 fn decode_hex_fixed<const N: usize>(raw: &str) -> Result<[u8; N], &'static str> {
-    let decoded = decode_hex_vec(raw)?;
-    if decoded.len() != N {
+    if raw.len() != N * 2 {
         return Err("hex field has unexpected byte length");
     }
+    let decoded = decode_hex_vec(raw)?;
     let mut out = [0u8; N];
     out.copy_from_slice(&decoded);
     Ok(out)
@@ -263,7 +263,7 @@ fn gateway_now_ns() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX))
-        .unwrap_or(0)
+        .unwrap_or(1)
 }
 
 /// Serves authenticated REST, SSE, and RFC 6455 WebSocket routes until `shutdown`.
@@ -817,6 +817,15 @@ async fn handle_client(
                 return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
             }
         };
+        let ct_hex_len = deposit.ciphertext_hex.len();
+        if ct_hex_len != crate::push::MAILBOX_PAD_SMALL_BYTES * 2
+            && ct_hex_len != crate::push::MAILBOX_PAD_LARGE_BYTES * 2
+        {
+            let err = serde_json::json!({
+                "error": "ciphertext_hex must decode to exactly 4096 or 65536 bytes"
+            });
+            return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+        }
         let ciphertext = match decode_hex_vec(&deposit.ciphertext_hex) {
             Ok(v)
                 if v.len() == crate::push::MAILBOX_PAD_SMALL_BYTES
@@ -831,6 +840,10 @@ async fn handle_client(
                 return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
             }
         };
+        if ciphertext.iter().all(|&b| b == 0) {
+            let err = serde_json::json!({ "error": "ciphertext must not be all zeros" });
+            return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+        }
         let padded_bytes = ciphertext.len();
         let now_ns = gateway_now_ns();
         let ttl_ns = i64::try_from(deposit.ttl_secs)
@@ -936,6 +949,10 @@ async fn handle_client(
     }
 
     if req.method == "GET" && req.path == "/api/v1/identity/mailbox/status" {
+        if !req.body.is_empty() {
+            let err = serde_json::json!({ "error": "status request must not include a body" });
+            return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+        }
         let now_ns = gateway_now_ns();
         let pending_envelopes = {
             let mut guard = mailbox

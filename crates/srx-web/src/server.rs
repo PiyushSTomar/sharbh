@@ -108,6 +108,8 @@ pub const MAX_CONCURRENT_WEB_SSE: usize = 16;
 const MAX_STATIC_ASSET_BYTES: u64 = 16 * 1024 * 1024;
 /// Maximum size of a workspace IDE config file read by `/api/v1/ide/import-vscode` (`256 KiB`).
 const MAX_IDE_IMPORT_FILE_BYTES: u64 = 256 * 1024;
+/// Maximum accepted body size for `/api/v1/daemon/proximity/{enable,disable}` (`4 KiB`).
+const MAX_PROXIMITY_MUTATE_BODY_BYTES: usize = 4 * 1024;
 
 #[cfg(unix)]
 const fn unix_o_nofollow() -> i32 {
@@ -5031,6 +5033,19 @@ fn dispatch(
                     "BLE proximity is blocked under AirgapLocal.".to_owned(),
                 ));
             }
+            if req.body.len() > MAX_PROXIMITY_MUTATE_BODY_BYTES {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "daemon_proximity_enable",
+                    &session.role,
+                    "api",
+                    "ERR",
+                );
+                return HttpResponse::err_json(&WebError::BadRequest(
+                    "Proximity enable payload exceeds 4 KiB cap.".to_owned(),
+                ));
+            }
             let parsed: Result<ProximityEnableBody, WebError> = if req.body.is_empty() {
                 Ok(ProximityEnableBody { ttl_secs: None })
             } else {
@@ -5102,6 +5117,19 @@ fn dispatch(
                 );
                 return HttpResponse::err_json(&WebError::Forbidden(
                     "Only Operator sessions can disable BLE proximity.".to_owned(),
+                ));
+            }
+            if req.body.len() > MAX_PROXIMITY_MUTATE_BODY_BYTES {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "daemon_proximity_disable",
+                    &session.role,
+                    "api",
+                    "ERR",
+                );
+                return HttpResponse::err_json(&WebError::BadRequest(
+                    "Proximity disable payload exceeds 4 KiB cap.".to_owned(),
                 ));
             }
             let parsed: Result<ProximityDisableBody, WebError> = if req.body.is_empty() {

@@ -486,6 +486,56 @@ mod unix_identity_gateway_tests {
         let drain2: Value = serde_json::from_str(&body)?;
         assert_eq!(drain2["envelopes"].as_array().map(Vec::len), Some(0));
 
+        // 7. Reject all-zero ciphertext, oversized deposit body (>160 KiB), bad drain recipient, and GET status body.
+        let zero_ct = hex_bytes(&[0u8; srx_relay::push::MAILBOX_PAD_SMALL_BYTES]);
+        let (head, _) = http_post(
+            port,
+            "/api/v1/identity/mailbox/deposit",
+            token,
+            &json!({
+                "envelope_id_hex": hex_bytes(&[0x03u8; 16]),
+                "recipient_node_id_hex": recipient,
+                "sender_node_id_hex": sender,
+                "ttl_secs": 300,
+                "ciphertext_hex": zero_ct,
+            })
+            .to_string(),
+        )
+        .await?;
+        assert!(
+            head.contains("400"),
+            "all-zero ciphertext must fail 400: {head}"
+        );
+
+        let oversized_body = "x".repeat(160 * 1024 + 1);
+        let raw_big = format!(
+            "POST /api/v1/identity/mailbox/deposit HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{oversized_body}",
+            oversized_body.len()
+        );
+        let (head, _) = http_raw(port, &raw_big).await?;
+        assert!(
+            head.contains("413"),
+            "oversized deposit body must fail 413: {head}"
+        );
+
+        let (head, _) = http_post(
+            port,
+            "/api/v1/identity/mailbox/drain",
+            token,
+            &json!({ "recipient_node_id_hex": hex_bytes(&[0u8; 32]) }).to_string(),
+        )
+        .await?;
+        assert!(head.contains("400"), "zero recipient must fail 400: {head}");
+
+        let raw_status_body = format!(
+            "GET /api/v1/identity/mailbox/status HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{{}}"
+        );
+        let (head, _) = http_raw(port, &raw_status_body).await?;
+        assert!(
+            head.contains("400"),
+            "non-empty GET status body must fail 400: {head}"
+        );
+
         shutdown.notify_waiters();
         let _ = gw_task.await;
         let _ = std::fs::remove_dir_all(&state_dir);

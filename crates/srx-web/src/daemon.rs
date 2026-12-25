@@ -1723,42 +1723,6 @@ mod unix {
         Ok(parse_mesh_banner_from_json(&status, &peers_val))
     }
 
-    fn decode_proximity_status_bytes(bytes: &[u8]) -> super::ProximitySurfaceView {
-        #[derive(serde::Deserialize)]
-        struct ProximityStatusWire {
-            #[serde(default)]
-            active: bool,
-            #[serde(default)]
-            remaining_ttl_secs: u64,
-            #[serde(default)]
-            transport_mode: Option<String>,
-            #[serde(default)]
-            spool_queued: u32,
-            #[serde(default)]
-            spool_control: u32,
-            #[serde(default)]
-            spool_bulk: u32,
-            #[serde(default)]
-            spool_tombstones: u32,
-        }
-        serde_json::from_slice::<ProximityStatusWire>(bytes)
-            .map(|wire| {
-                if wire.active {
-                    srx_kit::ProximitySurfaceView::active(wire.remaining_ttl_secs, None)
-                        .with_dtn_telemetry(
-                            wire.transport_mode,
-                            wire.spool_queued,
-                            wire.spool_control,
-                            wire.spool_bulk,
-                            wire.spool_tombstones,
-                        )
-                } else {
-                    srx_kit::ProximitySurfaceView::disabled()
-                }
-            })
-            .unwrap_or_else(|_| srx_kit::ProximitySurfaceView::disabled())
-    }
-
     pub fn query_proximity_view(state_dir: &Path) -> Result<super::ProximitySurfaceView, WebError> {
         let mut client = connect(state_dir)?;
         let bytes = client
@@ -1770,7 +1734,7 @@ mod unix {
                     rpc_kind::CMD_PROXIMITY_STATUS
                 ))
             })?;
-        Ok(decode_proximity_status_bytes(&bytes))
+        Ok(super::decode_proximity_status_bytes(&bytes))
     }
 
     pub fn enable_proximity(
@@ -3504,18 +3468,91 @@ pub fn enable_daemon_proximity(
     }
 }
 
+const MAX_PROXIMITY_DISABLE_REASON_BYTES: usize = 256;
+const MAX_PROXIMITY_TRANSPORT_MODE_BYTES: usize = 64;
+
+fn is_unsafe_proximity_char(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{061C}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{FEFF}'
+        )
+}
+
+fn validate_proximity_disable_reason(reason: Option<&str>) -> Result<Option<&str>, WebError> {
+    let Some(raw) = reason else {
+        return Ok(None);
+    };
+    if raw.len() > MAX_PROXIMITY_DISABLE_REASON_BYTES
+        || raw.trim().is_empty()
+        || raw.chars().any(is_unsafe_proximity_char)
+    {
+        return Err(WebError::BadRequest(
+            "Proximity disable reason must be 1..=256 safe non-blank bytes.".to_owned(),
+        ));
+    }
+    Ok(Some(raw))
+}
+
+fn decode_proximity_status_bytes(bytes: &[u8]) -> ProximitySurfaceView {
+    #[derive(serde::Deserialize)]
+    struct ProximityStatusWire {
+        #[serde(default)]
+        active: bool,
+        #[serde(default)]
+        remaining_ttl_secs: u64,
+        #[serde(default)]
+        transport_mode: Option<String>,
+        #[serde(default)]
+        spool_queued: u32,
+        #[serde(default)]
+        spool_control: u32,
+        #[serde(default)]
+        spool_bulk: u32,
+        #[serde(default)]
+        spool_tombstones: u32,
+    }
+    serde_json::from_slice::<ProximityStatusWire>(bytes)
+        .map(|wire| {
+            if wire.active {
+                let clamped_ttl = wire.remaining_ttl_secs.min(86_400);
+                let safe_mode = wire.transport_mode.filter(|m| {
+                    !m.is_empty()
+                        && m.len() <= MAX_PROXIMITY_TRANSPORT_MODE_BYTES
+                        && m.bytes().all(|b| (b' '..=b'~').contains(&b))
+                        && !m.chars().any(is_unsafe_proximity_char)
+                });
+                ProximitySurfaceView::active(clamped_ttl, None).with_dtn_telemetry(
+                    safe_mode,
+                    wire.spool_queued,
+                    wire.spool_control,
+                    wire.spool_bulk,
+                    wire.spool_tombstones,
+                )
+            } else {
+                ProximitySurfaceView::disabled()
+            }
+        })
+        .unwrap_or_else(|_| ProximitySurfaceView::disabled())
+}
+
 /// Disables the active foreground BLE 5 proximity session on `srxd`.
 pub fn disable_daemon_proximity(
     state_dir: &Path,
     reason: Option<&str>,
 ) -> Result<ProximitySurfaceView, WebError> {
+    let valid_reason = validate_proximity_disable_reason(reason)?;
     #[cfg(unix)]
     {
-        unix::disable_proximity(state_dir, reason)
+        unix::disable_proximity(state_dir, valid_reason)
     }
     #[cfg(not(unix))]
     {
-        let _ = (state_dir, reason);
+        let _ = (state_dir, valid_reason);
         Err(WebError::Forbidden(
             "Local Unix IPC unavailable on this target.".to_owned(),
         ))
@@ -5355,5 +5392,46 @@ mod tests {
         let mut bad_ctrl = valid_loop;
         bad_ctrl.config.verify_cmd = "true\0".to_owned();
         assert!(validate_loop_start_req(&bad_ctrl).is_err());
+    }
+
+    #[test]
+    fn proximity_validation_and_status_sanitization() {
+        use super::{
+            EgressTier, MAX_PROXIMITY_DISABLE_REASON_BYTES, Path, WebError,
+            decode_proximity_status_bytes, disable_daemon_proximity, enable_daemon_proximity,
+        };
+        let missing = Path::new("/nonexistent-srx-proximity-test-dir");
+        assert!(enable_daemon_proximity(missing, EgressTier::AirgapLocal, Some(60)).is_err());
+        assert!(enable_daemon_proximity(missing, EgressTier::LanVpnMesh, Some(0)).is_err());
+        assert!(enable_daemon_proximity(missing, EgressTier::LanVpnMesh, Some(86_401)).is_err());
+
+        let long_reason = "r".repeat(MAX_PROXIMITY_DISABLE_REASON_BYTES + 1);
+        for bad_reason in [
+            "",
+            "   ",
+            "bad\nreason",
+            "bad\u{202e}bidi",
+            long_reason.as_str(),
+        ] {
+            let err = disable_daemon_proximity(missing, Some(bad_reason));
+            assert!(
+                matches!(err, Err(WebError::BadRequest(_))),
+                "expected BadRequest for reason {bad_reason:?}, got {err:?}"
+            );
+        }
+
+        let clamped = decode_proximity_status_bytes(
+            br#"{"active":true,"remaining_ttl_secs":999999,"transport_mode":"gatt\u001b[31m"}"#,
+        );
+        assert!(clamped.radio_active);
+        assert_eq!(clamped.ttl_remaining_secs, 86_400);
+        // Unsafe transport_mode is dropped to None and normalized safely to "gatt" by srx_kit.
+        assert_eq!(clamped.transport_mode.as_deref(), Some("gatt"));
+
+        let clean = decode_proximity_status_bytes(
+            br#"{"active":true,"remaining_ttl_secs":120,"transport_mode":"gatt"}"#,
+        );
+        assert_eq!(clean.ttl_remaining_secs, 120);
+        assert_eq!(clean.transport_mode.as_deref(), Some("gatt"));
     }
 }

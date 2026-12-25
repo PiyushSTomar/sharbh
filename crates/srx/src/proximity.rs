@@ -967,7 +967,9 @@ pub fn cmd_proximity(cmd: ProximityCommand) -> ExitCode {
                     return ExitCode::FAILURE;
                 }
             };
-            state.paired_peers.retain(|p| p.node_id_hex != normalized);
+            state
+                .paired_peers
+                .retain(|p| !p.node_id_hex.eq_ignore_ascii_case(&normalized));
             if state.paired_peers.len() >= MAX_PAIRED_PEERS {
                 eprintln!("error: paired peer limit ({MAX_PAIRED_PEERS}) exceeded");
                 return ExitCode::FAILURE;
@@ -1011,7 +1013,9 @@ pub fn cmd_proximity(cmd: ProximityCommand) -> ExitCode {
                 }
             };
             let before = state.paired_peers.len();
-            state.paired_peers.retain(|p| p.node_id_hex != normalized);
+            state
+                .paired_peers
+                .retain(|p| !p.node_id_hex.eq_ignore_ascii_case(&normalized));
             if state.paired_peers.len() == before {
                 eprintln!("error: peer '{normalized}' is not paired");
                 return ExitCode::from(2);
