@@ -732,6 +732,9 @@ mod unix_desktop_tests {
                                     status: "pending".to_owned(),
                                     created_ns: 1,
                                     decided_ns: None,
+                                    thread_id: None,
+                                    action_digest: None,
+                                    action_risk: None,
                                 };
                                 serde_json::to_vec(&vec![ap]).unwrap_or_default()
                             }
@@ -753,6 +756,9 @@ mod unix_desktop_tests {
                                     status: if req.allow { "allowed" } else { "denied" }.to_owned(),
                                     created_ns: 1,
                                     decided_ns: Some(2),
+                                    thread_id: None,
+                                    action_digest: None,
+                                    action_risk: None,
                                 };
                                 serde_json::to_vec(&ap).unwrap_or_default()
                             }

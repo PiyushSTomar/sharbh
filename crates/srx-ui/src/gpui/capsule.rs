@@ -83,6 +83,12 @@ pub fn render_approval_capsule(
                         .text_color(rgba8(cap.fg()))
                         .child(format!("{} · {}", ap.scope, ap.status)),
                 )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8(cap.fg()))
+                        .child(crate::daemon::format_approval_binding(ap)),
+                )
                 .when(!kiosk && ap.status == "pending", |el| {
                     el.child(
                         div()

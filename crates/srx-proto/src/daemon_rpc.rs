@@ -605,6 +605,12 @@ pub struct PendingApprovalRecord {
     pub status: String,
     pub created_ns: i64,
     pub decided_ns: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action_risk: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -3710,6 +3716,41 @@ mod opencode_phase1_tests {
         assert_eq!(
             serde_json::from_str::<DeviceApprovalCheckResp>(&resp_json).ok(),
             Some(resp)
+        );
+    }
+
+    #[test]
+    fn pending_approval_record_binding_fields_round_trip_and_stay_backcompat() {
+        let legacy_json = r#"{"id":"ap-1","session_id":"s-1","title":"Test","scope":"exec","status":"pending","created_ns":1,"decided_ns":null}"#;
+        let legacy: PendingApprovalRecord = serde_json::from_str(legacy_json)
+            .unwrap_or_else(|e| panic!("legacy deserialize failed: {e}"));
+        assert_eq!(legacy.thread_id, None);
+        assert_eq!(legacy.action_digest, None);
+        assert_eq!(legacy.action_risk, None);
+        let re_legacy = serde_json::to_string(&legacy).unwrap_or_default();
+        assert!(!re_legacy.contains("thread_id"));
+        assert!(!re_legacy.contains("action_digest"));
+        assert!(!re_legacy.contains("action_risk"));
+
+        let bound = PendingApprovalRecord {
+            id: "ap-2".into(),
+            session_id: Some("s-2".into()),
+            title: "Force push".into(),
+            scope: "git:force_push".into(),
+            status: "pending".into(),
+            created_ns: 10,
+            decided_ns: None,
+            thread_id: Some("thr-9".into()),
+            action_digest: Some("0123456789abcdef".into()),
+            action_risk: Some("Non-Reversible".into()),
+        };
+        let bound_json = serde_json::to_string(&bound).unwrap_or_default();
+        assert!(bound_json.contains("thread_id"));
+        assert!(bound_json.contains("action_digest"));
+        assert!(bound_json.contains("action_risk"));
+        assert_eq!(
+            serde_json::from_str::<PendingApprovalRecord>(&bound_json).ok(),
+            Some(bound)
         );
     }
 }

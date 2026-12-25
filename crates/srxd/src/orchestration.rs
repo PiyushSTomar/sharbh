@@ -317,15 +317,18 @@ CREATE TABLE IF NOT EXISTS gates (
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS approvals (
-    id          TEXT PRIMARY KEY,
-    session_id  TEXT,
-    title       TEXT NOT NULL,
-    scope       TEXT NOT NULL,
-    status      TEXT NOT NULL CHECK (status IN ('pending', 'allowed', 'denied')),
-    actor       TEXT,
-    note        TEXT,
-    created_ns  INTEGER NOT NULL,
-    decided_ns  INTEGER
+    id            TEXT PRIMARY KEY,
+    session_id    TEXT,
+    title         TEXT NOT NULL,
+    scope         TEXT NOT NULL,
+    status        TEXT NOT NULL CHECK (status IN ('pending', 'allowed', 'denied')),
+    actor         TEXT,
+    note          TEXT,
+    created_ns    INTEGER NOT NULL,
+    decided_ns    INTEGER,
+    thread_id     TEXT,
+    action_digest TEXT,
+    action_risk   TEXT
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS paired_devices (
@@ -428,6 +431,7 @@ impl OrchestrationStore {
         .map_err(store_err)?;
         conn.execute_batch(ORCH_SCHEMA_SQL).map_err(store_err)?;
         ensure_paired_devices_approved_col(&conn)?;
+        ensure_approvals_binding_cols(&conn)?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -1421,12 +1425,25 @@ impl OrchestrationStore {
         rows.collect::<Result<Vec<_>, _>>().map_err(store_err)
     }
 
-    /// Creates a new pending approval record inside `approvals`.
+    /// Creates a new pending approval record inside `approvals` with default digest and risk.
     pub fn approval_create(
         &self,
         session_id: Option<&str>,
         title: &str,
         scope: &str,
+    ) -> Result<PendingApprovalRecord, DaemonError> {
+        self.approval_create_bound(session_id, None, title, scope, None, None)
+    }
+
+    /// Creates a new pending approval record bound to optional thread, digest, and risk metadata.
+    pub fn approval_create_bound(
+        &self,
+        session_id: Option<&str>,
+        thread_id: Option<&str>,
+        title: &str,
+        scope: &str,
+        action_digest: Option<&str>,
+        action_risk: Option<&str>,
     ) -> Result<PendingApprovalRecord, DaemonError> {
         if title.trim().is_empty() || scope.trim().is_empty() {
             return Err(DaemonError::BadRequest(
@@ -1434,6 +1451,12 @@ impl OrchestrationStore {
             ));
         }
         let now_ns = SystemClock.now_ns();
+        let digest = action_digest
+            .map(ToOwned::to_owned)
+            .unwrap_or_else(|| default_action_digest(session_id, thread_id, scope, title));
+        let risk = action_risk
+            .map(ToOwned::to_owned)
+            .unwrap_or_else(|| infer_action_risk(scope).to_owned());
         let rec = PendingApprovalRecord {
             id: uuid::Uuid::now_v7().to_string(),
             session_id: session_id.map(ToOwned::to_owned),
@@ -1442,12 +1465,24 @@ impl OrchestrationStore {
             status: "pending".to_owned(),
             created_ns: now_ns,
             decided_ns: None,
+            thread_id: thread_id.map(ToOwned::to_owned),
+            action_digest: Some(digest),
+            action_risk: Some(risk),
         };
         let conn = self.conn.lock().map_err(|_| lock_err())?;
         conn.execute(
-            "INSERT INTO approvals (id, session_id, title, scope, status, created_ns)
-             VALUES (?1, ?2, ?3, ?4, 'pending', ?5)",
-            params![rec.id, rec.session_id, rec.title, rec.scope, rec.created_ns],
+            "INSERT INTO approvals (id, session_id, title, scope, status, created_ns, thread_id, action_digest, action_risk)
+             VALUES (?1, ?2, ?3, ?4, 'pending', ?5, ?6, ?7, ?8)",
+            params![
+                rec.id,
+                rec.session_id,
+                rec.title,
+                rec.scope,
+                rec.created_ns,
+                rec.thread_id,
+                rec.action_digest,
+                rec.action_risk
+            ],
         )
         .map_err(store_err)?;
         Ok(rec)
@@ -1457,7 +1492,7 @@ impl OrchestrationStore {
         let conn = self.conn.lock().map_err(|_| lock_err())?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, session_id, title, scope, status, created_ns, decided_ns
+                "SELECT id, session_id, title, scope, status, created_ns, decided_ns, thread_id, action_digest, action_risk
                  FROM approvals ORDER BY created_ns DESC",
             )
             .map_err(store_err)?;
@@ -1471,6 +1506,9 @@ impl OrchestrationStore {
                     status: r.get(4)?,
                     created_ns: r.get(5)?,
                     decided_ns: r.get(6)?,
+                    thread_id: r.get(7)?,
+                    action_digest: r.get(8)?,
+                    action_risk: r.get(9)?,
                 })
             })
             .map_err(store_err)?;
@@ -1503,7 +1541,7 @@ impl OrchestrationStore {
             )));
         }
         conn.query_row(
-            "SELECT id, session_id, title, scope, status, created_ns, decided_ns
+            "SELECT id, session_id, title, scope, status, created_ns, decided_ns, thread_id, action_digest, action_risk
              FROM approvals WHERE id = ?1",
             params![req.approval_id],
             |r| {
@@ -1515,6 +1553,9 @@ impl OrchestrationStore {
                     status: r.get(4)?,
                     created_ns: r.get(5)?,
                     decided_ns: r.get(6)?,
+                    thread_id: r.get(7)?,
+                    action_digest: r.get(8)?,
+                    action_risk: r.get(9)?,
                 })
             },
         )
@@ -2566,6 +2607,68 @@ fn ensure_paired_devices_approved_col(conn: &Connection) -> Result<(), DaemonErr
     Ok(())
 }
 
+fn ensure_approvals_binding_cols(conn: &Connection) -> Result<(), DaemonError> {
+    let mut stmt = conn
+        .prepare("PRAGMA table_info(approvals)")
+        .map_err(store_err)?;
+    let cols = stmt
+        .query_map([], |r| r.get::<_, String>(1))
+        .map_err(store_err)?;
+    let mut has_thread_id = false;
+    let mut has_action_digest = false;
+    let mut has_action_risk = false;
+    for col in cols {
+        match col.map_err(store_err)?.as_str() {
+            "thread_id" => has_thread_id = true,
+            "action_digest" => has_action_digest = true,
+            "action_risk" => has_action_risk = true,
+            _ => {}
+        }
+    }
+    if !has_thread_id {
+        conn.execute("ALTER TABLE approvals ADD COLUMN thread_id TEXT", [])
+            .map_err(store_err)?;
+    }
+    if !has_action_digest {
+        conn.execute("ALTER TABLE approvals ADD COLUMN action_digest TEXT", [])
+            .map_err(store_err)?;
+    }
+    if !has_action_risk {
+        conn.execute("ALTER TABLE approvals ADD COLUMN action_risk TEXT", [])
+            .map_err(store_err)?;
+    }
+    Ok(())
+}
+
+fn default_action_digest(
+    session_id: Option<&str>,
+    thread_id: Option<&str>,
+    scope: &str,
+    title: &str,
+) -> String {
+    let payload = format!(
+        "{}|{}|{scope}|{title}",
+        session_id.unwrap_or(""),
+        thread_id.unwrap_or("")
+    );
+    let hex = blake3::hash(payload.as_bytes()).to_hex();
+    hex.as_str()[..16].to_owned()
+}
+
+fn infer_action_risk(scope: &str) -> &'static str {
+    let lower = scope.to_ascii_lowercase();
+    if lower.contains("force")
+        || lower.contains("delete")
+        || lower.contains("destroy")
+        || lower.contains("drop")
+        || lower.contains("push")
+    {
+        "Non-Reversible"
+    } else {
+        "Reversible"
+    }
+}
+
 fn validate_t3_text(field: &str, value: &str, max_bytes: usize) -> Result<(), DaemonError> {
     let trimmed = value.trim();
     if trimmed.is_empty() || trimmed.len() > max_bytes {
@@ -2866,5 +2969,77 @@ mod tests {
             msg.contains("timed out") && msg.contains("hang-probe"),
             "unexpected timeout error: {msg}"
         );
+    }
+
+    #[test]
+    fn approval_binding_round_trips_and_migrates_legacy_table() {
+        let dir = std::env::temp_dir().join(format!("srxd-orch-approval-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let db_path = dir.join("srx-orchestration.db");
+
+        // Seed a legacy approvals table without binding columns.
+        {
+            let conn = Connection::open(&db_path).unwrap_or_else(|e| panic!("open legacy: {e}"));
+            conn.execute_batch(
+                "CREATE TABLE approvals (
+                    id          TEXT PRIMARY KEY,
+                    session_id  TEXT,
+                    title       TEXT NOT NULL,
+                    scope       TEXT NOT NULL,
+                    status      TEXT NOT NULL CHECK (status IN ('pending', 'allowed', 'denied')),
+                    actor       TEXT,
+                    note        TEXT,
+                    created_ns  INTEGER NOT NULL,
+                    decided_ns  INTEGER
+                ) STRICT;",
+            )
+            .unwrap_or_else(|e| panic!("seed legacy: {e}"));
+        }
+
+        let store = OrchestrationStore::open(&dir, dir.clone())
+            .unwrap_or_else(|e| panic!("open store: {e}"));
+
+        let bound = store
+            .approval_create_bound(
+                Some("sess-1"),
+                Some("thr-7"),
+                "Force push main",
+                "git:force_push",
+                Some("deadbeefcafebabe"),
+                None,
+            )
+            .unwrap_or_else(|e| panic!("create bound: {e}"));
+        assert_eq!(bound.thread_id.as_deref(), Some("thr-7"));
+        assert_eq!(bound.action_digest.as_deref(), Some("deadbeefcafebabe"));
+        assert_eq!(bound.action_risk.as_deref(), Some("Non-Reversible"));
+
+        let listed = store
+            .approval_list()
+            .unwrap_or_else(|e| panic!("list approvals: {e}"));
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].thread_id.as_deref(), Some("thr-7"));
+        assert_eq!(listed[0].action_digest.as_deref(), Some("deadbeefcafebabe"));
+        assert_eq!(listed[0].action_risk.as_deref(), Some("Non-Reversible"));
+
+        let decided = store
+            .approval_decide(&ApprovalDecideReq {
+                approval_id: bound.id.clone(),
+                allow: true,
+                actor: "operator".to_owned(),
+                note: None,
+            })
+            .unwrap_or_else(|e| panic!("decide approval: {e}"));
+        assert_eq!(decided.status, "allowed");
+        assert_eq!(decided.thread_id.as_deref(), Some("thr-7"));
+        assert_eq!(decided.action_digest.as_deref(), Some("deadbeefcafebabe"));
+        assert_eq!(decided.action_risk.as_deref(), Some("Non-Reversible"));
+
+        let default_rec = store
+            .approval_create(Some("sess-2"), "Read status", "fs:read")
+            .unwrap_or_else(|e| panic!("create default: {e}"));
+        assert_eq!(default_rec.action_digest.as_deref().map(str::len), Some(16));
+        assert_eq!(default_rec.action_risk.as_deref(), Some("Reversible"));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

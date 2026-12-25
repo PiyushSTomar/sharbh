@@ -1557,6 +1557,9 @@ fn ver_surf_67_daemon_bridge_rbac_and_live_unix_ipc() {
                 status: "pending".to_owned(),
                 created_ns: 1,
                 decided_ns: None,
+                thread_id: None,
+                action_digest: None,
+                action_risk: None,
             };
             let mut sessions: Vec<LiveSessionInfo> = Vec::new();
             let mut pty_buf = String::new();
@@ -2121,6 +2124,9 @@ fn ver_surf_67_hardening_daemon_ipc_symlinks_validation_and_diff_redaction() {
             status: "pending".to_owned(),
             created_ns: 1,
             decided_ns: None,
+            thread_id: None,
+            action_digest: None,
+            action_risk: None,
         };
         if let Ok((mut stream, _)) = listener.accept() {
             let mut rx = StreamSeqTracker::new();

@@ -346,6 +346,9 @@ mod unix_tui_live_control_tests {
                                     status: status.to_owned(),
                                     created_ns: 1,
                                     decided_ns: Some(2),
+                                    thread_id: None,
+                                    action_digest: None,
+                                    action_risk: None,
                                 })
                                 .unwrap_or_default()
                             }

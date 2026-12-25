@@ -6181,6 +6181,9 @@ mod wave2_ui_tests {
             status: "pending".to_owned(),
             created_ns: 1,
             decided_ns: None,
+            thread_id: None,
+            action_digest: None,
+            action_risk: None,
         });
         let pending_html = render_workspace_page(&WorkspaceView {
             egress: EgressTier::AirgapLocal,

@@ -424,6 +424,7 @@ pub struct SharbhDesktopView {
     pub approval_capsule_open: bool,
     pub approval_esc_hint_visible: bool,
     pub approval_selected: usize,
+    approval_dwell_started_at: Option<std::time::Instant>,
     pub ime_state: crate::gpui::input::TextInputImeState,
     pub term_selection: Option<((usize, usize), (usize, usize))>,
     pub term_dragging: bool,
@@ -777,6 +778,7 @@ impl SharbhDesktopView {
             approval_capsule_open: false,
             approval_esc_hint_visible: false,
             approval_selected: 0,
+            approval_dwell_started_at: None,
             ime_state: crate::gpui::input::TextInputImeState::default(),
             term_selection: None,
             term_dragging: false,
@@ -3102,6 +3104,7 @@ impl SharbhDesktopView {
         self.approval_capsule_open = true;
         self.approval_esc_hint_visible = false;
         self.approval_selected = 0;
+        self.approval_dwell_started_at = Some(std::time::Instant::now());
         self.ime_state.clear();
         self.active_input = InputTarget::None;
     }
@@ -3112,6 +3115,7 @@ impl SharbhDesktopView {
             self.shell.overlays.dismiss(OverlayKind::ApprovalCard);
             self.approval_capsule_open = false;
             self.approval_esc_hint_visible = false;
+            self.approval_dwell_started_at = None;
             self.ime_state.clear();
             self.active_input = self.prior_input;
             self.status_message = "Approval minimized to titlebar beacon (Alt+A).".to_owned();
@@ -6139,6 +6143,18 @@ impl SharbhDesktopView {
         approval_id: String,
         allow: bool,
     ) -> Result<(), SurfaceError> {
+        if let Some(rec) = self
+            .shell
+            .live_state()
+            .approvals
+            .iter()
+            .find(|a| a.id == approval_id)
+        {
+            let elapsed_ms = self.approval_dwell_started_at.map_or(0, |t| {
+                u64::try_from(t.elapsed().as_millis()).unwrap_or(u64::MAX)
+            });
+            crate::daemon::check_approval_dwell(rec, allow, elapsed_ms)?;
+        }
         let _ = self
             .shell
             .dispatch_live_action(DesktopLiveAction::DecideApproval(ApprovalDecideReq {
@@ -7901,11 +7917,16 @@ impl SharbhDesktopView {
                     self.status_message = crate::gpui::capsule::APPROVAL_ESC_MICRO_HINT.to_owned();
                 }
                 "up" | "backtab" => {
+                    let prev = self.approval_selected;
                     self.approval_selected = self.approval_selected.saturating_sub(1);
+                    if self.approval_selected != prev {
+                        self.approval_dwell_started_at = Some(std::time::Instant::now());
+                    }
                 }
                 "down" | "tab" => {
                     if self.approval_selected + 1 < count {
                         self.approval_selected += 1;
+                        self.approval_dwell_started_at = Some(std::time::Instant::now());
                     }
                 }
                 "enter" | "a" if !ctrl && !platform && !alt && !self.shell.is_kiosk_tv() => {

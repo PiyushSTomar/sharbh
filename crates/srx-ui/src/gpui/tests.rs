@@ -2459,6 +2459,9 @@ fn safety_capsule_keyboard_navigation_and_morph_popover_home_end() {
             status: "pending".to_owned(),
             created_ns: 1,
             decided_ns: None,
+            thread_id: None,
+            action_digest: None,
+            action_risk: None,
         },
         srx_proto::PendingApprovalRecord {
             id: "ap-2".to_owned(),
@@ -2468,6 +2471,9 @@ fn safety_capsule_keyboard_navigation_and_morph_popover_home_end() {
             status: "pending".to_owned(),
             created_ns: 2,
             decided_ns: None,
+            thread_id: None,
+            action_digest: None,
+            action_risk: None,
         },
     ];
     view.shell.set_live_state_for_test(live);

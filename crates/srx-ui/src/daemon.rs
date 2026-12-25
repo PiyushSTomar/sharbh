@@ -3319,4 +3319,86 @@ mod ipc_worker_tests {
             reset_main_thread_ipc_calls_for_test();
         }
     }
+
+    #[test]
+    fn approval_dwell_and_binding_formatter_enforce_non_reversible_safety_gate() {
+        let non_rev = PendingApprovalRecord {
+            id: "ap-nr".to_owned(),
+            session_id: Some("s-1".to_owned()),
+            title: "Force push".to_owned(),
+            scope: "git:force_push".to_owned(),
+            status: "pending".to_owned(),
+            created_ns: 1,
+            decided_ns: None,
+            thread_id: Some("thr-42".to_owned()),
+            action_digest: Some("0123456789abcdef".to_owned()),
+            action_risk: Some("Non-Reversible".to_owned()),
+        };
+        assert!(is_non_reversible_approval(&non_rev));
+        assert!(check_approval_dwell(&non_rev, true, 0).is_err());
+        assert!(check_approval_dwell(&non_rev, true, NON_REVERSIBLE_DWELL_MS - 1).is_err());
+        assert!(check_approval_dwell(&non_rev, true, NON_REVERSIBLE_DWELL_MS).is_ok());
+        assert!(check_approval_dwell(&non_rev, false, 0).is_ok());
+        let line = format_approval_binding(&non_rev);
+        assert!(line.contains("id=ap-nr"));
+        assert!(line.contains("thread=thr-42"));
+        assert!(line.contains("digest=0123456789abcdef"));
+        assert!(line.contains("risk=Non-Reversible"));
+
+        let rev = PendingApprovalRecord {
+            action_risk: Some("Reversible".to_owned()),
+            thread_id: None,
+            action_digest: None,
+            ..non_rev
+        };
+        assert!(!is_non_reversible_approval(&rev));
+        assert!(check_approval_dwell(&rev, true, 0).is_ok());
+        let fallback_line = format_approval_binding(&rev);
+        assert!(fallback_line.contains("thread=s-1"));
+        assert!(fallback_line.contains("digest=none"));
+    }
+}
+
+/// Minimum dwell duration in milliseconds before allowing a `Non-Reversible` approval.
+pub const NON_REVERSIBLE_DWELL_MS: u64 = 500;
+
+/// Returns `true` when `rec.action_risk` marks a non-reversible or destructive action.
+pub fn is_non_reversible_approval(rec: &PendingApprovalRecord) -> bool {
+    matches!(
+        rec.action_risk
+            .as_deref()
+            .map(|s| s.trim().to_ascii_lowercase())
+            .as_deref(),
+        Some("non-reversible" | "non_reversible" | "nonreversible" | "destructive")
+    )
+}
+
+/// Enforces the `>= 500 ms` dwell guard before allowing a `Non-Reversible` approval.
+pub fn check_approval_dwell(
+    rec: &PendingApprovalRecord,
+    allow: bool,
+    elapsed_ms: u64,
+) -> Result<(), SurfaceError> {
+    if !allow || !is_non_reversible_approval(rec) || elapsed_ms >= NON_REVERSIBLE_DWELL_MS {
+        return Ok(());
+    }
+    Err(SurfaceError::Platform(format!(
+        "Wait {} ms before allowing non-reversible approval {} (500 ms safety dwell).",
+        NON_REVERSIBLE_DWELL_MS - elapsed_ms,
+        rec.id
+    )))
+}
+
+/// Formats the canonical `(id, thread, digest, risk)` binding line shown in the approval capsule.
+pub fn format_approval_binding(rec: &PendingApprovalRecord) -> String {
+    format!(
+        "id={} · thread={} · digest={} · risk={}",
+        rec.id,
+        rec.thread_id
+            .as_deref()
+            .or(rec.session_id.as_deref())
+            .unwrap_or("unbound"),
+        rec.action_digest.as_deref().unwrap_or("none"),
+        rec.action_risk.as_deref().unwrap_or("unspecified"),
+    )
 }
