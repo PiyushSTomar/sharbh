@@ -323,6 +323,20 @@ const VER_SURF_GATES: &[GateStep] = &[
     },
     GateStep {
         gate: "VER-SURF-76",
+        label: "srx-ui headless GPUI critical pressure yield reclaim",
+        args: &[
+            "test",
+            "-p",
+            "srx-ui",
+            "--features",
+            "gpui-headless",
+            "--test",
+            "gpui_headless_e2e",
+            "live_critical_pressure_push_triggers_gpui_yield_reclaim_and_flat_render",
+        ],
+    },
+    GateStep {
+        gate: "VER-SURF-76",
         label: "srx-kit user-global [surface] TOML reader and atomic writer",
         args: &[
             "test",

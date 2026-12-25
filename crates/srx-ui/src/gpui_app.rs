@@ -20,8 +20,8 @@ use crate::state::{
     MAX_RAIL_WIDTH_PX, MAX_SPLIT_RATIO, MIN_INSPECTOR_WIDTH_PX, MIN_RAIL_WIDTH_PX, MIN_SPLIT_RATIO,
     QUOTA_PANEL_FILENAME, QuotaPanelStateV1, SrxCapWriteReport, WORKBENCH_LAYOUT_FILENAME,
     WORKBENCH_LAYOUT_V2_FILENAME, WorkbenchLayoutV1, WorkbenchLayoutV2,
-    load_or_default_quota_panel_file, load_or_migrate_workbench_layout_v2,
-    save_quota_panel_file, save_workbench_layout_v2,
+    load_or_default_quota_panel_file, load_or_migrate_workbench_layout_v2, save_quota_panel_file,
+    save_workbench_layout_v2,
 };
 use crate::terminal::{
     DEFAULT_TERM_COLS, DEFAULT_TERM_ROWS, MAX_TERM_COLS, MAX_TERM_ROWS, MIN_TERM_COLS,
@@ -389,10 +389,7 @@ pub struct VsCodeImportUiSummary {
 }
 
 /// Computes the deterministic `blake3` key used to scope `workbench-layout.v2.json` entries.
-pub fn compute_repo_root_hash(
-    workspace_root: Option<&Path>,
-    state_dir: Option<&Path>,
-) -> [u8; 32] {
+pub fn compute_repo_root_hash(workspace_root: Option<&Path>, state_dir: Option<&Path>) -> [u8; 32] {
     if let Some(root) = workspace_root {
         let key_path = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
         return *blake3::hash(key_path.to_string_lossy().as_bytes()).as_bytes();
@@ -1365,6 +1362,44 @@ impl SharbhDesktopView {
             .elapsed()
             .as_millis()
             .min(u128::from(u64::MAX)) as u64
+    }
+
+    /// Applies live `UiPressurePush` events and computes any cooperative Phase-B yield ack.
+    pub fn apply_live_pressure_events(
+        &mut self,
+        events: &[srx_proto::UiPressurePush],
+    ) -> (usize, Option<srx_proto::UiEffectsYieldAck>) {
+        let now_ms = self.morph_now_ms();
+        let mut applied = 0usize;
+        let mut yield_ack = None;
+        for ev in events {
+            if self
+                .shell
+                .apply_ui_pressure_push(ev.clone(), now_ms)
+                .is_some()
+            {
+                applied = applied.saturating_add(1);
+                let critical = ev.pressure == srx_proto::PressureLevel::Critical;
+                let elevated_llm =
+                    ev.llm_active && ev.pressure == srx_proto::PressureLevel::Elevated;
+                if critical || elevated_llm {
+                    let req = srx_proto::UiEffectsYieldRequest {
+                        seq: ev.seq,
+                        reclaim_offscreen_targets: critical,
+                        reason: if ev.llm_active {
+                            "llm_pressure".to_owned()
+                        } else {
+                            "memory_pressure".to_owned()
+                        },
+                    };
+                    yield_ack = Some(self.shell.handle_ui_effects_yield(&req, now_ms));
+                }
+            }
+        }
+        if applied > 0 {
+            self.mark_region_dirty(PartRegion::StatusBar);
+        }
+        (applied, yield_ack)
     }
 
     /// Sets the user-global `config.toml` path used to persist manual morph preferences.
@@ -2928,8 +2963,11 @@ impl SharbhDesktopView {
         let live_worktrees: BTreeSet<String> =
             state.worktrees.iter().map(|w| w.id.clone()).collect();
         let live_runs: BTreeSet<String> = state.runs.iter().map(|r| r.id.clone()).collect();
-        let live_sessions: BTreeSet<String> =
-            state.sessions.iter().map(|s| s.session_id.clone()).collect();
+        let live_sessions: BTreeSet<String> = state
+            .sessions
+            .iter()
+            .map(|s| s.session_id.clone())
+            .collect();
         let first_wt = state.worktrees.first().map(|w| w.id.clone());
         let first_run = state.runs.first().map(|r| r.id.clone());
         let first_sess = state.sessions.first().map(|s| s.session_id.clone());
@@ -3026,7 +3064,9 @@ impl SharbhDesktopView {
         is_global_control: bool,
     ) -> Result<u64, SurfaceError> {
         let Some(worker) = self.daemon_worker.as_ref() else {
-            return Err(SurfaceError::Platform("daemon worker not running".to_owned()));
+            return Err(SurfaceError::Platform(
+                "daemon worker not running".to_owned(),
+            ));
         };
         self.daemon_req_seq = self.daemon_req_seq.wrapping_add(1);
         let req_id = self.daemon_req_seq;
@@ -6162,63 +6202,65 @@ impl SharbhDesktopView {
         let seq = self.pending_term_resize_seq;
         self.pending_term_resize_dims = Some((sid.clone(), c, r));
         let debounce_ms = crate::gpui::pty::TERM_RESIZE_DEBOUNCE_MS;
-        self.term_resize_task = Some(cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            cx.background_executor()
-                .timer(Duration::from_millis(debounce_ms))
-                .await;
-            let Ok(dispatch_target) = this.update(cx, |view, cx| {
-                if view.pending_term_resize_seq != seq || view.shell.is_kiosk_tv() {
-                    return None;
-                }
-                view.pending_term_resize_dims = None;
-                if view.last_term_dims.get(&sid).copied() == Some((c, r)) {
-                    return None;
-                }
-                view.last_term_dims.insert(sid.clone(), (c, r));
-                view.terminal_emulators
-                    .entry(sid.clone())
-                    .or_insert_with(|| TerminalScreen::new(usize::from(c), usize::from(r)))
-                    .resize(usize::from(c), usize::from(r));
-                view.mark_region_dirty(PartRegion::TerminalDock);
-                cx.notify();
-                if view.shell.live_state().connected {
-                    if view.daemon_worker.is_some() {
-                        let _ = view.submit_daemon_action(
-                            DesktopLiveAction::ResizeSession(SessionResizeReq {
-                                session_id: sid.clone(),
-                                cols: c,
-                                rows: r,
-                            }),
-                            Some(sid),
-                            false,
-                        );
-                        None
-                    } else {
-                        view.shell
-                            .daemon_state_dir()
-                            .map(|state_dir| (state_dir, sid.clone(), c, r))
-                    }
-                } else {
-                    None
-                }
-            }) else {
-                return;
-            };
-            if let Some((state_dir, sid, c, r)) = dispatch_target {
-                let _ = cx
-                    .background_executor()
-                    .spawn(async move {
-                        let _ = DesktopDaemonClient::new(state_dir).execute(
-                            DesktopLiveAction::ResizeSession(SessionResizeReq {
-                                session_id: sid,
-                                cols: c,
-                                rows: r,
-                            }),
-                        );
-                    })
+        self.term_resize_task = Some(cx.spawn(
+            async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(debounce_ms))
                     .await;
-            }
-        }));
+                let Ok(dispatch_target) = this.update(cx, |view, cx| {
+                    if view.pending_term_resize_seq != seq || view.shell.is_kiosk_tv() {
+                        return None;
+                    }
+                    view.pending_term_resize_dims = None;
+                    if view.last_term_dims.get(&sid).copied() == Some((c, r)) {
+                        return None;
+                    }
+                    view.last_term_dims.insert(sid.clone(), (c, r));
+                    view.terminal_emulators
+                        .entry(sid.clone())
+                        .or_insert_with(|| TerminalScreen::new(usize::from(c), usize::from(r)))
+                        .resize(usize::from(c), usize::from(r));
+                    view.mark_region_dirty(PartRegion::TerminalDock);
+                    cx.notify();
+                    if view.shell.live_state().connected {
+                        if view.daemon_worker.is_some() {
+                            let _ = view.submit_daemon_action(
+                                DesktopLiveAction::ResizeSession(SessionResizeReq {
+                                    session_id: sid.clone(),
+                                    cols: c,
+                                    rows: r,
+                                }),
+                                Some(sid),
+                                false,
+                            );
+                            None
+                        } else {
+                            view.shell
+                                .daemon_state_dir()
+                                .map(|state_dir| (state_dir, sid.clone(), c, r))
+                        }
+                    } else {
+                        None
+                    }
+                }) else {
+                    return;
+                };
+                if let Some((state_dir, sid, c, r)) = dispatch_target {
+                    let _ = cx
+                        .background_executor()
+                        .spawn(async move {
+                            let _ = DesktopDaemonClient::new(state_dir).execute(
+                                DesktopLiveAction::ResizeSession(SessionResizeReq {
+                                    session_id: sid,
+                                    cols: c,
+                                    rows: r,
+                                }),
+                            );
+                        })
+                        .await;
+                }
+            },
+        ));
     }
 
     /// Converts window pixel coordinates into `(row, col)` inside the terminal viewport.
@@ -6340,8 +6382,8 @@ impl SharbhDesktopView {
             let mut swarm_elapsed_ms: u64 = 0;
             let mut pressure_elapsed_ms: u64 = 0;
             loop {
-                let Ok((interval, tier, kiosk_tv, state_dir_opt, has_worker, targets)) =
-                    this.read_with(cx, |view, _| {
+                let Ok((interval, tier, kiosk_tv, state_dir_opt, has_worker, targets)) = this
+                    .read_with(cx, |view, _| {
                         let mut reqs = Vec::new();
                         for sess in view.shell.live_state().sessions.iter().take(4) {
                             let cursor = *view.session_cursors.get(&sess.session_id).unwrap_or(&0);
@@ -6390,11 +6432,8 @@ impl SharbhDesktopView {
                     if has_worker {
                         let updated = this.update(cx, |view, _| {
                             view.tv_minute_tick = started.elapsed().as_secs() / 60;
-                            let _ = view.submit_daemon_action(
-                                DesktopLiveAction::Refresh,
-                                None,
-                                true,
-                            );
+                            let _ =
+                                view.submit_daemon_action(DesktopLiveAction::Refresh, None, true);
                         });
                         if updated.is_err() {
                             break;
@@ -6468,6 +6507,7 @@ impl SharbhDesktopView {
                     && let Some(state_dir) = state_dir_opt
                 {
                     pressure_elapsed_ms = 0;
+                    let ack_state_dir = state_dir.clone();
                     let fetched = cx
                         .background_executor()
                         .spawn(async move {
@@ -6479,20 +6519,23 @@ impl SharbhDesktopView {
                         && !events.is_empty()
                     {
                         let push_res = this.update(cx, |view, cx| {
-                            let now_ms = view.morph_now_ms();
-                            let mut applied = 0usize;
-                            for ev in events {
-                                if view.shell.apply_ui_pressure_push(ev, now_ms).is_some() {
-                                    applied = applied.saturating_add(1);
-                                }
-                            }
+                            let (applied, yield_ack) = view.apply_live_pressure_events(&events);
                             if applied > 0 {
-                                view.mark_region_dirty(PartRegion::StatusBar);
                                 cx.notify();
                             }
+                            yield_ack
                         });
-                        if push_res.is_err() {
-                            break;
+                        match push_res {
+                            Ok(Some(ack)) => {
+                                cx.background_executor()
+                                    .spawn(async move {
+                                        let _ = DesktopDaemonClient::new(ack_state_dir)
+                                            .report_ui_effects_yield_ack(&ack);
+                                    })
+                                    .detach();
+                            }
+                            Ok(None) => {}
+                            Err(_) => break,
                         }
                     }
                 }

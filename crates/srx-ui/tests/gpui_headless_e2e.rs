@@ -535,3 +535,42 @@ fn morph_popover_renders_persists_surface_config_and_restores_focus_in_headless_
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn live_critical_pressure_push_triggers_gpui_yield_reclaim_and_flat_render() {
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+
+    let push = srx_proto::UiPressurePush {
+        seq: 10,
+        pressure: srx_proto::PressureLevel::Critical,
+        psi_some_avg10_bps: 3_000,
+        available_bytes: 512 * 1024 * 1024,
+        llm_active: true,
+    };
+    let (applied, ack_opt) = view.update(vcx, |v, cx| {
+        v.shell.offscreen_targets.allocate(8 * 1024 * 1024);
+        let res = v.apply_live_pressure_events(std::slice::from_ref(&push));
+        cx.notify();
+        res
+    });
+    assert_eq!(applied, 1);
+    let ack = ack_opt.unwrap_or_else(|| panic!("expected critical pressure yield ack"));
+    assert_eq!(ack.seq, 10);
+    assert_eq!(ack.reclaimed_bytes, 8 * 1024 * 1024);
+    assert_eq!(ack.active_profile, srx_proto::FidelityProfile::Flat);
+    assert!(ack.effects_paused);
+    let allocated_after = view.read_with(vcx, |v, _| v.shell.offscreen_targets.allocated_bytes());
+    assert_eq!(allocated_after, 0);
+
+    vcx.run_until_parked();
+    assert!(
+        vcx.refresh().is_ok(),
+        "post-yield critical Flat render must succeed"
+    );
+
+    // Re-applying identical seq=10 push is deduplicated with no yield ack.
+    let (dup_applied, dup_ack) = view.update(vcx, |v, _| v.apply_live_pressure_events(&[push]));
+    assert_eq!(dup_applied, 0);
+    assert!(dup_ack.is_none());
+}
