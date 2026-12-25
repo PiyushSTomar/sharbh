@@ -142,6 +142,7 @@ fn is_invisible_or_control(c: char) -> bool {
                 | '\u{FEFF}'
                 | '\u{FFA0}'
                 | '\u{FFF9}'..='\u{FFFB}'
+                | '\u{E0000}'..='\u{E007F}'
         )
 }
 
@@ -549,6 +550,7 @@ pub struct MeshSupervisor {
     heartbeats: BTreeMap<[u8; 16], i64>,
     lease_peers: BTreeMap<[u8; 16], [u8; 16]>,
     lease_grants: BTreeMap<[u8; 16], uuid::Uuid>,
+    pending_release_grants: Vec<uuid::Uuid>,
 }
 
 impl Default for MeshSupervisor {
@@ -578,6 +580,7 @@ impl MeshSupervisor {
             heartbeats: BTreeMap::new(),
             lease_peers: BTreeMap::new(),
             lease_grants: BTreeMap::new(),
+            pending_release_grants: Vec::new(),
         }
     }
 
@@ -971,6 +974,11 @@ impl MeshSupervisor {
         now_ns: i64,
         audit: Option<&AuditStore>,
     ) -> usize {
+        if let Some(kdb) = store {
+            for grant_id in self.pending_release_grants.drain(..) {
+                let _ = kdb.release_slot(grant_id, now_ns);
+            }
+        }
         let expired: Vec<[u8; 16]> = self
             .heartbeats
             .iter()
@@ -986,6 +994,8 @@ impl MeshSupervisor {
                 .unwrap_or_else(|| uuid::Uuid::from_bytes(*lease_id));
             if let Some(kdb) = store {
                 let _ = kdb.release_slot(grant_id, now_ns);
+            } else if self.pending_release_grants.len() < MAX_ACTIVE_HEARTBEATS {
+                self.pending_release_grants.push(grant_id);
             }
             record_mesh_audit(
                 audit,
@@ -1379,7 +1389,11 @@ impl MeshSupervisor {
         if expired {
             self.heartbeats.remove(&lease_id);
             self.lease_peers.remove(&lease_id);
-            self.lease_grants.remove(&lease_id);
+            if let Some(grant_id) = self.lease_grants.remove(&lease_id)
+                && self.pending_release_grants.len() < MAX_ACTIVE_HEARTBEATS
+            {
+                self.pending_release_grants.push(grant_id);
+            }
             return serde_json::json!({ "acked": false, "ttl_ms": 0, "expired": true });
         }
         if let Some(slot) = self.heartbeats.get_mut(&lease_id) {
@@ -1404,6 +1418,7 @@ impl MeshSupervisor {
         self.heartbeats.clear();
         self.lease_peers.clear();
         self.lease_grants.clear();
+        self.pending_release_grants.clear();
         self.start_cooldown(now_mono, now_ns);
         record_mesh_audit(audit, "evicted", None, Some("DonorPreempted"), now_ns);
         Ok(serde_json::json!({
@@ -1657,6 +1672,21 @@ impl MeshSupervisor {
         }
         if self.is_paused(now_mono) || self.is_in_cooldown(now_mono, now_ns) {
             return Err("donor is paused or in post-eviction cooldown".to_owned());
+        }
+        if shard_opts.shard_id.is_empty()
+            || shard_opts.shard_id.len() > MAX_JOB_ID_BYTES
+            || shard_opts
+                .shard_id
+                .chars()
+                .any(|c| c.is_whitespace() || is_invisible_or_control(c))
+        {
+            return Err("invalid shard_id".to_owned());
+        }
+        if shard_opts.rtt_us < 0 || shard_opts.bandwidth_mbps <= 0 {
+            return Err(
+                "invalid shard link metrics: rtt_us must be >= 0 and bandwidth_mbps must be > 0"
+                    .to_owned(),
+            );
         }
         let effective_tier = enforceable_donor_sandbox_tier(sandbox_tier);
         let trust_tier = peer

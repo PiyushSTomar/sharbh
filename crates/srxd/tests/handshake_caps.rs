@@ -1553,6 +1553,14 @@ fn mesh_heartbeat_ttl_reaps_stale_leases_and_releases_kernel_grants()
         None,
     )?;
     assert!(r3.granted);
+
+    // Storeless reap enqueues the grant ID so the next reap with Some(store) releases it.
+    let t62 = t46 + 16_000_000_000;
+    assert_eq!(store2.list_active_grants(t62)?.len(), 1);
+    assert_eq!(sup.reap_expired_leases(None, t62, None), 1);
+    assert_eq!(store2.list_active_grants(t62)?.len(), 1);
+    assert_eq!(sup.reap_expired_leases(Some(&store2), t62, None), 0);
+    assert_eq!(store2.list_active_grants(t62)?.len(), 0);
     Ok(())
 }
 
@@ -1661,6 +1669,41 @@ fn mesh_serve_inference_shard_gate_enforces_cedar_inv_15f() -> Result<(), Box<dy
         ),
         (personal_no_infer, ok_opts),
         (unknown_peer, ok_opts),
+        (
+            personal_ok,
+            MeshShardPolicyOpts {
+                rtt_us: -1,
+                ..ok_opts
+            },
+        ),
+        (
+            personal_ok,
+            MeshShardPolicyOpts {
+                bandwidth_mbps: 0,
+                ..ok_opts
+            },
+        ),
+        (
+            personal_ok,
+            MeshShardPolicyOpts {
+                shard_id: "",
+                ..ok_opts
+            },
+        ),
+        (
+            personal_ok,
+            MeshShardPolicyOpts {
+                shard_id: "shard\u{202E}0",
+                ..ok_opts
+            },
+        ),
+        (
+            personal_ok,
+            MeshShardPolicyOpts {
+                shard_id: "shard\u{E0041}0",
+                ..ok_opts
+            },
+        ),
     ] {
         assert!(
             sup.serve_inference_shard_gate(
