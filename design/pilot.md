@@ -91,6 +91,8 @@ ORG_MDM_PK_HEX="$(tr -d '[:space:]' < ./org-mdm.pub.hex)"
 srx policy sign --org-mdm org-mdm.json --signing-key ./org-mdm.seed --out org-mdm.sig --json
 srx policy validate --org-mdm org-mdm.json --cedar org-addon.cedar --json
 srx policy validate --org-mdm org-mdm.json --org-mdm-sig org-mdm.sig --verifying-key-hex "$ORG_MDM_PK_HEX" --json
+srx org verify --kind reload --file org-reload-v2.json --roots org-quorum-roots.json --check-smt --json
+cargo xtask enterprise pilot --json
 ```
 
 ### Step 4 (Minutes 9–12): Inspect Air-Gap Posture and Audit Integrity

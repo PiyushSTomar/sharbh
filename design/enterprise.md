@@ -205,7 +205,7 @@ flowchart LR
 
 | Component | Horizon | Reuse Base | Key Contract |
 | :--- | :---: | :--- | :--- |
-| `srx-control` (CI mode) | `H1` | `srx-verify::cedar_smt` | Stateless `cvc5` checks (timeout/RAM capped) in customer CI; offline org key signs `OrgMdm`. |
+| `srx-control` (CI mode) | `H1` | `srx-verify::cedar_smt` (`verify_org_mdm_v2_overlay_formal`) | Stateless `cvc5` checks (timeout/RAM capped) in customer CI via `srx org verify --kind reload --check-smt`; offline org key signs `OrgMdm`. |
 | `srx-mirror` | `H1–H2` | `SharbhDev/hub`, `srx-policy::hub`, `hub_download` | Notarized `.tar.zst`, `srx-advisory.db` (weekly `H1` + Top-`15–25` `MCP` `Cedar`/digest packs; daily `H2+`), `srx-pricing.yaml`, `OCI` 1.1 mirrors. |
 | `ADD-CATALOG` & `SRX-TEAM` edge | `H2–H3` | Pure-Rust build CI + external MoR | `H2`: `<= 15` permissive pure-Rust/`WASI` weekly rebuilds (`>= 2` FTEs, no 3P IP indemnity) + disjoint-domain MoR pull tokens. `H3`: `50–100+` daily `WASI 0.3` factory (`6–10` FTEs). |
 | `srx-control serve` (HA) | `H2` | Pure Rust (`hyper 1.x`, `rustls`, `ring`) + Postgres HA | `OIDC`/`SCIM` to `Cedar`, push fan-out with backoff, mTLS PKI rotation, soft-cap seat true-up. |
@@ -487,9 +487,9 @@ Base directory for relative paths below: `design/` (run all edits in dedicated G
 14. **`../crates/srx-xtask/src/validate.rs` and `../crates/srx-xtask/src/repro.rs` (Done — Gate 4 Diff Tool)**
     * **Scope:** `check_zero_entitlement_boundary` (`validate.rs:793-821`) and `cargo xtask release verify-repro` (`repro.rs`).
     * **Action:** Keep `deny.toml:106-110` for source allowlists. Implemented pure-Rust cross-OS signature-strip diffing (`ELF`, `Mach-O` 64-bit LE, `PE32+`) matching [verify.md](../specs/verify.md) §3.4 Gate 4 with unit tests and symlink/trailing-byte rejection.
-15. **`../crates/srx-xtask/src/sn.rs` and `../prangri/.srx/gates.yaml` (Modify when Act-2 Proof Runs)**
-    * **Scope:** `check_bench_model_prereq` (`sn.rs:198-206`, `venture.md:113`: `N >= 3`, `30–50` tasks) and `G14-HW-PI-ZERO` (`status: "planned"`).
-    * **Action:** Wire `sn.rs` to the `Shulni` benchmark runner spec to unlock `M4` (`G0`, `G2`, `G14`) for `SN-*` SKUs. Update `G14-HW-PI-ZERO` to `measured` upon physical Pi Zero 2 W receipt (unlocks `PN-SBC`; `PN-HMI` also requires `M4`).
+15. **`../crates/srx-xtask/src/sn.rs`, `../crates/srx-xtask/src/enterprise.rs`, and `../prangri/.srx/gates.yaml` (Tooling Landed — External Gates Pending)**
+    * **Scope:** `check_bench_model_prereq` (`sn.rs`), `cargo xtask enterprise <pilot|gates|fips-audit|readiness>` (`enterprise.rs`), and `G14-HW-PI-ZERO` (`harness_ready`).
+    * **Action:** `sn bench` now invokes `shulni/crates/sn-xtask` (`bench verify` and loopback-only `g2 --endpoint <url>`). `enterprise.rs` audits Pilot `#1` kit/seams, `M4`/`G14` gate ledgers (`--strict`), and `OQ-B2` `BLAKE3`/FIPS surfaces plus `deny.toml` bans. Keep external gates honest until Pilot `#1` LOI, `M4`/`G14` physical runs, and the `OQ-B2` anchor PO close.
 
 *(Note: Public `Apache-2.0` enterprise seams `SEAM-01`, `SEAM-03`, `SEAM-04`, and Gate 4 `verify-repro` are implemented in code and specs in [proto.md](../specs/proto.md) §3.3.2, [kernel.md](../specs/kernel.md) §3.2.5, [sandbox.md](../specs/sandbox.md) §3.3.1, and [verify.md](../specs/verify.md) §3.4 Gate 4.)*
 

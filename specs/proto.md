@@ -1794,6 +1794,7 @@ All four opcodes and strict DTOs live in `crates/srx-proto/src/daemon_rpc.rs` an
 * **`OrgFreezeStatusResp` (`#[serde(deny_unknown_fields)]`):** Returns `frozen: bool`, `active_policy_epoch: u64`, `signer_set_epoch: u64`, `not_after_ns: Option<i64>`, `remaining_wall_ns: Option<u64>`, and `grace_mode: String`.
 * **`SpendLeaseV1` (`#[serde(deny_unknown_fields)]`, `SPEND_LEASE_V1_SCHEMA_VER = 1`):** Carries `schema_ver: u32`, `lease_id: String` (canonical lowercase UUIDv7 linked to `FinOpsExtV1.spend_lease_id`), `org_scope: String`, `signer_set_epoch: u64`, optional `cost_center: Option<String>`, `principal_scope: String`, `budget_micro_usd: u64`, optional `max_request_micro_usd: Option<u64>`, `issued_ns: i64`, `expires_ns: i64`, `allow_local_fallback: bool`, and `signature: OrgKeySig`.
 * Offline signing and checks run through `srx org sign-lease` and `srx org verify --kind lease` (`crates/srx/src/org.rs`).
+* For `H1` `srx-control` CI mode, `srx org verify --kind reload --check-smt [--cvc5-bin <path> --cvc5-sha256 <hex> --cvc5-timeout-ms <ms>]` runs composed baseline and overlay SMT-LIB2 emission, live `Cedar` witness checks, and optional pinned `cvc5` proofs via `srx-verify`.
 * Keep `ProtoVersion { major: 1, minor: 0 }`. `srxd` stays `rustls`-free and verifies Ed25519 quorum signatures directly without license checks.
 * Freeze frames never carry prompt content, source code, or credential material. Reject unknown fields and duplicate signer key IDs fail-closed.
 
