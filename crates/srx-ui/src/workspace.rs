@@ -203,7 +203,16 @@ pub fn classify_extension(rel_path: &str) -> FilePreviewKind {
         FilePreviewKind::Image
     } else if lower.ends_with(".pdf") {
         FilePreviewKind::Pdf
-    } else if lower.ends_with(".wasm")
+    } else if is_svg_extension(&lower)
+        || is_audio_extension(&lower)
+        || is_video_extension(&lower)
+        || lower.ends_with(".gif")
+        || lower.ends_with(".bmp")
+        || lower.ends_with(".tif")
+        || lower.ends_with(".tiff")
+        || lower.ends_with(".avif")
+        || lower.ends_with(".heic")
+        || lower.ends_with(".wasm")
         || lower.ends_with(".so")
         || lower.ends_with(".dylib")
         || lower.ends_with(".dll")
@@ -220,6 +229,29 @@ pub fn classify_extension(rel_path: &str) -> FilePreviewKind {
     } else {
         FilePreviewKind::Code
     }
+}
+
+fn is_svg_extension(lower: &str) -> bool {
+    lower.ends_with(".svg") || lower.ends_with(".svgz")
+}
+
+fn is_audio_extension(lower: &str) -> bool {
+    lower.ends_with(".mp3")
+        || lower.ends_with(".wav")
+        || lower.ends_with(".ogg")
+        || lower.ends_with(".flac")
+        || lower.ends_with(".m4a")
+        || lower.ends_with(".aac")
+        || lower.ends_with(".opus")
+}
+
+fn is_video_extension(lower: &str) -> bool {
+    lower.ends_with(".mp4")
+        || lower.ends_with(".webm")
+        || lower.ends_with(".mov")
+        || lower.ends_with(".mkv")
+        || lower.ends_with(".avi")
+        || lower.ends_with(".m4v")
 }
 
 /// Returns `true` when `rel_path` targets a path protected from automated/default desktop writes.
@@ -1480,13 +1512,25 @@ pub fn preview_confined(
             renderer.inspect_image_header(&bytes)?,
         ),
         FilePreviewKind::Pdf => (FilePreviewKind::Pdf, renderer.inspect_pdf_header(&bytes)?),
-        FilePreviewKind::Binary => (
-            FilePreviewKind::Binary,
-            PreviewRenderOutput::RawFallback {
-                reason: "binary file preview unsupported".to_owned(),
-                bytes_len: bytes.len(),
-            },
-        ),
+        FilePreviewKind::Binary => {
+            let lower = rel_path.to_ascii_lowercase();
+            let reason = if is_svg_extension(&lower) {
+                "SVG inline preview disabled; inspect as source or open externally"
+            } else if is_audio_extension(&lower) {
+                "audio container metadata only; use external player"
+            } else if is_video_extension(&lower) {
+                "video container metadata only; use external player"
+            } else {
+                "binary file preview unsupported"
+            };
+            (
+                FilePreviewKind::Binary,
+                PreviewRenderOutput::RawFallback {
+                    reason: reason.to_owned(),
+                    bytes_len: bytes.len(),
+                },
+            )
+        }
         FilePreviewKind::Code => {
             if is_likely_binary(&bytes) {
                 (
@@ -2159,6 +2203,57 @@ mod tests {
             let _ = std::os::unix::fs::symlink(&sample, &link);
             assert!(read_capped_regular_file(&link, 32, "link.txt").is_err());
         }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn classify_extension_routes_svg_audio_and_video_away_from_code() {
+        for path in [
+            "icon.svg",
+            "logo.SVGZ",
+            "clip.mp3",
+            "tone.wav",
+            "track.flac",
+            "video.mp4",
+            "demo.webm",
+            "screen.mov",
+        ] {
+            let kind = classify_extension(path);
+            assert_eq!(
+                kind,
+                FilePreviewKind::Binary,
+                "expected Binary for {path}, got {kind:?}"
+            );
+        }
+        assert_eq!(classify_extension("photo.png"), FilePreviewKind::Image);
+        assert_eq!(classify_extension("photo.jpg"), FilePreviewKind::Image);
+        assert_eq!(classify_extension("photo.webp"), FilePreviewKind::Image);
+        assert_eq!(classify_extension("README.md"), FilePreviewKind::Markdown);
+        assert_eq!(classify_extension("main.rs"), FilePreviewKind::Code);
+
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("srx-ui-media-{}-{nanos}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(dir.join("badge.svg"), b"<svg></svg>");
+        let _ = std::fs::write(dir.join("clip.mp4"), b"\x00\x00\x00\x18ftypmp42");
+
+        let svg = preview_confined(&dir, "badge.svg").unwrap_or_else(|e| panic!("svg: {e}"));
+        assert_eq!(svg.kind, FilePreviewKind::Binary);
+        assert!(matches!(
+            svg.output,
+            PreviewRenderOutput::RawFallback { ref reason, .. } if reason.contains("SVG")
+        ));
+
+        let mp4 = preview_confined(&dir, "clip.mp4").unwrap_or_else(|e| panic!("mp4: {e}"));
+        assert_eq!(mp4.kind, FilePreviewKind::Binary);
+        assert!(matches!(
+            mp4.output,
+            PreviewRenderOutput::RawFallback { ref reason, .. } if reason.contains("video")
+        ));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

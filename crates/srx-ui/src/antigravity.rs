@@ -155,7 +155,7 @@ impl Default for AntigravityDeskState {
             next_fork_id: 1,
             btw_drawer: Vec::new(),
             btw_drawer_open: false,
-            aux_pane_open: true,
+            aux_pane_open: false,
             aux_tab: AuxPaneTab::Subagents,
             settings_model: WorkspaceSettingsModel::default(),
             settings_section: SettingsSection::Preferences,
@@ -174,11 +174,11 @@ impl Default for AntigravityDeskState {
             pending_learn: None,
             pending_question: None,
             plugins_marketplace_view: false,
-            browser_url: "https://example.com".to_owned(),
+            browser_url: String::new(),
             browser_refs: Vec::new(),
             browser_logs: Vec::new(),
-            browser_status: "Isolated out-of-process srx-webview (vault domains auto-blocked)"
-                .to_owned(),
+            browser_status:
+                "No active URL; loopback <branch>-<hash>.localhost or OS browser handoff".to_owned(),
             ide_completion: IdeCompletionState::new(),
             inline_command: None,
             inline_cmd_prompt: String::new(),
@@ -4917,7 +4917,9 @@ mod tests {
     #[test]
     fn antigravity_desk_state_settings_aux_and_code_lenses() {
         let mut state = AntigravityDeskState::default();
-        assert!(state.aux_pane_open);
+        assert!(!state.aux_pane_open);
+        assert!(state.browser_url.is_empty());
+        assert!(state.toggle_aux_pane());
         assert!(!state.toggle_aux_pane());
         state.settings_search = "sandbox".to_owned();
         assert_eq!(state.filtered_settings().len(), 1);

@@ -89,7 +89,7 @@ impl OpenCodeSettingsPage {
             Self::Mcp => "MCP server lifecycle, tool grants, and WASI 0.3 plugin slots.",
             Self::Notifications => "Desktop alerts, push relay status, and voice safety gate.",
             Self::Secrets => "OS keyring storage with zero plaintext SQLite or PEM files.",
-            Self::About => "Version, test posture, and privacy-safe .runecap offline export.",
+            Self::About => "Version, test posture, and privacy-safe .srxcap offline export.",
         }
     }
 }
@@ -295,7 +295,7 @@ impl Default for OpenCodeSettingsState {
             ],
             notifications_enabled: true,
             voice_safety_gate: true,
-            diagnostics_status: "ready (.runecap v1 offline export, secret-scrubbed)".to_owned(),
+            diagnostics_status: "ready (.srxcap v1 offline export, secret-scrubbed)".to_owned(),
         }
     }
 }
