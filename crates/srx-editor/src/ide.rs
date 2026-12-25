@@ -22,6 +22,8 @@ use thiserror::Error;
 pub const MAX_CODE_LENSES: usize = 256;
 /// Maximum context lines included in a diagnostic auto-fix prompt.
 pub const MAX_DIAGNOSTIC_CONTEXT_LINES: usize = 24;
+/// Maximum cumulative bytes accepted across streamed inline edit chunks (`256 KiB`).
+pub const MAX_INLINE_STREAM_BYTES: usize = 256 * 1024;
 
 /// Errors emitted by IDE modality state machines.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -31,6 +33,8 @@ pub enum IdeError {
         expected: BufferRev,
         actual: BufferRev,
     },
+    #[error("inline edit target span changed and could not be re-anchored")]
+    StaleSpanConflict,
     #[error("no active suggestion to accept")]
     NoActiveSuggestion,
     #[error("invalid inline command state: {0}")]
@@ -307,13 +311,52 @@ pub enum InlineCommandTarget {
     Cursor(ByteOffset),
 }
 
+/// Origin source for an [`InlineCommandSession`] edit proposal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum InlineEditSource {
+    HumanInline,
+    DeterministicLsp,
+    AgentProposed,
+}
+
+impl InlineEditSource {
+    /// Returns a concise UI label for this inline edit source.
+    pub const fn human_label(self) -> &'static str {
+        match self {
+            Self::HumanInline => "Inline",
+            Self::DeterministicLsp => "Quick-fix",
+            Self::AgentProposed => "Agent",
+        }
+    }
+}
+
 /// Lifecycle state for an [`InlineCommandSession`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InlineCommandStatus {
     Prompting,
+    Streaming,
+    AwaitingApproval,
     Previewing,
     Applied,
     Rejected,
+    Canceled,
+    Failed,
+}
+
+impl InlineCommandStatus {
+    /// Returns a concise human-readable label for UI status chrome.
+    pub const fn human_label(self) -> &'static str {
+        match self {
+            Self::Prompting => "Prompting",
+            Self::Streaming => "Streaming",
+            Self::AwaitingApproval => "Awaiting Approval",
+            Self::Previewing => "Previewing",
+            Self::Applied => "Applied",
+            Self::Rejected => "Rejected",
+            Self::Canceled => "Canceled",
+            Self::Failed => "Failed",
+        }
+    }
 }
 
 /// Active `Cmd+I` / `Ctrl+I` inline command session with diff preview and checkpoint undo.
@@ -326,6 +369,11 @@ pub struct InlineCommandSession {
     pub staged_diff: Vec<DiffHunk>,
     pub status: InlineCommandStatus,
     pub undo_checkpoint: Option<FileTurnCheckpoint>,
+    pub change_id: Option<String>,
+    pub source: InlineEditSource,
+    pub streamed_chunks: u32,
+    pub error_detail: Option<String>,
+    anchor: Option<crate::diff::HashAnchoredAnnotation>,
 }
 
 impl InlineCommandSession {
@@ -339,6 +387,11 @@ impl InlineCommandSession {
             staged_diff: Vec::new(),
             status: InlineCommandStatus::Prompting,
             undo_checkpoint: None,
+            change_id: None,
+            source: InlineEditSource::HumanInline,
+            streamed_chunks: 0,
+            error_detail: None,
+            anchor: None,
         }
     }
 
@@ -356,7 +409,100 @@ impl InlineCommandSession {
             staged_diff: Vec::new(),
             status: InlineCommandStatus::Prompting,
             undo_checkpoint: None,
+            change_id: None,
+            source: InlineEditSource::HumanInline,
+            streamed_chunks: 0,
+            error_detail: None,
+            anchor: None,
         }
+    }
+
+    /// Captures a BLAKE3 hash-anchored line snapshot for re-anchoring across buffer edits.
+    pub fn capture_span_anchor(&mut self, buf: &RopeBuffer, file_path: impl Into<String>) {
+        let Ok(full_text) = buf.slice_utf8(ByteOffset(0)..buf.len_bytes()) else {
+            return;
+        };
+        let (start_byte, end_byte) = match self.target {
+            InlineCommandTarget::Selection(span) => (span.start.0, span.end.0),
+            InlineCommandTarget::Cursor(off) => (off.0, off.0),
+        };
+        let start_line_0 = buf.byte_to_line(ByteOffset(start_byte)).unwrap_or(0);
+        let end_line_0 = if end_byte > start_byte {
+            buf.byte_to_line(ByteOffset(end_byte.saturating_sub(1)))
+                .unwrap_or(start_line_0)
+        } else {
+            start_line_0
+        };
+        let lines: Vec<&str> = full_text.lines().collect();
+        if lines.is_empty() {
+            return;
+        }
+        let s = (start_line_0 as usize).min(lines.len().saturating_sub(1));
+        let e = (end_line_0 as usize)
+            .max(s)
+            .min(lines.len().saturating_sub(1));
+        let slice = lines[s..=e].join("\n");
+        let prefix = crate::diff::compute_line_blake3_prefix(&slice);
+        let line_start = u32::try_from(s.saturating_add(1)).unwrap_or(u32::MAX);
+        let line_end = u32::try_from(e.saturating_add(1)).unwrap_or(u32::MAX);
+        self.anchor = Some(crate::diff::HashAnchoredAnnotation {
+            annotation_id: [0u8; 16],
+            file_path: file_path.into(),
+            base_oid: srx_proto::Oid {
+                algo: srx_proto::RepoHashAlgo::Sha256,
+                bytes: [0u8; 32],
+            },
+            line_start,
+            line_end,
+            line_blake3_prefix: prefix,
+            trust_rank: srx_proto::TrustRank::OperatorSigned,
+            body: String::new(),
+        });
+    }
+
+    /// Transitions this session into `Streaming` with a daemon-assigned `change_id`.
+    pub fn begin_streaming(&mut self, change_id: impl Into<String>, source: InlineEditSource) {
+        self.change_id = Some(change_id.into());
+        self.source = source;
+        self.proposed_text = Some(String::new());
+        self.streamed_chunks = 0;
+        self.error_detail = None;
+        self.status = InlineCommandStatus::Streaming;
+    }
+
+    /// Appends one bounded UTF-8 chunk while streaming an inline edit proposal.
+    pub fn push_stream_chunk(&mut self, chunk: &str) -> Result<usize, IdeError> {
+        let buf = self.proposed_text.get_or_insert_with(String::new);
+        let next_len = buf.len().saturating_add(chunk.len());
+        if next_len > MAX_INLINE_STREAM_BYTES {
+            let msg = format!("inline edit stream exceeded {MAX_INLINE_STREAM_BYTES} byte limit");
+            self.fail(msg.clone());
+            return Err(IdeError::InvalidState(msg));
+        }
+        buf.push_str(chunk);
+        self.streamed_chunks = self.streamed_chunks.saturating_add(1);
+        self.status = InlineCommandStatus::Streaming;
+        Ok(next_len)
+    }
+
+    /// Marks this session as blocked waiting for human approval or Cedar clearance.
+    pub fn mark_awaiting_approval(&mut self, reason: impl Into<String>) {
+        self.status = InlineCommandStatus::AwaitingApproval;
+        self.error_detail = Some(reason.into());
+    }
+
+    /// Marks this session as failed with a human-readable detail message.
+    pub fn fail(&mut self, detail: impl Into<String>) {
+        self.status = InlineCommandStatus::Failed;
+        self.error_detail = Some(detail.into());
+    }
+
+    /// Cancels this session without mutating the buffer.
+    pub fn cancel(&mut self, reason: Option<String>) {
+        self.proposed_text = None;
+        self.staged_diff.clear();
+        self.error_detail = reason;
+        self.status = InlineCommandStatus::Canceled;
     }
 
     /// Stages a proposed replacement and computes its line diff. Fails closed on stale `BufferRev`.
@@ -379,8 +525,58 @@ impl InlineCommandSession {
         let report = compute_line_diff(&original, &replacement);
         self.proposed_text = Some(replacement);
         self.staged_diff = report.hunks;
+        self.error_detail = None;
         self.status = InlineCommandStatus::Previewing;
         Ok(&self.staged_diff)
+    }
+
+    /// Stages a replacement, re-anchoring via BLAKE3 line hash if the buffer advanced.
+    pub fn stage_proposal_reanchored(
+        &mut self,
+        buf: &RopeBuffer,
+        replacement: String,
+    ) -> Result<&[DiffHunk], IdeError> {
+        let current_rev = buf.rev();
+        if current_rev == self.buffer_rev {
+            return self.stage_proposal(buf, replacement);
+        }
+        let Some(anchor) = self.anchor.as_ref() else {
+            self.fail("target span changed and has no anchor");
+            return Err(IdeError::StaleSpanConflict);
+        };
+        let full_text = buf.slice_utf8(ByteOffset(0)..buf.len_bytes())?;
+        let (new_start, new_end) = match crate::diff::reanchor_annotation(anchor, &full_text) {
+            crate::diff::AnnotationAnchorStatus::Exact => (anchor.line_start, anchor.line_end),
+            crate::diff::AnnotationAnchorStatus::Relocated { new_start, new_end } => {
+                (new_start, new_end)
+            }
+            crate::diff::AnnotationAnchorStatus::Orphaned => {
+                self.fail("target span changed and could not be re-anchored");
+                return Err(IdeError::StaleSpanConflict);
+            }
+        };
+        let start_line_0 = u64::from(new_start.saturating_sub(1));
+        let end_line_0 = u64::from(new_end.saturating_sub(1));
+        let start_range = buf
+            .line_byte_range(start_line_0)
+            .ok_or(IdeError::StaleSpanConflict)?;
+        let end_range = buf
+            .line_byte_range(end_line_0)
+            .ok_or(IdeError::StaleSpanConflict)?;
+        self.target = match self.target {
+            InlineCommandTarget::Selection(_) => InlineCommandTarget::Selection(ByteSpan {
+                start: start_range.start,
+                end: end_range.end,
+                rev: current_rev,
+            }),
+            InlineCommandTarget::Cursor(_) => InlineCommandTarget::Cursor(start_range.start),
+        };
+        self.buffer_rev = current_rev;
+        if let Some(a) = self.anchor.as_mut() {
+            a.line_start = new_start;
+            a.line_end = new_end;
+        }
+        self.stage_proposal(buf, replacement)
     }
 
     /// Records a [`FileTurnCheckpoint`] pre-image and applies the staged edit.
@@ -766,6 +962,86 @@ mod tests {
             buf.slice_utf8(ByteOffset(0)..buf.len_bytes())?,
             "let count = 1;\n"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn inline_command_streams_reanchors_and_fails_on_orphan() -> Result<(), IdeError> {
+        let mut buf = RopeBuffer::from_str("fn first() {}\nfn target() {\n    let x = 1;\n}\n");
+        let rev = buf.rev();
+        let line1 = buf.line_byte_range(1).ok_or(IdeError::NoActiveSuggestion)?;
+        let line3 = buf.line_byte_range(3).ok_or(IdeError::NoActiveSuggestion)?;
+        let mut cmd = InlineCommandSession::open_for_selection(
+            ByteSpan {
+                start: line1.start,
+                end: line3.end,
+                rev,
+            },
+            "update target",
+        );
+        cmd.capture_span_anchor(&buf, "src/lib.rs");
+        cmd.begin_streaming("chg-1", InlineEditSource::AgentProposed);
+        assert_eq!(cmd.status, InlineCommandStatus::Streaming);
+        let len = cmd.push_stream_chunk("fn target() {\n    let x = 2;\n}\n")?;
+        assert!(len > 0);
+        assert_eq!(cmd.streamed_chunks, 1);
+
+        // Prepend unrelated lines above the anchored function so BufferRev advances.
+        buf.apply_batch(
+            rev,
+            &[TextEdit {
+                range: ByteOffset(0)..ByteOffset(0),
+                replacement: "// header 1\n// header 2\n".to_owned(),
+            }],
+        )?;
+        let replacement = cmd.proposed_text.clone().unwrap_or_default();
+        let hunks = cmd.stage_proposal_reanchored(&buf, replacement)?;
+        assert!(!hunks.is_empty());
+        assert_eq!(cmd.status, InlineCommandStatus::Previewing);
+        cmd.accept(&mut buf)?;
+        assert!(
+            buf.slice_utf8(ByteOffset(0)..buf.len_bytes())?
+                .contains("let x = 2;")
+        );
+
+        // If the anchored span text is deleted completely, re-anchoring fails closed.
+        let mut orphan_buf = RopeBuffer::from_str("fn keep() {}\n");
+        let o_rev = orphan_buf.rev();
+        let mut orphan_cmd = InlineCommandSession::open_for_selection(
+            ByteSpan {
+                start: ByteOffset(0),
+                end: orphan_buf.len_bytes(),
+                rev: o_rev,
+            },
+            "edit keep",
+        );
+        orphan_cmd.capture_span_anchor(&orphan_buf, "src/lib.rs");
+        orphan_buf.apply_batch(
+            o_rev,
+            &[TextEdit {
+                range: ByteOffset(0)..orphan_buf.len_bytes(),
+                replacement: "struct Replaced;\n".to_owned(),
+            }],
+        )?;
+        assert_eq!(
+            orphan_cmd.stage_proposal_reanchored(&orphan_buf, "fn keep() { 1 }\n".to_owned()),
+            Err(IdeError::StaleSpanConflict)
+        );
+        assert_eq!(orphan_cmd.status, InlineCommandStatus::Failed);
+
+        // Stream overflow fails closed.
+        let mut ov = InlineCommandSession::open_at_cursor(ByteOffset(0), BufferRev(0), "big");
+        ov.begin_streaming("chg-big", InlineEditSource::AgentProposed);
+        let big = "a".repeat(MAX_INLINE_STREAM_BYTES + 1);
+        assert!(ov.push_stream_chunk(&big).is_err());
+        assert_eq!(ov.status, InlineCommandStatus::Failed);
+
+        // Cancel and awaiting-approval transitions.
+        ov.mark_awaiting_approval("policy review");
+        assert_eq!(ov.status, InlineCommandStatus::AwaitingApproval);
+        assert_eq!(ov.status.human_label(), "Awaiting Approval");
+        ov.cancel(Some("user pressed esc".to_owned()));
+        assert_eq!(ov.status, InlineCommandStatus::Canceled);
         Ok(())
     }
 

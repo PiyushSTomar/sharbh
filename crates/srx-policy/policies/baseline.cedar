@@ -82,7 +82,7 @@ forbid (
 @id("inv-3c-protected-path-write")
 forbid (
     principal,
-    action in [Srx::Action::"WriteFile", Srx::Action::"MutatePlan"],
+    action in [Srx::Action::"WriteFile", Srx::Action::"MutatePlan", Srx::Action::"InlineEdit"],
     resource
 ) when {
     context.actionConsumesTaintedInput &&
@@ -254,6 +254,7 @@ forbid (
     principal is Srx::Agent,
     action in [
         Srx::Action::"WriteFile",
+        Srx::Action::"InlineEdit",
         Srx::Action::"ExecCommand",
         Srx::Action::"ForcePush",
         Srx::Action::"InstallPlugin",
@@ -426,7 +427,7 @@ forbid (
 @id("inv-12d-blob-protected-pointer")
 forbid (
     principal,
-    action == Srx::Action::"WriteFile",
+    action in [Srx::Action::"WriteFile", Srx::Action::"InlineEdit"],
     resource
 ) when {
     context.blobPointerPath &&

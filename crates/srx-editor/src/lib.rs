@@ -76,9 +76,10 @@ pub use history::{
 pub use ide::{
     AutoImportEdit, CodeLensAction, CodeLensItem, DiagnosticAutoFixPlan, DiagnosticSeverity,
     EditorDiagnostic, IdeCompletionState, IdeError, InlineCommandSession, InlineCommandStatus,
-    InlineCommandTarget, InlineDiffHunkState, InlineDiffOverlay, JumpTarget, MAX_CODE_LENSES,
-    MAX_DIAGNOSTIC_CONTEXT_LINES, OverlayDiffHunk, SupercompleteEdit, TabAcceptOutcome,
-    TabSuggestionKind, build_diagnostic_autofix, extract_code_lenses,
+    InlineCommandTarget, InlineDiffHunkState, InlineDiffOverlay, InlineEditSource, JumpTarget,
+    MAX_CODE_LENSES, MAX_DIAGNOSTIC_CONTEXT_LINES, MAX_INLINE_STREAM_BYTES, OverlayDiffHunk,
+    SupercompleteEdit, TabAcceptOutcome, TabSuggestionKind, build_diagnostic_autofix,
+    extract_code_lenses,
 };
 pub use json_edit::{
     JsonEditError, JsonFieldSchema, JsonValueKind, JsoncDocument, MAX_JSONC_BYTES, MAX_JSONC_DEPTH,

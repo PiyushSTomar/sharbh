@@ -148,6 +148,20 @@ pub const CMD_COLLAB_FOLLOW: u16 = 0x00D2;
 pub const CMD_COLLAB_VOICE_STATE: u16 = 0x00D3;
 pub const CMD_COLLAB_PEER_CURSORS: u16 = 0x00D4;
 
+// Cedar-gated inline edit (`Cmd+I` / `/edit`) RPC opcodes (`0x00D5..=0x00D7`, gated by `CapFlags::INLINE_EDIT_V1`).
+pub const CMD_INLINE_EDIT_START: u16 = 0x00D5;
+pub const CMD_INLINE_EDIT_CHUNK: u16 = 0x00D6;
+pub const CMD_INLINE_EDIT_CANCEL: u16 = 0x00D7;
+
+/// Maximum inline edit context window size sent in `InlineEditStartReq` (`64 KiB`).
+pub const MAX_INLINE_EDIT_CONTEXT_BYTES: usize = 64 * 1024;
+/// Maximum inline edit prompt size sent in `InlineEditStartReq` (`4 KiB`).
+pub const MAX_INLINE_EDIT_PROMPT_BYTES: usize = 4 * 1024;
+/// Maximum inline edit streamed chunk size sent in `InlineEditChunkReq` (`16 KiB`).
+pub const MAX_INLINE_EDIT_CHUNK_BYTES: usize = 16 * 1024;
+/// Maximum active inline edit sessions tracked concurrently by `srxd`.
+pub const MAX_INLINE_EDIT_SESSIONS: usize = 64;
+
 /// Maximum inline byte budget for Wave 3 shell drawer RPC payloads (`64 KiB`).
 pub const MAX_SHELL_RPC_INLINE_BYTES: usize = 64 * 1024;
 /// Inline payload page ceiling (`48 KiB`) keeping replies under `SocketPlane::Client`'s `64 KiB` cap.
@@ -3954,6 +3968,90 @@ pub struct DeviceApprovalCheckResp {
     pub reason: Option<String>,
 }
 
+/// Provenance classification for a Cedar-gated inline edit request (`0x00D5`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InlineEditProvenanceKind {
+    HumanApproved,
+    DeterministicLsp,
+    AgentProposed,
+}
+
+impl InlineEditProvenanceKind {
+    /// Returns the canonical snake-case string representation.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::HumanApproved => "human_approved",
+            Self::DeterministicLsp => "deterministic_lsp",
+            Self::AgentProposed => "agent_proposed",
+        }
+    }
+}
+
+/// Request payload for `CMD_INLINE_EDIT_START` (`0x00D5`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InlineEditStartReq {
+    pub file_path: String,
+    pub base_rev: u64,
+    pub line_start: u32,
+    pub line_end: u32,
+    pub context_window: String,
+    pub context_blake3_hex: String,
+    pub prompt: String,
+    pub provenance: InlineEditProvenanceKind,
+}
+
+/// Response payload for `CMD_INLINE_EDIT_START` (`0x00D5`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InlineEditStartResp {
+    pub change_id: String,
+    pub accepted: bool,
+    pub audit_event_id: String,
+    pub redacted_count: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deny_reason: Option<String>,
+}
+
+/// Request payload for `CMD_INLINE_EDIT_CHUNK` (`0x00D6`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InlineEditChunkReq {
+    pub change_id: String,
+    pub seq: u32,
+    pub chunk: String,
+    pub is_final: bool,
+}
+
+/// Response payload for `CMD_INLINE_EDIT_CHUNK` (`0x00D6`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InlineEditChunkResp {
+    pub change_id: String,
+    pub seq: u32,
+    pub accepted: bool,
+    pub total_bytes: u64,
+    pub is_final: bool,
+}
+
+/// Request payload for `CMD_INLINE_EDIT_CANCEL` (`0x00D7`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InlineEditCancelReq {
+    pub change_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+/// Response payload for `CMD_INLINE_EDIT_CANCEL` (`0x00D7`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InlineEditCancelResp {
+    pub change_id: String,
+    pub canceled: bool,
+}
+
 #[cfg(test)]
 mod opencode_phase1_tests {
     use super::*;
@@ -4178,6 +4276,94 @@ mod opencode_phase1_tests {
         assert_eq!(
             serde_json::from_str::<InlinePillSummary>(&pill_json).ok(),
             Some(pill)
+        );
+    }
+
+    #[test]
+    fn inline_edit_opcodes_caps_and_dtos_round_trip() {
+        assert_eq!(CMD_INLINE_EDIT_START, 0x00D5);
+        assert_eq!(CMD_INLINE_EDIT_CHUNK, 0x00D6);
+        assert_eq!(CMD_INLINE_EDIT_CANCEL, 0x00D7);
+        assert_eq!(crate::CapFlags::INLINE_EDIT_V1.bits(), 1 << 34);
+        assert_eq!(MAX_INLINE_EDIT_CONTEXT_BYTES, 64 * 1024);
+        assert_eq!(MAX_INLINE_EDIT_PROMPT_BYTES, 4 * 1024);
+        assert_eq!(MAX_INLINE_EDIT_CHUNK_BYTES, 16 * 1024);
+
+        let start_req = InlineEditStartReq {
+            file_path: String::from("src/lib.rs"),
+            base_rev: 7,
+            line_start: 10,
+            line_end: 18,
+            context_window: String::from("pub fn demo() {}\n"),
+            context_blake3_hex: "0".repeat(64),
+            prompt: String::from("add docstring"),
+            provenance: InlineEditProvenanceKind::HumanApproved,
+        };
+        let start_json = serde_json::to_string(&start_req).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<InlineEditStartReq>(&start_json).ok(),
+            Some(start_req)
+        );
+        assert!(serde_json::from_str::<InlineEditStartReq>(r#"{"unknown":1}"#).is_err());
+
+        let start_resp = InlineEditStartResp {
+            change_id: String::from("0190-test"),
+            accepted: true,
+            audit_event_id: String::from("0190-audit"),
+            redacted_count: 1,
+            deny_reason: None,
+        };
+        let resp_json = serde_json::to_string(&start_resp).unwrap_or_default();
+        assert!(!resp_json.contains("deny_reason"));
+        assert_eq!(
+            serde_json::from_str::<InlineEditStartResp>(&resp_json).ok(),
+            Some(start_resp)
+        );
+
+        let chunk_req = InlineEditChunkReq {
+            change_id: String::from("0190-test"),
+            seq: 1,
+            chunk: String::from("/// Demo.\n"),
+            is_final: true,
+        };
+        let chunk_json = serde_json::to_string(&chunk_req).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<InlineEditChunkReq>(&chunk_json).ok(),
+            Some(chunk_req)
+        );
+
+        let chunk_resp = InlineEditChunkResp {
+            change_id: String::from("0190-test"),
+            seq: 1,
+            accepted: true,
+            total_bytes: 10,
+            is_final: true,
+        };
+        let chunk_resp_json = serde_json::to_string(&chunk_resp).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<InlineEditChunkResp>(&chunk_resp_json).ok(),
+            Some(chunk_resp)
+        );
+
+        let cancel_req = InlineEditCancelReq {
+            change_id: String::from("0190-test"),
+            reason: None,
+        };
+        let cancel_json = serde_json::to_string(&cancel_req).unwrap_or_default();
+        assert!(!cancel_json.contains("reason"));
+        assert_eq!(
+            serde_json::from_str::<InlineEditCancelReq>(&cancel_json).ok(),
+            Some(cancel_req)
+        );
+
+        let cancel_resp = InlineEditCancelResp {
+            change_id: String::from("0190-test"),
+            canceled: true,
+        };
+        let cancel_resp_json = serde_json::to_string(&cancel_resp).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<InlineEditCancelResp>(&cancel_resp_json).ok(),
+            Some(cancel_resp)
         );
     }
 }

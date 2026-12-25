@@ -102,35 +102,38 @@ pub use srx_proto::{
     CMD_ID_FEDERATION_REVOKE, CMD_ID_INIT, CMD_ID_LINK_TV, CMD_ID_POLICY_APPLY,
     CMD_ID_PROFILE_LIST, CMD_ID_RECOVERY_EXPORT, CMD_ID_RECOVERY_ROTATE, CMD_ID_STATUS,
     CMD_ID_UNLINK, CMD_ID_VAULT_PURGE_CHUNK, CMD_ID_VAULT_SYNC, CMD_IDE_IMPORT_VSCODE,
-    CMD_IDE_STATE, CMD_INDEX_STATUS, CMD_LEARN_APPLY, CMD_LEARN_DRAFT, CMD_MACHINE_LIST,
-    CMD_MACHINE_MANAGE, CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND, CMD_MCP_CALL, CMD_MCP_GRANT,
-    CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS, CMD_MEDIA_STAT_RANGE,
-    CMD_ORG_FREEZE, CMD_ORG_FREEZE_CLEAR, CMD_ORG_MDM_RELOAD, CMD_ORG_QUORUM_ROTATE,
-    CMD_OUTLINER_PATCH_FILE, CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_EXCHANGE, CMD_PAIR_LIST,
-    CMD_PAIR_REVOKE, CMD_PIN_SYNC, CMD_PING, CMD_PLAN_GRAPH, CMD_POLICY_EVAL, CMD_PUSH_CLEAR,
-    CMD_PUSH_REGISTER, CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST,
-    CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST,
-    CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SESSION_KILL,
-    CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_RESIZE, CMD_SESSION_SPAWN, CMD_SESSION_WRITE,
-    CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SHUTDOWN, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST,
-    CMD_SUBAGENT_MESSAGE, CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE,
-    CMD_THREAD_ARCHIVE, CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST,
-    CMD_THREAD_CHECKPOINT_REVERT, CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST,
-    CMD_THREAD_QUEUE_LIST, CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY,
-    CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS, CMD_VOICE_SESSION, CMD_WEBVIEW_HEALTH,
-    CMD_WEBVIEW_RESTART, CMD_WORKER_DONE, CMD_WORKER_START, CMD_WORKSPACE_FILE_LIST,
-    CMD_WORKSPACE_FILE_READ, CMD_WORKTREE_APPLY_PATCH, CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE,
-    CMD_WORKTREE_DIFF, CMD_WORKTREE_DIFF_FILE, CMD_WORKTREE_DIFF_SUMMARY, CMD_WORKTREE_LIST,
-    CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE, CMD_WORKTREE_STATUS,
-    CMD_WORKTREE_UPDATE_CARD, ChatSessionListReq, ChatSessionUpdateReq, DiagBundleDto,
-    EDITOR_ACTOR_AGENT_OR_SCAN, EDITOR_ACTOR_HUMAN_EXPLICIT_CLI, EDITOR_ACTOR_HUMAN_INTERACTIVE_UI,
-    EDITOR_EXIT_CLEAN_CLOSE, EDITOR_EXIT_CRASHED, EDITOR_EXIT_DISCARDED, EDITOR_EXIT_SIGNALED,
-    EditorOpenRequest, EditorOpenResponse, EditorWaitEventRequest, EditorWaitEventResponse,
-    EmergencyFreezeFrameV1, IdeImportVsCodeResp, IdeStateResp, IndexStatusResp,
-    MAX_ACTIVE_WAIT_FDS, MAX_EDITOR_OPEN_PATH_BYTES, MAX_EDITOR_OPEN_PATHS, OrgFreezeClearReq,
-    OrgFreezeStatusResp, OrgMdmEnvelopeV2, OrgQuorumRotateReq, ProtectedSaveAuditRequest,
-    ProtectedSaveAuditResponse, RelayProbeResp, RelayStatusResp, VerifySelfTestResp,
-    VerifyStatusResp, WAIT_ATTACH_TIMEOUT_MS, WaitHandleId,
+    CMD_IDE_STATE, CMD_INDEX_STATUS, CMD_INLINE_EDIT_CANCEL, CMD_INLINE_EDIT_CHUNK,
+    CMD_INLINE_EDIT_START, CMD_LEARN_APPLY, CMD_LEARN_DRAFT, CMD_MACHINE_LIST, CMD_MACHINE_MANAGE,
+    CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND, CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST,
+    CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS, CMD_MEDIA_STAT_RANGE, CMD_ORG_FREEZE,
+    CMD_ORG_FREEZE_CLEAR, CMD_ORG_MDM_RELOAD, CMD_ORG_QUORUM_ROTATE, CMD_OUTLINER_PATCH_FILE,
+    CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_EXCHANGE, CMD_PAIR_LIST, CMD_PAIR_REVOKE,
+    CMD_PIN_SYNC, CMD_PING, CMD_PLAN_GRAPH, CMD_POLICY_EVAL, CMD_PUSH_CLEAR, CMD_PUSH_REGISTER,
+    CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE,
+    CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW,
+    CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ,
+    CMD_SESSION_RESIZE, CMD_SESSION_SPAWN, CMD_SESSION_WRITE, CMD_SETTINGS_GET,
+    CMD_SETTINGS_UPDATE, CMD_SHUTDOWN, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST, CMD_SUBAGENT_MESSAGE,
+    CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE, CMD_THREAD_ARCHIVE,
+    CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST, CMD_THREAD_CHECKPOINT_REVERT,
+    CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST, CMD_THREAD_QUEUE_LIST,
+    CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY, CMD_VERIFY_SELF_TEST,
+    CMD_VERIFY_STATUS, CMD_VOICE_SESSION, CMD_WEBVIEW_HEALTH, CMD_WEBVIEW_RESTART, CMD_WORKER_DONE,
+    CMD_WORKER_START, CMD_WORKSPACE_FILE_LIST, CMD_WORKSPACE_FILE_READ, CMD_WORKTREE_APPLY_PATCH,
+    CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF, CMD_WORKTREE_DIFF_FILE,
+    CMD_WORKTREE_DIFF_SUMMARY, CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH,
+    CMD_WORKTREE_REMOVE, CMD_WORKTREE_STATUS, CMD_WORKTREE_UPDATE_CARD, ChatSessionListReq,
+    ChatSessionUpdateReq, DiagBundleDto, EDITOR_ACTOR_AGENT_OR_SCAN,
+    EDITOR_ACTOR_HUMAN_EXPLICIT_CLI, EDITOR_ACTOR_HUMAN_INTERACTIVE_UI, EDITOR_EXIT_CLEAN_CLOSE,
+    EDITOR_EXIT_CRASHED, EDITOR_EXIT_DISCARDED, EDITOR_EXIT_SIGNALED, EditorOpenRequest,
+    EditorOpenResponse, EditorWaitEventRequest, EditorWaitEventResponse, EmergencyFreezeFrameV1,
+    IdeImportVsCodeResp, IdeStateResp, IndexStatusResp, InlineEditCancelReq, InlineEditCancelResp,
+    InlineEditChunkReq, InlineEditChunkResp, InlineEditProvenanceKind, InlineEditStartReq,
+    InlineEditStartResp, MAX_ACTIVE_WAIT_FDS, MAX_EDITOR_OPEN_PATH_BYTES, MAX_EDITOR_OPEN_PATHS,
+    MAX_INLINE_EDIT_CHUNK_BYTES, MAX_INLINE_EDIT_CONTEXT_BYTES, MAX_INLINE_EDIT_PROMPT_BYTES,
+    MAX_INLINE_EDIT_SESSIONS, OrgFreezeClearReq, OrgFreezeStatusResp, OrgMdmEnvelopeV2,
+    OrgQuorumRotateReq, ProtectedSaveAuditRequest, ProtectedSaveAuditResponse, RelayProbeResp,
+    RelayStatusResp, VerifySelfTestResp, VerifyStatusResp, WAIT_ATTACH_TIMEOUT_MS, WaitHandleId,
 };
 use srx_sandbox::{DoctorReport, LocalSandboxProvider, run_doctor_probes};
 use srx_store::{
@@ -1122,6 +1125,14 @@ pub struct DaemonRuntime {
     opencode_revert_staged: Mutex<BTreeMap<[u8; 16], u32>>,
     opencode_revert_undo_stack: Mutex<BTreeMap<[u8; 16], Vec<Vec<srx_store::SessionNodeRow>>>>,
     index_worker: Mutex<index_worker::LazyIndexWorker>,
+    inline_edit_sessions: Mutex<BTreeMap<String, InlineEditSessionState>>,
+}
+
+struct InlineEditSessionState {
+    next_seq: u32,
+    total_bytes: u64,
+    finalized: bool,
+    canceled: bool,
 }
 
 struct WaitHandleSlot {
@@ -1513,6 +1524,7 @@ impl DaemonRuntime {
             opencode_revert_staged: Mutex::new(BTreeMap::new()),
             opencode_revert_undo_stack: Mutex::new(BTreeMap::new()),
             index_worker: Mutex::new(index_worker::LazyIndexWorker::new(index_db_path)),
+            inline_edit_sessions: Mutex::new(BTreeMap::new()),
         })
     }
 
@@ -2150,7 +2162,8 @@ impl DaemonRuntime {
             | CapFlags::SHELL_DRAWER_V1.bits()
             | CapFlags::COLLAB_LIVE_V1.bits()
             | CapFlags::OUTLINER_GRAPH_V1.bits()
-            | CapFlags::PTC_V2.bits(),
+            | CapFlags::PTC_V2.bits()
+            | CapFlags::INLINE_EDIT_V1.bits(),
     );
 
     /// Evaluates the two-step greeting for local IPC connections using [`Self::DAEMON_SUPPORTED_CAPS`].
@@ -4311,6 +4324,18 @@ impl DaemonRuntime {
                 }
                 let req: srx_proto::DeviceApprovalCheckReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_device_approval_check(&req)?)
+            }
+            CMD_INLINE_EDIT_START => {
+                let req: InlineEditStartReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_inline_edit_start(plane, &req)?)
+            }
+            CMD_INLINE_EDIT_CHUNK => {
+                let req: InlineEditChunkReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_inline_edit_chunk(plane, &req)?)
+            }
+            CMD_INLINE_EDIT_CANCEL => {
+                let req: InlineEditCancelReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_inline_edit_cancel(plane, &req)?)
             }
             CMD_LEASE_REQUEST => {
                 if !matches!(plane, SocketPlane::Worker | SocketPlane::Admin) {
@@ -7376,6 +7401,291 @@ impl DaemonRuntime {
         Ok(ProtectedSaveAuditResponse {
             recorded: true,
             event_id: event_id.to_string(),
+        })
+    }
+
+    /// Evaluates Cedar policy for an inline edit (`Cmd+I` / `/edit`), scrubs secrets, and logs an audit row.
+    pub fn handle_inline_edit_start(
+        &self,
+        plane: SocketPlane,
+        req: &InlineEditStartReq,
+    ) -> Result<InlineEditStartResp, DaemonError> {
+        if plane == SocketPlane::Worker {
+            return Err(DaemonError::UnauthorizedPlane(CMD_INLINE_EDIT_START));
+        }
+        if req.file_path.is_empty()
+            || req.file_path.len() > MAX_EDITOR_OPEN_PATH_BYTES
+            || has_editor_forbidden_chars(&req.file_path)
+        {
+            return Err(DaemonError::BadRequest(
+                "invalid inline edit file path".to_owned(),
+            ));
+        }
+        if req.line_start == 0 || req.line_end < req.line_start {
+            return Err(DaemonError::BadRequest(
+                "invalid inline edit line range".to_owned(),
+            ));
+        }
+        if req.prompt.trim().is_empty() || req.prompt.len() > MAX_INLINE_EDIT_PROMPT_BYTES {
+            return Err(DaemonError::BadRequest(format!(
+                "inline edit prompt must be 1..={MAX_INLINE_EDIT_PROMPT_BYTES} bytes"
+            )));
+        }
+        if req.context_window.len() > MAX_INLINE_EDIT_CONTEXT_BYTES {
+            return Err(DaemonError::BadRequest(format!(
+                "inline edit context exceeds {MAX_INLINE_EDIT_CONTEXT_BYTES} byte limit"
+            )));
+        }
+        if req.context_blake3_hex.len() != 64
+            || !req
+                .context_blake3_hex
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit())
+        {
+            return Err(DaemonError::BadRequest(
+                "context_blake3_hex must contain 64 ASCII hex digits".to_owned(),
+            ));
+        }
+        let actual_hex = blake3::hash(req.context_window.as_bytes())
+            .to_hex()
+            .to_string();
+        if !actual_hex.eq_ignore_ascii_case(&req.context_blake3_hex) {
+            return Err(DaemonError::BadRequest(
+                "context_blake3_hex mismatch".to_owned(),
+            ));
+        }
+
+        let matcher = LinearSecretMatcher::default();
+        let (scrubbed_path, path_redacted) = matcher.redact(&req.file_path);
+        let (_, prompt_redacted) = matcher.redact(&req.prompt);
+        let (_, ctx_redacted) = matcher.redact(&req.context_window);
+        let redacted_count = path_redacted
+            .saturating_add(prompt_redacted)
+            .saturating_add(ctx_redacted);
+
+        let now_ns = SystemClock.now_ns();
+        let (principal_type, principal_id, human_approved) = match req.provenance {
+            InlineEditProvenanceKind::HumanApproved => ("User", "human-interactive-ui", true),
+            InlineEditProvenanceKind::DeterministicLsp => ("User", "deterministic-lsp", true),
+            InlineEditProvenanceKind::AgentProposed => ("Agent", "inline-edit-agent", false),
+        };
+        let policy_req = PolicyRequest {
+            principal_type: principal_type.to_owned(),
+            principal_id: principal_id.to_owned(),
+            action: "InlineEdit".to_owned(),
+            resource_type: "File".to_owned(),
+            resource_id: req.file_path.clone(),
+            context: srx_policy::PolicyContext {
+                session_id: SessionId([0u8; 16]),
+                autonomy_mode: self.axes.autonomy,
+                sandbox_tier: self.axes.sandbox,
+                egress_tier: self.axes.egress,
+                agent_mode: srx_proto::AgentMode::Build,
+                tainted_by_untrusted_read: false,
+                action_consumes_tainted_input: false,
+                target_is_pinned_llm_provider: false,
+                source_trust_rank: srx_proto::TrustRank::OperatorSigned,
+                action_risk: srx_proto::ActionRisk::LocalStateWrite,
+                human_approved,
+                hardware_biometric_verified: false,
+                voice_confirmed: false,
+                has_verified_tier3_override: false,
+                pinned_allowlist_match: false,
+                room_shared: false,
+                scrubbed_clean: redacted_count == 0,
+                surface_kind: srx_proto::SurfaceKind::DesktopGui,
+                peer_role: String::new(),
+                peer_verified: false,
+                peer_revoked: false,
+                target_url_scheme: None,
+                target_url_host: None,
+                target_url_path: None,
+                expected_source_digest: None,
+                declassification: None,
+            },
+        };
+        let decision =
+            if let Some(org_deny) = self.evaluate_org_runtime_gate_action("InlineEdit", now_ns) {
+                org_deny
+            } else {
+                let pol = self
+                    .policy
+                    .read()
+                    .map_err(|_| DaemonError::Io("policy lock poisoned".to_owned()))?;
+                match pol.evaluate(&policy_req, now_ns) {
+                    Ok(d) => d,
+                    Err(err) => PolicyDecision {
+                        verdict: PolicyVerdict::Forbid {
+                            rule_id: format!("policy_error:{err}"),
+                        },
+                        cedar_allow: false,
+                        cedar_forbid: true,
+                        advice_tags: std::collections::BTreeSet::new(),
+                        determining_policy_ids: Vec::new(),
+                        deny_reason: Some(err.to_string()),
+                    },
+                }
+            };
+
+        let accepted = matches!(decision.verdict, PolicyVerdict::Permit);
+        let deny_reason = if accepted {
+            None
+        } else {
+            Some(
+                decision
+                    .deny_reason
+                    .unwrap_or_else(|| format!("policy verdict: {:?}", decision.verdict)),
+            )
+        };
+
+        let change_id_val = ChangeId(*uuid::Uuid::now_v7().as_bytes());
+        let change_id = uuid::Uuid::from_bytes(change_id_val.0).to_string();
+        let audit_event_id = uuid::Uuid::now_v7();
+        let payload_jcs = to_jcs(&serde_json::json!({
+            "accepted": accepted,
+            "action": "InlineEdit",
+            "base_rev": req.base_rev,
+            "change_id": change_id,
+            "context_blake3_hex": actual_hex,
+            "file_path": scrubbed_path,
+            "line_end": req.line_end,
+            "line_start": req.line_start,
+            "provenance": req.provenance.as_str(),
+            "redacted_count": redacted_count,
+            "verdict": format!("{:?}", decision.verdict),
+        }))
+        .map_err(|e| DaemonError::Io(e.to_string()))?;
+        let seq = self.next_audit_seq.fetch_add(1, Ordering::AcqRel);
+        let entry = AuditOutboxEntry {
+            outbox_seq: OutboxSeq(seq),
+            event_id: audit_event_id,
+            category: AuditCategory::PolicyDecision,
+            actor: format!("{principal_type}:{principal_id}"),
+            payload_jcs,
+            created_ns: now_ns,
+        };
+        let audit = self
+            .audit_db
+            .lock()
+            .map_err(|_| DaemonError::Store("audit lock poisoned".to_owned()))?;
+        audit
+            .append_idempotent(&entry)
+            .map_err(|e| DaemonError::Store(e.to_string()))?;
+        drop(audit);
+
+        if accepted {
+            let mut sessions = self
+                .inline_edit_sessions
+                .lock()
+                .map_err(|_| DaemonError::Io("inline edit sessions lock poisoned".to_owned()))?;
+            if sessions.len() >= MAX_INLINE_EDIT_SESSIONS {
+                sessions.retain(|_, st| !st.finalized && !st.canceled);
+            }
+            if sessions.len() >= MAX_INLINE_EDIT_SESSIONS {
+                return Err(DaemonError::BadRequest(format!(
+                    "inline edit session cap reached ({MAX_INLINE_EDIT_SESSIONS})"
+                )));
+            }
+            sessions.insert(
+                change_id.clone(),
+                InlineEditSessionState {
+                    next_seq: 0,
+                    total_bytes: 0,
+                    finalized: false,
+                    canceled: false,
+                },
+            );
+        }
+
+        Ok(InlineEditStartResp {
+            change_id,
+            accepted,
+            audit_event_id: audit_event_id.to_string(),
+            redacted_count,
+            deny_reason,
+        })
+    }
+
+    /// Accepts one bounded, monotonic chunk for an active inline edit session.
+    pub fn handle_inline_edit_chunk(
+        &self,
+        plane: SocketPlane,
+        req: &InlineEditChunkReq,
+    ) -> Result<InlineEditChunkResp, DaemonError> {
+        const MAX_TOTAL_CHUNK_BYTES: u64 = 256 * 1024;
+        if plane == SocketPlane::Worker {
+            return Err(DaemonError::UnauthorizedPlane(CMD_INLINE_EDIT_CHUNK));
+        }
+        if req.chunk.len() > MAX_INLINE_EDIT_CHUNK_BYTES {
+            return Err(DaemonError::BadRequest(format!(
+                "inline edit chunk exceeds {MAX_INLINE_EDIT_CHUNK_BYTES} byte limit"
+            )));
+        }
+        let mut sessions = self
+            .inline_edit_sessions
+            .lock()
+            .map_err(|_| DaemonError::Io("inline edit sessions lock poisoned".to_owned()))?;
+        let state = sessions
+            .get_mut(&req.change_id)
+            .ok_or_else(|| DaemonError::BadRequest("inline edit session not found".to_owned()))?;
+        if state.canceled {
+            return Err(DaemonError::BadRequest(
+                "inline edit session was canceled".to_owned(),
+            ));
+        }
+        if state.finalized {
+            return Err(DaemonError::BadRequest(
+                "inline edit session is already finalized".to_owned(),
+            ));
+        }
+        if req.seq != state.next_seq {
+            return Err(DaemonError::BadRequest(format!(
+                "inline edit chunk seq mismatch: expected {}, got {}",
+                state.next_seq, req.seq
+            )));
+        }
+        let chunk_len = u64::try_from(req.chunk.len()).unwrap_or(u64::MAX);
+        let next_total = state.total_bytes.saturating_add(chunk_len);
+        if next_total > MAX_TOTAL_CHUNK_BYTES {
+            return Err(DaemonError::BadRequest(format!(
+                "inline edit stream exceeds {MAX_TOTAL_CHUNK_BYTES} byte limit"
+            )));
+        }
+        state.total_bytes = next_total;
+        state.next_seq = state.next_seq.saturating_add(1);
+        state.finalized = req.is_final;
+        Ok(InlineEditChunkResp {
+            change_id: req.change_id.clone(),
+            seq: req.seq,
+            accepted: true,
+            total_bytes: state.total_bytes,
+            is_final: req.is_final,
+        })
+    }
+
+    /// Cancels an active inline edit session idempotently without mutating any buffer.
+    pub fn handle_inline_edit_cancel(
+        &self,
+        plane: SocketPlane,
+        req: &InlineEditCancelReq,
+    ) -> Result<InlineEditCancelResp, DaemonError> {
+        if plane == SocketPlane::Worker {
+            return Err(DaemonError::UnauthorizedPlane(CMD_INLINE_EDIT_CANCEL));
+        }
+        let mut sessions = self
+            .inline_edit_sessions
+            .lock()
+            .map_err(|_| DaemonError::Io("inline edit sessions lock poisoned".to_owned()))?;
+        let canceled = if let Some(state) = sessions.get_mut(&req.change_id) {
+            state.canceled = true;
+            state.finalized = true;
+            true
+        } else {
+            false
+        };
+        Ok(InlineEditCancelResp {
+            change_id: req.change_id.clone(),
+            canceled,
         })
     }
 
@@ -10455,4 +10765,148 @@ fn sanitize_ide_import_key(raw: &str, max_bytes: usize) -> String {
         out.push(ch);
     }
     out.trim().to_owned()
+}
+
+#[cfg(test)]
+mod inline_edit_tests {
+    use super::*;
+
+    fn temp_dir(label: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("srxd-inline-edit-{label}-{}", uuid::Uuid::now_v7()));
+        let _ = std::fs::create_dir_all(&dir);
+        dir
+    }
+
+    fn start_req(file_path: &str, prompt: &str, context_window: &str) -> InlineEditStartReq {
+        let hash = blake3::hash(context_window.as_bytes()).to_hex().to_string();
+        InlineEditStartReq {
+            file_path: file_path.to_owned(),
+            base_rev: 3,
+            line_start: 1,
+            line_end: 2,
+            context_window: context_window.to_owned(),
+            context_blake3_hex: hash,
+            prompt: prompt.to_owned(),
+            provenance: InlineEditProvenanceKind::HumanApproved,
+        }
+    }
+
+    #[test]
+    fn inline_edit_rpc_lifecycle_redacts_audits_and_denies_worker_plane() -> Result<(), DaemonError>
+    {
+        let root = temp_dir("lifecycle");
+        let state = root.join("state");
+        let ws = root.join("ws");
+        std::fs::create_dir_all(&ws).map_err(|e| DaemonError::Io(e.to_string()))?;
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(state, ws))?;
+
+        assert!(DaemonRuntime::DAEMON_SUPPORTED_CAPS.contains(CapFlags::INLINE_EDIT_V1));
+
+        // Worker plane is rejected for all three opcodes.
+        let req = start_req(
+            "src/lib.rs",
+            "refactor using sk-ant-api03-1234567890abcdefghij1234567890abcdefghij",
+            "pub fn demo() {}\n",
+        );
+        assert!(matches!(
+            rt.handle_inline_edit_start(SocketPlane::Worker, &req),
+            Err(DaemonError::UnauthorizedPlane(CMD_INLINE_EDIT_START))
+        ));
+
+        // Client plane succeeds, redacts secrets, and writes an audit row.
+        let resp = rt.handle_inline_edit_start(SocketPlane::Client, &req)?;
+        assert!(resp.accepted);
+        assert!(resp.redacted_count >= 1);
+        assert!(!resp.change_id.is_empty());
+        assert!(!resp.audit_event_id.is_empty());
+        assert!(rt.verify_audit_chain()? >= 1);
+
+        // Chunk accepts monotonic seq 0 then rejects duplicate seq 0.
+        let c0 = rt.handle_inline_edit_chunk(
+            SocketPlane::Client,
+            &InlineEditChunkReq {
+                change_id: resp.change_id.clone(),
+                seq: 0,
+                chunk: "/// Doc\n".to_owned(),
+                is_final: false,
+            },
+        )?;
+        assert!(c0.accepted);
+        assert_eq!(c0.total_bytes, 8);
+        assert!(
+            rt.handle_inline_edit_chunk(
+                SocketPlane::Client,
+                &InlineEditChunkReq {
+                    change_id: resp.change_id.clone(),
+                    seq: 0,
+                    chunk: "dup".to_owned(),
+                    is_final: false,
+                },
+            )
+            .is_err()
+        );
+        assert!(matches!(
+            rt.handle_inline_edit_chunk(
+                SocketPlane::Worker,
+                &InlineEditChunkReq {
+                    change_id: resp.change_id.clone(),
+                    seq: 1,
+                    chunk: "x".to_owned(),
+                    is_final: true,
+                },
+            ),
+            Err(DaemonError::UnauthorizedPlane(CMD_INLINE_EDIT_CHUNK))
+        ));
+
+        // Cancel stops subsequent chunks.
+        let cancel = rt.handle_inline_edit_cancel(
+            SocketPlane::Client,
+            &InlineEditCancelReq {
+                change_id: resp.change_id.clone(),
+                reason: Some("user canceled".to_owned()),
+            },
+        )?;
+        assert!(cancel.canceled);
+        assert!(
+            rt.handle_inline_edit_chunk(
+                SocketPlane::Client,
+                &InlineEditChunkReq {
+                    change_id: resp.change_id,
+                    seq: 1,
+                    chunk: "late".to_owned(),
+                    is_final: true,
+                },
+            )
+            .is_err()
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+        Ok(())
+    }
+
+    #[test]
+    fn inline_edit_rejects_bad_hash_and_forbids_agent_blob_pointer() -> Result<(), DaemonError> {
+        let root = temp_dir("policy");
+        let state = root.join("state");
+        let ws = root.join("ws");
+        std::fs::create_dir_all(&ws).map_err(|e| DaemonError::Io(e.to_string()))?;
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(state, ws))?;
+
+        let mut bad_hash = start_req("src/lib.rs", "doc", "fn a() {}");
+        bad_hash.context_blake3_hex = "a".repeat(64);
+        assert!(
+            rt.handle_inline_edit_start(SocketPlane::Client, &bad_hash)
+                .is_err()
+        );
+
+        let mut blob_agent = start_req(".srx/blobs/pointer.toml", "overwrite", "x = 1\n");
+        blob_agent.provenance = InlineEditProvenanceKind::AgentProposed;
+        let denied = rt.handle_inline_edit_start(SocketPlane::Client, &blob_agent)?;
+        assert!(!denied.accepted);
+        assert!(denied.deny_reason.is_some());
+
+        let _ = std::fs::remove_dir_all(&root);
+        Ok(())
+    }
 }

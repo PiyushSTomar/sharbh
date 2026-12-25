@@ -816,15 +816,19 @@ impl CedarPolicyEngine {
         mesh: &MeshPolicyContext,
     ) -> Result<Context, PolicyError> {
         let protected_path = if matches!(req.resource_type.as_str(), "File" | "Repo")
-            && matches!(req.action.as_str(), "WriteFile" | "MutatePlan")
-        {
+            && matches!(
+                req.action.as_str(),
+                "WriteFile" | "MutatePlan" | "InlineEdit"
+            ) {
             is_protected_path(&req.resource_id)
         } else {
             false
         };
         let blob_pointer_path = if matches!(req.resource_type.as_str(), "File" | "Repo")
-            && matches!(req.action.as_str(), "WriteFile" | "MutatePlan")
-        {
+            && matches!(
+                req.action.as_str(),
+                "WriteFile" | "MutatePlan" | "InlineEdit"
+            ) {
             is_blob_pointer_path(&req.resource_id)
         } else {
             false
@@ -1547,5 +1551,58 @@ permit (
                 Err(PolicyError::ReceiptInvalidSignature)
             ));
         }
+    }
+
+    #[test]
+    fn inline_edit_action_enforces_baseline_invariants() -> Result<(), PolicyError> {
+        let engine = CedarPolicyEngine::new([0u8; 32])?;
+
+        // Normal Build-mode agent edit on an unprotected source file is permitted.
+        let ok_req = agent_request("InlineEdit");
+        assert!(matches!(
+            engine.evaluate(&ok_req, 1_000)?.verdict,
+            PolicyVerdict::Permit
+        ));
+
+        // Plan mode forbids InlineEdit.
+        let mut plan_req = agent_request("InlineEdit");
+        plan_req.context.agent_mode = AgentMode::Plan;
+        assert!(matches!(
+            engine.evaluate(&plan_req, 1_000)?.verdict,
+            PolicyVerdict::Forbid { .. }
+        ));
+
+        // Explore mode forbids InlineEdit.
+        let mut explore_req = agent_request("InlineEdit");
+        explore_req.context.agent_mode = AgentMode::Explore;
+        assert!(matches!(
+            engine.evaluate(&explore_req, 1_000)?.verdict,
+            PolicyVerdict::Forbid { .. }
+        ));
+
+        // Tainted InlineEdit on a protected path is forbidden without approval/declassification.
+        let mut protected_req = agent_request("InlineEdit");
+        protected_req.resource_id = "Cargo.toml".to_owned();
+        protected_req.context.action_consumes_tainted_input = true;
+        assert!(matches!(
+            engine.evaluate(&protected_req, 1_000)?.verdict,
+            PolicyVerdict::Forbid { .. }
+        ));
+
+        // Non-human InlineEdit on .srx/blobs/** is forbidden without human approval.
+        let mut blob_req = agent_request("InlineEdit");
+        blob_req.resource_id = ".srx/blobs/test.pointer".to_owned();
+        assert!(matches!(
+            engine.evaluate(&blob_req, 1_000)?.verdict,
+            PolicyVerdict::Forbid { .. }
+        ));
+
+        // Human-approved InlineEdit on .srx/blobs/** passes inv-12d.
+        blob_req.context.human_approved = true;
+        assert!(matches!(
+            engine.evaluate(&blob_req, 1_000)?.verdict,
+            PolicyVerdict::Permit
+        ));
+        Ok(())
     }
 }

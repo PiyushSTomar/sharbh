@@ -212,6 +212,7 @@ bitflags! {
         const COLLAB_LIVE_V1        = 1 << 31;
         const OUTLINER_GRAPH_V1     = 1 << 32;
         const PTC_V2                = 1 << 33;
+        const INLINE_EDIT_V1        = 1 << 34;
     }
 }
 
@@ -256,8 +257,10 @@ pub mod rpc_kind {
     // Note: `daemon_rpc.rs` reserves `0x00B3..=0x00B6` for OrgMdm quorum overlay, freeze, and rotation RPCs.
     // Note: `daemon_rpc.rs` reserves `0x00B8..=0x00BF` for Zed Delta provenance RPCs (`0x00B7` free).
     // Note: `daemon_rpc.rs` reserves `0x00C0..=0x00C1` for IDE state and passive VS Code import preview.
-    // Note: `daemon_rpc.rs` reserves `0x00C2..=0x00CD` for Wave 3 shell drawer, file, diff, media, task, and webview RPCs (`0x00B7` and `0x00CE..=0x00CF` free).
+    // Note: `daemon_rpc.rs` reserves `0x00C2..=0x00CD` for Wave 3 shell drawer, file, diff, media, task, and webview RPCs (`0x00B7` free).
+    // Note: `daemon_rpc.rs` reserves `0x00CE..=0x00CF` for OpenCode push subscription and P-256 device-approval checks.
     // Note: `daemon_rpc.rs` reserves `0x00D0..=0x00D4` for live collaboration worker RPCs (`CapFlags::COLLAB_LIVE_V1 = 1 << 31`).
+    // Note: `daemon_rpc.rs` reserves `0x00D5..=0x00D7` for Cedar-gated inline edit RPCs (`CapFlags::INLINE_EDIT_V1 = 1 << 34`).
     pub const CMD_EDITOR_OPEN: u16 = crate::daemon_rpc::CMD_EDITOR_OPEN;
     pub const CMD_EDITOR_WAIT_EVENT: u16 = crate::daemon_rpc::CMD_EDITOR_WAIT_EVENT;
     pub const CMD_EDITOR_AUDIT_SAVE: u16 = crate::daemon_rpc::CMD_EDITOR_AUDIT_SAVE;
@@ -284,6 +287,9 @@ pub mod rpc_kind {
     pub const CMD_COLLAB_FOLLOW: u16 = crate::daemon_rpc::CMD_COLLAB_FOLLOW;
     pub const CMD_COLLAB_VOICE_STATE: u16 = crate::daemon_rpc::CMD_COLLAB_VOICE_STATE;
     pub const CMD_COLLAB_PEER_CURSORS: u16 = crate::daemon_rpc::CMD_COLLAB_PEER_CURSORS;
+    pub const CMD_INLINE_EDIT_START: u16 = crate::daemon_rpc::CMD_INLINE_EDIT_START;
+    pub const CMD_INLINE_EDIT_CHUNK: u16 = crate::daemon_rpc::CMD_INLINE_EDIT_CHUNK;
+    pub const CMD_INLINE_EDIT_CANCEL: u16 = crate::daemon_rpc::CMD_INLINE_EDIT_CANCEL;
 
     pub const PROJECT_ACTIVITY_START: u16 = 0x0110;
     pub const PROJECT_ACTIVITY_END: u16 = 0x0113;

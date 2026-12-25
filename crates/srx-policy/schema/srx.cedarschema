@@ -103,7 +103,7 @@ namespace Srx {
            MutatePlan, DispatchPlanTask, PqcKem, PqcSign, Entropy,
            ApproveRepoPlugin, RunPluginHook, MountPluginSlot,
            FetchBlob, SeedBlob,
-           BundleExport, BundleImport, BundlePromote, ProximitySync appliesTo {
+           BundleExport, BundleImport, BundlePromote, ProximitySync, InlineEdit appliesTo {
         principal: [User, Agent, Worker, Plugin, Peer],
         resource: [File, Repo, Tool, Endpoint, SecretSlot, Plugin],
         context: SecurityContext
