@@ -1605,7 +1605,13 @@ pub fn decode_frontier_optical_frames(
     }
     let mut expected_total: Option<u8> = None;
     let mut parts: Vec<Option<Vec<u8>>> = Vec::new();
+    let max_frame_bytes = FRONTIER_QR_PREFIX.len() + 4 + FRONTIER_QR_MAX_BASE45_CHARS;
     for frame in frames {
+        if frame.len() > max_frame_bytes {
+            return Err(SysError::Io(
+                "frontier QR frame exceeds size cap".to_owned(),
+            ));
+        }
         let rest = frame
             .strip_prefix(FRONTIER_QR_PREFIX)
             .ok_or_else(|| SysError::Io("missing frontier QR prefix".to_owned()))?;
@@ -1615,12 +1621,17 @@ pub fn decode_frontier_optical_frames(
         let (idx_s, total_s) = header
             .split_once('/')
             .ok_or_else(|| SysError::Io("missing frontier QR fraction".to_owned()))?;
-        let idx = idx_s
-            .parse::<u8>()
-            .map_err(|_| SysError::Io("invalid frontier QR frame index".to_owned()))?;
-        let total = total_s
-            .parse::<u8>()
-            .map_err(|_| SysError::Io("invalid frontier QR frame total".to_owned()))?;
+        if idx_s.len() != 1
+            || total_s.len() != 1
+            || !idx_s.as_bytes()[0].is_ascii_digit()
+            || !total_s.as_bytes()[0].is_ascii_digit()
+        {
+            return Err(SysError::Io(
+                "invalid frontier QR frame header digits".to_owned(),
+            ));
+        }
+        let idx = idx_s.as_bytes()[0] - b'0';
+        let total = total_s.as_bytes()[0] - b'0';
         if idx == 0 || total == 0 || idx > total || total > FRONTIER_QR_MAX_FRAMES {
             return Err(SysError::Io(
                 "frontier QR index/total out of range".to_owned(),
@@ -1667,4 +1678,86 @@ pub fn decode_frontier_optical_frames(
         .map_err(|e| SysError::Io(format!("decode SyncFrontier TOML failed: {e}")))?;
     waterline.validate()?;
     Ok(waterline)
+}
+
+#[cfg(test)]
+mod optical_tests {
+    use super::*;
+
+    fn sample_signed_waterline() -> SyncFrontierWaterline {
+        SyncFrontierWaterline {
+            version: 1,
+            workspace_id: "sharbh-airgap-ws.1".to_owned(),
+            repo_head_oid_hex: "ab".repeat(20),
+            crdt_frontier_blake3_hex: "cd".repeat(32),
+            created_unix_secs: 1_735_000_000,
+            signature_hex: Some("ef".repeat(DEPOT_COMPSIG_BYTES)),
+        }
+    }
+
+    #[test]
+    fn base45_rfc9285_vectors_and_fail_closed_rejects() {
+        let vectors: &[(&[u8], &str)] = &[
+            (b"AB", "BB8"),
+            (b"Hello!!", "%69 VD92EX0"),
+            (b"base-45", "UJCLQE7W581"),
+            (b"ietf!", "QED8WEX0"),
+        ];
+        for &(plain, expected) in vectors {
+            let enc = encode_base45(plain);
+            assert_eq!(enc, expected);
+            let dec = decode_base45(&enc)
+                .unwrap_or_else(|e| panic!("decode failed for {expected}: {e:?}"));
+            assert_eq!(dec, plain);
+        }
+        for bad in ["", "A", "ZZZ", "::", "ab"] {
+            assert!(
+                decode_base45(bad).is_err(),
+                "expected rejection for base45 input {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn frontier_optical_frames_roundtrip_out_of_order_and_fail_closed() {
+        let waterline = sample_signed_waterline();
+        let mut frames = encode_frontier_optical_frames(&waterline)
+            .unwrap_or_else(|e| panic!("encode optical frames failed: {e:?}"));
+        assert!(frames.len() >= 2);
+        frames.reverse();
+        let decoded = decode_frontier_optical_frames(&frames)
+            .unwrap_or_else(|e| panic!("decode out-of-order frames failed: {e:?}"));
+        assert_eq!(decoded, waterline);
+
+        // Duplicate frame rejected.
+        let mut dup = frames.clone();
+        dup[0] = dup[1].clone();
+        assert!(decode_frontier_optical_frames(&dup).is_err());
+
+        // Missing frame rejected.
+        let missing = &frames[..frames.len() - 1];
+        assert!(decode_frontier_optical_frames(missing).is_err());
+
+        // Inconsistent total rejected.
+        let mut bad_total = frames.clone();
+        bad_total[0] = bad_total[0].replacen(&format!("/{}:", frames.len()), "/8:", 1);
+        assert!(decode_frontier_optical_frames(&bad_total).is_err());
+
+        // Leading zero, plus sign, wrong prefix, and oversize frame rejected.
+        let bad_singles = [
+            format!("{FRONTIER_QR_PREFIX}01/1:BB8"),
+            format!("{FRONTIER_QR_PREFIX}+1/1:BB8"),
+            "WRONG:1/1:BB8".to_owned(),
+            format!(
+                "{FRONTIER_QR_PREFIX}1/1:{}",
+                "0".repeat(FRONTIER_QR_MAX_BASE45_CHARS + 1)
+            ),
+        ];
+        for frame in bad_singles {
+            assert!(
+                decode_frontier_optical_frames(std::slice::from_ref(&frame)).is_err(),
+                "expected rejection for frame={frame:?}"
+            );
+        }
+    }
 }
