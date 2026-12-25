@@ -474,18 +474,25 @@ fn morph_popover_renders_persists_surface_config_and_restores_focus_in_headless_
         (srx_proto::FidelityProfile::Balanced, 60),
         (srx_proto::FidelityProfile::Full, 100),
     ] {
-        view.update(vcx, |v, cx| {
-            v.apply_morph_slider_change(false, pct, Some(profile));
-            cx.notify();
-        });
-        vcx.run_until_parked();
-        assert!(
-            vcx.refresh().is_ok(),
-            "morph sweep render must succeed for {profile:?}"
-        );
+        for mode in [
+            srx_kit::WorkspaceMode::ThreadFirst,
+            srx_kit::WorkspaceMode::IdeFull,
+        ] {
+            view.update(vcx, |v, cx| {
+                v.set_workspace_mode(mode);
+                v.apply_morph_slider_change(false, pct, Some(profile));
+                cx.notify();
+            });
+            vcx.run_until_parked();
+            assert!(
+                vcx.refresh().is_ok(),
+                "morph sweep render must succeed for {profile:?} in {mode:?}"
+            );
+        }
     }
 
     view.update(vcx, |v, cx| {
+        v.set_workspace_mode(srx_kit::WorkspaceMode::ThreadFirst);
         v.apply_morph_slider_change(false, 80, Some(srx_proto::FidelityProfile::Balanced));
         v.apply_backdrop_mode_change(srx_kit::BackdropMode::Opaque);
         cx.notify();

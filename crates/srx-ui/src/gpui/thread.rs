@@ -3,7 +3,10 @@
 
 use crate::antigravity::{ThreadCard, format_short_change_id};
 use crate::gpui::assets::icon;
-use crate::gpui::tokens::{DensityProfile, cedar_capsule, chrome_border, pane_border, rgba8};
+use crate::gpui::tokens::{
+    DensityProfile, cedar_capsule, chrome_border, morph_card_radius_px, morph_chip_radius_px,
+    morph_chrome_bg, pane_border, rgba8, zone1_accent_border,
+};
 use crate::gpui_app::{InputTarget, InspectorTab, SharbhDesktopView};
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
@@ -31,6 +34,9 @@ pub fn render_thread_stage(
     let spec = view.shell.active_theme();
     let chrome = spec.chrome();
     let border = chrome_border(theme_id, chrome);
+    let intent = view.shell.active_effect_intent();
+    let card_r = morph_card_radius_px(intent);
+    let chip_r = morph_chip_radius_px(intent);
     let density = DensityProfile::for_mode(view.shell.layout.mode);
     let pad = density.card_pad_px();
     let gap = density.section_gap_px();
@@ -57,7 +63,7 @@ pub fn render_thread_stage(
         .justify_between()
         .gap_2()
         .p(px(pad))
-        .rounded_md()
+        .rounded(px(card_r))
         .bg(rgba8(chrome.bg_elevated))
         .border_1()
         .border_color(rgba8(border))
@@ -83,7 +89,7 @@ pub fn render_thread_stage(
                         .gap_1()
                         .px_2()
                         .py_1()
-                        .rounded_sm()
+                        .rounded(px(chip_r))
                         .bg(rgba8(chrome.bg_recessed))
                         .text_xs()
                         .font_weight(FontWeight::MEDIUM)
@@ -142,7 +148,7 @@ pub fn render_thread_stage(
                         .gap_1()
                         .px_2()
                         .py_1()
-                        .rounded_sm()
+                        .rounded(px(chip_r))
                         .bg(rgba8(chrome.bg_recessed))
                         .border_1()
                         .border_color(rgba8(border))
@@ -170,7 +176,7 @@ pub fn render_thread_stage(
                             .gap_1()
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8(chrome.accent_primary))
                             .text_xs()
                             .font_weight(FontWeight::MEDIUM)
@@ -195,7 +201,7 @@ pub fn render_thread_stage(
                             .gap_1()
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8(chrome.bg_recessed))
                             .border_1()
                             .border_color(rgba8(border))
@@ -233,7 +239,7 @@ pub fn render_thread_stage(
                 .gap_1()
                 .px_2()
                 .py_1()
-                .rounded_sm()
+                .rounded(px(chip_r))
                 .bg(rgba8(chrome.bg_elevated))
                 .border_1()
                 .border_color(rgba8(border))
@@ -257,7 +263,7 @@ pub fn render_thread_stage(
                 .gap_1()
                 .px_2()
                 .py_1()
-                .rounded_sm()
+                .rounded(px(chip_r))
                 .bg(rgba8(chrome.bg_elevated))
                 .border_1()
                 .border_color(rgba8(border))
@@ -281,7 +287,7 @@ pub fn render_thread_stage(
                 .gap_1()
                 .px_2()
                 .py_1()
-                .rounded_sm()
+                .rounded(px(chip_r))
                 .bg(rgba8(chrome.bg_elevated))
                 .border_1()
                 .border_color(rgba8(border))
@@ -371,10 +377,10 @@ pub fn render_thread_stage(
         .gap_2()
         .px_2()
         .py_1()
-        .rounded_sm()
-        .bg(rgba8(chrome.bg_recessed))
+        .rounded(px(chip_r))
+        .bg(morph_chrome_bg(theme_id, spec, intent))
         .border_1()
-        .border_color(rgba8(border))
+        .border_color(rgba8(zone1_accent_border(theme_id, chrome, intent)))
         .text_xs()
         .child(div().text_color(rgba8(chrome.fg_secondary)).child(format!(
             "Delta · {} · {} ops · {} open comments",
@@ -394,7 +400,7 @@ pub fn render_thread_stage(
                             .id("delta-btn-fork")
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8(chrome.bg_elevated))
                             .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                             .text_color(rgba8(chrome.fg_secondary))
@@ -411,7 +417,7 @@ pub fn render_thread_stage(
                             .id("delta-btn-switch")
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8(chrome.bg_elevated))
                             .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                             .text_color(rgba8(chrome.fg_secondary))
@@ -428,7 +434,7 @@ pub fn render_thread_stage(
                             .id("delta-btn-rewind")
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8(chrome.bg_elevated))
                             .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                             .text_color(rgba8(chrome.fg_secondary))
@@ -446,7 +452,7 @@ pub fn render_thread_stage(
                         .id("delta-btn-blame")
                         .px_2()
                         .py_1()
-                        .rounded_sm()
+                        .rounded(px(chip_r))
                         .bg(rgba8(chrome.bg_elevated))
                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                         .text_color(rgba8(chrome.fg_secondary))
@@ -464,7 +470,7 @@ pub fn render_thread_stage(
                             .id("delta-btn-share")
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8(chrome.bg_elevated))
                             .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                             .text_color(rgba8(chrome.fg_secondary))
@@ -481,7 +487,7 @@ pub fn render_thread_stage(
                             .id("delta-btn-preview")
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8(chrome.bg_elevated))
                             .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                             .text_color(rgba8(if view.zed_delta.embedded_preview_open {
@@ -530,7 +536,7 @@ pub fn render_thread_stage(
                     .items_center()
                     .gap_2()
                     .p(px(pad))
-                    .rounded_md()
+                    .rounded(px(card_r))
                     .bg(rgba8(chrome.bg_elevated))
                     .border_1()
                     .border_color(rgba8(pane_border(composer_focused, theme_id, chrome)))
@@ -539,7 +545,7 @@ pub fn render_thread_stage(
                             .id("thread-composer-mode")
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8(chrome.bg_selection))
                             .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                             .text_xs()
@@ -559,7 +565,7 @@ pub fn render_thread_stage(
                             .min_w_0()
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8(chrome.bg_canvas))
                             .text_xs()
                             .text_color(rgba8(if view.ag.chat_composer.input.is_empty() {
@@ -579,7 +585,7 @@ pub fn render_thread_stage(
                             .id("thread-composer-send")
                             .px_3()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8(chrome.accent_primary))
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
@@ -604,6 +610,9 @@ fn render_thread_card(
     let theme_id = view.shell.theme_id();
     let chrome = view.shell.active_theme().chrome();
     let border = chrome_border(theme_id, chrome);
+    let intent = view.shell.active_effect_intent();
+    let card_r = morph_card_radius_px(intent);
+    let chip_r = morph_chip_radius_px(intent);
     let selected = view.ag.selected_turn_id == Some(card.turn_id);
     let (kind_label, kind_glyph) = card_kind_meta(card.kind);
     let kiosk = view.shell.is_kiosk_tv();
@@ -621,7 +630,7 @@ fn render_thread_card(
                 .gap_1()
                 .px_2()
                 .py_1()
-                .rounded_sm()
+                .rounded(px(chip_r))
                 .bg(rgba8(chrome.bg_recessed))
                 .border_1()
                 .border_color(rgba8(border))
@@ -644,7 +653,7 @@ fn render_thread_card(
         .flex_col()
         .gap_2()
         .p(px(pad))
-        .rounded_md()
+        .rounded(px(card_r))
         .bg(rgba8(if selected {
             chrome.bg_selection
         } else {
@@ -692,7 +701,7 @@ fn render_thread_card(
                             .gap_1()
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8(chrome.bg_recessed))
                             .border_1()
                             .border_color(rgba8(border))

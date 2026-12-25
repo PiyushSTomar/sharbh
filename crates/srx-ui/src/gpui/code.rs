@@ -2,7 +2,8 @@
 
 use crate::gpui::assets::{file_icon, icon};
 use crate::gpui::tokens::{
-    TERM_FONT_PX, TERM_LINE_H, chrome_border, hsla8, pane_border, resolve_mono_font, rgba8,
+    TERM_FONT_PX, TERM_LINE_H, chrome_border, hsla8, morph_card_radius_px, morph_chip_radius_px,
+    morph_chrome_bg, pane_border, resolve_mono_font, rgba8, zone1_accent_border,
 };
 use crate::gpui_app::{InputTarget, SharbhDesktopView};
 use crate::syntax::tokenize_line;
@@ -25,6 +26,11 @@ pub fn render_code_pane(
     let chrome = spec.chrome();
     let syn = spec.syntax();
     let border = chrome_border(theme_id, chrome);
+    let intent = view.shell.active_effect_intent();
+    let card_r = morph_card_radius_px(intent);
+    let chip_r = morph_chip_radius_px(intent);
+    let chrome_bg = morph_chrome_bg(theme_id, spec, intent);
+    let z1_border = zone1_accent_border(theme_id, chrome, intent);
     let is_code_focused = matches!(
         view.active_input,
         InputTarget::EditorCanvas | InputTarget::EditorLine | InputTarget::EditorFind
@@ -44,9 +50,9 @@ pub fn render_code_pane(
         .gap_1()
         .h(px(32.0))
         .px_2()
-        .bg(rgba8(chrome.bg_recessed))
+        .bg(chrome_bg)
         .border_b_1()
-        .border_color(rgba8(border));
+        .border_color(rgba8(z1_border));
 
     for rel in &view.open_tabs {
         let is_active = active_rel.as_deref() == Some(rel.as_str());
@@ -64,7 +70,7 @@ pub fn render_code_pane(
                 .gap_2()
                 .px_2()
                 .py_1()
-                .rounded_sm()
+                .rounded(px(chip_r))
                 .bg(rgba8(if is_active {
                     chrome.bg_canvas
                 } else {
@@ -94,7 +100,7 @@ pub fn render_code_pane(
                         .id(SharedString::from(format!("code-tab-close-{rel}")))
                         .debug_selector(move || format!("code-tab-close-{rel_dbg}"))
                         .p_1()
-                        .rounded_sm()
+                        .rounded(px(chip_r))
                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
@@ -194,7 +200,7 @@ pub fn render_code_pane(
                                     .id("code-btn-pin")
                                     .px_2()
                                     .py_1()
-                                    .rounded_sm()
+                                    .rounded(px(chip_r))
                                     .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                     .text_xs()
                                     .text_color(rgba8(if ide_tab_pinned {
@@ -220,7 +226,7 @@ pub fn render_code_pane(
                                     .id("code-btn-zen")
                                     .px_2()
                                     .py_1()
-                                    .rounded_sm()
+                                    .rounded(px(chip_r))
                                     .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                     .text_xs()
                                     .text_color(rgba8(if zen_active {
@@ -242,7 +248,7 @@ pub fn render_code_pane(
                                 .id("code-btn-keymap")
                                 .px_2()
                                 .py_1()
-                                .rounded_sm()
+                                .rounded(px(chip_r))
                                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                 .text_xs()
                                 .text_color(rgba8(chrome.accent_primary))
@@ -259,7 +265,7 @@ pub fn render_code_pane(
                                 .id("code-btn-agent-profile")
                                 .px_2()
                                 .py_1()
-                                .rounded_sm()
+                                .rounded(px(chip_r))
                                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                 .text_xs()
                                 .text_color(rgba8(chrome.fg_secondary))
@@ -278,7 +284,7 @@ pub fn render_code_pane(
                                 .id("code-btn-layout-style")
                                 .px_2()
                                 .py_1()
-                                .rounded_sm()
+                                .rounded(px(chip_r))
                                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                 .text_xs()
                                 .text_color(rgba8(chrome.fg_secondary))
@@ -296,7 +302,7 @@ pub fn render_code_pane(
                                 .id("code-btn-rel-lines")
                                 .px_2()
                                 .py_1()
-                                .rounded_sm()
+                                .rounded(px(chip_r))
                                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                 .text_xs()
                                 .text_color(rgba8(
@@ -322,7 +328,7 @@ pub fn render_code_pane(
                                 .id("code-btn-inline-blame")
                                 .px_2()
                                 .py_1()
-                                .rounded_sm()
+                                .rounded(px(chip_r))
                                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                 .text_xs()
                                 .text_color(rgba8(if view.zed_delta.show_agent_blame {
@@ -345,7 +351,7 @@ pub fn render_code_pane(
                                     .id("code-btn-undo")
                                     .px_2()
                                     .py_1()
-                                    .rounded_sm()
+                                    .rounded(px(chip_r))
                                     .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                     .text_xs()
                                     .text_color(rgba8(chrome.fg_secondary))
@@ -362,7 +368,7 @@ pub fn render_code_pane(
                                     .id("code-btn-redo")
                                     .px_2()
                                     .py_1()
-                                    .rounded_sm()
+                                    .rounded(px(chip_r))
                                     .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                     .text_xs()
                                     .text_color(rgba8(chrome.fg_secondary))
@@ -380,7 +386,7 @@ pub fn render_code_pane(
                                 .id("code-btn-fold")
                                 .px_2()
                                 .py_1()
-                                .rounded_sm()
+                                .rounded(px(chip_r))
                                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                 .text_xs()
                                 .text_color(rgba8(chrome.fg_secondary))
@@ -397,7 +403,7 @@ pub fn render_code_pane(
                                 .id("code-btn-split")
                                 .px_2()
                                 .py_1()
-                                .rounded_sm()
+                                .rounded(px(chip_r))
                                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                 .text_xs()
                                 .text_color(rgba8(chrome.fg_secondary))
@@ -418,7 +424,7 @@ pub fn render_code_pane(
                                 .gap_1()
                                 .px_2()
                                 .py_1()
-                                .rounded_sm()
+                                .rounded(px(chip_r))
                                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                 .text_xs()
                                 .text_color(rgba8(chrome.fg_secondary))
@@ -436,7 +442,7 @@ pub fn render_code_pane(
                                     .id("code-btn-revert")
                                     .px_2()
                                     .py_1()
-                                    .rounded_sm()
+                                    .rounded(px(chip_r))
                                     .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                     .text_xs()
                                     .text_color(rgba8(chrome.fg_secondary))
@@ -453,7 +459,7 @@ pub fn render_code_pane(
                                     .id("code-btn-save")
                                     .px_2()
                                     .py_1()
-                                    .rounded_sm()
+                                    .rounded(px(chip_r))
                                     .bg(rgba8(chrome.accent_primary))
                                     .text_xs()
                                     .text_color(rgba8(chrome.accent_on_primary))
@@ -530,7 +536,7 @@ pub fn render_code_pane(
                             .id("code-btn-apply-line")
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8(chrome.accent_primary))
                             .text_xs()
                             .text_color(rgba8(chrome.accent_on_primary))
@@ -837,7 +843,7 @@ pub fn render_code_pane(
                                         .id("code-inline-accept")
                                         .px_2()
                                         .py_1()
-                                        .rounded_sm()
+                                        .rounded(px(chip_r))
                                         .bg(rgba8(chrome.accent_primary))
                                         .text_xs()
                                         .text_color(rgba8(chrome.accent_on_primary))
@@ -856,7 +862,7 @@ pub fn render_code_pane(
                                         .id("code-inline-reject")
                                         .px_2()
                                         .py_1()
-                                        .rounded_sm()
+                                        .rounded(px(chip_r))
                                         .bg(rgba8(chrome.bg_recessed))
                                         .text_xs()
                                         .text_color(rgba8(chrome.fg_secondary))
@@ -907,9 +913,9 @@ pub fn render_code_pane(
                     .gap_2()
                     .h(px(24.0))
                     .px_3()
-                    .bg(rgba8(chrome.bg_recessed))
+                    .bg(chrome_bg)
                     .border_b_1()
-                    .border_color(rgba8(border))
+                    .border_color(rgba8(z1_border))
                     .child(
                         div().flex().flex_row().items_center().gap_1().children(
                             [
@@ -940,7 +946,7 @@ pub fn render_code_pane(
                                 div()
                                     .id(SharedString::from(format!("code-preview-{lbl}")))
                                     .px_2()
-                                    .rounded_sm()
+                                    .rounded(px(chip_r))
                                     .text_xs()
                                     .text_color(rgba8(if active {
                                         chrome.accent_primary
@@ -1127,7 +1133,7 @@ pub fn render_code_pane(
                     .flex_shrink_0()
                     .p_2()
                     .gap_1()
-                    .bg(rgba8(chrome.bg_recessed))
+                    .bg(chrome_bg)
                     .border_l_1()
                     .border_color(rgba8(border));
                 if view.outline_visible {
@@ -1315,7 +1321,7 @@ pub fn render_code_pane(
         .flex_1()
         .min_h_0()
         .min_w_0()
-        .rounded_md()
+        .rounded(px(card_r))
         .bg(rgba8(chrome.bg_canvas))
         .border_1()
         .border_color(rgba8(pane_border(is_code_focused, theme_id, chrome)))

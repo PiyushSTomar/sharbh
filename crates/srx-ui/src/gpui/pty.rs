@@ -2,8 +2,9 @@
 
 use crate::gpui::assets::icon;
 use crate::gpui::tokens::{
-    TERM_CELL_W_APPROX, TERM_FONT_PX, TERM_LINE_H, chrome_border, hsla8, pane_border,
-    resolve_mono_font, rgba8,
+    TERM_CELL_W_APPROX, TERM_FONT_PX, TERM_LINE_H, hsla8, morph_card_radius_px,
+    morph_chip_radius_px, morph_chrome_bg, pane_border, resolve_mono_font, rgba8,
+    zone1_accent_border,
 };
 use crate::gpui_app::{BottomDrawerTab, InputTarget, SharbhDesktopView};
 use crate::terminal::{MAX_TERM_COLS, MAX_TERM_ROWS, MIN_TERM_COLS, MIN_TERM_ROWS, TerminalScreen};
@@ -25,7 +26,11 @@ pub fn render_terminal_pane(
     let spec = view.shell.active_theme();
     let chrome = spec.chrome();
     let ansi = spec.ansi();
-    let border = chrome_border(theme_id, chrome);
+    let intent = view.shell.active_effect_intent();
+    let card_r = morph_card_radius_px(intent);
+    let chip_r = morph_chip_radius_px(intent);
+    let chrome_bg = morph_chrome_bg(theme_id, spec, intent);
+    let z1_border = zone1_accent_border(theme_id, chrome, intent);
     let kiosk = view.shell.is_kiosk_tv();
     let is_focused = view.active_input == InputTarget::TerminalLive;
     let sessions = &view.shell.live_state().sessions;
@@ -63,7 +68,7 @@ pub fn render_terminal_pane(
                 .gap_2()
                 .px_2()
                 .py_1()
-                .rounded_sm()
+                .rounded(px(chip_r))
                 .bg(rgba8(if is_sel {
                     ansi.terminal_bg
                 } else {
@@ -112,9 +117,9 @@ pub fn render_terminal_pane(
         .gap_2()
         .h(px(32.0))
         .px_2()
-        .bg(rgba8(chrome.bg_recessed))
+        .bg(chrome_bg)
         .border_b_1()
-        .border_color(rgba8(border))
+        .border_color(rgba8(z1_border))
         .child(
             div()
                 .flex()
@@ -129,7 +134,7 @@ pub fn render_terminal_pane(
                         div()
                             .id("pty-btn-new")
                             .p_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -482,9 +487,9 @@ pub fn render_terminal_pane(
         .gap_1()
         .h(px(26.0))
         .px_2()
-        .bg(rgba8(chrome.bg_recessed))
+        .bg(chrome_bg)
         .border_b_1()
-        .border_color(rgba8(border));
+        .border_color(rgba8(z1_border));
     for (tab, label) in drawer_tabs {
         let active = view.bottom_drawer_tab == tab;
         drawer_bar = drawer_bar.child(
@@ -492,7 +497,7 @@ pub fn render_terminal_pane(
                 .id(SharedString::from(format!("bottom-tab-{label}")))
                 .px_2()
                 .py_1()
-                .rounded_sm()
+                .rounded(px(chip_r))
                 .text_xs()
                 .when(active, |el| {
                     el.font_weight(FontWeight::SEMIBOLD)
@@ -533,7 +538,7 @@ pub fn render_terminal_pane(
                             div()
                                 .id(SharedString::from(format!("prob-filter-{lbl}")))
                                 .px_2()
-                                .rounded_sm()
+                                .rounded(px(chip_r))
                                 .bg(rgba8(if active {
                                     chrome.bg_selection
                                 } else {
@@ -823,7 +828,7 @@ pub fn render_terminal_pane(
             .flex_1()
             .min_h_0()
             .min_w_0()
-            .rounded_md()
+            .rounded(px(card_r))
             .bg(rgba8(chrome.bg_canvas))
             .border_1()
             .border_color(rgba8(pane_border(is_focused, theme_id, chrome)))
@@ -838,7 +843,7 @@ pub fn render_terminal_pane(
         .flex_1()
         .min_h_0()
         .min_w_0()
-        .rounded_md()
+        .rounded(px(card_r))
         .bg(rgba8(ansi.terminal_bg))
         .border_1()
         .border_color(rgba8(pane_border(is_focused, theme_id, chrome)))
