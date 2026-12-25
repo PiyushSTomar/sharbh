@@ -959,3 +959,4 @@ Every invariant below is mandatory and fail-closed.
 | [`2603.10558v1`](https://arxiv.org/abs/2603.10558v1) | `counterpoint` | [verification](../research/verification.md) | SAST false positives erode trust; rank warnings with interprocedural evidence instead of noisy blocking alerts. |
 | [`2611.00287v1`](https://arxiv.org/abs/2611.00287v1) | `validate` | [verification](../research/verification.md) | VerusWeave validates scoped concurrent Verus proof repair with change-checker guards inside `srx-verify`. |
 | [`2612.26650v1`](https://arxiv.org/abs/2612.26650v1) | `adopt` | [fuzzing](../research/fuzzing.md) | Hopper++ guides `srx-verify` hybrid library fuzzing with `LibAFL` uncovered-branch summaries. |
+| [`2612.32969v1`](https://arxiv.org/abs/2612.32969v1) | `baseline` | [verification](../research/verification.md) | Gyres VeroFS sets a joint code-and-proof Rust baseline over two-stage `srx-verify` proof patching. |

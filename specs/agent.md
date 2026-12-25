@@ -1208,3 +1208,5 @@ pub trait ForgeProvider: Send + Sync + 'static {
 | [`10.18653/v1/2024.acl-long.431`](https://doi.org/10.18653/v1/2024.acl-long.431) | `adopt` | [memory](../research/memory.md) | DraCo dataflow context graphs supplement `srx-index` lexical lookup for cross-file prompt retrieval. |
 | [`2612.09790v1`](https://arxiv.org/abs/2612.09790v1) | `validate` | [decoding](../research/decoding.md) | FACT validates GPU-resident DFA masking to remove CPU grammar bubbles in batched `srx-llm` tool calls. |
 | [`2612.34761v1`](https://arxiv.org/abs/2612.34761v1) | `adopt` | [agents](../research/agents.md) | RAVEN pairs task-oriented repo navigation with reusable review notes to improve `srx-agent` code reviews. |
+| [`2211.10438v7`](https://arxiv.org/abs/2211.10438v7) | `baseline` | [decoding](../research/decoding.md) | SmoothQuant W8A8 quantization sets a training-free INT8 baseline beside AWQ and KV-quant in `srx-llm`. |
+| [`10.1145/3397271.3401075`](https://doi.org/10.1145/3397271.3401075) | `baseline` | [memory](../research/memory.md) | ColBERT late-interaction retrieval sets a baseline beside `FTS5` BM25 and `sqlite-vec` in `srx-index`. |

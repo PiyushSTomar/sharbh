@@ -1385,6 +1385,28 @@
   relation: adopt
   sharbh_components: "srx-proto, srx-kit"
   summary: "Establishes information hiding: decompose modules around design decisions likely to change rather than execution order."
+- id: 2612.36688v1
+  canonical_id: arxiv:2612.36688
+  channel: arxiv
+  title: "AGENTGUARD: Authenticated Delegation and Just-in-Time Policy Synthesis for Securing LLM Agents"
+  authors:
+    - Radouane Bouchekir
+    - Damir Safin
+    - Dian Balta
+  published: 2026-12-22
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.CR
+  abs_url: https://arxiv.org/abs/2612.36688v1
+  pdf_url: https://arxiv.org/pdf/2612.36688v1
+  doi: null
+  domain: security
+  subdomain: authorization-delegation
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: baseline
+  sharbh_components: "srx-sandbox, srx-policy"
+  summary: Separates authenticated agent delegation from task-level policy synthesis outside the model and cuts AgentDojo injection success near zero.
 - id: 2612.27877v1
   canonical_id: arxiv:2612.27877
   channel: arxiv
@@ -2200,6 +2222,29 @@
   relation: adopt
   sharbh_components: "srx-policy, srx-sandbox, srx-proto"
   summary: Introduces capability lists as unforgeable tokens binding object access rights inside multiprogrammed systems.
+- id: 2612.32969v1
+  canonical_id: arxiv:2612.32969
+  channel: arxiv
+  title: From Developer Intent to Verified File Systems via Joint Code-and-Proof Generation
+  authors:
+    - Hengbin Zhang
+    - Jiutao Mao
+    - Yubin Xia
+    - Dong Du
+  published: 2026-12-20
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.OS
+  abs_url: https://arxiv.org/abs/2612.32969v1
+  pdf_url: https://arxiv.org/pdf/2612.32969v1
+  doi: null
+  domain: verification
+  subdomain: rust-verification
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: baseline
+  sharbh_components: "srx-verify, srx-sandbox"
+  summary: Generates a verified Rust userspace file system jointly with proofs and compares token cost and pass rate against two-stage baselines.
 - id: 2612.29125v1
   canonical_id: arxiv:2612.29125
   channel: arxiv
@@ -3078,6 +3123,27 @@
   relation: baseline
   sharbh_components: "srx-dream, srx-index"
   summary: "SSP-MMC formulates spaced-repetition scheduling as a stochastic shortest path problem, underpinning modern memory-stability decay models."
+- id: 10.1145/3397271.3401075
+  canonical_id: doi:10.1145/3397271.3401075
+  channel: doi
+  title: ColBERT
+  authors:
+    - Omar Khattab
+    - Matei Zaharia
+  published: 2020-07-25
+  venue: Proceedings of the 43rd International ACM SIGIR Conference on Research and Development in Information Retrieval
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3397271.3401075
+  pdf_url: null
+  doi: 10.1145/3397271.3401075
+  domain: memory
+  subdomain: code-retrieval
+  trust_tier: T1
+  grade_confidence: high
+  relation: baseline
+  sharbh_components: "srx-index, srx-agent"
+  summary: Uses late interaction over precomputed BERT token embeddings to cut query cost while matching cross-encoder passage retrieval quality.
 - id: 10.1109/tpami.2018.2889473
   canonical_id: doi:10.1109/tpami.2018.2889473
   channel: doi
@@ -3762,6 +3828,31 @@
   relation: adopt
   sharbh_components: srx-llm
   summary: Speculative decoding accelerates autoregressive inference by drafting candidate tokens and verifying them in parallel.
+- id: 2211.10438v7
+  canonical_id: arxiv:2211.10438
+  channel: arxiv
+  title: "SmoothQuant: Accurate and Efficient Post-Training Quantization for Large Language Models"
+  authors:
+    - Guangxuan Xiao
+    - Ji Lin
+    - Mickael Seznec
+    - Hao Wu
+    - Julien Demouth
+    - Song Han
+  published: 2022-11-18
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.CL
+  abs_url: https://arxiv.org/abs/2211.10438v7
+  pdf_url: https://arxiv.org/pdf/2211.10438v7
+  doi: null
+  domain: decoding
+  subdomain: quantization
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: baseline
+  sharbh_components: "srx-llm, srx-agent"
+  summary: Migrates activation quantization difficulty into weights offline to enable training-free INT8 W8A8 matrix multiplications with minimal accuracy loss.
 - id: 10.18653/v1/2021.emnlp-main.779
   canonical_id: doi:10.18653/v1/2021.emnlp-main.779
   channel: doi
@@ -4955,6 +5046,36 @@
   relation: counterpoint
   sharbh_components: "srx-editor, srx-ui"
   summary: LLM-generated code reduces task completion time yet lowers developer comprehension and mutation-detection accuracy.
+- id: 2610.25834v1
+  canonical_id: arxiv:2610.25834
+  channel: arxiv
+  title: "FrontierRefactor: Benchmarking Multi-Scale Performance-Oriented Codebase Refactoring"
+  authors:
+    - Shijian Wang
+    - Fanqing Meng
+    - Jiajun Chen
+    - Qiguang Chen
+    - Linxin Song
+    - Runhao Fu
+    - Shuhang Zheng
+    - Shuai Shao
+    - Qizhe Xie
+    - Jieyu Zhao
+    - Mengkang Hu
+  published: 2026-10-19
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.AI
+  abs_url: https://arxiv.org/abs/2610.25834v1
+  pdf_url: https://arxiv.org/pdf/2610.25834v1
+  doi: null
+  domain: editor
+  subdomain: refactoring-benchmarks
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: baseline
+  sharbh_components: "srx-editor, srx-index"
+  summary: Benchmarks 60 multi-scale codebase refactoring tasks and finds functional equivalence often diverges from verified runtime speedup.
 - id: 2610.17831v1
   canonical_id: arxiv:2610.17831
   channel: arxiv
@@ -6124,6 +6245,27 @@
   relation: validate
   sharbh_components: "srx-collab, srx-relay"
   summary: Measures Media over QUIC conferencing and shows inaccurate QUIC bandwidth estimates destabilize bitrate adaptation under real networks.
+- id: 2611.01989v1
+  canonical_id: arxiv:2611.01989
+  channel: arxiv
+  title: Accelerating QUIC Encryption in WebAssembly Using WASM-SIMD
+  authors:
+    - Sota Yamawaki
+    - Yasuo Okabe
+  published: 2026-11-01
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.CR
+  abs_url: https://arxiv.org/abs/2611.01989v1
+  pdf_url: https://arxiv.org/pdf/2611.01989v1
+  doi: null
+  domain: transport
+  subdomain: quic-wasm
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: baseline
+  sharbh_components: "srx-collab, srx-relay"
+  summary: Profiles pure-Wasm QUIC goodput with WASM-SIMD ciphers and bounds native-speed crypto Wasm stacks at one third of native goodput.
 - id: 10.1109/milcom67113.2026.11820137
   canonical_id: doi:10.1109/milcom67113.2026.11820137
   channel: doi
@@ -6609,6 +6751,29 @@
   relation: adopt
   sharbh_components: "srx-relay, srx-proto, srxd"
   summary: "Argues correctness, integrity, and security functions belong at communicating endpoints rather than intermediate transport layers."
+- id: 2612.40235v1
+  canonical_id: arxiv:2612.40235
+  channel: arxiv
+  title: "AAC-BENCH: Benchmarking Audio as Context for Proactive Voice Agents"
+  authors:
+    - The Hieu Pham
+    - Phuc Huynh
+    - Long Quan Ton
+    - Duc Dung Nguyen
+  published: 2026-12-24
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.AI
+  abs_url: https://arxiv.org/abs/2612.40235v1
+  pdf_url: https://arxiv.org/pdf/2612.40235v1
+  doi: null
+  domain: voice
+  subdomain: audio-context
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: baseline
+  sharbh_components: "srx-voice, srx-vad"
+  summary: Establishes a benchmark for environmental audio context in proactive voice agents and shows large F1 drops versus text-described scenes.
 - id: 2612.32416v2
   canonical_id: arxiv:2612.32416
   channel: arxiv

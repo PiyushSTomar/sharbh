@@ -601,6 +601,22 @@ swept:
     admitted: 10
     rejected: 0
     notes: "Batch 24: 10 2025+ arXiv papers across 10 domains to raise strict floors to >=8 recent, >=7 adopt, and >=4 validate"
+  - from: 2020-01-01
+    to: 2026-12-25
+    run: 2026-12-25
+    battery: targeted
+    domains:
+      - decoding
+      - editor
+      - memory
+      - security
+      - transport
+      - verification
+      - voice
+    hits_evaluated: 44
+    admitted: 7
+    rejected: 0
+    notes: "Batch 25: 7 baseline papers across base=3 domains to raise strict floors to >=21 papers and >=4 baselines per domain"
 papers:
   - canonical_id: arxiv:2310.06770
     pinned_id: "2310.06770"
@@ -13840,6 +13856,304 @@ papers:
         evidence: Controlled tests cut median cost 13.0%-13.6% on SWE-Bench Pro and 44.8%-82.6% on c-CRAB code review.
         sharbh_implication: Allow `srx-kernel` planners to offload read-only inspection subtasks to smaller local or low-cost worker tiers.
         target_artifact: specs/kernel.md
+    limitations: ""
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-25
+  - canonical_id: arxiv:2211.10438
+    pinned_id: 2211.10438v7
+    channel: arxiv
+    title: "SmoothQuant: Accurate and Efficient Post-Training Quantization for Large Language Models"
+    authors:
+      - Guangxuan Xiao
+      - Ji Lin
+      - Mickael Seznec
+      - Hao Wu
+      - Julien Demouth
+      - Song Han
+    published: 2022-11-18
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.CL
+    abs_url: https://arxiv.org/abs/2211.10438v7
+    pdf_url: https://arxiv.org/pdf/2211.10438v7
+    doi: null
+    code_url: https://github.com/mit-han-lab/smoothquant
+    domain: decoding
+    subdomain: quantization
+    sharbh_components:
+      - srx-llm
+      - srx-agent
+    target_artifacts:
+      - specs/agent.md
+    relation: baseline
+    trust_tier: T2
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - tier-default
+    summary: Migrates activation quantization difficulty into weights offline to enable training-free INT8 W8A8 matrix multiplications with minimal accuracy loss.
+    claims:
+      - id: C1
+        claim: Offline activation-to-weight scaling enables W8A8 INT8 quantization with up to 1.56x speedup and 2x memory reduction.
+        evidence: "Evaluations across OPT, BLOOM, GLM, MT-NLG, Llama-1/2, Falcon, Mistral, and Mixtral show negligible accuracy loss."
+        sharbh_implication: Keep W8A8 SmoothQuant as a baseline beside AWQ and KV-quant profiles in `srx-llm` local benchmarks.
+        target_artifact: specs/agent.md
+    limitations: ""
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-25
+  - canonical_id: doi:10.1145/3397271.3401075
+    pinned_id: 10.1145/3397271.3401075
+    channel: doi
+    title: ColBERT
+    authors:
+      - Omar Khattab
+      - Matei Zaharia
+    published: 2020-07-25
+    venue: Proceedings of the 43rd International ACM SIGIR Conference on Research and Development in Information Retrieval
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3397271.3401075
+    pdf_url: null
+    doi: 10.1145/3397271.3401075
+    code_url: null
+    domain: memory
+    subdomain: code-retrieval
+    sharbh_components:
+      - srx-index
+      - srx-agent
+    target_artifacts:
+      - specs/agent.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: Uses late interaction over precomputed BERT token embeddings to cut query cost while matching cross-encoder passage retrieval quality.
+    claims:
+      - id: C1
+        claim: Late-interaction retrieval matches deep BERT rerankers while cutting latency by two orders of magnitude and FLOPs by four.
+        evidence: SIGIR 2020 passage-search evaluations compare offline-indexed ColBERT against BERT cross-encoders and non-BERT baselines.
+        sharbh_implication: Use ColBERT late interaction as a retrieval baseline beside `FTS5` BM25 and `sqlite-vec` inside `srx-index`.
+        target_artifact: specs/agent.md
+    limitations: ""
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-25
+  - canonical_id: arxiv:2610.25834
+    pinned_id: 2610.25834v1
+    channel: arxiv
+    title: "FrontierRefactor: Benchmarking Multi-Scale Performance-Oriented Codebase Refactoring"
+    authors:
+      - Shijian Wang
+      - Fanqing Meng
+      - Jiajun Chen
+      - Qiguang Chen
+      - Linxin Song
+      - Runhao Fu
+      - Shuhang Zheng
+      - Shuai Shao
+      - Qizhe Xie
+      - Jieyu Zhao
+      - Mengkang Hu
+    published: 2026-10-19
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.AI
+    abs_url: https://arxiv.org/abs/2610.25834v1
+    pdf_url: https://arxiv.org/pdf/2610.25834v1
+    doi: null
+    code_url: null
+    domain: editor
+    subdomain: refactoring-benchmarks
+    sharbh_components:
+      - srx-editor
+      - srx-index
+    target_artifacts:
+      - specs/surfaces.md
+    relation: baseline
+    trust_tier: T2
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - tier-default
+    summary: Benchmarks 60 multi-scale codebase refactoring tasks and finds functional equivalence often diverges from verified runtime speedup.
+    claims:
+      - id: C1
+        claim: Correctness checks miss refactoring regressions unless paired with execution-timing feedback across repository scales.
+        evidence: "Across 1,080 runs, 41.2% passed equivalence without speedup and timing feedback lifted strict success from 16.0% to 40.0%."
+        sharbh_implication: Pair `srx-editor` refactor previews with opt-in `hyperfine`-style timing receipts before accepting perf claims.
+        target_artifact: specs/surfaces.md
+    limitations: ""
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-25
+  - canonical_id: arxiv:2612.36688
+    pinned_id: 2612.36688v1
+    channel: arxiv
+    title: "AGENTGUARD: Authenticated Delegation and Just-in-Time Policy Synthesis for Securing LLM Agents"
+    authors:
+      - Radouane Bouchekir
+      - Damir Safin
+      - Dian Balta
+    published: 2026-12-22
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.CR
+    abs_url: https://arxiv.org/abs/2612.36688v1
+    pdf_url: https://arxiv.org/pdf/2612.36688v1
+    doi: null
+    code_url: null
+    domain: security
+    subdomain: authorization-delegation
+    sharbh_components:
+      - srx-sandbox
+      - srx-policy
+    target_artifacts:
+      - specs/sandbox.md
+    relation: baseline
+    trust_tier: T2
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - tier-default
+    summary: Separates authenticated agent delegation from task-level policy synthesis outside the model and cuts AgentDojo injection success near zero.
+    claims:
+      - id: C1
+        claim: External task-scoped authorization blocks indirect prompt injection without content classification but adds 5.6x episode latency.
+        evidence: "Across six LLMs on AgentDojo, attack success fell near zero while utility stayed within one percentage point of baseline."
+        sharbh_implication: Keep `srx-policy` delegation enforcement deterministic and out-of-band while targeting lower overhead than ASP synthesis.
+        target_artifact: specs/sandbox.md
+    limitations: ""
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-25
+  - canonical_id: arxiv:2611.01989
+    pinned_id: 2611.01989v1
+    channel: arxiv
+    title: Accelerating QUIC Encryption in WebAssembly Using WASM-SIMD
+    authors:
+      - Sota Yamawaki
+      - Yasuo Okabe
+    published: 2026-11-01
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.CR
+    abs_url: https://arxiv.org/abs/2611.01989v1
+    pdf_url: https://arxiv.org/pdf/2611.01989v1
+    doi: null
+    code_url: null
+    domain: transport
+    subdomain: quic-wasm
+    sharbh_components:
+      - srx-collab
+      - srx-relay
+    target_artifacts:
+      - specs/collab.md
+    relation: baseline
+    trust_tier: T2
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - tier-default
+    summary: Profiles pure-Wasm QUIC goodput with WASM-SIMD ciphers and bounds native-speed crypto Wasm stacks at one third of native goodput.
+    claims:
+      - id: C1
+        claim: "After WASM-SIMD cipher acceleration, memory allocation and per-datagram UDP I/O cap pure-Wasm QUIC near one third of native."
+        evidence: "On 10 GbE hosts, WASM-SIMD lifted AES-128-GCM goodput 61.34% and ChaCha20-Poly1305 31.55% (1.99x faster than AES)."
+        sharbh_implication: Keep `srx-relay` and `iroh` QUIC termination native on hosts instead of inside Wasm plugin sandboxes.
+        target_artifact: specs/collab.md
+    limitations: ""
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-25
+  - canonical_id: arxiv:2612.32969
+    pinned_id: 2612.32969v1
+    channel: arxiv
+    title: From Developer Intent to Verified File Systems via Joint Code-and-Proof Generation
+    authors:
+      - Hengbin Zhang
+      - Jiutao Mao
+      - Yubin Xia
+      - Dong Du
+    published: 2026-12-20
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.OS
+    abs_url: https://arxiv.org/abs/2612.32969v1
+    pdf_url: https://arxiv.org/pdf/2612.32969v1
+    doi: null
+    code_url: null
+    domain: verification
+    subdomain: rust-verification
+    sharbh_components:
+      - srx-verify
+      - srx-sandbox
+    target_artifacts:
+      - specs/verify.md
+    relation: baseline
+    trust_tier: T2
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - tier-default
+    summary: Generates a verified Rust userspace file system jointly with proofs and compares token cost and pass rate against two-stage baselines.
+    claims:
+      - id: C1
+        claim: Joint code-and-proof synthesis beats two-stage baselines by up to 32.6 points in function verification with 81% fewer tokens.
+        evidence: "Across three LLMs, Gyres builds and verifies VeroFS crash safety in Rust with performance near hand-verified systems."
+        sharbh_implication: Guide `srx-verify` Rust proof workflows to co-design specs and code instead of post-hoc proof patching.
+        target_artifact: specs/verify.md
+    limitations: ""
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-25
+  - canonical_id: arxiv:2612.40235
+    pinned_id: 2612.40235v1
+    channel: arxiv
+    title: "AAC-BENCH: Benchmarking Audio as Context for Proactive Voice Agents"
+    authors:
+      - The Hieu Pham
+      - Phuc Huynh
+      - Long Quan Ton
+      - Duc Dung Nguyen
+    published: 2026-12-24
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.AI
+    abs_url: https://arxiv.org/abs/2612.40235v1
+    pdf_url: https://arxiv.org/pdf/2612.40235v1
+    doi: null
+    code_url: null
+    domain: voice
+    subdomain: audio-context
+    sharbh_components:
+      - srx-voice
+      - srx-vad
+    target_artifacts:
+      - specs/collab.md
+    relation: baseline
+    trust_tier: T2
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - tier-default
+    summary: Establishes a benchmark for environmental audio context in proactive voice agents and shows large F1 drops versus text-described scenes.
+    claims:
+      - id: C1
+        claim: Frontier audio models lose 30%-45% F1 when environmental context arrives as live sound instead of text.
+        evidence: AAC-BENCH reports MiMo-V2.6-Flash dropping from 79.7 to 55.6 and Gemini 3.8 Live from 82.9 to 45.8.
+        sharbh_implication: Convert `srx-vad` ambient state into explicit structured text events before passing context to `srx-voice` planners.
+        target_artifact: specs/collab.md
     limitations: ""
     cache_pdf_sha256: null
     cache_text_sha256: null

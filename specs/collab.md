@@ -1029,3 +1029,5 @@ Desktop v1 hosts the persistent `srx-mesh` worker binary inside `crates/srx-coll
 | [`2612.12013v1`](https://arxiv.org/abs/2612.12013v1) | `validate` | [transport](../research/transport.md) | MoQ conferencing measurements validate jitter-stability tests alongside throughput in `srx-relay` pacing. |
 | [`2612.32416v2`](https://arxiv.org/abs/2612.32416v2) | `validate` | [voice](../research/voice.md) | DuplexCUA-Bench validates stop-command obedience and side-talk rejection separately in `srx-voice` and `srx-vad`. |
 | [`2608.16357v1`](https://arxiv.org/abs/2608.16357v1) | `adopt` | [crdt](../research/crdt.md) | MELD per-claim status CRDTs preserve contradictions inside `CrdtStore` across network partitions without silent overwrites. |
+| [`2611.01989v1`](https://arxiv.org/abs/2611.01989v1) | `baseline` | [transport](../research/transport.md) | Wasm-SIMD QUIC profiling sets the goodput baseline that keeps `srx-relay` termination native on hosts. |
+| [`2612.40235v1`](https://arxiv.org/abs/2612.40235v1) | `baseline` | [voice](../research/voice.md) | AAC-BENCH ambient-context drops set the baseline to emit structured `srx-vad` text events for `srx-voice`. |
