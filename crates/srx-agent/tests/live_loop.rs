@@ -226,6 +226,7 @@ async fn loopback_transport_hoists_anthropic_cache_control_and_parses_cache_usag
             { "role": "user", "content": "turn 2" },
         ])
         .to_string(),
+        tools_json: None,
     };
 
     // 1. Anthropic SSE: system hoisted with cache_control, message_start + message_delta merged.

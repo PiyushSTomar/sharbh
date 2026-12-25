@@ -1,34 +1,70 @@
-//! Async `srxd` `worker.sock` client for streaming `CMD_LLM_INFER` without linking `srx-llm`.
+//! Async `srxd` `worker.sock` client for streaming `CMD_LLM_INFER` and binary `PTC` RPCs.
 
-#![cfg(unix)]
-
+#[cfg(unix)]
 use crate::AgentError;
-use srx_proto::rpc_kind::{CMD_LLM_CANCEL, CMD_LLM_INFER};
-use srx_proto::{
-    ClientHello, EXT_TAG_REQ_ID, EXT_TAG_TRACE_CTX, ErrorPayload, ExtTlvEntry, FRAME_HEADER_LEN,
-    FrameFlags, HandshakeAuth, LlmInferChunk, LlmInferRequest, MAX_FRAME_BYTES, MAX_GRAMMAR_BYTES,
-    MAX_HANDSHAKE_FRAME_BYTES, MAX_WORKER_PROMPT_BYTES, ProtoVersion, Ready, RpcEnvelope,
-    ServerHandshakeReply, SocketPlane, SpanId, StreamSeqTracker, TraceId, decode_ext_tlv,
-    decode_handshake_msg, decode_worker_frame, decode_worker_frame_header, encode_ext_tlv,
-    encode_handshake_msg, encode_worker_frame,
+#[cfg(not(unix))]
+use crate::AgentError;
+#[cfg(unix)]
+use crate::codemode::{AgentCodemodeClient, MAX_PTC_RPC_PAYLOAD_BYTES};
+#[cfg(unix)]
+use srx_proto::ptc::{
+    CMD_MCP_SEARCH, CMD_PTC_CANCEL, CMD_PTC_RUN, CMD_PTC_STATUS, McpSearchRep, McpSearchReq,
+    PtcCancelReq, PtcRunRep, PtcRunReq, PtcStatusRep, PtcStatusReq,
 };
+#[cfg(not(unix))]
+use srx_proto::ptc::{
+    McpSearchRep, McpSearchReq, PtcCancelReq, PtcRunRep, PtcRunReq, PtcStatusRep, PtcStatusReq,
+};
+#[cfg(unix)]
+use srx_proto::rpc_kind::{CMD_LLM_CANCEL, CMD_LLM_INFER};
+#[cfg(unix)]
+use srx_proto::{
+    CapFlags, ClientHello, EXT_TAG_REQ_ID, EXT_TAG_TRACE_CTX, ErrorPayload, ExtTlvEntry,
+    FRAME_HEADER_LEN, FrameFlags, HandshakeAuth, LlmInferChunk, LlmInferRequest, MAX_FRAME_BYTES,
+    MAX_GRAMMAR_BYTES, MAX_HANDSHAKE_FRAME_BYTES, MAX_WORKER_PROMPT_BYTES, ProtoVersion, Ready,
+    RpcEnvelope, ServerHandshakeReply, SocketPlane, SpanId, StreamSeqTracker, TraceId,
+    decode_ext_tlv, decode_handshake_msg, decode_worker_frame, decode_worker_frame_header,
+    encode_ext_tlv, encode_handshake_msg, encode_worker_frame,
+};
+#[cfg(not(unix))]
+use srx_proto::{LlmInferChunk, LlmInferRequest, SpanId, TraceId};
+#[cfg(unix)]
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
+#[cfg(unix)]
 use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(unix)]
 use std::sync::{Arc, Mutex};
+#[cfg(unix)]
 use std::time::Duration;
+#[cfg(unix)]
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+#[cfg(unix)]
 use tokio::net::UnixStream;
+#[cfg(unix)]
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::mpsc;
+#[cfg(unix)]
+use tokio::sync::oneshot;
 
+#[cfg(unix)]
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+#[cfg(unix)]
 const CANCEL_RPC_TIMEOUT: Duration = Duration::from_secs(10);
+#[cfg(unix)]
+const STATUS_RPC_TIMEOUT: Duration = Duration::from_secs(10);
+#[cfg(unix)]
+const MCP_SEARCH_TIMEOUT: Duration = Duration::from_secs(10);
+#[cfg(unix)]
 const STREAM_SEND_TIMEOUT: Duration = Duration::from_secs(5);
+#[cfg(unix)]
 const MAX_PENDING_STREAMS: usize = 256;
+#[cfg(unix)]
 const MAX_PENDING_ONESHOTS: usize = 256;
+#[cfg(unix)]
 const MAX_ERROR_DETAIL_BYTES: usize = 512;
 
+#[cfg(unix)]
 #[derive(Debug, Clone)]
 struct OutboundFrame {
     flags: FrameFlags,
@@ -65,6 +101,7 @@ fn is_safe_env_dir(val: &std::ffi::OsStr) -> bool {
     !path.components().any(|c| matches!(c, Component::ParentDir))
 }
 
+#[cfg(unix)]
 fn validate_socket_path(path: &Path) -> Result<(), AgentError> {
     if path.as_os_str().is_empty() {
         return Err(AgentError::TransportFailed {
@@ -88,6 +125,7 @@ fn validate_socket_path(path: &Path) -> Result<(), AgentError> {
     Ok(())
 }
 
+#[cfg(unix)]
 fn truncate_detail(s: String) -> String {
     if s.len() <= MAX_ERROR_DETAIL_BYTES {
         return s;
@@ -114,14 +152,18 @@ pub fn default_worker_sock() -> PathBuf {
     state_dir.join("worker.sock")
 }
 
+#[cfg(unix)]
 type PendingStreams = Arc<Mutex<HashMap<u64, mpsc::Sender<Result<LlmInferChunk, AgentError>>>>>;
+#[cfg(unix)]
 type PendingOneshots = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Vec<u8>, AgentError>>>>>;
 
+#[cfg(unix)]
 struct OneshotGuard {
     pending: PendingOneshots,
     req_id: u64,
 }
 
+#[cfg(unix)]
 impl Drop for OneshotGuard {
     fn drop(&mut self) {
         if let Ok(mut g) = self.pending.lock() {
@@ -130,7 +172,8 @@ impl Drop for OneshotGuard {
     }
 }
 
-/// Multiplexed Unix-socket IPC client dispatching `CMD_LLM_INFER` streams to `srxd`.
+/// Multiplexed local IPC client dispatching `CMD_LLM_INFER` streams and binary `PTC` RPCs to `srxd`.
+#[cfg(unix)]
 #[derive(Clone)]
 pub struct AgentIpcClient {
     out_tx: mpsc::Sender<OutboundFrame>,
@@ -139,6 +182,7 @@ pub struct AgentIpcClient {
     pending_oneshots: PendingOneshots,
 }
 
+#[cfg(unix)]
 impl AgentIpcClient {
     /// Connects to `sock_path`, completes the 3-step `SocketPlane::Worker` handshake, and starts I/O tasks.
     pub async fn connect(sock_path: PathBuf) -> Result<Self, AgentError> {
@@ -158,7 +202,7 @@ impl AgentIpcClient {
             max_ver: ProtoVersion::CURRENT,
             plane: SocketPlane::Worker,
             client_nonce: fresh_nonce(),
-            client_caps: 0,
+            client_caps: CapFlags::PTC_V1.bits(),
             auth: HandshakeAuth::OsPeerCredOnly,
         };
         tokio::time::timeout(HANDSHAKE_TIMEOUT, write_handshake(&mut writer, &hello))
@@ -589,8 +633,163 @@ impl AgentIpcClient {
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(false))
     }
+
+    async fn send_raw_oneshot(
+        &self,
+        kind: u16,
+        body_bytes: Vec<u8>,
+        timeout: Duration,
+    ) -> Result<Vec<u8>, AgentError> {
+        if body_bytes.len() > MAX_PTC_RPC_PAYLOAD_BYTES {
+            return Err(AgentError::TransportFailed {
+                detail: format!(
+                    "RPC payload {} exceeds {MAX_PTC_RPC_PAYLOAD_BYTES} bytes",
+                    body_bytes.len()
+                ),
+            });
+        }
+        let (tx, rx) = oneshot::channel();
+        let rpc_id = {
+            let streams = self
+                .pending_streams
+                .lock()
+                .map_err(|_| AgentError::TransportFailed {
+                    detail: "pending stream map poisoned".to_owned(),
+                })?;
+            let mut oneshots =
+                self.pending_oneshots
+                    .lock()
+                    .map_err(|_| AgentError::TransportFailed {
+                        detail: "pending oneshot map poisoned".to_owned(),
+                    })?;
+            if oneshots.len() >= MAX_PENDING_ONESHOTS {
+                return Err(AgentError::TransportFailed {
+                    detail: "too many pending control RPCs".to_owned(),
+                });
+            }
+            let mut chosen = None;
+            for _ in 0..1024 {
+                let id = self.next_req_id.fetch_add(1, Ordering::Relaxed);
+                if id != 0
+                    && id != u64::MAX
+                    && !streams.contains_key(&id)
+                    && !oneshots.contains_key(&id)
+                {
+                    chosen = Some(id);
+                    break;
+                }
+            }
+            let Some(id) = chosen else {
+                return Err(AgentError::TransportFailed {
+                    detail: "unable to allocate unique RPC req_id".to_owned(),
+                });
+            };
+            oneshots.insert(id, tx);
+            id
+        };
+        let _guard = OneshotGuard {
+            pending: Arc::clone(&self.pending_oneshots),
+            req_id: rpc_id,
+        };
+        let ext_bytes = encode_ext_tlv(&[ExtTlvEntry {
+            tag: EXT_TAG_REQ_ID,
+            flags: 0,
+            value: rpc_id.to_le_bytes().to_vec(),
+        }])
+        .map_err(|e| AgentError::TransportFailed {
+            detail: format!("encode ext tlv: {e}"),
+        })?;
+        self.out_tx
+            .send(OutboundFrame {
+                flags: FrameFlags::empty(),
+                env: RpcEnvelope {
+                    proto_version: ProtoVersion::CURRENT,
+                    kind,
+                    body_bytes,
+                    ext_bytes,
+                },
+            })
+            .await
+            .map_err(|_| AgentError::TransportFailed {
+                detail: "worker socket writer closed".to_owned(),
+            })?;
+        tokio::time::timeout(timeout, rx)
+            .await
+            .map_err(|_| AgentError::TransportFailed {
+                detail: format!("RPC 0x{kind:04x} timed out"),
+            })?
+            .map_err(|_| AgentError::TransportFailed {
+                detail: format!("worker socket closed before 0x{kind:04x} reply"),
+            })?
+    }
+
+    /// Dispatches `CMD_PTC_RUN` (`0x0330`) with binary `postcard` framing and secret scrubbing.
+    pub async fn ptc_run(&self, req: &PtcRunReq) -> Result<PtcRunRep, AgentError> {
+        let client = AgentCodemodeClient::new();
+        let body = client.encode_run_req(req)?;
+        let timeout_ms = req.limits.total_wall_timeout_ms.saturating_add(5_000);
+        let reply = self
+            .send_raw_oneshot(CMD_PTC_RUN, body, Duration::from_millis(timeout_ms))
+            .await?;
+        client.decode_run_rep(&reply)
+    }
+
+    /// Dispatches `CMD_PTC_CANCEL` (`0x0332`) with binary `postcard` framing.
+    pub async fn ptc_cancel(&self, req: &PtcCancelReq) -> Result<bool, AgentError> {
+        let body = AgentCodemodeClient::new().encode_cancel_req(req)?;
+        let reply = self
+            .send_raw_oneshot(CMD_PTC_CANCEL, body, CANCEL_RPC_TIMEOUT)
+            .await?;
+        let (cancelled, rest): (bool, &[u8]) =
+            postcard::take_from_bytes(&reply).map_err(|e| AgentError::TransportFailed {
+                detail: format!("decode CMD_PTC_CANCEL reply: {e}"),
+            })?;
+        if !rest.is_empty() {
+            return Err(AgentError::TransportFailed {
+                detail: "trailing bytes in CMD_PTC_CANCEL reply".to_owned(),
+            });
+        }
+        Ok(cancelled)
+    }
+
+    /// Dispatches `CMD_PTC_STATUS` (`0x0333`) with binary `postcard` framing.
+    pub async fn ptc_status(&self, req: &PtcStatusReq) -> Result<PtcStatusRep, AgentError> {
+        let body = AgentCodemodeClient::new().encode_status_req(req)?;
+        let reply = self
+            .send_raw_oneshot(CMD_PTC_STATUS, body, STATUS_RPC_TIMEOUT)
+            .await?;
+        let (status, rest): (PtcStatusRep, &[u8]) =
+            postcard::take_from_bytes(&reply).map_err(|e| AgentError::TransportFailed {
+                detail: format!("decode CMD_PTC_STATUS reply: {e}"),
+            })?;
+        if !rest.is_empty() {
+            return Err(AgentError::TransportFailed {
+                detail: "trailing bytes in CMD_PTC_STATUS reply".to_owned(),
+            });
+        }
+        Ok(status)
+    }
+
+    /// Dispatches `CMD_MCP_SEARCH` (`0x0339`) with binary `postcard` framing.
+    pub async fn mcp_search(&self, req: &McpSearchReq) -> Result<McpSearchRep, AgentError> {
+        let body = AgentCodemodeClient::new().encode_mcp_search_req(req)?;
+        let reply = self
+            .send_raw_oneshot(CMD_MCP_SEARCH, body, MCP_SEARCH_TIMEOUT)
+            .await?;
+        let (rep, rest): (McpSearchRep, &[u8]) =
+            postcard::take_from_bytes(&reply).map_err(|e| AgentError::TransportFailed {
+                detail: format!("decode CMD_MCP_SEARCH reply: {e}"),
+            })?;
+        if !rest.is_empty() {
+            return Err(AgentError::TransportFailed {
+                detail: "trailing bytes in CMD_MCP_SEARCH reply".to_owned(),
+            });
+        }
+        Ok(rep)
+    }
 }
 
+#[cfg(unix)]
 fn extract_req_id(ext_bytes: &[u8]) -> Option<u64> {
     if ext_bytes.is_empty() {
         return None;
@@ -601,6 +800,7 @@ fn extract_req_id(ext_bytes: &[u8]) -> Option<u64> {
     Some(u64::from_le_bytes(arr))
 }
 
+#[cfg(unix)]
 async fn write_handshake<T: serde::Serialize>(
     writer: &mut OwnedWriteHalf,
     msg: &T,
@@ -623,6 +823,7 @@ async fn write_handshake<T: serde::Serialize>(
     Ok(())
 }
 
+#[cfg(unix)]
 async fn read_handshake<T: serde::de::DeserializeOwned>(
     reader: &mut OwnedReadHalf,
 ) -> Result<T, AgentError> {
@@ -657,6 +858,7 @@ async fn read_handshake<T: serde::de::DeserializeOwned>(
     })
 }
 
+#[cfg(unix)]
 fn fresh_nonce() -> [u8; 32] {
     use std::collections::hash_map::RandomState;
     use std::hash::{BuildHasher, Hasher};
@@ -678,4 +880,69 @@ fn fresh_nonce() -> [u8; 32] {
         out[0] = 1;
     }
     out
+}
+
+/// Non-Unix local IPC client stub keeping `srx-agent` cross-platform until Named Pipe async I/O lands.
+#[cfg(not(unix))]
+#[derive(Clone, Default)]
+pub struct AgentIpcClient;
+
+#[cfg(not(unix))]
+impl AgentIpcClient {
+    /// Fails closed until Windows Named Pipe async transport is wired.
+    pub async fn connect(_sock_path: PathBuf) -> Result<Self, AgentError> {
+        Err(AgentError::TransportFailed {
+            detail: "local worker IPC transport is currently supported on Unix only".to_owned(),
+        })
+    }
+
+    pub async fn infer_stream(
+        &self,
+        _req: LlmInferRequest,
+        _trace_ctx: Option<(TraceId, SpanId)>,
+    ) -> Result<mpsc::Receiver<Result<LlmInferChunk, AgentError>>, AgentError> {
+        Err(AgentError::TransportFailed {
+            detail: "local worker IPC transport is currently supported on Unix only".to_owned(),
+        })
+    }
+
+    pub async fn infer_stream_with_id(
+        &self,
+        _req: LlmInferRequest,
+        _trace_ctx: Option<(TraceId, SpanId)>,
+    ) -> Result<(u64, mpsc::Receiver<Result<LlmInferChunk, AgentError>>), AgentError> {
+        Err(AgentError::TransportFailed {
+            detail: "local worker IPC transport is currently supported on Unix only".to_owned(),
+        })
+    }
+
+    pub async fn cancel_infer(&self, _target_req_id: u64) -> Result<bool, AgentError> {
+        Err(AgentError::TransportFailed {
+            detail: "local worker IPC transport is currently supported on Unix only".to_owned(),
+        })
+    }
+
+    pub async fn ptc_run(&self, _req: &PtcRunReq) -> Result<PtcRunRep, AgentError> {
+        Err(AgentError::TransportFailed {
+            detail: "local worker IPC transport is currently supported on Unix only".to_owned(),
+        })
+    }
+
+    pub async fn ptc_cancel(&self, _req: &PtcCancelReq) -> Result<bool, AgentError> {
+        Err(AgentError::TransportFailed {
+            detail: "local worker IPC transport is currently supported on Unix only".to_owned(),
+        })
+    }
+
+    pub async fn ptc_status(&self, _req: &PtcStatusReq) -> Result<PtcStatusRep, AgentError> {
+        Err(AgentError::TransportFailed {
+            detail: "local worker IPC transport is currently supported on Unix only".to_owned(),
+        })
+    }
+
+    pub async fn mcp_search(&self, _req: &McpSearchReq) -> Result<McpSearchRep, AgentError> {
+        Err(AgentError::TransportFailed {
+            detail: "local worker IPC transport is currently supported on Unix only".to_owned(),
+        })
+    }
 }

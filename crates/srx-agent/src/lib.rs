@@ -9,7 +9,6 @@ pub mod contract;
 pub mod edit;
 pub mod forges;
 pub mod goal;
-#[cfg(unix)]
 pub mod ipc;
 pub mod loop_exec;
 pub mod orchestrator;
@@ -25,8 +24,8 @@ pub use cas::{
     MAX_CHECKPOINT_ENTRIES, MemoryCasStore, sha256_blob,
 };
 pub use codemode::{
-    AgentCodemodeClient, MAX_PTC_HOST_CALLS, MAX_PTC_INSTRUCTION_STEPS, MAX_PTC_WALL_TIMEOUT_MS,
-    MIN_PTC_HEAP_BYTES,
+    AgentCodemodeClient, DEFAULT_PTC_OUTPUT_BYTES, MAX_PTC_RPC_PAYLOAD_BYTES, PtcDispatcher,
+    ToolOutputEnvelope, build_ptc_output_envelope,
 };
 pub use contract::{ContractError, SrxContract, TOOL_ENVELOPE_DELIM, split_tool_envelope};
 pub use edit::{
@@ -45,7 +44,6 @@ pub use goal::{
     ModeTransitionAuthority, ModeTransitionRecord, READ_ONLY_TOOLS,
     SESSION_SNAPSHOT_SCHEMA_VERSION, SteerHandle, TranscriptEntry, is_context_overflow_error,
 };
-#[cfg(unix)]
 pub use ipc::{AgentIpcClient, default_worker_sock};
 pub use loop_exec::{
     AgentLoopConfig, AgentLoopRunner, AgentRunOutcome, AgentToolCall, AgentTurnEvent,
@@ -60,25 +58,24 @@ pub use orchestrator::{
 };
 pub use prompt::{
     AssembledPrompt, BtwResponse, BtwRunner, CrossAgentDiscovery, DiscoveredProfile,
-    InstructionPayload, MAX_INLINE_SKILL_STUBS, MAX_INLINE_SKILL_TOKENS, MINIMAL_HELLO_TAX_TOKENS,
-    PromptAssembler, RuleLoader, ScopedRule, SkillStub, TaintLane, TaintTracker, approx_tokens,
-    cached_secret_matcher,
+    InstructionPayload, MAX_INLINE_SKILL_STUBS, MAX_INLINE_SKILL_TOKENS, MAX_ZONE0_TOOLS_TOKENS,
+    MINIMAL_HELLO_TAX_TOKENS, PromptAssembler, RuleLoader, ScopedRule, SkillStub, TaintLane,
+    TaintTracker, ZONE0_FROZEN_TOOLS, approx_tokens, cached_secret_matcher, zone0_tools_json,
 };
 pub use providers::{
     AccountSlot, CliReleaseCandidate, CliUpdatePolicy, CliUpdateVerdict,
     DEFAULT_MIN_RELEASE_AGE_SECS, MultiAccountRegistry, evaluate_cli_update,
     parse_provider_quota_headers,
 };
-#[cfg(unix)]
 pub use runtime::dispatch_intent;
 pub use runtime::{
     COUNCIL_COLD_AUDIT_RESERVE_PCT, COUNCIL_LOCAL_MAX_LENSES, COUNCIL_LOCAL_MAX_SEATS,
     COUNCIL_MAX_ROUNDS, CompactionGuard, CouncilConfig, CouncilFirewallOutcome, CouncilRuntime,
     CouncilSeatDraft, ForgeOriginPolicy, GoalLoopGuard, HyperplanOutcome, HyperplanRequest,
     HyperplanRuntime, InboxMessage, LoopThrashGuard, LoopThrashSnapshot, MAX_EDIT_REVERT_CYCLES,
-    MAX_FAILURE_DIGEST_SUMMARY_BYTES, MAX_IDENTICAL_ERRORS, OVERFLOW_RETRY_FACTORS,
-    ObserverInspectionGuard, ObserverInspectionRequest, ReportDraftGuard, ReportRoute,
-    ScoutArtifact, SessionInbox, Stage2AuditInput, ToolExecJournal, UnifiedLoopDriver,
+    MAX_FAILURE_DIGEST_SUMMARY_BYTES, MAX_IDENTICAL_ERRORS, MAX_PTC_SYNTAX_STREAK,
+    OVERFLOW_RETRY_FACTORS, ObserverInspectionGuard, ObserverInspectionRequest, ReportDraftGuard,
+    ReportRoute, ScoutArtifact, SessionInbox, Stage2AuditInput, ToolExecJournal, UnifiedLoopDriver,
     UnifiedLoopSnapshot, UnifiedLoopStepOutcome, V01_GOAL_MAX_ROUNDS, V01_GOAL_MAX_STALLS,
     V02_LOOP_MAX_GENERATIONS, execute_hyperplan_worker, execute_loop_tick_worker,
     execute_work_wave_worker,

@@ -5,15 +5,16 @@
 
 use serde_json::json;
 use srx_agent::{
-    AgentCodemodeClient, BuiltinWorkspaceTools, CheckpointLedger, HashAnchoredEdit,
-    MAX_CHECKPOINT_ENTRIES, MAX_PTC_HOST_CALLS, MAX_PTC_INSTRUCTION_STEPS, MAX_PTC_WALL_TIMEOUT_MS,
-    MAX_USAGE_FIELD_BYTES, MIN_PTC_HEAP_BYTES, MemoryCasStore, UsageSourceTool,
+    AgentCodemodeClient, AgentError, BuiltinWorkspaceTools, CheckpointLedger, HashAnchoredEdit,
+    MAX_CHECKPOINT_ENTRIES, MAX_USAGE_FIELD_BYTES, MemoryCasStore, UsageSourceTool,
     apply_hash_anchored_edit, compute_line_anchor, parse_usage_log_file, parse_usage_log_str,
 };
 use srx_proto::SessionId;
-use srx_wit::{
-    CodemodeIpcResponse, CodemodePlan, CodemodeStep, PtcLimits, PtcOutcome, WitCapability, WitError,
+use srx_proto::ptc::{
+    HARD_MAX_PTC_HOST_CALLS, HARD_MAX_PTC_TOTAL_WALL_TIMEOUT_MS, HARD_MAX_PTC_VM_OPS,
+    PtcExecutionTrace, PtcRunRep, PtcRunReq, PtcScriptLimits, PtcScriptOutcome,
 };
+use srx_proto::{ContentDigest, TrustRank};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -32,119 +33,91 @@ fn temp_dir(label: &str) -> PathBuf {
 }
 
 #[test]
-fn codemode_validates_limits_plan_metadata_resume_json_and_scrubs_responses()
+fn codemode_validates_limits_metadata_and_scrubs_responses()
 -> Result<(), Box<dyn std::error::Error>> {
     let client = AgentCodemodeClient::new();
     let sid = SessionId([0x09u8; 16]);
-    let cap = WitCapability::ToolInvoke {
-        tool_name: "read_file".to_owned(),
-    };
-    let valid_plan = CodemodePlan {
-        plan_id: "safe-plan".to_owned(),
-        declared_capabilities: vec![cap.clone()],
-        steps: vec![CodemodeStep {
-            step_id: "s1".to_owned(),
-            capability: cap,
-            tool_name: "read_file".to_owned(),
-            args_json: json!({ "path": "Cargo.toml" }),
-            bind_output_as: Some("out".to_owned()),
-            requires_approval: false,
-        }],
+    let valid_req = PtcRunReq {
+        exec_id: 1,
+        session_id: sid,
+        script_utf8: br#"return await tools.read_file({ path: "Cargo.toml" });"#.to_vec(),
+        is_codemode_plan_json: false,
+        limits: PtcScriptLimits::default(),
+        declared_capabilities: vec!["read_file".to_owned()],
     };
 
-    // Out-of-range PtcLimits must fail closed.
+    // Out-of-range PtcScriptLimits must fail closed.
     let bad_limits = [
-        PtcLimits {
-            max_instruction_steps: 0,
-            ..PtcLimits::default()
+        PtcScriptLimits {
+            max_vm_ops: 0,
+            ..PtcScriptLimits::default()
         },
-        PtcLimits {
-            max_instruction_steps: MAX_PTC_INSTRUCTION_STEPS + 1,
-            ..PtcLimits::default()
+        PtcScriptLimits {
+            max_vm_ops: HARD_MAX_PTC_VM_OPS + 1,
+            ..PtcScriptLimits::default()
         },
-        PtcLimits {
-            max_heap_bytes: MIN_PTC_HEAP_BYTES - 1,
-            ..PtcLimits::default()
+        PtcScriptLimits {
+            max_heap_bytes: 0,
+            ..PtcScriptLimits::default()
         },
-        PtcLimits {
-            wall_timeout_ms: MAX_PTC_WALL_TIMEOUT_MS + 1,
-            ..PtcLimits::default()
+        PtcScriptLimits {
+            total_wall_timeout_ms: HARD_MAX_PTC_TOTAL_WALL_TIMEOUT_MS + 1,
+            ..PtcScriptLimits::default()
         },
-        PtcLimits {
-            max_host_calls: MAX_PTC_HOST_CALLS + 1,
-            ..PtcLimits::default()
+        PtcScriptLimits {
+            max_host_calls: HARD_MAX_PTC_HOST_CALLS + 1,
+            ..PtcScriptLimits::default()
         },
     ];
     for lim in bad_limits {
+        let mut req = valid_req.clone();
+        req.limits = lim;
         assert!(matches!(
-            client.encode_run_plan(sid, valid_plan.clone(), lim),
-            Err(WitError::InvalidCodemodePlan(_))
+            client.encode_run_req(&req),
+            Err(AgentError::PolicyDenied { .. })
         ));
     }
 
     // Control characters and secrets in metadata fields fail closed.
     let fake_gh = format!("{}{}", "ghp_", "abcdefghijklmnopqrstuvwxyz0123456789");
-    let mut ctrl_plan = valid_plan.clone();
-    ctrl_plan.plan_id = "bad\nplan".to_owned();
-    assert!(
-        client
-            .encode_run_plan(sid, ctrl_plan, PtcLimits::default())
-            .is_err()
-    );
-    let mut secret_bind = valid_plan;
-    secret_bind.steps[0].bind_output_as = Some(fake_gh.clone());
-    assert!(
-        client
-            .encode_run_plan(sid, secret_bind, PtcLimits::default())
-            .is_err()
-    );
+    let mut ctrl_cap = valid_req.clone();
+    ctrl_cap.declared_capabilities = vec!["bad\ncap".to_owned()];
+    assert!(client.encode_run_req(&ctrl_cap).is_err());
 
-    // ResumeCheckpoint rejects empty checkpoint, non-JSON reply, and secret in checkpoint.
-    assert!(
-        client
-            .encode_resume_checkpoint(sid, Vec::new(), b"{}".to_vec(), PtcLimits::default())
-            .is_err()
-    );
-    assert!(
-        client
-            .encode_resume_checkpoint(
-                sid,
-                b"ckpt-ok".to_vec(),
-                b"not-json".to_vec(),
-                PtcLimits::default()
-            )
-            .is_err()
-    );
-    assert!(
-        client
-            .encode_resume_checkpoint(
-                sid,
-                fake_gh.as_bytes().to_vec(),
-                b"{}".to_vec(),
-                PtcLimits::default()
-            )
-            .is_err()
-    );
-    assert!(
-        client
-            .encode_resume_checkpoint(
-                sid,
-                b"ckpt-ok".to_vec(),
-                br#"{"ok":true}"#.to_vec(),
-                PtcLimits::default()
-            )
-            .is_ok()
-    );
+    let mut secret_cap = valid_req.clone();
+    secret_cap.declared_capabilities = vec![fake_gh.clone()];
+    assert!(matches!(
+        client.encode_run_req(&secret_cap),
+        Err(AgentError::SecretBlocked)
+    ));
 
-    // Decoded Completed output and Err message scrub leaked secrets.
-    let completed = serde_json::to_vec(&CodemodeIpcResponse::Ok {
-        outcome: PtcOutcome::Completed {
+    let mut nul_script = valid_req;
+    nul_script.script_utf8 = b"return 'a\0b';".to_vec();
+    assert!(client.encode_run_req(&nul_script).is_err());
+
+    // Decoded Completed output and Cancelled reason scrub leaked secrets.
+    let trace = PtcExecutionTrace {
+        exec_id: 1,
+        script_sha256: ContentDigest([0u8; 32]),
+        vm_ops_used: 1,
+        host_calls_used: 0,
+        peak_heap_bytes: 128,
+        wall_ms: 1,
+        taint_rank_in: TrustRank::OperatorSigned,
+        taint_rank_out: TrustRank::OperatorSigned,
+        rule_id: None,
+        redacted_hits: 0,
+        completed_calls: Vec::new(),
+    };
+    let completed = postcard::to_stdvec(&PtcRunRep {
+        outcome: PtcScriptOutcome::Completed {
             output_json: format!(r#"{{"tok":"{fake_gh}"}}"#).into_bytes(),
-            steps_used: 1,
         },
+        log_utf8: Vec::new(),
+        trace: trace.clone(),
     })?;
-    match client.decode_response(&completed)? {
-        PtcOutcome::Completed { output_json, .. } => {
+    match client.decode_run_rep(&completed)?.outcome {
+        PtcScriptOutcome::Completed { output_json } => {
             let text = String::from_utf8(output_json)?;
             assert!(!text.contains(&fake_gh));
             assert!(text.contains("[REDACTED:SRX]"));
@@ -152,15 +125,19 @@ fn codemode_validates_limits_plan_metadata_resume_json_and_scrubs_responses()
         other => panic!("unexpected outcome: {other:?}"),
     }
 
-    let err_resp = serde_json::to_vec(&CodemodeIpcResponse::Err {
-        message: format!("boom {fake_gh}"),
+    let cancel_resp = postcard::to_stdvec(&PtcRunRep {
+        outcome: PtcScriptOutcome::Cancelled {
+            reason: format!("boom {fake_gh}"),
+        },
+        log_utf8: Vec::new(),
+        trace,
     })?;
-    match client.decode_response(&err_resp) {
-        Err(WitError::InvalidCodemodePlan(msg)) => {
-            assert!(!msg.contains(&fake_gh));
-            assert!(msg.contains("[REDACTED:SRX]"));
+    match client.decode_run_rep(&cancel_resp)?.outcome {
+        PtcScriptOutcome::Cancelled { reason } => {
+            assert!(!reason.contains(&fake_gh));
+            assert!(reason.contains("[REDACTED:SRX]"));
         }
-        other => panic!("expected scrubbed error, got: {other:?}"),
+        other => panic!("expected scrubbed cancel reason, got: {other:?}"),
     }
     Ok(())
 }
@@ -638,71 +615,46 @@ fn webfetch_ssrf_and_ask_question_options_are_hardened() -> Result<(), Box<dyn s
 }
 
 #[test]
-fn codemode_blocks_bidi_non_utf8_checkpoint_secret_and_non_utf8_output()
--> Result<(), Box<dyn std::error::Error>> {
+fn codemode_blocks_bidi_metadata_and_non_utf8_output() -> Result<(), Box<dyn std::error::Error>> {
     let client = AgentCodemodeClient::new();
     let sid = SessionId([0x21u8; 16]);
-    let limits = PtcLimits {
-        max_instruction_steps: 100,
-        max_heap_bytes: MIN_PTC_HEAP_BYTES,
-        wall_timeout_ms: 1_000,
-        max_host_calls: 4,
-    };
-    let cap = WitCapability::ToolInvoke {
-        tool_name: "read_file".to_owned(),
+    let base_req = PtcRunReq {
+        exec_id: 1,
+        session_id: sid,
+        script_utf8: b"return 1;".to_vec(),
+        is_codemode_plan_json: false,
+        limits: PtcScriptLimits::default(),
+        declared_capabilities: vec!["read_file".to_owned()],
     };
 
-    let bidi_plan = CodemodePlan {
-        plan_id: "plan\u{202e}spoof".to_owned(),
-        declared_capabilities: vec![cap.clone()],
-        steps: vec![CodemodeStep {
-            step_id: "s1".to_owned(),
-            capability: cap.clone(),
-            tool_name: "read_file".to_owned(),
-            args_json: json!({}),
-            bind_output_as: None,
-            requires_approval: false,
-        }],
-    };
-    assert!(
-        client
-            .encode_run_plan(sid, bidi_plan, limits.clone())
-            .is_err()
-    );
+    let mut bidi_cap = base_req.clone();
+    bidi_cap.declared_capabilities = vec!["read\u{202e}file".to_owned()];
+    assert!(client.encode_run_req(&bidi_cap).is_err());
 
-    let bidi_step = CodemodePlan {
-        plan_id: "p-ok".to_owned(),
-        declared_capabilities: vec![cap.clone()],
-        steps: vec![CodemodeStep {
-            step_id: "s\u{200b}1".to_owned(),
-            capability: cap,
-            tool_name: "read_file".to_owned(),
-            args_json: json!({}),
-            bind_output_as: None,
-            requires_approval: false,
-        }],
-    };
-    assert!(
-        client
-            .encode_run_plan(sid, bidi_step, limits.clone())
-            .is_err()
-    );
+    let mut zwsp_cap = base_req;
+    zwsp_cap.declared_capabilities = vec!["read\u{200b}file".to_owned()];
+    assert!(client.encode_run_req(&zwsp_cap).is_err());
 
-    let mut cp_secret = b"state-ghp_1234567890abcdef1234567890abcdef1234-".to_vec();
-    cp_secret.push(0xff);
-    assert!(
-        client
-            .encode_resume_checkpoint(sid, cp_secret, b"{}".to_vec(), limits)
-            .is_err()
-    );
-
-    let bad_utf8_resp = serde_json::to_vec(&CodemodeIpcResponse::Ok {
-        outcome: PtcOutcome::Completed {
+    let bad_utf8_resp = postcard::to_stdvec(&PtcRunRep {
+        outcome: PtcScriptOutcome::Completed {
             output_json: vec![0xff, 0xfe, b'{', b'}'],
-            steps_used: 1,
+        },
+        log_utf8: Vec::new(),
+        trace: PtcExecutionTrace {
+            exec_id: 1,
+            script_sha256: ContentDigest([0u8; 32]),
+            vm_ops_used: 1,
+            host_calls_used: 0,
+            peak_heap_bytes: 64,
+            wall_ms: 1,
+            taint_rank_in: TrustRank::OperatorSigned,
+            taint_rank_out: TrustRank::OperatorSigned,
+            rule_id: None,
+            redacted_hits: 0,
+            completed_calls: Vec::new(),
         },
     })?;
-    assert!(client.decode_response(&bad_utf8_resp).is_err());
+    assert!(client.decode_run_rep(&bad_utf8_resp).is_err());
     Ok(())
 }
 

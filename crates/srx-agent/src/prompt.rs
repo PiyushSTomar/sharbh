@@ -16,6 +16,20 @@ pub fn cached_secret_matcher() -> &'static LinearSecretMatcher {
 
 /// Maximum hello-tax token budget in [`PromptBudget::Minimal`] (`V-AGT-01`).
 pub const MINIMAL_HELLO_TAX_TOKENS: u32 = 1_000;
+/// Maximum token budget for the fixed `9`-tool `Zone 0` tool-schema block (`design/ptc.md` §6).
+pub const MAX_ZONE0_TOOLS_TOKENS: u32 = 1_400;
+/// Canonical fixed `9`-tool `Zone 0` prefix order (`design/ptc.md` §6).
+pub const ZONE0_FROZEN_TOOLS: &[&str] = &[
+    "search_tools",
+    "execute_code",
+    "read_cas_span",
+    "mcp_invoke",
+    "read_file",
+    "glob_files",
+    "grep_search",
+    "write_file",
+    "edit_file",
+];
 /// Maximum inline Zone 0 `SKILL.md` stubs.
 pub const MAX_INLINE_SKILL_STUBS: usize = 8;
 /// Maximum combined token budget for inline Zone 0 `SKILL.md` stubs.
@@ -76,16 +90,11 @@ pub struct PromptAssembler {
 }
 
 impl PromptAssembler {
-    /// Creates an assembler with canonical lazy Zone 0 tools (`mcp_search`, `mcp_invoke`, `skill_search`, `read_cas_span`).
+    /// Creates an assembler with the fixed `9`-tool `Zone 0` hybrid discovery prefix (`design/ptc.md` §6).
     pub fn new() -> Self {
         Self {
             seen_instruction_digests: BTreeSet::new(),
-            frozen_tools: vec![
-                "mcp_search".to_owned(),
-                "mcp_invoke".to_owned(),
-                "skill_search".to_owned(),
-                "read_cas_span".to_owned(),
-            ],
+            frozen_tools: ZONE0_FROZEN_TOOLS.iter().map(|s| (*s).to_owned()).collect(),
         }
     }
 
@@ -134,9 +143,7 @@ impl PromptAssembler {
         };
         let total = approx_tokens(system_prompt)
             .saturating_add(skill_tokens)
-            .saturating_add(approx_tokens(
-                "mcp_search mcp_invoke skill_search read_cas_span",
-            ))
+            .saturating_add(approx_tokens(&self.frozen_tools.join(" ")))
             .saturating_add(instr_tokens);
 
         if budget == PromptBudget::Minimal && total >= MINIMAL_HELLO_TAX_TOKENS {
@@ -461,9 +468,185 @@ fn simple_glob_match(pattern: &str, path: &str) -> bool {
     path == pattern
 }
 
+/// Returns compact OpenAI-compatible JSON schemas for all `9` frozen `Zone 0` tools.
+pub fn zone0_tools_json() -> String {
+    serde_json::json!([
+        {
+            "type": "function",
+            "function": {
+                "name": "search_tools",
+                "description": "Find built-in, MCP, and skill tools as .d.ts stubs.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string" },
+                        "limit": { "type": "integer" }
+                    },
+                    "required": ["query"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "execute_code",
+                "description": "Run one read-only ptc-js/v1 script inside sandboxed srx-wasm.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "source": { "type": "string" },
+                        "source_format": { "type": "string", "enum": ["ptc-js/v1", "codemode-plan/v1"] }
+                    },
+                    "required": ["source"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "read_cas_span",
+                "description": "Read a byte span from a spilled CAS output or trace.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "digest_hex": { "type": "string" },
+                        "offset": { "type": "integer" },
+                        "len": { "type": "integer" }
+                    },
+                    "required": ["digest_hex"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "mcp_invoke",
+                "description": "Call one explicitly granted MCP tool directly.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "server_id": { "type": "string" },
+                        "tool_name": { "type": "string" },
+                        "arguments": { "type": "object" }
+                    },
+                    "required": ["server_id", "tool_name", "arguments"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "read_file",
+                "description": "Read bounded lines from a workspace file.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string" },
+                        "start_line": { "type": "integer" },
+                        "end_line": { "type": "integer" }
+                    },
+                    "required": ["path"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "glob_files",
+                "description": "List workspace files matching a glob pattern.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "pattern": { "type": "string" },
+                        "limit": { "type": "integer" }
+                    },
+                    "required": ["pattern"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "grep_search",
+                "description": "Search literal text across workspace files.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "pattern": { "type": "string" },
+                        "path": { "type": "string" },
+                        "limit": { "type": "integer" }
+                    },
+                    "required": ["pattern"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "write_file",
+                "description": "Write a workspace file in Build mode.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string" },
+                        "content": { "type": "string" }
+                    },
+                    "required": ["path", "content"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "edit_file",
+                "description": "Apply a hash-anchored line edit in Build mode.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string" },
+                        "line": { "type": "integer" },
+                        "anchor": { "type": "string" },
+                        "replacement": { "type": "string" }
+                    },
+                    "required": ["path", "line", "anchor", "replacement"]
+                }
+            }
+        }
+    ])
+    .to_string()
+}
+
 /// Approximate token estimator shared by `srx-agent`.
 pub fn approx_tokens(text: &str) -> u32 {
     let words = text.split_whitespace().count();
     let chars = text.chars().count().div_ceil(4);
     words.max(chars).min(u32::MAX as usize) as u32
+}
+
+#[cfg(test)]
+mod zone0_tests {
+    use super::*;
+
+    #[test]
+    fn zone0_tools_prefix_is_fixed_nine_tools_under_budget() {
+        let assembler = PromptAssembler::new();
+        assert_eq!(assembler.frozen_tools().len(), 9);
+        let raw = zone0_tools_json();
+        let tokens = approx_tokens(&raw);
+        assert!(
+            tokens <= MAX_ZONE0_TOOLS_TOKENS,
+            "zone0_tools_json exceeded {MAX_ZONE0_TOOLS_TOKENS} tokens: {tokens}"
+        );
+        let parsed: serde_json::Value =
+            serde_json::from_str(&raw).unwrap_or_else(|e| panic!("zone0 json: {e}"));
+        let items = parsed
+            .as_array()
+            .unwrap_or_else(|| panic!("expected array"));
+        assert_eq!(items.len(), 9);
+        let names: Vec<&str> = items
+            .iter()
+            .filter_map(|v| v.pointer("/function/name").and_then(|n| n.as_str()))
+            .collect();
+        assert_eq!(names, ZONE0_FROZEN_TOOLS);
+    }
 }

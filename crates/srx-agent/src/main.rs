@@ -11,9 +11,9 @@ use srx_agent::{
     execute_hyperplan_worker, execute_loop_tick_worker, execute_work_wave_worker, sha256_blob,
 };
 use srx_policy::{
-    ActionRisk, AgentMode, AutonomyMode, CedarPolicyEngine, EgressTier, PolicyContext,
-    PolicyEngine, PolicyRequest, PolicyVerdict, SandboxTier, ScrubStatus, SecretMatcher,
-    SurfaceKind, TrustRank,
+    AgentMode, AutonomyMode, CedarPolicyEngine, EgressTier, PolicyContext, PolicyEngine,
+    PolicyRequest, PolicyVerdict, SandboxTier, ScrubStatus, SecretMatcher, SurfaceKind, TrustRank,
+    classify_agent_tool,
 };
 use srx_proto::{
     ContentDigest, HyperplanWorkerRequest, IdempotencyKey, LoopTickWorkerRequest, PlanOp,
@@ -32,7 +32,7 @@ fn print_help() {
     println!("srx-agent - Pure-Rust agent runtime utility");
     println!();
     println!("USAGE:");
-    println!("  srx-agent check");
+    println!("  srx-agent check [--json]");
     println!("  srx-agent prompt-budget [--json]");
     println!("  srx-agent compaction-budget --window <u32> [--margin <u32>] [--json]");
     println!(
@@ -155,20 +155,15 @@ fn run_mode_check(args: &[String], as_json: bool) -> Result<ExitCode, String> {
     let path = parse_flag(args, "--path")?.unwrap_or(".");
     let tainted = args.iter().any(|a| a == "--tainted");
 
-    let (action, resource_type, resource_id, action_risk) = match tool_name {
-        "read_file" | "list_dir" | "grep_files" | "read_cas_span" => {
-            ("ReadFile", "File", path, ActionRisk::ReadOnly)
-        }
-        "edit_file" | "write_file" | "apply_patch" => {
-            ("WriteFile", "File", path, ActionRisk::LocalReversible)
-        }
-        "run_command" => (
-            "ExecCommand",
-            "Tool",
-            tool_name,
-            ActionRisk::LocalStateWrite,
-        ),
-        other => ("InvokeTool", "Tool", other, ActionRisk::LocalStateWrite),
+    let (action, resource_type, action_risk) = if tool_name == "execute_code" {
+        ("ReadFile", "Tool", srx_policy::ActionRisk::ReadOnly)
+    } else {
+        classify_agent_tool(tool_name, None, false)
+    };
+    let resource_id = if resource_type == "File" {
+        path
+    } else {
+        tool_name
     };
 
     let key = sha256_blob(b"srx-agent-cli-mode-check-key-v1").0.0;
@@ -402,6 +397,7 @@ async fn run_hyperplan_cli(args: &[String]) -> Result<(), String> {
             grammar: GrammarConstraint::None,
             max_output_tokens: 64,
             messages_json,
+            tools_json: None,
         };
         let account = AccountHandle("loopback".to_owned());
         if let Ok((text, _usage)) = transport.complete(&account, llm_req).await {
@@ -549,7 +545,7 @@ fn run_soak_cycles(cycles: u32) -> Result<u64, String> {
                 action_consumes_tainted_input: false,
                 target_is_pinned_llm_provider: false,
                 source_trust_rank: TrustRank::OperatorSigned,
-                action_risk: ActionRisk::ReadOnly,
+                action_risk: srx_policy::ActionRisk::ReadOnly,
                 human_approved: false,
                 hardware_biometric_verified: false,
                 voice_confirmed: false,
@@ -579,7 +575,7 @@ fn run_soak_cycles(cycles: u32) -> Result<u64, String> {
 
         let mut deny_req = allow_req;
         deny_req.action = "WriteFile".to_owned();
-        deny_req.context.action_risk = ActionRisk::LocalReversible;
+        deny_req.context.action_risk = srx_policy::ActionRisk::LocalReversible;
         let deny_decision = engine
             .evaluate(&deny_req, now_ns)
             .map_err(|e| format!("soak deny cycle {cycle}: {e}"))?;
@@ -616,7 +612,27 @@ async fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         "check" => {
-            println!("srx-agent status=ok onnx=off ptc=off cross_agent_discovery=false");
+            let ptc_enabled = srx_kernel::PtcConfig::default().enabled;
+            let wasm_found = srx_sys::resolve_helper_bin("srx-wasm").is_some();
+            let ptc_on = ptc_enabled && wasm_found;
+            if as_json {
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "status": "ok",
+                        "onnx": false,
+                        "ptc": ptc_on,
+                        "ptc_enabled": ptc_enabled,
+                        "ptc_worker_found": wasm_found,
+                        "cross_agent_discovery": false,
+                    })
+                );
+            } else {
+                println!(
+                    "srx-agent status=ok onnx=off ptc={} cross_agent_discovery=false",
+                    if ptc_on { "on" } else { "off" }
+                );
+            }
             ExitCode::SUCCESS
         }
         "prompt-budget" => {

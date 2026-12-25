@@ -8,7 +8,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use srx_kernel::{AuditCategory, AuditOutboxEntry, OutboxSeq};
-use srx_policy::{AgentMode, SecretMatcher};
+use srx_policy::AgentMode;
 use srx_proto::{ContentDigest, SessionId, TrustRank};
 use std::collections::hash_map::RandomState;
 use std::collections::{BTreeMap, VecDeque};
@@ -46,7 +46,19 @@ fn truncate_steer_msg(raw: String) -> String {
     raw[..end].to_owned()
 }
 /// Read-only tool allowlist enforced alongside Cedar Invariant 9 in `Plan` and `Explore`.
-pub const READ_ONLY_TOOLS: &[&str] = &["read_file", "list_dir", "grep_files", "read_cas_span"];
+pub const READ_ONLY_TOOLS: &[&str] = &[
+    "read_file",
+    "list_dir",
+    "glob_files",
+    "grep_files",
+    "grep_search",
+    "read_cas_span",
+    "todo_read",
+    "skill_search",
+    "search_tools",
+    "mcp_search",
+    "execute_code",
+];
 
 /// Authority that requests an [`AgentMode`] change (`FF-019`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -335,22 +347,7 @@ pub(crate) fn generate_session_id() -> SessionId {
 
 /// Recursively redacts all string keys and values inside a JSON value (`K-INV-12`).
 pub(crate) fn redact_json_value(val: &serde_json::Value) -> serde_json::Value {
-    let matcher = cached_secret_matcher();
-    match val {
-        serde_json::Value::String(s) => serde_json::Value::String(matcher.redact(s).0),
-        serde_json::Value::Array(items) => {
-            serde_json::Value::Array(items.iter().map(redact_json_value).collect())
-        }
-        serde_json::Value::Object(map) => {
-            let mut out = serde_json::Map::with_capacity(map.len());
-            for (k, v) in map {
-                let (rk, _) = matcher.redact(k);
-                out.insert(rk, redact_json_value(v));
-            }
-            serde_json::Value::Object(out)
-        }
-        other => other.clone(),
-    }
+    srx_policy::redact_json_value(cached_secret_matcher(), val).0
 }
 
 /// Builds a deterministic RFC 4122-shaped UUID string from the first 16 bytes of a digest without extra crates.

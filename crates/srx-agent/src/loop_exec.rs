@@ -1,35 +1,39 @@
 //! Live multi-turn agent loop with root-confined workspace tools and Cedar policy gates.
 
 use crate::{
-    AccountHandle, AgentError, AgentSessionSnapshot, BlobDigest, BtwOutcome, CacheRetention,
-    CheckpointLedger, CommandRunner, CompactionGuard, CompactionReport, DefaultPreCompressHook,
-    EditFallbackMode, GoalHaltReason, GoalLoopGuard, GoalRunOutcome, GoalStartRequest,
-    HashAnchoredEdit, InboxMode, LoopThrashGuard, MAX_FILE_HISTORY_DIGESTS,
-    MAX_SNAPSHOT_FILE_BYTES, MAX_TOOL_CALLS_PER_TURN, MemoryCasStore, ModeTransitionAuthority,
-    ModeTransitionRecord, OVERFLOW_RETRY_FACTORS, PreCompressHook, PromptAssembler, PromptBudget,
-    READ_ONLY_TOOLS, RedactedSessionId, SESSION_SNAPSHOT_SCHEMA_VERSION, SessionInbox, SteerHandle,
-    TaintLane, TaintTracker, ToolExecJournal, TranscriptEntry, apply_hash_anchored_edit,
-    approx_tokens, compute_line_anchor,
+    AccountHandle, AgentCodemodeClient, AgentError, AgentSessionSnapshot, BlobDigest, BtwOutcome,
+    CacheRetention, CheckpointLedger, CommandRunner, CompactionGuard, CompactionReport,
+    DefaultPreCompressHook, EditFallbackMode, GoalHaltReason, GoalLoopGuard, GoalRunOutcome,
+    GoalStartRequest, HashAnchoredEdit, InboxMode, LoopThrashGuard, MAX_FILE_HISTORY_DIGESTS,
+    MAX_SNAPSHOT_FILE_BYTES, MAX_TOOL_CALLS_PER_TURN, McpBridge, McpScopePolicy, MemoryCasStore,
+    ModeTransitionAuthority, ModeTransitionRecord, OVERFLOW_RETRY_FACTORS, PreCompressHook,
+    PromptAssembler, PromptBudget, PtcDispatcher, READ_ONLY_TOOLS, RedactedSessionId,
+    SESSION_SNAPSHOT_SCHEMA_VERSION, SessionInbox, SteerHandle, TaintLane, TaintTracker,
+    ToolExecJournal, TranscriptEntry, apply_hash_anchored_edit, approx_tokens,
+    build_ptc_output_envelope, compute_line_anchor,
     goal::{
         MAX_BTW_CONTEXT_BYTES, MAX_TRACKED_HISTORY_FILES, atomic_write_file,
         build_audit_outbox_entry, compute_snapshot_digest, current_unix_ns, decode_hex, digest_hex,
         generate_session_id, is_context_overflow_error, redact_json_value,
     },
-    prompt::cached_secret_matcher,
+    prompt::{cached_secret_matcher, zone0_tools_json},
     sha256_blob,
 };
 use crate::{CancelToken, GrammarConstraint, LlmRequest, LlmTransport, ModelIntent};
 use serde::{Deserialize, Serialize};
 use srx_kernel::{
     AuditCategory, AuditLedger, BreakerConfig, BreakerLedger, BreakerStatus, CampaignId,
-    Generation, MicroUsd, TaskId, to_jcs,
+    Generation, MicroUsd, PtcConfig, TaskId, to_jcs,
 };
 use srx_policy::{
-    ActionRisk, AgentMode, AutonomyMode, CedarPolicyEngine, EgressTier, PolicyContext,
-    PolicyEngine, PolicyRequest, PolicyVerdict, SandboxTier, SecretMatcher, SurfaceKind, TrustRank,
-    is_protected_path,
+    AgentMode, AutonomyMode, CedarPolicyEngine, EgressTier, PolicyContext, PolicyEngine,
+    PolicyRequest, PolicyVerdict, SandboxTier, SecretMatcher, SurfaceKind, TrustRank,
+    classify_agent_tool, is_protected_path,
 };
+use srx_proto::ptc::{PtcRunReq, PtcScriptLimits, PtcScriptOutcome};
 use srx_proto::{ContentDigest, IdempotencyKey, SessionId};
+use srx_sys::ConfinedDir;
+use srx_sys::workspace_ro::{glob_files_ro, grep_search_ro, list_dir_ro, read_file_ro};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::io::{ErrorKind, Read};
@@ -43,7 +47,6 @@ const MAX_READ_BYTES: usize = 256 * 1024;
 const MAX_WRITE_BYTES: usize = 4 * 1024 * 1024;
 const MAX_LIST_ENTRIES: usize = 500;
 const MAX_GREP_MATCHES: usize = 200;
-const MAX_GREP_DEPTH: usize = 16;
 const MAX_CMD_OUTPUT_BYTES: usize = 64 * 1024;
 const MAX_CMD_ARGS: usize = 128;
 const MAX_CMD_ARG_BYTES: usize = 16 * 1024;
@@ -541,7 +544,7 @@ impl BuiltinWorkspaceTools {
             "read_file" => self.tool_read_file(args),
             "list_dir" => self.tool_list_dir(args),
             "glob_files" => self.tool_glob_files(args),
-            "grep_files" => self.tool_grep_files(args),
+            "grep_files" | "grep_search" => self.tool_grep_files(args),
             "edit_file" => self.tool_edit_file(turn, args),
             "write_file" => self.tool_write_file(turn, args),
             "apply_patch" => self.tool_apply_patch(turn, args),
@@ -551,6 +554,11 @@ impl BuiltinWorkspaceTools {
             "todo_read" => self.tool_todo_read(),
             "ask_question" => self.tool_ask_question(args),
             "skill_search" => self.tool_skill_search(args),
+            "search_tools" => self.tool_search_tools(args, AgentMode::Build),
+            "execute_code" => (
+                false,
+                "execute_code unavailable: no srxd PTC dispatcher attached".to_owned(),
+            ),
             "mcp_search" => (
                 false,
                 "mcp_search requires an attached srx-mcp session grant".to_owned(),
@@ -568,6 +576,40 @@ impl BuiltinWorkspaceTools {
         }
     }
 
+    fn tool_search_tools(&self, args: &serde_json::Value, mode: AgentMode) -> (bool, String) {
+        let query = args
+            .get("query")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let limit = args
+            .get("limit")
+            .and_then(serde_json::Value::as_u64)
+            .map(|n| (n as usize).clamp(1, 32))
+            .unwrap_or(16);
+        let mut lines = builtin_dts_stubs(mode, self.egress_tier, &query);
+        let (skills_ok, skills_text) = self.tool_skill_search(args);
+        if skills_ok && !skills_text.is_empty() && skills_text != "[]" {
+            lines.push(format!("// skills:\n{skills_text}"));
+        }
+        lines.truncate(limit);
+        let (redacted, _) = cached_secret_matcher().redact(&lines.join("\n"));
+        (true, redacted)
+    }
+
+    fn confined_root(&self) -> Result<ConfinedDir, String> {
+        ConfinedDir::open(&self.root).map_err(|e| format!("invalid workspace root: {e}"))
+    }
+
+    fn format_ro_err(err: srx_sys::SysError) -> String {
+        match err {
+            srx_sys::SysError::PathTraversal(detail) => {
+                format!("path escapes workspace root: {detail}")
+            }
+            other => other.to_string(),
+        }
+    }
+
     fn tool_glob_files(&self, args: &serde_json::Value) -> (bool, String) {
         let Some(pattern) = args.get("pattern").and_then(serde_json::Value::as_str) else {
             return (
@@ -575,12 +617,19 @@ impl BuiltinWorkspaceTools {
                 "missing required string argument 'pattern'".to_owned(),
             );
         };
-        if pattern.is_empty() || pattern.contains("..") {
-            return (false, "invalid glob pattern".to_owned());
-        }
-        let mut results = Vec::new();
-        glob_walk(&self.root, &self.root, pattern, 0, &mut results);
-        results.sort();
+        let limit = args
+            .get("limit")
+            .and_then(serde_json::Value::as_u64)
+            .map(|n| n as usize)
+            .unwrap_or(MAX_LIST_ENTRIES);
+        let root = match self.confined_root() {
+            Ok(r) => r,
+            Err(e) => return (false, e),
+        };
+        let results = match glob_files_ro(&root, pattern, limit) {
+            Ok(r) => r,
+            Err(e) => return (false, Self::format_ro_err(e)),
+        };
         let (redacted, _) = cached_secret_matcher().redact(&results.join("\n"));
         (true, redacted)
     }
@@ -752,31 +801,25 @@ impl BuiltinWorkspaceTools {
         let Some(rel) = args.get("path").and_then(serde_json::Value::as_str) else {
             return (false, "missing required string argument 'path'".to_owned());
         };
-        let (path, _rel_norm) = match self.confine_path_with_rel(rel, false, true) {
-            Ok(p) => p,
-            Err(e) => return (false, e),
-        };
-        let bytes = match read_regular_file_bounded(&path, MAX_READ_BYTES, rel) {
-            Ok(b) => b,
-            Err(e) => return (false, e),
-        };
-        let text = String::from_utf8_lossy(&bytes);
         let start = args
             .get("start_line")
             .and_then(serde_json::Value::as_u64)
-            .unwrap_or(1)
-            .max(1) as usize;
+            .map(|n| n.max(1) as usize);
         let end = args
             .get("end_line")
             .and_then(serde_json::Value::as_u64)
-            .map(|n| n as usize)
-            .unwrap_or(usize::MAX);
+            .map(|n| n as usize);
+        let root = match self.confined_root() {
+            Ok(r) => r,
+            Err(e) => return (false, e),
+        };
+        let ro = match read_file_ro(&root, rel, start, end, MAX_READ_BYTES as u64) {
+            Ok(out) => out,
+            Err(e) => return (false, Self::format_ro_err(e)),
+        };
         let mut out = String::new();
-        for (idx, line) in text.lines().enumerate() {
-            let line_no = idx + 1;
-            if line_no < start || line_no > end {
-                continue;
-            }
+        for (idx, line) in ro.content.lines().enumerate() {
+            let line_no = ro.start_line.saturating_add(idx);
             let (_hash, tag) = compute_line_anchor(line);
             let tag_str = std::str::from_utf8(&tag).unwrap_or("000");
             out.push_str(&format!("{line_no}:{tag_str}| {line}\n"));
@@ -786,34 +829,15 @@ impl BuiltinWorkspaceTools {
     }
 
     fn tool_list_dir(&self, args: &serde_json::Value) -> (bool, String) {
-        let rel = args
-            .get("path")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or(".");
-        let dir = if rel == "." {
-            self.root.clone()
-        } else {
-            match self.confine_path_with_rel(rel, false, true) {
-                Ok((p, _)) => p,
-                Err(e) => return (false, e),
-            }
-        };
-        let rd = match std::fs::read_dir(&dir) {
+        let rel = args.get("path").and_then(serde_json::Value::as_str);
+        let root = match self.confined_root() {
             Ok(r) => r,
-            Err(e) => return (false, format!("list_dir failed for {rel}: {e}")),
+            Err(e) => return (false, e),
         };
-        let mut names = Vec::new();
-        for entry in rd.flatten() {
-            if names.len() >= MAX_LIST_ENTRIES {
-                break;
-            }
-            let mut label = entry.file_name().to_string_lossy().into_owned();
-            if entry.file_type().is_ok_and(|t| t.is_dir()) {
-                label.push('/');
-            }
-            names.push(label);
-        }
-        names.sort();
+        let names = match list_dir_ro(&root, rel, MAX_LIST_ENTRIES) {
+            Ok(n) => n,
+            Err(e) => return (false, Self::format_ro_err(e)),
+        };
         let (redacted, _) = cached_secret_matcher().redact(&names.join("\n"));
         (true, redacted)
     }
@@ -825,24 +849,25 @@ impl BuiltinWorkspaceTools {
                 "missing required string argument 'pattern'".to_owned(),
             );
         };
-        if pattern.is_empty() {
-            return (false, "pattern cannot be empty".to_owned());
-        }
-        let rel = args
-            .get("path")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or(".");
-        let start_dir = if rel == "." {
-            self.root.clone()
-        } else {
-            match self.confine_path_with_rel(rel, false, true) {
-                Ok((p, _)) => p,
-                Err(e) => return (false, e),
-            }
+        let rel = args.get("path").and_then(serde_json::Value::as_str);
+        let limit = args
+            .get("limit")
+            .and_then(serde_json::Value::as_u64)
+            .map(|n| n as usize)
+            .unwrap_or(MAX_GREP_MATCHES);
+        let root = match self.confined_root() {
+            Ok(r) => r,
+            Err(e) => return (false, e),
         };
-        let mut matches = Vec::new();
-        grep_walk(&self.root, &start_dir, pattern, 0, &mut matches);
-        let (redacted, _) = cached_secret_matcher().redact(&matches.join("\n"));
+        let matches = match grep_search_ro(&root, pattern, rel, limit, MAX_READ_BYTES as u64) {
+            Ok(m) => m,
+            Err(e) => return (false, Self::format_ro_err(e)),
+        };
+        let formatted: Vec<String> = matches
+            .into_iter()
+            .map(|m| format!("{}:{}: {}", m.rel_path, m.line_no, m.line))
+            .collect();
+        let (redacted, _) = cached_secret_matcher().redact(&formatted.join("\n"));
         (true, redacted)
     }
 
@@ -1283,64 +1308,97 @@ impl BuiltinWorkspaceTools {
     }
 }
 
-fn simple_glob_match(pattern: &str, candidate: &str) -> bool {
-    let p: Vec<char> = pattern.chars().collect();
-    let s: Vec<char> = candidate.chars().collect();
-    let (mut pi, mut si) = (0usize, 0usize);
-    let mut star_pi: Option<usize> = None;
-    let mut star_si: usize = 0;
-    while si < s.len() {
-        if pi < p.len() && (p[pi] == '?' || p[pi] == s[si]) {
-            pi += 1;
-            si += 1;
-        } else if pi < p.len() && p[pi] == '*' {
-            star_pi = Some(pi);
-            pi += 1;
-            star_si = si;
-        } else if let Some(sp) = star_pi {
-            pi = sp + 1;
-            star_si += 1;
-            si = star_si;
-        } else {
-            return false;
-        }
-    }
-    while pi < p.len() && p[pi] == '*' {
-        pi += 1;
-    }
-    pi == p.len()
-}
-
-fn glob_walk(root: &Path, dir: &Path, pattern: &str, depth: usize, out: &mut Vec<String>) {
-    if depth > 12 || out.len() >= MAX_LIST_ENTRIES {
-        return;
-    }
-    let Ok(rd) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in rd.flatten() {
-        if out.len() >= MAX_LIST_ENTRIES {
-            break;
-        }
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if matches!(name.as_str(), ".git" | "target" | "node_modules") || name.starts_with(".env") {
-            continue;
-        }
-        let path = entry.path();
-        if let Ok(meta) = std::fs::symlink_metadata(&path) {
-            if meta.file_type().is_symlink() {
-                continue;
+fn builtin_dts_stubs(mode: AgentMode, egress: EgressTier, query_lower: &str) -> Vec<String> {
+    let readonly_mode = matches!(mode, AgentMode::Plan | AgentMode::Explore);
+    let catalog: &[(&str, &str, bool, bool)] = &[
+        (
+            "read_file",
+            "declare function read_file(args: { path: string; start_line?: number; end_line?: number }): string; // [read-only]",
+            true,
+            false,
+        ),
+        (
+            "list_dir",
+            "declare function list_dir(args: { path?: string }): string; // [read-only]",
+            true,
+            false,
+        ),
+        (
+            "glob_files",
+            "declare function glob_files(args: { pattern: string; limit?: number }): string; // [read-only]",
+            true,
+            false,
+        ),
+        (
+            "grep_search",
+            "declare function grep_search(args: { pattern: string; path?: string; limit?: number }): string; // [read-only]",
+            true,
+            false,
+        ),
+        (
+            "read_cas_span",
+            "declare function read_cas_span(args: { digest_hex?: string; slot_id?: number; offset?: number; len?: number }): string; // [read-only]",
+            true,
+            false,
+        ),
+        (
+            "todo_read",
+            "declare function todo_read(args: {}): string; // [read-only]",
+            true,
+            false,
+        ),
+        (
+            "skill_search",
+            "declare function skill_search(args: { query?: string }): string; // [read-only]",
+            true,
+            false,
+        ),
+        (
+            "execute_code",
+            "declare function execute_code(args: { source: string; source_format?: \"ptc-js/v1\" | \"codemode-plan/v1\" }): ToolOutputEnvelope; // [read-only]",
+            true,
+            false,
+        ),
+        (
+            "write_file",
+            "declare function write_file(args: { path: string; content: string }): string; // [mutating]",
+            false,
+            false,
+        ),
+        (
+            "edit_file",
+            "declare function edit_file(args: { path: string; line: number; anchor: string; replacement: string }): string; // [mutating]",
+            false,
+            false,
+        ),
+        (
+            "webfetch",
+            "declare function webfetch(args: { url: string }): string; // [mutating]",
+            false,
+            true,
+        ),
+        (
+            "websearch",
+            "declare function websearch(args: { query: string }): string; // [mutating]",
+            false,
+            true,
+        ),
+    ];
+    catalog
+        .iter()
+        .filter(|(name, sig, is_ro, needs_egress)| {
+            if readonly_mode && !*is_ro {
+                return false;
             }
-            if meta.file_type().is_dir() {
-                glob_walk(root, &path, pattern, depth + 1, out);
-            } else if let Ok(rel) = path.strip_prefix(root) {
-                let rel_str = rel.to_string_lossy().replace('\\', "/");
-                if simple_glob_match(pattern, &rel_str) || simple_glob_match(pattern, &name) {
-                    out.push(rel_str);
-                }
+            if *needs_egress && egress == EgressTier::AirgapLocal {
+                return false;
             }
-        }
-    }
+            query_lower.is_empty()
+                || name.contains(query_lower)
+                || sig.to_ascii_lowercase().contains(query_lower)
+        })
+        .map(|(_, sig, _, _)| (*sig).to_owned())
+        .collect()
 }
 
 fn is_unsafe_exec_char(c: char) -> bool {
@@ -1578,57 +1636,6 @@ fn normalize_rel_label(rel: &str) -> String {
     slash.strip_prefix("./").unwrap_or(&slash).to_owned()
 }
 
-fn grep_walk(root: &Path, dir: &Path, pattern: &str, depth: usize, out: &mut Vec<String>) {
-    if out.len() >= MAX_GREP_MATCHES || depth > MAX_GREP_DEPTH {
-        return;
-    }
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        if out.len() >= MAX_GREP_MATCHES {
-            return;
-        }
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name == ".git" || name == "target" || name == "node_modules" || name.starts_with(".env")
-        {
-            continue;
-        }
-        let path = entry.path();
-        let Ok(ft) = entry.file_type() else {
-            continue;
-        };
-        if ft.is_symlink() {
-            continue;
-        }
-        if ft.is_dir() {
-            grep_walk(root, &path, pattern, depth.saturating_add(1), out);
-        } else if ft.is_file() {
-            let rel = path
-                .strip_prefix(root)
-                .map(rel_to_posix_string)
-                .unwrap_or_else(|_| path.to_string_lossy().into_owned());
-            if is_protected_path(&rel) {
-                continue;
-            }
-            let Ok(bytes) = read_regular_file_bounded(&path, MAX_READ_BYTES, &rel) else {
-                continue;
-            };
-            let Ok(text) = String::from_utf8(bytes) else {
-                continue;
-            };
-            for (idx, line) in text.lines().enumerate() {
-                if line.contains(pattern) {
-                    out.push(format!("{rel}:{}: {line}", idx + 1));
-                    if out.len() >= MAX_GREP_MATCHES {
-                        return;
-                    }
-                }
-            }
-        }
-    }
-}
-
 /// Extracts tool calls from either a JSON `{"tool_calls":[...]}` envelope or ```` ```srx-tool ```` blocks.
 ///
 /// Enforces [`MAX_TOOL_CALLS_PER_TURN`] and rejects malformed string arguments.
@@ -1788,6 +1795,11 @@ pub struct AgentLoopRunner<T: LlmTransport> {
     mode_audit_log: Vec<ModeTransitionRecord>,
     audit_ledger: Option<Arc<dyn AuditLedger>>,
     breaker: Option<(Arc<dyn BreakerLedger>, CampaignId, TaskId)>,
+    mcp_bridge: Option<Arc<dyn McpBridge>>,
+    mcp_scope: McpScopePolicy,
+    ptc_dispatcher: Option<Arc<dyn PtcDispatcher>>,
+    ptc_config: PtcConfig,
+    next_ptc_exec_id: AtomicU64,
     spent_usd_micros: u64,
     run_counter: u64,
     goal_round: u32,
@@ -1806,6 +1818,8 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
         let policy = CedarPolicyEngine::new(default_key).map_err(|e| AgentError::PolicyDenied {
             reason: e.to_string(),
         })?;
+        let session_id = config.session_id;
+        let agent_mode_str = format!("{:?}", config.agent_mode).to_ascii_lowercase();
         Ok(Self {
             transport,
             config,
@@ -1831,6 +1845,17 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
             mode_audit_log: Vec::new(),
             audit_ledger: None,
             breaker: None,
+            mcp_bridge: None,
+            mcp_scope: McpScopePolicy {
+                session_id,
+                mode: agent_mode_str,
+                allowed_servers: Vec::new(),
+                config_layer: srx_proto::ConfigLayer::BuiltIn,
+                plan_readonly_allowlist: Vec::new(),
+            },
+            ptc_dispatcher: None,
+            ptc_config: PtcConfig::default(),
+            next_ptc_exec_id: AtomicU64::new(1),
             spent_usd_micros: 0,
             run_counter: 0,
             goal_round: 0,
@@ -1889,6 +1914,25 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
     /// Attaches an audit ledger for mode transitions and `/goal` halt records.
     pub fn with_audit_ledger(mut self, ledger: Arc<dyn AuditLedger>) -> Self {
         self.audit_ledger = Some(ledger);
+        self
+    }
+
+    /// Attaches an [`McpBridge`] and session [`McpScopePolicy`] for `search_tools` discovery.
+    pub fn with_mcp_bridge(mut self, bridge: Arc<dyn McpBridge>, scope: McpScopePolicy) -> Self {
+        self.mcp_bridge = Some(bridge);
+        self.mcp_scope = scope;
+        self
+    }
+
+    /// Attaches a [`PtcDispatcher`] for `execute_code` runs routed through `srxd`.
+    pub fn with_ptc_dispatcher(mut self, dispatcher: Arc<dyn PtcDispatcher>) -> Self {
+        self.ptc_dispatcher = Some(dispatcher);
+        self
+    }
+
+    /// Configures the tighten-only [`PtcConfig`] kill-switch and clamped script limits.
+    pub fn with_ptc_config(mut self, cfg: PtcConfig) -> Self {
+        self.ptc_config = cfg;
         self
     }
 
@@ -2353,6 +2397,7 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
             grammar: GrammarConstraint::None,
             max_output_tokens: self.config.max_output_tokens,
             messages_json,
+            tools_json: None,
         };
         let (chunks, _usage) = self
             .transport
@@ -2656,6 +2701,7 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
                 grammar: GrammarConstraint::None,
                 max_output_tokens: 256,
                 messages_json: prompt_json,
+                tools_json: None,
             };
             if let Ok((chunks, usage)) = self
                 .transport
@@ -3365,15 +3411,29 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
             }
 
             self.journal.mark_dispatched(exec_key, &safe_call.name);
-            let (ok, raw_output) = self
-                .tools
-                .execute(u64::from(turn), &call.name, &call.arguments);
+            let (ok, raw_output, ptc_taint_out) = match call.name.as_str() {
+                "search_tools" | "mcp_search" => {
+                    let (ok, text) = self
+                        .execute_search_tools(u64::from(turn), &call.arguments)
+                        .await;
+                    (ok, text, None)
+                }
+                "execute_code" => self.execute_ptc_tool(&call.arguments).await,
+                _ => {
+                    let (ok, text) =
+                        self.tools
+                            .execute(u64::from(turn), &call.name, &call.arguments);
+                    (ok, text, None)
+                }
+            };
             let (output, _) = cached_secret_matcher().redact(&raw_output);
             self.journal
                 .mark_completed(exec_key, sha256_blob(output.as_bytes()).0);
             tool_calls_executed = tool_calls_executed.saturating_add(1);
 
-            if ok {
+            if let Some(rank) = ptc_taint_out {
+                self.taint.observe(rank);
+            } else if ok {
                 self.latch_tool_taint(&call);
             }
 
@@ -3492,12 +3552,136 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
         })
     }
 
+    async fn execute_search_tools(&self, _turn: u64, args: &serde_json::Value) -> (bool, String) {
+        let query = args
+            .get("query")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        let query_lower = query.to_ascii_lowercase();
+        let limit = args
+            .get("limit")
+            .and_then(serde_json::Value::as_u64)
+            .map(|n| (n as usize).clamp(1, 32))
+            .unwrap_or(16);
+
+        let mut lines = builtin_dts_stubs(self.config.agent_mode, self.config.egress, &query_lower);
+        if let Some(bridge) = &self.mcp_bridge
+            && let Ok(stubs) = bridge.mcp_search(&self.mcp_scope, query, limit, true).await
+        {
+            for stub in stubs {
+                let is_ro = stub.summary_stub.contains("[read-only]");
+                if Self::is_read_only_mode(self.config.agent_mode) && !is_ro {
+                    continue;
+                }
+                lines.push(stub.summary_stub);
+            }
+        }
+        let (skills_ok, skills_text) = self.tools.tool_skill_search(args);
+        if skills_ok && !skills_text.is_empty() && skills_text != "[]" {
+            lines.push(format!("// skills:\n{skills_text}"));
+        }
+        lines.truncate(limit);
+        let (redacted, _) = cached_secret_matcher().redact(&lines.join("\n"));
+        (true, redacted)
+    }
+
+    async fn execute_ptc_tool(
+        &mut self,
+        args: &serde_json::Value,
+    ) -> (bool, String, Option<TrustRank>) {
+        if !self.ptc_config.enabled {
+            return (
+                false,
+                "execute_code disabled by ptc.enabled=false; use direct core tools instead"
+                    .to_owned(),
+                None,
+            );
+        }
+        if self.thrash.ptc_fallback_active() {
+            return (
+                false,
+                "execute_code paused after 2 consecutive syntax/static errors; call direct core tools (read_file, glob_files, grep_search) directly"
+                    .to_owned(),
+                None,
+            );
+        }
+        let Some(dispatcher) = self.ptc_dispatcher.clone() else {
+            return (
+                false,
+                "execute_code unavailable: no srxd PTC dispatcher attached".to_owned(),
+                None,
+            );
+        };
+        let Some(source) = args.get("source").and_then(serde_json::Value::as_str) else {
+            return (
+                false,
+                "missing required string argument 'source'".to_owned(),
+                None,
+            );
+        };
+        let is_codemode_plan_json = args
+            .get("source_format")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|fmt| fmt == "codemode-plan/v1");
+        let requested_limits = args
+            .get("limits")
+            .and_then(|v| serde_json::from_value::<PtcScriptLimits>(v.clone()).ok())
+            .unwrap_or_default();
+        let limits = self.ptc_config.limits.clamp(&requested_limits);
+        let declared_capabilities: Vec<String> = args
+            .get("declared_capabilities")
+            .and_then(serde_json::Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(ToOwned::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let req = PtcRunReq {
+            exec_id: self.next_ptc_exec_id.fetch_add(1, Ordering::Relaxed),
+            session_id: self.config.session_id,
+            script_utf8: source.as_bytes().to_vec(),
+            is_codemode_plan_json,
+            limits,
+            declared_capabilities,
+        };
+        if let Err(err) = AgentCodemodeClient::new().encode_run_req(&req) {
+            return (false, err.to_string(), None);
+        }
+        let rep = match dispatcher.run_ptc(req).await {
+            Ok(rep) => rep,
+            Err(err) => return (false, err.to_string(), None),
+        };
+        let fallback_direct_tools = match &rep.outcome {
+            PtcScriptOutcome::Completed { .. } => {
+                self.thrash.reset_ptc_syntax_streak();
+                false
+            }
+            PtcScriptOutcome::Failed { diagnostic }
+            | PtcScriptOutcome::PolicyBlocked { diagnostic } => {
+                self.thrash.record_ptc_syntax_error(diagnostic.code)
+            }
+            PtcScriptOutcome::BudgetExceeded { .. } | PtcScriptOutcome::Cancelled { .. } => false,
+        };
+        let taint_out = Some(rep.trace.taint_rank_out);
+        let max_out = limits.max_output_bytes as usize;
+        match build_ptc_output_envelope(&rep, max_out, &self.tools.cas, fallback_direct_tools) {
+            Ok(env) => {
+                let ok = env.ok;
+                let text = serde_json::to_string(&env)
+                    .unwrap_or_else(|e| format!("serialize ToolOutputEnvelope failed: {e}"));
+                (ok, text, taint_out)
+            }
+            Err(err) => (false, err.to_string(), taint_out),
+        }
+    }
+
     fn latch_tool_taint(&mut self, call: &AgentToolCall) {
         match call.name.as_str() {
-            "read_file" | "list_dir" | "grep_files" => {
+            "read_file" | "list_dir" | "glob_files" | "grep_files" | "grep_search" => {
                 self.taint.observe(TrustRank::RepoUnverified);
             }
-            "run_command" => {
+            "run_command" | "search_tools" | "mcp_search" => {
                 self.taint.observe(TrustRank::ToolOutput);
             }
             "read_cas_span" => {
@@ -3632,6 +3816,7 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
             grammar: GrammarConstraint::None,
             max_output_tokens: self.config.max_output_tokens,
             messages_json,
+            tools_json: Some(zone0_tools_json()),
         })
     }
 
@@ -3721,14 +3906,15 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
     }
 
     fn evaluate_tool_policy(&self, call: &AgentToolCall) -> Result<(), String> {
-        let (action, resource_type, resource_id, action_risk) = match call.name.as_str() {
-            "read_file" | "list_dir" | "grep_files" => {
+        let (action, resource_type, action_risk) = classify_agent_tool(&call.name, None, false);
+        let resource_id = match call.name.as_str() {
+            "read_file" | "list_dir" | "glob_files" | "grep_files" | "grep_search" => {
                 let raw_path = call
                     .arguments
                     .get("path")
                     .and_then(serde_json::Value::as_str)
                     .unwrap_or(".");
-                let rel_canon = if raw_path == "." {
+                if raw_path == "." {
                     ".".to_owned()
                 } else {
                     match self.tools.confine_path_with_rel(raw_path, false, true) {
@@ -3741,17 +3927,15 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
                         }
                         Err(err) => return Err(err),
                     }
-                };
-                ("ReadFile", "File", rel_canon, ActionRisk::ReadOnly)
+                }
             }
-            "read_cas_span" => {
-                let id = call
-                    .arguments
-                    .get("digest_hex")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("cas");
-                ("ReadFile", "File", id.to_owned(), ActionRisk::ReadOnly)
-            }
+            "read_cas_span" => call
+                .arguments
+                .get("digest_hex")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("cas")
+                .to_owned(),
+            "execute_code" => "execute_code".to_owned(),
             "edit_file" | "write_file" | "apply_patch" => {
                 let raw_path = call
                     .arguments
@@ -3759,27 +3943,25 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
                     .and_then(serde_json::Value::as_str)
                     .unwrap_or(".");
                 let (_, rel_canon) = self.tools.confine_path_with_rel(raw_path, true, false)?;
-                ("WriteFile", "File", rel_canon, ActionRisk::LocalReversible)
+                rel_canon
             }
-            "run_command" => {
-                let prog = call
-                    .arguments
-                    .get("program")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("cmd");
-                (
-                    "ExecCommand",
-                    "Tool",
-                    prog.to_owned(),
-                    ActionRisk::LocalStateWrite,
-                )
-            }
-            other => (
-                "InvokeTool",
-                "Tool",
-                other.to_owned(),
-                ActionRisk::LocalStateWrite,
-            ),
+            "run_command" => call
+                .arguments
+                .get("program")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("cmd")
+                .to_owned(),
+            other => other.to_owned(),
+        };
+        let action_risk = if call.name == "execute_code" {
+            srx_policy::ActionRisk::ReadOnly
+        } else {
+            action_risk
+        };
+        let action = if call.name == "execute_code" {
+            "ReadFile"
+        } else {
+            action
         };
 
         let untrusted = self.taint.is_untrusted();

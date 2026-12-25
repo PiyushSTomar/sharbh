@@ -303,12 +303,17 @@ impl GoalLoopGuard {
     }
 }
 
+/// Maximum consecutive `PTC` syntax/static/unknown-tool diagnostics before direct-tool fallback.
+pub const MAX_PTC_SYNTAX_STREAK: u32 = 2;
+
 /// Durable snapshot for [`LoopThrashGuard`] persisted across restarts.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoopThrashSnapshot {
     pub last_error_hash: Option<[u8; 32]>,
     pub identical_error_count: u32,
     pub edit_revert_cycles: u32,
+    #[serde(default)]
+    pub ptc_syntax_error_streak: u32,
 }
 
 /// Intra-task loop-thrash detector (`V-AGT-25`).
@@ -317,6 +322,7 @@ pub struct LoopThrashGuard {
     last_error_hash: Option<[u8; 32]>,
     identical_error_count: u32,
     edit_revert_cycles: u32,
+    ptc_syntax_error_streak: u32,
 }
 
 impl LoopThrashGuard {
@@ -331,6 +337,7 @@ impl LoopThrashGuard {
             last_error_hash: self.last_error_hash,
             identical_error_count: self.identical_error_count,
             edit_revert_cycles: self.edit_revert_cycles,
+            ptc_syntax_error_streak: self.ptc_syntax_error_streak,
         }
     }
 
@@ -340,7 +347,33 @@ impl LoopThrashGuard {
             last_error_hash: snap.last_error_hash,
             identical_error_count: snap.identical_error_count,
             edit_revert_cycles: snap.edit_revert_cycles,
+            ptc_syntax_error_streak: snap.ptc_syntax_error_streak,
         }
+    }
+
+    /// Records one `PTC` diagnostic and returns `true` when `2` consecutive syntax/static/unknown-tool
+    /// errors activate direct core tool fallback.
+    pub fn record_ptc_syntax_error(&mut self, code: srx_proto::ptc::PtcDiagCode) -> bool {
+        if matches!(
+            code,
+            srx_proto::ptc::PtcDiagCode::E001UnsupportedSyntax
+                | srx_proto::ptc::PtcDiagCode::E002DynamicToolLookup
+                | srx_proto::ptc::PtcDiagCode::E003UnknownTool
+        ) {
+            self.ptc_syntax_error_streak = self.ptc_syntax_error_streak.saturating_add(1);
+            return self.ptc_syntax_error_streak >= MAX_PTC_SYNTAX_STREAK;
+        }
+        false
+    }
+
+    /// Resets the consecutive `PTC` syntax/static/unknown-tool error streak after a clean run.
+    pub fn reset_ptc_syntax_streak(&mut self) {
+        self.ptc_syntax_error_streak = 0;
+    }
+
+    /// Returns `true` when direct core tool fallback is active due to repeated `PTC` errors.
+    pub fn ptc_fallback_active(&self) -> bool {
+        self.ptc_syntax_error_streak >= MAX_PTC_SYNTAX_STREAK
     }
 
     /// Records one error digest and halts after `3` consecutive identical hashes.
@@ -1017,7 +1050,6 @@ pub fn execute_hyperplan_worker(
 }
 
 /// Dispatches an inference intent stream to `srxd` over `worker.sock` without linking `srx-llm`.
-#[cfg(unix)]
 pub async fn dispatch_intent(
     client: &crate::ipc::AgentIpcClient,
     req: srx_proto::LlmInferRequest,

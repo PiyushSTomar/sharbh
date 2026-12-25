@@ -1,49 +1,24 @@
-//! Typed `srx-wit` Codemode IPC client for `srx-agent` (zero `srx-wasm` or `wasmtime` linkage).
+//! Binary `srx-proto::ptc` Programmatic Tool Calling client for `srx-agent`.
+//!
+//! Keeps zero `srx-wasm`, `wasmtime`, or `srx-wit` linkage inside `srx-agent`.
 
+use crate::goal::digest_hex;
 use crate::prompt::cached_secret_matcher;
-use srx_policy::{ScrubStatus, SecretMatcher};
-use srx_proto::SessionId;
-use srx_wit::{
-    CodemodeIpcRequest, CodemodeIpcResponse, CodemodePlan, HARD_MAX_LINEAR_MEMORY_BYTES,
-    MAX_CODEMODE_PAYLOAD_BYTES, PtcLimits, PtcOutcome, WitError,
+use crate::{AgentError, BlobDigest, MemoryCasStore};
+use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
+use srx_policy::SecretMatcher;
+use srx_proto::ptc::{
+    HARD_MAX_PTC_OUTPUT_BYTES, McpSearchReq, PTC_MAX_LOG_BYTES, PTC_MAX_SCRIPT_BYTES, PtcCancelReq,
+    PtcDiagCode, PtcDiagnostic, PtcRunRep, PtcRunReq, PtcScriptOutcome, PtcStatusRep, PtcStatusReq,
 };
+use srx_proto::{MAX_FRAME_BYTES, TrustRank};
 
-/// Maximum permitted instruction steps in one Codemode invocation.
-pub const MAX_PTC_INSTRUCTION_STEPS: u64 = 1_000_000;
-/// Minimum permitted heap budget in one Codemode invocation (`64 KiB`).
-pub const MIN_PTC_HEAP_BYTES: u64 = 64 * 1024;
-/// Maximum permitted wall timeout in one Codemode invocation (`60 s`).
-pub const MAX_PTC_WALL_TIMEOUT_MS: u64 = 60_000;
-/// Maximum permitted host tool calls in one Codemode invocation.
-pub const MAX_PTC_HOST_CALLS: u32 = 128;
+/// Maximum binary `postcard` frame size accepted for `srx-agent <-> srxd` PTC RPCs.
+pub const MAX_PTC_RPC_PAYLOAD_BYTES: usize = MAX_FRAME_BYTES;
 
-fn validate_ptc_limits(limits: &PtcLimits) -> Result<(), WitError> {
-    if !(1..=MAX_PTC_INSTRUCTION_STEPS).contains(&limits.max_instruction_steps) {
-        return Err(WitError::InvalidCodemodePlan(format!(
-            "max_instruction_steps {} outside 1..={MAX_PTC_INSTRUCTION_STEPS}",
-            limits.max_instruction_steps
-        )));
-    }
-    if !(MIN_PTC_HEAP_BYTES..=HARD_MAX_LINEAR_MEMORY_BYTES).contains(&limits.max_heap_bytes) {
-        return Err(WitError::InvalidCodemodePlan(format!(
-            "max_heap_bytes {} outside {MIN_PTC_HEAP_BYTES}..={HARD_MAX_LINEAR_MEMORY_BYTES}",
-            limits.max_heap_bytes
-        )));
-    }
-    if !(1..=MAX_PTC_WALL_TIMEOUT_MS).contains(&limits.wall_timeout_ms) {
-        return Err(WitError::InvalidCodemodePlan(format!(
-            "wall_timeout_ms {} outside 1..={MAX_PTC_WALL_TIMEOUT_MS}",
-            limits.wall_timeout_ms
-        )));
-    }
-    if !(1..=MAX_PTC_HOST_CALLS).contains(&limits.max_host_calls) {
-        return Err(WitError::InvalidCodemodePlan(format!(
-            "max_host_calls {} outside 1..={MAX_PTC_HOST_CALLS}",
-            limits.max_host_calls
-        )));
-    }
-    Ok(())
-}
+/// Default inline `ToolOutputEnvelope` byte cap before `CAS` spill (`4 KiB`).
+pub const DEFAULT_PTC_OUTPUT_BYTES: usize = 4 * 1024;
 
 const fn is_bidi_or_invisible(c: char) -> bool {
     matches!(
@@ -57,217 +32,374 @@ const fn is_bidi_or_invisible(c: char) -> bool {
     )
 }
 
-fn check_clean_field(field: &str, value: &str) -> Result<(), WitError> {
+fn check_clean_metadata(field: &str, value: &str) -> Result<(), AgentError> {
     if value
         .chars()
         .any(|c| c.is_control() || is_bidi_or_invisible(c))
     {
-        return Err(WitError::InvalidCodemodePlan(format!(
-            "{field} contains control or invisible format character"
-        )));
+        return Err(AgentError::PolicyDenied {
+            reason: format!("{field} contains control or invisible format character"),
+        });
     }
-    let (_, hits) = cached_secret_matcher().redact(value);
-    if hits > 0 {
-        return Err(WitError::InvalidCodemodePlan(format!(
-            "{field} rejected by secret matcher"
-        )));
+    if cached_secret_matcher().redact(value).1 > 0 {
+        return Err(AgentError::SecretBlocked);
     }
     Ok(())
 }
 
-/// Encodes and validates bounded Codemode IPC frames for dispatch to the `srx-wasm` worker.
+/// Stateless validator, binary `postcard` encoder, and secret-scrubbing decoder for `srx-proto::ptc`.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct AgentCodemodeClient;
 
 impl AgentCodemodeClient {
-    /// Creates a new stateless Codemode IPC client.
+    /// Creates a new stateless PTC IPC client.
     pub const fn new() -> Self {
         Self
     }
 
-    /// Validates `plan` for limits, capability coverage, secret hygiene, and frame size, then
-    /// encodes a [`CodemodeIpcRequest::RunPlan`] JSON frame.
-    pub fn encode_run_plan(
-        &self,
-        session_id: SessionId,
-        plan: CodemodePlan,
-        limits: PtcLimits,
-    ) -> Result<Vec<u8>, WitError> {
-        validate_ptc_limits(&limits)?;
-        let _ = plan.validate()?;
-        check_clean_field("plan_id", &plan.plan_id)?;
-        let matcher = cached_secret_matcher();
-        for step in &plan.steps {
-            check_clean_field("step_id", &step.step_id)?;
-            check_clean_field("tool_name", &step.tool_name)?;
-            if let Some(ref bind) = step.bind_output_as {
-                check_clean_field("bind_output_as", bind)?;
-            }
-            let args_text = serde_json::to_string(&step.args_json).map_err(|e| {
-                WitError::InvalidCodemodePlan(format!("serialize step args failed: {e}"))
+    /// Validates `req` limits, UTF-8 script bounds, capabilities, and secret hygiene, then encodes
+    /// a binary `postcard` payload for `CMD_PTC_RUN` (`0x0330`).
+    pub fn encode_run_req(&self, req: &PtcRunReq) -> Result<Vec<u8>, AgentError> {
+        req.validate().map_err(|reason| AgentError::PolicyDenied {
+            reason: format!("invalid PtcRunReq: {reason}"),
+        })?;
+        if req.script_utf8.len() > PTC_MAX_SCRIPT_BYTES {
+            return Err(AgentError::PolicyDenied {
+                reason: format!("script_utf8 exceeds {PTC_MAX_SCRIPT_BYTES} bytes"),
+            });
+        }
+        let script =
+            std::str::from_utf8(&req.script_utf8).map_err(|_| AgentError::PolicyDenied {
+                reason: "script_utf8 must be valid UTF-8".to_owned(),
             })?;
-            let (_, hits) = matcher.redact(&args_text);
-            if hits > 0 {
-                return Err(WitError::InvalidCodemodePlan(format!(
-                    "step '{}' args rejected by secret matcher",
-                    step.step_id
-                )));
-            }
-        }
-        let req = CodemodeIpcRequest::RunPlan {
-            session_id,
-            plan,
-            limits,
-        };
-        let encoded = serde_json::to_vec(&req)
-            .map_err(|e| WitError::InvalidCodemodePlan(format!("encode RunPlan failed: {e}")))?;
-        if encoded.len() > MAX_CODEMODE_PAYLOAD_BYTES {
-            return Err(WitError::BlobTooLarge {
-                bytes: encoded.len(),
-                limit: MAX_CODEMODE_PAYLOAD_BYTES,
-            });
-        }
-        Ok(encoded)
-    }
-
-    /// Validates and encodes a [`CodemodeIpcRequest::ResumeCheckpoint`] JSON frame.
-    pub fn encode_resume_checkpoint(
-        &self,
-        session_id: SessionId,
-        checkpoint_bytes: Vec<u8>,
-        host_reply_json: Vec<u8>,
-        limits: PtcLimits,
-    ) -> Result<Vec<u8>, WitError> {
-        validate_ptc_limits(&limits)?;
-        if checkpoint_bytes.is_empty() {
-            return Err(WitError::InvalidCodemodePlan(
-                "checkpoint_bytes must not be empty".to_owned(),
-            ));
-        }
-        if checkpoint_bytes.len() > MAX_CODEMODE_PAYLOAD_BYTES {
-            return Err(WitError::BlobTooLarge {
-                bytes: checkpoint_bytes.len(),
-                limit: MAX_CODEMODE_PAYLOAD_BYTES,
-            });
-        }
-        if host_reply_json.len() > MAX_CODEMODE_PAYLOAD_BYTES {
-            return Err(WitError::BlobTooLarge {
-                bytes: host_reply_json.len(),
-                limit: MAX_CODEMODE_PAYLOAD_BYTES,
+        if script.contains('\0') {
+            return Err(AgentError::PolicyDenied {
+                reason: "script_utf8 contains NUL byte".to_owned(),
             });
         }
         let matcher = cached_secret_matcher();
-        if matches!(
-            matcher.scan(&checkpoint_bytes),
-            ScrubStatus::SecretFound { .. }
-        ) {
-            return Err(WitError::InvalidCodemodePlan(
-                "checkpoint_bytes rejected by secret matcher".to_owned(),
-            ));
+        if matcher.redact(script).1 > 0 {
+            return Err(AgentError::SecretBlocked);
         }
-        if let Ok(cp_text) = std::str::from_utf8(&checkpoint_bytes) {
-            let (_, hits) = matcher.redact(cp_text);
-            if hits > 0 {
-                return Err(WitError::InvalidCodemodePlan(
-                    "checkpoint_bytes rejected by secret matcher".to_owned(),
-                ));
-            }
+        for cap in &req.declared_capabilities {
+            check_clean_metadata("declared_capability", cap)?;
         }
-        let reply_str = std::str::from_utf8(&host_reply_json).map_err(|_| {
-            WitError::InvalidCodemodePlan("host_reply_json must be UTF-8".to_owned())
-        })?;
-        let _: serde_json::Value = serde_json::from_str(reply_str).map_err(|e| {
-            WitError::InvalidCodemodePlan(format!("host_reply_json must be valid JSON: {e}"))
-        })?;
-        let (_, hits) = matcher.redact(reply_str);
-        if hits > 0 {
-            return Err(WitError::InvalidCodemodePlan(
-                "host_reply_json rejected by secret matcher".to_owned(),
-            ));
-        }
-        let req = CodemodeIpcRequest::ResumeCheckpoint {
-            session_id,
-            checkpoint_bytes,
-            host_reply_json,
-            limits,
-        };
-        let encoded = serde_json::to_vec(&req).map_err(|e| {
-            WitError::InvalidCodemodePlan(format!("encode ResumeCheckpoint failed: {e}"))
-        })?;
-        if encoded.len() > MAX_CODEMODE_PAYLOAD_BYTES {
-            return Err(WitError::BlobTooLarge {
-                bytes: encoded.len(),
-                limit: MAX_CODEMODE_PAYLOAD_BYTES,
-            });
-        }
-        Ok(encoded)
+        encode_postcard_bounded("PtcRunReq", req)
     }
 
-    /// Decodes a bounded [`CodemodeIpcResponse`] frame into a scrubbed [`PtcOutcome`].
-    pub fn decode_response(&self, raw_json: &[u8]) -> Result<PtcOutcome, WitError> {
-        if raw_json.len() > MAX_CODEMODE_PAYLOAD_BYTES {
-            return Err(WitError::BlobTooLarge {
-                bytes: raw_json.len(),
-                limit: MAX_CODEMODE_PAYLOAD_BYTES,
+    /// Encodes a [`PtcCancelReq`] payload for `CMD_PTC_CANCEL` (`0x0332`).
+    pub fn encode_cancel_req(&self, req: &PtcCancelReq) -> Result<Vec<u8>, AgentError> {
+        encode_postcard_bounded("PtcCancelReq", req)
+    }
+
+    /// Encodes a [`PtcStatusReq`] payload for `CMD_PTC_STATUS` (`0x0333`).
+    pub fn encode_status_req(&self, req: &PtcStatusReq) -> Result<Vec<u8>, AgentError> {
+        encode_postcard_bounded("PtcStatusReq", req)
+    }
+
+    /// Validates and encodes an [`McpSearchReq`] payload for `CMD_MCP_SEARCH` (`0x0339`).
+    pub fn encode_mcp_search_req(&self, req: &McpSearchReq) -> Result<Vec<u8>, AgentError> {
+        req.validate().map_err(|reason| AgentError::PolicyDenied {
+            reason: format!("invalid McpSearchReq: {reason}"),
+        })?;
+        check_clean_metadata("query", &req.query)?;
+        encode_postcard_bounded("McpSearchReq", req)
+    }
+
+    /// Decodes a bounded binary `postcard` [`PtcRunRep`], rejects non-UTF-8 completed output,
+    /// and scrubs secrets across output, diagnostics, and `log_utf8` (capping `log_utf8` to `4 KiB`).
+    pub fn decode_run_rep(&self, raw: &[u8]) -> Result<PtcRunRep, AgentError> {
+        if raw.len() > MAX_PTC_RPC_PAYLOAD_BYTES {
+            return Err(AgentError::TransportFailed {
+                detail: format!(
+                    "PtcRunRep frame {} exceeds {MAX_PTC_RPC_PAYLOAD_BYTES} bytes",
+                    raw.len()
+                ),
             });
         }
-        let matcher = cached_secret_matcher();
-        let resp: CodemodeIpcResponse = serde_json::from_slice(raw_json)
-            .map_err(|e| WitError::InvalidCodemodePlan(format!("decode response failed: {e}")))?;
-        match resp {
-            CodemodeIpcResponse::Ok { outcome } => match outcome {
-                PtcOutcome::Completed {
-                    output_json,
-                    steps_used,
-                } => {
-                    if output_json.len() > MAX_CODEMODE_PAYLOAD_BYTES {
-                        return Err(WitError::BlobTooLarge {
-                            bytes: output_json.len(),
-                            limit: MAX_CODEMODE_PAYLOAD_BYTES,
-                        });
-                    }
-                    let text = std::str::from_utf8(&output_json).map_err(|_| {
-                        WitError::InvalidCodemodePlan(
-                            "completed output_json must be valid UTF-8".to_owned(),
-                        )
-                    })?;
-                    let scrubbed = matcher.redact(text).0.into_bytes();
-                    Ok(PtcOutcome::Completed {
-                        output_json: scrubbed,
-                        steps_used,
-                    })
+        let (mut rep, rest): (PtcRunRep, &[u8]) =
+            postcard::take_from_bytes(raw).map_err(|e| AgentError::TransportFailed {
+                detail: format!("decode PtcRunRep failed: {e}"),
+            })?;
+        if !rest.is_empty() {
+            return Err(AgentError::TransportFailed {
+                detail: "trailing bytes in PtcRunRep payload".to_owned(),
+            });
+        }
+        if let PtcScriptOutcome::Completed { ref output_json } = rep.outcome
+            && std::str::from_utf8(output_json).is_err()
+        {
+            return Err(AgentError::PolicyDenied {
+                reason: "completed output_json must be valid UTF-8".to_owned(),
+            });
+        }
+        scrub_ptc_run_rep(&mut rep);
+        Ok(rep)
+    }
+}
+
+fn encode_postcard_bounded<T: Serialize>(label: &str, msg: &T) -> Result<Vec<u8>, AgentError> {
+    let encoded = postcard::to_stdvec(msg).map_err(|e| AgentError::TransportFailed {
+        detail: format!("encode {label} failed: {e}"),
+    })?;
+    if encoded.len() > MAX_PTC_RPC_PAYLOAD_BYTES {
+        return Err(AgentError::TransportFailed {
+            detail: format!(
+                "{label} payload {} exceeds {MAX_PTC_RPC_PAYLOAD_BYTES} bytes",
+                encoded.len()
+            ),
+        });
+    }
+    Ok(encoded)
+}
+
+/// Scrubs secrets recursively in place and truncates `log_utf8` to `PTC_MAX_LOG_BYTES`.
+pub(crate) fn scrub_ptc_run_rep(rep: &mut PtcRunRep) {
+    let matcher = cached_secret_matcher();
+    let mut extra_hits = 0u32;
+
+    let scrub_diag = |diag: &mut PtcDiagnostic, hits: &mut u32| {
+        let (msg, h1) = matcher.redact(&diag.message);
+        diag.message = msg;
+        *hits = hits.saturating_add(h1);
+        let (hint, h2) = matcher.redact(&diag.fix_hint);
+        diag.fix_hint = hint;
+        *hits = hits.saturating_add(h2);
+        for item in &mut diag.batch_errors {
+            let (tool, ht) = matcher.redact(&item.tool_name);
+            item.tool_name = tool;
+            *hits = hits.saturating_add(ht);
+            let (rule, hr) = matcher.redact(&item.rule_id);
+            item.rule_id = rule;
+            *hits = hits.saturating_add(hr);
+        }
+        for call in &mut diag.completed_calls {
+            let (tool, ht) = matcher.redact(&call.tool_name);
+            call.tool_name = tool;
+            *hits = hits.saturating_add(ht);
+        }
+    };
+
+    match &mut rep.outcome {
+        PtcScriptOutcome::Completed { output_json } => {
+            if let Ok(parsed) = serde_json::from_slice::<serde_json::Value>(output_json) {
+                let (clean, h) = srx_policy::redact_json_value(matcher, &parsed);
+                extra_hits = extra_hits.saturating_add(h);
+                if let Ok(bytes) = serde_json::to_vec(&clean) {
+                    *output_json = bytes;
                 }
-                PtcOutcome::Suspended {
-                    checkpoint_bytes,
-                    pending_call_id,
-                } => {
-                    if checkpoint_bytes.is_empty() {
-                        return Err(WitError::InvalidCodemodePlan(
-                            "suspended checkpoint_bytes must not be empty".to_owned(),
-                        ));
-                    }
-                    if checkpoint_bytes.len() > MAX_CODEMODE_PAYLOAD_BYTES {
-                        return Err(WitError::BlobTooLarge {
-                            bytes: checkpoint_bytes.len(),
-                            limit: MAX_CODEMODE_PAYLOAD_BYTES,
-                        });
-                    }
-                    let (clean_id, _) = matcher.redact(&pending_call_id);
-                    Ok(PtcOutcome::Suspended {
-                        checkpoint_bytes,
-                        pending_call_id: clean_id,
-                    })
-                }
-                PtcOutcome::PolicyBlocked { reason } => Ok(PtcOutcome::PolicyBlocked {
-                    reason: matcher.redact(&reason).0,
-                }),
-                PtcOutcome::BudgetExceeded { kind } => Ok(PtcOutcome::BudgetExceeded {
-                    kind: matcher.redact(&kind).0,
-                }),
-            },
-            CodemodeIpcResponse::Err { message } => {
-                Err(WitError::InvalidCodemodePlan(matcher.redact(&message).0))
+            } else {
+                let lossy = String::from_utf8_lossy(output_json);
+                let (clean, h) = matcher.redact(&lossy);
+                extra_hits = extra_hits.saturating_add(h);
+                *output_json = clean.into_bytes();
             }
+        }
+        PtcScriptOutcome::Failed { diagnostic }
+        | PtcScriptOutcome::PolicyBlocked { diagnostic } => {
+            scrub_diag(diagnostic, &mut extra_hits);
+        }
+        PtcScriptOutcome::BudgetExceeded { kind } => {
+            let (clean, h) = matcher.redact(kind);
+            *kind = clean;
+            extra_hits = extra_hits.saturating_add(h);
+        }
+        PtcScriptOutcome::Cancelled { reason } => {
+            let (clean, h) = matcher.redact(reason);
+            *reason = clean;
+            extra_hits = extra_hits.saturating_add(h);
+        }
+    }
+
+    let raw_log = String::from_utf8_lossy(&rep.log_utf8);
+    let (clean_log, log_hits) = matcher.redact(&raw_log);
+    extra_hits = extra_hits.saturating_add(log_hits);
+    rep.log_utf8 = truncate_utf8(&clean_log, PTC_MAX_LOG_BYTES)
+        .as_bytes()
+        .to_vec();
+
+    if let Some(ref mut rule_id) = rep.trace.rule_id {
+        let (clean, h) = matcher.redact(rule_id);
+        *rule_id = clean;
+        extra_hits = extra_hits.saturating_add(h);
+    }
+    for call in &mut rep.trace.completed_calls {
+        let (tool, h) = matcher.redact(&call.tool_name);
+        call.tool_name = tool;
+        extra_hits = extra_hits.saturating_add(h);
+    }
+    rep.trace.redacted_hits = rep.trace.redacted_hits.saturating_add(extra_hits);
+}
+
+fn truncate_utf8(s: &str, max_bytes: usize) -> &str {
+    if s.len() <= max_bytes {
+        return s;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
+}
+
+/// Async dispatch boundary separating `srx-agent` from `srxd`'s confined `srx-wasm` supervisor.
+#[async_trait]
+pub trait PtcDispatcher: Send + Sync + 'static {
+    /// Executes one validated [`PtcRunReq`] inside `srxd`.
+    async fn run_ptc(&self, req: PtcRunReq) -> Result<PtcRunRep, AgentError>;
+    /// Requests cancellation of an active PTC run (`CMD_PTC_CANCEL`).
+    async fn cancel_ptc(&self, req: PtcCancelReq) -> Result<bool, AgentError>;
+    /// Queries active worker status and resource meters (`CMD_PTC_STATUS`).
+    async fn status_ptc(&self, req: PtcStatusReq) -> Result<PtcStatusRep, AgentError>;
+}
+
+#[async_trait]
+impl PtcDispatcher for crate::ipc::AgentIpcClient {
+    async fn run_ptc(&self, req: PtcRunReq) -> Result<PtcRunRep, AgentError> {
+        self.ptc_run(&req).await
+    }
+
+    async fn cancel_ptc(&self, req: PtcCancelReq) -> Result<bool, AgentError> {
+        self.ptc_cancel(&req).await
+    }
+
+    async fn status_ptc(&self, req: PtcStatusReq) -> Result<PtcStatusRep, AgentError> {
+        self.ptc_status(&req).await
+    }
+}
+
+/// Virtualized outer output returned by `execute_code` with `CAS` spill handles (`design/ptc.md` §6).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolOutputEnvelope {
+    pub tool: String,
+    pub ok: bool,
+    pub fallback_direct_tools: bool,
+    pub inline_json: String,
+    pub truncated: bool,
+    pub output_cas_digest: Option<BlobDigest>,
+    pub output_byte_len: u64,
+    pub trace_cas_digest: Option<BlobDigest>,
+    pub log_buf: String,
+    pub taint_rank: TrustRank,
+    pub diagnostic: Option<PtcDiagnostic>,
+}
+
+/// Wraps a scrubbed [`PtcRunRep`] inside a bounded [`ToolOutputEnvelope`], spilling full output
+/// (when above `max_output_bytes`) and [`PtcExecutionTrace`] into `cas`.
+pub fn build_ptc_output_envelope(
+    rep: &PtcRunRep,
+    max_output_bytes: usize,
+    cas: &MemoryCasStore,
+    fallback_direct_tools: bool,
+) -> Result<ToolOutputEnvelope, AgentError> {
+    let mut scrubbed = rep.clone();
+    scrub_ptc_run_rep(&mut scrubbed);
+
+    let cap = max_output_bytes.clamp(1, HARD_MAX_PTC_OUTPUT_BYTES as usize);
+    let trace_json = serde_json::to_vec(&scrubbed.trace).map_err(|e| AgentError::GoalHalted {
+        reason: format!("serialize PtcExecutionTrace failed: {e}"),
+    })?;
+    let trace_cas_digest = Some(cas.put_sync(&trace_json)?);
+    let log_buf = truncate_utf8(
+        &String::from_utf8_lossy(&scrubbed.log_utf8),
+        PTC_MAX_LOG_BYTES,
+    )
+    .to_owned();
+
+    match scrubbed.outcome {
+        PtcScriptOutcome::Completed { output_json } => {
+            let full_text = String::from_utf8_lossy(&output_json);
+            let output_byte_len = output_json.len() as u64;
+            if output_json.len() <= cap {
+                Ok(ToolOutputEnvelope {
+                    tool: "execute_code".to_owned(),
+                    ok: true,
+                    inline_json: full_text.into_owned(),
+                    truncated: false,
+                    output_cas_digest: None,
+                    output_byte_len,
+                    trace_cas_digest,
+                    log_buf,
+                    taint_rank: scrubbed.trace.taint_rank_out,
+                    diagnostic: None,
+                    fallback_direct_tools: false,
+                })
+            } else {
+                let digest = cas.put_sync(&output_json)?;
+                let short = &digest_hex(&digest.0.0)[..16];
+                let preview = truncate_utf8(&full_text, cap);
+                let marker = format!(
+                    "\n[truncated; full output in cas={short} bytes={output_byte_len}; inspect with read_cas_span]"
+                );
+                let inline_json = if marker.len() >= cap {
+                    truncate_utf8(&marker, cap).to_owned()
+                } else {
+                    let head_budget = cap - marker.len();
+                    format!("{}{marker}", truncate_utf8(preview, head_budget))
+                };
+                Ok(ToolOutputEnvelope {
+                    tool: "execute_code".to_owned(),
+                    ok: true,
+                    inline_json,
+                    truncated: true,
+                    output_cas_digest: Some(digest),
+                    output_byte_len,
+                    trace_cas_digest,
+                    log_buf,
+                    taint_rank: scrubbed.trace.taint_rank_out,
+                    diagnostic: None,
+                    fallback_direct_tools: false,
+                })
+            }
+        }
+        PtcScriptOutcome::Failed { diagnostic }
+        | PtcScriptOutcome::PolicyBlocked { diagnostic } => {
+            let msg = format!("{}: {}", diagnostic.code.as_str(), diagnostic.message);
+            Ok(ToolOutputEnvelope {
+                tool: "execute_code".to_owned(),
+                ok: false,
+                inline_json: truncate_utf8(&msg, cap).to_owned(),
+                truncated: msg.len() > cap,
+                output_cas_digest: None,
+                output_byte_len: msg.len() as u64,
+                trace_cas_digest,
+                log_buf,
+                taint_rank: scrubbed.trace.taint_rank_out,
+                diagnostic: Some(diagnostic),
+                fallback_direct_tools,
+            })
+        }
+        PtcScriptOutcome::BudgetExceeded { kind } => {
+            let msg = format!("{}: {kind}", PtcDiagCode::E008BudgetExceeded.as_str());
+            Ok(ToolOutputEnvelope {
+                tool: "execute_code".to_owned(),
+                ok: false,
+                inline_json: truncate_utf8(&msg, cap).to_owned(),
+                truncated: msg.len() > cap,
+                output_cas_digest: None,
+                output_byte_len: msg.len() as u64,
+                trace_cas_digest,
+                log_buf,
+                taint_rank: scrubbed.trace.taint_rank_out,
+                diagnostic: None,
+                fallback_direct_tools: false,
+            })
+        }
+        PtcScriptOutcome::Cancelled { reason } => {
+            let msg = format!("cancelled: {reason}");
+            Ok(ToolOutputEnvelope {
+                tool: "execute_code".to_owned(),
+                ok: false,
+                inline_json: truncate_utf8(&msg, cap).to_owned(),
+                truncated: msg.len() > cap,
+                output_cas_digest: None,
+                output_byte_len: msg.len() as u64,
+                trace_cas_digest,
+                log_buf,
+                taint_rank: scrubbed.trace.taint_rank_out,
+                diagnostic: None,
+                fallback_direct_tools: false,
+            })
         }
     }
 }

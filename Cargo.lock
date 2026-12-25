@@ -9733,6 +9733,7 @@ version = "0.0.1"
 dependencies = [
  "async-trait",
  "libc",
+ "postcard",
  "proptest",
  "schemars 0.8.22",
  "serde",
@@ -9741,7 +9742,7 @@ dependencies = [
  "srx-kernel",
  "srx-policy",
  "srx-proto",
- "srx-wit",
+ "srx-sys",
  "subtle",
  "thiserror 2.0.21",
  "tokio",

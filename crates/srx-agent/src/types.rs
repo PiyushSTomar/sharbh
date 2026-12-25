@@ -102,6 +102,8 @@ pub struct LlmRequest {
     pub grammar: GrammarConstraint,
     pub max_output_tokens: u32,
     pub messages_json: String,
+    #[serde(default)]
+    pub tools_json: Option<String>,
 }
 
 /// Agent-local LLM transport errors (decoupled from `srx-llm`).
@@ -244,6 +246,9 @@ fn build_loopback_request_body(protocol: WireProtocol, req: &LlmRequest, stream:
                 serde_json::json!(req.max_output_tokens),
             );
             body.insert("stream".to_owned(), serde_json::json!(stream));
+            if let Some(tools) = parse_anthropic_tools_json(req.tools_json.as_deref()) {
+                body.insert("tools".to_owned(), serde_json::Value::Array(tools));
+            }
             serde_json::Value::Object(body).to_string()
         }
         WireProtocol::OpenAiChat | WireProtocol::SrxRaw => {
@@ -255,6 +260,9 @@ fn build_loopback_request_body(protocol: WireProtocol, req: &LlmRequest, stream:
                 serde_json::json!(req.max_output_tokens),
             );
             body.insert("stream".to_owned(), serde_json::json!(stream));
+            if let Some(tools) = parse_openai_tools_json(req.tools_json.as_deref()) {
+                body.insert("tools".to_owned(), serde_json::Value::Array(tools));
+            }
             if stream {
                 body.insert(
                     "stream_options".to_owned(),
@@ -272,6 +280,81 @@ fn build_loopback_request_body(protocol: WireProtocol, req: &LlmRequest, stream:
             }
             serde_json::Value::Object(body).to_string()
         }
+    }
+}
+
+fn parse_openai_tools_json(raw: Option<&str>) -> Option<Vec<serde_json::Value>> {
+    let text = raw?.trim();
+    if text.is_empty() {
+        return None;
+    }
+    match serde_json::from_str::<serde_json::Value>(text).ok()? {
+        serde_json::Value::Array(items) if !items.is_empty() => Some(items),
+        _ => None,
+    }
+}
+
+fn parse_anthropic_tools_json(raw: Option<&str>) -> Option<Vec<serde_json::Value>> {
+    let items = parse_openai_tools_json(raw)?;
+    let converted = items
+        .into_iter()
+        .map(|item| {
+            if item.get("type").and_then(serde_json::Value::as_str) == Some("function")
+                && let Some(func) = item.get("function")
+            {
+                let mut map = serde_json::Map::new();
+                if let Some(name) = func.get("name") {
+                    map.insert("name".to_owned(), name.clone());
+                }
+                if let Some(desc) = func.get("description") {
+                    map.insert("description".to_owned(), desc.clone());
+                }
+                if let Some(params) = func.get("parameters") {
+                    map.insert("input_schema".to_owned(), params.clone());
+                }
+                serde_json::Value::Object(map)
+            } else {
+                item
+            }
+        })
+        .collect();
+    Some(converted)
+}
+
+#[cfg(test)]
+mod tools_json_tests {
+    use super::*;
+
+    #[test]
+    fn loopback_request_body_emits_tools_for_openai_and_anthropic() {
+        let req = LlmRequest {
+            session: SessionId([1u8; 16]),
+            idempotency_key: IdempotencyKey([2u8; 16]),
+            prefix_hash: BlobDigest(ContentDigest([0u8; 32])),
+            model_id: "m".to_owned(),
+            intent: ModelIntent::Standard,
+            cache_retention: CacheRetention::Default,
+            grammar: GrammarConstraint::None,
+            max_output_tokens: 64,
+            messages_json: r#"[{"role":"user","content":"hi"}]"#.to_owned(),
+            tools_json: Some(crate::prompt::zone0_tools_json()),
+        };
+        let oai: serde_json::Value = serde_json::from_str(&build_loopback_request_body(
+            WireProtocol::OpenAiChat,
+            &req,
+            false,
+        ))
+        .unwrap_or_else(|e| panic!("oai json: {e}"));
+        assert_eq!(oai["tools"].as_array().map(Vec::len), Some(9));
+        let anth: serde_json::Value = serde_json::from_str(&build_loopback_request_body(
+            WireProtocol::AnthropicMessages,
+            &req,
+            false,
+        ))
+        .unwrap_or_else(|e| panic!("anth json: {e}"));
+        assert_eq!(anth["tools"].as_array().map(Vec::len), Some(9));
+        assert!(anth["tools"][0].get("input_schema").is_some());
+        assert!(anth["tools"][0].get("name").is_some());
     }
 }
 

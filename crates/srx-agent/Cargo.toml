@@ -24,7 +24,8 @@ workspace = true
 srx-proto = { workspace = true, features = ["std"] }
 srx-policy.workspace = true
 srx-kernel.workspace = true
-srx-wit.workspace = true
+srx-sys.workspace = true
+postcard.workspace = true
 schemars.workspace = true
 async-trait.workspace = true
 serde = { workspace = true, features = ["std"] }
