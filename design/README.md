@@ -67,6 +67,7 @@ This directory contains Sharbh architecture and technical design documents. Exte
 | [t3code.md](./t3code.md) | Full `v0.1.0` T3 Code parity (`FF-187`–`FF-194`) across Views, Workflows, UI, UX, DX, Settings, and `srx-site` website inside the frozen `38` `v0.1.0` (`44` total) crates. |
 | [opencode.md](./opencode.md) | Minimal session-first OpenCode Desktop and Mobile surfaces (`0I`, `FF-179`–`FF-186`), five isolated internal tools (`Preview Browser`, `Review`, `Terminal`, `Media`, `Open File`), hot-path latency and PSS budgets, opt-in SSE v2, and append-only `libsrx_mobile` C-ABI reducer. |
 | [zed.md](./zed.md) | Full `v0.1.0` Zed Editor and Zed Delta parity (`FF-155`–`FF-166`, `FF-204`–`FF-207`) across `srx-kit`, `srx-vcs`, `srxd` (`0x00B8`–`0x00BF`), GPUI, TUI, Web, Mobile, CLI, and `srx-site`, plus minimal `ThreadFirst` shell, 6-tool dock, security remediations, and lazy `srx-webview`/`srx-collab` (`loro`, `iroh`, `str0m`) architecture. |
+| [antigravity.md](./antigravity.md) | Minimalist high-speed Antigravity workbench, 4-tool contextual pane (`Review`, `File`, `Terminal`, `Browser`), hard deletion of 36 legacy tabs, non-blocking `DaemonWorker`, pure-Rust `srx-webview` PDF/SVG tiles (`hayro`, `resvg >= 0.45`), additive `workbench-layout.v2.json`, and 7-surface `SurfaceCapabilities` rollout. |
 | [shop.md](./shop.md) | Community merchandise design for `sharbh.shop` (off-`eTLD+1` `Interop` MoR isolation, staged `brand/shop/catalog.yaml`, Checkpoint `0C` gate, and `ADR-0020` compliance). |
 
 ## Related Directories
