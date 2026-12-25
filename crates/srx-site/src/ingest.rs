@@ -2121,14 +2121,29 @@ pub fn load_grammar_traces(root: &Path) -> Result<GrammarTraceCatalog, SiteError
     let raw_cases = val.get("cases").and_then(|v| v.as_array()).ok_or_else(|| {
         SiteError::InvalidManifest("scenarios/grammar.yaml: missing 'cases' array.".to_owned())
     })?;
+    const MAX_GRAMMAR_TRACE_CASES: usize = 64;
     if raw_cases.len() < 3 {
         return Err(SiteError::InvalidManifest(
             "scenarios/grammar.yaml: expected at least 3 trace cases.".to_owned(),
         ));
     }
+    if raw_cases.len() > MAX_GRAMMAR_TRACE_CASES {
+        return Err(SiteError::InvalidManifest(format!(
+            "scenarios/grammar.yaml: case count {} exceeds cap {MAX_GRAMMAR_TRACE_CASES}.",
+            raw_cases.len()
+        )));
+    }
+    let mut seen_ids = std::collections::HashSet::with_capacity(raw_cases.len());
     let mut cases = Vec::with_capacity(raw_cases.len());
     for (idx, item) in raw_cases.iter().enumerate() {
         let ctx = format!("scenarios/grammar.yaml cases[{idx}]");
+        let id = req_contain_str(item, "id", &ctx)?;
+        if !seen_ids.insert(id.clone()) {
+            return Err(SiteError::InvalidManifest(format!(
+                "{ctx}: duplicate grammar trace id '{id}'."
+            )));
+        }
+        let input = req_contain_str(item, "input", &ctx)?;
         let expected_accepted = match item.get("expected_accepted") {
             Some(JsonValue::Bool(b)) => *b,
             _ => {
@@ -2145,11 +2160,17 @@ pub fn load_grammar_traces(root: &Path) -> Result<GrammarTraceCatalog, SiteError
                 )));
             }
         };
+        if expected_accepted_bytes > input.len() {
+            return Err(SiteError::InvalidManifest(format!(
+                "{ctx}: expected_accepted_bytes {expected_accepted_bytes} exceeds input len {}.",
+                input.len()
+            )));
+        }
         cases.push(GrammarTraceCase {
-            id: req_contain_str(item, "id", &ctx)?,
+            id,
             title: req_contain_str(item, "title", &ctx)?,
             summary: req_contain_str(item, "summary", &ctx)?,
-            input: req_contain_str(item, "input", &ctx)?,
+            input,
             expected_accepted,
             expected_accepted_bytes,
             verdict_label: req_contain_str(item, "verdict_label", &ctx)?,
@@ -2550,5 +2571,75 @@ mod tests {
                 "{subdir}/ doc count mismatch with disk files"
             );
         }
+    }
+
+    #[test]
+    fn load_grammar_traces_rejects_duplicates_and_oversized_accepted_bytes() {
+        let base = std::env::temp_dir().join(format!("srx-site-gram-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let scenarios = base.join("scenarios");
+        let _ = std::fs::create_dir_all(&scenarios);
+
+        let dup_yaml = r#"schema: "sharbh.grammar-traces/v1"
+disclaimer: "test"
+json_schema: "{}"
+whitespace_pattern: " "
+cases:
+  - id: "c1"
+    title: "t1"
+    summary: "s1"
+    input: "abc"
+    expected_accepted: true
+    expected_accepted_bytes: 3
+    verdict_label: "ok"
+  - id: "c1"
+    title: "t2"
+    summary: "s2"
+    input: "abc"
+    expected_accepted: true
+    expected_accepted_bytes: 3
+    verdict_label: "ok"
+  - id: "c3"
+    title: "t3"
+    summary: "s3"
+    input: "abc"
+    expected_accepted: true
+    expected_accepted_bytes: 3
+    verdict_label: "ok"
+"#;
+        let _ = std::fs::write(scenarios.join("grammar.yaml"), dup_yaml);
+        assert!(super::load_grammar_traces(&base).is_err());
+
+        let oob_yaml = r#"schema: "sharbh.grammar-traces/v1"
+disclaimer: "test"
+json_schema: "{}"
+whitespace_pattern: " "
+cases:
+  - id: "c1"
+    title: "t1"
+    summary: "s1"
+    input: "abc"
+    expected_accepted: true
+    expected_accepted_bytes: 9
+    verdict_label: "ok"
+  - id: "c2"
+    title: "t2"
+    summary: "s2"
+    input: "abc"
+    expected_accepted: true
+    expected_accepted_bytes: 3
+    verdict_label: "ok"
+  - id: "c3"
+    title: "t3"
+    summary: "s3"
+    input: "abc"
+    expected_accepted: true
+    expected_accepted_bytes: 3
+    verdict_label: "ok"
+"#;
+        let _ = std::fs::write(scenarios.join("grammar.yaml"), oob_yaml);
+        assert!(super::load_grammar_traces(&base).is_err());
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

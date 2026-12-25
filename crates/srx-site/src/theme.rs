@@ -41,10 +41,75 @@ pub struct FlagshipAssets {
     pub boot_js_gzip_bytes: usize,
 }
 
+fn ensure_source_dir_nofollow(dir: &Path, label: &str) -> Result<(), SiteError> {
+    let meta = fs::symlink_metadata(dir).map_err(|_| {
+        SiteError::InvalidManifest(format!("{label} '{}' does not exist.", dir.display()))
+    })?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+        return Err(SiteError::SecurityViolation(format!(
+            "{label} '{}' must be a regular non-symlink directory.",
+            dir.display()
+        )));
+    }
+    Ok(())
+}
+
+fn ensure_non_symlink_dir(dir: &Path, label: &str) -> Result<(), SiteError> {
+    if let Ok(meta) = fs::symlink_metadata(dir)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_dir())
+    {
+        return Err(SiteError::SecurityViolation(format!(
+            "{label} '{}' must be a regular non-symlink directory.",
+            dir.display()
+        )));
+    }
+    fs::create_dir_all(dir)?;
+    let meta = fs::symlink_metadata(dir)?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+        return Err(SiteError::SecurityViolation(format!(
+            "{label} '{}' must be a regular non-symlink directory.",
+            dir.display()
+        )));
+    }
+    Ok(())
+}
+
+fn write_site_file_nofollow(path: &Path, bytes: &[u8]) -> Result<(), SiteError> {
+    if let Ok(meta) = fs::symlink_metadata(path)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_file())
+    {
+        return Err(SiteError::SecurityViolation(format!(
+            "destination '{}' must not be a symlink or non-regular file.",
+            path.display()
+        )));
+    }
+    fs::write(path, bytes)?;
+    Ok(())
+}
+
+fn validate_staged_wasm_and_boot(
+    wasm_bytes: &[u8],
+    boot_bytes: &[u8],
+    label: &str,
+) -> Result<(), SiteError> {
+    if wasm_bytes.len() < 8 || &wasm_bytes[..4] != b"\0asm" {
+        return Err(SiteError::SecurityViolation(format!(
+            "{label} WASM artifact is missing valid \\0asm header."
+        )));
+    }
+    if boot_bytes.is_empty() || std::str::from_utf8(boot_bytes).is_err() {
+        return Err(SiteError::SecurityViolation(format!(
+            "{label} boot.js must be non-empty valid UTF-8."
+        )));
+    }
+    Ok(())
+}
+
 pub fn stage_flagship_assets(
     flagship_dir: &Path,
     out_dir: &Path,
 ) -> Result<FlagshipAssets, SiteError> {
+    ensure_source_dir_nofollow(flagship_dir, "Flagship dir")?;
     let wasm_src = flagship_dir.join("srx_flagship.wasm");
     let boot_src = flagship_dir.join("boot.js");
     if !wasm_src.is_file() || !boot_src.is_file() {
@@ -55,6 +120,7 @@ pub fn stage_flagship_assets(
     }
     let wasm_bytes = read_regular_bytes_capped(&wasm_src, MAX_SITE_BINARY_FILE_BYTES)?;
     let boot_bytes = read_regular_bytes_capped(&boot_src, MAX_SITE_BINARY_FILE_BYTES)?;
+    validate_staged_wasm_and_boot(&wasm_bytes, &boot_bytes, "Flagship")?;
     let wasm_gz = crate::verify::deterministic_gzip_len(&wasm_bytes)?;
     if wasm_gz > crate::verify::FLAGSHIP_WASM_GZIP_HARD_CAP {
         return Err(SiteError::BudgetExceeded(format!(
@@ -80,11 +146,13 @@ pub fn stage_flagship_assets(
     let boot_h = sha256_hex12(&boot_bytes);
     let wasm_name = format!("{wasm_h}-srx_flagship.wasm");
     let boot_name = format!("{boot_h}-srx_flagship.js");
-    let dst_dir = out_dir.join("assets/flagship");
-    fs::create_dir_all(&dst_dir)?;
-    fs::write(dst_dir.join(&wasm_name), &wasm_bytes)?;
-    fs::write(dst_dir.join(&boot_name), &boot_bytes)?;
-    fs::write(out_dir.join("assets/flagship.css"), FLAGSHIP_CSS)?;
+    let assets_dir = out_dir.join("assets");
+    let dst_dir = assets_dir.join("flagship");
+    ensure_non_symlink_dir(&assets_dir, "assets")?;
+    ensure_non_symlink_dir(&dst_dir, "assets/flagship")?;
+    write_site_file_nofollow(&dst_dir.join(&wasm_name), &wasm_bytes)?;
+    write_site_file_nofollow(&dst_dir.join(&boot_name), &boot_bytes)?;
+    write_site_file_nofollow(&assets_dir.join("flagship.css"), FLAGSHIP_CSS.as_bytes())?;
     Ok(FlagshipAssets {
         wasm_rel: format!("flagship/{wasm_name}"),
         boot_rel: format!("flagship/{boot_name}"),
@@ -106,6 +174,7 @@ pub fn sha256_hex12(bytes: &[u8]) -> String {
 }
 
 pub fn stage_island_assets(island_dir: &Path, out_dir: &Path) -> Result<IslandAssets, SiteError> {
+    ensure_source_dir_nofollow(island_dir, "Island dir")?;
     let wasm_src = island_dir.join("srx_island.wasm");
     let boot_src = island_dir.join("boot.js");
     if !wasm_src.is_file() || !boot_src.is_file() {
@@ -116,6 +185,7 @@ pub fn stage_island_assets(island_dir: &Path, out_dir: &Path) -> Result<IslandAs
     }
     let wasm_bytes = read_regular_bytes_capped(&wasm_src, MAX_SITE_BINARY_FILE_BYTES)?;
     let boot_bytes = read_regular_bytes_capped(&boot_src, MAX_SITE_BINARY_FILE_BYTES)?;
+    validate_staged_wasm_and_boot(&wasm_bytes, &boot_bytes, "Island")?;
     let wasm_gz = crate::verify::deterministic_gzip_len(&wasm_bytes)?;
     if wasm_gz > crate::verify::ISLAND_WASM_GZIP_HARD_CAP {
         return Err(SiteError::BudgetExceeded(format!(
@@ -134,10 +204,12 @@ pub fn stage_island_assets(island_dir: &Path, out_dir: &Path) -> Result<IslandAs
     let boot_h = sha256_hex12(&boot_bytes);
     let wasm_name = format!("{wasm_h}-srx_island.wasm");
     let boot_name = format!("{boot_h}-srx_island.js");
-    let dst_dir = out_dir.join("assets/islands");
-    fs::create_dir_all(&dst_dir)?;
-    fs::write(dst_dir.join(&wasm_name), &wasm_bytes)?;
-    fs::write(dst_dir.join(&boot_name), &boot_bytes)?;
+    let assets_dir = out_dir.join("assets");
+    let dst_dir = assets_dir.join("islands");
+    ensure_non_symlink_dir(&assets_dir, "assets")?;
+    ensure_non_symlink_dir(&dst_dir, "assets/islands")?;
+    write_site_file_nofollow(&dst_dir.join(&wasm_name), &wasm_bytes)?;
+    write_site_file_nofollow(&dst_dir.join(&boot_name), &boot_bytes)?;
     Ok(IslandAssets {
         wasm_rel: format!("islands/{wasm_name}"),
         boot_rel: format!("islands/{boot_name}"),
@@ -1051,5 +1123,55 @@ mod tests {
         assert!(out.contains(".carousel-viewport { scroll-behavior: auto; }"));
         assert!(!out.contains("\n\n"));
         assert!(out.ends_with('\n'));
+    }
+
+    #[test]
+    fn stage_flagship_assets_enforces_wasm_magic_utf8_and_symlinks() {
+        let base = std::env::temp_dir().join(format!("srx-site-stage-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let src = base.join("src");
+        let out = base.join("out");
+        let _ = std::fs::create_dir_all(&src);
+        let _ = std::fs::create_dir_all(&out);
+
+        // Non-WASM magic rejected.
+        let _ = std::fs::write(src.join("srx_flagship.wasm"), b"\x7fELF\x02\x01\x01\x00");
+        let _ = std::fs::write(src.join("boot.js"), b"export const ok=1;\n");
+        assert!(super::stage_flagship_assets(&src, &out).is_err());
+
+        // Empty and non-UTF-8 boot.js rejected.
+        let wasm_ok = b"\0asm\x01\0\0\0";
+        let _ = std::fs::write(src.join("srx_flagship.wasm"), wasm_ok);
+        let _ = std::fs::write(src.join("boot.js"), b"");
+        assert!(super::stage_flagship_assets(&src, &out).is_err());
+        let _ = std::fs::write(src.join("boot.js"), [0xFFu8, 0xFE]);
+        assert!(super::stage_flagship_assets(&src, &out).is_err());
+
+        // Valid input succeeds.
+        let _ = std::fs::write(src.join("boot.js"), b"export const ok=1;\n");
+        let staged = super::stage_flagship_assets(&src, &out);
+        assert!(staged.is_ok());
+
+        #[cfg(unix)]
+        {
+            let link_src = base.join("link-src");
+            let _ = std::os::unix::fs::symlink(&src, &link_src);
+            assert!(super::stage_flagship_assets(&link_src, &out).is_err());
+
+            let out_sym = base.join("out-sym");
+            let _ = std::fs::create_dir_all(out_sym.join("assets/flagship"));
+            let wasm_h = super::sha256_hex12(wasm_ok);
+            let target_file = base.join("victim.wasm");
+            let _ = std::fs::write(&target_file, b"keep");
+            let _ = std::os::unix::fs::symlink(
+                &target_file,
+                out_sym
+                    .join("assets/flagship")
+                    .join(format!("{wasm_h}-srx_flagship.wasm")),
+            );
+            assert!(super::stage_flagship_assets(&src, &out_sym).is_err());
+        }
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
