@@ -39,6 +39,15 @@ pub const MAX_SECRETS_JIT_LEASE_SECS: u32 = 300;
 /// Current envelope format version for `v0.2.0` `X25519` + `ChaCha20-Poly1305` wrapping.
 pub const IDENTITY_ENVELOPE_VER_V1: u16 = 1;
 
+/// Envelope format version for `v0.4.0` hybrid `X-Wing` (`ML-KEM-768` + `X25519`) wrapping (`ADR-0028`).
+pub const IDENTITY_ENVELOPE_VER_V2_XWING: u16 = 2;
+
+/// Combined `X-Wing` public key length (`ML-KEM-768` `ek` `1184 B` + `X25519` `pk` `32 B`).
+pub const XWING_PUBLIC_KEY_BYTES: usize = 1216;
+
+/// Combined `X-Wing` encapsulated ciphertext length (`ML-KEM-768` `ct` `1088 B` + `X25519` `ct` `32 B`).
+pub const XWING_CIPHERTEXT_BYTES: usize = 1120;
+
 /// Identifier of an encrypted Sharbh Identity vault (`ADR-0025`, `ADR-0027`).
 #[derive(
     Debug,
@@ -192,6 +201,9 @@ pub enum IdentityFailureCode {
     AttestationRequired = 7,
     SecretLeakBlocked = 8,
     PurgedChunkRejected = 9,
+    EnvelopeDowngradeRejected = 10,
+    FederationTokenInvalid = 11,
+    ProfileIsolationViolation = 12,
 }
 
 impl IdentityFailureCode {
@@ -207,6 +219,9 @@ impl IdentityFailureCode {
             Self::AttestationRequired => "ID_ATTESTATION_REQUIRED",
             Self::SecretLeakBlocked => "ID_SECRET_LEAK_BLOCKED",
             Self::PurgedChunkRejected => "ID_PURGED_CHUNK_REJECTED",
+            Self::EnvelopeDowngradeRejected => "ID_ENVELOPE_DOWNGRADE_REJECTED",
+            Self::FederationTokenInvalid => "ID_FEDERATION_TOKEN_INVALID",
+            Self::ProfileIsolationViolation => "ID_PROFILE_ISOLATION_VIOLATION",
         }
     }
 }
@@ -630,6 +645,128 @@ pub struct IdVaultPurgeChunkResp {
     pub purged_ns: i64,
 }
 
+/// External federation attestation kind (`ADR-0028`, `Interop` only).
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde_repr::Serialize_repr,
+    serde_repr::Deserialize_repr,
+)]
+#[repr(u8)]
+pub enum FederationKind {
+    OidcJwks = 1,
+    DidWeb = 2,
+    SigstoreFulcio = 3,
+}
+
+impl FederationKind {
+    /// Decodes a raw `u8` federation kind.
+    pub const fn from_wire(raw: u8) -> Option<Self> {
+        match raw {
+            1 => Some(Self::OidcJwks),
+            2 => Some(Self::DidWeb),
+            3 => Some(Self::SigstoreFulcio),
+            _ => None,
+        }
+    }
+}
+
+/// `RFC 8628` OAuth 2.0 Device Authorization start payload (`ADR-0028`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OidcDeviceAuthStart {
+    pub device_code: String,
+    pub user_code: String,
+    pub verification_uri: String,
+    pub expires_in_secs: u32,
+    pub interval_secs: u32,
+}
+
+/// Verified stateless federation binding linking an external issuer subject to a local `SrxId`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FederatedAttestationRecord {
+    pub attestation_id_hex: String,
+    pub kind: FederationKind,
+    pub issuer: String,
+    pub subject: String,
+    pub audience: String,
+    pub jwks_kid: String,
+    #[serde(default)]
+    pub did_web: Option<String>,
+    pub issued_ns: i64,
+    pub expires_ns: i64,
+    pub revoked: bool,
+}
+
+/// Request payload for `CMD_ID_FEDERATION_BIND` (`0x0D7C`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdFederationBindReq {
+    pub jwt: String,
+    pub jwks_json: String,
+    pub expected_issuer: String,
+    pub expected_audience: String,
+    #[serde(default)]
+    pub expected_did_web: Option<String>,
+    #[serde(default)]
+    pub actor_surface: Option<SurfaceKind>,
+    pub source_trust_rank: u8,
+}
+
+/// Response payload for `CMD_ID_FEDERATION_BIND` (`0x0D7C`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdFederationBindResp {
+    pub bound: bool,
+    #[serde(default)]
+    pub record: Option<FederatedAttestationRecord>,
+    #[serde(default)]
+    pub failure_code: Option<IdentityFailureCode>,
+}
+
+/// Response payload for `CMD_ID_FEDERATION_LIST` (`0x0D7D`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdFederationListResp {
+    pub bindings: Vec<FederatedAttestationRecord>,
+}
+
+/// Request payload for `CMD_ID_FEDERATION_REVOKE` (`0x0D7E`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdFederationRevokeReq {
+    pub attestation_id_hex: String,
+}
+
+/// Response payload for `CMD_ID_FEDERATION_REVOKE` (`0x0D7E`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdFederationRevokeResp {
+    pub revoked: bool,
+    pub attestation_id_hex: String,
+}
+
+/// Summary of one isolated local `SrxId` profile (`ADR-0028`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdentityProfileSummary {
+    pub slug: String,
+    pub active: bool,
+    pub is_default: bool,
+}
+
+/// Response payload for `CMD_ID_PROFILE_LIST` (`0x0D7F`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdProfileListResp {
+    pub profiles: Vec<IdentityProfileSummary>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -722,6 +859,28 @@ mod tests {
             IdentityFailureCode::PurgedChunkRejected.as_code(),
             "ID_PURGED_CHUNK_REJECTED"
         );
+        assert_eq!(
+            IdentityFailureCode::EnvelopeDowngradeRejected.as_code(),
+            "ID_ENVELOPE_DOWNGRADE_REJECTED"
+        );
+        assert_eq!(
+            IdentityFailureCode::FederationTokenInvalid.as_code(),
+            "ID_FEDERATION_TOKEN_INVALID"
+        );
+        assert_eq!(
+            IdentityFailureCode::ProfileIsolationViolation.as_code(),
+            "ID_PROFILE_ISOLATION_VIOLATION"
+        );
+        assert_eq!(FederationKind::from_wire(1), Some(FederationKind::OidcJwks));
+        assert_eq!(FederationKind::from_wire(2), Some(FederationKind::DidWeb));
+        assert_eq!(
+            FederationKind::from_wire(3),
+            Some(FederationKind::SigstoreFulcio)
+        );
+        assert_eq!(FederationKind::from_wire(4), None);
+        assert_eq!(IDENTITY_ENVELOPE_VER_V2_XWING, 2);
+        assert_eq!(XWING_PUBLIC_KEY_BYTES, 1216);
+        assert_eq!(XWING_CIPHERTEXT_BYTES, 1120);
     }
 
     #[test]

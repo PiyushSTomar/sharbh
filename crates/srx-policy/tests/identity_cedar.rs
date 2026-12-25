@@ -71,6 +71,7 @@ fn strict_schema_validation_includes_identity_invariants() {
         "inv-16d-identity-bind-trust-rank",
         "inv-16e-identity-policy-vault-approval",
         "inv-16f-identity-secrets-vault-attestation",
+        "inv-16g-identity-federation-guard",
     ] {
         assert!(
             metas.iter().any(|m| m.id == expected && m.is_forbid),
@@ -239,4 +240,43 @@ fn inv_16f_requires_attestation_for_secrets_vault_and_blocks_tv_and_airgap() {
             assert!(matches!(d_air.verdict, PolicyVerdict::Forbid { .. }));
         }
     }
+}
+
+#[test]
+fn inv_16g_guards_federation_bind_against_untrusted_airgap_and_tv() {
+    let eng = engine();
+
+    // Permitted: OperatorSigned + LanVpnMesh + DesktopGui.
+    let mut ok_req = base_req("Peer", "BindFederation", "Peer");
+    ok_req.context.source_trust_rank = TrustRank::OperatorSigned;
+    ok_req.context.egress_tier = EgressTier::LanVpnMesh;
+    ok_req.context.surface_kind = SurfaceKind::DesktopGui;
+    let d_ok = eng
+        .evaluate_with_identity_attrs(&ok_req, &IdentityPolicyContext::default(), 100)
+        .unwrap_or_else(|e| panic!("eval bind federation ok: {e}"));
+    assert_eq!(d_ok.verdict, PolicyVerdict::Permit);
+
+    // Denied: sourceTrustRank < 4.
+    let mut untrusted = ok_req.clone();
+    untrusted.context.source_trust_rank = TrustRank::VerifiedArtifact;
+    let d_rank = eng
+        .evaluate_with_identity_attrs(&untrusted, &IdentityPolicyContext::default(), 100)
+        .unwrap_or_else(|e| panic!("eval bind federation rank: {e}"));
+    assert!(matches!(d_rank.verdict, PolicyVerdict::Forbid { .. }));
+
+    // Denied: AirgapLocal.
+    let mut airgap = ok_req.clone();
+    airgap.context.egress_tier = EgressTier::AirgapLocal;
+    let d_air = eng
+        .evaluate_with_identity_attrs(&airgap, &IdentityPolicyContext::default(), 100)
+        .unwrap_or_else(|e| panic!("eval bind federation airgap: {e}"));
+    assert!(matches!(d_air.verdict, PolicyVerdict::Forbid { .. }));
+
+    // Denied: TvKiosk.
+    let mut tv = ok_req;
+    tv.context.surface_kind = SurfaceKind::TvKiosk;
+    let d_tv = eng
+        .evaluate_with_identity_attrs(&tv, &IdentityPolicyContext::default(), 100)
+        .unwrap_or_else(|e| panic!("eval bind federation tv: {e}"));
+    assert!(matches!(d_tv.verdict, PolicyVerdict::Forbid { .. }));
 }

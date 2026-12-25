@@ -658,6 +658,18 @@ forbid (
     resource.attestationTier < 1
 };
 
+// Invariant 16g (ADR-0028): Guard BindFederation against untrusted rank, AirgapLocal, and TvKiosk.
+@id("inv-16g-identity-federation-guard")
+forbid (
+    principal,
+    action == Srx::Action::"BindFederation",
+    resource
+) when {
+    context.sourceTrustRank < 4 ||
+    context.axes.egressTier == "AirgapLocal" ||
+    (principal is Srx::Peer && principal.surfaceKind == "TvKiosk")
+};
+
 // Baseline permit allowing safe operations unless a forbid invariant fires.
 @id("base-permit-safe-defaults")
 permit (

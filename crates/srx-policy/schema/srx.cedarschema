@@ -150,4 +150,10 @@ namespace Srx {
         resource: [Peer],
         context: SecurityContext
     };
+
+    action BindFederation appliesTo {
+        principal: [User, Peer],
+        resource: [Peer],
+        context: SecurityContext
+    };
 }
