@@ -15,7 +15,7 @@ Proposed `adr/0028-testing.md` amends accepted [ADR-0026](../adr/0026-tdd.md), w
 Companion records live in the submodule repositories:
 
 * **Sharbh (`sharbh`):** Primary Agentic Development Environment (ADE) workspace (`44` workspace members and `14` excluded standalone first-party crates, `58` total). Owns Track A specs and cross-repository orchestration.
-* **Prangri (`https://github.com/SharbhDev/prangri`):** Rust GUI toolkit submodule (`prangri/adr/0008-testing.md`). Owns toolkit designs and hit-test suites.
+* **Prangri (`https://github.com/SharbhDev/prangri`):** Rust GUI toolkit submodule (`prangri/adr/0010-testing.md`; `0008` and `0009` are accepted). Owns toolkit designs and hit-test suites.
 * **Shulni (`https://github.com/SharbhDev/shulni`):** Compiler submodule that emits strict ISO C11 (`shulni/adr/0008-testing.md`, preserving accepted `shulni/adr/0007-seam-contracts.md`). Owns language specs and `sn_diff.rs`.
 
 Four defect classes drive bug reports and pull-request rework:
@@ -444,7 +444,7 @@ Out of scope: `crates/srx-xtask/src/hook.rs` (`std`-only; cannot import `srx-sys
    Create the adoption ADR referencing `sharbh/adr/0028-testing.md`.
    Add differential check rules to `shulni/specs/sn.md` and new terms to `shulni/.srx/ste-glossary.toml`.
    Keep `shulni/.srx/gates.yaml` (`18` core and `7` adoption gates) and `shulni/.srx/tasks.yaml` (`30` tasks) unchanged.
-4. **`prangri/adr/0008-testing.md` (Create), `prangri/adr/README.md` (Modify), `prangri/specs/renderer.md` (Modify), `prangri/.srx/shulni.lock` (Create), `prangri/.srx/ste-glossary.toml` (Modify):**
+4. **`prangri/adr/0010-testing.md` (Create), `prangri/adr/README.md` (Modify), `prangri/specs/renderer.md` (Modify), `prangri/.srx/shulni.lock` (Create), `prangri/.srx/ste-glossary.toml` (Modify):**
    Create the adoption ADR referencing `sharbh/adr/0028-testing.md`.
    Document `OverlayDispatcher` hit-test rules in `prangri/specs/renderer.md` and new terms in `prangri/.srx/ste-glossary.toml`.
    Create `prangri/.srx/shulni.lock` containing one line: `sha=<40-hex-commit>` (no comments, trailing newline).

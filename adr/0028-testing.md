@@ -6,7 +6,7 @@
 * **Standard:** ASD-STE100 Issue 9
 * **Date:** `2026-12-26`
 * **Amends:** [ADR-0026](./0026-tdd.md)
-* **Scope:** External-only PRs and `refs/heads/refinery/verified` `(tree_oid, base_oid)` staging, `srx-sys` core fail-closed I/O, `SecretDigest` in `srx-proto`, two `clippy.toml` profiles, `srx-verify` lexical scanners and CLI reuse, trusted `merge_base` replay judge, Linux `gpui-headless`, `srx-tui` PTY tests, `srx-web` CSP header tests (with `cdp.rs` deferred), `shulni/adr/0008-testing.md`, `prangri/adr/0008-testing.md`, nightly `cargo-mutants` (`VerifyLane::Lane2`), and `[T1:*]` diagnostics.
+* **Scope:** External-only PRs and `refs/heads/refinery/verified` `(tree_oid, base_oid)` staging, `srx-sys` core fail-closed I/O, `SecretDigest` in `srx-proto`, two `clippy.toml` profiles, `srx-verify` lexical scanners and CLI reuse, trusted `merge_base` replay judge, Linux `gpui-headless`, `srx-tui` PTY tests, `srx-web` CSP header tests (with `cdp.rs` deferred), `shulni/adr/0008-testing.md`, `prangri/adr/0010-testing.md`, nightly `cargo-mutants` (`VerifyLane::Lane2`), and `[T1:*]` diagnostics.
 
 ## Context
 
@@ -55,7 +55,7 @@ This record freezes the amendment specified in [design/testing.md](../design/tes
 
 5. **Submodule ADRs and nightly `cargo-mutants`:**
    Supersede `shulni/adr/0007-testing.md` with `shulni/adr/0008-testing.md` (`sn_diff.rs` SSA IR comparison, OS-gated `ASAN`, `10 s` timeouts, `[T1:SHULNI]`).
-   Record `prangri/adr/0008-testing.md` (`OverlayDispatcher` hit-tests, `prangri/.srx/shulni.lock`).
+   Record `prangri/adr/0010-testing.md` (`OverlayDispatcher` hit-tests, `prangri/.srx/shulni.lock`; `prangri` already accepted `0008-abi-parity-and-snapshot-replay.md` and `0009-morph.md`).
    Supersede `DeterministicMutationRunner` with nightly external `cargo-mutants` (`MIT`, registered in `specs/verify.md` Gate 3) feeding `srx-verify lane2 --cargo-mutants-json` (`VerifyLane::Lane2`, `V-INV-19`).
 
 6. **Staged rollout via maintainer-only repository variables:**
