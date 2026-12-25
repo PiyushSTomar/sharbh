@@ -19,6 +19,60 @@ pub const MAX_IMPORTED_KEYBINDINGS: usize = 2_048;
 /// Maximum theme color tokens retained by [`import_vscode_theme_jsonc`].
 pub const MAX_IMPORTED_THEME_COLORS: usize = 1_024;
 
+/// Maximum entries recorded in `skipped_keys` / `blocked_security_keys` per settings import.
+pub const MAX_IMPORTED_SETTINGS_KEYS: usize = 512;
+
+/// Maximum top-level keys allowed in a VS Code `settings.json` object.
+pub const MAX_SETTINGS_OBJECT_ENTRIES: usize = 4_096;
+
+const MAX_VSCODE_TOKEN_BYTES: usize = 128;
+const MAX_VSCODE_COMMAND_BYTES: usize = 256;
+const MAX_VSCODE_WHEN_BYTES: usize = 512;
+
+fn is_bidi_or_control(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+        )
+}
+
+fn sanitize_vscode_token(raw: &str, max_bytes: usize) -> String {
+    let mut out = String::new();
+    for ch in raw.chars() {
+        if is_bidi_or_control(ch) {
+            continue;
+        }
+        if out.len().saturating_add(ch.len_utf8()) > max_bytes {
+            break;
+        }
+        out.push(ch);
+    }
+    out.trim().to_owned()
+}
+
+fn is_safe_vscode_theme_color_key(k: &str) -> bool {
+    !k.is_empty()
+        && k.len() <= MAX_VSCODE_TOKEN_BYTES
+        && k.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+fn is_blocked_vscode_command(cmd: &str) -> bool {
+    cmd.trim()
+        .eq_ignore_ascii_case("workbench.action.terminal.sendsequence")
+}
+
+fn push_bounded_key(target: &mut Vec<String>, raw_key: &str) {
+    if target.len() >= MAX_IMPORTED_SETTINGS_KEYS {
+        return;
+    }
+    let clean = sanitize_vscode_token(raw_key, MAX_VSCODE_TOKEN_BYTES);
+    if !clean.is_empty() {
+        target.push(clean);
+    }
+}
+
 /// Interactive chord capture state machine for the GUI Keybindings editor.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum ChordCaptureState {
@@ -308,12 +362,34 @@ pub struct ImportedVsCodeSettings {
 }
 
 fn is_blocked_vscode_key(key: &str) -> bool {
-    key.starts_with("terminal.integrated.env.")
-        || key.starts_with("security.")
-        || key.starts_with("telemetry.")
-        || key.starts_with("extensions.")
-        || key.starts_with("http.proxy")
-        || key == "files.autoGuessEncoding"
+    let lower = key.trim().to_ascii_lowercase();
+    lower.starts_with("terminal.integrated.env.")
+        || lower.starts_with("terminal.integrated.shell")
+        || lower.starts_with("terminal.integrated.defaultprofile")
+        || lower.starts_with("terminal.integrated.profiles.")
+        || lower.starts_with("terminal.integrated.automationprofile")
+        || lower.starts_with("security.")
+        || lower.starts_with("telemetry.")
+        || lower.starts_with("extensions.")
+        || lower.starts_with("http.proxy")
+        || lower.starts_with("mcp.")
+        || lower.starts_with("remote.")
+        || matches!(
+            lower.as_str(),
+            "files.autoguessencoding"
+                | "task.allowautomatictasks"
+                | "agent.always_allow_tool_actions"
+                | "chat.tools.autoapprove"
+                | "github.copilot.chat.agent.autofix"
+                | "git.path"
+                | "git.sshcommand"
+                | "python.defaultinterpreterpath"
+                | "rust-analyzer.server.path"
+                | "eslint.runtime"
+                | "typescript.tsdk"
+                | "php.validate.executablepath"
+                | "npm.scriptexploreraction"
+        )
 }
 
 fn parse_jsonc_value(raw: &str) -> Result<Value, SurfaceError> {
@@ -338,11 +414,16 @@ pub fn import_vscode_settings_jsonc(raw: &str) -> Result<ImportedVsCodeSettings,
             "VS Code settings.json must be a JSON object".to_owned(),
         ));
     };
+    if map.len() > MAX_SETTINGS_OBJECT_ENTRIES {
+        return Err(SurfaceError::PlanCapExceeded {
+            detail: format!("VS Code settings.json exceeds {MAX_SETTINGS_OBJECT_ENTRIES} keys"),
+        });
+    }
 
     let mut out = ImportedVsCodeSettings::default();
     for (k, v) in map {
         if is_blocked_vscode_key(k) {
-            out.blocked_security_keys.push(k.clone());
+            push_bounded_key(&mut out.blocked_security_keys, k);
             continue;
         }
         match k.as_str() {
@@ -351,15 +432,17 @@ pub fn import_vscode_settings_jsonc(raw: &str) -> Result<ImportedVsCodeSettings,
                     out.tab_size = Some(n.clamp(1, 16));
                     out.imported_keys.push(k.clone());
                 } else {
-                    out.skipped_keys.push(k.clone());
+                    push_bounded_key(&mut out.skipped_keys, k);
                 }
             }
             "editor.wordWrap" => {
-                if let Some(s) = v.as_str() {
+                if let Some(s) = v.as_str()
+                    && matches!(s, "off" | "on" | "wordWrapColumn" | "bounded")
+                {
                     out.word_wrap = Some(s.to_owned());
                     out.imported_keys.push(k.clone());
                 } else {
-                    out.skipped_keys.push(k.clone());
+                    push_bounded_key(&mut out.skipped_keys, k);
                 }
             }
             "editor.fontSize" => {
@@ -367,7 +450,7 @@ pub fn import_vscode_settings_jsonc(raw: &str) -> Result<ImportedVsCodeSettings,
                     out.font_size = Some(n.clamp(6, 72));
                     out.imported_keys.push(k.clone());
                 } else {
-                    out.skipped_keys.push(k.clone());
+                    push_bounded_key(&mut out.skipped_keys, k);
                 }
             }
             "editor.minimap.enabled" => {
@@ -375,7 +458,7 @@ pub fn import_vscode_settings_jsonc(raw: &str) -> Result<ImportedVsCodeSettings,
                     out.minimap_enabled = Some(b);
                     out.imported_keys.push(k.clone());
                 } else {
-                    out.skipped_keys.push(k.clone());
+                    push_bounded_key(&mut out.skipped_keys, k);
                 }
             }
             "editor.stickyScroll.enabled" => {
@@ -383,7 +466,7 @@ pub fn import_vscode_settings_jsonc(raw: &str) -> Result<ImportedVsCodeSettings,
                     out.sticky_scroll_enabled = Some(b);
                     out.imported_keys.push(k.clone());
                 } else {
-                    out.skipped_keys.push(k.clone());
+                    push_bounded_key(&mut out.skipped_keys, k);
                 }
             }
             "editor.bracketPairColorization.enabled" => {
@@ -391,15 +474,17 @@ pub fn import_vscode_settings_jsonc(raw: &str) -> Result<ImportedVsCodeSettings,
                     out.bracket_colorization = Some(b);
                     out.imported_keys.push(k.clone());
                 } else {
-                    out.skipped_keys.push(k.clone());
+                    push_bounded_key(&mut out.skipped_keys, k);
                 }
             }
             "files.autoSave" => {
-                if let Some(s) = v.as_str() {
+                if let Some(s) = v.as_str()
+                    && matches!(s, "off" | "afterDelay" | "onFocusChange" | "onWindowChange")
+                {
                     out.auto_save = Some(s.to_owned());
                     out.imported_keys.push(k.clone());
                 } else {
-                    out.skipped_keys.push(k.clone());
+                    push_bounded_key(&mut out.skipped_keys, k);
                 }
             }
             "files.autoSaveDelay" => {
@@ -407,26 +492,32 @@ pub fn import_vscode_settings_jsonc(raw: &str) -> Result<ImportedVsCodeSettings,
                     out.auto_save_delay_ms = Some(n.clamp(100, 600_000));
                     out.imported_keys.push(k.clone());
                 } else {
-                    out.skipped_keys.push(k.clone());
+                    push_bounded_key(&mut out.skipped_keys, k);
                 }
             }
             "workbench.colorTheme" => {
-                if let Some(s) = v.as_str() {
-                    out.color_theme = Some(s.to_owned());
+                if let Some(s) = v.as_str()
+                    && !s.trim().is_empty()
+                    && s.len() <= MAX_VSCODE_TOKEN_BYTES
+                    && !s.chars().any(is_bidi_or_control)
+                {
+                    out.color_theme = Some(s.trim().to_owned());
                     out.imported_keys.push(k.clone());
                 } else {
-                    out.skipped_keys.push(k.clone());
+                    push_bounded_key(&mut out.skipped_keys, k);
                 }
             }
             "workbench.sideBar.location" => {
-                if let Some(s) = v.as_str() {
+                if let Some(s) = v.as_str()
+                    && (s.eq_ignore_ascii_case("left") || s.eq_ignore_ascii_case("right"))
+                {
                     out.sidebar_right = Some(s.eq_ignore_ascii_case("right"));
                     out.imported_keys.push(k.clone());
                 } else {
-                    out.skipped_keys.push(k.clone());
+                    push_bounded_key(&mut out.skipped_keys, k);
                 }
             }
-            _ => out.skipped_keys.push(k.clone()),
+            _ => push_bounded_key(&mut out.skipped_keys, k),
         }
     }
     Ok(out)
@@ -453,23 +544,43 @@ pub fn import_vscode_keybindings_jsonc(
     };
     let mut out = Vec::new();
     for entry in arr.iter().take(MAX_IMPORTED_KEYBINDINGS) {
-        let Some(key) = entry.get("key").and_then(Value::as_str) else {
+        let Some(raw_key) = entry.get("key").and_then(Value::as_str) else {
             continue;
         };
         let Some(raw_cmd) = entry.get("command").and_then(Value::as_str) else {
             continue;
         };
-        let (is_removal, command) = match raw_cmd.strip_prefix('-') {
-            Some(c) => (true, c.to_owned()),
-            None => (false, raw_cmd.to_owned()),
+        let key = raw_key.trim();
+        let (is_removal, cmd_trimmed) = match raw_cmd.trim().strip_prefix('-') {
+            Some(c) => (true, c.trim()),
+            None => (false, raw_cmd.trim()),
         };
-        if key.trim().is_empty() || command.trim().is_empty() {
+        if key.is_empty()
+            || cmd_trimmed.is_empty()
+            || key.len() > MAX_VSCODE_TOKEN_BYTES
+            || cmd_trimmed.len() > MAX_VSCODE_COMMAND_BYTES
+            || key.chars().any(is_bidi_or_control)
+            || cmd_trimmed.chars().any(is_bidi_or_control)
+            || is_blocked_vscode_command(cmd_trimmed)
+        {
             continue;
         }
-        let when = entry.get("when").and_then(Value::as_str).map(str::to_owned);
+        let when = match entry.get("when").and_then(Value::as_str) {
+            Some(w) => {
+                let wt = w.trim();
+                if wt.is_empty() {
+                    None
+                } else if wt.len() > MAX_VSCODE_WHEN_BYTES || wt.chars().any(is_bidi_or_control) {
+                    continue;
+                } else {
+                    Some(wt.to_owned())
+                }
+            }
+            None => None,
+        };
         out.push(ImportedVsCodeKeybinding {
             key: key.to_owned(),
-            command,
+            command: cmd_trimmed.to_owned(),
             when,
             is_removal,
         });
@@ -501,11 +612,16 @@ pub fn import_vscode_theme_jsonc(raw: &str) -> Result<ImportedVsCodeTheme, Surfa
             "VS Code theme must be a JSON object".to_owned(),
         ));
     };
-    let name = obj
+    let raw_name = obj
         .get("name")
         .and_then(Value::as_str)
-        .unwrap_or("Imported Theme")
-        .to_owned();
+        .unwrap_or("Imported Theme");
+    let clean_name = sanitize_vscode_token(raw_name, MAX_VSCODE_TOKEN_BYTES);
+    let name = if clean_name.is_empty() {
+        "Imported Theme".to_owned()
+    } else {
+        clean_name
+    };
     let is_dark = obj
         .get("type")
         .and_then(Value::as_str)
@@ -518,7 +634,8 @@ pub fn import_vscode_theme_jsonc(raw: &str) -> Result<ImportedVsCodeTheme, Surfa
                 skipped_entries = skipped_entries.saturating_add(1);
                 continue;
             }
-            if let Some(hex) = v.as_str()
+            if is_safe_vscode_theme_color_key(k)
+                && let Some(hex) = v.as_str()
                 && is_valid_hex_color(hex)
             {
                 colors.insert(k.clone(), hex.to_owned());
