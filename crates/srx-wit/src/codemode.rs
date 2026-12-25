@@ -25,12 +25,13 @@ pub use srx_proto::ptc::{
     HARD_MAX_PTC_BINDINGS, HARD_MAX_PTC_HEAP_BYTES, HARD_MAX_PTC_HOST_CALL_TIMEOUT_MS,
     HARD_MAX_PTC_HOST_CALLS, HARD_MAX_PTC_OUTPUT_BYTES, HARD_MAX_PTC_PARALLEL_FANOUT,
     HARD_MAX_PTC_TOTAL_WALL_TIMEOUT_MS, HARD_MAX_PTC_VM_CPU_TIMEOUT_MS, HARD_MAX_PTC_VM_OPS,
-    McpSearchRep, McpSearchReq, McpSearchStub, PTC_BATCH_INLINE_CAP_BYTES, PTC_MAX_LOG_BYTES,
-    PTC_MAX_SCRIPT_BYTES, PtcBatchItemError, PtcCallSummary, PtcCancelReq, PtcCasHandle,
-    PtcDiagCode, PtcDiagnostic, PtcExecutionTrace, PtcLimitsError, PtcOrigin, PtcRunRep, PtcRunReq,
+    MAX_PTC_ROLLBACK_ENTRIES, McpSearchRep, McpSearchReq, McpSearchStub,
+    PTC_BATCH_INLINE_CAP_BYTES, PTC_MAX_LOG_BYTES, PTC_MAX_SCRIPT_BYTES, PtcBatchItemError,
+    PtcCallSummary, PtcCancelReq, PtcCasHandle, PtcDiagCode, PtcDiagnostic, PtcExecutionTrace,
+    PtcLimitsError, PtcOrigin, PtcPreimageEntry, PtcResumeReq, PtcRunRep, PtcRunReq,
     PtcScriptLimits, PtcScriptOutcome, PtcStatusRep, PtcStatusReq, PtcWorkerBatchRep,
     PtcWorkerBatchReq, PtcWorkerCallItem, PtcWorkerCallReply, PtcWorkerCancel, PtcWorkerDone,
-    PtcWorkerStart,
+    PtcWorkerStart, TurnRollbackHandle,
 };
 
 /// Execution limits enforced by `PtcRuntime` (`specs/sandbox.md` §2.5).

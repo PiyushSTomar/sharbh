@@ -53,6 +53,8 @@ fn sample_trace(exec_id: u64, rank_out: TrustRank) -> PtcExecutionTrace {
         rule_id: None,
         redacted_hits: 0,
         completed_calls: Vec::new(),
+        rolled_back_paths: Vec::new(),
+        rollback_handle: None,
     }
 }
 

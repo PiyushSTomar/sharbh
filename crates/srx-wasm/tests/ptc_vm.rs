@@ -325,6 +325,8 @@ return await tools.call("read_file", { path: combined });
         declassification: None,
         ptc_readonly_only: true,
         multi_origin_taint: third.origin == PtcOrigin::Multi,
+        human_approved: false,
+        action_risk_override: None,
     };
     let dec = gate
         .evaluate_tool(&multi_input, 100)

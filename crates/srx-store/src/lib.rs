@@ -23,6 +23,7 @@ pub use ddl::{
     KERNEL_V7_DDL, KERNEL_V7_TABLE_COUNT, KERNEL_V7_USER_VERSION, KERNEL_V8_DDL,
     KERNEL_V8_TABLE_COUNT, KERNEL_V8_USER_VERSION, KERNEL_V9_DDL, KERNEL_V9_TABLE_COUNT,
     KERNEL_V9_USER_VERSION, KERNEL_V10_DDL, KERNEL_V10_TABLE_COUNT, KERNEL_V10_USER_VERSION,
+    KERNEL_V11_DDL, KERNEL_V11_TABLE_COUNT, KERNEL_V11_USER_VERSION,
 };
 pub use identity_db::{
     IDENTITY_V1_DDL, IDENTITY_V1_USER_VERSION, IDENTITY_V2_DDL, IDENTITY_V2_USER_VERSION,
@@ -34,9 +35,10 @@ pub use kernel_db::{
     FileEditIntentRecord, HYPERPLAN_CAS_PIN_TTL_NS, HubTapSyncReport,
     ImportedTranscriptManifestRecord, KernelStore, LlmAccountQuotaRow, LlmAccountRefRow,
     LlmPoolHydrationRow, LocalAutomationRecord, LocalUsageEventRecord, LocalUsageTotals,
-    MIGRATION_BACKUP_HOLD_NS, OrgPolicyStateRow, PairedDeviceRow, PlanExecLinkRecord,
-    PluginHealthRecord, PluginInstalledRecord, PluginReconcileReport, PluginRepoApprovalRecord,
-    PluginRevocationRecord, PluginTapRecord, QuarantineImportRecord, ResourceGrantRow,
+    MIGRATION_BACKUP_HOLD_NS, OrgPolicyStateRow, PTC_CHECKPOINT_CAS_OWNER_KIND,
+    PTC_PREIMAGE_CAS_OWNER_KIND, PairedDeviceRow, PlanExecLinkRecord, PluginHealthRecord,
+    PluginInstalledRecord, PluginReconcileReport, PluginRepoApprovalRecord, PluginRevocationRecord,
+    PluginTapRecord, PtcCheckpointRow, QuarantineImportRecord, ResourceGrantRow,
     STAGING_ORPHAN_TTL_NS, SessionInboxRow, SessionNodeRow, SessionRow, ThreadPinRow,
     UnifiedLoopRunRecord, migration_backup_path, migration_backup_path_for,
 };

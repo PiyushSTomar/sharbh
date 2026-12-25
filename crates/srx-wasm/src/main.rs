@@ -638,7 +638,9 @@ fn encode_done_within_cap(mut done: PtcWorkerDone) -> Result<Vec<u8>, String> {
 
 fn exit_code_for_outcome(outcome: &PtcScriptOutcome) -> i32 {
     match outcome {
-        PtcScriptOutcome::Completed { .. } | PtcScriptOutcome::Cancelled { .. } => 0,
+        PtcScriptOutcome::Completed { .. }
+        | PtcScriptOutcome::Cancelled { .. }
+        | PtcScriptOutcome::Suspended { .. } => 0,
         PtcScriptOutcome::BudgetExceeded { .. } => 4,
         PtcScriptOutcome::PolicyBlocked { .. } => 3,
         PtcScriptOutcome::Failed { diagnostic } => match diagnostic.code {

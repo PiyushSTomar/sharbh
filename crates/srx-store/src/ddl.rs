@@ -290,8 +290,11 @@ pub const KERNEL_V9_USER_VERSION: u32 = 9;
 /// `srx-kernel.db` schema version for OpenCode session tool bindings and diff-comment scoping (`OPENCODE_SYNC_V1`).
 pub const KERNEL_V10_USER_VERSION: u32 = 10;
 
-/// Active `srx-kernel.db` schema version (`user_version = 10`).
-pub const KERNEL_SCHEMA_VERSION: u32 = KERNEL_V10_USER_VERSION;
+/// `srx-kernel.db` schema version for `v0.2.0` PTC suspend/resume checkpoints (`CapFlags::PTC_V2`).
+pub const KERNEL_V11_USER_VERSION: u32 = 11;
+
+/// Active `srx-kernel.db` schema version (`user_version = 11`).
+pub const KERNEL_SCHEMA_VERSION: u32 = KERNEL_V11_USER_VERSION;
 
 /// Expected total user table count in `srx-kernel.db` at `user_version = 2` (`46 + 6`).
 pub const KERNEL_V2_TABLE_COUNT: usize = 52;
@@ -319,6 +322,9 @@ pub const KERNEL_V9_TABLE_COUNT: usize = 67;
 
 /// Expected total user table count in `srx-kernel.db` at `user_version = 10` (`67`, additive columns + index).
 pub const KERNEL_V10_TABLE_COUNT: usize = 67;
+
+/// Expected total user table count in `srx-kernel.db` at `user_version = 11` (`67 + 1`).
+pub const KERNEL_V11_TABLE_COUNT: usize = 68;
 
 /// `v1 -> v2` `ALTER TABLE` statements and additive `v0.2.0` `STRICT` tables.
 pub const KERNEL_V2_DDL: &str = r#"
@@ -669,6 +675,30 @@ ALTER TABLE diff_annotations ADD COLUMN worktree_id TEXT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_diff_annotations_session_worktree
     ON diff_annotations (session_id, worktree_id);
+"#;
+
+/// `v10 -> v11` encrypted `CAS` checkpoint ledger for `v0.2.0` PTC suspend/resume (`CapFlags::PTC_V2`).
+pub const KERNEL_V11_DDL: &str = r#"
+CREATE TABLE ptc_checkpoints (
+    checkpoint_id BLOB PRIMARY KEY CHECK (length(checkpoint_id) = 16),
+    session_id BLOB NOT NULL CHECK (length(session_id) = 16),
+    exec_id INTEGER NOT NULL,
+    resume_seq INTEGER NOT NULL CHECK (resume_seq >= 0),
+    cas_digest BLOB NOT NULL CHECK (length(cas_digest) = 32),
+    aead_nonce BLOB NOT NULL CHECK (length(aead_nonce) = 12),
+    approval_nonce BLOB NOT NULL CHECK (length(approval_nonce) = 32),
+    head_oid TEXT NOT NULL,
+    touched_digests_json TEXT NOT NULL,
+    created_ns INTEGER NOT NULL,
+    expires_ns INTEGER NOT NULL,
+    consumed_ns INTEGER NULL
+) STRICT;
+
+CREATE INDEX idx_ptc_checkpoints_session_active
+    ON ptc_checkpoints (session_id, consumed_ns);
+
+CREATE INDEX idx_ptc_checkpoints_expires
+    ON ptc_checkpoints (expires_ns);
 "#;
 
 /// Opens connection pragmas mandated by `specs/kernel.md` Section 3.1.

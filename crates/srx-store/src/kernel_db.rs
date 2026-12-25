@@ -6,8 +6,9 @@ use crate::ddl::{
     KERNEL_V3_USER_VERSION, KERNEL_V4_DDL, KERNEL_V4_USER_VERSION, KERNEL_V5_DDL,
     KERNEL_V5_USER_VERSION, KERNEL_V6_DDL, KERNEL_V6_USER_VERSION, KERNEL_V7_DDL,
     KERNEL_V7_USER_VERSION, KERNEL_V8_DDL, KERNEL_V8_USER_VERSION, KERNEL_V9_DDL,
-    KERNEL_V9_USER_VERSION, KERNEL_V10_DDL, KERNEL_V10_USER_VERSION, apply_pragmas,
-    chmod_sidecars_0600_nofollow, is_invisible_format, open_db_nofollow,
+    KERNEL_V9_USER_VERSION, KERNEL_V10_DDL, KERNEL_V10_USER_VERSION, KERNEL_V11_DDL,
+    KERNEL_V11_USER_VERSION, apply_pragmas, chmod_sidecars_0600_nofollow, is_invisible_format,
+    open_db_nofollow,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::json;
@@ -520,10 +521,10 @@ impl KernelStore {
                     }
                     if live_ver == 0 {
                         conn.execute_batch(&format!(
-                            "{KERNEL_V1_DDL}\n{KERNEL_V2_DDL}\n{KERNEL_V2_SINGLE_HEAVY_GPU_INDEX_DDL}\n{KERNEL_V3_DDL}\n{KERNEL_V4_DDL}\n{KERNEL_V5_DDL}\n{KERNEL_V6_DDL}\n{KERNEL_V7_DDL}\n{KERNEL_V8_DDL}\n{KERNEL_V9_DDL}\n{KERNEL_V10_DDL}\nPRAGMA user_version = {KERNEL_SCHEMA_VERSION};"
+                            "{KERNEL_V1_DDL}\n{KERNEL_V2_DDL}\n{KERNEL_V2_SINGLE_HEAVY_GPU_INDEX_DDL}\n{KERNEL_V3_DDL}\n{KERNEL_V4_DDL}\n{KERNEL_V5_DDL}\n{KERNEL_V6_DDL}\n{KERNEL_V7_DDL}\n{KERNEL_V8_DDL}\n{KERNEL_V9_DDL}\n{KERNEL_V10_DDL}\n{KERNEL_V11_DDL}\nPRAGMA user_version = {KERNEL_SCHEMA_VERSION};"
                         ))
                         .map_err(|e| {
-                            KernelError::Storage(format!("kernel v10 init failed: {e}"))
+                            KernelError::Storage(format!("kernel v11 init failed: {e}"))
                         })?;
                     }
                     Ok(())
@@ -1229,6 +1230,70 @@ impl KernelStore {
                         }
                         Err(e) => return restore_backup(conn, backup_path_created, e),
                     }
+                }
+            }
+            let ver_after_v10: u32 = conn
+                .pragma_query_value(None, "user_version", |row| row.get(0))
+                .map_err(|e| {
+                    KernelError::Storage(format!("read user_version after v10 failed: {e}"))
+                })?;
+            if ver_after_v10 == KERNEL_V10_USER_VERSION {
+                if let Err(e) = conn.execute_batch("BEGIN IMMEDIATE;") {
+                    return restore_backup(
+                        conn,
+                        backup_path_created,
+                        KernelError::Storage(format!("kernel v10->v11 begin failed: {e}")),
+                    );
+                }
+                let result = (|| -> Result<(), KernelError> {
+                    let live_ver: u32 = conn
+                        .pragma_query_value(None, "user_version", |row| row.get(0))
+                        .map_err(|e| {
+                            KernelError::Storage(format!("read user_version failed: {e}"))
+                        })?;
+                    if live_ver > KERNEL_SCHEMA_VERSION {
+                        return Err(KernelError::Storage(format!(
+                            "unsupported future user_version {live_ver} (max {KERNEL_SCHEMA_VERSION})"
+                        )));
+                    }
+                    if live_ver == KERNEL_V10_USER_VERSION {
+                        conn.execute_batch(&format!(
+                            "{KERNEL_V11_DDL}\nPRAGMA user_version = {KERNEL_V11_USER_VERSION};"
+                        ))
+                        .map_err(|e| {
+                            KernelError::Storage(format!("kernel v10->v11 ddl failed: {e}"))
+                        })?;
+                        if let Some(ref bpath) = backup_path_created {
+                            let bstr = bpath.to_string_lossy().into_owned();
+                            conn.execute(
+                                "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+                                params![MIGRATION_BACKUP_PATH_KEY, bstr],
+                            )
+                            .map_err(|e| {
+                                KernelError::Storage(format!("store migration backup path: {e}"))
+                            })?;
+                            conn.execute(
+                                "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+                                params![MIGRATION_COMPLETED_NS_KEY, now_ns.to_string()],
+                            )
+                            .map_err(|e| {
+                                KernelError::Storage(format!("store migration completed_ns: {e}"))
+                            })?;
+                        }
+                    }
+                    Ok(())
+                })();
+                match result {
+                    Ok(()) => {
+                        if let Err(e) = conn.execute_batch("COMMIT;") {
+                            return restore_backup(
+                                conn,
+                                backup_path_created,
+                                KernelError::Storage(format!("kernel v10->v11 commit failed: {e}")),
+                            );
+                        }
+                    }
+                    Err(e) => return restore_backup(conn, backup_path_created, e),
                 }
             }
         }
@@ -6993,6 +7058,415 @@ impl KernelStore {
             .map_err(|e| KernelError::Storage(format!("consume_approval_nonce: {e}")))?;
         Ok(inserted > 0)
     }
+
+    /// Inserts a suspended PTC checkpoint, pins its `CAS` blob, and registers its single-use nonce.
+    pub fn insert_ptc_checkpoint(
+        &self,
+        row: &PtcCheckpointRow,
+        max_per_session: u32,
+        now_ns: i64,
+    ) -> Result<(), KernelError> {
+        if max_per_session == 0 {
+            return Err(KernelError::Storage(
+                "max_per_session must be greater than zero".to_owned(),
+            ));
+        }
+        if row.expires_ns <= row.created_ns {
+            return Err(KernelError::Storage(
+                "ptc checkpoint expires_ns must exceed created_ns".to_owned(),
+            ));
+        }
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| KernelError::Storage(format!("insert_ptc_checkpoint begin: {e}")))?;
+
+        let active: i64 = tx
+            .query_row(
+                "SELECT count(*) FROM ptc_checkpoints
+                 WHERE session_id = ?1 AND consumed_ns IS NULL AND expires_ns > ?2",
+                params![row.session_id.as_slice(), now_ns],
+                |r| r.get(0),
+            )
+            .map_err(|e| KernelError::Storage(format!("count active ptc checkpoints: {e}")))?;
+        if active >= i64::from(max_per_session) {
+            return Err(KernelError::Storage(format!(
+                "active ptc checkpoint limit ({max_per_session}) reached for session"
+            )));
+        }
+
+        let exec_id_i64 = i64::from_le_bytes(row.exec_id.to_le_bytes());
+        tx.execute(
+            "INSERT INTO ptc_checkpoints (
+                checkpoint_id, session_id, exec_id, resume_seq, cas_digest, aead_nonce,
+                approval_nonce, head_oid, touched_digests_json, created_ns, expires_ns, consumed_ns
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, NULL)",
+            params![
+                row.checkpoint_id.as_slice(),
+                row.session_id.as_slice(),
+                exec_id_i64,
+                i64::from(row.resume_seq),
+                row.cas_digest.as_slice(),
+                row.aead_nonce.as_slice(),
+                row.approval_nonce.as_slice(),
+                row.head_oid.as_str(),
+                row.touched_digests_json.as_str(),
+                row.created_ns,
+                row.expires_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("insert ptc_checkpoints: {e}")))?;
+
+        tx.execute(
+            "INSERT INTO cas_pins (digest, owner_kind, owner_id, pinned_ns)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![
+                row.cas_digest.as_slice(),
+                PTC_CHECKPOINT_CAS_OWNER_KIND,
+                row.checkpoint_id.as_slice(),
+                row.created_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("insert ptc_ckpt cas_pin: {e}")))?;
+
+        tx.execute(
+            "INSERT INTO approval_nonces (nonce, request_id, session_id, expires_ns, consumed_ns)
+             VALUES (?1, ?2, ?3, ?4, NULL)",
+            params![
+                row.approval_nonce.as_slice(),
+                row.checkpoint_id.as_slice(),
+                row.session_id.as_slice(),
+                row.expires_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("insert ptc approval_nonce: {e}")))?;
+
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("insert_ptc_checkpoint commit: {e}")))
+    }
+
+    /// Reads one `ptc_checkpoints` row by `checkpoint_id`.
+    pub fn get_ptc_checkpoint(
+        &self,
+        checkpoint_id: [u8; 16],
+    ) -> Result<Option<PtcCheckpointRow>, KernelError> {
+        let conn = self.lock()?;
+        conn.query_row(
+            "SELECT checkpoint_id, session_id, exec_id, resume_seq, cas_digest, aead_nonce,
+                    approval_nonce, head_oid, touched_digests_json, created_ns, expires_ns, consumed_ns
+             FROM ptc_checkpoints
+             WHERE checkpoint_id = ?1",
+            params![checkpoint_id.as_slice()],
+            decode_ptc_checkpoint_row,
+        )
+        .optional()
+        .map_err(|e| KernelError::Storage(format!("get_ptc_checkpoint: {e}")))
+    }
+
+    /// Atomically consumes an active unexpired PTC checkpoint and its single-use nonce.
+    ///
+    /// Returns `Ok(None)` if the checkpoint is missing, mismatched, already consumed, or expired.
+    pub fn consume_ptc_checkpoint(
+        &self,
+        checkpoint_id: [u8; 16],
+        session_id: [u8; 16],
+        approval_nonce: [u8; 32],
+        now_ns: i64,
+    ) -> Result<Option<PtcCheckpointRow>, KernelError> {
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| KernelError::Storage(format!("consume_ptc_checkpoint begin: {e}")))?;
+
+        let ckpt_updated = tx
+            .execute(
+                "UPDATE ptc_checkpoints
+                 SET consumed_ns = ?1
+                 WHERE checkpoint_id = ?2
+                   AND session_id = ?3
+                   AND approval_nonce = ?4
+                   AND consumed_ns IS NULL
+                   AND expires_ns > ?1",
+                params![
+                    now_ns,
+                    checkpoint_id.as_slice(),
+                    session_id.as_slice(),
+                    approval_nonce.as_slice(),
+                ],
+            )
+            .map_err(|e| KernelError::Storage(format!("consume ptc_checkpoints update: {e}")))?;
+        if ckpt_updated == 0 {
+            return Ok(None);
+        }
+
+        let nonce_updated = tx
+            .execute(
+                "UPDATE approval_nonces
+                 SET consumed_ns = ?1
+                 WHERE nonce = ?2
+                   AND request_id = ?3
+                   AND session_id = ?4
+                   AND consumed_ns IS NULL
+                   AND expires_ns > ?1",
+                params![
+                    now_ns,
+                    approval_nonce.as_slice(),
+                    checkpoint_id.as_slice(),
+                    session_id.as_slice(),
+                ],
+            )
+            .map_err(|e| KernelError::Storage(format!("consume approval_nonces update: {e}")))?;
+        if nonce_updated == 0 {
+            return Ok(None);
+        }
+
+        tx.execute(
+            "DELETE FROM cas_pins WHERE owner_kind = ?1 AND owner_id = ?2",
+            params![PTC_CHECKPOINT_CAS_OWNER_KIND, checkpoint_id.as_slice()],
+        )
+        .map_err(|e| KernelError::Storage(format!("delete ptc_ckpt cas_pin: {e}")))?;
+
+        let row = tx
+            .query_row(
+                "SELECT checkpoint_id, session_id, exec_id, resume_seq, cas_digest, aead_nonce,
+                        approval_nonce, head_oid, touched_digests_json, created_ns, expires_ns, consumed_ns
+                 FROM ptc_checkpoints
+                 WHERE checkpoint_id = ?1",
+                params![checkpoint_id.as_slice()],
+                decode_ptc_checkpoint_row,
+            )
+            .map_err(|e| KernelError::Storage(format!("reload consumed ptc checkpoint: {e}")))?;
+
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("consume_ptc_checkpoint commit: {e}")))?;
+        Ok(Some(row))
+    }
+
+    /// Expires all active PTC checkpoints for `session_id` (e.g. on CRL revocation) and unpins `CAS`.
+    pub fn expire_session_ptc_checkpoints(
+        &self,
+        session_id: [u8; 16],
+        now_ns: i64,
+    ) -> Result<Vec<[u8; 32]>, KernelError> {
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| {
+                KernelError::Storage(format!("expire_session_ptc_checkpoints begin: {e}"))
+            })?;
+
+        let targets: Vec<([u8; 16], [u8; 32], [u8; 32])> = {
+            let mut stmt = tx
+                .prepare(
+                    "SELECT checkpoint_id, cas_digest, approval_nonce
+                     FROM ptc_checkpoints
+                     WHERE session_id = ?1 AND consumed_ns IS NULL",
+                )
+                .map_err(|e| KernelError::Storage(format!("query session ptc checkpoints: {e}")))?;
+            let mapped = stmt
+                .query_map(params![session_id.as_slice()], |r| {
+                    let cid: Vec<u8> = r.get(0)?;
+                    let dig: Vec<u8> = r.get(1)?;
+                    let non: Vec<u8> = r.get(2)?;
+                    Ok((cid, dig, non))
+                })
+                .map_err(|e| KernelError::Storage(format!("map session ptc checkpoints: {e}")))?;
+            let mut out = Vec::new();
+            for item in mapped {
+                let (cid, dig, non) = item.map_err(|e| {
+                    KernelError::Storage(format!("read session ptc checkpoint row: {e}"))
+                })?;
+                let cid_arr = blob_to_fixed_16(&cid, "checkpoint_id")?;
+                let dig_arr = blob_to_fixed_32(&dig, "cas_digest")?;
+                let non_arr = blob_to_fixed_32(&non, "approval_nonce")?;
+                out.push((cid_arr, dig_arr, non_arr));
+            }
+            out
+        };
+
+        let mut digests = Vec::with_capacity(targets.len());
+        for (cid, dig, non) in targets {
+            tx.execute(
+                "UPDATE ptc_checkpoints SET consumed_ns = ?1 WHERE checkpoint_id = ?2 AND consumed_ns IS NULL",
+                params![now_ns, cid.as_slice()],
+            )
+            .map_err(|e| KernelError::Storage(format!("expire ptc checkpoint: {e}")))?;
+            tx.execute(
+                "UPDATE approval_nonces SET consumed_ns = ?1 WHERE nonce = ?2 AND consumed_ns IS NULL",
+                params![now_ns, non.as_slice()],
+            )
+            .map_err(|e| KernelError::Storage(format!("expire ptc approval_nonce: {e}")))?;
+            tx.execute(
+                "DELETE FROM cas_pins WHERE owner_kind = ?1 AND owner_id = ?2",
+                params![PTC_CHECKPOINT_CAS_OWNER_KIND, cid.as_slice()],
+            )
+            .map_err(|e| KernelError::Storage(format!("unpin expired ptc checkpoint: {e}")))?;
+            digests.push(dig);
+        }
+
+        tx.commit().map_err(|e| {
+            KernelError::Storage(format!("expire_session_ptc_checkpoints commit: {e}"))
+        })?;
+        Ok(digests)
+    }
+
+    /// Reaps all expired unconsumed PTC checkpoints (`expires_ns <= now_ns`) and unpins their `CAS`.
+    pub fn reap_expired_ptc_checkpoints(&self, now_ns: i64) -> Result<usize, KernelError> {
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| {
+                KernelError::Storage(format!("reap_expired_ptc_checkpoints begin: {e}"))
+            })?;
+
+        let targets: Vec<([u8; 16], [u8; 32])> = {
+            let mut stmt = tx
+                .prepare(
+                    "SELECT checkpoint_id, approval_nonce
+                     FROM ptc_checkpoints
+                     WHERE consumed_ns IS NULL AND expires_ns <= ?1",
+                )
+                .map_err(|e| KernelError::Storage(format!("query expired ptc checkpoints: {e}")))?;
+            let mapped = stmt
+                .query_map(params![now_ns], |r| {
+                    let cid: Vec<u8> = r.get(0)?;
+                    let non: Vec<u8> = r.get(1)?;
+                    Ok((cid, non))
+                })
+                .map_err(|e| KernelError::Storage(format!("map expired ptc checkpoints: {e}")))?;
+            let mut out = Vec::new();
+            for item in mapped {
+                let (cid, non) = item.map_err(|e| {
+                    KernelError::Storage(format!("read expired ptc checkpoint row: {e}"))
+                })?;
+                out.push((
+                    blob_to_fixed_16(&cid, "checkpoint_id")?,
+                    blob_to_fixed_32(&non, "approval_nonce")?,
+                ));
+            }
+            out
+        };
+
+        let count = targets.len();
+        for (cid, non) in targets {
+            tx.execute(
+                "UPDATE ptc_checkpoints SET consumed_ns = ?1 WHERE checkpoint_id = ?2 AND consumed_ns IS NULL",
+                params![now_ns, cid.as_slice()],
+            )
+            .map_err(|e| KernelError::Storage(format!("reap ptc checkpoint: {e}")))?;
+            tx.execute(
+                "UPDATE approval_nonces SET consumed_ns = ?1 WHERE nonce = ?2 AND consumed_ns IS NULL",
+                params![now_ns, non.as_slice()],
+            )
+            .map_err(|e| KernelError::Storage(format!("reap ptc approval_nonce: {e}")))?;
+            tx.execute(
+                "DELETE FROM cas_pins WHERE owner_kind = ?1 AND owner_id = ?2",
+                params![PTC_CHECKPOINT_CAS_OWNER_KIND, cid.as_slice()],
+            )
+            .map_err(|e| KernelError::Storage(format!("unpin reaped ptc checkpoint: {e}")))?;
+        }
+
+        tx.commit().map_err(|e| {
+            KernelError::Storage(format!("reap_expired_ptc_checkpoints commit: {e}"))
+        })?;
+        Ok(count)
+    }
+
+    /// Counts active unexpired PTC checkpoints for `session_id`.
+    pub fn count_active_ptc_checkpoints(
+        &self,
+        session_id: [u8; 16],
+        now_ns: i64,
+    ) -> Result<u32, KernelError> {
+        let conn = self.lock()?;
+        let count: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM ptc_checkpoints
+                 WHERE session_id = ?1 AND consumed_ns IS NULL AND expires_ns > ?2",
+                params![session_id.as_slice(), now_ns],
+                |r| r.get(0),
+            )
+            .map_err(|e| KernelError::Storage(format!("count_active_ptc_checkpoints: {e}")))?;
+        u32::try_from(count).map_err(|_| {
+            KernelError::Storage("active ptc checkpoint count overflows u32".to_owned())
+        })
+    }
+}
+
+/// `cas_pins.owner_kind` tag for encrypted `v0.2.0` PTC suspend/resume checkpoints.
+pub const PTC_CHECKPOINT_CAS_OWNER_KIND: &str = "ptc_ckpt";
+/// `cas_pins.owner_kind` tag for `v0.2.0` sequential PTC mutation pre-images.
+pub const PTC_PREIMAGE_CAS_OWNER_KIND: &str = "ptc_preimage";
+
+/// Row DTO for `ptc_checkpoints` (`KERNEL_V11_DDL`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PtcCheckpointRow {
+    pub checkpoint_id: [u8; 16],
+    pub session_id: [u8; 16],
+    pub exec_id: u64,
+    pub resume_seq: u32,
+    pub cas_digest: [u8; 32],
+    pub aead_nonce: [u8; 12],
+    pub approval_nonce: [u8; 32],
+    pub head_oid: String,
+    pub touched_digests_json: String,
+    pub created_ns: i64,
+    pub expires_ns: i64,
+    pub consumed_ns: Option<i64>,
+}
+
+fn blob_to_fixed_12(bytes: &[u8], field: &str) -> Result<[u8; 12], KernelError> {
+    <[u8; 12]>::try_from(bytes)
+        .map_err(|_| KernelError::Storage(format!("invalid {field} length {}", bytes.len())))
+}
+
+fn blob_to_fixed_16(bytes: &[u8], field: &str) -> Result<[u8; 16], KernelError> {
+    <[u8; 16]>::try_from(bytes)
+        .map_err(|_| KernelError::Storage(format!("invalid {field} length {}", bytes.len())))
+}
+
+fn blob_to_fixed_32(bytes: &[u8], field: &str) -> Result<[u8; 32], KernelError> {
+    <[u8; 32]>::try_from(bytes)
+        .map_err(|_| KernelError::Storage(format!("invalid {field} length {}", bytes.len())))
+}
+
+fn decode_ptc_checkpoint_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<PtcCheckpointRow> {
+    let cid: Vec<u8> = r.get(0)?;
+    let sid: Vec<u8> = r.get(1)?;
+    let exec_id_i64: i64 = r.get(2)?;
+    let resume_seq_i64: i64 = r.get(3)?;
+    let dig: Vec<u8> = r.get(4)?;
+    let nonce12: Vec<u8> = r.get(5)?;
+    let app_nonce: Vec<u8> = r.get(6)?;
+    let to_sql = |e: KernelError| {
+        rusqlite::Error::FromSqlConversionFailure(
+            0,
+            rusqlite::types::Type::Blob,
+            Box::new(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                e.to_string(),
+            )),
+        )
+    };
+    let resume_seq = u32::try_from(resume_seq_i64).map_err(|_| {
+        to_sql(KernelError::Storage(format!(
+            "invalid resume_seq {resume_seq_i64}"
+        )))
+    })?;
+    Ok(PtcCheckpointRow {
+        checkpoint_id: blob_to_fixed_16(&cid, "checkpoint_id").map_err(to_sql)?,
+        session_id: blob_to_fixed_16(&sid, "session_id").map_err(to_sql)?,
+        exec_id: u64::from_le_bytes(exec_id_i64.to_le_bytes()),
+        resume_seq,
+        cas_digest: blob_to_fixed_32(&dig, "cas_digest").map_err(to_sql)?,
+        aead_nonce: blob_to_fixed_12(&nonce12, "aead_nonce").map_err(to_sql)?,
+        approval_nonce: blob_to_fixed_32(&app_nonce, "approval_nonce").map_err(to_sql)?,
+        head_oid: r.get(7)?,
+        touched_digests_json: r.get(8)?,
+        created_ns: r.get(9)?,
+        expires_ns: r.get(10)?,
+        consumed_ns: r.get(11)?,
+    })
 }
 
 #[cfg(test)]

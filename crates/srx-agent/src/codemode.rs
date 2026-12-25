@@ -209,6 +209,28 @@ pub(crate) fn scrub_ptc_run_rep(rep: &mut PtcRunRep) {
             *reason = clean;
             extra_hits = extra_hits.saturating_add(h);
         }
+        PtcScriptOutcome::Suspended {
+            tool_name,
+            server_id,
+            resource_path,
+            reason,
+            ..
+        } => {
+            let (clean_tool, ht) = matcher.redact(tool_name);
+            *tool_name = clean_tool;
+            extra_hits = extra_hits.saturating_add(ht);
+            if let Some(srv) = server_id {
+                let (clean_srv, hs) = matcher.redact(srv);
+                *srv = clean_srv;
+                extra_hits = extra_hits.saturating_add(hs);
+            }
+            let (clean_path, hp) = matcher.redact(resource_path);
+            *resource_path = clean_path;
+            extra_hits = extra_hits.saturating_add(hp);
+            let (clean_reason, hr) = matcher.redact(reason);
+            *reason = clean_reason;
+            extra_hits = extra_hits.saturating_add(hr);
+        }
     }
 
     let raw_log = String::from_utf8_lossy(&rep.log_utf8);
@@ -387,6 +409,24 @@ pub fn build_ptc_output_envelope(
         }
         PtcScriptOutcome::Cancelled { reason } => {
             let msg = format!("cancelled: {reason}");
+            Ok(ToolOutputEnvelope {
+                tool: "execute_code".to_owned(),
+                ok: false,
+                inline_json: truncate_utf8(&msg, cap).to_owned(),
+                truncated: msg.len() > cap,
+                output_cas_digest: None,
+                output_byte_len: msg.len() as u64,
+                trace_cas_digest,
+                log_buf,
+                taint_rank: scrubbed.trace.taint_rank_out,
+                diagnostic: None,
+                fallback_direct_tools: false,
+            })
+        }
+        PtcScriptOutcome::Suspended {
+            tool_name, reason, ..
+        } => {
+            let msg = format!("suspended awaiting approval for {tool_name}: {reason}");
             Ok(ToolOutputEnvelope {
                 tool: "execute_code".to_owned(),
                 ok: false,

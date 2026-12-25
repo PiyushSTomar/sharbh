@@ -3661,7 +3661,9 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
             | PtcScriptOutcome::PolicyBlocked { diagnostic } => {
                 self.thrash.record_ptc_syntax_error(diagnostic.code)
             }
-            PtcScriptOutcome::BudgetExceeded { .. } | PtcScriptOutcome::Cancelled { .. } => false,
+            PtcScriptOutcome::BudgetExceeded { .. }
+            | PtcScriptOutcome::Cancelled { .. }
+            | PtcScriptOutcome::Suspended { .. } => false,
         };
         let taint_out = Some(rep.trace.taint_rank_out);
         let max_out = limits.max_output_bytes as usize;

@@ -6,7 +6,7 @@ use srx_store::{
     DiffAnnotationRow, KERNEL_SCHEMA_VERSION, KERNEL_V1_DDL, KERNEL_V2_DDL,
     KERNEL_V2_SINGLE_HEAVY_GPU_INDEX_DDL, KERNEL_V3_DDL, KERNEL_V4_DDL, KERNEL_V5_DDL,
     KERNEL_V6_DDL, KERNEL_V7_DDL, KERNEL_V8_DDL, KERNEL_V9_DDL, KERNEL_V9_USER_VERSION,
-    KERNEL_V10_TABLE_COUNT, KERNEL_V10_USER_VERSION, KernelStore, migration_backup_path_for,
+    KERNEL_V11_TABLE_COUNT, KERNEL_V11_USER_VERSION, KernelStore, migration_backup_path_for,
 };
 use std::fs;
 use uuid::Uuid;
@@ -34,10 +34,10 @@ fn v9_to_v10_migration_creates_backup_and_supports_bindings_and_filters() -> Tes
     }
 
     let store = KernelStore::open(&db_path)?;
-    assert_eq!(KERNEL_SCHEMA_VERSION, KERNEL_V10_USER_VERSION);
-    assert_eq!(store.user_version()?, KERNEL_V10_USER_VERSION);
-    assert_eq!(store.table_count()?, KERNEL_V10_TABLE_COUNT);
-    let bak = migration_backup_path_for(&db_path, KERNEL_V10_USER_VERSION);
+    assert_eq!(KERNEL_SCHEMA_VERSION, KERNEL_V11_USER_VERSION);
+    assert_eq!(store.user_version()?, KERNEL_V11_USER_VERSION);
+    assert_eq!(store.table_count()?, KERNEL_V11_TABLE_COUNT);
+    let bak = migration_backup_path_for(&db_path, KERNEL_V11_USER_VERSION);
     assert!(bak.is_file(), "missing v10 backup: {}", bak.display());
 
     // Pre-existing session has NULL bindings after upgrade.
@@ -103,7 +103,7 @@ fn v9_to_v10_migration_creates_backup_and_supports_bindings_and_filters() -> Tes
 
     // Reopening a future schema version fails closed.
     drop(store);
-    for future_ver in [11u32, 99u32] {
+    for future_ver in [KERNEL_SCHEMA_VERSION + 1, 99u32] {
         let conn = Connection::open(&db_path)?;
         conn.execute_batch(&format!("PRAGMA user_version = {future_ver};"))?;
         drop(conn);

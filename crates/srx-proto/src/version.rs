@@ -211,6 +211,7 @@ bitflags! {
         const OPENCODE_SYNC_V1      = 1 << 30;
         const COLLAB_LIVE_V1        = 1 << 31;
         const OUTLINER_GRAPH_V1     = 1 << 32;
+        const PTC_V2                = 1 << 33;
     }
 }
 

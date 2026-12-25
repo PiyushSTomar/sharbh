@@ -4,7 +4,10 @@
 //! (`0x0330..=0x0339`), [`WORKER_ID_WASM_PTC_BYTES`], and all binary IPC DTOs in `srx-proto`
 //! (`0A`) so `srxd`, `srx-agent`, `srx-wit`, `srx-mcp`, and `srx-wasm` share one source of truth.
 
-use crate::{ConfigLayer, ContentDigest, SessionId, TrustRank};
+use crate::{
+    ActionRisk, ApprovalReceipt, ConfigLayer, ContentDigest, DeclassificationReceipt, SessionId,
+    TrustRank,
+};
 use alloc::string::String;
 use alloc::vec::Vec;
 use serde::{Deserialize, Serialize};
@@ -16,7 +19,7 @@ pub const WORKER_ID_WASM_PTC_BYTES: [u8; 16] =
 
 /// `srx-agent -> srxd`: run a `ptc-js/v1` script or lowered `CodemodePlan`.
 pub const CMD_PTC_RUN: u16 = 0x0330;
-/// Reserved for `v0.2.0` checkpoint resume (rejected as unsupported in `0G`).
+/// `srx-agent -> srxd`: resume a suspended PTC checkpoint (`v0.2.0`, `CapFlags::PTC_V2`).
 pub const CMD_PTC_RESUME: u16 = 0x0331;
 /// `srx-agent -> srxd`: cancel an active PTC execution.
 pub const CMD_PTC_CANCEL: u16 = 0x0332;
@@ -41,6 +44,11 @@ pub const PTC_MAX_SCRIPT_BYTES: usize = 64 * 1024;
 pub const PTC_BATCH_INLINE_CAP_BYTES: usize = 48 * 1024;
 /// Maximum `log()` / `console.log()` output buffer retained per run (`4 KiB`).
 pub const PTC_MAX_LOG_BYTES: usize = 4 * 1024;
+
+/// Maximum file pre-image entries carried in a single [`TurnRollbackHandle`].
+pub const MAX_PTC_ROLLBACK_ENTRIES: usize = 256;
+/// Maximum UTF-8 byte length of a relative path inside [`PtcPreimageEntry`].
+pub const MAX_PTC_ROLLBACK_PATH_BYTES: usize = 4_096;
 
 /// Hard ceiling on [`PtcScriptLimits::max_vm_ops`].
 pub const HARD_MAX_PTC_VM_OPS: u64 = 1_000_000;
@@ -314,6 +322,7 @@ pub enum PtcDiagCode {
     E008BudgetExceeded = 8,
     E009PolicyBlocked = 9,
     E010TaintViolation = 10,
+    E011CheckpointDrift = 11,
 }
 
 impl PtcDiagCode {
@@ -330,6 +339,7 @@ impl PtcDiagCode {
             Self::E008BudgetExceeded => "PTC_E008_BUDGET_EXCEEDED",
             Self::E009PolicyBlocked => "PTC_E009_POLICY_BLOCKED",
             Self::E010TaintViolation => "PTC_E010_TAINT_VIOLATION",
+            Self::E011CheckpointDrift => "PTC_E011_CHECKPOINT_DRIFT",
         }
     }
 }
@@ -370,15 +380,119 @@ pub struct PtcDiagnostic {
     pub retryable: bool,
 }
 
-/// Terminal execution outcome for `v0.1.0` `0G` (no `Suspended` variant).
+/// Per-file `CAS` pre-image/post-image digest record captured during sequential PTC mutations.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PtcPreimageEntry {
+    pub rel_path: String,
+    pub pre_digest: Option<ContentDigest>,
+    pub post_digest: Option<ContentDigest>,
+}
+
+/// Reversible local-file rollback handle returned behind `OverlayKind::UndoToast` (`v0.2.0`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TurnRollbackHandle {
+    pub exec_id: u64,
+    pub session_id: SessionId,
+    pub entries: Vec<PtcPreimageEntry>,
+}
+
+impl TurnRollbackHandle {
+    /// Validates entry count and workspace-relative paths (rejecting traversal and unsafe chars).
+    pub fn validate(&self) -> Result<(), String> {
+        if self.entries.len() > MAX_PTC_ROLLBACK_ENTRIES {
+            return Err(alloc::format!(
+                "rollback entry count {} exceeds {MAX_PTC_ROLLBACK_ENTRIES}",
+                self.entries.len()
+            ));
+        }
+        for entry in &self.entries {
+            let p = entry.rel_path.as_str();
+            if p.trim().is_empty()
+                || p.len() > MAX_PTC_ROLLBACK_PATH_BYTES
+                || p.chars().any(is_unsafe_ptc_char)
+                || p.starts_with('/')
+                || p.starts_with('\\')
+                || p.split(['/', '\\']).any(|seg| seg == "..")
+            {
+                return Err(String::from("invalid rollback entry rel_path"));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Request payload for `CMD_PTC_RESUME` (`0x0331`, `v0.2.0` `CapFlags::PTC_V2`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PtcResumeReq {
+    pub checkpoint_id: [u8; 16],
+    pub session_id: SessionId,
+    pub approval_nonce: [u8; 32],
+    pub approved: bool,
+    pub approval_receipt: Option<ApprovalReceipt>,
+    pub declassification: Option<DeclassificationReceipt>,
+}
+
+impl PtcResumeReq {
+    /// Validates non-zero checkpoint/nonce bindings and optional receipt correlation.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.checkpoint_id == [0u8; 16] {
+            return Err(String::from("checkpoint_id must be non-zero"));
+        }
+        if self.approval_nonce == [0u8; 32] {
+            return Err(String::from("approval_nonce must be non-zero"));
+        }
+        if let Some(ref receipt) = self.approval_receipt
+            && (receipt.session_id != self.session_id
+                || receipt.challenge_nonce != self.approval_nonce)
+        {
+            return Err(String::from(
+                "approval_receipt session_id or challenge_nonce mismatch",
+            ));
+        }
+        if let Some(ref dec) = self.declassification
+            && (dec.receipt_id == [0u8; 16]
+                || dec.destination_scope.trim().is_empty()
+                || dec.destination_scope.chars().any(is_unsafe_ptc_char))
+        {
+            return Err(String::from("invalid declassification receipt metadata"));
+        }
+        Ok(())
+    }
+}
+
+/// Terminal or suspended execution outcome (`Suspended` gated behind `CapFlags::PTC_V2`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum PtcScriptOutcome {
-    Completed { output_json: Vec<u8> },
-    Failed { diagnostic: PtcDiagnostic },
-    PolicyBlocked { diagnostic: PtcDiagnostic },
-    BudgetExceeded { kind: String },
-    Cancelled { reason: String },
+    Completed {
+        output_json: Vec<u8>,
+    },
+    Failed {
+        diagnostic: PtcDiagnostic,
+    },
+    PolicyBlocked {
+        diagnostic: PtcDiagnostic,
+    },
+    BudgetExceeded {
+        kind: String,
+    },
+    Cancelled {
+        reason: String,
+    },
+    Suspended {
+        checkpoint_id: [u8; 16],
+        approval_nonce: [u8; 32],
+        tool_name: String,
+        server_id: Option<String>,
+        resource_path: String,
+        action_risk: ActionRisk,
+        non_reversible: bool,
+        reason: String,
+        expires_ns: i64,
+    },
 }
 
 /// Audit-grade resource and taint trace captured per `execute_code` run.
@@ -396,6 +510,10 @@ pub struct PtcExecutionTrace {
     pub rule_id: Option<String>,
     pub redacted_hits: u32,
     pub completed_calls: Vec<PtcCallSummary>,
+    #[serde(default)]
+    pub rolled_back_paths: Vec<String>,
+    #[serde(default)]
+    pub rollback_handle: Option<TurnRollbackHandle>,
 }
 
 /// Request payload for `CMD_PTC_RUN` (`0x0330`).
@@ -768,6 +886,8 @@ mod tests {
             rule_id: Some(String::from("ptc-mutation-forbidden")),
             redacted_hits: 0,
             completed_calls: diag.completed_calls.clone(),
+            rolled_back_paths: Vec::new(),
+            rollback_handle: None,
         };
         let run_req = PtcRunReq {
             exec_id: 7,
@@ -1002,5 +1122,166 @@ mod tests {
             .validate()
             .is_err()
         );
+    }
+
+    #[test]
+    fn ptc_v2_cap_resume_rollback_and_suspended_roundtrip() {
+        use crate::{ApprovalDecision, CapFlags, HardwareSig, Sha256Digest};
+
+        assert_eq!(CapFlags::PTC_V2.bits(), 1u64 << 33);
+        assert_ne!(CapFlags::PTC_V2.bits(), CapFlags::COLLAB_LIVE_V1.bits());
+        assert_ne!(CapFlags::PTC_V2.bits(), CapFlags::OUTLINER_GRAPH_V1.bits());
+        assert_eq!(
+            PtcDiagCode::E011CheckpointDrift.as_str(),
+            "PTC_E011_CHECKPOINT_DRIFT"
+        );
+
+        let sid = SessionId([0x11u8; 16]);
+        let ckpt_id = [0x22u8; 16];
+        let nonce = [0x33u8; 32];
+        let receipt = ApprovalReceipt {
+            receipt_id: [0x44u8; 16],
+            host_node_id: [0x55u8; 32],
+            device_id: [0x66u8; 16],
+            session_id: sid,
+            request_id: ckpt_id,
+            challenge_nonce: nonce,
+            card_display_digest: Sha256Digest([0x77u8; 32]),
+            action_digest: ContentDigest([0x88u8; 32]),
+            decision: ApprovalDecision::ApproveOnce,
+            expires_ns: 9_999,
+            signature: HardwareSig::Ed25519([0x99u8; 64]),
+        };
+        let valid_resume = PtcResumeReq {
+            checkpoint_id: ckpt_id,
+            session_id: sid,
+            approval_nonce: nonce,
+            approved: true,
+            approval_receipt: Some(receipt.clone()),
+            declassification: None,
+        };
+        assert!(valid_resume.validate().is_ok());
+
+        let bytes =
+            postcard::to_allocvec(&valid_resume).unwrap_or_else(|e| panic!("enc resume: {e}"));
+        let dec: PtcResumeReq =
+            postcard::from_bytes(&bytes).unwrap_or_else(|e| panic!("dec resume: {e}"));
+        assert_eq!(dec, valid_resume);
+
+        assert!(
+            PtcResumeReq {
+                checkpoint_id: [0u8; 16],
+                ..valid_resume.clone()
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            PtcResumeReq {
+                approval_nonce: [0u8; 32],
+                ..valid_resume.clone()
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            PtcResumeReq {
+                approval_receipt: Some(ApprovalReceipt {
+                    session_id: SessionId([0xEEu8; 16]),
+                    ..receipt.clone()
+                }),
+                ..valid_resume.clone()
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            PtcResumeReq {
+                approval_receipt: Some(ApprovalReceipt {
+                    challenge_nonce: [0xEEu8; 32],
+                    ..receipt
+                }),
+                ..valid_resume
+            }
+            .validate()
+            .is_err()
+        );
+
+        let handle = TurnRollbackHandle {
+            exec_id: 42,
+            session_id: sid,
+            entries: vec![PtcPreimageEntry {
+                rel_path: String::from("src/lib.rs"),
+                pre_digest: Some(ContentDigest([0x01u8; 32])),
+                post_digest: Some(ContentDigest([0x02u8; 32])),
+            }],
+        };
+        assert!(handle.validate().is_ok());
+        for bad_path in [
+            "",
+            "/etc/passwd",
+            "\\windows\\a",
+            "../escape.rs",
+            "a\u{202E}b",
+        ] {
+            let bad = TurnRollbackHandle {
+                exec_id: 42,
+                session_id: sid,
+                entries: vec![PtcPreimageEntry {
+                    rel_path: String::from(bad_path),
+                    pre_digest: None,
+                    post_digest: None,
+                }],
+            };
+            assert!(bad.validate().is_err(), "expected err for {bad_path:?}");
+        }
+        let too_many = TurnRollbackHandle {
+            exec_id: 42,
+            session_id: sid,
+            entries: (0..=MAX_PTC_ROLLBACK_ENTRIES)
+                .map(|_| PtcPreimageEntry {
+                    rel_path: String::from("a.rs"),
+                    pre_digest: None,
+                    post_digest: None,
+                })
+                .collect(),
+        };
+        assert!(too_many.validate().is_err());
+
+        let outcome = PtcScriptOutcome::Suspended {
+            checkpoint_id: ckpt_id,
+            approval_nonce: nonce,
+            tool_name: String::from("deploy"),
+            server_id: Some(String::from("ops")),
+            resource_path: String::from("prod"),
+            action_risk: ActionRisk::ExternalMutation,
+            non_reversible: true,
+            reason: String::from("ptc_external_mutation_non_reversible"),
+            expires_ns: 12_345,
+        };
+        let trace = PtcExecutionTrace {
+            exec_id: 42,
+            script_sha256: ContentDigest([0xAA; 32]),
+            vm_ops_used: 10,
+            host_calls_used: 2,
+            peak_heap_bytes: 512,
+            wall_ms: 4,
+            taint_rank_in: TrustRank::OperatorSigned,
+            taint_rank_out: TrustRank::OperatorSigned,
+            rule_id: None,
+            redacted_hits: 0,
+            completed_calls: Vec::new(),
+            rolled_back_paths: vec![String::from("src/lib.rs")],
+            rollback_handle: Some(handle),
+        };
+        let rep = PtcRunRep {
+            outcome,
+            log_utf8: Vec::new(),
+            trace,
+        };
+        let rep_bytes = postcard::to_allocvec(&rep).unwrap_or_else(|e| panic!("enc rep: {e}"));
+        let rep_dec: PtcRunRep =
+            postcard::from_bytes(&rep_bytes).unwrap_or_else(|e| panic!("dec rep: {e}"));
+        assert_eq!(rep_dec, rep);
     }
 }

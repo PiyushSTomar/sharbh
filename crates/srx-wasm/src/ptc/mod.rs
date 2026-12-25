@@ -358,6 +358,9 @@ impl PtcRuntime for PtcVmRunner {
             PtcScriptOutcome::BudgetExceeded { kind } => Ok(PtcOutcome::BudgetExceeded { kind }),
             PtcScriptOutcome::Cancelled { reason } => Err(WasmError::GuestTrap(reason)),
             PtcScriptOutcome::Failed { diagnostic } => Err(map_diag_to_error(diagnostic)),
+            PtcScriptOutcome::Suspended { tool_name, .. } => Err(WasmError::PolicyDenied(format!(
+                "PTC checkpoint suspend for {tool_name} is disabled until Phase 2"
+            ))),
         }
     }
 

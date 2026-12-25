@@ -76,6 +76,8 @@ pub struct AgentToolPolicyInput {
     pub declassification: Option<DeclassificationReceipt>,
     pub ptc_readonly_only: bool,
     pub multi_origin_taint: bool,
+    pub human_approved: bool,
+    pub action_risk_override: Option<ActionRisk>,
 }
 
 fn is_unsafe_gate_char(c: char) -> bool {
@@ -157,11 +159,23 @@ impl<'a> AgentPolicyGate<'a> {
             ));
         }
 
-        let (action, resource_type, action_risk) = classify_agent_tool(
+        let (action, resource_type, classified_risk) = classify_agent_tool(
             &input.tool_name,
             input.server_id.as_deref(),
             input.pinned_allowlist_match,
         );
+        // Monotonic risk override: callers may escalate risk, never downgrade it.
+        let action_risk = match input.action_risk_override {
+            Some(override_risk) => classified_risk.max(override_risk),
+            None => classified_risk,
+        };
+
+        if input.surface_kind == SurfaceKind::TvKiosk && action_risk != ActionRisk::ReadOnly {
+            return Ok(forbid_decision(
+                "ptc-tv-readonly",
+                "TvKiosk surface forbids mutating tool calls",
+            ));
+        }
 
         if input.ptc_readonly_only && action_risk != ActionRisk::ReadOnly {
             return Ok(forbid_decision(
@@ -200,7 +214,7 @@ impl<'a> AgentPolicyGate<'a> {
                 target_is_pinned_llm_provider: false,
                 source_trust_rank: input.source_trust_rank,
                 action_risk,
-                human_approved: false,
+                human_approved: input.human_approved,
                 hardware_biometric_verified: false,
                 voice_confirmed: false,
                 has_verified_tier3_override: false,
@@ -218,7 +232,16 @@ impl<'a> AgentPolicyGate<'a> {
                 declassification: input.declassification.clone(),
             },
         };
-        self.engine.evaluate(&req, now_ns)
+        let mut decision = self.engine.evaluate(&req, now_ns)?;
+        if decision.verdict == PolicyVerdict::Permit
+            && action_risk == ActionRisk::ExternalMutation
+            && !input.human_approved
+        {
+            decision.verdict = PolicyVerdict::RequireApproval {
+                advice_reason: "ptc_external_mutation_non_reversible".to_owned(),
+            };
+        }
+        Ok(decision)
     }
 }
 
@@ -246,6 +269,8 @@ mod tests {
             declassification: None,
             ptc_readonly_only: true,
             multi_origin_taint: false,
+            human_approved: false,
+            action_risk_override: None,
         }
     }
 
@@ -347,5 +372,78 @@ mod tests {
                 PolicyVerdict::Forbid { ref rule_id } if rule_id == "ptc-invalid-input"
             ));
         }
+    }
+
+    #[test]
+    fn gate_allows_sequential_local_mutations_and_gates_external_and_tv() {
+        let engine =
+            CedarPolicyEngine::new([2u8; 32]).unwrap_or_else(|e| panic!("cedar init: {e}"));
+        let gate = AgentPolicyGate::new(&engine);
+
+        // LocalReversible permitted in Build when ptc_readonly_only = false.
+        let mut build_write = base_input("write_file");
+        build_write.agent_mode = AgentMode::Build;
+        build_write.ptc_readonly_only = false;
+        let dec = gate
+            .evaluate_tool(&build_write, 100)
+            .unwrap_or_else(|e| panic!("build write: {e}"));
+        assert_eq!(dec.verdict, PolicyVerdict::Permit);
+
+        // Forbidden in Plan and Explore even when ptc_readonly_only = false.
+        for ro_mode in [AgentMode::Plan, AgentMode::Explore] {
+            let mut ro_write = build_write.clone();
+            ro_write.agent_mode = ro_mode;
+            let dec = gate
+                .evaluate_tool(&ro_write, 100)
+                .unwrap_or_else(|e| panic!("ro mode write: {e}"));
+            assert!(matches!(dec.verdict, PolicyVerdict::Forbid { .. }));
+        }
+
+        // ExternalMutation escalates to RequireApproval without human_approved.
+        let mut ext = base_input("deploy");
+        ext.agent_mode = AgentMode::Build;
+        ext.egress_tier = EgressTier::InternetRelay;
+        ext.ptc_readonly_only = false;
+        ext.action_risk_override = Some(ActionRisk::ExternalMutation);
+        let dec = gate
+            .evaluate_tool(&ext, 100)
+            .unwrap_or_else(|e| panic!("ext unapproved: {e}"));
+        assert!(matches!(
+            dec.verdict,
+            PolicyVerdict::RequireApproval { ref advice_reason }
+                if advice_reason == "ptc_external_mutation_non_reversible"
+        ));
+
+        // Approved ExternalMutation proceeds to Permit.
+        ext.human_approved = true;
+        let dec = gate
+            .evaluate_tool(&ext, 100)
+            .unwrap_or_else(|e| panic!("ext approved: {e}"));
+        assert_eq!(dec.verdict, PolicyVerdict::Permit);
+
+        // TvKiosk forbids mutating calls even when human_approved = true.
+        let mut tv_write = build_write.clone();
+        tv_write.surface_kind = SurfaceKind::TvKiosk;
+        tv_write.human_approved = true;
+        let dec = gate
+            .evaluate_tool(&tv_write, 100)
+            .unwrap_or_else(|e| panic!("tv write: {e}"));
+        assert!(matches!(
+            dec.verdict,
+            PolicyVerdict::Forbid { ref rule_id } if rule_id == "ptc-tv-readonly"
+        ));
+
+        // action_risk_override cannot downgrade write_file to ReadOnly.
+        let mut downgrade = base_input("write_file");
+        downgrade.agent_mode = AgentMode::Build;
+        downgrade.ptc_readonly_only = true;
+        downgrade.action_risk_override = Some(ActionRisk::ReadOnly);
+        let dec = gate
+            .evaluate_tool(&downgrade, 100)
+            .unwrap_or_else(|e| panic!("downgrade: {e}"));
+        assert!(matches!(
+            dec.verdict,
+            PolicyVerdict::Forbid { ref rule_id } if rule_id == "ptc-mutation-forbidden"
+        ));
     }
 }

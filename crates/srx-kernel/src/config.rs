@@ -1872,8 +1872,24 @@ fn apply_mesh_layer(
 pub const DEFAULT_PTC_MAX_WORKERS: u32 = 4;
 /// Hard ceiling on daemon-wide concurrent `srx-wasm` PTC workers.
 pub const HARD_MAX_PTC_WORKERS: u32 = 8;
+/// Default checkpoint TTL (`24 h`) for suspended `v0.2.0` PTC executions.
+pub const DEFAULT_PTC_CHECKPOINT_TTL_SECS: u64 = 86_400;
+/// Hard ceiling on checkpoint TTL (`24 h`) for suspended `v0.2.0` PTC executions.
+pub const HARD_MAX_PTC_CHECKPOINT_TTL_SECS: u64 = 86_400;
+/// Default per-session cap on active suspended `v0.2.0` PTC checkpoints.
+pub const DEFAULT_PTC_MAX_CHECKPOINTS_PER_SESSION: u32 = 16;
+/// Hard ceiling on per-session active suspended `v0.2.0` PTC checkpoints.
+pub const HARD_MAX_PTC_MAX_CHECKPOINTS_PER_SESSION: u32 = 64;
 
-/// Tighten-only `[ptc]` configuration (`design/ptc.md` RD-5).
+const fn default_ptc_checkpoint_ttl_secs() -> u64 {
+    DEFAULT_PTC_CHECKPOINT_TTL_SECS
+}
+
+const fn default_ptc_max_checkpoints_per_session() -> u32 {
+    DEFAULT_PTC_MAX_CHECKPOINTS_PER_SESSION
+}
+
+/// Tighten-only `[ptc]` configuration (`design/ptc.md` RD-5, `design/codemode.md` RD-1..RD-4).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PtcConfig {
@@ -1881,6 +1897,14 @@ pub struct PtcConfig {
     pub enabled: bool,
     pub max_workers: u32,
     pub limits: srx_proto::PtcScriptLimits,
+    #[serde(default)]
+    pub allow_mutations: bool,
+    #[serde(default)]
+    pub inbound_mcp_enabled: bool,
+    #[serde(default = "default_ptc_checkpoint_ttl_secs")]
+    pub checkpoint_ttl_secs: u64,
+    #[serde(default = "default_ptc_max_checkpoints_per_session")]
+    pub max_checkpoints_per_session: u32,
 }
 
 impl Default for PtcConfig {
@@ -1890,6 +1914,10 @@ impl Default for PtcConfig {
             enabled: true,
             max_workers: DEFAULT_PTC_MAX_WORKERS,
             limits: srx_proto::PtcScriptLimits::default(),
+            allow_mutations: false,
+            inbound_mcp_enabled: false,
+            checkpoint_ttl_secs: DEFAULT_PTC_CHECKPOINT_TTL_SECS,
+            max_checkpoints_per_session: DEFAULT_PTC_MAX_CHECKPOINTS_PER_SESSION,
         }
     }
 }
@@ -1915,6 +1943,10 @@ struct PartialPtcConfig {
     enabled: Option<bool>,
     max_workers: Option<u32>,
     limits: Option<PartialPtcLimits>,
+    allow_mutations: Option<bool>,
+    inbound_mcp_enabled: Option<bool>,
+    checkpoint_ttl_secs: Option<u64>,
+    max_checkpoints_per_session: Option<u32>,
 }
 
 fn apply_ptc_layer(
@@ -1934,6 +1966,20 @@ fn apply_ptc_layer(
     {
         return Err(KernelError::ConfigWeakenDenied(format!(
             "ptc.max_workers out of bounds (1..={HARD_MAX_PTC_WORKERS})"
+        )));
+    }
+    if let Some(ttl) = parsed.checkpoint_ttl_secs
+        && (ttl == 0 || ttl > HARD_MAX_PTC_CHECKPOINT_TTL_SECS)
+    {
+        return Err(KernelError::ConfigWeakenDenied(format!(
+            "ptc.checkpoint_ttl_secs out of bounds (1..={HARD_MAX_PTC_CHECKPOINT_TTL_SECS})"
+        )));
+    }
+    if let Some(max_ckpt) = parsed.max_checkpoints_per_session
+        && (max_ckpt == 0 || max_ckpt > HARD_MAX_PTC_MAX_CHECKPOINTS_PER_SESSION)
+    {
+        return Err(KernelError::ConfigWeakenDenied(format!(
+            "ptc.max_checkpoints_per_session out of bounds (1..={HARD_MAX_PTC_MAX_CHECKPOINTS_PER_SESSION})"
         )));
     }
 
@@ -1979,6 +2025,18 @@ fn apply_ptc_layer(
             if let Some(w) = parsed.max_workers {
                 cfg.max_workers = w;
             }
+            if let Some(allow_mutations) = parsed.allow_mutations {
+                cfg.allow_mutations = allow_mutations;
+            }
+            if let Some(inbound_mcp_enabled) = parsed.inbound_mcp_enabled {
+                cfg.inbound_mcp_enabled = inbound_mcp_enabled;
+            }
+            if let Some(ttl) = parsed.checkpoint_ttl_secs {
+                cfg.checkpoint_ttl_secs = ttl;
+            }
+            if let Some(max_ckpt) = parsed.max_checkpoints_per_session {
+                cfg.max_checkpoints_per_session = max_ckpt;
+            }
             cfg.limits = cand;
         }
         LayerMode::TrustedRepoTightenOnly | LayerMode::OrgMdmTightenOnly => {
@@ -1993,6 +2051,38 @@ fn apply_ptc_layer(
                     return Err(KernelError::ConfigWeakenDenied("ptc.max_workers".into()));
                 }
                 cfg.max_workers = w;
+            }
+            if let Some(allow_mutations) = parsed.allow_mutations {
+                if !cfg.allow_mutations && allow_mutations {
+                    return Err(KernelError::ConfigWeakenDenied(
+                        "ptc.allow_mutations".into(),
+                    ));
+                }
+                cfg.allow_mutations = cfg.allow_mutations && allow_mutations;
+            }
+            if let Some(inbound_mcp_enabled) = parsed.inbound_mcp_enabled {
+                if !cfg.inbound_mcp_enabled && inbound_mcp_enabled {
+                    return Err(KernelError::ConfigWeakenDenied(
+                        "ptc.inbound_mcp_enabled".into(),
+                    ));
+                }
+                cfg.inbound_mcp_enabled = cfg.inbound_mcp_enabled && inbound_mcp_enabled;
+            }
+            check_tighten_u64(
+                "ptc.checkpoint_ttl_secs",
+                cfg.checkpoint_ttl_secs,
+                parsed.checkpoint_ttl_secs,
+            )?;
+            if let Some(ttl) = parsed.checkpoint_ttl_secs {
+                cfg.checkpoint_ttl_secs = ttl;
+            }
+            check_tighten_u64(
+                "ptc.max_checkpoints_per_session",
+                u64::from(cfg.max_checkpoints_per_session),
+                parsed.max_checkpoints_per_session.map(u64::from),
+            )?;
+            if let Some(max_ckpt) = parsed.max_checkpoints_per_session {
+                cfg.max_checkpoints_per_session = max_ckpt;
             }
             if let Some(ref l) = parsed.limits {
                 check_tighten_u64("ptc.limits.max_vm_ops", cfg.limits.max_vm_ops, l.max_vm_ops)?;
@@ -3836,7 +3926,73 @@ gw-evil = "{pk2}"
         let def = PtcConfig::default();
         assert!(def.enabled);
         assert_eq!(def.max_workers, DEFAULT_PTC_MAX_WORKERS);
+        assert!(!def.allow_mutations);
+        assert!(!def.inbound_mcp_enabled);
+        assert_eq!(def.checkpoint_ttl_secs, DEFAULT_PTC_CHECKPOINT_TTL_SECS);
+        assert_eq!(
+            def.max_checkpoints_per_session,
+            DEFAULT_PTC_MAX_CHECKPOINTS_PER_SESSION
+        );
         assert!(def.limits.validate().is_ok());
+
+        // Repo layer can tighten v0.2.0 fields (lower TTL / checkpoint cap).
+        let tightened_v2 = DefaultConfigResolver::resolve_ptc_config(
+            Some(r#"{"allow_mutations":true,"inbound_mcp_enabled":true}"#),
+            Some(
+                r#"{"allow_mutations":false,"inbound_mcp_enabled":false,"checkpoint_ttl_secs":3600,"max_checkpoints_per_session":4}"#,
+            ),
+            true,
+            None,
+            None,
+        )?;
+        assert!(!tightened_v2.allow_mutations);
+        assert!(!tightened_v2.inbound_mcp_enabled);
+        assert_eq!(tightened_v2.checkpoint_ttl_secs, 3600);
+        assert_eq!(tightened_v2.max_checkpoints_per_session, 4);
+
+        // Repo/MDM cannot enable allow_mutations or inbound_mcp_enabled or widen TTL/cap.
+        for bad_json in [
+            r#"{"allow_mutations":true}"#,
+            r#"{"inbound_mcp_enabled":true}"#,
+            r#"{"checkpoint_ttl_secs":86401}"#,
+            r#"{"checkpoint_ttl_secs":0}"#,
+            r#"{"max_checkpoints_per_session":65}"#,
+            r#"{"max_checkpoints_per_session":0}"#,
+        ] {
+            assert!(
+                matches!(
+                    DefaultConfigResolver::resolve_ptc_config(
+                        None,
+                        Some(bad_json),
+                        true,
+                        None,
+                        None,
+                    ),
+                    Err(KernelError::ConfigWeakenDenied(_))
+                ),
+                "expected weaken denial for {bad_json}"
+            );
+        }
+        assert!(matches!(
+            DefaultConfigResolver::resolve_ptc_config(
+                Some(r#"{"checkpoint_ttl_secs":3600,"max_checkpoints_per_session":4}"#),
+                Some(r#"{"checkpoint_ttl_secs":7200}"#),
+                true,
+                None,
+                None,
+            ),
+            Err(KernelError::ConfigWeakenDenied(_))
+        ));
+        assert!(matches!(
+            DefaultConfigResolver::resolve_ptc_config(
+                Some(r#"{"checkpoint_ttl_secs":3600,"max_checkpoints_per_session":4}"#),
+                None,
+                false,
+                None,
+                Some(r#"{"max_checkpoints_per_session":8}"#),
+            ),
+            Err(KernelError::ConfigWeakenDenied(_))
+        ));
 
         // Repo layer can tighten (disable / lower workers / lower host calls).
         let tightened = DefaultConfigResolver::resolve_ptc_config(

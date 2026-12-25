@@ -108,6 +108,8 @@ fn codemode_validates_limits_metadata_and_scrubs_responses()
         rule_id: None,
         redacted_hits: 0,
         completed_calls: Vec::new(),
+        rolled_back_paths: Vec::new(),
+        rollback_handle: None,
     };
     let completed = postcard::to_stdvec(&PtcRunRep {
         outcome: PtcScriptOutcome::Completed {
@@ -652,6 +654,8 @@ fn codemode_blocks_bidi_metadata_and_non_utf8_output() -> Result<(), Box<dyn std
             rule_id: None,
             redacted_hits: 0,
             completed_calls: Vec::new(),
+            rolled_back_paths: Vec::new(),
+            rollback_handle: None,
         },
     })?;
     assert!(client.decode_run_rep(&bad_utf8_resp).is_err());

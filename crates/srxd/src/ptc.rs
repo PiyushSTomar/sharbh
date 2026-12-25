@@ -501,6 +501,7 @@ impl PtcSupervisor {
             }
             PtcScriptOutcome::BudgetExceeded { .. } => "budget_exceeded",
             PtcScriptOutcome::Cancelled { .. } => "cancelled",
+            PtcScriptOutcome::Suspended { .. } => "suspended",
         };
         let trace = PtcExecutionTrace {
             exec_id: req.exec_id,
@@ -514,6 +515,8 @@ impl PtcSupervisor {
             rule_id: last_rule_id,
             redacted_hits: total_redacted_hits,
             completed_calls: done_result.completed_calls,
+            rolled_back_paths: Vec::new(),
+            rollback_handle: None,
         };
 
         record_ptc_audit(ctx.audit_db, &trace, outcome_kind, &req.session_id);
@@ -611,6 +614,8 @@ impl PtcSupervisor {
                     declassification: None,
                     ptc_readonly_only: true,
                     multi_origin_taint: multi_origin,
+                    human_approved: false,
+                    action_risk_override: None,
                 };
                 let now_ns = SystemClock.now_ns();
                 let decision = match gate.evaluate_tool(&input, now_ns) {
