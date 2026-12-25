@@ -513,6 +513,8 @@ pub fn build_site_with_replay(
         arcade_wasm_file_count: stats.arcade_wasm_file_count,
         arcade_wasm_gzip_bytes: stats.arcade_wasm_gzip_bytes,
         arcade_boot_js_gzip_bytes: stats.arcade_boot_js_gzip_bytes,
+        island_wasm_gzip_bytes: island_assets.as_ref().map(|a| a.wasm_gzip_bytes),
+        island_boot_js_gzip_bytes: island_assets.as_ref().map(|a| a.boot_js_gzip_bytes),
         tools_page_gzip_bytes: stats.tools_page_gzip_bytes,
         total_bytes: stats.total_bytes,
         release_manifest_sha256: data.release_manifest.map(|m| m.manifest_sha256),

@@ -1,9 +1,9 @@
-# Sharbh Containment Demo and Proof Funnel (Phases 3-6 RFC)
+# Sharbh Containment Demo and Proof Funnel (Phases 3-9 RFC)
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
-* **Date:** 2026-12-24
+* **Date:** 2026-12-25
 * **Version:** `0.0.1`
-* **Status:** Implemented (Phases 3-6 merged)
+* **Status:** Active (Phases 3-6 merged; Phases 7-9 in progress)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Design Index](./README.md) | [Live Showcase](./showcase.md) | [Replay RFC](./replay.md) | [Proof Design](./proof.md) | [Morph Design](./morph.md) | [Portal Design](./portal.md) | [Arcade Design](./arcade.md) | [Concept Brief](./sharbh.md) | [Business Model](./business.md) | [Go-to-Market](./gtm.md) | [Security Research](../research/security.md) | [ADR-0019](../adr/0019-licensing.md) | [Workspace Rules](../AGENTS.md)
 
@@ -110,6 +110,8 @@ flowchart LR
     Replay --> Tamper["Tamper 1 Byte to VERIFICATION FAILED"]
     Contain --> Morph["/showcase/ (F0-F4 Morph Fidelity)"]
     Morph --> Arcade["/learn/play/ (6 WebGL2 Labs)"]
+    Contain --> Studio["/learn/studio/ (3-Tab Proof Studio)"]
+    Studio --> LabCLI["srx demo --lab org-mdm | optical | grammar"]
 ```
 
 ### Phase 3: Hero Containment Teaser and 4 Modern Threat Scenarios
@@ -145,6 +147,27 @@ flowchart LR
 2. **Embedded report contents:** Include the `1200x630` SVG proof card, `dsse_bundle_sha256`, `policy_bundle_sha256`, `org_mdm_sha256`, `EgressEnforcement` tier, platform triple, and exact `srx audit verify-bundle` CLI command. Emit zero JavaScript and zero external URLs.
 3. **Unified WOW funnel bridge:** Link `/contain/`, `/contain/replay/`, `/showcase/` (`F0`–`F4`), and `/learn/play/` cleanly across footers and callouts. Preserve the `90/10` Trika rule.
 
+### Phase 7: Unified 3-Tab Proof Studio Shell, Org Lock Evaluator, and Island Gate
+
+1. **QR header cap fix (`crates/srx-sys/src/depot.rs`):** Subtract the `20`-character `SRX-FRONTIER-V1:<idx>/<total>:` header before chunking so every emitted frame stays at or below `4_296` characters (ISO/IEC 18004 QR Version 40-L).
+2. **Pure-CSS 3-tab shell (`/learn/studio/`):** Reuse `.nx-stepper--3` to host **01 Policy & Org Lock** (`#org-mdm`), **02 Air-Gap QR Transfer** (`#optical`), and **03 Structured JSON Grammar** (`#grammar`). Keep `connect-src 'self'` on `/learn/studio/*` and `connect-src 'none'` on `/contain/replay/*` and core routes.
+3. **Org Lock WASM evaluator (`crates/srx-island`, `crates/srx-island-sys`):** Add `evaluate_with_org` and flat scalar export `studio_eval_org`. Mirror the 3-axis tighten-only lattice (`Manual`, `PairXp`, `SupervisedWave`, `DarkFactory`), forbidden repository keys (`llm.base_url`, `hooks.fail_closed`), orthogonal `PlanReadOnly`, and `1-of-3` emergency freeze. Move Tab 1 presets to HTML `data-v` attributes and sync `#org-mdm`, `#optical`, and `#grammar` hashes.
+4. **Island build gate (`cargo xtask island`):** Add pure-Rust `build` and `check` subcommands in `crates/srx-xtask/src/island.rs`. Enforce `srx_island.wasm` `<= 122_880 B` gzip and `boot.js` `<= 4_096 B` gzip. Record island gzip sizes in `BuildManifest`.
+5. **Funnel discovery:** Add `SiteTarget::Website`-gated links to `/learn/studio/` from `/learn/`, `/contain/`, and `/showcase/`. Keep `gh-pages` free of `/learn/studio/` links.
+
+### Phase 8: Air-Gap Optical QR Lab and Local CLI Parity (`org-mdm`, `optical`)
+
+1. **Pure-Rust Alphanumeric QR V1-V10:** Add a zero-dependency ISO/IEC 18004 Alphanumeric QR encoder inside `srx_island.wasm`. Emit merged horizontal `<path d>` runs into a pre-mounted static `<svg><path id="qr-path"/></svg>` slot using `setAttribute` only (zero `innerHTML`, `blob:`, or `data:` URLs).
+2. **Tamper integrity (`P-06`):** Serialize compact unsigned `SyncFrontierWaterline` TOML, encode `RFC 9285 Base45`, and compute a `SHA-256` commitment over `canonical_unsigned_bytes()`. Clearly note that detached `G17.5` `ML-DSA-65` + `Ed25519` signatures run locally via CLI.
+3. **CLI parity (`srx demo --lab org-mdm|optical`):** Dispatch `--lab` inside `run_verify_drill` before `srx-proxy` or `srx-oracle` lookup. Reuse `srx-policy`, `srx-kernel`, and `srx-sys::depot` in-process with zero new crates (`K-INV-15`).
+
+### Phase 9: Build-Verified Grammar Traces, `srx-llm grammar-trace`, and Trika Links
+
+1. **Golden trace ledger (`scenarios/grammar.yaml`):** Define valid tool calls, malformed key rejections, and the `20`-character whitespace cap. Gate CI parity with `cargo test -p srx-llm --features local-infer`.
+2. **Zero-JS Tab 3:** Render verified token-mask traces statically with pure-HTML/CSS steppers (`0 B` JS, zero fake browser Earley mock).
+3. **Offline CLI trace (`srx-llm grammar-trace`):** Add a zero-GGUF subcommand in `crates/srx-llm` invoked out-of-process by `srx demo --lab grammar`. Report `LocalLive` when built with `local-infer`, or `Blocked_MissingPrereq` otherwise.
+4. **Post-deploy Trika links:** After `sharbh.dev/learn/studio/` deploys live, add one thin `90/10` footer link in `shulni.dev` and `prangri.dev`.
+
 ---
 
 ## Alternatives Considered
@@ -154,6 +177,9 @@ flowchart LR
 * **Compile `cedar-policy` to WASM for browser scenario evaluation:** Rejected. Build-time parity checks already verify exact `baseline.cedar` verdicts with `0 B` WASM.
 * **Add terminal spinner crates (`indicatif`) to `crates/srx`:** Rejected. `K-INV-15` forbids extra dependencies in the core CLI binary.
 * **Emit external CSS or JS inside `--report`:** Rejected. Offline review packets must work air-gapped from a local disk.
+* **Use `innerHTML`, `blob:`, or `data:` for live QR SVGs:** Rejected. Repository checks ban `innerHTML` in `boot.js` and ban `blob:` and `data:` on `/learn/studio/*`.
+* **Embed base64 WASM in HTML for literal `connect-src 'none'` on `/learn/studio/`:** Rejected. Embedding adds ~40 KiB gzip to HTML; verified `connect-src 'self'` keeps same-origin SRI fetches only while `/contain/replay/*` retains `connect-src 'none'`.
+* **Add `srx-llm` to `crates/srx` or `crates/srx-site`:** Rejected. `K-INV-15` and `ADR-0023` forbid those edges; use `scenarios/grammar.yaml` plus out-of-process `srx-llm grammar-trace`.
 
 ---
 
@@ -221,3 +247,20 @@ Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/
 
 9. [x] Add `--report <path.html>` in `crates/srx/src/drill.rs` and `crates/srx/src/drill_card.rs` (zero JS, zero external URLs, mode `0600`).
 10. [x] Link `/contain/`, `/contain/replay/`, `/showcase/`, and `/learn/play/` cleanly across navigation footers and verify `srx-docgen`, `srx-site check`, and `demo_cli` tests.
+
+### Phase 7 — Proof Studio Shell, Org Lock Evaluator, and Island Gate
+
+11. [x] Fix the 20-char QR V40-L header overflow in `crates/srx-sys/src/depot.rs` and add unit tests.
+12. [x] Add `evaluate_with_org`, `studio_eval_org`, HTML `data-v` presets, and `#org-mdm` / `#optical` / `#grammar` hash sync in `crates/srx-island` and `crates/srx-island-sys`.
+13. [x] Add `cargo xtask island <build|check>` and wire `.github/workflows/website.yml`.
+14. [x] Upgrade `/learn/studio/` to the pure-CSS 3-tab `.nx-stepper--3` shell, record island gzip metrics in `BuildManifest`, and add `SiteTarget::Website`-gated links from `/learn/`, `/contain/`, and `/showcase/`.
+
+### Phase 8 — Air-Gap Optical QR Lab and CLI Parity (`org-mdm`, `optical`)
+
+15. [ ] Add pure-Rust Alphanumeric QR V1-V10 encoder, minimal TOML/Base45 codec, and `SHA-256` tamper check inside `srx_island.wasm` with pre-mounted `<svg><path id="qr-path"/></svg>`.
+16. [ ] Add `srx demo --lab <org-mdm|optical>` dispatched before `srx-proxy`/`srx-oracle` lookup.
+
+### Phase 9 — Grammar Traces, `srx-llm grammar-trace`, and Trika Links
+
+17. [ ] Add `scenarios/grammar.yaml`, CI parity tests, and `srx-llm grammar-trace` invoked out-of-process by `srx demo --lab grammar`.
+18. [ ] Add thin `90/10` footer links to `https://sharbh.dev/learn/studio/` in `shulni.dev` and `prangri.dev` after live deploy.

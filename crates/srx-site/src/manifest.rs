@@ -26,6 +26,8 @@ pub struct BuildManifest {
     pub arcade_wasm_file_count: usize,
     pub arcade_wasm_gzip_bytes: usize,
     pub arcade_boot_js_gzip_bytes: usize,
+    pub island_wasm_gzip_bytes: Option<usize>,
+    pub island_boot_js_gzip_bytes: Option<usize>,
     pub tools_page_gzip_bytes: usize,
     pub total_bytes: u64,
     pub release_manifest_sha256: Option<String>,
@@ -84,6 +86,20 @@ impl BuildManifest {
         obj.set(
             "arcade_boot_js_gzip_bytes",
             JsonValue::Int(self.arcade_boot_js_gzip_bytes as i64),
+        );
+        obj.set(
+            "island_wasm_gzip_bytes",
+            match self.island_wasm_gzip_bytes {
+                Some(n) => JsonValue::Int(n as i64),
+                None => JsonValue::Null,
+            },
+        );
+        obj.set(
+            "island_boot_js_gzip_bytes",
+            match self.island_boot_js_gzip_bytes {
+                Some(n) => JsonValue::Int(n as i64),
+                None => JsonValue::Null,
+            },
         );
         obj.set(
             "tools_page_gzip_bytes",

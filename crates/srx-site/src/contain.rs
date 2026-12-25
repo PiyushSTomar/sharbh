@@ -130,6 +130,7 @@ pub struct ContainLinks<'a> {
     pub diligence: &'a str,
     pub pilot: &'a str,
     pub replay: Option<&'a str>,
+    pub studio: Option<&'a str>,
     pub showcase: &'a str,
     pub play: &'a str,
 }
@@ -315,6 +316,15 @@ pub fn render_contain_index(
             )
         })
         .unwrap_or_default();
+    let funnel_studio_btn = links
+        .studio
+        .map(|u| {
+            format!(
+                "<a class=\"btn\" href=\"{}\">Developer Proof Studio</a> ",
+                html_escape(u)
+            )
+        })
+        .unwrap_or_default();
 
     format!(
         "<section class=\"contain-hero\">\n\
@@ -330,7 +340,7 @@ pub fn render_contain_index(
 <div class=\"eyebrow\">PROOF &amp; INTERACTIVE FUNNEL</div>\n\
 <h2>Verify Locally, Inspect Fidelity, and Run Interactive Labs</h2>\n\
 <p class=\"muted\">Run <code>srx demo --live --share-url --report ./proof/report.html</code> on your machine for an offline HTML audit report, or continue across Sharbh surfaces below.</p>\n\
-<p class=\"btn-row\">{funnel_replay_btn}<a class=\"btn\" href=\"{}\">Morph Fidelity Showcase (F0-F4)</a> <a class=\"btn\" href=\"{}\">Interactive Arcade Labs</a></p>\n\
+<p class=\"btn-row\">{funnel_replay_btn}{funnel_studio_btn}<a class=\"btn\" href=\"{}\">Morph Fidelity Showcase (F0-F4)</a> <a class=\"btn\" href=\"{}\">Interactive Arcade Labs</a></p>\n\
 </section>\n\
 <p class=\"muted\">Need hardware display fidelity specs (<code>F0</code>&ndash;<code>F4</code>)? Read <a href=\"{}\">Adaptive Fidelity Design</a>. Audit your repository offline with <code>srx scan --path .</code>, preview tighten-only policy baselines with <code>srx init --dry-run</code>, and preview fail-closed agent confinement with <code>srx wrap --dry-run -- claude</code>. Generate signed host containment proofs with <code>srx demo</code> (alias for <code>srx verify drill</code>) per <a href=\"{}\">Containment Proof Design</a>. Review the <a href=\"{}\">90-Second Diligence Brief</a> or run the offline <a href=\"{}\">15-Minute Pilot Kit</a>.</p>\n",
         featured.unwrap_or_default(),

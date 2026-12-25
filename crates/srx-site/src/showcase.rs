@@ -4,6 +4,7 @@ use crate::markdown::html_escape;
 use crate::routes::UrlResolver;
 
 /// Renders the `/showcase/` page demonstrating `F0`–`F4`, Three-Zone contrast locks, and VRR pacing.
+#[allow(clippy::too_many_arguments)]
 pub fn render_showcase_page(
     _resolver: &UrlResolver,
     morph_doc_href: &str,
@@ -11,6 +12,7 @@ pub fn render_showcase_page(
     surfaces_href: &str,
     contain_href: &str,
     replay_href: Option<&str>,
+    studio_href: Option<&str>,
     play_href: &str,
 ) -> String {
     let morph_doc = html_escape(morph_doc_href);
@@ -22,6 +24,14 @@ pub fn render_showcase_page(
         .map(|u| {
             format!(
                 "<a class=\"btn\" href=\"{}\">Offline Receipt Verifier</a>\n",
+                html_escape(u)
+            )
+        })
+        .unwrap_or_default();
+    let studio_btn = studio_href
+        .map(|u| {
+            format!(
+                "<a class=\"btn\" href=\"{}\">Developer Proof Studio</a>\n",
                 html_escape(u)
             )
         })
@@ -97,6 +107,7 @@ pub fn render_showcase_page(
 <div class=\"btn-row\">\n\
 <a class=\"btn btn-primary\" href=\"{contain}\">Attack vs. Contain</a>\n\
 {replay_btn}\
+{studio_btn}\
 <a class=\"btn\" href=\"{play}\">Interactive Arcade Labs</a>\n\
 </div>\n\
 </section>\n\

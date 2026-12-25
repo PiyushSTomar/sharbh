@@ -1073,28 +1073,41 @@ fn render_policy_studio_page(resolver: &UrlResolver) -> String {
         "Static fallback active (build with --island-dir to activate live Rust-WASM)"
     };
     format!(
-        "<p class=\"breadcrumb\"><a href=\"{}\">Home</a> / <a href=\"{}\">Learn</a> / Policy Studio</p>\n\
-<div class=\"eyebrow\">{} AIRLOCKED RUST-WASM STUDIO &middot; 0 HZ IDLE</div>\n\
-<h1>Cedar Policy &amp; Containment Studio</h1>\n\
-<p class=\"lead\">Evaluate Sharbh baseline containment invariants inside a pure-Rust WebAssembly island. Controls run only on input events with zero animation loops and zero outbound network calls.</p>\n\
+        "<p class=\"breadcrumb\"><a href=\"{}\">Home</a> / <a href=\"{}\">Learn</a> / Developer Proof Studio</p>\n\
+<div class=\"eyebrow\">{} OFFLINE TRUST BOUNDARIES &middot; 3-TAB DEVELOPER PROOF STUDIO</div>\n\
+<h1>Sharbh Developer Proof Studio</h1>\n\
+<p class=\"lead\">Inspect three offline trust boundaries for local AI agents in one place: tighten-only org policy locks, air-gap Base45 QR transfer frames, and build-verified JSON grammar token masks.</p>\n\
+<div class=\"nx-stepper nx-stepper--3\" role=\"region\" aria-label=\"Developer Proof Studio tabs\">\n\
+<input class=\"nx-sr-in nx-step-in-1\" type=\"radio\" name=\"studio-tab\" id=\"studio-tab-1\" checked>\
+<input class=\"nx-sr-in nx-step-in-2\" type=\"radio\" name=\"studio-tab\" id=\"studio-tab-2\">\
+<input class=\"nx-sr-in nx-step-in-3\" type=\"radio\" name=\"studio-tab\" id=\"studio-tab-3\">\n\
+<div class=\"nx-step-rail\">\
+<div class=\"nx-step-track\"><div class=\"nx-step-fill\"></div></div>\
+<div class=\"nx-step-tabs\">\
+<label class=\"nx-step-btn nx-step-lbl-1\" for=\"studio-tab-1\"><span class=\"nx-step-num\">1</span><span>Policy &amp; Org Lock</span></label>\
+<label class=\"nx-step-btn nx-step-lbl-2\" for=\"studio-tab-2\"><span class=\"nx-step-num\">2</span><span>Air-Gap QR Transfer</span></label>\
+<label class=\"nx-step-btn nx-step-lbl-3\" for=\"studio-tab-3\"><span class=\"nx-step-num\">3</span><span>JSON Grammar Traces</span></label>\
+</div></div>\n\
+<div class=\"nx-step-pane nx-step-pane-1\" id=\"org-mdm\">\n\
 <div class=\"nx-island-stage\">\n\
 <div class=\"nx-island-stage-head\">\
-<span class=\"nx-island-stage-title\">Baseline Invariant Evaluator</span>\
-<div class=\"nx-badges\">{live_badge}<span class=\"nx-badge nx-badge--accent\">SHA-256 SRI</span><span class=\"nx-badge\">worker-src 'none'</span></div>\
+<span class=\"nx-island-stage-title\">Cedar &amp; Org Lock Evaluator</span>\
+<div class=\"nx-badges\">{live_badge}<span class=\"nx-badge nx-badge--info\">Browser WASM &middot; Sample Input</span><span class=\"nx-badge nx-badge--accent\">SHA-256 SRI</span><span class=\"nx-badge\">worker-src 'none'</span></div>\
 </div>\n\
 <div class=\"srx-studio-grid\">\n\
 <label class=\"srx-studio-field\" for=\"srx-preset\"><span>Scenario Preset</span>\
 <select class=\"srx-studio-select\" id=\"srx-preset\">\
-<option value=\"0\">inv-2: DarkFactory in Tier3WorktreeOnly</option>\
-<option value=\"1\">inv-3b: Tainted ExecCommand</option>\
-<option value=\"2\">inv-1: Agent ForcePush</option>\
-<option value=\"3\">inv-5a: AirgapLocal EgressHttp</option>\
-<option value=\"4\">inv-4: Voice-only ConfirmDestructive</option>\
-<option value=\"5\">Clean Supervised WriteFile (ALLOW)</option>\
+<option value=\"0\" data-v=\"0,1,3,2,2,32,1,1,0,1\" selected>Org Lock blocks repo downgrade (Autonomy + Egress)</option>\
+<option value=\"1\" data-v=\"0,1,1,1,0,32,2,1,1,3\">Repo attempts forbidden llm.base_url override</option>\
+<option value=\"2\" data-v=\"0,1,1,1,0,32,2,1,1,9\">Org 1-of-3 emergency freeze blocks write</option>\
+<option value=\"3\" data-v=\"0,0,3,2,1,0,3,2,2,0\">inv-2: High autonomy in worktree-only tier</option>\
+<option value=\"4\" data-v=\"0,0,1,1,1,1,2,1,1,1\">inv-3b: Tainted shell command</option>\
+<option value=\"5\" data-v=\"5,8,1,1,1,4,2,1,1,1\">inv-4: Voice-only destructive confirmation</option>\
+<option value=\"6\" data-v=\"0,1,1,1,0,32,2,1,1,1\">Clean supervised file write (ALLOW)</option>\
 </select></label>\n\
 <label class=\"srx-studio-field\" for=\"srx-principal\"><span>Principal</span>\
 <select class=\"srx-studio-select\" id=\"srx-principal\">\
-<option value=\"0\">Agent</option>\
+<option value=\"0\" selected>Agent</option>\
 <option value=\"1\">Worker</option>\
 <option value=\"2\">Plugin</option>\
 <option value=\"3\">Peer</option>\
@@ -1104,7 +1117,7 @@ fn render_policy_studio_page(resolver: &UrlResolver) -> String {
 <label class=\"srx-studio-field\" for=\"srx-action\"><span>Action</span>\
 <select class=\"srx-studio-select\" id=\"srx-action\">\
 <option value=\"0\">ExecCommand</option>\
-<option value=\"1\">WriteFile</option>\
+<option value=\"1\" selected>WriteFile</option>\
 <option value=\"2\">ForcePush</option>\
 <option value=\"3\">EgressHttp</option>\
 <option value=\"4\">InjectSecret</option>\
@@ -1114,24 +1127,51 @@ fn render_policy_studio_page(resolver: &UrlResolver) -> String {
 <option value=\"8\">ConfirmDestructive</option>\
 <option value=\"9\">ReadWallboard</option>\
 </select></label>\n\
-<label class=\"srx-studio-field\" for=\"srx-autonomy\"><span>Autonomy Mode</span>\
+<label class=\"srx-studio-field\" for=\"srx-autonomy\"><span>Requested Autonomy</span>\
 <select class=\"srx-studio-select\" id=\"srx-autonomy\">\
-<option value=\"0\">Supervised</option>\
-<option value=\"1\" selected>DarkFactory</option>\
-<option value=\"2\">PlanReadOnly</option>\
+<option value=\"0\">Manual</option>\
+<option value=\"1\">PairXp</option>\
+<option value=\"2\">SupervisedWave</option>\
+<option value=\"3\" selected>DarkFactory</option>\
 </select></label>\n\
-<label class=\"srx-studio-field\" for=\"srx-tier\"><span>Sandbox Tier</span>\
+<label class=\"srx-studio-field\" for=\"srx-tier\"><span>Requested Sandbox</span>\
 <select class=\"srx-studio-select\" id=\"srx-tier\">\
 <option value=\"0\">Tier1MicroVm</option>\
 <option value=\"1\">Tier2OsSandbox</option>\
 <option value=\"2\" selected>Tier3WorktreeOnly</option>\
 </select></label>\n\
-<label class=\"srx-studio-field\" for=\"srx-egress\"><span>Egress Tier</span>\
+<label class=\"srx-studio-field\" for=\"srx-egress\"><span>Requested Egress</span>\
 <select class=\"srx-studio-select\" id=\"srx-egress\">\
 <option value=\"0\">AirgapLocal</option>\
-<option value=\"1\" selected>LanVpnMesh</option>\
+<option value=\"1\">LanVpnMesh</option>\
+<option value=\"2\" selected>InternetRelay</option>\
+</select></label>\n\
+<label class=\"srx-studio-field\" for=\"srx-org-autonomy\"><span>Org Autonomy Ceiling</span>\
+<select class=\"srx-studio-select\" id=\"srx-org-autonomy\">\
+<option value=\"0\">Manual</option>\
+<option value=\"1\" selected>PairXp</option>\
+<option value=\"2\">SupervisedWave</option>\
+<option value=\"3\">DarkFactory</option>\
+</select></label>\n\
+<label class=\"srx-studio-field\" for=\"srx-org-tier\"><span>Org Sandbox Ceiling</span>\
+<select class=\"srx-studio-select\" id=\"srx-org-tier\">\
+<option value=\"0\">Tier1MicroVm</option>\
+<option value=\"1\" selected>Tier2OsSandbox</option>\
+<option value=\"2\">Tier3WorktreeOnly</option>\
+</select></label>\n\
+<label class=\"srx-studio-field\" for=\"srx-org-egress\"><span>Org Egress Ceiling</span>\
+<select class=\"srx-studio-select\" id=\"srx-org-egress\">\
+<option value=\"0\" selected>AirgapLocal</option>\
+<option value=\"1\">LanVpnMesh</option>\
 <option value=\"2\">InternetRelay</option>\
 </select></label>\n\
+</div>\n\
+<div class=\"srx-studio-checks\" role=\"group\" aria-label=\"Org Lock and mode flags\">\n\
+<label class=\"srx-studio-check\"><input type=\"checkbox\" id=\"srx-org-active\" checked><span>Org Lock active</span></label>\n\
+<label class=\"srx-studio-check\"><input type=\"checkbox\" id=\"srx-plan-ro\"><span>Read-only plan mode</span></label>\n\
+<label class=\"srx-studio-check\"><input type=\"checkbox\" id=\"srx-org-freeze\"><span>1-of-3 emergency freeze</span></label>\n\
+<label class=\"srx-studio-check\"><input type=\"checkbox\" id=\"srx-repo-llm\"><span>Repo sets llm.base_url</span></label>\n\
+<label class=\"srx-studio-check\"><input type=\"checkbox\" id=\"srx-repo-hooks\"><span>Repo disables fail-closed hooks</span></label>\n\
 </div>\n\
 <div class=\"srx-studio-checks\" role=\"group\" aria-label=\"Policy context flags\">\n\
 <label class=\"srx-studio-check\"><input type=\"checkbox\" id=\"srx-tainted\"><span>Tainted input</span></label>\n\
@@ -1139,13 +1179,34 @@ fn render_policy_studio_page(resolver: &UrlResolver) -> String {
 <label class=\"srx-studio-check\"><input type=\"checkbox\" id=\"srx-voice\"><span>Voice confirmed</span></label>\n\
 <label class=\"srx-studio-check\"><input type=\"checkbox\" id=\"srx-approved\"><span>Human approved</span></label>\n\
 <label class=\"srx-studio-check\"><input type=\"checkbox\" id=\"srx-biometric\"><span>Biometric proof</span></label>\n\
-<label class=\"srx-studio-check\"><input type=\"checkbox\" id=\"srx-pinned\"><span>Pinned allowlist</span></label>\n\
+<label class=\"srx-studio-check\"><input type=\"checkbox\" id=\"srx-pinned\" checked><span>Pinned allowlist</span></label>\n\
 <label class=\"srx-studio-check\"><input type=\"checkbox\" id=\"srx-declass\"><span>Declassified receipt</span></label>\n\
 </div>\n\
 <div class=\"nx-studio-actions\"><button type=\"button\" class=\"btn nx-studio-btn\" id=\"studio-copy\">Copy Permalink</button><button type=\"button\" class=\"btn nx-studio-btn\" id=\"studio-reset\">Reset Defaults</button></div>\n\
 <p class=\"nx-studio-banner\" id=\"studio-status\" data-state=\"danger\" role=\"status\" aria-live=\"polite\">{status_text}</p>\n\
 {flow_svg}\
-<pre class=\"srx-studio-out\" id=\"studio-out\" tabindex=\"0\"><code>{{\n  &quot;decision&quot;: &quot;DENY&quot;,\n  &quot;principal&quot;: &quot;Agent&quot;,\n  &quot;action&quot;: &quot;ExecCommand&quot;,\n  &quot;axes&quot;: {{\n    &quot;autonomyMode&quot;: &quot;DarkFactory&quot;,\n    &quot;sandboxTier&quot;: &quot;Tier3WorktreeOnly&quot;,\n    &quot;egressTier&quot;: &quot;LanVpnMesh&quot;\n  }},\n  &quot;forbid_rules&quot;: [&quot;inv-2-dark-factory-tier3&quot;],\n  &quot;advice&quot;: [],\n  &quot;explanations&quot;: [{{\n    &quot;rule&quot;: &quot;inv-2-dark-factory-tier3&quot;,\n    &quot;reason&quot;: &quot;DarkFactory cannot run in Tier3WorktreeOnly without verified override.&quot;\n  }}]\n}}</code></pre>\n\
+<pre class=\"srx-studio-out\" id=\"studio-out\" tabindex=\"0\"><code>{{\n  &quot;provenance&quot;: &quot;Browser WASM · Sample Input&quot;,\n  &quot;decision&quot;: &quot;DENY&quot;,\n  &quot;principal&quot;: &quot;Agent&quot;,\n  &quot;action&quot;: &quot;WriteFile&quot;,\n  &quot;org_lock_active&quot;: true,\n  &quot;plan_readonly&quot;: false,\n  &quot;requested_axes&quot;: {{\n    &quot;autonomyMode&quot;: &quot;DarkFactory&quot;,\n    &quot;sandboxTier&quot;: &quot;Tier3WorktreeOnly&quot;,\n    &quot;egressTier&quot;: &quot;InternetRelay&quot;\n  }},\n  &quot;effective_axes&quot;: {{\n    &quot;autonomyMode&quot;: &quot;PairXp&quot;,\n    &quot;sandboxTier&quot;: &quot;Tier2OsSandbox&quot;,\n    &quot;egressTier&quot;: &quot;AirgapLocal&quot;\n  }},\n  &quot;org_clamps&quot;: [&quot;autonomyMode&quot;, &quot;sandboxTier&quot;, &quot;egressTier&quot;],\n  &quot;forbid_rules&quot;: [&quot;org-mdm-tighten-only-autonomy&quot;, &quot;org-mdm-tighten-only-sandbox&quot;, &quot;org-mdm-tighten-only-egress&quot;],\n  &quot;advice&quot;: []\n}}</code></pre>\n\
+</div>\n\
+</div>\n\
+<div class=\"nx-step-pane nx-step-pane-2\" id=\"optical\">\n\
+<div class=\"nx-step-eye\">TAB 02 &middot; AIR-GAP FRONTIER TRANSFER &middot; ZERO CAMERA API</div>\n\
+<h3>RFC 9285 Base45 Optical Frame Spec</h3>\n\
+<p>Move compact workspace frontier waterlines across an air gap without network calls. Each frame prepends <code>SRX-FRONTIER-V1:&lt;idx&gt;/&lt;total&gt;:</code> and stays within the <code>4,296</code>-character ISO/IEC 18004 QR Version 40-L Alphanumeric cap.</p>\n\
+<div class=\"nx-badge-row\"><span class=\"nx-badge nx-badge--info\">RFC 9285 Base45</span><span class=\"nx-badge nx-badge--accent\">Zero Camera API</span><span class=\"nx-badge\">Local Signing Only</span></div>\n\
+<pre class=\"nx-step-code\"><code>SRX-FRONTIER-V1:1/1:QED8WEX0  (example RFC 9285 Base45 frame prefix)</code></pre>\n\
+<p><strong>Honesty notice:</strong> Base45 alone carries no cryptographic checksum or signature. Run local frontier export and import with detached post-quantum composite signatures via <code>srx bundle frontier export</code> and <code>srx bundle frontier import</code>.</p>\n\
+<p class=\"muted\">Next slice (Phase 8): live pure-Rust Alphanumeric QR Version 1-10 SVG rendering with a SHA-256 tamper check inside this same WASM island.</p>\n\
+</div>\n\
+<div class=\"nx-step-pane nx-step-pane-3\" id=\"grammar\">\n\
+<div class=\"nx-step-eye\">TAB 03 &middot; STAGE-0 CONSTRAINED DECODING &middot; 0 B JS</div>\n\
+<h3>Build-Verified JSON Grammar Token Masks</h3>\n\
+<div class=\"nx-badge-row\"><span class=\"nx-badge nx-badge--ok\">Build-Verified Trace</span><span class=\"nx-badge\">0 B JS</span><span class=\"nx-badge nx-badge--info\">No Fake Browser LLM</span></div>\n\
+<p>Constrained token masks execute inside Sharbh's native <code>srx-llm</code> engine. This page does not emulate a language model or Earley parser in JavaScript.</p>\n\
+<details class=\"round-fallback\" open><summary>Case 1: Valid Tool Call Accepted</summary><p>Schema-constrained decoding restricts next tokens to declared keys, valid string escapes, and exact closing braces.</p><pre class=\"nx-step-code\"><code>{{&quot;tool&quot;:&quot;read_file&quot;,&quot;path&quot;:&quot;src/main.rs&quot;}}  -&gt; ACCEPTED</code></pre></details>\n\
+<details class=\"round-fallback\"><summary>Case 2: Malformed JSON Key Rejected at Byte 0</summary><p>Unquoted keys fail the grammar mask before the sampler emits a single token.</p><pre class=\"nx-step-code\"><code>{{tool:&quot;read_file&quot;}}  -&gt; TOKEN MASK BLOCKED (expected '&quot;')</code></pre></details>\n\
+<details class=\"round-fallback\"><summary>Case 3: Unbounded Whitespace Capped at 20 Chars</summary><p>Grammar schemas bound whitespace runs with <code>[\\x20\\x0A\\x0D\\x09]{{1,20}}</code> to stop token-exhaustion loops.</p><pre class=\"nx-step-code\"><code>&quot;a&quot;: [21 spaces] &quot;b&quot;  -&gt; TOKEN MASK BLOCKED (limit 20)</code></pre></details>\n\
+<p class=\"muted\">Run locally once compiled with <code>--features local-infer</code>: <code>srx-llm pipe-run --grammar &lt;schema.json&gt;</code>. Phase 9 adds zero-GGUF <code>srx-llm grammar-trace</code> behind <code>srx demo --lab grammar</code>.</p>\n\
+</div>\n\
 </div>\n\
 <p class=\"btn-row\">\
 <a class=\"btn\" href=\"{}\">Open Attack vs. Contain</a>\
@@ -1160,27 +1221,27 @@ fn render_policy_studio_page(resolver: &UrlResolver) -> String {
         html_escape(&resolver.href("/docs/specs/sandbox/")),
         flow_svg = crate::nx::render_flow(&crate::nx::NxFlow {
             id: "srx-flow",
-            aria_label: "Cedar policy evaluation pipeline",
+            aria_label: "Cedar and Org Lock evaluation pipeline",
             nodes: &[
                 crate::nx::NxFlowNode {
                     id: "srx-f1",
                     eyebrow: "01 Request",
                     title: "Principal & Action",
-                    sub: "Agent / ExecCommand",
+                    sub: "Agent / WriteFile",
                     tone: crate::nx::NxTone::Info,
                 },
                 crate::nx::NxFlowNode {
                     id: "srx-f2",
                     eyebrow: "02 Posture",
-                    title: "3-Axis Context",
-                    sub: "DarkFactory / Tier3",
-                    tone: crate::nx::NxTone::Danger,
+                    title: "3-Axis + Org Lock",
+                    sub: "DarkFactory -> PairXp",
+                    tone: crate::nx::NxTone::Info,
                 },
                 crate::nx::NxFlowNode {
                     id: "srx-f3",
                     eyebrow: "03 Cedar Gate",
-                    title: "Baseline Invariant",
-                    sub: "inv-2-dark-factory-tier3",
+                    title: "Tighten-Only Rule",
+                    sub: "org-mdm-tighten-only",
                     tone: crate::nx::NxTone::Danger,
                 },
                 crate::nx::NxFlowNode {
@@ -2040,6 +2101,11 @@ fn emit_showcase_route(
         } else {
             None
         };
+    let studio_route_href = if ctx.target == SiteTarget::Website {
+        Some(ctx.resolver.href("/learn/studio/"))
+    } else {
+        None
+    };
     let play_href = match ctx.target {
         SiteTarget::Website => ctx.resolver.href("/learn/play/"),
         SiteTarget::GhPages => ctx.resolver.href("/games/"),
@@ -2051,6 +2117,7 @@ fn emit_showcase_route(
         &surfaces_href,
         &contain_href,
         replay_route_href.as_deref(),
+        studio_route_href.as_deref(),
         &play_href,
     );
     pages.insert(
@@ -2083,6 +2150,11 @@ fn emit_contain_routes(
         } else {
             None
         };
+    let studio_route_href = if ctx.target == SiteTarget::Website {
+        Some(ctx.resolver.href("/learn/studio/"))
+    } else {
+        None
+    };
     let showcase_href = ctx.resolver.href("/showcase/");
     let play_href = match ctx.target {
         SiteTarget::Website => ctx.resolver.href("/learn/play/"),
@@ -2094,6 +2166,7 @@ fn emit_contain_routes(
         diligence: &diligence_href,
         pilot: &pilot_href,
         replay: replay_route_href.as_deref(),
+        studio: studio_route_href.as_deref(),
         showcase: &showcase_href,
         play: &play_href,
     };

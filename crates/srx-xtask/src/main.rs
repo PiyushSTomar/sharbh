@@ -1,6 +1,6 @@
 use srx_xtask::{
-    airgap, arcade, backlog, bench, dispatch, enterprise, gui, hook, journeys, morph, package, pqc,
-    release, sn, validate,
+    airgap, arcade, backlog, bench, dispatch, enterprise, gui, hook, island, journeys, morph,
+    package, pqc, release, sn, validate,
 };
 use std::env;
 use std::io::Read;
@@ -29,6 +29,7 @@ fn print_usage() {
         "  airgap <check> [--json]  Verify ADR-0017/0018 dependency wall, deny bans, and frozen schemas"
     );
     println!("  arcade <build|check>   Build and budget-check srx-arcade WASM and boot.js");
+    println!("  island <build|check>   Build and budget-check srx-island WASM and boot.js");
     println!(
         "  font <cmd> [args...]   Build, check, patch, inspect, or install Sharbh Apache-2.0 Nerd Fonts"
     );
@@ -112,6 +113,7 @@ fn run() -> Result<(), String> {
         "pitch" => dispatch::run_tool(&repo_root, "srx-pitch", "crates/srx-pitch", rest),
         "airgap" => airgap::run(&repo_root, rest),
         "arcade" => arcade::run(&repo_root, rest),
+        "island" => island::run(&repo_root, rest),
         "font" => dispatch::run_tool(&repo_root, "srx-font", "crates/srx-font", rest),
         "icons" => {
             let mut pass = vec!["icons".to_owned()];

@@ -7,6 +7,7 @@ pub mod dispatch;
 pub mod enterprise;
 pub mod gui;
 pub mod hook;
+pub mod island;
 pub mod journeys;
 pub mod morph;
 pub mod package;

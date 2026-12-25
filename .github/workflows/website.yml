@@ -199,13 +199,11 @@ jobs:
           SRX_NO_PREBUILT=1 cargo xtask arcade build --out-dir target/arcade
           SRX_NO_PREBUILT=1 cargo xtask arcade check --out-dir target/arcade
 
-      - name: Build srx-island WASM studio assets
+      - name: Build and check srx-island WASM studio assets
         shell: bash
         run: |
-          mkdir -p target/island
-          cargo build --manifest-path crates/srx-island-sys/Cargo.toml --target wasm32-unknown-unknown --release
-          cp crates/srx-island-sys/target/wasm32-unknown-unknown/release/srx_island_sys.wasm target/island/srx_island.wasm
-          cargo run --manifest-path crates/srx-island/Cargo.toml --bin srx-island-boot -- --out target/island/boot.js
+          SRX_NO_PREBUILT=1 cargo xtask island build --out-dir target/island
+          SRX_NO_PREBUILT=1 cargo xtask island check --out-dir target/island
 
       - name: Build Sharbh Nerd Font web subsets
         shell: bash

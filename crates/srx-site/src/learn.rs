@@ -472,6 +472,19 @@ pub fn render_learn_hub(
     }
     html.push_str("</div></div>\n");
     html.push_str(&format!(
+        "<section class=\"card\" aria-label=\"Developer Proof Studio\">\n\
+<div class=\"eyebrow\">{} THREE-TAB DEVELOPER PROOF STUDIO</div>\n\
+<h2>Policy &amp; Org Lock, Air-Gap QR Transfer, and JSON Grammar Traces</h2>\n\
+<p class=\"muted\">Test tighten-only organization policy locks inside an SRI-pinned Rust-WASM island, inspect offline Base45 frontier frame rules, and read build-verified grammar traces with zero fake browser mocks.</p>\n\
+<p class=\"btn-row\"><a class=\"btn btn-primary\" href=\"{}\">Open Proof Studio {}</a> <a class=\"btn\" href=\"{}#optical\">Air-Gap QR Transfer</a> <a class=\"btn\" href=\"{}#grammar\">JSON Grammar Traces</a></p>\n\
+</section>\n",
+        icon("shield"),
+        href("/learn/studio/"),
+        icon("arrow-right"),
+        href("/learn/studio/"),
+        href("/learn/studio/"),
+    ));
+    html.push_str(&format!(
         "<div class=\"section-head\"><div><div class=\"eyebrow\">HANDS-ON SIMULATORS</div><h2>Interactive Games Arcade</h2></div><a class=\"btn\" href=\"{}\">Open Arcade {}</a></div>\n{}",
         href(&format!("{base}/")),
         icon("arrow-right"),

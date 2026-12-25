@@ -4163,6 +4163,8 @@ fn island_studio_airlock_pins_content_addressed_sri_and_blocks_tampering() {
     assert_eq!(manifest.non_arcade_wasm_file_count, 0);
     assert_eq!(manifest.js_file_count, 1);
     assert_eq!(manifest.wasm_file_count, 1);
+    assert!(manifest.island_wasm_gzip_bytes.unwrap_or(0) > 0);
+    assert!(manifest.island_boot_js_gzip_bytes.unwrap_or(0) > 0);
 
     let wasm_h = srx_site::theme::sha256_hex12(wasm_bytes);
     let boot_h = srx_site::theme::sha256_hex12(boot_bytes);
@@ -4180,6 +4182,12 @@ fn island_studio_airlock_pins_content_addressed_sri_and_blocks_tampering() {
     assert!(studio_html.contains(&format!("/{boot_rel}")));
     assert!(studio_html.contains("id=\"srx-preset\""));
     assert!(studio_html.contains("id=\"studio-out\""));
+    assert!(studio_html.contains("id=\"studio-tab-1\""));
+    assert!(studio_html.contains("id=\"studio-tab-2\""));
+    assert!(studio_html.contains("id=\"studio-tab-3\""));
+    assert!(studio_html.contains("id=\"srx-org-active\""));
+    assert!(studio_html.contains("id=\"srx-org-autonomy\""));
+    assert!(studio_html.contains("No Fake Browser LLM"));
     assert!(!studio_html.to_ascii_lowercase().contains("<noscript"));
 
     let headers =
@@ -4216,7 +4224,17 @@ fn island_studio_airlock_pins_content_addressed_sri_and_blocks_tampering() {
     .unwrap_or_else(|e| panic!("gh-pages should ignore island_dir: {e}"));
     assert_eq!(gh_manifest.js_file_count, 0);
     assert_eq!(gh_manifest.wasm_file_count, 0);
+    assert!(gh_manifest.island_wasm_gzip_bytes.is_none());
+    assert!(gh_manifest.island_boot_js_gzip_bytes.is_none());
     assert!(!gh_out.join("assets/islands").exists());
+    for gh_rel in ["contain/index.html", "showcase/index.html"] {
+        let gh_html = fs::read_to_string(gh_out.join(gh_rel))
+            .unwrap_or_else(|e| panic!("read gh {gh_rel}: {e}"));
+        assert!(
+            !gh_html.contains("/learn/studio/"),
+            "gh-pages {gh_rel} must not link /learn/studio/"
+        );
+    }
 
     // Negative: island_enabled = false rejects staged island assets.
     assert!(
