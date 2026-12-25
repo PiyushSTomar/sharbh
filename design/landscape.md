@@ -702,6 +702,14 @@
 | **ClearML** (`clearml`) | Open-source, **Apache-2.0** | Python MLOps SDK | Auto-logging tracker (`v2.4.2`, `6,990` stars). | **Interop** | Scrub env/diffs; replace `clearml.conf` (see [clearml](../dossiers/clearml/README.md)). |
 | **Evidence** (`evidence`) | Open-source, **MIT** | TypeScript + SQL | Static BI as code (`universal-sql@3.0.1`, `7,226` stars). | **Interop** | Scan static bundles; gate behind SSO (see [evidence](../dossiers/evidence/README.md)). |
 | **Apache Lucene** (`lucene`) | Open-source, **Apache-2.0** | Java search library | BM25 + HNSW (`releases/lucene/10.6.1`, `3,639` stars). | **Interop** | External JVM lib; run `srx-index` locally (see [lucene](../dossiers/lucene/README.md)). |
+| **YugabyteDB** (`yugabytedb`) | Split: **`Apache-2.0`** / **`Polyform Trial`** | C++ / PG / Java / Scala | Distributed SQL + YBA (`v2024.2.12.0`, `10,710` stars). | **Disqualified** | Excluded by `managed/` Polyform; use `TiKV`/`PG` (see [yugabytedb](../dossiers/yugabytedb/README.md)). |
+| **TiKV** (`tikv`) | Open-source, **Apache-2.0** | Rust + RocksDB | Multi-Raft KV (`v8.5.8`, `17,009` stars). | **Interop** | External mTLS/FIPS gRPC KV store (see [tikv](../dossiers/tikv/README.md)). |
+| **FoundationDB** (`foundationdb`) | Open-source, **Apache-2.0** | C++ / Flow / Swift | Strict-serializable KV (`7.4.11`, `16,978` stars). | **Interop** | TLS peer verify; study simulation for `srx-verify` (see [foundationdb](../dossiers/foundationdb/README.md)). |
+| **Apache CouchDB** (`couchdb`) | Open-source, **Apache-2.0** | Erlang / OTP + JS views | Multi-primary HTTP/JSON (`3.5.4`, `7,033` stars). | **Interop** | Isolate `epmd`/cookies; restrict JS views (see [couchdb](../dossiers/couchdb/README.md)). |
+| **GreptimeDB** (`greptimedb`) | Split: **`Apache-2.0`** / `Enterprise` | Rust observability DB | Metrics/logs/traces (`v1.3.3`, `6,921` stars). | **Disqualified** | Excluded by `LICENSE-ENTERPRISE`; use `OTLP`/`RisingWave` (see [greptimedb](../dossiers/greptimedb/README.md)). |
+| **RisingWave** (`risingwave`) | Open-source, **Apache-2.0** | Rust (+ Java conn) | Streaming SQL views (`v3.1.2`, `9,477` stars). | **Interop** | Pure `Apache-2.0` peer over `BSL` `Materialize` (see [risingwave](../dossiers/risingwave/README.md)). |
+| **Materialize** (`materialize`) | Source-available, **`BSL`** | Rust live SQL views | Incremental views (`v26.56.0`, `6,425` stars). | **Disqualified** | Excluded by `BSL`; route to `RisingWave`/`Flink` (see [materialize](../dossiers/materialize/README.md)). |
+| **Sentry** (`sentry`) | Source-available, **`FSL-1.1-Apache-2.0`** | Python + TypeScript | Error tracking & APM (`api@4.14.0`, `46,050` stars). | **Disqualified** | Excluded by `FSL-1.1`; emit open `OTLP` (see [sentry](../dossiers/sentry/README.md)). |
 
 ---
 

@@ -2112,6 +2112,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: couchdb
+    name: Apache CouchDB
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/couchdb/README.md
+    local_checkout: null
+    upstream_repo: null
+    poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: creusot-rocq
     name: Creusot / Rocq (ex-Coq)
     track: "Section 14. Formal Verification, Proof Assistants & Static Analysis (Domain F)"
@@ -3324,6 +3336,18 @@ sources:
     last_checked_ref: null
     last_release_tag: v2.14.0
     last_polled_at: 2026-12-20
+  - slug: foundationdb
+    name: FoundationDB
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/foundationdb/README.md
+    local_checkout: null
+    upstream_repo: apple/foundationdb
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: free-code
     name: free-code
     track: Section 4. Terminal & Headless Coding Agents & Model-Vendor CLIs
@@ -3813,6 +3837,18 @@ sources:
     local_checkout: null
     upstream_repo: fivetran/great_expectations
     poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: greptimedb
+    name: GreptimeDB
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Disqualified
+    license: "Split open-core: core Apache-2.0 (LICENSE); peripheral files GreptimeDB Enterprise License (LICENSE-ENTERPRISE, licen..."
+    dossier_path: dossiers/greptimedb/README.md
+    local_checkout: null
+    upstream_repo: GreptimeTeam/greptimedb
+    poll_tier: none
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -5445,6 +5481,18 @@ sources:
     local_checkout: null
     upstream_repo: datalab-to/marker
     poll_tier: tier2-supersede
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: materialize
+    name: Materialize
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Disqualified
+    license: "Source-available, BSL (Business Source License) (LICENSE; GitHub API returns NOASSERTION)"
+    dossier_path: dossiers/materialize/README.md
+    local_checkout: null
+    upstream_repo: MaterializeInc/materialize
+    poll_tier: none
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -7560,6 +7608,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: risingwave
+    name: RisingWave
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE, single licenserc.toml, zero enterprise license file)"
+    dossier_path: dossiers/risingwave/README.md
+    local_checkout: null
+    upstream_repo: risingwavelabs/risingwave
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: rmcp
     name: rmcp
     track: Section 8B. Rust Agent SDKs & Cross-Language Frameworks
@@ -7848,6 +7908,18 @@ sources:
     last_checked_ref: null
     last_release_tag: v2026.12.20-2
     last_polled_at: 2026-12-20
+  - slug: sentry
+    name: Sentry
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Disqualified
+    license: "Source-available, FSL-1.1-Apache-2.0 (Functional Source License v1.1, LICENSE.md; GitHub API returns NOASSERTION)"
+    dossier_path: dossiers/sentry/README.md
+    local_checkout: null
+    upstream_repo: getsentry/sentry
+    poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: serena
     name: Serena
     track: "Section 16. Collaboration, Native VCS/Git 3.0, Indexing, Protocols & CNCF/Kubernetes"
@@ -8600,6 +8672,18 @@ sources:
     dossier_path: dossiers/tidb/README.md
     local_checkout: null
     upstream_repo: pingcap/tidb
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: tikv
+    name: TiKV
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/tikv/README.md
+    local_checkout: null
+    upstream_repo: tikv/tikv
     poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
@@ -9537,6 +9621,18 @@ sources:
     local_checkout: null
     upstream_repo: mikefarah/yq
     poll_tier: tier2-supersede
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: yugabytedb
+    name: YugabyteDB
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Disqualified
+    license: "Split monorepo: core DB Apache-2.0; managed/ and troubleshoot/ Polyform Free Trial License 1.0.0 (LICENSE.md; GitHub ..."
+    dossier_path: dossiers/yugabytedb/README.md
+    local_checkout: null
+    upstream_repo: yugabyte/yugabyte-db
+    poll_tier: none
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -67677,6 +67773,246 @@ items:
     approved_at: 2026-12-20
     decision_note: "Approved clean-room MIT pure-Rust concept from Disqualified dossier; zero code, prompt, or schema reuse."
     fingerprint: 9363b8f05430b6d0
+  - id: FEAT-COUCHDB-001
+    kind: feature
+    source_slug: couchdb
+    source_name: Apache CouchDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: HTTP/JSON document store (src/)
+    summary: Stores schema-free JSON documents with MVCC revision trees and native REST endpoints.
+    origin: dossier
+    origin_ref: dossiers/couchdb/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c29ea02ac4637bfb
+  - id: FEAT-COUCHDB-002
+    kind: feature
+    source_slug: couchdb
+    source_name: Apache CouchDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Multi-primary replication protocol
+    summary: Synchronizes changes reliably between disconnected nodes and edge devices without central locks.
+    origin: dossier
+    origin_ref: dossiers/couchdb/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5341a1d4cb63fc8c
+  - id: FEAT-COUCHDB-003
+    kind: feature
+    source_slug: couchdb
+    source_name: Apache CouchDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Erlang release packaging (rel/, version.mk, rebar.config.script)"
+    summary: "Assembles OTP releases, configs, and version tags (3.5.4)."
+    origin: dossier
+    origin_ref: dossiers/couchdb/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 04eb3382d5a292e4
+  - id: FEAT-COUCHDB-004
+    kind: feature
+    source_slug: couchdb
+    source_name: Apache CouchDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Elixir test & tooling harness (mix.exs, test/, .credo.exs, .formatter.exs)"
+    summary: "Drives integration, replication, and style checks."
+    origin: dossier
+    origin_ref: dossiers/couchdb/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cde5ff282c7a1949
+  - id: FEAT-COUCHDB-005
+    kind: feature
+    source_slug: couchdb
+    source_name: Apache CouchDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Runtime config (config/, dev/, bin/)"
+    summary: "Controls HTTP bind addresses, auth handlers, CORS, and Erlang cluster ports."
+    origin: dossier
+    origin_ref: dossiers/couchdb/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4a254abf65c5c817
+  - id: FEAT-COUCHDB-006
+    kind: feature
+    source_slug: couchdb
+    source_name: Apache CouchDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Shared assets & extra modules (share/, extra/, support/)"
+    summary: "Bundles static console files, helper scripts, and build tooling."
+    origin: dossier
+    origin_ref: dossiers/couchdb/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2f4bb700d45e2a32
+  - id: FEAT-COUCHDB-007
+    kind: feature
+    source_slug: couchdb
+    source_name: Apache CouchDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Admin-party & auth hardening
+    summary: Modern 3.x releases force admin account creation before startup; verify no anonymous admin paths exist.
+    origin: dossier
+    origin_ref: dossiers/couchdb/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7bbc5bc6f3e07522
+  - id: FEAT-COUCHDB-008
+    kind: feature
+    source_slug: couchdb
+    source_name: Apache CouchDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Erlang epmd & cookie isolation
+    summary: Exposed distribution ports combined with weak cookies yield immediate remote BEAM execution.
+    origin: dossier
+    origin_ref: dossiers/couchdb/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a5b9c9725e7d6c86
+  - id: FEAT-COUCHDB-009
+    kind: feature
+    source_slug: couchdb
+    source_name: Apache CouchDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: JavaScript query server
+    summary: Evaluates MapReduce design documents via external JS engines; untrusted design docs expand attack surface.
+    origin: dossier
+    origin_ref: dossiers/couchdb/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1528b8749808735b
+  - id: FEAT-COUCHDB-010
+    kind: feature
+    source_slug: couchdb
+    source_name: Apache CouchDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "License & install guides (LICENSE, NOTICE, INSTALL.Unix.md, INSTALL.Windows.md, BUGS.md)"
+    summary: Documents Apache-2.0 attribution and platform build prerequisites.
+    origin: dossier
+    origin_ref: dossiers/couchdb/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0c6bbee02bd42ca6
+  - id: FEAT-COUCHDB-011
+    kind: feature
+    source_slug: couchdb
+    source_name: Apache CouchDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh never embeds an Erlang/OTP server inside srxd (local offline sync uses pure-Rust CRDTs); it queries external CouchDB HTTP/JSON APIs read-only via srx-policy with epmd/coo...
+    origin: dossier
+    origin_ref: dossiers/couchdb/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 227ed5fcd1a24ddb
+  - id: FEAT-COUCHDB-012
+    kind: feature
+    source_slug: couchdb
+    source_name: Apache CouchDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Offers a dependable Apache-2.0 HTTP/JSON multi-primary document database (7,033 stars, ..."
+    summary: "Offers a dependable Apache-2.0 HTTP/JSON multi-primary document database (7,033 stars, 3.5.4) built for offline-first replication."
+    origin: dossier
+    origin_ref: dossiers/couchdb/README.md#L196
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4cecba9c8d1383c0
   - id: FEAT-CREUSOT-ROCQ-001
     kind: feature
     source_slug: creusot-rocq
@@ -99237,6 +99573,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: a39b4927f4124b11
+  - id: FEAT-FOUNDATIONDB-001
+    kind: feature
+    source_slug: foundationdb
+    source_name: FoundationDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Core server engine (fdbserver/, fdbmonitor/)"
+    summary: "Coordinates transaction proxies, resolvers, commit logs, and storage servers under strict serializability."
+    origin: dossier
+    origin_ref: dossiers/foundationdb/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6140ca19542b4eaf
+  - id: FEAT-FOUNDATIONDB-002
+    kind: feature
+    source_slug: foundationdb
+    source_name: FoundationDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Flow actor runtime (flow/)
+    summary: Custom C++ extension supporting deterministic event-loop simulation for repeatable distributed fault testing.
+    origin: dossier
+    origin_ref: dossiers/foundationdb/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7bb63f2b1d99f48b
+  - id: FEAT-FOUNDATIONDB-003
+    kind: feature
+    source_slug: foundationdb
+    source_name: FoundationDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Client & RPC stack (fdbclient/, fdbrpc/, fdbgrpc/)"
+    summary: Exposes transactional read/write APIs and optional gRPC transport.
+    origin: dossier
+    origin_ref: dossiers/foundationdb/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b430deb74ef84946
+  - id: FEAT-FOUNDATIONDB-004
+    kind: feature
+    source_slug: foundationdb
+    source_name: FoundationDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "CLI & backup tooling (fdbcli/, fdbbackup/)"
+    summary: "Handles cluster status, role coordination, continuous backups, and point-in-time recovery."
+    origin: dossier
+    origin_ref: dossiers/foundationdb/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 461873d9aa97c7ee
+  - id: FEAT-FOUNDATIONDB-005
+    kind: feature
+    source_slug: foundationdb
+    source_name: FoundationDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Multi-language bindings (bindings/)
+    summary: "Ships C, Python, Java, Go, Ruby, and Swift client bindings over the versioned C API."
+    origin: dossier
+    origin_ref: dossiers/foundationdb/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f2fde97f2b933ba9
+  - id: FEAT-FOUNDATIONDB-006
+    kind: feature
+    source_slug: foundationdb
+    source_name: FoundationDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Layer architecture (layers/)
+    summary: "Separates stateless data-model layers (documents, SQL, records) above the core ordered KV engine."
+    origin: dossier
+    origin_ref: dossiers/foundationdb/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 355e31fbe2312b56
+  - id: FEAT-FOUNDATIONDB-007
+    kind: feature
+    source_slug: foundationdb
+    source_name: FoundationDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Kubernetes monitor (fdbkubernetesmonitor/)
+    summary: Supervises rolling restarts and config reloads inside Kubernetes clusters.
+    origin: dossier
+    origin_ref: dossiers/foundationdb/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 533cca1d3fe83664
+  - id: FEAT-FOUNDATIONDB-008
+    kind: feature
+    source_slug: foundationdb
+    source_name: FoundationDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Design & documentation (design/, documentation/, ACKNOWLEDGEMENTS)"
+    summary: "Captures protocol designs, simulation notes, and contributor guidance."
+    origin: dossier
+    origin_ref: dossiers/foundationdb/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 90e451cfe3c69519
+  - id: FEAT-FOUNDATIONDB-009
+    kind: feature
+    source_slug: foundationdb
+    source_name: FoundationDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Build & packaging (CMakeLists.txt, cmake/, packaging/, versions.target.cmake)"
+    summary: Produces cross-platform binaries and installer packages.
+    origin: dossier
+    origin_ref: dossiers/foundationdb/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b1a9640db9573774
+  - id: FEAT-FOUNDATIONDB-010
+    kind: feature
+    source_slug: foundationdb
+    source_name: FoundationDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Cluster discovery file (fdb.cluster.cmake)
+    summary: Coordinates coordinator addresses; leaked or spoofed cluster files expose database routing metadata.
+    origin: dossier
+    origin_ref: dossiers/foundationdb/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4699d9fd25210f27
+  - id: FEAT-FOUNDATIONDB-011
+    kind: feature
+    source_slug: foundationdb
+    source_name: FoundationDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh keeps C++/Flow clusters outside srxd (studying public deterministic-simulation ideas cleanly for srx-verify), enforcing TLS peer verification and isolated fdb.cluster fil..."
+    origin: dossier
+    origin_ref: dossiers/foundationdb/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3f44731ef8a90e72
+  - id: FEAT-FOUNDATIONDB-012
+    kind: feature
+    source_slug: foundationdb
+    source_name: FoundationDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Sets the Apache-2.0 bar for strict-serializable distributed KV storage and deterministi...
+    summary: "Sets the Apache-2.0 bar for strict-serializable distributed KV storage and deterministic simulation testing (16,978 stars, 7.4.11 / 8.0.1)."
+    origin: dossier
+    origin_ref: dossiers/foundationdb/README.md#L196
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 17d5777461786e4b
   - id: FEAT-FREE-CODE-001
     kind: feature
     source_slug: free-code
@@ -112457,6 +113033,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 31612c51374f482f
+  - id: FEAT-GREPTIMEDB-001
+    kind: feature
+    source_slug: greptimedb
+    source_name: GreptimeDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Unified Rust columnar engine (src/)
+    summary: "Stores metrics, logs, and traces inside one object-storage-backed columnar architecture."
+    origin: dossier
+    origin_ref: dossiers/greptimedb/README.md#L39
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a0fe9419e5513c37
+  - id: FEAT-GREPTIMEDB-002
+    kind: feature
+    source_slug: greptimedb
+    source_name: GreptimeDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "In-repo enterprise license (LICENSE-ENTERPRISE, licenserc-enterprise.toml)"
+    summary: "Proprietary files gated behind the enterprise Cargo feature violate Sharbh's clean monorepo policy."
+    origin: dossier
+    origin_ref: dossiers/greptimedb/README.md#L40
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: eb3be79c1f9c610a
+  - id: FEAT-GREPTIMEDB-003
+    kind: feature
+    source_slug: greptimedb
+    source_name: GreptimeDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "OSS license checker (licenserc.toml, LICENSE, licenses/)"
+    summary: Tracks Apache-2.0 headers across non-enterprise crates separately.
+    origin: dossier
+    origin_ref: dossiers/greptimedb/README.md#L41
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fdc7e47f63570ae6
+  - id: FEAT-GREPTIMEDB-004
+    kind: feature
+    source_slug: greptimedb
+    source_name: GreptimeDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Configuration surface (config/, .env.example)"
+    summary: "Tunes frontend, datanode, metasrv, and flownode roles via TOML."
+    origin: dossier
+    origin_ref: dossiers/greptimedb/README.md#L42
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a2f06ad1884ea0d0
+  - id: FEAT-GREPTIMEDB-005
+    kind: feature
+    source_slug: greptimedb
+    source_name: GreptimeDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Fuzz & integration suites (tests-fuzz/, tests-integration/, tests/)"
+    summary: "Exercises SQL/PromQL parsing, compaction, and distributed ingestion recovery."
+    origin: dossier
+    origin_ref: dossiers/greptimedb/README.md#L43
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e2f13847c7d52d68
+  - id: FEAT-GREPTIMEDB-006
+    kind: feature
+    source_slug: greptimedb
+    source_name: GreptimeDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Grafana & docs assets (grafana/, docs/)"
+    summary: Supplies dashboards and operational documentation for observability pipelines.
+    origin: dossier
+    origin_ref: dossiers/greptimedb/README.md#L44
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 30a691a8eddfa3cf
+  - id: FEAT-GREPTIMEDB-007
+    kind: feature
+    source_slug: greptimedb
+    source_name: GreptimeDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Cross-compile & Nix toolchain (Cross.toml, flake.nix, flake.lock, rust-toolchain.toml)"
+    summary: Supports reproducible multi-arch Rust builds.
+    origin: dossier
+    origin_ref: dossiers/greptimedb/README.md#L45
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: acd9150cada7fb40
+  - id: FEAT-GREPTIMEDB-008
+    kind: feature
+    source_slug: greptimedb
+    source_name: GreptimeDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Container & release scripts (docker/, scripts/, cliff.toml, taplo.toml, typos.toml)"
+    summary: Automates image publishing and changelog generation.
+    origin: dossier
+    origin_ref: dossiers/greptimedb/README.md#L46
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a76d0b47d3379ce9
+  - id: FEAT-GREPTIMEDB-009
+    kind: feature
+    source_slug: greptimedb
+    source_name: GreptimeDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Agent & security files (AGENTS.md, CLAUDE.md, SECURITY.md, .agents/, .claude/)"
+    summary: Documents disclosure process and coding guidelines.
+    origin: dossier
+    origin_ref: dossiers/greptimedb/README.md#L47
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9d72c28f396442e5
+  - id: FEAT-GREPTIMEDB-010
+    kind: feature
+    source_slug: greptimedb
+    source_name: GreptimeDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Cargo workspace (Cargo.toml, Cargo.lock, Makefile)"
+    summary: Coordinates dozens of internal Rust crates across single-node and distributed modes.
+    origin: dossier
+    origin_ref: dossiers/greptimedb/README.md#L48
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8d906519a472256a
+  - id: FEAT-GREPTIMEDB-011
+    kind: feature
+    source_slug: greptimedb
+    source_name: GreptimeDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Why Sharbh marks it Disqualified
+    summary: "In-repo LICENSE-ENTERPRISE proprietary source files bar clean monorepo linkage under Sharbh's Apache-2.0 boundary (matching Metabase, Lightdash, and YugabyteDB); Sharbh routes o..."
+    origin: dossier
+    origin_ref: dossiers/greptimedb/README.md#L49
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7ac0b0d07aecd5ab
+  - id: FEAT-GREPTIMEDB-012
+    kind: feature
+    source_slug: greptimedb
+    source_name: GreptimeDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Demonstrates clean Rust unified storage for metrics, logs, and traces over object stora..."
+    summary: "Demonstrates clean Rust unified storage for metrics, logs, and traces over object storage (6,921 stars, v1.3.3)."
+    origin: dossier
+    origin_ref: dossiers/greptimedb/README.md#L196
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d68076d01496ffd5
   - id: FEAT-GREYWALL-001
     kind: feature
     source_slug: greywall
@@ -153037,6 +153853,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: ec3dd294bcace6ad
+  - id: FEAT-MATERIALIZE-001
+    kind: feature
+    source_slug: materialize
+    source_name: Materialize
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Incremental SQL engine (src/)
+    summary: Maintains live SQL materialized views over streaming sources using Timely/Differential Dataflow ideas in Rust.
+    origin: dossier
+    origin_ref: dossiers/materialize/README.md#L39
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: db7f7ea41a7a6898
+  - id: FEAT-MATERIALIZE-002
+    kind: feature
+    source_slug: materialize
+    source_name: Materialize
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Business Source License (LICENSE)
+    summary: "Restricts competitive/production rights explicitly under BSL, disqualifying code, prompt, schema, and runtime linkage inside Sharbh."
+    origin: dossier
+    origin_ref: dossiers/materialize/README.md#L40
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1ed3711d6126d7ab
+  - id: FEAT-MATERIALIZE-003
+    kind: feature
+    source_slug: materialize
+    source_name: Materialize
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Web console (console/)
+    summary: "Provides browser SQL workbench, cluster monitoring, and introspection pages."
+    origin: dossier
+    origin_ref: dossiers/materialize/README.md#L41
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0ea89055f724d98e
+  - id: FEAT-MATERIALIZE-004
+    kind: feature
+    source_slug: materialize
+    source_name: Materialize
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Cargo governance (Cargo.toml, Cargo.lock, deny.toml, about.toml)"
+    summary: Tracks third-party crate licenses and security advisories across the workspace.
+    origin: dossier
+    origin_ref: dossiers/materialize/README.md#L42
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f894b6a84c7da994
+  - id: FEAT-MATERIALIZE-005
+    kind: feature
+    source_slug: materialize
+    source_name: Materialize
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "GitHub Actions hardening (zizmor.yml, ci/)"
+    summary: Audits CI workflows for injection and supply-chain vulnerabilities.
+    origin: dossier
+    origin_ref: dossiers/materialize/README.md#L43
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bcb878616150e963
+  - id: FEAT-MATERIALIZE-006
+    kind: feature
+    source_slug: materialize
+    source_name: Materialize
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "CLI & utility launchers (bin/, misc/)"
+    summary: "Packages helper scripts for builds, testing, and cluster management."
+    origin: dossier
+    origin_ref: dossiers/materialize/README.md#L44
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8110ee53bc613d66
+  - id: FEAT-MATERIALIZE-007
+    kind: feature
+    source_slug: materialize
+    source_name: Materialize
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Verification suite (test/)
+    summary: "Runs distributed SQL correctness, crash-recovery, and performance regressions."
+    origin: dossier
+    origin_ref: dossiers/materialize/README.md#L45
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 34578da945f8a911
+  - id: FEAT-MATERIALIZE-008
+    kind: feature
+    source_slug: materialize
+    source_name: Materialize
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Documentation tree (doc/)
+    summary: "Documents SQL grammar, connectors, and operational deployment models."
+    origin: dossier
+    origin_ref: dossiers/materialize/README.md#L46
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 008477fd357df0e8
+  - id: FEAT-MATERIALIZE-009
+    kind: feature
+    source_slug: materialize
+    source_name: Materialize
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Python & JS tooling (pyproject.toml, package-lock.json, nodesource.asc)"
+    summary: "Supports docs, console builds, and test harnesses."
+    origin: dossier
+    origin_ref: dossiers/materialize/README.md#L47
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: "0b76def6a61f116e"
+  - id: FEAT-MATERIALIZE-010
+    kind: feature
+    source_slug: materialize
+    source_name: Materialize
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Agent guidance (AGENTS.md, CLAUDE.md, .agents/, .claude/)"
+    summary: Documents repo rules for AI coding assistants.
+    origin: dossier
+    origin_ref: dossiers/materialize/README.md#L48
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6684c48043f3d15d
+  - id: FEAT-MATERIALIZE-011
+    kind: feature
+    source_slug: materialize
+    source_name: Materialize
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Why Sharbh marks it Disqualified
+    summary: "BSL is explicitly excluded by AGENTS.md Section 1 from code, prompt, template, schema, and primary runtime linkage; Sharbh routes live streaming SQL workloads strictly to pure A..."
+    origin: dossier
+    origin_ref: dossiers/materialize/README.md#L49
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ae7cf317cf410b83
+  - id: FEAT-MATERIALIZE-012
+    kind: feature
+    source_slug: materialize
+    source_name: Materialize
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Proves strong developer demand for pure-SQL live operational views powering apps and AI...
+    summary: "Proves strong developer demand for pure-SQL live operational views powering apps and AI agents (6,425 stars, v26.56.0)."
+    origin: dossier
+    origin_ref: dossiers/materialize/README.md#L194
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 19c586f14ceab364
   - id: FEAT-MCP-001
     kind: feature
     source_slug: mcp
@@ -210417,6 +211473,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: fd9248c50355cce6
+  - id: FEAT-RISINGWAVE-001
+    kind: feature
+    source_slug: risingwave
+    source_name: RisingWave
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Streaming SQL engine (src/)
+    summary: "Incrementally maintains PostgreSQL-compatible materialized views over Kafka, CDC, and object-storage streams in Rust."
+    origin: dossier
+    origin_ref: dossiers/risingwave/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dcf35cf512cb4664
+  - id: FEAT-RISINGWAVE-002
+    kind: feature
+    source_slug: risingwave
+    source_name: RisingWave
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Standalone mode (standalone/)
+    summary: "Consolidates frontend, compute, meta, and compactor roles into a single process for lightweight testing."
+    origin: dossier
+    origin_ref: dossiers/risingwave/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f8651d3c5a7924d1
+  - id: FEAT-RISINGWAVE-003
+    kind: feature
+    source_slug: risingwave
+    source_name: RisingWave
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Java connector bridge (java/)
+    summary: "Integrates JVM CDC and lakehouse connectors (Debezium, Iceberg, Hudi) alongside native Rust sources."
+    origin: dossier
+    origin_ref: dossiers/risingwave/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: acb42190bc4522e8
+  - id: FEAT-RISINGWAVE-004
+    kind: feature
+    source_slug: risingwave
+    source_name: RisingWave
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Built-in dashboard (dashboard/)
+    summary: "Visualizes streaming DAG fragments, backpressure, actor throughput, and cluster health."
+    origin: dossier
+    origin_ref: dossiers/risingwave/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c69d5f9a96ce150b
+  - id: FEAT-RISINGWAVE-005
+    kind: feature
+    source_slug: risingwave
+    source_name: RisingWave
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Local dev orchestrator (risedev/, risedev.yml)"
+    summary: "Spins up multi-component local topologies with Kafka, MinIO, and Prometheus."
+    origin: dossier
+    origin_ref: dossiers/risingwave/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 723283ab1e705f26
+  - id: FEAT-RISINGWAVE-006
+    kind: feature
+    source_slug: risingwave
+    source_name: RisingWave
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Protobuf contracts (proto/)
+    summary: "Defines internal RPCs across meta, frontend, compute, and compactor nodes."
+    origin: dossier
+    origin_ref: dossiers/risingwave/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1ca13cf85aa7a252
+  - id: FEAT-RISINGWAVE-007
+    kind: feature
+    source_slug: risingwave
+    source_name: RisingWave
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "License enforcement (licenserc.toml, LICENSE)"
+    summary: Verifies uniform Apache-2.0 compliance across repository files.
+    origin: dossier
+    origin_ref: dossiers/risingwave/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dba5df353df260ac
+  - id: FEAT-RISINGWAVE-008
+    kind: feature
+    source_slug: risingwave
+    source_name: RisingWave
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Verification suites (e2e_test/, integration_tests/, lints/)"
+    summary: "Covers SQL correctness, recovery, sink delivery, and style rules."
+    origin: dossier
+    origin_ref: dossiers/risingwave/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 59a37a1dfc7a82cf
+  - id: FEAT-RISINGWAVE-009
+    kind: feature
+    source_slug: risingwave
+    source_name: RisingWave
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Docker & Grafana (docker/, grafana/, docs/)"
+    summary: Packages production deployments and observability dashboards.
+    origin: dossier
+    origin_ref: dossiers/risingwave/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4f4bdfcec207b903
+  - id: FEAT-RISINGWAVE-010
+    kind: feature
+    source_slug: risingwave
+    source_name: RisingWave
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Agent guidance (AGENTS.md, CLAUDE.md, .agents/, .gemini/)"
+    summary: Aligns AI-assisted engineering workflows inside the repo.
+    origin: dossier
+    origin_ref: dossiers/risingwave/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1fd3fe93f3c42b34
+  - id: FEAT-RISINGWAVE-011
+    kind: feature
+    source_slug: risingwave
+    source_name: RisingWave
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh prefers pure Apache-2.0 Rust RisingWave over BSL Materialize; it queries materialized views read-only over PostgreSQL wire protocol via srx-mcp and srx-policy with TLS an...
+    origin: dossier
+    origin_ref: dossiers/risingwave/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bf3fb7762ea5410e
+  - id: FEAT-RISINGWAVE-012
+    kind: feature
+    source_slug: risingwave
+    source_name: RisingWave
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Offers a clean, pure Apache-2.0 Rust streaming SQL database (9,477 stars, v3.1.2) with ..."
+    summary: "Offers a clean, pure Apache-2.0 Rust streaming SQL database (9,477 stars, v3.1.2) with PostgreSQL wire compatibility, standalone/ mode, and built-in dashboard/."
+    origin: dossier
+    origin_ref: dossiers/risingwave/README.md#L197
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 73c1dffe69455616
   - id: FEAT-RMCP-001
     kind: feature
     source_slug: rmcp
@@ -219317,6 +220613,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 4c6c5dc52cae9256
+  - id: FEAT-SENTRY-001
+    kind: feature
+    source_slug: sentry
+    source_name: Sentry
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Error & performance platform (src/, static/)"
+    summary: "Aggregates stack traces, distributed traces, session replays, profiling, and alert rules in Python + TypeScript."
+    origin: dossier
+    origin_ref: dossiers/sentry/README.md#L39
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 235e15e3d46aabc1
+  - id: FEAT-SENTRY-002
+    kind: feature
+    source_slug: sentry
+    source_name: Sentry
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Functional Source License (LICENSE.md)
+    summary: "Enforces FSL-1.1-Apache-2.0, prohibiting competing commercial use and disqualifying code/runtime linkage inside Sharbh."
+    origin: dossier
+    origin_ref: dossiers/sentry/README.md#L40
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 502b64af24dc46f7
+  - id: FEAT-SENTRY-003
+    kind: feature
+    source_slug: sentry
+    source_name: Sentry
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Self-hosted stack (self-hosted/)
+    summary: "Deploys multi-container stack (ClickHouse, Kafka, PostgreSQL, Redis, Snuba, Relay) with heavy resource needs."
+    origin: dossier
+    origin_ref: dossiers/sentry/README.md#L41
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 90b586072a7dcc24
+  - id: FEAT-SENTRY-004
+    kind: feature
+    source_slug: sentry
+    source_name: Sentry
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Modern Python & JS toolchains (uv.lock, pnpm-lock.yaml, rsbuild.config.ts, oxlint.confi..."
+    summary: Coordinates massive monorepo builds and lint checks.
+    origin: dossier
+    origin_ref: dossiers/sentry/README.md#L42
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9cba594851bef000
+  - id: FEAT-SENTRY-005
+    kind: feature
+    source_slug: sentry
+    source_name: Sentry
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "AI & MCP tooling (.mcp.json, agents.toml, warden.toml, .sentry-refactor-tasks/)"
+    summary: Documents internal coding-agent workflows and policy guards.
+    origin: dossier
+    origin_ref: dossiers/sentry/README.md#L43
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 181f167b9ce6b1f6
+  - id: FEAT-SENTRY-006
+    kind: feature
+    source_slug: sentry
+    source_name: Sentry
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "API docs & exceptions (api-docs/, api_exceptions/)"
+    summary: Defines public REST endpoints and error schemas for SDKs and integrations.
+    origin: dossier
+    origin_ref: dossiers/sentry/README.md#L44
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a720377bcec6d864
+  - id: FEAT-SENTRY-007
+    kind: feature
+    source_slug: sentry
+    source_name: Sentry
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Dev environment (devenv/, devservices/, config/)"
+    summary: Provisions local backing services and default configurations.
+    origin: dossier
+    origin_ref: dossiers/sentry/README.md#L45
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 831fd11f85dcb7e7
+  - id: FEAT-SENTRY-008
+    kind: feature
+    source_slug: sentry
+    source_name: Sentry
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Compliance & release tooling (.fossa.yml, .craft.yml, knip.config.ts, migrations_lockfi..."
+    summary: "Automates license scans, releases, dead-code checks, and DB migrations."
+    origin: dossier
+    origin_ref: dossiers/sentry/README.md#L46
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ea7fb86fda05143c
+  - id: FEAT-SENTRY-009
+    kind: feature
+    source_slug: sentry
+    source_name: Sentry
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Testing & fixtures (tests/, fixtures/, jest.config.mjs)"
+    summary: "Exercises event ingestion, symbolication, and UI regression suites."
+    origin: dossier
+    origin_ref: dossiers/sentry/README.md#L47
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f01d21be56d7de03
+  - id: FEAT-SENTRY-010
+    kind: feature
+    source_slug: sentry
+    source_name: Sentry
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Scripts & utilities (scripts/, tools/, build-utils/)"
+    summary: "Supports build packaging, asset compilation, and maintenance tasks."
+    origin: dossier
+    origin_ref: dossiers/sentry/README.md#L48
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fcbc2382ea2aab02
+  - id: FEAT-SENTRY-011
+    kind: feature
+    source_slug: sentry
+    source_name: Sentry
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Why Sharbh marks it Disqualified
+    summary: "FSL-1.1-Apache-2.0 is explicitly excluded by AGENTS.md Section 1 from code, prompt, template, schema, and primary runtime linkage; Sharbh emits telemetry strictly over open OTLP..."
+    origin: dossier
+    origin_ref: dossiers/sentry/README.md#L49
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a845770fb3034c43
+  - id: FEAT-SENTRY-012
+    kind: feature
+    source_slug: sentry
+    source_name: Sentry
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Sets the developer UX standard for correlated error grouping, traces, and alerts (46,05..."
+    summary: "Sets the developer UX standard for correlated error grouping, traces, and alerts (46,050 stars, api@4.14.0)."
+    origin: dossier
+    origin_ref: dossiers/sentry/README.md#L194
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7960467f977e6924
   - id: FEAT-SERENA-001
     kind: feature
     source_slug: serena
@@ -238737,6 +240273,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 5add6ee467256ed0
+  - id: FEAT-TIKV-001
+    kind: feature
+    source_slug: tikv
+    source_name: TiKV
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Core Raft/RocksDB server (src/, cmd/)"
+    summary: Implements strongly consistent distributed transactional KV storage using Multi-Raft groups and RocksDB engines.
+    origin: dossier
+    origin_ref: dossiers/tikv/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c3ce90c2efc1a994
+  - id: FEAT-TIKV-002
+    kind: feature
+    source_slug: tikv
+    source_name: TiKV
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Modular Rust crates (components/)
+    summary: "Decomposes coprocessor, RaftStore, encryption, backup, CDC, and resource control into focused workspace crates."
+    origin: dossier
+    origin_ref: dossiers/tikv/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 35d25dea2534a89f
+  - id: FEAT-TIKV-003
+    kind: feature
+    source_slug: tikv
+    source_name: TiKV
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Security & FIPS support (security/, Dockerfile.FIPS, SECURITY.md)"
+    summary: "Adds mTLS, role checks, and encryption-at-rest primitives for regulated clusters."
+    origin: dossier
+    origin_ref: dossiers/tikv/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: acaacb1bd81ca6db
+  - id: FEAT-TIKV-004
+    kind: feature
+    source_slug: tikv
+    source_name: TiKV
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Fuzzing harness (fuzz/)
+    summary: "Continuously tests parsers, coprocessor expressions, and serialization boundaries for memory/panic safety."
+    origin: dossier
+    origin_ref: dossiers/tikv/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ba3b3b053ab7266b
+  - id: FEAT-TIKV-005
+    kind: feature
+    source_slug: tikv
+    source_name: TiKV
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Telemetry & observability (metrics/)
+    summary: Exports Prometheus counters and latency histograms across Raft and storage threads.
+    origin: dossier
+    origin_ref: dossiers/tikv/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 74813eb0795d3abe
+  - id: FEAT-TIKV-006
+    kind: feature
+    source_slug: tikv
+    source_name: TiKV
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Dependency & license policy (deny.toml, Cargo.toml, Cargo.lock, patches/)"
+    summary: "Mirrors Sharbh's own Rust dependency governance discipline."
+    origin: dossier
+    origin_ref: dossiers/tikv/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 514b0358c81b320a
+  - id: FEAT-TIKV-007
+    kind: feature
+    source_slug: tikv
+    source_name: TiKV
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Performance guide (PERFORMANCE_CRITICAL_PATH.md)
+    summary: "Documents hot-path locking, scheduling, and IO considerations for contributors."
+    origin: dossier
+    origin_ref: dossiers/tikv/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8f3aa4e3132c97fa
+  - id: FEAT-TIKV-008
+    kind: feature
+    source_slug: tikv
+    source_name: TiKV
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Config templates (etc/, docker-compose.yml, docker-compose.README.md)"
+    summary: Supplies reference single-host and multi-node topologies.
+    origin: dossier
+    origin_ref: dossiers/tikv/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a265cef979fb5735
+  - id: FEAT-TIKV-009
+    kind: feature
+    source_slug: tikv
+    source_name: TiKV
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Integration & unit tests (tests/, scripts/, ci-build/)"
+    summary: "Drives failover, split-brain, and snapshot-recovery verification."
+    origin: dossier
+    origin_ref: dossiers/tikv/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f57e33d3e1305c6d
+  - id: FEAT-TIKV-010
+    kind: feature
+    source_slug: tikv
+    source_name: TiKV
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Agent instructions (AGENTS.md, CLAUDE.md, CODE_COMMENT_STYLE.md, OWNERS)"
+    summary: Guides automated and human Rust contributions.
+    origin: dossier
+    origin_ref: dossiers/tikv/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 07700d5ed7b72de5
+  - id: FEAT-TIKV-011
+    kind: feature
+    source_slug: tikv
+    source_name: TiKV
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh never embeds distributed Multi-Raft cluster storage inside srxd; it connects externally via srx-policy-gated gRPC clients with mTLS/FIPS cert rotation in srx-vault and en...
+    origin: dossier
+    origin_ref: dossiers/tikv/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2038d9bb5cbbe727
+  - id: FEAT-TIKV-012
+    kind: feature
+    source_slug: tikv
+    source_name: TiKV
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Delivers CNCF-graduated Apache-2.0 Multi-Raft transactional KV storage in Rust (17,009 ..."
+    summary: "Delivers CNCF-graduated Apache-2.0 Multi-Raft transactional KV storage in Rust (17,009 stars, v8.5.8) with Dockerfile.FIPS and fuzz/."
+    origin: dossier
+    origin_ref: dossiers/tikv/README.md#L197
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a6cd15ab0d4fc6e7
   - id: FEAT-TILT-001
     kind: feature
     source_slug: tilt
@@ -262137,6 +263913,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: f93bfbfccd062d90
+  - id: FEAT-YUGABYTEDB-001
+    kind: feature
+    source_slug: yugabytedb
+    source_name: YugabyteDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Core DocDB & consensus (src/yb/)
+    summary: "Implements Raft-replicated tablet storage, distributed transactions, and master/tserver processes under Apache-2.0."
+    origin: dossier
+    origin_ref: dossiers/yugabytedb/README.md#L39
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6e610852ab0f8a9c
+  - id: FEAT-YUGABYTEDB-002
+    kind: feature
+    source_slug: yugabytedb
+    source_name: YugabyteDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "PostgreSQL compatibility layer (src/postgres/, pg15_tests/)"
+    summary: Adapts PostgreSQL query execution for YSQL distributed SQL compatibility.
+    origin: dossier
+    origin_ref: dossiers/yugabytedb/README.md#L40
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8b3752255b45db9d
+  - id: FEAT-YUGABYTEDB-003
+    kind: feature
+    source_slug: yugabytedb
+    source_name: YugabyteDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Connection pooling (src/odyssey/)
+    summary: Bundles a BSD-style connection pooler noted explicitly inside LICENSE.md.
+    origin: dossier
+    origin_ref: dossiers/yugabytedb/README.md#L41
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 97f94c67e536d0f9
+  - id: FEAT-YUGABYTEDB-004
+    kind: feature
+    source_slug: yugabytedb
+    source_name: YugabyteDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Commercial control plane (managed/, troubleshoot/)"
+    summary: "Ships YugabyteDB Anywhere (Scala/Java backend, React UI, installers) under Polyform Free Trial License 1.0.0, disqualifying monorepo linkage."
+    origin: dossier
+    origin_ref: dossiers/yugabytedb/README.md#L42
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 41d0e84751fe987f
+  - id: FEAT-YUGABYTEDB-005
+    kind: feature
+    source_slug: yugabytedb
+    source_name: YugabyteDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Cluster UI (yugabyted-ui/)
+    summary: Provides local single-node and multi-node topology status in browsers.
+    origin: dossier
+    origin_ref: dossiers/yugabytedb/README.md#L43
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 97d48880d1ffabd7
+  - id: FEAT-YUGABYTEDB-006
+    kind: feature
+    source_slug: yugabytedb
+    source_name: YugabyteDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Architecture docs (architecture/)
+    summary: "Documents replication, sharding, and transaction protocol internals."
+    origin: dossier
+    origin_ref: dossiers/yugabytedb/README.md#L44
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 82e560b111c4491a
+  - id: FEAT-YUGABYTEDB-007
+    kind: feature
+    source_slug: yugabytedb
+    source_name: YugabyteDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Protobuf & build manifests (buf.yaml, buf.lock, CMakeLists.txt, yb_build.sh)"
+    summary: "Coordinates multi-language C++/Java/Python builds (java/, python/, cmake_modules/)."
+    origin: dossier
+    origin_ref: dossiers/yugabytedb/README.md#L45
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6e4980749ca366c4
+  - id: FEAT-YUGABYTEDB-008
+    kind: feature
+    source_slug: yugabytedb
+    source_name: YugabyteDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Cloud & container assets (cloud/, docker/, yb_release_manifest.json)"
+    summary: Packages deployment images and release metadata.
+    origin: dossier
+    origin_ref: dossiers/yugabytedb/README.md#L46
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7c3db52bca4a2ffa
+  - id: FEAT-YUGABYTEDB-009
+    kind: feature
+    source_slug: yugabytedb
+    source_name: YugabyteDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Agent & review files (AGENTS.md, REVIEW.md, .agents/, .claude/, .cursor/)"
+    summary: Supplies repository workflow rules for AI coding assistants.
+    origin: dossier
+    origin_ref: dossiers/yugabytedb/README.md#L47
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b387b88f39ac83ad
+  - id: FEAT-YUGABYTEDB-010
+    kind: feature
+    source_slug: yugabytedb
+    source_name: YugabyteDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "License compliance tooling (.fossa-local.yml, .fossa-platform.yml, LICENSE.md, NOTICE.txt)"
+    summary: Separates Apache-2.0 core binaries from Polyform YBA artifacts.
+    origin: dossier
+    origin_ref: dossiers/yugabytedb/README.md#L48
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a5f006f594d8cf9f
+  - id: FEAT-YUGABYTEDB-011
+    kind: feature
+    source_slug: yugabytedb
+    source_name: YugabyteDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Why Sharbh marks it Disqualified
+    summary: "In-repo Polyform Free Trial License 1.0.0 (managed/, troubleshoot/) bars clean monorepo code, schema, prompt, or runtime linkage under Sharbh's Apache-2.0 boundary; Sharbh route..."
+    origin: dossier
+    origin_ref: dossiers/yugabytedb/README.md#L49
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f1d583dc256f3c64
+  - id: FEAT-YUGABYTEDB-012
+    kind: feature
+    source_slug: yugabytedb
+    source_name: YugabyteDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Offers distributed Raft-replicated PostgreSQL compatibility (10,710 stars, v2024.2.12.0..."
+    summary: "Offers distributed Raft-replicated PostgreSQL compatibility (10,710 stars, v2024.2.12.0 / v2026.1.3.3) with standalone Apache-2.0 core binaries."
+    origin: dossier
+    origin_ref: dossiers/yugabytedb/README.md#L196
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d7e9d64225eb7bfa
   - id: FEAT-Z3-SMT-SOLVER-001
     kind: feature
     source_slug: z3-smt-solver
@@ -299397,6 +301413,106 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: d405ee50f26bc47b
+  - id: PAIN-COUCHDB-001
+    kind: pain-point
+    source_slug: couchdb
+    source_name: Apache CouchDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Simple HTTP/JSON multi-primary sync vs. Erlang/JS view ops
+    summary: "Offline-first replication is uniquely ergonomic under Apache-2.0, yet requires careful epmd/cookie isolation, compaction management, and JS view limits."
+    origin: dossier
+    origin_ref: dossiers/couchdb/README.md#L104
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 61c65031fdfb723a
+  - id: PAIN-COUCHDB-002
+    kind: pain-point
+    source_slug: couchdb
+    source_name: Apache CouchDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External document database
+    summary: Sharbh keeps CouchDB strictly outside srxd as an Interop target.
+    origin: dossier
+    origin_ref: dossiers/couchdb/README.md#L105
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7827e7d4d545c9fb
+  - id: PAIN-COUCHDB-003
+    kind: pain-point
+    source_slug: couchdb
+    source_name: Apache CouchDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Exposing Erlang distribution ports or weak cookies on shared networks.
+    summary: Exposing Erlang distribution ports or weak cookies on shared networks.
+    origin: dossier
+    origin_ref: dossiers/couchdb/README.md#L206
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cf977f1c73564e83
+  - id: PAIN-COUCHDB-004
+    kind: pain-point
+    source_slug: couchdb
+    source_name: Apache CouchDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Evaluating untrusted JavaScript design documents inside database query servers.
+    summary: Evaluating untrusted JavaScript design documents inside database query servers.
+    origin: dossier
+    origin_ref: dossiers/couchdb/README.md#L207
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f4da4c560e5b6398
+  - id: PAIN-COUCHDB-005
+    kind: pain-point
+    source_slug: couchdb
+    source_name: Apache CouchDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Requiring an Erlang/OTP runtime and disk compaction ops for local workspace sync.
+    summary: Requiring an Erlang/OTP runtime and disk compaction ops for local workspace sync.
+    origin: dossier
+    origin_ref: dossiers/couchdb/README.md#L208
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0f8421087f54f5b2
   - id: PAIN-CREUSOT-ROCQ-001
     kind: pain-point
     source_slug: creusot-rocq
@@ -315957,6 +318073,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 88ccf71f5cf8222f
+  - id: PAIN-FOUNDATIONDB-001
+    kind: pain-point
+    source_slug: foundationdb
+    source_name: FoundationDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Unmatched deterministic simulation & serializability vs. bare KV ergonomics
+    summary: "Strict ACID KV and flow/ simulation excel as a database substrate, yet require separate layers, TLS peer boundaries, and C++ build weight."
+    origin: dossier
+    origin_ref: dossiers/foundationdb/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 135b68bd6b64f522
+  - id: PAIN-FOUNDATIONDB-002
+    kind: pain-point
+    source_slug: foundationdb
+    source_name: FoundationDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External storage target
+    summary: Sharbh keeps FoundationDB strictly outside srxd as an Interop backend.
+    origin: dossier
+    origin_ref: dossiers/foundationdb/README.md#L105
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 69241fa1dfceb09e
+  - id: PAIN-FOUNDATIONDB-003
+    kind: pain-point
+    source_slug: foundationdb
+    source_name: FoundationDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Operating without built-in fine-grained per-tenant authorization inside the core store.
+    summary: Operating without built-in fine-grained per-tenant authorization inside the core store.
+    origin: dossier
+    origin_ref: dossiers/foundationdb/README.md#L206
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 46d01aa1eea4d368
+  - id: PAIN-FOUNDATIONDB-004
+    kind: pain-point
+    source_slug: foundationdb
+    source_name: FoundationDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Heavy C++/Flow/Swift build dependencies inside local developer tooling.
+    summary: Heavy C++/Flow/Swift build dependencies inside local developer tooling.
+    origin: dossier
+    origin_ref: dossiers/foundationdb/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a90c5be5e1809706
+  - id: PAIN-FOUNDATIONDB-005
+    kind: pain-point
+    source_slug: foundationdb
+    source_name: FoundationDB
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Relying on plaintext fdb.cluster files distributed loosely across developer hosts.
+    summary: Relying on plaintext fdb.cluster files distributed loosely across developer hosts.
+    origin: dossier
+    origin_ref: dossiers/foundationdb/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6ccc14b87878f6c6
   - id: PAIN-FREE-CODE-001
     kind: pain-point
     source_slug: free-code
@@ -323637,6 +325853,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 73f73af8d3de418b
+  - id: PAIN-GREPTIMEDB-001
+    kind: pain-point
+    source_slug: greptimedb
+    source_name: GreptimeDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Unified Rust observability engine vs. open-core repo split
+    summary: "Consolidating metrics, logs, and traces on object storage in Rust is compelling, yet shipping LICENSE-ENTERPRISE files inside the same workspace breaks clean Apache-2.0 reuse."
+    origin: dossier
+    origin_ref: dossiers/greptimedb/README.md#L104
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3aec7703933b6734
+  - id: PAIN-GREPTIMEDB-002
+    kind: pain-point
+    source_slug: greptimedb
+    source_name: GreptimeDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Hard disqualification
+    summary: "Sharbh excludes the monorepo strictly from code, prompt, schema, and primary runtime linkage."
+    origin: dossier
+    origin_ref: dossiers/greptimedb/README.md#L105
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8f2fde864cb72357
+  - id: PAIN-GREPTIMEDB-003
+    kind: pain-point
+    source_slug: greptimedb
+    source_name: GreptimeDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Mixing LICENSE-ENTERPRISE proprietary source files inside an Apache-2.0 Rust workspace ...
+    summary: Mixing LICENSE-ENTERPRISE proprietary source files inside an Apache-2.0 Rust workspace behind a Cargo feature flag.
+    origin: dossier
+    origin_ref: dossiers/greptimedb/README.md#L206
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6216f5bbb8d5c262
+  - id: PAIN-GREPTIMEDB-004
+    kind: pain-point
+    source_slug: greptimedb
+    source_name: GreptimeDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Creating license-compliance ambiguity for downstream Rust packagers.
+    summary: Creating license-compliance ambiguity for downstream Rust packagers.
+    origin: dossier
+    origin_ref: dossiers/greptimedb/README.md#L207
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6879ad8dd1afc899
+  - id: PAIN-GREPTIMEDB-005
+    kind: pain-point
+    source_slug: greptimedb
+    source_name: GreptimeDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Requiring heavy distributed observability servers for local developer sessions.
+    summary: Requiring heavy distributed observability servers for local developer sessions.
+    origin: dossier
+    origin_ref: dossiers/greptimedb/README.md#L208
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6b62f54c0d223075
   - id: PAIN-GREYWALL-001
     kind: pain-point
     source_slug: greywall
@@ -345697,6 +348013,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 63f419b6a2893dd6
+  - id: PAIN-MATERIALIZE-001
+    kind: pain-point
+    source_slug: materialize
+    source_name: Materialize
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Expressive incremental SQL in Rust vs. BSL lock-in
+    summary: "Live SQL views for apps and agents are technically impressive, yet BSL removes open-source freedom and blocks Sharbh linkage."
+    origin: dossier
+    origin_ref: dossiers/materialize/README.md#L102
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fe527ad2fc5d5234
+  - id: PAIN-MATERIALIZE-002
+    kind: pain-point
+    source_slug: materialize
+    source_name: Materialize
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Hard disqualification
+    summary: Sharbh excludes Materialize strictly under AGENTS.md Section 1.
+    origin: dossier
+    origin_ref: dossiers/materialize/README.md#L103
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 470d4d157eb6e241
+  - id: PAIN-MATERIALIZE-003
+    kind: pain-point
+    source_slug: materialize
+    source_name: Materialize
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Source-available BSL licensing blocking permissive open-source reuse.
+    summary: Source-available BSL licensing blocking permissive open-source reuse.
+    origin: dossier
+    origin_ref: dossiers/materialize/README.md#L204
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d960dca5d7530b01
+  - id: PAIN-MATERIALIZE-004
+    kind: pain-point
+    source_slug: materialize
+    source_name: Materialize
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Disabling public GitHub issue tracking for community transparency.
+    summary: Disabling public GitHub issue tracking for community transparency.
+    origin: dossier
+    origin_ref: dossiers/materialize/README.md#L205
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5c863f12e9b9e54c
+  - id: PAIN-MATERIALIZE-005
+    kind: pain-point
+    source_slug: materialize
+    source_name: Materialize
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Commercial lock-in inside foundational live-view infrastructure.
+    summary: Commercial lock-in inside foundational live-view infrastructure.
+    origin: dossier
+    origin_ref: dossiers/materialize/README.md#L206
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b8b34ae016c0622d
   - id: PAIN-MCP-001
     kind: pain-point
     source_slug: mcp
@@ -376877,6 +379293,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 38ab671e833c447f
+  - id: PAIN-RISINGWAVE-001
+    kind: pain-point
+    source_slug: risingwave
+    source_name: RisingWave
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Pure Apache-2.0 Rust streaming SQL vs. distributed state ops
+    summary: "Clean license and PostgreSQL-wire DX beat BSL Materialize, yet production clusters still require object storage, meta stores, and careful compaction tuning."
+    origin: dossier
+    origin_ref: dossiers/risingwave/README.md#L105
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2e31655316ed94e2
+  - id: PAIN-RISINGWAVE-002
+    kind: pain-point
+    source_slug: risingwave
+    source_name: RisingWave
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External streaming DB
+    summary: Sharbh keeps RisingWave strictly outside srxd as an Interop target.
+    origin: dossier
+    origin_ref: dossiers/risingwave/README.md#L106
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 412f0d8102e2c592
+  - id: PAIN-RISINGWAVE-003
+    kind: pain-point
+    source_slug: risingwave
+    source_name: RisingWave
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Requiring distributed object storage, meta nodes, and JVM CDC bridges for local develop..."
+    summary: "Requiring distributed object storage, meta nodes, and JVM CDC bridges for local developer tooling."
+    origin: dossier
+    origin_ref: dossiers/risingwave/README.md#L207
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cbe56d9b9999255b
+  - id: PAIN-RISINGWAVE-004
+    kind: pain-point
+    source_slug: risingwave
+    source_name: RisingWave
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Leaving internal dashboard/ or meta RPC endpoints accessible without authentication.
+    summary: Leaving internal dashboard/ or meta RPC endpoints accessible without authentication.
+    origin: dossier
+    origin_ref: dossiers/risingwave/README.md#L208
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f87bbfb3aacd7933
+  - id: PAIN-RISINGWAVE-005
+    kind: pain-point
+    source_slug: risingwave
+    source_name: RisingWave
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Running unbounded stateful joins without strict timeout and memory limits.
+    summary: Running unbounded stateful joins without strict timeout and memory limits.
+    origin: dossier
+    origin_ref: dossiers/risingwave/README.md#L209
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 38d18d927af6fbaf
   - id: PAIN-RMCP-001
     kind: pain-point
     source_slug: rmcp
@@ -381437,6 +383953,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: c8fdf0150180f11e
+  - id: PAIN-SENTRY-001
+    kind: pain-point
+    source_slug: sentry
+    source_name: Sentry
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Best-in-class error-triage DX vs. FSL & self-hosted weight
+    summary: "Sentry sets the UX bar for developer error monitoring, yet FSL-1.1-Apache-2.0 restrictions and massive self-hosted stacks conflict with Sharbh's lightweight Apache-2.0 posture."
+    origin: dossier
+    origin_ref: dossiers/sentry/README.md#L102
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e2f7967c4a1ff19f
+  - id: PAIN-SENTRY-002
+    kind: pain-point
+    source_slug: sentry
+    source_name: Sentry
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Hard disqualification
+    summary: Sharbh excludes Sentry strictly under AGENTS.md Section 1.
+    origin: dossier
+    origin_ref: dossiers/sentry/README.md#L103
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 45137df8a2daa427
+  - id: PAIN-SENTRY-003
+    kind: pain-point
+    source_slug: sentry
+    source_name: Sentry
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Source-available FSL-1.1-Apache-2.0 non-compete licensing inside core observability tools.
+    summary: Source-available FSL-1.1-Apache-2.0 non-compete licensing inside core observability tools.
+    origin: dossier
+    origin_ref: dossiers/sentry/README.md#L204
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9f45bd2bb13c9b2f
+  - id: PAIN-SENTRY-004
+    kind: pain-point
+    source_slug: sentry
+    source_name: Sentry
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Shipping heavyweight multi-service stacks (Kafka/ClickHouse/PG/Redis/Snuba) for develop...
+    summary: Shipping heavyweight multi-service stacks (Kafka/ClickHouse/PG/Redis/Snuba) for developer diagnostics.
+    origin: dossier
+    origin_ref: dossiers/sentry/README.md#L205
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a66880eecf71f74a
+  - id: PAIN-SENTRY-005
+    kind: pain-point
+    source_slug: sentry
+    source_name: Sentry
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Transmitting unscrubbed local variables, paths, or secrets inside default crash reports."
+    summary: "Transmitting unscrubbed local variables, paths, or secrets inside default crash reports."
+    origin: dossier
+    origin_ref: dossiers/sentry/README.md#L206
+    sharbh_owner: srx-telemetry
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 92159a8a3eb69b53
   - id: PAIN-SERENA-001
     kind: pain-point
     source_slug: serena
@@ -392537,6 +395153,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 294dc17c8bab3f07
+  - id: PAIN-TIKV-001
+    kind: pain-point
+    source_slug: tikv
+    source_name: TiKV
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Battle-tested Rust Multi-Raft KV vs. cluster ops weight
+    summary: "Pure-Rust Apache-2.0 transactional KV scales massively with TiDB, yet requires external PD coordination and careful RocksDB compaction tuning."
+    origin: dossier
+    origin_ref: dossiers/tikv/README.md#L105
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4cc14ea0e59f64dd
+  - id: PAIN-TIKV-002
+    kind: pain-point
+    source_slug: tikv
+    source_name: TiKV
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External storage target
+    summary: Sharbh keeps TiKV strictly outside srxd as an Interop target.
+    origin: dossier
+    origin_ref: dossiers/tikv/README.md#L106
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7cfd1eabf04b6083
+  - id: PAIN-TIKV-003
+    kind: pain-point
+    source_slug: tikv
+    source_name: TiKV
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Requiring multi-node PD and RocksDB cluster administration for local developer state.
+    summary: Requiring multi-node PD and RocksDB cluster administration for local developer state.
+    origin: dossier
+    origin_ref: dossiers/tikv/README.md#L207
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 92b994660a6a0dc3
+  - id: PAIN-TIKV-004
+    kind: pain-point
+    source_slug: tikv
+    source_name: TiKV
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Leaving internal KV, Raft, or metrics ports accessible without strict mTLS."
+    summary: "Leaving internal KV, Raft, or metrics ports accessible without strict mTLS."
+    origin: dossier
+    origin_ref: dossiers/tikv/README.md#L208
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6b706ba80e9c6e64
+  - id: PAIN-TIKV-005
+    kind: pain-point
+    source_slug: tikv
+    source_name: TiKV
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Long-lived static disk-encryption master keys outside a managed vault.
+    summary: Long-lived static disk-encryption master keys outside a managed vault.
+    origin: dossier
+    origin_ref: dossiers/tikv/README.md#L209
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 43f9c1bffe1e4e4b
   - id: PAIN-TILT-001
     kind: pain-point
     source_slug: tilt
@@ -408457,6 +411173,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: e9145c70229d4f00
+  - id: PAIN-YUGABYTEDB-001
+    kind: pain-point
+    source_slug: yugabytedb
+    source_name: YugabyteDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: PostgreSQL-compatible distributed SQL vs. monorepo license split
+    summary: "Geo-distributed Raft storage with YSQL compatibility is strong, yet mixing Apache-2.0 core and Polyform Free Trial 1.0.0 management code creates high legal and build friction."
+    origin: dossier
+    origin_ref: dossiers/yugabytedb/README.md#L104
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 258ddcc6cb9a12b8
+  - id: PAIN-YUGABYTEDB-002
+    kind: pain-point
+    source_slug: yugabytedb
+    source_name: YugabyteDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Hard disqualification
+    summary: "Sharbh excludes the monorepo from code, prompt, schema, and primary runtime linkage."
+    origin: dossier
+    origin_ref: dossiers/yugabytedb/README.md#L105
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3d7a181ec349731e
+  - id: PAIN-YUGABYTEDB-003
+    kind: pain-point
+    source_slug: yugabytedb
+    source_name: YugabyteDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Bundling 32-day Polyform Free Trial License 1.0.0 management software inside an Apache-...
+    summary: Bundling 32-day Polyform Free Trial License 1.0.0 management software inside an Apache-2.0 database repository.
+    origin: dossier
+    origin_ref: dossiers/yugabytedb/README.md#L206
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e6568d6a7d9fc92b
+  - id: PAIN-YUGABYTEDB-004
+    kind: pain-point
+    source_slug: yugabytedb
+    source_name: YugabyteDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Heavy multi-language monorepo build chains (C++, Java, Scala, React) for local tooling."
+    summary: "Heavy multi-language monorepo build chains (C++, Java, Scala, React) for local tooling."
+    origin: dossier
+    origin_ref: dossiers/yugabytedb/README.md#L207
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8099ec0b6e96c0f1
+  - id: PAIN-YUGABYTEDB-005
+    kind: pain-point
+    source_slug: yugabytedb
+    source_name: YugabyteDB
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Carrying a 9,577-issue backlog across mixed open-source and commercial boundaries."
+    summary: "Carrying a 9,577-issue backlog across mixed open-source and commercial boundaries."
+    origin: dossier
+    origin_ref: dossiers/yugabytedb/README.md#L208
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 828709a843f38436
   - id: PAIN-Z3-SMT-SOLVER-001
     kind: pain-point
     source_slug: z3-smt-solver

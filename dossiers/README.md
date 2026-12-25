@@ -745,6 +745,14 @@
 | ClearML | [clearml](./clearml/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Evidence | [evidence](./evidence/README.md) | Open-source, **MIT** | **Interop** |
 | Apache Lucene | [lucene](./lucene/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| YugabyteDB | [yugabytedb](./yugabytedb/README.md) | Split: **`Apache-2.0`** / **`Polyform Free Trial 1.0.0`** (`managed/`) | **Disqualified** |
+| TiKV | [tikv](./tikv/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| FoundationDB | [foundationdb](./foundationdb/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Apache CouchDB | [couchdb](./couchdb/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| GreptimeDB | [greptimedb](./greptimedb/README.md) | Split: **`Apache-2.0`** / **`LICENSE-ENTERPRISE`** | **Disqualified** |
+| RisingWave | [risingwave](./risingwave/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Materialize | [materialize](./materialize/README.md) | Source-available, **`BSL`** | **Disqualified** |
+| Sentry | [sentry](./sentry/README.md) | Source-available, **`FSL-1.1-Apache-2.0`** | **Disqualified** |
 
 ### 11. Design-to-Code, Frontend, Mobile & Game-Engine Surfaces (Domain C)
 
