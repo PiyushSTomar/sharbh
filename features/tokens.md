@@ -55,6 +55,7 @@ flowchart LR
 
 ### Stage 6: Minimal Prompt, Stubs, `llguidance`, and STE-100 Boundary
 * Run minimal prompt mode under `1,000` tokens against `ADEMark` "hello tax" baselines (`19.5K–120K+` in common tools).
+* Lock the fixed `9`-tool `Zone 0` hybrid discovery prefix (`<= 1,400` tokens; measured `613` tokens) in `srx-agent` ([ADR-0029](../adr/0029-ptc.md)). Serve on-demand `.d.ts` stubs through `search_tools`, wrap `execute_code` output in `ToolOutputEnvelope` (`4 KiB` inline cap + `CAS` spill), and verify `>= 50%` token and round-trip reduction (plus `<= 1.00x` on `small_core`) with `cargo xtask bench codemode`.
 * Load `50–100`-token `SKILL.md` stubs at startup and expand full skill bodies only on trigger.
 * Sync unchanged instruction files via SHA-256 `instruction_blob` deltas.
 * Enforce structured tool payloads with `llguidance` constrained decoding on local models.

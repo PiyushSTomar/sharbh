@@ -64,6 +64,14 @@ Sharbh may author a first-party pure-Rust typed `srx-ptc` bytecode interpreter b
 * Defer `wasmtime >= 48.0.12` LTS AOT, local `.cwasm` caching (lockfiles pin portable `.wasm` only), `HubArtifactClass::WasiPlugin`, and `sharbh:core@2.0.0` modular worlds to `v0.4.0`.
 * In `sharbh:core@2.0.0`, align `gate-decision` to four-state `PolicyVerdict` (`allow`, `require-approval`, `require-declassification`, `deny`), replace unscoped `cas-stream.read-span(digest)` with opaque invocation-scoped `cas-handle` grants (`16 MiB` `put-blob` cap), and cancel suspended async host calls on emergency CRL revoke (`<= 1 s`).
 
+## Addendum (`2026-12-26`, `ADR-0029` / `design/ptc.md`)
+
+[ADR-0029](./0029-ptc.md) ships pure-Rust `#![forbid(unsafe_code)]` `srx-ptc` (`PtcVmRunner`) inside `crates/srx-wasm/src/ptc/` for `v0.1.0` `0G` read-only `FF-039`:
+
+* Deletes `CodemodeRunner` and the `0G` `PtcOutcome::Suspended` path; keeps `sharbh:core@1.0.0` intact.
+* Runs disposable `srx-wasm --worker-ptc --worker-fd <fd>` workers under 3-OS `srx-jail` (`JailPlan::inherit_handles`) with `srxd`-owned `Origin` taint and `AgentPolicyGate`.
+* Keeps `wasmtime >= 48.0.12` LTS AOT deferred to `v0.4.0` durable polyglot plugins (`FF-172`).
+
 ## Exit Trigger
 
 Author `srx-ptc` or evaluate another `WASI` runtime if `wasmtime` LTS incurs an unpatched sandbox-escape CVE or misses startup budgets in CI.

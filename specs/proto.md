@@ -6,7 +6,7 @@
 * **Status:** Normative (Pre-Code Freeze)
 * **Standard:** ASD-STE100 Issue 9
 * **Owned Crates:** `srx-proto`, `srx-proto-sys`, `srx-wit`
-* **Frozen ADRs:** [ADR-0004: Text Buffer Line](../adr/0004-buffer.md) | [ADR-0006: Agent Runtime and Transport](../adr/0006-transport.md) | [ADR-0007: PTC and Extension Boundary](../adr/0007-sandbox.md) | [ADR-0011: Local-First Hybrid LLM Inference](../adr/0011-inference.md)
+* **Frozen ADRs:** [ADR-0004: Text Buffer Line](../adr/0004-buffer.md) | [ADR-0006: Agent Runtime and Transport](../adr/0006-transport.md) | [ADR-0007: PTC and Extension Boundary](../adr/0007-sandbox.md) | [ADR-0011: Local-First Hybrid LLM Inference](../adr/0011-inference.md) | [ADR-0029: Pure-Rust PTC (Code Mode)](../adr/0029-ptc.md)
 * **Cross-References:** [ADR Index](../adr/README.md) | [Sharbh Concept Brief](../design/sharbh.md) | [Compute Spec](../features/compute.md) | [Defaults Spec](../features/defaults.md) | [Security Spec](../features/security.md) | [Terminal Spec](../features/terminal.md) | [VCS Spec](../features/vcs.md) | [Verification Spec](../features/verification.md) | [WASM/WASI Dossier](../dossiers/wasm-wasi/README.md)
 
 This document defines the wire protocol, typed contracts, peer authentication, and `WASI 0.3` WIT interfaces for `srx-proto` and `srx-wit`.
@@ -1732,7 +1732,7 @@ Partitioned `RpcEnvelope::kind: u16` ranges:
 | `0x0000..=0x00FF` | Handshake and `srx-pty` control | `0x0001..=0x0009` `CMD_*`; `0x000A` `CMD_OPEN_VIEWPORT_SHM`; `0x000B` `CMD_REBIND_VIEWPORT_SHM`; `0x000C` `CMD_ADOPT_HANDOVER`; `0x0010..=0x005F` `daemon_rpc.rs`; `0x0076` `CMD_AUDIT_EXPORT`; `0x0077` `CMD_DIAG_BUNDLE`; `0x00B0..=0x00B2` `CMD_EDITOR_*`; `0x00B3..=0x00B6` `CMD_ORG_*` (`SEAM-03`, §3.3.2); `0x00B7..=0x00CF` free |
 | `0x0100..=0x01FF` | Kernel, Task DAG, leases, inbox, plan | `0x0110..=0x0113` `PROJECT_*` / `ACTIVITY_*`; `0x0120` `TAB_REF_RESOLVE`; `0x0130..=0x013F` `PLAN_*` (`LIST`, `GET`, `MUTATE`, `PROPOSE`, `DISPATCH`, `SYNC`, `DELTA`) |
 | `0x0200..=0x02FF` | Policy, receipts, sandbox, proxy | `0x0210..=0x0217` `PreviewProxy` and `SessionGrant`; `0x0220..=0x022F` reserved `H2` planned (`SEAM-03` receipt types); `ApprovalReceipt`, `DeclassificationReceipt`, `SessionTierOverride` |
-| `0x0300..=0x03FF` | Agent loop, turns, `CAS`, LLM, MCP | `/context` and `read_cas_span`; `0x0310..=0x0313` `CMD_LEASE_*` / `CMD_PRESSURE_UPDATE`; `0x0314..=0x031E` `CMD_LLM_POOL_SYNC` / `CMD_AUDIT_ENVELOPE` / `CMD_BUILD_STATE` / `CMD_LLM_*`; `0x031F..=0x0323` `CMD_WORKER_*`; `0x0324..=0x0328` `CMD_SUP_*` / `CMD_LLM_CANCEL` |
+| `0x0300..=0x03FF` | Agent loop, turns, `CAS`, LLM, MCP, PTC | `/context` and `read_cas_span`; `0x0310..=0x0313` `CMD_LEASE_*` / `CMD_PRESSURE_UPDATE`; `0x0314..=0x031E` `CMD_LLM_POOL_SYNC` / `CMD_AUDIT_ENVELOPE` / `CMD_BUILD_STATE` / `CMD_LLM_*`; `0x031F..=0x0323` `CMD_WORKER_*`; `0x0324..=0x0328` `CMD_SUP_*` / `CMD_LLM_CANCEL`; `0x0330..=0x0339` `CMD_PTC_*` / `CMD_MCP_SEARCH` |
 | `0x0400..=0x04FF` | VCS, worktrees, provenance | `0x0410..=0x0411` `PROVENANCE_*`; `0x0412..=0x0414` `VCS_TIMELINE_*`; `0x0420..=0x0421` `VCS_STACK_*`; `0x0430..=0x0431` `REFINERY_*` |
 | `0x0500..=0x05FF` | Editor, diff review, annotations | `0x0501..=0x0505` `DIFF_*` |
 | `0x0600..=0x06FF` | Thread rail, pin order, subagents | `0x0601..=0x0604` `THREAD_*` |
@@ -2081,6 +2081,24 @@ CI executes every gate below before any commit lands on `main`.
 * **Telemetry and push:** `SpanBucket::IdentitySync = 9` and `PushEventKind::IdentitySync = 6`.
 * **RPC opcodes:** `CMD_ID_INIT` (`0x0D70`) through `CMD_ID_VAULT_SYNC` (`0x0D78`); `0x0D79..=0x0D8F` stay reserved.
 * **Module (`srx_proto::identity`):** Defines `#![no_std]` DTOs (`VaultId`, `IdLogKind`, `SignerRole`, `IdentityFailureCode`, `DeviceCert`, `BindIntent`, `IdLogEntry`, `RecipientStanza`, `VaultEpochHeader`, `IdentityCtxTlv`, and RPC request/response structs). Every struct sets `#[serde(deny_unknown_fields)]`.
+
+### 5.3 Programmatic Tool Calling Wire Contracts ([ADR-0029](../adr/0029-ptc.md), `FF-039`)
+
+* **Capability and worker ID:** `CapFlags::PTC_V1 = 1 << 27`; `WORKER_ID_WASM_PTC_BYTES = 0x0194_0000_0000_7000_8000_0000_0000_0007`.
+* **Module (`srx_proto::ptc`):** Single source for `PtcScriptLimits` (`max_vm_ops`, `max_heap_bytes`, `max_bindings`, `vm_cpu_timeout_ms`, `per_host_call_timeout_ms`, `total_wall_timeout_ms`, `max_host_calls`, `max_parallel_fanout`, `max_output_bytes`), `McpScopePolicy::plan_readonly_allowlist`, `PtcOrigin` (`Clean | Single(u32) | Multi`), `PtcCasHandle`, `PtcDiagCode` (`E001`–`E010`), `PtcScriptOutcome`, and binary `postcard` IPC DTOs (`#[serde(deny_unknown_fields)]`).
+
+| Opcode | Name | Direction | Notes |
+| :--- | :--- | :--- | :--- |
+| `0x0330` | `CMD_PTC_RUN` | `srx-agent -> srxd` | Run `ptc-js/v1` script or lowered `CodemodePlan` JSON. |
+| `0x0331` | `CMD_PTC_RESUME` | `srx-agent -> srxd` | Reserved for `v0.2.0`; rejected as unsupported in `0G`. |
+| `0x0332` | `CMD_PTC_CANCEL` | `srx-agent -> srxd` | Cancel an active run; returns `bool`. |
+| `0x0333` | `CMD_PTC_STATUS` | `srx-agent -> srxd` | Query active worker count and resource meters. |
+| `0x0334` | `CMD_PTC_WORKER_START` | `srxd -> srx-wasm` | First frame over inherited anonymous worker FD/handle. |
+| `0x0335` | `CMD_PTC_WORKER_BATCH_REQ` | `srx-wasm -> srxd` | Yield sequential call, `Promise.all` wave, or `read_cas_span`. |
+| `0x0336` | `CMD_PTC_WORKER_BATCH_REP` | `srxd -> srx-wasm` | Return scrubbed inline replies (`<= 48 KiB`) or `PtcCasHandle`. |
+| `0x0337` | `CMD_PTC_WORKER_DONE` | `srx-wasm -> srxd` | Return terminal `PtcScriptOutcome`, log buffer, and trace. |
+| `0x0338` | `CMD_PTC_WORKER_CANCEL` | `srxd -> srx-wasm` | Signal cooperative cancel before grace timer kill (`<= 1 s`). |
+| `0x0339` | `CMD_MCP_SEARCH` | `srx-agent -> srxd` | Query compact `.d.ts` MCP tool stubs for `search_tools`. |
 
 ---
 

@@ -6,7 +6,7 @@
 * **Status:** Normative (Pre-Code Freeze)
 * **Standard:** ASD-STE100 Issue 9
 * **Owned Crates:** `srx-sandbox`, `srx-sandbox-sys`, `srx-policy`, `srx-wasm`
-* **Frozen ADRs:** [ADR-0007: PTC and Extension Boundary](../adr/0007-sandbox.md) | [ADR-0008: Cross-Platform MicroVM Interop](../adr/0008-microvm.md) | [ADR Index](../adr/README.md)
+* **Frozen ADRs:** [ADR-0007: PTC and Extension Boundary](../adr/0007-sandbox.md) | [ADR-0008: Cross-Platform MicroVM Interop](../adr/0008-microvm.md) | [ADR-0029: Pure-Rust PTC (Code Mode)](../adr/0029-ptc.md) | [ADR Index](../adr/README.md)
 * **Cross-References:** [Security Feature Spec](../features/security.md) | [Sensible Defaults](../features/defaults.md) | [Compute Fabric](../features/compute.md) | [Factory Workloads](../features/workloads.md) | [Sharbh Concept Brief](../design/sharbh.md) | [Security Research](../research/security.md) | [Workspace Rules](../AGENTS.md) | [`cedar-policy`](../dossiers/cedar-policy/README.md) | [`OPA`](../dossiers/opa/README.md) | [`Z3`](../dossiers/z3-smt-solver/README.md) | [`Landlock` + `seccompiler`](../dossiers/linux-landlock-seccompiler/README.md) | [`bubblewrap`](../dossiers/bubblewrap/README.md) | [`Seatbelt`](../dossiers/macos-seatbelt/README.md) | [`Firecracker`](../dossiers/firecracker/README.md) | [`apple/containerization`](../dossiers/apple-containerization/README.md) | [`WASI 0.3`](../dossiers/wasm-wasi/README.md) | [`psychoscript`](../dossiers/psychoscript/README.md) | [`agentgateway`](../dossiers/agentgateway/README.md) | [`kgateway`](../dossiers/kgateway/README.md) | [`sigstore`](../dossiers/sigstore/README.md) | [`wasmCloud`](../dossiers/wasmcloud/README.md)
 
 This specification defines the normative contracts for `srx-policy`, `srx-sandbox`, and `srx-wasm`. All implementations target stable Rust Edition `2024`, Cargo resolver `3`, compiler `1.100.x`, and rolling MSRV `1.92.0+`.
@@ -37,7 +37,7 @@ flowchart TD
     Sandbox --> Proxy["Egress Proxy Child (local CA + SSRF guard)"]
     Sandbox --> Kdf["Argon2id Helper (64 MiB+, exits after zeroize)"]
     Daemon --> Wasm["srx-wasm Worker (WASI 0.3, CAS FD)"]
-    Daemon --> Ptc["srx-wasm PTC Worker (WASI 0.3 AOT, invoked by srx-agent over IPC)"]
+    Daemon --> Ptc["srx-wasm PTC Worker (0G pure-Rust srx-ptc, invoked by srx-agent over IPC)"]
     Policy --> Verify["Offline srx-verify (cedar-policy-symcc + cvc5)"]
 ```
 
@@ -524,7 +524,7 @@ pub enum PtcOutcome {
     BudgetExceeded { kind: String },
 }
 
-/// Optional ephemeral PTC runtime hosted in srx-wasm (WASI 0.3 AOT) and invoked by srx-agent over IPC.
+/// Ephemeral PTC runtime hosted in srx-wasm (0G pure-Rust srx-ptc; v0.4.0 WASI 0.3 AOT for durable plugins).
 pub trait PtcRuntime: Send + Sync {
     fn run_script(
         &self,
@@ -974,7 +974,7 @@ Security, sandbox, egress, and budget keys obey tighten-only monotonicity agains
 * Every SSRF block, redirect block, CA rejection, and unapproved taint egress attempt.
 * Every `WASI 0.3` extension load with `cas_digest` and `SigstorePin` outcome.
 
-`srx-kernel.db` stores `PtcOutcome::Suspended` `toBytes` checkpoints inside transactional step rows so paused PTC scripts survive `srxd` restarts.
+In `v0.1.0` `0G`, `srx-ptc` (`PtcVmRunner`) is read-only and has no `Suspended` or resume path (`CMD_PTC_RESUME` rejects as unsupported; see [ADR-0029](../adr/0029-ptc.md)). Encrypted cross-restart `CAS` resume checkpoints arrive in `v0.2.0`.
 
 ### 3.9 Ephemeral Per-Branch Local Preview Proxy (`W-03`)
 
@@ -1016,7 +1016,7 @@ flowchart TD
     Sig -->|"fail"| Reject["Fail-Closed Reject + Audit Log"]
     Sig -->|"pass"| Cas["Open Immutable CAS FD"]
     Cas --> Wasm["srx-wasm: WASI 0.3 (wasmtime 48.0.x LTS, Fuel + RAM Cap)"]
-    Kind -->|"Ephemeral PTC (from srx-agent IPC)"| Ptc["srx-wasm: WASI 0.3 AOT (Fuel + Heap + Timeout)"]
+    Kind -->|"Ephemeral PTC (from srx-agent IPC)"| Ptc["srx-wasm: 0G pure-Rust srx-ptc (Fuel + Heap + Timeout)"]
     Wasm --> Gate["AgentPolicyGate (Cedar + TrustRank)"]
     Ptc --> Gate
     Ptc -->|"Suspend"| Ckpt["toBytes Checkpoint in srx-kernel.db"]
@@ -1068,7 +1068,7 @@ CI enforces every row below before merging changes to `srx-policy`, `srx-sandbox
 | `V-14` | Cert-pinned binary (`OptInLocalCaMitm`) | Integration test | Enable `ProxyMode::OptInLocalCaMitm`; child binary rejects session CA during TLS handshake. | Fails closed with `CaRejectedByClient`; zero blind `CONNECT` tunnel. |
 | `V-15` | `Argon2id` KDF helper | Memory + process test | Run 50 concurrent derivations with `64 MiB` memory cost. | `srxd` RSS stays `<50 MB`; helper exits and buffers zeroize. |
 | `V-16` | `WASI 0.3` CAS + caps | Security test | Swap file on disk after hash check; trigger infinite loop and OOM guest. | Immutable CAS FD blocks TOCTOU; fuel/RAM traps kill guest. |
-| `V-17` | `srx-wasm` PTC (`v0.4.0`) | Security + durability test | Attempt OS access; hit fuel cap; suspend checkpoint, restart `srxd`, resume. | Zero ambient access; fuel trap works; checkpoint resumes through `AgentPolicyGate`. |
+| `V-17` | `srx-wasm` `srx-ptc` (`v0.1.0` `0G`) | Security + confinement test | Run `ptc_vm`, `ptc_confinement`, and `ptc_supervision`: FS/net/env deny, `.env`/`.git/` deny, zero FD leak, `Origin::Multi` forbid, `<= 1 s` cancel / CRL revoke. | Zero ambient access; fuel/heap/binding caps trap cleanly; `v0.2.0` adds encrypted `CAS` resume. |
 | `V-18` | `srx doctor` | Cross-OS CI matrix | Run `srx doctor --json` on Linux, macOS, and Windows runners. | Accurate capability flags, ABI versions, and airgap badges emitted. |
 | `V-19` | Supply chain | `cargo-deny` + `cargo tree` | Check licenses for `srx-policy`, `srx-sandbox`, `srx-wasm` and verify no K8s crates. | Only allowlisted licenses; zero `kube`/`k8s-openapi`/`spiffe` crates. |
 | `V-20` | Preview proxy (`W-03`) | Integration + SSRF test | Bind preview proxy under `AirgapLocal`; test unleased port, expired route, LAN interface, and released lease. | Binds `127.0.0.1`/`::1` only; rejects unleased, expired, and non-loopback targets; removes route on lease release. |

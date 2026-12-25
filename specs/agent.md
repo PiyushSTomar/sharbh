@@ -27,7 +27,7 @@ This specification declares these Technical Names:
 * `HashAnchoredEdit`: Line mutation checked against a short content hash before write.
 * `Lead-Worker`: Dual-model route that pairs a frontier planner with a fast executor.
 * `LlmTransport`: First-party trait that isolates the pinned `opencode-ai` backend.
-* `PtcRuntime`: Deferred (`v0.4.0`) disposable `srx-wasm` worker called over `srx-proto` IPC (`psychoscript` cut).
+* `PtcRuntime`: `v0.1.0` `0G` pure-Rust `srx-ptc` (`PtcVmRunner`) inside a disposable `srx-wasm` worker called over `srx-proto::ptc` binary `postcard` IPC ([ADR-0029](../adr/0029-ptc.md), `psychoscript` cut).
 * `QuarantineState`: Account health state inside the credential rotation machine.
 * `ResourceLeaseBroker`: `srxd` service that governs VRAM, RAM, and worker idle budgets.
 * `TasteProfile`: Human-editable `.srx/taste.md` file extracted from diff decisions.
@@ -69,7 +69,7 @@ flowchart TD
     Daemon --> Debug["srx-debug (DAP probes)"]
     Agent -->|"LlmTransport RPC"| Llm
     Agent -->|"SearchIndex RPC"| Index
-    Agent -->|"srx-proto postcard (PtcRuntime)"| Wasm["srx-wasm (WASI 0.3 AOT)"]
+    Agent -->|"srx-proto::ptc postcard (0x0330..=0x0339)"| Wasm["srx-wasm (0G pure-Rust srx-ptc)"]
     Agent -->|"srx-mcp (rmcp 3.15.x)"| Gate["AgentPolicyGate (Cedar)"]
     Gate --> Sandbox["srx-sandbox (Landlock / Seatbelt / microVM)"]
     Llm -->|".no_auth() local CA"| Proxy["Host Credential Proxy (OS Keyring)"]
@@ -141,7 +141,7 @@ Cross-agent discovery scans `.srx/agents`, `.claude/agents`, `.codex/agents`, an
 
 `srx-agent` isolates `rmcp 3.15.x` (`Apache-2.0`) behind an internal `srx-mcp` crate boundary. It enforces per-mode and per-session `McpScopePolicy` allowlists, lazy `mcp_search` lookup, and `prompts/list` plus `resources/read` alongside `tools/call` (`U-05`). Every MCP call crosses `AgentPolicyGate`. It exposes outbound UI events through `ACP v2` (`Apache-2.0`), with stable `v1` session calls separated from `v2` background-subagent draft types. External CLI agents invoked over `ACP` act strictly as optional `Interop` BYO-subscription escape hatches.
 
-`PtcRuntime` runs inside a disposable `srx-wasm` (`WASI 0.3` AOT) worker process, never in-process inside `srx-agent`. `srx-agent` invokes `PtcRuntime` over `srx-proto` framed `postcard` IPC and saves checkpoints in `srx-kernel.db` (`user_version = 4`). See [sandbox.md](./sandbox.md) for fuel, heap, and step caps.
+`srx-ptc` (`PtcVmRunner`) runs inside a disposable `srx-wasm` worker process under 3-OS `srx-jail`, never in-process inside `srx-agent` ([ADR-0029](../adr/0029-ptc.md)). `srx-agent` invokes `srxd` over `srx-proto::ptc` binary `postcard` frames (`0x0330`, `0x0332`, `0x0333`, `0x0339`) and wraps outputs in `ToolOutputEnvelope` (`4 KiB` inline cap + `CAS` spill). `LoopThrashGuard` falls back to direct core tools after `2` consecutive syntax/static/unknown-tool errors. Read-only workspace tools delegate to `srx_sys::workspace_ro`. See [sandbox.md](./sandbox.md) for fuel, heap, and step caps.
 
 ### 1.5 `srx-llm` Execution Model
 
@@ -871,7 +871,7 @@ Mutable agent tables (`session_inbox`, `instruction_blob`, `instruction_state`, 
 | UI to `srx-agent` | `ACP v2` (JSON-RPC 2.0 over UDS or stdio) | `initialize`, `session/new`, `session/prompt`, `session/update`, `session/tree`, `session/fork`, `session/btw` | Approval prompts pass through `srxd` kernel check |
 | `srx-agent` to tools | `MCP` via `rmcp 3.15.x` (`stdio` or Streamable HTTP) | `tools/list` (stub mode), `mcp_search`, `prompts/list`, `resources/read`, `tools/call` | `McpScopePolicy` allowlist + one `AgentPolicyGate` hop; tag `srx.policy_applied=true` |
 | `srx-agent` to `srx-llm` | `srx-proto` framed `postcard` over UDS | `session`, `prefix_hash`, `intent`, `cacheRetention: "none" \| "default"` | Transient compaction and `/btw` send `cacheRetention: "none"` |
-| `srx-agent` to `srx-wasm` | `srx-proto` framed `postcard` over UDS | `PtcInvoke`, `PtcCheckpoint` | Disposable `WASI 0.3` AOT worker (`v0.4.0`); checkpoints in `srx-kernel.db` (`user_version = 4`) |
+| `srx-agent` to `srx-wasm` (via `srxd`) | `srx-proto::ptc` binary `postcard` over anonymous handle | `CMD_PTC_RUN` (`0x0330`), `CMD_PTC_CANCEL` (`0x0332`), `CMD_PTC_STATUS` (`0x0333`), `CMD_MCP_SEARCH` (`0x0339`) | Disposable 3-OS `srx-jail` `srx-ptc` worker (`v0.1.0` `0G`, [ADR-0029](../adr/0029-ptc.md)); `CMD_PTC_RESUME` (`0x0331`) deferred to `v0.2.0` |
 | `srx-llm` to proxy | HTTP/2 or WebSocket via `rustls` (`.no_auth()`) | `x-srx-account-handle`, `x-srx-prefix-hash`, `Retry-After`, `x-ratelimit-reset-*` | Host proxy injects bearer token only for pinned `(scheme, host, path_prefix)` |
 | `srxd` to `srx-llm` | `srx-proto` framed `postcard` control message | `LeaseRevoke { lease_id, deadline_ms: 5000 }`, `LeaseRevokeAck { lease_id }` | `srxd` waits `5 s` before forced kill |
 | `srx-debug` to target | `DAP` (JSON-RPC stdio or TCP loopback) | `setBreakpoints` (`logMessage`), `setExceptionBreakpoints`, `disconnect` | `terminateDebuggee: false` for attached targets |
@@ -1020,7 +1020,7 @@ Precedence follows the four canonical `ConfigLayer` values in [kernel.md](./kern
 * **Two-tier auth broker:** Reuse `srx-proxy` in two roles. Host singleton `--broker` holds OS Keyring secrets (`security-framework`, `windows-native-keyring-store`, pure-Rust `oo7` on Linux). It enforces `flock`, `token_epoch`, RFC 9700, and SigV4/DPoP. Per-session `--session` enforces `allowed_account_handles` and strips `x-srx-*`.
 * **`opencode-ai` patches and HTTP taxonomy:** Disable `rustls-ring`/`websocket` and supply local-CA transports. Patch `.no_auth()` and bundle 38-provider `models.dev`. Map `529 -> Cooldown`, `401` static/`402 -> Quarantined`, `401` OAuth -> one refresh, and `403 -> PermissionDenied`.
 * **Lean `srx-llm` (`--features local-infer`):** Keep `v0.1.0` `srx-llm` `<25 MB` RSS (patched `opencode-ai` `.no_auth()` + loopback HTTP engines with server-side grammar). Isolate `candle-core`, first-party `gqa.rs`/`kv.rs`, and `llguidance` behind an optional Cargo feature (`--features local-infer`) inside `srx-llm` (`v0.2.0+`/`v0.4.0`, no 45th crate). Replace `grammar_ebnf` with `GrammarConstraint`.
-* **Three-zone prompt and YAGNI cuts:** Freeze Zone 0 (`tools[]` with `mcp_search` + `mcp_invoke`, `<1K` system prompt, `AlwaysApply` rules, `SKILL.md` stubs). Cut `Fusion`, `LLMLingua-2`, speculative decoding, and `v0.1.0` `instruction_blob` Zstd sync.
+* **Three-zone prompt and YAGNI cuts:** Freeze the `9`-tool `Zone 0` hybrid discovery prefix (`search_tools`, `execute_code`, `read_cas_span`, `mcp_invoke`, `read_file`, `glob_files`, `grep_search`, `write_file`, `edit_file`; `<= 1,400` tokens, measured `613` tokens; `<1K` minimal system prompt, `AlwaysApply` rules, `SKILL.md` stubs). Cut `Fusion`, `LLMLingua-2`, speculative decoding, and `v0.1.0` `instruction_blob` Zstd sync.
 * **`ACP v2` confinement:** Confine `ACP v2` JSON-RPC strictly to external `Interop` (`srx acp serve`). All first-party surfaces speak `srx-proto` `postcard`.
 * **First-60-seconds UX and composer:** Ship `<150 ms` `LocalEndpointProbe`, `/setup`, `srx init`, and `srx auth`. Add `AgentMode::Plan`, `Shift+Tab`, and 4-choice `ApprovalCard`. Support `@mentions`, `!cmd`, canonical slash commands (including `/report` with `/bug` and `/feature` aliases), and `srx doctor --fix`. Add DST doubles and closed-enum `CacheMissReason`.
 

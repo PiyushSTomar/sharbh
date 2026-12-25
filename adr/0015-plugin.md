@@ -69,6 +69,13 @@ Sharbh extends `crates/srx-mcp/src/customizations.rs`, `skill.rs`, `manager.rs`,
 * **Automatic shell-hook lifting:** Unsound parser-differential risk (`ParseGap`).
 * ** witness `min()` age-gate / `.cwasm` in lockfiles / dynamic `Cedar` rules:** Forgeable timestamps, cross-arch native execution hazard, and unbounded SMT policy sets.
 
+## Addendum (`2026-12-26`, `ADR-0029` / `design/ptc.md`)
+
+[ADR-0029](./0029-ptc.md) ships pure-Rust `#![forbid(unsafe_code)]` `srx-ptc` (`PtcVmRunner`) inside `crates/srx-wasm/src/ptc/` for `v0.1.0` `0G` read-only `FF-039`:
+
+* Reconciles `crates/srxd/Cargo.toml` depending on `srx-mcp` for `CMD_MCP_SEARCH` and pinned read-only MCP dispatch while keeping zero `srx-wasm`, `wasmtime`, `rustls`, or `argon2` edges in `srxd`.
+* Deletes `CodemodeRunner` and the `0G` `PtcOutcome::Suspended` path; keeps `sharbh:core@1.0.0` intact and defers `wasmtime >= 48.0.12` LTS AOT to `v0.4.0` (`FF-172`).
+
 ## Exit Trigger
 
 Revisit if `wasmtime` LTS misses CVE or startup budgets (triggering `srx-ptc` per [ADR-0007](./0007-sandbox.md)), or if `KERNEL_SCHEMA_VERSION = 5` collides with another `v0.2.0` schema migration.

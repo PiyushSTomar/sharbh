@@ -1331,6 +1331,11 @@ flowchart TD
   * **Prangri (`pn`):** Left-wing (*Vamacara / Aghora*) Shulni-exclusive (`.sn`) GPU and low-memory GUI toolkit (`ADR-0003`, `https://github.com/SharbhDev/prangri`).
   * **Shulni (`sn` / `.sn`):** Right-wing (*Dakshinacara*) systems and AI-native programming language (`https://github.com/SharbhDev/shulni`).
   * **ThemeFamily / ThemePolarity / ThemeSource / SafetyCapsuleVariant:** Canonical `schema_version = 2` design-system enums (`10` families × `2` polarities + `2` HC baselines = `22` themes / `44` CVD states, `4` hoisted capsules).
+* **PTC / Code Mode Technical Names (`design/ptc.md`, [ADR-0029](../adr/0029-ptc.md)):**
+  * **Code Mode / Programmatic Tool Calling (`PTC`):** Pattern where `srx-agent` executes one bounded read-only script inside `srx-wasm` instead of sequential JSON tool round-trips (`FF-039`).
+  * **ptc-js/v1 / srx-ptc:** Untyped strict JS guest dialect and pure-Rust `#![forbid(unsafe_code)]` stackless bytecode VM inside `crates/srx-wasm/src/ptc/`.
+  * **PtcCasHandle / PtcScriptLimits / Origin:** Opaque per-`exec_id` spilled-`CAS` handle, single-source `srx-proto::ptc` execution bounds, and `srxd`-owned `Clean | Single(u32) | Multi` taint lattice.
+  * **ToolOutputEnvelope / AgentPolicyGate:** Virtualized outer `execute_code` result (`4 KiB` inline cap + `CAS` spill) and unified single-hop `Cedar` authorization gate.
 
 ---
 
