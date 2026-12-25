@@ -10748,6 +10748,19 @@ fn dispatch(
                                 "require_approval_for_new_devices",
                             ),
                             show_byo_quota_telemetry: parse_opt_bool("show_byo_quota_telemetry"),
+                            default_agent_mode: form
+                                .get("default_agent_mode")
+                                .filter(|s| !s.is_empty())
+                                .cloned(),
+                            compaction_buffer_pct: form
+                                .get("compaction_buffer_pct")
+                                .and_then(|v| v.trim().parse::<u8>().ok()),
+                            theme_slug: form.get("theme_slug").filter(|s| !s.is_empty()).cloned(),
+                            diff_mode: form.get("diff_mode").filter(|s| !s.is_empty()).cloned(),
+                            show_thinking: parse_opt_bool("show_thinking"),
+                            keymap_mode: form.get("keymap_mode").filter(|s| !s.is_empty()).cloned(),
+                            two_phase_revert: parse_opt_bool("two_phase_revert"),
+                            voice_safety_gate: parse_opt_bool("voice_safety_gate"),
                             project_scoped,
                             trusted_workspace: !project_scoped,
                             ..AntigravitySettingsUpdateReq::default()

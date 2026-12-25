@@ -4440,6 +4440,78 @@ pub fn render_opencode_hub_live(
         )
     };
 
+    let oc_settings_form = if is_operator {
+        let cur = daemon.antigravity_settings.as_ref();
+        let def_mode = cur.map_or("Build", |s| s.default_agent_mode.as_str());
+        let def_buf = cur.map_or(20, |s| s.compaction_buffer_pct);
+        let def_theme = html_escape(cur.map_or("sharbh-dark", |s| s.theme_slug.as_str()));
+        let def_diff = cur.map_or("unified", |s| s.diff_mode.as_str());
+        let def_think = cur.is_some_and(|s| s.show_thinking);
+        let def_keymap = cur.map_or("cua", |s| s.keymap_mode.as_str());
+        let def_revert = cur.is_none_or(|s| s.two_phase_revert);
+        let def_voice = cur.is_none_or(|s| s.voice_safety_gate);
+        let sel = |a: &str, b: &str| if a == b { " selected" } else { "" };
+        format!(
+            "<form method=\"post\" action=\"/workspace/daemon/settings\" class=\"card-spacer\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<div class=\"row\">\
+<label class=\"field-lbl\">Agent Mode <select name=\"default_agent_mode\">\
+<option value=\"Build\"{}>Build</option>\
+<option value=\"Plan\"{}>Plan</option>\
+<option value=\"General\"{}>General</option>\
+<option value=\"Explore\"{}>Explore</option>\
+</select></label>\
+<label class=\"field-lbl\">Compaction % <input type=\"number\" name=\"compaction_buffer_pct\" min=\"5\" max=\"50\" value=\"{def_buf}\"></label>\
+<label class=\"field-lbl\">Theme Slug <input type=\"text\" name=\"theme_slug\" value=\"{def_theme}\"></label>\
+<label class=\"field-lbl\">Diff Mode <select name=\"diff_mode\">\
+<option value=\"unified\"{}>Unified</option>\
+<option value=\"split\"{}>Split</option>\
+</select></label>\
+<label class=\"field-lbl\">Keymap <select name=\"keymap_mode\">\
+<option value=\"cua\"{}>cua</option>\
+<option value=\"vim\"{}>vim</option>\
+<option value=\"helix\"{}>helix</option>\
+<option value=\"sublime\"{}>sublime</option>\
+<option value=\"vscode\"{}>vscode</option>\
+</select></label>\
+<label class=\"field-lbl\">Thinking Blocks <select name=\"show_thinking\">\
+<option value=\"0\"{}>Off</option>\
+<option value=\"1\"{}>On</option>\
+</select></label>\
+<label class=\"field-lbl\">Two-Phase Revert <select name=\"two_phase_revert\">\
+<option value=\"1\"{}>On</option>\
+<option value=\"0\"{}>Off</option>\
+</select></label>\
+<label class=\"field-lbl\">Voice Safety Gate <select name=\"voice_safety_gate\">\
+<option value=\"1\"{}>On</option>\
+<option value=\"0\"{}>Off</option>\
+</select></label>\
+</div>\
+<div class=\"btn-row\"><button class=\"btn btn-primary\" type=\"submit\">Save OpenCode Settings</button></div>\
+</form>",
+            sel(def_mode, "Build"),
+            sel(def_mode, "Plan"),
+            sel(def_mode, "General"),
+            sel(def_mode, "Explore"),
+            sel(def_diff, "unified"),
+            sel(def_diff, "split"),
+            sel(def_keymap, "cua"),
+            sel(def_keymap, "vim"),
+            sel(def_keymap, "helix"),
+            sel(def_keymap, "sublime"),
+            sel(def_keymap, "vscode"),
+            if !def_think { " selected" } else { "" },
+            if def_think { " selected" } else { "" },
+            if def_revert { " selected" } else { "" },
+            if !def_revert { " selected" } else { "" },
+            if def_voice { " selected" } else { "" },
+            if !def_voice { " selected" } else { "" },
+        )
+    } else {
+        String::new()
+    };
+
     format!(
         "<section class=\"panel card-spacer\" aria-label=\"OpenCode Full-Parity Workbench\">\
 <h2>OpenCode Workbench (Chat, Pins, Diff Comments, Machines &amp; Settings)</h2>\
@@ -4460,6 +4532,7 @@ pub fn render_opencode_hub_live(
 </form>\
 <div id=\"oc-workflows\">{op_forms}</div>\
 <details id=\"oc-settings\" class=\"card card-spacer\" open><summary><strong>Settings &amp; Security Hub (14 Categories)</strong></summary>\
+{oc_settings_form}\
 <table class=\"code-table\"><tbody>{settings_rows}</tbody></table>\
 </details>\
 <details id=\"oc-providers\" class=\"card card-spacer\"><summary><strong>Curated Offline Provider Catalog (42 Providers)</strong></summary>\

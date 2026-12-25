@@ -2094,7 +2094,11 @@ done\n",
         assert!(ssr_set.body.contains("Internet: deny"), "{}", ssr_set.body);
         assert!(ssr_set.body.contains("Notif: false"), "{}", ssr_set.body);
         assert!(ssr_set.body.contains("KeepAwake: true"), "{}", ssr_set.body);
-        assert!(ssr_set.body.contains("/workspace/daemon/browser/add-to-chat"));
+        assert!(
+            ssr_set
+                .body
+                .contains("/workspace/daemon/browser/add-to-chat")
+        );
         assert!(ssr_set.body.contains("/workspace/daemon/browser/logs"));
         assert!(!ssr_set.body.contains("<script"));
         assert!(!ssr_set.body.contains("localStorage"));
@@ -3640,6 +3644,66 @@ done\n",
 
         // Verify SSR POST chat create succeeds for Operator (200) and blocks Observer/Viewer (403).
         let op_tok = extract_form_token(&op_page.body);
+        // Wave 13: OpenCode settings persisted via API (Observer 403 / Operator 200) and SSR form.
+        let h = spawn_one_shot(Arc::clone(&server));
+        let oc_set_deny = send_http(
+            addr,
+            "POST",
+            "/api/v1/daemon/settings",
+            &[
+                ("Content-Type", "application/json"),
+                ("Authorization", &obs_bearer),
+            ],
+            r#"{"default_agent_mode":"Plan"}"#,
+        );
+        let _ = h.join();
+        assert_eq!(oc_set_deny.status, 403, "{}", oc_set_deny.body);
+        let h = spawn_one_shot(Arc::clone(&server));
+        let oc_set_ssr = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/settings",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={op_tok}&dir=&default_agent_mode=Plan&compaction_buffer_pct=35&theme_slug=catppuccin-mocha&diff_mode=split&keymap_mode=vim&show_thinking=1&two_phase_revert=1&voice_safety_gate=1"
+            ),
+        );
+        let _ = h.join();
+        assert_eq!(oc_set_ssr.status, 200, "{}", oc_set_ssr.body);
+        assert!(oc_set_ssr.body.contains("Save OpenCode Settings"));
+        let h = spawn_one_shot(Arc::clone(&server));
+        let oc_set_get = send_http(
+            addr,
+            "GET",
+            "/api/v1/daemon/settings",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        let _ = h.join();
+        assert_eq!(oc_set_get.status, 200, "{}", oc_set_get.body);
+        let oc_sj: Value = serde_json::from_str(&oc_set_get.body).unwrap_or_default();
+        assert_eq!(oc_sj["default_agent_mode"], "Plan");
+        assert_eq!(oc_sj["compaction_buffer_pct"], 35);
+        assert_eq!(oc_sj["theme_slug"], "catppuccin-mocha");
+        assert_eq!(oc_sj["diff_mode"], "split");
+        assert_eq!(oc_sj["keymap_mode"], "vim");
+        assert_eq!(oc_sj["show_thinking"], true);
+        assert_eq!(oc_sj["two_phase_revert"], true);
+        assert_eq!(oc_sj["voice_safety_gate"], true);
+        let h = spawn_one_shot(Arc::clone(&server));
+        let oc_set_restore = send_http(
+            addr,
+            "POST",
+            "/api/v1/daemon/settings",
+            &[
+                ("Content-Type", "application/json"),
+                ("Authorization", &op_bearer),
+            ],
+            r#"{"default_agent_mode":"Build"}"#,
+        );
+        let _ = h.join();
+        assert_eq!(oc_set_restore.status, 200, "{}", oc_set_restore.body);
+
         let h = spawn_one_shot(Arc::clone(&server));
         let ssr_create = send_http(
             addr,

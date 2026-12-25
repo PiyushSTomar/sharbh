@@ -819,6 +819,7 @@ impl AntigravityDeskState {
             show_byo_quota_telemetry: Some(self.settings_model.show_byo_quota_telemetry),
             project_scoped: self.settings_project_scoped,
             trusted_workspace: self.settings_workspace_trusted,
+            ..AntigravitySettingsUpdateReq::default()
         }
     }
 

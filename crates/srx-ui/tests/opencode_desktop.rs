@@ -450,6 +450,61 @@ mod unix_ui_opencode_tests {
             .unwrap_or_else(|e| panic!("auth_provider logout: {e}"));
         assert!(logged_out.accounts.is_empty());
 
+        // Wave 13: persisted OpenCode settings round-trip and untrusted tighten-only clamp.
+        let updated_settings = client
+            .update_settings(&srx_proto::AntigravitySettingsUpdateReq {
+                default_agent_mode: Some("Plan".to_owned()),
+                compaction_buffer_pct: Some(30),
+                theme_slug: Some("nord-frost".to_owned()),
+                diff_mode: Some("split".to_owned()),
+                show_thinking: Some(true),
+                keymap_mode: Some("vim".to_owned()),
+                two_phase_revert: Some(true),
+                voice_safety_gate: Some(true),
+                ..srx_proto::AntigravitySettingsUpdateReq::default()
+            })
+            .unwrap_or_else(|e| panic!("update_settings wave13: {e}"));
+        assert_eq!(updated_settings.default_agent_mode, "Plan");
+        assert_eq!(updated_settings.compaction_buffer_pct, 30);
+        assert_eq!(updated_settings.theme_slug, "nord-frost");
+        assert_eq!(updated_settings.diff_mode, "split");
+        assert!(updated_settings.show_thinking);
+        assert_eq!(updated_settings.keymap_mode, "vim");
+        assert!(updated_settings.two_phase_revert);
+        assert!(updated_settings.voice_safety_gate);
+        let fetched_settings = client
+            .get_settings()
+            .unwrap_or_else(|e| panic!("get_settings wave13: {e}"));
+        assert_eq!(fetched_settings.default_agent_mode, "Plan");
+        assert_eq!(fetched_settings.compaction_buffer_pct, 30);
+        assert_eq!(fetched_settings.theme_slug, "nord-frost");
+        assert_eq!(fetched_settings.diff_mode, "split");
+        assert!(fetched_settings.show_thinking);
+        assert_eq!(fetched_settings.keymap_mode, "vim");
+        let clamped_settings = client
+            .update_settings(&srx_proto::AntigravitySettingsUpdateReq {
+                two_phase_revert: Some(false),
+                voice_safety_gate: Some(false),
+                project_scoped: true,
+                trusted_workspace: false,
+                ..srx_proto::AntigravitySettingsUpdateReq::default()
+            })
+            .unwrap_or_else(|e| panic!("update_settings untrusted clamp wave13: {e}"));
+        assert!(
+            clamped_settings.two_phase_revert,
+            "untrusted project_scoped update must not disable two_phase_revert"
+        );
+        assert!(
+            clamped_settings.voice_safety_gate,
+            "untrusted project_scoped update must not disable voice_safety_gate"
+        );
+        let _ = client
+            .update_settings(&srx_proto::AntigravitySettingsUpdateReq {
+                default_agent_mode: Some("Build".to_owned()),
+                ..srx_proto::AntigravitySettingsUpdateReq::default()
+            })
+            .unwrap_or_else(|e| panic!("restore default_agent_mode wave13: {e}"));
+
         client
             .delete_chat_session(&sid)
             .unwrap_or_else(|e| panic!("delete_chat_session: {e}"));

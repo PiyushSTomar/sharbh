@@ -1293,6 +1293,29 @@ impl SharbhDesktopView {
             }) {
                 self.oc.auth_accounts = auth.accounts;
             }
+            if let Ok(s) = client.get_settings() {
+                self.oc.agent_mode = s.default_agent_mode;
+                self.oc.delivery_mode = if s.default_prompt_delivery.eq_ignore_ascii_case("queue") {
+                    srx_proto::InboxDeliveryMode::Queue
+                } else {
+                    srx_proto::InboxDeliveryMode::Steer
+                };
+                self.oc.settings.compaction_buffer_pct = s.compaction_buffer_pct;
+                self.oc.settings.theme_slug = s.theme_slug;
+                self.oc.settings.diff_mode = if s.diff_mode.eq_ignore_ascii_case("split") {
+                    crate::opencode_desk::DiffViewMode::Split
+                } else {
+                    crate::opencode_desk::DiffViewMode::Unified
+                };
+                self.oc.show_thinking = s.show_thinking;
+                self.oc.settings.two_phase_revert = s.two_phase_revert;
+                self.oc.settings.voice_safety_gate = s.voice_safety_gate;
+                self.oc.keymap_mode = match s.keymap_mode.as_str() {
+                    "vim" => srx_editor::KeymapMode::Vim,
+                    "helix" => srx_editor::KeymapMode::Helix,
+                    _ => srx_editor::KeymapMode::Cua,
+                };
+            }
             if let Some(sid) = self.oc.active_session_id.clone()
                 && let Ok(detail) = client.get_chat_session(&sid)
             {
@@ -1414,6 +1437,41 @@ impl SharbhDesktopView {
                 session_ids: self.oc.pinned_ids.clone(),
             }) {
                 self.oc.pinned_ids = resp.pinned_ids;
+            }
+        }
+    }
+
+    pub(crate) fn oc_persist_opencode_settings(&mut self) {
+        #[cfg(unix)]
+        if let Some(sd) = self.shell.daemon_state_dir() {
+            let client = DesktopDaemonClient::new(sd);
+            let delivery = match self.oc.delivery_mode {
+                srx_proto::InboxDeliveryMode::Steer => "steer",
+                srx_proto::InboxDeliveryMode::Queue => "queue",
+            };
+            let diff_mode = match self.oc.settings.diff_mode {
+                crate::opencode_desk::DiffViewMode::Unified => "unified",
+                crate::opencode_desk::DiffViewMode::Split => "split",
+            };
+            let keymap_mode = match self.oc.keymap_mode {
+                srx_editor::KeymapMode::Vim => "vim",
+                srx_editor::KeymapMode::Helix => "helix",
+                srx_editor::KeymapMode::Cua => "cua",
+            };
+            let req = srx_proto::AntigravitySettingsUpdateReq {
+                default_agent_mode: Some(self.oc.agent_mode.clone()),
+                default_prompt_delivery: Some(delivery.to_owned()),
+                compaction_buffer_pct: Some(self.oc.settings.compaction_buffer_pct),
+                theme_slug: Some(self.oc.settings.theme_slug.clone()),
+                diff_mode: Some(diff_mode.to_owned()),
+                show_thinking: Some(self.oc.show_thinking),
+                keymap_mode: Some(keymap_mode.to_owned()),
+                two_phase_revert: Some(self.oc.settings.two_phase_revert),
+                voice_safety_gate: Some(self.oc.settings.voice_safety_gate),
+                ..srx_proto::AntigravitySettingsUpdateReq::default()
+            };
+            if let Err(e) = client.update_settings(&req) {
+                self.status_message = format!("OpenCode settings save failed: {e}");
             }
         }
     }
@@ -3426,14 +3484,17 @@ impl SharbhDesktopView {
                     srx_proto::InboxDeliveryMode::Steer => srx_proto::InboxDeliveryMode::Queue,
                     srx_proto::InboxDeliveryMode::Queue => srx_proto::InboxDeliveryMode::Steer,
                 };
+                self.oc_persist_opencode_settings();
                 self.status_message = format!("Delivery mode: {:?}.", self.oc.delivery_mode);
             }
             "OpenCode: Toggle Diff Unified / Split" => {
                 self.oc.settings.diff_mode = self.oc.settings.diff_mode.toggle();
+                self.oc_persist_opencode_settings();
                 self.status_message = format!("Diff mode: {}.", self.oc.settings.diff_mode.label());
             }
             "OpenCode: Toggle Thinking Blocks" => {
                 self.oc.show_thinking = !self.oc.show_thinking;
+                self.oc_persist_opencode_settings();
                 self.status_message = format!("Thinking blocks: {}.", self.oc.show_thinking);
             }
             "OpenCode: Cycle Reasoning Effort" => {
@@ -9309,6 +9370,7 @@ impl SharbhDesktopView {
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.oc.settings.diff_mode = this.oc.settings.diff_mode.toggle();
+                                this.oc_persist_opencode_settings();
                                 cx.notify();
                             }))
                             .child(format!("View: {}", self.oc.settings.diff_mode.label())),

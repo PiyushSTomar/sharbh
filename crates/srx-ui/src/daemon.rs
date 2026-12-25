@@ -1876,6 +1876,23 @@ impl DesktopDaemonClient {
         call_json(&mut client, srx_proto::CMD_CHAT_SESSION_UPDATE, req)
     }
 
+    /// Reads persisted ADE and OpenCode settings from `srxd` (`CMD_SETTINGS_GET`).
+    #[cfg(unix)]
+    pub fn get_settings(&self) -> Result<srx_proto::AntigravitySettingsDto, SurfaceError> {
+        let mut client = self.connect()?;
+        call_empty(&mut client, CMD_SETTINGS_GET)
+    }
+
+    /// Updates persisted ADE and OpenCode settings on `srxd` (`CMD_SETTINGS_UPDATE`).
+    #[cfg(unix)]
+    pub fn update_settings(
+        &self,
+        req: &srx_proto::AntigravitySettingsUpdateReq,
+    ) -> Result<srx_proto::AntigravitySettingsDto, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, CMD_SETTINGS_UPDATE, req)
+    }
+
     /// Sends a live prompt (or read-only `/btw`) to `srxd` (`CMD_CHAT_PROMPT`).
     #[cfg(unix)]
     pub fn send_chat_prompt(
@@ -2324,6 +2341,23 @@ impl DesktopDaemonClient {
         &self,
         _req: &srx_proto::ChatSessionUpdateReq,
     ) -> Result<srx_proto::ChatSessionRecord, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    #[cfg(not(unix))]
+    pub fn get_settings(&self) -> Result<srx_proto::AntigravitySettingsDto, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    #[cfg(not(unix))]
+    pub fn update_settings(
+        &self,
+        _req: &srx_proto::AntigravitySettingsUpdateReq,
+    ) -> Result<srx_proto::AntigravitySettingsDto, SurfaceError> {
         Err(SurfaceError::Platform(
             "live UDS desktop client requires Unix".to_owned(),
         ))

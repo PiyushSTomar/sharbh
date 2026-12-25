@@ -953,6 +953,10 @@ fn sanitize_antigravity_settings(s: &mut AntigravitySettingsDto) {
     s.default_thread_env_mode = sanitize_inline_label(&s.default_thread_env_mode, 16);
     s.default_prompt_delivery = sanitize_inline_label(&s.default_prompt_delivery, 16);
     s.default_pr_base_branch = sanitize_inline_label(&s.default_pr_base_branch, 96);
+    s.default_agent_mode = sanitize_inline_label(&s.default_agent_mode, 16);
+    s.theme_slug = sanitize_inline_label(&s.theme_slug, 64);
+    s.diff_mode = sanitize_inline_label(&s.diff_mode, 16);
+    s.keymap_mode = sanitize_inline_label(&s.keymap_mode, 16);
     s.command_allowlist.truncate(64);
     for item in &mut s.command_allowlist {
         *item = sanitize_inline_label(item, 128);
