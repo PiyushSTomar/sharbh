@@ -209,12 +209,24 @@ pub struct UiDaemonBridge {
 }
 
 #[cfg(unix)]
+const MAX_POOLED_BRIDGES: usize = 16;
+
+#[cfg(unix)]
 fn ui_bridge_pool() -> &'static std::sync::Mutex<std::collections::BTreeMap<PathBuf, LocalRpcClient>>
 {
     static UI_BRIDGE_POOL: std::sync::OnceLock<
         std::sync::Mutex<std::collections::BTreeMap<PathBuf, LocalRpcClient>>,
     > = std::sync::OnceLock::new();
     UI_BRIDGE_POOL.get_or_init(|| std::sync::Mutex::new(std::collections::BTreeMap::new()))
+}
+
+#[cfg(unix)]
+fn insert_pooled_bridge(state_dir: PathBuf, client: LocalRpcClient) {
+    let mut guard = ui_bridge_pool().lock().unwrap_or_else(|e| e.into_inner());
+    while guard.len() >= MAX_POOLED_BRIDGES && !guard.contains_key(&state_dir) {
+        let _ = guard.pop_first();
+    }
+    guard.insert(state_dir, client);
 }
 
 #[cfg(all(unix, test))]
@@ -253,8 +265,7 @@ impl UiDaemonBridge {
         };
         match op(&mut client) {
             Ok(val) => {
-                let mut guard = ui_bridge_pool().lock().unwrap_or_else(|e| e.into_inner());
-                guard.insert(self.state_dir.clone(), client);
+                insert_pooled_bridge(self.state_dir.clone(), client);
                 Ok(val)
             }
             Err(err) if had_cached && is_transport_disconnect(&err) => {
@@ -263,15 +274,12 @@ impl UiDaemonBridge {
                     .map_err(|e| SurfaceError::Platform(format!("connect srxd failed: {e}")))?;
                 match op(&mut fresh) {
                     Ok(val) => {
-                        let mut guard = ui_bridge_pool().lock().unwrap_or_else(|e| e.into_inner());
-                        guard.insert(self.state_dir.clone(), fresh);
+                        insert_pooled_bridge(self.state_dir.clone(), fresh);
                         Ok(val)
                     }
                     Err(retry_err) => {
                         if !is_transport_disconnect(&retry_err) {
-                            let mut guard =
-                                ui_bridge_pool().lock().unwrap_or_else(|e| e.into_inner());
-                            guard.insert(self.state_dir.clone(), fresh);
+                            insert_pooled_bridge(self.state_dir.clone(), fresh);
                         }
                         Err(retry_err)
                     }
@@ -279,8 +287,7 @@ impl UiDaemonBridge {
             }
             Err(err) => {
                 if !is_transport_disconnect(&err) {
-                    let mut guard = ui_bridge_pool().lock().unwrap_or_else(|e| e.into_inner());
-                    guard.insert(self.state_dir.clone(), client);
+                    insert_pooled_bridge(self.state_dir.clone(), client);
                 }
                 Err(err)
             }

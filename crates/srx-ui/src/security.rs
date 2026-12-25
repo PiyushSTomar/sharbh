@@ -554,9 +554,13 @@ impl PreviewUrlGuard {
         if url.is_empty()
             || url.len() > MAX_DEEP_LINK_BYTES
             || url.contains('\\')
-            || url
-                .chars()
-                .any(|c| c.is_control() || is_bidi_override(c) || c.is_whitespace())
+            || url.chars().any(|c| {
+                c.is_control()
+                    || is_bidi_override(c)
+                    || is_invisible_format(c)
+                    || matches!(c, '\u{E0000}'..='\u{E007F}')
+                    || c.is_whitespace()
+            })
         {
             return Err(SurfaceError::PreviewHostBlocked {
                 url: url.to_owned(),
@@ -601,10 +605,34 @@ impl PreviewUrlGuard {
         if lower_host.ends_with(".localhost") {
             return self.validate(url);
         }
+        let valid_dns_labels = lower_host.len() <= 253
+            && lower_host.split('.').all(|label| {
+                !label.is_empty()
+                    && label.len() <= 63
+                    && !label.starts_with('-')
+                    && !label.ends_with('-')
+            });
+        let last_label = lower_host.rsplit('.').next().unwrap_or("");
+        let numeric_or_hex_tld = !last_label.is_empty()
+            && (last_label.bytes().all(|b| b.is_ascii_digit())
+                || last_label
+                    .strip_prefix("0x")
+                    .is_some_and(|h| !h.is_empty() && h.bytes().all(|b| b.is_ascii_hexdigit())));
+        let is_internal_host = matches!(
+            lower_host,
+            "localhost"
+                | "metadata.google.internal"
+                | "metadata.goog"
+                | "metadata.azure.internal"
+                | "instance-data"
+                | "instance-data.ec2.internal"
+        ) || [".local", ".internal", ".home.arpa", ".lan", ".intranet"]
+            .iter()
+            .any(|suffix| lower_host.ends_with(suffix));
         if !is_https
-            || lower_host == "localhost"
-            || lower_host == "metadata.google.internal"
-            || lower_host == "instance-data"
+            || is_internal_host
+            || numeric_or_hex_tld
+            || !valid_dns_labels
             || lower_host.starts_with('[')
             || lower_host.parse::<std::net::IpAddr>().is_ok()
             || !lower_host.contains('.')
@@ -882,6 +910,23 @@ mod browser_url_policy_tests {
             "https://10.0.0.1/",
             "https://[::1]/",
             "https://metadata.google.internal/",
+            "https://metadata.goog/",
+            "https://metadata.azure.internal/",
+            "https://instance-data.ec2.internal/",
+            "https://0177.0.0.1/",
+            "https://0x7f.0.0.1/",
+            "https://0x7f.0x0.0x0.0x1/",
+            "https://127.1/",
+            "https://169.254.43518/",
+            "https://printer.local/",
+            "https://api.internal/",
+            "https://router.home.arpa/",
+            "https://nas.lan/",
+            "https://wiki.intranet/",
+            "https://-bad.example.com/",
+            "https://bad-.example.com/",
+            "https://example.com/\u{E0041}",
+            "https://example.com/\u{200B}",
             "https://vault.1password.com/",
             "https://bitwarden.com/login",
             "https://user:pass@example.com/",
