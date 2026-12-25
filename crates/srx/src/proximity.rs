@@ -105,6 +105,12 @@ pub enum ProximityCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Probe the optional out-of-process `srx-proximity` worker without enabling radio sessions.
+    Probe {
+        /// Emit JSON output.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -540,9 +546,118 @@ fn print_view(view: &StatusView, json: bool) -> ExitCode {
     }
 }
 
+fn cmd_probe(json: bool) -> ExitCode {
+    const MAX_PROBE_STDOUT_BYTES: u64 = 64 * 1024;
+    let bin = match std::env::var_os("SRX_PROXIMITY_BIN").filter(|v| !v.is_empty()) {
+        Some(raw) => {
+            let candidate = PathBuf::from(raw);
+            if !srx_sys::is_safe_helper_file(&candidate) {
+                eprintln!(
+                    "error: SRX_PROXIMITY_BIN '{}' is missing, a symlink, or not a safe executable",
+                    crate::audit::sanitize_terminal_text(&candidate.display().to_string())
+                );
+                return ExitCode::FAILURE;
+            }
+            candidate
+        }
+        None => match srx_sys::resolve_helper_bin("srx-proximity") {
+            Some(path) => path,
+            None => {
+                if json {
+                    let report = serde_json::json!({
+                        "worker_available": false,
+                        "disclosure": PROXIMITY_DISCLOSURE,
+                        "hint": "cargo build -p srx-collab --features proximity-ble --bin srx-proximity",
+                    });
+                    if let Ok(text) = serde_json::to_string_pretty(&report) {
+                        println!("{text}");
+                    }
+                } else {
+                    println!(
+                        "proximity worker unavailable (build with `cargo build -p srx-collab --features proximity-ble --bin srx-proximity`)"
+                    );
+                    println!("  {PROXIMITY_DISCLOSURE}");
+                }
+                return ExitCode::SUCCESS;
+            }
+        },
+    };
+
+    let mut child = match std::process::Command::new(&bin)
+        .env_clear()
+        .args(["--probe", "--json"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("error: spawn srx-proximity probe failed: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut raw_stdout = Vec::new();
+    if let Some(stdout) = child.stdout.take()
+        && let Err(e) = stdout
+            .take(MAX_PROBE_STDOUT_BYTES + 1)
+            .read_to_end(&mut raw_stdout)
+    {
+        let _ = child.wait();
+        eprintln!("error: read srx-proximity probe stdout failed: {e}");
+        return ExitCode::FAILURE;
+    }
+    let status = match child.wait() {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("error: wait srx-proximity probe failed: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if !status.success() {
+        eprintln!("error: srx-proximity --probe exited with status {status}");
+        return ExitCode::FAILURE;
+    }
+    if raw_stdout.len() as u64 > MAX_PROBE_STDOUT_BYTES {
+        eprintln!("error: srx-proximity --probe output exceeded 64 KiB cap");
+        return ExitCode::FAILURE;
+    }
+    let mut parsed: serde_json::Value =
+        match serde_json::from_slice::<serde_json::Value>(&raw_stdout) {
+            Ok(v) if v.is_object() => v,
+            _ => {
+                eprintln!("error: srx-proximity --probe emitted invalid JSON");
+                return ExitCode::FAILURE;
+            }
+        };
+    parsed["worker_available"] = serde_json::Value::Bool(true);
+    parsed["worker_path"] = serde_json::Value::String(bin.display().to_string());
+    if json {
+        match serde_json::to_string_pretty(&parsed) {
+            Ok(text) => {
+                println!("{text}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("error: serialize probe JSON: {e}");
+                ExitCode::FAILURE
+            }
+        }
+    } else {
+        let backend = parsed["backend"].as_str().unwrap_or("unknown");
+        let ready = parsed["live_session_ready"].as_bool().unwrap_or(false);
+        println!(
+            "proximity worker available: backend={} live_session_ready={ready}",
+            crate::audit::sanitize_terminal_text(backend)
+        );
+        println!("  {PROXIMITY_DISCLOSURE}");
+        ExitCode::SUCCESS
+    }
+}
+
 /// Dispatches `srx proximity` subcommands.
 pub fn cmd_proximity(cmd: ProximityCommand) -> ExitCode {
     match cmd {
+        ProximityCommand::Probe { json } => cmd_probe(json),
         ProximityCommand::Enable {
             ttl,
             egress,

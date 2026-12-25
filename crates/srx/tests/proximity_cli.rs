@@ -211,3 +211,51 @@ fn proximity_lifecycle_ttl_caps_and_privacy_safe_status() -> Result<(), String> 
     let _ = fs::remove_dir_all(&base);
     Ok(())
 }
+
+#[test]
+fn proximity_probe_fails_closed_on_bad_override_and_reports_cleanly() -> Result<(), String> {
+    let base = temp_dir("probe");
+    let _ = fs::create_dir_all(&base);
+
+    // Nonexistent override fails closed.
+    let bad = Command::new(SRX_BIN)
+        .args(["proximity", "probe", "--json"])
+        .env("SRX_PROXIMITY_BIN", "/nonexistent/srx-proximity")
+        .output()
+        .map_err(|e| e.to_string())?;
+    assert!(!bad.status.success());
+
+    // Symlink override fails closed on Unix.
+    #[cfg(unix)]
+    {
+        let link = base.join("sym-proximity");
+        std::os::unix::fs::symlink(SRX_BIN, &link).map_err(|e| e.to_string())?;
+        let sym_out = Command::new(SRX_BIN)
+            .args(["proximity", "probe", "--json"])
+            .env("SRX_PROXIMITY_BIN", &link)
+            .output()
+            .map_err(|e| e.to_string())?;
+        assert!(!sym_out.status.success());
+    }
+
+    // Valid worker override (if provided) or absent worker emits disclosure and boolean worker_available.
+    let mut cmd = Command::new(SRX_BIN);
+    cmd.args(["proximity", "probe", "--json"]);
+    let has_override = std::env::var_os("SRX_PROXIMITY_BIN").is_some_and(|v| !v.is_empty());
+    let out = cmd.output().map_err(|e| e.to_string())?;
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let json: serde_json::Value =
+        serde_json::from_slice(&out.stdout).map_err(|e| format!("invalid probe JSON: {e}"))?;
+    assert!(json["worker_available"].is_boolean());
+    if has_override {
+        assert_eq!(json["worker_available"], true);
+    }
+    assert!(json["disclosure"].as_str().unwrap_or("").contains("0x2A00"));
+
+    let _ = fs::remove_dir_all(&base);
+    Ok(())
+}
