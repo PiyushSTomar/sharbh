@@ -443,7 +443,39 @@ fn load_approval_receipt_file(path: &Path) -> Result<ApprovalReceipt, String> {
             "Check file permissions on --receipt-file",
         )
     })?;
-    let mut buf = Vec::with_capacity(pre.len() as usize);
+    let post = file.metadata().map_err(|e| {
+        ste_err(
+            "Cannot inspect receipt file",
+            &format!("Metadata check failed with {e}"),
+            "Check file permissions on --receipt-file",
+        )
+    })?;
+    if !post.is_file() {
+        return Err(ste_err(
+            "Unsafe receipt file",
+            "The opened receipt file is not a regular file",
+            "Store the ApprovalReceipt JSON in a regular file",
+        ));
+    }
+    if post.len() as usize > MAX_RECEIPT_FILE_BYTES {
+        return Err(ste_err(
+            "Receipt file too large",
+            "ApprovalReceipt JSON exceeds 16 KiB",
+            "Pass a valid ApprovalReceipt JSON file under 16 KiB",
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if pre.dev() != post.dev() || pre.ino() != post.ino() {
+            return Err(ste_err(
+                "Unsafe receipt file",
+                "The receipt file changed during open",
+                "Retry when no other process modifies --receipt-file",
+            ));
+        }
+    }
+    let mut buf = Vec::with_capacity(post.len() as usize);
     file.take((MAX_RECEIPT_FILE_BYTES as u64) + 1)
         .read_to_end(&mut buf)
         .map_err(|e| {
@@ -2253,5 +2285,42 @@ mod tests {
             "unstripped control: {err:?}"
         );
         let _ = h.join();
+    }
+
+    #[test]
+    fn load_approval_receipt_file_rejects_bad_paths_oversized_and_symlinks()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "srx-id-receipt-test-{}-{nanos}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir)?;
+
+        // Empty, traversal, and BiDi/control paths rejected.
+        assert!(load_approval_receipt_file(Path::new("")).is_err());
+        assert!(load_approval_receipt_file(Path::new("../receipt.json")).is_err());
+        assert!(load_approval_receipt_file(Path::new("bad\u{202e}receipt.json")).is_err());
+        assert!(load_approval_receipt_file(Path::new("bad\nreceipt.json")).is_err());
+
+        // Oversized (>16 KiB) rejected.
+        let big = dir.join("big.json");
+        fs::write(&big, vec![b' '; MAX_RECEIPT_FILE_BYTES + 1])?;
+        assert!(load_approval_receipt_file(&big).is_err());
+
+        // Symlink rejected on unix.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            let real = dir.join("real.json");
+            fs::write(&real, b"{}")?;
+            let link = dir.join("link.json");
+            symlink(&real, &link)?;
+            assert!(load_approval_receipt_file(&link).is_err());
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
     }
 }
