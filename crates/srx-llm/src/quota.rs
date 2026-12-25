@@ -45,6 +45,15 @@ pub struct RateLimitHeaders {
     pub limit_kind: Option<QuotaWindowKind>,
 }
 
+/// Epistemic provenance of a [`QuotaSnapshot`] reading.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum QuotaSource {
+    #[default]
+    OfficialHeader,
+    LocalLedger,
+    Reconciled,
+}
+
 /// Point-in-time quota record stored inside [`QuotaTracker`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuotaSnapshot {
@@ -56,7 +65,22 @@ pub struct QuotaSnapshot {
     pub retry_after_until_ns: Option<i64>,
     pub reset_requests_at_ns: Option<i64>,
     pub reset_tokens_at_ns: Option<i64>,
+    #[serde(default)]
+    pub limit_kind: Option<QuotaWindowKind>,
+    #[serde(default)]
+    pub quota_reset_at_ns: Option<i64>,
+    #[serde(default)]
+    pub source: QuotaSource,
+    #[serde(default)]
+    pub header_parse_fallbacks: u32,
     pub updated_at_ns: i64,
+}
+
+impl QuotaSnapshot {
+    /// Returns snapshot age in milliseconds relative to `now_ns`.
+    pub fn staleness_ms(&self, now_ns: i64) -> u64 {
+        ceil_ns_to_ms(now_ns.saturating_sub(self.updated_at_ns))
+    }
 }
 
 /// Summary quota window that matches `specs/agent.md` §6.1.
@@ -486,7 +510,12 @@ impl RateLimitHeaders {
 
     /// Parses rate-limit metadata from `(name, value)` header pairs.
     pub fn from_headers(headers: &[(String, String)], now_ns: i64) -> Self {
-        Self::from_pairs(
+        Self::from_headers_with_fallbacks(headers, now_ns).0
+    }
+
+    /// Parses rate-limit metadata and counts recognized headers whose values failed parsing.
+    pub fn from_headers_with_fallbacks(headers: &[(String, String)], now_ns: i64) -> (Self, u32) {
+        Self::from_pairs_with_fallbacks(
             headers.iter().map(|(k, v)| (k.as_str(), v.as_str())),
             now_ns,
         )
@@ -494,14 +523,19 @@ impl RateLimitHeaders {
 
     /// Parses rate-limit metadata from HTTP header lines (`Name: Value`).
     pub fn from_http_lines<'a>(lines: impl IntoIterator<Item = &'a str>, now_ns: i64) -> Self {
-        Self::from_pairs(
+        Self::from_pairs_with_fallbacks(
             lines.into_iter().filter_map(|line| line.split_once(':')),
             now_ns,
         )
+        .0
     }
 
-    fn from_pairs<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>, now_ns: i64) -> Self {
+    fn from_pairs_with_fallbacks<'a>(
+        pairs: impl IntoIterator<Item = (&'a str, &'a str)>,
+        now_ns: i64,
+    ) -> (Self, u32) {
         let mut out = Self::default();
+        let mut fallbacks = 0u32;
         let mut retry_ms_precise: Option<u64> = None;
         let mut retry_after_std: Option<u64> = None;
         let mut lim_req_primary: Option<u64> = None;
@@ -518,12 +552,16 @@ impl RateLimitHeaders {
         let mut rst_tok_fallback: Option<u64> = None;
 
         for (raw_name, raw_val) in pairs {
-            if raw_val.bytes().any(|b| b < 0x20 || b == 0x7f) {
-                continue;
-            }
             let name = raw_name.trim();
             let val = raw_val.trim();
-            if name.is_empty() || val.is_empty() || val.len() > MAX_HEADER_VALUE_BYTES {
+            if name.is_empty() || val.is_empty() {
+                continue;
+            }
+            if raw_val.bytes().any(|b| b < 0x20 || b == 0x7f) || val.len() > MAX_HEADER_VALUE_BYTES
+            {
+                if is_recognized_rate_limit_header(name) {
+                    fallbacks = fallbacks.saturating_add(1);
+                }
                 continue;
             }
             if name.eq_ignore_ascii_case("retry-after-ms")
@@ -531,85 +569,119 @@ impl RateLimitHeaders {
             {
                 if let Some(ms) = parse_retry_after_ms_value(val) {
                     retry_ms_precise = Some(retry_ms_precise.map_or(ms, |prev| prev.max(ms)));
+                } else {
+                    fallbacks = fallbacks.saturating_add(1);
                 }
             } else if name.eq_ignore_ascii_case("retry-after") {
                 if let Some(ms) = parse_retry_after_header_ms(val, now_ns) {
                     retry_after_std = Some(retry_after_std.map_or(ms, |prev| prev.max(ms)));
+                } else {
+                    fallbacks = fallbacks.saturating_add(1);
                 }
             } else if name.eq_ignore_ascii_case("x-ratelimit-limit-requests")
                 || name.eq_ignore_ascii_case("anthropic-ratelimit-requests-limit")
             {
                 if let Some(v) = parse_u64_header(val) {
                     lim_req_primary = Some(lim_req_primary.map_or(v, |prev| prev.min(v)));
+                } else {
+                    fallbacks = fallbacks.saturating_add(1);
                 }
             } else if name.eq_ignore_ascii_case("x-ratelimit-limit") {
                 if let Some(v) = parse_u64_header(val) {
                     lim_req_fallback = Some(lim_req_fallback.map_or(v, |prev| prev.min(v)));
+                } else {
+                    fallbacks = fallbacks.saturating_add(1);
                 }
             } else if name.eq_ignore_ascii_case("x-ratelimit-remaining-requests")
                 || name.eq_ignore_ascii_case("anthropic-ratelimit-requests-remaining")
             {
                 if let Some(v) = parse_u64_header(val) {
                     rem_req_primary = Some(rem_req_primary.map_or(v, |prev| prev.min(v)));
+                } else {
+                    fallbacks = fallbacks.saturating_add(1);
                 }
             } else if name.eq_ignore_ascii_case("x-ratelimit-remaining") {
                 if let Some(v) = parse_u64_header(val) {
                     rem_req_fallback = Some(rem_req_fallback.map_or(v, |prev| prev.min(v)));
+                } else {
+                    fallbacks = fallbacks.saturating_add(1);
                 }
             } else if name.eq_ignore_ascii_case("x-ratelimit-reset-requests")
                 || name.eq_ignore_ascii_case("anthropic-ratelimit-requests-reset")
             {
                 if let Some(v) = parse_reset_delay_ms(val, now_ns) {
                     rst_req_primary = Some(rst_req_primary.map_or(v, |prev| prev.max(v)));
+                } else {
+                    fallbacks = fallbacks.saturating_add(1);
                 }
             } else if name.eq_ignore_ascii_case("x-ratelimit-reset") {
                 if let Some(v) = parse_reset_delay_ms(val, now_ns) {
                     rst_req_fallback = Some(rst_req_fallback.map_or(v, |prev| prev.max(v)));
+                } else {
+                    fallbacks = fallbacks.saturating_add(1);
                 }
             } else if name.eq_ignore_ascii_case("x-ratelimit-limit-tokens")
                 || name.eq_ignore_ascii_case("anthropic-ratelimit-tokens-limit")
             {
                 if let Some(v) = parse_u64_header(val) {
                     lim_tok_primary = Some(lim_tok_primary.map_or(v, |prev| prev.min(v)));
+                } else {
+                    fallbacks = fallbacks.saturating_add(1);
                 }
             } else if name.eq_ignore_ascii_case("anthropic-ratelimit-input-tokens-limit") {
                 if let Some(v) = parse_u64_header(val) {
                     lim_tok_fallback = Some(lim_tok_fallback.map_or(v, |prev| prev.min(v)));
+                } else {
+                    fallbacks = fallbacks.saturating_add(1);
                 }
             } else if name.eq_ignore_ascii_case("x-ratelimit-remaining-tokens")
                 || name.eq_ignore_ascii_case("anthropic-ratelimit-tokens-remaining")
             {
                 if let Some(v) = parse_u64_header(val) {
                     rem_tok_primary = Some(rem_tok_primary.map_or(v, |prev| prev.min(v)));
+                } else {
+                    fallbacks = fallbacks.saturating_add(1);
                 }
             } else if name.eq_ignore_ascii_case("anthropic-ratelimit-input-tokens-remaining") {
                 if let Some(v) = parse_u64_header(val) {
                     rem_tok_fallback = Some(rem_tok_fallback.map_or(v, |prev| prev.min(v)));
+                } else {
+                    fallbacks = fallbacks.saturating_add(1);
                 }
             } else if name.eq_ignore_ascii_case("x-ratelimit-reset-tokens")
                 || name.eq_ignore_ascii_case("anthropic-ratelimit-tokens-reset")
             {
                 if let Some(v) = parse_reset_delay_ms(val, now_ns) {
                     rst_tok_primary = Some(rst_tok_primary.map_or(v, |prev| prev.max(v)));
+                } else {
+                    fallbacks = fallbacks.saturating_add(1);
                 }
-            } else if name.eq_ignore_ascii_case("anthropic-ratelimit-input-tokens-reset")
-                && let Some(v) = parse_reset_delay_ms(val, now_ns)
-            {
-                rst_tok_fallback = Some(rst_tok_fallback.map_or(v, |prev| prev.max(v)));
+            } else if name.eq_ignore_ascii_case("anthropic-ratelimit-input-tokens-reset") {
+                if let Some(v) = parse_reset_delay_ms(val, now_ns) {
+                    rst_tok_fallback = Some(rst_tok_fallback.map_or(v, |prev| prev.max(v)));
+                } else {
+                    fallbacks = fallbacks.saturating_add(1);
+                }
             } else if name.eq_ignore_ascii_case("x-srx-quota-reset-ms") {
                 if let Some(v) = parse_u64_header(val) {
                     let clamped = v.min(MAX_QUOTA_WINDOW_MS);
                     out.quota_reset_ms =
                         Some(out.quota_reset_ms.map_or(clamped, |p| p.max(clamped)));
+                } else {
+                    fallbacks = fallbacks.saturating_add(1);
                 }
             } else if name.eq_ignore_ascii_case("x-srx-limit-kind") {
                 if let Some(kind) = parse_limit_kind(val) {
                     out.limit_kind = Some(kind);
+                } else {
+                    fallbacks = fallbacks.saturating_add(1);
                 }
-            } else if name.eq_ignore_ascii_case("ratelimit-reset")
-                && let Some(v) = parse_quota_window_ms(val)
-            {
-                out.quota_reset_ms = Some(out.quota_reset_ms.map_or(v, |p| p.max(v)));
+            } else if name.eq_ignore_ascii_case("ratelimit-reset") {
+                if let Some(v) = parse_quota_window_ms(val) {
+                    out.quota_reset_ms = Some(out.quota_reset_ms.map_or(v, |p| p.max(v)));
+                } else {
+                    fallbacks = fallbacks.saturating_add(1);
+                }
             }
         }
 
@@ -635,8 +707,35 @@ impl RateLimitHeaders {
             (Some(a), Some(b)) => Some(a.max(b)),
             (a, b) => a.or(b),
         };
-        out
+        (out, fallbacks)
     }
+}
+
+fn is_recognized_rate_limit_header(name: &str) -> bool {
+    name.eq_ignore_ascii_case("retry-after")
+        || name.eq_ignore_ascii_case("retry-after-ms")
+        || name.eq_ignore_ascii_case("x-retry-after-ms")
+        || name.eq_ignore_ascii_case("x-ratelimit-limit")
+        || name.eq_ignore_ascii_case("x-ratelimit-remaining")
+        || name.eq_ignore_ascii_case("x-ratelimit-reset")
+        || name.eq_ignore_ascii_case("x-ratelimit-limit-requests")
+        || name.eq_ignore_ascii_case("x-ratelimit-remaining-requests")
+        || name.eq_ignore_ascii_case("x-ratelimit-reset-requests")
+        || name.eq_ignore_ascii_case("x-ratelimit-limit-tokens")
+        || name.eq_ignore_ascii_case("x-ratelimit-remaining-tokens")
+        || name.eq_ignore_ascii_case("x-ratelimit-reset-tokens")
+        || name.eq_ignore_ascii_case("anthropic-ratelimit-requests-limit")
+        || name.eq_ignore_ascii_case("anthropic-ratelimit-requests-remaining")
+        || name.eq_ignore_ascii_case("anthropic-ratelimit-requests-reset")
+        || name.eq_ignore_ascii_case("anthropic-ratelimit-tokens-limit")
+        || name.eq_ignore_ascii_case("anthropic-ratelimit-tokens-remaining")
+        || name.eq_ignore_ascii_case("anthropic-ratelimit-tokens-reset")
+        || name.eq_ignore_ascii_case("anthropic-ratelimit-input-tokens-limit")
+        || name.eq_ignore_ascii_case("anthropic-ratelimit-input-tokens-remaining")
+        || name.eq_ignore_ascii_case("anthropic-ratelimit-input-tokens-reset")
+        || name.eq_ignore_ascii_case("x-srx-quota-reset-ms")
+        || name.eq_ignore_ascii_case("x-srx-limit-kind")
+        || name.eq_ignore_ascii_case("ratelimit-reset")
 }
 
 /// Bounded in-memory tracker for standard `Retry-After` and `x-ratelimit-*` headers (`FF-031`).
@@ -722,6 +821,7 @@ impl QuotaTracker {
             }
         }
 
+        let prev_source = entries.get(trimmed).map(|s| s.source);
         let mut snap = entries.remove(trimmed).unwrap_or(QuotaSnapshot {
             key: trimmed.to_owned(),
             limit_requests: None,
@@ -731,6 +831,10 @@ impl QuotaTracker {
             retry_after_until_ns: None,
             reset_requests_at_ns: None,
             reset_tokens_at_ns: None,
+            limit_kind: None,
+            quota_reset_at_ns: None,
+            source: QuotaSource::OfficialHeader,
+            header_parse_fallbacks: 0,
             updated_at_ns: now_ns,
         });
         expire_windows(&mut snap, now_ns);
@@ -766,6 +870,21 @@ impl QuotaTracker {
         if let Some(ms) = headers.reset_tokens_ms {
             snap.reset_tokens_at_ns = Some(add_ms_to_ns(now_ns, ms));
         }
+        if let Some(kind) = headers.limit_kind {
+            snap.limit_kind = Some(kind);
+        }
+        if let Some(ms) = headers.quota_reset_ms {
+            let reset_ns = add_ms_to_ns_capped(now_ns, ms, MAX_QUOTA_WINDOW_MS);
+            snap.quota_reset_at_ns = Some(
+                snap.quota_reset_at_ns
+                    .map_or(reset_ns, |prev| prev.max(reset_ns)),
+            );
+        }
+        snap.source = if matches!(prev_source, Some(QuotaSource::LocalLedger)) {
+            QuotaSource::Reconciled
+        } else {
+            QuotaSource::OfficialHeader
+        };
         snap.updated_at_ns = now_ns;
         entries.insert(trimmed.to_owned(), snap);
     }
@@ -778,8 +897,110 @@ impl QuotaTracker {
 
     /// Parses and records raw `(name, value)` headers at explicit timestamp `now_ns`.
     pub fn record_headers_at(&self, key: &str, headers: &[(String, String)], now_ns: i64) {
-        let parsed = RateLimitHeaders::from_headers(headers, now_ns);
-        self.record_at(key, &parsed, now_ns);
+        let (parsed, fallbacks) = RateLimitHeaders::from_headers_with_fallbacks(headers, now_ns);
+        if !parsed.is_empty() {
+            self.record_at(key, &parsed, now_ns);
+        }
+        if fallbacks > 0 {
+            let trimmed = key.trim();
+            if trimmed.is_empty()
+                || trimmed.len() > MAX_QUOTA_KEY_BYTES
+                || trimmed.bytes().any(|b| b < 0x20 || b == 0x7f)
+            {
+                return;
+            }
+            let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(snap) = entries.get_mut(trimmed) {
+                snap.header_parse_fallbacks = snap.header_parse_fallbacks.saturating_add(fallbacks);
+            }
+        }
+    }
+
+    /// Fuses local rolling token accounting into the snapshot for `key`.
+    pub fn record_local_usage_at(
+        &self,
+        key: &str,
+        used_tokens: u64,
+        window: QuotaWindowKind,
+        limit_tokens: Option<u64>,
+        window_duration_ms: u64,
+        now_ns: i64,
+    ) {
+        let trimmed = key.trim();
+        if trimmed.is_empty()
+            || trimmed.len() > MAX_QUOTA_KEY_BYTES
+            || trimmed.bytes().any(|b| b < 0x20 || b == 0x7f)
+        {
+            return;
+        }
+        let clamped_ms = window_duration_ms.clamp(1, MAX_QUOTA_WINDOW_MS);
+        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        let cap = self.policy.max_tracked_keys.max(1);
+        if !entries.contains_key(trimmed) {
+            if entries.len() >= cap {
+                entries.retain(|_, snap| {
+                    expire_windows(snap, now_ns);
+                    has_active_window(snap, now_ns)
+                });
+            }
+            while entries.len() >= cap {
+                let oldest = entries
+                    .iter()
+                    .min_by_key(|(k, snap)| (snap.updated_at_ns, k.as_str()))
+                    .map(|(k, _)| k.clone());
+                let Some(evict_key) = oldest else {
+                    break;
+                };
+                entries.remove(&evict_key);
+            }
+        }
+        let prev_source = entries.get(trimmed).map(|s| s.source);
+        let mut snap = entries.remove(trimmed).unwrap_or(QuotaSnapshot {
+            key: trimmed.to_owned(),
+            limit_requests: None,
+            remaining_requests: None,
+            limit_tokens: None,
+            remaining_tokens: None,
+            retry_after_until_ns: None,
+            reset_requests_at_ns: None,
+            reset_tokens_at_ns: None,
+            limit_kind: None,
+            quota_reset_at_ns: None,
+            source: QuotaSource::LocalLedger,
+            header_parse_fallbacks: 0,
+            updated_at_ns: now_ns,
+        });
+        expire_windows(&mut snap, now_ns);
+
+        if let Some(lim) = limit_tokens {
+            snap.limit_tokens = Some(lim);
+        }
+        if let Some(rem) = snap.remaining_tokens {
+            snap.remaining_tokens = Some(rem.saturating_sub(used_tokens));
+        } else if let Some(lim) = snap.limit_tokens {
+            snap.remaining_tokens = Some(lim.saturating_sub(used_tokens));
+        }
+        snap.limit_kind = Some(window);
+        if snap.quota_reset_at_ns.is_none() {
+            snap.quota_reset_at_ns =
+                Some(add_ms_to_ns_capped(now_ns, clamped_ms, MAX_QUOTA_WINDOW_MS));
+        }
+        snap.source = match prev_source {
+            Some(QuotaSource::OfficialHeader | QuotaSource::Reconciled) => QuotaSource::Reconciled,
+            _ => QuotaSource::LocalLedger,
+        };
+        snap.updated_at_ns = now_ns;
+        entries.insert(trimmed.to_owned(), snap);
+    }
+
+    /// Returns `true` if `key` is missing or older than `max_age_ms`.
+    pub fn is_stale(&self, key: &str, max_age_ms: u64) -> bool {
+        let now_ns = self.now_ns();
+        let entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(snap) = entries.get(key) else {
+            return true;
+        };
+        snap.staleness_ms(now_ns) > max_age_ms
     }
 
     /// Records a standalone `Retry-After` cooldown window.
@@ -811,6 +1032,7 @@ impl QuotaTracker {
             snap.retry_after_until_ns,
             snap.reset_requests_at_ns,
             snap.reset_tokens_at_ns,
+            snap.quota_reset_at_ns,
         ]
         .into_iter()
         .flatten()
@@ -934,6 +1156,7 @@ fn has_active_window(snap: &QuotaSnapshot, now_ns: i64) -> bool {
     snap.retry_after_until_ns.is_some_and(|t| t > now_ns)
         || snap.reset_requests_at_ns.is_some_and(|t| t > now_ns)
         || snap.reset_tokens_at_ns.is_some_and(|t| t > now_ns)
+        || snap.quota_reset_at_ns.is_some_and(|t| t > now_ns)
         || snap.remaining_requests.is_some()
         || snap.remaining_tokens.is_some()
 }
@@ -949,6 +1172,10 @@ fn expire_windows(snap: &mut QuotaSnapshot, now_ns: i64) {
     if snap.reset_tokens_at_ns.is_some_and(|t| t <= now_ns) {
         snap.reset_tokens_at_ns = None;
         snap.remaining_tokens = None;
+    }
+    if snap.quota_reset_at_ns.is_some_and(|t| t <= now_ns) {
+        snap.quota_reset_at_ns = None;
+        snap.limit_kind = None;
     }
 }
 
@@ -968,7 +1195,11 @@ fn is_low(remaining: u64, limit: Option<u64>, min_abs: u64, low_ratio_bps: u16) 
 }
 
 fn add_ms_to_ns(now_ns: i64, ms: u64) -> i64 {
-    let clamped_ms = ms.min(MAX_PARSED_DURATION_MS);
+    add_ms_to_ns_capped(now_ns, ms, MAX_PARSED_DURATION_MS)
+}
+
+fn add_ms_to_ns_capped(now_ns: i64, ms: u64, cap_ms: u64) -> i64 {
+    let clamped_ms = ms.min(cap_ms);
     let delta_ns = i64::try_from(clamped_ms)
         .unwrap_or(i64::MAX)
         .saturating_mul(1_000_000);

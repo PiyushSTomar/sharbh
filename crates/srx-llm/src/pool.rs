@@ -5,7 +5,11 @@ use crate::{
     MAX_QUOTA_WINDOW_MS, QuarantineState, QuotaWindowKind, RotationStrategy,
 };
 use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+pub use srx_proto::{
+    ACCOUNT_ID_DOMAIN, account_fingerprint, canonical_account_id, scrub_handle_label,
+};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -20,6 +24,8 @@ pub const MAX_RETRY_WALL_MS: u64 = 120_000;
 pub const MAX_CONSECUTIVE_FAULTS: u8 = 3;
 /// Maximum number of sticky-cache pins retained in memory.
 pub const MAX_STICKY_PINS: usize = 4_096;
+/// Maximum number of rotation decisions retained for `srx llm pool explain`.
+pub const MAX_ROTATION_LEDGER: usize = 256;
 /// Maximum number of providers registered in one pool.
 pub const MAX_PROVIDERS: usize = 64;
 /// Maximum number of accounts registered per provider.
@@ -27,10 +33,64 @@ pub const MAX_ACCOUNTS_PER_PROVIDER: usize = 64;
 /// Timeout for one single-flight token refresh call in milliseconds.
 pub const DEFAULT_REFRESH_TIMEOUT_MS: u64 = 10_000;
 
+/// Trust equivalence ring restricting automatic cross-account rotation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum TrustRing {
+    Local = 0,
+    OrgZdr = 1,
+    #[default]
+    Personal = 2,
+    Mesh = 3,
+}
+
+impl TrustRing {
+    /// Returns `true` when auto-rotation from `self` to `target` preserves trust boundaries.
+    pub const fn allows_auto_rotation(self, target: Self, allow_local_downgrade: bool) -> bool {
+        match (self, target) {
+            (Self::OrgZdr, Self::OrgZdr) => true,
+            (Self::Personal, Self::Personal | Self::OrgZdr) => true,
+            (Self::Local, Self::Local) => true,
+            (Self::Mesh, Self::Mesh) => true,
+            (Self::OrgZdr | Self::Personal | Self::Mesh, Self::Local) => allow_local_downgrade,
+            _ => false,
+        }
+    }
+}
+
+/// Cause recorded for one credential-pool routing decision.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RotationTrigger {
+    InitialAssign,
+    StickyHit,
+    SoftCapDrain,
+    RateLimited429,
+    QuotaDepleted,
+    AuthExpired,
+    Quarantined,
+    ManualPin,
+    ManualRotate,
+    AccountReset,
+}
+
+/// Non-PII audit entry kept in the bounded 256-entry rotation ledger.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RotationDecisionRecord {
+    pub timestamp_ns: i64,
+    pub provider: String,
+    pub thread_id: Option<String>,
+    pub from_account_fp: Option<String>,
+    pub to_account_fp: String,
+    pub trigger: RotationTrigger,
+    pub trust_ring: TrustRing,
+    pub cache_rebuild_expected: bool,
+    pub note: String,
+}
+
 /// Sync snapshot emitted whenever an account transitions state.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PoolSyncUpdate {
     pub account_id: [u8; 16],
+    pub account_fp: String,
     pub provider: String,
     pub handle_label: String,
     pub auth_kind: AuthKind,
@@ -92,6 +152,8 @@ pub trait TokenRefresher: Send + Sync + 'static {
 struct AccountSlot {
     handle: AccountHandle,
     auth_kind: AuthKind,
+    trust_ring: TrustRing,
+    draining: bool,
     weight: u32,
     active_requests: Arc<AtomicU32>,
     state: QuarantineState,
@@ -102,6 +164,14 @@ struct AccountSlot {
 }
 
 impl AccountSlot {
+    fn canonical_id(&self, provider: &str) -> [u8; 16] {
+        canonical_account_id(provider, &self.handle.0)
+    }
+
+    fn fingerprint(&self, provider: &str) -> String {
+        account_fingerprint(self.canonical_id(provider))
+    }
+
     fn to_sync_update(&self, provider: &str) -> PoolSyncUpdate {
         let reason_code = match self.state {
             QuarantineState::Quarantined { reason_code } => Some(reason_code.to_string()),
@@ -117,10 +187,12 @@ impl AccountSlot {
             ),
             _ => None,
         };
+        let account_id = self.canonical_id(provider);
         PoolSyncUpdate {
-            account_id: derive_account_id(&self.handle),
+            account_id,
+            account_fp: account_fingerprint(account_id),
             provider: provider.to_owned(),
-            handle_label: self.handle.0.clone(),
+            handle_label: scrub_handle_label(&self.handle.0, account_id),
             auth_kind: self.auth_kind,
             status: self.state,
             reason_code,
@@ -135,7 +207,49 @@ struct PoolInner {
     providers: BTreeMap<String, Vec<AccountSlot>>,
     sticky_pins: BTreeMap<(String, BlobDigest), AccountHandle>,
     pin_order: VecDeque<(String, BlobDigest)>,
+    thread_pins: BTreeMap<(String, String), AccountHandle>,
+    thread_pin_order: VecDeque<(String, String)>,
+    rotation_ledger: VecDeque<RotationDecisionRecord>,
     rr_cursor: usize,
+}
+
+impl PoolInner {
+    fn record_rotation(&mut self, record: RotationDecisionRecord) {
+        while self.rotation_ledger.len() >= MAX_ROTATION_LEDGER {
+            self.rotation_ledger.pop_front();
+        }
+        self.rotation_ledger.push_back(record);
+    }
+
+    fn set_thread_pin(&mut self, provider: &str, thread_id: &str, handle: AccountHandle) {
+        let key = (provider.to_owned(), thread_id.to_owned());
+        if !self.thread_pins.contains_key(&key) {
+            while self.thread_pins.len() >= MAX_STICKY_PINS {
+                if let Some(oldest) = self.thread_pin_order.pop_front() {
+                    self.thread_pins.remove(&oldest);
+                } else {
+                    break;
+                }
+            }
+            self.thread_pin_order.push_back(key.clone());
+        }
+        self.thread_pins.insert(key, handle);
+    }
+
+    fn set_prefix_pin(&mut self, provider: &str, prefix_hash: BlobDigest, handle: AccountHandle) {
+        let key = (provider.to_owned(), prefix_hash);
+        if !self.sticky_pins.contains_key(&key) {
+            while self.sticky_pins.len() >= MAX_STICKY_PINS {
+                if let Some(oldest) = self.pin_order.pop_front() {
+                    self.sticky_pins.remove(&oldest);
+                } else {
+                    break;
+                }
+            }
+            self.pin_order.push_back(key.clone());
+        }
+        self.sticky_pins.insert(key, handle);
+    }
 }
 
 struct RefreshInFlightGuard<'a> {
@@ -193,6 +307,9 @@ impl StickyCredentialPool {
                 providers: BTreeMap::new(),
                 sticky_pins: BTreeMap::new(),
                 pin_order: VecDeque::new(),
+                thread_pins: BTreeMap::new(),
+                thread_pin_order: VecDeque::new(),
+                rotation_ledger: VecDeque::new(),
                 rr_cursor: 0,
             }),
             refresher,
@@ -236,6 +353,25 @@ impl StickyCredentialPool {
         weight: u32,
         auth_kind: AuthKind,
     ) {
+        let ring =
+            if provider.eq_ignore_ascii_case("local") || provider.eq_ignore_ascii_case("ollama") {
+                TrustRing::Local
+            } else {
+                TrustRing::Personal
+            };
+        self.add_account_with_ring(provider, handle, weight, auth_kind, ring)
+            .await;
+    }
+
+    /// Registers one opaque account handle with an explicit [`AuthKind`] and [`TrustRing`].
+    pub async fn add_account_with_ring(
+        &self,
+        provider: &str,
+        handle: AccountHandle,
+        weight: u32,
+        auth_kind: AuthKind,
+        trust_ring: TrustRing,
+    ) {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         for (existing_provider, slots) in &inner.providers {
             if existing_provider != provider && slots.iter().any(|s| s.handle == handle) {
@@ -249,6 +385,7 @@ impl StickyCredentialPool {
         if let Some(existing) = slots.iter_mut().find(|s| s.handle == handle) {
             existing.weight = weight.max(1);
             existing.auth_kind = auth_kind;
+            existing.trust_ring = trust_ring;
             return;
         }
         if slots.len() >= MAX_ACCOUNTS_PER_PROVIDER {
@@ -257,6 +394,8 @@ impl StickyCredentialPool {
         slots.push(AccountSlot {
             handle,
             auth_kind,
+            trust_ring,
+            draining: false,
             weight: weight.max(1),
             active_requests: Arc::new(AtomicU32::new(0)),
             state: QuarantineState::Active,
@@ -267,19 +406,61 @@ impl StickyCredentialPool {
         });
     }
 
+    /// Updates the [`TrustRing`] assigned to a registered account handle.
+    pub fn set_trust_ring(&self, handle: &AccountHandle, ring: TrustRing) -> bool {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        for slots in inner.providers.values_mut() {
+            if let Some(slot) = slots.iter_mut().find(|s| &s.handle == handle) {
+                slot.trust_ring = ring;
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Marks an account as soft-cap `draining` (warm pinned threads finish; new threads fan out).
+    pub fn set_account_draining(&self, handle: &AccountHandle, draining: bool) -> bool {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        for slots in inner.providers.values_mut() {
+            if let Some(slot) = slots.iter_mut().find(|s| &s.handle == handle) {
+                slot.draining = draining;
+                return true;
+            }
+        }
+        false
+    }
+
     /// Resets a quarantined account to [`QuarantineState::Active`].
     pub async fn reset_account(&self, handle: &AccountHandle) -> bool {
+        let now_ns = (self.now_ns_fn)();
         let update = {
             let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             let mut found = None;
+            let mut ledger_entry = None;
             for (provider, slots) in &mut inner.providers {
                 if let Some(slot) = slots.iter_mut().find(|s| &s.handle == handle) {
                     slot.state = QuarantineState::Active;
                     slot.consecutive_faults = 0;
                     slot.retry_wall_ms = 0;
+                    slot.draining = false;
+                    let fp = slot.fingerprint(provider);
+                    ledger_entry = Some(RotationDecisionRecord {
+                        timestamp_ns: now_ns,
+                        provider: provider.clone(),
+                        thread_id: None,
+                        from_account_fp: None,
+                        to_account_fp: fp,
+                        trigger: RotationTrigger::AccountReset,
+                        trust_ring: slot.trust_ring,
+                        cache_rebuild_expected: false,
+                        note: "account reset to active".to_owned(),
+                    });
                     found = Some(slot.to_sync_update(provider));
                     break;
                 }
+            }
+            if let Some(entry) = ledger_entry {
+                inner.record_rotation(entry);
             }
             found
         };
@@ -288,28 +469,297 @@ impl StickyCredentialPool {
         matched
     }
 
-    /// Resets an account matching `sha256(handle.0)[..16] == account_id` back to `Active`.
+    /// Resets an account matching canonical or legacy `derive_account_id` back to `Active`.
     pub async fn reset_account_by_id(&self, account_id: [u8; 16]) -> bool {
+        let now_ns = (self.now_ns_fn)();
         let update = {
             let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             let mut found = None;
+            let mut ledger_entry = None;
             for (provider, slots) in &mut inner.providers {
-                if let Some(slot) = slots
-                    .iter_mut()
-                    .find(|s| derive_account_id(&s.handle) == account_id)
-                {
+                if let Some(slot) = slots.iter_mut().find(|s| {
+                    s.canonical_id(provider) == account_id
+                        || derive_account_id(&s.handle) == account_id
+                }) {
                     slot.state = QuarantineState::Active;
                     slot.consecutive_faults = 0;
                     slot.retry_wall_ms = 0;
+                    slot.draining = false;
+                    let fp = slot.fingerprint(provider);
+                    ledger_entry = Some(RotationDecisionRecord {
+                        timestamp_ns: now_ns,
+                        provider: provider.clone(),
+                        thread_id: None,
+                        from_account_fp: None,
+                        to_account_fp: fp,
+                        trigger: RotationTrigger::AccountReset,
+                        trust_ring: slot.trust_ring,
+                        cache_rebuild_expected: false,
+                        note: "account reset by id".to_owned(),
+                    });
                     found = Some(slot.to_sync_update(provider));
                     break;
                 }
+            }
+            if let Some(entry) = ledger_entry {
+                inner.record_rotation(entry);
             }
             found
         };
         let matched = update.is_some();
         self.emit_sync(update);
         matched
+    }
+
+    /// Selects an account pinned by `(provider, thread_id)` with `Draining` hysteresis and `TrustRing` checks.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn select_for_thread(
+        &self,
+        provider: &str,
+        thread_id: &str,
+        strategy: RotationStrategy,
+        prefix_hash: BlobDigest,
+        required_ring: Option<TrustRing>,
+        allow_local_downgrade: bool,
+    ) -> Result<AccountLeaseGuard, LlmError> {
+        let now_ns = (self.now_ns_fn)();
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+
+        let pinned_handle = inner
+            .thread_pins
+            .get(&(provider.to_owned(), thread_id.to_owned()))
+            .cloned();
+        let rr = inner.rr_cursor;
+
+        let (chosen_handle, active_counter, advance_rr, ledger_entry) = {
+            let slots =
+                inner
+                    .providers
+                    .get_mut(provider)
+                    .ok_or_else(|| LlmError::PoolExhausted {
+                        provider: provider.to_owned(),
+                    })?;
+
+            let mut displaced: Option<(String, TrustRing, RotationTrigger)> = None;
+            if let Some(pin) = pinned_handle
+                && let Some(slot) = slots.iter_mut().find(|s| s.handle == pin)
+            {
+                let ring_ok = required_ring.is_none_or(|req| {
+                    req.allows_auto_rotation(slot.trust_ring, allow_local_downgrade)
+                });
+                if ring_ok && Self::is_selectable(slot, now_ns) {
+                    // Warm pinned threads finish on draining accounts until 429/exhaustion.
+                    let handle = slot.handle.clone();
+                    let counter = Arc::clone(&slot.active_requests);
+                    counter.fetch_add(1, Ordering::SeqCst);
+                    return Ok(AccountLeaseGuard::new(handle, counter));
+                }
+                let trigger = match slot.state {
+                    QuarantineState::Cooldown { .. } => RotationTrigger::RateLimited429,
+                    QuarantineState::QuotaDepleted { .. } => RotationTrigger::QuotaDepleted,
+                    QuarantineState::AuthExpired { .. } => RotationTrigger::AuthExpired,
+                    QuarantineState::Quarantined { .. } => RotationTrigger::Quarantined,
+                    QuarantineState::Active => RotationTrigger::ManualRotate,
+                };
+                displaced = Some((slot.fingerprint(provider), slot.trust_ring, trigger));
+            }
+
+            let origin_ring = displaced.as_ref().map(|(_, r, _)| *r).or(required_ring);
+            let eligible_all: Vec<usize> = slots
+                .iter_mut()
+                .enumerate()
+                .filter_map(|(idx, slot)| {
+                    if !Self::is_selectable(slot, now_ns) {
+                        return None;
+                    }
+                    let ring_ok = origin_ring.is_none_or(|orig| {
+                        orig.allows_auto_rotation(slot.trust_ring, allow_local_downgrade)
+                    });
+                    ring_ok.then_some(idx)
+                })
+                .collect();
+
+            if eligible_all.is_empty() {
+                return Err(LlmError::PoolExhausted {
+                    provider: provider.to_owned(),
+                });
+            }
+
+            let non_draining: Vec<usize> = eligible_all
+                .iter()
+                .copied()
+                .filter(|idx| !slots[*idx].draining)
+                .collect();
+            let skipped_draining =
+                !non_draining.is_empty() && non_draining.len() < eligible_all.len();
+            let candidates = if non_draining.is_empty() {
+                eligible_all
+            } else {
+                non_draining
+            };
+
+            let chosen_idx = pick_slot_index(slots, &candidates, strategy, rr);
+            let chosen = slots[chosen_idx].handle.clone();
+            let to_fp = slots[chosen_idx].fingerprint(provider);
+            let to_ring = slots[chosen_idx].trust_ring;
+            let counter = Arc::clone(&slots[chosen_idx].active_requests);
+            counter.fetch_add(1, Ordering::SeqCst);
+
+            let (from_fp, trigger, cache_rebuild, note) = match displaced {
+                Some((prev_fp, _, trig)) => (
+                    Some(prev_fp),
+                    trig,
+                    true,
+                    format!("rotated thread pin on {trig:?}"),
+                ),
+                None if skipped_draining => (
+                    None,
+                    RotationTrigger::SoftCapDrain,
+                    false,
+                    "new thread fanned out past draining account".to_owned(),
+                ),
+                None => (
+                    None,
+                    RotationTrigger::InitialAssign,
+                    false,
+                    "initial thread pin".to_owned(),
+                ),
+            };
+            let entry = RotationDecisionRecord {
+                timestamp_ns: now_ns,
+                provider: provider.to_owned(),
+                thread_id: Some(thread_id.to_owned()),
+                from_account_fp: from_fp,
+                to_account_fp: to_fp,
+                trigger,
+                trust_ring: to_ring,
+                cache_rebuild_expected: cache_rebuild,
+                note,
+            };
+            (
+                chosen,
+                counter,
+                strategy == RotationStrategy::WeightedTier,
+                entry,
+            )
+        };
+
+        if advance_rr {
+            inner.rr_cursor = rr.wrapping_add(1);
+        }
+        inner.set_thread_pin(provider, thread_id, chosen_handle.clone());
+        inner.set_prefix_pin(provider, prefix_hash, chosen_handle.clone());
+        inner.record_rotation(ledger_entry);
+        Ok(AccountLeaseGuard::new(chosen_handle, active_counter))
+    }
+
+    /// Manually pins `thread_id` to `handle` under `provider`.
+    pub fn pin_thread_account(
+        &self,
+        provider: &str,
+        thread_id: &str,
+        handle: &AccountHandle,
+    ) -> bool {
+        let now_ns = (self.now_ns_fn)();
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let prev_handle = inner
+            .thread_pins
+            .get(&(provider.to_owned(), thread_id.to_owned()))
+            .cloned();
+        let (to_fp, to_ring, from_fp) = {
+            let Some(slots) = inner.providers.get(provider) else {
+                return false;
+            };
+            let Some(target) = slots.iter().find(|s| &s.handle == handle) else {
+                return false;
+            };
+            let from_fp = prev_handle
+                .as_ref()
+                .and_then(|p| slots.iter().find(|s| &s.handle == p))
+                .map(|s| s.fingerprint(provider));
+            (target.fingerprint(provider), target.trust_ring, from_fp)
+        };
+        let cache_rebuild = from_fp.as_deref().is_some_and(|f| f != to_fp);
+        inner.set_thread_pin(provider, thread_id, handle.clone());
+        inner.record_rotation(RotationDecisionRecord {
+            timestamp_ns: now_ns,
+            provider: provider.to_owned(),
+            thread_id: Some(thread_id.to_owned()),
+            from_account_fp: from_fp,
+            to_account_fp: to_fp,
+            trigger: RotationTrigger::ManualPin,
+            trust_ring: to_ring,
+            cache_rebuild_expected: cache_rebuild,
+            note: "manual thread pin".to_owned(),
+        });
+        true
+    }
+
+    /// Rotates `thread_id` to another selectable account within the allowed [`TrustRing`].
+    pub fn force_rotate_thread(
+        &self,
+        provider: &str,
+        thread_id: &str,
+        allow_local_downgrade: bool,
+    ) -> Result<AccountHandle, LlmError> {
+        let now_ns = (self.now_ns_fn)();
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let prev_handle = inner
+            .thread_pins
+            .get(&(provider.to_owned(), thread_id.to_owned()))
+            .cloned();
+        let (chosen_handle, entry) = {
+            let slots =
+                inner
+                    .providers
+                    .get_mut(provider)
+                    .ok_or_else(|| LlmError::PoolExhausted {
+                        provider: provider.to_owned(),
+                    })?;
+            let origin = prev_handle
+                .as_ref()
+                .and_then(|p| slots.iter().find(|s| &s.handle == p))
+                .map(|s| (s.fingerprint(provider), s.trust_ring));
+            let next_idx = slots.iter_mut().enumerate().find_map(|(idx, slot)| {
+                if prev_handle.as_ref() == Some(&slot.handle) {
+                    return None;
+                }
+                if !Self::is_selectable(slot, now_ns) {
+                    return None;
+                }
+                let ring_ok = origin.as_ref().is_none_or(|(_, r)| {
+                    r.allows_auto_rotation(slot.trust_ring, allow_local_downgrade)
+                });
+                ring_ok.then_some(idx)
+            });
+            let Some(idx) = next_idx else {
+                return Err(LlmError::PoolExhausted {
+                    provider: provider.to_owned(),
+                });
+            };
+            let handle = slots[idx].handle.clone();
+            let entry = RotationDecisionRecord {
+                timestamp_ns: now_ns,
+                provider: provider.to_owned(),
+                thread_id: Some(thread_id.to_owned()),
+                from_account_fp: origin.map(|(fp, _)| fp),
+                to_account_fp: slots[idx].fingerprint(provider),
+                trigger: RotationTrigger::ManualRotate,
+                trust_ring: slots[idx].trust_ring,
+                cache_rebuild_expected: true,
+                note: "manual force rotate".to_owned(),
+            };
+            (handle, entry)
+        };
+        inner.set_thread_pin(provider, thread_id, chosen_handle.clone());
+        inner.record_rotation(entry);
+        Ok(chosen_handle)
+    }
+
+    /// Returns a snapshot of the bounded 256-entry rotation ledger (oldest first).
+    pub fn rotation_ledger(&self) -> Vec<RotationDecisionRecord> {
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.rotation_ledger.iter().cloned().collect()
     }
 
     /// Returns the total number of completed single-flight refreshes.
@@ -410,30 +860,7 @@ impl CredentialPool for StickyCredentialPool {
             });
         }
 
-        let chosen_idx = match strategy {
-            RotationStrategy::StickyCache | RotationStrategy::FillFirst => healthy_indices[0],
-            RotationStrategy::LeastLoaded => healthy_indices
-                .iter()
-                .copied()
-                .min_by_key(|idx| slots[*idx].active_requests.load(Ordering::SeqCst))
-                .unwrap_or(healthy_indices[0]),
-            RotationStrategy::WeightedTier => {
-                let total_weight: usize = healthy_indices.iter().fold(0usize, |acc, idx| {
-                    acc.saturating_add(slots[*idx].weight as usize)
-                });
-                let target = rr % total_weight.max(1);
-                let mut cursor = 0usize;
-                let mut picked = healthy_indices[0];
-                for idx in healthy_indices {
-                    cursor = cursor.saturating_add(slots[idx].weight as usize);
-                    if target < cursor {
-                        picked = idx;
-                        break;
-                    }
-                }
-                picked
-            }
-        };
+        let chosen_idx = pick_slot_index(slots, &healthy_indices, strategy, rr);
 
         let chosen = slots[chosen_idx].handle.clone();
         let active_counter = Arc::clone(&slots[chosen_idx].active_requests);
@@ -443,18 +870,7 @@ impl CredentialPool for StickyCredentialPool {
             inner.rr_cursor = rr.wrapping_add(1);
         }
         if strategy == RotationStrategy::StickyCache {
-            let key = (provider.to_owned(), prefix_hash);
-            if !inner.sticky_pins.contains_key(&key) {
-                while inner.sticky_pins.len() >= MAX_STICKY_PINS {
-                    if let Some(oldest) = inner.pin_order.pop_front() {
-                        inner.sticky_pins.remove(&oldest);
-                    } else {
-                        break;
-                    }
-                }
-                inner.pin_order.push_back(key.clone());
-            }
-            inner.sticky_pins.insert(key, chosen.clone());
+            inner.set_prefix_pin(provider, prefix_hash, chosen.clone());
         }
         Ok(AccountLeaseGuard::new(chosen, active_counter))
     }
@@ -725,6 +1141,38 @@ fn quarantine_error(reason_code: u16, provider_name: &str) -> Result<(), LlmErro
         _ => Err(LlmError::PoolExhausted {
             provider: provider_name.to_owned(),
         }),
+    }
+}
+
+fn pick_slot_index(
+    slots: &[AccountSlot],
+    healthy_indices: &[usize],
+    strategy: RotationStrategy,
+    rr: usize,
+) -> usize {
+    match strategy {
+        RotationStrategy::StickyCache | RotationStrategy::FillFirst => healthy_indices[0],
+        RotationStrategy::LeastLoaded => healthy_indices
+            .iter()
+            .copied()
+            .min_by_key(|idx| slots[*idx].active_requests.load(Ordering::SeqCst))
+            .unwrap_or(healthy_indices[0]),
+        RotationStrategy::WeightedTier => {
+            let total_weight: usize = healthy_indices.iter().fold(0usize, |acc, idx| {
+                acc.saturating_add(slots[*idx].weight as usize)
+            });
+            let target = rr % total_weight.max(1);
+            let mut cursor = 0usize;
+            let mut picked = healthy_indices[0];
+            for &idx in healthy_indices {
+                cursor = cursor.saturating_add(slots[idx].weight as usize);
+                if target < cursor {
+                    picked = idx;
+                    break;
+                }
+            }
+            picked
+        }
     }
 }
 

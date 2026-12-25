@@ -88,9 +88,11 @@ pub use pipeline::{
     read_srxt_frame, write_srxt_frame,
 };
 pub use pool::{
-    DEFAULT_REFRESH_TIMEOUT_MS, MAX_ACCOUNTS_PER_PROVIDER, MAX_CONSECUTIVE_FAULTS, MAX_PROVIDERS,
-    MAX_RETRY_ATTEMPTS, MAX_RETRY_WALL_MS, MAX_STICKY_PINS, PoolSyncSink, PoolSyncUpdate,
-    StickyCredentialPool, TokenRefresher, derive_account_id,
+    ACCOUNT_ID_DOMAIN, DEFAULT_REFRESH_TIMEOUT_MS, MAX_ACCOUNTS_PER_PROVIDER,
+    MAX_CONSECUTIVE_FAULTS, MAX_PROVIDERS, MAX_RETRY_ATTEMPTS, MAX_RETRY_WALL_MS,
+    MAX_ROTATION_LEDGER, MAX_STICKY_PINS, PoolSyncSink, PoolSyncUpdate, RotationDecisionRecord,
+    RotationTrigger, StickyCredentialPool, TokenRefresher, TrustRing, account_fingerprint,
+    canonical_account_id, derive_account_id, scrub_handle_label,
 };
 pub use probe::{
     DEFAULT_PROBE_PORTS, DiscoveredLocalEngine, LocalEndpointProbe, MAX_HTTP_HEADER_BYTES,
@@ -101,8 +103,9 @@ pub use quota::{
     DEFAULT_FALLBACK_RESET_MS, DEFAULT_LOW_RATIO_BPS, DEFAULT_MAX_PAUSE_MS,
     DEFAULT_MAX_TRACKED_KEYS, DEFAULT_MIN_REMAINING_REQUESTS, DEFAULT_MIN_REMAINING_TOKENS,
     MAX_HEADER_VALUE_BYTES, MAX_PARSED_DURATION_MS, MAX_QUOTA_KEY_BYTES, MAX_QUOTA_WINDOW_MS,
-    QuotaDecision, QuotaPolicy, QuotaSnapshot, QuotaTracker, QuotaWindow, RateLimitHeaders,
-    parse_duration_ms, parse_limit_kind, parse_quota_window_ms, parse_reset_delay_ms, quota_key,
+    QuotaDecision, QuotaPolicy, QuotaSnapshot, QuotaSource, QuotaTracker, QuotaWindow,
+    RateLimitHeaders, parse_duration_ms, parse_limit_kind, parse_quota_window_ms,
+    parse_reset_delay_ms, quota_key,
 };
 pub use router::{
     CacheSwitchEstimate, DEFAULT_CACHE_WRITE_SURCHARGE_BPS, DEFAULT_CACHED_INPUT_DISCOUNT_BPS,

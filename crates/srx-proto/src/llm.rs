@@ -1,11 +1,72 @@
 //! Shared `#![no_std]` local-first LLM inference DTOs, enums, and deterministic worker IDs.
 
 use crate::{ContentDigest, EgressTier};
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::cmp::Ordering;
 use core::fmt;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+/// Domain-separation prefix for canonical deterministic LLM account IDs.
+pub const ACCOUNT_ID_DOMAIN: &[u8] = b"srx.llm.account.v1\0";
+
+/// Derives the canonical deterministic 16-byte `account_id` from `(provider, handle_label)`.
+pub fn canonical_account_id(provider: &str, handle_label: &str) -> [u8; 16] {
+    let mut hasher = Sha256::new();
+    hasher.update(ACCOUNT_ID_DOMAIN);
+    hasher.update(provider.trim().to_ascii_lowercase().as_bytes());
+    hasher.update(b"\0");
+    hasher.update(handle_label.trim().as_bytes());
+    let digest = hasher.finalize();
+    let mut id = [0u8; 16];
+    id.copy_from_slice(&digest[..16]);
+    id
+}
+
+/// Returns a non-PII 12-hex-character fingerprint safe for telemetry, relay, mobile, and logs.
+pub fn account_fingerprint(account_id: [u8; 16]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(12);
+    for &b in &account_id[..6] {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
+}
+
+/// Scrubs a raw account label to prevent leaking emails or credentials over wire or telemetry.
+pub fn scrub_handle_label(raw: &str, account_id: [u8; 16]) -> String {
+    let cleaned: String = raw.trim().chars().filter(|c| !c.is_control()).collect();
+    if cleaned.is_empty() || cleaned.contains('@') || looks_like_secret_label(&cleaned) {
+        return format!("acct-{}", account_fingerprint(account_id));
+    }
+    if cleaned.len() <= 64 {
+        return cleaned;
+    }
+    let mut end = 64usize;
+    while end > 0 && !cleaned.is_char_boundary(end) {
+        end -= 1;
+    }
+    cleaned[..end].into()
+}
+
+fn looks_like_secret_label(s: &str) -> bool {
+    let lower = s.to_ascii_lowercase();
+    const SECRET_PREFIXES: &[&str] = &[
+        "sk-",
+        "ghp_",
+        "gho_",
+        "github_pat_",
+        "xoxb-",
+        "xoxp-",
+        "aiza",
+        "akia",
+        "bearer ",
+    ];
+    SECRET_PREFIXES.iter().any(|p| lower.starts_with(p))
+}
 
 /// Deterministic `WorkerId` bytes for `srx-llm-local` (`0x0194_0000_0000_7000_8000_0000_0000_0001`).
 pub const WORKER_ID_LLM_LOCAL_BYTES: [u8; 16] =
