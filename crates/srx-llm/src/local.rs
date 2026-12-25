@@ -40,6 +40,17 @@ const TOOL_ENVELOPE_DELIM: &str = "<<<SRX_TOOL_JSON>>>";
 const MAX_MODEL_PATH_BYTES: usize = 4_096;
 const MAX_ACTIVE_STREAMS: usize = 64;
 
+const fn is_bidi_override(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{061C}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{FEFF}'
+    )
+}
+
 fn validate_model_path(raw: &str) -> Result<&Path, String> {
     if raw.trim().is_empty() {
         return Err("model_path cannot be empty".to_owned());
@@ -49,8 +60,8 @@ fn validate_model_path(raw: &str) -> Result<&Path, String> {
             "model_path exceeds {MAX_MODEL_PATH_BYTES} byte limit"
         ));
     }
-    if raw.chars().any(char::is_control) {
-        return Err("model_path contains control characters".to_owned());
+    if raw.chars().any(|c| c.is_control() || is_bidi_override(c)) {
+        return Err("model_path contains control or bidi override characters".to_owned());
     }
     let path = Path::new(raw);
     if path.components().any(|c| matches!(c, Component::ParentDir)) {
@@ -206,7 +217,7 @@ impl WorkerState {
     }
 }
 
-fn parse_cli_kv_quant<I, S>(args: I) -> Option<KvQuant>
+fn parse_cli_kv_quant<I, S>(args: I) -> Result<Option<KvQuant>, String>
 where
     I: IntoIterator<Item = S>,
     S: AsRef<str>,
@@ -215,20 +226,47 @@ where
     while let Some(arg) = iter.next() {
         let s = arg.as_ref();
         let raw_opt = if s == "--kv-quant" {
-            iter.next().map(|v| v.as_ref().to_owned())
+            let val = iter
+                .next()
+                .ok_or_else(|| "missing value for --kv-quant".to_owned())?;
+            Some(val.as_ref().to_owned())
         } else {
             s.strip_prefix("--kv-quant=").map(ToOwned::to_owned)
         };
         if let Some(raw) = raw_opt {
-            return Some(KvQuant::parse_str(&raw));
+            if raw.chars().any(|c| c.is_control() || is_bidi_override(c)) {
+                return Err(
+                    "invalid --kv-quant value: contains control or bidi override characters"
+                        .to_owned(),
+                );
+            }
+            let normalized = raw.trim().to_ascii_lowercase();
+            let parsed = match normalized.as_str() {
+                "f16" | "fp16" | "f32" | "uncompressed" | "none" => KvQuant::Uncompressed,
+                "q8_0" | "q8" => KvQuant::Q8_0,
+                "q4_0" | "q4" => KvQuant::Q4_0,
+                _ => {
+                    return Err(format!(
+                        "invalid --kv-quant value '{raw}'; expected f16, q8_0, or q4_0"
+                    ));
+                }
+            };
+            return Ok(Some(parsed));
         }
     }
-    None
+    Ok(None)
 }
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let kv_quant = parse_cli_kv_quant(std::env::args().skip(1)).unwrap_or_else(parse_kv_quant_env);
+    let kv_quant = match parse_cli_kv_quant(std::env::args().skip(1)) {
+        Ok(Some(q)) => q,
+        Ok(None) => parse_kv_quant_env(),
+        Err(err) => {
+            eprintln!("srx-llm-local: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
     let (out_tx, mut out_rx) = mpsc::channel::<OutMsg>(128);
     let writer_task = tokio::spawn(async move {
         let mut out = stdout();
@@ -370,6 +408,9 @@ async fn main() -> ExitCode {
                                     drop(mapped_opt);
                                     st.send_load_superseded(req_id).await;
                                     return;
+                                }
+                                if let Some(ref mapped) = mapped_opt {
+                                    let _ = mapped.reclaim_clean_pages();
                                 }
                                 let mib = (model.weight_bytes / (1024 * 1024)).max(1) as u32;
                                 let dev_label = model.device_label().to_owned();
@@ -914,23 +955,43 @@ mod tests {
     fn parse_cli_kv_quant_handles_flags_and_absence() {
         assert_eq!(
             parse_cli_kv_quant(["--kv-quant", "q8_0"]),
-            Some(KvQuant::Q8_0)
+            Ok(Some(KvQuant::Q8_0))
         );
-        assert_eq!(parse_cli_kv_quant(["--kv-quant=q8_0"]), Some(KvQuant::Q8_0));
+        assert_eq!(
+            parse_cli_kv_quant(["--kv-quant=q8_0"]),
+            Ok(Some(KvQuant::Q8_0))
+        );
         assert_eq!(
             parse_cli_kv_quant(["--kv-quant", "q4_0"]),
-            Some(KvQuant::Q4_0)
+            Ok(Some(KvQuant::Q4_0))
         );
-        assert_eq!(parse_cli_kv_quant(["--kv-quant=q4"]), Some(KvQuant::Q4_0));
+        assert_eq!(
+            parse_cli_kv_quant(["--kv-quant=q4"]),
+            Ok(Some(KvQuant::Q4_0))
+        );
         assert_eq!(
             parse_cli_kv_quant(["--kv-quant", "f16"]),
-            Some(KvQuant::Uncompressed)
+            Ok(Some(KvQuant::Uncompressed))
         );
         assert_eq!(
             parse_cli_kv_quant(["--model", "foo.gguf", "--kv-quant", "q8_0"]),
-            Some(KvQuant::Q8_0)
+            Ok(Some(KvQuant::Q8_0))
         );
-        assert_eq!(parse_cli_kv_quant(["--model", "foo.gguf"]), None);
+        assert_eq!(parse_cli_kv_quant(["--model", "foo.gguf"]), Ok(None));
+        assert!(parse_cli_kv_quant(["--kv-quant"]).is_err());
+        assert!(parse_cli_kv_quant(["--kv-quant=fp8"]).is_err());
+        assert!(parse_cli_kv_quant(["--kv-quant=q8_0\n"]).is_err());
+        assert!(parse_cli_kv_quant(["--kv-quant=\u{202E}q8_0"]).is_err());
+    }
+
+    #[test]
+    fn validate_model_path_rejects_bidi_control_and_traversal() {
+        assert!(validate_model_path("").is_err());
+        assert!(validate_model_path("   ").is_err());
+        assert!(validate_model_path("../weights/model.gguf").is_err());
+        assert!(validate_model_path("/models/bad\nname.gguf").is_err());
+        assert!(validate_model_path("/models/bad\u{202E}name.gguf").is_err());
+        assert!(validate_model_path("/models/qwen2.5-coder-3b-instruct-q4_k_m.gguf").is_ok());
     }
 
     /// Models the Infer lock pattern on a one-worker runtime. It does not run the real GGUF

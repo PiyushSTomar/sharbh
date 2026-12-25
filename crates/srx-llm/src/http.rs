@@ -354,13 +354,11 @@ impl HyperLocalClient {
         }
     }
 
-    fn is_anthropic_proxy(&self, req: &LlmRequest) -> bool {
+    fn normalized_upstream_host(&self, req: &LlmRequest) -> Option<String> {
         if self.kind != EngineKind::Proxy {
-            return false;
+            return None;
         }
-        let Some(raw) = req.upstream_host.as_deref() else {
-            return false;
-        };
+        let raw = req.upstream_host.as_deref()?;
         let lower = raw.trim().to_ascii_lowercase();
         let host_only = if lower.starts_with('[') {
             lower.as_str()
@@ -368,12 +366,11 @@ impl HyperLocalClient {
             lower.split_once(':').map_or(lower.as_str(), |(h, _)| h)
         };
         let normalized = host_only.strip_suffix('.').unwrap_or(host_only);
-        normalized == "api.anthropic.com"
-            || normalized == "anthropic.com"
-            || normalized.ends_with(".anthropic.com")
+        Some(normalized.to_owned())
     }
 
-    fn effective_wire_protocol(&self, req: &LlmRequest) -> crate::sse::WireProtocol {
+    /// Resolves the active wire protocol for `req`, honoring explicit overrides first.
+    pub fn effective_wire_protocol(&self, req: &LlmRequest) -> crate::sse::WireProtocol {
         if let Some(proto) = req.wire_protocol {
             return proto;
         }
@@ -385,9 +382,28 @@ impl HyperLocalClient {
                 if path.ends_with("/responses") {
                     return crate::sse::WireProtocol::OpenAiResponses;
                 }
+                if path.ends_with(":generateContent") || path.ends_with(":streamGenerateContent") {
+                    return crate::sse::WireProtocol::GoogleGemini;
+                }
+                if path.ends_with("/converse") || path.ends_with("/converse-stream") {
+                    return crate::sse::WireProtocol::AwsBedrockConverse;
+                }
             }
-            if self.is_anthropic_proxy(req) {
-                return crate::sse::WireProtocol::AnthropicMessages;
+            if let Some(host) = self.normalized_upstream_host(req) {
+                if host == "api.anthropic.com"
+                    || host == "anthropic.com"
+                    || host.ends_with(".anthropic.com")
+                {
+                    return crate::sse::WireProtocol::AnthropicMessages;
+                }
+                if host == "generativelanguage.googleapis.com"
+                    || host.ends_with(".generativelanguage.googleapis.com")
+                {
+                    return crate::sse::WireProtocol::GoogleGemini;
+                }
+                if host.starts_with("bedrock-runtime.") && host.ends_with(".amazonaws.com") {
+                    return crate::sse::WireProtocol::AwsBedrockConverse;
+                }
             }
         }
         crate::sse::WireProtocol::OpenAiChat
@@ -619,6 +635,8 @@ impl HyperLocalClient {
                 );
                 if req.cache_retention == crate::CacheRetention::None {
                     obj.insert("cache_prompt".to_owned(), serde_json::json!(false));
+                } else {
+                    obj.insert("id_slot".to_owned(), serde_json::json!(self.slot_id));
                 }
                 if stream {
                     obj.insert(

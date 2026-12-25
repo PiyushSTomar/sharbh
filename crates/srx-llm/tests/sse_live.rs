@@ -498,3 +498,240 @@ async fn hyper_local_client_streams_gemini_and_bedrock_with_cache_usage() {
     assert!(r2.contains("\"system\"") && r2.contains("cachePoint"));
     assert!(r3.contains("\"system\"") && r3.contains("cachePoint"));
 }
+
+#[tokio::test]
+async fn hyper_local_client_auto_detects_gemini_bedrock_proxy_and_pins_llama_slot() {
+    use srx_llm::sse::WireProtocol;
+
+    async fn read_one_http_request(sock: &mut tokio::net::TcpStream) -> String {
+        let mut raw = Vec::new();
+        let mut tmp = [0u8; 4096];
+        let mut hdr_end = None;
+        let mut content_len = 0usize;
+        while let Ok(n) = sock.read(&mut tmp).await {
+            if n == 0 {
+                break;
+            }
+            raw.extend_from_slice(&tmp[..n]);
+            if hdr_end.is_none()
+                && let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n")
+            {
+                let end = pos + 4;
+                hdr_end = Some(end);
+                for line in String::from_utf8_lossy(&raw[..end]).lines() {
+                    if let Some((k, v)) = line.split_once(':')
+                        && k.trim().eq_ignore_ascii_case("content-length")
+                    {
+                        content_len = v.trim().parse::<usize>().unwrap_or(0);
+                    }
+                }
+            }
+            if let Some(end) = hdr_end
+                && raw.len() >= end + content_len
+            {
+                break;
+            }
+        }
+        String::from_utf8_lossy(&raw).into_owned()
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind: {e}"));
+    let port = listener
+        .local_addr()
+        .unwrap_or_else(|e| panic!("addr: {e}"))
+        .port();
+
+    let proxy = HyperLocalClient::new(
+        format!("http://127.0.0.1:{port}"),
+        EngineKind::Proxy,
+        None,
+        None,
+        None,
+        0,
+    )
+    .unwrap_or_else(|e| panic!("proxy client: {e}"));
+
+    let mut req = sample_req("gemini-2.5-pro");
+    req.wire_protocol = None;
+    req.upstream_path = None;
+    req.upstream_host = Some("generativelanguage.googleapis.com".to_owned());
+    assert_eq!(
+        proxy.effective_wire_protocol(&req),
+        WireProtocol::GoogleGemini
+    );
+
+    req.upstream_host = Some("bedrock-runtime.us-east-1.amazonaws.com".to_owned());
+    assert_eq!(
+        proxy.effective_wire_protocol(&req),
+        WireProtocol::AwsBedrockConverse
+    );
+
+    req.upstream_host = Some("proxy.example.com".to_owned());
+    req.upstream_path = Some("/v1beta/models/gemini-2.5-pro:streamGenerateContent".to_owned());
+    assert_eq!(
+        proxy.effective_wire_protocol(&req),
+        WireProtocol::GoogleGemini
+    );
+
+    req.upstream_path = Some("/model/anthropic.claude-sonnet-4/converse-stream".to_owned());
+    assert_eq!(
+        proxy.effective_wire_protocol(&req),
+        WireProtocol::AwsBedrockConverse
+    );
+
+    req.upstream_path = None;
+    req.upstream_host = Some("api.anthropic.com".to_owned());
+    assert_eq!(
+        proxy.effective_wire_protocol(&req),
+        WireProtocol::AnthropicMessages
+    );
+
+    req.upstream_path = Some("/v1/responses".to_owned());
+    req.upstream_host = Some("api.openai.com".to_owned());
+    assert_eq!(
+        proxy.effective_wire_protocol(&req),
+        WireProtocol::OpenAiResponses
+    );
+
+    req.upstream_path = None;
+    req.upstream_host = Some("api.openai.com".to_owned());
+    assert_eq!(
+        proxy.effective_wire_protocol(&req),
+        WireProtocol::OpenAiChat
+    );
+
+    let llama = HyperLocalClient::new(
+        format!("http://127.0.0.1:{port}"),
+        EngineKind::LlamaServer,
+        None,
+        None,
+        None,
+        1,
+    )
+    .unwrap_or_else(|e| panic!("llama client: {e}"));
+    let default_body = String::from_utf8_lossy(
+        &llama
+            .build_chat_body_bytes(&sample_req("local-gguf"), true)
+            .unwrap_or_else(|e| panic!("default llama body: {e}")),
+    )
+    .into_owned();
+    assert!(
+        default_body.contains("\"id_slot\":1"),
+        "expected id_slot:1 in default llama request: {default_body}"
+    );
+    assert!(!default_body.contains("cache_prompt"));
+
+    let mut eph_llama_req = sample_req("local-gguf");
+    eph_llama_req.cache_retention = CacheRetention::None;
+    let eph_body = String::from_utf8_lossy(
+        &llama
+            .build_chat_body_bytes(&eph_llama_req, true)
+            .unwrap_or_else(|e| panic!("ephemeral llama body: {e}")),
+    )
+    .into_owned();
+    assert!(
+        eph_body.contains("\"cache_prompt\":false"),
+        "expected cache_prompt:false in ephemeral llama request: {eph_body}"
+    );
+    assert!(
+        !eph_body.contains("id_slot"),
+        "expected id_slot omitted in ephemeral llama request: {eph_body}"
+    );
+
+    let server = tokio::spawn(async move {
+        let (mut s1, _) = listener
+            .accept()
+            .await
+            .unwrap_or_else(|e| panic!("accept gemini proxy: {e}"));
+        let r1 = read_one_http_request(&mut s1).await;
+        let g_hdr = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n";
+        let _ = s1.write_all(g_hdr.as_bytes()).await;
+        let g_ev = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"AutoGem\"}]},\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":70,\"cachedContentTokenCount\":50,\"candidatesTokenCount\":3}}\n\n";
+        let _ = s1.write_all(chunk(g_ev).as_bytes()).await;
+        let _ = s1.write_all(b"0\r\n\r\n").await;
+
+        let (mut s2, _) = listener
+            .accept()
+            .await
+            .unwrap_or_else(|e| panic!("accept bedrock proxy: {e}"));
+        let r2 = read_one_http_request(&mut s2).await;
+        let b_hdr = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n";
+        let _ = s2.write_all(b_hdr.as_bytes()).await;
+        let b_ev1 = "data: {\"contentBlockDelta\":{\"delta\":{\"text\":\"AutoBr\"}}}\n\n";
+        let b_ev2 = "data: {\"metadata\":{\"usage\":{\"inputTokens\":80,\"outputTokens\":6,\"cacheReadInputTokens\":200,\"cacheWriteInputTokens\":25}}}\n\n";
+        let b_ev3 = "data: {\"messageStop\":{\"stopReason\":\"end_turn\"}}\n\n";
+        let _ = s2.write_all(chunk(b_ev1).as_bytes()).await;
+        let _ = s2.write_all(chunk(b_ev2).as_bytes()).await;
+        let _ = s2.write_all(chunk(b_ev3).as_bytes()).await;
+        let _ = s2.write_all(b"0\r\n\r\n").await;
+
+        (r1, r2)
+    });
+
+    let msgs = r#"[{"role":"system","content":"Stay concise."},{"role":"user","content":"Hi"},{"role":"assistant","content":"Hello"},{"role":"user","content":"Ping"}]"#;
+
+    let mut g_req = sample_req("gemini-2.5-pro");
+    g_req.messages_json = msgs.to_owned();
+    g_req.wire_protocol = None;
+    g_req.upstream_path = None;
+    g_req.upstream_host = Some("generativelanguage.googleapis.com".to_owned());
+    g_req.declassification_receipt_b64 = Some("receipt-ok".to_owned());
+    let mut g_rx = proxy
+        .stream(
+            &AccountHandle("acct-gem-proxy".to_owned()),
+            g_req,
+            CancelToken::new(),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("gemini proxy stream: {e}"));
+    let mut g_text = String::new();
+    let mut g_usage = None;
+    while let Some(item) = g_rx.recv().await {
+        let c = item.unwrap_or_else(|e| panic!("gemini proxy chunk: {e}"));
+        g_text.push_str(&c.text_delta);
+        if c.done {
+            g_usage = c.usage;
+        }
+    }
+    assert_eq!(g_text, "AutoGem");
+    let gu = g_usage.unwrap_or_else(|| panic!("expected gemini proxy usage"));
+    assert_eq!(gu.input_tokens, 70);
+    assert_eq!(gu.cached_input_tokens, 50);
+    assert_eq!(gu.output_tokens, 3);
+
+    let mut b_req = sample_req("anthropic.claude-sonnet-4");
+    b_req.messages_json = msgs.to_owned();
+    b_req.wire_protocol = None;
+    b_req.upstream_path = None;
+    b_req.upstream_host = Some("bedrock-runtime.us-east-1.amazonaws.com".to_owned());
+    b_req.declassification_receipt_b64 = Some("receipt-ok".to_owned());
+    let mut b_rx = proxy
+        .stream(
+            &AccountHandle("acct-br-proxy".to_owned()),
+            b_req,
+            CancelToken::new(),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("bedrock proxy stream: {e}"));
+    let mut b_text = String::new();
+    let mut b_usage = None;
+    while let Some(item) = b_rx.recv().await {
+        let c = item.unwrap_or_else(|e| panic!("bedrock proxy chunk: {e}"));
+        b_text.push_str(&c.text_delta);
+        if c.done {
+            b_usage = c.usage;
+        }
+    }
+    assert_eq!(b_text, "AutoBr");
+    let bu = b_usage.unwrap_or_else(|| panic!("expected bedrock proxy usage"));
+    assert_eq!(bu.input_tokens, 80);
+    assert_eq!(bu.cached_input_tokens, 200);
+    assert_eq!(bu.cache_creation_input_tokens, 25);
+    assert_eq!(bu.output_tokens, 6);
+
+    let (r1, r2) = server.await.unwrap_or_else(|e| panic!("server join: {e}"));
+    assert!(r1.contains("systemInstruction"));
+    assert!(r2.contains("\"system\"") && r2.contains("cachePoint"));
+}
