@@ -181,6 +181,18 @@ pub struct PitchDeck {
 }
 
 #[derive(Debug, Clone)]
+pub struct PitchScriptSlide {
+    pub slide_id: String,
+    pub duration_sec: u32,
+    pub narration: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct PitchScript {
+    pub slides: Vec<PitchScriptSlide>,
+}
+
+#[derive(Debug, Clone)]
 pub struct PitchReleaseManifest {
     pub tag: String,
     pub version: String,
@@ -281,6 +293,7 @@ pub struct SiteData {
     pub bench_receipt: Option<BenchReceipt>,
     pub attack_proof: Option<AttackProofReceipt>,
     pub pitch_deck: Option<PitchDeck>,
+    pub pitch_script: Option<PitchScript>,
     pub pitch_release: Option<PitchReleaseManifest>,
     pub wallpapers: Vec<WallpaperEntry>,
 }
@@ -519,6 +532,7 @@ pub fn ingest_repo(
         None => None,
     };
     let pitch_deck = load_pitch_deck(root)?;
+    let pitch_script = load_pitch_script(root)?;
     let pitch_release = load_pitch_release(root)?;
     let wallpapers = discover_wallpapers(root);
 
@@ -547,6 +561,7 @@ pub fn ingest_repo(
         bench_receipt,
         attack_proof,
         pitch_deck,
+        pitch_script,
         pitch_release,
         wallpapers,
     })
@@ -784,6 +799,56 @@ fn load_pitch_deck(root: &Path) -> Result<Option<PitchDeck>, SiteError> {
         contact_email,
         slides,
     }))
+}
+
+fn load_pitch_script(root: &Path) -> Result<Option<PitchScript>, SiteError> {
+    let path = root.join("pitch/script.yaml");
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let raw = read_regular_utf8_capped(&path, MAX_SITE_TEXT_FILE_BYTES)?;
+    let val = srx_track::yaml::parse_yaml(&raw)
+        .map_err(|e| SiteError::InvalidManifest(format!("pitch/script.yaml: {e}")))?;
+    let schema_version = val.get_i64("schema_version").unwrap_or(0);
+    if schema_version != 1 {
+        return Err(SiteError::InvalidManifest(format!(
+            "pitch/script.yaml: expected schema_version 1, got {schema_version}."
+        )));
+    }
+    let slides_val = val.get_array("slides").ok_or_else(|| {
+        SiteError::InvalidManifest("pitch/script.yaml: missing slides array.".to_owned())
+    })?;
+    if slides_val.is_empty() {
+        return Err(SiteError::InvalidManifest(
+            "pitch/script.yaml: slides array must not be empty.".to_owned(),
+        ));
+    }
+    let mut slides = Vec::with_capacity(slides_val.len());
+    for (idx, item) in slides_val.iter().enumerate() {
+        let ctx = format!("pitch/script.yaml slides[{idx}]");
+        let slide_id = req_pitch_str(item, "slide_id", &ctx)?;
+        if !is_safe_slug(&slide_id) {
+            return Err(SiteError::InvalidManifest(format!(
+                "{ctx}: invalid slide_id '{slide_id}'."
+            )));
+        }
+        let duration_i64 = item.get_i64("duration_sec").unwrap_or(0);
+        let duration_sec = u32::try_from(duration_i64)
+            .ok()
+            .filter(|&d| d > 0 && d <= 600)
+            .ok_or_else(|| {
+                SiteError::InvalidManifest(format!(
+                    "{ctx}: invalid duration_sec {duration_i64} (expected 1..=600)."
+                ))
+            })?;
+        let narration = req_pitch_str(item, "narration", &ctx)?;
+        slides.push(PitchScriptSlide {
+            slide_id,
+            duration_sec,
+            narration,
+        });
+    }
+    Ok(Some(PitchScript { slides }))
 }
 
 fn req_pitch_str(val: &JsonValue, key: &str, ctx: &str) -> Result<String, SiteError> {

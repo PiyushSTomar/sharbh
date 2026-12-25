@@ -5372,8 +5372,8 @@ fn render_investors_page(
 <div class=\"pitch-console-head\"><span class=\"status-pill status-pill--ok\">90-SEC PROOF &middot; OFFLINE</span><span class=\"pitch-console-meta\">Apache-2.0 &middot; 0 Track-B Edges</span></div>\n\
 <div class=\"term-cinema\">\n\
 <span class=\"tc-line\"><span class=\"syn-fn\">$ srx</span> scan --path .</span>\n\
-<span class=\"tc-line\"><span class=\"syn-fn\">$ srx</span> verify drill --keep-evidence ./proof</span>\n\
-<span class=\"tc-line\"><span class=\"syn-fn\">$ cargo</span> xtask docs check &amp;&amp; <span class=\"syn-fn\">cargo</span> xtask validate</span>\n\
+<span class=\"tc-line\"><span class=\"syn-fn\">$ srx</span> wrap --dry-run -- claude</span>\n\
+<span class=\"tc-line\"><span class=\"syn-fn\">$ srx</span> demo --keep-evidence ./proof</span>\n\
 <span class=\"tc-line tc-dim\"># Signed DSSE · Landlock/Seatbelt · Cedar v4</span>\n\
 <span class=\"tc-line tc-ok\">[VERIFIED] canary_leaked_bytes=0 · 0 Track-B edges · Apache-2.0</span>\n\
 </div>\n\
@@ -5411,6 +5411,7 @@ fn render_investors_page(
     if data.pitch_release.is_some() {
         out.push_str("<a class=\"pitch-jump-link\" href=\"#walkthrough\">Walkthrough</a>\n");
     }
+    out.push_str("<a class=\"pitch-jump-link\" href=\"#wedge-live\">Wedge</a>\n");
     out.push_str("<a class=\"pitch-jump-link\" href=\"#surfaces\">6 Surfaces</a>\n");
     out.push_str("<a class=\"pitch-jump-link\" href=\"#vision\">Slides</a>\n");
     out.push_str("<a class=\"pitch-jump-link\" href=\"#deploy-tiers\">Tiers</a>\n");
@@ -5505,6 +5506,37 @@ fn render_investors_page(
                 html_escape(&m4a_href),
                 html_escape(&opus_href),
             ));
+        }
+        if let Some(script) = data.pitch_script.as_ref() {
+            let total_sec: u32 = script.slides.iter().map(|s| s.duration_sec).sum();
+            let fmt_mm_ss = |sec: u32| format!("{:02}:{:02}", sec / 60, sec % 60);
+            out.push_str(&format!(
+                "<details class=\"pitch-transcript\">\n\
+<summary>Audio Chapters &amp; Full Transcript ({} slides &middot; {} &middot; synced from <code>pitch/script.yaml</code>)</summary>\n\
+<ol class=\"pitch-chapter-list\">\n",
+                script.slides.len(),
+                fmt_mm_ss(total_sec),
+            ));
+            let mut cursor: u32 = 0;
+            for item in &script.slides {
+                let start = cursor;
+                let end = cursor.saturating_add(item.duration_sec);
+                cursor = end;
+                let slide_title = deck
+                    .slides
+                    .iter()
+                    .find(|s| s.id == item.slide_id)
+                    .map_or(item.slide_id.as_str(), |s| s.title.as_str());
+                out.push_str(&format!(
+                    "<li><div class=\"pitch-chapter-head\"><span class=\"pitch-chapter-time\">{}&ndash;{}</span> <a class=\"pitch-chapter-link\" href=\"#{}\">{}</a></div><p class=\"pitch-chapter-text\">{}</p></li>\n",
+                    fmt_mm_ss(start),
+                    fmt_mm_ss(end),
+                    html_escape(&item.slide_id),
+                    html_escape(slide_title),
+                    html_escape(&item.narration),
+                ));
+            }
+            out.push_str("</ol>\n</details>\n");
         }
         out.push_str("</section>\n");
     }
@@ -5641,6 +5673,58 @@ fn render_investors_page(
 <div class=\"section-head\"><div><div class=\"eyebrow\">TARGET ECONOMICS &amp; ARCHITECTURE</div><h2>Electron + Docker Baseline vs. Sharbh Target Budget</h2><p class=\"muted\">Toggle Split, Baseline, or Target to inspect pre-release memory, isolation, and latency budgets. Signed measurements publish at <a href=\"{}\">/benchmarks/</a>.</p></div></div>\n\
 {arch_flow}\n{compare}\n{gauges}\n</section>\n",
         html_escape(&benchmarks_href),
+    ));
+
+    let wedge_contain_esc = html_escape(&contain_href);
+    let wedge_proof_esc = html_escape(&proof_href);
+    let wedge_pilot_esc = html_escape(&pilot_href);
+    out.push_str(&format!(
+        "<section id=\"wedge-live\" class=\"pitch-section nx-section\" aria-label=\"Three-Step Wedge Explorer\">\n\
+<div class=\"section-head\"><div><div class=\"eyebrow\">WEDGE-FIRST ADOPTION &middot; ZERO EDITOR LOCK-IN</div><h2>Audit, Confine, and Prove in Under 60 Seconds</h2><p class=\"muted\">Inspect each offline step before replacing any editor or terminal. All terminal readouts below are illustrative examples of the local CLI flow.</p></div></div>\n\
+<div class=\"inv-wedge\">\n\
+<input id=\"inv-wedge-scan\" class=\"inv-wedge-radio\" type=\"radio\" name=\"inv-wedge\" checked>\n\
+<input id=\"inv-wedge-wrap\" class=\"inv-wedge-radio\" type=\"radio\" name=\"inv-wedge\">\n\
+<input id=\"inv-wedge-demo\" class=\"inv-wedge-radio\" type=\"radio\" name=\"inv-wedge\">\n\
+<div class=\"inv-wedge-tabs\" role=\"tablist\" aria-label=\"Three-step wedge commands\">\n\
+<label class=\"inv-wedge-tab\" for=\"inv-wedge-scan\">01 Audit &middot; srx scan</label>\n\
+<label class=\"inv-wedge-tab\" for=\"inv-wedge-wrap\">02 Confine &middot; srx wrap</label>\n\
+<label class=\"inv-wedge-tab\" for=\"inv-wedge-demo\">03 Prove &middot; srx demo</label>\n\
+</div>\n\
+<div class=\"inv-wedge-panel inv-wedge-panel--scan\" role=\"tabpanel\" aria-label=\"Step 01 Audit with srx scan\">\n\
+<div class=\"inv-wedge-grid\">\n\
+<div class=\"inv-tier-main\">\n\
+<div class=\"pitch-hero-pills\"><span class=\"pitch-surface-badge pitch-surface-badge--ok\">Zero Network</span><span class=\"pitch-surface-badge pitch-surface-badge--info\">Read-Only</span></div>\n\
+<h3>01 &middot; Offline Exposure Audit (<code>srx scan</code>)</h3>\n\
+<p class=\"muted\">Inspect local agent exposure across <code>.env</code> files, SSH keys, MCP configs, and git hooks with zero network calls and zero editor changes. Emit machine-readable SARIF or JSON for security review.</p>\n\
+<a class=\"btn btn-sm\" href=\"{wedge_contain_esc}\">Inspect Attack vs. Contain {arrow}</a>\n\
+</div>\n\
+<pre class=\"inv-wedge-term\"><code>$ srx scan --path .\n# Checks: .env · SSH keys · MCP servers · git hooks\n# Egress: 0 bytes (offline read-only audit)\n[REPORT] SARIF/JSON exposure inventory ready</code></pre>\n\
+</div>\n\
+</div>\n\
+<div class=\"inv-wedge-panel inv-wedge-panel--wrap\" role=\"tabpanel\" aria-label=\"Step 02 Confine with srx wrap\">\n\
+<div class=\"inv-wedge-grid\">\n\
+<div class=\"inv-tier-main\">\n\
+<div class=\"pitch-hero-pills\"><span class=\"pitch-surface-badge pitch-surface-badge--ok\">Fail-Closed Cedar v4</span><span class=\"pitch-surface-badge pitch-surface-badge--info\">0 Raw Keys</span></div>\n\
+<h3>02 &middot; Confine Existing Agents (<code>srx wrap</code>)</h3>\n\
+<p class=\"muted\">Place Claude Code, Codex, OpenCode, or MCP tools behind one single-hop Cedar v4 policy gate, a Landlock or Seatbelt OS sandbox, and a host credential proxy so child processes never read raw API keys.</p>\n\
+<a class=\"btn btn-sm\" href=\"{wedge_pilot_esc}\">Open 15-Minute Pilot Kit {arrow}</a>\n\
+</div>\n\
+<pre class=\"inv-wedge-term\"><code>$ srx wrap --dry-run -- claude\n# Gate:   Cedar v4 default-deny policy preview\n# OS Box: Landlock (Linux) / Seatbelt (macOS)\n# Keys:   Host proxy only (0 raw secrets in child)</code></pre>\n\
+</div>\n\
+</div>\n\
+<div class=\"inv-wedge-panel inv-wedge-panel--demo\" role=\"tabpanel\" aria-label=\"Step 03 Prove with srx demo\">\n\
+<div class=\"inv-wedge-grid\">\n\
+<div class=\"inv-tier-main\">\n\
+<div class=\"pitch-hero-pills\"><span class=\"pitch-surface-badge pitch-surface-badge--ok\">Signed DSSE</span><span class=\"pitch-surface-badge pitch-surface-badge--accent\">&lt; 60 Seconds</span></div>\n\
+<h3>03 &middot; 4-Layer Containment Proof (<code>srx demo</code>)</h3>\n\
+<p class=\"muted\">Run the offline 4-layer containment drill and verify canary isolation, policy denial, and signed DSSE evidence bundles with <code>srx demo</code> or <code>srx verify drill --keep-evidence ./proof</code>.</p>\n\
+<a class=\"btn btn-sm\" href=\"{wedge_proof_esc}\">Inspect 4-Layer Proof {arrow}</a>\n\
+</div>\n\
+<pre class=\"inv-wedge-term\"><code>$ srx demo --keep-evidence ./proof\n# Layers: Policy · OS Sandbox · Secret Proxy · Receipt\n# Audit:  ./proof/in-toto.dsse (offline verifiable)\n[VERIFIED] canary_leaked_bytes=0</code></pre>\n\
+</div>\n\
+</div>\n\
+</div>\n\
+</section>\n",
     ));
 
     out.push_str(&format!(

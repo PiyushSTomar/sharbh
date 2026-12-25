@@ -3411,6 +3411,20 @@ fn angel_investor_funnel_cross_links_on_website_and_docs() {
             "investors/index.html missing Phase 7 element {expected}"
         );
     }
+    for expected in [
+        "id=\"wedge-live\"",
+        "inv-wedge-scan",
+        "inv-wedge-wrap",
+        "inv-wedge-demo",
+        "pitch-transcript",
+        "pitch-chapter-list",
+        "srx demo --keep-evidence ./proof",
+    ] {
+        assert!(
+            investors.contains(expected),
+            "investors/index.html missing Phase 8 element {expected}"
+        );
+    }
 
     let benchmarks = fs::read_to_string(web_out.join("benchmarks/index.html"))
         .unwrap_or_else(|e| panic!("read benchmarks/index.html: {e}"));
