@@ -53,6 +53,35 @@ impl FenwickHeightIndex {
         self.default_line_px
     }
 
+    /// Resizes the tracked line count, initializing new lines to `default_line_px`.
+    pub fn resize(&mut self, line_count: usize) {
+        if line_count == self.heights.len() {
+            return;
+        }
+        self.heights.resize(line_count, self.default_line_px);
+        self.rebuild_bit();
+    }
+
+    /// Replaces all tracked heights in `O(n)` and rebuilds the Fenwick tree.
+    pub fn rebuild_from_heights(&mut self, heights: &[u32]) {
+        self.heights.clear();
+        self.heights.extend_from_slice(heights);
+        self.rebuild_bit();
+    }
+
+    fn rebuild_bit(&mut self) {
+        let n = self.heights.len();
+        self.bit.clear();
+        self.bit.resize(n + 1, 0u64);
+        for i in 1..=n {
+            self.bit[i] = self.bit[i].saturating_add(u64::from(self.heights[i - 1]));
+            let parent = i + (i & i.wrapping_neg());
+            if parent <= n {
+                self.bit[parent] = self.bit[parent].saturating_add(self.bit[i]);
+            }
+        }
+    }
+
     fn prefix_sum(&self, count: usize) -> u64 {
         let mut idx = count.min(self.heights.len());
         let mut sum = 0u64;
@@ -104,7 +133,12 @@ impl HeightIndex for FenwickHeightIndex {
             }
             step >>= 1;
         }
-        idx.min(n - 1) as u64
+        // Skip zero-height collapsed lines when a visible line follows.
+        let mut line = idx.min(n - 1);
+        while line + 1 < n && self.heights[line] == 0 {
+            line += 1;
+        }
+        line as u64
     }
 
     fn set_block_height(&mut self, line: u64, height_px: u32) {
@@ -121,5 +155,25 @@ impl HeightIndex for FenwickHeightIndex {
         self.heights[idx] = height_px;
         let delta = i64::from(height_px) - i64::from(old);
         self.add_delta(idx, delta);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resize_and_rebuild_preserve_prefix_sums() {
+        let mut idx = FenwickHeightIndex::new(2, 20);
+        idx.set_block_height(1, 40);
+        idx.resize(4);
+        assert_eq!(idx.len(), 4);
+        assert_eq!(idx.total_height_px(), 100);
+        assert_eq!(idx.line_to_y(2), 60);
+
+        idx.rebuild_from_heights(&[24, 0, 0, 32]);
+        assert_eq!(idx.total_height_px(), 56);
+        assert_eq!(idx.y_to_line(24), 3);
+        assert_eq!(idx.y_to_line(0), 0);
     }
 }

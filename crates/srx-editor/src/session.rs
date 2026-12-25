@@ -39,6 +39,8 @@ pub struct EditorSession {
     pub max_editable_bytes: u64,
     pub max_cursors: usize,
     pub large_file_readonly: bool,
+    pub outliner_raw_source: bool,
+    pub outliner_vault_marked: bool,
     #[cfg(feature = "native-ts")]
     pub tokens: Option<crate::tokens::TokenStore>,
 }
@@ -71,6 +73,8 @@ impl EditorSession {
             max_editable_bytes,
             max_cursors: max_cursors.max(1),
             large_file_readonly,
+            outliner_raw_source: false,
+            outliner_vault_marked: false,
             #[cfg(feature = "native-ts")]
             tokens: None,
         }
@@ -108,6 +112,7 @@ impl EditorSession {
         self.soft_undo.push(before);
         self.cursors = cursors_after;
         self.bookmarks.adjust_for_edits(&edits);
+        self.heights.resize(self.buffer.len_lines().max(1) as usize);
         Ok(self.buffer.rev())
     }
 
@@ -117,6 +122,7 @@ impl EditorSession {
             return Ok(false);
         };
         self.cursors = restored;
+        self.heights.resize(self.buffer.len_lines().max(1) as usize);
         Ok(true)
     }
 
@@ -126,6 +132,7 @@ impl EditorSession {
             return Ok(false);
         };
         self.cursors = restored;
+        self.heights.resize(self.buffer.len_lines().max(1) as usize);
         Ok(true)
     }
 

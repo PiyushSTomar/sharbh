@@ -186,6 +186,18 @@ pub const CMD_MCP_REVOKE: u16 = 0x0343;
 pub const CMD_MCP_GRANTS_LIST: u16 = 0x0344;
 pub const CMD_MCP_CALL: u16 = 0x0345;
 pub const CMD_INDEX_STATUS: u16 = 0x0801;
+/// Deterministic supervisor worker ID for lazy persistent `srx-index serve` (`...0008`).
+pub const WORKER_ID_INDEX_BYTES: [u8; 16] =
+    0x0194_0000_0000_7000_8000_0000_0000_0008u128.to_be_bytes();
+// Outliner Core and lazy `srx-index serve` graph RPC opcodes (`0x0810..=0x0817`; `0x0818..=0x082F` reserved).
+pub const CMD_GRAPH_STATUS: u16 = 0x0810;
+pub const CMD_GRAPH_REINDEX_PATH: u16 = 0x0811;
+pub const CMD_GRAPH_PAGE_LIST: u16 = 0x0812;
+pub const CMD_GRAPH_BACKLINKS: u16 = 0x0813;
+pub const CMD_GRAPH_RESOLVE_REF: u16 = 0x0814;
+pub const CMD_GRAPH_QUERY: u16 = 0x0815;
+pub const CMD_GRAPH_NEIGHBORS: u16 = 0x0816;
+pub const CMD_OUTLINER_PATCH_FILE: u16 = 0x0817;
 pub const CMD_VERIFY_SELF_TEST: u16 = 0x0900;
 pub const CMD_VERIFY_STATUS: u16 = 0x0901;
 pub const CMD_RELAY_STATUS: u16 = 0x0D60;
@@ -672,6 +684,288 @@ pub struct IndexStatusResp {
     pub chunks: u64,
     pub vecs: u64,
     pub status_line: String,
+}
+
+/// Request sent to `CMD_GRAPH_STATUS` (`0x0810`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GraphStatusReq {
+    pub vault_root: String,
+}
+
+/// Response returned by `CMD_GRAPH_STATUS` (`0x0810`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GraphStatusResp {
+    pub vault_id: [u8; 32],
+    pub graph_rev: u64,
+    pub page_count: u64,
+    pub block_count: u64,
+    pub bullet_page_count: u64,
+    pub prose_page_count: u64,
+    pub worker_active: bool,
+    pub fresh: bool,
+}
+
+/// Request sent to `CMD_GRAPH_REINDEX_PATH` (`0x0811`) after a vault save.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GraphReindexPathReq {
+    pub vault_root: String,
+    pub rel_path: String,
+    pub expected_blake3: [u8; 32],
+}
+
+/// Response returned by `CMD_GRAPH_REINDEX_PATH` (`0x0811`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GraphReindexPathResp {
+    pub vault_id: [u8; 32],
+    pub graph_rev: u64,
+    pub blocks_indexed: u32,
+    pub links_indexed: u32,
+    pub props_indexed: u32,
+    pub removed: bool,
+}
+
+/// Compact summary row for one indexed page or journal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GraphPageSummary {
+    pub slug: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub namespace: Option<String>,
+    /// `0` = `BulletOutliner`, `1` = `ProseSections`.
+    pub grammar: u8,
+    pub rel_path: String,
+    pub trust_rank: TrustRank,
+    pub blake3: [u8; 32],
+}
+
+/// Request sent to `CMD_GRAPH_PAGE_LIST` (`0x0812`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GraphPageListReq {
+    pub vault_root: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub namespace_prefix: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
+    pub limit: u32,
+}
+
+/// Paginated response returned by `CMD_GRAPH_PAGE_LIST` (`0x0812`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GraphPageListResp {
+    pub graph_rev: u64,
+    pub pages: Vec<GraphPageSummary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    pub has_more: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cas_overflow_digest: Option<[u8; 32]>,
+}
+
+/// One linked or unlinked backlink mention hit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GraphBacklinkHit {
+    pub src_slug: String,
+    pub src_rel_path: String,
+    pub ord: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub explicit_uuid: Option<String>,
+    pub snippet_redacted: String,
+    pub linked: bool,
+    pub trust_rank: TrustRank,
+}
+
+/// Request sent to `CMD_GRAPH_BACKLINKS` (`0x0813`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GraphBacklinksReq {
+    pub vault_root: String,
+    pub target_slug: String,
+    pub include_unlinked: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
+    pub limit: u32,
+}
+
+/// Paginated response returned by `CMD_GRAPH_BACKLINKS` (`0x0813`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GraphBacklinksResp {
+    pub graph_rev: u64,
+    pub hits: Vec<GraphBacklinkHit>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    pub has_more: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cas_overflow_digest: Option<[u8; 32]>,
+}
+
+/// Resolved target returned by `CMD_GRAPH_RESOLVE_REF` (`0x0814`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GraphRefTarget {
+    pub kind: String,
+    pub slug: String,
+    pub rel_path: String,
+    pub ord: u32,
+    pub read_only: bool,
+    pub trust_rank: TrustRank,
+    pub body_redacted: String,
+}
+
+/// Request sent to `CMD_GRAPH_RESOLVE_REF` (`0x0814`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GraphResolveRefReq {
+    pub vault_root: String,
+    pub ref_expr: String,
+    pub max_depth: u8,
+}
+
+/// Response returned by `CMD_GRAPH_RESOLVE_REF` (`0x0814`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GraphResolveRefResp {
+    pub graph_rev: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<GraphRefTarget>,
+    pub effective_trust_rank: TrustRank,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diagnostic: Option<String>,
+}
+
+/// One row emitted by a flat `{{query ...}}` execution.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GraphQueryRow {
+    pub slug: String,
+    pub rel_path: String,
+    pub ord: u32,
+    pub body_redacted: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_state: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due_ns: Option<i64>,
+    pub trust_rank: TrustRank,
+}
+
+/// Structured diagnostic returned when a query is rejected or truncated.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GraphQueryDiagnostic {
+    pub code: String,
+    pub message: String,
+}
+
+/// Request sent to `CMD_GRAPH_QUERY` (`0x0815`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GraphQueryReq {
+    pub vault_root: String,
+    pub query_expr: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
+    pub limit: u32,
+}
+
+/// Paginated response returned by `CMD_GRAPH_QUERY` (`0x0815`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GraphQueryResp {
+    pub graph_rev: u64,
+    pub rows: Vec<GraphQueryRow>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    pub has_more: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cas_overflow_digest: Option<[u8; 32]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diagnostic: Option<GraphQueryDiagnostic>,
+}
+
+/// One node in a 1–2 hop neighbor explorer tree.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GraphNeighborNode {
+    pub slug: String,
+    pub title: String,
+    pub hop: u8,
+    pub grammar: u8,
+    pub trust_rank: TrustRank,
+}
+
+/// One directed edge in a 1–2 hop neighbor explorer tree.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GraphNeighborEdge {
+    pub src_slug: String,
+    pub dst_slug: String,
+    pub kind: String,
+}
+
+/// Request sent to `CMD_GRAPH_NEIGHBORS` (`0x0816`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GraphNeighborsReq {
+    pub vault_root: String,
+    pub center_slug: String,
+    pub depth: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
+    pub limit: u32,
+}
+
+/// Paginated response returned by `CMD_GRAPH_NEIGHBORS` (`0x0816`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GraphNeighborsResp {
+    pub graph_rev: u64,
+    pub nodes: Vec<GraphNeighborNode>,
+    pub edges: Vec<GraphNeighborEdge>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    pub has_more: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cas_overflow_digest: Option<[u8; 32]>,
+}
+
+/// Byte-exact UTF-8 edit sent inside `CMD_OUTLINER_PATCH_FILE` (`0x0817`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutlinerPatchOp {
+    pub start_byte: u64,
+    pub end_byte: u64,
+    pub replacement: String,
+}
+
+/// Hash-guarded patch write request sent to `CMD_OUTLINER_PATCH_FILE` (`0x0817`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutlinerPatchFileReq {
+    pub vault_root: String,
+    pub rel_path: String,
+    pub expected_blake3: [u8; 32],
+    pub edits: Vec<OutlinerPatchOp>,
+}
+
+/// Response returned by `CMD_OUTLINER_PATCH_FILE` (`0x0817`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutlinerPatchFileResp {
+    pub new_blake3: [u8; 32],
+    pub bytes_written: u64,
+    pub conflict: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diagnostic: Option<String>,
 }
 
 /// Response returned by `CMD_VERIFY_SELF_TEST` (`0x0900`).
@@ -3953,6 +4247,91 @@ mod collab_live_v1_tests {
         assert_eq!(
             serde_json::from_str::<CollabPeerCursorsResp>(&encoded).ok(),
             Some(resp)
+        );
+    }
+
+    #[test]
+    fn outliner_graph_opcodes_and_dtos_round_trip_and_deny_unknown_fields() {
+        assert_eq!(
+            crate::version::CapFlags::OUTLINER_GRAPH_V1.bits(),
+            1u64 << 32
+        );
+        assert_eq!(WORKER_ID_INDEX_BYTES[15], 0x08);
+        assert_eq!(crate::rpc_kind::CMD_GRAPH_STATUS, CMD_GRAPH_STATUS);
+        assert_eq!(
+            crate::rpc_kind::CMD_GRAPH_REINDEX_PATH,
+            CMD_GRAPH_REINDEX_PATH
+        );
+        assert_eq!(crate::rpc_kind::CMD_GRAPH_PAGE_LIST, CMD_GRAPH_PAGE_LIST);
+        assert_eq!(crate::rpc_kind::CMD_GRAPH_BACKLINKS, CMD_GRAPH_BACKLINKS);
+        assert_eq!(
+            crate::rpc_kind::CMD_GRAPH_RESOLVE_REF,
+            CMD_GRAPH_RESOLVE_REF
+        );
+        assert_eq!(crate::rpc_kind::CMD_GRAPH_QUERY, CMD_GRAPH_QUERY);
+        assert_eq!(crate::rpc_kind::CMD_GRAPH_NEIGHBORS, CMD_GRAPH_NEIGHBORS);
+        assert_eq!(
+            crate::rpc_kind::CMD_OUTLINER_PATCH_FILE,
+            CMD_OUTLINER_PATCH_FILE
+        );
+
+        let status = GraphStatusResp {
+            vault_id: [1u8; 32],
+            graph_rev: 7,
+            page_count: 12,
+            block_count: 84,
+            bullet_page_count: 10,
+            prose_page_count: 2,
+            worker_active: true,
+            fresh: true,
+        };
+        let status_json = serde_json::to_string(&status).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<GraphStatusResp>(&status_json).ok(),
+            Some(status)
+        );
+        assert!(
+            serde_json::from_str::<GraphStatusReq>(r#"{"vault_root":"/v","extra":1}"#).is_err()
+        );
+
+        let query = GraphQueryResp {
+            graph_rev: 7,
+            rows: alloc::vec![GraphQueryRow {
+                slug: String::from("daily"),
+                rel_path: String::from("journals/2026_12_26.md"),
+                ord: 0,
+                body_redacted: String::from("TODO ship outliner"),
+                task_state: Some(String::from("TODO")),
+                priority: Some(1),
+                due_ns: None,
+                trust_rank: TrustRank::OperatorSigned,
+            }],
+            next_cursor: None,
+            has_more: false,
+            cas_overflow_digest: None,
+            diagnostic: None,
+        };
+        let query_json = serde_json::to_string(&query).unwrap_or_default();
+        assert!(!query_json.contains("cas_overflow_digest"));
+        assert_eq!(
+            serde_json::from_str::<GraphQueryResp>(&query_json).ok(),
+            Some(query)
+        );
+
+        let patch = OutlinerPatchFileReq {
+            vault_root: String::from("/vault"),
+            rel_path: String::from("journals/2026_12_26.md"),
+            expected_blake3: [9u8; 32],
+            edits: alloc::vec![OutlinerPatchOp {
+                start_byte: 0,
+                end_byte: 4,
+                replacement: String::from("DONE"),
+            }],
+        };
+        let patch_json = serde_json::to_string(&patch).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<OutlinerPatchFileReq>(&patch_json).ok(),
+            Some(patch)
         );
     }
 }

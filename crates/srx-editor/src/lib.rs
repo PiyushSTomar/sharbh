@@ -24,6 +24,7 @@ pub mod modal;
 pub mod modeline;
 pub mod multibuffer;
 pub mod notebook;
+pub mod outliner;
 pub mod paged;
 pub mod search;
 pub mod session;
@@ -89,7 +90,7 @@ pub use macros::{
 };
 pub use markdown::{
     MAX_LATEX_NESTING_DEPTH, MAX_MARKDOWN_WYSIWYG_BYTES, MarkdownBlock, MarkdownError,
-    ParsedMarkdownDoc, parse_safe_markdown, sanitize_latex_expr,
+    ParsedMarkdownDoc, parse_outliner_preview, parse_safe_markdown, sanitize_latex_expr,
 };
 pub use modal::{
     CompoundGotoQuery, DefaultModalEngine, GhostPredictionState, GotoQuery, HelixSubMode,
@@ -109,6 +110,13 @@ pub use notebook::{
     KernelSpawnPlan, MAX_CELL_OUTPUT_BYTES, MAX_NOTEBOOK_BYTES, MAX_NOTEBOOK_CELLS,
     MAX_OUTPUTS_PER_CELL, NotebookCell, NotebookCellKind, NotebookDocument, NotebookError,
     NotebookTrustGrant, SanitizedCellOutput,
+};
+pub use outliner::{
+    BlockPreview, BlockProperty, BlockTree, DocumentGrammar, InlineSpan, MAX_OUTLINER_BYTES,
+    MAX_TRANSCLUSION_DEPTH, OutlinerBlock, OutlinerError, OutlinerLink, OutlinerLinkKind,
+    PropertyType, TaskMarker, detect_document_grammar, indent_block_edit, is_safe_property_url,
+    live_preview_for_block, normalize_page_slug, outdent_block_edit, parse_outliner,
+    replace_block_body_edit, toggle_task_edit,
 };
 pub use paged::{
     FileFingerprint, MemoryPagedReader, PAGER_LRU_DESKTOP_BYTES, PAGER_LRU_TUI_BYTES,

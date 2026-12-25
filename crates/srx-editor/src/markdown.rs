@@ -589,3 +589,12 @@ fn sanitize_inline_math(input: &str) -> (String, usize) {
     }
     (out, count)
 }
+
+/// Parses a Markdown document slice into the canonical dual-grammar [`crate::outliner::BlockTree`].
+pub fn parse_outliner_preview(
+    rel_path: &str,
+    in_marked_vault: bool,
+    text: &str,
+) -> crate::outliner::BlockTree {
+    crate::outliner::parse_outliner(rel_path, in_marked_vault, text)
+}
