@@ -636,6 +636,8 @@
 | Prometheus Node Exporter | [node-exporter](./node-exporter/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | kube-state-metrics | [kube-state-metrics](./kube-state-metrics/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Kibana | [kibana](./kibana/README.md) | Triple-licensed: **`AGPL-3.0-only`** / **`SSPL-1.0`** / **`ELv2`** (`x-pack/` solely **`ELv2`**) | **Disqualified** |
+| Fluentd | [fluentd](./fluentd/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| cAdvisor | [cadvisor](./cadvisor/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Hugging Face (Hub and Inference Providers) | [huggingface](./huggingface/README.md) | **Proprietary** hosted platform *(model weights carry individual upstream licenses)* | **Interop** |
 | OpenCode Zen / Go | [opencode-zen](./opencode-zen/README.md) | **Proprietary** commercial SaaS model gateway *(separate from `MIT` OpenCode CLI/ADE)* | **Interop** |
 
@@ -686,6 +688,10 @@
 | ScyllaDB | [scylladb](./scylladb/README.md) | Source-available proprietary, **`ScyllaDB Software License Agreement v1.1`** | **Disqualified** |
 | TimescaleDB | [timescaledb](./timescaledb/README.md) | Split: **`Apache-2.0`** / source-available **`Timescale License (TSL)`** | **Disqualified** |
 | Elasticsearch | [elasticsearch](./elasticsearch/README.md) | Triple-licensed: **`AGPL-3.0-only`** / **`SSPL-1.0`** / **`ELv2`** (`x-pack/` solely **`ELv2`**) | **Disqualified** |
+| InfluxDB | [influxdb](./influxdb/README.md) | Open-source, **Apache-2.0** (dual **`MIT`** / **`Apache-2.0`**) | **Interop** |
+| Redis | [redis](./redis/README.md) | Tri-licensed: **`RSALv2`** / **`SSPL-1.0`** / **`AGPL-3.0`** *(Redis `8.0+`, CLA)* | **Disqualified** |
+| MongoDB | [mongodb](./mongodb/README.md) | Source-available, **`SSPL-1.0`** | **Disqualified** |
+| Neo4j | [neo4j](./neo4j/README.md) | Strong copyleft, **`GPL-3.0`** *(EE commercial)* | **Disqualified** |
 
 ### 11. Design-to-Code, Frontend, Mobile & Game-Engine Surfaces (Domain C)
 
@@ -945,3 +951,5 @@
 | frp | [frp](./frp/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | k0s | [k0s](./k0s/README.md) | Open-source, **Apache-2.0** (code; `docs/` under **`CC-BY-SA-4.0`**) | **Interop** |
 | Cluster API | [cluster-api](./cluster-api/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Rancher | [rancher](./rancher/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Talos Linux | [talos](./talos/README.md) | Open-source copyleft, **`MPL-2.0`** *(external OS only)* | **Interop** |

@@ -593,6 +593,8 @@
 | **Prometheus Node Exporter** (`node-exporter`) | Open-source, **Apache-2.0** | Go (`go 1.26.0`) host exporter | Machine/kernel `/metrics` exporter (`v1.13.1`, `14,073` stars). | **Interop** | Consume `/metrics` privately over TLS; lock `textfile` dirs (see [node-exporter](../dossiers/node-exporter/README.md)). |
 | **kube-state-metrics** (`kube-state-metrics`) | Open-source, **Apache-2.0** | Go (`go 1.27.0`) K8s exporter | Cluster object-state metrics (`v2.21.0`, `6,255` stars). | **Interop** | Audit strict YAML `--config` and read-only RBAC (see [kube-state-metrics](../dossiers/kube-state-metrics/README.md)). |
 | **Kibana** (`kibana`) | Triple **`AGPL-3.0`** / **`SSPL-1.0`** / **`ELv2`** | TypeScript / Node.js | Browser UI locked to Elasticsearch (`v9.6.0`, `21,484` stars). | **Disqualified** | Excluded by triple license and `ELv2` `x-pack/`; emit OTLP (see [kibana](../dossiers/kibana/README.md)). |
+| **Fluentd** (`fluentd`) | Open-source, **Apache-2.0** | Ruby log router | CNCF unified log layer (`v1.20.1`, `13,652` stars). | **Interop** | Audit `${tag}` paths and Monitor API; prefer `Vector` (see [fluentd](../dossiers/fluentd/README.md)). |
+| **cAdvisor** (`cadvisor`) | Open-source, **Apache-2.0** | Go (`go 1.25.0`) container metrics | Kubelet/standalone cgroup analyzer (`v0.62.0`, `19,616` stars). | **Interop** | Consume `/metrics` externally; pin `v0.62.0+` (see [cadvisor](../dossiers/cadvisor/README.md)). |
 
 ---
 
@@ -643,6 +645,10 @@
 | **ScyllaDB** (`scylladb`) | Proprietary **`ScyllaDB SLA v1.1`** | C++ (Seastar) + Rust | Never-Customer revocable license with IP assign (`scylla-2026.4.2`, `15,930` stars). | **Disqualified** | Excluded by `v1.1` Never-Customer and IP assign terms (see [scylladb](../dossiers/scylladb/README.md)). |
 | **TimescaleDB** (`timescaledb`) | Split: **`Apache-2.0`** / **`TSL`** | C PostgreSQL extension + SQL | Hypertables with `tsl/` source-available layer (`2.32.3`, `24,006` stars). | **Disqualified** | Excluded by `TSL` tree; route time-series to `ClickHouse` or `Prometheus` (see [timescaledb](../dossiers/timescaledb/README.md)). |
 | **Elasticsearch** (`elasticsearch`) | Triple **`AGPL-3.0`** / **`SSPL-1.0`** / **`ELv2`** | Java / Lucene | Distributed search; `x-pack/` solely `ELv2` (`v9.6.0`, `79,597` stars). | **Disqualified** | Excluded by triple license; route search to `OpenSearch` (see [elasticsearch](../dossiers/elasticsearch/README.md)). |
+| **InfluxDB** (`influxdb`) | Dual **`MIT`** / **`Apache-2.0`** | Rust + Parquet / object store | Time-series Core (`v3.12.4`, `31,910` stars). | **Interop** | External HTTP/SQL target; pair with `RustFS` (see [influxdb](../dossiers/influxdb/README.md)). |
+| **Redis** (`redis`) | Tri **`RSALv2`** / **`SSPL-1.0`** / **`AGPL-3.0`** | C + Lua (`8.0+`, CLA) | In-memory KV and Vector Sets (`8.12.2`, `78,055` stars). | **Disqualified** | Excluded by tri-license + CLA; route KV to `Valkey` (see [redis](../dossiers/redis/README.md)). |
+| **MongoDB** (`mongodb`) | Source-available, **`SSPL-1.0`** | C++ / WiredTiger | BSON document database (tag `r9.0.9`, `28,848` stars). | **Disqualified** | Excluded by `SSPL-1.0`; route to `TiDB` or `OpenSearch` (see [mongodb](../dossiers/mongodb/README.md)). |
+| **Neo4j** (`neo4j`) | Strong copyleft, **`GPL-3.0`** *(EE commercial)* | Java / Cypher / Bolt | Property-graph database (tag `2026.11.0`, `17,622` stars). | **Disqualified** | Excluded by `GPL-3.0`; keep graphs in `srx-index` (see [neo4j](../dossiers/neo4j/README.md)). |
 
 ---
 
@@ -916,6 +922,8 @@
 | **frp** (`frp`) | Open-source, **Apache-2.0** | Go (`go 1.26.0`) reverse proxy | NAT-traversal relay pair (`v0.72.1`, `111,289` stars). | **Interop** | Require `v0.72.1+`; audit `allowUsers` and `pprof_enable` (see [frp](../dossiers/frp/README.md)). |
 | **k0s** (`k0s`) | Open-source, **Apache-2.0** *(docs `CC-BY-SA-4.0`)* | Go (`go 1.27.0` / `1.27.5`) K8s | Single-binary K8s distro (`v1.37.4+k0s.0`, `6,653` stars). | **Interop** | Audit kubelet cert SAN policies and SSRF egress (see [k0s](../dossiers/k0s/README.md)). |
 | **Cluster API** (`cluster-api`) | Open-source, **Apache-2.0** | Go (`go 1.27.0`) lifecycle op | Declarative K8s fleet CRDs (`v1.15.1`, `4,496` stars). | **Interop** | Audit version matrix and management kubeconfig Secrets (see [cluster-api](../dossiers/cluster-api/README.md)). |
+| **Rancher** (`rancher`) | Open-source, **Apache-2.0** | Go (`go 1.27.5`) K8s manager | Multi-cluster UI and RBAC console (`v2.16.0`, `26,493` stars). | **Interop** | Audit patched releases, logout revocation, and shell RBAC (see [rancher](../dossiers/rancher/README.md)). |
+| **Talos Linux** (`talos`) | Open-source copyleft, **`MPL-2.0`** *(external)* | Go (`go 1.27.0` / `1.27.5`) OS | Immutable SSH-free K8s OS (`v1.15.0`, `11,780` stars). | **Interop** | External OS only; audit `os:reader` and TPM locks (see [talos](../dossiers/talos/README.md)). |
 
 ---
 

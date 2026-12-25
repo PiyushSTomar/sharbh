@@ -191,6 +191,8 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `BeryJu/authentik` | [authentik](./authentik/README.md) | Transferred to `goauthentik/authentik` (verified 2026-12-24) |
 | `elasticsearch/elasticsearch` | [elasticsearch](./elasticsearch/README.md) | Renamed to `elastic/elasticsearch` (verified 2026-12-25) |
 | `elasticsearch/kibana` | [kibana](./kibana/README.md) | Renamed to `elastic/kibana` (verified 2026-12-25) |
+| `influxdb/influxdb` | [influxdb](./influxdb/README.md) | Renamed to `influxdata/influxdb` (verified 2026-12-25) |
+| `talos-systems/talos` | [talos](./talos/README.md) | Renamed to `siderolabs/talos` (verified 2026-12-25) |
 
 ---
 
