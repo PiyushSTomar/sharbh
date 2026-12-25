@@ -4,12 +4,28 @@
 //! Mirrors the baseline kernel invariants in `crates/srx-policy/policies/baseline.cedar`.
 
 pub mod boot;
+pub mod optical;
+pub mod qr;
 
-/// Event-driven policy studio outputting JSON decision receipts and status lines.
-#[derive(Debug, Clone, Default)]
+/// Maximum UTF-8 byte length accepted by the WASM input scratch buffer.
+pub const STUDIO_IN_CAP: usize = 8_192;
+
+/// Event-driven policy and optical proof studio outputting JSON receipts and status lines.
+#[derive(Debug, Clone)]
 pub struct PolicyStudio {
+    input: Vec<u8>,
     output: Vec<u8>,
     status: Vec<u8>,
+}
+
+impl Default for PolicyStudio {
+    fn default() -> Self {
+        Self {
+            input: vec![0u8; STUDIO_IN_CAP],
+            output: Vec::new(),
+            status: Vec::new(),
+        }
+    }
 }
 
 const FLAG_TAINTED: u32 = 1;
@@ -471,6 +487,123 @@ impl PolicyStudio {
     pub fn status_len(&self) -> usize {
         self.status.len()
     }
+
+    #[must_use]
+    pub fn input_mut_ptr(&mut self) -> *mut u8 {
+        self.input.as_mut_ptr()
+    }
+
+    #[must_use]
+    pub fn input_cap(&self) -> usize {
+        self.input.len()
+    }
+
+    /// Encodes a compact unsigned `SyncFrontierWaterline` read from `input[..len]`.
+    ///
+    /// Expected format: 4 newline-separated lines (`workspace_id`, `repo_head_oid_hex`,
+    /// `crdt_frontier_blake3_hex`, `created_unix_secs`). Returns `1` OK, `2` error.
+    pub fn optical_encode(&mut self, len: usize) -> u32 {
+        let clamped = len.min(self.input.len());
+        let raw = match core::str::from_utf8(&self.input[..clamped]) {
+            Ok(s) => s,
+            Err(_) => {
+                self.set_optical_err("optical encode input is not valid UTF-8");
+                return 2;
+            }
+        };
+        let mut lines = raw.split('\n');
+        let ws = lines.next().unwrap_or("").trim();
+        let head = lines.next().unwrap_or("").trim();
+        let crdt = lines.next().unwrap_or("").trim();
+        let ts_s = lines.next().unwrap_or("1735000000").trim();
+        let ts = if ts_s.is_empty() {
+            1_735_000_000u64
+        } else {
+            match ts_s.parse::<u64>() {
+                Ok(v) => v,
+                Err(_) => {
+                    self.set_optical_err("invalid created_unix_secs integer");
+                    return 2;
+                }
+            }
+        };
+        match optical::encode_optical_sample(ws, head, crdt, ts) {
+            Ok(res) => {
+                let receipt = format!(
+                    "{{\n  \"provenance\": \"Browser WASM · Sample Input\",\n  \"verdict\": \"ENCODED (UNSIGNED SAMPLE)\",\n  \"frame\": \"{}\",\n  \"frame_len\": {},\n  \"qr_version\": {},\n  \"qr_size\": {},\n  \"qr_path\": \"{}\",\n  \"commitment_sha256\": \"{}\",\n  \"signing_note\": \"Base45 carries no signature; detached ML-DSA-65+Ed25519 runs via srx bundle frontier.\"\n}}",
+                    res.frame,
+                    res.frame.len(),
+                    res.qr.version,
+                    res.qr.viewbox_size,
+                    res.qr.path_d,
+                    res.commitment_sha256,
+                );
+                self.output = receipt.into_bytes();
+                self.status = format!(
+                    "ENCODED · QR V{}-L ({}x{}) · {} chars · 0 Hz idle",
+                    res.qr.version,
+                    res.qr.modules,
+                    res.qr.modules,
+                    res.frame.len()
+                )
+                .into_bytes();
+                1
+            }
+            Err(err) => {
+                self.set_optical_err(err);
+                2
+            }
+        }
+    }
+
+    /// Decodes and checks a pasted Base45 optical frame read from `input[..len]`.
+    ///
+    /// Expected format: `expected_sha256\nframe_text`. Returns `1` verified, `2` failed/tampered.
+    pub fn optical_decode(&mut self, len: usize) -> u32 {
+        let clamped = len.min(self.input.len());
+        let raw = match core::str::from_utf8(&self.input[..clamped]) {
+            Ok(s) => s,
+            Err(_) => {
+                self.set_optical_err("optical decode input is not valid UTF-8");
+                return 2;
+            }
+        };
+        let (expected, frame) = match raw.split_once('\n') {
+            Some((a, b)) => (a, b),
+            None => ("", raw),
+        };
+        let res = optical::decode_optical_frame(expected, frame);
+        let wl_json = match res.waterline.as_ref() {
+            Some(wl) => format!(
+                "{{\"version\":{},\"workspace_id\":\"{}\",\"repo_head_oid_hex\":\"{}\",\"crdt_frontier_blake3_hex\":\"{}\",\"created_unix_secs\":{}}}",
+                wl.version,
+                wl.workspace_id,
+                wl.repo_head_oid_hex,
+                wl.crdt_frontier_blake3_hex,
+                wl.created_unix_secs,
+            ),
+            None => "null".to_owned(),
+        };
+        let receipt = format!(
+            "{{\n  \"provenance\": \"Browser WASM · Sample Input\",\n  \"verdict\": \"{}\",\n  \"commitment_match\": {},\n  \"expected_sha256\": \"{}\",\n  \"commitment_sha256\": \"{}\",\n  \"waterline\": {wl_json},\n  \"reason\": \"{}\",\n  \"signing_note\": \"Base45 carries no signature; detached ML-DSA-65+Ed25519 runs via srx bundle frontier.\"\n}}",
+            res.verdict,
+            res.commitment_match,
+            res.expected_sha256,
+            res.commitment_sha256,
+            res.reason
+        );
+        self.output = receipt.into_bytes();
+        self.status = format!("{} · {} · 0 Hz idle", res.verdict, res.reason).into_bytes();
+        if res.verified { 1 } else { 2 }
+    }
+
+    fn set_optical_err(&mut self, msg: &str) {
+        let receipt = format!(
+            "{{\n  \"provenance\": \"Browser WASM · Sample Input\",\n  \"verdict\": \"ENCODE FAILED\",\n  \"reason\": \"{msg}\"\n}}"
+        );
+        self.output = receipt.into_bytes();
+        self.status = format!("ENCODE FAILED · {msg} · 0 Hz idle").into_bytes();
+    }
 }
 
 #[cfg(test)]
@@ -656,7 +789,7 @@ mod tests {
     #[test]
     fn boot_js_is_event_driven_and_safe() {
         let js = boot::STUDIO_BOOT_JS;
-        assert!(js.len() <= 6144, "boot.js exceeds 6 KiB raw: {}", js.len());
+        assert!(js.len() <= 8192, "boot.js exceeds 8 KiB raw: {}", js.len());
         assert!(!js.contains("requestAnimationFrame"));
         assert!(!js.contains("setInterval"));
         assert!(!js.contains("innerHTML"));

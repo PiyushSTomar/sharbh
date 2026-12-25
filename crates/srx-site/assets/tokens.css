@@ -2308,6 +2308,18 @@ table code { overflow-wrap: normal; white-space: nowrap; }
   border: 1px solid var(--srx-border); background: var(--srx-bg); color: var(--srx-ink);
   font-family: var(--srx-font-mono); font-size: 0.8rem; line-height: 1.5; overflow-x: auto;
 }
+.srx-qr-wrap { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1rem; margin: 0.85rem 0; }
+.srx-qr-plate {
+  width: min(260px, 100%); aspect-ratio: 1 / 1; padding: 0.5rem;
+  background: #ffffff; border: 1px solid var(--srx-border-strong); border-radius: 8px;
+}
+.srx-qr-bg { fill: #ffffff; }
+.srx-qr-fg { fill: #000000; }
+.srx-studio-area {
+  width: 100%; min-height: 5.5rem; padding: 0.55rem 0.65rem; border-radius: var(--srx-r-sm);
+  border: 1px solid var(--srx-border-strong); background: var(--srx-bg); color: var(--srx-ink);
+  font-family: var(--srx-font-mono); font-size: 0.76rem; resize: vertical;
+}
 
 /* --- Live 10-Family Mini-ADE Preview & Brand Lockups (/brand/) --- */
 .brand-ide-stage {

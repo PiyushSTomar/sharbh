@@ -4201,6 +4201,13 @@ fn island_studio_airlock_pins_content_addressed_sri_and_blocks_tampering() {
     assert!(studio_html.contains("id=\"studio-tab-3\""));
     assert!(studio_html.contains("id=\"srx-org-active\""));
     assert!(studio_html.contains("id=\"srx-org-autonomy\""));
+    assert!(studio_html.contains("id=\"qr-svg\""));
+    assert!(studio_html.contains("id=\"qr-path\""));
+    assert!(studio_html.contains("class=\"srx-qr-plate\""));
+    assert!(studio_html.contains("id=\"opt-encode\""));
+    assert!(studio_html.contains("id=\"opt-send\""));
+    assert!(studio_html.contains("id=\"opt-tamper\""));
+    assert!(studio_html.contains("id=\"opt-decode\""));
     assert!(studio_html.contains("No Fake Browser LLM"));
     assert!(!studio_html.to_ascii_lowercase().contains("<noscript"));
 
