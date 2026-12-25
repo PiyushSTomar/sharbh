@@ -88,12 +88,15 @@ pub enum GatewayAction {
         /// Regular file containing the Base64 header value (<= 8 KiB).
         #[arg(long)]
         header_file: Option<PathBuf>,
-        /// Key ID pinned in UserGlobal trusted_gateway_keys.
+        /// Key ID pinned in UserGlobal trusted_gateway_keys (optional with --config).
         #[arg(long)]
-        key_id: String,
-        /// Exact 64-character lowercase hex Ed25519 verifying key.
+        key_id: Option<String>,
+        /// Exact 64-character lowercase hex Ed25519 verifying key (optional with --config).
         #[arg(long)]
-        pubkey: String,
+        pubkey: Option<String>,
+        /// Optional UserGlobal TOML config loading [llm.gateway] trusted and revoked keys.
+        #[arg(long)]
+        config: Option<PathBuf>,
         /// Repeatable revoked key ID.
         #[arg(long = "revoked-key")]
         revoked_keys: Vec<String>,
@@ -133,6 +136,12 @@ pub enum GatewayAction {
         /// Optional pinned Ed25519 public key hex to verify x-srx-route-attestation.
         #[arg(long)]
         pubkey: Option<String>,
+        /// Optional UserGlobal TOML config loading [llm.gateway] trusted and revoked keys.
+        #[arg(long)]
+        config: Option<PathBuf>,
+        /// Repeatable revoked key ID.
+        #[arg(long = "revoked-key")]
+        revoked_keys: Vec<String>,
         /// Optional expected request ID when verifying x-srx-route-attestation.
         #[arg(long)]
         request_id: Option<String>,
@@ -917,6 +926,62 @@ where
     })
 }
 
+struct ResolvedGatewayTrust {
+    trusted_keys: BTreeMap<String, String>,
+    revoked_keys: BTreeSet<String>,
+    require_attestation: bool,
+    configured: bool,
+}
+
+fn resolve_gateway_trust_store(
+    config_path: Option<&Path>,
+    key_id: Option<String>,
+    pubkey: Option<String>,
+    cli_revoked: Vec<String>,
+) -> Result<ResolvedGatewayTrust, String> {
+    if key_id.is_some() != pubkey.is_some() {
+        return Err("pass both --key-id and --pubkey together".to_owned());
+    }
+    let mut trusted_keys = BTreeMap::new();
+    let mut revoked_keys = BTreeSet::new();
+    let mut require_attestation = false;
+    let mut configured = false;
+
+    if let Some(path) = config_path {
+        let bytes = read_regular_bounded(path, MAX_HEADER_FILE_BYTES, "gateway config")?;
+        let text = String::from_utf8(bytes)
+            .map_err(|e| format!("gateway config is not valid UTF-8: {e}"))?;
+        let jcs =
+            srx_kernel::toml_to_jcs(&text).map_err(|e| format!("invalid gateway config: {e}"))?;
+        let llm_cfg = srx_kernel::ConfigResolver::resolve_llm(
+            &srx_kernel::DefaultConfigResolver,
+            None,
+            None,
+            None,
+            Some(&jcs),
+            false,
+        )
+        .map_err(|e| format!("invalid gateway config: {e}"))?;
+        trusted_keys = llm_cfg.gateway.trusted_gateway_keys;
+        revoked_keys = llm_cfg.gateway.revoked_gateway_keys;
+        require_attestation = llm_cfg.gateway.require_attestation;
+        configured = true;
+    }
+
+    if let (Some(kid), Some(pk)) = (key_id, pubkey) {
+        trusted_keys.insert(kid, pk);
+        configured = true;
+    }
+
+    revoked_keys.extend(cli_revoked);
+    Ok(ResolvedGatewayTrust {
+        trusted_keys,
+        revoked_keys,
+        require_attestation,
+        configured,
+    })
+}
+
 pub fn cmd_gateway(action: GatewayAction) -> ExitCode {
     match action {
         GatewayAction::VerifyAttestation {
@@ -924,6 +989,7 @@ pub fn cmd_gateway(action: GatewayAction) -> ExitCode {
             header_file,
             key_id,
             pubkey,
+            config,
             revoked_keys,
             request_id,
             json,
@@ -935,13 +1001,28 @@ pub fn cmd_gateway(action: GatewayAction) -> ExitCode {
                     return ExitCode::FAILURE;
                 }
             };
-            let mut trusted = BTreeMap::new();
-            trusted.insert(key_id, pubkey);
-            let revoked: BTreeSet<String> = revoked_keys.into_iter().collect();
+            let trust = match resolve_gateway_trust_store(
+                config.as_deref(),
+                key_id,
+                pubkey,
+                revoked_keys,
+            ) {
+                Ok(t) => t,
+                Err(e) => {
+                    eprintln!("error: {}", crate::audit::sanitize_terminal_text(&e));
+                    return ExitCode::FAILURE;
+                }
+            };
+            if trust.trusted_keys.is_empty() {
+                eprintln!(
+                    "error: provide --key-id and --pubkey, or --config with [llm.gateway.trusted_gateway_keys]"
+                );
+                return ExitCode::FAILURE;
+            }
             match verify_route_attestation_header(
                 &hdr_val,
-                &trusted,
-                &revoked,
+                &trust.trusted_keys,
+                &trust.revoked_keys,
                 request_id.as_deref(),
             ) {
                 Ok(att) => {
@@ -1040,6 +1121,8 @@ pub fn cmd_gateway(action: GatewayAction) -> ExitCode {
             file,
             key_id,
             pubkey,
+            config,
+            revoked_keys,
             request_id,
             json,
         } => {
@@ -1071,18 +1154,30 @@ pub fn cmd_gateway(action: GatewayAction) -> ExitCode {
                     return ExitCode::FAILURE;
                 }
             };
-            match (key_id, pubkey) {
-                (Some(kid), Some(pk)) => {
-                    let Some(raw_att) = meta.route_attestation_raw.as_deref() else {
-                        eprintln!("error: missing x-srx-route-attestation header");
+            let trust = match resolve_gateway_trust_store(
+                config.as_deref(),
+                key_id,
+                pubkey,
+                revoked_keys,
+            ) {
+                Ok(t) => t,
+                Err(e) => {
+                    eprintln!("error: {}", crate::audit::sanitize_terminal_text(&e));
+                    return ExitCode::FAILURE;
+                }
+            };
+            if trust.configured {
+                if let Some(raw_att) = meta.route_attestation_raw.as_deref() {
+                    if trust.trusted_keys.is_empty() {
+                        eprintln!(
+                            "error: no trusted_gateway_keys configured to verify x-srx-route-attestation"
+                        );
                         return ExitCode::FAILURE;
-                    };
-                    let mut trusted = BTreeMap::new();
-                    trusted.insert(kid, pk);
+                    }
                     if let Err(e) = verify_route_attestation_header(
                         raw_att,
-                        &trusted,
-                        &BTreeSet::new(),
+                        &trust.trusted_keys,
+                        &trust.revoked_keys,
                         request_id.as_deref(),
                     ) {
                         eprintln!(
@@ -1091,15 +1186,21 @@ pub fn cmd_gateway(action: GatewayAction) -> ExitCode {
                         );
                         return ExitCode::FAILURE;
                     }
+                } else if trust.require_attestation || !trust.trusted_keys.is_empty() {
+                    eprintln!("error: missing x-srx-route-attestation header");
+                    return ExitCode::FAILURE;
                 }
-                (None, None) => {
-                    if request_id.is_some() {
-                        eprintln!("error: --request-id requires both --key-id and --pubkey");
-                        return ExitCode::FAILURE;
-                    }
+            } else {
+                if request_id.is_some() {
+                    eprintln!(
+                        "error: --request-id requires --config or both --key-id and --pubkey"
+                    );
+                    return ExitCode::FAILURE;
                 }
-                _ => {
-                    eprintln!("error: pass both --key-id and --pubkey together");
+                if !trust.revoked_keys.is_empty() {
+                    eprintln!(
+                        "error: --revoked-key requires --config or both --key-id and --pubkey"
+                    );
                     return ExitCode::FAILURE;
                 }
             }
@@ -1358,6 +1459,8 @@ mod tests {
             file: None,
             key_id: Some("gw-1".to_owned()),
             pubkey: None,
+            config: None,
+            revoked_keys: Vec::new(),
             request_id: None,
             json: false,
         });
@@ -1369,6 +1472,8 @@ mod tests {
             file: None,
             key_id: Some("gw-1".to_owned()),
             pubkey: Some(GOLDEN_PUBKEY.to_owned()),
+            config: None,
+            revoked_keys: Vec::new(),
             request_id: None,
             json: false,
         });
@@ -1380,6 +1485,8 @@ mod tests {
             file: None,
             key_id: None,
             pubkey: None,
+            config: None,
+            revoked_keys: Vec::new(),
             request_id: Some("req_0194".to_owned()),
             json: false,
         });
@@ -1762,5 +1869,91 @@ mod tests {
             })
             .is_err()
         );
+    }
+
+    #[test]
+    fn gateway_cli_loads_pinned_and_revoked_keys_from_user_global_config() {
+        let dir = ProbeTempDir::create().unwrap_or_else(|e| panic!("temp dir: {e}"));
+        let cfg_path = dir.path().join("config.toml");
+        let cfg_toml = format!(
+            r#"
+schema_version = 1
+[llm.gateway]
+base_url = "https://api.sharbh.dev"
+require_attestation = true
+revoked_gateway_keys = ["gw-revoked"]
+[llm.gateway.trusted_gateway_keys]
+gw-1 = "{GOLDEN_PUBKEY}"
+"#
+        );
+        std::fs::write(&cfg_path, cfg_toml).unwrap_or_else(|e| panic!("write cfg: {e}"));
+
+        // VerifyAttestation with --config succeeds for golden header.
+        let ok_code = cmd_gateway(GatewayAction::VerifyAttestation {
+            header: Some(GOLDEN_HEADER.to_owned()),
+            header_file: None,
+            key_id: None,
+            pubkey: None,
+            config: Some(cfg_path.clone()),
+            revoked_keys: Vec::new(),
+            request_id: Some("req_0194".to_owned()),
+            json: true,
+        });
+        assert_eq!(ok_code, ExitCode::SUCCESS);
+
+        // CLI --revoked-key unions monotonically with config revoked_gateway_keys.
+        let revoked_code = cmd_gateway(GatewayAction::VerifyAttestation {
+            header: Some(GOLDEN_HEADER.to_owned()),
+            header_file: None,
+            key_id: None,
+            pubkey: None,
+            config: Some(cfg_path.clone()),
+            revoked_keys: vec!["gw-1".to_owned()],
+            request_id: Some("req_0194".to_owned()),
+            json: false,
+        });
+        assert_eq!(revoked_code, ExitCode::FAILURE);
+
+        // Neither --config nor --key-id/--pubkey fails closed.
+        let no_keys_code = cmd_gateway(GatewayAction::VerifyAttestation {
+            header: Some(GOLDEN_HEADER.to_owned()),
+            header_file: None,
+            key_id: None,
+            pubkey: None,
+            config: None,
+            revoked_keys: Vec::new(),
+            request_id: None,
+            json: false,
+        });
+        assert_eq!(no_keys_code, ExitCode::FAILURE);
+
+        // ParseHeaders with --config succeeds when signed header is present.
+        let parse_ok = cmd_gateway(GatewayAction::ParseHeaders {
+            headers: vec![
+                "x-srx-upstream-provider: together".to_owned(),
+                format!("x-srx-route-attestation: {GOLDEN_HEADER}"),
+            ],
+            file: None,
+            key_id: None,
+            pubkey: None,
+            config: Some(cfg_path.clone()),
+            revoked_keys: Vec::new(),
+            request_id: Some("req_0194".to_owned()),
+            json: true,
+        });
+        assert_eq!(parse_ok, ExitCode::SUCCESS);
+
+        // ParseHeaders with --config and require_attestation=true rejects missing header.
+        let parse_missing = cmd_gateway(GatewayAction::ParseHeaders {
+            headers: vec!["x-srx-upstream-provider: together".to_owned()],
+            file: None,
+            key_id: None,
+            pubkey: None,
+            config: Some(cfg_path),
+            revoked_keys: Vec::new(),
+            request_id: None,
+            json: false,
+        });
+        assert_eq!(parse_missing, ExitCode::FAILURE);
     }
 }
