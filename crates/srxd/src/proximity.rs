@@ -144,6 +144,7 @@ pub fn build_proximity_jail_plan(
         restrict_socket_umask: true,
         stdio_piped: false,
         use_seatbelt_if_available: cfg!(target_os = "macos"),
+        inherit_handles: Vec::new(),
     }
 }
 

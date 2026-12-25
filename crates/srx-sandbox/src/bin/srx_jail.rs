@@ -307,6 +307,7 @@ fn main() -> ExitCode {
             restrict_socket_umask: parsed.restrict_socket_umask,
             stdio_piped: false,
             use_seatbelt_if_available: false,
+            inherit_handles: Vec::new(),
         };
         if let Err(err) = srx_sandbox_sys::apply_linux_jail_in_current_process(&plan) {
             eprintln!("ERROR: {err}");
@@ -326,13 +327,11 @@ fn main() -> ExitCode {
     #[cfg(not(all(target_os = "linux", feature = "jail")))]
     {
         let _ = (
-            parsed.writable_dirs,
             parsed.allow_loopback_port,
             parsed.allow_loopback_bind,
             parsed.allow_network_bind,
             parsed.allow_network_inbound,
             parsed.allow_udp,
-            parsed.allow_unix_socket_dir,
             parsed.restrict_socket_umask,
         );
         let provider = LocalSandboxProvider::new(parsed.strict);
@@ -350,6 +349,9 @@ fn main() -> ExitCode {
             max_pids: 64,
             local_ca_bundle_path: None,
             proxy_listen_addr: None,
+            writable_dirs: parsed.writable_dirs,
+            allow_unix_socket_dir: parsed.allow_unix_socket_dir,
+            inherit_handles: Vec::new(),
         };
         match provider.spawn(&spec) {
             Ok(handle) => match provider.wait_child(&handle) {

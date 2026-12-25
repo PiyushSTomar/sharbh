@@ -380,6 +380,7 @@ pub fn build_confined_adapter_plan(
         restrict_socket_umask: true,
         stdio_piped: true,
         use_seatbelt_if_available: true,
+        inherit_handles: Vec::new(),
     };
 
     Ok(ConfinedAdapterPlan {

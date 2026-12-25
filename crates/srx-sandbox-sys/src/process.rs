@@ -25,6 +25,8 @@ pub struct JailPlan {
     pub restrict_socket_umask: bool,
     pub stdio_piped: bool,
     pub use_seatbelt_if_available: bool,
+    /// Raw OS socket or pipe descriptors/handles to inherit exclusively (Unix clears `FD_CLOEXEC`; Windows uses `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`).
+    pub inherit_handles: Vec<u64>,
 }
 
 /// Handle to one launched confined child process tree.
@@ -35,39 +37,93 @@ pub struct ChildProcessHandle {
     pub pgid: i32,
     #[cfg(windows)]
     job: Option<std::os::windows::io::OwnedHandle>,
-    child: std::process::Child,
+    #[cfg(windows)]
+    raw_proc: Option<std::os::windows::io::OwnedHandle>,
+    child: Option<std::process::Child>,
 }
 
 impl ChildProcessHandle {
     /// Returns the child exit code if the process exited already.
     pub fn try_wait(&mut self) -> Result<Option<i32>, SandboxSysError> {
-        self.child
-            .try_wait()
-            .map(|opt| opt.map(|s| s.code().unwrap_or(-1)))
-            .map_err(|e| SandboxSysError::SpawnFailed(e.to_string()))
+        if let Some(child) = self.child.as_mut() {
+            return child
+                .try_wait()
+                .map(|opt| opt.map(|s| s.code().unwrap_or(-1)))
+                .map_err(|e| SandboxSysError::SpawnFailed(e.to_string()));
+        }
+        #[cfg(windows)]
+        if let Some(proc_handle) = self.raw_proc.as_ref() {
+            use std::os::windows::io::AsRawHandle;
+            use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
+            use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+            #[allow(unsafe_code)]
+            // SAFETY: `proc_handle` is a valid owned Win32 process handle.
+            let waited = unsafe { WaitForSingleObject(proc_handle.as_raw_handle(), 0) };
+            if waited == WAIT_OBJECT_0 {
+                let mut code: u32 = 0;
+                #[allow(unsafe_code)]
+                // SAFETY: `proc_handle` is valid and `code` is writable stack storage.
+                let ok = unsafe { GetExitCodeProcess(proc_handle.as_raw_handle(), &mut code) };
+                if ok == 0 {
+                    return Err(SandboxSysError::SpawnFailed(format!(
+                        "GetExitCodeProcess failed: {}",
+                        std::io::Error::last_os_error()
+                    )));
+                }
+                return Ok(Some(code as i32));
+            }
+            return Ok(None);
+        }
+        Ok(Some(0))
     }
 
     /// Waits until the child exits and returns the exit code.
     pub fn wait(&mut self) -> Result<i32, SandboxSysError> {
-        self.child
-            .wait()
-            .map(|s| s.code().unwrap_or(-1))
-            .map_err(|e| SandboxSysError::SpawnFailed(e.to_string()))
+        if let Some(child) = self.child.as_mut() {
+            return child
+                .wait()
+                .map(|s| s.code().unwrap_or(-1))
+                .map_err(|e| SandboxSysError::SpawnFailed(e.to_string()));
+        }
+        #[cfg(windows)]
+        if let Some(proc_handle) = self.raw_proc.as_ref() {
+            use std::os::windows::io::AsRawHandle;
+            use windows_sys::Win32::System::Threading::{
+                GetExitCodeProcess, INFINITE, WaitForSingleObject,
+            };
+            #[allow(unsafe_code)]
+            // SAFETY: `proc_handle` is a valid owned Win32 process handle.
+            unsafe {
+                WaitForSingleObject(proc_handle.as_raw_handle(), INFINITE);
+            }
+            let mut code: u32 = 0;
+            #[allow(unsafe_code)]
+            // SAFETY: `proc_handle` is valid and `code` is writable stack storage.
+            let ok = unsafe { GetExitCodeProcess(proc_handle.as_raw_handle(), &mut code) };
+            if ok == 0 {
+                return Err(SandboxSysError::SpawnFailed(format!(
+                    "GetExitCodeProcess failed: {}",
+                    std::io::Error::last_os_error()
+                )));
+            }
+            return Ok(code as i32);
+        }
+        Ok(0)
     }
 
     /// Takes the piped `stdin` handle if `stdio_piped` was enabled.
     pub fn take_stdin(&mut self) -> Option<std::process::ChildStdin> {
-        self.child.stdin.take()
+        self.child.as_mut().and_then(|c| c.stdin.take())
     }
 
     /// Takes the piped `stdout` handle if `stdio_piped` was enabled.
     pub fn take_stdout(&mut self) -> Option<std::process::ChildStdout> {
-        self.child.stdout.take()
+        self.child.as_mut().and_then(|c| c.stdout.take())
     }
 
     /// Takes the piped `stderr` handle if `stdio_piped` was enabled.
     pub fn take_stderr(&mut self) -> Option<std::process::ChildStderr> {
-        self.child.stderr.take()
+        self.child.as_mut().and_then(|c| c.stderr.take())
     }
 }
 
@@ -167,11 +223,37 @@ pub fn spawn_confined_process(plan: &JailPlan) -> Result<ChildProcessHandle, San
             .stderr(std::process::Stdio::piped());
     }
 
+    #[cfg(windows)]
+    if !plan.inherit_handles.is_empty() {
+        return spawn_windows_with_handle_list(
+            program,
+            args,
+            &plan.worktree_root,
+            &scrubbed,
+            &plan.inherit_handles,
+        );
+    }
+
+    #[cfg(unix)]
+    let inherit_fds: Vec<libc::c_int> = {
+        let mut fds = Vec::with_capacity(plan.inherit_handles.len());
+        for &raw in &plan.inherit_handles {
+            if raw < 3 || raw > i32::MAX as u64 {
+                return Err(SandboxSysError::SpawnFailed(format!(
+                    "invalid inherited worker fd: {raw}"
+                )));
+            }
+            fds.push(raw as libc::c_int);
+        }
+        fds
+    };
+
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
         let restrict_umask = plan.restrict_socket_umask;
-        // SAFETY: `setpgid(0, 0)` and `umask(0o077)` are async-signal-safe and allocate zero memory.
+        // SAFETY: `setpgid(0, 0)`, `umask(0o077)`, and `fcntl(F_GETFD/F_SETFD)` are
+        // async-signal-safe and allocate zero memory.
         #[allow(unsafe_code)]
         unsafe {
             cmd.pre_exec(move || {
@@ -180,6 +262,15 @@ pub fn spawn_confined_process(plan: &JailPlan) -> Result<ChildProcessHandle, San
                 }
                 if restrict_umask {
                     libc::umask(0o077);
+                }
+                for &fd in &inherit_fds {
+                    let flags = libc::fcntl(fd, libc::F_GETFD);
+                    if flags < 0 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                    if libc::fcntl(fd, libc::F_SETFD, flags & !libc::FD_CLOEXEC) != 0 {
+                        return Err(std::io::Error::last_os_error());
+                    }
                 }
                 Ok(())
             });
@@ -200,12 +291,15 @@ pub fn spawn_confined_process(plan: &JailPlan) -> Result<ChildProcessHandle, San
         ));
     }
     #[cfg(windows)]
-    let job = match assign_child_kill_on_close_job(&child) {
-        Ok(h) => Some(h),
-        Err(err) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(err);
+    let job = {
+        use std::os::windows::io::AsRawHandle;
+        match assign_raw_proc_kill_on_close_job(child.as_raw_handle()) {
+            Ok(h) => Some(h),
+            Err(err) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(err);
+            }
         }
     };
     #[cfg(not(windows))]
@@ -216,13 +310,199 @@ pub fn spawn_confined_process(plan: &JailPlan) -> Result<ChildProcessHandle, San
         pgid,
         #[cfg(windows)]
         job,
-        child,
+        #[cfg(windows)]
+        raw_proc: None,
+        child: Some(child),
     })
 }
 
 #[cfg(windows)]
-fn assign_child_kill_on_close_job(
-    child: &std::process::Child,
+fn spawn_windows_with_handle_list(
+    program: &str,
+    args: &[String],
+    worktree_root: &str,
+    clean_env: &BTreeMap<String, String>,
+    inherit_handles: &[u64],
+) -> Result<ChildProcessHandle, SandboxSysError> {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation,
+    };
+    use windows_sys::Win32::System::Threading::{
+        CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, CreateProcessW,
+        DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT,
+        InitializeProcThreadAttributeList, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROCESS_INFORMATION,
+        STARTUPINFOEXW, TerminateProcess, UpdateProcThreadAttribute,
+    };
+
+    let mut handles: Vec<HANDLE> = Vec::with_capacity(inherit_handles.len());
+    for &raw in inherit_handles {
+        if raw == 0 || raw == u64::MAX {
+            return Err(SandboxSysError::SpawnFailed(format!(
+                "invalid inherited Windows handle: {raw}"
+            )));
+        }
+        let h = raw as usize as HANDLE;
+        #[allow(unsafe_code)]
+        // SAFETY: `h` is a caller-owned handle being marked inheritable for the child attribute list.
+        let ok = unsafe { SetHandleInformation(h, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) };
+        if ok == 0 {
+            return Err(SandboxSysError::SpawnFailed(format!(
+                "SetHandleInformation failed for handle {raw}: {}",
+                std::io::Error::last_os_error()
+            )));
+        }
+        handles.push(h);
+    }
+
+    let mut attr_size: usize = 0;
+    #[allow(unsafe_code)]
+    // SAFETY: First probe call with null buffer returns required byte size in `attr_size`.
+    unsafe {
+        InitializeProcThreadAttributeList(std::ptr::null_mut(), 1, 0, &mut attr_size);
+    }
+    if attr_size == 0 {
+        return Err(SandboxSysError::SpawnFailed(
+            "InitializeProcThreadAttributeList returned size 0".into(),
+        ));
+    }
+    let mut attr_buf = vec![0u64; attr_size.div_ceil(std::mem::size_of::<u64>())];
+    let attr_list = attr_buf.as_mut_ptr().cast();
+    #[allow(unsafe_code)]
+    // SAFETY: `attr_buf` is 8-byte aligned and at least `attr_size` bytes.
+    let init_ok = unsafe { InitializeProcThreadAttributeList(attr_list, 1, 0, &mut attr_size) };
+    if init_ok == 0 {
+        return Err(SandboxSysError::SpawnFailed(format!(
+            "InitializeProcThreadAttributeList failed: {}",
+            std::io::Error::last_os_error()
+        )));
+    }
+    let update_ok = {
+        #[allow(unsafe_code)]
+        // SAFETY: `attr_list` is initialized and `handles` outlives `CreateProcessW`.
+        unsafe {
+            UpdateProcThreadAttribute(
+                attr_list,
+                0,
+                PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize,
+                handles.as_mut_ptr().cast(),
+                handles.len() * std::mem::size_of::<HANDLE>(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+            )
+        }
+    };
+    if update_ok == 0 {
+        #[allow(unsafe_code)]
+        // SAFETY: `attr_list` was successfully initialized above.
+        unsafe {
+            DeleteProcThreadAttributeList(attr_list);
+        }
+        return Err(SandboxSysError::SpawnFailed(format!(
+            "UpdateProcThreadAttribute failed: {}",
+            std::io::Error::last_os_error()
+        )));
+    }
+
+    let quote_arg = |s: &str| {
+        if s.contains([' ', '\t', '"']) || s.is_empty() {
+            format!("\"{}\"", s.replace('"', "\\\""))
+        } else {
+            s.to_owned()
+        }
+    };
+    let mut cmdline = quote_arg(program);
+    for arg in args {
+        cmdline.push(' ');
+        cmdline.push_str(&quote_arg(arg));
+    }
+    let mut cmdline_w: Vec<u16> = OsStr::new(&cmdline).encode_wide().chain([0]).collect();
+    let cwd_w: Vec<u16> = OsStr::new(worktree_root).encode_wide().chain([0]).collect();
+    let mut env_w: Vec<u16> = Vec::new();
+    for (k, v) in clean_env {
+        env_w.extend(OsStr::new(k).encode_wide());
+        env_w.push(b'=' as u16);
+        env_w.extend(OsStr::new(v).encode_wide());
+        env_w.push(0);
+    }
+    env_w.push(0);
+
+    let mut si: STARTUPINFOEXW = {
+        #[allow(unsafe_code)]
+        // SAFETY: Zero-initialization is valid for this Win32 POD struct.
+        unsafe {
+            std::mem::zeroed()
+        }
+    };
+    si.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
+    si.lpAttributeList = attr_list;
+    let mut pi: PROCESS_INFORMATION = {
+        #[allow(unsafe_code)]
+        // SAFETY: Zero-initialization is valid for this Win32 POD struct.
+        unsafe {
+            std::mem::zeroed()
+        }
+    };
+
+    #[allow(unsafe_code)]
+    // SAFETY: All pointers reference live NUL-terminated UTF-16 buffers and initialized attribute list.
+    let created = unsafe {
+        CreateProcessW(
+            std::ptr::null(),
+            cmdline_w.as_mut_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            1,
+            EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW,
+            env_w.as_ptr().cast(),
+            cwd_w.as_ptr(),
+            &si.StartupInfo,
+            &mut pi,
+        )
+    };
+    #[allow(unsafe_code)]
+    // SAFETY: `attr_list` was initialized above and is no longer needed after `CreateProcessW`.
+    unsafe {
+        DeleteProcThreadAttributeList(attr_list);
+    }
+    if created == 0 {
+        return Err(SandboxSysError::SpawnFailed(format!(
+            "CreateProcessW failed: {}",
+            std::io::Error::last_os_error()
+        )));
+    }
+    #[allow(unsafe_code)]
+    // SAFETY: Closes the unneeded primary thread handle returned by `CreateProcessW`.
+    unsafe {
+        CloseHandle(pi.hThread);
+    }
+    #[allow(unsafe_code)]
+    // SAFETY: `pi.hProcess` is a live owned process handle returned by `CreateProcessW`.
+    let raw_proc = unsafe { OwnedHandle::from_raw_handle(pi.hProcess) };
+    let job = match assign_raw_proc_kill_on_close_job(raw_proc.as_raw_handle()) {
+        Ok(h) => Some(h),
+        Err(err) => {
+            #[allow(unsafe_code)]
+            // SAFETY: Terminates the just-created child on Job Object failure.
+            unsafe {
+                TerminateProcess(raw_proc.as_raw_handle(), 1);
+            }
+            return Err(err);
+        }
+    };
+    Ok(ChildProcessHandle {
+        pid: pi.dwProcessId,
+        job,
+        raw_proc: Some(raw_proc),
+        child: None,
+    })
+}
+
+#[cfg(windows)]
+fn assign_raw_proc_kill_on_close_job(
+    proc_handle: std::os::windows::io::RawHandle,
 ) -> Result<std::os::windows::io::OwnedHandle, SandboxSysError> {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use windows_sys::Win32::System::JobObjects::{
@@ -270,9 +550,8 @@ fn assign_child_kill_on_close_job(
         )));
     }
     #[allow(unsafe_code)]
-    // SAFETY: `child.as_raw_handle()` is a live process handle owned by `child`.
-    let assign_ok =
-        unsafe { AssignProcessToJobObject(handle.as_raw_handle(), child.as_raw_handle()) };
+    // SAFETY: `proc_handle` is a live process handle owned by the caller.
+    let assign_ok = unsafe { AssignProcessToJobObject(handle.as_raw_handle(), proc_handle) };
     if assign_ok == 0 {
         return Err(SandboxSysError::SpawnFailed(format!(
             "AssignProcessToJobObject failed: {}",
@@ -346,7 +625,18 @@ pub fn terminate_process_group(
                 windows_sys::Win32::System::JobObjects::TerminateJobObject(job.as_raw_handle(), 1)
             };
         }
-        let _ = handle.child.kill();
+        if let Some(child) = handle.child.as_mut() {
+            let _ = child.kill();
+        } else if let Some(proc_handle) = handle.raw_proc.as_ref() {
+            #[allow(unsafe_code)]
+            // SAFETY: `proc_handle` is a valid owned Win32 process handle.
+            unsafe {
+                windows_sys::Win32::System::Threading::TerminateProcess(
+                    proc_handle.as_raw_handle(),
+                    1,
+                );
+            }
+        }
         let _ = handle.wait();
         Ok(())
     }

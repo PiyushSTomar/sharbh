@@ -48,6 +48,9 @@ fn v09_strict_airgap_fails_closed_without_kernel_support() {
         max_pids: 16,
         local_ca_bundle_path: None,
         proxy_listen_addr: None,
+        writable_dirs: Vec::new(),
+        allow_unix_socket_dir: None,
+        inherit_handles: Vec::new(),
     };
     let err = provider.spawn(&spec);
     assert!(matches!(err, Err(SandboxError::InsufficientAirgap { .. })));

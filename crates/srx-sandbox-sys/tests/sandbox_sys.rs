@@ -121,6 +121,7 @@ fn spawn_and_terminate_process_group() -> Result<(), Box<dyn std::error::Error>>
         restrict_socket_umask: false,
         stdio_piped: false,
         use_seatbelt_if_available: false,
+        inherit_handles: Vec::new(),
     })?;
     terminate_process_group(&mut handle, Duration::from_millis(50))?;
 
@@ -142,6 +143,7 @@ fn spawn_and_terminate_process_group() -> Result<(), Box<dyn std::error::Error>>
         restrict_socket_umask: false,
         stdio_piped: false,
         use_seatbelt_if_available: false,
+        inherit_handles: Vec::new(),
     })?;
     let _ = exited.wait()?;
     terminate_process_group(&mut exited, Duration::from_millis(10))?;
@@ -179,9 +181,85 @@ fn windows_spawn_and_terminate_job_object() -> Result<(), Box<dyn std::error::Er
         restrict_socket_umask: false,
         stdio_piped: false,
         use_seatbelt_if_available: false,
+        inherit_handles: Vec::new(),
     })?;
     terminate_process_group(&mut handle, Duration::from_millis(50))?;
     assert!(handle.try_wait()?.is_some());
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn unix_inherit_handles_passes_only_listed_fd_and_rejects_stdio()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::io::{Read, Write};
+    use std::os::fd::AsRawFd;
+    use std::os::unix::net::UnixStream;
+
+    for bad in [0u64, 1, 2, (i32::MAX as u64) + 1] {
+        let err = spawn_confined_process(&JailPlan {
+            worktree_root: "/tmp".to_owned(),
+            read_only_mounts: Vec::new(),
+            writable_dirs: Vec::new(),
+            command: vec!["/usr/bin/true".to_owned()],
+            clean_env: BTreeMap::new(),
+            deny_network: false,
+            allow_loopback_port: None,
+            allow_loopback_bind: false,
+            allow_network_bind: false,
+            allow_network_inbound: false,
+            allow_udp: false,
+            allow_unix_socket_dir: None,
+            allow_metal: false,
+            metal_cache_dir: None,
+            restrict_socket_umask: false,
+            stdio_piped: false,
+            use_seatbelt_if_available: false,
+            inherit_handles: vec![bad],
+        });
+        assert!(err.is_err(), "expected rejection for inherit fd {bad}");
+    }
+
+    let (mut parent, child_sock) = UnixStream::pair()?;
+    let (_unlisted_a, unlisted_b) = UnixStream::pair()?;
+    let fd_num = child_sock.as_raw_fd();
+    let unlisted_num = unlisted_b.as_raw_fd();
+    parent.write_all(b"ping")?;
+    drop(parent);
+
+    // Verify listed FD is readable via /dev/fd and unlisted CLOEXEC FD is closed.
+    let mut handle = spawn_confined_process(&JailPlan {
+        worktree_root: "/tmp".to_owned(),
+        read_only_mounts: Vec::new(),
+        writable_dirs: Vec::new(),
+        command: vec![
+            "/bin/sh".to_owned(),
+            "-c".to_owned(),
+            format!("cat < /dev/fd/{fd_num}; if [ -e /dev/fd/{unlisted_num} ]; then exit 99; fi"),
+        ],
+        clean_env: BTreeMap::new(),
+        deny_network: false,
+        allow_loopback_port: None,
+        allow_loopback_bind: false,
+        allow_network_bind: false,
+        allow_network_inbound: false,
+        allow_udp: false,
+        allow_unix_socket_dir: None,
+        allow_metal: false,
+        metal_cache_dir: None,
+        restrict_socket_umask: false,
+        stdio_piped: true,
+        use_seatbelt_if_available: false,
+        inherit_handles: vec![fd_num as u64],
+    })?;
+    drop(child_sock);
+    let mut out = String::new();
+    if let Some(mut stdout) = handle.take_stdout() {
+        let _ = stdout.read_to_string(&mut out);
+    }
+    let code = handle.wait()?;
+    assert_eq!(code, 0, "expected child exit 0, got {code}");
+    assert_eq!(out, "ping");
     Ok(())
 }
 

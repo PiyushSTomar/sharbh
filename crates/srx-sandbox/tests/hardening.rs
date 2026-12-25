@@ -389,6 +389,9 @@ fn preview_label_and_provider_spawn_validation_guards() {
         max_pids: 16,
         local_ca_bundle_path: None,
         proxy_listen_addr: None,
+        writable_dirs: Vec::new(),
+        allow_unix_socket_dir: None,
+        inherit_handles: Vec::new(),
     };
     assert!(matches!(
         provider.spawn(&empty_cmd),

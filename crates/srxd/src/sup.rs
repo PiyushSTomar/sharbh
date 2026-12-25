@@ -938,6 +938,7 @@ impl Supervisor {
             restrict_socket_umask: false,
             stdio_piped: false,
             use_seatbelt_if_available: false,
+            inherit_handles: Vec::new(),
         };
         let handle = spawn_confined_process(&plan)
             .map_err(|e| format!("spawn srx-llm serve failed: {e}"))?;
@@ -1459,6 +1460,7 @@ fn build_worker_jail_plan(
             restrict_socket_umask,
             stdio_piped: true,
             use_seatbelt_if_available: false,
+            inherit_handles: Vec::new(),
         })
     }
     #[cfg(not(target_os = "linux"))]
@@ -1485,6 +1487,7 @@ fn build_worker_jail_plan(
             restrict_socket_umask,
             stdio_piped: true,
             use_seatbelt_if_available: cfg!(target_os = "macos"),
+            inherit_handles: Vec::new(),
         })
     }
 }

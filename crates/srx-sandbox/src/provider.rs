@@ -262,7 +262,7 @@ impl SandboxProvider for LocalSandboxProvider {
         let plan = JailPlan {
             worktree_root: spec.worktree_root.clone(),
             read_only_mounts: ro_mounts,
-            writable_dirs: Vec::new(),
+            writable_dirs: spec.writable_dirs.clone(),
             command: spec.command.clone(),
             clean_env: spec.clean_env.clone(),
             deny_network: spec.egress_tier == EgressTier::AirgapLocal,
@@ -271,12 +271,13 @@ impl SandboxProvider for LocalSandboxProvider {
             allow_network_bind: false,
             allow_network_inbound: false,
             allow_udp: false,
-            allow_unix_socket_dir: None,
+            allow_unix_socket_dir: spec.allow_unix_socket_dir.clone(),
             allow_metal: false,
             metal_cache_dir: None,
             restrict_socket_umask: false,
             stdio_piped: false,
             use_seatbelt_if_available: spec.requested_tier != SandboxTier::Tier3WorktreeOnly,
+            inherit_handles: spec.inherit_handles.clone(),
         };
 
         let child = spawn_confined_process(&plan)

@@ -778,6 +778,9 @@ impl McpManager {
                     max_pids: cfg.max_pids,
                     local_ca_bundle_path: None,
                     proxy_listen_addr: None,
+                    writable_dirs: Vec::new(),
+                    allow_unix_socket_dir: None,
+                    inherit_handles: Vec::new(),
                 };
                 let handle = self
                     .sandbox

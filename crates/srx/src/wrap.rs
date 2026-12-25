@@ -731,6 +731,9 @@ fn run_wrap(args: WrapArgs) -> Result<ExitCode, String> {
                 max_pids: 256,
                 local_ca_bundle_path: None,
                 proxy_listen_addr: None,
+                writable_dirs: Vec::new(),
+                allow_unix_socket_dir: None,
+                inherit_handles: Vec::new(),
             };
             let handle = provider
                 .spawn(&spec)
@@ -763,6 +766,9 @@ fn run_wrap(args: WrapArgs) -> Result<ExitCode, String> {
             max_pids: 256,
             local_ca_bundle_path: None,
             proxy_listen_addr: None,
+            writable_dirs: Vec::new(),
+            allow_unix_socket_dir: None,
+            inherit_handles: Vec::new(),
         };
         let handle = provider
             .spawn(&spec)

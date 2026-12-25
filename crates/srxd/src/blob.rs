@@ -828,6 +828,7 @@ pub fn build_worker_jail_plan(
         restrict_socket_umask: false,
         stdio_piped: true,
         use_seatbelt_if_available: use_seatbelt,
+        inherit_handles: Vec::new(),
     }
 }
 

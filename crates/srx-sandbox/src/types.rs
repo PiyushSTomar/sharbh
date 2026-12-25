@@ -97,6 +97,12 @@ pub struct SandboxSpec {
     pub max_pids: u32,
     pub local_ca_bundle_path: Option<String>,
     pub proxy_listen_addr: Option<String>,
+    #[serde(default)]
+    pub writable_dirs: Vec<String>,
+    #[serde(default)]
+    pub allow_unix_socket_dir: Option<String>,
+    #[serde(default)]
+    pub inherit_handles: Vec<u64>,
 }
 
 /// Opaque handle to one active confined process tree or microVM.

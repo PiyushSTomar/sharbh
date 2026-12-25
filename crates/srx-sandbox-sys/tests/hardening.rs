@@ -131,6 +131,7 @@ fn spawn_and_mmap_input_guards() {
         restrict_socket_umask: false,
         stdio_piped: false,
         use_seatbelt_if_available: false,
+        inherit_handles: Vec::new(),
     };
 
     assert!(spawn_confined_process(&base(vec!["".to_owned()], "/tmp".to_owned())).is_err());
@@ -255,6 +256,7 @@ fn seatbelt_enforces_writable_dirs_live() {
         restrict_socket_umask: false,
         stdio_piped: false,
         use_seatbelt_if_available: true,
+        inherit_handles: Vec::new(),
     })
     .unwrap_or_else(|e| panic!("spawn ok_child: {e}"));
     assert_eq!(ok_child.wait().unwrap_or(-1), 0);
@@ -281,6 +283,7 @@ fn seatbelt_enforces_writable_dirs_live() {
         restrict_socket_umask: false,
         stdio_piped: false,
         use_seatbelt_if_available: true,
+        inherit_handles: Vec::new(),
     })
     .unwrap_or_else(|e| panic!("spawn denied_child: {e}"));
     assert_ne!(denied_child.wait().unwrap_or(0), 0);
