@@ -273,6 +273,24 @@ fn decode_yaml_scalar(raw: &str) -> String {
     }
 }
 
+fn normalize_agent_mode(raw: &str) -> Option<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "build" => Some("Build"),
+        "plan" => Some("Plan"),
+        "general" => Some("General"),
+        "explore" => Some("Explore"),
+        _ => None,
+    }
+}
+
+fn is_valid_theme_slug(slug: &str) -> bool {
+    !slug.is_empty()
+        && slug.len() <= 64
+        && slug
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+}
+
 fn serialize_settings_yaml(s: &AntigravitySettingsDto) -> String {
     let mut out = String::new();
     out.push_str(&format!(
@@ -329,6 +347,17 @@ fn serialize_settings_yaml(s: &AntigravitySettingsDto) -> String {
         "show_byo_quota_telemetry: {}\n",
         s.show_byo_quota_telemetry
     ));
+    out.push_str(&format!("default_agent_mode: {}\n", s.default_agent_mode));
+    out.push_str(&format!(
+        "compaction_buffer_pct: {}\n",
+        s.compaction_buffer_pct
+    ));
+    out.push_str(&format!("theme_slug: {}\n", s.theme_slug));
+    out.push_str(&format!("diff_mode: {}\n", s.diff_mode));
+    out.push_str(&format!("show_thinking: {}\n", s.show_thinking));
+    out.push_str(&format!("keymap_mode: {}\n", s.keymap_mode));
+    out.push_str(&format!("two_phase_revert: {}\n", s.two_phase_revert));
+    out.push_str(&format!("voice_safety_gate: {}\n", s.voice_safety_gate));
     for (key, list) in [
         ("command_allowlist", &s.command_allowlist),
         ("command_denylist", &s.command_denylist),
@@ -471,6 +500,45 @@ fn parse_settings_yaml(raw: &str) -> AntigravitySettingsDto {
             "show_byo_quota_telemetry" => {
                 if let Ok(b) = val.parse::<bool>() {
                     dto.show_byo_quota_telemetry = b;
+                }
+            }
+            "default_agent_mode" => {
+                if let Some(m) = normalize_agent_mode(val) {
+                    dto.default_agent_mode = m.to_owned();
+                }
+            }
+            "compaction_buffer_pct" => {
+                if let Ok(pct) = val.parse::<u8>()
+                    && (5..=50).contains(&pct)
+                {
+                    dto.compaction_buffer_pct = pct;
+                }
+            }
+            "theme_slug" => {
+                let norm = val.to_ascii_lowercase();
+                if is_valid_theme_slug(&norm) {
+                    dto.theme_slug = norm;
+                }
+            }
+            "diff_mode" if matches!(val, "unified" | "split") => {
+                dto.diff_mode = val.to_owned();
+            }
+            "show_thinking" => {
+                if let Ok(b) = val.parse::<bool>() {
+                    dto.show_thinking = b;
+                }
+            }
+            "keymap_mode" if matches!(val, "cua" | "vim" | "helix" | "sublime" | "vscode") => {
+                dto.keymap_mode = val.to_owned();
+            }
+            "two_phase_revert" => {
+                if let Ok(b) = val.parse::<bool>() {
+                    dto.two_phase_revert = b;
+                }
+            }
+            "voice_safety_gate" => {
+                if let Ok(b) = val.parse::<bool>() {
+                    dto.voice_safety_gate = b;
                 }
             }
             "command_allowlist" if val.is_empty() => active_list = Some("command_allowlist"),
@@ -1697,6 +1765,65 @@ impl DaemonRuntime {
             && !tighten_only
         {
             next.show_byo_quota_telemetry = show_quota;
+        }
+        if let Some(ref mode) = req.default_agent_mode {
+            let Some(norm) = normalize_agent_mode(mode) else {
+                return Err(DaemonError::BadRequest(format!(
+                    "Invalid default_agent_mode '{mode}'; expected Build, Plan, General, or Explore."
+                )));
+            };
+            next.default_agent_mode = norm.to_owned();
+        }
+        if let Some(pct) = req.compaction_buffer_pct {
+            if !(5..=50).contains(&pct) {
+                return Err(DaemonError::BadRequest(format!(
+                    "Invalid compaction_buffer_pct {pct}; expected 5..=50."
+                )));
+            }
+            next.compaction_buffer_pct = pct;
+        }
+        if let Some(ref theme) = req.theme_slug {
+            let norm = theme.trim().to_ascii_lowercase();
+            if !is_valid_theme_slug(&norm) {
+                return Err(DaemonError::BadRequest(format!(
+                    "Invalid theme_slug '{theme}'; expected 1..=64 ASCII [a-z0-9_-]."
+                )));
+            }
+            next.theme_slug = norm;
+        }
+        if let Some(ref diff_mode) = req.diff_mode {
+            let norm = diff_mode.trim().to_ascii_lowercase();
+            if !matches!(norm.as_str(), "unified" | "split") {
+                return Err(DaemonError::BadRequest(format!(
+                    "Invalid diff_mode '{norm}'; expected unified or split."
+                )));
+            }
+            next.diff_mode = norm;
+        }
+        if let Some(show) = req.show_thinking {
+            next.show_thinking = show;
+        }
+        if let Some(ref keymap) = req.keymap_mode {
+            let norm = keymap.trim().to_ascii_lowercase();
+            if !matches!(
+                norm.as_str(),
+                "cua" | "vim" | "helix" | "sublime" | "vscode"
+            ) {
+                return Err(DaemonError::BadRequest(format!(
+                    "Invalid keymap_mode '{norm}'; expected cua, vim, helix, sublime, or vscode."
+                )));
+            }
+            next.keymap_mode = norm;
+        }
+        if let Some(two_phase) = req.two_phase_revert
+            && (!tighten_only || two_phase)
+        {
+            next.two_phase_revert = two_phase;
+        }
+        if let Some(voice_gate) = req.voice_safety_gate
+            && (!tighten_only || voice_gate)
+        {
+            next.voice_safety_gate = voice_gate;
         }
 
         save_persisted_settings(&self.config.state_dir, &next)?;
@@ -3522,5 +3649,76 @@ mod tests {
         }
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn opencode_settings_yaml_roundtrip_validation_and_tighten_only() -> Result<(), DaemonError> {
+        let base = std::env::temp_dir().join(format!(
+            "srxd-opencode-settings-{}",
+            uuid::Uuid::now_v7().simple()
+        ));
+        let ws = base.join("ws");
+        let state = base.join("state");
+        std::fs::create_dir_all(&ws).map_err(|e| DaemonError::Io(e.to_string()))?;
+        std::fs::create_dir_all(&state).map_err(|e| DaemonError::Io(e.to_string()))?;
+        let rt = DaemonRuntime::open(crate::DaemonConfig::zero_config(state.clone(), ws))?;
+
+        let updated = rt.handle_settings_update(&AntigravitySettingsUpdateReq {
+            default_agent_mode: Some("plan".to_owned()),
+            compaction_buffer_pct: Some(35),
+            theme_slug: Some("Sharbh-Light".to_owned()),
+            diff_mode: Some("split".to_owned()),
+            show_thinking: Some(true),
+            keymap_mode: Some("vim".to_owned()),
+            two_phase_revert: Some(true),
+            voice_safety_gate: Some(true),
+            ..AntigravitySettingsUpdateReq::default()
+        })?;
+        assert_eq!(updated.default_agent_mode, "Plan");
+        assert_eq!(updated.compaction_buffer_pct, 35);
+        assert_eq!(updated.theme_slug, "sharbh-light");
+        assert_eq!(updated.diff_mode, "split");
+        assert!(updated.show_thinking);
+        assert_eq!(updated.keymap_mode, "vim");
+
+        let reloaded = load_persisted_settings(&state);
+        assert_eq!(reloaded, updated);
+
+        // Untrusted project_scoped cannot weaken two_phase_revert or voice_safety_gate.
+        let clamped = rt.handle_settings_update(&AntigravitySettingsUpdateReq {
+            two_phase_revert: Some(false),
+            voice_safety_gate: Some(false),
+            project_scoped: true,
+            trusted_workspace: false,
+            ..AntigravitySettingsUpdateReq::default()
+        })?;
+        assert!(clamped.two_phase_revert);
+        assert!(clamped.voice_safety_gate);
+
+        // Invalid values fail closed.
+        assert!(
+            rt.handle_settings_update(&AntigravitySettingsUpdateReq {
+                compaction_buffer_pct: Some(3),
+                ..AntigravitySettingsUpdateReq::default()
+            })
+            .is_err()
+        );
+        assert!(
+            rt.handle_settings_update(&AntigravitySettingsUpdateReq {
+                theme_slug: Some("../evil".to_owned()),
+                ..AntigravitySettingsUpdateReq::default()
+            })
+            .is_err()
+        );
+        assert!(
+            rt.handle_settings_update(&AntigravitySettingsUpdateReq {
+                keymap_mode: Some("emacs".to_owned()),
+                ..AntigravitySettingsUpdateReq::default()
+            })
+            .is_err()
+        );
+
+        let _ = std::fs::remove_dir_all(&base);
+        Ok(())
     }
 }

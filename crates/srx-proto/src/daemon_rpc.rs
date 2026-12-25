@@ -2262,6 +2262,26 @@ fn default_control_plane_port() -> u16 {
     3773
 }
 
+fn default_agent_mode() -> String {
+    String::from("Build")
+}
+
+fn default_compaction_buffer_pct() -> u8 {
+    20
+}
+
+fn default_theme_slug() -> String {
+    String::from("sharbh-dark")
+}
+
+fn default_diff_mode() -> String {
+    String::from("unified")
+}
+
+fn default_keymap_mode() -> String {
+    String::from("cua")
+}
+
 /// Persisted Antigravity ADE settings returned by `CMD_SETTINGS_GET` (`0x0078`) / `CMD_SETTINGS_UPDATE` (`0x0079`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2297,6 +2317,22 @@ pub struct AntigravitySettingsDto {
     pub require_approval_for_new_devices: bool,
     #[serde(default = "default_true")]
     pub show_byo_quota_telemetry: bool,
+    #[serde(default = "default_agent_mode")]
+    pub default_agent_mode: String,
+    #[serde(default = "default_compaction_buffer_pct")]
+    pub compaction_buffer_pct: u8,
+    #[serde(default = "default_theme_slug")]
+    pub theme_slug: String,
+    #[serde(default = "default_diff_mode")]
+    pub diff_mode: String,
+    #[serde(default)]
+    pub show_thinking: bool,
+    #[serde(default = "default_keymap_mode")]
+    pub keymap_mode: String,
+    #[serde(default = "default_true")]
+    pub two_phase_revert: bool,
+    #[serde(default = "default_true")]
+    pub voice_safety_gate: bool,
 }
 
 impl Default for AntigravitySettingsDto {
@@ -2323,6 +2359,14 @@ impl Default for AntigravitySettingsDto {
             t3_untrusted_hooks_blocked: true,
             require_approval_for_new_devices: true,
             show_byo_quota_telemetry: true,
+            default_agent_mode: default_agent_mode(),
+            compaction_buffer_pct: default_compaction_buffer_pct(),
+            theme_slug: default_theme_slug(),
+            diff_mode: default_diff_mode(),
+            show_thinking: false,
+            keymap_mode: default_keymap_mode(),
+            two_phase_revert: true,
+            voice_safety_gate: true,
         }
     }
 }
@@ -2373,6 +2417,22 @@ pub struct AntigravitySettingsUpdateReq {
     pub require_approval_for_new_devices: Option<bool>,
     #[serde(default)]
     pub show_byo_quota_telemetry: Option<bool>,
+    #[serde(default)]
+    pub default_agent_mode: Option<String>,
+    #[serde(default)]
+    pub compaction_buffer_pct: Option<u8>,
+    #[serde(default)]
+    pub theme_slug: Option<String>,
+    #[serde(default)]
+    pub diff_mode: Option<String>,
+    #[serde(default)]
+    pub show_thinking: Option<bool>,
+    #[serde(default)]
+    pub keymap_mode: Option<String>,
+    #[serde(default)]
+    pub two_phase_revert: Option<bool>,
+    #[serde(default)]
+    pub voice_safety_gate: Option<bool>,
     #[serde(default)]
     pub project_scoped: bool,
     #[serde(default)]
@@ -2574,6 +2634,14 @@ mod editor_tests {
         assert_eq!(dto.control_plane_port, 3773);
         assert_eq!(dto.control_plane_port_offset, 0);
         assert!(dto.t3_untrusted_hooks_blocked);
+        assert_eq!(dto.default_agent_mode, "Build");
+        assert_eq!(dto.compaction_buffer_pct, 20);
+        assert_eq!(dto.theme_slug, "sharbh-dark");
+        assert_eq!(dto.diff_mode, "unified");
+        assert!(!dto.show_thinking);
+        assert_eq!(dto.keymap_mode, "cua");
+        assert!(dto.two_phase_revert);
+        assert!(dto.voice_safety_gate);
         assert!(dto.require_approval_for_new_devices);
         assert!(dto.show_byo_quota_telemetry);
     }

@@ -604,7 +604,11 @@ impl DaemonRuntime {
             .filter(|s| !s.is_empty())
             .map(ToOwned::to_owned)
             .or_else(|| parent_row.as_ref().map(|p| p.agent_mode.clone()))
-            .unwrap_or_else(|| "Build".to_owned());
+            .unwrap_or_else(|| {
+                self.handle_settings_get()
+                    .map(|s| s.default_agent_mode)
+                    .unwrap_or_else(|_| "Build".to_owned())
+            });
         let title = req
             .title
             .as_deref()
@@ -1237,7 +1241,17 @@ impl DaemonRuntime {
                 saved_tokens: 0,
             });
         }
-        let ratio = usize::from(req.target_ratio_pct.unwrap_or(50).clamp(20, 90));
+        let default_ratio = self
+            .handle_settings_get()
+            .map(|s| {
+                if s.compaction_buffer_pct == 20 {
+                    50
+                } else {
+                    100u8.saturating_sub(s.compaction_buffer_pct)
+                }
+            })
+            .unwrap_or(50);
+        let ratio = usize::from(req.target_ratio_pct.unwrap_or(default_ratio).clamp(20, 90));
         let compact_count = (nodes.len() * ratio / 100).min(nodes.len().saturating_sub(2));
         let mut saved_chars = 0usize;
         for row in nodes.iter().take(compact_count) {
@@ -2342,6 +2356,18 @@ mod tests {
             }),
             Err(DaemonError::BadRequest(_))
         ));
+
+        // Default agent mode follows persisted daemon settings.
+        let _ = rt.handle_settings_update(&srx_proto::AntigravitySettingsUpdateReq {
+            default_agent_mode: Some("Plan".to_owned()),
+            ..srx_proto::AntigravitySettingsUpdateReq::default()
+        })?;
+        let plan_default = rt.handle_chat_session_create(&ChatSessionCreateReq::default())?;
+        assert_eq!(plan_default.agent_mode, "Plan");
+        let _ = rt.handle_settings_update(&srx_proto::AntigravitySettingsUpdateReq {
+            default_agent_mode: Some("Build".to_owned()),
+            ..srx_proto::AntigravitySettingsUpdateReq::default()
+        })?;
 
         let _ = fs::remove_dir_all(&tmp);
         Ok(())
