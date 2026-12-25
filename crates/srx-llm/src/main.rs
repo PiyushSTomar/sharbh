@@ -1319,11 +1319,12 @@ mod serve_impl {
     use async_trait::async_trait;
     use sha2::{Digest, Sha256};
     use srx_llm::{
-        AuthKind, LeaseRevoke, LeaseRevokeAck, LlmError, PoolSyncSink, PoolSyncUpdate, QuotaPolicy,
-        QuotaTracker, QuotaWindowKind, RateLimitHeaders, RouteDecision, RouterState, RuntimeClass,
-        SrxdWorkerClient, StickyCredentialPool, TokenRefresher, TrustRing, WeightCasStore,
-        WorkerFrame, WorkerInferReq, default_weights_dir, encode_req_id, estimate_model_mib,
-        extract_req_id, extract_trace_ctx, parse_limit_kind, quota_key, select_route, verify_model,
+        AmberBackpressureController, AuthKind, LeaseRevoke, LeaseRevokeAck, LlmError, PoolSyncSink,
+        PoolSyncUpdate, QuotaPolicy, QuotaTracker, QuotaWindowKind, RateLimitHeaders,
+        RouteDecision, RouterState, RuntimeClass, SrxdWorkerClient, StickyCredentialPool,
+        TokenRefresher, TrustRing, WeightCasStore, WorkerFrame, WorkerInferReq,
+        default_weights_dir, encode_req_id, estimate_model_mib, extract_req_id, extract_trace_ctx,
+        parse_limit_kind, quota_key, select_route, verify_model,
     };
     use srx_proto::rpc_kind::{
         CMD_AUDIT_ENVELOPE, CMD_LEASE_RELEASE, CMD_LEASE_REQUEST, CMD_LLM_CANCEL,
@@ -1506,11 +1507,27 @@ mod serve_impl {
         kv_cache_bytes: Option<u64>,
     }
 
+    const fn infer_error_code(err: &LlmError) -> &'static str {
+        match err {
+            LlmError::StreamCancelled => "stream_cancelled",
+            LlmError::RouteAttestationInvalid { .. } => "route_attestation_invalid",
+            LlmError::QuotaWindowExhausted { .. } => "quota_window_exhausted",
+            LlmError::RateLimited { .. } => "rate_limited",
+            LlmError::BillingExhausted => "billing_exhausted",
+            LlmError::PermissionDenied { .. } => "permission_denied",
+            LlmError::AirgapBlocked => "airgap_blocked",
+            LlmError::DynamicAggregatorSuffixBlocked { .. } => "dynamic_aggregator_blocked",
+            LlmError::AvailabilityHold { .. } => "availability_hold",
+            _ => "llm_unavailable",
+        }
+    }
+
     struct ServeState {
         client: SrxdWorkerClient,
         cas: WeightCasStore,
         pool: Arc<StickyCredentialPool>,
         quota: Arc<QuotaTracker>,
+        backpressure: Arc<AmberBackpressureController>,
         engine_mode: Mutex<LlmEngineMode>,
         standard_profile: StandardProfile,
         egress_ceiling: EgressTier,
@@ -1747,6 +1764,7 @@ mod serve_impl {
             cas: WeightCasStore::new(default_weights_dir(), quota_gib),
             pool,
             quota,
+            backpressure: Arc::new(AmberBackpressureController::new()),
             engine_mode: Mutex::new(engine_mode),
             standard_profile,
             egress_ceiling,
@@ -2550,7 +2568,9 @@ mod serve_impl {
                     format!("http://{}:{}", eng.host, eng.port)
                 };
                 match HyperLocalClient::new(url, kind, None, None, None, 0) {
-                    Ok(c) => SupervisedTransport::Http(Box::new(c)),
+                    Ok(c) => SupervisedTransport::Http(Box::new(
+                        c.with_backpressure(Arc::clone(&state.backpressure), "gateway"),
+                    )),
                     Err(e) => {
                         if state
                             .active_cancels
@@ -2684,7 +2704,7 @@ mod serve_impl {
                                 &state.client,
                                 CMD_LLM_INFER,
                                 Some(req_id),
-                                "llm_unavailable",
+                                infer_error_code(&err),
                                 &err.to_string(),
                             )
                             .await;
@@ -2756,7 +2776,7 @@ mod serve_impl {
                                     &state.client,
                                     CMD_LLM_INFER,
                                     Some(req_id),
-                                    "llm_unavailable",
+                                    infer_error_code(&err),
                                     &err.to_string(),
                                 )
                                 .await;
@@ -2814,7 +2834,7 @@ mod serve_impl {
                                 &state.client,
                                 CMD_LLM_INFER,
                                 Some(req_id),
-                                "llm_unavailable",
+                                infer_error_code(&err),
                                 &err.to_string(),
                             )
                             .await;
@@ -3263,7 +3283,11 @@ mod serve_impl {
                 r.api_key.clone(),
                 0,
             )
-            .map(|c| SupervisedTransport::Http(Box::new(c)))
+            .map(|c| {
+                SupervisedTransport::Http(Box::new(
+                    c.with_backpressure(Arc::clone(&state.backpressure), "gateway"),
+                ))
+            })
             .map_err(|e| ("llm_unavailable".to_owned(), e.to_string()));
         }
 
@@ -3402,7 +3426,7 @@ mod serve_impl {
             resident.api_key.clone(),
             0,
         ) {
-            Ok(c) => c,
+            Ok(c) => c.with_backpressure(Arc::clone(&state.backpressure), "gateway"),
             Err(e) => {
                 let _: Result<serde_json::Value, _> = state
                     .client
@@ -3754,6 +3778,60 @@ mod serve_impl {
             assert_eq!(
                 merged.cache_miss_reason,
                 Some(srx_llm::CacheMissReason::AccountRotated)
+            );
+        }
+
+        #[test]
+        fn infer_error_code_maps_gateway_security_and_quota_errors_precisely() {
+            assert_eq!(
+                infer_error_code(&LlmError::StreamCancelled),
+                "stream_cancelled"
+            );
+            assert_eq!(
+                infer_error_code(&LlmError::RouteAttestationInvalid {
+                    detail: "bad sig".to_owned()
+                }),
+                "route_attestation_invalid"
+            );
+            assert_eq!(
+                infer_error_code(&LlmError::QuotaWindowExhausted {
+                    window: QuotaWindowKind::Rolling7d,
+                    reset_at_ns: 1_800_000_000_000_000_000
+                }),
+                "quota_window_exhausted"
+            );
+            assert_eq!(
+                infer_error_code(&LlmError::RateLimited {
+                    retry_after_ms: 500
+                }),
+                "rate_limited"
+            );
+            assert_eq!(
+                infer_error_code(&LlmError::BillingExhausted),
+                "billing_exhausted"
+            );
+            assert_eq!(
+                infer_error_code(&LlmError::PermissionDenied { status: 403 }),
+                "permission_denied"
+            );
+            assert_eq!(infer_error_code(&LlmError::AirgapBlocked), "airgap_blocked");
+            assert_eq!(
+                infer_error_code(&LlmError::DynamicAggregatorSuffixBlocked {
+                    model_id: "m:fastest".to_owned()
+                }),
+                "dynamic_aggregator_blocked"
+            );
+            assert_eq!(
+                infer_error_code(&LlmError::AvailabilityHold {
+                    reason: srx_proto::HoldReason::QuotaExhausted
+                }),
+                "availability_hold"
+            );
+            assert_eq!(
+                infer_error_code(&LlmError::TransportFailed {
+                    detail: "timeout".to_owned()
+                }),
+                "llm_unavailable"
             );
         }
 
