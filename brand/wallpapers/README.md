@@ -22,6 +22,7 @@ This directory stores desktop, ultrawide, and mobile wallpapers built from Sharb
 | Ultrawide (`21:9`) | `ultrawide-sharbh-foundry-3440x1440.jpg` | JPEG, `3440×1440` | Register A Foundry Hero with obsidian side fade |
 | Mobile (`9:19.5`) | `mobile-trinity-1290x2796.jpg` | JPEG, `1290×2796` | `Converging Trinity Banner` with orange crest |
 | Mobile (`9:19.5`) | `mobile-sharbh-1290x2796.jpg` | JPEG, `1290×2796` | Harmonized Sharbh Hero with orange crest |
+| Mobile (`9:19.5`) | `mobile-sharbh-foundry-1290x2796.jpg` | JPEG, `1290×2796` | Register A Foundry Hero with obsidian vertical fade |
 | Mobile (`9:19.5`) | `mobile-sharbh-crest-1290x2796.jpg` | JPEG, `1290×2796` | Sharbh Face Card `v2` with orange frame |
 | Mobile (`9:19.5`) | `mobile-sharbh-mandara-1290x2796.jpg` | JPEG, `1290×2796` | Mount Mandara layered 8x8 draft with orange frame |
 | Mobile (`9:19.5`) | `mobile-sharbh-obsidian-1290x2796.jpg` | JPEG, `1290×2796` | Sharbh `v19` unified minotaurs draft with orange frame |
