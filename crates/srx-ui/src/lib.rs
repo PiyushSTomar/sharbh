@@ -36,8 +36,11 @@ pub use backend::{
     software_fallback_for,
 };
 pub use daemon::{
-    DaemonSnapshot, DesktopDaemonClient, DesktopLiveAction, DesktopLiveResult, DesktopLiveState,
-    UiDaemonBridge, desktop_plugin_approval_plan,
+    DaemonSnapshot, DaemonWorker, DaemonWorkerMetrics, DesktopDaemonClient, DesktopLiveAction,
+    DesktopLiveResult, DesktopLiveState, IpcLane, MAX_IPC_LANE0_DEPTH, MAX_IPC_LANE1_DEPTH,
+    MAX_IPC_LANE2_DEPTH, UiDaemonBridge, UiPressureSubscriber, WorkerRequestMeta,
+    WorkerResponseEnvelope, WorkerWakeupFn, desktop_plugin_approval_plan,
+    main_thread_ipc_calls_total, register_ui_main_thread, set_strict_main_thread_ipc_guard,
 };
 pub use fonts::{
     DesktopFontProfile, FontFallbackReason, MAX_SIDECAR_FONT_BYTES, ResolvedFontProfile,
@@ -77,12 +80,16 @@ pub use srx_kit::{
     RenderBudget, RovingTabIndex, SlashDispatchEnvelope, ThrottledA11yAdapter,
 };
 pub use state::{
-    DEFAULT_INSPECTOR_WIDTH_PX, DEFAULT_RAIL_WIDTH_PX, DEFAULT_SPLIT_RATIO, MAX_INSPECTOR_WIDTH_PX,
-    MAX_RAIL_WIDTH_PX, MAX_SPLIT_RATIO, MAX_WORKBENCH_LAYOUT_BYTES, MIN_INSPECTOR_WIDTH_PX,
-    MIN_RAIL_WIDTH_PX, MIN_SPLIT_RATIO, SrxCapWriteReport, UiStateLoadOutcome,
-    WORKBENCH_LAYOUT_FILENAME, WORKBENCH_LAYOUT_SCHEMA_VER, WorkbenchLayoutLoadOutcome,
-    WorkbenchLayoutV1, flush_srxcap_to_dir, load_or_rotate_ui_state_file,
+    DEFAULT_INSPECTOR_WIDTH_PX, DEFAULT_RAIL_WIDTH_PX, DEFAULT_SPLIT_RATIO,
+    DEFAULT_TERMINAL_HEIGHT_PX, MAX_INSPECTOR_WIDTH_PX, MAX_RAIL_WIDTH_PX, MAX_SPLIT_RATIO,
+    MAX_TERMINAL_HEIGHT_PX, MAX_WORKBENCH_LAYOUT_BYTES, MAX_WORKBENCH_LAYOUT_V2_BYTES,
+    MIN_INSPECTOR_WIDTH_PX, MIN_RAIL_WIDTH_PX, MIN_SPLIT_RATIO, MIN_TERMINAL_HEIGHT_PX,
+    SrxCapWriteReport, UiStateLoadOutcome, WORKBENCH_LAYOUT_FILENAME, WORKBENCH_LAYOUT_SCHEMA_VER,
+    WORKBENCH_LAYOUT_V2_FILENAME, WORKBENCH_LAYOUT_V2_SCHEMA_VER, WorkbenchLayoutLoadOutcome,
+    WorkbenchLayoutV1, WorkbenchLayoutV2, WorkbenchLayoutV2LoadOutcome, flush_srxcap_to_dir,
+    load_or_migrate_workbench_layout_v2, load_or_rotate_ui_state_file,
     load_or_rotate_workbench_layout_file, save_ui_state_file, save_workbench_layout_file,
+    save_workbench_layout_v2,
 };
 pub use subsystems::{
     BreakpointKind, DebugPanelState, DebugSessionStatus, DebugStackFrame, DebugVariableEntry,

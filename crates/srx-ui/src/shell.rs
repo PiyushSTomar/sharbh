@@ -106,8 +106,8 @@ pub struct DesktopShell {
     daemon_proto: ProtoVersion,
     daemon_client: Option<DesktopDaemonClient>,
     live_state: DesktopLiveState,
-    ide: crate::ide::IdeWorkbenchController,
-    subsystems: crate::subsystems::IdeSubsystemsState,
+    ide: Option<Box<crate::ide::IdeWorkbenchController>>,
+    subsystems: Option<Box<crate::subsystems::IdeSubsystemsState>>,
     pub airgap_view: srx_kit::AirgapSurfaceView,
     pub proximity_view: srx_kit::ProximitySurfaceView,
     pub mesh_banner: srx_kit::MeshBannerState,
@@ -208,8 +208,8 @@ impl DesktopShell {
             daemon_proto: ProtoVersion::CURRENT,
             daemon_client: None,
             live_state: DesktopLiveState::default(),
-            ide: crate::ide::IdeWorkbenchController::new(),
-            subsystems: crate::subsystems::IdeSubsystemsState::new(),
+            ide: None,
+            subsystems: None,
             airgap_view: srx_kit::AirgapSurfaceView::default(),
             proximity_view: srx_kit::ProximitySurfaceView::disabled(),
             mesh_banner: srx_kit::MeshBannerState::disabled(),
@@ -1206,14 +1206,70 @@ impl DesktopShell {
         spec_for(self.theme_id, self.cvd_safe)
     }
 
-    /// Returns an immutable reference to the pure-Rust IDE workbench controller (`FF-146`–`FF-151`).
-    pub fn ide(&self) -> &crate::ide::IdeWorkbenchController {
-        &self.ide
+    /// Returns `true` when lazy `IdeFull` controller or subsystem state is allocated.
+    pub fn is_ide_allocated(&self) -> bool {
+        self.ide.is_some() || self.subsystems.is_some()
     }
 
-    /// Returns a mutable reference to the pure-Rust IDE workbench controller.
+    /// Releases lazy-boxed `IdeFull` controller and subsystem allocations back to `None`.
+    pub fn release_ide_state(&mut self) {
+        self.ide = None;
+        self.subsystems = None;
+    }
+
+    /// Records a cold-boot phase duration in `SrxCapRing`.
+    pub fn record_boot_phase_ms(&mut self, phase: &str, elapsed_ms: u64) {
+        self.telemetry.record(UiTelemetryEvent {
+            timestamp_sec: 0,
+            category: "ui.boot.phase_ms".to_owned(),
+            detail: format!("phase={phase} ms={elapsed_ms}"),
+            pinned_startup: true,
+        });
+    }
+
+    /// Records a pane or drawer switch duration in `SrxCapRing`.
+    pub fn record_pane_switch_us(&mut self, from: &str, to: &str, elapsed_us: u64) {
+        self.telemetry.record(UiTelemetryEvent {
+            timestamp_sec: 0,
+            category: "ui.pane.switch_us".to_owned(),
+            detail: format!("from={from} to={to} us={elapsed_us}"),
+            pinned_startup: false,
+        });
+    }
+
+    /// Records a [`crate::daemon::DaemonWorkerMetrics`] snapshot in `SrxCapRing`.
+    pub fn record_ipc_metrics(&mut self, metrics: &crate::daemon::DaemonWorkerMetrics) {
+        self.telemetry.record(UiTelemetryEvent {
+            timestamp_sec: 0,
+            category: "ui.ipc.metrics".to_owned(),
+            detail: format!(
+                "queue={} l0={} l1={} l2={} dropped={} done={} main_thread={}",
+                metrics.queue_depth,
+                metrics.lane0_depth,
+                metrics.lane1_depth,
+                metrics.lane2_depth,
+                metrics.dropped_coalesced_total,
+                metrics.completed_total,
+                metrics.main_thread_calls_total
+            ),
+            pinned_startup: false,
+        });
+    }
+
+    /// Returns an immutable reference to the pure-Rust IDE workbench controller (`FF-146`–`FF-151`).
+    pub fn ide(&self) -> &crate::ide::IdeWorkbenchController {
+        static EMPTY_IDE: std::sync::OnceLock<crate::ide::IdeWorkbenchController> =
+            std::sync::OnceLock::new();
+        self.ide
+            .as_deref()
+            .unwrap_or_else(|| EMPTY_IDE.get_or_init(crate::ide::IdeWorkbenchController::new))
+    }
+
+    /// Returns a mutable reference to the pure-Rust IDE workbench controller, allocating lazily.
     pub fn ide_mut(&mut self) -> &mut crate::ide::IdeWorkbenchController {
-        &mut self.ide
+        self.ide
+            .get_or_insert_with(|| Box::new(crate::ide::IdeWorkbenchController::new()))
+            .as_mut()
     }
 
     /// Dispatches an [`crate::ide::IdeAction`] with kiosk-TV fail-closed guard and
@@ -1226,7 +1282,7 @@ impl DesktopShell {
             return Err(SurfaceError::TvKioskReadOnly);
         }
         let region = action.target_region();
-        self.ide.apply(action)?;
+        self.ide_mut().apply(action)?;
         self.parts.mark_dirty(region);
         self.render_guard.reset_counters();
         self.parts
@@ -1235,12 +1291,18 @@ impl DesktopShell {
 
     /// Returns an immutable reference to Checkpoint `0G` IDE subsystem views.
     pub fn subsystems(&self) -> &crate::subsystems::IdeSubsystemsState {
-        &self.subsystems
+        static EMPTY_SUBSYSTEMS: std::sync::OnceLock<crate::subsystems::IdeSubsystemsState> =
+            std::sync::OnceLock::new();
+        self.subsystems
+            .as_deref()
+            .unwrap_or_else(|| EMPTY_SUBSYSTEMS.get_or_init(crate::subsystems::IdeSubsystemsState::new))
     }
 
-    /// Returns a mutable reference to Checkpoint `0G` IDE subsystem views.
+    /// Returns a mutable reference to Checkpoint `0G` IDE subsystem views, allocating lazily.
     pub fn subsystems_mut(&mut self) -> &mut crate::subsystems::IdeSubsystemsState {
-        &mut self.subsystems
+        self.subsystems
+            .get_or_insert_with(|| Box::new(crate::subsystems::IdeSubsystemsState::new()))
+            .as_mut()
     }
 
     /// Dispatches a [`crate::subsystems::SubsystemAction`] with kiosk-TV fail-closed guard
@@ -1253,7 +1315,7 @@ impl DesktopShell {
             return Err(SurfaceError::TvKioskReadOnly);
         }
         let region = action.target_region();
-        self.subsystems.apply(action)?;
+        self.subsystems_mut().apply(action)?;
         self.parts.mark_dirty(region);
         self.render_guard.reset_counters();
         self.parts
@@ -1346,6 +1408,29 @@ mod mesh_tests {
         let err =
             kiosk.dispatch_live_action(DesktopLiveAction::MeshIntent(MeshUiIntent::EnableMesh));
         assert!(matches!(err, Err(SurfaceError::TvKioskReadOnly)));
+    }
+
+    #[test]
+    fn desktop_shell_lazy_boxes_ide_and_subsystems_until_accessed() {
+        let mut shell = DesktopShell::new(
+            Box::new(HeadlessDesktopBackend::default()),
+            false,
+            ThemeId::ShunyaDark,
+        );
+        assert!(!shell.is_ide_allocated());
+        // Read-only accessors return static empty defaults without allocating.
+        let _ = shell.ide();
+        let _ = shell.subsystems();
+        assert!(!shell.is_ide_allocated());
+
+        shell.record_boot_phase_ms("frame0", 42);
+        shell.record_pane_switch_us("thread", "review", 1_250);
+        shell.record_ipc_metrics(&crate::daemon::DaemonWorkerMetrics::default());
+
+        let _ = shell.ide_mut();
+        assert!(shell.is_ide_allocated());
+        shell.release_ide_state();
+        assert!(!shell.is_ide_allocated());
     }
 
     #[test]

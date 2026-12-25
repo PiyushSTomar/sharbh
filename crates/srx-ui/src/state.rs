@@ -799,11 +799,398 @@ pub fn save_workbench_layout_file(
     Ok(())
 }
 
+/// Additive filename for repo-keyed Wave 3 layout (`design/workbench.md` Wave 3).
+pub const WORKBENCH_LAYOUT_V2_FILENAME: &str = "workbench-layout.v2.json";
+/// Expected schema version for [`WorkbenchLayoutV2`].
+pub const WORKBENCH_LAYOUT_V2_SCHEMA_VER: u32 = 2;
+/// Hard byte cap for serialized `workbench-layout.v2.json` (`16 KiB`).
+pub const MAX_WORKBENCH_LAYOUT_V2_BYTES: usize = 16 * 1024;
+/// Minimum bottom terminal dock height in pixels.
+pub const MIN_TERMINAL_HEIGHT_PX: f32 = 120.0;
+/// Maximum bottom terminal dock height in pixels.
+pub const MAX_TERMINAL_HEIGHT_PX: f32 = 640.0;
+/// Default bottom terminal dock height in pixels.
+pub const DEFAULT_TERMINAL_HEIGHT_PX: f32 = 240.0;
+
+/// Additive repo-keyed Wave 3 workbench layout (`workbench-layout.v2.json`).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkbenchLayoutV2 {
+    pub schema_ver: u32,
+    pub repo_root_hash: [u8; 32],
+    pub workspace_mode: String,
+    pub rail_width_px: f32,
+    pub rail_collapsed: bool,
+    pub drawer_width_px: f32,
+    pub drawer_open: bool,
+    pub active_drawer_tool: String,
+    pub terminal_drawer_open: bool,
+    pub terminal_height_px: f32,
+    pub pin_lock: bool,
+    pub split_ratio: f32,
+}
+
+impl WorkbenchLayoutV2 {
+    /// Returns the calm `ThreadFirst` default for `repo_root_hash` with drawers closed.
+    #[must_use]
+    pub fn default_for_repo(repo_root_hash: [u8; 32]) -> Self {
+        Self {
+            schema_ver: WORKBENCH_LAYOUT_V2_SCHEMA_VER,
+            repo_root_hash,
+            workspace_mode: "thread_first".to_owned(),
+            rail_width_px: DEFAULT_RAIL_WIDTH_PX,
+            rail_collapsed: false,
+            drawer_width_px: DEFAULT_INSPECTOR_WIDTH_PX,
+            drawer_open: false,
+            active_drawer_tool: "review".to_owned(),
+            terminal_drawer_open: false,
+            terminal_height_px: DEFAULT_TERMINAL_HEIGHT_PX,
+            pin_lock: true,
+            split_ratio: DEFAULT_SPLIT_RATIO,
+        }
+    }
+
+    /// Clamps dimensions, normalizes enum slugs, and forces drawers closed on cold start.
+    #[must_use]
+    pub fn sanitized_cold_start(mut self, expected_repo_hash: [u8; 32]) -> Self {
+        self.schema_ver = WORKBENCH_LAYOUT_V2_SCHEMA_VER;
+        self.repo_root_hash = expected_repo_hash;
+        self.workspace_mode = match self.workspace_mode.as_str() {
+            "thread_first" | "ide_full" => self.workspace_mode,
+            _ => "thread_first".to_owned(),
+        };
+        self.rail_width_px = clamp_finite(
+            self.rail_width_px,
+            MIN_RAIL_WIDTH_PX,
+            MAX_RAIL_WIDTH_PX,
+            DEFAULT_RAIL_WIDTH_PX,
+        );
+        self.drawer_width_px = clamp_finite(
+            self.drawer_width_px,
+            MIN_INSPECTOR_WIDTH_PX,
+            MAX_INSPECTOR_WIDTH_PX,
+            DEFAULT_INSPECTOR_WIDTH_PX,
+        );
+        self.terminal_height_px = clamp_finite(
+            self.terminal_height_px,
+            MIN_TERMINAL_HEIGHT_PX,
+            MAX_TERMINAL_HEIGHT_PX,
+            DEFAULT_TERMINAL_HEIGHT_PX,
+        );
+        self.split_ratio = clamp_finite(
+            self.split_ratio,
+            MIN_SPLIT_RATIO,
+            MAX_SPLIT_RATIO,
+            DEFAULT_SPLIT_RATIO,
+        );
+        self.active_drawer_tool = match self.active_drawer_tool.as_str() {
+            "review" | "browser" | "media" | "plugins" | "background_tasks" => {
+                self.active_drawer_tool
+            }
+            _ => "review".to_owned(),
+        };
+        // Wave 3 invariant: drawers always start closed on cold boot.
+        self.drawer_open = false;
+        self.terminal_drawer_open = false;
+        self
+    }
+
+    /// One-way read-only migration from [`WorkbenchLayoutV1`] leaving `v1` untouched on disk.
+    #[must_use]
+    pub fn migrate_from_v1(v1: &WorkbenchLayoutV1, repo_root_hash: [u8; 32]) -> Self {
+        let clean_v1 = v1.clone().sanitized();
+        let active_drawer_tool = match clean_v1.inspector_tab.as_str() {
+            "plugins" => "plugins",
+            "agents" => "background_tasks",
+            _ => "review",
+        }
+        .to_owned();
+        Self {
+            schema_ver: WORKBENCH_LAYOUT_V2_SCHEMA_VER,
+            repo_root_hash,
+            workspace_mode: "thread_first".to_owned(),
+            rail_width_px: clean_v1.rail_width_px,
+            rail_collapsed: clean_v1.rail_collapsed,
+            drawer_width_px: clean_v1.inspector_width_px,
+            drawer_open: false,
+            active_drawer_tool,
+            terminal_drawer_open: false,
+            terminal_height_px: DEFAULT_TERMINAL_HEIGHT_PX,
+            pin_lock: true,
+            split_ratio: clean_v1.split_ratio,
+        }
+        .sanitized_cold_start(repo_root_hash)
+    }
+}
+
+/// Result of loading or migrating `workbench-layout.v2.json`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorkbenchLayoutV2LoadOutcome {
+    pub layout: WorkbenchLayoutV2,
+    pub migrated_from_v1: bool,
+    pub rotated_corrupt: bool,
+    pub backup_path: Option<PathBuf>,
+}
+
+fn rotate_layout_v2_to_backup(
+    path: &Path,
+    expected_repo_hash: [u8; 32],
+) -> Result<WorkbenchLayoutV2LoadOutcome, SurfaceError> {
+    let bak = backup_path_for(path);
+    if let Ok(bak_meta) = fs::symlink_metadata(&bak)
+        && bak_meta.file_type().is_symlink()
+    {
+        return Err(SurfaceError::Platform(
+            "refusing symlink workbench-layout.v2 backup target".to_owned(),
+        ));
+    }
+    fs::rename(path, &bak).map_err(|e| {
+        SurfaceError::Platform(format!(
+            "failed rotating workbench-layout.v2 '{}' to '{}': {e}",
+            path.display(),
+            bak.display()
+        ))
+    })?;
+    Ok(WorkbenchLayoutV2LoadOutcome {
+        layout: WorkbenchLayoutV2::default_for_repo(expected_repo_hash),
+        migrated_from_v1: false,
+        rotated_corrupt: true,
+        backup_path: Some(bak),
+    })
+}
+
+/// Loads `workbench-layout.v2.json`, or migrates read-only from `v1_path` when `v2_path` is absent.
+pub fn load_or_migrate_workbench_layout_v2(
+    v2_path: &Path,
+    v1_path: Option<&Path>,
+    expected_repo_hash: [u8; 32],
+) -> Result<WorkbenchLayoutV2LoadOutcome, SurfaceError> {
+    let meta = match fs::symlink_metadata(v2_path) {
+        Ok(m) => m,
+        Err(err) if err.kind() == ErrorKind::NotFound => {
+            if let Some(v1) = v1_path
+                && let Ok(v1_out) = load_or_rotate_workbench_layout_file(v1)
+                && !v1_out.rotated_corrupt
+                && v1.exists()
+            {
+                return Ok(WorkbenchLayoutV2LoadOutcome {
+                    layout: WorkbenchLayoutV2::migrate_from_v1(&v1_out.layout, expected_repo_hash),
+                    migrated_from_v1: true,
+                    rotated_corrupt: false,
+                    backup_path: None,
+                });
+            }
+            return Ok(WorkbenchLayoutV2LoadOutcome {
+                layout: WorkbenchLayoutV2::default_for_repo(expected_repo_hash),
+                migrated_from_v1: false,
+                rotated_corrupt: false,
+                backup_path: None,
+            });
+        }
+        Err(err) => {
+            return Err(SurfaceError::Platform(format!(
+                "failed stating workbench-layout.v2 '{}': {err}",
+                v2_path.display()
+            )));
+        }
+    };
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Err(SurfaceError::Platform(
+            "refusing symlink or non-regular workbench-layout.v2 file".to_owned(),
+        ));
+    }
+    if meta.len() > MAX_WORKBENCH_LAYOUT_V2_BYTES as u64 {
+        return rotate_layout_v2_to_backup(v2_path, expected_repo_hash);
+    }
+    let file = {
+        let mut opts = OpenOptions::new();
+        opts.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.custom_flags(UNIX_O_NOFOLLOW | UNIX_O_NONBLOCK);
+        }
+        opts.open(v2_path).map_err(|e| {
+            SurfaceError::Platform(format!(
+                "failed opening workbench-layout.v2 '{}': {e}",
+                v2_path.display()
+            ))
+        })?
+    };
+    let open_meta = file.metadata().map_err(|e| {
+        SurfaceError::Platform(format!(
+            "failed stating open workbench-layout.v2 '{}': {e}",
+            v2_path.display()
+        ))
+    })?;
+    if !open_meta.file_type().is_file() {
+        return Err(SurfaceError::Platform(
+            "refusing non-regular workbench-layout.v2 file".to_owned(),
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if (open_meta.dev(), open_meta.ino()) != (meta.dev(), meta.ino()) {
+            return Err(SurfaceError::Platform(
+                "workbench-layout.v2 file changed between stat and open".to_owned(),
+            ));
+        }
+    }
+    let mut bytes =
+        Vec::with_capacity(open_meta.len().min(MAX_WORKBENCH_LAYOUT_V2_BYTES as u64) as usize);
+    file.take((MAX_WORKBENCH_LAYOUT_V2_BYTES as u64).saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|e| {
+            SurfaceError::Platform(format!(
+                "failed reading workbench-layout.v2 '{}': {e}",
+                v2_path.display()
+            ))
+        })?;
+    if bytes.len() > MAX_WORKBENCH_LAYOUT_V2_BYTES {
+        return rotate_layout_v2_to_backup(v2_path, expected_repo_hash);
+    }
+    let Ok(parsed) = serde_json::from_slice::<WorkbenchLayoutV2>(&bytes) else {
+        return rotate_layout_v2_to_backup(v2_path, expected_repo_hash);
+    };
+    if parsed.schema_ver != WORKBENCH_LAYOUT_V2_SCHEMA_VER
+        || parsed.repo_root_hash != expected_repo_hash
+    {
+        return rotate_layout_v2_to_backup(v2_path, expected_repo_hash);
+    }
+    Ok(WorkbenchLayoutV2LoadOutcome {
+        layout: parsed.sanitized_cold_start(expected_repo_hash),
+        migrated_from_v1: false,
+        rotated_corrupt: false,
+        backup_path: None,
+    })
+}
+
+/// Atomically writes `workbench-layout.v2.json` with owner-only `0o600` permissions on Unix.
+pub fn save_workbench_layout_v2(
+    path: &Path,
+    layout: &WorkbenchLayoutV2,
+) -> Result<(), SurfaceError> {
+    let mut clean = layout.clone();
+    clean.schema_ver = WORKBENCH_LAYOUT_V2_SCHEMA_VER;
+    clean.workspace_mode = match clean.workspace_mode.as_str() {
+        "thread_first" | "ide_full" => clean.workspace_mode,
+        _ => "thread_first".to_owned(),
+    };
+    clean.rail_width_px = clamp_finite(
+        clean.rail_width_px,
+        MIN_RAIL_WIDTH_PX,
+        MAX_RAIL_WIDTH_PX,
+        DEFAULT_RAIL_WIDTH_PX,
+    );
+    clean.drawer_width_px = clamp_finite(
+        clean.drawer_width_px,
+        MIN_INSPECTOR_WIDTH_PX,
+        MAX_INSPECTOR_WIDTH_PX,
+        DEFAULT_INSPECTOR_WIDTH_PX,
+    );
+    clean.terminal_height_px = clamp_finite(
+        clean.terminal_height_px,
+        MIN_TERMINAL_HEIGHT_PX,
+        MAX_TERMINAL_HEIGHT_PX,
+        DEFAULT_TERMINAL_HEIGHT_PX,
+    );
+    clean.split_ratio = clamp_finite(
+        clean.split_ratio,
+        MIN_SPLIT_RATIO,
+        MAX_SPLIT_RATIO,
+        DEFAULT_SPLIT_RATIO,
+    );
+    clean.active_drawer_tool = match clean.active_drawer_tool.as_str() {
+        "review" | "browser" | "media" | "plugins" | "background_tasks" => clean.active_drawer_tool,
+        _ => "review".to_owned(),
+    };
+    let bytes = serde_json::to_vec_pretty(&clean).map_err(|e| {
+        SurfaceError::Platform(format!("failed serializing workbench-layout.v2: {e}"))
+    })?;
+    if bytes.len() > MAX_WORKBENCH_LAYOUT_V2_BYTES {
+        return Err(SurfaceError::Platform(
+            "serialized workbench-layout.v2 exceeds byte cap".to_owned(),
+        ));
+    }
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            return Err(SurfaceError::Platform(
+                "refusing symlink workbench-layout.v2 target".to_owned(),
+            ));
+        }
+        Ok(_) => {}
+        Err(err) if err.kind() == ErrorKind::NotFound => {}
+        Err(err) => {
+            return Err(SurfaceError::Platform(format!(
+                "failed stating workbench-layout.v2 target '{}': {err}",
+                path.display()
+            )));
+        }
+    }
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        ensure_regular_parent_dir(parent, "workbench-layout.v2")?;
+    }
+
+    let tmp_path = temp_path_for(path);
+    let mut file = {
+        let mut opts = OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600).custom_flags(UNIX_O_NOFOLLOW);
+        }
+        opts.open(&tmp_path).map_err(|e| {
+            SurfaceError::Platform(format!(
+                "failed opening temp workbench-layout.v2 '{}': {e}",
+                tmp_path.display()
+            ))
+        })?
+    };
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(fs::Permissions::from_mode(0o600))
+            .map_err(|e| {
+                let _ = fs::remove_file(&tmp_path);
+                SurfaceError::Platform(format!(
+                    "failed setting mode 0600 on '{}': {e}",
+                    tmp_path.display()
+                ))
+            })?;
+    }
+
+    if let Err(err) = file.write_all(&bytes).and_then(|()| file.sync_all()) {
+        drop(file);
+        let _ = fs::remove_file(&tmp_path);
+        return Err(SurfaceError::Platform(format!(
+            "failed writing temp workbench-layout.v2 '{}': {err}",
+            tmp_path.display()
+        )));
+    }
+    drop(file);
+
+    if let Err(err) = fs::rename(&tmp_path, path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(SurfaceError::Platform(format!(
+            "failed committing workbench-layout.v2 '{}': {err}",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod state_hardening_tests {
     use super::{
-        WorkbenchLayoutV1, load_or_rotate_ui_state_file, load_or_rotate_workbench_layout_file,
-        save_ui_state_file, save_workbench_layout_file,
+        MAX_WORKBENCH_LAYOUT_V2_BYTES, WorkbenchLayoutV1, WorkbenchLayoutV2,
+        load_or_migrate_workbench_layout_v2, load_or_rotate_ui_state_file,
+        load_or_rotate_workbench_layout_file, save_ui_state_file, save_workbench_layout_file,
+        save_workbench_layout_v2,
     };
     use srx_kit::UiStateStore;
     use std::fs;
@@ -839,6 +1226,111 @@ mod state_hardening_tests {
             let link_state = dir.join("link_state.json");
             let _ = std::os::unix::fs::symlink(&state_path, &link_state);
             assert!(load_or_rotate_ui_state_file(&link_state, [0u8; 32]).is_err());
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn workbench_layout_v2_migrates_v1_preserves_v1_and_enforces_cold_start_closed() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir =
+            std::env::temp_dir().join(format!("srx-ui-v2-mig-{}-{nanos}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let v1_path = dir.join("workbench-layout.v1.json");
+        let v2_path = dir.join("workbench-layout.v2.json");
+        let repo_hash = [7u8; 32];
+
+        let v1 = WorkbenchLayoutV1 {
+            rail_width_px: 300.0,
+            inspector_width_px: 360.0,
+            inspector_open: true,
+            inspector_tab: "plugins".to_owned(),
+            ..WorkbenchLayoutV1::default()
+        };
+        assert!(save_workbench_layout_file(&v1_path, &v1).is_ok());
+        let v1_before = fs::read_to_string(&v1_path).ok();
+
+        let migrated = load_or_migrate_workbench_layout_v2(&v2_path, Some(&v1_path), repo_hash);
+        assert!(migrated.is_ok());
+        if let Ok(out) = migrated {
+            assert!(out.migrated_from_v1);
+            assert!(!out.rotated_corrupt);
+            assert_eq!(out.layout.rail_width_px, 300.0);
+            assert_eq!(out.layout.drawer_width_px, 360.0);
+            assert_eq!(out.layout.active_drawer_tool, "plugins");
+            assert!(!out.layout.drawer_open);
+            assert!(!out.layout.terminal_drawer_open);
+            assert_eq!(out.layout.repo_root_hash, repo_hash);
+        }
+        // v1 file stays byte-identical on disk.
+        assert_eq!(fs::read_to_string(&v1_path).ok(), v1_before);
+
+        // Persisting open drawers reloads closed on cold start.
+        let mut open_v2 = WorkbenchLayoutV2::default_for_repo(repo_hash);
+        open_v2.drawer_open = true;
+        open_v2.terminal_drawer_open = true;
+        open_v2.active_drawer_tool = "browser".to_owned();
+        assert!(save_workbench_layout_v2(&v2_path, &open_v2).is_ok());
+
+        let reloaded = load_or_migrate_workbench_layout_v2(&v2_path, Some(&v1_path), repo_hash);
+        assert!(reloaded.is_ok());
+        if let Ok(out) = reloaded {
+            assert!(!out.migrated_from_v1);
+            assert!(!out.rotated_corrupt);
+            assert!(!out.layout.drawer_open);
+            assert!(!out.layout.terminal_drawer_open);
+            assert_eq!(out.layout.active_drawer_tool, "browser");
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn workbench_layout_v2_rejects_symlinks_oversize_and_rotates_repo_hash_mismatch() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir =
+            std::env::temp_dir().join(format!("srx-ui-v2-guard-{}-{nanos}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let v2_path = dir.join("workbench-layout.v2.json");
+
+        // Repo hash mismatch rotates file to .bak.
+        let wrong_hash = [1u8; 32];
+        let expected_hash = [2u8; 32];
+        let other = WorkbenchLayoutV2::default_for_repo(wrong_hash);
+        assert!(save_workbench_layout_v2(&v2_path, &other).is_ok());
+        let mismatch = load_or_migrate_workbench_layout_v2(&v2_path, None, expected_hash);
+        assert!(mismatch.is_ok());
+        if let Ok(out) = mismatch {
+            assert!(out.rotated_corrupt);
+            assert!(out.backup_path.is_some());
+            assert_eq!(out.layout.repo_root_hash, expected_hash);
+        }
+
+        // Oversize file rotates to .bak.
+        let big = vec![b' '; MAX_WORKBENCH_LAYOUT_V2_BYTES + 128];
+        let _ = fs::write(&v2_path, big);
+        let oversized = load_or_migrate_workbench_layout_v2(&v2_path, None, expected_hash);
+        assert!(oversized.is_ok());
+        if let Ok(out) = oversized {
+            assert!(out.rotated_corrupt);
+        }
+
+        // Symlink target is rejected.
+        #[cfg(unix)]
+        {
+            let link_v2 = dir.join("link-v2.json");
+            let real_v2 = dir.join("real-v2.json");
+            let _ = save_workbench_layout_v2(&real_v2, &other);
+            let _ = std::os::unix::fs::symlink(&real_v2, &link_v2);
+            assert!(load_or_migrate_workbench_layout_v2(&link_v2, None, wrong_hash).is_err());
+            assert!(save_workbench_layout_v2(&link_v2, &other).is_err());
         }
 
         let _ = fs::remove_dir_all(&dir);

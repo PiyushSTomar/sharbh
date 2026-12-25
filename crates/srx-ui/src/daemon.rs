@@ -222,6 +222,7 @@ impl UiDaemonBridge {
     /// Queries `srxd` over local IPC and returns an offline snapshot when unreachable.
     #[cfg(unix)]
     pub fn poll(&self) -> DaemonSnapshot {
+        record_ipc_call_on_current_thread("UiDaemonBridge::poll");
         let sock = self.state_dir.join("client.sock");
         let Ok(mut client) = LocalRpcClient::connect(&sock, SocketPlane::Client) else {
             return DaemonSnapshot::default();
@@ -937,6 +938,279 @@ impl DesktopLiveAction {
             | Self::MeshIntent(_) => true,
         }
     }
+
+    /// Returns `true` when retrying this action after a transport disconnect is safe.
+    pub const fn is_idempotent(&self) -> bool {
+        !self.is_mutating() || matches!(self, Self::ResizeSession(_))
+    }
+
+    /// Assigns this action to a [`DaemonWorker`] priority ingress lane (`design/workbench.md` Wave 3).
+    pub const fn ipc_lane(&self) -> IpcLane {
+        match self {
+            Self::Refresh
+            | Self::QueryMap(_)
+            | Self::PlanGraph
+            | Self::PlanList
+            | Self::SubscribeSwarmEvents(_)
+            | Self::IndexStatus
+            | Self::VerifyStatus
+            | Self::VerifySelfTest
+            | Self::RelayStatus
+            | Self::RelayProbe
+            | Self::McpStatus
+            | Self::McpGrantsList(_)
+            | Self::UsageSummary
+            | Self::ScheduleList
+            | Self::CustomizationList
+            | Self::SubagentList
+            | Self::SettingsGet => IpcLane::BackgroundSheddable,
+            Self::ResizeSession(_)
+            | Self::ReadSession(_)
+            | Self::WorktreeDiff(_)
+            | Self::BrowserSnapshot(_)
+            | Self::BrowserLogs(_)
+            | Self::PlanGet(_)
+            | Self::ListTasks(_)
+            | Self::ListGates(_)
+            | Self::DraftWorktreePr(_) => IpcLane::InteractiveCoalesced,
+            _ => IpcLane::SafetyInput,
+        }
+    }
+
+    /// Returns a latest-wins coalescing key for Lane 1/Lane 2 actions.
+    fn coalesce_key(&self) -> Option<String> {
+        match self {
+            Self::ResizeSession(r) => Some(format!("resize:{}", r.session_id)),
+            Self::ReadSession(r) => Some(format!("read:{}", r.session_id)),
+            Self::WorktreeDiff(r) => Some(format!("diff:{}:{}", r.id, r.cached)),
+            Self::Refresh => Some("refresh".to_owned()),
+            Self::UsageSummary => Some("usage".to_owned()),
+            Self::ScheduleList => Some("schedules".to_owned()),
+            Self::SubagentList => Some("subagents".to_owned()),
+            Self::SettingsGet => Some("settings".to_owned()),
+            Self::CustomizationList => Some("customizations".to_owned()),
+            Self::IndexStatus => Some("index_status".to_owned()),
+            Self::VerifyStatus => Some("verify_status".to_owned()),
+            Self::RelayStatus => Some("relay_status".to_owned()),
+            Self::McpStatus => Some("mcp_status".to_owned()),
+            _ => None,
+        }
+    }
+}
+
+/// Priority ingress lane for [`DaemonWorker`] over one persistent IPC socket (`design/workbench.md` Wave 3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum IpcLane {
+    /// Non-droppable safety decisions, approvals, PTY writes, and mutations.
+    SafetyInput = 0,
+    /// Latest-wins coalesced interactive queries and debounced PTY resizes.
+    InteractiveCoalesced = 1,
+    /// Sheddable background refreshes and periodic status polls.
+    BackgroundSheddable = 2,
+}
+
+/// Routing and fencing metadata attached to a [`DaemonWorker`] request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkerRequestMeta {
+    pub req_id: u64,
+    pub worktree_id: Option<String>,
+    pub session_id: Option<String>,
+    pub view_epoch: Option<u64>,
+    pub stream_seq: u64,
+    pub is_global_control: bool,
+}
+
+impl WorkerRequestMeta {
+    /// Builds minimal metadata carrying only `req_id`.
+    pub const fn simple(req_id: u64) -> Self {
+        Self {
+            req_id,
+            worktree_id: None,
+            session_id: None,
+            view_epoch: None,
+            stream_seq: 0,
+            is_global_control: false,
+        }
+    }
+}
+
+/// Completed response envelope emitted by [`DaemonWorker`].
+#[derive(Debug, Clone)]
+pub struct WorkerResponseEnvelope {
+    pub meta: WorkerRequestMeta,
+    pub result: Result<DesktopLiveResult, SurfaceError>,
+    pub rtt_us: u64,
+}
+
+/// Point-in-time queue and IPC health snapshot from [`DaemonWorker`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DaemonWorkerMetrics {
+    pub queue_depth: usize,
+    pub lane0_depth: usize,
+    pub lane1_depth: usize,
+    pub lane2_depth: usize,
+    pub dropped_coalesced_total: u64,
+    pub completed_total: u64,
+    pub main_thread_calls_total: u64,
+}
+
+/// Maximum queued requests inside [`DaemonWorker`] Lane 0 (safety/input).
+pub const MAX_IPC_LANE0_DEPTH: usize = 64;
+/// Maximum queued requests inside [`DaemonWorker`] Lane 1 (coalesced interactive).
+pub const MAX_IPC_LANE1_DEPTH: usize = 64;
+/// Maximum queued requests inside [`DaemonWorker`] Lane 2 (sheddable background).
+pub const MAX_IPC_LANE2_DEPTH: usize = 128;
+
+static UI_MAIN_THREAD_ID: std::sync::Mutex<Option<std::thread::ThreadId>> =
+    std::sync::Mutex::new(None);
+static MAIN_THREAD_IPC_CALLS_TOTAL: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+static STRICT_MAIN_THREAD_IPC_GUARD: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Registers the calling thread as the GPUI UI main thread for `srx-ui`-boundary IPC checks.
+pub fn register_ui_main_thread() {
+    let mut guard = UI_MAIN_THREAD_ID.lock().unwrap_or_else(|e| e.into_inner());
+    *guard = Some(std::thread::current().id());
+}
+
+/// Returns total synchronous IPC calls observed on the registered UI main thread.
+pub fn main_thread_ipc_calls_total() -> u64 {
+    MAIN_THREAD_IPC_CALLS_TOTAL.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Enables or disables debug/test panics when synchronous IPC runs on the UI main thread.
+pub fn set_strict_main_thread_ipc_guard(enabled: bool) {
+    STRICT_MAIN_THREAD_IPC_GUARD.store(enabled, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(test)]
+pub(crate) fn reset_main_thread_ipc_calls_for_test() {
+    MAIN_THREAD_IPC_CALLS_TOTAL.store(0, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(unix)]
+fn record_ipc_call_on_current_thread(op: &str) {
+    let is_ui_main = {
+        let guard = UI_MAIN_THREAD_ID.lock().unwrap_or_else(|e| e.into_inner());
+        *guard == Some(std::thread::current().id())
+    };
+    if is_ui_main {
+        MAIN_THREAD_IPC_CALLS_TOTAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        #[cfg(any(debug_assertions, test))]
+        if STRICT_MAIN_THREAD_IPC_GUARD.load(std::sync::atomic::Ordering::Relaxed) {
+            panic!("synchronous IPC call `{op}` invoked on registered GPUI main thread");
+        }
+        #[cfg(not(any(debug_assertions, test)))]
+        let _ = op;
+    }
+}
+
+/// Optional wakeup callback invoked when [`DaemonWorker`] publishes a completed response.
+pub type WorkerWakeupFn = std::sync::Arc<dyn Fn() + Send + Sync>;
+
+struct WorkerIngressQueue {
+    lane0: std::collections::VecDeque<(WorkerRequestMeta, DesktopLiveAction)>,
+    lane1: std::collections::VecDeque<(String, WorkerRequestMeta, DesktopLiveAction)>,
+    lane2: std::collections::VecDeque<(Option<String>, WorkerRequestMeta, DesktopLiveAction)>,
+    dropped_coalesced_total: u64,
+    completed_total: u64,
+    stopped: bool,
+}
+
+impl WorkerIngressQueue {
+    fn new() -> Self {
+        Self {
+            lane0: std::collections::VecDeque::new(),
+            lane1: std::collections::VecDeque::new(),
+            lane2: std::collections::VecDeque::new(),
+            dropped_coalesced_total: 0,
+            completed_total: 0,
+            stopped: false,
+        }
+    }
+
+    fn push(
+        &mut self,
+        meta: WorkerRequestMeta,
+        action: DesktopLiveAction,
+    ) -> Result<(), SurfaceError> {
+        if self.stopped {
+            return Err(SurfaceError::Platform("daemon worker stopped".to_owned()));
+        }
+        match action.ipc_lane() {
+            IpcLane::SafetyInput => {
+                if self.lane0.len() >= MAX_IPC_LANE0_DEPTH {
+                    return Err(SurfaceError::Platform(
+                        "daemon worker safety lane full".to_owned(),
+                    ));
+                }
+                self.lane0.push_back((meta, action));
+            }
+            IpcLane::InteractiveCoalesced => {
+                let key = action.coalesce_key().unwrap_or_default();
+                if !key.is_empty()
+                    && let Some(pos) = self.lane1.iter().position(|(k, _, _)| k == &key)
+                {
+                    self.lane1[pos] = (key, meta, action);
+                    self.dropped_coalesced_total = self.dropped_coalesced_total.saturating_add(1);
+                    return Ok(());
+                }
+                if self.lane1.len() >= MAX_IPC_LANE1_DEPTH {
+                    self.lane1.pop_front();
+                    self.dropped_coalesced_total = self.dropped_coalesced_total.saturating_add(1);
+                }
+                self.lane1.push_back((key, meta, action));
+            }
+            IpcLane::BackgroundSheddable => {
+                let key = action.coalesce_key();
+                if let Some(ref k) = key
+                    && let Some(pos) = self
+                        .lane2
+                        .iter()
+                        .position(|(ek, _, _)| ek.as_deref() == Some(k.as_str()))
+                {
+                    self.lane2[pos] = (key, meta, action);
+                    self.dropped_coalesced_total = self.dropped_coalesced_total.saturating_add(1);
+                    return Ok(());
+                }
+                if self.lane2.len() >= MAX_IPC_LANE2_DEPTH {
+                    self.lane2.pop_front();
+                    self.dropped_coalesced_total = self.dropped_coalesced_total.saturating_add(1);
+                }
+                self.lane2.push_back((key, meta, action));
+            }
+        }
+        Ok(())
+    }
+
+    fn pop_next(&mut self) -> Option<(WorkerRequestMeta, DesktopLiveAction)> {
+        if let Some(item) = self.lane0.pop_front() {
+            return Some(item);
+        }
+        if let Some((_, meta, action)) = self.lane1.pop_front() {
+            return Some((meta, action));
+        }
+        if let Some((_, meta, action)) = self.lane2.pop_front() {
+            return Some((meta, action));
+        }
+        None
+    }
+
+    fn snapshot_metrics(&self) -> DaemonWorkerMetrics {
+        let l0 = self.lane0.len();
+        let l1 = self.lane1.len();
+        let l2 = self.lane2.len();
+        DaemonWorkerMetrics {
+            queue_depth: l0.saturating_add(l1).saturating_add(l2),
+            lane0_depth: l0,
+            lane1_depth: l1,
+            lane2_depth: l2,
+            dropped_coalesced_total: self.dropped_coalesced_total,
+            completed_total: self.completed_total,
+            main_thread_calls_total: main_thread_ipc_calls_total(),
+        }
+    }
 }
 
 /// Typed response returned by [`DesktopDaemonClient::execute`].
@@ -1043,23 +1317,63 @@ impl DesktopDaemonClient {
 
     /// Spawns a zero-`tokio` background worker thread executing [`DesktopLiveAction`] off the UI thread.
     pub fn spawn_worker(&self) -> DaemonWorker {
-        let (req_tx, req_rx) = std::sync::mpsc::channel::<(u64, DesktopLiveAction)>();
-        let (resp_tx, resp_rx) =
-            std::sync::mpsc::channel::<(u64, Result<DesktopLiveResult, SurfaceError>)>();
+        self.spawn_worker_with_wakeup(None)
+    }
+
+    /// Spawns a 3-lane priority [`DaemonWorker`] that calls `wakeup` whenever a response arrives.
+    pub fn spawn_worker_with_wakeup(&self, wakeup: Option<WorkerWakeupFn>) -> DaemonWorker {
+        let ingress = std::sync::Arc::new((
+            std::sync::Mutex::new(WorkerIngressQueue::new()),
+            std::sync::Condvar::new(),
+        ));
+        let ingress_bg = std::sync::Arc::clone(&ingress);
+        let (resp_tx, resp_rx) = std::sync::mpsc::channel::<WorkerResponseEnvelope>();
         let client = self.clone();
         let handle = std::thread::Builder::new()
             .name("srx-ui-ipc".to_owned())
             .spawn(move || {
-                while let Ok((req_id, action)) = req_rx.recv() {
-                    let res = client.execute(action);
-                    if resp_tx.send((req_id, res)).is_err() {
+                let (lock, cv) = &*ingress_bg;
+                loop {
+                    let next = {
+                        let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+                        loop {
+                            if let Some(item) = guard.pop_next() {
+                                break Some(item);
+                            }
+                            if guard.stopped {
+                                break None;
+                            }
+                            guard = cv.wait(guard).unwrap_or_else(|e| e.into_inner());
+                        }
+                    };
+                    let Some((meta, action)) = next else {
                         break;
+                    };
+                    let started = std::time::Instant::now();
+                    let result = client.execute(action);
+                    let rtt_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
+                    {
+                        let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+                        guard.completed_total = guard.completed_total.saturating_add(1);
+                    }
+                    if resp_tx
+                        .send(WorkerResponseEnvelope {
+                            meta,
+                            result,
+                            rtt_us,
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                    if let Some(ref cb) = wakeup {
+                        cb();
                     }
                 }
             })
             .ok();
         DaemonWorker {
-            req_tx: Some(req_tx),
+            ingress,
             resp_rx,
             handle,
         }
@@ -1184,7 +1498,8 @@ impl DesktopDaemonClient {
             let mut client = self.connect()?;
             return subscribe_swarm_events_on_client(&mut client, &req);
         }
-        self.with_persistent_client(|client| execute_on_client(client, &action))
+        let allow_retry = action.is_idempotent();
+        self.with_persistent_client_opts(allow_retry, |client| execute_on_client(client, &action))
     }
 
     #[cfg(not(unix))]
@@ -1195,10 +1510,23 @@ impl DesktopDaemonClient {
     }
 
     #[cfg(unix)]
-    fn with_persistent_client<T, F>(&self, mut op: F) -> Result<T, SurfaceError>
+    fn with_persistent_client<T, F>(&self, op: F) -> Result<T, SurfaceError>
     where
         F: FnMut(&mut LocalRpcClient) -> Result<T, SurfaceError>,
     {
+        self.with_persistent_client_opts(true, op)
+    }
+
+    #[cfg(unix)]
+    fn with_persistent_client_opts<T, F>(
+        &self,
+        allow_reconnect_retry: bool,
+        mut op: F,
+    ) -> Result<T, SurfaceError>
+    where
+        F: FnMut(&mut LocalRpcClient) -> Result<T, SurfaceError>,
+    {
+        record_ipc_call_on_current_thread("DesktopDaemonClient::with_persistent_client");
         let mut guard = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let had_cached = guard.is_some();
         let mut client = match guard.take() {
@@ -1212,7 +1540,7 @@ impl DesktopDaemonClient {
             }
             Err(err) if is_transport_disconnect(&err) => {
                 drop(client);
-                if had_cached {
+                if had_cached && allow_reconnect_retry {
                     let mut fresh = self.connect()?;
                     match op(&mut fresh) {
                         Ok(val) => {
@@ -1239,6 +1567,7 @@ impl DesktopDaemonClient {
 
     #[cfg(unix)]
     fn connect(&self) -> Result<LocalRpcClient, SurfaceError> {
+        record_ipc_call_on_current_thread("DesktopDaemonClient::connect");
         let sock = self.state_dir.join("client.sock");
         LocalRpcClient::connect(&sock, SocketPlane::Client).map_err(|e| {
             SurfaceError::Platform(format!("cannot connect to srxd at {}: {e}", sock.display()))
@@ -1246,35 +1575,65 @@ impl DesktopDaemonClient {
     }
 }
 
-/// Non-blocking zero-`tokio` background worker for `DesktopLiveAction` calls.
+/// Non-blocking 3-lane priority zero-`tokio` background worker for `DesktopLiveAction` calls.
 pub struct DaemonWorker {
-    req_tx: Option<std::sync::mpsc::Sender<(u64, DesktopLiveAction)>>,
-    resp_rx: std::sync::mpsc::Receiver<(u64, Result<DesktopLiveResult, SurfaceError>)>,
+    ingress: std::sync::Arc<(std::sync::Mutex<WorkerIngressQueue>, std::sync::Condvar)>,
+    resp_rx: std::sync::mpsc::Receiver<WorkerResponseEnvelope>,
     handle: Option<std::thread::JoinHandle<()>>,
 }
 
 impl DaemonWorker {
-    /// Queues one action for execution on the background IPC thread.
+    /// Queues one action for execution on the background IPC thread without blocking.
     pub fn submit(&self, req_id: u64, action: DesktopLiveAction) -> Result<(), SurfaceError> {
-        let Some(tx) = self.req_tx.as_ref() else {
-            return Err(SurfaceError::Platform("daemon worker stopped".to_owned()));
+        self.submit_with_meta(WorkerRequestMeta::simple(req_id), action)
+    }
+
+    /// Queues one action with routing/fencing metadata onto its priority ingress lane.
+    pub fn submit_with_meta(
+        &self,
+        meta: WorkerRequestMeta,
+        action: DesktopLiveAction,
+    ) -> Result<(), SurfaceError> {
+        let (lock, cv) = &*self.ingress;
+        let res = {
+            let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+            guard.push(meta, action)
         };
-        tx.send((req_id, action))
-            .map_err(|_| SurfaceError::Platform("daemon worker disconnected".to_owned()))
+        if res.is_ok() {
+            cv.notify_one();
+        }
+        res
     }
 
     /// Pops one completed response without blocking the UI thread.
     pub fn try_recv(&self) -> Option<(u64, Result<DesktopLiveResult, SurfaceError>)> {
+        self.resp_rx.try_recv().ok().map(|e| (e.meta.req_id, e.result))
+    }
+
+    /// Pops one completed [`WorkerResponseEnvelope`] without blocking the UI thread.
+    pub fn try_recv_envelope(&self) -> Option<WorkerResponseEnvelope> {
         self.resp_rx.try_recv().ok()
+    }
+
+    /// Returns a point-in-time queue and IPC telemetry snapshot.
+    pub fn metrics(&self) -> DaemonWorkerMetrics {
+        let (lock, _) = &*self.ingress;
+        lock.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .snapshot_metrics()
     }
 }
 
 impl Drop for DaemonWorker {
     fn drop(&mut self) {
-        self.req_tx.take();
-        if let Some(handle) = self.handle.take() {
-            let _ = handle.join();
+        let (lock, cv) = &*self.ingress;
+        {
+            let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+            guard.stopped = true;
         }
+        cv.notify_all();
+        // Detach instead of blocking UI teardown on an in-flight socket timeout.
+        drop(self.handle.take());
     }
 }
 
@@ -2609,5 +2968,192 @@ mod ipc_worker_tests {
         let sub = client.spawn_ui_pressure_subscriber();
         assert!(sub.try_recv().is_none());
         drop(sub);
+    }
+
+    #[test]
+    fn daemon_worker_priority_lanes_coalescing_and_nonblocking_drop() {
+        let mut q = WorkerIngressQueue::new();
+        assert!(
+            q.push(
+                WorkerRequestMeta::simple(1),
+                DesktopLiveAction::Refresh,
+            )
+            .is_ok()
+        );
+        assert!(
+            q.push(
+                WorkerRequestMeta::simple(2),
+                DesktopLiveAction::Refresh,
+            )
+            .is_ok()
+        );
+        assert!(
+            q.push(
+                WorkerRequestMeta::simple(3),
+                DesktopLiveAction::ResizeSession(SessionResizeReq {
+                    session_id: "s1".to_owned(),
+                    cols: 80,
+                    rows: 24,
+                }),
+            )
+            .is_ok()
+        );
+        assert!(
+            q.push(
+                WorkerRequestMeta::simple(4),
+                DesktopLiveAction::ResizeSession(SessionResizeReq {
+                    session_id: "s1".to_owned(),
+                    cols: 120,
+                    rows: 40,
+                }),
+            )
+            .is_ok()
+        );
+        assert!(
+            q.push(
+                WorkerRequestMeta::simple(5),
+                DesktopLiveAction::WriteSession(SessionWriteReq {
+                    session_id: "s1".to_owned(),
+                    data_utf8: "ls\n".to_owned(),
+                }),
+            )
+            .is_ok()
+        );
+        let metrics = q.snapshot_metrics();
+        assert_eq!(metrics.lane0_depth, 1);
+        assert_eq!(metrics.lane1_depth, 1);
+        assert_eq!(metrics.lane2_depth, 1);
+        assert_eq!(metrics.dropped_coalesced_total, 2);
+
+        // Strict Lane 0 -> Lane 1 -> Lane 2 drain order.
+        let first = q.pop_next();
+        let second = q.pop_next();
+        let third = q.pop_next();
+        assert_eq!(first.map(|(m, _)| m.req_id), Some(5));
+        assert_eq!(second.map(|(m, _)| m.req_id), Some(4));
+        assert_eq!(third.map(|(m, _)| m.req_id), Some(2));
+        assert!(q.pop_next().is_none());
+
+        // Non-droppable Lane 0 rejects cleanly when full.
+        for i in 0..MAX_IPC_LANE0_DEPTH {
+            assert!(
+                q.push(
+                    WorkerRequestMeta::simple(100 + i as u64),
+                    DesktopLiveAction::WriteSession(SessionWriteReq {
+                        session_id: "s1".to_owned(),
+                        data_utf8: "x".to_owned(),
+                    }),
+                )
+                .is_ok()
+            );
+        }
+        assert!(
+            q.push(
+                WorkerRequestMeta::simple(999),
+                DesktopLiveAction::WriteSession(SessionWriteReq {
+                    session_id: "s1".to_owned(),
+                    data_utf8: "overflow".to_owned(),
+                }),
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn daemon_worker_wakeup_callback_and_meta_envelope() {
+        let missing = std::env::temp_dir().join(format!(
+            "srx-ui-wakeup-ipc-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        let wakes = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let wakes_cb = std::sync::Arc::clone(&wakes);
+        let worker = DesktopDaemonClient::new(missing).spawn_worker_with_wakeup(Some(
+            std::sync::Arc::new(move || {
+                wakes_cb.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }),
+        ));
+        let meta = WorkerRequestMeta {
+            req_id: 42,
+            worktree_id: Some("wt-a".to_owned()),
+            session_id: Some("sess-1".to_owned()),
+            view_epoch: Some(9),
+            stream_seq: 3,
+            is_global_control: false,
+        };
+        assert!(
+            worker
+                .submit_with_meta(meta.clone(), DesktopLiveAction::Refresh)
+                .is_ok()
+        );
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let got = loop {
+            if let Some(env) = worker.try_recv_envelope() {
+                break Some(env);
+            }
+            if std::time::Instant::now() >= deadline {
+                break None;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        let Some(env) = got else {
+            panic!("daemon worker did not return envelope");
+        };
+        assert_eq!(env.meta, meta);
+        assert!(env.result.is_err());
+        assert!(wakes.load(std::sync::atomic::Ordering::Relaxed) >= 1);
+    }
+
+    #[test]
+    fn daemon_client_idempotency_and_main_thread_counter() {
+        assert!(DesktopLiveAction::Refresh.is_idempotent());
+        assert!(
+            DesktopLiveAction::ResizeSession(SessionResizeReq {
+                session_id: "s".to_owned(),
+                cols: 80,
+                rows: 24,
+            })
+            .is_idempotent()
+        );
+        assert!(
+            !DesktopLiveAction::WriteSession(SessionWriteReq {
+                session_id: "s".to_owned(),
+                data_utf8: "rm".to_owned(),
+            })
+            .is_idempotent()
+        );
+        assert_eq!(
+            DesktopLiveAction::Refresh.ipc_lane(),
+            IpcLane::BackgroundSheddable
+        );
+        assert_eq!(
+            DesktopLiveAction::ResizeSession(SessionResizeReq {
+                session_id: "s".to_owned(),
+                cols: 80,
+                rows: 24,
+            })
+            .ipc_lane(),
+            IpcLane::InteractiveCoalesced
+        );
+        assert_eq!(
+            DesktopLiveAction::WriteSession(SessionWriteReq {
+                session_id: "s".to_owned(),
+                data_utf8: "x".to_owned(),
+            })
+            .ipc_lane(),
+            IpcLane::SafetyInput
+        );
+
+        #[cfg(unix)]
+        {
+            register_ui_main_thread();
+            reset_main_thread_ipc_calls_for_test();
+            set_strict_main_thread_ipc_guard(false);
+            record_ipc_call_on_current_thread("test_op");
+            assert_eq!(main_thread_ipc_calls_total(), 1);
+            reset_main_thread_ipc_calls_for_test();
+        }
     }
 }
