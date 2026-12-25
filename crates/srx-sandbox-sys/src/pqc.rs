@@ -44,6 +44,30 @@ pub const PQC_MLKEM768_KEYGEN_SEED_BYTES: usize = 64;
 /// FIPS 203 `ML-KEM-768` encapsulation randomness length in bytes.
 pub const PQC_MLKEM768_ENCAP_SEED_BYTES: usize = 32;
 
+/// Frozen C-ABI version exported by `srx-pqc-sys`.
+pub const PQC_ABI_VERSION: u32 = 1;
+
+/// FIPS 204 `ML-DSA-65` key generation seed length in bytes.
+pub const PQC_MLDSA65_KEYGEN_SEED_BYTES: usize = 32;
+
+/// FIPS 204 `ML-DSA-65` signing randomness length in bytes.
+pub const PQC_MLDSA65_SIGN_RAND_BYTES: usize = 32;
+
+/// FIPS 204 `ML-DSA-65` verification (public) key length in bytes.
+pub const PQC_MLDSA65_VK_BYTES: usize = 1_952;
+
+/// FIPS 204 `ML-DSA-65` signing (private) key length in bytes.
+pub const PQC_MLDSA65_SK_BYTES: usize = 4_032;
+
+/// FIPS 204 `ML-DSA-65` signature length in bytes.
+pub const PQC_MLDSA65_SIG_BYTES: usize = 3_309;
+
+/// FIPS 205 `SLH-DSA-SHAKE-192s` verification (public) key length in bytes.
+pub const PQC_SLHDSA_SHAKE_192S_PK_BYTES: usize = 48;
+
+/// FIPS 205 `SLH-DSA-SHAKE-192s` signature length in bytes.
+pub const PQC_SLHDSA_SHAKE_192S_SIG_BYTES: usize = 16_224;
+
 /// `X-Wing` combined shared secret length in bytes.
 pub const PQC_XWING_SS_BYTES: usize = 32;
 
@@ -67,6 +91,7 @@ pub const fn is_pqc_archive_linked() -> bool {
 #[allow(unsafe_code)]
 // SAFETY: These C-ABI symbols are exported by the excluded srx-pqc-sys static archive with matching signatures when srx_pqc_sys_linked is enabled.
 unsafe extern "C" {
+    fn srx_pqc_abi_version() -> u32;
     fn srx_pqc_compsig_keypair(seed64: *const u8, vk_out: *mut u8, sk_out: *mut u8) -> u8;
     fn srx_pqc_compsig_sign(
         sk: *const u8,
@@ -78,6 +103,32 @@ unsafe extern "C" {
         sig_out: *mut u8,
     ) -> u8;
     fn srx_pqc_compsig_verify(
+        vk: *const u8,
+        msg: *const u8,
+        msg_len: usize,
+        ctx: *const u8,
+        ctx_len: usize,
+        sig: *const u8,
+    ) -> u8;
+    fn srx_pqc_mldsa65_keypair(seed32: *const u8, vk_out: *mut u8, sk_out: *mut u8) -> u8;
+    fn srx_pqc_mldsa65_sign(
+        sk: *const u8,
+        msg: *const u8,
+        msg_len: usize,
+        ctx: *const u8,
+        ctx_len: usize,
+        rand32: *const u8,
+        sig_out: *mut u8,
+    ) -> u8;
+    fn srx_pqc_mldsa65_verify(
+        vk: *const u8,
+        msg: *const u8,
+        msg_len: usize,
+        ctx: *const u8,
+        ctx_len: usize,
+        sig: *const u8,
+    ) -> u8;
+    fn srx_pqc_slhdsa_shake_192s_verify(
         vk: *const u8,
         msg: *const u8,
         msg_len: usize,
@@ -100,6 +151,198 @@ unsafe extern "C" {
         pk_x: *const u8,
         out: *mut u8,
     ) -> u8;
+}
+
+/// Returns the frozen C-ABI version exported by the linked `srx-pqc-sys` archive.
+pub fn pqc_abi_version() -> Result<u32, SandboxSysError> {
+    #[cfg(srx_pqc_sys_linked)]
+    {
+        #[allow(unsafe_code)]
+        // SAFETY: `srx_pqc_abi_version` takes no pointers and returns a constant `u32`.
+        Ok(unsafe { srx_pqc_abi_version() })
+    }
+    #[cfg(not(srx_pqc_sys_linked))]
+    {
+        Err(SandboxSysError::Unsupported(
+            PQC_ARCHIVE_MISSING_MSG.to_owned(),
+        ))
+    }
+}
+
+/// Generates a deterministic FIPS 204 `ML-DSA-65` keypair via `srx-pqc-sys`.
+pub fn mldsa65_keypair(
+    seed32: &[u8; PQC_MLDSA65_KEYGEN_SEED_BYTES],
+) -> Result<(Vec<u8>, Vec<u8>), SandboxSysError> {
+    if is_all_zero(seed32) {
+        return Err(SandboxSysError::Unsupported(
+            "ML-DSA-65 keygen seed must not be all zeros".to_owned(),
+        ));
+    }
+    #[cfg(srx_pqc_sys_linked)]
+    {
+        let mut vk = vec![0u8; PQC_MLDSA65_VK_BYTES];
+        let mut sk = vec![0u8; PQC_MLDSA65_SK_BYTES];
+        #[allow(unsafe_code)]
+        // SAFETY: `seed32`, `vk`, and `sk` are valid non-overlapping buffers matching ABI lengths.
+        let rc =
+            unsafe { srx_pqc_mldsa65_keypair(seed32.as_ptr(), vk.as_mut_ptr(), sk.as_mut_ptr()) };
+        if rc == 1 {
+            Ok((vk, sk))
+        } else {
+            Err(SandboxSysError::Unsupported(
+                "srx_pqc_mldsa65_keypair failed".to_owned(),
+            ))
+        }
+    }
+    #[cfg(not(srx_pqc_sys_linked))]
+    {
+        let _ = seed32;
+        Err(SandboxSysError::Unsupported(
+            PQC_ARCHIVE_MISSING_MSG.to_owned(),
+        ))
+    }
+}
+
+/// Signs `msg` under domain context `ctx` with standalone FIPS 204 `ML-DSA-65`.
+pub fn mldsa65_sign(
+    sk: &[u8],
+    msg: &[u8],
+    ctx: &[u8],
+    rand32: &[u8; PQC_MLDSA65_SIGN_RAND_BYTES],
+) -> Result<Vec<u8>, SandboxSysError> {
+    if sk.len() != PQC_MLDSA65_SK_BYTES {
+        return Err(SandboxSysError::Unsupported(
+            "ML-DSA-65 secret key length mismatch".to_owned(),
+        ));
+    }
+    if is_all_zero(sk) {
+        return Err(SandboxSysError::Unsupported(
+            "ML-DSA-65 secret key must not be all zeros".to_owned(),
+        ));
+    }
+    if ctx.len() > PQC_MAX_CTX_BYTES {
+        return Err(SandboxSysError::Unsupported(format!(
+            "PQC context length {} exceeds {PQC_MAX_CTX_BYTES}",
+            ctx.len()
+        )));
+    }
+    #[cfg(srx_pqc_sys_linked)]
+    {
+        let mut sig = vec![0u8; PQC_MLDSA65_SIG_BYTES];
+        #[allow(unsafe_code)]
+        // SAFETY: `sk`, `rand32`, and `sig` match exact ABI lengths; `msg`/`ctx` slices are valid for their lengths.
+        let rc = unsafe {
+            srx_pqc_mldsa65_sign(
+                sk.as_ptr(),
+                msg.as_ptr(),
+                msg.len(),
+                ctx.as_ptr(),
+                ctx.len(),
+                rand32.as_ptr(),
+                sig.as_mut_ptr(),
+            )
+        };
+        if rc == 1 {
+            Ok(sig)
+        } else {
+            Err(SandboxSysError::Unsupported(
+                "srx_pqc_mldsa65_sign failed".to_owned(),
+            ))
+        }
+    }
+    #[cfg(not(srx_pqc_sys_linked))]
+    {
+        let _ = (sk, msg, ctx, rand32);
+        Err(SandboxSysError::Unsupported(
+            PQC_ARCHIVE_MISSING_MSG.to_owned(),
+        ))
+    }
+}
+
+/// Verifies a standalone FIPS 204 `ML-DSA-65` signature (`Ok(true)` valid, `Ok(false)` rejected).
+pub fn mldsa65_verify(
+    vk: &[u8],
+    msg: &[u8],
+    ctx: &[u8],
+    sig: &[u8],
+) -> Result<bool, SandboxSysError> {
+    if vk.len() != PQC_MLDSA65_VK_BYTES || sig.len() != PQC_MLDSA65_SIG_BYTES {
+        return Err(SandboxSysError::Unsupported(
+            "ML-DSA-65 vk or sig length mismatch".to_owned(),
+        ));
+    }
+    if ctx.len() > PQC_MAX_CTX_BYTES {
+        return Err(SandboxSysError::Unsupported(format!(
+            "PQC context length {} exceeds {PQC_MAX_CTX_BYTES}",
+            ctx.len()
+        )));
+    }
+    #[cfg(srx_pqc_sys_linked)]
+    {
+        #[allow(unsafe_code)]
+        // SAFETY: `vk` and `sig` match exact ABI lengths; `msg`/`ctx` slices are valid for their lengths.
+        let rc = unsafe {
+            srx_pqc_mldsa65_verify(
+                vk.as_ptr(),
+                msg.as_ptr(),
+                msg.len(),
+                ctx.as_ptr(),
+                ctx.len(),
+                sig.as_ptr(),
+            )
+        };
+        Ok(rc == 1)
+    }
+    #[cfg(not(srx_pqc_sys_linked))]
+    {
+        let _ = (vk, msg, ctx, sig);
+        Err(SandboxSysError::Unsupported(
+            PQC_ARCHIVE_MISSING_MSG.to_owned(),
+        ))
+    }
+}
+
+/// Verifies a FIPS 205 `SLH-DSA-SHAKE-192s` signature (verify-only per `G17.4`).
+pub fn slhdsa_shake_192s_verify(
+    vk: &[u8],
+    msg: &[u8],
+    ctx: &[u8],
+    sig: &[u8],
+) -> Result<bool, SandboxSysError> {
+    if vk.len() != PQC_SLHDSA_SHAKE_192S_PK_BYTES || sig.len() != PQC_SLHDSA_SHAKE_192S_SIG_BYTES {
+        return Err(SandboxSysError::Unsupported(
+            "SLH-DSA-SHAKE-192s vk or sig length mismatch".to_owned(),
+        ));
+    }
+    if ctx.len() > PQC_MAX_CTX_BYTES {
+        return Err(SandboxSysError::Unsupported(format!(
+            "PQC context length {} exceeds {PQC_MAX_CTX_BYTES}",
+            ctx.len()
+        )));
+    }
+    #[cfg(srx_pqc_sys_linked)]
+    {
+        #[allow(unsafe_code)]
+        // SAFETY: `vk` and `sig` match exact ABI lengths; `msg`/`ctx` slices are valid for their lengths.
+        let rc = unsafe {
+            srx_pqc_slhdsa_shake_192s_verify(
+                vk.as_ptr(),
+                msg.as_ptr(),
+                msg.len(),
+                ctx.as_ptr(),
+                ctx.len(),
+                sig.as_ptr(),
+            )
+        };
+        Ok(rc == 1)
+    }
+    #[cfg(not(srx_pqc_sys_linked))]
+    {
+        let _ = (vk, msg, ctx, sig);
+        Err(SandboxSysError::Unsupported(
+            PQC_ARCHIVE_MISSING_MSG.to_owned(),
+        ))
+    }
 }
 
 /// Generates a deterministic composite `id-MLDSA65-Ed25519-SHA512` keypair.
@@ -383,12 +626,209 @@ mod tests {
 
     #[test]
     fn abi_constants_match_header() {
+        assert_eq!(PQC_ABI_VERSION, 1);
         assert_eq!(PQC_COMPSIG_KEYGEN_SEED_BYTES, 64);
         assert_eq!(PQC_COMPSIG_SIGN_RAND_BYTES, 64);
         assert_eq!(PQC_COMPSIG_VK_BYTES, 1_984);
         assert_eq!(PQC_COMPSIG_SK_BYTES, 4_064);
         assert_eq!(PQC_COMPSIG_SIG_BYTES, 3_405);
+        assert_eq!(PQC_MLDSA65_KEYGEN_SEED_BYTES, 32);
+        assert_eq!(PQC_MLDSA65_SIGN_RAND_BYTES, 32);
+        assert_eq!(PQC_MLDSA65_VK_BYTES, 1_952);
+        assert_eq!(PQC_MLDSA65_SK_BYTES, 4_032);
+        assert_eq!(PQC_MLDSA65_SIG_BYTES, 3_309);
+        assert_eq!(PQC_SLHDSA_SHAKE_192S_PK_BYTES, 48);
+        assert_eq!(PQC_SLHDSA_SHAKE_192S_SIG_BYTES, 16_224);
         assert_eq!(PQC_BUNDLE_DOMAIN, b"SRX-BUNDLE-MANIFEST-V1\0");
+    }
+
+    #[test]
+    fn mldsa65_and_slhdsa_helpers_reject_bad_lengths_and_fail_closed_without_archive() {
+        let seed32 = [0x11u8; PQC_MLDSA65_KEYGEN_SEED_BYTES];
+        let rand32 = [0x22u8; PQC_MLDSA65_SIGN_RAND_BYTES];
+        let sk_nonzero = [0x33u8; PQC_MLDSA65_SK_BYTES];
+        let vk_mldsa = [0x44u8; PQC_MLDSA65_VK_BYTES];
+        let sig_mldsa = [0x55u8; PQC_MLDSA65_SIG_BYTES];
+        let vk_slh = [0x66u8; PQC_SLHDSA_SHAKE_192S_PK_BYTES];
+        let sig_slh = [0x77u8; PQC_SLHDSA_SHAKE_192S_SIG_BYTES];
+        let long_ctx = [0x41u8; PQC_MAX_CTX_BYTES + 1];
+
+        assert!(mldsa65_keypair(&[0u8; PQC_MLDSA65_KEYGEN_SEED_BYTES]).is_err());
+        assert!(mldsa65_sign(&[0x33u8; 8], b"m", b"", &rand32).is_err());
+        assert!(mldsa65_sign(&[0u8; PQC_MLDSA65_SK_BYTES], b"m", b"", &rand32).is_err());
+        assert!(mldsa65_sign(&sk_nonzero, b"m", &long_ctx, &rand32).is_err());
+        assert!(mldsa65_verify(&[0u8; 8], b"m", b"", &sig_mldsa).is_err());
+        assert!(mldsa65_verify(&vk_mldsa, b"m", b"", &[0u8; 8]).is_err());
+        assert!(mldsa65_verify(&vk_mldsa, b"m", &long_ctx, &sig_mldsa).is_err());
+        assert!(slhdsa_shake_192s_verify(&[0u8; 8], b"m", b"", &sig_slh).is_err());
+        assert!(slhdsa_shake_192s_verify(&vk_slh, b"m", b"", &[0u8; 8]).is_err());
+        assert!(slhdsa_shake_192s_verify(&vk_slh, b"m", &long_ctx, &sig_slh).is_err());
+
+        if !is_pqc_archive_linked() {
+            assert!(matches!(
+                pqc_abi_version(),
+                Err(SandboxSysError::Unsupported(_))
+            ));
+            assert!(matches!(
+                mldsa65_keypair(&seed32),
+                Err(SandboxSysError::Unsupported(_))
+            ));
+            assert!(matches!(
+                mldsa65_sign(&sk_nonzero, b"m", b"ctx", &rand32),
+                Err(SandboxSysError::Unsupported(_))
+            ));
+            assert!(matches!(
+                mldsa65_verify(&vk_mldsa, b"m", b"ctx", &sig_mldsa),
+                Err(SandboxSysError::Unsupported(_))
+            ));
+            assert!(matches!(
+                slhdsa_shake_192s_verify(&vk_slh, b"m", b"ctx", &sig_slh),
+                Err(SandboxSysError::Unsupported(_))
+            ));
+        }
+    }
+
+    #[cfg(srx_pqc_sys_linked)]
+    fn hex_nibble(b: u8) -> Result<u8, SandboxSysError> {
+        match b {
+            b'0'..=b'9' => Ok(b - b'0'),
+            b'a'..=b'f' => Ok(10 + b - b'a'),
+            b'A'..=b'F' => Ok(10 + b - b'A'),
+            _ => Err(SandboxSysError::Unsupported(format!(
+                "invalid hex byte 0x{b:02x}"
+            ))),
+        }
+    }
+
+    #[cfg(srx_pqc_sys_linked)]
+    fn decode_hex_bytes(hex: &str) -> Result<Vec<u8>, SandboxSysError> {
+        let bytes = hex.as_bytes();
+        if !bytes.len().is_multiple_of(2) {
+            return Err(SandboxSysError::Unsupported(
+                "hex string length must be even".to_owned(),
+            ));
+        }
+        let mut out = Vec::with_capacity(bytes.len() / 2);
+        let mut i = 0;
+        while i < bytes.len() {
+            let hi = hex_nibble(bytes[i])?;
+            let lo = hex_nibble(bytes[i + 1])?;
+            out.push((hi << 4) | lo);
+            i += 2;
+        }
+        Ok(out)
+    }
+
+    #[cfg(srx_pqc_sys_linked)]
+    fn load_slhdsa_oracle_vector() -> Result<(Vec<u8>, Vec<u8>), SandboxSysError> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../srx-pqc-sys/tests/vectors/slhdsa_192s_vec.rs");
+        let src = std::fs::read_to_string(&path).map_err(|e| {
+            SandboxSysError::Unsupported(format!("failed reading '{}': {e}", path.display()))
+        })?;
+        let mut pk_hex = String::new();
+        let mut sig_hex = String::new();
+        let mut in_sig = false;
+        for line in src.lines() {
+            let trimmed = line.trim();
+            if let Some(rest) = trimmed.strip_prefix("pub const SLHDSA_PK_HEX: &str = \"")
+                && let Some(val) = rest.strip_suffix("\";")
+            {
+                pk_hex.push_str(val);
+            } else if trimmed.starts_with("pub const SLHDSA_SIG_CTX_HEX:") {
+                in_sig = true;
+            } else if in_sig {
+                if trimmed == ");" {
+                    in_sig = false;
+                } else if let Some(rest) = trimmed.strip_prefix('"')
+                    && let Some(val) = rest.strip_suffix("\",")
+                {
+                    sig_hex.push_str(val);
+                }
+            }
+        }
+        let pk = decode_hex_bytes(&pk_hex)?;
+        let sig = decode_hex_bytes(&sig_hex)?;
+        if pk.len() != PQC_SLHDSA_SHAKE_192S_PK_BYTES
+            || sig.len() != PQC_SLHDSA_SHAKE_192S_SIG_BYTES
+        {
+            return Err(SandboxSysError::Unsupported(format!(
+                "unexpected SLH-DSA oracle lengths: pk={} sig={}",
+                pk.len(),
+                sig.len()
+            )));
+        }
+        Ok((pk, sig))
+    }
+
+    #[test]
+    #[cfg(srx_pqc_sys_linked)]
+    fn live_archive_mldsa65_and_slhdsa_verify_roundtrip() -> Result<(), SandboxSysError> {
+        assert_eq!(pqc_abi_version()?, PQC_ABI_VERSION);
+
+        let seed32 = [0x31u8; PQC_MLDSA65_KEYGEN_SEED_BYTES];
+        let rand32 = [0x67u8; PQC_MLDSA65_SIGN_RAND_BYTES];
+        let msg = b"sharbh-mldsa65-seam-check";
+        let (vk, sk) = mldsa65_keypair(&seed32)?;
+
+        for ctx in [b"srx.release".as_slice(), b"".as_slice()] {
+            let sig = mldsa65_sign(&sk, msg, ctx, &rand32)?;
+            assert_eq!(sig.len(), PQC_MLDSA65_SIG_BYTES);
+            assert!(mldsa65_verify(&vk, msg, ctx, &sig)?);
+
+            let mut bad_msg = msg.to_vec();
+            bad_msg[0] ^= 0x01;
+            assert!(!mldsa65_verify(&vk, &bad_msg, ctx, &sig)?);
+
+            let bad_ctx: &[u8] = if ctx.is_empty() { b"x" } else { b"srx.releasE" };
+            assert!(!mldsa65_verify(&vk, msg, bad_ctx, &sig)?);
+
+            let mut bad_vk = vk.clone();
+            bad_vk[0] ^= 0x01;
+            assert!(!mldsa65_verify(&bad_vk, msg, ctx, &sig)?);
+
+            let mut bad_sig = sig;
+            bad_sig[0] ^= 0x01;
+            assert!(!mldsa65_verify(&vk, msg, ctx, &bad_sig)?);
+        }
+
+        let (slh_pk, slh_sig) = load_slhdsa_oracle_vector()?;
+        let oracle_msg = b"shulni-fips205-release-manifest";
+        let oracle_ctx = b"srx.firmware";
+        assert!(slhdsa_shake_192s_verify(
+            &slh_pk, oracle_msg, oracle_ctx, &slh_sig
+        )?);
+        assert!(!slhdsa_shake_192s_verify(
+            &slh_pk,
+            b"shulni-fips205-release-manifesT",
+            oracle_ctx,
+            &slh_sig
+        )?);
+        assert!(!slhdsa_shake_192s_verify(
+            &slh_pk,
+            oracle_msg,
+            b"srx.firmwarE",
+            &slh_sig
+        )?);
+
+        let mut bad_slh_pk = slh_pk.clone();
+        bad_slh_pk[0] ^= 0x01;
+        assert!(!slhdsa_shake_192s_verify(
+            &bad_slh_pk,
+            oracle_msg,
+            oracle_ctx,
+            &slh_sig
+        )?);
+
+        let mut bad_slh_sig = slh_sig;
+        bad_slh_sig[0] ^= 0x01;
+        assert!(!slhdsa_shake_192s_verify(
+            &slh_pk,
+            oracle_msg,
+            oracle_ctx,
+            &bad_slh_sig
+        )?);
+        Ok(())
     }
 
     #[test]

@@ -649,6 +649,7 @@ fn run_linked_e2e(repo_root: &Path) -> Result<(), String> {
         &[
             "live_archive_compsig_roundtrip_and_tamper_rejection ... ok",
             "live_archive_mlkem768_and_xwing_combine_roundtrip ... ok",
+            "live_archive_mldsa65_and_slhdsa_verify_roundtrip ... ok",
         ],
         &[],
     )?;
