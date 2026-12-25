@@ -1563,6 +1563,25 @@ async fn process_stream_line(
         let Ok(val) = serde_json::from_str::<serde_json::Value>(payload) else {
             return true;
         };
+        if let Some(err_obj) = val.get("error").filter(|v| !v.is_null()) {
+            let code = err_obj
+                .get("type")
+                .or_else(|| err_obj.get("code"))
+                .and_then(serde_json::Value::as_str)
+                .filter(|s| {
+                    !s.is_empty()
+                        && s.len() <= 64
+                        && s.bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+                })
+                .unwrap_or("unknown");
+            let _ = tx
+                .send(Err(LlmError::TransportFailed {
+                    detail: format!("OpenAI stream error: {code}"),
+                }))
+                .await;
+            return false;
+        }
         if val.get("usage").is_some_and(|u| !u.is_null())
             || val.get("timings").is_some_and(|t| !t.is_null())
         {

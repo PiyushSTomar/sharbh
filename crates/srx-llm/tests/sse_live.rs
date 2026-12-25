@@ -1084,3 +1084,140 @@ async fn wave4z_anthropic_version_stream_errors_and_two_slot_soft_unload() {
     assert!(captured[6].starts_with("POST /slots/1?action=erase HTTP/1.1"));
     assert!(captured[7].starts_with("POST /slots/0?action=erase HTTP/1.1"));
 }
+
+#[tokio::test]
+async fn wave5a_live_proxy_grammar_and_midstream_errors() {
+    use srx_llm::GrammarConstraint;
+    use srx_llm::sse::WireProtocol;
+
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind: {e}"));
+    let port = listener
+        .local_addr()
+        .unwrap_or_else(|e| panic!("addr: {e}"))
+        .port();
+
+    let server = tokio::spawn(async move {
+        let sse_hdr = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n";
+        let mut captured = Vec::new();
+        for ev in [
+            "data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":5,\"output_tokens\":1}}}\n\n",
+            "data: {\"error\":{\"status\":\"RESOURCE_EXHAUSTED\"}}\n\n",
+            "data: {\"error\":{\"type\":\"server_error\"}}\n\n",
+            "data: {\"throttlingException\":{\"message\":\"slow down\"}}\n\n",
+        ] {
+            let (mut s, _) = listener
+                .accept()
+                .await
+                .unwrap_or_else(|e| panic!("accept: {e}"));
+            captured.push(read_one_http_request(&mut s).await);
+            let _ = s.write_all(sse_hdr.as_bytes()).await;
+            let _ = s.write_all(chunk(ev).as_bytes()).await;
+            let _ = s.write_all(b"0\r\n\r\n").await;
+        }
+        captured
+    });
+
+    let proxy = HyperLocalClient::new(
+        format!("http://127.0.0.1:{port}"),
+        EngineKind::Proxy,
+        None,
+        None,
+        None,
+        0,
+    )
+    .unwrap_or_else(|e| panic!("proxy: {e}"));
+    let schema = r#"{"type":"object","properties":{"ok":{"type":"boolean"}}}"#;
+
+    // 1. OpenAI Responses carries text.format for JsonSchema.
+    let mut r_req = sample_req("gpt-5");
+    r_req.wire_protocol = Some(WireProtocol::OpenAiResponses);
+    r_req.upstream_host = Some("api.openai.com".to_owned());
+    r_req.declassification_receipt_b64 = Some("receipt-ok".to_owned());
+    r_req.grammar = GrammarConstraint::JsonSchema(schema.to_owned());
+    let mut r_rx = proxy
+        .stream(
+            &AccountHandle("acct-r".to_owned()),
+            r_req,
+            CancelToken::new(),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("responses stream: {e}"));
+    let r_chunk = r_rx
+        .recv()
+        .await
+        .unwrap_or_else(|| panic!("expected chunk"))
+        .unwrap_or_else(|e| panic!("responses chunk err: {e}"));
+    assert!(r_chunk.done);
+
+    // 2. Gemini carries generationConfig.responseSchema and propagates mid-stream error.
+    let mut g_req = sample_req("gemini-2.5-pro");
+    g_req.wire_protocol = Some(WireProtocol::GoogleGemini);
+    g_req.upstream_host = Some("generativelanguage.googleapis.com".to_owned());
+    g_req.declassification_receipt_b64 = Some("receipt-ok".to_owned());
+    g_req.grammar = GrammarConstraint::JsonSchema(schema.to_owned());
+    let mut g_rx = proxy
+        .stream(
+            &AccountHandle("acct-g".to_owned()),
+            g_req,
+            CancelToken::new(),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("gemini stream: {e}"));
+    let g_err = g_rx.recv().await;
+    assert!(matches!(
+        g_err,
+        Some(Err(LlmError::TransportFailed { ref detail })) if detail.contains("RESOURCE_EXHAUSTED")
+    ));
+
+    // 3. OpenAI Chat propagates mid-stream error.
+    let mut o_req = sample_req("gpt-5");
+    o_req.wire_protocol = Some(WireProtocol::OpenAiChat);
+    o_req.upstream_host = Some("api.openai.com".to_owned());
+    o_req.declassification_receipt_b64 = Some("receipt-ok".to_owned());
+    let mut o_rx = proxy
+        .stream(
+            &AccountHandle("acct-o".to_owned()),
+            o_req,
+            CancelToken::new(),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("openai chat stream: {e}"));
+    let o_err = o_rx.recv().await;
+    assert!(matches!(
+        o_err,
+        Some(Err(LlmError::TransportFailed { ref detail })) if detail.contains("server_error")
+    ));
+
+    // 4. Bedrock propagates mid-stream throttlingException.
+    let mut b_req = sample_req("anthropic.claude-sonnet-4");
+    b_req.wire_protocol = Some(WireProtocol::AwsBedrockConverse);
+    b_req.upstream_host = Some("bedrock-runtime.us-east-1.amazonaws.com".to_owned());
+    b_req.declassification_receipt_b64 = Some("receipt-ok".to_owned());
+    let mut b_rx = proxy
+        .stream(
+            &AccountHandle("acct-b".to_owned()),
+            b_req,
+            CancelToken::new(),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("bedrock stream: {e}"));
+    let b_err = b_rx.recv().await;
+    assert!(matches!(
+        b_err,
+        Some(Err(LlmError::TransportFailed { ref detail })) if detail.contains("throttlingException")
+    ));
+
+    let captured = server.await.unwrap_or_else(|e| panic!("server join: {e}"));
+    let r_body = captured[0]
+        .split_once("\r\n\r\n")
+        .map_or(captured[0].as_str(), |(_, b)| b);
+    let r_json: serde_json::Value =
+        serde_json::from_str(r_body).unwrap_or_else(|e| panic!("parse responses body: {e}"));
+    assert_eq!(r_json["text"]["format"]["type"], "json_schema");
+    assert_eq!(r_json["text"]["format"]["name"], "srx_structured_output");
+    assert_eq!(r_json["text"]["format"]["strict"], true);
+    assert_eq!(r_json["text"]["format"]["schema"]["type"], "object");
+    assert!(captured[1].contains("\"responseSchema\""));
+}

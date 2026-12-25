@@ -1,6 +1,6 @@
 //! Bounded HTTP/1.1 chunked decoder and incremental OpenAI/Anthropic SSE parser.
 
-use crate::{LlmError, LlmRequest, LlmUsage};
+use crate::{GrammarConstraint, LlmError, LlmRequest, LlmUsage};
 use serde::{Deserialize, Serialize};
 
 /// Maximum buffered bytes allowed for one Server-Sent Event (`1 MiB`).
@@ -452,6 +452,30 @@ pub fn build_provider_request_body_ext(
                 if let Some(effort) = &extras.reasoning_effort {
                     obj.insert("reasoning_effort".to_owned(), serde_json::json!(effort));
                 }
+                match &req.grammar {
+                    GrammarConstraint::None => {}
+                    GrammarConstraint::JsonObject => {
+                        obj.insert(
+                            "response_format".to_owned(),
+                            serde_json::json!({ "type": "json_object" }),
+                        );
+                    }
+                    GrammarConstraint::JsonSchema(s) => {
+                        let schema = parse_validated_json_schema(s)?;
+                        obj.insert(
+                            "response_format".to_owned(),
+                            serde_json::json!({
+                                "type": "json_schema",
+                                "json_schema": {
+                                    "name": "srx_structured_output",
+                                    "strict": true,
+                                    "schema": schema,
+                                },
+                            }),
+                        );
+                    }
+                    GrammarConstraint::Ebnf(_) => return Err(LlmError::GrammarRejected),
+                }
             }
             serde_json::to_string(&body).map_err(|e| LlmError::TransportFailed {
                 detail: e.to_string(),
@@ -518,6 +542,30 @@ pub fn build_provider_request_body_ext(
                     "reasoning".to_owned(),
                     serde_json::json!({ "effort": effort }),
                 );
+            }
+            match &req.grammar {
+                GrammarConstraint::None => {}
+                GrammarConstraint::JsonObject => {
+                    body.insert(
+                        "text".to_owned(),
+                        serde_json::json!({ "format": { "type": "json_object" } }),
+                    );
+                }
+                GrammarConstraint::JsonSchema(s) => {
+                    let schema = parse_validated_json_schema(s)?;
+                    body.insert(
+                        "text".to_owned(),
+                        serde_json::json!({
+                            "format": {
+                                "type": "json_schema",
+                                "name": "srx_structured_output",
+                                "strict": true,
+                                "schema": schema,
+                            }
+                        }),
+                    );
+                }
+                GrammarConstraint::Ebnf(_) => return Err(LlmError::GrammarRejected),
             }
             serde_json::to_string(&serde_json::Value::Object(body)).map_err(|e| {
                 LlmError::TransportFailed {
@@ -631,6 +679,13 @@ pub fn build_provider_request_body_ext(
                     serde_json::json!({ "type": "enabled", "budget_tokens": budget }),
                 );
             }
+            match &req.grammar {
+                GrammarConstraint::None | GrammarConstraint::JsonObject => {}
+                GrammarConstraint::JsonSchema(s) => {
+                    let _ = parse_validated_json_schema(s)?;
+                }
+                GrammarConstraint::Ebnf(_) => return Err(LlmError::GrammarRejected),
+            }
             serde_json::to_string(&serde_json::Value::Object(body)).map_err(|e| {
                 LlmError::TransportFailed {
                     detail: e.to_string(),
@@ -686,9 +741,32 @@ pub fn build_provider_request_body_ext(
                 );
             }
             body.insert("contents".to_owned(), serde_json::Value::Array(contents));
+            let mut gen_cfg = serde_json::Map::new();
+            gen_cfg.insert(
+                "maxOutputTokens".to_owned(),
+                serde_json::json!(req.max_output_tokens),
+            );
+            match &req.grammar {
+                GrammarConstraint::None => {}
+                GrammarConstraint::JsonObject => {
+                    gen_cfg.insert(
+                        "responseMimeType".to_owned(),
+                        serde_json::json!("application/json"),
+                    );
+                }
+                GrammarConstraint::JsonSchema(s) => {
+                    let schema = parse_validated_json_schema(s)?;
+                    gen_cfg.insert(
+                        "responseMimeType".to_owned(),
+                        serde_json::json!("application/json"),
+                    );
+                    gen_cfg.insert("responseSchema".to_owned(), schema);
+                }
+                GrammarConstraint::Ebnf(_) => return Err(LlmError::GrammarRejected),
+            }
             body.insert(
                 "generationConfig".to_owned(),
-                serde_json::json!({ "maxOutputTokens": req.max_output_tokens }),
+                serde_json::Value::Object(gen_cfg),
             );
             if let Some(tools) = parsed_tools {
                 body.insert(
@@ -800,6 +878,13 @@ pub fn build_provider_request_body_ext(
                     "toolConfig".to_owned(),
                     serde_json::json!({ "tools": tools }),
                 );
+            }
+            match &req.grammar {
+                GrammarConstraint::None | GrammarConstraint::JsonObject => {}
+                GrammarConstraint::JsonSchema(s) => {
+                    let _ = parse_validated_json_schema(s)?;
+                }
+                GrammarConstraint::Ebnf(_) => return Err(LlmError::GrammarRejected),
             }
             serde_json::to_string(&serde_json::Value::Object(body)).map_err(|e| {
                 LlmError::TransportFailed {
@@ -915,6 +1000,17 @@ pub fn parse_sse_event(
             })
         }
         WireProtocol::OpenAiChat => {
+            if let Some(err_obj) = val.get("error").filter(|v| !v.is_null()) {
+                let code = sanitize_stream_error_code(
+                    err_obj
+                        .get("type")
+                        .or_else(|| err_obj.get("code"))
+                        .and_then(serde_json::Value::as_str),
+                );
+                return Err(LlmError::TransportFailed {
+                    detail: format!("OpenAI stream error: {code}"),
+                });
+            }
             let mut delta = ParsedSseDelta::default();
             if let Some(choice) = val
                 .get("choices")
@@ -1072,17 +1168,11 @@ pub fn parse_sse_event(
                     delta.done = true;
                 }
                 "error" => {
-                    let err_type = val
-                        .get("error")
-                        .and_then(|e| e.get("type"))
-                        .and_then(serde_json::Value::as_str)
-                        .filter(|s| {
-                            !s.is_empty()
-                                && s.len() <= 64
-                                && s.bytes()
-                                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-                        })
-                        .unwrap_or("unknown");
+                    let err_type = sanitize_stream_error_code(
+                        val.get("error")
+                            .and_then(|e| e.get("type"))
+                            .and_then(serde_json::Value::as_str),
+                    );
                     return Err(LlmError::TransportFailed {
                         detail: format!("Anthropic stream error: {err_type}"),
                     });
@@ -1092,6 +1182,14 @@ pub fn parse_sse_event(
             Ok(delta)
         }
         WireProtocol::GoogleGemini => {
+            if let Some(err_obj) = val.get("error").filter(|v| !v.is_null()) {
+                let code = sanitize_stream_error_code(
+                    err_obj.get("status").and_then(serde_json::Value::as_str),
+                );
+                return Err(LlmError::TransportFailed {
+                    detail: format!("Gemini stream error: {code}"),
+                });
+            }
             let mut delta = ParsedSseDelta::default();
             if let Some(parts) = val
                 .get("candidates")
@@ -1139,6 +1237,19 @@ pub fn parse_sse_event(
             Ok(delta)
         }
         WireProtocol::AwsBedrockConverse => {
+            for exc_key in [
+                "internalServerException",
+                "modelStreamErrorException",
+                "throttlingException",
+                "validationException",
+                "serviceUnavailableException",
+            ] {
+                if val.get(exc_key).is_some_and(|v| !v.is_null()) {
+                    return Err(LlmError::TransportFailed {
+                        detail: format!("Bedrock stream error: {exc_key}"),
+                    });
+                }
+            }
             let mut delta = ParsedSseDelta::default();
             if let Some(d) = val.get("contentBlockDelta").and_then(|b| b.get("delta")) {
                 if let Some(t) = d.get("text").and_then(serde_json::Value::as_str) {
@@ -1225,14 +1336,30 @@ pub fn parse_non_stream_response(
                 text = serde_json::to_string(&serde_json::json!({ "tool_calls": tc }))
                     .unwrap_or_default();
             }
-            let usage = val.get("usage").filter(|v| !v.is_null()).map(|u| LlmUsage {
-                input_tokens: json_u32(u, "prompt_tokens"),
-                cached_input_tokens: extract_openai_cached_tokens(u, &val),
-                output_tokens: json_u32(u, "completion_tokens"),
-                cache_creation_input_tokens: 0,
-                cache_miss_reason: None,
-                estimated_usd_micros: 0,
-            });
+            let usage = if let Some(u) = val.get("usage").filter(|v| !v.is_null()) {
+                Some(LlmUsage {
+                    input_tokens: json_u32(u, "prompt_tokens"),
+                    cached_input_tokens: extract_openai_cached_tokens(u, &val),
+                    output_tokens: json_u32(u, "completion_tokens"),
+                    cache_creation_input_tokens: 0,
+                    cache_miss_reason: None,
+                    estimated_usd_micros: 0,
+                })
+            } else {
+                val.get("timings").filter(|v| !v.is_null()).map(|t| {
+                    let cache_n = json_u32(t, "cache_n");
+                    let prompt_n = json_u32(t, "prompt_n");
+                    let predicted_n = json_u32(t, "predicted_n");
+                    LlmUsage {
+                        input_tokens: cache_n.saturating_add(prompt_n),
+                        cached_input_tokens: cache_n,
+                        cache_creation_input_tokens: 0,
+                        output_tokens: predicted_n,
+                        cache_miss_reason: None,
+                        estimated_usd_micros: 0,
+                    }
+                })
+            };
             Ok((text, usage))
         }
         WireProtocol::AnthropicMessages => {
@@ -1312,6 +1439,11 @@ pub fn parse_non_stream_response(
                     {
                         text.push_str(t);
                     }
+                    if let Some(fc) = part.get("functionCall")
+                        && let Ok(s) = serde_json::to_string(fc)
+                    {
+                        text.push_str(&s);
+                    }
                 }
             }
             let usage = val.get("usageMetadata").map(|u| LlmUsage {
@@ -1335,17 +1467,25 @@ pub fn parse_non_stream_response(
                 for block in blocks {
                     if let Some(t) = block.get("text").and_then(serde_json::Value::as_str) {
                         text.push_str(t);
+                    } else if let Some(tu) = block.get("toolUse")
+                        && let Ok(s) = serde_json::to_string(tu)
+                    {
+                        text.push_str(&s);
                     }
                 }
             }
-            let usage = val.get("usage").map(|u| LlmUsage {
-                input_tokens: json_u32(u, "inputTokens"),
-                cached_input_tokens: json_u32(u, "cacheReadInputTokens"),
-                cache_creation_input_tokens: json_u32(u, "cacheWriteInputTokens"),
-                output_tokens: json_u32(u, "outputTokens"),
-                cache_miss_reason: None,
-                estimated_usd_micros: 0,
-            });
+            let usage = val
+                .get("usage")
+                .or_else(|| val.get("metadata").and_then(|m| m.get("usage")))
+                .filter(|v| !v.is_null())
+                .map(|u| LlmUsage {
+                    input_tokens: json_u32(u, "inputTokens"),
+                    cached_input_tokens: json_u32(u, "cacheReadInputTokens"),
+                    cache_creation_input_tokens: json_u32(u, "cacheWriteInputTokens"),
+                    output_tokens: json_u32(u, "outputTokens"),
+                    cache_miss_reason: None,
+                    estimated_usd_micros: 0,
+                });
             Ok((text, usage))
         }
     }
@@ -1362,6 +1502,25 @@ fn extract_openai_cached_tokens(u: &serde_json::Value, root: &serde_json::Value)
                 .filter(|&v| v > 0)
         })
         .unwrap_or(0)
+}
+
+fn parse_validated_json_schema(raw: &str) -> Result<serde_json::Value, LlmError> {
+    let val: serde_json::Value =
+        serde_json::from_str(raw).map_err(|_| LlmError::GrammarRejected)?;
+    if !val.is_object() {
+        return Err(LlmError::GrammarRejected);
+    }
+    Ok(val)
+}
+
+fn sanitize_stream_error_code(raw: Option<&str>) -> &str {
+    raw.filter(|s| {
+        !s.is_empty()
+            && s.len() <= 64
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+    })
+    .unwrap_or("unknown")
 }
 
 fn json_u32(val: &serde_json::Value, key: &str) -> u32 {

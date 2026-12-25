@@ -4646,3 +4646,165 @@ fn wave4z_anthropic_sse_error_event_fails_closed() {
         "expected sanitized unknown error, got {sanitized:?}"
     );
 }
+
+#[test]
+fn wave5a_multi_protocol_grammar_framing_non_stream_parity_and_stream_errors() {
+    use srx_llm::sse::{WireProtocol, build_provider_request_body, parse_non_stream_response};
+
+    let schema = r#"{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}"#;
+    let mut req = make_req(
+        51,
+        1,
+        51,
+        ModelIntent::Standard,
+        CacheRetention::Default,
+        GrammarConstraint::JsonObject,
+    );
+    req.model_id = "test-model".to_owned();
+    req.messages_json = r#"[{"role":"user","content":"hi"}]"#.to_owned();
+
+    // 1. JsonObject and JsonSchema framing for OpenAiChat, OpenAiResponses, and GoogleGemini.
+    let chat_obj: serde_json::Value = serde_json::from_str(
+        &build_provider_request_body(WireProtocol::OpenAiChat, &req, false)
+            .unwrap_or_else(|e| panic!("chat json_object: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("parse chat obj: {e}"));
+    assert_eq!(chat_obj["response_format"]["type"], "json_object");
+
+    let resp_obj: serde_json::Value = serde_json::from_str(
+        &build_provider_request_body(WireProtocol::OpenAiResponses, &req, false)
+            .unwrap_or_else(|e| panic!("responses json_object: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("parse resp obj: {e}"));
+    assert_eq!(resp_obj["text"]["format"]["type"], "json_object");
+
+    let gem_obj: serde_json::Value = serde_json::from_str(
+        &build_provider_request_body(WireProtocol::GoogleGemini, &req, false)
+            .unwrap_or_else(|e| panic!("gemini json_object: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("parse gem obj: {e}"));
+    assert_eq!(
+        gem_obj["generationConfig"]["responseMimeType"],
+        "application/json"
+    );
+
+    req.grammar = GrammarConstraint::JsonSchema(schema.to_owned());
+    let chat_sch: serde_json::Value = serde_json::from_str(
+        &build_provider_request_body(WireProtocol::OpenAiChat, &req, false)
+            .unwrap_or_else(|e| panic!("chat json_schema: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("parse chat sch: {e}"));
+    assert_eq!(chat_sch["response_format"]["type"], "json_schema");
+    assert_eq!(chat_sch["response_format"]["json_schema"]["strict"], true);
+
+    let resp_sch: serde_json::Value = serde_json::from_str(
+        &build_provider_request_body(WireProtocol::OpenAiResponses, &req, false)
+            .unwrap_or_else(|e| panic!("responses json_schema: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("parse resp sch: {e}"));
+    assert_eq!(resp_sch["text"]["format"]["type"], "json_schema");
+    assert_eq!(resp_sch["text"]["format"]["strict"], true);
+
+    let gem_sch: serde_json::Value = serde_json::from_str(
+        &build_provider_request_body(WireProtocol::GoogleGemini, &req, false)
+            .unwrap_or_else(|e| panic!("gemini json_schema: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("parse gem sch: {e}"));
+    assert_eq!(
+        gem_sch["generationConfig"]["responseSchema"]["type"],
+        "object"
+    );
+
+    // 2. Ebnf and invalid/non-object JsonSchema fail closed across all 5 cloud protocols.
+    for proto in [
+        WireProtocol::OpenAiChat,
+        WireProtocol::OpenAiResponses,
+        WireProtocol::AnthropicMessages,
+        WireProtocol::GoogleGemini,
+        WireProtocol::AwsBedrockConverse,
+    ] {
+        for bad_grammar in [
+            GrammarConstraint::Ebnf("root ::= \"x\"".to_owned()),
+            GrammarConstraint::JsonSchema("{bad".to_owned()),
+            GrammarConstraint::JsonSchema("123".to_owned()),
+        ] {
+            req.grammar = bad_grammar;
+            assert!(
+                matches!(
+                    build_provider_request_body(proto, &req, false),
+                    Err(LlmError::GrammarRejected)
+                ),
+                "expected GrammarRejected for {proto:?}"
+            );
+        }
+    }
+
+    // 3. Non-stream timings synthesis (OpenAiChat) and tool-call extraction (Gemini, Bedrock).
+    let (oai_txt, oai_usage) = parse_non_stream_response(
+        WireProtocol::OpenAiChat,
+        r#"{"choices":[{"message":{"content":"hi"}}],"timings":{"cache_n":40,"prompt_n":10,"predicted_n":7}}"#,
+    )
+    .unwrap_or_else(|e| panic!("oai non-stream timings: {e}"));
+    assert_eq!(oai_txt, "hi");
+    let ou = oai_usage.unwrap_or_else(|| panic!("expected synthesized timings usage"));
+    assert_eq!(ou.input_tokens, 50);
+    assert_eq!(ou.cached_input_tokens, 40);
+    assert_eq!(ou.output_tokens, 7);
+
+    let (gem_txt, _) = parse_non_stream_response(
+        WireProtocol::GoogleGemini,
+        r#"{"candidates":[{"content":{"parts":[{"functionCall":{"name":"read","args":{"p":"a"}}}]}}]}"#,
+    )
+    .unwrap_or_else(|e| panic!("gem non-stream tool: {e}"));
+    assert!(gem_txt.contains("\"name\":\"read\""));
+
+    let (br_txt, br_usage) = parse_non_stream_response(
+        WireProtocol::AwsBedrockConverse,
+        r#"{"output":{"message":{"content":[{"toolUse":{"name":"grep","input":{"q":"x"}}}]}},"metadata":{"usage":{"inputTokens":20,"outputTokens":5,"cacheReadInputTokens":100,"cacheWriteInputTokens":12}}}"#,
+    )
+    .unwrap_or_else(|e| panic!("br non-stream tool: {e}"));
+    assert!(br_txt.contains("\"name\":\"grep\""));
+    let bu = br_usage.unwrap_or_else(|| panic!("expected bedrock metadata.usage"));
+    assert_eq!(bu.input_tokens, 20);
+    assert_eq!(bu.output_tokens, 5);
+    assert_eq!(bu.cached_input_tokens, 100);
+    assert_eq!(bu.cache_creation_input_tokens, 12);
+
+    // 4. Mid-stream errors propagate with sanitized error codes across OpenAI, Gemini, Bedrock.
+    let oai_err = srx_llm::sse::parse_sse_event(
+        WireProtocol::OpenAiChat,
+        None,
+        r#"{"error":{"type":"server_error"}}"#,
+    );
+    assert!(matches!(
+        oai_err,
+        Err(LlmError::TransportFailed { ref detail }) if detail == "OpenAI stream error: server_error"
+    ));
+    let gem_err = srx_llm::sse::parse_sse_event(
+        WireProtocol::GoogleGemini,
+        None,
+        r#"{"error":{"status":"RESOURCE_EXHAUSTED"}}"#,
+    );
+    assert!(matches!(
+        gem_err,
+        Err(LlmError::TransportFailed { ref detail }) if detail == "Gemini stream error: RESOURCE_EXHAUSTED"
+    ));
+    let gem_bad = srx_llm::sse::parse_sse_event(
+        WireProtocol::GoogleGemini,
+        None,
+        r#"{"error":{"status":"bad\nstatus"}}"#,
+    );
+    assert!(matches!(
+        gem_bad,
+        Err(LlmError::TransportFailed { ref detail }) if detail == "Gemini stream error: unknown"
+    ));
+    let br_err = srx_llm::sse::parse_sse_event(
+        WireProtocol::AwsBedrockConverse,
+        None,
+        r#"{"throttlingException":{"message":"slow down"}}"#,
+    );
+    assert!(matches!(
+        br_err,
+        Err(LlmError::TransportFailed { ref detail }) if detail == "Bedrock stream error: throttlingException"
+    ));
+}
