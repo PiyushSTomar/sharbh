@@ -1270,7 +1270,7 @@ pub struct DiagBundleDto {
 }
 
 // ============================================================================
-// OpenCode parity RPCs (`0x0080..=0x0096`)
+// OpenCode parity RPCs (`0x0080..=0x0098`)
 // ============================================================================
 
 /// Creates a durable chat session (`CMD_CHAT_SESSION_CREATE`).
@@ -1321,6 +1321,8 @@ pub const CMD_MACHINE_LIST: u16 = 0x0095;
 pub const CMD_MACHINE_MANAGE: u16 = 0x0096;
 /// Marks a hash-anchored diff review comment resolved or reopened (`CMD_DIFF_COMMENT_RESOLVE`).
 pub const CMD_DIFF_COMMENT_RESOLVE: u16 = 0x0097;
+/// Updates chat session metadata (`title`, `archived`, and/or `agent_mode`) (`CMD_CHAT_SESSION_UPDATE`).
+pub const CMD_CHAT_SESSION_UPDATE: u16 = 0x0098;
 
 /// Delivery mode for `session_inbox` prompt admission (`FF-022`).
 #[derive(
@@ -1423,6 +1425,8 @@ pub struct ChatSessionRecord {
     #[serde(default)]
     pub parent_session_id: Option<String>,
     pub repo_id: String,
+    #[serde(default)]
+    pub title: String,
     pub agent_mode: String,
     pub autonomy_mode: String,
     pub sandbox_tier: String,
@@ -1472,9 +1476,32 @@ pub struct ChatSessionCreateReq {
     #[serde(default)]
     pub repo_id: Option<String>,
     #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
     pub agent_mode: Option<String>,
     #[serde(default)]
     pub parent_session_id: Option<String>,
+}
+
+/// Request payload for `CMD_CHAT_SESSION_LIST` (`0x0081`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChatSessionListReq {
+    #[serde(default)]
+    pub include_archived: bool,
+}
+
+/// Request payload for `CMD_CHAT_SESSION_UPDATE` (`0x0098`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChatSessionUpdateReq {
+    pub session_id: String,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub archived: Option<bool>,
+    #[serde(default)]
+    pub agent_mode: Option<String>,
 }
 
 /// Request payload identifying one chat session (`GET`, `DELETE`, `INTERRUPT`).
@@ -2985,4 +3012,48 @@ pub struct DeltaShareReq {
 #[serde(deny_unknown_fields)]
 pub struct DeltaShareResp {
     pub link: String,
+}
+
+#[cfg(test)]
+mod opencode_session_update_tests {
+    use super::*;
+
+    #[test]
+    fn chat_session_list_update_and_legacy_title_default_roundtrip() {
+        let list_req = ChatSessionListReq {
+            include_archived: true,
+        };
+        let list_json = serde_json::to_string(&list_req).unwrap_or_default();
+        let list_dec: ChatSessionListReq = serde_json::from_str(&list_json).unwrap_or_default();
+        assert_eq!(list_dec, list_req);
+
+        let upd_req = ChatSessionUpdateReq {
+            session_id: String::from("01950000-0000-7000-8000-000000000001"),
+            title: Some(String::from("Fix auth redirect")),
+            archived: Some(false),
+            agent_mode: Some(String::from("Plan")),
+        };
+        let upd_json = serde_json::to_string(&upd_req).unwrap_or_default();
+        let upd_dec: ChatSessionUpdateReq = serde_json::from_str(&upd_json).unwrap_or_default();
+        assert_eq!(upd_dec, upd_req);
+
+        // Legacy ChatSessionRecord without `title` decodes with empty title.
+        let legacy = r#"{
+            "session_id": "01950000-0000-7000-8000-000000000001",
+            "repo_id": "sharbh",
+            "agent_mode": "Build",
+            "autonomy_mode": "PairXp",
+            "sandbox_tier": "Tier2OsSandbox",
+            "egress_tier": "AirgapLocal",
+            "tainted": false,
+            "archived": false,
+            "created_ns": 1,
+            "updated_ns": 2
+        }"#;
+        let parsed: Result<ChatSessionRecord, _> = serde_json::from_str(legacy);
+        assert!(parsed.is_ok());
+        if let Ok(rec) = parsed {
+            assert_eq!(rec.title, "");
+        }
+    }
 }

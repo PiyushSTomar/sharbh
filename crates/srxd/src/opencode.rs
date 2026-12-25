@@ -13,10 +13,11 @@ use srx_proto::{
     AuthProviderReq, AuthProviderResp, ChatCompactReq, ChatCompactResp, ChatInboxCancelReq,
     ChatInboxItemDto, ChatNodeRecord, ChatPromptReq, ChatPromptResp, ChatRevertReq, ChatRevertResp,
     ChatSessionCreateReq, ChatSessionDetailResp, ChatSessionExportResp, ChatSessionIdReq,
-    ChatSessionMoveReq, ChatSessionRecord, DiffCommentAddReq, DiffCommentListReq,
-    DiffCommentRecord, DiffCommentResolveReq, DiffCommentResolveResp, InboxDeliveryMode,
-    MachineManageReq, MachineRecord, PairExchangeReq, PairExchangeResp, PinSyncAction, PinSyncReq,
-    PinSyncResp, PushClearReq, PushRegisterReq, RevertPhaseDto, VoiceSessionReq, VoiceSessionResp,
+    ChatSessionMoveReq, ChatSessionRecord, ChatSessionUpdateReq, DiffCommentAddReq,
+    DiffCommentListReq, DiffCommentRecord, DiffCommentResolveReq, DiffCommentResolveResp,
+    InboxDeliveryMode, MachineManageReq, MachineRecord, PairExchangeReq, PairExchangeResp,
+    PinSyncAction, PinSyncReq, PinSyncResp, PushClearReq, PushRegisterReq, RevertPhaseDto,
+    VoiceSessionReq, VoiceSessionResp,
 };
 use srx_store::{DiffAnnotationRow, SessionNodeRow, SessionRow};
 use srx_sys::{OsClock, SystemClock};
@@ -175,6 +176,36 @@ fn is_destructive_voice_command(text: &str) -> bool {
     .any(|kw| lower.contains(kw))
 }
 
+fn sanitize_session_title(raw: &str, max_chars: usize) -> String {
+    let scrubbed = scrub_text(raw);
+    let mut cleaned = String::with_capacity(scrubbed.len());
+    let mut prev_space = false;
+    for ch in scrubbed.chars() {
+        if ch.is_ascii_control()
+            || matches!(
+                ch,
+                '\u{200E}'
+                    | '\u{200F}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2066}'..='\u{2069}'
+                    | '\u{FEFF}'
+            )
+        {
+            continue;
+        }
+        if ch.is_whitespace() {
+            if !cleaned.is_empty() && !prev_space {
+                cleaned.push(' ');
+                prev_space = true;
+            }
+        } else {
+            cleaned.push(ch);
+            prev_space = false;
+        }
+    }
+    cleaned.trim().chars().take(max_chars).collect()
+}
+
 fn to_session_record(row: SessionRow) -> ChatSessionRecord {
     ChatSessionRecord {
         session_id: uuid::Uuid::from_bytes(row.session_id).to_string(),
@@ -182,6 +213,7 @@ fn to_session_record(row: SessionRow) -> ChatSessionRecord {
             .parent_session_id
             .map(|p| uuid::Uuid::from_bytes(p).to_string()),
         repo_id: row.repo_id,
+        title: row.title,
         agent_mode: row.agent_mode,
         autonomy_mode: row.autonomy_mode,
         sandbox_tier: row.sandbox_tier,
@@ -573,11 +605,24 @@ impl DaemonRuntime {
             .map(ToOwned::to_owned)
             .or_else(|| parent_row.as_ref().map(|p| p.agent_mode.clone()))
             .unwrap_or_else(|| "Build".to_owned());
+        let title = req
+            .title
+            .as_deref()
+            .map(|t| sanitize_session_title(t, 120))
+            .filter(|t| !t.is_empty())
+            .or_else(|| {
+                parent_row
+                    .as_ref()
+                    .filter(|p| !p.title.trim().is_empty())
+                    .map(|p| sanitize_session_title(&format!("Fork: {}", p.title), 120))
+            })
+            .unwrap_or_default();
         let row = db
             .create_chat_session(
                 sid,
                 parent,
                 &repo_id,
+                &title,
                 &mode,
                 &format!("{:?}", self.axes.autonomy),
                 &format!("{:?}", self.axes.sandbox),
@@ -609,16 +654,75 @@ impl DaemonRuntime {
         Ok(to_session_record(row))
     }
 
-    /// Lists non-archived chat sessions (`CMD_CHAT_SESSION_LIST`).
-    pub fn handle_chat_session_list(&self) -> Result<Vec<ChatSessionRecord>, DaemonError> {
+    /// Lists chat sessions (`CMD_CHAT_SESSION_LIST`), optionally including archived rows.
+    pub fn handle_chat_session_list(
+        &self,
+        include_archived: bool,
+    ) -> Result<Vec<ChatSessionRecord>, DaemonError> {
         let db = self
             .kernel_db
             .lock()
             .map_err(|_| DaemonError::Store("kernel_db lock poisoned".to_owned()))?;
         let rows = db
-            .list_chat_sessions(200)
+            .list_chat_sessions_with_archived(200, include_archived)
             .map_err(|e| DaemonError::Store(e.to_string()))?;
         Ok(rows.into_iter().map(to_session_record).collect())
+    }
+
+    /// Updates chat session metadata (`title`, `archived`, and/or `agent_mode`) (`CMD_CHAT_SESSION_UPDATE`).
+    pub fn handle_chat_session_update(
+        &self,
+        req: &ChatSessionUpdateReq,
+    ) -> Result<ChatSessionRecord, DaemonError> {
+        let sid = parse_uuid16(&req.session_id, "session_id")?;
+        if req.title.is_none() && req.archived.is_none() && req.agent_mode.is_none() {
+            return Err(DaemonError::BadRequest(
+                "update requires at least one of title, archived, or agent_mode".to_owned(),
+            ));
+        }
+        let clean_title = req.title.as_deref().map(|t| sanitize_session_title(t, 120));
+        let clean_mode = match req.agent_mode.as_deref().map(str::trim) {
+            None => None,
+            Some("Build" | "build") => Some("Build"),
+            Some("Plan" | "plan") => Some("Plan"),
+            Some("General" | "general") => Some("General"),
+            Some("Explore" | "explore") => Some("Explore"),
+            Some(other) => {
+                return Err(DaemonError::BadRequest(format!(
+                    "invalid agent_mode '{other}' (expected Build, Plan, General, or Explore)"
+                )));
+            }
+        };
+        let now_ns = SystemClock.now_ns();
+        let updated = {
+            let db = self
+                .kernel_db
+                .lock()
+                .map_err(|_| DaemonError::Store("kernel_db lock poisoned".to_owned()))?;
+            db.update_chat_session(
+                sid,
+                clean_title.as_deref(),
+                req.archived,
+                clean_mode,
+                now_ns,
+            )
+            .map_err(|e| DaemonError::Store(e.to_string()))?
+            .ok_or_else(|| {
+                DaemonError::BadRequest(format!("session not found: {}", req.session_id))
+            })?
+        };
+        self.append_oc_audit(
+            "srxd:chat",
+            "chat_session_update",
+            &serde_json::json!({
+                "session_id": req.session_id,
+                "renamed": clean_title.is_some(),
+                "archived": req.archived,
+                "agent_mode": clean_mode,
+            })
+            .to_string(),
+        );
+        Ok(to_session_record(updated))
     }
 
     /// Returns a chat session with all persisted nodes and pending inbox items (`CMD_CHAT_SESSION_GET`).
@@ -700,6 +804,7 @@ impl DaemonRuntime {
     ) -> Result<ChatSessionExportResp, DaemonError> {
         let mut detail = self.handle_chat_session_get(req)?;
         detail.session.repo_id = scrub_text(&detail.session.repo_id);
+        detail.session.title = scrub_text(&detail.session.title);
         for node in &mut detail.nodes {
             node.content = scrub_text(&node.content);
             if let Some(ref mut r) = node.reasoning {
@@ -737,6 +842,7 @@ impl DaemonRuntime {
                 new_sid,
                 None,
                 &scrub_text(&req.session.repo_id),
+                &sanitize_session_title(&req.session.title, 120),
                 &req.session.agent_mode,
                 &format!("{:?}", self.axes.autonomy),
                 &format!("{:?}", self.axes.sandbox),
@@ -895,6 +1001,14 @@ impl DaemonRuntime {
             .map_err(|e| DaemonError::Store(e.to_string()))?;
             if req.delivery == InboxDeliveryMode::Steer {
                 let _ = db.mark_session_inbox_delivered(sid, inbox_id);
+            }
+            if let Ok(Some(sess)) = db.get_chat_session(sid)
+                && sess.title.is_empty()
+            {
+                let auto_title = sanitize_session_title(&prompt_redacted, 72);
+                if !auto_title.is_empty() {
+                    let _ = db.update_chat_session(sid, Some(&auto_title), None, None, now_ns);
+                }
             }
         }
 
@@ -2086,9 +2200,29 @@ mod tests {
         // and rejects nonexistent parent session IDs.
         let parent_sess = rt.handle_chat_session_create(&ChatSessionCreateReq {
             repo_id: Some("repo-fork".to_owned()),
+            title: None,
             agent_mode: Some("Plan".to_owned()),
             parent_session_id: None,
         })?;
+        assert!(parent_sess.title.is_empty());
+        // Read-only /btw must not auto-title the session.
+        let _ = rt.handle_chat_prompt(&ChatPromptReq {
+            session_id: parent_sess.session_id.clone(),
+            prompt: "side note question".to_owned(),
+            delivery: InboxDeliveryMode::Steer,
+            agent_mode: "Plan".to_owned(),
+            model_id: None,
+            attachments: Vec::new(),
+            btw: true,
+        })?;
+        assert!(
+            rt.handle_chat_session_get(&ChatSessionIdReq {
+                session_id: parent_sess.session_id.clone(),
+            })?
+            .session
+            .title
+            .is_empty()
+        );
         let _ = rt.handle_chat_prompt(&ChatPromptReq {
             session_id: parent_sess.session_id.clone(),
             prompt: "parent turn one".to_owned(),
@@ -2101,8 +2235,61 @@ mod tests {
         let parent_before = rt.handle_chat_session_get(&ChatSessionIdReq {
             session_id: parent_sess.session_id.clone(),
         })?;
+        assert_eq!(parent_before.session.title, "parent turn one");
+        // Rename scrubs secrets and strips BiDi/control chars.
+        let renamed = rt.handle_chat_session_update(&ChatSessionUpdateReq {
+            session_id: parent_sess.session_id.clone(),
+            title: Some(
+                "  Clean\u{202E}  Title sk-ant-api03-1234567890abcdefghijklmnop\n".to_owned(),
+            ),
+            archived: None,
+            agent_mode: Some("Explore".to_owned()),
+        })?;
+        assert_eq!(renamed.agent_mode, "Explore");
+        assert!(!renamed.title.contains("sk-ant-api03-"));
+        assert!(!renamed.title.contains('\u{202E}'));
+        assert!(!renamed.title.contains('\n'));
+        assert!(renamed.title.starts_with("Clean Title "));
+        // Export + import preserves sanitized title.
+        let exported = rt.handle_chat_session_export(&ChatSessionIdReq {
+            session_id: parent_sess.session_id.clone(),
+        })?;
+        assert_eq!(exported.session.title, renamed.title);
+        let imported = rt.handle_chat_session_import(&exported)?;
+        assert_eq!(imported.title, renamed.title);
+        // Archive -> list(false) hides it -> list(true) includes it -> unarchive restores it.
+        let archived = rt.handle_chat_session_update(&ChatSessionUpdateReq {
+            session_id: imported.session_id.clone(),
+            title: None,
+            archived: Some(true),
+            agent_mode: None,
+        })?;
+        assert!(archived.archived);
+        assert!(
+            !rt.handle_chat_session_list(false)?
+                .iter()
+                .any(|s| s.session_id == imported.session_id)
+        );
+        assert!(
+            rt.handle_chat_session_list(true)?
+                .iter()
+                .any(|s| s.session_id == imported.session_id && s.archived)
+        );
+        let unarchived = rt.handle_chat_session_update(&ChatSessionUpdateReq {
+            session_id: imported.session_id.clone(),
+            title: None,
+            archived: Some(false),
+            agent_mode: None,
+        })?;
+        assert!(!unarchived.archived);
+        assert!(
+            rt.handle_chat_session_list(false)?
+                .iter()
+                .any(|s| s.session_id == imported.session_id)
+        );
         let forked = rt.handle_chat_session_create(&ChatSessionCreateReq {
             repo_id: None,
+            title: None,
             agent_mode: None,
             parent_session_id: Some(parent_sess.session_id.clone()),
         })?;
@@ -2111,7 +2298,8 @@ mod tests {
             Some(parent_sess.session_id.as_str())
         );
         assert_eq!(forked.repo_id, "repo-fork");
-        assert_eq!(forked.agent_mode, "Plan");
+        assert_eq!(forked.agent_mode, "Explore");
+        assert!(forked.title.starts_with("Fork: Clean Title "));
         let forked_before = rt.handle_chat_session_get(&ChatSessionIdReq {
             session_id: forked.session_id.clone(),
         })?;
@@ -2143,6 +2331,7 @@ mod tests {
         assert!(matches!(
             rt.handle_chat_session_create(&ChatSessionCreateReq {
                 repo_id: None,
+                title: None,
                 agent_mode: None,
                 parent_session_id: Some(missing_parent),
             }),

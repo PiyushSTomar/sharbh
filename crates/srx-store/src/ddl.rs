@@ -814,6 +814,7 @@ CREATE TABLE sessions (
     parent_session_id BLOB NULL CHECK (parent_session_id IS NULL OR length(parent_session_id) = 16),
     project_id BLOB NULL CHECK (project_id IS NULL OR length(project_id) = 16),
     repo_id TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
     autonomy_mode TEXT NOT NULL,
     agent_mode TEXT NOT NULL DEFAULT 'Build' CHECK (agent_mode IN ('Build','Plan','General','Explore')),
     sandbox_tier TEXT NOT NULL,

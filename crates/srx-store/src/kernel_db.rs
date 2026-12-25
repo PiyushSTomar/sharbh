@@ -1096,6 +1096,11 @@ impl KernelStore {
             "ALTER TABLE diff_annotations ADD COLUMN resolved INTEGER NOT NULL DEFAULT 0 CHECK (resolved IN (0, 1))",
             [],
         );
+        // Idempotent additive column upgrade for pre-existing `sessions` tables.
+        let _ = conn.execute(
+            "ALTER TABLE sessions ADD COLUMN title TEXT NOT NULL DEFAULT ''",
+            [],
+        );
         if !is_memory && let Some(path) = db_path {
             chmod_sidecars_0600_nofollow(path)?;
         }
@@ -5126,6 +5131,7 @@ pub struct SessionRow {
     pub session_id: [u8; 16],
     pub parent_session_id: Option<[u8; 16]>,
     pub repo_id: String,
+    pub title: String,
     pub autonomy_mode: String,
     pub agent_mode: String,
     pub sandbox_tier: String,
@@ -5279,6 +5285,7 @@ impl KernelStore {
         session_id: [u8; 16],
         parent_session_id: Option<[u8; 16]>,
         repo_id: &str,
+        title: &str,
         agent_mode: &str,
         autonomy_mode: &str,
         sandbox_tier: &str,
@@ -5292,14 +5299,15 @@ impl KernelStore {
         let conn = self.lock()?;
         conn.execute(
             "INSERT INTO sessions (
-                session_id, parent_session_id, project_id, repo_id,
+                session_id, parent_session_id, project_id, repo_id, title,
                 autonomy_mode, agent_mode, sandbox_tier, egress_tier,
                 tainted, archived_ns, created_ns, updated_ns
-            ) VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?7, 0, NULL, ?8, ?8)",
+            ) VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?7, ?8, 0, NULL, ?9, ?9)",
             params![
                 session_id.as_slice(),
                 parent_session_id.as_ref().map(|p| p.as_slice()),
                 repo_id,
+                title,
                 autonomy_mode,
                 norm_mode,
                 sandbox_tier,
@@ -5312,6 +5320,7 @@ impl KernelStore {
             session_id,
             parent_session_id,
             repo_id: repo_id.to_owned(),
+            title: title.to_owned(),
             autonomy_mode: autonomy_mode.to_owned(),
             agent_mode: norm_mode.to_owned(),
             sandbox_tier: sandbox_tier.to_owned(),
@@ -5325,17 +5334,33 @@ impl KernelStore {
 
     /// Lists non-archived chat sessions ordered by most recently updated first.
     pub fn list_chat_sessions(&self, limit: usize) -> Result<Vec<SessionRow>, KernelError> {
+        self.list_chat_sessions_with_archived(limit, false)
+    }
+
+    /// Lists chat sessions ordered by most recently updated first, optionally including archived rows.
+    pub fn list_chat_sessions_with_archived(
+        &self,
+        limit: usize,
+        include_archived: bool,
+    ) -> Result<Vec<SessionRow>, KernelError> {
         let lim = i64::try_from(limit.clamp(1, 500)).unwrap_or(500);
         let conn = self.lock()?;
+        let sql = if include_archived {
+            "SELECT session_id, parent_session_id, repo_id, title, autonomy_mode, agent_mode,
+                    sandbox_tier, egress_tier, tainted, archived_ns, created_ns, updated_ns
+             FROM sessions
+             ORDER BY updated_ns DESC
+             LIMIT ?1"
+        } else {
+            "SELECT session_id, parent_session_id, repo_id, title, autonomy_mode, agent_mode,
+                    sandbox_tier, egress_tier, tainted, archived_ns, created_ns, updated_ns
+             FROM sessions
+             WHERE archived_ns IS NULL
+             ORDER BY updated_ns DESC
+             LIMIT ?1"
+        };
         let mut stmt = conn
-            .prepare(
-                "SELECT session_id, parent_session_id, repo_id, autonomy_mode, agent_mode,
-                        sandbox_tier, egress_tier, tainted, archived_ns, created_ns, updated_ns
-                 FROM sessions
-                 WHERE archived_ns IS NULL
-                 ORDER BY updated_ns DESC
-                 LIMIT ?1",
-            )
+            .prepare(sql)
             .map_err(|e| KernelError::Storage(format!("prepare list_chat_sessions: {e}")))?;
         let rows = stmt
             .query_map(params![lim], |r| {
@@ -5347,10 +5372,11 @@ impl KernelStore {
                     r.get::<_, String>(4)?,
                     r.get::<_, String>(5)?,
                     r.get::<_, String>(6)?,
-                    r.get::<_, i64>(7)? != 0,
-                    r.get::<_, Option<i64>>(8)?,
-                    r.get::<_, i64>(9)?,
+                    r.get::<_, String>(7)?,
+                    r.get::<_, i64>(8)? != 0,
+                    r.get::<_, Option<i64>>(9)?,
                     r.get::<_, i64>(10)?,
+                    r.get::<_, i64>(11)?,
                 ))
             })
             .map_err(|e| KernelError::Storage(format!("query list_chat_sessions: {e}")))?;
@@ -5360,6 +5386,7 @@ impl KernelStore {
                 sid,
                 pid,
                 repo_id,
+                title,
                 autonomy_mode,
                 agent_mode,
                 sandbox_tier,
@@ -5373,6 +5400,7 @@ impl KernelStore {
                 session_id: bytes_to_arr16(&sid)?,
                 parent_session_id: pid.as_deref().map(bytes_to_arr16).transpose()?,
                 repo_id,
+                title,
                 autonomy_mode,
                 agent_mode,
                 sandbox_tier,
@@ -5394,7 +5422,7 @@ impl KernelStore {
         let conn = self.lock()?;
         let row = conn
             .query_row(
-                "SELECT session_id, parent_session_id, repo_id, autonomy_mode, agent_mode,
+                "SELECT session_id, parent_session_id, repo_id, title, autonomy_mode, agent_mode,
                         sandbox_tier, egress_tier, tainted, archived_ns, created_ns, updated_ns
                  FROM sessions WHERE session_id = ?1",
                 params![session_id.as_slice()],
@@ -5407,10 +5435,11 @@ impl KernelStore {
                         r.get::<_, String>(4)?,
                         r.get::<_, String>(5)?,
                         r.get::<_, String>(6)?,
-                        r.get::<_, i64>(7)? != 0,
-                        r.get::<_, Option<i64>>(8)?,
-                        r.get::<_, i64>(9)?,
+                        r.get::<_, String>(7)?,
+                        r.get::<_, i64>(8)? != 0,
+                        r.get::<_, Option<i64>>(9)?,
                         r.get::<_, i64>(10)?,
+                        r.get::<_, i64>(11)?,
                     ))
                 },
             )
@@ -5422,6 +5451,7 @@ impl KernelStore {
                 sid,
                 pid,
                 repo_id,
+                title,
                 autonomy_mode,
                 agent_mode,
                 sandbox_tier,
@@ -5434,6 +5464,7 @@ impl KernelStore {
                 session_id: bytes_to_arr16(&sid)?,
                 parent_session_id: pid.as_deref().map(bytes_to_arr16).transpose()?,
                 repo_id,
+                title,
                 autonomy_mode,
                 agent_mode,
                 sandbox_tier,
@@ -5444,6 +5475,46 @@ impl KernelStore {
                 updated_ns,
             })),
         }
+    }
+
+    /// Updates `title`, `archived_ns`, and/or `agent_mode` for one chat session.
+    pub fn update_chat_session(
+        &self,
+        session_id: [u8; 16],
+        title: Option<&str>,
+        archived: Option<bool>,
+        agent_mode: Option<&str>,
+        now_ns: i64,
+    ) -> Result<Option<SessionRow>, KernelError> {
+        let norm_mode = agent_mode.map(validate_agent_mode_sql).transpose()?;
+        let Some(mut row) = self.get_chat_session(session_id)? else {
+            return Ok(None);
+        };
+        if let Some(t) = title {
+            row.title = t.to_owned();
+        }
+        if let Some(arch) = archived {
+            row.archived_ns = if arch { Some(now_ns) } else { None };
+        }
+        if let Some(m) = norm_mode {
+            row.agent_mode = m.to_owned();
+        }
+        row.updated_ns = now_ns;
+        let conn = self.lock()?;
+        conn.execute(
+            "UPDATE sessions
+             SET title = ?1, archived_ns = ?2, agent_mode = ?3, updated_ns = ?4
+             WHERE session_id = ?5",
+            params![
+                row.title,
+                row.archived_ns,
+                row.agent_mode,
+                row.updated_ns,
+                session_id.as_slice(),
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("update_chat_session: {e}")))?;
+        Ok(Some(row))
     }
 
     /// Updates `repo_id` when moving a chat session to another workspace directory.
@@ -6133,6 +6204,7 @@ mod local_automation_tests {
             sid,
             None,
             "repo-a",
+            "Initial Title",
             "Build",
             "PairXp",
             "Tier2OsSandbox",
@@ -6140,7 +6212,13 @@ mod local_automation_tests {
             100,
         )?;
         assert_eq!(sess.agent_mode, "Build");
+        assert_eq!(sess.title, "Initial Title");
         assert_eq!(store.list_chat_sessions(10)?.len(), 1);
+        let updated = store
+            .update_chat_session(sid, Some("Renamed Title"), None, Some("Plan"), 150)?
+            .unwrap_or_else(|| panic!("expected updated session row"));
+        assert_eq!(updated.title, "Renamed Title");
+        assert_eq!(updated.agent_mode, "Plan");
         assert!(store.move_chat_session(sid, "repo-b", 200)?);
         assert_eq!(
             store.get_chat_session(sid)?.map(|s| s.repo_id),
@@ -6207,6 +6285,14 @@ mod local_automation_tests {
 
         assert!(store.archive_chat_session(sid, 300)?);
         assert!(store.list_chat_sessions(10)?.is_empty());
+        let with_arch = store.list_chat_sessions_with_archived(10, true)?;
+        assert_eq!(with_arch.len(), 1);
+        assert!(with_arch[0].archived_ns.is_some());
+        let restored = store
+            .update_chat_session(sid, None, Some(false), None, 310)?
+            .unwrap_or_else(|| panic!("expected restored session row"));
+        assert!(restored.archived_ns.is_none());
+        assert_eq!(store.list_chat_sessions(10)?.len(), 1);
 
         let _ = std::fs::remove_file(&tmp);
         Ok(())
