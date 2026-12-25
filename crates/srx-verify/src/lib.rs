@@ -71,7 +71,8 @@ pub use lanes::{
     SqliteVerifyCache, StructuralAssertionScanner, VerifyCacheStats, check_deferred_ratchet,
     compute_file_assertion_delta, evaluate_bug_refutation, evaluate_lean4_proof_report,
     evaluate_migration_sql, evaluate_mutation_report, evaluate_mutation_report_envelope,
-    parse_deferred_register, validate_lean4_proof_source,
+    parse_deferred_register, scan_disallowed_method_allows, strip_comments_and_strings,
+    validate_lean4_proof_source,
 };
 pub use lattice::{
     compute_disposition, enforce_bucket_cap, is_transient_unknown, verify_override_allowed,

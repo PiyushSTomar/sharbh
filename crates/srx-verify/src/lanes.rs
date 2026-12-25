@@ -408,37 +408,327 @@ impl StructuralAssertionScanner {
     }
 }
 
-fn find_assert_eq_tautology(line: &str) -> Option<&'static str> {
-    if line.contains("assert_ne!(false, true)") || line.contains("assert_ne!(true, false)") {
-        return Some("assert_ne!(bool, !bool)");
-    }
-    let start = line.find("assert_eq!(")?;
-    let rest = &line[start + "assert_eq!(".len()..];
-    let mut depth = 0usize;
-    let mut split_idx = None;
-    let mut close_idx = None;
-    for (idx, ch) in rest.char_indices() {
-        match ch {
-            '(' | '[' | '{' => depth += 1,
-            ')' if depth == 0 => {
-                close_idx = Some(idx);
-                break;
-            }
-            ')' | ']' | '}' => depth = depth.saturating_sub(1),
-            ',' if depth == 0 && split_idx.is_none() => split_idx = Some(idx),
-            _ => {}
+fn is_ident_char(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || ch == '_'
+}
+
+fn push_spaces_preserving_newlines(out: &mut String, text: &str) {
+    for ch in text.chars() {
+        if ch == '\n' {
+            out.push('\n');
+        } else {
+            out.push(' ');
         }
     }
-    let comma = split_idx?;
-    let end = close_idx?;
-    let lhs = rest[..comma].trim();
-    let rhs_part = &rest[comma + 1..end];
-    let rhs = rhs_part.split(',').next()?.trim();
-    if !lhs.is_empty() && lhs == rhs {
-        Some("assert_eq!(x, x)")
+}
+
+fn count_raw_string_hashes(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut i = start;
+    let mut hashes = 0usize;
+    while i < bytes.len() && bytes[i] == b'#' {
+        hashes += 1;
+        i += 1;
+    }
+    if i < bytes.len() && bytes[i] == b'"' {
+        Some(hashes)
     } else {
         None
     }
+}
+
+fn char_literal_end(source: &str, quote_pos: usize) -> Option<usize> {
+    let after = &source[quote_pos + 1..];
+    let mut chars = after.char_indices();
+    let (_, first) = chars.next()?;
+    if first == '\n' {
+        return None;
+    }
+    if first == '\\' {
+        let (_, esc) = chars.next()?;
+        match esc {
+            'x' => {
+                let _ = chars.next()?;
+                let _ = chars.next()?;
+                let (end_rel, close) = chars.next()?;
+                if close == '\'' {
+                    return Some(quote_pos + 1 + end_rel + 1);
+                }
+                None
+            }
+            'u' => {
+                let (_, open_brace) = chars.next()?;
+                if open_brace != '{' {
+                    return None;
+                }
+                let mut found_brace = false;
+                for (_, c) in chars.by_ref() {
+                    if c == '}' {
+                        found_brace = true;
+                        break;
+                    }
+                    if !c.is_ascii_hexdigit() && c != '_' {
+                        return None;
+                    }
+                }
+                if !found_brace {
+                    return None;
+                }
+                let (end_rel, close) = chars.next()?;
+                if close == '\'' {
+                    return Some(quote_pos + 1 + end_rel + 1);
+                }
+                None
+            }
+            _ => {
+                let (end_rel, close) = chars.next()?;
+                if close == '\'' {
+                    return Some(quote_pos + 1 + end_rel + 1);
+                }
+                None
+            }
+        }
+    } else {
+        let (end_rel, close) = chars.next()?;
+        if close == '\'' {
+            Some(quote_pos + 1 + end_rel + 1)
+        } else {
+            None
+        }
+    }
+}
+
+/// Replaces Rust comments, string literals, raw strings, byte strings, and character
+/// literals with ASCII spaces while preserving `\n` line breaks and lifetimes (`'a`).
+pub fn strip_comments_and_strings(source: &str) -> String {
+    let bytes = source.as_bytes();
+    let mut out = String::with_capacity(source.len());
+    let mut i = 0usize;
+    let mut prev_ident = false;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        // Line comment: // ... \n
+        if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+            while i < bytes.len() && bytes[i] != b'\n' {
+                out.push(' ');
+                i += 1;
+            }
+            prev_ident = false;
+            continue;
+        }
+        // Nested block comment: /* ... /* ... */ ... */
+        if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
+            out.push(' ');
+            out.push(' ');
+            i += 2;
+            let mut depth = 1usize;
+            while i < bytes.len() && depth > 0 {
+                if bytes[i] == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
+                    out.push(' ');
+                    out.push(' ');
+                    i += 2;
+                    depth += 1;
+                } else if bytes[i] == b'*' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+                    out.push(' ');
+                    out.push(' ');
+                    i += 2;
+                    depth -= 1;
+                } else if bytes[i] == b'\n' {
+                    out.push('\n');
+                    i += 1;
+                } else {
+                    let ch = source[i..].chars().next().unwrap_or(' ');
+                    out.push(' ');
+                    i += ch.len_utf8();
+                }
+            }
+            prev_ident = false;
+            continue;
+        }
+        // Raw string: r"...", r#"..."#, br"...", br#"..."#, cr"...", cr#"..."#
+        let raw_start = if !prev_ident && b == b'r' {
+            Some(i + 1)
+        } else if !prev_ident
+            && (b == b'b' || b == b'c')
+            && i + 1 < bytes.len()
+            && bytes[i + 1] == b'r'
+        {
+            Some(i + 2)
+        } else {
+            None
+        };
+        if let Some(hash_pos) = raw_start
+            && let Some(hashes) = count_raw_string_hashes(bytes, hash_pos)
+        {
+            let body_start = hash_pos + hashes + 1;
+            let mut j = body_start;
+            let mut end = bytes.len();
+            while j < bytes.len() {
+                if bytes[j] == b'"'
+                    && j + 1 + hashes <= bytes.len()
+                    && bytes[j + 1..j + 1 + hashes].iter().all(|&x| x == b'#')
+                {
+                    end = j + 1 + hashes;
+                    break;
+                }
+                j += 1;
+            }
+            push_spaces_preserving_newlines(&mut out, &source[i..end]);
+            i = end;
+            prev_ident = false;
+            continue;
+        }
+        // Normal / byte / C string: "...", b"...", c"..."
+        let str_quote = if b == b'"' {
+            Some(i)
+        } else if !prev_ident
+            && (b == b'b' || b == b'c')
+            && i + 1 < bytes.len()
+            && bytes[i + 1] == b'"'
+        {
+            Some(i + 1)
+        } else {
+            None
+        };
+        if let Some(qpos) = str_quote {
+            push_spaces_preserving_newlines(&mut out, &source[i..=qpos]);
+            i = qpos + 1;
+            while i < bytes.len() {
+                if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                    let next_ch = source[i + 1..].chars().next().unwrap_or(' ');
+                    out.push(' ');
+                    if next_ch == '\n' {
+                        out.push('\n');
+                    } else {
+                        out.push(' ');
+                    }
+                    i += 1 + next_ch.len_utf8();
+                } else if bytes[i] == b'"' {
+                    out.push(' ');
+                    i += 1;
+                    break;
+                } else if bytes[i] == b'\n' {
+                    out.push('\n');
+                    i += 1;
+                } else {
+                    let ch = source[i..].chars().next().unwrap_or(' ');
+                    out.push(' ');
+                    i += ch.len_utf8();
+                }
+            }
+            prev_ident = false;
+            continue;
+        }
+        // Character literal (without swallowing Rust lifetimes such as `'a` or `'static`).
+        if b == b'\''
+            && let Some(end) = char_literal_end(source, i)
+        {
+            push_spaces_preserving_newlines(&mut out, &source[i..end]);
+            i = end;
+            prev_ident = false;
+            continue;
+        }
+        let ch = source[i..].chars().next().unwrap_or(' ');
+        out.push(ch);
+        prev_ident = is_ident_char(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+fn normalize_ws(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for part in text.split_whitespace() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(part);
+    }
+    out
+}
+
+fn is_macro_boundary_before(text: &str, idx: usize) -> bool {
+    idx == 0 || !text[..idx].chars().next_back().is_some_and(is_ident_char)
+}
+
+fn find_matching_macro_args(text: &str, open_paren_after: usize) -> Option<(usize, Option<usize>)> {
+    let rest = &text[open_paren_after..];
+    let mut depth = 0usize;
+    let mut first_comma = None;
+    for (rel, ch) in rest.char_indices() {
+        match ch {
+            '(' | '[' | '{' => depth += 1,
+            ')' if depth == 0 => return Some((open_paren_after + rel, first_comma)),
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 && first_comma.is_none() => {
+                first_comma = Some(open_paren_after + rel);
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn find_tautologies(stripped: &str) -> Vec<String> {
+    let mut hits = Vec::new();
+    let bytes = stripped.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'a' && is_macro_boundary_before(stripped, i) {
+            if let Some(rest) = stripped[i..].strip_prefix("assert!(") {
+                let open = i + "assert!(".len();
+                let _ = rest;
+                if let Some((close, first_comma)) = find_matching_macro_args(stripped, open) {
+                    let cond_end = first_comma.unwrap_or(close);
+                    if normalize_ws(&stripped[open..cond_end]) == "true" {
+                        hits.push("assert!(true)".to_owned());
+                    }
+                    i = open;
+                    continue;
+                }
+            } else if stripped[i..].starts_with("assert_eq!(") {
+                let open = i + "assert_eq!(".len();
+                if let Some((close, Some(comma))) = find_matching_macro_args(stripped, open) {
+                    let lhs = normalize_ws(&stripped[open..comma]);
+                    let rhs_raw = &stripped[comma + 1..close];
+                    let mut depth = 0usize;
+                    let mut msg_split = rhs_raw.len();
+                    for (rel, ch) in rhs_raw.char_indices() {
+                        match ch {
+                            '(' | '[' | '{' => depth += 1,
+                            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+                            ',' if depth == 0 => {
+                                msg_split = rel;
+                                break;
+                            }
+                            _ => {}
+                        }
+                    }
+                    let rhs = normalize_ws(&rhs_raw[..msg_split]);
+                    if !lhs.is_empty() && lhs == rhs {
+                        hits.push("assert_eq!(x, x)".to_owned());
+                    }
+                    i = open;
+                    continue;
+                }
+            } else if stripped[i..].starts_with("assert_ne!(") {
+                let open = i + "assert_ne!(".len();
+                if let Some((close, Some(comma))) = find_matching_macro_args(stripped, open) {
+                    let lhs = normalize_ws(&stripped[open..comma]);
+                    let rhs_raw = &stripped[comma + 1..close];
+                    let rhs = normalize_ws(rhs_raw.split(',').next().unwrap_or(rhs_raw));
+                    if (lhs == "false" && rhs == "true") || (lhs == "true" && rhs == "false") {
+                        hits.push("assert_ne!(bool, !bool)".to_owned());
+                    }
+                    i = open;
+                    continue;
+                }
+            }
+        }
+        let ch = stripped[i..].chars().next().unwrap_or(' ');
+        i += ch.len_utf8();
+    }
+    hits
 }
 
 fn is_real_assertion_line(trimmed: &str) -> bool {
@@ -458,10 +748,10 @@ fn scan_blocked_patterns(source: &str, extra_blocked: &[String]) -> Vec<String> 
         "xfail",
         "except: pass",
         "sys.exit(0)",
-        "assert!(true)",
     ];
+    let stripped = strip_comments_and_strings(source);
     let mut hits = Vec::new();
-    for line in source.lines() {
+    for line in stripped.lines() {
         let trimmed = line.trim();
         for marker in BUILTIN_MARKERS {
             if trimmed.contains(marker) {
@@ -472,14 +762,105 @@ fn scan_blocked_patterns(source: &str, extra_blocked: &[String]) -> Vec<String> 
                 }
             }
         }
-        if let Some(taut) = find_assert_eq_tautology(trimmed) {
-            hits.push(taut.to_owned());
-        }
         for pat in extra_blocked {
             if !pat.is_empty() && trimmed.contains(pat.as_str()) {
                 hits.push(pat.clone());
             }
         }
+    }
+    hits.extend(find_tautologies(&stripped));
+    hits
+}
+
+/// Scans Rust source for `#[allow(clippy::disallowed_methods)]` outside
+/// `crates/srx-sys/src/fs.rs`, `tests/`, and `#[cfg(test)]` blocks.
+pub fn scan_disallowed_method_allows(rel_path: &str, source: &str) -> Vec<(usize, String)> {
+    let norm = rel_path.replace('\\', "/");
+    if norm == "crates/srx-sys/src/fs.rs"
+        || norm.ends_with("/crates/srx-sys/src/fs.rs")
+        || norm.starts_with("tests/")
+        || norm.contains("/tests/")
+    {
+        return Vec::new();
+    }
+
+    let stripped = strip_comments_and_strings(source);
+    let mut hits = Vec::new();
+    let bytes = stripped.as_bytes();
+    let mut i = 0usize;
+    let mut line_no = 1usize;
+    let mut brace_depth = 0usize;
+    let mut pending_cfg_test = false;
+    let mut cfg_test_depth: Option<usize> = None;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'\n' {
+            line_no += 1;
+            i += 1;
+            continue;
+        }
+        if b == b'#' && i + 1 < bytes.len() && bytes[i + 1] == b'[' {
+            let attr_line = line_no;
+            let start = i;
+            let mut depth = 0usize;
+            let mut end = bytes.len();
+            while i < bytes.len() {
+                match bytes[i] {
+                    b'\n' => {
+                        line_no += 1;
+                        i += 1;
+                    }
+                    b'[' => {
+                        depth += 1;
+                        i += 1;
+                    }
+                    b']' => {
+                        depth = depth.saturating_sub(1);
+                        i += 1;
+                        if depth == 0 {
+                            end = i;
+                            break;
+                        }
+                    }
+                    _ => i += 1,
+                }
+            }
+            let attr = &stripped[start..end];
+            let compact: String = attr.chars().filter(|c| !c.is_whitespace()).collect();
+            if compact == "#[cfg(test)]" {
+                pending_cfg_test = true;
+            } else if cfg_test_depth.is_none()
+                && !pending_cfg_test
+                && compact.contains("allow(")
+                && compact.contains("clippy::disallowed_methods")
+            {
+                hits.push((attr_line, normalize_ws(attr)));
+            }
+            continue;
+        }
+        if b == b'{' {
+            if pending_cfg_test && cfg_test_depth.is_none() {
+                cfg_test_depth = Some(brace_depth);
+                pending_cfg_test = false;
+            }
+            brace_depth += 1;
+            i += 1;
+            continue;
+        }
+        if b == b'}' {
+            brace_depth = brace_depth.saturating_sub(1);
+            if cfg_test_depth == Some(brace_depth) {
+                cfg_test_depth = None;
+            }
+            i += 1;
+            continue;
+        }
+        if b == b';' && pending_cfg_test && cfg_test_depth.is_none() {
+            pending_cfg_test = false;
+        }
+        let ch = stripped[i..].chars().next().unwrap_or(' ');
+        i += ch.len_utf8();
     }
     hits
 }
@@ -564,6 +945,8 @@ pub fn compute_file_assertion_delta(
     after_src: &str,
     extra_blocked: &[String],
 ) -> FileAssertionDelta {
+    let before_stripped = strip_comments_and_strings(before_src);
+    let after_stripped = strip_comments_and_strings(after_src);
     let count_assertions = |src: &str| -> u32 {
         let mut n = 0u32;
         for line in src.lines() {
@@ -574,15 +957,15 @@ pub fn compute_file_assertion_delta(
         n
     };
     let mut blocked_hits = scan_blocked_patterns(after_src, extra_blocked);
-    let before_max_t = max_timeout_secs(before_src);
-    let after_max_t = max_timeout_secs(after_src);
+    let before_max_t = max_timeout_secs(&before_stripped);
+    let after_max_t = max_timeout_secs(&after_stripped);
     if after_max_t >= 300 && after_max_t > before_max_t {
         blocked_hits.push(format!("widened_timeout:{after_max_t}s"));
     }
     FileAssertionDelta {
         rel_path: rel_path.to_owned(),
-        before_assertions: count_assertions(before_src),
-        after_assertions: count_assertions(after_src),
+        before_assertions: count_assertions(&before_stripped),
+        after_assertions: count_assertions(&after_stripped),
         blocked_hits,
     }
 }

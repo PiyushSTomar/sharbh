@@ -31,24 +31,25 @@ use srx_verify::{
     canonical_manifest_signing_bytes, check_deferred_ratchet, composite_mldsa65_ed25519_prehash,
     compute_file_assertion_delta, decode_base64_strict, emit_cedar_invariants_smt2, encode_base64,
     evaluate_ade_bench, evaluate_adebench_memory, evaluate_ademark, evaluate_assertion_balance,
-    evaluate_diff_scope, evaluate_lean4_proof_report, evaluate_migration_sql,
-    evaluate_miri_boundary, evaluate_mutation_report, evaluate_mutation_report_envelope,
-    evaluate_new_code_gate, evaluate_pqc_constant_time, evaluate_replay_token_run,
-    evaluate_rp2350_pqc_budget, evaluate_sca_reachability, evaluate_smt_policy_proof,
-    evaluate_suppression_event, evaluate_verus_proof, export_offline_proof_bundle,
-    export_release_attestation_bundle_json, extract_tree_borrows_advisories,
-    generate_cyclonedx_16_sbom_json, generate_workspace_cyclonedx_16_sbom_json,
-    hash_confined_tree_sha384, ingest_incident_alert, ingest_sarif_bytes, is_valid_rfc3339_utc,
-    normalized_code_token_hash, parse_cargo_metadata_components, parse_deferred_register,
-    record_replay_tape, replay_tape_offline, run_cedar_invariant_witness_checks,
-    run_cvc5_formal_proof, scan_secrets_lane0, sign_suppression_event, validate_lean4_proof_source,
-    verify_hybrid_release_manifest, verify_hybrid_release_manifest_persistent,
-    verify_offline_proof_bundle, verify_release_attestation_bundle_json,
+    evaluate_bug_refutation, evaluate_diff_scope, evaluate_lean4_proof_report,
+    evaluate_migration_sql, evaluate_miri_boundary, evaluate_mutation_report,
+    evaluate_mutation_report_envelope, evaluate_new_code_gate, evaluate_pqc_constant_time,
+    evaluate_replay_token_run, evaluate_rp2350_pqc_budget, evaluate_sca_reachability,
+    evaluate_smt_policy_proof, evaluate_suppression_event, evaluate_verus_proof,
+    export_offline_proof_bundle, export_release_attestation_bundle_json,
+    extract_tree_borrows_advisories, generate_cyclonedx_16_sbom_json,
+    generate_workspace_cyclonedx_16_sbom_json, hash_confined_tree_sha384, ingest_incident_alert,
+    ingest_sarif_bytes, is_valid_rfc3339_utc, normalized_code_token_hash,
+    parse_cargo_metadata_components, parse_deferred_register, record_replay_tape,
+    replay_tape_offline, run_cedar_invariant_witness_checks, run_cvc5_formal_proof,
+    scan_disallowed_method_allows, scan_secrets_lane0, sign_suppression_event,
+    validate_lean4_proof_source, verify_hybrid_release_manifest,
+    verify_hybrid_release_manifest_persistent, verify_offline_proof_bundle,
+    verify_release_attestation_bundle_json,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
-use std::fs::{self, OpenOptions};
-use std::io::Read;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -92,6 +93,15 @@ fn print_help() {
         "  srx-verify lane2 --mutation-json <path> [--eval-utc <rfc3339>] [--cache-db <path>] [--json]"
     );
     println!(
+        "  srx-verify lane2 --cargo-mutants-json <path> --change-id <hex32-or-uuid> --tree-oid <hex64> [--eval-utc <rfc3339>] [--cache-db <path>] [--json]"
+    );
+    println!(
+        "  srx-verify assert-delta --before <path> --after <path> [--rel-path <path>] [--json]"
+    );
+    println!("  srx-verify assert-balance --report-json <path> [--json]");
+    println!("  srx-verify bug-refute --base-json <path> --head-json <path> [--json]");
+    println!("  srx-verify scan-allow --root <path> [--json]");
+    println!(
         "  srx-verify bench (--ademark-json <path> [--budget-json <path>] | --ade-bench-json <path> | --adebench-json <path>) [--cache-db <path>] [--json]"
     );
     println!(
@@ -115,91 +125,6 @@ fn set_once<T>(slot: &mut Option<T>, val: T, flag: &str) -> Result<(), String> {
     }
     *slot = Some(val);
     Ok(())
-}
-
-fn ensure_existing_regular_file(path: &Path, label: &str) -> Result<(), String> {
-    let meta = fs::symlink_metadata(path).map_err(|e| format!("cannot inspect '{label}': {e}"))?;
-    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
-        return Err(format!("'{label}' must be a regular non-symlink file"));
-    }
-    Ok(())
-}
-
-#[cfg(any(
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "freebsd",
-    target_os = "openbsd",
-    target_os = "netbsd",
-    target_os = "dragonfly"
-))]
-const fn unix_o_nofollow() -> i32 {
-    0x0100
-}
-
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly"
-    )),
-    any(target_arch = "aarch64", target_arch = "arm")
-))]
-const fn unix_o_nofollow() -> i32 {
-    0o100000
-}
-
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly"
-    )),
-    not(any(target_arch = "aarch64", target_arch = "arm"))
-))]
-const fn unix_o_nofollow() -> i32 {
-    0o400000
-}
-
-#[cfg(any(
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "freebsd",
-    target_os = "openbsd",
-    target_os = "netbsd",
-    target_os = "dragonfly"
-))]
-const fn unix_o_nonblock() -> i32 {
-    0x0004
-}
-
-#[cfg(target_os = "linux")]
-const fn unix_o_nonblock() -> i32 {
-    0o4000
-}
-
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    ))
-))]
-const fn unix_o_nonblock() -> i32 {
-    0
 }
 
 fn now_utc_and_ns() -> (String, i64) {
@@ -240,48 +165,7 @@ fn to_hex(bytes: &[u8]) -> String {
 }
 
 fn read_capped_file(path: &Path, max_bytes: u64, label: &str) -> Result<Vec<u8>, String> {
-    ensure_existing_regular_file(path, label)?;
-    #[cfg(unix)]
-    let pre_meta = fs::symlink_metadata(path).map_err(|e| format!("cannot stat '{label}': {e}"))?;
-    #[cfg(unix)]
-    let file = {
-        use std::os::unix::fs::OpenOptionsExt;
-        OpenOptions::new()
-            .read(true)
-            .custom_flags(unix_o_nofollow() | unix_o_nonblock())
-            .open(path)
-            .map_err(|e| format!("cannot open '{label}': {e}"))?
-    };
-    #[cfg(not(unix))]
-    let file = std::fs::File::open(path).map_err(|e| format!("cannot open '{label}': {e}"))?;
-    let meta = file
-        .metadata()
-        .map_err(|e| format!("cannot inspect opened '{label}': {e}"))?;
-    if !meta.file_type().is_file() {
-        return Err(format!("'{label}' must be a regular non-symlink file"));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if (meta.dev(), meta.ino()) != (pre_meta.dev(), pre_meta.ino()) {
-            return Err(format!("'{label}' changed between stat and open"));
-        }
-    }
-    if meta.len() > max_bytes {
-        return Err(format!(
-            "'{label}' exceeds {} B limit ({} B)",
-            max_bytes,
-            meta.len()
-        ));
-    }
-    let mut buf = Vec::with_capacity(meta.len().min(64 * 1024) as usize);
-    file.take(max_bytes.saturating_add(1))
-        .read_to_end(&mut buf)
-        .map_err(|e| format!("cannot read '{label}': {e}"))?;
-    if buf.len() as u64 > max_bytes {
-        return Err(format!("'{label}' grew beyond {max_bytes} B limit"));
-    }
-    Ok(buf)
+    srx_sys::read_regular_file_capped(path, max_bytes, label).map_err(|e| e.to_string())
 }
 
 fn write_confined_atomic_file(out_path: &Path, bytes: &[u8], label: &str) -> Result<(), String> {
@@ -1650,7 +1534,9 @@ fn run_cli_cache(args: &[String]) -> Result<ExitCode, String> {
 
     let db = db_path.ok_or_else(|| "missing required --db <path>".to_owned())?;
     if do_clear {
-        ensure_existing_regular_file(&db, "verify_cache")?;
+        srx_sys::open_regular_read_nofollow(&db)
+            .map(|_| ())
+            .map_err(|e| e.to_string())?;
         let cache = SqliteVerifyCache::open(&db).map_err(|e| e.to_string())?;
         let cleared = cache.clear().map_err(|e| e.to_string())?;
         if as_json {
@@ -1843,10 +1729,106 @@ fn run_lane2_self_test() -> Result<(), String> {
     Ok(())
 }
 
+fn parse_hex_exact<const N: usize>(raw: &str, label: &str) -> Result<[u8; N], String> {
+    let cleaned: String = raw.chars().filter(|c| *c != '-').collect();
+    if cleaned.len() != N * 2 {
+        return Err(format!(
+            "{label} must be {} hex chars (got {})",
+            N * 2,
+            cleaned.len()
+        ));
+    }
+    let mut out = [0u8; N];
+    let bytes = cleaned.as_bytes();
+    for i in 0..N {
+        let hi = (bytes[i * 2] as char)
+            .to_digit(16)
+            .ok_or_else(|| format!("invalid hex char in {label}"))?;
+        let lo = (bytes[i * 2 + 1] as char)
+            .to_digit(16)
+            .ok_or_else(|| format!("invalid hex char in {label}"))?;
+        out[i] = ((hi << 4) | lo) as u8;
+    }
+    Ok(out)
+}
+
+fn parse_cargo_mutants_outcomes(
+    raw: &str,
+    change_id: ChangeId,
+    tree_oid: Oid,
+    recorded_ns: i64,
+) -> Result<MutationReport, String> {
+    let doc: serde_json::Value =
+        serde_json::from_str(raw).map_err(|e| format!("invalid cargo-mutants JSON: {e}"))?;
+    let outcomes = doc
+        .get("outcomes")
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| "cargo-mutants JSON missing 'outcomes' array".to_owned())?;
+    let mut total_mutants = 0u32;
+    let mut killed_mutants = 0u32;
+    let mut survived_mutants = 0u32;
+    let mut survived_ids = Vec::new();
+    for (idx, item) in outcomes.iter().enumerate() {
+        let summary = item
+            .get("summary")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let scenario = item
+            .get("scenario")
+            .map(|v| {
+                if let Some(s) = v.as_str() {
+                    s.to_owned()
+                } else {
+                    v.to_string()
+                }
+            })
+            .unwrap_or_else(|| format!("mutant-{idx}"));
+        match summary.as_str() {
+            "caughtmutant" | "caught" => {
+                total_mutants = total_mutants.saturating_add(1);
+                killed_mutants = killed_mutants.saturating_add(1);
+            }
+            "missedmutant" | "missed" => {
+                total_mutants = total_mutants.saturating_add(1);
+                survived_mutants = survived_mutants.saturating_add(1);
+                survived_ids.push(scenario);
+            }
+            "timeout" => {
+                total_mutants = total_mutants.saturating_add(1);
+                survived_mutants = survived_mutants.saturating_add(1);
+                survived_ids.push(format!("timeout:{scenario}"));
+            }
+            "unviable" => {}
+            _ => {}
+        }
+    }
+    let assurance_rank = if survived_mutants >= 1 {
+        AssuranceRank::UnverifiedCandidate
+    } else if total_mutants == 0 {
+        AssuranceRank::CoverageGap
+    } else {
+        AssuranceRank::ScopedExecutedClean
+    };
+    Ok(MutationReport {
+        change_id,
+        tree_oid,
+        total_mutants,
+        killed_mutants,
+        survived_mutants,
+        survived_ids,
+        assurance_rank,
+        recorded_ns,
+    })
+}
+
 fn run_cli_lane2(args: &[String]) -> Result<ExitCode, String> {
     let mut lean4_path: Option<PathBuf> = None;
     let mut verus_path: Option<PathBuf> = None;
     let mut mutation_path: Option<PathBuf> = None;
+    let mut cargo_mutants_path: Option<PathBuf> = None;
+    let mut change_id_raw: Option<String> = None;
+    let mut tree_oid_raw: Option<String> = None;
     let mut eval_utc: Option<String> = None;
     let mut cache_db: Option<PathBuf> = None;
     let mut json_out = false;
@@ -1869,6 +1851,21 @@ fn run_cli_lane2(args: &[String]) -> Result<ExitCode, String> {
                 PathBuf::from(next_flag(args, &mut i, "--mutation-json")?),
                 "--mutation-json",
             )?,
+            "--cargo-mutants-json" => set_once(
+                &mut cargo_mutants_path,
+                PathBuf::from(next_flag(args, &mut i, "--cargo-mutants-json")?),
+                "--cargo-mutants-json",
+            )?,
+            "--change-id" => set_once(
+                &mut change_id_raw,
+                next_flag(args, &mut i, "--change-id")?.to_owned(),
+                "--change-id",
+            )?,
+            "--tree-oid" => set_once(
+                &mut tree_oid_raw,
+                next_flag(args, &mut i, "--tree-oid")?.to_owned(),
+                "--tree-oid",
+            )?,
             "--eval-utc" => set_once(
                 &mut eval_utc,
                 next_flag(args, &mut i, "--eval-utc")?.to_owned(),
@@ -1887,10 +1884,12 @@ fn run_cli_lane2(args: &[String]) -> Result<ExitCode, String> {
 
     let mode_count = usize::from(lean4_path.is_some())
         + usize::from(verus_path.is_some())
-        + usize::from(mutation_path.is_some());
+        + usize::from(mutation_path.is_some())
+        + usize::from(cargo_mutants_path.is_some());
     if mode_count != 1 {
         return Err(
-            "lane2 requires exactly one of --lean4, --verus-json, or --mutation-json".to_owned(),
+            "lane2 requires exactly one of --lean4, --verus-json, --mutation-json, or --cargo-mutants-json"
+                .to_owned(),
         );
     }
 
@@ -1926,6 +1925,20 @@ fn run_cli_lane2(args: &[String]) -> Result<ExitCode, String> {
             serde_json::from_str(&raw).map_err(|e| format!("invalid MutationReport JSON: {e}"))?;
         evaluate_mutation_report_envelope(&mut_report, Sha384Digest([0u8; 48]), &utc)
             .map_err(|e| format!("mutation evaluation failed: {e}"))?
+    } else if let Some(path) = cargo_mutants_path {
+        let cid_hex =
+            change_id_raw.ok_or_else(|| "--cargo-mutants-json requires --change-id".to_owned())?;
+        let oid_hex =
+            tree_oid_raw.ok_or_else(|| "--cargo-mutants-json requires --tree-oid".to_owned())?;
+        let change_id = ChangeId(parse_hex_exact::<16>(&cid_hex, "--change-id")?);
+        let tree_oid = Oid {
+            algo: RepoHashAlgo::Sha256,
+            bytes: parse_hex_exact::<32>(&oid_hex, "--tree-oid")?,
+        };
+        let raw = read_regular_text_bounded(&path, "cargo-mutants-json", MAX_CLI_FILE_BYTES)?;
+        let mut_report = parse_cargo_mutants_outcomes(&raw, change_id, tree_oid, recorded_ns)?;
+        evaluate_mutation_report_envelope(&mut_report, Sha384Digest([0u8; 48]), &utc)
+            .map_err(|e| format!("cargo-mutants evaluation failed: {e}"))?
     } else {
         return Err("missing lane2 mode".to_owned());
     };
@@ -2031,6 +2044,34 @@ fn main() -> ExitCode {
             }
         },
         ["lane2", ..] => match run_cli_lane2(&args[1..]) {
+            Ok(code) => code,
+            Err(e) => {
+                eprintln!("ERROR: {e}");
+                ExitCode::FAILURE
+            }
+        },
+        ["assert-delta", ..] => match run_cli_assert_delta(&args[1..]) {
+            Ok(code) => code,
+            Err(e) => {
+                eprintln!("ERROR: {e}");
+                ExitCode::FAILURE
+            }
+        },
+        ["assert-balance", ..] => match run_cli_assert_balance(&args[1..]) {
+            Ok(code) => code,
+            Err(e) => {
+                eprintln!("ERROR: {e}");
+                ExitCode::FAILURE
+            }
+        },
+        ["bug-refute", ..] => match run_cli_bug_refute(&args[1..]) {
+            Ok(code) => code,
+            Err(e) => {
+                eprintln!("ERROR: {e}");
+                ExitCode::FAILURE
+            }
+        },
+        ["scan-allow", ..] => match run_cli_scan_allow(&args[1..]) {
             Ok(code) => code,
             Err(e) => {
                 eprintln!("ERROR: {e}");
@@ -2734,46 +2775,265 @@ fn run_cli_attest(args: &[String]) -> Result<ExitCode, String> {
 const MAX_AUDIT_RS_DEPTH: usize = 64;
 const MAX_AUDIT_RS_FILES: usize = 16_384;
 
-fn read_regular_text_bounded(path: &Path, label: &str, max_bytes: u64) -> Result<String, String> {
-    ensure_existing_regular_file(path, label)?;
-    let meta = fs::symlink_metadata(path).map_err(|e| format!("cannot stat '{label}': {e}"))?;
-    if meta.len() > max_bytes {
-        return Err(format!("'{label}' exceeds {max_bytes} byte cap"));
+fn run_cli_assert_delta(args: &[String]) -> Result<ExitCode, String> {
+    let mut before: Option<String> = None;
+    let mut after: Option<String> = None;
+    let mut rel_path: Option<String> = None;
+    let mut json_out = false;
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--before" => set_once(
+                &mut before,
+                next_flag(args, &mut i, "--before")?.to_owned(),
+                "--before",
+            )?,
+            "--after" => set_once(
+                &mut after,
+                next_flag(args, &mut i, "--after")?.to_owned(),
+                "--after",
+            )?,
+            "--rel-path" => set_once(
+                &mut rel_path,
+                next_flag(args, &mut i, "--rel-path")?.to_owned(),
+                "--rel-path",
+            )?,
+            "--json" => json_out = true,
+            other => return Err(format!("unknown assert-delta flag: {other}")),
+        }
+        i += 1;
     }
-    let mut opts = OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(unix_o_nofollow() | unix_o_nonblock());
+    let before_arg = before.ok_or_else(|| "missing required --before <path>".to_owned())?;
+    let after_arg = after.ok_or_else(|| "missing required --after <path>".to_owned())?;
+    let before_src = if before_arg.is_empty() {
+        String::new()
+    } else {
+        read_regular_text_bounded(Path::new(&before_arg), "before", MAX_CLI_FILE_BYTES)?
+    };
+    let after_src = if after_arg.is_empty() {
+        String::new()
+    } else {
+        read_regular_text_bounded(Path::new(&after_arg), "after", MAX_CLI_FILE_BYTES)?
+    };
+    let rel = rel_path.unwrap_or_else(|| {
+        if !after_arg.is_empty() {
+            after_arg.clone()
+        } else {
+            before_arg.clone()
+        }
+    });
+    let delta = compute_file_assertion_delta(&rel, &before_src, &after_src, &[]);
+    let gate = AssertionBalanceGate {
+        rule_pack_sha256: [0u8; 32],
+        blocked_patterns: Vec::new(),
+        enforce_per_file_floor: true,
+    };
+    let (status, disposition, findings) =
+        evaluate_assertion_balance(&gate, std::slice::from_ref(&delta));
+    let ok = status == VerificationStatus::Verified && disposition == Disposition::ShipEligible;
+    if json_out {
+        let payload = serde_json::json!({
+            "ok": ok,
+            "status": status,
+            "disposition": disposition,
+            "delta": delta,
+            "findings": findings,
+        });
+        println!("{payload}");
+    } else {
+        println!(
+            "srx-verify assert-delta: rel={} before={} after={} blocked={} findings={}",
+            delta.rel_path,
+            delta.before_assertions,
+            delta.after_assertions,
+            delta.blocked_hits.len(),
+            findings.len()
+        );
     }
-    let mut file = opts
-        .open(path)
-        .map_err(|e| format!("cannot open '{label}': {e}"))?;
-    let fmeta = file
-        .metadata()
-        .map_err(|e| format!("cannot inspect opened '{label}': {e}"))?;
-    if !fmeta.file_type().is_file() {
-        return Err(format!("'{label}' must be a regular non-symlink file"));
+    Ok(if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(2)
+    })
+}
+
+fn run_cli_assert_balance(args: &[String]) -> Result<ExitCode, String> {
+    let mut report_path: Option<PathBuf> = None;
+    let mut json_out = false;
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--report-json" => set_once(
+                &mut report_path,
+                PathBuf::from(next_flag(args, &mut i, "--report-json")?),
+                "--report-json",
+            )?,
+            "--json" => json_out = true,
+            other => return Err(format!("unknown assert-balance flag: {other}")),
+        }
+        i += 1;
     }
-    if fmeta.len() > max_bytes {
-        return Err(format!("'{label}' exceeds {max_bytes} byte cap"));
+    let path = report_path.ok_or_else(|| "missing required --report-json <path>".to_owned())?;
+    let raw = read_regular_text_bounded(&path, "report-json", MAX_CLI_FILE_BYTES)?;
+    let value: serde_json::Value =
+        serde_json::from_str(&raw).map_err(|e| format!("invalid report JSON: {e}"))?;
+    let deltas: Vec<FileAssertionDelta> = if value.is_array() {
+        serde_json::from_value(value)
+            .map_err(|e| format!("invalid FileAssertionDelta array: {e}"))?
+    } else if let Some(arr) = value.get("deltas") {
+        serde_json::from_value(arr.clone()).map_err(|e| format!("invalid deltas field: {e}"))?
+    } else {
+        return Err("report JSON must be an array or an object with 'deltas'".to_owned());
+    };
+    let gate = AssertionBalanceGate {
+        rule_pack_sha256: [0u8; 32],
+        blocked_patterns: Vec::new(),
+        enforce_per_file_floor: true,
+    };
+    let (status, disposition, findings) = evaluate_assertion_balance(&gate, &deltas);
+    let ok = status == VerificationStatus::Verified && disposition == Disposition::ShipEligible;
+    if json_out {
+        let payload = serde_json::json!({
+            "ok": ok,
+            "status": status,
+            "disposition": disposition,
+            "findings": findings,
+        });
+        println!("{payload}");
+    } else {
+        println!(
+            "srx-verify assert-balance: files={} findings={} disposition={:?}",
+            deltas.len(),
+            findings.len(),
+            disposition
+        );
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if (fmeta.dev(), fmeta.ino()) != (meta.dev(), meta.ino()) {
-            return Err(format!("'{label}' changed between stat and open"));
+    Ok(if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(2)
+    })
+}
+
+fn run_cli_bug_refute(args: &[String]) -> Result<ExitCode, String> {
+    let mut base_path: Option<PathBuf> = None;
+    let mut head_path: Option<PathBuf> = None;
+    let mut json_out = false;
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--base-json" => set_once(
+                &mut base_path,
+                PathBuf::from(next_flag(args, &mut i, "--base-json")?),
+                "--base-json",
+            )?,
+            "--head-json" => set_once(
+                &mut head_path,
+                PathBuf::from(next_flag(args, &mut i, "--head-json")?),
+                "--head-json",
+            )?,
+            "--json" => json_out = true,
+            other => return Err(format!("unknown bug-refute flag: {other}")),
+        }
+        i += 1;
+    }
+    let bp = base_path.ok_or_else(|| "missing required --base-json <path>".to_owned())?;
+    let hp = head_path.ok_or_else(|| "missing required --head-json <path>".to_owned())?;
+    let base_raw = read_regular_text_bounded(&bp, "base-json", MAX_CLI_FILE_BYTES)?;
+    let head_raw = read_regular_text_bounded(&hp, "head-json", MAX_CLI_FILE_BYTES)?;
+    let base_rep: VerifyReport =
+        serde_json::from_str(&base_raw).map_err(|e| format!("invalid base VerifyReport: {e}"))?;
+    let head_rep: VerifyReport =
+        serde_json::from_str(&head_raw).map_err(|e| format!("invalid head VerifyReport: {e}"))?;
+    let (status, disposition, reason) = evaluate_bug_refutation(&base_rep, &head_rep);
+    let ok = status == VerificationStatus::Verified && disposition == Disposition::ShipEligible;
+    if json_out {
+        let payload = serde_json::json!({
+            "ok": ok,
+            "status": status,
+            "disposition": disposition,
+            "reason": reason,
+        });
+        println!("{payload}");
+    } else {
+        println!(
+            "srx-verify bug-refute: ok={ok} disposition={:?} reason={}",
+            disposition,
+            reason.unwrap_or_default()
+        );
+    }
+    Ok(if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(2)
+    })
+}
+
+fn run_cli_scan_allow(args: &[String]) -> Result<ExitCode, String> {
+    let mut root: Option<PathBuf> = None;
+    let mut json_out = false;
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--root" => set_once(
+                &mut root,
+                PathBuf::from(next_flag(args, &mut i, "--root")?),
+                "--root",
+            )?,
+            "--json" => json_out = true,
+            other => return Err(format!("unknown scan-allow flag: {other}")),
+        }
+        i += 1;
+    }
+    let root_dir = root.ok_or_else(|| "missing required --root <path>".to_owned())?;
+    let mut files = Vec::new();
+    collect_rs_files_under(&root_dir, &mut files)?;
+    let mut violations = Vec::new();
+    for path in files {
+        let rel = path
+            .strip_prefix(&root_dir)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let text = read_regular_text_bounded(&path, &rel, MAX_CLI_FILE_BYTES)?;
+        for (line_no, attr) in scan_disallowed_method_allows(&rel, &text) {
+            violations.push(serde_json::json!({
+                "path": rel,
+                "line": line_no,
+                "attr": attr,
+            }));
         }
     }
-    let mut buf = Vec::new();
-    (&mut file)
-        .take(max_bytes + 1)
-        .read_to_end(&mut buf)
-        .map_err(|e| format!("cannot read '{label}': {e}"))?;
-    if buf.len() as u64 > max_bytes {
-        return Err(format!("'{label}' exceeds {max_bytes} byte cap"));
+    let ok = violations.is_empty();
+    if json_out {
+        let payload = serde_json::json!({
+            "ok": ok,
+            "violations": violations,
+        });
+        println!("{payload}");
+    } else if ok {
+        println!("srx-verify scan-allow: ok violations=0");
+    } else {
+        println!("srx-verify scan-allow: violations={}", violations.len());
+        for v in violations.iter().take(18) {
+            println!(
+                "  [T1:CLIPPY] {}:{} {}",
+                v["path"].as_str().unwrap_or_default(),
+                v["line"].as_u64().unwrap_or(0),
+                v["attr"].as_str().unwrap_or_default()
+            );
+        }
     }
+    Ok(if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(2)
+    })
+}
+
+fn read_regular_text_bounded(path: &Path, label: &str, max_bytes: u64) -> Result<String, String> {
+    let buf =
+        srx_sys::read_regular_file_capped(path, max_bytes, label).map_err(|e| e.to_string())?;
     String::from_utf8(buf).map_err(|e| format!("'{label}' is not valid UTF-8: {e}"))
 }
 
