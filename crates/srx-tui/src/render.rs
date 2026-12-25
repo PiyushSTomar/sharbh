@@ -9,8 +9,34 @@ use ratatui::backend::TestBackend;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph, Sparkline, Wrap};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Sparkline, Wrap};
+use srx_icons::theme::OutputCapability;
 use srx_icons::{DefaultIconRegistry, IconRegistry};
+
+/// Maps the active adaptive fidelity profile onto a Ratatui border style.
+#[must_use]
+pub const fn tui_border_type_for_morph(
+    profile: srx_proto::FidelityProfile,
+    focused: bool,
+    ascii_only: bool,
+) -> BorderType {
+    if ascii_only {
+        return BorderType::Plain;
+    }
+    match profile {
+        srx_proto::FidelityProfile::Terminal
+        | srx_proto::FidelityProfile::Embedded
+        | srx_proto::FidelityProfile::Flat => BorderType::Plain,
+        srx_proto::FidelityProfile::Balanced => BorderType::Rounded,
+        srx_proto::FidelityProfile::Full => {
+            if focused {
+                BorderType::Double
+            } else {
+                BorderType::Rounded
+            }
+        }
+    }
+}
 
 /// Renders the full pane layout or compact `srx mini` layout into `frame`.
 pub fn render_app(frame: &mut Frame<'_>, app: &TuiApp) {
@@ -269,9 +295,15 @@ fn pane_block(pane: TuiPane, app: &TuiApp) -> Block<'static> {
             app.output_cap,
         )
     };
+    let focused = pane == app.active_pane;
     Block::default()
         .title(pane.title())
         .borders(Borders::ALL)
+        .border_type(tui_border_type_for_morph(
+            app.morph_slider.active_profile,
+            focused,
+            app.output_cap == OutputCapability::NoColor,
+        ))
         .border_style(style)
 }
 
@@ -319,7 +351,14 @@ fn render_header(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
         candidates,
         true,
     );
-    let bar = Paragraph::new(header_line).block(Block::default().borders(Borders::ALL));
+    let bar =
+        Paragraph::new(header_line).block(Block::default().borders(Borders::ALL).border_type(
+            tui_border_type_for_morph(
+                app.morph_slider.active_profile,
+                false,
+                app.output_cap == OutputCapability::NoColor,
+            ),
+        ));
     frame.render_widget(bar, cols[0]);
 
     if let Some(sp) = &app.sparkline {
@@ -333,7 +372,16 @@ fn render_header(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
         );
         let start = sp.samples.len().saturating_sub(sp.max_samples);
         let spark = Sparkline::default()
-            .block(Block::default().title("RSS MB").borders(Borders::ALL))
+            .block(
+                Block::default()
+                    .title("RSS MB")
+                    .borders(Borders::ALL)
+                    .border_type(tui_border_type_for_morph(
+                        app.morph_slider.active_profile,
+                        false,
+                        app.output_cap == OutputCapability::NoColor,
+                    )),
+            )
             .data(&sp.samples[start..])
             .style(spark_style);
         frame.render_widget(spark, cols[1]);
@@ -649,8 +697,16 @@ fn render_editor(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
         let primary = Paragraph::new(lines).block(pane_block(TuiPane::Editor, app));
         frame.render_widget(primary, panes[0]);
         let secondary_label = ed.secondary_path.as_deref().unwrap_or("(empty split)");
-        let secondary = Paragraph::new(Line::from(app.scrub_text(secondary_label)))
-            .block(Block::default().title("Editor Split").borders(Borders::ALL));
+        let secondary = Paragraph::new(Line::from(app.scrub_text(secondary_label))).block(
+            Block::default()
+                .title("Editor Split")
+                .borders(Borders::ALL)
+                .border_type(tui_border_type_for_morph(
+                    app.morph_slider.active_profile,
+                    false,
+                    app.output_cap == OutputCapability::NoColor,
+                )),
+        );
         frame.render_widget(secondary, panes[1]);
     } else {
         let widget = Paragraph::new(lines).block(pane_block(TuiPane::Editor, app));
@@ -664,7 +720,13 @@ fn render_footer(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
         app.active_mode,
         app.scrub_text(&app.composer.buffer)
     );
-    let widget = Paragraph::new(text).block(Block::default().borders(Borders::ALL));
+    let widget = Paragraph::new(text).block(Block::default().borders(Borders::ALL).border_type(
+        tui_border_type_for_morph(
+            app.morph_slider.active_profile,
+            false,
+            app.output_cap == OutputCapability::NoColor,
+        ),
+    ));
     frame.render_widget(widget, area);
 }
 
@@ -1298,5 +1360,78 @@ mod plugin_render_tests {
         let airgap_text = render_text(&app);
         assert!(airgap_text.contains("[AIRGAP:LOCAL]"));
         assert!(airgap_text.contains("[ID:LOCAL-ONLY]"));
+    }
+
+    #[test]
+    fn tui_morph_border_types_scale_from_plain_to_rounded_and_double_and_render() {
+        use srx_proto::FidelityProfile;
+
+        for profile in [
+            FidelityProfile::Terminal,
+            FidelityProfile::Embedded,
+            FidelityProfile::Flat,
+        ] {
+            assert_eq!(
+                tui_border_type_for_morph(profile, true, false),
+                BorderType::Plain
+            );
+            assert_eq!(
+                tui_border_type_for_morph(profile, false, false),
+                BorderType::Plain
+            );
+        }
+        assert_eq!(
+            tui_border_type_for_morph(FidelityProfile::Balanced, true, false),
+            BorderType::Rounded
+        );
+        assert_eq!(
+            tui_border_type_for_morph(FidelityProfile::Balanced, false, false),
+            BorderType::Rounded
+        );
+        assert_eq!(
+            tui_border_type_for_morph(FidelityProfile::Full, true, false),
+            BorderType::Double
+        );
+        assert_eq!(
+            tui_border_type_for_morph(FidelityProfile::Full, false, false),
+            BorderType::Rounded
+        );
+        assert_eq!(
+            tui_border_type_for_morph(FidelityProfile::Full, true, true),
+            BorderType::Plain
+        );
+
+        let render_text = |profile: FidelityProfile| -> String {
+            let mut app = TuiApp::new();
+            app.output_cap = OutputCapability::TrueColor;
+            app.morph_slider.active_profile = profile;
+            let backend = TestBackend::new(140, 32);
+            let mut terminal = match Terminal::new(backend) {
+                Ok(t) => t,
+                Err(_) => return String::new(),
+            };
+            let _ = terminal.draw(|f| render_app(f, &app));
+            terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<Vec<_>>()
+                .join("")
+        };
+
+        let f0 = render_text(FidelityProfile::Terminal);
+        assert!(f0.contains('┌'));
+        assert!(!f0.contains('╭'));
+        assert!(!f0.contains('╔'));
+
+        let f3 = render_text(FidelityProfile::Balanced);
+        assert!(f3.contains('╭'));
+        assert!(!f3.contains('╔'));
+
+        let f4 = render_text(FidelityProfile::Full);
+        assert!(f4.contains('╔'));
+        assert!(f4.contains('╭'));
     }
 }
