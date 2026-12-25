@@ -3,7 +3,7 @@
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
 * **Status:** Accepted
-* **Date:** `2026-12-24`
+* **Date:** `2026-12-25`
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [Containment Proof](./proof.md) | [Architecture Design](./architecture.md) | [Venture Readiness](./venture.md) | [Platforms Design](./platforms.md) | [Portal Design](./portal.md) | [Sovereignty Design](./sovereignty.md) | [ADR-0019: Licensing](../adr/0019-licensing.md) | [Verification Spec](../specs/verify.md) | [ADEMark Dossier](../dossiers/ademark/README.md) | [ADE-bench Dossier](../dossiers/ade-bench/README.md) | [adebench Dossier](../dossiers/adebench-memory/README.md)
 
@@ -87,7 +87,7 @@ Four verified defects affect comparative ADE evaluation and Sharbh's current ben
 ## 6. Open Questions
 
 * **`OQ-B1` (Closed — Benchmark Coined Brand Mark):** Selected `cagebench` (`https://github.com/EtharaLabs/cagebench`, live Pages `https://etharalabs.github.io/cagebench/`, CLI binary `cagebench`, schema `cagebench.receipt/v1`, unmounted outside `SharbhDev/sharbh`). Governance transfers to an independent neutral GitHub organization when two or more external co-authors join under `OQ-B3`.
-* **`OQ-B2` (Closed — Phase 1A Baseline Cohort):** Selected the 5-tool cohort: `Claude Code`, `Codex CLI`, and `OpenCode` (`HeadlessCli`) plus `Cursor` and `Zed` (`DesktopGui`), with `Sharbh` marked `Unmeasured`.
+* **`OQ-B2` (Closed — Phase 1A Baseline Cohort):** Expanded from the initial 5-tool cohort to 13 adapter manifests. Live `HeadlessCli` ADEs cover `Claude Code`, `OpenCode`, `Continue CLI`, `Goose`, `Pi`, `Qwen Code`, `Codex CLI`, `Gemini CLI`, and `Cline CLI`. `DesktopGui` targets cover `Cursor` and `Zed`, plus `mock` reference and `Sharbh` marked `Unmeasured` (`15` archived `v2026Q4` receipts).
 * **`OQ-B3` (Phase 1B/2 Co-Authors and Compute — Owner: Founder, Gate: Pre-Phase 1B):** Confirm external academic co-authors, neutral-org governance transfer, and external compute funding before activating Tracks A, C, D, or Tier 3 private holdouts. Note that the `<$3,000` cash ceiling in [Venture Readiness](./venture.md) funds `M4` Track B hardware, not paid LLM benchmark sweeps.
 * **`OQ-B4` (Closed — Sequential ADR Slot):** Shipped [ADR-0023: Benchmarks](../adr/0023-benchmarks.md) (`Accepted`) in Phase 0 (`cfd62f9f`).
 
@@ -374,7 +374,7 @@ This section separates the **executable Phase 0 plan inside `SharbhDev/sharbh`**
 
 Do not execute these milestones inside `SharbhDev/sharbh`. Author a dedicated implementation spec inside `<org>/<mark>` once `OQ-B1` and `OQ-B2` close:
 
-* **Phase 1A (`EtharaLabs/cagebench`, Bootstrapped — `ac4243fa`):** Standalone unmounted pure-Rust repo (`LICENSE-CODE` `Apache-2.0`, `LICENSE-DATA` `CC-BY-4.0`, `DISCLOSURE.md`, `CITATION_POLICY.md`, `DCO`, `NOTICE`), single-crate binary `cagebench`, Tier B1 zero-LLM probes, Tier B2 localhost OpenAI-compatible stub, `mock` `two-halves` liveness self-tests, 5-tool cohort (`Claude Code`, `Codex CLI`, `OpenCode`, `Cursor`, `Zed`) plus `Sharbh` (`Unmeasured`), `disputes/` validator (`<= 2 KiB` plain text), `Containerfile`, `paper/` LaTeX sources plus compiled PDF, live Pages (`https://etharalabs.github.io/cagebench/`), and GitHub Actions CI. Governance transfers to an independent neutral org under `OQ-B3`.
+* **Phase 1A (`EtharaLabs/cagebench`, Shipped `0.0.1` — `04d5241`):** Standalone unmounted pure-Rust repo (`LICENSE-CODE` `Apache-2.0`, `LICENSE-DATA` `CC-BY-4.0`, `DISCLOSURE.md`, `CITATION_POLICY.md`, `DCO`, `NOTICE`) with zero external Cargo crates. Ships `19` Track B probes (`8` Tier B1 plus `11` Tier B2), a 4-dialect 10-turn localhost stub (Anthropic Messages, OpenAI Responses, OpenAI Chat, Google Gemini REST), and `mock` `two-halves` liveness checks. Supports dual trust profiles (`untrusted` vs `trusted`), 3-trial repeatability, zero-dependency OpenSSH `SSHSIG` (`sign-receipt`, `verify-receipt --sig`), `diff`, and SARIF 2.1.0 plus CSV export. Archives `15` `v2026Q4` receipts across `13` adapters (`9` live `HeadlessCli` ADEs, `Cursor`, `Zed`, `mock`, and `Sharbh` `Unmeasured`), `disputes/` validation, `Containerfile.cohort`, ephemeral `.github/workflows/audit-cohort.yml`, a 9-page pure-TikZ LaTeX paper with compiled PDF, and live zero-JS Pages (`https://etharalabs.github.io/cagebench/`). Governance transfers to an independent neutral org under `OQ-B3`.
 * **Phase 1B / Phase 2 (Gated on `0C` + `OQ-B3` co-authors and compute):** Activate Tracks A, C, and D only if external co-authors join. Publish arXiv preprint (`Zenodo DOI`), Croissant JSON-LD, Datasheet, and `BetterBench`/`ABC` audit. In Phase 2, add out-of-process `<mark>.receipt/v1` verification in `.github/workflows/website.yml` and an optional `--external-bench-receipt` input in `crates/srx-site` (matching `--attack-proof`).
 
 ### Verification Plan (Phase 0 Inside `SharbhDev/sharbh`)
