@@ -2188,3 +2188,60 @@ fn delivery_tombstone_fixed_wire_codec_matches_nostd_contract_and_fails_closed()
     );
     Ok(())
 }
+
+#[test]
+fn discovery_beacon_frame_wire_codec_and_fail_closed_revocation_rotation()
+-> Result<(), Box<dyn std::error::Error>> {
+    use srx_collab::dtn::{
+        DTN_BEACON_WIRE_BYTES, DTN_BEACON_WIRE_VERSION, DiscoveryBeaconFrame, DiscoveryEpochState,
+    };
+
+    assert_eq!(DTN_BEACON_WIRE_BYTES, 33);
+    assert!(DiscoveryEpochState::try_new([0u8; 32]).is_err());
+
+    let mut state = DiscoveryEpochState::try_new([0x55u8; 32])?;
+    assert_eq!(state.epoch(), 1);
+    let b1 = state.emit_beacon(42);
+    assert!(state.verify_beacon(&b1));
+
+    let wire = b1.encode_wire()?;
+    assert_eq!(wire[0], DTN_BEACON_WIRE_VERSION);
+    let decoded = DiscoveryBeaconFrame::decode_wire(&wire)?;
+    assert_eq!(decoded, b1);
+    assert!(state.verify_beacon(&decoded));
+
+    // Fail-closed wire checks.
+    assert!(DiscoveryBeaconFrame::decode_wire(&wire[..32]).is_err());
+    let mut trailing = wire.to_vec();
+    trailing.push(0);
+    assert!(DiscoveryBeaconFrame::decode_wire(&trailing).is_err());
+    let mut bad_ver = wire;
+    bad_ver[0] = DTN_BEACON_WIRE_VERSION + 1;
+    assert!(DiscoveryBeaconFrame::decode_wire(&bad_ver).is_err());
+    assert!(
+        DiscoveryBeaconFrame { epoch: 0, ..b1 }
+            .encode_wire()
+            .is_err()
+    );
+    assert!(
+        DiscoveryBeaconFrame {
+            tag: [0u8; 16],
+            ..b1
+        }
+        .encode_wire()
+        .is_err()
+    );
+
+    // Revocation rotation rejects zero inputs and invalidates prior-epoch beacons.
+    let revoked = [0xAAu8; 32];
+    let entropy = [0x77u8; 32];
+    assert!(state.try_rotate_on_revocation([0u8; 32], entropy).is_err());
+    assert!(state.try_rotate_on_revocation(revoked, [0u8; 32]).is_err());
+    assert_eq!(state.try_rotate_on_revocation(revoked, entropy)?, 2);
+    assert!(state.is_peer_revoked(&revoked));
+    assert!(!state.verify_beacon(&b1));
+    let b2 = state.emit_beacon(42);
+    assert_eq!(b2.epoch, 2);
+    assert!(state.verify_beacon(&b2));
+    Ok(())
+}

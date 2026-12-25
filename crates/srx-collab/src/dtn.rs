@@ -2635,6 +2635,109 @@ impl DiscoveryEpochState {
         self.epoch = next_epoch;
         next_epoch
     }
+
+    /// Emits a fixed 33-byte discovery beacon frame for `time_slot`.
+    pub fn emit_beacon(&self, time_slot: u64) -> DiscoveryBeaconFrame {
+        DiscoveryBeaconFrame {
+            epoch: self.epoch,
+            time_slot,
+            tag: self.beacon_tag(time_slot),
+        }
+    }
+
+    /// Verifies a [`DiscoveryBeaconFrame`] in constant time against the active epoch and key.
+    pub fn verify_beacon(&self, frame: &DiscoveryBeaconFrame) -> bool {
+        self.verify_beacon_tag(frame.epoch, frame.time_slot, &frame.tag)
+    }
+
+    /// Rotates `K_disc` forward, rejecting zero peer IDs, zero entropy, or epoch overflow.
+    pub fn try_rotate_on_revocation(
+        &mut self,
+        revoked_peer_id: [u8; 32],
+        fresh_entropy: [u8; 32],
+    ) -> Result<u64, CollabError> {
+        if revoked_peer_id.iter().fold(0u8, |acc, &b| acc | b) == 0 {
+            return Err(CollabError::Transport(
+                "revoked_peer_id must not be all-zero".to_owned(),
+            ));
+        }
+        if fresh_entropy.iter().fold(0u8, |acc, &b| acc | b) == 0 {
+            return Err(CollabError::Transport(
+                "fresh_entropy must not be all-zero".to_owned(),
+            ));
+        }
+        if self.epoch == u64::MAX {
+            return Err(CollabError::Transport(
+                "discovery epoch exhausted".to_owned(),
+            ));
+        }
+        Ok(self.rotate_on_revocation(revoked_peer_id, fresh_entropy))
+    }
+}
+
+/// Wire format version for fixed-size [`DiscoveryBeaconFrame`] packets (matches `shulni`).
+pub const DTN_BEACON_WIRE_VERSION: u8 = 1;
+/// Fixed wire size for [`DiscoveryBeaconFrame`] (`1 + 8 + 8 + 16 = 33` bytes).
+pub const DTN_BEACON_WIRE_BYTES: usize = 1 + 8 + 8 + 16;
+
+/// Fixed 33-byte rotating `K_disc` discovery beacon matching `shulni`'s `SnDtnBeaconFrame`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DiscoveryBeaconFrame {
+    pub epoch: u64,
+    pub time_slot: u64,
+    pub tag: [u8; 16],
+}
+
+impl DiscoveryBeaconFrame {
+    /// Encodes this beacon into 33 little-endian bytes (`version || epoch || slot || tag`).
+    pub fn encode_wire(&self) -> Result<[u8; DTN_BEACON_WIRE_BYTES], CollabError> {
+        if self.epoch == 0 || self.tag == [0u8; 16] {
+            return Err(CollabError::Transport(
+                "invalid discovery beacon fields for wire encoding".to_owned(),
+            ));
+        }
+        let mut out = [0u8; DTN_BEACON_WIRE_BYTES];
+        out[0] = DTN_BEACON_WIRE_VERSION;
+        out[1..9].copy_from_slice(&self.epoch.to_le_bytes());
+        out[9..17].copy_from_slice(&self.time_slot.to_le_bytes());
+        out[17..33].copy_from_slice(&self.tag);
+        Ok(out)
+    }
+
+    /// Decodes a 33-byte beacon frame, rejecting bad versions or zero epoch/tag fields.
+    pub fn decode_wire(raw: &[u8]) -> Result<Self, CollabError> {
+        if raw.len() != DTN_BEACON_WIRE_BYTES {
+            return Err(CollabError::Transport(format!(
+                "invalid beacon wire length {} (expected {DTN_BEACON_WIRE_BYTES})",
+                raw.len()
+            )));
+        }
+        if raw[0] != DTN_BEACON_WIRE_VERSION {
+            return Err(CollabError::Transport(format!(
+                "unsupported beacon wire version {}",
+                raw[0]
+            )));
+        }
+        let epoch = u64::from_le_bytes([
+            raw[1], raw[2], raw[3], raw[4], raw[5], raw[6], raw[7], raw[8],
+        ]);
+        let time_slot = u64::from_le_bytes([
+            raw[9], raw[10], raw[11], raw[12], raw[13], raw[14], raw[15], raw[16],
+        ]);
+        let mut tag = [0u8; 16];
+        tag.copy_from_slice(&raw[17..33]);
+        if epoch == 0 || tag == [0u8; 16] {
+            return Err(CollabError::Transport(
+                "invalid discovery beacon fields in wire frame".to_owned(),
+            ));
+        }
+        Ok(Self {
+            epoch,
+            time_slot,
+            tag,
+        })
+    }
 }
 
 /// Wire format version for fixed-size [`DeliveryTombstone`] frames (matches `shulni`).
