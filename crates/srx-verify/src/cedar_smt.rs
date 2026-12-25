@@ -42,6 +42,8 @@ pub const DEFAULT_CVC5_TIMEOUT_MS: u64 = 5_000;
 pub const MAX_CVC5_TIMEOUT_MS: u64 = 30_000;
 /// Maximum extra CLI arguments passed to `cvc5`.
 pub const MAX_CVC5_EXTRA_ARGS: usize = 8;
+/// Maximum policy statements allowed in one `OrgMdm` forbid overlay.
+pub const MAX_ORG_OVERLAY_POLICIES: usize = 256;
 /// Maximum byte length of a single extra CLI argument passed to `cvc5`.
 const MAX_CVC5_ARG_BYTES: usize = 256;
 
@@ -103,8 +105,16 @@ const UNIX_O_NONBLOCK: i32 = 0;
 fn is_bidi_override(c: char) -> bool {
     matches!(
         c,
-        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+        '\u{061C}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{FEFF}'
     )
+}
+
+fn is_baseline_invariant_id(id: &str) -> bool {
+    id == BASELINE_ADVICE_INVARIANT_ID || BASELINE_FORBID_INVARIANT_IDS.contains(&id)
 }
 
 fn is_disallowed_cvc5_extra_arg(arg: &str) -> bool {
@@ -112,10 +122,15 @@ fn is_disallowed_cvc5_extra_arg(arg: &str) -> bool {
     trimmed == "-o"
         || trimmed == "--out"
         || trimmed == "--output"
+        || trimmed == "--dump"
         || trimmed.starts_with("-o=")
         || trimmed.starts_with("--out=")
         || trimmed.starts_with("--output=")
         || trimmed.starts_with("--dump-")
+        || trimmed.starts_with("--proof-file")
+        || trimmed.starts_with("--write-")
+        || trimmed.starts_with("--read-")
+        || trimmed.starts_with("--replay")
         || trimmed.starts_with("--regular-output-channel")
         || trimmed.starts_with("--diagnostic-output-channel")
 }
@@ -1080,20 +1095,22 @@ fn run_cvc5_process(
     script: &str,
     timeout_ms: u64,
 ) -> Result<(i32, String), CedarSmtError> {
-    if extra_args.len() > 64 {
-        return Err(CedarSmtError::InvalidConfig(
-            "cvc5 extra_args count exceeds 64".to_owned(),
-        ));
+    if extra_args.len() > MAX_CVC5_EXTRA_ARGS {
+        return Err(CedarSmtError::InvalidConfig(format!(
+            "cvc5 extra_args count exceeds {MAX_CVC5_EXTRA_ARGS}"
+        )));
     }
     for arg in extra_args {
-        if arg.len() > MAX_CVC5_ARG_BYTES
+        if arg.trim().is_empty()
+            || arg.len() > MAX_CVC5_ARG_BYTES
             || arg
                 .chars()
                 .any(|c| c == '\0' || c.is_control() || is_bidi_override(c))
             || is_disallowed_cvc5_extra_arg(arg)
         {
             return Err(CedarSmtError::InvalidConfig(
-                "cvc5 extra_arg rejected (oversize, control/bidi, or disallowed flag)".to_owned(),
+                "cvc5 extra_arg rejected (empty, oversize, control/bidi, or disallowed flag)"
+                    .to_owned(),
             ));
         }
     }
@@ -1325,7 +1342,7 @@ fn validate_formal_runner_inputs(
         )));
     }
     if config.extra_args.iter().any(|a| {
-        a.is_empty()
+        a.trim().is_empty()
             || a.len() > MAX_CVC5_ARG_BYTES
             || a.chars().any(|c| c.is_control() || is_bidi_override(c))
             || is_disallowed_cvc5_extra_arg(a)
@@ -1804,6 +1821,23 @@ pub fn verify_org_forbid_overlay_smt(
             format!("OrgMdm Cedar overlay exceeds {MAX_ORG_MDM_V2_CEDAR_BYTES} bytes"),
         ));
     }
+    if overlay_cedar_src
+        .chars()
+        .any(|c| c == '\0' || is_bidi_override(c))
+    {
+        return Ok(blocked_overlay_outcome(
+            change_id,
+            tree_oid,
+            tree_sha384,
+            eval_utc,
+            recorded_ns,
+            started.elapsed().as_millis() as u64,
+            overlay_sha256,
+            0,
+            "ORG-OVERLAY-UNSAFE-TEXT",
+            "OrgMdm Cedar overlay contains NUL or invisible/BiDi characters".to_owned(),
+        ));
+    }
 
     let metas = match inspect_cedar_policies(overlay_cedar_src) {
         Ok(m) => m,
@@ -1836,6 +1870,57 @@ pub fn verify_org_forbid_overlay_smt(
             "OrgMdm Cedar overlay must contain at least one forbid statement".to_owned(),
         ));
     }
+    if metas.len() > MAX_ORG_OVERLAY_POLICIES {
+        return Ok(blocked_overlay_outcome(
+            change_id,
+            tree_oid,
+            tree_sha384,
+            eval_utc,
+            recorded_ns,
+            started.elapsed().as_millis() as u64,
+            overlay_sha256,
+            metas.len(),
+            "ORG-OVERLAY-TOO-MANY-POLICIES",
+            format!("OrgMdm Cedar overlay exceeds {MAX_ORG_OVERLAY_POLICIES} policies"),
+        ));
+    }
+    let mut seen_ids = BTreeSet::new();
+    for m in &metas {
+        if is_baseline_invariant_id(&m.id) {
+            return Ok(blocked_overlay_outcome(
+                change_id,
+                tree_oid,
+                tree_sha384,
+                eval_utc,
+                recorded_ns,
+                started.elapsed().as_millis() as u64,
+                overlay_sha256,
+                metas.len(),
+                "ORG-OVERLAY-SHADOWS-BASELINE",
+                format!(
+                    "OrgMdm Cedar overlay cannot reuse baseline invariant id '{}'",
+                    m.id
+                ),
+            ));
+        }
+        if !seen_ids.insert(m.id.as_str()) {
+            return Ok(blocked_overlay_outcome(
+                change_id,
+                tree_oid,
+                tree_sha384,
+                eval_utc,
+                recorded_ns,
+                started.elapsed().as_millis() as u64,
+                overlay_sha256,
+                metas.len(),
+                "ORG-OVERLAY-DUPLICATE-ID",
+                format!(
+                    "OrgMdm Cedar overlay contains duplicate policy id '{}'",
+                    m.id
+                ),
+            ));
+        }
+    }
     if let Some(non_forbid) = metas.iter().find(|m| !m.is_forbid) {
         return Ok(blocked_overlay_outcome(
             change_id,
@@ -1854,10 +1939,8 @@ pub fn verify_org_forbid_overlay_smt(
         ));
     }
 
-    let composed_engine = match CedarPolicyEngine::with_forbid_overlays(
-        [0u8; 32],
-        &[overlay_cedar_src.to_owned()],
-    ) {
+    let composed_engine =
+        match CedarPolicyEngine::with_forbid_overlays([0u8; 32], &[overlay_cedar_src.to_owned()]) {
             Ok(eng) => eng,
             Err(e) => {
                 return Ok(blocked_overlay_outcome(
@@ -1908,11 +1991,31 @@ pub fn verify_org_mdm_v2_overlay_formal(
     recorded_ns: i64,
 ) -> Result<OrgOverlayProofOutcome, VerifyError> {
     validate_formal_runner_inputs(config, eval_utc)?;
+    if recorded_ns <= 0 {
+        return Err(VerifyError::InvalidInput(
+            "recorded_ns must be positive".to_owned(),
+        ));
+    }
     let started = Instant::now();
     let mut h = Sha256::new();
     h.update(env.cedar_payload.as_bytes());
     let mut overlay_sha256 = [0u8; 32];
     overlay_sha256.copy_from_slice(&h.finalize());
+
+    if env.not_after_ns <= 0 || env.max_wall_ns == 0 {
+        return Ok(blocked_overlay_outcome(
+            change_id,
+            tree_oid,
+            tree_sha384,
+            eval_utc,
+            recorded_ns,
+            started.elapsed().as_millis() as u64,
+            overlay_sha256,
+            0,
+            "ORG-MDM-LEASE-INVALID",
+            "OrgMdm v2 lease requires positive not_after_ns and non-zero max_wall_ns".to_owned(),
+        ));
+    }
 
     if let Err(err) = verify_org_mdm_v2(env, root, min_policy_epoch) {
         return Ok(blocked_overlay_outcome(
@@ -2001,7 +2104,11 @@ permit (
 };
 "#;
 
-    fn test_quorum_env(cedar_payload: &str, sig_count: usize, policy_epoch: u64) -> (OrgMdmEnvelopeV2, OrgQuorumTrustRoot) {
+    fn test_quorum_env(
+        cedar_payload: &str,
+        sig_count: usize,
+        policy_epoch: u64,
+    ) -> (OrgMdmEnvelopeV2, OrgQuorumTrustRoot) {
         use ed25519_dalek::SigningKey;
         use srx_policy::sign_org_mdm_v2;
 
@@ -2213,13 +2320,167 @@ permit (
         )?;
         assert!(outcome.quorum_verified);
         assert!(outcome.formal.solver_used);
-        assert_eq!(outcome.formal.obligations_unsat, BASELINE_FORBID_INVARIANT_IDS.len() + 1);
+        assert_eq!(
+            outcome.formal.obligations_unsat,
+            BASELINE_FORBID_INVARIANT_IDS.len() + 1
+        );
         assert_eq!(
             outcome.formal.report.envelope.status,
             VerificationStatus::Verified
         );
         assert_eq!(outcome.formal.report.disposition, Disposition::ShipEligible);
         let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn org_overlay_rejects_bidi_baseline_shadow_duplicate_ids_and_bad_args()
+    -> Result<(), VerifyError> {
+        let cfg = Cvc5RunnerConfig::default();
+        let oid = Oid {
+            algo: srx_proto::RepoHashAlgo::Sha1,
+            bytes: [0u8; 32],
+        };
+        let sha = Sha384Digest([0u8; 48]);
+
+        // BiDi / NUL in overlay rejected.
+        let bidi_overlay = format!("// ok{}bad\n{PILOT_FORBID_OVERLAY}", '\u{202E}');
+        let bidi = verify_org_forbid_overlay_smt(
+            &bidi_overlay,
+            &cfg,
+            ChangeId([0u8; 16]),
+            oid,
+            sha,
+            "2026-01-01T00:00:00Z",
+            1_000,
+        )?;
+        assert_eq!(bidi.formal.report.disposition, Disposition::Block);
+        assert!(
+            bidi.formal
+                .report
+                .findings
+                .iter()
+                .any(|f| f.rule_id == "ORG-OVERLAY-UNSAFE-TEXT")
+        );
+
+        let nul_overlay = format!("// ok\0bad\n{PILOT_FORBID_OVERLAY}");
+        let nul = verify_org_forbid_overlay_smt(
+            &nul_overlay,
+            &cfg,
+            ChangeId([0u8; 16]),
+            oid,
+            sha,
+            "2026-01-01T00:00:00Z",
+            1_000,
+        )?;
+        assert_eq!(nul.formal.report.disposition, Disposition::Block);
+        assert!(
+            nul.formal
+                .report
+                .findings
+                .iter()
+                .any(|f| f.rule_id == "ORG-OVERLAY-UNSAFE-TEXT")
+        );
+
+        // Baseline invariant ID reuse rejected.
+        let shadow_overlay = r#"
+@id("inv-1-force-push-non-human")
+forbid (principal, action == Srx::Action::"ForcePush", resource);
+"#;
+        let shadow = verify_org_forbid_overlay_smt(
+            shadow_overlay,
+            &cfg,
+            ChangeId([0u8; 16]),
+            oid,
+            sha,
+            "2026-01-01T00:00:00Z",
+            1_000,
+        )?;
+        assert_eq!(shadow.formal.report.disposition, Disposition::Block);
+        assert!(
+            shadow
+                .formal
+                .report
+                .findings
+                .iter()
+                .any(|f| f.rule_id == "ORG-OVERLAY-SHADOWS-BASELINE")
+        );
+
+        // Duplicate overlay policy ID rejected.
+        let dup_overlay = r#"
+@id("org-dup-id")
+forbid (principal, action == Srx::Action::"ForcePush", resource);
+@id("org-dup-id")
+forbid (principal, action == Srx::Action::"EgressHttp", resource);
+"#;
+        let dup = verify_org_forbid_overlay_smt(
+            dup_overlay,
+            &cfg,
+            ChangeId([0u8; 16]),
+            oid,
+            sha,
+            "2026-01-01T00:00:00Z",
+            1_000,
+        )?;
+        assert_eq!(dup.formal.report.disposition, Disposition::Block);
+        assert!(
+            dup.formal
+                .report
+                .findings
+                .iter()
+                .any(|f| f.rule_id == "ORG-OVERLAY-DUPLICATE-ID")
+        );
+
+        // Non-positive recorded_ns rejected.
+        let (env, root) = test_quorum_env(PILOT_FORBID_OVERLAY, 2, 10);
+        assert!(matches!(
+            verify_org_mdm_v2_overlay_formal(
+                &env,
+                &root,
+                5,
+                &cfg,
+                ChangeId([0u8; 16]),
+                oid,
+                sha,
+                "2026-01-01T00:00:00Z",
+                0,
+            ),
+            Err(VerifyError::InvalidInput(_))
+        ));
+
+        // Disallowed --dump and whitespace-only extra arg rejected.
+        let dump_cfg = Cvc5RunnerConfig {
+            extra_args: vec!["--dump".to_owned()],
+            ..Cvc5RunnerConfig::default()
+        };
+        assert!(matches!(
+            run_cvc5_formal_proof(
+                &dump_cfg,
+                CEDAR_BASELINE_POLICIES_SRC,
+                ChangeId([0u8; 16]),
+                oid,
+                sha,
+                "2026-01-01T00:00:00Z",
+                1_000,
+            ),
+            Err(VerifyError::InvalidInput(_))
+        ));
+        let blank_cfg = Cvc5RunnerConfig {
+            extra_args: vec!["   ".to_owned()],
+            ..Cvc5RunnerConfig::default()
+        };
+        assert!(matches!(
+            run_cvc5_formal_proof(
+                &blank_cfg,
+                CEDAR_BASELINE_POLICIES_SRC,
+                ChangeId([0u8; 16]),
+                oid,
+                sha,
+                "2026-01-01T00:00:00Z",
+                1_000,
+            ),
+            Err(VerifyError::InvalidInput(_))
+        ));
         Ok(())
     }
 }

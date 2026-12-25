@@ -636,3 +636,86 @@ fn appsec_hardening_sarif_suppressions_advisory_and_replay()
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn sarif_and_incident_alert_reject_bidi_reserved_names_and_bad_regions()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = temp_dir("sarif-hardening")?;
+    std::fs::create_dir_all(dir.join("src"))?;
+    std::fs::write(dir.join("src/main.rs"), "fn main() {}\n")?;
+    let root = ConfinedDir::open(&dir)?;
+
+    let bad_sarif_cases = [
+        // BiDi override in artifactLocation.uri
+        format!(
+            r#"{{"version":"2.1.0","runs":[{{"results":[{{"ruleId":"R1","message":{{"text":"m"}},"locations":[{{"physicalLocation":{{"artifactLocation":{{"uri":"src/ma{}in.rs"}}}}}}]}}]}}]}}"#,
+            '\u{202E}'
+        ),
+        // Zero-width space in ruleId
+        format!(
+            r#"{{"version":"2.1.0","runs":[{{"results":[{{"ruleId":"R{}1","message":{{"text":"m"}},"locations":[{{"physicalLocation":{{"artifactLocation":{{"uri":"src/main.rs"}}}}}}]}}]}}]}}"#,
+            '\u{200B}'
+        ),
+        // BiDi override in message.text
+        format!(
+            r#"{{"version":"2.1.0","runs":[{{"results":[{{"ruleId":"R1","message":{{"text":"ok{}bad"}},"locations":[{{"physicalLocation":{{"artifactLocation":{{"uri":"src/main.rs"}}}}}}]}}]}}]}}"#,
+            '\u{202E}'
+        ),
+        // BOM in partialFingerprints value
+        format!(
+            r#"{{"version":"2.1.0","runs":[{{"results":[{{"ruleId":"R1","message":{{"text":"m"}},"partialFingerprints":{{"k":"v{}1"}},"locations":[{{"physicalLocation":{{"artifactLocation":{{"uri":"src/main.rs"}}}}}}]}}]}}]}}"#,
+            '\u{FEFF}'
+        ),
+        // Windows reserved filename
+        r#"{"version":"2.1.0","runs":[{"results":[{"ruleId":"R1","message":{"text":"m"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/CON.rs"}}}]}]}]}"#.to_owned(),
+        // Trailing dot segment
+        r#"{"version":"2.1.0","runs":[{"results":[{"ruleId":"R1","message":{"text":"m"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src./main.rs"}}}]}]}]}"#.to_owned(),
+        // Whitespace in pkg: URI
+        r#"{"version":"2.1.0","runs":[{"results":[{"ruleId":"R1","message":{"text":"m"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"pkg:cargo/foo bar@1.0"}}}]}]}]}"#.to_owned(),
+        // Zero startLine
+        r#"{"version":"2.1.0","runs":[{"results":[{"ruleId":"R1","message":{"text":"m"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/main.rs"},"region":{"startLine":0}}}]}]}]}"#.to_owned(),
+        // byteOffset + byteLength overflow
+        format!(
+            r#"{{"version":"2.1.0","runs":[{{"results":[{{"ruleId":"R1","message":{{"text":"m"}},"locations":[{{"physicalLocation":{{"artifactLocation":{{"uri":"src/main.rs"}},"region":{{"byteOffset":{},"byteLength":1}}}}}}]}}]}}]}}"#,
+            u64::MAX
+        ),
+    ];
+
+    for (idx, payload) in bad_sarif_cases.iter().enumerate() {
+        assert!(
+            ingest_sarif_bytes(payload.as_bytes(), &root, false).is_err(),
+            "expected SARIF rejection for case {idx}"
+        );
+    }
+
+    let bad_alerts = [
+        format!(
+            r#"{{"alert_id":"a{}1","source":"pager","severity":"high","summary":"ok"}}"#,
+            '\u{202E}'
+        ),
+        format!(
+            r#"{{"alert_id":"a1","source":"pag{}er","severity":"high","summary":"ok"}}"#,
+            '\u{200B}'
+        ),
+        format!(
+            r#"{{"alert_id":"a1","source":"pager","severity":"hi{}gh","summary":"ok"}}"#,
+            '\u{2066}'
+        ),
+        format!(
+            r#"{{"alert_id":"a1","source":"pager","severity":"high","summary":"bad{}sum"}}"#,
+            '\u{FEFF}'
+        ),
+    ];
+    for (idx, payload) in bad_alerts.iter().enumerate() {
+        assert!(
+            matches!(
+                ingest_incident_alert(payload.as_bytes()),
+                Err(VerifyError::InvalidInput(_))
+            ),
+            "expected IncidentAlert rejection for case {idx}"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

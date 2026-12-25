@@ -1260,11 +1260,24 @@ pub fn cmd_org(action: OrgAction) -> Result<(), String> {
             if check_smt && !matches!(kind, OrgEnvelopeKind::Reload) {
                 return Err("--check-smt is supported only with --kind reload".to_owned());
             }
+            if let Some(ts) = now_ns
+                && ts <= 0
+            {
+                return Err("--now-ns must be positive".to_owned());
+            }
             let root_map = load_quorum_roots_file(&roots)?;
             let eval_ns = now_ns.unwrap_or_else(now_wall_ns);
             match kind {
                 OrgEnvelopeKind::Reload => {
                     let env: OrgMdmEnvelopeV2 = read_envelope_json(&file, "OrgMdmEnvelopeV2")?;
+                    if let Some(now) = now_ns
+                        && env.not_after_ns <= now
+                    {
+                        return Err(format!(
+                            "verify reload failed: envelope expired (not_after_ns={} <= now_ns={now})",
+                            env.not_after_ns
+                        ));
+                    }
                     let root = root_map
                         .get(&env.org_scope)
                         .ok_or_else(|| format!("no pinned root for '{}'", env.org_scope))?;

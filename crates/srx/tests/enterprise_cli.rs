@@ -2436,6 +2436,30 @@ fn org_offline_sign_and_verify_round_trip_and_hardening() -> TestResult {
             .success()
     );
 
+    // Explicit --now-ns at/past expiry and non-positive --now-ns fail closed.
+    assert!(
+        !srx_bin()
+            .args(["org", "verify", "--kind", "reload", "--file"])
+            .arg(&reload_out)
+            .arg("--roots")
+            .arg(&roots_path)
+            .args(["--now-ns", "999999999999999999"])
+            .output()?
+            .status
+            .success()
+    );
+    assert!(
+        !srx_bin()
+            .args(["org", "verify", "--kind", "reload", "--file"])
+            .arg(&reload_out)
+            .arg("--roots")
+            .arg(&roots_path)
+            .args(["--now-ns", "0"])
+            .output()?
+            .status
+            .success()
+    );
+
     // Pinned stub cvc5 solver on Unix verifies ShipEligible and rejects bad SHA-256 pin.
     #[cfg(unix)]
     {

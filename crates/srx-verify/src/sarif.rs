@@ -132,6 +132,62 @@ struct RawIncidentAlert {
     summary: String,
 }
 
+fn is_invisible_or_bidi(c: char) -> bool {
+    matches!(
+        c,
+        '\u{061C}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{FEFF}'
+    )
+}
+
+fn has_unsafe_text_char(s: &str, allow_ws_ctrl: bool) -> bool {
+    s.chars().any(|c| {
+        if c == '\0' || is_invisible_or_bidi(c) {
+            return true;
+        }
+        if !c.is_control() {
+            return false;
+        }
+        if allow_ws_ctrl && matches!(c, '\n' | '\r' | '\t') {
+            return false;
+        }
+        true
+    })
+}
+
+fn is_windows_reserved_stem(seg: &str) -> bool {
+    let stem = seg.split('.').next().unwrap_or(seg);
+    let upper = stem.to_ascii_uppercase();
+    matches!(
+        upper.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
 fn validate_confined_uri(
     uri: &str,
     worktree_root: &ConfinedDir,
@@ -142,15 +198,15 @@ fn validate_confined_uri(
             uri.len()
         )));
     }
-    if uri.contains('\0') || uri.bytes().any(|b| b < 0x20 || b == 0x7f) {
+    if has_unsafe_text_char(uri, false) {
         return Err(VerifyError::InvalidInput(
-            "sarif artifact URI contains control bytes".to_owned(),
+            "sarif artifact URI contains control or invisible/BiDi characters".to_owned(),
         ));
     }
     if let Some(rest) = uri.strip_prefix("pkg:") {
-        if rest.is_empty() {
+        if rest.trim().is_empty() || rest.chars().any(char::is_whitespace) {
             return Err(VerifyError::InvalidInput(
-                "sarif pkg URI component is empty".to_owned(),
+                "sarif pkg URI component is empty or contains whitespace".to_owned(),
             ));
         }
         return Ok((true, uri.to_owned()));
@@ -185,6 +241,15 @@ fn validate_confined_uri(
         }
         if segment.is_empty() || segment == "." {
             continue;
+        }
+        if segment.ends_with('.')
+            || segment.starts_with(' ')
+            || segment.ends_with(' ')
+            || is_windows_reserved_stem(segment)
+        {
+            return Err(VerifyError::SandboxViolation(format!(
+                "sarif artifact URI contains unsafe path segment: {uri}"
+            )));
         }
         norm_parts.push(segment);
         cur.push(segment);
@@ -264,26 +329,36 @@ fn parse_location(
     region: Option<&RawSarifRegion>,
     is_component: bool,
     uri: &str,
-) -> FindingLocation {
+) -> Result<FindingLocation, VerifyError> {
     if is_component {
-        return FindingLocation::ArtifactComponent {
+        return Ok(FindingLocation::ArtifactComponent {
             component: uri.to_owned(),
-        };
+        });
     }
     let Some(reg) = region else {
-        return FindingLocation::FileOnly;
+        return Ok(FindingLocation::FileOnly);
     };
     if let (Some(start), Some(len)) = (reg.byte_offset, reg.byte_length) {
-        return FindingLocation::ByteSpan { start, len };
+        if start.checked_add(len).is_none() {
+            return Err(VerifyError::InvalidInput(
+                "sarif byteOffset + byteLength overflow".to_owned(),
+            ));
+        }
+        return Ok(FindingLocation::ByteSpan { start, len });
     }
     if let Some(start_line) = reg.start_line {
+        if start_line == 0 || reg.end_line == Some(0) {
+            return Err(VerifyError::InvalidInput(
+                "sarif line numbers must be >= 1".to_owned(),
+            ));
+        }
         let end_line = reg.end_line.unwrap_or(start_line).max(start_line);
-        return FindingLocation::LineRange {
+        return Ok(FindingLocation::LineRange {
             start_line,
             end_line,
-        };
+        });
     }
-    FindingLocation::FileOnly
+    Ok(FindingLocation::FileOnly)
 }
 
 /// Parses and validates a bounded `SARIF 2.1.0` document against `worktree_root`.
@@ -347,9 +422,9 @@ pub fn ingest_sarif_bytes(
                 .filter(|s| !s.trim().is_empty())
                 .ok_or_else(|| VerifyError::InvalidInput("sarif result missing ruleId".to_owned()))?
                 .to_owned();
-            if rule_id.len() > MAX_SARIF_RULE_ID_BYTES || rule_id.chars().any(char::is_control) {
+            if rule_id.len() > MAX_SARIF_RULE_ID_BYTES || has_unsafe_text_char(&rule_id, false) {
                 return Err(VerifyError::InvalidInput(
-                    "sarif ruleId invalid length or control character".to_owned(),
+                    "sarif ruleId invalid length or control/BiDi character".to_owned(),
                 ));
             }
             let level = res
@@ -371,8 +446,8 @@ pub fn ingest_sarif_bytes(
                 for (k, v) in map {
                     if k.len() > MAX_SARIF_PARTIAL_FP_BYTES
                         || v.len() > MAX_SARIF_PARTIAL_FP_BYTES
-                        || k.chars().any(char::is_control)
-                        || v.chars().any(char::is_control)
+                        || has_unsafe_text_char(k, false)
+                        || has_unsafe_text_char(v, false)
                     {
                         return Err(VerifyError::InvalidInput(
                             "sarif partialFingerprints entry invalid".to_owned(),
@@ -387,9 +462,9 @@ pub fn ingest_sarif_bytes(
                 .ok_or_else(|| {
                     VerifyError::InvalidInput("sarif result missing message.text".to_owned())
                 })?;
-            if raw_msg.len() > MAX_TEXT_BYTES {
+            if raw_msg.len() > MAX_TEXT_BYTES || has_unsafe_text_char(raw_msg, true) {
                 return Err(VerifyError::InvalidInput(format!(
-                    "sarif message length {} exceeds {MAX_TEXT_BYTES}",
+                    "sarif message length {} exceeds {MAX_TEXT_BYTES} or contains unsafe chars",
                     raw_msg.len()
                 )));
             }
@@ -414,7 +489,7 @@ pub fn ingest_sarif_bytes(
                 phys.and_then(|p| p.region.as_ref()),
                 is_component,
                 &normalized_uri,
-            );
+            )?;
 
             let fingerprint = canonical_fingerprint(
                 &rule_id,
@@ -472,15 +547,15 @@ pub fn ingest_incident_alert(raw_json: &[u8]) -> Result<IncidentAlert, VerifyErr
         ("source", raw.source.as_str()),
         ("severity", raw.severity.as_str()),
     ] {
-        if val.len() > MAX_ALERT_META_BYTES || val.chars().any(char::is_control) {
+        if val.len() > MAX_ALERT_META_BYTES || has_unsafe_text_char(val, false) {
             return Err(VerifyError::InvalidInput(format!(
-                "incident alert {name} exceeds cap or contains control character"
+                "incident alert {name} exceeds cap or contains control/BiDi character"
             )));
         }
     }
-    if raw.summary.len() > MAX_TEXT_BYTES {
+    if raw.summary.len() > MAX_TEXT_BYTES || has_unsafe_text_char(&raw.summary, true) {
         return Err(VerifyError::InvalidInput(format!(
-            "incident alert summary length {} exceeds {MAX_TEXT_BYTES}",
+            "incident alert summary length {} exceeds {MAX_TEXT_BYTES} or contains unsafe chars",
             raw.summary.len()
         )));
     }
