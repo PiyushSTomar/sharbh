@@ -25,6 +25,44 @@ pub const MAX_PIN_ID_BYTES: usize = 256;
 pub const MAX_PINS: usize = 256;
 /// Maximum distinct documents tracked inside [`LocalCrdtStore`].
 pub const MAX_CRDT_DOCS: usize = 256;
+/// Maximum distinct operations stored inside one CRDT document.
+pub const MAX_OPS_PER_DOC: usize = 16_384;
+/// Maximum blocked/tombstoned inverse operation IDs stored inside one CRDT document.
+pub const MAX_BLOCKED_OPS_PER_DOC: usize = 16_384;
+/// Maximum UTF-8 byte length permitted for a CRDT operation key.
+pub const MAX_CRDT_KEY_BYTES: usize = 1_024;
+/// Maximum UTF-8 byte length permitted for a CRDT operation value.
+pub const MAX_CRDT_VALUE_BYTES: usize = 256 * 1024;
+
+fn validate_crdt_key(key: &str) -> Result<(), CollabError> {
+    if key.trim().is_empty()
+        || key.len() > MAX_CRDT_KEY_BYTES
+        || key
+            .chars()
+            .any(|c| c.is_control() || crate::is_invisible_format(c))
+    {
+        return Err(CollabError::Transport("invalid CRDT key".to_owned()));
+    }
+    Ok(())
+}
+
+fn validate_crdt_op(op: &CrdtOp) -> Result<(), CollabError> {
+    if op.inverse_of == Some(op.op_id) {
+        return Err(CollabError::Transport(
+            "CRDT op cannot be inverse of itself".to_owned(),
+        ));
+    }
+    validate_crdt_key(&op.key)?;
+    if let Some(ref val) = op.value
+        && val.len() > MAX_CRDT_VALUE_BYTES
+    {
+        return Err(CollabError::CrdtRssBudgetExceeded {
+            rss_bytes: val.len(),
+            limit_bytes: MAX_CRDT_VALUE_BYTES,
+        });
+    }
+    Ok(())
+}
 
 fn validate_doc_id(doc_id: &str) -> Result<(), CollabError> {
     if doc_id
@@ -119,11 +157,7 @@ impl CrdtDeltaFrame {
             });
         }
         for op in &self.ops {
-            if op.inverse_of == Some(op.op_id) {
-                return Err(CollabError::Transport(
-                    "CRDT op cannot be inverse of itself".to_owned(),
-                ));
-            }
+            validate_crdt_op(op)?;
         }
         Ok(())
     }
@@ -141,6 +175,44 @@ struct DocState {
 }
 
 impl DocState {
+    fn check_incoming_capacity(&self, ops: &[CrdtOp]) -> Result<(), CollabError> {
+        let mut new_ops = BTreeSet::new();
+        let mut new_blocked = BTreeSet::new();
+        for op in ops {
+            if !self.blocked_ops.contains(&op.op_id) {
+                if !self.ops.contains_key(&op.op_id) {
+                    new_ops.insert(op.op_id);
+                }
+                if let Some(target_id) = op.inverse_of
+                    && !self.blocked_ops.contains(&target_id)
+                {
+                    new_blocked.insert(target_id);
+                }
+                if self.undo_barrier_lamport > 0
+                    && op.lamport <= self.undo_barrier_lamport
+                    && op.inverse_of.is_none()
+                {
+                    new_blocked.insert(op.op_id);
+                }
+            }
+        }
+        let projected_ops = self.ops.len().saturating_add(new_ops.len());
+        if projected_ops > MAX_OPS_PER_DOC {
+            return Err(CollabError::CrdtRssBudgetExceeded {
+                rss_bytes: projected_ops,
+                limit_bytes: MAX_OPS_PER_DOC,
+            });
+        }
+        let projected_blocked = self.blocked_ops.len().saturating_add(new_blocked.len());
+        if projected_blocked > MAX_BLOCKED_OPS_PER_DOC {
+            return Err(CollabError::CrdtRssBudgetExceeded {
+                rss_bytes: projected_blocked,
+                limit_bytes: MAX_BLOCKED_OPS_PER_DOC,
+            });
+        }
+        Ok(())
+    }
+
     fn estimated_bytes(&self) -> usize {
         let ops_bytes: usize = self
             .ops
@@ -245,13 +317,12 @@ impl LocalCrdtStore {
     /// Applies one op directly and returns whether it became visible.
     pub fn apply_op(&self, doc_id: &str, op: CrdtOp) -> Result<(), CollabError> {
         validate_doc_id(doc_id)?;
-        if op.inverse_of == Some(op.op_id) {
-            return Err(CollabError::Transport(
-                "CRDT op cannot be inverse of itself".to_owned(),
-            ));
-        }
+        validate_crdt_op(&op)?;
         let mut docs = self.lock_docs()?;
         ensure_doc_capacity(&docs, doc_id)?;
+        if let Some(existing) = docs.get(doc_id) {
+            existing.check_incoming_capacity(std::slice::from_ref(&op))?;
+        }
         let state = docs.entry(doc_id.to_owned()).or_default();
         state.apply_op(op);
         Ok(())
@@ -261,6 +332,7 @@ impl LocalCrdtStore {
     pub fn record_undo_barrier(&self, doc_id: &str, lamport: u64) -> Result<(), CollabError> {
         validate_doc_id(doc_id)?;
         let mut docs = self.lock_docs()?;
+        ensure_doc_capacity(&docs, doc_id)?;
         let state = docs.entry(doc_id.to_owned()).or_default();
         state.undo_barrier_lamport = state.undo_barrier_lamport.max(lamport);
         Ok(())
@@ -303,11 +375,14 @@ impl LocalCrdtStore {
     pub fn move_pin(&self, thread_id: &str, index: usize) -> Result<Vec<String>, CollabError> {
         if thread_id.trim().is_empty()
             || thread_id.len() > MAX_PIN_ID_BYTES
-            || thread_id.chars().any(char::is_control)
+            || thread_id
+                .chars()
+                .any(|c| c.is_control() || crate::is_invisible_format(c))
         {
             return Err(CollabError::Transport("invalid pin thread_id".to_owned()));
         }
         let mut docs = self.lock_docs()?;
+        ensure_doc_capacity(&docs, PINS_DOC_ID)?;
         let state = docs.entry(PINS_DOC_ID.to_owned()).or_default();
         let existed = state.pins.iter().any(|p| p == thread_id);
         if !existed && state.pins.len() >= MAX_PINS {
@@ -378,6 +453,14 @@ impl LocalCrdtStore {
             let count = frame.ops.len();
             let mut docs = self.lock_docs()?;
             ensure_doc_capacity(&docs, doc_id)?;
+            if let Some(existing) = docs.get(doc_id) {
+                existing.check_incoming_capacity(&frame.ops)?;
+            } else if count > MAX_OPS_PER_DOC {
+                return Err(CollabError::CrdtRssBudgetExceeded {
+                    rss_bytes: count,
+                    limit_bytes: MAX_OPS_PER_DOC,
+                });
+            }
             let state = docs.entry(doc_id.to_owned()).or_default();
             for op in frame.ops {
                 state.apply_op(op);
@@ -385,6 +468,7 @@ impl LocalCrdtStore {
             return Ok(count);
         }
         #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
         struct LegacyShallowSnapshot {
             doc_id: String,
             #[allow(dead_code)]
@@ -404,13 +488,17 @@ impl LocalCrdtStore {
                 snap.entries.len()
             )));
         }
-        let count = snap.entries.len();
-        let mut docs = self.lock_docs()?;
-        ensure_doc_capacity(&docs, doc_id)?;
-        let state = docs.entry(doc_id.to_owned()).or_default();
+        let mut incoming = Vec::with_capacity(snap.entries.len());
         for (key, value) in snap.entries {
+            validate_crdt_key(&key)?;
+            if value.len() > MAX_CRDT_VALUE_BYTES {
+                return Err(CollabError::CrdtRssBudgetExceeded {
+                    rss_bytes: value.len(),
+                    limit_bytes: MAX_CRDT_VALUE_BYTES,
+                });
+            }
             let op_id = *blake3::hash(format!("{doc_id}\0{key}\0{value}").as_bytes()).as_bytes();
-            state.apply_op(CrdtOp {
+            incoming.push(CrdtOp {
                 op_id,
                 lamport: 1,
                 peer_id: [0u8; 32],
@@ -419,6 +507,21 @@ impl LocalCrdtStore {
                 inverse_of: None,
                 deleted: false,
             });
+        }
+        let count = incoming.len();
+        let mut docs = self.lock_docs()?;
+        ensure_doc_capacity(&docs, doc_id)?;
+        if let Some(existing) = docs.get(doc_id) {
+            existing.check_incoming_capacity(&incoming)?;
+        } else if count > MAX_OPS_PER_DOC {
+            return Err(CollabError::CrdtRssBudgetExceeded {
+                rss_bytes: count,
+                limit_bytes: MAX_OPS_PER_DOC,
+            });
+        }
+        let state = docs.entry(doc_id.to_owned()).or_default();
+        for op in incoming {
+            state.apply_op(op);
         }
         Ok(count)
     }
@@ -447,6 +550,9 @@ impl CrdtStore for LocalCrdtStore {
 
         let mut docs = self.lock_docs()?;
         ensure_doc_capacity(&docs, doc_id)?;
+        if let Some(existing) = docs.get(doc_id) {
+            existing.check_incoming_capacity(&frame.ops)?;
+        }
         let state = docs.entry(doc_id.to_owned()).or_default();
         for op in frame.ops {
             state.apply_op(op);
@@ -456,13 +562,17 @@ impl CrdtStore for LocalCrdtStore {
 
     fn export_delta(&self, doc_id: &str, since_version: &[u8]) -> Result<Vec<u8>, CollabError> {
         validate_doc_id(doc_id)?;
-        let min_lamport = if since_version.len() == 8 {
+        let min_lamport = if since_version.is_empty() {
+            0
+        } else if since_version.len() == 8 {
             let arr: [u8; 8] = since_version
                 .try_into()
                 .map_err(|_| CollabError::Transport("invalid version bytes".to_owned()))?;
             u64::from_le_bytes(arr)
         } else {
-            0
+            return Err(CollabError::Transport(
+                "since_version must be empty or 8 bytes".to_owned(),
+            ));
         };
         let docs = self.lock_docs()?;
         let ops: Vec<CrdtOp> = docs

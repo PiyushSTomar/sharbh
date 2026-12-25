@@ -804,3 +804,155 @@ fn plan_shards_block_bidi_sensitive_paths_and_zwsp_split_secrets()
     assert!(idx.export_materialize(&peers, &matcher).is_err());
     Ok(())
 }
+
+#[test]
+fn crdt_enforces_key_value_ops_cap_atomicity_and_since_version()
+-> Result<(), Box<dyn std::error::Error>> {
+    use srx_collab::{MAX_CRDT_KEY_BYTES, MAX_CRDT_VALUE_BYTES, MAX_OPS_PER_DOC};
+
+    let store = LocalCrdtStore::new();
+
+    // move_pin rejects BiDi / invisible chars.
+    assert!(store.move_pin("pin\u{202E}1", 0).is_err());
+
+    // apply_op rejects empty, control, BiDi, oversized keys, and oversized values.
+    for bad_key in [
+        "".to_owned(),
+        "   ".to_owned(),
+        "a\nb".to_owned(),
+        "a\u{202E}b".to_owned(),
+        "k".repeat(MAX_CRDT_KEY_BYTES + 1),
+    ] {
+        assert!(
+            store
+                .apply_op(
+                    "d1",
+                    CrdtOp {
+                        op_id: [1u8; 32],
+                        lamport: 1,
+                        peer_id: [1u8; 32],
+                        key: bad_key,
+                        value: Some("ok".to_owned()),
+                        inverse_of: None,
+                        deleted: false,
+                    },
+                )
+                .is_err()
+        );
+    }
+    assert!(
+        store
+            .apply_op(
+                "d1",
+                CrdtOp {
+                    op_id: [2u8; 32],
+                    lamport: 1,
+                    peer_id: [1u8; 32],
+                    key: "k".to_owned(),
+                    value: Some("v".repeat(MAX_CRDT_VALUE_BYTES + 1)),
+                    inverse_of: None,
+                    deleted: false,
+                },
+            )
+            .is_err()
+    );
+
+    // apply_delta is atomic when a later op in the frame is invalid.
+    let mixed_frame = serde_json::to_vec(&CrdtDeltaFrame {
+        version: 1,
+        declared_uncompressed_bytes: 256,
+        ops: vec![
+            CrdtOp {
+                op_id: [10u8; 32],
+                lamport: 1,
+                peer_id: [1u8; 32],
+                key: "good".to_owned(),
+                value: Some("val".to_owned()),
+                inverse_of: None,
+                deleted: false,
+            },
+            CrdtOp {
+                op_id: [11u8; 32],
+                lamport: 2,
+                peer_id: [1u8; 32],
+                key: "bad\u{202E}key".to_owned(),
+                value: Some("val".to_owned()),
+                inverse_of: None,
+                deleted: false,
+            },
+        ],
+    })?;
+    assert!(store.apply_delta("atomic-doc", &mixed_frame).is_err());
+    assert!(store.snapshot_map("atomic-doc")?.is_empty());
+
+    // import_shallow_snapshot rejects unknown fields and BiDi keys atomically.
+    let unknown_field = serde_json::to_vec(&serde_json::json!({
+        "doc_id": "snap-doc",
+        "change_id": "00",
+        "entries": { "theme": "dark" },
+        "extra": true,
+    }))?;
+    assert!(
+        store
+            .import_shallow_snapshot("snap-doc", &unknown_field)
+            .is_err()
+    );
+    let bidi_snap = serde_json::to_vec(&serde_json::json!({
+        "doc_id": "snap-doc",
+        "change_id": "00",
+        "entries": { "a_good": "1", "b\u{202E}bad": "2" },
+    }))?;
+    assert!(
+        store
+            .import_shallow_snapshot("snap-doc", &bidi_snap)
+            .is_err()
+    );
+    assert!(store.snapshot_map("snap-doc")?.is_empty());
+
+    // export_delta rejects malformed non-empty since_version.
+    assert!(store.export_delta("d1", &[1, 2, 3]).is_err());
+
+    // record_undo_barrier enforces MAX_CRDT_DOCS.
+    let capped = LocalCrdtStore::new();
+    for i in 0..MAX_CRDT_DOCS {
+        capped.record_undo_barrier(&format!("barrier-{i}"), 1)?;
+    }
+    assert!(capped.record_undo_barrier("barrier-overflow", 1).is_err());
+
+    // MAX_OPS_PER_DOC enforced cleanly.
+    let op_capped = LocalCrdtStore::new();
+    for i in 0..MAX_OPS_PER_DOC {
+        let mut id = [0u8; 32];
+        id[..8].copy_from_slice(&(i as u64).to_le_bytes());
+        op_capped.apply_op(
+            "full",
+            CrdtOp {
+                op_id: id,
+                lamport: i as u64,
+                peer_id: [1u8; 32],
+                key: "k".to_owned(),
+                value: Some("v".to_owned()),
+                inverse_of: None,
+                deleted: false,
+            },
+        )?;
+    }
+    let mut overflow_id = [0u8; 32];
+    overflow_id[..8].copy_from_slice(&(MAX_OPS_PER_DOC as u64).to_le_bytes());
+    assert!(matches!(
+        op_capped.apply_op(
+            "full",
+            CrdtOp {
+                op_id: overflow_id,
+                lamport: MAX_OPS_PER_DOC as u64,
+                peer_id: [1u8; 32],
+                key: "k".to_owned(),
+                value: Some("v".to_owned()),
+                inverse_of: None,
+                deleted: false,
+            },
+        ),
+        Err(CollabError::CrdtRssBudgetExceeded { .. })
+    ));
+    Ok(())
+}
