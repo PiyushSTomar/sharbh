@@ -3,6 +3,7 @@
  */
 
 #include "srx_pqc_sys.h"
+#include "vectors/slhdsa_192s_vec.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -18,6 +19,64 @@ static int assert_zeroed_volatile(const uint8_t *buf, size_t len, const char *la
         }
     }
     return 1;
+}
+
+static int hex_nibble(char c) {
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    if (c >= 'a' && c <= 'f') {
+        return 10 + (c - 'a');
+    }
+    if (c >= 'A' && c <= 'F') {
+        return 10 + (c - 'A');
+    }
+    return -1;
+}
+
+static int decode_hex_str(const char *hex, uint8_t *out, size_t out_len) {
+    size_t i = 0u;
+    if (hex == NULL || out == NULL) {
+        return 0;
+    }
+    for (i = 0u; i < out_len; ++i) {
+        int hi = hex_nibble(hex[2u * i]);
+        int lo = hex_nibble(hex[2u * i + 1u]);
+        if (hi < 0 || lo < 0) {
+            return 0;
+        }
+        out[i] = (uint8_t)((hi << 4) | lo);
+    }
+    return hex[2u * out_len] == '\0';
+}
+
+static int decode_hex_lines(const char *const *lines, size_t line_count, uint8_t *out, size_t out_len) {
+    size_t idx = 0u;
+    size_t offset = 0u;
+    if (lines == NULL || out == NULL) {
+        return 0;
+    }
+    for (idx = 0u; idx < line_count; ++idx) {
+        const char *line = lines[idx];
+        size_t hex_len = 0u;
+        size_t chunk_bytes = 0u;
+        if (line == NULL) {
+            return 0;
+        }
+        hex_len = strlen(line);
+        if ((hex_len % 2u) != 0u) {
+            return 0;
+        }
+        chunk_bytes = hex_len / 2u;
+        if (chunk_bytes > out_len - offset) {
+            return 0;
+        }
+        if (!decode_hex_str(line, out + offset, chunk_bytes)) {
+            return 0;
+        }
+        offset += chunk_bytes;
+    }
+    return offset == out_len;
 }
 
 int main(void) {
@@ -379,7 +438,11 @@ int main(void) {
         static uint8_t slh_sig[SRX_SLHDSA_SHAKE_192S_SIG_BYTES];
         uint8_t slh_vk[SRX_SLHDSA_SHAKE_192S_PK_BYTES];
         const uint8_t slh_msg[] = "sharbh-c11-slhdsa-192s";
+        const uint8_t oracle_msg[] = "shulni-fips205-release-manifest";
+        const uint8_t bad_msg[] = "shulni-fips205-release-manifesT";
         const uint8_t slh_ctx[] = "srx.firmware";
+        const uint8_t bad_ctx[] = "srx.firmwarE";
+        const size_t sig_lines = sizeof(SRX_SLHDSA_SIG_HEX_LINES) / sizeof(SRX_SLHDSA_SIG_HEX_LINES[0]);
 
         memset(slh_vk, 0, sizeof(slh_vk));
         memset(slh_sig, 0, sizeof(slh_sig));
@@ -394,6 +457,52 @@ int main(void) {
         memset(slh_sig, 0x5A, sizeof(slh_sig));
         if (srx_pqc_slhdsa_shake_192s_verify(slh_vk, slh_msg, sizeof(slh_msg) - 1u, slh_ctx, sizeof(slh_ctx) - 1u, slh_sig) != 0u) {
             fprintf(stderr, "slhdsa_shake_192s_verify accepted forged signature\n");
+            return 1;
+        }
+
+        if (!decode_hex_str(SRX_SLHDSA_PK_HEX, slh_vk, sizeof(slh_vk)) ||
+            !decode_hex_lines(SRX_SLHDSA_SIG_HEX_LINES, sig_lines, slh_sig, sizeof(slh_sig))) {
+            fprintf(stderr, "slhdsa_shake_192s oracle vector hex decode failed\n");
+            return 1;
+        }
+        if (srx_pqc_slhdsa_shake_192s_verify(slh_vk, oracle_msg, sizeof(oracle_msg) - 1u, slh_ctx, sizeof(slh_ctx) - 1u, slh_sig) != 1u) {
+            fprintf(stderr, "slhdsa_shake_192s_verify rejected OpenSSL 4.1.1 FIPS 205 oracle vector\n");
+            return 1;
+        }
+        if (srx_pqc_slhdsa_shake_192s_verify(slh_vk, bad_msg, sizeof(bad_msg) - 1u, slh_ctx, sizeof(slh_ctx) - 1u, slh_sig) != 0u) {
+            fprintf(stderr, "slhdsa_shake_192s_verify accepted tampered message\n");
+            return 1;
+        }
+        if (srx_pqc_slhdsa_shake_192s_verify(slh_vk, oracle_msg, sizeof(oracle_msg) - 1u, bad_ctx, sizeof(bad_ctx) - 1u, slh_sig) != 0u) {
+            fprintf(stderr, "slhdsa_shake_192s_verify accepted tampered context\n");
+            return 1;
+        }
+        slh_vk[0] ^= 0x01u;
+        if (srx_pqc_slhdsa_shake_192s_verify(slh_vk, oracle_msg, sizeof(oracle_msg) - 1u, slh_ctx, sizeof(slh_ctx) - 1u, slh_sig) != 0u) {
+            fprintf(stderr, "slhdsa_shake_192s_verify accepted tampered public key\n");
+            return 1;
+        }
+        slh_vk[0] ^= 0x01u;
+        slh_sig[0] ^= 0x01u;
+        if (srx_pqc_slhdsa_shake_192s_verify(slh_vk, oracle_msg, sizeof(oracle_msg) - 1u, slh_ctx, sizeof(slh_ctx) - 1u, slh_sig) != 0u) {
+            fprintf(stderr, "slhdsa_shake_192s_verify accepted tampered randomness R\n");
+            return 1;
+        }
+        slh_sig[0] ^= 0x01u;
+        slh_sig[24] ^= 0x01u;
+        if (srx_pqc_slhdsa_shake_192s_verify(slh_vk, oracle_msg, sizeof(oracle_msg) - 1u, slh_ctx, sizeof(slh_ctx) - 1u, slh_sig) != 0u) {
+            fprintf(stderr, "slhdsa_shake_192s_verify accepted tampered FORS byte\n");
+            return 1;
+        }
+        slh_sig[24] ^= 0x01u;
+        slh_sig[SRX_SLHDSA_SHAKE_192S_SIG_BYTES - 1u] ^= 0x01u;
+        if (srx_pqc_slhdsa_shake_192s_verify(slh_vk, oracle_msg, sizeof(oracle_msg) - 1u, slh_ctx, sizeof(slh_ctx) - 1u, slh_sig) != 0u) {
+            fprintf(stderr, "slhdsa_shake_192s_verify accepted tampered hypertree byte\n");
+            return 1;
+        }
+        slh_sig[SRX_SLHDSA_SHAKE_192S_SIG_BYTES - 1u] ^= 0x01u;
+        if (srx_pqc_slhdsa_shake_192s_verify(slh_vk, oracle_msg, sizeof(oracle_msg) - 1u, slh_ctx, sizeof(slh_ctx) - 1u, slh_sig) != 1u) {
+            fprintf(stderr, "slhdsa_shake_192s_verify rejected restored oracle vector\n");
             return 1;
         }
     }
