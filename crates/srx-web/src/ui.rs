@@ -6,17 +6,17 @@
 use crate::daemon::{DaemonSnapshot, sanitize_terminal_output};
 use crate::highlight::highlight_line;
 use crate::market::MarketCatalogPage;
-use crate::security::{WebAuditEvent, WebSessionSummary};
+use crate::security::{WebAuditEvent, WebSessionSummary, theme_family_slug, validate_theme_slug};
 use crate::workspace::{
     DiffLineKind, WorkspaceDiffView, WorkspaceEntry, WorkspaceFileView, WorkspacePlanBoard,
     WorkspaceSearchHit, parent_rel_dir,
 };
-use srx_icons::theme::{Rgba8, ThemeId, ThemePolarity, spec_for};
+use srx_icons::theme::{Rgba8, ThemeFamily, ThemeId, ThemePolarity, spec_for};
 use srx_icons::{FileTint, OpticalSize, resolve_file_icon};
 use srx_kit::tv::{TV_OVERSCAN_PERCENT, TvFocusProfile, TvSanitizedView, canonical_wallboard_grid};
 use srx_kit::{
     AirgapSurfaceView, DiffHunkRisk, IdentityStatusView, MeshBannerState, ProximitySurfaceView,
-    classify_hunk_risk, format_ambient_usage_badge,
+    UiDensity, classify_hunk_risk, density_metrics, format_ambient_usage_badge,
 };
 use srx_policy::PolicyDecision;
 use srx_proto::{
@@ -143,13 +143,13 @@ pub struct TvWallboardView<'a> {
 const BASE_APP_CSS: &str = r#"/* Sharbh Web Workspace (app.sharbh.dev) — 0 B JS · COOP/COEP · Strict CSP */
 :root {
   color-scheme: light dark;
-  --bg: #07080B; --panel: #101218; --elev: #171A23; --term-bg: #080A0F; --border: rgba(255,255,255,0.09);
-  --border-hi: rgba(212,173,132,0.48); --ink: #F5F5F7; --prose: #B2B4BE; --muted: #7C808D;
-  --accent: #D4AD84; --accent-hi: #E6C7A3; --cta-bg: #F5F5F7; --cta-ink: #07080B;
-  --ok: #30D158; --ok-soft: rgba(48,209,88,0.13);
-  --warn: #E6C7A3; --warn-soft: rgba(230,199,163,0.13);
-  --bad: #FF453A; --bad-soft: rgba(255,69,58,0.13);
-  --info: #38BDF8; --info-soft: rgba(56,189,248,0.13);
+  --bg: #0D1117; --panel: #161D29; --elev: #1E293B; --term-bg: #070A0F; --border: rgba(100,116,139,0.30);
+  --border-hi: rgba(234,88,12,0.45); --ink: #F8FAFC; --prose: #CBD5E1; --muted: #94A3B8;
+  --accent: #EA580C; --accent-hi: #EA580C; --cta-bg: #F8FAFC; --cta-ink: #0D1117;
+  --ok: #4ADE80; --ok-soft: rgba(74,222,128,0.12);
+  --warn: #F59E0B; --warn-soft: rgba(245,158,11,0.12);
+  --bad: #F87171; --bad-soft: rgba(248,113,113,0.12);
+  --info: #38BDF8; --info-soft: rgba(56,189,248,0.12);
   --shadow-card: 0 1px 0 rgba(255,255,255,0.04) inset, 0 12px 32px rgba(0,0,0,0.32);
   --font-sans: "SF Pro Display", "Segoe UI Variable", system-ui, -apple-system, sans-serif;
   --font-mono: "Sharbh Mono Nerd Font", "Sharbh Symbols Nerd Font", ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
@@ -203,7 +203,7 @@ body {
 .header-inner, .wrap { max-width: 1440px; margin: 0 auto; padding: 0 20px; }
 .header-inner { display: flex; align-items: center; justify-content: space-between; min-height: 52px; gap: 0.75rem; flex-wrap: wrap; }
 .brand { display: inline-flex; align-items: center; gap: 0.55rem; font-weight: 800; letter-spacing: 0.08em; font-size: 0.86rem; color: var(--ink); text-decoration: none; }
-.brand-mark { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 7px; background: var(--accent); color: #07080B; font-family: var(--font-mono); font-size: 0.7rem; font-weight: 900; letter-spacing: 0; }
+.brand-mark { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 7px; background: var(--accent); color: var(--cta-ink); font-family: var(--font-mono); font-size: 0.7rem; font-weight: 900; letter-spacing: 0; }
 .badge {
   display: inline-flex; align-items: center; gap: 0.32rem; padding: 0.16rem 0.56rem;
   border-radius: 999px; border: 1px solid var(--border); background: var(--elev);
@@ -234,7 +234,6 @@ body {
 }
 .fam-pill:hover { border-color: var(--border-hi); color: var(--ink); }
 .fam-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; border: 1px solid rgba(148,163,184,0.45); }
-.fam-dot--sharbh { background: linear-gradient(135deg, #07080B 50%, #D4AD84 50%); }
 .wrap { padding: 1.15rem 20px 3.5rem; }
 .hero { margin-bottom: 1rem; }
 .catalog-bar { display: flex; flex-direction: column; gap: 0.65rem; padding: 0.65rem 0 0.85rem; margin: 0 0 0.9rem; border-bottom: 1px solid var(--border); }
@@ -489,9 +488,9 @@ textarea { min-height: 112px; resize: vertical; }
   animation: tv-oled-drift 90s ease-in-out infinite;
 }
 @media (prefers-reduced-motion: reduce) { .tv-shell { animation: none; } }
-.btn, .fam-pill, .plan-tab, .mode-opt, .cvd-pill, a.badge { min-height: 24px; min-width: 24px; }
+.btn, .fam-pill, .plan-tab, .mode-opt, .cvd-pill, .density-pill, .morph-opt, .ws-tab, a.badge { min-height: 24px; min-width: 24px; }
 @media (pointer: coarse) {
-  .btn, .fam-pill, .plan-tab, .mode-opt, .cvd-pill, a.badge { min-height: 44px; min-width: 44px; }
+  .btn, .fam-pill, .plan-tab, .mode-opt, .cvd-pill, .density-pill, .morph-opt, .ws-tab, .file-row, .plan-row, a.badge { min-height: 44px; min-width: 44px; }
 }
 @container (max-width: 520px) {
   .audit-row { grid-template-columns: minmax(0, 1fr); gap: 0.25rem; }
@@ -667,7 +666,112 @@ fn emit_syntax_vars(out: &mut String, selector: &str, id: ThemeId, cvd: bool) {
     ));
 }
 
-/// Builds `/assets/app.css` dynamically from `srx_icons::theme::spec_for` (11 families x 2 polarities x 2 CVD states = 44 live states).
+/// Parses and validates `/assets/theme/<slug>/<polarity>/<cvd>.css` against the compiled allowlist.
+///
+/// Rejects path traversal, unknown slugs, mismatched polarity, or extra segments (`None` -> 404).
+#[must_use]
+pub fn parse_theme_css_route(path: &str) -> Option<(ThemeId, bool)> {
+    let inner = path.strip_prefix("/assets/theme/")?.strip_suffix(".css")?;
+    let mut parts = inner.split('/');
+    let slug = parts.next()?;
+    let polarity = parts.next()?;
+    let cvd_seg = parts.next()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    if slug.is_empty()
+        || !slug
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    {
+        return None;
+    }
+    let want_dark = match polarity {
+        "dark" => true,
+        "light" => false,
+        _ => return None,
+    };
+    let cvd = match cvd_seg {
+        "std" => false,
+        "cvd" => true,
+        _ => return None,
+    };
+    let id = if let Some(family) = ThemeFamily::from_slug(slug) {
+        if want_dark {
+            family.dark_theme()
+        } else {
+            family.light_theme()
+        }
+    } else if slug == "hc" {
+        if want_dark {
+            ThemeId::HcDark
+        } else {
+            ThemeId::HcLight
+        }
+    } else {
+        let exact = ThemeId::from_slug(slug)?;
+        if exact.is_dark() != want_dark {
+            return None;
+        }
+        exact
+    };
+    Some((id, cvd))
+}
+
+/// Returns the canonical sessionless stylesheet href for `(theme_slug, cvd_safe)`.
+#[must_use]
+pub fn theme_css_href(theme_slug: &str, cvd_safe: bool) -> String {
+    let (id, _) = validate_theme_slug(theme_slug).unwrap_or((ThemeId::SharbhDark, "sharbh-dark"));
+    let family = theme_family_slug(id);
+    let polarity = match id.polarity() {
+        ThemePolarity::Dark => "dark",
+        ThemePolarity::Light => "light",
+    };
+    let cvd = if cvd_safe { "cvd" } else { "std" };
+    format!("/assets/theme/{family}/{polarity}/{cvd}.css")
+}
+
+/// Builds a standalone sessionless stylesheet for one compiled `(ThemeId, cvd_safe)` state.
+///
+/// Emits strictly pre-compiled `srx-icons::theme::spec_for` values with zero user interpolation.
+#[must_use]
+pub fn build_theme_css(id: ThemeId, cvd: bool) -> String {
+    let polarity = match id.polarity() {
+        ThemePolarity::Dark => "dark",
+        ThemePolarity::Light => "light",
+    };
+    let cvd_label = if cvd { "cvd" } else { "std" };
+    let mut out = format!(
+        "/* Sharbh Theme: {} polarity={polarity} cvd={cvd_label} */\n",
+        id.slug()
+    );
+    emit_family_vars(&mut out, ":root", id, cvd);
+    if cvd {
+        out.push_str(".card, .morph-pop, .ws-pop { border-color: var(--border-hi); }\n");
+    }
+    if id == ThemeId::ShunyaDark || id.is_high_contrast() {
+        out.push_str("body { background: var(--bg); }\n");
+    }
+    out
+}
+
+fn emit_density_vars(out: &mut String, selector: &str, density: UiDensity) {
+    let m = density_metrics(density);
+    out.push_str(&format!(
+        "{selector} {{ --sp-card-pad: {}px; --sp-section-gap: {}px; --sp-item-gap: {}px; --sp-row-px: {}px; --sp-row-py: {}px; --sp-tab-h: {}px; --sp-row-h: {}px; --sp-capsule-pad: {}px; --sp-capsule-gap: {}px; }}\n",
+        m.card_pad_px,
+        m.section_gap_px,
+        m.item_gap_px,
+        m.row_px,
+        m.row_py,
+        m.tab_h_px,
+        m.row_h_px,
+        m.capsule_pad_px,
+        m.capsule_gap_px,
+    ));
+}
+
+/// Builds `/assets/app.css` dynamically from `srx_icons::theme::spec_for` and `srx_kit::density_metrics`.
 pub fn build_app_css() -> String {
     let mut out = String::from(BASE_APP_CSS);
     out.push_str("/* --- Default Sharbh syntax tokens from srx-icons --- */\n");
@@ -687,9 +791,15 @@ pub fn build_app_css() -> String {
     );
     out.push_str("}\n");
 
-    out.push_str("/* --- 10-Family Trinity CSS (44 live states) generated from srx-icons --- */\n");
+    out.push_str("/* --- 11-Family Trinity dots & live radio states from srx-icons --- */\n");
     let mut auto_light = String::new();
     for &(slug, _, dark_id, light_id) in TRINITY_FAMILIES {
+        let dc = spec_for(dark_id, false).chrome();
+        out.push_str(&format!(
+            ".fam-dot--{slug} {{ background: linear-gradient(135deg, {} 50%, {} 50%); }}\n",
+            hex(dc.bg_canvas),
+            hex(dc.accent_primary)
+        ));
         if slug != "sharbh" {
             let dark_sel = format!(":root:has(#fam-{slug}:checked)");
             emit_family_vars(&mut out, &dark_sel, dark_id, false);
@@ -697,12 +807,6 @@ pub fn build_app_css() -> String {
             emit_family_vars(&mut out, &day_sel, light_id, false);
             let auto_sel = format!("  :root:has(#fam-{slug}:checked):has(#mode-auto:checked)");
             emit_family_vars(&mut auto_light, &auto_sel, light_id, false);
-            let dc = spec_for(dark_id, false).chrome();
-            out.push_str(&format!(
-                ".fam-dot--{slug} {{ background: linear-gradient(135deg, {} 50%, {} 50%); }}\n",
-                hex(dc.bg_canvas),
-                hex(dc.accent_primary)
-            ));
         }
         let cvd_dark_sel = format!(":root:has(#cvd-safe:checked):has(#fam-{slug}:checked)");
         emit_family_vars(&mut out, &cvd_dark_sel, dark_id, true);
@@ -725,6 +829,39 @@ pub fn build_app_css() -> String {
         ));
     }
     out.push_str(":root:has(#fam-shunya:checked):not(:has(#mode-day:checked)) body { background: var(--bg); }\n");
+
+    out.push_str(
+        "/* --- Density Phase 2 metrics from srx_kit::density_metrics (4 px grid) --- */\n",
+    );
+    emit_density_vars(&mut out, ":root", UiDensity::Normal);
+    emit_density_vars(
+        &mut out,
+        ":root:has(#density-compact:checked)",
+        UiDensity::Compact,
+    );
+    emit_density_vars(
+        &mut out,
+        ":root:has(#density-normal:checked)",
+        UiDensity::Normal,
+    );
+    emit_density_vars(
+        &mut out,
+        ":root:has(#density-comfortable:checked)",
+        UiDensity::Comfortable,
+    );
+    let tv_c = density_metrics(UiDensity::Comfortable);
+    out.push_str(&format!(
+        ".tv-shell {{ --sp-card-pad: {}px; --sp-section-gap: {}px; --sp-item-gap: {}px; --sp-row-px: {}px; --sp-row-py: {}px; --sp-tab-h: 64px; --sp-row-h: 64px; --sp-capsule-pad: {}px; --sp-capsule-gap: {}px; }}\n\
+.tv-shell .btn, .tv-shell .tv-card-row {{ min-height: 64px; }}\n",
+        tv_c.card_pad_px,
+        tv_c.section_gap_px,
+        tv_c.item_gap_px,
+        tv_c.row_px,
+        tv_c.row_py,
+        tv_c.capsule_pad_px,
+        tv_c.capsule_gap_px,
+    ));
+
     out.push_str(
         "/* --- Vector icon sprite utility classes --- */\n\
 .srx-icon { display: inline-block; vertical-align: middle; flex-shrink: 0; fill: none; stroke: currentColor; }\n\
@@ -748,9 +885,9 @@ pub fn build_app_css() -> String {
 .srx-ft-cmt { color: var(--syn-cmt); }\n\
 .srx-ft-prop { color: var(--syn-prop); }\n\
 .srx-ft-op { color: var(--syn-op); }\n\
-/* --- Pure-CSS 7-View Workspace Switcher, Density & DX Styles --- */\n\
-.ws-nav { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; margin: 0.75rem 0 1rem; padding: 0.35rem; border-radius: 12px; border: 1px solid var(--border); background: var(--panel); position: sticky; top: 56px; z-index: 30; }\n\
-.ws-tab { display: inline-flex; align-items: center; gap: 0.36rem; padding: 0.34rem 0.74rem; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--muted); font-size: 0.78rem; font-weight: 650; cursor: pointer; white-space: nowrap; transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease; }\n\
+/* --- Pure-CSS 7-View Workspace Switcher, Minimal Thread Shell, Density & DX Styles --- */\n\
+.ws-nav { display: flex; flex-wrap: wrap; gap: var(--sp-item-gap); align-items: center; margin: var(--sp-section-gap) 0; padding: 0.35rem; border-radius: 12px; border: 1px solid var(--border); background: var(--panel); position: sticky; top: 56px; z-index: 30; }\n\
+.ws-tab { display: inline-flex; align-items: center; gap: 0.36rem; min-height: var(--sp-tab-h); padding: var(--sp-row-py) var(--sp-row-px); border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--muted); font-size: 0.78rem; font-weight: 650; cursor: pointer; white-space: nowrap; transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease; }\n\
 .ws-tab:hover { background: var(--elev); color: var(--ink); }\n\
 .ws-view { display: none; }\n\
 :root:has(#view-workbench:checked) .ws-view[data-view=\"workbench\"],\n\
@@ -778,16 +915,29 @@ pub fn build_app_css() -> String {
 :root:has(#t3-pf-codex:checked) .t3-thread-item:not([data-provider=\"codex\"]),\n\
 :root:has(#t3-pf-opencode:checked) .t3-thread-item:not([data-provider=\"opencode\"]),\n\
 :root:has(#t3-pf-local:checked) .t3-thread-item:not([data-provider=\"local\"]) { display: none; }\n\
+.ws-thread-shell { max-width: 820px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--sp-section-gap); }\n\
+.ws-thread-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-item-gap); }\n\
+.ws-composer { position: sticky; bottom: 0.75rem; padding: var(--sp-card-pad); border-radius: 12px; border: 1px solid var(--border-hi); background: var(--panel); box-shadow: var(--shadow-card); }\n\
+.ws-collapse { border: 1px solid var(--border); border-radius: 10px; padding: var(--sp-row-py) var(--sp-row-px); background: var(--elev); }\n\
+.ws-collapse > summary { cursor: pointer; font-size: 0.78rem; font-weight: 650; color: var(--muted); list-style: none; }\n\
+.ws-collapse > summary::-webkit-details-marker { display: none; }\n\
+.ws-collapse[open] { padding: var(--sp-card-pad); }\n\
+.ws-pop { margin: 0; inset: auto 1rem auto auto; top: 64px; width: min(360px, calc(100vw - 2rem)); padding: var(--sp-card-pad); border-radius: 12px; border: 1px solid var(--border-hi); background: var(--panel); color: var(--ink); box-shadow: 0 18px 42px rgba(0, 0, 0, 0.42); }\n\
+.ws-pop::backdrop { background: transparent; }\n\
+.card { padding: var(--sp-card-pad); }\n\
+.card-spacer { margin-top: var(--sp-section-gap); }\n\
+.grid, .ws-grid, .ws-main-col { gap: var(--sp-section-gap); }\n\
+.file-list, .audit-list, .hit-list, .plan-list, .pills { gap: var(--sp-item-gap); }\n\
+.file-row, .audit-row, .plan-row { min-height: var(--sp-row-h); padding: var(--sp-row-py) var(--sp-row-px); }\n\
+.approval-capsule-active { padding: var(--sp-capsule-pad); display: flex; flex-direction: column; gap: var(--sp-capsule-gap); }\n\
 .density-switch { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 999px; border: 1px solid var(--border); background: var(--elev); }\n\
 .density-pill { display: inline-flex; align-items: center; padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.72rem; font-weight: 650; color: var(--muted); cursor: pointer; }\n\
 :root:has(#density-compact:checked) .density-pill[for=\"density-compact\"],\n\
-:root:has(#density-comfortable:checked) .density-pill[for=\"density-comfortable\"],\n\
-:root:has(#density-spacious:checked) .density-pill[for=\"density-spacious\"] { background: var(--cta-bg); color: var(--cta-ink); }\n\
-:root:has(#density-compact:checked) .card { padding: 0.72rem; }\n\
-:root:has(#density-spacious:checked) .card { padding: 1.45rem; }\n\
+:root:has(#density-normal:checked) .density-pill[for=\"density-normal\"],\n\
+:root:has(#density-comfortable:checked) .density-pill[for=\"density-comfortable\"] { background: var(--cta-bg); color: var(--cta-ink); }\n\
 .dx-kbd { display: inline-block; padding: 0.12rem 0.42rem; border-radius: 6px; border: 1px solid var(--border-hi); background: var(--elev); font-family: var(--font-mono); font-size: 0.72rem; font-weight: 700; color: var(--accent-hi); }\n\
 .wt-wf-row { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; margin-top: 0.35rem; }\n\
-.thread-card { display: flex; flex-direction: column; gap: 0.45rem; padding: 0.75rem; border-radius: 10px; border: 1px solid var(--border); background: var(--elev); margin-bottom: 0.55rem; }\n\
+.thread-card { display: flex; flex-direction: column; gap: var(--sp-item-gap); padding: var(--sp-card-pad); border-radius: 10px; border: 1px solid var(--border); background: var(--elev); margin-bottom: var(--sp-item-gap); }\n\
 .ws-jump { text-decoration: none; cursor: pointer; }\n\
 .ws-jump:hover { border-color: var(--border-hi); color: var(--ink); }\n\
 /* --- Zero-JS Adaptive Fidelity FX Popover & F0-F4 Morph Transforms --- */\n\
@@ -821,18 +971,18 @@ pub fn build_app_css() -> String {
 :root:has(#morph-f3:checked) .morph-opt[for=\"morph-f3\"],\n\
 :root:has(#morph-f4:checked) .morph-opt[for=\"morph-f4\"] { background: var(--cta-bg); color: var(--cta-ink); }\n\
 :root:has(#morph-f0:checked) body, :root:has(#morph-f0:checked) .card { font-family: var(--font-mono); }\n\
-:root:has(#morph-f0:checked) .card, :root:has(#morph-f0:checked) .ws-nav, :root:has(#morph-f0:checked) .thread-card, :root:has(#morph-f0:checked) .morph-pop, :root:has(#morph-f0:checked) .ws-tab { border-radius: 0; border-style: dashed; box-shadow: none; backdrop-filter: none; }\n\
+:root:has(#morph-f0:checked) .card, :root:has(#morph-f0:checked) .ws-nav, :root:has(#morph-f0:checked) .thread-card, :root:has(#morph-f0:checked) .morph-pop, :root:has(#morph-f0:checked) .ws-tab, :root:has(#morph-f0:checked) .ws-pop { border-radius: 0; border-style: dashed; box-shadow: none; backdrop-filter: none; }\n\
 :root:has(#morph-f0:checked) * { transition: none !important; animation: none !important; }\n\
-:root:has(#morph-f1:checked) .card, :root:has(#morph-f1:checked) .ws-nav, :root:has(#morph-f1:checked) .thread-card, :root:has(#morph-f1:checked) .morph-pop { border-radius: 2px; box-shadow: none; backdrop-filter: none; }\n\
+:root:has(#morph-f1:checked) .card, :root:has(#morph-f1:checked) .ws-nav, :root:has(#morph-f1:checked) .thread-card, :root:has(#morph-f1:checked) .morph-pop, :root:has(#morph-f1:checked) .ws-pop { border-radius: 2px; box-shadow: none; backdrop-filter: none; }\n\
 :root:has(#morph-f1:checked) * { transition: none !important; animation: none !important; }\n\
-:root:has(#morph-f2:checked) .card, :root:has(#morph-f2:checked) .ws-nav, :root:has(#morph-f2:checked) .morph-pop { border-radius: 8px; box-shadow: none; backdrop-filter: none; }\n\
+:root:has(#morph-f2:checked) .card, :root:has(#morph-f2:checked) .ws-nav, :root:has(#morph-f2:checked) .morph-pop, :root:has(#morph-f2:checked) .ws-pop { border-radius: 8px; box-shadow: none; backdrop-filter: none; }\n\
 :root:has(#morph-f3:checked) .card, :root:has(#morph-f3:checked) .thread-card { border-radius: 12px; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.24); border-color: var(--border-hi); }\n\
 :root:has(#morph-f3:checked) .site-header, :root:has(#morph-f3:checked) .ws-nav { backdrop-filter: blur(8px) saturate(1.15); }\n\
 :root:has(#morph-f4:checked) body { background-image: radial-gradient(960px 440px at 12% -6%, color-mix(in srgb, var(--accent) 30%, transparent), transparent 64%), radial-gradient(780px 400px at 88% 6%, color-mix(in srgb, var(--accent-hi) 22%, transparent), transparent 62%); background-attachment: fixed; }\n\
-:root:has(#morph-f4:checked) .site-header, :root:has(#morph-f4:checked) .ws-nav, :root:has(#morph-f4:checked) .morph-pop { background: color-mix(in srgb, var(--panel) 74%, transparent); backdrop-filter: blur(18px) saturate(1.45); border-color: color-mix(in srgb, var(--accent) 38%, var(--border-hi)); }\n\
+:root:has(#morph-f4:checked) .site-header, :root:has(#morph-f4:checked) .ws-nav, :root:has(#morph-f4:checked) .morph-pop, :root:has(#morph-f4:checked) .ws-pop { background: color-mix(in srgb, var(--panel) 74%, transparent); backdrop-filter: blur(18px) saturate(1.45); border-color: color-mix(in srgb, var(--accent) 38%, var(--border-hi)); }\n\
 :root:has(#morph-f4:checked) .card, :root:has(#morph-f4:checked) .thread-card { border-radius: 16px; background: color-mix(in srgb, var(--panel) 84%, transparent); backdrop-filter: blur(12px) saturate(1.3); border-color: color-mix(in srgb, var(--accent) 44%, var(--border-hi)); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 18%, transparent), 0 18px 42px rgba(0, 0, 0, 0.36), 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent); }\n\
 .approval-capsule-active, .badge { backdrop-filter: none !important; box-shadow: none !important; border-style: solid !important; }\n\
-:root:has(#cvd-safe:checked) .card, :root:has(#cvd-safe:checked) .morph-pop { border-color: var(--border-hi); }\n\
+:root:has(#cvd-safe:checked) .card, :root:has(#cvd-safe:checked) .morph-pop, :root:has(#cvd-safe:checked) .ws-pop { border-color: var(--border-hi); }\n\
 @media (prefers-reduced-motion: reduce) { .ws-tab, .morph-trigger, .morph-opt, .card { transition: none !important; animation: none !important; } }\n",
     );
     out
@@ -1024,10 +1174,18 @@ pub fn html_escape(input: &str) -> String {
     out
 }
 
-fn family_radios() -> String {
+fn family_radios(selected_family: &str) -> String {
     let mut out = String::new();
-    for (idx, &(slug, _, _, _)) in TRINITY_FAMILIES.iter().enumerate() {
-        let chk = if idx == 0 { " checked" } else { "" };
+    let effective = if TRINITY_FAMILIES
+        .iter()
+        .any(|&(slug, _, _, _)| slug == selected_family)
+    {
+        selected_family
+    } else {
+        "sharbh"
+    };
+    for &(slug, _, _, _) in TRINITY_FAMILIES {
+        let chk = if slug == effective { " checked" } else { "" };
         out.push_str(&format!(
             "<input class=\"sr-only\" type=\"radio\" name=\"srx-fam\" id=\"fam-{slug}\"{chk}>"
         ));
@@ -1220,6 +1378,32 @@ fn page_shell_with_posture(
     )
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ShellKind {
+    Landing,
+    Workspace,
+}
+
+struct ShellAppearance<'a> {
+    theme_family: &'a str,
+    theme_slug: &'a str,
+    cvd_safe: bool,
+    ui_density: UiDensity,
+    morph_profile: &'a str,
+}
+
+impl Default for ShellAppearance<'static> {
+    fn default() -> Self {
+        Self {
+            theme_family: "sharbh",
+            theme_slug: "sharbh-dark",
+            cvd_safe: false,
+            ui_density: UiDensity::Normal,
+            morph_profile: "f2",
+        }
+    }
+}
+
 fn page_shell_with_mesh_posture(
     title: &str,
     egress: EgressTier,
@@ -1229,13 +1413,97 @@ fn page_shell_with_mesh_posture(
     identity: &IdentityStatusView,
     body: &str,
 ) -> String {
+    render_shell(
+        ShellKind::Landing,
+        title,
+        egress,
+        airgap,
+        proximity,
+        mesh,
+        identity,
+        &ShellAppearance::default(),
+        body,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_shell(
+    kind: ShellKind,
+    title: &str,
+    egress: EgressTier,
+    airgap: &AirgapSurfaceView,
+    proximity: &ProximitySurfaceView,
+    mesh: &MeshBannerState,
+    identity: &IdentityStatusView,
+    appearance: &ShellAppearance<'_>,
+    body: &str,
+) -> String {
     let mut posture_badges = render_posture_badges_html(egress, airgap, proximity);
     posture_badges.push_str(&render_mesh_status_badge_html(egress, mesh));
     posture_badges.push_str(&render_identity_status_badge_html(egress, identity));
-    let fams = family_radios();
+    let fams = family_radios(appearance.theme_family);
     let brand_icon = render_icon_use("sharbh-mark", OpticalSize::Size16, "");
     let market_icon = render_icon_use("layers", OpticalSize::Size16, "");
     let tv_icon = render_icon_use("tv", OpticalSize::Size16, "");
+    let d_compact = if appearance.ui_density == UiDensity::Compact {
+        " checked"
+    } else {
+        ""
+    };
+    let d_normal = if appearance.ui_density == UiDensity::Normal {
+        " checked"
+    } else {
+        ""
+    };
+    let d_comfortable = if appearance.ui_density == UiDensity::Comfortable {
+        " checked"
+    } else {
+        ""
+    };
+    let morph_chk = |m: &str| {
+        if appearance.morph_profile == m {
+            " checked"
+        } else {
+            ""
+        }
+    };
+    let cvd_chk = if appearance.cvd_safe { " checked" } else { "" };
+    let theme_link = if kind == ShellKind::Workspace {
+        let href = theme_css_href(appearance.theme_slug, appearance.cvd_safe);
+        format!("<link rel=\"stylesheet\" href=\"{href}\">\n")
+    } else {
+        String::new()
+    };
+    let primary_nav = if kind == ShellKind::Workspace {
+        format!(
+            "<nav class=\"nav-primary\" aria-label=\"Workspace navigation\">\
+<a href=\"/marketplace\">{market_icon}Marketplace</a>\
+<a href=\"/delta\">Delta</a>\
+<a href=\"/?mode=tv\">{tv_icon}TV</a>\
+</nav>"
+        )
+    } else {
+        format!(
+            "<nav class=\"nav-primary\" aria-label=\"Primary\">\
+<a href=\"https://sharbh.dev/\" rel=\"noopener noreferrer\">Website</a>\
+<a href=\"https://hub.sharbh.dev/\" rel=\"noopener noreferrer\">Hub</a>\
+<a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">Market</a>\
+<a href=\"/marketplace\">{market_icon}Marketplace</a>\
+<a href=\"/delta\">Delta</a>\
+<a href=\"/?mode=tv\">{tv_icon}TV</a>\
+</nav>"
+        )
+    };
+    let footer_html = if kind == ShellKind::Workspace {
+        "<footer class=\"footer\">Sharbh Web &middot; Apache-2.0 &middot; 0 Cookies &middot; 0 Web Storage &middot; 0 B JS</footer>\n"
+    } else {
+        "<footer class=\"site-footer\"><div class=\"footer-cols\">\
+<div class=\"footer-col\"><h4>Sharbh</h4><ul><li><a href=\"https://sharbh.dev/\" rel=\"noopener noreferrer\">sharbh.dev</a></li><li><a href=\"https://sharbh.dev/investors/\" rel=\"noopener noreferrer\">Investors</a></li><li><a href=\"https://hub.sharbh.dev/\" rel=\"noopener noreferrer\">hub.sharbh.dev</a></li><li><a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">market.sharbh.dev</a></li><li><a href=\"https://app.sharbh.dev/\" rel=\"noopener noreferrer\">app.sharbh.dev</a></li></ul></div>\
+<div class=\"footer-col\"><h4>Shulni</h4><ul><li><a href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">shulni.dev</a></li><li><a href=\"https://shulni.dev/investors/\" rel=\"noopener noreferrer\">Investors</a></li><li><a href=\"https://hub.shulni.dev/\" rel=\"noopener noreferrer\">hub.shulni.dev</a></li><li><a href=\"https://market.shulni.dev/\" rel=\"noopener noreferrer\">market.shulni.dev</a></li><li><a href=\"https://app.shulni.dev/\" rel=\"noopener noreferrer\">app.shulni.dev</a></li></ul></div>\
+<div class=\"footer-col\"><h4>Prangri</h4><ul><li><a href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">prangri.dev</a></li><li><a href=\"https://prangri.dev/investors/\" rel=\"noopener noreferrer\">Investors</a></li><li><a href=\"https://hub.prangri.dev/\" rel=\"noopener noreferrer\">hub.prangri.dev</a></li><li><a href=\"https://market.prangri.dev/\" rel=\"noopener noreferrer\">market.prangri.dev</a></li><li><a href=\"https://app.prangri.dev/\" rel=\"noopener noreferrer\">app.prangri.dev</a></li></ul></div>\
+<div class=\"footer-col\"><h4>Workspace</h4><ul><li><a href=\"/marketplace\">Local Marketplace</a></li><li><a href=\"/delta\">Delta Provenance</a></li><li><a href=\"/?mode=tv\">TV Wallboard</a></li><li><a href=\"https://github.com/SharbhDev/sharbh\" rel=\"noopener noreferrer\">GitHub Source</a></li></ul></div>\
+</div><div class=\"footer-bottom\"><div class=\"footer-inner\"><span>Origin-isolated workspace (app.sharbh.dev / loopback srx web serve) &middot; Apache-2.0 License</span><span>0 Cookies &middot; 0 Web Storage &middot; 0 B JS</span></div></div></footer>\n"
+    };
     format!(
         "<!doctype html>\n\
 <html lang=\"en\">\n\
@@ -1247,34 +1515,27 @@ fn page_shell_with_mesh_posture(
 <meta name=\"theme-color\" media=\"(prefers-color-scheme: light)\" content=\"#FFFFFF\">\n\
 <title>{} — Sharbh Web</title>\n\
 <link rel=\"stylesheet\" href=\"/assets/app.css\">\n\
-</head>\n\
+{theme_link}</head>\n\
 <body>\n\
 <input class=\"sr-only\" type=\"radio\" name=\"srx-mode\" id=\"mode-auto\" checked>\n\
 <input class=\"sr-only\" type=\"radio\" name=\"srx-mode\" id=\"mode-day\">\n\
 <input class=\"sr-only\" type=\"radio\" name=\"srx-mode\" id=\"mode-night\">\n\
-<input class=\"sr-only\" type=\"radio\" name=\"srx-density\" id=\"density-compact\">\n\
-<input class=\"sr-only\" type=\"radio\" name=\"srx-density\" id=\"density-comfortable\" checked>\n\
-<input class=\"sr-only\" type=\"radio\" name=\"srx-density\" id=\"density-spacious\">\n\
-<input class=\"sr-only\" type=\"radio\" name=\"srx-morph\" id=\"morph-auto\" checked>\n\
-<input class=\"sr-only\" type=\"radio\" name=\"srx-morph\" id=\"morph-f0\">\n\
-<input class=\"sr-only\" type=\"radio\" name=\"srx-morph\" id=\"morph-f1\">\n\
-<input class=\"sr-only\" type=\"radio\" name=\"srx-morph\" id=\"morph-f2\">\n\
-<input class=\"sr-only\" type=\"radio\" name=\"srx-morph\" id=\"morph-f3\">\n\
-<input class=\"sr-only\" type=\"radio\" name=\"srx-morph\" id=\"morph-f4\">\n\
-<input class=\"sr-only\" type=\"checkbox\" id=\"cvd-safe\">\n\
+<input class=\"sr-only\" type=\"radio\" name=\"srx-density\" id=\"density-compact\"{d_compact}>\n\
+<input class=\"sr-only\" type=\"radio\" name=\"srx-density\" id=\"density-normal\"{d_normal}>\n\
+<input class=\"sr-only\" type=\"radio\" name=\"srx-density\" id=\"density-comfortable\"{d_comfortable}>\n\
+<input class=\"sr-only\" type=\"radio\" name=\"srx-morph\" id=\"morph-auto\"{}>\n\
+<input class=\"sr-only\" type=\"radio\" name=\"srx-morph\" id=\"morph-f0\"{}>\n\
+<input class=\"sr-only\" type=\"radio\" name=\"srx-morph\" id=\"morph-f1\"{}>\n\
+<input class=\"sr-only\" type=\"radio\" name=\"srx-morph\" id=\"morph-f2\"{}>\n\
+<input class=\"sr-only\" type=\"radio\" name=\"srx-morph\" id=\"morph-f3\"{}>\n\
+<input class=\"sr-only\" type=\"radio\" name=\"srx-morph\" id=\"morph-f4\"{}>\n\
+<input class=\"sr-only\" type=\"checkbox\" id=\"cvd-safe\"{cvd_chk}>\n\
 {fams}\n\
 <header class=\"site-header\"><div class=\"header-inner\">\n\
 <a class=\"brand\" href=\"/\"><span class=\"brand-mark\">{brand_icon}</span>SHARBH WEB <span class=\"badge badge-ok\">COOP/COEP</span>{}</a>\n\
-<nav class=\"nav-primary\" aria-label=\"Primary\">\
-<a href=\"https://sharbh.dev/\" rel=\"noopener noreferrer\">Website</a>\
-<a href=\"https://hub.sharbh.dev/\" rel=\"noopener noreferrer\">Hub</a>\
-<a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">Market</a>\
-<a href=\"/marketplace\">{market_icon}Marketplace</a>\
-<a href=\"/delta\">Delta</a>\
-<a href=\"/?mode=tv\">{tv_icon}TV</a>\
-</nav>\n\
+{primary_nav}\n\
 <div class=\"pills\">\
-<button class=\"badge morph-trigger\" type=\"button\" popovertarget=\"srx-morph-pop\" aria-label=\"Morph visual fidelity\">FX <span class=\"morph-trigger-val\" aria-hidden=\"true\"></span></button>\\
+<button class=\"badge morph-trigger\" type=\"button\" popovertarget=\"srx-morph-pop\" aria-label=\"Morph visual fidelity\">FX <span class=\"morph-trigger-val\" aria-hidden=\"true\"></span></button>\
 <div id=\"srx-morph-pop\" class=\"morph-pop\" popover=\"auto\" role=\"group\" aria-label=\"Morph visual fidelity\">\
 <div class=\"morph-pop-hd\"><span>Morph Fidelity</span><span>0 B JS</span></div>\
 <div class=\"morph-seg\">\
@@ -1303,15 +1564,15 @@ fn page_shell_with_mesh_posture(
 </div>\n\
 </div></header>\n\
 <main class=\"wrap\" data-srx-render-fallback=\"canvas2d-dom\">{body}</main>\n\
-<footer class=\"site-footer\"><div class=\"footer-cols\">\
-<div class=\"footer-col\"><h4>Sharbh</h4><ul><li><a href=\"https://sharbh.dev/\" rel=\"noopener noreferrer\">sharbh.dev</a></li><li><a href=\"https://sharbh.dev/investors/\" rel=\"noopener noreferrer\">Investors</a></li><li><a href=\"https://hub.sharbh.dev/\" rel=\"noopener noreferrer\">hub.sharbh.dev</a></li><li><a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">market.sharbh.dev</a></li><li><a href=\"https://app.sharbh.dev/\" rel=\"noopener noreferrer\">app.sharbh.dev</a></li></ul></div>\
-<div class=\"footer-col\"><h4>Shulni</h4><ul><li><a href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">shulni.dev</a></li><li><a href=\"https://shulni.dev/investors/\" rel=\"noopener noreferrer\">Investors</a></li><li><a href=\"https://hub.shulni.dev/\" rel=\"noopener noreferrer\">hub.shulni.dev</a></li><li><a href=\"https://market.shulni.dev/\" rel=\"noopener noreferrer\">market.shulni.dev</a></li><li><a href=\"https://app.shulni.dev/\" rel=\"noopener noreferrer\">app.shulni.dev</a></li></ul></div>\
-<div class=\"footer-col\"><h4>Prangri</h4><ul><li><a href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">prangri.dev</a></li><li><a href=\"https://prangri.dev/investors/\" rel=\"noopener noreferrer\">Investors</a></li><li><a href=\"https://hub.prangri.dev/\" rel=\"noopener noreferrer\">hub.prangri.dev</a></li><li><a href=\"https://market.prangri.dev/\" rel=\"noopener noreferrer\">market.prangri.dev</a></li><li><a href=\"https://app.prangri.dev/\" rel=\"noopener noreferrer\">app.prangri.dev</a></li></ul></div>\
-<div class=\"footer-col\"><h4>Workspace</h4><ul><li><a href=\"/marketplace\">Local Marketplace</a></li><li><a href=\"/delta\">Delta Provenance</a></li><li><a href=\"/?mode=tv\">TV Wallboard</a></li><li><a href=\"https://github.com/SharbhDev/sharbh\" rel=\"noopener noreferrer\">GitHub Source</a></li></ul></div>\
-</div><div class=\"footer-bottom\"><div class=\"footer-inner\"><span>Origin-isolated workspace (app.sharbh.dev / loopback srx web serve) &middot; Apache-2.0 License</span><span>0 Cookies &middot; 0 Web Storage &middot; 0 B JS</span></div></div></footer>\n\
-</body>\n\
+{footer_html}</body>\n\
 </html>\n",
         html_escape(title),
+        morph_chk("auto"),
+        morph_chk("f0"),
+        morph_chk("f1"),
+        morph_chk("f2"),
+        morph_chk("f3"),
+        morph_chk("f4"),
         posture_badges,
     )
 }
@@ -1604,8 +1865,18 @@ fn render_worktree_diff_html(wd: &WorktreeDiffResp) -> String {
     )
 }
 
-/// Renders the authenticated interactive workspace (`explorer`, `code viewer`, sticky `Cedar`, `/r/<slug>` invites).
+/// Renders the authenticated interactive workspace with minimal centered thread boot (`#morph-f2`, `Normal` density).
 pub fn render_workspace_page(view: &WorkspaceView<'_>) -> String {
+    render_workspace_page_for_view(view, "threads")
+}
+
+/// Renders the authenticated interactive workspace with the specified active tab checked.
+pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &str) -> String {
+    let active_view = match active_view {
+        "workbench" | "threads" | "workflows" | "diff" | "control" | "plugins" | "settings"
+        | "all" => active_view,
+        _ => "threads",
+    };
     let tok = html_escape(&view.session.session_token);
     let cur_dir_esc = html_escape(view.current_dir);
 
@@ -2717,15 +2988,67 @@ pub fn render_workspace_page(view: &WorkspaceView<'_>) -> String {
         ""
     };
 
+    let v_chk = |name: &str| {
+        if active_view == name { " checked" } else { "" }
+    };
+    let mut theme_opts = String::new();
+    for id in ThemeId::ALL {
+        let slug = id.slug();
+        let sel = if slug == view.session.theme_slug {
+            " selected"
+        } else {
+            ""
+        };
+        theme_opts.push_str(&format!("<option value=\"{slug}\"{sel}>{slug}</option>"));
+    }
+    let mut density_opts = String::new();
+    for d in UiDensity::ALL {
+        let name = d.as_str();
+        let sel = if d == view.session.ui_density {
+            " selected"
+        } else {
+            ""
+        };
+        density_opts.push_str(&format!("<option value=\"{name}\"{sel}>{name}</option>"));
+    }
+    let mut morph_opts = String::new();
+    for m in ["auto", "f0", "f1", "f2", "f3", "f4"] {
+        let sel = if m == view.session.morph_profile {
+            " selected"
+        } else {
+            ""
+        };
+        morph_opts.push_str(&format!("<option value=\"{m}\"{sel}>{m}</option>"));
+    }
+    let cvd_checked = if view.session.cvd_safe {
+        " checked"
+    } else {
+        ""
+    };
+    let diff_summary = if view.diff_view.is_some() {
+        "Active file diff loaded."
+    } else if let Some(wd) = view.worktree_diff {
+        if wd.truncated {
+            "Worktree diff loaded (truncated)."
+        } else {
+            "Worktree diff loaded."
+        }
+    } else {
+        "No active diff selected."
+    };
+    let live_pty_count = view.daemon.sessions.iter().filter(|s| s.alive).count();
+    let active_theme_esc = html_escape(&view.session.theme_slug);
+    let active_density_lbl = view.session.ui_density.as_str();
+    let active_morph_esc = html_escape(&view.session.morph_profile);
     let body = format!(
-        "<input class=\"sr-only\" type=\"radio\" name=\"srx-view\" id=\"view-workbench\" checked>\n\
-<input class=\"sr-only\" type=\"radio\" name=\"srx-view\" id=\"view-threads\">\n\
-<input class=\"sr-only\" type=\"radio\" name=\"srx-view\" id=\"view-workflows\">\n\
-<input class=\"sr-only\" type=\"radio\" name=\"srx-view\" id=\"view-diff\">\n\
-<input class=\"sr-only\" type=\"radio\" name=\"srx-view\" id=\"view-control\">\n\
-<input class=\"sr-only\" type=\"radio\" name=\"srx-view\" id=\"view-plugins\">\n\
-<input class=\"sr-only\" type=\"radio\" name=\"srx-view\" id=\"view-settings\">\n\
-<input class=\"sr-only\" type=\"radio\" name=\"srx-view\" id=\"view-all\">\n\
+        "<input class=\"sr-only\" type=\"radio\" name=\"srx-view\" id=\"view-workbench\"{vwb}>\n\
+<input class=\"sr-only\" type=\"radio\" name=\"srx-view\" id=\"view-threads\"{vth}>\n\
+<input class=\"sr-only\" type=\"radio\" name=\"srx-view\" id=\"view-workflows\"{vwf}>\n\
+<input class=\"sr-only\" type=\"radio\" name=\"srx-view\" id=\"view-diff\"{vdf}>\n\
+<input class=\"sr-only\" type=\"radio\" name=\"srx-view\" id=\"view-control\"{vct}>\n\
+<input class=\"sr-only\" type=\"radio\" name=\"srx-view\" id=\"view-plugins\"{vpl}>\n\
+<input class=\"sr-only\" type=\"radio\" name=\"srx-view\" id=\"view-settings\"{vst}>\n\
+<input class=\"sr-only\" type=\"radio\" name=\"srx-view\" id=\"view-all\"{val}>\n\
 <a class=\"skip-link\" href=\"#ws-main\">Skip to workspace</a>\n\
 <section class=\"ws-topbar\">\
 <div class=\"ws-topbar-left\">\
@@ -2742,6 +3065,11 @@ pub fn render_workspace_page(view: &WorkspaceView<'_>) -> String {
 </div>\
 </div>\
 <div class=\"ws-topbar-actions\">\
+<label class=\"btn\" for=\"view-threads\">Thread</label>\
+<label class=\"btn\" for=\"view-workbench\">IDE</label>\
+<button class=\"btn\" type=\"button\" popovertarget=\"srx-pop-diffs\">Diffs</button>\
+<button class=\"btn\" type=\"button\" popovertarget=\"srx-pop-term\">Terminal ({live_pty_count})</button>\
+<button class=\"btn\" type=\"button\" popovertarget=\"srx-pop-inspector\">Inspector</button>\
 <details class=\"ws-kbd-drawer\"><summary class=\"btn\" aria-label=\"Keyboard shortcuts\">Keys</summary><div class=\"ws-kbd-pop\"><dl class=\"kv\"><dt><kbd class=\"dx-kbd\">Alt+1</kbd></dt><dd>Workbench</dd><dt><kbd class=\"dx-kbd\">Alt+2</kbd></dt><dd>Threads</dd><dt><kbd class=\"dx-kbd\">Alt+3</kbd></dt><dd>Workflows</dd><dt><kbd class=\"dx-kbd\">Alt+4</kbd></dt><dd>Diff &amp; Policy</dd><dt><kbd class=\"dx-kbd\">Alt+5</kbd></dt><dd>Control</dd><dt><kbd class=\"dx-kbd\">Alt+6</kbd></dt><dd>Plugins</dd><dt><kbd class=\"dx-kbd\">Alt+7</kbd></dt><dd>Settings</dd><dt><kbd class=\"dx-kbd\">Alt+0</kbd></dt><dd>All Views</dd></dl></div></details>\
 <form class=\"file-form\" method=\"post\" action=\"/workspace/browse\">\
 <input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
@@ -2751,6 +3079,27 @@ pub fn render_workspace_page(view: &WorkspaceView<'_>) -> String {
 <form method=\"post\" action=\"/workspace/revoke-all\"><input type=\"hidden\" name=\"session_token\" value=\"{tok}\"><button class=\"btn\" type=\"submit\">Revoke All Sessions</button></form>\
 </div>\
 </section>\n\
+<div id=\"srx-pop-diffs\" class=\"ws-pop\" popover=\"auto\" role=\"dialog\" aria-label=\"Diff summary\">\
+<h3>Diff Summary</h3>\
+<p>{diff_summary}</p>\
+<label class=\"btn\" for=\"view-diff\">Open Diff View</label>\
+</div>\n\
+<div id=\"srx-pop-term\" class=\"ws-pop\" popover=\"auto\" role=\"dialog\" aria-label=\"Terminal summary\">\
+<h3>Terminal Sessions</h3>\
+<p>Live PTY sessions: {live_pty_count}</p>\
+<label class=\"btn\" for=\"view-workbench\">Open Workbench</label>\
+</div>\n\
+<div id=\"srx-pop-inspector\" class=\"ws-pop\" popover=\"auto\" role=\"dialog\" aria-label=\"Session inspector\">\
+<h3>Session Inspector</h3>\
+<dl class=\"kv\">\
+<dt>workspace</dt><dd>{ws_label_esc}</dd>\
+<dt>dir</dt><dd>{dir_esc}</dd>\
+<dt>theme</dt><dd>{active_theme_esc}</dd>\
+<dt>density</dt><dd>{active_density_lbl}</dd>\
+<dt>morph</dt><dd>{active_morph_esc}</dd>\
+</dl>\
+<label class=\"btn\" for=\"view-settings\">Open Settings</label>\
+</div>\n\
 <nav class=\"ws-nav\" aria-label=\"Workspace Views\">\
 <label class=\"ws-tab\" for=\"view-workbench\" accesskey=\"1\">{ic_tab_wb}Workbench</label>\
 <label class=\"ws-tab\" for=\"view-threads\" accesskey=\"2\">{ic_tab_th}Threads ({t3_count})</label>\
@@ -2766,8 +3115,8 @@ pub fn render_workspace_page(view: &WorkspaceView<'_>) -> String {
 <div id=\"ws-main\">\n\
 <section class=\"ws-view\" data-view=\"workbench\">\n\
 <div class=\"ws-grid\">\n\
-<div class=\"card\">\
-<h2>{ic_explorer}Explorer <span class=\"badge\">{dir_esc}</span></h2>\
+<details class=\"card ws-collapse\">\
+<summary>{ic_explorer}Explorer <span class=\"badge\">{dir_esc}</span></summary>\
 <form class=\"search-wrap\" method=\"post\" action=\"/workspace/search\">\
 <input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
 <input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
@@ -2779,7 +3128,7 @@ pub fn render_workspace_page(view: &WorkspaceView<'_>) -> String {
 </form>\
 {search_hits_html}\
 <div class=\"file-list\">{file_rows}</div>\
-</div>\n\
+</details>\n\
 <div class=\"ws-main-col\">\
 {terminal_deck_html}\
 <div class=\"card card-hi\">{code_panel}</div>\
@@ -2787,10 +3136,15 @@ pub fn render_workspace_page(view: &WorkspaceView<'_>) -> String {
 </div>\n\
 </section>\n\
 <section class=\"ws-view\" data-view=\"threads\">\n\
+<div class=\"ws-thread-shell\">\
 <div class=\"card\">\
-<h2>{ic_tab_th}Multi-Agent Thread Hub (T3 Code Parity) <span class=\"badge\">Threads: {t3_count}</span> <span class=\"badge\">Pending device approvals: {t3_pending}</span></h2>\
+<div class=\"ws-thread-bar\">\
+<h2>{ic_tab_th}Threads <span class=\"badge\">{t3_count}</span> <span class=\"badge\">Pending device approvals: {t3_pending}</span></h2>\
+<div class=\"pills\"><label class=\"btn\" for=\"view-workbench\">Switch to IDE</label><button class=\"btn\" type=\"button\" popovertarget=\"srx-pop-diffs\">Diffs</button><button class=\"btn\" type=\"button\" popovertarget=\"srx-pop-term\">Terminal</button><button class=\"btn\" type=\"button\" popovertarget=\"srx-pop-inspector\">Inspector</button></div>\
+</div>\
 {t3_hub_html}\
-</div>\n\
+</div>\
+</div>\n\\
 </section>\n\
 <section class=\"ws-view\" data-view=\"workflows\">\n\
 {plan_html}\
@@ -2874,7 +3228,7 @@ pub fn render_workspace_page(view: &WorkspaceView<'_>) -> String {
 <div class=\"grid grid-2\">\n\
 <div class=\"card card-hi\">\
 <h2>{ic_palette}Appearance, Themes &amp; Density</h2>\
-<p>Pure-CSS 44-state Trinity themes with zero JavaScript and zero storage cookies.</p>\
+<p>Session-persisted Trinity themes with zero JavaScript, zero cookies, and zero Web Storage.</p>\
 <div class=\"pills card-spacer\">\
 <span class=\"badge\">Color Mode</span>\
 <div class=\"mode-switch\" role=\"group\" aria-label=\"Color mode\">\
@@ -2885,11 +3239,26 @@ pub fn render_workspace_page(view: &WorkspaceView<'_>) -> String {
 <span class=\"badge\">Density</span>\
 <div class=\"density-switch\" role=\"group\" aria-label=\"UI Density\">\
 <label class=\"density-pill\" for=\"density-compact\">Compact</label>\
+<label class=\"density-pill\" for=\"density-normal\">Normal</label>\
 <label class=\"density-pill\" for=\"density-comfortable\">Comfortable</label>\
-<label class=\"density-pill\" for=\"density-spacious\">Spacious</label>\
 </div>\
 </div>\
 {fbar}\
+<form class=\"card-spacer\" method=\"post\" action=\"/workspace/appearance\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<input type=\"hidden\" name=\"active_view\" value=\"settings\">\
+<input type=\"hidden\" name=\"appearance_form\" value=\"1\">\
+<div class=\"row\">\
+<div><label class=\"field-lbl\" for=\"appearance_theme_slug\">Theme</label><select id=\"appearance_theme_slug\" name=\"theme_slug\">{theme_opts}</select></div>\
+<div><label class=\"field-lbl\" for=\"appearance_ui_density\">Density</label><select id=\"appearance_ui_density\" name=\"ui_density\">{density_opts}</select></div>\
+<div><label class=\"field-lbl\" for=\"appearance_morph_profile\">Morph</label><select id=\"appearance_morph_profile\" name=\"morph_profile\">{morph_opts}</select></div>\
+</div>\
+<div class=\"check-row\">\
+<label><input type=\"checkbox\" name=\"cvd_safe\" value=\"1\"{cvd_checked}> Colorblind-safe (CVD) palette</label>\
+</div>\
+<div class=\"btn-row\"><button class=\"btn btn-primary\" type=\"submit\">Save Appearance</button></div>\
+</form>\
 </div>\n\
 <div class=\"card\">\
 <h2>{ic_kbd}Keyboard &amp; DX Reference</h2>\
@@ -2913,6 +3282,9 @@ pub fn render_workspace_page(view: &WorkspaceView<'_>) -> String {
 <dt>role</dt><dd>{role_esc}</dd>\
 <dt>egress_tier</dt><dd>{egress:?}</dd>\
 <dt>gpu_backend</dt><dd>{gpu_esc}</dd>\
+<dt>theme_slug</dt><dd>{active_theme_esc}</dd>\
+<dt>ui_density</dt><dd>{active_density_lbl}</dd>\
+<dt>morph_profile</dt><dd>{active_morph_esc}</dd>\
 <dt>storage_secrets</dt><dd>0 (cookies=0, web_storage=0, js=0B)</dd>\
 <dt>active_sessions</dt><dd>{active_sessions}</dd>\
 </dl>\
@@ -2929,6 +3301,14 @@ pub fn render_workspace_page(view: &WorkspaceView<'_>) -> String {
 <div class=\"card-spacer\">{oc_hub_html}</div>\n\
 </section>\n\
 </div>\n",
+        vwb = v_chk("workbench"),
+        vth = v_chk("threads"),
+        vwf = v_chk("workflows"),
+        vdf = v_chk("diff"),
+        vct = v_chk("control"),
+        vpl = v_chk("plugins"),
+        vst = v_chk("settings"),
+        val = v_chk("all"),
         active_sessions = view.active_sessions,
         sas_esc = html_escape(&view.session.sas_code),
         role_esc = html_escape(&view.session.role),
@@ -2956,13 +3336,22 @@ pub fn render_workspace_page(view: &WorkspaceView<'_>) -> String {
         ),
         mesh_status_html = render_mesh_status_card_html(view.egress, &view.daemon.mesh_banner),
     );
-    page_shell_with_mesh_posture(
+    let appearance = ShellAppearance {
+        theme_family: &view.session.theme_family,
+        theme_slug: &view.session.theme_slug,
+        cvd_safe: view.session.cvd_safe,
+        ui_density: view.session.ui_density,
+        morph_profile: &view.session.morph_profile,
+    };
+    render_shell(
+        ShellKind::Workspace,
         "Workspace",
         view.egress,
         &view.daemon.airgap_view,
         &view.daemon.proximity_view,
         &view.daemon.mesh_banner,
         &view.daemon.identity_view,
+        &appearance,
         &body,
     )
 }
@@ -3168,7 +3557,7 @@ pub fn render_tv_wallboard(view: &TvWallboardView<'_>) -> String {
         view.egress,
         &view.daemon.identity_view,
     ));
-    let fams = family_radios();
+    let fams = family_radios("sharbh");
     format!(
         "<!doctype html>\n\
 <html lang=\"en\">\n\
@@ -3182,12 +3571,9 @@ pub fn render_tv_wallboard(view: &TvWallboardView<'_>) -> String {
 <input class=\"sr-only\" type=\"radio\" name=\"srx-mode\" id=\"mode-auto\" checked>\n\
 <input class=\"sr-only\" type=\"radio\" name=\"srx-mode\" id=\"mode-day\">\n\
 <input class=\"sr-only\" type=\"radio\" name=\"srx-mode\" id=\"mode-night\">\n\
-<input class=\"sr-only\" type=\"radio\" name=\"srx-density\" id=\"density-compact\">\n\
-<input class=\"sr-only\" type=\"radio\" name=\"srx-density\" id=\"density-comfortable\" checked>\n\
-<input class=\"sr-only\" type=\"radio\" name=\"srx-density\" id=\"density-spacious\">\n\
 <input class=\"sr-only\" type=\"checkbox\" id=\"cvd-safe\">\n\
 {fams}\n\
-<main class=\"tv-shell\" data-tv-active-tile=\"{active_tile}\" data-tv-overscan-rect=\"{},{},{},{}\" data-tv-oled-shift=\"{oled_dx},{oled_dy}\">\n\
+<main class=\"tv-shell\" data-tv-density=\"comfortable\" data-tv-floor-pt=\"64\" data-tv-active-tile=\"{active_tile}\" data-tv-overscan-rect=\"{},{},{},{}\" data-tv-oled-shift=\"{oled_dx},{oled_dy}\">\n\
 <header class=\"tv-header\">\n\
 <div>\n\
 <div class=\"pills\"><span class=\"badge {badge_cls}\">{}</span>{daemon_tv_badge}<span class=\"badge\">Overscan: {}%</span>{posture_badges}</div>\n\
@@ -3589,8 +3975,13 @@ fn render_thread_hub_html(
 <label class=\"ws-tab\" for=\"t3-pf-opencode\">opencode</label>\
 <label class=\"ws-tab\" for=\"t3-pf-local\">local</label>\
 </div>";
+    let composer_html = if create_form.is_empty() {
+        String::new()
+    } else {
+        format!("<div class=\"ws-composer\">{create_form}</div>")
+    };
     format!(
-        "{approvals_block}{filter_bar}{rows}{create_form}{wt_git_block}{telemetry_block}{settings_block}{settings_form}"
+        "{approvals_block}{rows}{composer_html}<details class=\"ws-collapse card-spacer\"><summary>Thread controls &amp; settings</summary>{filter_bar}{wt_git_block}{telemetry_block}{settings_block}{settings_form}</details>"
     )
 }
 
@@ -5350,6 +5741,10 @@ mod wave2_ui_tests {
             expires_ns: 9_999_999_999,
             gpu_backend: "CPU".to_owned(),
             theme_family: "sharbh".to_owned(),
+            theme_slug: "sharbh-dark".to_owned(),
+            cvd_safe: false,
+            ui_density: UiDensity::Normal,
+            morph_profile: "f2".to_owned(),
         }
     }
 

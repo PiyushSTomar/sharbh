@@ -4,7 +4,8 @@ use crate::error::WebError;
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use srx_kit::WebGpuFailoverState;
+use srx_icons::theme::{ThemeFamily, ThemeId};
+use srx_kit::{UiDensity, WebGpuFailoverState};
 use srx_policy::{LinearSecretMatcher, SecretMatcher};
 use srx_proto::{EgressTier, PairingTicket, PeerRole, SurfaceKind};
 use std::collections::hash_map::RandomState;
@@ -268,6 +269,72 @@ pub fn mint_signed_ticket(
 #[derive(Zeroize, ZeroizeOnDrop)]
 pub struct WebSessionKey(pub [u8; 32]);
 
+fn default_ui_density() -> UiDensity {
+    UiDensity::Normal
+}
+
+fn default_theme_slug() -> String {
+    "sharbh-dark".to_owned()
+}
+
+fn default_morph_profile() -> String {
+    "f2".to_owned()
+}
+
+/// Maps any compiled [`ThemeId`] to its canonical family slug (`"hc"` for high-contrast).
+pub const fn theme_family_slug(id: ThemeId) -> &'static str {
+    match id.family() {
+        Some(f) => f.slug(),
+        None => "hc",
+    }
+}
+
+/// Validates a theme identifier strictly against the compiled `srx-icons` allowlist.
+///
+/// Accepts either a full `ThemeId` slug (for example `"sharbh-dark"`) or a family slug
+/// (for example `"sharbh"` or `"hc"`), rejecting any unknown or hostile input.
+pub fn validate_theme_slug(raw: &str) -> Result<(ThemeId, &'static str), WebError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 64
+        || !trimmed
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    {
+        return Err(WebError::BadRequest("Invalid theme slug.".to_owned()));
+    }
+    if let Some(id) = ThemeId::from_slug(trimmed) {
+        return Ok((id, id.slug()));
+    }
+    if let Some(family) = ThemeFamily::from_slug(trimmed) {
+        let id = family.dark_theme();
+        return Ok((id, id.slug()));
+    }
+    if trimmed == "hc" {
+        return Ok((ThemeId::HcDark, ThemeId::HcDark.slug()));
+    }
+    Err(WebError::BadRequest("Unknown theme slug.".to_owned()))
+}
+
+/// Parses a strict canonical [`UiDensity`] name (`"compact"`, `"normal"`, or `"comfortable"`).
+pub fn parse_ui_density(raw: &str) -> Result<UiDensity, WebError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "compact" => Ok(UiDensity::Compact),
+        "normal" => Ok(UiDensity::Normal),
+        "comfortable" => Ok(UiDensity::Comfortable),
+        _ => Err(WebError::BadRequest("Invalid UI density.".to_owned())),
+    }
+}
+
+/// Validates an adaptive fidelity profile string (`"auto"` or `"f0"`..=`"f4"`).
+pub fn validate_morph_profile(raw: &str) -> Result<String, WebError> {
+    let norm = raw.trim().to_ascii_lowercase();
+    match norm.as_str() {
+        "auto" | "f0" | "f1" | "f2" | "f3" | "f4" => Ok(norm),
+        _ => Err(WebError::BadRequest("Invalid morph profile.".to_owned())),
+    }
+}
+
 /// In-memory authenticated web session (never stored in cookies or Web Storage).
 pub struct WebSession {
     pub token_hex: String,
@@ -278,6 +345,10 @@ pub struct WebSession {
     pub key: WebSessionKey,
     pub gpu_state: WebGpuFailoverState,
     pub theme_family: String,
+    pub theme_slug: String,
+    pub cvd_safe: bool,
+    pub ui_density: UiDensity,
+    pub morph_profile: String,
 }
 
 impl Drop for WebSession {
@@ -295,6 +366,14 @@ pub struct WebSessionSummary {
     pub expires_ns: i64,
     pub gpu_backend: String,
     pub theme_family: String,
+    #[serde(default = "default_theme_slug")]
+    pub theme_slug: String,
+    #[serde(default)]
+    pub cvd_safe: bool,
+    #[serde(default = "default_ui_density")]
+    pub ui_density: UiDensity,
+    #[serde(default = "default_morph_profile")]
+    pub morph_profile: String,
 }
 
 impl From<&WebSession> for WebSessionSummary {
@@ -306,6 +385,10 @@ impl From<&WebSession> for WebSessionSummary {
             expires_ns: s.expires_ns,
             gpu_backend: format!("{:?}", s.gpu_state.backend),
             theme_family: s.theme_family.clone(),
+            theme_slug: s.theme_slug.clone(),
+            cvd_safe: s.cvd_safe,
+            ui_density: s.ui_density,
+            morph_profile: s.morph_profile.clone(),
         }
     }
 }
@@ -509,6 +592,10 @@ impl WebAuthState {
             key: WebSessionKey(key_bytes),
             gpu_state: WebGpuFailoverState::new(false),
             theme_family: "sharbh".to_owned(),
+            theme_slug: "sharbh-dark".to_owned(),
+            cvd_safe: false,
+            ui_density: UiDensity::Normal,
+            morph_profile: "f2".to_owned(),
         };
         let summary = WebSessionSummary::from(&session);
         self.sessions.insert(token_hex, session);
@@ -529,6 +616,59 @@ impl WebAuthState {
             return None;
         }
         self.sessions.get(token).map(WebSessionSummary::from)
+    }
+
+    /// Updates server-side session appearance state without cookies or Web Storage.
+    pub fn update_appearance(
+        &mut self,
+        token: &str,
+        now_ns: i64,
+        theme_slug: Option<&str>,
+        cvd_safe: Option<bool>,
+        ui_density: Option<UiDensity>,
+        morph_profile: Option<&str>,
+    ) -> Result<WebSessionSummary, WebError> {
+        if !is_valid_session_token(token) {
+            return Err(WebError::Unauthorized(
+                "Invalid or expired session token.".to_owned(),
+            ));
+        }
+        let expired = self
+            .sessions
+            .get(token)
+            .is_some_and(|s| s.expires_ns <= now_ns);
+        if expired {
+            let _ = self.sessions.remove(token);
+            return Err(WebError::Unauthorized(
+                "Session expired or logged out.".to_owned(),
+            ));
+        }
+        let validated_theme = match theme_slug {
+            Some(raw) => Some(validate_theme_slug(raw)?),
+            None => None,
+        };
+        let validated_morph = match morph_profile {
+            Some(raw) => Some(validate_morph_profile(raw)?),
+            None => None,
+        };
+        let session = self
+            .sessions
+            .get_mut(token)
+            .ok_or_else(|| WebError::Unauthorized("Session expired or logged out.".to_owned()))?;
+        if let Some((id, slug)) = validated_theme {
+            session.theme_slug = slug.to_owned();
+            session.theme_family = theme_family_slug(id).to_owned();
+        }
+        if let Some(cvd) = cvd_safe {
+            session.cvd_safe = cvd;
+        }
+        if let Some(density) = ui_density {
+            session.ui_density = density;
+        }
+        if let Some(morph) = validated_morph {
+            session.morph_profile = morph;
+        }
+        Ok(WebSessionSummary::from(&*session))
     }
 
     /// Removes and drops an active session, zeroizing [`WebSessionKey`] via `ZeroizeOnDrop`.

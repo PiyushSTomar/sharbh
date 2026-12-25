@@ -189,8 +189,7 @@ fn web_mesh_routes_round_trip_live_daemon_uds() -> Result<(), Box<dyn std::error
         .duration_since(UNIX_EPOCH)
         .map(|d| d.subsec_nanos())
         .unwrap_or(0);
-    let state_dir =
-        std::path::PathBuf::from(format!("/tmp/srx-wm-{}-{nanos}", std::process::id()));
+    let state_dir = std::path::PathBuf::from(format!("/tmp/srx-wm-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(&state_dir)?;
     let sock = state_dir.join("client.sock");
     let listener = UnixListener::bind(&sock)?;
@@ -306,7 +305,10 @@ fn web_mesh_routes_round_trip_live_daemon_uds() -> Result<(), Box<dyn std::error
         Some(&tok),
     )?;
     assert_eq!(s, 200, "enable body: {body}");
-    assert_eq!(serde_json::from_str::<serde_json::Value>(&body)?["enabled"], true);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&body)?["enabled"],
+        true
+    );
 
     let (s, body) = call_once(
         &srv,
@@ -329,7 +331,10 @@ fn web_mesh_routes_round_trip_live_daemon_uds() -> Result<(), Box<dyn std::error
         Some(&tok),
     )?;
     assert_eq!(s, 200, "evict body: {body}");
-    assert_eq!(serde_json::from_str::<serde_json::Value>(&body)?["evicted"], true);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&body)?["evicted"],
+        true
+    );
 
     let (s, body) = call_once(&srv, "GET", "/api/v1/daemon/mesh", "", Some(&tok))?;
     assert_eq!(s, 200, "status body: {body}");

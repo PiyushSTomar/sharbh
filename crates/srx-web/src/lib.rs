@@ -62,16 +62,19 @@ pub use security::{
     MAX_AUDIT_EVENTS, MAX_PAIRING_PER_IP, MAX_PAIRING_TTL_NS, MAX_SLUG_ENTRIES, WebAuditEvent,
     WebAuthState, WebSecurityConfig, WebSession, WebSessionKey, WebSessionSummary,
     compute_sas_code, document_headers, is_loopback_bind, mint_signed_ticket,
-    pairing_ticket_signing_bytes, system_now_ns, validate_config, worker_headers,
+    pairing_ticket_signing_bytes, parse_ui_density, system_now_ns, theme_family_slug,
+    validate_config, validate_morph_profile, validate_theme_slug, worker_headers,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use server::WebServer;
 #[cfg(not(target_arch = "wasm32"))]
 pub use ui::{
     PolicyProbeInput, TRINITY_FAMILIES, TvWallboardView, WorkspaceView, build_app_css,
-    build_icons_sprite_svg, render_editor_island_page, render_file_icon_use, render_icon_use,
-    render_marketplace_page, render_plugin_catalog_html, render_posture_badges_html,
-    render_sandboxed_plugin_iframe_html, render_tv_plugin_approval_chip_html, render_tv_wallboard,
+    build_icons_sprite_svg, build_theme_css, parse_theme_css_route, render_editor_island_page,
+    render_file_icon_use, render_icon_use, render_marketplace_page, render_plugin_catalog_html,
+    render_posture_badges_html, render_sandboxed_plugin_iframe_html,
+    render_tv_plugin_approval_chip_html, render_tv_wallboard, render_workspace_page,
+    render_workspace_page_for_view, theme_css_href,
 };
 pub use wasm_abi::{
     MAX_WASM_IO_BYTES, RC_EDIT_FAILED, RC_INVALID_UTF8, RC_NO_CHANGE, RC_OK, RC_OUT_OF_RANGE,

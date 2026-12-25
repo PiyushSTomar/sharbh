@@ -3076,8 +3076,9 @@ fn ver_surf_67_workspace_exposes_7_views_settings_density_and_zero_js() {
     assert!(!resp.body.to_ascii_lowercase().contains("style=\""));
     assert!(resp.body.contains(r#"href="/marketplace""#));
     assert!(resp.body.contains("id=\"density-compact\""));
+    assert!(resp.body.contains("id=\"density-normal\" checked"));
     assert!(resp.body.contains("id=\"density-comfortable\""));
-    assert!(resp.body.contains("id=\"density-spacious\""));
+    assert!(!resp.body.contains("density-spacious"));
     for view in [
         "workbench",
         "threads",

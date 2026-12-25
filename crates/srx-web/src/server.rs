@@ -43,13 +43,14 @@ use crate::market::{
 };
 use crate::security::{
     WebAuthState, WebSecurityConfig, WebSessionSummary, document_headers, is_loopback_bind,
-    system_now_ns, validate_config, worker_headers,
+    parse_ui_density, system_now_ns, validate_config, worker_headers,
 };
 use crate::ui::{
     DeltaWebSummary, PolicyProbeInput, TvWallboardView, WorkspaceView, build_app_css,
-    build_icons_sprite_svg, render_delta_thread_page, render_error_page, render_marketplace_page,
-    render_pairing_page, render_plugin_catalog_html, render_sandboxed_plugin_iframe_html,
-    render_slug_page, render_tv_wallboard, render_workspace_page,
+    build_icons_sprite_svg, build_theme_css, parse_theme_css_route, render_delta_thread_page,
+    render_error_page, render_marketplace_page, render_pairing_page, render_plugin_catalog_html,
+    render_sandboxed_plugin_iframe_html, render_slug_page, render_tv_wallboard,
+    render_workspace_page_for_view,
 };
 use crate::workspace::{
     WorkspaceDiffView, WorkspaceEntry, WorkspacePlanBoard, WorkspaceSearchHit,
@@ -1104,7 +1105,125 @@ fn render_ws_html(
         minted_invite,
         notice,
     };
-    HttpResponse::html(200, render_workspace_page(&view))
+    HttpResponse::html(200, render_workspace_page_for_view(&view, "threads"))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_ws_html_for_view(
+    cfg: &WebSecurityConfig,
+    auth: &Mutex<WebAuthState>,
+    now_ns: i64,
+    session: &WebSessionSummary,
+    current_dir: &str,
+    entries: &[WorkspaceEntry],
+    active_view: &str,
+    notice: Option<(&str, &str)>,
+) -> HttpResponse {
+    let label = workspace_label(cfg);
+    let plan_board = load_plan(cfg);
+    let daemon = load_daemon(cfg);
+    let audit_events = auth.lock().map(|a| a.recent_audit(16)).unwrap_or_default();
+    let probe = PolicyProbeInput::default();
+    let view = WorkspaceView {
+        egress: cfg.egress,
+        session,
+        active_sessions: active_count(auth, now_ns),
+        workspace_label: &label,
+        current_dir,
+        entries,
+        open_file: None,
+        highlight_line: None,
+        diff_view: None,
+        search_query: "",
+        search_scope_dir: false,
+        search_hits: &[],
+        plan_board: &plan_board,
+        daemon: &daemon,
+        active_session_output: None,
+        worktree_diff: None,
+        audit_events: &audit_events,
+        probe_form: &probe,
+        decision: None,
+        minted_invite: None,
+        notice,
+    };
+    HttpResponse::html(200, render_workspace_page_for_view(&view, active_view))
+}
+
+const WORKSPACE_STRIPPED_APPEARANCE_KEYS: &[&str] = &[
+    "theme",
+    "theme_mode",
+    "theme_slug",
+    "theme_family",
+    "ui_density",
+    "density",
+    "buffer_line_height",
+    "cvd_safe",
+    "morph_profile",
+];
+
+fn strip_jsonc_comments(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = String::with_capacity(raw.len());
+    let mut i = 0;
+    let mut in_str = false;
+    let mut esc = false;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_str {
+            out.push(b as char);
+            if esc {
+                esc = false;
+            } else if b == b'\\' {
+                esc = true;
+            } else if b == b'"' {
+                in_str = false;
+            }
+            i += 1;
+            continue;
+        }
+        if b == b'"' {
+            in_str = true;
+            out.push('"');
+            i += 1;
+            continue;
+        }
+        if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+            i += 2;
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
+            i += 2;
+            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i = (i + 2).min(bytes.len());
+            continue;
+        }
+        out.push(b as char);
+        i += 1;
+    }
+    out
+}
+
+fn sanitize_workspace_zed_settings(raw: &str) -> (String, Vec<String>) {
+    let cleaned = strip_jsonc_comments(raw);
+    let mut stripped = Vec::new();
+    let Ok(mut val) = serde_json::from_str::<serde_json::Value>(&cleaned) else {
+        return (raw.to_owned(), stripped);
+    };
+    if let Some(obj) = val.as_object_mut() {
+        for &key in WORKSPACE_STRIPPED_APPEARANCE_KEYS {
+            if obj.remove(key).is_some() {
+                stripped.push(key.to_owned());
+            }
+        }
+    }
+    let sanitized = serde_json::to_string(&val).unwrap_or_else(|_| raw.to_owned());
+    (sanitized, stripped)
 }
 
 fn is_missing_marketplace_cache_error(err: &WebError) -> bool {
@@ -1568,16 +1687,29 @@ fn dispatch(
                     && meta.file_type().is_file()
                     && meta.len() <= 256 * 1024
                     && let Ok(raw) = fs::read_to_string(&settings_path)
-                    && let Ok(imported) =
-                        srx_kit::import_zed_settings_jsonc(&raw, srx_kit::SettingScope::Workspace)
                 {
-                    summary.zed_settings_loaded = true;
-                    summary.base_keymap = imported.settings.base_keymap.label().to_owned();
-                    summary.layout_style = imported.settings.layout_style.label().to_owned();
-                    summary.theme_mode = imported.settings.theme.mode.label().to_owned();
-                    summary.tab_size = imported.settings.tab_size;
-                    summary.relative_line_numbers = imported.settings.relative_line_numbers;
-                    summary.stripped_unsafe_keys = imported.ignored_unsafe_keys;
+                    let (sanitized_raw, stripped_appearance) =
+                        sanitize_workspace_zed_settings(&raw);
+                    if let Ok(mut imported) = srx_kit::import_zed_settings_jsonc(
+                        &sanitized_raw,
+                        srx_kit::SettingScope::Workspace,
+                    ) {
+                        // INV-SURF-02: untrusted workspace config cannot alter theme or density.
+                        imported.settings.theme = srx_kit::ZedThemeSelection::default();
+                        imported.settings.buffer_line_height = srx_kit::ZedLineHeight::default();
+                        for key in stripped_appearance {
+                            if !imported.ignored_unsafe_keys.contains(&key) {
+                                imported.ignored_unsafe_keys.push(key);
+                            }
+                        }
+                        summary.zed_settings_loaded = true;
+                        summary.base_keymap = imported.settings.base_keymap.label().to_owned();
+                        summary.layout_style = imported.settings.layout_style.label().to_owned();
+                        summary.theme_mode = imported.settings.theme.mode.label().to_owned();
+                        summary.tab_size = imported.settings.tab_size;
+                        summary.relative_line_numbers = imported.settings.relative_line_numbers;
+                        summary.stripped_unsafe_keys = imported.ignored_unsafe_keys;
+                    }
                 }
             }
             HttpResponse::html(200, render_delta_thread_page(cfg.egress, &summary))
@@ -4496,6 +4628,123 @@ fn dispatch(
                     )
                 }
             }
+        }
+        ("POST", "/workspace/appearance") => {
+            let form = parse_form(&req.body);
+            let Some(token) = form.get("session_token").map(String::as_str) else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Unauthorized("Missing session token.".to_owned()),
+                );
+            };
+            let dir = form.get("dir").map(String::as_str).unwrap_or("");
+            let active_view = form
+                .get("active_view")
+                .map(String::as_str)
+                .filter(|v| {
+                    matches!(
+                        *v,
+                        "workbench"
+                            | "threads"
+                            | "workflows"
+                            | "diff"
+                            | "control"
+                            | "plugins"
+                            | "settings"
+                            | "all"
+                    )
+                })
+                .unwrap_or("threads");
+            let theme_slug = form
+                .get("theme_slug")
+                .map(String::as_str)
+                .filter(|s| !s.is_empty());
+            let ui_density = match form
+                .get("ui_density")
+                .map(String::as_str)
+                .filter(|s| !s.is_empty())
+            {
+                Some(raw) => match parse_ui_density(raw) {
+                    Ok(d) => Some(d),
+                    Err(err) => {
+                        record_audit(
+                            auth,
+                            now_ns,
+                            "appearance_update",
+                            "Session",
+                            "invalid_density",
+                            "DENY",
+                        );
+                        return HttpResponse::err_html(cfg.egress, &err);
+                    }
+                },
+                None => None,
+            };
+            let morph_profile = form
+                .get("morph_profile")
+                .map(String::as_str)
+                .filter(|s| !s.is_empty());
+            let cvd_safe = if form.contains_key("appearance_form") || form.contains_key("cvd_safe")
+            {
+                Some(matches!(
+                    form.get("cvd_safe").map(String::as_str),
+                    Some("1" | "true" | "on")
+                ))
+            } else {
+                None
+            };
+            let res = auth
+                .lock()
+                .map_err(|_| WebError::BadRequest("Auth lock poisoned.".to_owned()))
+                .and_then(|mut a| {
+                    a.update_appearance(
+                        token,
+                        now_ns,
+                        theme_slug,
+                        cvd_safe,
+                        ui_density,
+                        morph_profile,
+                    )
+                });
+            let session = match res {
+                Ok(s) => s,
+                Err(err) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "appearance_update",
+                        "Session",
+                        "rejected",
+                        "DENY",
+                    );
+                    return HttpResponse::err_html(cfg.egress, &err);
+                }
+            };
+            record_audit(
+                auth,
+                now_ns,
+                "appearance_update",
+                &session.role,
+                &format!(
+                    "theme={} density={} cvd={} morph={}",
+                    session.theme_slug,
+                    session.ui_density.as_str(),
+                    session.cvd_safe,
+                    session.morph_profile
+                ),
+                "OK",
+            );
+            let entries = load_dir_entries(cfg, dir).unwrap_or_default();
+            render_ws_html_for_view(
+                cfg,
+                auth,
+                now_ns,
+                &session,
+                dir,
+                &entries,
+                active_view,
+                Some(("alert-ok", "Appearance saved to session.")),
+            )
         }
         ("POST", "/workspace/revoke-all") => {
             let form = parse_form(&req.body);
@@ -12571,6 +12820,29 @@ fn dispatch_dynamic(
                 cfg.egress,
                 &WebError::BadRequest("Method not allowed.".to_owned()),
             ),
+        };
+    }
+
+    if req.method == "GET" && req.path.starts_with("/assets/theme/") {
+        return match parse_theme_css_route(&req.path) {
+            Some((id, cvd)) => HttpResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/css; charset=utf-8",
+                headers: vec![
+                    ("X-Content-Type-Options", "nosniff".to_owned()),
+                    ("Cross-Origin-Resource-Policy", "same-origin".to_owned()),
+                    (
+                        "Cache-Control",
+                        "public, max-age=3600, immutable".to_owned(),
+                    ),
+                ],
+                body: build_theme_css(id, cvd).into_bytes(),
+            },
+            None => HttpResponse::err_json(&WebError::BadRequest(
+                "Unknown theme stylesheet.".to_owned(),
+            ))
+            .with_status(404),
         };
     }
 

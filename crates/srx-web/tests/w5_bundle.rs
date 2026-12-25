@@ -48,6 +48,10 @@ fn w5_web_bundle_respects_gzip_cap_dom_canvas2d_markers_and_failover() {
         expires_ns: 1_000_000_000,
         gpu_backend: "canvas2d-fallback".to_owned(),
         theme_family: "sharbh".to_owned(),
+        theme_slug: "sharbh-dark".to_owned(),
+        cvd_safe: false,
+        ui_density: srx_kit::UiDensity::Normal,
+        morph_profile: "f2".to_owned(),
     };
     let plan_board = WorkspacePlanBoard::default();
     let daemon = DaemonSnapshot::default();
