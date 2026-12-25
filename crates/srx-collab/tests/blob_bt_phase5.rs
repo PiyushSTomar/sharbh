@@ -4186,3 +4186,108 @@ async fn worker_bt_public_multi_file_soft_unload_and_resume_with_ut_metadata() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn fast_resume_checkpoint_validates_hex_piece_length_file_idx_and_indices()
+-> Result<(), Box<dyn std::error::Error>> {
+    use srx_collab::bt::{
+        BtFastResumeCheckpoint, FAST_RESUME_SCHEMA_VERSION, load_fast_resume_checkpoint,
+        save_fast_resume_checkpoint,
+    };
+
+    let dir = std::env::temp_dir().join(format!(
+        "srx-bt-resume-validate-{}-{}",
+        std::process::id(),
+        uuid::Uuid::now_v7().simple()
+    ));
+    fs::create_dir_all(&dir)?;
+    let cp_path = dir.join(".resume-0.json");
+
+    let valid = BtFastResumeCheckpoint {
+        schema_version: FAST_RESUME_SCHEMA_VERSION,
+        info_hash_v2_hex: "aa".repeat(32),
+        pieces_root_hex: "bb".repeat(32),
+        file_idx: 0,
+        total_bytes: 32 * 1024,
+        piece_length: 16 * 1024,
+        completed_pieces: vec![0, 1],
+    };
+    save_fast_resume_checkpoint(&cp_path, &valid)?;
+    assert_eq!(load_fast_resume_checkpoint(&cp_path)?, Some(valid.clone()));
+
+    // Zero-byte file allows all-zero pieces_root_hex per BEP 52.
+    let empty_file = BtFastResumeCheckpoint {
+        pieces_root_hex: "00".repeat(32),
+        total_bytes: 0,
+        completed_pieces: Vec::new(),
+        ..valid.clone()
+    };
+    save_fast_resume_checkpoint(&cp_path, &empty_file)?;
+    assert_eq!(load_fast_resume_checkpoint(&cp_path)?, Some(empty_file));
+
+    let bad_cases = [
+        // Uppercase info_hash_v2_hex
+        BtFastResumeCheckpoint {
+            info_hash_v2_hex: "AA".repeat(32),
+            ..valid.clone()
+        },
+        // Short non-hex info_hash_v2_hex
+        BtFastResumeCheckpoint {
+            info_hash_v2_hex: "not-hex".to_owned(),
+            ..valid.clone()
+        },
+        // All-zero info_hash_v2_hex
+        BtFastResumeCheckpoint {
+            info_hash_v2_hex: "00".repeat(32),
+            ..valid.clone()
+        },
+        // All-zero pieces_root_hex for non-empty file
+        BtFastResumeCheckpoint {
+            pieces_root_hex: "00".repeat(32),
+            ..valid.clone()
+        },
+        // file_idx out of bounds
+        BtFastResumeCheckpoint {
+            file_idx: srx_proto::MAX_BLOB_FILE_COUNT,
+            ..valid.clone()
+        },
+        // Invalid piece_length (0, non-power-of-two, < 16 KiB)
+        BtFastResumeCheckpoint {
+            piece_length: 0,
+            ..valid.clone()
+        },
+        BtFastResumeCheckpoint {
+            piece_length: 12_345,
+            ..valid.clone()
+        },
+        BtFastResumeCheckpoint {
+            piece_length: 8 * 1024,
+            ..valid.clone()
+        },
+        // Duplicate piece index
+        BtFastResumeCheckpoint {
+            completed_pieces: vec![0, 0],
+            ..valid.clone()
+        },
+        // Piece index >= piece_count
+        BtFastResumeCheckpoint {
+            completed_pieces: vec![0, 2],
+            ..valid
+        },
+    ];
+    for (idx, bad) in bad_cases.iter().enumerate() {
+        assert!(
+            save_fast_resume_checkpoint(&cp_path, bad).is_err(),
+            "expected save rejection for case {idx}"
+        );
+        let raw_path = dir.join(format!(".raw-{idx}.json"));
+        fs::write(&raw_path, serde_json::to_vec(bad)?)?;
+        assert!(
+            load_fast_resume_checkpoint(&raw_path).is_err(),
+            "expected load rejection for case {idx}"
+        );
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}

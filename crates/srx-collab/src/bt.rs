@@ -2016,23 +2016,70 @@ pub fn default_fast_resume_dir() -> Option<PathBuf> {
         .map(|home| PathBuf::from(home).join(".cache").join("srx").join("swarm"))
 }
 
+fn is_valid_lower_hex_32(s: &str) -> bool {
+    s.len() == 64
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn validate_fast_resume_checkpoint(cp: &BtFastResumeCheckpoint) -> Result<(), CollabError> {
+    if cp.schema_version != FAST_RESUME_SCHEMA_VERSION {
+        return Err(CollabError::Transport(format!(
+            "unsupported fast-resume schema_version {}",
+            cp.schema_version
+        )));
+    }
+    if !is_valid_lower_hex_32(&cp.info_hash_v2_hex)
+        || !cp.info_hash_v2_hex.bytes().any(|b| b != b'0')
+    {
+        return Err(CollabError::Transport(
+            "fast-resume info_hash_v2_hex must be 64 non-zero lowercase hex chars".to_owned(),
+        ));
+    }
+    if !is_valid_lower_hex_32(&cp.pieces_root_hex)
+        || (cp.total_bytes > 0 && !cp.pieces_root_hex.bytes().any(|b| b != b'0'))
+    {
+        return Err(CollabError::Transport(
+            "fast-resume pieces_root_hex must be 64 lowercase hex chars (non-zero for non-empty file)"
+                .to_owned(),
+        ));
+    }
+    if cp.file_idx >= MAX_BLOB_FILE_COUNT {
+        return Err(CollabError::Transport(format!(
+            "fast-resume file_idx {} exceeds {MAX_BLOB_FILE_COUNT}",
+            cp.file_idx
+        )));
+    }
+    let _ = bep52_piece_layer_index(cp.piece_length)?;
+    if cp.completed_pieces.len() > MAX_BLOB_PIECE_COUNT as usize {
+        return Err(CollabError::Transport(format!(
+            "fast-resume completed_pieces exceeds {MAX_BLOB_PIECE_COUNT}"
+        )));
+    }
+    let piece_count = cp.total_bytes.div_ceil(u64::from(cp.piece_length));
+    let mut seen = BTreeSet::new();
+    for &p in &cp.completed_pieces {
+        if u64::from(p) >= piece_count {
+            return Err(CollabError::Transport(format!(
+                "fast-resume piece index {p} out of range (piece_count={piece_count})"
+            )));
+        }
+        if !seen.insert(p) {
+            return Err(CollabError::Transport(format!(
+                "fast-resume duplicate piece index {p}"
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Atomically persists a validated [`BtFastResumeCheckpoint`] (`0o600`, `O_NOFOLLOW`, temp+rename).
 pub fn save_fast_resume_checkpoint(
     path: &Path,
     checkpoint: &BtFastResumeCheckpoint,
 ) -> Result<(), CollabError> {
     validate_checkpoint_path(path)?;
-    if checkpoint.schema_version != FAST_RESUME_SCHEMA_VERSION {
-        return Err(CollabError::Transport(format!(
-            "unsupported fast-resume schema_version {}",
-            checkpoint.schema_version
-        )));
-    }
-    if checkpoint.completed_pieces.len() > MAX_BLOB_PIECE_COUNT as usize {
-        return Err(CollabError::Transport(format!(
-            "fast-resume completed_pieces exceeds {MAX_BLOB_PIECE_COUNT}"
-        )));
-    }
+    validate_fast_resume_checkpoint(checkpoint)?;
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -2056,6 +2103,12 @@ pub fn save_fast_resume_checkpoint(
                 return Err(CollabError::Io(
                     "fast-resume parent must be a real non-symlink directory".to_owned(),
                 ));
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(parent, fs::Permissions::from_mode(0o700))
+                    .map_err(|err| CollabError::Io(format!("chmod fast-resume dir: {err}")))?;
             }
         }
         Err(e) => return Err(CollabError::Io(format!("stat fast-resume dir: {e}"))),
@@ -2149,6 +2202,11 @@ pub fn load_fast_resume_checkpoint(
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
+        if (fmeta.dev(), fmeta.ino()) != (meta.dev(), meta.ino()) {
+            return Err(CollabError::Io(
+                "fast-resume checkpoint changed between stat and open".to_owned(),
+            ));
+        }
         if fmeta.nlink() != 1 {
             return Err(CollabError::Io(
                 "fast-resume checkpoint must not be a hardlink".to_owned(),
@@ -2170,17 +2228,7 @@ pub fn load_fast_resume_checkpoint(
     }
     let cp: BtFastResumeCheckpoint = serde_json::from_slice(&buf)
         .map_err(|e| CollabError::Transport(format!("decode fast-resume checkpoint: {e}")))?;
-    if cp.schema_version != FAST_RESUME_SCHEMA_VERSION {
-        return Err(CollabError::Transport(format!(
-            "unsupported fast-resume schema_version {}",
-            cp.schema_version
-        )));
-    }
-    if cp.completed_pieces.len() > MAX_BLOB_PIECE_COUNT as usize {
-        return Err(CollabError::Transport(format!(
-            "fast-resume completed_pieces exceeds {MAX_BLOB_PIECE_COUNT}"
-        )));
-    }
+    validate_fast_resume_checkpoint(&cp)?;
     Ok(Some(cp))
 }
 
@@ -2535,6 +2583,15 @@ impl BtLeechClient {
                                 .to_owned(),
                         ));
                     }
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        fs::set_permissions(cp_dir, fs::Permissions::from_mode(0o700)).map_err(
+                            |err| {
+                                CollabError::Io(format!("chmod fast-resume checkpoint dir: {err}"))
+                            },
+                        )?;
+                    }
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                     fs::create_dir_all(cp_dir).map_err(|err| {
@@ -2548,6 +2605,15 @@ impl BtLeechClient {
                             "fast-resume checkpoint dir must be a regular non-symlink directory"
                                 .to_owned(),
                         ));
+                    }
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        fs::set_permissions(cp_dir, fs::Permissions::from_mode(0o700)).map_err(
+                            |err| {
+                                CollabError::Io(format!("chmod fast-resume checkpoint dir: {err}"))
+                            },
+                        )?;
                     }
                 }
                 Err(e) => {

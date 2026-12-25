@@ -2656,6 +2656,11 @@ impl DiscoveryEpochState {
         revoked_peer_id: [u8; 32],
         fresh_entropy: [u8; 32],
     ) -> Result<u64, CollabError> {
+        if self.k_disc.as_ref().iter().fold(0u8, |acc, &b| acc | b) == 0 {
+            return Err(CollabError::Transport(
+                "discovery epoch key material is zeroized".to_owned(),
+            ));
+        }
         if revoked_peer_id.iter().fold(0u8, |acc, &b| acc | b) == 0 {
             return Err(CollabError::Transport(
                 "revoked_peer_id must not be all-zero".to_owned(),
@@ -2664,6 +2669,11 @@ impl DiscoveryEpochState {
         if fresh_entropy.iter().fold(0u8, |acc, &b| acc | b) == 0 {
             return Err(CollabError::Transport(
                 "fresh_entropy must not be all-zero".to_owned(),
+            ));
+        }
+        if bool::from(revoked_peer_id.ct_eq(&fresh_entropy)) {
+            return Err(CollabError::Transport(
+                "fresh_entropy must be independent of revoked_peer_id".to_owned(),
             ));
         }
         if self.epoch == u64::MAX {
@@ -2692,7 +2702,7 @@ pub struct DiscoveryBeaconFrame {
 impl DiscoveryBeaconFrame {
     /// Encodes this beacon into 33 little-endian bytes (`version || epoch || slot || tag`).
     pub fn encode_wire(&self) -> Result<[u8; DTN_BEACON_WIRE_BYTES], CollabError> {
-        if self.epoch == 0 || self.tag == [0u8; 16] {
+        if self.epoch == 0 || self.tag.iter().fold(0u8, |acc, &b| acc | b) == 0 {
             return Err(CollabError::Transport(
                 "invalid discovery beacon fields for wire encoding".to_owned(),
             ));
@@ -2727,7 +2737,7 @@ impl DiscoveryBeaconFrame {
         ]);
         let mut tag = [0u8; 16];
         tag.copy_from_slice(&raw[17..33]);
-        if epoch == 0 || tag == [0u8; 16] {
+        if epoch == 0 || tag.iter().fold(0u8, |acc, &b| acc | b) == 0 {
             return Err(CollabError::Transport(
                 "invalid discovery beacon fields in wire frame".to_owned(),
             ));

@@ -2232,11 +2232,18 @@ fn discovery_beacon_frame_wire_codec_and_fail_closed_revocation_rotation()
         .is_err()
     );
 
-    // Revocation rotation rejects zero inputs and invalidates prior-epoch beacons.
+    // Revocation rotation rejects zero inputs, dependent entropy, zeroized key, and invalidates prior-epoch beacons.
     let revoked = [0xAAu8; 32];
     let entropy = [0x77u8; 32];
     assert!(state.try_rotate_on_revocation([0u8; 32], entropy).is_err());
     assert!(state.try_rotate_on_revocation(revoked, [0u8; 32]).is_err());
+    assert!(state.try_rotate_on_revocation(revoked, revoked).is_err());
+    let mut zeroed_state = DiscoveryEpochState::new([0u8; 32]);
+    assert!(
+        zeroed_state
+            .try_rotate_on_revocation(revoked, entropy)
+            .is_err()
+    );
     assert_eq!(state.try_rotate_on_revocation(revoked, entropy)?, 2);
     assert!(state.is_peer_revoked(&revoked));
     assert!(!state.verify_beacon(&b1));
