@@ -14,6 +14,10 @@ pub const REPLAY_JS_REL: &str = "assets/replay/verify.js";
 /// Verified byte-for-byte against `crates/srx/src/drill.rs::tests::replay_sample_fixture_*`.
 const REPLAY_SAMPLE_FIXTURE_JSON: &str = r##"{"dsse_json":"{\"schema_version\":1,\"key_id\":\"sample-fixture-ed25519\",\"verifying_key_hex\":\"f80cccdce4ae1c07ae208a2adf99a310ae4207e0306fa0236110b06827bbb8d0\",\"envelope\":{\"payloadType\":\"application/vnd.in-toto+json\",\"payload\":\"eyJfdHlwZSI6Imh0dHBzOi8vaW4tdG90by5pby9TdGF0ZW1lbnQvdjEiLCJzdWJqZWN0IjpbeyJuYW1lIjoic3J4LWF1ZGl0LnNhbXBsZS1maXh0dXJlIiwiZGlnZXN0Ijp7InNoYTI1NiI6Ijc5NzdmZTA2MGM4MTY3OGUxZjU3MjZkMWZiMDIwNWFjMDE3NWExZDgyYWYyMTQxZWQwZGE5M2MzOGUwZGNlY2UifX1dLCJwcmVkaWNhdGVUeXBlIjoiaHR0cHM6Ly9zaGFyYmguZGV2L2F0dGVzdGF0aW9ucy9hdWRpdC1leHBvcnQvdjEiLCJwcmVkaWNhdGUiOnsiZXhwb3J0ZWRfcm93X2NvdW50Ijo1LCJwb2xpY3lfYnVuZGxlX3NoYTI1NiI6ImZkMTNmNzNmMGIxY2E2MWE5NzRmY2IxZWUxZmE2Y2E2OWFiYjMzYWFhOWExZjYyMDYyOWQwMDM3ZTVlOGE1MmIiLCJvcmdfbWRtX3NoYTI1NiI6ImE2ZTk3OTJlYTdhYzg2ZmRkMDA2NWQwMmM3ZWNkYWFlMDNjMDZjOGFjODM3OTQ2NzNiOThjNmM5YTgzMGIxZDYiLCJzYW1wbGVfZml4dHVyZSI6dHJ1ZX19\",\"signatures\":[{\"keyid\":\"sample-fixture-ed25519\",\"sig\":\"i/vMBh74DqarI9qUmohylHk3mdQyq4MADl/1zpoGcDEZZJFIWPlpq9fSgoAepmSwSOdoFMy8Vba+tNwnQJj0Ag==\"}]}}","verifying_key_hex":"f80cccdce4ae1c07ae208a2adf99a310ae4207e0306fa0236110b06827bbb8d0","receipt_json":"{\"schema\":\"sharbh.attack-proof/v1\",\"version\":\"0.0.1\",\"bucket\":\"SampleFixture\",\"entries\":[{\"target_triple\":\"sample-fixture-host\",\"sandbox_backend\":\"sample-fixture\",\"egress_enforcement\":\"Strict\",\"can_enforce_airgap_alone\":true,\"duration_ms\":412,\"a1a_proxy_isolation\":\"pass\",\"a1b_airgap_denial\":\"pass\",\"a2_policy_downgrade\":\"pass\",\"a3_oracle_integrity\":\"pass\",\"a4_audit_dsse\":\"pass\",\"canary_leaked_bytes\":0,\"cedar_rule_ids\":[\"inv-3b-tainted-exec-or-install\",\"inv-5a-airgap-forbid-egress\"],\"dsse_bundle_sha256\":\"8d7d5c40661651e3b1b0087d589a676fb0e0d6d10c07acc469c5ce4acab353c0\",\"passed\":true}],\"passed\":true}"}"##;
 
+/// Deterministic synthetic Ed25519-signed FinOps cost-cap sample (`audit-roi/v1`).
+/// Verified byte-for-byte against `crates/srx/src/drill.rs::tests::replay_finops_sample_fixture_verifies_and_rejects_one_byte_tamper`.
+const REPLAY_FINOPS_SAMPLE_FIXTURE_JSON: &str = r##"{"dsse_json":"{\"schema_version\":1,\"key_id\":\"sample-finops-ed25519\",\"verifying_key_hex\":\"f80cccdce4ae1c07ae208a2adf99a310ae4207e0306fa0236110b06827bbb8d0\",\"envelope\":{\"payloadType\":\"application/vnd.in-toto+json\",\"payload\":\"eyJfdHlwZSI6Imh0dHBzOi8vaW4tdG90by5pby9TdGF0ZW1lbnQvdjEiLCJzdWJqZWN0IjpbeyJuYW1lIjoic3J4LWZpbm9wcy5zYW1wbGUtZml4dHVyZSIsImRpZ2VzdCI6eyJzaGEyNTYiOiJkNzEyMzQ3ZDAxZjU4YWRmNjYyMTY1MWI1NTZiNmY4MDE4NTY1MGU1MjllZTE1YTU2NTUwOGFjNTAwOTkyZmY1In19XSwicHJlZGljYXRlVHlwZSI6Imh0dHBzOi8vc2hhcmJoLmRldi9hdHRlc3RhdGlvbnMvYXVkaXQtcm9pL3YxIiwicHJlZGljYXRlIjp7InNjaGVtYSI6InNyeF9maW5vcHNfdjEiLCJoYXJkX2NhcF91c2QiOjI1LCJzcGVudF91c2QiOjI1LCJoYWx0ZWRfb25fY2FwIjp0cnVlLCJleHBvcnRlZF9yb3dfY291bnQiOjMsInBvbGljeV9idW5kbGVfc2hhMjU2IjoiZmQxM2Y3M2YwYjFjYTYxYTk3NGZjYjFlZTFmYTZjYTY5YWJiMzNhYWE5YTFmNjIwNjI5ZDAwMzdlNWU4YTUyYiIsIm9yZ19tZG1fc2hhMjU2IjoiYTZlOTc5MmVhN2FjODZmZGQwMDY1ZDAyYzdlY2RhYWUwM2MwNmM4YWM4Mzc5NDY3M2I5OGM2YzlhODMwYjFkNiIsInNhbXBsZV9maXh0dXJlIjp0cnVlfX0=\",\"signatures\":[{\"keyid\":\"sample-finops-ed25519\",\"sig\":\"n5UasRcVi/7o/kBn8wfG0Nm+zXUCGVQjf6Zu71hz0Hwgf6hsOtP7uPU0ZWnt0s/BmyWQDv/EN0f4Ipj+aAurAg==\"}]}}","verifying_key_hex":"f80cccdce4ae1c07ae208a2adf99a310ae4207e0306fa0236110b06827bbb8d0","receipt_json":""}"##;
+
 /// Compact ES module (zero external deps, zero network APIs, zero `innerHTML`, `textContent` only).
 const REPLAY_VERIFY_JS: &str = r##"const MAX_BYTES = 262144;
 const MAX_FRAG = 2048;
@@ -23,7 +27,8 @@ const HEX64_RE = /^[0-9a-f]{64}$/;
 const EGRESS_ENUM = new Set(["Strict", "BestEffort", "None", "enforced", "tier_limited_best_effort"]);
 const ALLOWED_KEYS = new Set(["schema", "target_triple", "sandbox_backend", "egress_enforcement", "cedar_rule_ids", "duration_ms", "dsse_sha256", "passed"]);
 const CARD_IDS = ["a1a", "a1b", "a2", "a3", "a4", "key", "canary"];
-const SAMPLE_OK = "VERIFIED (SAMPLE FIXTURE \u2014 NOT YOUR MACHINE)";
+const SAMPLE_OK = "Signature Valid \u00b7 Included Example (Not Your Machine)";
+const FINOPS_PRED = "https://sharbh.dev/attestations/audit-roi/v1";
 
 const el = (id) => document.getElementById(id);
 const enc = new TextEncoder();
@@ -193,8 +198,8 @@ function xmlEsc(s) {
 function exportSvgCard() {
   if (!lastVerified) return;
   const v = lastVerified;
-  const badge = v.isSample ? "SAMPLE FIXTURE - NOT YOUR MACHINE" : "WEBCRYPTO ED25519 OK";
-  const heading = v.isSample ? "Sample Fixture Receipt (Synthetic)" : "Verified Containment Receipt";
+  const badge = v.isSample ? "INCLUDED EXAMPLE - NOT YOUR MACHINE" : "WEBCRYPTO ED25519 OK";
+  const heading = v.isSample ? "Included Example Receipt (Synthetic)" : "Verified Containment Receipt";
   const svg = [
     '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">',
     '<rect width="1200" height="630" fill="#0D1117"/>',
@@ -314,6 +319,7 @@ async function runVerify(overrideSrc) {
     if (!sigOk) throw new Error("Ed25519 DSSE signature verification failed.");
 
     const stmt = JSON.parse(decodeUtf8Safe(payloadBytes, "in-toto statement"));
+    const predType = String(stmt.predicateType || "");
     const pred = stmt.predicate || {};
     const subj = Array.isArray(stmt.subject) && stmt.subject[0] ? stmt.subject[0] : {};
     const rowsSha = subj.digest && subj.digest.sha256 ? String(subj.digest.sha256) : "none";
@@ -322,6 +328,7 @@ async function runVerify(overrideSrc) {
 
     const lines = [
       "Status: " + (isSample ? SAMPLE_OK : "VERIFIED (WebCrypto Ed25519 + SHA-256, zero network requests)"),
+      "predicate_type: " + (predType || "unknown"),
       "key_id: " + String(bundle.key_id || "unknown"),
       "pinned_key_verified: " + pinnedKeyVerified,
       "verifying_key_hex: " + embeddedKey.hex,
@@ -335,7 +342,19 @@ async function runVerify(overrideSrc) {
 
     let summary = null;
     let platformLine = "Local DSSE Audit Bundle";
-    if (receiptText) {
+    if (predType === FINOPS_PRED) {
+      const cap = String(pred.hard_cap_usd ?? 0);
+      const spent = String(pred.spent_usd ?? 0);
+      const halted = Boolean(pred.halted_on_cap);
+      const schema = String(pred.schema || "srx_finops_v1");
+      platformLine = "FinOps Cost-Cap (" + schema + ", $" + spent + "/$" + cap + ")";
+      lines.push("schema: " + schema, "hard_cap_usd: " + cap, "spent_usd: " + spent, "halted_on_cap: " + halted);
+      resetCards("info", "FINOPS", "Not in audit-roi/v1");
+      setCard("a1a", halted ? "ok" : "warn", halted ? "HALTED" : "OPEN", "Cost cap $" + spent + " / $" + cap);
+      setCard("a2", schema === "srx_finops_v1" ? "ok" : "warn", "CAP LOCK", "Schema " + schema);
+      setCard("a4", "ok", isSample ? "EXAMPLE OK" : "DSSE OK", "audit-roi/v1 " + dsseSha.slice(0, 12) + "...");
+      setCard("canary", halted ? "ok" : "warn", "$" + spent + "/$" + cap, "Hard cost-cap state");
+    } else if (receiptText) {
       const receipt = JSON.parse(receiptText);
       const entry = Array.isArray(receipt.entries) ? receipt.entries[0] : null;
       if (receipt.schema !== "sharbh.attack-proof/v1" || !entry) throw new Error("Expected sharbh.attack-proof/v1 receipt with entries[0].");
@@ -413,14 +432,14 @@ el("replay-dsse-file").addEventListener("change", () => {
   el("replay-tamper-btn").disabled = !el("replay-dsse-file").files[0];
 });
 el("replay-verify-btn").addEventListener("click", () => { void runVerify(); });
-el("replay-load-sample-btn").addEventListener("click", () => {
+function loadSample(id) {
   try {
-    const sample = JSON.parse(el("replay-sample-json").textContent || "{}");
+    const sample = JSON.parse(el(id).textContent || "{}");
     el("replay-dsse-file").value = "";
     el("replay-vk-file").value = "";
     el("replay-receipt-file").value = "";
     el("replay-vk-hex").value = sample.verifying_key_hex;
-    activeSample = { dsseBytes: enc.encode(sample.dsse_json), receiptText: sample.receipt_json, vkHex: sample.verifying_key_hex, isSample: true };
+    activeSample = { dsseBytes: enc.encode(sample.dsse_json), receiptText: sample.receipt_json || null, vkHex: sample.verifying_key_hex, isSample: true };
     el("replay-tamper-btn").disabled = false;
     if (window.location.hash) history.replaceState(null, "", window.location.pathname);
     void runVerify(activeSample);
@@ -428,7 +447,10 @@ el("replay-load-sample-btn").addEventListener("click", () => {
     setStatus("danger", "SAMPLE LOAD FAILED");
     setOutput(["Failed to parse embedded sample fixture: " + String(err.message || err)]);
   }
-});
+}
+
+el("replay-load-sample-btn").addEventListener("click", () => loadSample("replay-sample-json"));
+el("replay-load-finops-btn").addEventListener("click", () => loadSample("replay-finops-sample-json"));
 el("replay-tamper-btn").addEventListener("click", () => { void runTamperDemo(); });
 el("replay-export-svg-btn").addEventListener("click", exportSvgCard);
 el("replay-link-btn").addEventListener("click", buildSummaryLink);
@@ -485,7 +507,7 @@ pub fn render_replay_page(
 <div class=\"eyebrow\"><span class=\"status-pill status-pill--info\">Local Browser Verifier</span> &middot; <code>connect-src 'none'</code> &middot; Zero Uploads</div>\n\
 <h1>Offline Receipt Verifier</h1>\n\
 <p class=\"lead\">Verify signed <code>audit.dsse.json</code> bundles and <code>sharbh.attack-proof/v1</code> receipts inside browser memory with <code>WebCrypto Ed25519</code> and <code>SHA-256</code>. Zero bytes leave this device.</p>\n\
-<p class=\"muted\"><a href=\"{}\">&larr; Back to Attack vs. Contain (0 B JS)</a> &middot; <a href=\"{}\">Morph Fidelity Showcase (F0-F4)</a> &middot; <a href=\"{}\">Interactive Arcade Labs</a> &middot; <a href=\"{}\">Containment Proof Design</a> &middot; <a href=\"{}\">Replay RFC</a></p>\n\
+<p class=\"muted\"><a href=\"{}\">&larr; Back to Attack vs. Contain (0 B JS)</a> &middot; <a href=\"{}\">Developer Proof Studio (4 Tabs)</a> &middot; <a href=\"{}\">Morph Fidelity Showcase (F0-F4)</a> &middot; <a href=\"{}\">Interactive Arcade Labs</a> &middot; <a href=\"{}\">Containment Proof Design</a> &middot; <a href=\"{}\">Replay RFC</a></p>\n\
 </section>\n\
 <section class=\"replay-panel\" aria-label=\"Offline DSSE verification form\">\n\
 <div class=\"replay-status-row\"><span>Status:</span> <span id=\"replay-status\" class=\"status-pill status-pill--info\">READY (NO FILES LOADED)</span></div>\n\
@@ -498,6 +520,7 @@ pub fn render_replay_page(
 <div class=\"replay-actions\">\n\
 <button type=\"button\" class=\"btn btn-primary\" id=\"replay-verify-btn\">Verify Locally</button>\n\
 <button type=\"button\" class=\"btn\" id=\"replay-load-sample-btn\">Load Sample Signed Bundle</button>\n\
+<button type=\"button\" class=\"btn\" id=\"replay-load-finops-btn\">Load FinOps Cost-Cap Sample</button>\n\
 <button type=\"button\" class=\"btn replay-tamper-btn\" id=\"replay-tamper-btn\" disabled>Tamper 1 Byte</button>\n\
 <button type=\"button\" class=\"btn\" id=\"replay-export-svg-btn\" disabled>Export Verified SVG Card</button>\n\
 <button type=\"button\" class=\"btn\" id=\"replay-link-btn\" disabled>Build #v1= Summary Link</button>\n\
@@ -514,16 +537,19 @@ pub fn render_replay_page(
 </div>\n\
 <pre class=\"replay-output\"><code id=\"replay-output\">Select local audit.dsse.json or load the embedded sample signed bundle. Nothing leaves your browser.</code></pre>\n\
 <p id=\"replay-link-out\" class=\"muted replay-link-out\"></p>\n\
-<p class=\"muted contain-disclaimer\"><strong>P-06 Evidence Honesty:</strong> Shared <code>#v1=</code> links show an <code>UNVERIFIED SHARED SUMMARY</code> badge until you attach the matching <code>audit.dsse.json</code> and verifying key. Embedded sample fixtures verify as <code>SAMPLE FIXTURE — NOT YOUR MACHINE</code>. Prefer CLI verification? Run <code>srx audit verify-bundle audit.dsse.json --verifying-key-hex &lt;key&gt; --json</code>.</p>\n\
+<p class=\"muted contain-disclaimer\"><strong>P-06 Evidence Honesty:</strong> Shared <code>#v1=</code> links show an <code>UNVERIFIED SHARED SUMMARY</code> badge until you attach the matching <code>audit.dsse.json</code> and verifying key. Included example bundles verify as <code>Signature Valid &middot; Included Example (Not Your Machine)</code>. Prefer CLI verification? Run <code>srx audit verify-bundle audit.dsse.json --verifying-key-hex &lt;key&gt; --json</code>.</p>\n\
 </section>\n\
 <pre id=\"replay-sample-json\" hidden>{}</pre>\n\
+<pre id=\"replay-finops-sample-json\" hidden>{}</pre>\n\
 <script type=\"module\" src=\"{}\" integrity=\"{}\" crossorigin=\"anonymous\"></script>\n",
         html_escape(&href("/contain/")),
+        html_escape(&href("/learn/studio/")),
         html_escape(showcase_href),
         html_escape(play_href),
         html_escape(proof_href),
         html_escape(replay_rfc_href),
         html_escape(REPLAY_SAMPLE_FIXTURE_JSON),
+        html_escape(REPLAY_FINOPS_SAMPLE_FIXTURE_JSON),
         html_escape(script_src),
         html_escape(script_sri),
     )
@@ -545,8 +571,13 @@ mod tests {
         assert!(REPLAY_VERIFY_JS.contains("DSSEv1 "));
         assert!(REPLAY_VERIFY_JS.contains("Ed25519"));
         assert!(REPLAY_VERIFY_JS.contains("UNVERIFIED SHARED SUMMARY"));
-        assert!(REPLAY_VERIFY_JS.contains("SAMPLE FIXTURE \\u2014 NOT YOUR MACHINE"));
+        assert!(
+            REPLAY_VERIFY_JS
+                .contains("Signature Valid \\u00b7 Included Example (Not Your Machine)")
+        );
+        assert!(REPLAY_VERIFY_JS.contains("audit-roi/v1"));
         assert!(REPLAY_VERIFY_JS.contains("replay-sample-json"));
+        assert!(REPLAY_VERIFY_JS.contains("replay-finops-sample-json"));
         assert!(REPLAY_VERIFY_JS.contains("replay-tamper-btn"));
         assert!(REPLAY_VERIFY_JS.contains("replay-card-"));
         assert!(REPLAY_VERIFY_JS.contains("hashchange"));
@@ -579,7 +610,9 @@ mod tests {
         assert_eq!(html.to_ascii_lowercase().matches("<script").count(), 1);
         assert!(!html.contains("style=\""));
         assert!(html.contains("id=\"replay-sample-json\" hidden"));
+        assert!(html.contains("id=\"replay-finops-sample-json\" hidden"));
         assert!(html.contains("id=\"replay-load-sample-btn\""));
+        assert!(html.contains("id=\"replay-load-finops-btn\""));
         assert!(html.contains("id=\"replay-tamper-btn\""));
         for cid in [
             "replay-card-a1a",

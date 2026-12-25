@@ -4391,8 +4391,15 @@ srx acp --state-dir ~/.srx</code></pre>\n\
 <tr><td><code>windows/amd64</code> &amp; <code>windows/aarch64</code></td><td><span class=\"status-pill status-pill--ok\">Pass</span></td><td><span class=\"status-pill status-pill--ok\">Pass</span></td><td><code>Cohort Audit 86/86 checksums</code></td><td><span class=\"status-pill status-pill--warn\">Unmeasured</span></td></tr>\
 </tbody></table></div>\n\
 </section>\n";
+    let native_proof_cards = "<section aria-label=\"Native Execution Proof Cards\">\n\
+<h2>Native Execution Proof Cards (<code>0 B</code> JS)</h2>\n\
+<div class=\"grid grid-2\">\n\
+<div class=\"card\"><div class=\"eyebrow\">CONFINED CODE MODE &middot; ADR-0007</div><h3>Confined WASM Workers (<code>ptc doctor</code>)</h3><p class=\"muted\"><code>srxd</code> runs read-only <code>srx-wasm</code> workers (<code>sharbh:core@1.0.0</code>) inside OS jails with zero ambient keys. Verify locally with <code>srx doctor</code> or <code>srx demo --lab ptc --bin-dir target/debug</code>.</p><span class=\"status-pill status-pill--ok\">Native Engine &middot; Local CLI</span></div>\n\
+<div class=\"card\"><div class=\"eyebrow\">POST-QUANTUM TRUST &middot; ADR-0010</div><h3>Hybrid PQC Signatures (<code>G17.5</code> + <code>X-Wing</code>)</h3><p class=\"muted\">Cross-track <code>ML-KEM-768 + X25519</code> key exchange and detached <code>ML-DSA-65 + Ed25519</code> signing run inside the non-LTO <code>srx-pqc-sys</code> archive. Verify locally with <code>cargo xtask pqc linked-e2e</code>.</p><span class=\"status-pill status-pill--info\">Native Archive &middot; No Browser Crypto Mock</span></div>\n\
+</div>\n\
+</section>\n";
     let benchmarks_body = format!(
-        "<h1>Benchmarks</h1>\n<p><a class=\"btn\" href=\"{}\">Native IDE &amp; RSCode Parity {}</a> <a class=\"btn\" href=\"{}\">Native Editor {}</a></p>\n{cagebench_section}{attack_proof_section}{bench_hooks_section}{editor_budget_section}",
+        "<h1>Benchmarks</h1>\n<p><a class=\"btn\" href=\"{}\">Native IDE &amp; RSCode Parity {}</a> <a class=\"btn\" href=\"{}\">Native Editor {}</a></p>\n{cagebench_section}{native_proof_cards}{attack_proof_section}{bench_hooks_section}{editor_budget_section}",
         resolver.href("/ide/"),
         icon("arrow-right"),
         resolver.href("/editor/"),

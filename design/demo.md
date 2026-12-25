@@ -274,9 +274,9 @@ Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/
 
 ### Phase 11 — FinOps Replay v3 and Cross-OS Benchmarks (Wave D)
 
-23. [ ] Dispatch `stmt.predicateType` in `crates/srx-site/src/replay.rs` for `audit-roi/v1` with embedded `Ed25519` FinOps sample and 1-byte tamper test.
-24. [ ] Add static `0 B` JS proof cards for confined `srx-wasm` PTC and hybrid PQC (`G17.5` + `X-Wing`) beside `cagebench v0.0.2` on `/benchmarks/`.
-25. [ ] Add `srx demo --lab finops` (in-process) and `srx demo --lab ptc` (out-of-process sibling `srx-wasm`).
+23. [x] Dispatch `stmt.predicateType` in `crates/srx-site/src/replay.rs` for `audit-roi/v1` with embedded `Ed25519` FinOps sample and 1-byte tamper test.
+24. [x] Add static `0 B` JS proof cards for confined `srx-wasm` PTC and hybrid PQC (`G17.5` + `X-Wing`) beside `cagebench v0.0.2` on `/benchmarks/`.
+25. [x] Add `srx demo --lab finops` (in-process) and `srx demo --lab ptc` (out-of-process sibling `srx-wasm`).
 
 ### Phase 12 — Trika Federated Native Proof Studios (Wave D)
 
