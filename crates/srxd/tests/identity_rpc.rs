@@ -1,18 +1,24 @@
 #![forbid(unsafe_code)]
 
+use ed25519_dalek::{Signer, SigningKey};
+use srx_collab::canonical_approval_receipt_digest;
 use srx_kernel::{AuditCategory, BreakerConfig};
 use srx_proto::{
-    CapFlags, ClientHello, HandshakeAuth, IdDeviceAddReq, IdDeviceListResp, IdDeviceRevokeReq,
+    ApprovalDecision, ApprovalReceipt, CapFlags, ClientHello, ContentDigest, EgressTier,
+    HandshakeAuth, HardwareSig, IdDeviceAddReq, IdDeviceListResp, IdDeviceRevokeReq,
     IdDeviceRevokeResp, IdInitReq, IdInitResp, IdLinkTvReq, IdLinkTvResp, IdRecoveryExportResp,
-    IdStatusResp, IdUnlinkResp, IdVaultSyncReq, IdVaultSyncResp, IdentityFailureCode, RpcEnvelope,
-    SocketPlane, SurfaceKind, VAULT_MASK_DISPLAY,
+    IdRecoveryRotateReq, IdRecoveryRotateResp, IdStatusResp, IdUnlinkResp, IdVaultPurgeChunkReq,
+    IdVaultPurgeChunkResp, IdVaultSyncReq, IdVaultSyncResp, IdentityFailureCode,
+    PolicyVaultApplyReq, PolicyVaultApplyResp, RpcEnvelope, SessionId, Sha256Digest, SocketPlane,
+    SurfaceKind, VAULT_MASK_DISPLAY,
 };
-use srx_store::AuditStore;
+use srx_store::{AuditStore, IdentityStore};
 use srxd::server::should_drop_revoked_identity_peer;
 use srxd::{
     CMD_ID_DEVICE_ADD, CMD_ID_DEVICE_LIST, CMD_ID_DEVICE_REVOKE, CMD_ID_INIT, CMD_ID_LINK_TV,
-    CMD_ID_RECOVERY_EXPORT, CMD_ID_STATUS, CMD_ID_UNLINK, CMD_ID_VAULT_SYNC, CMD_PING,
-    DAEMON_PROTO_VERSION, DaemonConfig, DaemonRuntime, DaemonStatus,
+    CMD_ID_POLICY_APPLY, CMD_ID_RECOVERY_EXPORT, CMD_ID_RECOVERY_ROTATE, CMD_ID_STATUS,
+    CMD_ID_UNLINK, CMD_ID_VAULT_PURGE_CHUNK, CMD_ID_VAULT_SYNC, CMD_PING, DAEMON_PROTO_VERSION,
+    DaemonConfig, DaemonRuntime, DaemonStatus,
 };
 use std::fs;
 use std::path::PathBuf;
@@ -69,6 +75,9 @@ fn identity_rpcs_enforce_worker_wall_airgap_audit_and_revocation()
         CMD_ID_LINK_TV,
         CMD_ID_RECOVERY_EXPORT,
         CMD_ID_VAULT_SYNC,
+        CMD_ID_RECOVERY_ROTATE,
+        CMD_ID_VAULT_PURGE_CHUNK,
+        CMD_ID_POLICY_APPLY,
     ] {
         assert!(
             rt.handle_rpc(SocketPlane::Worker, &rpc_env(op, vec![]))
@@ -561,5 +570,263 @@ async fn live_uds_identity_rpc_roundtrip_and_identity_ctx_guard()
     let _ = fs::remove_dir_all(&state_dir);
     let _ = fs::remove_dir_all(&workspace);
     join_res.map_err(|e| format!("spawn_blocking join: {e}"))??;
+    Ok(())
+}
+
+fn signed_policy_receipt(
+    approver_sk: &SigningKey,
+    policy_digest: [u8; 32],
+    expires_ns: i64,
+) -> ApprovalReceipt {
+    let mut receipt = ApprovalReceipt {
+        receipt_id: [1u8; 16],
+        host_node_id: approver_sk.verifying_key().to_bytes(),
+        device_id: [2u8; 16],
+        session_id: SessionId([3u8; 16]),
+        request_id: [4u8; 16],
+        challenge_nonce: [5u8; 32],
+        card_display_digest: Sha256Digest([6u8; 32]),
+        action_digest: ContentDigest(policy_digest),
+        decision: ApprovalDecision::ApproveOnce,
+        expires_ns,
+        signature: HardwareSig::Ed25519([0u8; 64]),
+    };
+    let digest = canonical_approval_receipt_digest(&receipt);
+    receipt.signature = HardwareSig::Ed25519(approver_sk.sign(&digest).to_bytes());
+    receipt
+}
+
+#[test]
+fn identity_v030_vault_rpcs_enforce_approval_rotation_and_purge()
+-> Result<(), Box<dyn std::error::Error>> {
+    let state_dir = temp_dir("v030");
+    let workspace = temp_dir("v030-ws");
+    let mut rt = DaemonRuntime::open(DaemonConfig::zero_config(
+        state_dir.clone(),
+        workspace.clone(),
+    ))?;
+
+    // Initialize SrxId (defaults to AirgapLocal).
+    let init_req = serde_json::to_vec(&IdInitReq {
+        device_label: "Primary".to_owned(),
+        export_recovery_kit: false,
+        source_trust_rank: 4,
+    })?;
+    let _ = rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_INIT, init_req))?;
+
+    // CMD_ID_RECOVERY_ROTATE rejects all-zero key.
+    let zero_rotate = serde_json::to_vec(&IdRecoveryRotateReq {
+        new_pk_rec_x25519_hex: "00".repeat(32),
+        min_envelope_ver: 2,
+        active_secret_providers: vec![],
+    })?;
+    assert!(
+        rt.handle_rpc(
+            SocketPlane::Client,
+            &rpc_env(CMD_ID_RECOVERY_ROTATE, zero_rotate)
+        )
+        .is_err()
+    );
+
+    // CMD_ID_RECOVERY_ROTATE succeeds, returns sorted deduplicated checklist, updates export.
+    let new_pk_hex = "ab".repeat(32);
+    let rotate_req = serde_json::to_vec(&IdRecoveryRotateReq {
+        new_pk_rec_x25519_hex: new_pk_hex.clone(),
+        min_envelope_ver: 2,
+        active_secret_providers: vec![
+            "openai".to_owned(),
+            "anthropic".to_owned(),
+            "openai".to_owned(),
+        ],
+    })?;
+    let (rot_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &rpc_env(CMD_ID_RECOVERY_ROTATE, rotate_req),
+    )?;
+    let rot_resp: IdRecoveryRotateResp = serde_json::from_slice(&rot_bytes)?;
+    assert_eq!(rot_resp.new_pk_rec_x25519_hex, new_pk_hex);
+    assert_eq!(rot_resp.min_envelope_ver, 2);
+    assert_eq!(rot_resp.entry_hash_hex.len(), 64);
+    assert_eq!(
+        rot_resp.rotation_checklist,
+        vec![
+            "Rotate BYOK static API key for provider `anthropic`".to_owned(),
+            "Rotate BYOK static API key for provider `openai`".to_owned(),
+        ]
+    );
+    let (exp_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &rpc_env(CMD_ID_RECOVERY_EXPORT, vec![]),
+    )?;
+    let exp_resp: IdRecoveryExportResp = serde_json::from_slice(&exp_bytes)?;
+    assert_eq!(exp_resp.pk_rec_x25519_hex, new_pk_hex);
+    assert_eq!(exp_resp.min_envelope_ver, 2);
+
+    // CMD_ID_RECOVERY_ROTATE rejects min_envelope_ver downgrade.
+    let downgrade_req = serde_json::to_vec(&IdRecoveryRotateReq {
+        new_pk_rec_x25519_hex: "cd".repeat(32),
+        min_envelope_ver: 1,
+        active_secret_providers: vec![],
+    })?;
+    assert!(
+        rt.handle_rpc(
+            SocketPlane::Client,
+            &rpc_env(CMD_ID_RECOVERY_ROTATE, downgrade_req)
+        )
+        .is_err()
+    );
+
+    // CMD_ID_VAULT_PURGE_CHUNK rejects epoch 0 and all-zero chunk hash.
+    let bad_epoch = serde_json::to_vec(&IdVaultPurgeChunkReq {
+        vault_epoch: 0,
+        chunk_hash_hex: "ef".repeat(32),
+    })?;
+    assert!(
+        rt.handle_rpc(
+            SocketPlane::Client,
+            &rpc_env(CMD_ID_VAULT_PURGE_CHUNK, bad_epoch)
+        )
+        .is_err()
+    );
+    let zero_chunk = serde_json::to_vec(&IdVaultPurgeChunkReq {
+        vault_epoch: 1,
+        chunk_hash_hex: "00".repeat(32),
+    })?;
+    assert!(
+        rt.handle_rpc(
+            SocketPlane::Client,
+            &rpc_env(CMD_ID_VAULT_PURGE_CHUNK, zero_chunk)
+        )
+        .is_err()
+    );
+
+    // CMD_ID_VAULT_PURGE_CHUNK persists tombstone and is idempotent.
+    let chunk_hash = [0xEFu8; 32];
+    let chunk_hex = "ef".repeat(32);
+    let purge_req = serde_json::to_vec(&IdVaultPurgeChunkReq {
+        vault_epoch: 1,
+        chunk_hash_hex: chunk_hex.clone(),
+    })?;
+    let (purge_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &rpc_env(CMD_ID_VAULT_PURGE_CHUNK, purge_req.clone()),
+    )?;
+    let purge_resp: IdVaultPurgeChunkResp = serde_json::from_slice(&purge_bytes)?;
+    assert!(purge_resp.purged);
+    assert_eq!(purge_resp.chunk_hash_hex, chunk_hex);
+    assert_eq!(purge_resp.vault_epoch, 1);
+
+    let store = IdentityStore::open(&state_dir.join("srx-identity.db"))?;
+    assert!(store.is_chunk_purged(chunk_hash)?);
+    drop(store);
+
+    let (purge_bytes_2, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &rpc_env(CMD_ID_VAULT_PURGE_CHUNK, purge_req),
+    )?;
+    let purge_resp_2: IdVaultPurgeChunkResp = serde_json::from_slice(&purge_bytes_2)?;
+    assert!(purge_resp_2.purged);
+
+    // CMD_ID_POLICY_APPLY: missing receipt fails closed with ApprovalReceiptRequired.
+    let policy_digest = [0x55u8; 32];
+    let policy_digest_hex = "55".repeat(32);
+    let missing_receipt = serde_json::to_vec(&PolicyVaultApplyReq {
+        vault_epoch: 1,
+        policy_digest_hex: policy_digest_hex.clone(),
+        approval_receipt: None,
+    })?;
+    let (miss_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &rpc_env(CMD_ID_POLICY_APPLY, missing_receipt),
+    )?;
+    let miss_resp: PolicyVaultApplyResp = serde_json::from_slice(&miss_bytes)?;
+    assert!(!miss_resp.applied);
+    assert_eq!(
+        miss_resp.failure_code,
+        Some(IdentityFailureCode::ApprovalReceiptRequired)
+    );
+
+    // Load host admin key to sign a real Ed25519 ApprovalReceipt.
+    let seed_bytes = fs::read(state_dir.join(".identity-admin.seed"))?;
+    let mut seed_arr = [0u8; 32];
+    seed_arr.copy_from_slice(&seed_bytes);
+    let admin_sk = SigningKey::from_bytes(&seed_arr);
+    let valid_receipt = signed_policy_receipt(&admin_sk, policy_digest, i64::MAX / 2);
+
+    // Under default AirgapLocal, valid receipt is blocked by Cedar inv-16c.
+    let airgap_apply = serde_json::to_vec(&PolicyVaultApplyReq {
+        vault_epoch: 1,
+        policy_digest_hex: policy_digest_hex.clone(),
+        approval_receipt: Some(valid_receipt.clone()),
+    })?;
+    let (airgap_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &rpc_env(CMD_ID_POLICY_APPLY, airgap_apply),
+    )?;
+    let airgap_resp: PolicyVaultApplyResp = serde_json::from_slice(&airgap_bytes)?;
+    assert!(!airgap_resp.applied);
+    assert_eq!(
+        airgap_resp.failure_code,
+        Some(IdentityFailureCode::AirgapBlocked)
+    );
+
+    // Under LanVpnMesh: expired and wrong-key receipts fail closed; valid receipt succeeds.
+    rt.axes.egress = EgressTier::LanVpnMesh;
+    let expired_apply = serde_json::to_vec(&PolicyVaultApplyReq {
+        vault_epoch: 1,
+        policy_digest_hex: policy_digest_hex.clone(),
+        approval_receipt: Some(signed_policy_receipt(&admin_sk, policy_digest, 1)),
+    })?;
+    let (exp_apply_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &rpc_env(CMD_ID_POLICY_APPLY, expired_apply),
+    )?;
+    let exp_apply_resp: PolicyVaultApplyResp = serde_json::from_slice(&exp_apply_bytes)?;
+    assert!(!exp_apply_resp.applied);
+    assert_eq!(
+        exp_apply_resp.failure_code,
+        Some(IdentityFailureCode::ApprovalReceiptRequired)
+    );
+
+    let wrong_sk = SigningKey::from_bytes(&[0x99u8; 32]);
+    let wrong_sig_apply = serde_json::to_vec(&PolicyVaultApplyReq {
+        vault_epoch: 1,
+        policy_digest_hex: policy_digest_hex.clone(),
+        approval_receipt: Some(signed_policy_receipt(&wrong_sk, policy_digest, i64::MAX / 2)),
+    })?;
+    let (wrong_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &rpc_env(CMD_ID_POLICY_APPLY, wrong_sig_apply),
+    )?;
+    let wrong_resp: PolicyVaultApplyResp = serde_json::from_slice(&wrong_bytes)?;
+    assert!(!wrong_resp.applied);
+    assert_eq!(
+        wrong_resp.failure_code,
+        Some(IdentityFailureCode::ApprovalReceiptRequired)
+    );
+
+    let ok_apply = serde_json::to_vec(&PolicyVaultApplyReq {
+        vault_epoch: 1,
+        policy_digest_hex,
+        approval_receipt: Some(valid_receipt),
+    })?;
+    let (ok_bytes, _) =
+        rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_POLICY_APPLY, ok_apply))?;
+    let ok_resp: PolicyVaultApplyResp = serde_json::from_slice(&ok_bytes)?;
+    assert!(ok_resp.applied);
+    assert_eq!(ok_resp.vault_epoch, 1);
+    assert_eq!(ok_resp.failure_code, None);
+
+    // Confirm audit log recorded IdentityEvent rows with zero raw secret/key leaks.
+    let audit = AuditStore::open(&state_dir.join("srx-audit.db"), BreakerConfig::default())?;
+    let events = audit.recent_events(50, Some(AuditCategory::IdentityEvent))?;
+    assert!(events.len() >= 5);
+    for ev in &events {
+        assert!(!ev.payload_jcs.contains("SRX-RK1-"));
+        assert!(!ev.payload_jcs.contains(&new_pk_hex));
+    }
+
+    let _ = fs::remove_dir_all(&state_dir);
+    let _ = fs::remove_dir_all(&workspace);
     Ok(())
 }

@@ -1819,11 +1819,17 @@ public struct MeshPeersResponse: Codable, Equatable, Sendable {
 public enum IdentityVaultId: UInt8, Codable, Equatable, Sendable {
     case appearanceWallboard = 0
     case workspace = 1
+    case securityPolicy = 2
+    case secrets = 3
+    case historyMemory = 4
 
     public var displayName: String {
         switch self {
         case .appearanceWallboard: return "AppearanceWallboard"
         case .workspace: return "Workspace"
+        case .securityPolicy: return "SecurityPolicy"
+        case .secrets: return "Secrets"
+        case .historyMemory: return "HistoryMemory"
         }
     }
 
@@ -1845,6 +1851,12 @@ public enum IdentityVaultId: UInt8, Codable, Equatable, Sendable {
             self = .appearanceWallboard
         case "1", "workspace":
             self = .workspace
+        case "2", "securitypolicy", "security_policy":
+            self = .securityPolicy
+        case "3", "secrets":
+            self = .secrets
+        case "4", "historymemory", "history_memory":
+            self = .historyMemory
         default:
             throw DecodingError.dataCorruptedError(
                 in: container,
@@ -2026,6 +2038,10 @@ public enum IdentityFailureCode: UInt8, Codable, Equatable, Sendable {
     case keyEquivocationDetected = 3
     case tvWriteRejected = 4
     case airgapBlocked = 5
+    case approvalReceiptRequired = 6
+    case attestationRequired = 7
+    case secretLeakBlocked = 8
+    case purgedChunkRejected = 9
 
     public var displayName: String {
         switch self {
@@ -2034,6 +2050,10 @@ public enum IdentityFailureCode: UInt8, Codable, Equatable, Sendable {
         case .keyEquivocationDetected: return "ID_KEY_EQUIVOCATION_DETECTED"
         case .tvWriteRejected: return "ID_TV_WRITE_REJECTED"
         case .airgapBlocked: return "ID_AIRGAP_BLOCKED"
+        case .approvalReceiptRequired: return "ID_APPROVAL_RECEIPT_REQUIRED"
+        case .attestationRequired: return "ID_ATTESTATION_REQUIRED"
+        case .secretLeakBlocked: return "ID_SECRET_LEAK_BLOCKED"
+        case .purgedChunkRejected: return "ID_PURGED_CHUNK_REJECTED"
         }
     }
 
@@ -2061,6 +2081,14 @@ public enum IdentityFailureCode: UInt8, Codable, Equatable, Sendable {
             self = .tvWriteRejected
         case "5", "airgapblocked", "airgap_blocked", "id_airgap_blocked":
             self = .airgapBlocked
+        case "6", "approvalreceiptrequired", "approval_receipt_required", "id_approval_receipt_required":
+            self = .approvalReceiptRequired
+        case "7", "attestationrequired", "attestation_required", "id_attestation_required":
+            self = .attestationRequired
+        case "8", "secretleakblocked", "secret_leak_blocked", "id_secret_leak_blocked":
+            self = .secretLeakBlocked
+        case "9", "purgedchunkrejected", "purged_chunk_rejected", "id_purged_chunk_rejected":
+            self = .purgedChunkRejected
         default:
             throw DecodingError.dataCorruptedError(
                 in: container,

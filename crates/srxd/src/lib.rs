@@ -91,7 +91,8 @@ pub use srx_proto::{
     CMD_DIFF_COMMENT_LIST, CMD_DIFF_COMMENT_RESOLVE, CMD_DOCTOR, CMD_EDITOR_AUDIT_SAVE,
     CMD_EDITOR_OPEN, CMD_EDITOR_WAIT_EVENT, CMD_GATE_CREATE, CMD_GATE_LIST, CMD_GATE_RESOLVE,
     CMD_HOOK_STATUS, CMD_ID_DEVICE_ADD, CMD_ID_DEVICE_LIST, CMD_ID_DEVICE_REVOKE, CMD_ID_INIT,
-    CMD_ID_LINK_TV, CMD_ID_RECOVERY_EXPORT, CMD_ID_STATUS, CMD_ID_UNLINK, CMD_ID_VAULT_SYNC,
+    CMD_ID_LINK_TV, CMD_ID_POLICY_APPLY, CMD_ID_RECOVERY_EXPORT, CMD_ID_RECOVERY_ROTATE,
+    CMD_ID_STATUS, CMD_ID_UNLINK, CMD_ID_VAULT_PURGE_CHUNK, CMD_ID_VAULT_SYNC,
     CMD_IDE_IMPORT_VSCODE, CMD_IDE_STATE, CMD_INDEX_STATUS, CMD_LEARN_APPLY, CMD_LEARN_DRAFT,
     CMD_MACHINE_LIST, CMD_MACHINE_MANAGE, CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND, CMD_MCP_CALL,
     CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS,
@@ -3902,6 +3903,27 @@ impl DaemonRuntime {
                 }
                 let req: srx_proto::IdVaultSyncReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_id_vault_sync(req)?)
+            }
+            CMD_ID_RECOVERY_ROTATE => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_ID_RECOVERY_ROTATE));
+                }
+                let req: srx_proto::IdRecoveryRotateReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_id_recovery_rotate(req)?)
+            }
+            CMD_ID_VAULT_PURGE_CHUNK => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_ID_VAULT_PURGE_CHUNK));
+                }
+                let req: srx_proto::IdVaultPurgeChunkReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_id_vault_purge_chunk(req)?)
+            }
+            CMD_ID_POLICY_APPLY => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_ID_POLICY_APPLY));
+                }
+                let req: srx_proto::PolicyVaultApplyReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_id_policy_apply(req)?)
             }
             CMD_IDE_STATE => {
                 if plane == SocketPlane::Worker {

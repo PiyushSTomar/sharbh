@@ -612,6 +612,41 @@ fn native_identity_clients_use_serde_repr_wire_integers() {
         );
     }
 
+    for (swift_case, kt_case, display) in [
+        ("case securityPolicy = 2", "SECURITY_POLICY(2,", "SecurityPolicy"),
+        ("case secrets = 3", "SECRETS(3,", "Secrets"),
+        ("case historyMemory = 4", "HISTORY_MEMORY(4,", "HistoryMemory"),
+        (
+            "case approvalReceiptRequired = 6",
+            "APPROVAL_RECEIPT_REQUIRED(6,",
+            "ID_APPROVAL_RECEIPT_REQUIRED",
+        ),
+        (
+            "case attestationRequired = 7",
+            "ATTESTATION_REQUIRED(7,",
+            "ID_ATTESTATION_REQUIRED",
+        ),
+        (
+            "case secretLeakBlocked = 8",
+            "SECRET_LEAK_BLOCKED(8,",
+            "ID_SECRET_LEAK_BLOCKED",
+        ),
+        (
+            "case purgedChunkRejected = 9",
+            "PURGED_CHUNK_REJECTED(9,",
+            "ID_PURGED_CHUNK_REJECTED",
+        ),
+    ] {
+        assert!(
+            models_swift.contains(swift_case) && models_swift.contains(display),
+            "Models.swift missing v0.3.0 wire case {swift_case} ({display})"
+        );
+        assert!(
+            models_kt.contains(kt_case) && models_kt.contains(display),
+            "Models.kt missing v0.3.0 wire case {kt_case} ({display})"
+        );
+    }
+
     assert!(
         !gateway_swift.contains("surfaceKind: String = \"Mobile\""),
         "Gateway.swift must not pass string Mobile for surface_kind"

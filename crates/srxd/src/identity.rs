@@ -1,14 +1,14 @@
-//! Daemon RPC handlers for Sharbh Identity core and two-vault sync (`0x0D70..=0x0D78`).
+//! Daemon RPC handlers for Sharbh Identity core and vault sync (`0x0D70..=0x0D7B`).
 //!
 //! Keeps `srxd` free of HTTP, TLS, `iroh`, `ring`, and `argon2` (`K-INV-15`).
 
 use crate::{DaemonError, DaemonRuntime};
 use ed25519_dalek::SigningKey;
 use srx_collab::{
-    DeviceAddPayload, DeviceRevokePayload, RECOVERY_KIT_PREFIX, compute_entry_hash,
-    derive_recovery_x25519_keypair, derive_root_ed25519_seed, derive_srx_id, encode_recovery_kit,
-    format_srx_id, merge_id_log_dag, parse_srx_id, sign_bind_intent, sign_id_log_entry,
-    verify_bind_intent,
+    DeviceAddPayload, DeviceRevokePayload, RECOVERY_KIT_PREFIX, build_recovery_rotation_checklist,
+    compute_entry_hash, derive_recovery_x25519_keypair, derive_root_ed25519_seed, derive_srx_id,
+    encode_recovery_kit, format_srx_id, merge_id_log_dag, parse_srx_id, sign_bind_intent,
+    sign_id_log_entry, verify_bind_intent, verify_policy_vault_apply,
 };
 use srx_kernel::{AuditCategory, AuditLedger, AuditOutboxEntry, OutboxSeq};
 use srx_policy::{IdentityPolicyContext, PolicyContext, PolicyRequest, PolicyVerdict};
@@ -16,9 +16,11 @@ use srx_proto::{
     ActionRisk, AdeSpanEvent, AgentMode, EXT_TAG_IDENTITY_CTX, EXT_TAG_REQ_ID, EgressTier,
     IdDeviceAddReq, IdDeviceAddResp, IdDeviceListResp, IdDeviceRecord, IdDeviceRevokeReq,
     IdDeviceRevokeResp, IdInitReq, IdInitResp, IdLinkTvReq, IdLinkTvResp, IdLogKind,
-    IdRecoveryExportResp, IdStatusResp, IdUnlinkResp, IdVaultSyncReq, IdVaultSyncResp,
-    IdentityCtxTlv, IdentityFailureCode, SessionId, SignerRole, SpanBucket, SurfaceKind, TrustRank,
-    VAULT_MASK_ALL_V020, VAULT_MASK_DISPLAY, VaultEpochSummary, VaultId, decode_ext_tlv,
+    IdRecoveryExportResp, IdRecoveryRotateReq, IdRecoveryRotateResp, IdStatusResp, IdUnlinkResp,
+    IdVaultPurgeChunkReq, IdVaultPurgeChunkResp, IdVaultSyncReq, IdVaultSyncResp, IdentityCtxTlv,
+    IdentityFailureCode, PolicyVaultApplyReq, PolicyVaultApplyResp, SessionId, SignerRole,
+    SpanBucket, SurfaceKind, TrustRank, VAULT_MASK_ALL_V020, VAULT_MASK_DISPLAY, VaultEpochSummary,
+    VaultId, decode_ext_tlv,
 };
 use srx_store::{IdentityRootRow, IdentityStore};
 use srx_sys::{OsClock, SystemClock};
@@ -539,7 +541,13 @@ impl DaemonRuntime {
 
     fn collect_vault_epochs(store: &IdentityStore) -> Result<Vec<VaultEpochSummary>, DaemonError> {
         let mut out = Vec::new();
-        for vault_id in [VaultId::AppearanceWallboard, VaultId::Workspace] {
+        for vault_id in [
+            VaultId::AppearanceWallboard,
+            VaultId::Workspace,
+            VaultId::SecurityPolicy,
+            VaultId::Secrets,
+            VaultId::HistoryMemory,
+        ] {
             if let Some(row) = store
                 .vault_epoch(vault_id)
                 .map_err(|e| DaemonError::Store(e.to_string()))?
@@ -1071,6 +1079,216 @@ impl DaemonRuntime {
         Ok(IdVaultSyncResp {
             ok: true,
             synced_vaults,
+            failure_code: None,
+        })
+    }
+
+    /// Handles `CMD_ID_RECOVERY_ROTATE` (`0x0D79`) with monotonic `min_envelope_ver` (`ADR-0027`).
+    ///
+    /// Does not require the offline root seed inside `srxd`; updates the local recovery key
+    /// checkpoint and returns a sorted BYOK rotation checklist without logging raw key bytes.
+    pub fn handle_id_recovery_rotate(
+        &self,
+        req: IdRecoveryRotateReq,
+    ) -> Result<IdRecoveryRotateResp, DaemonError> {
+        let now_ns = OsClock::now_ns(&SystemClock);
+        let new_pk = decode_hex_32(&req.new_pk_rec_x25519_hex)?;
+        if new_pk == [0u8; 32] {
+            return Err(DaemonError::BadRequest(
+                "new_pk_rec_x25519_hex must not be all-zero".to_owned(),
+            ));
+        }
+        reject_dir_symlink(&self.config.state_dir)?;
+        let db_path = identity_db_path(&self.config.state_dir);
+        let _ = reject_symlink_if_exists(&db_path, IDENTITY_DB_FILENAME)?;
+        let store = IdentityStore::open(&db_path).map_err(|e| DaemonError::Store(e.to_string()))?;
+        let root = store
+            .root()
+            .map_err(|e| DaemonError::Store(e.to_string()))?
+            .ok_or_else(|| DaemonError::BadRequest("local SrxId is not initialized".to_owned()))?;
+        store
+            .update_recovery_key(new_pk, req.min_envelope_ver)
+            .map_err(|e| DaemonError::BadRequest(e.to_string()))?;
+        let rotation_checklist = build_recovery_rotation_checklist(&req.active_secret_providers);
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(b"srx:id:recovery-rotate:v1\0");
+        hasher.update(&root.srx_id);
+        hasher.update(&new_pk);
+        hasher.update(&req.min_envelope_ver.to_le_bytes());
+        hasher.update(&now_ns.to_le_bytes());
+        let entry_hash_hex = encode_hex(hasher.finalize().as_bytes());
+        self.append_identity_audit(
+            "srx-id",
+            serde_json::json!({
+                "op": "recovery_rotate",
+                "min_envelope_ver": req.min_envelope_ver,
+                "checklist_len": rotation_checklist.len(),
+            })
+            .to_string(),
+            now_ns,
+        );
+        Ok(IdRecoveryRotateResp {
+            entry_hash_hex,
+            new_pk_rec_x25519_hex: encode_hex(&new_pk),
+            min_envelope_ver: req.min_envelope_ver,
+            rotation_checklist,
+        })
+    }
+
+    /// Handles `CMD_ID_VAULT_PURGE_CHUNK` (`0x0D7A`) for immutable Vault `4` tombstones (`ADR-0027`).
+    pub fn handle_id_vault_purge_chunk(
+        &self,
+        req: IdVaultPurgeChunkReq,
+    ) -> Result<IdVaultPurgeChunkResp, DaemonError> {
+        let now_ns = OsClock::now_ns(&SystemClock);
+        if req.vault_epoch == 0 {
+            return Err(DaemonError::BadRequest(
+                "vault_epoch must be non-zero".to_owned(),
+            ));
+        }
+        let chunk_hash = decode_hex_32(&req.chunk_hash_hex)?;
+        if chunk_hash == [0u8; 32] {
+            return Err(DaemonError::BadRequest(
+                "chunk_hash_hex must not be all-zero".to_owned(),
+            ));
+        }
+        reject_dir_symlink(&self.config.state_dir)?;
+        let db_path = identity_db_path(&self.config.state_dir);
+        let _ = reject_symlink_if_exists(&db_path, IDENTITY_DB_FILENAME)?;
+        let store = IdentityStore::open(&db_path).map_err(|e| DaemonError::Store(e.to_string()))?;
+        if store
+            .root()
+            .map_err(|e| DaemonError::Store(e.to_string()))?
+            .is_none()
+        {
+            return Err(DaemonError::BadRequest(
+                "local SrxId is not initialized".to_owned(),
+            ));
+        }
+        store
+            .record_purge_tombstone(chunk_hash, req.vault_epoch, now_ns)
+            .map_err(|e| DaemonError::Store(e.to_string()))?;
+        let chunk_hash_hex = encode_hex(&chunk_hash);
+        self.append_identity_audit(
+            "srx-id",
+            serde_json::json!({
+                "op": "vault_purge_chunk",
+                "vault_epoch": req.vault_epoch,
+                "chunk_prefix": &chunk_hash_hex[..12],
+            })
+            .to_string(),
+            now_ns,
+        );
+        Ok(IdVaultPurgeChunkResp {
+            purged: true,
+            chunk_hash_hex,
+            vault_epoch: req.vault_epoch,
+            purged_ns: now_ns,
+        })
+    }
+
+    /// Handles `CMD_ID_POLICY_APPLY` (`0x0D7B`) under Cedar `inv-16e` (`ADR-0027`).
+    pub fn handle_id_policy_apply(
+        &self,
+        req: PolicyVaultApplyReq,
+    ) -> Result<PolicyVaultApplyResp, DaemonError> {
+        let now_ns = OsClock::now_ns(&SystemClock);
+        if req.vault_epoch == 0 {
+            return Err(DaemonError::BadRequest(
+                "vault_epoch must be non-zero".to_owned(),
+            ));
+        }
+        let expected_digest = decode_hex_32(&req.policy_digest_hex)?;
+        reject_dir_symlink(&self.config.state_dir)?;
+        let db_path = identity_db_path(&self.config.state_dir);
+        let _ = reject_symlink_if_exists(&db_path, IDENTITY_DB_FILENAME)?;
+        let store = IdentityStore::open(&db_path).map_err(|e| DaemonError::Store(e.to_string()))?;
+        if store
+            .root()
+            .map_err(|e| DaemonError::Store(e.to_string()))?
+            .is_none()
+        {
+            return Err(DaemonError::BadRequest(
+                "local SrxId is not initialized".to_owned(),
+            ));
+        }
+        let allowed = self.eval_identity_cedar(
+            "Peer",
+            "actor-peer",
+            "SyncVaultWrite",
+            "SyncVault",
+            VaultId::SecurityPolicy.doc_id(),
+            SurfaceKind::DesktopGui,
+            TrustRank::OperatorSigned,
+            &IdentityPolicyContext {
+                sync_vault_id: Some(VaultId::SecurityPolicy.doc_id().to_owned()),
+                sync_vault_kind: Some(VaultId::SecurityPolicy.as_cedar_kind().to_owned()),
+                target_peer_verified: true,
+                target_peer_revoked: false,
+                has_approval_receipt: req.approval_receipt.is_some(),
+                ..IdentityPolicyContext::default()
+            },
+            now_ns,
+        )?;
+        if !allowed {
+            let code = if req.approval_receipt.is_none() {
+                IdentityFailureCode::ApprovalReceiptRequired
+            } else if self.axes.egress == EgressTier::AirgapLocal {
+                IdentityFailureCode::AirgapBlocked
+            } else {
+                IdentityFailureCode::ApprovalReceiptRequired
+            };
+            self.append_identity_audit(
+                "srx-id",
+                serde_json::json!({
+                    "op": "policy_apply",
+                    "ok": false,
+                    "code": code.as_code(),
+                    "vault_epoch": req.vault_epoch,
+                })
+                .to_string(),
+                now_ns,
+            );
+            return Ok(PolicyVaultApplyResp {
+                applied: false,
+                vault_epoch: req.vault_epoch,
+                failure_code: Some(code),
+            });
+        }
+        let approver_pk = host_admin_key(&self.config.state_dir)?
+            .verifying_key()
+            .to_bytes();
+        if verify_policy_vault_apply(&req, &expected_digest, &approver_pk, now_ns).is_err() {
+            self.append_identity_audit(
+                "srx-id",
+                serde_json::json!({
+                    "op": "policy_apply",
+                    "ok": false,
+                    "code": IdentityFailureCode::ApprovalReceiptRequired.as_code(),
+                    "vault_epoch": req.vault_epoch,
+                })
+                .to_string(),
+                now_ns,
+            );
+            return Ok(PolicyVaultApplyResp {
+                applied: false,
+                vault_epoch: req.vault_epoch,
+                failure_code: Some(IdentityFailureCode::ApprovalReceiptRequired),
+            });
+        }
+        self.append_identity_audit(
+            "srx-id",
+            serde_json::json!({
+                "op": "policy_apply",
+                "ok": true,
+                "vault_epoch": req.vault_epoch,
+            })
+            .to_string(),
+            now_ns,
+        );
+        Ok(PolicyVaultApplyResp {
+            applied: true,
+            vault_epoch: req.vault_epoch,
             failure_code: None,
         })
     }

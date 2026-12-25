@@ -1684,6 +1684,9 @@ data class MeshPeersResponse(
 enum class IdentityVaultId(val wire: Int, val displayName: String) {
     APPEARANCE_WALLBOARD(0, "AppearanceWallboard"),
     WORKSPACE(1, "Workspace"),
+    SECURITY_POLICY(2, "SecurityPolicy"),
+    SECRETS(3, "Secrets"),
+    HISTORY_MEMORY(4, "HistoryMemory"),
     ;
 
     companion object {
@@ -1696,6 +1699,9 @@ enum class IdentityVaultId(val wire: Int, val displayName: String) {
             is String -> when (raw.lowercase()) {
                 "0", "appearancewallboard", "appearance_wallboard" -> APPEARANCE_WALLBOARD
                 "1", "workspace" -> WORKSPACE
+                "2", "securitypolicy", "security_policy" -> SECURITY_POLICY
+                "3", "secrets" -> SECRETS
+                "4", "historymemory", "history_memory" -> HISTORY_MEMORY
                 else -> throw IllegalArgumentException("Unknown IdentityVaultId value: $raw")
             }
             else -> throw IllegalArgumentException("Invalid IdentityVaultId value: $raw")
@@ -1789,6 +1795,10 @@ enum class IdentityFailureCode(val wire: Int, val displayName: String) {
     KEY_EQUIVOCATION_DETECTED(3, "ID_KEY_EQUIVOCATION_DETECTED"),
     TV_WRITE_REJECTED(4, "ID_TV_WRITE_REJECTED"),
     AIRGAP_BLOCKED(5, "ID_AIRGAP_BLOCKED"),
+    APPROVAL_RECEIPT_REQUIRED(6, "ID_APPROVAL_RECEIPT_REQUIRED"),
+    ATTESTATION_REQUIRED(7, "ID_ATTESTATION_REQUIRED"),
+    SECRET_LEAK_BLOCKED(8, "ID_SECRET_LEAK_BLOCKED"),
+    PURGED_CHUNK_REJECTED(9, "ID_PURGED_CHUNK_REJECTED"),
     ;
 
     companion object {
@@ -1806,6 +1816,10 @@ enum class IdentityFailureCode(val wire: Int, val displayName: String) {
                     "3", "keyequivocationdetected", "key_equivocation_detected", "id_key_equivocation_detected" -> KEY_EQUIVOCATION_DETECTED
                     "4", "tvwriterejected", "tv_write_rejected", "id_tv_write_rejected" -> TV_WRITE_REJECTED
                     "5", "airgapblocked", "airgap_blocked", "id_airgap_blocked" -> AIRGAP_BLOCKED
+                    "6", "approvalreceiptrequired", "approval_receipt_required", "id_approval_receipt_required" -> APPROVAL_RECEIPT_REQUIRED
+                    "7", "attestationrequired", "attestation_required", "id_attestation_required" -> ATTESTATION_REQUIRED
+                    "8", "secretleakblocked", "secret_leak_blocked", "id_secret_leak_blocked" -> SECRET_LEAK_BLOCKED
+                    "9", "purgedchunkrejected", "purged_chunk_rejected", "id_purged_chunk_rejected" -> PURGED_CHUNK_REJECTED
                     else -> throw IllegalArgumentException("Unknown IdentityFailureCode value: $raw")
                 }
                 else -> throw IllegalArgumentException("Invalid IdentityFailureCode value: $raw")
