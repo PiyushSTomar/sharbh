@@ -252,7 +252,10 @@ pub fn check_root_workspace_excludes_pqc(root_cargo_toml: &str) -> Result<(), Ve
     Ok(())
 }
 
-/// Checks that a Trinity submodule manifest declares zero BLE crate dependencies.
+/// Frozen exported C-ABI symbol count for `SRX_MOBILE_ABI_VERSION = 1`.
+pub const FROZEN_MOBILE_ABI_SYMBOL_COUNT: usize = 8;
+
+/// Checks that a Trinity submodule manifest declares zero BLE/PQC/Bao crate dependencies.
 pub fn check_manifest_no_ble_crates(
     path_label: &str,
     manifest_toml: &str,
@@ -272,13 +275,86 @@ pub fn check_manifest_no_ble_crates(
             continue;
         };
         let dep_name = key.trim().trim_matches('"').trim_matches('\'');
-        if matches!(dep_name, "btleplug" | "bluer" | "zbus" | "libdbus-sys") {
+        if matches!(
+            dep_name,
+            "btleplug" | "bluer" | "zbus" | "libdbus-sys" | "bao-tree" | "srx-pqc-sys"
+        ) {
             let msg = format!("{path_label} declares forbidden BLE dependency `{dep_name}`");
             if !errors.contains(&msg) {
                 errors.push(msg);
             }
         }
     }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
+}
+
+/// Checks `srx-collab` default/proximity feature gating and frozen mobile C-ABI symbol count.
+pub fn check_proximity_and_mobile_boundaries(
+    collab_cargo_toml: &str,
+    mobile_ffi_rs: &str,
+) -> Result<(), Vec<String>> {
+    let mut errors = Vec::new();
+
+    let mut in_features = false;
+    let mut has_empty_default = false;
+    let mut in_bin = false;
+    let mut bin_is_proximity = false;
+    let mut proximity_gated = false;
+    let mut saw_proximity_bin = false;
+
+    for raw_line in collab_cargo_toml.lines() {
+        let line = raw_line.split('#').next().unwrap_or("").trim();
+        if line.starts_with('[') && line.ends_with(']') {
+            in_features = line == "[features]";
+            in_bin = line == "[[bin]]";
+            bin_is_proximity = false;
+            continue;
+        }
+        if in_features {
+            let compact: String = line.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+            if compact == "default=[]" {
+                has_empty_default = true;
+            }
+        }
+        if in_bin {
+            let compact: String = line.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+            if compact == "name=\"srx-proximity\"" || compact == "name='srx-proximity'" {
+                bin_is_proximity = true;
+                saw_proximity_bin = true;
+            }
+            if bin_is_proximity
+                && (compact == "required-features=[\"proximity-ble\"]"
+                    || compact == "required-features=['proximity-ble']")
+            {
+                proximity_gated = true;
+            }
+        }
+    }
+
+    if !has_empty_default {
+        errors.push("crates/srx-collab/Cargo.toml must keep `default = []`".to_owned());
+    }
+    if !saw_proximity_bin || !proximity_gated {
+        errors.push(
+            "crates/srx-collab/Cargo.toml must gate `srx-proximity` with `required-features = [\"proximity-ble\"]`"
+                .to_owned(),
+        );
+    }
+
+    let abi_count = mobile_ffi_rs
+        .lines()
+        .filter(|line| line.trim() == "#[unsafe(no_mangle)]")
+        .count();
+    if abi_count != FROZEN_MOBILE_ABI_SYMBOL_COUNT {
+        errors.push(format!(
+            "crates/srx-mobile/src/ffi.rs exports {abi_count} `#[unsafe(no_mangle)]` symbols (expected {FROZEN_MOBILE_ABI_SYMBOL_COUNT})"
+        ));
+    }
+
     if errors.is_empty() {
         Ok(())
     } else {
@@ -400,6 +476,22 @@ fn run_check(repo_root: &Path, json_out: bool) -> Result<(), String> {
     }
     for submod in ["shulni", "prangri"] {
         check_submodule_manifests(repo_root, submod, &mut errors);
+    }
+
+    // 3c. srx-collab default/proximity feature gate and frozen mobile C-ABI symbol count.
+    let collab_manifest_path = repo_root.join("crates/srx-collab/Cargo.toml");
+    let mobile_ffi_path = repo_root.join("crates/srx-mobile/src/ffi.rs");
+    match (
+        fs::read_to_string(&collab_manifest_path),
+        fs::read_to_string(&mobile_ffi_path),
+    ) {
+        (Ok(collab_toml), Ok(ffi_rs)) => {
+            if let Err(mut errs) = check_proximity_and_mobile_boundaries(&collab_toml, &ffi_rs) {
+                errors.append(&mut errs);
+            }
+        }
+        (Err(e), _) => errors.push(format!("read crates/srx-collab/Cargo.toml: {e}")),
+        (_, Err(e)) => errors.push(format!("read crates/srx-mobile/src/ffi.rs: {e}")),
     }
 
     // 4. Zero-BLE / zero-PQC default dependency wall via `cargo tree`.
@@ -532,11 +624,32 @@ mod tests {
             Ok(())
         );
 
-        let dirty = "[dependencies]\nbtleplug = \"0.11\"\nzbus = \"5\"\n";
+        let dirty = "[dependencies]\nbtleplug = \"0.11\"\nzbus = \"5\"\nbao-tree = \"0.17\"\nsrx-pqc-sys = \"0.0.1\"\n";
         let errs = check_manifest_no_ble_crates("prangri/crates/pn-shell/Cargo.toml", dirty)
             .err()
             .unwrap_or_default();
-        assert_eq!(errs.len(), 2);
+        assert_eq!(errs.len(), 4);
+    }
+
+    #[test]
+    fn proximity_and_mobile_boundaries_enforce_feature_gate_and_abi_count() {
+        let valid_collab = "[features]\ndefault = []\nproximity-ble = []\n[[bin]]\nname = \"srx-proximity\"\nrequired-features = [\"proximity-ble\"]\n";
+        let valid_ffi = "#[unsafe(no_mangle)]\n".repeat(FROZEN_MOBILE_ABI_SYMBOL_COUNT);
+        assert_eq!(
+            check_proximity_and_mobile_boundaries(valid_collab, &valid_ffi),
+            Ok(())
+        );
+
+        let bad_default = "[features]\ndefault = [\"proximity-ble\"]\n[[bin]]\nname = \"srx-proximity\"\nrequired-features = [\"proximity-ble\"]\n";
+        assert!(check_proximity_and_mobile_boundaries(bad_default, &valid_ffi).is_err());
+
+        let ungated_bin = "[features]\ndefault = []\n[[bin]]\nname = \"srx-proximity\"\npath = \"src/bin/srx_proximity.rs\"\n";
+        assert!(check_proximity_and_mobile_boundaries(ungated_bin, &valid_ffi).is_err());
+
+        let seven_syms = "#[unsafe(no_mangle)]\n".repeat(FROZEN_MOBILE_ABI_SYMBOL_COUNT - 1);
+        let nine_syms = "#[unsafe(no_mangle)]\n".repeat(FROZEN_MOBILE_ABI_SYMBOL_COUNT + 1);
+        assert!(check_proximity_and_mobile_boundaries(valid_collab, &seven_syms).is_err());
+        assert!(check_proximity_and_mobile_boundaries(valid_collab, &nine_syms).is_err());
     }
 
     #[test]
