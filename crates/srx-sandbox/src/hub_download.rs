@@ -16,7 +16,8 @@ use crate::{
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
 use hyper::header::{
-    AUTHORIZATION, CONNECTION, CONTENT_LENGTH, CONTENT_RANGE, HOST, LOCATION, RANGE, USER_AGENT,
+    AUTHORIZATION, CONNECTION, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_RANGE, HOST, LOCATION,
+    RANGE, USER_AGENT,
 };
 use hyper::{Request, StatusCode};
 use hyper_util::rt::TokioIo;
@@ -156,6 +157,27 @@ fn ct_verify_sha256(
 
 fn is_ascii_digits_nonempty(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn validate_identity_content_encoding(headers: &hyper::HeaderMap) -> Result<(), SandboxError> {
+    let mut encodings = headers.get_all(CONTENT_ENCODING).iter();
+    let Some(enc_val) = encodings.next() else {
+        return Ok(());
+    };
+    if encodings.next().is_some() {
+        return Err(SandboxError::PolicyDenied(
+            "duplicate Content-Encoding header rejected".into(),
+        ));
+    }
+    let enc_str = enc_val
+        .to_str()
+        .map_err(|_| SandboxError::PolicyDenied("non-UTF-8 Content-Encoding header".into()))?;
+    if !enc_str.trim().eq_ignore_ascii_case("identity") {
+        return Err(SandboxError::PolicyDenied(
+            "unexpected Content-Encoding header on mirror response".into(),
+        ));
+    }
+    Ok(())
 }
 
 fn parse_https_url(raw: &str) -> Result<(String, String, u16, String), SandboxError> {
@@ -785,13 +807,20 @@ async fn download_verified_inner(
             }
 
             if status == StatusCode::PARTIAL_CONTENT {
-                let cr = resp
-                    .headers()
-                    .get(CONTENT_RANGE)
-                    .and_then(|v| v.to_str().ok())
-                    .ok_or_else(|| {
-                        SandboxError::PolicyDenied("206 response missing Content-Range".into())
-                    })?;
+                let mut cr_headers = resp.headers().get_all(CONTENT_RANGE).iter();
+                let Some(cr_val) = cr_headers.next() else {
+                    return Err(SandboxError::PolicyDenied(
+                        "206 response missing Content-Range".into(),
+                    ));
+                };
+                if cr_headers.next().is_some() {
+                    return Err(SandboxError::PolicyDenied(
+                        "duplicate Content-Range header rejected".into(),
+                    ));
+                }
+                let cr = cr_val.to_str().map_err(|_| {
+                    SandboxError::PolicyDenied("non-UTF-8 Content-Range header".into())
+                })?;
                 let (cr_start, cr_end, cr_total) = parse_content_range(cr)?;
                 if cr_start != range_start
                     || cr_end != range_end_inclusive
@@ -812,6 +841,7 @@ async fn download_verified_inner(
                     "unexpected mirror HTTP status {status}"
                 )));
             }
+            validate_identity_content_encoding(resp.headers())?;
 
             let mut cl_headers = resp.headers().get_all(CONTENT_LENGTH).iter();
             if let Some(cl_val) = cl_headers.next() {
@@ -1122,6 +1152,7 @@ pub async fn download_hub_artifact(
                 "unexpected hub HTTP status {status}"
             )));
         }
+        validate_identity_content_encoding(resp.headers())?;
 
         let mut cl_headers = resp.headers().get_all(CONTENT_LENGTH).iter();
         if let Some(cl_val) = cl_headers.next() {

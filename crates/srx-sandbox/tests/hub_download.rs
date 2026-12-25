@@ -1061,3 +1061,151 @@ fn srx_proxy_webseed_cli_enforces_airgap_and_merkle_guards() {
 
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[tokio::test]
+async fn hub_download_rejects_duplicate_content_range_and_non_identity_content_encoding() {
+    use srx_sandbox::{HubFetchTarget, download_hub_artifact};
+
+    let tmp = std::env::temp_dir().join(format!(
+        "srx-hub-hdr-guards-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&tmp).unwrap_or_else(|e| panic!("mkdir tmp: {e}"));
+
+    let payload = b"0123456789abcdef".to_vec();
+    let payload_sha = sha256_hex(&payload);
+    let (acceptor, client_cfg) = make_tls_pair(vec!["hub.example".to_owned()]);
+    let base_policy = HubDownloadPolicy {
+        egress_tier: EgressTier::InternetRelay,
+        allow_lan_rfc1918: false,
+        allowlist: vec![rule("hub.example", "/")],
+        redirect_host_allowlist: Vec::new(),
+        max_redirects: 0,
+        auth_bearer: None,
+        tls_config: Some(client_cfg),
+        tls_addr_override: None,
+    };
+
+    let weight_target = HubDownloadTarget {
+        url: "https://hub.example/model.gguf".to_owned(),
+        expected_sha256: payload_sha.clone(),
+        expected_bytes: payload.len() as u64,
+        chunk_size: 16,
+        chunk_sha256s: vec![payload_sha.clone()],
+    };
+    let fetch_target = HubFetchTarget {
+        url: "https://hub.example/shard.json".to_owned(),
+        max_bytes: 64,
+        expected_sha256: Some(payload_sha),
+    };
+
+    async fn serve_once(
+        acceptor: tokio_rustls::TlsAcceptor,
+        raw_resp: &'static str,
+    ) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap_or_else(|e| panic!("bind hdr guard: {e}"));
+        let addr = listener
+            .local_addr()
+            .unwrap_or_else(|e| panic!("addr hdr guard: {e}"));
+        let srv = tokio::spawn(async move {
+            if let Ok((tcp, _)) = listener.accept().await
+                && let Ok(mut tls) = acceptor.accept(tcp).await
+            {
+                let mut buf = [0u8; 2048];
+                let _ = tls.read(&mut buf).await;
+                let _ = tls.write_all(raw_resp.as_bytes()).await;
+                let _ = tls.flush().await;
+            }
+        });
+        (addr, srv)
+    }
+
+    // 1. Duplicate Content-Range on 206 rejected.
+    let (a1, s1) = serve_once(
+        acceptor.clone(),
+        "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-15/16\r\nContent-Range: bytes 0-15/16\r\nContent-Length: 16\r\nConnection: close\r\n\r\n0123456789abcdef",
+    )
+    .await;
+    let r1 = download_verified_weight(
+        &weight_target,
+        &tmp.join("dup_cr.gguf"),
+        &HubDownloadPolicy {
+            tls_addr_override: Some(a1),
+            ..base_policy.clone()
+        },
+    )
+    .await;
+    let _ = s1.await;
+    assert!(
+        matches!(r1, Err(SandboxError::PolicyDenied(ref msg)) if msg.contains("duplicate Content-Range")),
+        "expected duplicate Content-Range rejection, got {r1:?}"
+    );
+
+    // 2. Non-identity Content-Encoding on 206 weight download rejected.
+    let (a2, s2) = serve_once(
+        acceptor.clone(),
+        "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-15/16\r\nContent-Encoding: gzip\r\nContent-Length: 16\r\nConnection: close\r\n\r\n0123456789abcdef",
+    )
+    .await;
+    let r2 = download_verified_weight(
+        &weight_target,
+        &tmp.join("enc_gzip.gguf"),
+        &HubDownloadPolicy {
+            tls_addr_override: Some(a2),
+            ..base_policy.clone()
+        },
+    )
+    .await;
+    let _ = s2.await;
+    assert!(
+        matches!(r2, Err(SandboxError::PolicyDenied(ref msg)) if msg.contains("Content-Encoding")),
+        "expected Content-Encoding rejection on weight, got {r2:?}"
+    );
+
+    // 3. Non-identity Content-Encoding on 200 hub artifact fetch rejected.
+    let (a3, s3) = serve_once(
+        acceptor.clone(),
+        "HTTP/1.1 200 OK\r\nContent-Encoding: br\r\nContent-Length: 16\r\nConnection: close\r\n\r\n0123456789abcdef",
+    )
+    .await;
+    let r3 = download_hub_artifact(
+        &fetch_target,
+        &tmp.join("enc_br.json"),
+        &HubDownloadPolicy {
+            tls_addr_override: Some(a3),
+            ..base_policy.clone()
+        },
+    )
+    .await;
+    let _ = s3.await;
+    assert!(
+        matches!(r3, Err(SandboxError::PolicyDenied(ref msg)) if msg.contains("Content-Encoding")),
+        "expected Content-Encoding rejection on artifact, got {r3:?}"
+    );
+
+    // 4. Explicit Content-Encoding: identity on 200 hub artifact fetch succeeds.
+    let (a4, s4) = serve_once(
+        acceptor,
+        "HTTP/1.1 200 OK\r\nContent-Encoding: identity\r\nContent-Length: 16\r\nConnection: close\r\n\r\n0123456789abcdef",
+    )
+    .await;
+    let r4 = download_hub_artifact(
+        &fetch_target,
+        &tmp.join("enc_id.json"),
+        &HubDownloadPolicy {
+            tls_addr_override: Some(a4),
+            ..base_policy
+        },
+    )
+    .await
+    .unwrap_or_else(|e| panic!("identity encoding should succeed: {e}"));
+    let _ = s4.await;
+    assert_eq!(r4.bytes_written, 16);
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}
