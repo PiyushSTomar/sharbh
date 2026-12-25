@@ -297,6 +297,55 @@ mod unix_ui_opencode_tests {
                 inbox_id: cancel_id,
             })
             .unwrap_or_else(|e| panic!("cancel_chat_inbox: {e}"));
+        // Wave 12: auto-title, update_chat_session (rename/mode/archive/unarchive), and export->import.
+        let sid_detail = client
+            .get_chat_session(&sid)
+            .unwrap_or_else(|e| panic!("get session for title: {e}"));
+        assert!(
+            !sid_detail.session.title.is_empty(),
+            "expected auto-title after first prompt"
+        );
+        let renamed = client
+            .update_chat_session(&srx_proto::ChatSessionUpdateReq {
+                session_id: sid.clone(),
+                title: Some("Wave12 Desktop Title".to_owned()),
+                archived: None,
+                agent_mode: Some("Plan".to_owned()),
+            })
+            .unwrap_or_else(|e| panic!("update_chat_session rename/mode: {e}"));
+        assert_eq!(renamed.title, "Wave12 Desktop Title");
+        assert_eq!(renamed.agent_mode, "Plan");
+        client
+            .delete_chat_session(&imported.session_id)
+            .unwrap_or_else(|e| panic!("archive imported session: {e}"));
+        let arch_rows = client
+            .list_chat_sessions_with_archived(true)
+            .unwrap_or_else(|e| panic!("list_chat_sessions_with_archived: {e}"));
+        assert!(
+            arch_rows
+                .iter()
+                .any(|s| s.session_id == imported.session_id && s.archived)
+        );
+        let restored_imp = client
+            .update_chat_session(&srx_proto::ChatSessionUpdateReq {
+                session_id: imported.session_id.clone(),
+                title: None,
+                archived: Some(false),
+                agent_mode: None,
+            })
+            .unwrap_or_else(|e| panic!("unarchive imported session: {e}"));
+        assert!(!restored_imp.archived);
+        let exp_roundtrip = client
+            .export_chat_session(&sid)
+            .unwrap_or_else(|e| panic!("export for desktop import: {e}"));
+        assert_eq!(exp_roundtrip.session.title, "Wave12 Desktop Title");
+        let reimported = client
+            .import_chat_session(&exp_roundtrip)
+            .unwrap_or_else(|e| panic!("import desktop snapshot: {e}"));
+        assert_eq!(reimported.title, "Wave12 Desktop Title");
+        client
+            .delete_chat_session(&reimported.session_id)
+            .unwrap_or_else(|e| panic!("delete reimported session: {e}"));
         client
             .delete_chat_session(&imported.session_id)
             .unwrap_or_else(|e| panic!("delete imported session: {e}"));

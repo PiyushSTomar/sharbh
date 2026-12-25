@@ -3734,6 +3734,83 @@ done\n",
         assert_eq!(dc_reopen_ssr.status, 200, "{}", dc_reopen_ssr.body);
         assert!(dc_reopen_ssr.body.contains("Reopened diff comment"));
 
+        // Wave 12: session update (Observer 403 / Operator 200), include_archived, SSR rename + restore.
+        let h = spawn_one_shot(Arc::clone(&server));
+        let upd_deny = send_http(
+            addr,
+            "POST",
+            "/api/v1/daemon/chat/sessions/update",
+            &[("Authorization", &obs_bearer)],
+            &json!({ "session_id": sid, "title": "Denied" }).to_string(),
+        );
+        let _ = h.join();
+        assert_eq!(upd_deny.status, 403, "{}", upd_deny.body);
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let upd_api = send_http(
+            addr,
+            "POST",
+            "/api/v1/daemon/chat/sessions/update",
+            &[("Authorization", &op_bearer)],
+            &json!({ "session_id": sid, "title": "Wave12 API Title", "agent_mode": "Plan" })
+                .to_string(),
+        );
+        let _ = h.join();
+        assert_eq!(upd_api.status, 200, "{}", upd_api.body);
+        assert!(upd_api.body.contains("Wave12 API Title"));
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let upd_ssr = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/chat/update",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!("session_token={op_tok}&dir=&session_id={sid}&title=Wave12%20SSR%20Title"),
+        );
+        let _ = h.join();
+        assert_eq!(upd_ssr.status, 200, "{}", upd_ssr.body);
+        assert!(upd_ssr.body.contains("Wave12 SSR Title"));
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let arch_ssr = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/chat/update",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!("session_token={op_tok}&dir=&session_id={sid}&archived=true"),
+        );
+        let _ = h.join();
+        assert_eq!(arch_ssr.status, 200, "{}", arch_ssr.body);
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let list_arch = send_http(
+            addr,
+            "GET",
+            "/api/v1/daemon/chat/sessions?include_archived=1",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        let _ = h.join();
+        assert_eq!(list_arch.status, 200, "{}", list_arch.body);
+        assert!(list_arch.body.contains(&sid), "{}", list_arch.body);
+        assert!(
+            list_arch.body.contains("\"archived\":true"),
+            "{}",
+            list_arch.body
+        );
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let unarch_ssr = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/chat/update",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!("session_token={op_tok}&dir=&session_id={sid}&archived=false"),
+        );
+        let _ = h.join();
+        assert_eq!(unarch_ssr.status, 200, "{}", unarch_ssr.body);
+        assert!(unarch_ssr.body.contains("Updated session"));
+
         // Wave 5 SSR routes: interrupt, export, voice gate, keyring auth, and delete.
         for (path, body) in [
             (

@@ -1269,7 +1269,7 @@ impl SharbhDesktopView {
         #[cfg(unix)]
         if let Some(sd) = self.shell.daemon_state_dir() {
             let client = DesktopDaemonClient::new(sd);
-            if let Ok(sessions) = client.list_chat_sessions() {
+            if let Ok(sessions) = client.list_chat_sessions_with_archived(self.oc.show_archived) {
                 self.oc.sessions = sessions;
             }
             if let Ok(pins) = client.sync_pins(&srx_proto::PinSyncReq::default()) {
@@ -1422,13 +1422,131 @@ impl SharbhDesktopView {
             "General" => "Explore".to_owned(),
             _ => "Build".to_owned(),
         };
+        #[cfg(unix)]
+        if let (Some(sd), Some(sid)) = (
+            self.shell.daemon_state_dir(),
+            self.oc.active_session_id.clone(),
+        ) {
+            let client = DesktopDaemonClient::new(sd);
+            if client
+                .update_chat_session(&srx_proto::ChatSessionUpdateReq {
+                    session_id: sid,
+                    title: None,
+                    archived: None,
+                    agent_mode: Some(self.oc.agent_mode.clone()),
+                })
+                .is_ok()
+                && let Ok(sessions) = client.list_chat_sessions_with_archived(self.oc.show_archived)
+            {
+                self.oc.sessions = sessions;
+            }
+        }
         self.status_message = format!("OpenCode agent mode: {}.", self.oc.agent_mode);
+    }
+
+    pub(crate) fn oc_rename_session(&mut self, title: String) {
+        #[cfg(unix)]
+        if let (Some(sd), Some(sid)) = (
+            self.shell.daemon_state_dir(),
+            self.oc.active_session_id.clone(),
+        ) {
+            let client = DesktopDaemonClient::new(sd);
+            match client.update_chat_session(&srx_proto::ChatSessionUpdateReq {
+                session_id: sid,
+                title: Some(title),
+                archived: None,
+                agent_mode: None,
+            }) {
+                Ok(updated) => {
+                    if let Ok(sessions) =
+                        client.list_chat_sessions_with_archived(self.oc.show_archived)
+                    {
+                        self.oc.sessions = sessions;
+                    }
+                    self.status_message =
+                        format!("Renamed {} -> {}.", updated.session_id, updated.title);
+                }
+                Err(e) => self.status_message = format!("Rename failed: {e}"),
+            }
+            return;
+        }
+        self.status_message = "Offline: select a live session to rename.".to_owned();
+    }
+
+    pub(crate) fn oc_unarchive_session(&mut self, session_id: String) {
+        #[cfg(unix)]
+        if let Some(sd) = self.shell.daemon_state_dir() {
+            let client = DesktopDaemonClient::new(sd);
+            match client.update_chat_session(&srx_proto::ChatSessionUpdateReq {
+                session_id: session_id.clone(),
+                title: None,
+                archived: Some(false),
+                agent_mode: None,
+            }) {
+                Ok(restored) => {
+                    self.oc.active_session_id = Some(restored.session_id.clone());
+                    if let Ok(sessions) =
+                        client.list_chat_sessions_with_archived(self.oc.show_archived)
+                    {
+                        self.oc.sessions = sessions;
+                    }
+                    self.status_message = format!("Restored session {}.", restored.session_id);
+                }
+                Err(e) => self.status_message = format!("Restore failed: {e}"),
+            }
+            return;
+        }
+        self.status_message = "Offline: connect with --state-dir to restore sessions.".to_owned();
+    }
+
+    pub(crate) fn oc_toggle_show_archived(&mut self) {
+        self.oc.show_archived = !self.oc.show_archived;
+        self.oc_refresh_all();
+    }
+
+    pub(crate) fn oc_import_session(&mut self, snapshot_json: String) {
+        #[cfg(unix)]
+        if let Some(sd) = self.shell.daemon_state_dir() {
+            let snapshot: srx_proto::ChatSessionExportResp =
+                match serde_json::from_str(&snapshot_json) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        self.status_message = format!("Invalid session snapshot JSON: {e}");
+                        return;
+                    }
+                };
+            let client = DesktopDaemonClient::new(sd);
+            match client.import_chat_session(&snapshot) {
+                Ok(imported) => {
+                    self.oc.active_session_id = Some(imported.session_id.clone());
+                    if let Ok(detail) = client.get_chat_session(&imported.session_id) {
+                        self.oc.nodes = detail.nodes;
+                        self.oc.inbox = detail.inbox;
+                    }
+                    if let Ok(sessions) =
+                        client.list_chat_sessions_with_archived(self.oc.show_archived)
+                    {
+                        self.oc.sessions = sessions;
+                    }
+                    self.status_message = format!("Imported session {}.", imported.session_id);
+                }
+                Err(e) => self.status_message = format!("Import failed: {e}"),
+            }
+            return;
+        }
+        self.status_message = "Offline: connect with --state-dir to import sessions.".to_owned();
     }
 
     pub(crate) fn submit_chat_composer_live(&mut self) {
         let raw = self.ag.chat_composer.input.trim().to_owned();
         let local_status = self.ag.submit_chat_composer();
         if self.shell.daemon_state_dir().is_some() && !raw.is_empty() {
+            if let Some(t) = raw.strip_prefix("/rename ").map(str::trim)
+                && !t.is_empty()
+            {
+                self.oc_rename_session(t.to_owned());
+                return;
+            }
             if let Some(q) = raw.strip_prefix("/btw ").map(str::trim)
                 && !q.is_empty()
             {
@@ -1468,8 +1586,15 @@ impl SharbhDesktopView {
                 Ok(resp) => {
                     if btw {
                         self.oc.btw_answer = Some(resp.assistant_text);
-                    } else if let Ok(detail) = client.get_chat_session(&sid) {
-                        self.oc.nodes = detail.nodes;
+                    } else {
+                        if let Ok(detail) = client.get_chat_session(&sid) {
+                            self.oc.nodes = detail.nodes;
+                        }
+                        if let Ok(sessions) =
+                            client.list_chat_sessions_with_archived(self.oc.show_archived)
+                        {
+                            self.oc.sessions = sessions;
+                        }
                     }
                     self.status_message = if btw {
                         "Updated read-only /btw sidecar.".to_owned()
@@ -1689,6 +1814,9 @@ impl SharbhDesktopView {
             let client = DesktopDaemonClient::new(sd);
             match client.export_chat_session(&sid) {
                 Ok(exp) => {
+                    if let Ok(json) = serde_json::to_string_pretty(&exp) {
+                        self.oc.last_export_json = Some(json);
+                    }
                     self.status_message = format!(
                         "Exported sanitized {sid} ({} nodes, sha256={}).",
                         exp.nodes.len(),
@@ -9724,13 +9852,66 @@ impl SharbhDesktopView {
             .border_color(rgba8_to_gpui(chrome.border_subtle))
             .child(
                 div()
-                    .text_xs()
-                    .text_color(rgba8_to_gpui(chrome.fg_primary))
-                    .child(format!(
-                        "Durable Chat Sessions (OpenCode) — {} | voice: {}",
-                        self.oc.sessions.len(),
-                        self.oc.voice_status
-                    )),
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.fg_primary))
+                            .child(format!(
+                                "Durable Chat Sessions (OpenCode) — {} | voice: {}",
+                                self.oc.sessions.len(),
+                                self.oc.voice_status
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .id("oc-toggle-archived")
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded_sm()
+                                    .bg(rgba8_to_gpui(chrome.bg_recessed))
+                                    .text_xs()
+                                    .text_color(rgba8_to_gpui(chrome.fg_secondary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.oc_toggle_show_archived();
+                                        cx.notify();
+                                    }))
+                                    .child(if self.oc.show_archived {
+                                        "Hide Archived"
+                                    } else {
+                                        "Show Archived"
+                                    }),
+                            )
+                            .when(self.oc.last_export_json.is_some(), |el| {
+                                el.child(
+                                    div()
+                                        .id("oc-import-last-export")
+                                        .px_2()
+                                        .py_0p5()
+                                        .rounded_sm()
+                                        .bg(rgba8_to_gpui(chrome.bg_recessed))
+                                        .text_xs()
+                                        .text_color(rgba8_to_gpui(chrome.accent_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            if let Some(json) = this.oc.last_export_json.clone() {
+                                                this.oc_import_session(json);
+                                                cx.notify();
+                                            }
+                                        }))
+                                        .child("Import Last Export"),
+                                )
+                            }),
+                    ),
             );
         if self.oc.sessions.is_empty() {
             oc_panel = oc_panel.child(
@@ -9743,11 +9924,46 @@ impl SharbhDesktopView {
             for s in self.oc.sessions.iter().take(12) {
                 let pinned = self.oc.pinned_ids.iter().any(|p| p == &s.session_id);
                 let pin_tag = if pinned { " [pin]" } else { "" };
+                let arch_tag = if s.archived { " [archived]" } else { "" };
+                let label = if s.title.is_empty() {
+                    s.session_id.clone()
+                } else {
+                    s.title.clone()
+                };
+                let sid_restore = s.session_id.clone();
                 oc_panel = oc_panel.child(
                     div()
-                        .text_xs()
-                        .text_color(rgba8_to_gpui(chrome.fg_primary))
-                        .child(format!("{}{} ({})", s.session_id, pin_tag, s.agent_mode)),
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgba8_to_gpui(chrome.fg_primary))
+                                .child(format!(
+                                    "{label}{pin_tag}{arch_tag} ({})",
+                                    s.agent_mode
+                                )),
+                        )
+                        .when(s.archived, |el| {
+                            el.child(
+                                div()
+                                    .id(SharedString::from(format!("oc-restore-{sid_restore}")))
+                                    .px_1p5()
+                                    .py_0p5()
+                                    .rounded_sm()
+                                    .bg(rgba8_to_gpui(chrome.bg_recessed))
+                                    .text_xs()
+                                    .text_color(rgba8_to_gpui(chrome.accent_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.oc_unarchive_session(sid_restore.clone());
+                                        cx.notify();
+                                    }))
+                                    .child("Restore"),
+                            )
+                        }),
                 );
             }
         }

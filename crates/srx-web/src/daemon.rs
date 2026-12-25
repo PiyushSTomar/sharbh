@@ -15,27 +15,28 @@ use srx_proto::{
     BrowserSnapshotPayload, BrowserSnapshotReq, ChatCompactReq, ChatCompactResp,
     ChatInboxCancelReq, ChatPromptReq, ChatPromptResp, ChatRevertReq, ChatRevertResp,
     ChatSessionCreateReq, ChatSessionDetailResp, ChatSessionExportResp, ChatSessionIdReq,
-    ChatSessionMoveReq, ChatSessionRecord, CustomizationEntryDto, CustomizationListResp,
-    DiffCommentAddReq, DiffCommentListReq, DiffCommentRecord, DiffCommentResolveReq,
-    DiffCommentResolveResp, EgressTier, GateRecord, GateResolveReq, GateResolveResp, HoldReason,
-    IndexStatusResp, LearnApplyReq, LearnApplyResp, LearnDraftReq, LearnDraftResp, LiveSessionInfo,
-    LoopStartRequest, LoopStartResponse, MachineManageReq, MachineRecord, McpCallReq, McpCallResp,
-    McpGrantDto, McpGrantReq, McpGrantsListReq, McpGrantsListResp, McpProbeReq, McpProbeResp,
-    McpRevokeReq, McpRevokeResp, McpStatusResp, MeshTrustTier, PairApproveReq, PairCreateReq,
-    PairRevokeReq, PairedDeviceRecord, PendingApprovalRecord, PinSyncReq, PinSyncResp,
-    PlanGetResponse, PlanListResponse, PlanMutationOp, PlanMutationResponse, RelayProbeResp,
-    RelayStatusResp, RunCreateReq, RunRecord, RunUpdateReq, ScheduleCreateReq, ScheduleIdReq,
-    ScheduleRecord, ScheduleToggleReq, SessionForkReq, SessionForkResp, SessionKillReq,
-    SessionReadReq, SessionReadResp, SessionSpawnReq, SessionWriteReq, SubagentDto,
-    SubagentKillReq, SubagentKillResp, SubagentMessageReq, SubagentMessageResp, SubagentSpawnReq,
-    SwarmEventSubscribeRequest, SwarmPushEvent, ThreadArchiveReq, ThreadCheckpointCreateReq,
-    ThreadCheckpointListReq, ThreadCheckpointRecord, ThreadCheckpointRevertReq,
-    ThreadCheckpointRevertResp, ThreadCreateReq, ThreadHandoffReq, ThreadHandoffResp,
-    ThreadQueueItem, ThreadQueueListReq, ThreadQueuePushReq, ThreadRecord, ThreadSwitchModelReq,
-    UsageSummaryResp, VerifySelfTestResp, VerifyStatusResp, VoiceSessionReq, VoiceSessionResp,
-    WorkDispatchRequest, WorkDispatchResponse, WorktreeCardUpdateReq, WorktreeCommitReq,
-    WorktreeCommitResp, WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp, WorktreePrDraftReq,
-    WorktreePrDraftResp, WorktreePushReq, WorktreePushResp, WorktreeRecord, WorktreeRemoveReq,
+    ChatSessionMoveReq, ChatSessionRecord, ChatSessionUpdateReq, CustomizationEntryDto,
+    CustomizationListResp, DiffCommentAddReq, DiffCommentListReq, DiffCommentRecord,
+    DiffCommentResolveReq, DiffCommentResolveResp, EgressTier, GateRecord, GateResolveReq,
+    GateResolveResp, HoldReason, IndexStatusResp, LearnApplyReq, LearnApplyResp, LearnDraftReq,
+    LearnDraftResp, LiveSessionInfo, LoopStartRequest, LoopStartResponse, MachineManageReq,
+    MachineRecord, McpCallReq, McpCallResp, McpGrantDto, McpGrantReq, McpGrantsListReq,
+    McpGrantsListResp, McpProbeReq, McpProbeResp, McpRevokeReq, McpRevokeResp, McpStatusResp,
+    MeshTrustTier, PairApproveReq, PairCreateReq, PairRevokeReq, PairedDeviceRecord,
+    PendingApprovalRecord, PinSyncReq, PinSyncResp, PlanGetResponse, PlanListResponse,
+    PlanMutationOp, PlanMutationResponse, RelayProbeResp, RelayStatusResp, RunCreateReq, RunRecord,
+    RunUpdateReq, ScheduleCreateReq, ScheduleIdReq, ScheduleRecord, ScheduleToggleReq,
+    SessionForkReq, SessionForkResp, SessionKillReq, SessionReadReq, SessionReadResp,
+    SessionSpawnReq, SessionWriteReq, SubagentDto, SubagentKillReq, SubagentKillResp,
+    SubagentMessageReq, SubagentMessageResp, SubagentSpawnReq, SwarmEventSubscribeRequest,
+    SwarmPushEvent, ThreadArchiveReq, ThreadCheckpointCreateReq, ThreadCheckpointListReq,
+    ThreadCheckpointRecord, ThreadCheckpointRevertReq, ThreadCheckpointRevertResp, ThreadCreateReq,
+    ThreadHandoffReq, ThreadHandoffResp, ThreadQueueItem, ThreadQueueListReq, ThreadQueuePushReq,
+    ThreadRecord, ThreadSwitchModelReq, UsageSummaryResp, VerifySelfTestResp, VerifyStatusResp,
+    VoiceSessionReq, VoiceSessionResp, WorkDispatchRequest, WorkDispatchResponse,
+    WorktreeCardUpdateReq, WorktreeCommitReq, WorktreeCommitResp, WorktreeCreateReq,
+    WorktreeDiffReq, WorktreeDiffResp, WorktreePrDraftReq, WorktreePrDraftResp, WorktreePushReq,
+    WorktreePushResp, WorktreeRecord, WorktreeRemoveReq,
 };
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -1013,21 +1014,21 @@ mod unix {
         CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE,
         CMD_WORKTREE_UPDATE_CARD, ChatCompactReq, ChatCompactResp, ChatInboxCancelReq,
         ChatPromptReq, ChatPromptResp, ChatRevertReq, ChatRevertResp, ChatSessionCreateReq,
-        ChatSessionDetailResp, ChatSessionExportResp, ChatSessionIdReq, ChatSessionMoveReq,
-        ChatSessionRecord, CustomizationListResp, DiffCommentAddReq, DiffCommentListReq,
-        DiffCommentRecord, DiffCommentResolveReq, DiffCommentResolveResp, GateListReq, GateRecord,
-        GateResolveReq, GateResolveResp, IndexStatusResp, LearnApplyReq, LearnApplyResp,
-        LearnDraftReq, LearnDraftResp, LiveSessionInfo, LocalRpcClient, MachineManageReq,
-        MachineRecord, McpCallReq, McpCallResp, McpGrantDto, McpGrantReq, McpGrantsListReq,
-        McpGrantsListResp, McpProbeReq, McpProbeResp, McpRevokeReq, McpRevokeResp, McpStatusResp,
-        PairApproveReq, PairCreateReq, PairRevokeReq, PairedDeviceRecord, PendingApprovalRecord,
-        PinSyncReq, PinSyncResp, PlanGetRequest, PlanGetResponse, PlanListResponse, PlanMutationOp,
-        PlanMutationResponse, RelayProbeResp, RelayStatusResp, RunCreateReq, RunRecord,
-        RunUpdateReq, ScheduleCreateReq, ScheduleIdReq, ScheduleRecord, ScheduleToggleReq,
-        SessionForkReq, SessionForkResp, SessionKillReq, SessionReadReq, SessionReadResp,
-        SessionSpawnReq, SessionWriteReq, SocketPlane, SubagentDto, SubagentKillReq,
-        SubagentKillResp, SubagentMessageReq, SubagentMessageResp, SubagentSpawnReq,
-        ThreadArchiveReq, ThreadCheckpointCreateReq, ThreadCheckpointListReq,
+        ChatSessionDetailResp, ChatSessionExportResp, ChatSessionIdReq, ChatSessionListReq,
+        ChatSessionMoveReq, ChatSessionRecord, ChatSessionUpdateReq, CustomizationListResp,
+        DiffCommentAddReq, DiffCommentListReq, DiffCommentRecord, DiffCommentResolveReq,
+        DiffCommentResolveResp, GateListReq, GateRecord, GateResolveReq, GateResolveResp,
+        IndexStatusResp, LearnApplyReq, LearnApplyResp, LearnDraftReq, LearnDraftResp,
+        LiveSessionInfo, LocalRpcClient, MachineManageReq, MachineRecord, McpCallReq, McpCallResp,
+        McpGrantDto, McpGrantReq, McpGrantsListReq, McpGrantsListResp, McpProbeReq, McpProbeResp,
+        McpRevokeReq, McpRevokeResp, McpStatusResp, PairApproveReq, PairCreateReq, PairRevokeReq,
+        PairedDeviceRecord, PendingApprovalRecord, PinSyncReq, PinSyncResp, PlanGetRequest,
+        PlanGetResponse, PlanListResponse, PlanMutationOp, PlanMutationResponse, RelayProbeResp,
+        RelayStatusResp, RunCreateReq, RunRecord, RunUpdateReq, ScheduleCreateReq, ScheduleIdReq,
+        ScheduleRecord, ScheduleToggleReq, SessionForkReq, SessionForkResp, SessionKillReq,
+        SessionReadReq, SessionReadResp, SessionSpawnReq, SessionWriteReq, SocketPlane,
+        SubagentDto, SubagentKillReq, SubagentKillResp, SubagentMessageReq, SubagentMessageResp,
+        SubagentSpawnReq, ThreadArchiveReq, ThreadCheckpointCreateReq, ThreadCheckpointListReq,
         ThreadCheckpointRecord, ThreadCheckpointRevertReq, ThreadCheckpointRevertResp,
         ThreadCreateReq, ThreadHandoffReq, ThreadHandoffResp, ThreadQueueItem, ThreadQueueListReq,
         ThreadQueuePushReq, ThreadRecord, ThreadSwitchModelReq, UsageSummaryResp,
@@ -2673,12 +2674,34 @@ mod unix {
         Ok(rec)
     }
 
-    pub fn list_chat_sessions(state_dir: &Path) -> Result<Vec<ChatSessionRecord>, WebError> {
+    pub fn list_chat_sessions_with_archived(
+        state_dir: &Path,
+        include_archived: bool,
+    ) -> Result<Vec<ChatSessionRecord>, WebError> {
         let mut client = connect(state_dir)?;
+        let body = if include_archived {
+            serde_json::to_vec(&ChatSessionListReq {
+                include_archived: true,
+            })
+            .map_err(|e| WebError::BadRequest(format!("Invalid chat list payload: {e}")))?
+        } else {
+            Vec::new()
+        };
         let mut rows: Vec<ChatSessionRecord> =
-            call_json(&mut client, srx_proto::CMD_CHAT_SESSION_LIST, &[])?;
+            call_json(&mut client, srx_proto::CMD_CHAT_SESSION_LIST, &body)?;
         rows.truncate(MAX_DAEMON_ITEMS);
         Ok(rows)
+    }
+
+    pub fn update_chat_session(
+        state_dir: &Path,
+        req: &ChatSessionUpdateReq,
+    ) -> Result<ChatSessionRecord, WebError> {
+        validate_identifier(&req.session_id, "session_id")?;
+        let mut client = connect(state_dir)?;
+        let body = serde_json::to_vec(req)
+            .map_err(|e| WebError::BadRequest(format!("Invalid chat update payload: {e}")))?;
+        call_json(&mut client, srx_proto::CMD_CHAT_SESSION_UPDATE, &body)
     }
 
     pub fn create_chat_session(
@@ -4423,13 +4446,39 @@ pub fn apply_daemon_learn(
 
 /// Lists durable OpenCode chat sessions (`0x0081`).
 pub fn list_daemon_chat_sessions(state_dir: &Path) -> Result<Vec<ChatSessionRecord>, WebError> {
+    list_daemon_chat_sessions_with_archived(state_dir, false)
+}
+
+/// Lists durable OpenCode chat sessions, optionally including archived rows (`0x0081`).
+pub fn list_daemon_chat_sessions_with_archived(
+    state_dir: &Path,
+    include_archived: bool,
+) -> Result<Vec<ChatSessionRecord>, WebError> {
     #[cfg(unix)]
     {
-        unix::list_chat_sessions(state_dir)
+        unix::list_chat_sessions_with_archived(state_dir, include_archived)
     }
     #[cfg(not(unix))]
     {
-        let _ = state_dir;
+        let _ = (state_dir, include_archived);
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+/// Updates chat session metadata (`title`, `archived`, `agent_mode`) (`0x0098`).
+pub fn update_daemon_chat_session(
+    state_dir: &Path,
+    req: &ChatSessionUpdateReq,
+) -> Result<ChatSessionRecord, WebError> {
+    #[cfg(unix)]
+    {
+        unix::update_chat_session(state_dir, req)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, req);
         Err(WebError::Forbidden(
             "Local Unix IPC unavailable on this target.".to_owned(),
         ))

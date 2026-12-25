@@ -1589,8 +1589,37 @@ impl DesktopDaemonClient {
     /// Lists durable chat sessions (`CMD_CHAT_SESSION_LIST`).
     #[cfg(unix)]
     pub fn list_chat_sessions(&self) -> Result<Vec<srx_proto::ChatSessionRecord>, SurfaceError> {
+        self.list_chat_sessions_with_archived(false)
+    }
+
+    /// Lists durable chat sessions, optionally including archived rows (`CMD_CHAT_SESSION_LIST`).
+    #[cfg(unix)]
+    pub fn list_chat_sessions_with_archived(
+        &self,
+        include_archived: bool,
+    ) -> Result<Vec<srx_proto::ChatSessionRecord>, SurfaceError> {
         let mut client = self.connect()?;
-        call_empty(&mut client, srx_proto::CMD_CHAT_SESSION_LIST)
+        if include_archived {
+            call_json(
+                &mut client,
+                srx_proto::CMD_CHAT_SESSION_LIST,
+                &srx_proto::ChatSessionListReq {
+                    include_archived: true,
+                },
+            )
+        } else {
+            call_empty(&mut client, srx_proto::CMD_CHAT_SESSION_LIST)
+        }
+    }
+
+    /// Updates chat session metadata (`title`, `archived`, `agent_mode`) (`CMD_CHAT_SESSION_UPDATE`).
+    #[cfg(unix)]
+    pub fn update_chat_session(
+        &self,
+        req: &srx_proto::ChatSessionUpdateReq,
+    ) -> Result<srx_proto::ChatSessionRecord, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_CHAT_SESSION_UPDATE, req)
     }
 
     /// Sends a live prompt (or read-only `/btw`) to `srxd` (`CMD_CHAT_PROMPT`).
@@ -2021,6 +2050,26 @@ impl DesktopDaemonClient {
 
     #[cfg(not(unix))]
     pub fn list_chat_sessions(&self) -> Result<Vec<srx_proto::ChatSessionRecord>, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    #[cfg(not(unix))]
+    pub fn list_chat_sessions_with_archived(
+        &self,
+        _include_archived: bool,
+    ) -> Result<Vec<srx_proto::ChatSessionRecord>, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    #[cfg(not(unix))]
+    pub fn update_chat_session(
+        &self,
+        _req: &srx_proto::ChatSessionUpdateReq,
+    ) -> Result<srx_proto::ChatSessionRecord, SurfaceError> {
         Err(SurfaceError::Platform(
             "live UDS desktop client requires Unix".to_owned(),
         ))

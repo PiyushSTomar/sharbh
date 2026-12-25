@@ -14,13 +14,13 @@ use crate::daemon::{
     fetch_daemon_delta_snapshot, fetch_daemon_usage, fetch_daemon_worktree_diff,
     fork_daemon_delta_worktree, fork_daemon_session, get_daemon_chat_session, get_daemon_plan_item,
     get_daemon_settings, grant_daemon_mcp_tool, handoff_daemon_thread, import_daemon_chat,
-    interrupt_daemon_chat, kill_daemon_session, kill_daemon_subagent, list_daemon_chat_sessions,
-    list_daemon_customizations, list_daemon_diff_comments, list_daemon_gates, list_daemon_machines,
-    list_daemon_marketplace_shards, list_daemon_pairs, list_daemon_plan_items,
-    list_daemon_plugin_slots, list_daemon_plugins, list_daemon_schedules, list_daemon_subagents,
-    list_daemon_thread_checkpoints, list_daemon_thread_queue, list_daemon_threads,
-    manage_daemon_machine, message_daemon_subagent, move_daemon_chat, mutate_daemon_plan,
-    push_daemon_thread_queue, push_daemon_worktree, query_daemon_mcp_grants,
+    interrupt_daemon_chat, kill_daemon_session, kill_daemon_subagent,
+    list_daemon_chat_sessions_with_archived, list_daemon_customizations, list_daemon_diff_comments,
+    list_daemon_gates, list_daemon_machines, list_daemon_marketplace_shards, list_daemon_pairs,
+    list_daemon_plan_items, list_daemon_plugin_slots, list_daemon_plugins, list_daemon_schedules,
+    list_daemon_subagents, list_daemon_thread_checkpoints, list_daemon_thread_queue,
+    list_daemon_threads, manage_daemon_machine, message_daemon_subagent, move_daemon_chat,
+    mutate_daemon_plan, push_daemon_thread_queue, push_daemon_worktree, query_daemon_mcp_grants,
     query_daemon_mcp_status, query_daemon_mesh_banner, query_daemon_snapshot,
     query_daemon_swarm_events, read_daemon_session, remove_daemon_plugin, remove_daemon_worktree,
     resolve_daemon_diff_comment, resolve_daemon_gate, revert_daemon_chat,
@@ -29,10 +29,9 @@ use crate::daemon::{
     run_daemon_schedule_now, run_daemon_verify_self_test, sanitize_terminal_output,
     search_daemon_marketplace, send_daemon_chat_prompt, share_daemon_delta, spawn_daemon_session,
     spawn_daemon_subagent, start_daemon_loop, stream_daemon_swarm_events,
-    switch_daemon_delta_worktree,
-    switch_daemon_thread_model, sync_daemon_pins, toggle_daemon_schedule, update_daemon_run,
-    update_daemon_settings, update_daemon_worktree_card, validate_mesh_intent,
-    voice_daemon_session, write_daemon_session,
+    switch_daemon_delta_worktree, switch_daemon_thread_model, sync_daemon_pins,
+    toggle_daemon_schedule, update_daemon_chat_session, update_daemon_run, update_daemon_settings,
+    update_daemon_worktree_card, validate_mesh_intent, voice_daemon_session, write_daemon_session,
 };
 use crate::error::WebError;
 use crate::market::{
@@ -67,14 +66,14 @@ use srx_proto::{
     BrowserActReq, BrowserAddToChatReq, BrowserLogsReq, BrowserNavigateReq, BrowserOpenReq,
     BrowserSnapshotReq, ChatCompactReq, ChatInboxCancelReq, ChatPromptReq, ChatRevertReq,
     ChatSessionCreateReq, ChatSessionExportResp, ChatSessionIdReq, ChatSessionMoveReq,
-    DiffCommentAddReq, DiffCommentListReq, DiffCommentResolveReq, EgressTier, GateResolveReq,
-    InboxDeliveryMode, LearnApplyReq, LearnDraftReq, LoopConfigDto, LoopStartRequest,
-    MachineManageReq, McpCallReq, McpGrantReq, McpGrantsListReq, McpProbeReq, McpRevokeReq,
-    PairApproveReq, PairCreateReq, PairRevokeReq, PairingTicket, PeerRole, PinSyncAction,
-    PinSyncReq, PlanMutationOp, RevertPhaseDto, RunCreateReq, RunUpdateReq, SandboxTier,
-    ScheduleCreateReq, ScheduleIdReq, ScheduleToggleReq, SessionForkReq, SessionId, SessionKillReq,
-    SessionReadReq, SessionReadResp, SessionSpawnReq, SessionWriteReq, SubagentKillReq,
-    SubagentMessageReq, SubagentSpawnReq, SurfaceKind, SwarmEventSubscribeRequest,
+    ChatSessionUpdateReq, DiffCommentAddReq, DiffCommentListReq, DiffCommentResolveReq, EgressTier,
+    GateResolveReq, InboxDeliveryMode, LearnApplyReq, LearnDraftReq, LoopConfigDto,
+    LoopStartRequest, MachineManageReq, McpCallReq, McpGrantReq, McpGrantsListReq, McpProbeReq,
+    McpRevokeReq, PairApproveReq, PairCreateReq, PairRevokeReq, PairingTicket, PeerRole,
+    PinSyncAction, PinSyncReq, PlanMutationOp, RevertPhaseDto, RunCreateReq, RunUpdateReq,
+    SandboxTier, ScheduleCreateReq, ScheduleIdReq, ScheduleToggleReq, SessionForkReq, SessionId,
+    SessionKillReq, SessionReadReq, SessionReadResp, SessionSpawnReq, SessionWriteReq,
+    SubagentKillReq, SubagentMessageReq, SubagentSpawnReq, SurfaceKind, SwarmEventSubscribeRequest,
     ThreadArchiveReq, ThreadCheckpointCreateReq, ThreadCheckpointListReq,
     ThreadCheckpointRevertReq, ThreadCreateReq, ThreadEnvMode, ThreadHandoffReq,
     ThreadQueueListReq, ThreadQueuePushReq, ThreadSwitchModelReq, TrustRank, WorkDispatchManifest,
@@ -8923,7 +8922,11 @@ fn dispatch(
                     "No --state-dir configured.".to_owned(),
                 ));
             };
-            match list_daemon_chat_sessions(sd) {
+            let include_archived = matches!(
+                req.query.get("include_archived").map(String::as_str),
+                Some("1" | "true")
+            );
+            match list_daemon_chat_sessions_with_archived(sd, include_archived) {
                 Ok(resp) => {
                     record_audit(
                         auth,
@@ -8931,6 +8934,62 @@ fn dispatch(
                         "chat_sessions_list",
                         &session.role,
                         "/api/v1/daemon/chat/sessions",
+                        "OK",
+                    );
+                    HttpResponse::json(200, json!(resp))
+                }
+                Err(err) => HttpResponse::err_json(&err),
+            }
+        }
+        ("POST", "/api/v1/daemon/chat/sessions/update") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "chat_session_update",
+                    &session.role,
+                    "/api/v1/daemon/chat/sessions/update",
+                    "DENY",
+                );
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "Operator role required.".to_owned(),
+                ));
+            }
+            let Some(sd) = cfg.state_dir.as_deref() else {
+                return HttpResponse::err_json(&WebError::BadRequest(
+                    "No --state-dir configured.".to_owned(),
+                ));
+            };
+            let payload: ChatSessionUpdateReq = match serde_json::from_slice(&req.body) {
+                Ok(v) => v,
+                Err(e) => {
+                    return HttpResponse::err_json(&WebError::BadRequest(format!(
+                        "Invalid chat session update JSON: {e}"
+                    )));
+                }
+            };
+            match update_daemon_chat_session(sd, &payload) {
+                Ok(resp) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "chat_session_update",
+                        &session.role,
+                        "/api/v1/daemon/chat/sessions/update",
                         "OK",
                     );
                     HttpResponse::json(200, json!(resp))
@@ -9559,10 +9618,21 @@ fn dispatch(
                 .get("session_q")
                 .map(|s| s.trim().to_ascii_lowercase())
                 .unwrap_or_default();
+            let show_archived = matches!(
+                form.get("show_archived").map(String::as_str),
+                Some("1" | "true" | "on")
+            );
             let mut daemon = load_daemon(cfg);
+            if show_archived
+                && let Some(sd) = cfg.state_dir.as_deref()
+                && let Ok(rows) = list_daemon_chat_sessions_with_archived(sd, true)
+            {
+                daemon.chat_sessions = rows;
+            }
             if !session_q.is_empty() {
                 daemon.chat_sessions.retain(|s| {
                     s.session_id.to_ascii_lowercase().contains(&session_q)
+                        || s.title.to_ascii_lowercase().contains(&session_q)
                         || s.agent_mode.to_ascii_lowercase().contains(&session_q)
                         || s.repo_id.to_ascii_lowercase().contains(&session_q)
                 });
@@ -9673,6 +9743,7 @@ fn dispatch(
             )
         }
         ("POST", "/workspace/daemon/chat/create")
+        | ("POST", "/workspace/daemon/chat/update")
         | ("POST", "/workspace/daemon/chat/prompt")
         | ("POST", "/workspace/daemon/chat/btw")
         | ("POST", "/workspace/daemon/chat/revert")
@@ -9769,6 +9840,42 @@ fn dispatch(
                                 };
                                 ("alert-ok", msg)
                             }
+                            Err(e) => ("alert-bad", e.to_string()),
+                        }
+                    }
+                    "/workspace/daemon/chat/update" => {
+                        let session_id = form.get("session_id").cloned().unwrap_or_default();
+                        let title = form
+                            .get("title")
+                            .map(|s| s.trim())
+                            .filter(|s| !s.is_empty())
+                            .map(ToOwned::to_owned);
+                        let archived = match form.get("archived").map(String::as_str) {
+                            Some("true" | "1") => Some(true),
+                            Some("false" | "0") => Some(false),
+                            _ => None,
+                        };
+                        let agent_mode = form
+                            .get("agent_mode")
+                            .map(|s| s.trim())
+                            .filter(|s| !s.is_empty())
+                            .map(ToOwned::to_owned);
+                        match update_daemon_chat_session(
+                            sd,
+                            &ChatSessionUpdateReq {
+                                session_id,
+                                title,
+                                archived,
+                                agent_mode,
+                            },
+                        ) {
+                            Ok(s) => (
+                                "alert-ok",
+                                format!(
+                                    "Updated session {} (title=\"{}\", archived={}, mode={}).",
+                                    s.session_id, s.title, s.archived, s.agent_mode
+                                ),
+                            ),
                             Err(e) => ("alert-bad", e.to_string()),
                         }
                     }

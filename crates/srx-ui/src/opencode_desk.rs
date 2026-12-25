@@ -307,6 +307,8 @@ pub struct OpenCodeDeskState {
     pub sessions: Vec<ChatSessionRecord>,
     pub active_session_id: Option<String>,
     pub session_query: String,
+    pub show_archived: bool,
+    pub last_export_json: Option<String>,
     pub archived_session_ids: BTreeSet<String>,
     pub nodes: Vec<ChatNodeRecord>,
     pub inbox: Vec<ChatInboxItemDto>,
@@ -344,6 +346,8 @@ impl Default for OpenCodeDeskState {
             sessions: Vec::new(),
             active_session_id: None,
             session_query: String::new(),
+            show_archived: false,
+            last_export_json: None,
             archived_session_ids: BTreeSet::new(),
             nodes: Vec::new(),
             inbox: Vec::new(),
@@ -440,7 +444,7 @@ impl OpenCodeDeskState {
         }
     }
 
-    /// Returns sessions matching `session_query`, excluding archived ones unless searched.
+    /// Returns sessions matching `session_query`, respecting `show_archived`.
     pub fn filtered_sessions(&self) -> Vec<&ChatSessionRecord> {
         let q = self.session_query.trim().to_ascii_lowercase();
         self.sessions
@@ -448,9 +452,10 @@ impl OpenCodeDeskState {
             .filter(|s| {
                 let archived = s.archived || self.archived_session_ids.contains(&s.session_id);
                 if q.is_empty() {
-                    !archived
+                    self.show_archived || !archived
                 } else {
                     s.session_id.to_ascii_lowercase().contains(&q)
+                        || s.title.to_ascii_lowercase().contains(&q)
                         || s.repo_id.to_ascii_lowercase().contains(&q)
                         || s.agent_mode.to_ascii_lowercase().contains(&q)
                         || s.egress_tier.to_ascii_lowercase().contains(&q)
