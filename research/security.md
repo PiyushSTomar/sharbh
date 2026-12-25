@@ -67,7 +67,9 @@ This domain covers prompt injection defenses, capability-scoped harnesses, autho
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`imprecision`) | Relation `counterpoint`
 * **Summary:** This paper proves that pooled prompt-injection guard thresholds fail under traffic shift and label-free poisoning attacks.
 * **Claim C1:** Pooled 1% FPR guard thresholds block 35% to 66% of unseen role-play prompts; 0.75% poisoned traffic disables evasion resistance. **Evidence:** Leave-one-source-out study over 18,000 items across 11 populations, four detectors, and ten threshold rules. **Sharbh Implication:** Do not rely on classifier guards alone; keep deterministic `srx-sandbox` and `Cedar` capability walls authoritative. ([`specs/sandbox.md`](../specs/sandbox.md))
+* **Claim C2:** Unlabelled traffic calibration keeps false positives bounded only while samples stay current and audited. **Evidence:** One guard false-positive rate rose from 5% to 54% over three quarters; top-100 review bounds 20% poisoning. **Sharbh Implication:** Treat `AgentPolicyGate` classifiers as decay-prone signals and never relax deterministic `Cedar` capability blocks. ([`specs/sandbox.md`](../specs/sandbox.md))
 * **Limitations:** Top-100 human review restores evasion bounds only when attacker share stays below 20%.
+* **Local Cache Verification:** PDF SHA-256 `9985c4ddebb10d71` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2612.27877v1`](https://arxiv.org/abs/2612.27877v1) — CyberTempt: Measuring Whether Agents Exploit Software Vulnerabilities as Shortcuts on Benign Operational Tasks
 

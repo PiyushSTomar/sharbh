@@ -50,7 +50,9 @@ This domain covers command-line agent benchmarks, general terminal computer use,
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`imprecision`) | Relation `counterpoint`
 * **Summary:** This paper shows that terminal agents earn full credit on identical traces that hide unqueried distinguishing tool states.
 * **Claim C1:** Six of 15 successful terminal trajectories share indistinguishable logs with opposite counterfactual task verdicts. **Evidence:** Offline audit over 24 synthetic worlds swaps one unqueried tool response while logged returns stay fixed. **Sharbh Implication:** Audit `srx-oracle` terminal passes for unqueried state assumptions before trusting success trajectories. ([`specs/pty.md`](../specs/pty.md))
+* **Claim C2:** Counterfactual tool swaps expose absent key queries across five refusals and one valid solution. **Evidence:** Recomputed verdicts across 15 successful Qwen3.5-9B terminal trajectories by edits to one unqueried tool response. **Sharbh Implication:** Require explicit state-check commands before `srx-oracle` accepts agent impossibility declarations. ([`specs/pty.md`](../specs/pty.md))
 * **Limitations:** Evaluation uses 24 small synthetic worlds rather than noisy production shell repositories.
+* **Local Cache Verification:** PDF SHA-256 `a0f4bc45519783a5` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2612.37049v1`](https://arxiv.org/abs/2612.37049v1) — MobiCLI: Benchmarking CLI and Hybrid GUI-CLI Interaction for Mobile Agents
 

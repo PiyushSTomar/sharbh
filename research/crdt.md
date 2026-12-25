@@ -126,7 +126,9 @@ This domain covers sequence CRDTs, Eg-walker, undo semantics, OT-vs-CRDT trade-o
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`imprecision`) | Relation `counterpoint`
 * **Summary:** This paper argues that built-in CRDT merge rules resolve concurrent edits implicitly and hide semantic conflicts from users.
 * **Claim C1:** Explicit semantic-dependency tracking enables local-first three-way reconciliation without central coordination. **Evidence:** Formalized on collaborative registers and multi-register entities over a replicated journal. **Sharbh Implication:** Surface concurrent semantic conflicts in `srx-collab` UI instead of silent last-writer-wins overwrites. ([`specs/collab.md`](../specs/collab.md))
+* **Claim C2:** Journal-based three-way merge rebases conflict updates onto a reconcile step without a central server. **Evidence:** Constructed explicit Last-Writer-Wins and multi-register entities that support semi-automatic local merge. **Sharbh Implication:** Expose explicit conflict journals inside `srx-collab` so operators review semantic divergence before final merge. ([`specs/collab.md`](../specs/collab.md))
 * **Limitations:** Demonstrated on register entities; full evaluation on large collaborative code trees remains open.
+* **Local Cache Verification:** PDF SHA-256 `a644490b016d0154` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2409.14252v1`](https://arxiv.org/abs/2409.14252v1) — Collaborative Text Editing with Eg-walker: Better, Faster, Smaller
 

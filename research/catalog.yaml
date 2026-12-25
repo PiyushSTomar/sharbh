@@ -14895,8 +14895,13 @@ papers:
         evidence: "Three-model jury checks 2,258 scenario-test pairs and 981 scenarios; manual review confirms 61% and 53% precision."
         sharbh_implication: Link each spec scenario to executable tests and flag drift inside the same commit gate.
         target_artifact: specs/agent.md
+      - id: C2
+        claim: "Scenario-code contradictions appear in 7.7% of checked OpenSpec scenarios across Python and TypeScript repositories."
+        evidence: "Original pair tests ran against later commits on 981 scenarios; manual audit confirmed 53% precision."
+        sharbh_implication: Re-run spec-linked regression tests on later commits in `srx-agent` to catch silent contract drift.
+        target_artifact: specs/agent.md
     limitations: "LLM jury labels show moderate precision, and Java repositories report zero scenario-test contradictions."
-    cache_pdf_sha256: null
+    cache_pdf_sha256: b6f8fb7048ee28754ac6a61ba35644a1c565f7b79ca2da9ae64a63265eeadf2a
     cache_text_sha256: null
     admitted_on: 2026-12-26
   - canonical_id: arxiv:2602.19231
@@ -14936,8 +14941,13 @@ papers:
         evidence: Formalized on collaborative registers and multi-register entities over a replicated journal.
         sharbh_implication: Surface concurrent semantic conflicts in `srx-collab` UI instead of silent last-writer-wins overwrites.
         target_artifact: specs/collab.md
+      - id: C2
+        claim: "Journal-based three-way merge rebases conflict updates onto a reconcile step without a central server."
+        evidence: "Constructed explicit Last-Writer-Wins and multi-register entities that support semi-automatic local merge."
+        sharbh_implication: Expose explicit conflict journals inside `srx-collab` so operators review semantic divergence before final merge.
+        target_artifact: specs/collab.md
     limitations: Demonstrated on register entities; full evaluation on large collaborative code trees remains open.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: a644490b016d0154e5efa79a11cca6bc5a814dc623de630a0ef68ede66e694cd
     cache_text_sha256: null
     admitted_on: 2026-12-26
   - canonical_id: arxiv:2612.20920
@@ -14979,8 +14989,13 @@ papers:
         evidence: Evaluated across seven models from three families against validator-guided backtracking.
         sharbh_implication: Do not equate valid `llguidance` grammar output with task correctness; add semantic validation after decode.
         target_artifact: specs/agent.md
+      - id: C2
+        claim: "Minimum-KL projection onto legal token spaces keeps action proportions without extra forward passes or backtracking."
+        evidence: "Measured across Text-to-SQL, privacy, and visualization tasks on seven models from three families."
+        sharbh_implication: Keep `llguidance` decode single-pass in `srx-llm` and evaluate optional local logit adjustment for hard schemas.
+        target_artifact: specs/agent.md
     limitations: Layer-contrastive intervention needs access to intermediate hidden states unavailable on closed API endpoints.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: 85dee21a2583d4c778b8bbda3e9306757cc8ab0427322e474ecd7004e6efb384
     cache_text_sha256: null
     admitted_on: 2026-12-26
   - canonical_id: arxiv:2611.40089
@@ -15019,8 +15034,13 @@ papers:
         evidence: "Ranked 1,161 public GitHub issues, screened 106, and reconstructed 30 episodes; 16 noticed damage only afterward."
         sharbh_implication: "Display permission scope, stop outcomes, and exact recovery state directly inside `srx-editor` surfaces."
         target_artifact: specs/surfaces.md
+      - id: C2
+        claim: "Agent stop halted the next step without a verifiable state, so users had to reconcile state manually."
+        evidence: "Across 30 reconstructed episodes, 16 reporters saw damage afterward and 3 saw hard controls fail."
+        sharbh_implication: Pair instant stop controls in `srx-editor` with a checkpoint summary that shows exact restored state.
+        target_artifact: specs/surfaces.md
     limitations: Purposive sample of public issue reports does not measure population-level incident frequencies.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: 95d17eff4e3493f59eb68939ee71b87552907abf91e51e418fcb701d151aada2
     cache_text_sha256: null
     admitted_on: 2026-12-26
   - canonical_id: arxiv:2611.22430
@@ -15060,8 +15080,13 @@ papers:
         evidence: Trace replay over 143 annotated and 350 bug-injected contracts at a mean budget of 100 executions.
         sharbh_implication: Default `srx-verify` fuzz campaigns to uniform budgets rather than uncalibrated online feedback schedulers.
         target_artifact: specs/verify.md
+      - id: C2
+        claim: "Offline probability-curve allocators beat uniform triage by 1.99% to 6.54% detection-budget AUC on fresh seeds."
+        evidence: "Frozen evaluation across four fresh seeds on two source corpora and three public benchmark subsets."
+        sharbh_implication: Use calibrated offline priors when operators tune `srx-verify` fuzz schedules instead of noisy per-run heuristics.
+        target_artifact: specs/verify.md
     limitations: Experiments cover smart-contract corpora; transfer to general native Rust fuzz targets needs validation.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: ba98c277b624417ff292019ef9ab2f57417404cde5737b52a2273e01326eeeab
     cache_text_sha256: null
     admitted_on: 2026-12-26
   - canonical_id: arxiv:2612.38409
@@ -15102,8 +15127,13 @@ papers:
         evidence: "Evaluated across five local-drift panels spanning policy manuals, SQL exploration, and stateful APIs on four model families."
         sharbh_implication: Store explicit preconditions and clause-bound invalidation triggers inside `srx-dream` memory entries.
         target_artifact: specs/agent.md
+      - id: C2
+        claim: "Single-episode automated memory edits collapse into delta patches that drop stable neighbor clauses."
+        evidence: "Probed automated revision loops across five local-drift panels covering policy manuals, SQL, and stateful APIs."
+        sharbh_implication: Require scoped full-card updates with coverage checks inside `srx-dream` instead of incremental single-run patches.
+        target_artifact: specs/agent.md
     limitations: Controlled local-drift panels may understate multi-rule interactions in large production repositories.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: 005b4a0b22393e69c7e4ea117e68b81ddd100d7f516a9d3a2b2e17892e1e91c8
     cache_text_sha256: null
     admitted_on: 2026-12-26
   - canonical_id: arxiv:2612.38007
@@ -15144,8 +15174,13 @@ papers:
         evidence: Measured across hundreds of weekly production incidents; deterministic classifiers cut variance to plus-or-minus 0.005.
         sharbh_implication: Keep `Refinery` merge and safety gates deterministic instead of sole LLM-judge verdicts.
         target_artifact: specs/kernel.md
+      - id: C2
+        claim: "Attention failures form the largest share of localized multi-agent errors, above missing knowledge or tool plumbing."
+        evidence: "Causal-graph alignment classified weekly production incidents across a 90-step, 70-agent diagnostic workflow."
+        sharbh_implication: Prioritize compact synthesis inputs and strict handoff contracts inside `srx-kernel` over wider tool catalogs.
+        target_artifact: specs/kernel.md
     limitations: Findings come from one infrastructure diagnostic workflow and may differ for code-patch pipelines.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: 14e439eaf60270e951e1cad70f369a5430bdbdecdc8f547c97ae5e889438a593
     cache_text_sha256: null
     admitted_on: 2026-12-26
   - canonical_id: arxiv:2612.31553
@@ -15186,8 +15221,13 @@ papers:
         evidence: "Leave-one-source-out study over 18,000 items across 11 populations, four detectors, and ten threshold rules."
         sharbh_implication: Do not rely on classifier guards alone; keep deterministic `srx-sandbox` and `Cedar` capability walls authoritative.
         target_artifact: specs/sandbox.md
+      - id: C2
+        claim: "Unlabelled traffic calibration keeps false positives bounded only while samples stay current and audited."
+        evidence: "One guard false-positive rate rose from 5% to 54% over three quarters; top-100 review bounds 20% poisoning."
+        sharbh_implication: Treat `AgentPolicyGate` classifiers as decay-prone signals and never relax deterministic `Cedar` capability blocks.
+        target_artifact: specs/sandbox.md
     limitations: Top-100 human review restores evasion bounds only when attacker share stays below 20%.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: 9985c4ddebb10d714bc6cd56691bde26af89e98e1c6729a6a4e970d0046f3c62
     cache_text_sha256: null
     admitted_on: 2026-12-26
   - canonical_id: arxiv:2612.40487
@@ -15226,8 +15266,13 @@ papers:
         evidence: Offline audit over 24 synthetic worlds swaps one unqueried tool response while logged returns stay fixed.
         sharbh_implication: Audit `srx-oracle` terminal passes for unqueried state assumptions before trusting success trajectories.
         target_artifact: specs/pty.md
+      - id: C2
+        claim: "Counterfactual tool swaps expose absent key queries across five refusals and one valid solution."
+        evidence: "Recomputed verdicts across 15 successful Qwen3.5-9B terminal trajectories by edits to one unqueried tool response."
+        sharbh_implication: Require explicit state-check commands before `srx-oracle` accepts agent impossibility declarations.
+        target_artifact: specs/pty.md
     limitations: Evaluation uses 24 small synthetic worlds rather than noisy production shell repositories.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: a0f4bc45519783a5813510580a0cbcff55833fa85d764b7b8cc3bceb62cc030b
     cache_text_sha256: null
     admitted_on: 2026-12-26
   - canonical_id: arxiv:2612.18118
@@ -15273,8 +15318,13 @@ papers:
         evidence: Multi-region AWS testbed compares hybrid post-quantum signatures over UDP-DoQ against TCP fallback DNSSEC.
         sharbh_implication: Track CPU budgets for post-quantum `iroh` QUIC relays on battery-constrained mobile and desktop devices.
         target_artifact: specs/collab.md
+      - id: C2
+        claim: "UDP-DoQ with hybrid post-quantum signatures stays within 4 to 5 ms of classical resolution latency."
+        evidence: "Multi-region AWS DNS testbed compared classical, hybrid post-quantum, and vanilla DNSSEC workloads."
+        sharbh_implication: Adopt hybrid post-quantum `iroh` QUIC handshakes in `srx-relay` while operators track per-connection CPU caps.
+        target_artifact: specs/collab.md
     limitations: Root cause attribution for the observed QUIC CPU overhead requires further profiling.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: e08ff4e68a518ccfac79f34d0dc327e6e35da4fe94a5bbd9bfdd5eaf571ad06f
     cache_text_sha256: null
     admitted_on: 2026-12-26
   - canonical_id: arxiv:2612.16166
@@ -15313,8 +15363,13 @@ papers:
         evidence: Nine QuantLib items run end to end; maintainers keep 29 of 47 declarations and prior census notes 4.0% need derivations.
         sharbh_implication: Reserve formal proof lanes in `srx-verify` for high-value invariants and keep mutation and runtime tests active.
         target_artifact: specs/verify.md
+      - id: C2
+        claim: "Post-hoc Lean proof companions expose hidden continuity and limit assumptions that C++ code cannot check."
+        evidence: "Formalized eight QuantLib items; maintainers merged five pull requests and kept 29 of 47 declarations."
+        sharbh_implication: Publish explicit unproved assumptions beside every `srx-verify` proof artifact for human review.
+        target_artifact: specs/verify.md
     limitations: Single C++ quantitative-finance repository study; cost ratios may shift for native Rust `Verus` crates.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: d299d0f268151b8065797b40630a99ad3b41255e44e1bddfcdeabccbfcfa9dcc
     cache_text_sha256: null
     admitted_on: 2026-12-26
   - canonical_id: arxiv:2612.38800
@@ -15357,8 +15412,13 @@ papers:
         evidence: Evaluated across five dialects and two TTS architectures; word error rate drops in five of eight settings only.
         sharbh_implication: Do not treat ASR round-trip checks in `srx-voice` as sufficient verification for pronunciation accuracy.
         target_artifact: specs/collab.md
+      - id: C2
+        claim: "Text-only ASR-filtered self-training cuts word error rate without dialect loss on five of eight runs."
+        evidence: "Tested masked discrete-token and flow-matching TTS across five Arabic dialects with two held-out recognizers."
+        sharbh_implication: Combine local synthetic checks with native human speech corpora when operators calibrate `srx-speech` voice packs.
+        target_artifact: specs/collab.md
     limitations: Experiments focus on Arabic dialects; error rates for technical code dictation need separate evaluation.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: d7c32df435ab447f5cc18c52a9d32e53a62ce2f21f002c925513d96b735d7ea3
     cache_text_sha256: null
     admitted_on: 2026-12-26
 rejected:

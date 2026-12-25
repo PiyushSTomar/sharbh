@@ -71,7 +71,9 @@ This domain covers Rust verification harnesses, aliasing semantics, SMT solvers,
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`imprecision`) | Relation `counterpoint`
 * **Summary:** This field report evaluates Lean proof companions on QuantLib changes and measures token costs and unverified runtime gaps.
 * **Claim C1:** Proof companions cost up to 4.5M output tokens per item and miss floating-point, early-return, and input defects. **Evidence:** Nine QuantLib items run end to end; maintainers keep 29 of 47 declarations and prior census notes 4.0% need derivations. **Sharbh Implication:** Reserve formal proof lanes in `srx-verify` for high-value invariants and keep mutation and runtime tests active. ([`specs/verify.md`](../specs/verify.md))
+* **Claim C2:** Post-hoc Lean proof companions expose hidden continuity and limit assumptions that C++ code cannot check. **Evidence:** Formalized eight QuantLib items; maintainers merged five pull requests and kept 29 of 47 declarations. **Sharbh Implication:** Publish explicit unproved assumptions beside every `srx-verify` proof artifact for human review. ([`specs/verify.md`](../specs/verify.md))
 * **Limitations:** Single C++ quantitative-finance repository study; cost ratios may shift for native Rust `Verus` crates.
+* **Local Cache Verification:** PDF SHA-256 `d299d0f268151b80` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2612.15219v1`](https://arxiv.org/abs/2612.15219v1) — Diffo: Differential Auditing of Formalizations of Code
 

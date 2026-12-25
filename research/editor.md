@@ -67,7 +67,9 @@ This domain covers rope buffers, versioned text structures, incremental GLR pars
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`imprecision`) | Relation `counterpoint`
 * **Summary:** This study analyzes 30 public control-breakdown episodes across Claude Code, OpenAI Codex, and Gemini CLI issue trackers.
 * **Claim C1:** In 17 of 30 episodes, controls existed but users could not see their scope or enforcement layer. **Evidence:** Ranked 1,161 public GitHub issues, screened 106, and reconstructed 30 episodes; 16 noticed damage only afterward. **Sharbh Implication:** Display permission scope, stop outcomes, and exact recovery state directly inside `srx-editor` surfaces. ([`specs/surfaces.md`](../specs/surfaces.md))
+* **Claim C2:** Agent stop halted the next step without a verifiable state, so users had to reconcile state manually. **Evidence:** Across 30 reconstructed episodes, 16 reporters saw damage afterward and 3 saw hard controls fail. **Sharbh Implication:** Pair instant stop controls in `srx-editor` with a checkpoint summary that shows exact restored state. ([`specs/surfaces.md`](../specs/surfaces.md))
 * **Limitations:** Purposive sample of public issue reports does not measure population-level incident frequencies.
+* **Local Cache Verification:** PDF SHA-256 `95d17eff4e3493f5` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2611.34377v1`](https://arxiv.org/abs/2611.34377v1) — SmartLens: Turning AI Agent Changes into Learning, Review, and Risk Signals in the IDE
 

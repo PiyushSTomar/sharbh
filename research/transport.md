@@ -53,7 +53,9 @@ This domain covers QUIC transport, HTTP/3 framing, NAT hole punching, and Messag
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`imprecision`) | Relation `counterpoint`
 * **Summary:** This empirical study measures post-quantum DNS over QUIC and reveals a CPU overhead trade-off behind faster resolution.
 * **Claim C1:** 0-RTT DoQ cuts hybrid post-quantum resolution latency by 43% to 57% but introduces measurable CPU overhead. **Evidence:** Multi-region AWS testbed compares hybrid post-quantum signatures over UDP-DoQ against TCP fallback DNSSEC. **Sharbh Implication:** Track CPU budgets for post-quantum `iroh` QUIC relays on battery-constrained mobile and desktop devices. ([`specs/collab.md`](../specs/collab.md))
+* **Claim C2:** UDP-DoQ with hybrid post-quantum signatures stays within 4 to 5 ms of classical resolution latency. **Evidence:** Multi-region AWS DNS testbed compared classical, hybrid post-quantum, and vanilla DNSSEC workloads. **Sharbh Implication:** Adopt hybrid post-quantum `iroh` QUIC handshakes in `srx-relay` while operators track per-connection CPU caps. ([`specs/collab.md`](../specs/collab.md))
 * **Limitations:** Root cause attribution for the observed QUIC CPU overhead requires further profiling.
+* **Local Cache Verification:** PDF SHA-256 `e08ff4e68a518ccf` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2612.15937v1`](https://arxiv.org/abs/2612.15937v1) — SpecDrill: Conformance Testing for QUIC Migration and Path Validation
 

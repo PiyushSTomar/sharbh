@@ -101,7 +101,9 @@ This domain covers automated penetration testing, coverage-guided property-based
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`imprecision`) | Relation `counterpoint`
 * **Summary:** This paper tests eight online adaptive fuzzing budget policies and finds all eight trail uniform allocation on triage.
 * **Claim C1:** Uniform fuzzing budgets reach 70% to 72% of oracle optima while five online signals yield 0.32 to 0.51 AUC. **Evidence:** Trace replay over 143 annotated and 350 bug-injected contracts at a mean budget of 100 executions. **Sharbh Implication:** Default `srx-verify` fuzz campaigns to uniform budgets rather than uncalibrated online feedback schedulers. ([`specs/verify.md`](../specs/verify.md))
+* **Claim C2:** Offline probability-curve allocators beat uniform triage by 1.99% to 6.54% detection-budget AUC on fresh seeds. **Evidence:** Frozen evaluation across four fresh seeds on two source corpora and three public benchmark subsets. **Sharbh Implication:** Use calibrated offline priors when operators tune `srx-verify` fuzz schedules instead of noisy per-run heuristics. ([`specs/verify.md`](../specs/verify.md))
 * **Limitations:** Experiments cover smart-contract corpora; transfer to general native Rust fuzz targets needs validation.
+* **Local Cache Verification:** PDF SHA-256 `ba98c277b624417f` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`10.1145/3830454.3832663`](https://doi.org/10.1145/3830454.3832663) — PBFuzz: Agentic Directed Fuzzing for PoV Generation
 

@@ -57,7 +57,9 @@ This domain covers specification-driven agent workflows, structured multi-agent 
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`imprecision`) | Relation `counterpoint`
 * **Summary:** This production study evaluates a 70-agent diagnostic workflow and exposes instability in LLM-based safety and fault verifiers.
 * **Claim C1:** LLM extraction variance adds plus-or-minus 0.10 F1 instability, while localized fault agreement drops to kappa 0.431. **Evidence:** Measured across hundreds of weekly production incidents; deterministic classifiers cut variance to plus-or-minus 0.005. **Sharbh Implication:** Keep `Refinery` merge and safety gates deterministic instead of sole LLM-judge verdicts. ([`specs/kernel.md`](../specs/kernel.md))
+* **Claim C2:** Attention failures form the largest share of localized multi-agent errors, above missing knowledge or tool plumbing. **Evidence:** Causal-graph alignment classified weekly production incidents across a 90-step, 70-agent diagnostic workflow. **Sharbh Implication:** Prioritize compact synthesis inputs and strict handoff contracts inside `srx-kernel` over wider tool catalogs. ([`specs/kernel.md`](../specs/kernel.md))
 * **Limitations:** Findings come from one infrastructure diagnostic workflow and may differ for code-patch pipelines.
+* **Local Cache Verification:** PDF SHA-256 `14e439eaf60270e9` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2612.28759v1`](https://arxiv.org/abs/2612.28759v1) — What Do Additional Agents Buy? A Controlled Comparison of Single- & Multi-Agent Systems
 

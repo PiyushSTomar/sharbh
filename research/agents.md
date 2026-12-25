@@ -57,7 +57,9 @@ This domain covers repository-level coding agents, benchmark reliability, test o
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`imprecision`) | Relation `counterpoint`
 * **Summary:** This study measures how later commits contradict specifications in 257 OpenSpec repositories across Python, Java, and TypeScript.
 * **Claim C1:** Later test edits contradict original specs in 10.1% of pairs, and 69.8% of those specs remain stale. **Evidence:** Three-model jury checks 2,258 scenario-test pairs and 981 scenarios; manual review confirms 61% and 53% precision. **Sharbh Implication:** Link each spec scenario to executable tests and flag drift inside the same commit gate. ([`specs/agent.md`](../specs/agent.md))
+* **Claim C2:** Scenario-code contradictions appear in 7.7% of checked OpenSpec scenarios across Python and TypeScript repositories. **Evidence:** Original pair tests ran against later commits on 981 scenarios; manual audit confirmed 53% precision. **Sharbh Implication:** Re-run spec-linked regression tests on later commits in `srx-agent` to catch silent contract drift. ([`specs/agent.md`](../specs/agent.md))
 * **Limitations:** LLM jury labels show moderate precision, and Java repositories report zero scenario-test contradictions.
+* **Local Cache Verification:** PDF SHA-256 `b6f8fb7048ee2875` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2612.37651v1`](https://arxiv.org/abs/2612.37651v1) — PurpAgent: Integrating Security Reasoning into Coding Agents
 

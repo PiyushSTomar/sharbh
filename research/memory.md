@@ -48,7 +48,9 @@ This domain covers hierarchical agent memory, temporal knowledge graphs, hybrid 
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`imprecision`) | Relation `counterpoint`
 * **Summary:** This study shows that stale or unscoped agent memory cards cause silent failures when local environment rules drift.
 * **Claim C1:** Unmodified stale memory drops target accuracy to 0/48, while unscoped edits break sibling tasks to 0/36. **Evidence:** Evaluated across five local-drift panels spanning policy manuals, SQL exploration, and stateful APIs on four model families. **Sharbh Implication:** Store explicit preconditions and clause-bound invalidation triggers inside `srx-dream` memory entries. ([`specs/agent.md`](../specs/agent.md))
+* **Claim C2:** Single-episode automated memory edits collapse into delta patches that drop stable neighbor clauses. **Evidence:** Probed automated revision loops across five local-drift panels covering policy manuals, SQL, and stateful APIs. **Sharbh Implication:** Require scoped full-card updates with coverage checks inside `srx-dream` instead of incremental single-run patches. ([`specs/agent.md`](../specs/agent.md))
 * **Limitations:** Controlled local-drift panels may understate multi-rule interactions in large production repositories.
+* **Local Cache Verification:** PDF SHA-256 `005b4a0b22393e69` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2612.21492v1`](https://arxiv.org/abs/2612.21492v1) — Uproot: Black-Box Discovery of Re-Derivation Routes for Fact Forgetting in LLM Agent Memory
 

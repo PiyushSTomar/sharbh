@@ -55,7 +55,9 @@ This domain covers linear-complexity conformer encoders, token-and-duration tran
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`imprecision`) | Relation `counterpoint`
 * **Summary:** This study tests ASR-filtered self-training for speech synthesis and finds systematic blind spots in verifier-based audio checks.
 * **Claim C1:** Neither phoneme recognizers nor diacritizing ASR verifiers detect missing word-initial vowels reliably. **Evidence:** Evaluated across five dialects and two TTS architectures; word error rate drops in five of eight settings only. **Sharbh Implication:** Do not treat ASR round-trip checks in `srx-voice` as sufficient verification for pronunciation accuracy. ([`specs/collab.md`](../specs/collab.md))
+* **Claim C2:** Text-only ASR-filtered self-training cuts word error rate without dialect loss on five of eight runs. **Evidence:** Tested masked discrete-token and flow-matching TTS across five Arabic dialects with two held-out recognizers. **Sharbh Implication:** Combine local synthetic checks with native human speech corpora when operators calibrate `srx-speech` voice packs. ([`specs/collab.md`](../specs/collab.md))
 * **Limitations:** Experiments focus on Arabic dialects; error rates for technical code dictation need separate evaluation.
+* **Local Cache Verification:** PDF SHA-256 `d7c32df435ab447f` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2612.32416v2`](https://arxiv.org/abs/2612.32416v2) — DuplexCUA-Bench: Benchmarking Full-Duplex Voice Agents for Computer Use
 

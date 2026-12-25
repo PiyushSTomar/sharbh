@@ -59,7 +59,9 @@ This domain covers grammar-constrained decoding speed, parser bias correction, d
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`imprecision`) | Relation `counterpoint`
 * **Summary:** This paper shows that token-mask grammars enforce syntax validity but do not resolve semantic competition among legal branches.
 * **Claim C1:** Layer-contrastive legal-branch reweighting raises Text-to-SQL accuracy up to 33.7 points and cuts latency up to 71.9%. **Evidence:** Evaluated across seven models from three families against validator-guided backtracking. **Sharbh Implication:** Do not equate valid `llguidance` grammar output with task correctness; add semantic validation after decode. ([`specs/agent.md`](../specs/agent.md))
+* **Claim C2:** Minimum-KL projection onto legal token spaces keeps action proportions without extra forward passes or backtracking. **Evidence:** Measured across Text-to-SQL, privacy, and visualization tasks on seven models from three families. **Sharbh Implication:** Keep `llguidance` decode single-pass in `srx-llm` and evaluate optional local logit adjustment for hard schemas. ([`specs/agent.md`](../specs/agent.md))
 * **Limitations:** Layer-contrastive intervention needs access to intermediate hidden states unavailable on closed API endpoints.
+* **Local Cache Verification:** PDF SHA-256 `85dee21a2583d4c7` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2612.09790v1`](https://arxiv.org/abs/2612.09790v1) — FACT: High-throughput Constrained Decoding for Agent Function Call Serving via GPU Acceleration
 
