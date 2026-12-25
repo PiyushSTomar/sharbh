@@ -1,2 +1,26 @@
+# Path-locked sovereignty, licensing, security, and release boundaries (design/sovereignty.md §4.2)
+/LICENSE @sarvex
+/LICENSES/ @sarvex
+/NOTICE @sarvex
+/DCO @sarvex
+/TRADEMARKS.md @sarvex
+/REUSE.toml @sarvex
+/GOVERNANCE.md @sarvex
+/SECURITY.md @sarvex
+/Cargo.toml @sarvex
+/deny.toml @sarvex
+/about.toml @sarvex
+/fuzz/Cargo.toml @sarvex
+/.gitmodules @sarvex
+/.srx/allowed_signers @sarvex
+/.githooks/ @sarvex
+/.github/workflows/ @sarvex
+/vendor/ @sarvex
+/crates/srx-sandbox/ @sarvex
+/crates/srx-sandbox-sys/ @sarvex
+/crates/srx-policy/ @sarvex
+/crates/srx-pqc-sys/ @sarvex
+**/build.rs @sarvex
+
 # Default code owner for Sharbh
 * @sarvex
