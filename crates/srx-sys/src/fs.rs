@@ -409,6 +409,131 @@ impl OsFs for NativeFs {
     }
 }
 
+/// Validates that a directory or file path is non-empty, has no parent traversal,
+/// and contains no control, BiDi, or invisible formatting characters.
+pub fn validate_clean_dir_path(path: &Path, label: &str) -> Result<(), SysError> {
+    if path.as_os_str().is_empty() {
+        return Err(SysError::PathTraversal(format!(
+            "{label} must not be empty"
+        )));
+    }
+    if path
+        .to_string_lossy()
+        .chars()
+        .any(crate::is_invisible_format)
+    {
+        return Err(SysError::PathTraversal(format!(
+            "{label} contains control or invisible characters"
+        )));
+    }
+    if path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err(SysError::PathTraversal(format!(
+            "{label} must not contain parent traversal"
+        )));
+    }
+    Ok(())
+}
+
+/// Opens an existing non-symlink regular file without blocking on FIFOs and checks
+/// `(dev, ino)` equality between `symlink_metadata` and `fstat` on Unix to prevent TOCTOU swaps.
+pub fn open_regular_read_nofollow(path: &Path) -> Result<std::fs::File, SysError> {
+    let pre_meta = std::fs::symlink_metadata(path)
+        .map_err(|e| SysError::Io(format!("stat source `{}` failed: {e}", path.display())))?;
+    if pre_meta.file_type().is_symlink() || !pre_meta.file_type().is_file() {
+        return Err(SysError::PathTraversal(format!(
+            "source is not a regular file: {}",
+            path.display()
+        )));
+    }
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        let flags = (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32;
+        opts.custom_flags(flags);
+    }
+    let file = opts
+        .open(path)
+        .map_err(|e| SysError::Io(format!("open source `{}` failed: {e}", path.display())))?;
+    let fmeta = file
+        .metadata()
+        .map_err(|e| SysError::Io(format!("fstat source `{}` failed: {e}", path.display())))?;
+    if !fmeta.is_file() {
+        return Err(SysError::PathTraversal(format!(
+            "source is not a regular file: {}",
+            path.display()
+        )));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if (fmeta.dev(), fmeta.ino()) != (pre_meta.dev(), pre_meta.ino()) {
+            return Err(SysError::PathTraversal(format!(
+                "source changed between stat and open: {}",
+                path.display()
+            )));
+        }
+    }
+    Ok(file)
+}
+
+/// Reads a non-symlink regular file without blocking on FIFOs, failing closed if size exceeds `max_bytes`.
+pub fn read_regular_file_capped(
+    path: &Path,
+    max_bytes: u64,
+    label: &str,
+) -> Result<Vec<u8>, SysError> {
+    validate_clean_dir_path(path, label)?;
+    let file = open_regular_read_nofollow(path)?;
+    let fmeta = file
+        .metadata()
+        .map_err(|e| SysError::Io(format!("fstat {label} `{}` failed: {e}", path.display())))?;
+    if fmeta.len() > max_bytes {
+        return Err(SysError::Io(format!("{label} exceeds {max_bytes} bytes")));
+    }
+    let mut out = Vec::with_capacity(fmeta.len().min(64 * 1024) as usize);
+    let cap = max_bytes.saturating_add(1);
+    file.take(cap)
+        .read_to_end(&mut out)
+        .map_err(|e| SysError::Io(format!("read {label} `{}` failed: {e}", path.display())))?;
+    if out.len() as u64 > max_bytes {
+        return Err(SysError::Io(format!("{label} exceeds {max_bytes} bytes")));
+    }
+    Ok(out)
+}
+
+/// Atomically creates a new non-symlink `0600` regular file (`O_CREAT | O_EXCL | O_NOFOLLOW`).
+pub fn open_new_private_file(path: &Path, label: &str) -> Result<std::fs::File, SysError> {
+    validate_clean_dir_path(path, label)?;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        let flags = (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32;
+        opts.custom_flags(flags).mode(0o600);
+    }
+    let file = opts
+        .open(path)
+        .map_err(|e| SysError::Io(format!("create `{label}` failed: {e}")))?;
+    let fmeta = file
+        .metadata()
+        .map_err(|e| SysError::Io(format!("fstat `{label}` failed: {e}")))?;
+    if !fmeta.is_file() {
+        return Err(SysError::PathTraversal(format!(
+            "target `{label}` is not a regular file"
+        )));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        #[allow(clippy::disallowed_methods)]
+        let _ = file.set_permissions(std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(file)
+}
+
 /// Validates each relative path before any write.
 /// Writes each file atomically under `root`. Earlier files stay written if a later write fails.
 pub fn write_atomic_batch_under(

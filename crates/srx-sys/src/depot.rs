@@ -2,13 +2,18 @@
 
 //! Streaming `.srx-depot/` offline transfer bundle primitives (`ADR-0017`, `--features depot`).
 
+pub use crate::fs::{
+    open_new_private_file, open_regular_read_nofollow, read_regular_file_capped,
+    validate_clean_dir_path,
+};
+use crate::is_invisible_format;
 use crate::{ConfinedDir, NativeFs, OsFs, SysError};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
-use std::path::{Component, Path};
+use std::path::Path;
 
 /// Canonical manifest filename inside a `.srx-depot/` directory.
 pub const DEPOT_MANIFEST_FILE: &str = "manifest.toml";
@@ -1100,79 +1105,6 @@ pub fn import_depot_manifest_first(
     copy_res
 }
 
-fn is_invisible_format(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{00AD}'
-                | '\u{034F}'
-                | '\u{061C}'
-                | '\u{115F}'
-                | '\u{1160}'
-                | '\u{17B4}'
-                | '\u{17B5}'
-                | '\u{180E}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}'
-                | '\u{3164}'
-                | '\u{FEFF}'
-                | '\u{FFA0}'
-                | '\u{FFF9}'..='\u{FFFB}'
-        )
-}
-
-fn validate_clean_dir_path(path: &Path, label: &str) -> Result<(), SysError> {
-    if path.as_os_str().is_empty() {
-        return Err(SysError::PathTraversal(format!(
-            "{label} must not be empty"
-        )));
-    }
-    if path.to_string_lossy().chars().any(is_invisible_format) {
-        return Err(SysError::PathTraversal(format!(
-            "{label} contains control or invisible characters"
-        )));
-    }
-    if path.components().any(|c| matches!(c, Component::ParentDir)) {
-        return Err(SysError::PathTraversal(format!(
-            "{label} must not contain parent traversal"
-        )));
-    }
-    Ok(())
-}
-
-fn open_regular_read_nofollow(path: &Path) -> Result<File, SysError> {
-    let meta = fs::symlink_metadata(path)
-        .map_err(|e| SysError::Io(format!("stat source `{}` failed: {e}", path.display())))?;
-    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
-        return Err(SysError::PathTraversal(format!(
-            "source is not a regular file: {}",
-            path.display()
-        )));
-    }
-    let mut opts = OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        let flags = (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32;
-        opts.custom_flags(flags);
-    }
-    let file = opts
-        .open(path)
-        .map_err(|e| SysError::Io(format!("open source `{}` failed: {e}", path.display())))?;
-    let fmeta = file
-        .metadata()
-        .map_err(|e| SysError::Io(format!("fstat source `{}` failed: {e}", path.display())))?;
-    if !fmeta.is_file() {
-        return Err(SysError::PathTraversal(format!(
-            "source is not a regular file: {}",
-            path.display()
-        )));
-    }
-    Ok(file)
-}
-
 fn create_regular_nofollow(path: &Path) -> Result<File, SysError> {
     if let Ok(meta) = fs::symlink_metadata(path)
         && (meta.file_type().is_symlink() || !meta.file_type().is_file())
@@ -1252,55 +1184,6 @@ fn ensure_non_symlink_dir(path: &Path, mode_0700: bool) -> Result<bool, SysError
             path.display()
         ))),
     }
-}
-
-/// Reads a non-symlink regular file without blocking on FIFOs, capped at `max_bytes`.
-pub fn read_regular_file_capped(
-    path: &Path,
-    max_bytes: u64,
-    label: &str,
-) -> Result<Vec<u8>, SysError> {
-    validate_clean_dir_path(path, label)?;
-    let file = open_regular_read_nofollow(path)?;
-    let mut out = Vec::new();
-    let cap = max_bytes.saturating_add(1);
-    file.take(cap)
-        .read_to_end(&mut out)
-        .map_err(|e| SysError::Io(format!("read {label} `{}` failed: {e}", path.display())))?;
-    if out.len() as u64 > max_bytes {
-        return Err(SysError::Io(format!("{label} exceeds {max_bytes} bytes")));
-    }
-    Ok(out)
-}
-
-/// Atomically creates a new non-symlink `0600` regular file (`O_CREAT | O_EXCL | O_NOFOLLOW`).
-pub fn open_new_private_file(path: &Path, label: &str) -> Result<std::fs::File, SysError> {
-    validate_clean_dir_path(path, label)?;
-    let mut opts = OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        let flags = (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32;
-        opts.custom_flags(flags).mode(0o600);
-    }
-    let file = opts
-        .open(path)
-        .map_err(|e| SysError::Io(format!("create `{label}` failed: {e}")))?;
-    let fmeta = file
-        .metadata()
-        .map_err(|e| SysError::Io(format!("fstat `{label}` failed: {e}")))?;
-    if !fmeta.is_file() {
-        return Err(SysError::PathTraversal(format!(
-            "target `{label}` is not a regular file"
-        )));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = file.set_permissions(fs::Permissions::from_mode(0o600));
-    }
-    Ok(file)
 }
 
 fn write_new_private_file(path: &Path, bytes: &[u8], label: &str) -> Result<(), SysError> {

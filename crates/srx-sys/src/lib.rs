@@ -38,6 +38,28 @@ pub(crate) const fn is_bidi_or_invisible(c: char) -> bool {
     )
 }
 
+pub(crate) fn is_invisible_format(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{00AD}'
+                | '\u{034F}'
+                | '\u{061C}'
+                | '\u{115F}'
+                | '\u{1160}'
+                | '\u{17B4}'
+                | '\u{17B5}'
+                | '\u{180E}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{2028}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{3164}'
+                | '\u{FEFF}'
+                | '\u{FFA0}'
+                | '\u{FFF9}'..='\u{FFFB}'
+        )
+}
+
 const WINDOWS_RESERVED_NAMES: &[&str] = &[
     "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
     "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
@@ -61,10 +83,12 @@ pub use depot::{
     compute_manifest_commitment_xof48_hex, copy_depot_dir, decode_base45,
     decode_frontier_optical_frames, encode_base45, encode_frontier_optical_frames,
     export_depot_local, export_depot_local_with_slice_cap, import_depot_manifest_first,
-    open_new_private_file, parse_manifest_capped, parse_revoked_key_fingerprints,
-    read_regular_file_capped, stream_digest_pair,
+    parse_manifest_capped, parse_revoked_key_fingerprints, stream_digest_pair,
 };
-pub use fs::{ConfinedDir, NativeFs, write_atomic_batch_under};
+pub use fs::{
+    ConfinedDir, NativeFs, open_new_private_file, open_regular_read_nofollow,
+    read_regular_file_capped, validate_clean_dir_path, write_atomic_batch_under,
+};
 pub use hardware::{
     RawHostProbes, RawPowerState, RawProbeStatus, RawRemoteState, RawThermalState,
     classify_remote_env, detect_host_probes, detect_host_probes_fast, detect_self_pss_kib,
