@@ -41,6 +41,7 @@ pub struct DiffScanSummary {
     pub secret_hits: Vec<String>,
     pub bidi_hits: usize,
     pub script_hits: Vec<String>,
+    pub sensitive_hits: Vec<String>,
     pub emitted_diff: String,
     pub diff_truncated: bool,
 }
@@ -134,13 +135,23 @@ pub fn scan_pr_diff(raw_diff: &str, max_emit_bytes: usize) -> Result<DiffScanSum
     let diff_sha256 = sha256_hex(raw_diff.as_bytes())?;
     let mut added_lines = String::new();
     let mut script_hits = Vec::new();
+    let mut sensitive_hits = Vec::new();
     let mut bidi_hits = 0usize;
 
     for line in raw_diff.lines() {
-        if let Some(rest) = line.strip_prefix("+++ b/")
-            && is_forbidden_script_path(rest.trim())
-        {
-            script_hits.push(rest.trim().to_owned());
+        let path_candidate = line
+            .strip_prefix("+++ b/")
+            .or_else(|| line.strip_prefix("--- a/"))
+            .or_else(|| line.strip_prefix("rename from "))
+            .or_else(|| line.strip_prefix("rename to "));
+        if let Some(rest) = path_candidate {
+            let path = rest.trim();
+            if is_forbidden_script_path(path) {
+                script_hits.push(path.to_owned());
+            }
+            if is_sensitive_path(path) {
+                sensitive_hits.push(path.to_owned());
+            }
         }
         if line.starts_with('+') && !line.starts_with("+++ ") {
             let content = &line[1..];
@@ -153,6 +164,8 @@ pub fn scan_pr_diff(raw_diff: &str, max_emit_bytes: usize) -> Result<DiffScanSum
     }
     script_hits.sort();
     script_hits.dedup();
+    sensitive_hits.sort();
+    sensitive_hits.dedup();
     let secret_hits = scan_credentials(&added_lines);
 
     let (clean_full, _) = sanitize_bidi_text(&redact_secrets(raw_diff));
@@ -174,6 +187,7 @@ pub fn scan_pr_diff(raw_diff: &str, max_emit_bytes: usize) -> Result<DiffScanSum
         secret_hits,
         bidi_hits,
         script_hits,
+        sensitive_hits,
         emitted_diff,
         diff_truncated,
     })
@@ -213,7 +227,7 @@ query($owner: String!, $name: String!, $num: Int!) {
       author { login }
       authorAssociation
       closingIssuesReferences(first: 20) { nodes { number } }
-      files(first: 100) { nodes { path previousPath } }
+      files(first: 100) { nodes { path } }
       commits(first: 100) {
         totalCount
         nodes {
@@ -257,14 +271,12 @@ query($owner: String!, $name: String!, $num: Int!) {
     if let Some(files) = pr.get("files").and_then(|f| f.get_array("nodes")) {
         files_count = files.len();
         for f in files {
-            for key in ["path", "previousPath"] {
-                if let Some(p) = f.get_str(key) {
-                    if is_sensitive_path(p) {
-                        sensitive_paths.push(p.to_owned());
-                    }
-                    if is_forbidden_script_path(p) {
-                        file_script_hits.push(p.to_owned());
-                    }
+            if let Some(p) = f.get_str("path") {
+                if is_sensitive_path(p) {
+                    sensitive_paths.push(p.to_owned());
+                }
+                if is_forbidden_script_path(p) {
+                    file_script_hits.push(p.to_owned());
                 }
             }
         }
@@ -351,6 +363,9 @@ query($owner: String!, $name: String!, $num: Int!) {
         target.clone(),
     ])?;
     let diff_summary = scan_pr_diff(&diff_raw, max_diff_bytes)?;
+    sensitive_paths.extend(diff_summary.sensitive_hits.iter().cloned());
+    sensitive_paths.sort();
+    sensitive_paths.dedup();
     let mut all_script_hits = file_script_hits;
     all_script_hits.extend(diff_summary.script_hits.iter().cloned());
     all_script_hits.sort();

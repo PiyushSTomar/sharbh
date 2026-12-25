@@ -1341,7 +1341,7 @@ fn pr_dco_and_full_diff_scan_invariants() -> TestResult {
     );
 
     let mut big_diff = String::from(
-        "+++ b/.github/helper.py\n+print('hi')\n+++ b/scripts/bad.sh\n+echo hi\n+++ b/src/lib.rs\n+pub fn x() {}\n",
+        "rename from Cargo.toml\nrename to Cargo.bak\n--- a/.github/workflows/ci.yml\n+++ b/.github/helper.py\n+print('hi')\n+++ b/scripts/bad.sh\n+echo hi\n+++ b/src/lib.rs\n+pub fn x() {}\n",
     );
     big_diff.push_str(&format!("+{}\n", "a".repeat(MAX_PR_DIFF_BYTES + 256)));
     big_diff.push_str("+let leaked = \"ghp_supersecrettokenvalue123456\";\n");
@@ -1357,6 +1357,12 @@ fn pr_dco_and_full_diff_scan_invariants() -> TestResult {
     assert_eq!(scan.bidi_hits, 1);
     assert!(scan.script_hits.iter().any(|s| s == ".github/helper.py"));
     assert!(scan.script_hits.iter().any(|s| s == "scripts/bad.sh"));
+    assert!(scan.sensitive_hits.iter().any(|s| s == "Cargo.toml"));
+    assert!(
+        scan.sensitive_hits
+            .iter()
+            .any(|s| s == ".github/workflows/ci.yml")
+    );
     Ok(())
 }
 
