@@ -877,13 +877,23 @@ pub struct VerSurf76Report {
     pub passed: bool,
 }
 
-/// Result of `VER-SURF-77` (`srx-web` CSP split, zero browser storage tokens, editor island, gzip budgets).
+/// Result of `VER-SURF-77` (`srx-web` CSP split, zero browser storage tokens, editor island, WASM ABI, gzip budgets).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VerSurf77Report {
     pub csp_split_ok: bool,
     pub zero_storage_tokens_ok: bool,
     pub island_edit_undo_ok: bool,
     pub gzip_budgets_ok: bool,
+    #[serde(default)]
+    pub wasm_abi_ok: bool,
+    #[serde(default)]
+    pub wasm_artifact_measured: bool,
+    #[serde(default)]
+    pub wasm_raw_bytes: usize,
+    #[serde(default)]
+    pub wasm_gzip_bytes: usize,
+    #[serde(default)]
+    pub wasm_exports_verified: bool,
     pub passed: bool,
 }
 
@@ -1080,6 +1090,177 @@ fn ascii_subsequence_ci(query: &[u8], candidate: &[u8]) -> bool {
         }
     }
     false
+}
+
+/// Required `srx_web_editor_*` exports verified in compiled `srx_web.wasm`.
+const REQUIRED_WEB_EDITOR_WASM_EXPORTS: &[&str] = &[
+    "srx_web_editor_abi_version",
+    "srx_web_editor_in_prepare",
+    "srx_web_editor_in_ptr",
+    "srx_web_editor_out_ptr",
+    "srx_web_editor_out_len",
+    "srx_web_editor_init_runtime",
+    "srx_web_editor_open",
+    "srx_web_editor_insert",
+    "srx_web_editor_undo",
+    "srx_web_editor_redo",
+    "srx_web_editor_toggle_bookmark",
+    "srx_web_editor_find_regex",
+    "srx_web_editor_replace_regex_all",
+    "srx_web_editor_parse_goto",
+    "srx_web_editor_read_text",
+    "srx_web_editor_status_flags",
+    "srx_web_editor_reset",
+];
+
+fn read_wasm_leb128_u32(bytes: &[u8], pos: &mut usize) -> Result<u32, DriveError> {
+    let mut result = 0_u32;
+    let mut shift = 0_u32;
+    for _ in 0..5 {
+        let Some(&byte) = bytes.get(*pos) else {
+            return Err(DriveError::Surface("truncated WASM LEB128 u32".to_owned()));
+        };
+        *pos = pos.saturating_add(1);
+        let low = u32::from(byte & 0x7F);
+        if shift == 28 && (low & !0x0F) != 0 {
+            return Err(DriveError::Surface("WASM LEB128 u32 overflow".to_owned()));
+        }
+        result |= low << shift;
+        if (byte & 0x80) == 0 {
+            return Ok(result);
+        }
+        shift = shift.saturating_add(7);
+    }
+    Err(DriveError::Surface("WASM LEB128 u32 too long".to_owned()))
+}
+
+/// Parses WASM binary Section 7 (`export`) names without external tooling.
+pub fn parse_wasm_export_names(bytes: &[u8]) -> Result<Vec<String>, DriveError> {
+    const WASM_HEADER: &[u8; 8] = b"\0asm\x01\0\0\0";
+    if bytes.len() < WASM_HEADER.len() || &bytes[..WASM_HEADER.len()] != WASM_HEADER {
+        return Err(DriveError::Surface(
+            "invalid WASM magic or version header".to_owned(),
+        ));
+    }
+    let mut pos = WASM_HEADER.len();
+    let mut names = Vec::new();
+    while pos < bytes.len() {
+        let section_id = bytes[pos];
+        pos = pos.saturating_add(1);
+        let section_size = read_wasm_leb128_u32(bytes, &mut pos)? as usize;
+        let section_end = pos
+            .checked_add(section_size)
+            .filter(|&end| end <= bytes.len())
+            .ok_or_else(|| DriveError::Surface("WASM section exceeds file bounds".to_owned()))?;
+        if section_id == 7 {
+            let mut sec_pos = pos;
+            let count = read_wasm_leb128_u32(bytes, &mut sec_pos)?;
+            for _ in 0..count {
+                let name_len = read_wasm_leb128_u32(bytes, &mut sec_pos)? as usize;
+                let name_end = sec_pos
+                    .checked_add(name_len)
+                    .filter(|&end| end <= section_end)
+                    .ok_or_else(|| {
+                        DriveError::Surface("WASM export name exceeds section bounds".to_owned())
+                    })?;
+                let name_slice = &bytes[sec_pos..name_end];
+                let name = std::str::from_utf8(name_slice)
+                    .map_err(|_| DriveError::Surface("WASM export name is not UTF-8".to_owned()))?;
+                names.push(name.to_owned());
+                sec_pos = name_end;
+                if sec_pos >= section_end {
+                    return Err(DriveError::Surface(
+                        "truncated WASM export kind byte".to_owned(),
+                    ));
+                }
+                sec_pos = sec_pos.saturating_add(1);
+                let _index = read_wasm_leb128_u32(bytes, &mut sec_pos)?;
+                if sec_pos > section_end {
+                    return Err(DriveError::Surface(
+                        "WASM export index exceeds section bounds".to_owned(),
+                    ));
+                }
+            }
+            if sec_pos != section_end {
+                return Err(DriveError::Surface(
+                    "trailing bytes in WASM export section".to_owned(),
+                ));
+            }
+        }
+        pos = section_end;
+    }
+    Ok(names)
+}
+
+fn find_srx_web_wasm_path() -> Option<std::path::PathBuf> {
+    if let Some(explicit) = std::env::var_os("SRX_WEB_WASM_PATH") {
+        return Some(std::path::PathBuf::from(explicit));
+    }
+    let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let workspace_root = manifest_dir.parent()?.parent()?;
+    for profile in ["dist", "release"] {
+        let candidate = workspace_root
+            .join("target")
+            .join("wasm32-unknown-unknown")
+            .join(profile)
+            .join("srx_web.wasm");
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+fn exercise_srx_web_wasm_abi() -> bool {
+    let mut ok = srx_web::srx_web_editor_reset() == srx_web::RC_OK
+        && srx_web::srx_web_editor_abi_version() == srx_web::WEB_EDITOR_ABI_VERSION
+        && srx_web::srx_web_editor_init_runtime(1440, 900, 1, 0) == srx_web::RC_OK;
+
+    let path = "src/lib.rs";
+    let body = "alpha beta alpha";
+    let mut payload = Vec::with_capacity(path.len() + body.len());
+    payload.extend_from_slice(path.as_bytes());
+    payload.extend_from_slice(body.as_bytes());
+    ok = ok
+        && srx_web::wasm_abi_write_input(&payload) == srx_web::RC_OK
+        && srx_web::srx_web_editor_open(path.len() as u32, body.len() as u32) == srx_web::RC_OK;
+
+    let ins = "hi ";
+    ok = ok
+        && srx_web::wasm_abi_write_input(ins.as_bytes()) == srx_web::RC_OK
+        && srx_web::srx_web_editor_insert(ins.len() as u32) == srx_web::RC_OK
+        && (srx_web::srx_web_editor_status_flags() & srx_web::STATUS_ISLAND_DIRTY) != 0
+        && srx_web::srx_web_editor_read_text() == srx_web::RC_OK
+        && String::from_utf8(srx_web::wasm_abi_read_output())
+            .ok()
+            .as_deref()
+            == Some("hi alpha beta alpha");
+
+    ok = ok
+        && srx_web::wasm_abi_write_input(b"alpha") == srx_web::RC_OK
+        && srx_web::srx_web_editor_find_regex(5, 1) == srx_web::RC_OK
+        && srx_web::srx_web_editor_last_count() == 2
+        && srx_web::wasm_abi_write_input(b"alphaomega") == srx_web::RC_OK
+        && srx_web::srx_web_editor_replace_regex_all(5, 5, 1) == srx_web::RC_OK
+        && srx_web::srx_web_editor_last_count() == 2;
+
+    ok = ok
+        && srx_web::srx_web_editor_undo() == srx_web::RC_OK
+        && srx_web::srx_web_editor_redo() == srx_web::RC_OK
+        && srx_web::srx_web_editor_toggle_bookmark(0) == srx_web::RC_OK
+        && srx_web::srx_web_editor_last_count() == 1;
+
+    let query = "src/lib.rs@main:12:3";
+    ok = ok
+        && srx_web::wasm_abi_write_input(query.as_bytes()) == srx_web::RC_OK
+        && srx_web::srx_web_editor_parse_goto(query.len() as u32) == srx_web::RC_OK
+        && String::from_utf8(srx_web::wasm_abi_read_output())
+            .ok()
+            .is_some_and(|json| {
+                json.contains("\"symbol\":\"main\"") && json.contains("\"line\":12")
+            });
+
+    ok && srx_web::srx_web_editor_reset() == srx_web::RC_OK
 }
 
 impl DriveRunner {
@@ -6031,7 +6212,7 @@ impl DriveRunner {
         })
     }
 
-    /// Runs `VER-SURF-77`: `srx-web` CSP split, zero browser storage tokens, editor island, gzip budgets.
+    /// Runs `VER-SURF-77`: `srx-web` CSP split, zero browser storage tokens, editor island, WASM ABI, gzip budgets.
     pub fn run_ver_surf_77(&self) -> Result<VerSurf77Report, DriveError> {
         let worker_csp = srx_web::build_worker_csp(&[], srx_proto::EgressTier::AirgapLocal)
             .map_err(|e| DriveError::Surface(format!("vs77 worker csp: {e}")))?;
@@ -6049,7 +6230,7 @@ impl DriveRunner {
             && airgap_relay_blocked;
 
         let index_html = include_str!("../../srx-web/index.html");
-        let zero_storage_tokens_ok = srx_web::validate_bundle_hygiene(index_html).is_ok()
+        let mut zero_storage_tokens_ok = srx_web::validate_bundle_hygiene(index_html).is_ok()
             && srx_web::FORBIDDEN_WASM_RUNTIME_TOKENS
                 .iter()
                 .all(|tok| srx_web::validate_bundle_hygiene(tok).is_err());
@@ -6060,17 +6241,61 @@ impl DriveRunner {
             && island.undo().is_ok_and(|changed| changed)
             && island.text() == "hello";
 
-        let core_gz = crate::gates::measure_gzip_bytes_for_payload(index_html.as_bytes())?;
-        let total_bundle = format!("{index_html}\n{worker_csp}");
-        let total_gz = crate::gates::measure_gzip_bytes_for_payload(total_bundle.as_bytes())?;
-        let gzip_budgets_ok = core_gz <= 2_097_152 && total_gz < 8_388_608;
-        let passed =
-            csp_split_ok && zero_storage_tokens_ok && island_edit_undo_ok && gzip_budgets_ok;
+        let wasm_abi_ok = exercise_srx_web_wasm_abi();
+
+        let (
+            wasm_artifact_measured,
+            wasm_raw_bytes,
+            wasm_gzip_bytes,
+            wasm_exports_verified,
+            gzip_budgets_ok,
+        ) = if let Some(wasm_path) = find_srx_web_wasm_path() {
+            let wasm_bytes = std::fs::read(&wasm_path).map_err(|e| {
+                DriveError::Surface(format!("vs77 failed to read {}: {e}", wasm_path.display()))
+            })?;
+            let raw_len = wasm_bytes.len();
+            let exports = parse_wasm_export_names(&wasm_bytes)?;
+            let exports_ok = REQUIRED_WEB_EDITOR_WASM_EXPORTS
+                .iter()
+                .all(|req| exports.iter().any(|name| name == req));
+            let wasm_lossy = String::from_utf8_lossy(&wasm_bytes);
+            zero_storage_tokens_ok =
+                zero_storage_tokens_ok && srx_web::validate_bundle_hygiene(&wasm_lossy).is_ok();
+            let core_gz = crate::gates::measure_gzip_bytes_for_payload(&wasm_bytes)?;
+            let mut total_bundle =
+                Vec::with_capacity(wasm_bytes.len() + index_html.len() + worker_csp.len() + 2);
+            total_bundle.extend_from_slice(&wasm_bytes);
+            total_bundle.push(b'\n');
+            total_bundle.extend_from_slice(index_html.as_bytes());
+            total_bundle.push(b'\n');
+            total_bundle.extend_from_slice(worker_csp.as_bytes());
+            let total_gz = crate::gates::measure_gzip_bytes_for_payload(&total_bundle)?;
+            let budgets_ok = raw_len >= 16_384 && core_gz <= 2_097_152 && total_gz < 8_388_608;
+            (true, raw_len, core_gz, exports_ok, budgets_ok)
+        } else {
+            let core_gz = crate::gates::measure_gzip_bytes_for_payload(index_html.as_bytes())?;
+            let total_bundle = format!("{index_html}\n{worker_csp}");
+            let total_gz = crate::gates::measure_gzip_bytes_for_payload(total_bundle.as_bytes())?;
+            let budgets_ok = core_gz <= 2_097_152 && total_gz < 8_388_608;
+            (false, 0, core_gz, false, budgets_ok)
+        };
+
+        let passed = csp_split_ok
+            && zero_storage_tokens_ok
+            && island_edit_undo_ok
+            && wasm_abi_ok
+            && gzip_budgets_ok
+            && (!wasm_artifact_measured || wasm_exports_verified);
         Ok(VerSurf77Report {
             csp_split_ok,
             zero_storage_tokens_ok,
             island_edit_undo_ok,
             gzip_budgets_ok,
+            wasm_abi_ok,
+            wasm_artifact_measured,
+            wasm_raw_bytes,
+            wasm_gzip_bytes,
+            wasm_exports_verified,
             passed,
         })
     }

@@ -157,11 +157,34 @@ pub fn build_worker_csp(relay_urls: &[String], egress: EgressTier) -> Result<Str
     ))
 }
 
+/// Matches `token` only on ASCII alphabetic word boundaries so Unicode script names such as
+/// `Devanagari` and `Nandinagari` do not trigger a false positive for `naga`.
+fn contains_word_token(haystack: &str, token: &str) -> bool {
+    let bytes = haystack.as_bytes();
+    let mut offset = 0;
+    while let Some(rel) = haystack[offset..].find(token) {
+        let start = offset + rel;
+        let end = start + token.len();
+        let prev_alpha = start > 0 && bytes[start - 1].is_ascii_alphabetic();
+        let next_alpha = end < bytes.len() && bytes[end].is_ascii_alphabetic();
+        if !prev_alpha && !next_alpha {
+            return true;
+        }
+        offset = start + 1;
+    }
+    false
+}
+
 /// Verifies rendered client bundle text contains zero banned runtime or storage tokens.
 pub fn validate_bundle_hygiene(bundle_text: &str) -> Result<(), WebError> {
     let lower = bundle_text.to_ascii_lowercase();
     for &token in FORBIDDEN_WASM_RUNTIME_TOKENS {
-        if lower.contains(token) {
+        let matched = if token == "naga" {
+            contains_word_token(&lower, token)
+        } else {
+            lower.contains(token)
+        };
+        if matched {
             return Err(WebError::Forbidden(format!(
                 "Forbidden web runtime token detected: {token}"
             )));
@@ -203,5 +226,10 @@ mod tests {
         assert!(worker_csp.contains("connect-src 'self' wss://relay.example.com:443/ws"));
         assert!(validate_bundle_hygiene("clean wasm bundle").is_ok());
         assert!(validate_bundle_hygiene("uses localStorage").is_err());
+        assert!(validate_bundle_hygiene("naga").is_err());
+        assert!(validate_bundle_hygiene("naga::front::wgsl").is_err());
+        assert!(validate_bundle_hygiene("crates/naga-0.24").is_err());
+        assert!(validate_bundle_hygiene("Devanagari Nandinagari").is_ok());
+        assert!(validate_bundle_hygiene("Devanagari naga::ir").is_err());
     }
 }

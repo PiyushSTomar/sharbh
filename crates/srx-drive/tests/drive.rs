@@ -1235,11 +1235,51 @@ fn ver_surf_77_web_csp_split_storage_hygiene_and_gzip_budgets() {
     let report = DriveRunner::new()
         .run_ver_surf_77()
         .unwrap_or_else(|e| panic!("ver_surf_77: {e}"));
+    eprintln!(
+        "VER-SURF-77: measured={} raw={} gz={} exports_verified={} wasm_abi_ok={} gzip_budgets_ok={}",
+        report.wasm_artifact_measured,
+        report.wasm_raw_bytes,
+        report.wasm_gzip_bytes,
+        report.wasm_exports_verified,
+        report.wasm_abi_ok,
+        report.gzip_budgets_ok,
+    );
     assert!(report.csp_split_ok);
     assert!(report.zero_storage_tokens_ok);
     assert!(report.island_edit_undo_ok);
+    assert!(report.wasm_abi_ok);
     assert!(report.gzip_budgets_ok);
+    if std::env::var_os("SRX_WEB_WASM_PATH").is_some() {
+        assert!(report.wasm_artifact_measured);
+        assert!(report.wasm_exports_verified);
+        assert!(report.wasm_raw_bytes >= 16_384);
+        assert!(report.wasm_gzip_bytes <= 2_097_152);
+    }
     assert!(report.passed);
+}
+
+#[test]
+fn parse_wasm_export_names_validates_magic_and_section_7() {
+    assert!(srx_drive::parse_wasm_export_names(b"not-wasm").is_err());
+    // Valid WASM header + empty custom section (id=0, len=1, name_len=0) + export section (id=7)
+    // exporting function "ping" (idx 0) and memory "mem" (idx 0).
+    let mut bytes = Vec::from(*b"\0asm\x01\0\0\0");
+    bytes.extend_from_slice(&[0, 1, 0]);
+    let mut sec7 = Vec::new();
+    sec7.push(2); // count = 2
+    sec7.push(4);
+    sec7.extend_from_slice(b"ping");
+    sec7.push(0); // func
+    sec7.push(0); // index
+    sec7.push(3);
+    sec7.extend_from_slice(b"mem");
+    sec7.push(2); // mem
+    sec7.push(0); // index
+    bytes.push(7);
+    bytes.push(sec7.len() as u8);
+    bytes.extend_from_slice(&sec7);
+    let names = srx_drive::parse_wasm_export_names(&bytes).unwrap_or_else(|e| panic!("parse: {e}"));
+    assert_eq!(names, vec!["ping".to_owned(), "mem".to_owned()]);
 }
 
 #[test]

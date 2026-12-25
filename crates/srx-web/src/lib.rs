@@ -1,4 +1,5 @@
-#![forbid(unsafe_code)]
+#![cfg_attr(not(target_arch = "wasm32"), forbid(unsafe_code))]
+#![cfg_attr(target_arch = "wasm32", deny(unsafe_code))]
 #![deny(rust_2018_idioms)]
 
 //! Origin-isolated pure-Rust web workspace shell and loopback HTTP server (`app.sharbh.dev`).
@@ -16,6 +17,7 @@ pub mod security;
 pub mod server;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ui;
+pub mod wasm_abi;
 pub mod wasm_client;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod workspace;
@@ -70,6 +72,19 @@ pub use ui::{
     build_icons_sprite_svg, render_editor_island_page, render_file_icon_use, render_icon_use,
     render_marketplace_page, render_plugin_catalog_html, render_posture_badges_html,
     render_sandboxed_plugin_iframe_html, render_tv_plugin_approval_chip_html, render_tv_wallboard,
+};
+pub use wasm_abi::{
+    MAX_WASM_IO_BYTES, RC_EDIT_FAILED, RC_INVALID_UTF8, RC_NO_CHANGE, RC_OK, RC_OUT_OF_RANGE,
+    RC_POISONED, RC_REGEX_ERROR, RC_SERIALIZE_ERROR, RC_TOO_LARGE, RC_UNINIT,
+    STATUS_DISTRACTION_FREE, STATUS_ISLAND_DIRTY, STATUS_ISLAND_INIT, STATUS_LARGE_FILE_MODE,
+    STATUS_RUNTIME_INIT, WEB_EDITOR_ABI_VERSION, srx_web_editor_abi_version,
+    srx_web_editor_find_regex, srx_web_editor_in_len, srx_web_editor_in_prepare,
+    srx_web_editor_in_ptr, srx_web_editor_init_runtime, srx_web_editor_insert,
+    srx_web_editor_last_count, srx_web_editor_open, srx_web_editor_out_len, srx_web_editor_out_ptr,
+    srx_web_editor_parse_goto, srx_web_editor_read_text, srx_web_editor_redo,
+    srx_web_editor_replace_regex_all, srx_web_editor_reset, srx_web_editor_soft_redo,
+    srx_web_editor_soft_undo, srx_web_editor_status_flags, srx_web_editor_toggle_bookmark,
+    srx_web_editor_undo, wasm_abi_read_output, wasm_abi_write_input,
 };
 pub use wasm_client::{
     Canvas2dDrawOp, GLYPH_FLAG_BOLD, GLYPH_FLAG_ITALIC, GLYPH_FLAG_UNDERLINE,

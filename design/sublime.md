@@ -612,7 +612,7 @@ pub struct EditorViewportDiff {
 | `VER-SURF-74` | `srx-drive` | `srx edit -w` + killed GUI | OS wait pipe wakes CLI within `WAIT_ATTACH_TIMEOUT_MS` with non-zero exit; `0` RPC slots held |
 | `VER-SURF-75` | `srx-drive` | Linked-worktree `.git` gitfile | Accepts valid `COMMIT_EDITMSG`; rejects spoofed `gitdir:`, `.git/hooks/COMMIT_EDITMSG`, and FIFO targets |
 | `VER-SURF-76` | `srx-drive` | `srx-tui` (`80x24` and `120x40`) | `< 30 MiB` RSS; `<= 2 MiB` pager LRU; `KKP` active; Tab isolated; `50 ms` `esc_timeout_ms` |
-| `VER-SURF-77` | `srx-drive` | `srx-web` release `wasm32` | Zero browser storage API calls; Document-vs-Worker CSP; core `<= 2.0 MiB` / total `< 8.0 MiB` gzip |
+| `VER-SURF-77` | `srx-drive` | `srx-web` `wasm32` (`release` and `dist`) | Zero browser storage API calls; Document-vs-Worker CSP; `srx_web_editor_*` C-ABI (`crates/srx-web/src/wasm_abi.rs`, zero `unsafe` blocks); `release` `1,075,383` B raw / `346,654` B gzip and `dist` `862,513` B raw / `305,763` B gzip (`<= 2.0 MiB` core / `< 8.0 MiB` total) |
 | `VER-SURF-78` | `srx-drive` | `srx-mobile` header + library | Exactly 8 C-ABI symbols in `srx_mobile.h` and `libsrx_mobile.{a,so}`; `> 64 KiB` draft fails closed |
 
 ### Verification Plan
