@@ -870,6 +870,14 @@ class GatewayClient(
                         .put("t3_untrusted_hooks_blocked", settings.t3UntrustedHooksBlocked)
                         .put("require_approval_for_new_devices", settings.requireApprovalForNewDevices)
                         .put("show_byo_quota_telemetry", settings.showByoQuotaTelemetry)
+                        .put("default_agent_mode", settings.defaultAgentMode)
+                        .put("compaction_buffer_pct", settings.compactionBufferPct)
+                        .put("theme_slug", settings.themeSlug)
+                        .put("diff_mode", settings.diffMode)
+                        .put("show_thinking", settings.showThinking)
+                        .put("keymap_mode", settings.keymapMode)
+                        .put("two_phase_revert", settings.twoPhaseRevert)
+                        .put("voice_safety_gate", settings.voiceSafetyGate)
                         .put("project_scoped", projectScoped)
                         .put("trusted_workspace", !projectScoped),
                 ),

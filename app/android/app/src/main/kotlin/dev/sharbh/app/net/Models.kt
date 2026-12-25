@@ -1133,6 +1133,14 @@ data class AntigravitySettings(
     val t3UntrustedHooksBlocked: Boolean = true,
     val requireApprovalForNewDevices: Boolean = true,
     val showByoQuotaTelemetry: Boolean = true,
+    val defaultAgentMode: String = "Build",
+    val compactionBufferPct: Int = 20,
+    val themeSlug: String = "sharbh-dark",
+    val diffMode: String = "unified",
+    val showThinking: Boolean = false,
+    val keymapMode: String = "cua",
+    val twoPhaseRevert: Boolean = true,
+    val voiceSafetyGate: Boolean = true,
 ) {
     companion object {
         private fun presetRank(p: String): Int = when (p) {
@@ -1172,6 +1180,14 @@ data class AntigravitySettings(
                 t3UntrustedHooksBlocked = json.optBoolean("t3_untrusted_hooks_blocked", true),
                 requireApprovalForNewDevices = json.optBoolean("require_approval_for_new_devices", true),
                 showByoQuotaTelemetry = json.optBoolean("show_byo_quota_telemetry", true),
+                defaultAgentMode = json.optString("default_agent_mode", "Build"),
+                compactionBufferPct = json.optInt("compaction_buffer_pct", 20),
+                themeSlug = json.optString("theme_slug", "sharbh-dark"),
+                diffMode = json.optString("diff_mode", "unified"),
+                showThinking = json.optBoolean("show_thinking", false),
+                keymapMode = json.optString("keymap_mode", "cua"),
+                twoPhaseRevert = json.optBoolean("two_phase_revert", true),
+                voiceSafetyGate = json.optBoolean("voice_safety_gate", true),
             )
         }
     }
@@ -1194,6 +1210,14 @@ data class AntigravitySettings(
             defaultPrBaseBranch = incoming.defaultPrBaseBranch,
             t3UntrustedHooksBlocked = t3UntrustedHooksBlocked || incoming.t3UntrustedHooksBlocked,
             requireApprovalForNewDevices = requireApprovalForNewDevices || incoming.requireApprovalForNewDevices,
+            defaultAgentMode = incoming.defaultAgentMode,
+            compactionBufferPct = incoming.compactionBufferPct.coerceIn(5, 50),
+            themeSlug = incoming.themeSlug,
+            diffMode = incoming.diffMode,
+            showThinking = incoming.showThinking,
+            keymapMode = incoming.keymapMode,
+            twoPhaseRevert = twoPhaseRevert || incoming.twoPhaseRevert,
+            voiceSafetyGate = voiceSafetyGate || incoming.voiceSafetyGate,
         )
     }
 }

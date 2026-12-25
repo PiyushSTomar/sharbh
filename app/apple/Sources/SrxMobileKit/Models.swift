@@ -1279,6 +1279,14 @@ public struct AntigravitySettings: Codable, Equatable, Sendable {
     public var t3UntrustedHooksBlocked: Bool
     public var requireApprovalForNewDevices: Bool
     public var showByoQuotaTelemetry: Bool
+    public var defaultAgentMode: String
+    public var compactionBufferPct: Int
+    public var themeSlug: String
+    public var diffMode: String
+    public var showThinking: Bool
+    public var keymapMode: String
+    public var twoPhaseRevert: Bool
+    public var voiceSafetyGate: Bool
 
     enum CodingKeys: String, CodingKey {
         case preset
@@ -1300,6 +1308,14 @@ public struct AntigravitySettings: Codable, Equatable, Sendable {
         case t3UntrustedHooksBlocked = "t3_untrusted_hooks_blocked"
         case requireApprovalForNewDevices = "require_approval_for_new_devices"
         case showByoQuotaTelemetry = "show_byo_quota_telemetry"
+        case defaultAgentMode = "default_agent_mode"
+        case compactionBufferPct = "compaction_buffer_pct"
+        case themeSlug = "theme_slug"
+        case diffMode = "diff_mode"
+        case showThinking = "show_thinking"
+        case keymapMode = "keymap_mode"
+        case twoPhaseRevert = "two_phase_revert"
+        case voiceSafetyGate = "voice_safety_gate"
     }
 
     public init(
@@ -1321,7 +1337,15 @@ public struct AntigravitySettings: Codable, Equatable, Sendable {
         controlPlanePortOffset: Int = 0,
         t3UntrustedHooksBlocked: Bool = true,
         requireApprovalForNewDevices: Bool = true,
-        showByoQuotaTelemetry: Bool = true
+        showByoQuotaTelemetry: Bool = true,
+        defaultAgentMode: String = "Build",
+        compactionBufferPct: Int = 20,
+        themeSlug: String = "sharbh-dark",
+        diffMode: String = "unified",
+        showThinking: Bool = false,
+        keymapMode: String = "cua",
+        twoPhaseRevert: Bool = true,
+        voiceSafetyGate: Bool = true
     ) {
         self.activeModel = activeModel
         self.thinkingLevel = thinkingLevel
@@ -1342,6 +1366,14 @@ public struct AntigravitySettings: Codable, Equatable, Sendable {
         self.t3UntrustedHooksBlocked = t3UntrustedHooksBlocked
         self.requireApprovalForNewDevices = requireApprovalForNewDevices
         self.showByoQuotaTelemetry = showByoQuotaTelemetry
+        self.defaultAgentMode = defaultAgentMode
+        self.compactionBufferPct = compactionBufferPct
+        self.themeSlug = themeSlug
+        self.diffMode = diffMode
+        self.showThinking = showThinking
+        self.keymapMode = keymapMode
+        self.twoPhaseRevert = twoPhaseRevert
+        self.voiceSafetyGate = voiceSafetyGate
     }
 
     public init(from decoder: Decoder) throws {
@@ -1365,6 +1397,24 @@ public struct AntigravitySettings: Codable, Equatable, Sendable {
         t3UntrustedHooksBlocked = try c.decodeIfPresent(Bool.self, forKey: .t3UntrustedHooksBlocked) ?? true
         requireApprovalForNewDevices = try c.decodeIfPresent(Bool.self, forKey: .requireApprovalForNewDevices) ?? true
         showByoQuotaTelemetry = try c.decodeIfPresent(Bool.self, forKey: .showByoQuotaTelemetry) ?? true
+        defaultAgentMode = try c.decodeIfPresent(String.self, forKey: .defaultAgentMode) ?? "Build"
+        compactionBufferPct = try c.decodeIfPresent(Int.self, forKey: .compactionBufferPct) ?? 20
+        themeSlug = try c.decodeIfPresent(String.self, forKey: .themeSlug) ?? "sharbh-dark"
+        diffMode = try c.decodeIfPresent(String.self, forKey: .diffMode) ?? "unified"
+        showThinking = try c.decodeIfPresent(Bool.self, forKey: .showThinking) ?? false
+        keymapMode = try c.decodeIfPresent(String.self, forKey: .keymapMode) ?? "cua"
+        twoPhaseRevert = try c.decodeIfPresent(Bool.self, forKey: .twoPhaseRevert) ?? true
+        voiceSafetyGate = try c.decodeIfPresent(Bool.self, forKey: .voiceSafetyGate) ?? true
+    }
+
+    public func clampedForUntrustedWorkspace(baseline: AntigravitySettings) -> AntigravitySettings {
+        var copy = self
+        if baseline.twoPhaseRevert { copy.twoPhaseRevert = true }
+        if baseline.voiceSafetyGate { copy.voiceSafetyGate = true }
+        if baseline.sandboxEnabled { copy.sandboxEnabled = true }
+        if baseline.t3UntrustedHooksBlocked { copy.t3UntrustedHooksBlocked = true }
+        if baseline.requireApprovalForNewDevices { copy.requireApprovalForNewDevices = true }
+        return copy
     }
 }
 

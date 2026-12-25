@@ -1587,6 +1587,28 @@ struct SettingsScreen: View {
                     Toggle("Project-Scoped (tighten-only)", isOn: $store.antigravityProjectScoped)
                     Toggle("Notifications", isOn: $store.antigravitySettings.notificationsEnabled)
                     Toggle("Keep Awake", isOn: $store.antigravitySettings.keepAwake)
+                    Picker("Default Agent Mode", selection: $store.antigravitySettings.defaultAgentMode) {
+                        Text("Build").tag("Build")
+                        Text("Plan").tag("Plan")
+                        Text("General").tag("General")
+                        Text("Explore").tag("Explore")
+                    }
+                    Stepper("Compaction Buffer: \(store.antigravitySettings.compactionBufferPct)%", value: $store.antigravitySettings.compactionBufferPct, in: 5...50)
+                    TextField("Theme Slug", text: $store.antigravitySettings.themeSlug)
+                    Picker("Diff Mode", selection: $store.antigravitySettings.diffMode) {
+                        Text("unified").tag("unified")
+                        Text("split").tag("split")
+                    }
+                    Picker("Keymap Mode", selection: $store.antigravitySettings.keymapMode) {
+                        Text("cua").tag("cua")
+                        Text("vim").tag("vim")
+                        Text("helix").tag("helix")
+                        Text("sublime").tag("sublime")
+                        Text("vscode").tag("vscode")
+                    }
+                    Toggle("Show Thinking Blocks", isOn: $store.antigravitySettings.showThinking)
+                    Toggle("Two-Phase Revert", isOn: $store.antigravitySettings.twoPhaseRevert)
+                    Toggle("Voice Safety Gate (Persisted)", isOn: $store.antigravitySettings.voiceSafetyGate)
                     Button("Save Antigravity Settings") {
                         Task { await store.saveAntigravitySettings() }
                     }

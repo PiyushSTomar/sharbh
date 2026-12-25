@@ -656,6 +656,30 @@ class GatewayAndThemeTest {
         assertThrows(IllegalStateException::class.java) {
             kiosk.updateAntigravitySettings(decodedT3)
         }
+        val decodedOc = AntigravitySettings.fromJson(
+            JSONObject("""{"default_agent_mode":"Plan","compaction_buffer_pct":35,"theme_slug":"nord-frost","diff_mode":"split","show_thinking":true,"keymap_mode":"vim","two_phase_revert":true,"voice_safety_gate":true}"""),
+        )
+        assertEquals("Plan", decodedOc.defaultAgentMode)
+        assertEquals(35, decodedOc.compactionBufferPct)
+        assertEquals("nord-frost", decodedOc.themeSlug)
+        assertEquals("split", decodedOc.diffMode)
+        assertTrue(decodedOc.showThinking)
+        assertEquals("vim", decodedOc.keymapMode)
+        assertTrue(decodedOc.twoPhaseRevert)
+        assertTrue(decodedOc.voiceSafetyGate)
+        val ocClamped = base.applyClamped(
+            base.copy(
+                defaultAgentMode = "Explore",
+                compactionBufferPct = 90,
+                twoPhaseRevert = false,
+                voiceSafetyGate = false,
+            ),
+            trustedWorkspace = false,
+        )
+        assertEquals("Explore", ocClamped.defaultAgentMode)
+        assertEquals(50, ocClamped.compactionBufferPct)
+        assertTrue(ocClamped.twoPhaseRevert)
+        assertTrue(ocClamped.voiceSafetyGate)
         assertThrows(IllegalStateException::class.java) {
             kiosk.spawnSubagent("research", "Researcher", "Check docs")
         }

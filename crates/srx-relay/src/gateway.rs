@@ -554,12 +554,24 @@ async fn handle_client(
             "/settings",
             "/export",
         ];
+        let live: srx_proto::AntigravitySettingsDto =
+            match daemon_rpc(config.state_dir.clone(), CMD_SETTINGS_GET, Vec::new()).await {
+                Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
+                Err(_) => srx_proto::AntigravitySettingsDto::default(),
+            };
         let body = serde_json::json!({
             "categories": categories,
             "category_count": categories.len(),
             "slash_commands": slash_commands,
             "slash_command_count": slash_commands.len(),
-            "compaction_buffer_pct": 20,
+            "default_agent_mode": live.default_agent_mode,
+            "compaction_buffer_pct": live.compaction_buffer_pct,
+            "theme_slug": live.theme_slug,
+            "diff_mode": live.diff_mode,
+            "show_thinking": live.show_thinking,
+            "keymap_mode": live.keymap_mode,
+            "two_phase_revert": live.two_phase_revert,
+            "voice_safety_gate": live.voice_safety_gate,
             "secret_storage": "os_keyring_only",
             "ct_log_leaks": false,
         });

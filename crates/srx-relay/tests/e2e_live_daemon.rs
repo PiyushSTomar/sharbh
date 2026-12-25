@@ -1185,6 +1185,42 @@ done\n",
         );
         assert!(st_body.contains("compaction_buffer_pct"), "{st_body}");
 
+        // Wave 13: update OpenCode settings via /api/v1/settings/antigravity and verify live /api/v1/settings.
+        let (up_head, up_body) = http_post(
+            port,
+            "/api/v1/settings/antigravity",
+            root_token,
+            r#"{"compaction_buffer_pct":35,"default_agent_mode":"Plan","diff_mode":"split","keymap_mode":"vim","theme_slug":"nord-frost","show_thinking":true}"#,
+        )
+        .await;
+        assert!(
+            up_head.starts_with("HTTP/1.1 200 OK"),
+            "{up_head} {up_body}"
+        );
+        let (st2_head, st2_body) = http_get(port, "/api/v1/settings", Some(root_token)).await;
+        assert!(
+            st2_head.starts_with("HTTP/1.1 200 OK"),
+            "{st2_head} {st2_body}"
+        );
+        let st2: Value = serde_json::from_str(&st2_body).unwrap_or_default();
+        assert_eq!(st2["category_count"], 14);
+        assert_eq!(st2["slash_command_count"], 16);
+        assert_eq!(st2["compaction_buffer_pct"], 35);
+        assert_eq!(st2["default_agent_mode"], "Plan");
+        assert_eq!(st2["diff_mode"], "split");
+        assert_eq!(st2["keymap_mode"], "vim");
+        assert_eq!(st2["theme_slug"], "nord-frost");
+        assert_eq!(st2["show_thinking"], true);
+        assert_eq!(st2["two_phase_revert"], true);
+        assert_eq!(st2["voice_safety_gate"], true);
+        let _ = http_post(
+            port,
+            "/api/v1/settings/antigravity",
+            root_token,
+            r#"{"default_agent_mode":"Build"}"#,
+        )
+        .await;
+
         // 2. Chat session lifecycle: create, prompt, btw, get, compact, revert, interrupt, move, export, import, inbox/cancel.
         let (cr_head, cr_body) = http_post(
             port,

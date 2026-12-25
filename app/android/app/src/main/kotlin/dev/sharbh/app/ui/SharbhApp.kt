@@ -2509,6 +2509,7 @@ private fun SettingsScreen(
                                 t3UntrustedHooksBlocked = settings.t3UntrustedHooksBlocked,
                                 requireApprovalForNewDevices = settings.requireApprovalForNewDevices,
                                 showByoQuotaTelemetry = settings.showByoQuotaTelemetry,
+                                voiceSafetyGate = settings.voiceSafetyGate,
                             )
                             Thread {
                                 val res = runCatching { client.updateAntigravitySettings(req) }
@@ -2566,6 +2567,14 @@ private fun SettingsScreen(
             var adeNotif by remember { mutableStateOf(true) }
             var adeKeepAwake by remember { mutableStateOf(false) }
             var adeProjectScoped by remember { mutableStateOf(false) }
+            var ocAgentMode by remember { mutableStateOf("Build") }
+            var ocBufferPct by remember { mutableStateOf(20) }
+            var ocThemeSlug by remember { mutableStateOf("sharbh-dark") }
+            var ocDiffMode by remember { mutableStateOf("unified") }
+            var ocShowThinking by remember { mutableStateOf(false) }
+            var ocKeymapMode by remember { mutableStateOf("cua") }
+            var ocTwoPhaseRevert by remember { mutableStateOf(true) }
+            var ocVoiceGate by remember { mutableStateOf(true) }
             var adeStatus by remember { mutableStateOf("Workflows: ${antigravityMobileWorkflows.joinToString(" ")}") }
             LaunchedEffect(client.baseUrl, client.token) {
                 if (client.token.isNotEmpty()) {
@@ -2643,6 +2652,48 @@ private fun SettingsScreen(
                         Text("Project-scoped")
                         Switch(checked = adeProjectScoped, onCheckedChange = { adeProjectScoped = it })
                     }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(onClick = {
+                            ocAgentMode = when (ocAgentMode) {
+                                "Build" -> "Plan"
+                                "Plan" -> "General"
+                                "General" -> "Explore"
+                                else -> "Build"
+                            }
+                        }) { Text("Mode: $ocAgentMode") }
+                        OutlinedButton(onClick = {
+                            ocDiffMode = if (ocDiffMode == "unified") "split" else "unified"
+                        }) { Text("Diff: $ocDiffMode") }
+                        OutlinedButton(onClick = {
+                            ocKeymapMode = when (ocKeymapMode) {
+                                "cua" -> "vim"
+                                "vim" -> "helix"
+                                "helix" -> "sublime"
+                                "sublime" -> "vscode"
+                                else -> "cua"
+                            }
+                        }) { Text("Key: $ocKeymapMode") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Thinking")
+                        Switch(checked = ocShowThinking, onCheckedChange = { ocShowThinking = it })
+                        Text("2-Phase Revert")
+                        Switch(checked = ocTwoPhaseRevert, onCheckedChange = { ocTwoPhaseRevert = it })
+                        Text("Voice Gate")
+                        Switch(checked = ocVoiceGate, onCheckedChange = { ocVoiceGate = it })
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedButton(onClick = { ocBufferPct = (ocBufferPct - 5).coerceIn(5, 50) }) { Text("-5%") }
+                        Text("Buffer: ${ocBufferPct}%")
+                        OutlinedButton(onClick = { ocBufferPct = (ocBufferPct + 5).coerceIn(5, 50) }) { Text("+5%") }
+                    }
+                    OutlinedTextField(
+                        value = ocThemeSlug,
+                        onValueChange = { ocThemeSlug = it },
+                        label = { Text("Theme Slug") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                     if (!client.tvKiosk) {
                         Button(onClick = {
                             val req = AntigravitySettings(
@@ -2660,6 +2711,14 @@ private fun SettingsScreen(
                                 controlPlanePort = settings.controlPlanePort,
                                 t3UntrustedHooksBlocked = settings.t3UntrustedHooksBlocked,
                                 requireApprovalForNewDevices = settings.requireApprovalForNewDevices,
+                                defaultAgentMode = ocAgentMode,
+                                compactionBufferPct = ocBufferPct,
+                                themeSlug = ocThemeSlug,
+                                diffMode = ocDiffMode,
+                                showThinking = ocShowThinking,
+                                keymapMode = ocKeymapMode,
+                                twoPhaseRevert = ocTwoPhaseRevert,
+                                voiceSafetyGate = ocVoiceGate,
                             )
                             Thread {
                                 val res = runCatching {
