@@ -35,3 +35,6 @@ wasmtime = { version = "=48.0.12", optional = true, default-features = false, fe
 
 [dev-dependencies]
 ed25519-dalek.workspace = true
+proptest.workspace = true
+srx-sandbox.workspace = true
+srx-sys.workspace = true

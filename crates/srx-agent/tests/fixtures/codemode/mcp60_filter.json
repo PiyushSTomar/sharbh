@@ -1,0 +1,13 @@
+{
+  "name": "mcp60_filter",
+  "description": "Discover and filter open issues across a 60-tool external MCP catalog without Zone 0 bloat.",
+  "catalog_tool_count": 60,
+  "catalog_tokens_per_tool": 240,
+  "baseline_round_trips": 6,
+  "baseline_tool_result_bytes": [3200, 3400, 2800, 2600, 3100, 2900],
+  "codemode_round_trips": 2,
+  "codemode_discovery_tokens": 180,
+  "codemode_script": "const issues = await tools.call('github:list_issues', { state: 'open' }); return issues.filter(i => i.labels.includes('p0')).map(i => i.number);",
+  "codemode_summary_bytes": 180,
+  "is_small_core": false
+}

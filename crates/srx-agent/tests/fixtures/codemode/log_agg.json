@@ -1,0 +1,13 @@
+{
+  "name": "log_agg",
+  "description": "Scan and aggregate >24 KiB of build and test logs down to a compact error summary.",
+  "catalog_tool_count": 10,
+  "catalog_tokens_per_tool": 190,
+  "baseline_round_trips": 6,
+  "baseline_tool_result_bytes": [5200, 4800, 5100, 4900, 4600, 4400],
+  "codemode_round_trips": 2,
+  "codemode_discovery_tokens": 80,
+  "codemode_script": "const logs = await Promise.all(['build.log','test.log','clippy.log'].map(p => tools.read_file({ path: p }))); const errs = []; for (const l of logs) { for (const line of l.content.split('\\n')) { if (line.includes('error')) errs.push(line); } } return errs.slice(0, 10);",
+  "codemode_summary_bytes": 320,
+  "is_small_core": false
+}

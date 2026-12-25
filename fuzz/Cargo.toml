@@ -4,7 +4,7 @@ version = "0.0.1"
 edition = "2024"
 publish = false
 license = "Apache-2.0"
-description = "Out-of-workspace cargo-fuzz harnesses for frame_codec, osc_parser, policy_eval, and cas_ref."
+description = "Out-of-workspace cargo-fuzz harnesses for frame_codec, osc_parser, policy_eval, cas_ref, ptc_parser, and ptc_vm."
 
 [package.metadata]
 cargo-fuzz = true
@@ -15,6 +15,7 @@ srx-proto = { path = "../crates/srx-proto" }
 srx-policy = { path = "../crates/srx-policy" }
 srx-store = { path = "../crates/srx-store" }
 srx-sys = { path = "../crates/srx-sys" }
+srx-wasm = { path = "../crates/srx-wasm", default-features = false }
 postcard = { version = "1", default-features = false, features = ["alloc"] }
 serde_json = "1"
 uuid = { version = "1", features = ["v7"] }
@@ -43,6 +44,20 @@ bench = false
 [[bin]]
 name = "cas_ref"
 path = "fuzz_targets/cas_ref.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ptc_parser"
+path = "fuzz_targets/ptc_parser.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ptc_vm"
+path = "fuzz_targets/ptc_vm.rs"
 test = false
 doc = false
 bench = false

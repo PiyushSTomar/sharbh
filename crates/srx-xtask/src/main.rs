@@ -80,6 +80,9 @@ fn print_usage() {
         "  bench soak [--mode smoke|soak-72h] [flags...]  Run multi-surface soak and RSS slope harness"
     );
     println!(
+        "  bench codemode [--json]  Run offline pure-Rust srx-ptc token and round-trip benchmark gate"
+    );
+    println!(
         "  hook <name> [args...]  Run Git hook (pre-commit, commit-msg, pre-push, reference-transaction)"
     );
     println!("  validate               Check pure-Rust layout, TOML, WiX, SVGs, and hooks");

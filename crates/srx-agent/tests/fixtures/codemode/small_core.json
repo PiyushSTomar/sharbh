@@ -1,0 +1,13 @@
+{
+  "name": "small_core",
+  "description": "Single-file direct edit using Zone 0 core read_file and edit_file with zero discovery turn.",
+  "catalog_tool_count": 9,
+  "catalog_tokens_per_tool": 135,
+  "baseline_round_trips": 2,
+  "baseline_tool_result_bytes": [320, 48],
+  "codemode_round_trips": 2,
+  "codemode_discovery_tokens": 0,
+  "codemode_script": "",
+  "codemode_summary_bytes": 368,
+  "is_small_core": true
+}

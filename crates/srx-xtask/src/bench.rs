@@ -452,16 +452,70 @@ pub fn run(repo_root: &Path, args: &[String]) -> Result<(), String> {
             run_bench_proof(repo_root, &opts)
         }
         "soak" => crate::soak::run(repo_root, &args[1..]),
+        "codemode" => run_bench_codemode(repo_root, &args[1..]),
         "-h" | "--help" | "help" => {
             println!(
-                "Usage:\n  cargo xtask bench local-16gb [--engine <llama-server|mlx-lm|srx-llm-local>] [--model <path>] [--worker-bin <path>] [--srx-llm-bin <path>] [--endpoint <url>] [--duration-secs <u64>] [--corpus <path>] [--calibration-file <path>] [--kv-quant <f16|q8_0|q4_0>] [--with-cargo-check|--no-cargo-check] [--erase-slots|--no-erase-slots] [--probe-cancel|--no-probe-cancel]\n  cargo xtask bench parity --candidate <report.json> --baseline <report.json>\n  cargo xtask bench hooks [--json] [--skip-build] [--bin-dir <dir>] [--out <path>] [--require-interop]\n  cargo xtask bench proof [--json] [--skip-build] [--bin-dir <dir>] [--out <path>] [--keep-evidence <dir>]\n  cargo xtask bench soak [--mode <smoke|soak-72h>] [--cycles <u32>] [--duration-secs <u64>] [--ops-per-cycle <u32>] [--sample-interval-secs <u64>] [--skip-build] [--json] [--out <path>]"
+                "Usage:\n  cargo xtask bench local-16gb [--engine <llama-server|mlx-lm|srx-llm-local>] [--model <path>] [--worker-bin <path>] [--srx-llm-bin <path>] [--endpoint <url>] [--duration-secs <u64>] [--corpus <path>] [--calibration-file <path>] [--kv-quant <f16|q8_0|q4_0>] [--with-cargo-check|--no-cargo-check] [--erase-slots|--no-erase-slots] [--probe-cancel|--no-probe-cancel]\n  cargo xtask bench parity --candidate <report.json> --baseline <report.json>\n  cargo xtask bench hooks [--json] [--skip-build] [--bin-dir <dir>] [--out <path>] [--require-interop]\n  cargo xtask bench proof [--json] [--skip-build] [--bin-dir <dir>] [--out <path>] [--keep-evidence <dir>]\n  cargo xtask bench soak [--mode <smoke|soak-72h>] [--cycles <u32>] [--duration-secs <u64>] [--ops-per-cycle <u32>] [--sample-interval-secs <u64>] [--skip-build] [--json] [--out <path>]\n  cargo xtask bench codemode [--json]"
             );
             Ok(())
         }
         other => Err(format!(
-            "Unknown bench subcommand '{other}'. Use local-16gb, parity, hooks, proof, or soak."
+            "Unknown bench subcommand '{other}'. Use local-16gb, parity, hooks, proof, soak, or codemode."
         )),
     }
+}
+
+fn run_bench_codemode(repo_root: &Path, args: &[String]) -> Result<(), String> {
+    let mut as_json = false;
+    for arg in args {
+        match arg.as_str() {
+            "--json" => as_json = true,
+            other => {
+                return Err(format!(
+                    "Unknown flag '{other}' for bench codemode. Use --json."
+                ));
+            }
+        }
+    }
+    let out = Command::new("cargo")
+        .current_dir(repo_root)
+        .args([
+            "test",
+            "-p",
+            "srx-agent",
+            "--test",
+            "codemode_bench",
+            "--",
+            "--nocapture",
+        ])
+        .output()
+        .map_err(|e| format!("failed to run cargo test codemode_bench: {e}"))?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    if !out.status.success() {
+        return Err(format!(
+            "codemode benchmark gate failed ({}):\n{stdout}\n{stderr}",
+            out.status
+        ));
+    }
+    if as_json {
+        if let Some(line) = stdout
+            .lines()
+            .find_map(|l| l.strip_prefix("codemode_bench_json="))
+        {
+            println!("{line}");
+        } else {
+            return Err("codemode_bench did not emit codemode_bench_json= line".to_owned());
+        }
+    } else {
+        for line in stdout
+            .lines()
+            .filter(|l| l.starts_with("fixture=") || l.starts_with("codemode_bench_json="))
+        {
+            println!("{line}");
+        }
+    }
+    Ok(())
 }
 
 /// Parsed CLI flags for `cargo xtask bench proof`.

@@ -1,0 +1,13 @@
+{
+  "name": "dep_chain",
+  "description": "Collapse a 5-hop dependent chain (glob -> read -> grep -> read -> summarize) into one script turn.",
+  "catalog_tool_count": 12,
+  "catalog_tokens_per_tool": 200,
+  "baseline_round_trips": 5,
+  "baseline_tool_result_bytes": [1800, 4200, 3600, 4400, 1600],
+  "codemode_round_trips": 2,
+  "codemode_discovery_tokens": 60,
+  "codemode_script": "const paths = await tools.glob_files({ pattern: 'crates/*/Cargo.toml' }); const manifest = await tools.read_file({ path: paths[0] }); const refs = await tools.grep_search({ pattern: 'srx-proto' }); const target = await tools.read_file({ path: refs[0].path }); return { manifest_len: manifest.content.length, refs: refs.length, target_len: target.content.length };",
+  "codemode_summary_bytes": 140,
+  "is_small_core": false
+}

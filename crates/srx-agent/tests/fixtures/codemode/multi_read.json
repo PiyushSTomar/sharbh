@@ -1,0 +1,13 @@
+{
+  "name": "multi_read",
+  "description": "Read and cross-reference 8 workspace files to aggregate exported symbol names.",
+  "catalog_tool_count": 12,
+  "catalog_tokens_per_tool": 210,
+  "baseline_round_trips": 8,
+  "baseline_tool_result_bytes": [2400, 2600, 2200, 2500, 2700, 2300, 2400, 2500],
+  "codemode_round_trips": 2,
+  "codemode_discovery_tokens": 90,
+  "codemode_script": "const files = ['a.rs','b.rs','c.rs','d.rs','e.rs','f.rs','g.rs','h.rs']; const res = await Promise.all(files.map(p => tools.read_file({ path: p }))); return res.map(r => r.content.split('\\n').filter(l => l.startsWith('pub ')).length);",
+  "codemode_summary_bytes": 160,
+  "is_small_core": false
+}
