@@ -2925,3 +2925,260 @@ fn live_srxd_have_blob_room_discovery_multi_file_e2e() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn live_srxd_background_io_critical_pressure_soft_unloads_seeders_and_spares_llm() {
+    use srx_kernel::{
+        LeaseState, PressureLevel, ResourceLeaseBroker, ResourcePriority, ResourceRequest, WorkerId,
+    };
+    use srx_store::KernelStore;
+    use std::sync::Arc;
+    use uuid::Uuid;
+
+    let dir = unique_temp_dir("bg-io-critical-evict");
+    let alice_dir = dir.join("alice");
+    assert!(fs::create_dir_all(&alice_dir).is_ok());
+
+    let kernel = KernelStore::open(&dir.join("srx-kernel.db"))
+        .unwrap_or_else(|e| panic!("open KernelStore: {e}"));
+    kernel.set_host_budget_bytes(6_979_321_856);
+    let now_ns = 1_000_000_000i64;
+    let llm_worker = WorkerId(Uuid::from_bytes(srx_proto::WORKER_ID_LLM_LOCAL_BYTES));
+    let blob_worker = WorkerId(Uuid::from_bytes(WORKER_ID_BLOB_IROH_BYTES));
+    let llm_grant = kernel
+        .request_slot(
+            &ResourceRequest {
+                holder_id: llm_worker,
+                task_id: None,
+                priority: ResourcePriority::Foreground,
+                cpu_rss_bytes: 4 * 1024 * 1024 * 1024,
+                gpu_vram_bytes: 0,
+                codec_slots: 0,
+                ttl_ns: 300 * 1_000_000_000,
+                parent_grant_id: None,
+                enqueued_ns: now_ns,
+                pid: None,
+                single_gpu_cap: false,
+            },
+            now_ns,
+        )
+        .unwrap_or_else(|e| panic!("request llm grant: {e}"))
+        .unwrap_or_else(|| panic!("expected llm grant"));
+
+    let kernel_db = Arc::new(Mutex::new(kernel));
+    let cfg = BlobConfig {
+        enabled: true,
+        ..BlobConfig::default()
+    };
+    let rt_alice = BlobRuntime::open_with_broker(alice_dir, cfg, Arc::clone(&kernel_db))
+        .unwrap_or_else(|e| panic!("open BlobRuntime with broker: {e}"));
+
+    let payload = dir.join("weights.bin");
+    assert!(fs::write(&payload, b"background-io-lease-eviction-payload").is_ok());
+    let imported = rt_alice
+        .import_local_artifact(&BlobImportRequest {
+            source_path: payload.to_string_lossy().into_owned(),
+            name: "weights.bin".to_owned(),
+            private: true,
+            artifact_kind: BlobArtifactKind::Dataset,
+            sign_sshsig: false,
+        })
+        .unwrap_or_else(|e| panic!("import: {e}"));
+
+    let ext_bytes = encode_ext_tlv(&[ExtTlvEntry {
+        tag: EXT_TAG_TRACE_CTX,
+        flags: 0,
+        value: [0x5Au8; 16].to_vec(),
+    }])
+    .unwrap_or_else(|e| panic!("encode_ext_tlv: {e}"));
+
+    let seed_resp = rt_alice
+        .seed_via_worker(
+            &BlobSeedRequest {
+                name: imported.digests.btmh_sha256.clone(),
+                oneshot: false,
+                idle_timeout_s: 30,
+                public: false,
+            },
+            EgressTier::LanVpnMesh,
+            &ext_bytes,
+            now_ns + 100,
+            false,
+        )
+        .unwrap_or_else(|e| panic!("seed_via_worker: {e:?}"));
+    assert_eq!(rt_alice.active_seeder_count(), 1);
+
+    let active_before = kernel_db
+        .lock()
+        .unwrap_or_else(|_| panic!("kernel lock"))
+        .list_active_grants(now_ns + 500)
+        .unwrap_or_else(|e| panic!("list_active_grants: {e}"));
+    assert_eq!(active_before.len(), 2);
+    let bg_grant = active_before
+        .iter()
+        .find(|g| g.holder_id == blob_worker)
+        .unwrap_or_else(|| panic!("expected BackgroundIo blob grant"));
+    assert_eq!(bg_grant.effective_priority, ResourcePriority::BackgroundIo);
+    assert_eq!(bg_grant.cpu_rss_bytes, 24 * 1024 * 1024);
+
+    // First Critical revokes ONLY BackgroundIo, sparing Foreground local LLM.
+    let revoked = kernel_db
+        .lock()
+        .unwrap_or_else(|_| panic!("kernel lock"))
+        .update_pressure(PressureLevel::Critical, now_ns + 1_000)
+        .unwrap_or_else(|e| panic!("update_pressure: {e}"));
+    assert_eq!(revoked, vec![blob_worker]);
+
+    let revoked_bytes: Vec<[u8; 16]> = revoked.iter().map(|w| *w.0.as_bytes()).collect();
+    let unloaded =
+        rt_alice.soft_unload_seeders_for_workers(&revoked_bytes, None, &ext_bytes, now_ns + 2_000);
+    assert_eq!(unloaded, 1);
+    assert_eq!(rt_alice.active_seeder_count(), 0);
+
+    #[cfg(unix)]
+    {
+        let pid_str = seed_resp.pid.to_string();
+        let alive = std::process::Command::new("kill")
+            .args(["-0", &pid_str])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        assert!(!alive, "revoked seeder pid {pid_str} must have exited");
+    }
+
+    let active_after = kernel_db
+        .lock()
+        .unwrap_or_else(|_| panic!("kernel lock"))
+        .list_active_grants(now_ns + 2_000)
+        .unwrap_or_else(|e| panic!("list_active_grants after: {e}"));
+    assert_eq!(active_after.len(), 1);
+    assert_eq!(active_after[0].grant_id, llm_grant.grant_id);
+    assert_eq!(active_after[0].state, LeaseState::Active);
+
+    // Tightening host budget below ring_buffer_bytes (24 MiB) causes fail-closed denial.
+    kernel_db
+        .lock()
+        .unwrap_or_else(|_| panic!("kernel lock"))
+        .set_host_budget_bytes(16 * 1024 * 1024);
+    let denied = rt_alice.seed_via_worker(
+        &BlobSeedRequest {
+            name: imported.digests.btmh_sha256,
+            oneshot: false,
+            idle_timeout_s: 30,
+            public: false,
+        },
+        EgressTier::LanVpnMesh,
+        &ext_bytes,
+        now_ns + 3_000,
+        false,
+    );
+    assert!(matches!(denied, Err(BlobError::PolicyDenied(_))));
+    assert_eq!(rt_alice.active_seeder_count(), 0);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn daemon_cmd_pressure_update_soft_unloads_live_blob_seeder() {
+    use srx_kernel::MemoryPressureSample;
+    use srx_proto::rpc_kind::CMD_PRESSURE_UPDATE;
+    use srx_proto::{ProtoVersion, RpcEnvelope, SocketPlane};
+    use srxd::{DaemonConfig, DaemonRuntime};
+
+    let dir = unique_temp_dir("daemon-pressure-unload");
+    let state_dir = dir.join("state");
+    let workspace_root = dir.join("ws");
+    assert!(fs::create_dir_all(&workspace_root).is_ok());
+
+    let cfg = DaemonConfig {
+        state_dir,
+        workspace_root,
+        cli_overrides_jcs: Some(r#"{"egress":"LanVpnMesh","collab.blob.enabled":true}"#.to_owned()),
+        safe_mode: false,
+        no_plugins: true,
+    };
+    let daemon = DaemonRuntime::open(cfg).unwrap_or_else(|e| panic!("DaemonRuntime::open: {e}"));
+
+    let payload = dir.join("artifact.bin");
+    assert!(fs::write(&payload, b"daemon-cmd-pressure-update-blob").is_ok());
+    let imported = daemon
+        .blob
+        .import_local_artifact(&BlobImportRequest {
+            source_path: payload.to_string_lossy().into_owned(),
+            name: "artifact.bin".to_owned(),
+            private: true,
+            artifact_kind: BlobArtifactKind::Dataset,
+            sign_sshsig: false,
+        })
+        .unwrap_or_else(|e| panic!("import: {e}"));
+
+    let ext_bytes = encode_ext_tlv(&[ExtTlvEntry {
+        tag: EXT_TAG_TRACE_CTX,
+        flags: 0,
+        value: [0x33u8; 16].to_vec(),
+    }])
+    .unwrap_or_else(|e| panic!("encode_ext_tlv: {e}"));
+
+    let seed_now_ns = {
+        use srx_sys::OsClock;
+        srx_sys::SystemClock.now_ns()
+    };
+    let _seed_resp = daemon
+        .blob
+        .seed_via_worker(
+            &BlobSeedRequest {
+                name: imported.digests.btmh_sha256,
+                oneshot: false,
+                idle_timeout_s: 30,
+                public: false,
+            },
+            EgressTier::LanVpnMesh,
+            &ext_bytes,
+            seed_now_ns,
+            false,
+        )
+        .unwrap_or_else(|e| panic!("seed_via_worker: {e:?}"));
+    assert_eq!(daemon.blob.active_seeder_count(), 1);
+
+    let sample = MemoryPressureSample {
+        available_bytes: 512 * 1024 * 1024,
+        total_bytes: 16 * 1024 * 1024 * 1024,
+        psi_some_avg10_bps: 3000,
+        cgroup_current_bytes: None,
+    };
+    let body_bytes =
+        serde_json::to_vec(&sample).unwrap_or_else(|e| panic!("encode pressure sample: {e}"));
+    let env = RpcEnvelope {
+        proto_version: ProtoVersion::CURRENT,
+        kind: CMD_PRESSURE_UPDATE,
+        body_bytes,
+        ext_bytes,
+    };
+    let (resp_bytes, should_shutdown) = daemon
+        .handle_rpc(SocketPlane::Admin, &env)
+        .unwrap_or_else(|e| panic!("CMD_PRESSURE_UPDATE: {e}"));
+    assert!(!should_shutdown);
+
+    let val: serde_json::Value =
+        serde_json::from_slice(&resp_bytes).unwrap_or_else(|e| panic!("decode reply: {e}"));
+    let expected_level = serde_json::to_value(srx_kernel::PressureLevel::Critical)
+        .unwrap_or(serde_json::Value::Null);
+    assert_eq!(val.get("level"), Some(&expected_level), "val={val}");
+    assert_eq!(
+        val.get("blob_seeders_unloaded").and_then(|v| v.as_u64()),
+        Some(1)
+    );
+    let expected_revoke: serde_json::Value =
+        serde_json::to_value(WORKER_ID_BLOB_IROH_BYTES).unwrap_or(serde_json::Value::Null);
+    let revoke_arr = val
+        .get("revoke")
+        .and_then(|v| v.as_array())
+        .unwrap_or_else(|| panic!("missing revoke array: {val}"));
+    assert!(revoke_arr.contains(&expected_revoke), "val={val}");
+    assert_eq!(daemon.blob.active_seeder_count(), 0);
+
+    drop(daemon);
+    let _ = fs::remove_dir_all(&dir);
+}

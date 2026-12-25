@@ -1083,7 +1083,7 @@ pub struct DaemonRuntime {
     active_plugin_cancels: Mutex<BTreeMap<String, Arc<AtomicBool>>>,
     active_plugin_slots: Mutex<BTreeMap<(String, String), srx_proto::UiSlotTree>>,
     pub(crate) subagents: Mutex<Vec<antigravity::SubagentEntry>>,
-    pub blob: blob::BlobRuntime,
+    pub blob: Arc<blob::BlobRuntime>,
     proximity: Mutex<proximity::ProximitySupervisor>,
     mesh_sup: Mutex<mesh::MeshSupervisor>,
     pub(crate) ptc: Arc<ptc::PtcSupervisor>,
@@ -1234,6 +1234,9 @@ impl Drop for DaemonRuntime {
         if let Ok(mut msup) = self.mesh_sup.lock() {
             msup.stop_worker();
         }
+        let _ = self
+            .blob
+            .soft_unload_all_seeders(Some(500), &[], SystemClock.now_ns());
         let _ = self.sup.tx.try_send(sup::SupCmd::Shutdown);
     }
 }
@@ -1332,7 +1335,7 @@ impl DaemonRuntime {
             .map(|s| sha256_hex_lower(s.as_bytes()));
         let policy_bundle_sha256 = baseline_policy_bundle_sha256();
         let user_global_jcs = load_user_global_llm_jcs()?;
-        let (axis_cli_jcs, llm_cli_jcs) =
+        let (axis_cli_jcs, llm_cli_jcs, blob_cli_jcs) =
             split_cli_overrides_jcs(config.cli_overrides_jcs.as_deref());
         let resolver = DefaultConfigResolver;
         let axes = resolver
@@ -1356,7 +1359,7 @@ impl DaemonRuntime {
         let blob_cfg = resolver
             .resolve_blob(
                 org_mdm_jcs.as_deref(),
-                None,
+                blob_cli_jcs.as_deref(),
                 None,
                 user_global_jcs.as_deref(),
                 false,
@@ -1397,6 +1400,14 @@ impl DaemonRuntime {
         let (ui_pressure_tx, _) = tokio::sync::broadcast::channel(64);
         let ui_pressure_seq = Arc::new(AtomicU64::new(0));
         let ui_pressure_last = Arc::new(Mutex::new(None));
+        let blob = Arc::new(
+            blob::BlobRuntime::open_with_broker(
+                config.state_dir.clone(),
+                blob_cfg,
+                Arc::clone(&kernel_arc),
+            )
+            .map_err(DaemonError::Io)?,
+        );
         let sup = sup::SupHandle::spawn(sup::SupInit {
             kernel_db: Arc::clone(&kernel_arc),
             audit_db: Arc::clone(&audit_arc),
@@ -1410,11 +1421,9 @@ impl DaemonRuntime {
             ui_pressure_seq: Arc::clone(&ui_pressure_seq),
             ui_pressure_tx: ui_pressure_tx.clone(),
             ui_pressure_last: Arc::clone(&ui_pressure_last),
+            blob_runtime: Some(Arc::clone(&blob)),
         })
         .map_err(DaemonError::Io)?;
-
-        let blob =
-            blob::BlobRuntime::open(config.state_dir.clone(), blob_cfg).map_err(DaemonError::Io)?;
         let (swarm_tx, _) = tokio::sync::broadcast::channel(256);
         let ag_settings = antigravity::load_persisted_settings(&config.state_dir);
         let org_quorum_roots = load_org_quorum_roots(&config.state_dir)?;
@@ -4008,9 +4017,28 @@ impl DaemonRuntime {
                 if let Ok(mut shared) = self.last_pressure.lock() {
                     *shared = Some(level);
                 }
+                let blob_revoked: Vec<[u8; 16]> = revoke
+                    .iter()
+                    .copied()
+                    .filter(|w| {
+                        *w == srx_proto::WORKER_ID_BLOB_IROH_BYTES
+                            || *w == srx_proto::WORKER_ID_BLOB_BT_BYTES
+                    })
+                    .collect();
+                let blob_seeders_unloaded = if blob_revoked.is_empty() {
+                    0
+                } else {
+                    self.blob.soft_unload_seeders_for_workers(
+                        &blob_revoked,
+                        None,
+                        &env.ext_bytes,
+                        now_ns,
+                    )
+                };
                 encode_json(&serde_json::json!({
                     "level": level,
                     "revoke": revoke,
+                    "blob_seeders_unloaded": blob_seeders_unloaded,
                 }))
             }
             CMD_LLM_POOL_SYNC => {
@@ -8281,17 +8309,20 @@ fn user_config_path() -> Option<PathBuf> {
     None
 }
 
-fn split_cli_overrides_jcs(raw: Option<&str>) -> (Option<String>, Option<String>) {
+fn split_cli_overrides_jcs(raw: Option<&str>) -> (Option<String>, Option<String>, Option<String>) {
     let Some(s) = raw else {
-        return (None, None);
+        return (None, None, None);
     };
     let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(s) else {
-        return (Some(s.to_owned()), Some(s.to_owned()));
+        return (Some(s.to_owned()), Some(s.to_owned()), None);
     };
     let mut axis_map = serde_json::Map::new();
     let mut llm_map = serde_json::Map::new();
+    let mut blob_map = serde_json::Map::new();
     for (k, v) in map {
-        if matches!(
+        if k.starts_with("collab.blob.") {
+            blob_map.insert(k, v);
+        } else if matches!(
             k.as_str(),
             "schema_version"
                 | "llm.engine"
@@ -8314,7 +8345,12 @@ fn split_cli_overrides_jcs(raw: Option<&str>) -> (Option<String>, Option<String>
     } else {
         serde_json::to_string(&llm_map).ok()
     };
-    (axis_opt, llm_opt)
+    let blob_opt = if blob_map.is_empty() {
+        None
+    } else {
+        serde_json::to_string(&blob_map).ok()
+    };
+    (axis_opt, llm_opt, blob_opt)
 }
 
 const MAX_USER_CONFIG_BYTES: u64 = 1024 * 1024;

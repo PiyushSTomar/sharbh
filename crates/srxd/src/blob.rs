@@ -18,7 +18,10 @@ use srx_collab::{
     parse_blob_pointer_toml, parse_magnet_v2_uri, sanitize_url_for_audit,
     sign_blob_pointer_manifest, verify_blob_pointer_manifest,
 };
-use srx_kernel::{AuditCategory, AuditLedger, AuditOutboxEntry, BlobConfig, OutboxSeq, to_jcs};
+use srx_kernel::{
+    AuditCategory, AuditLedger, AuditOutboxEntry, BlobConfig, OutboxSeq, ResourceLeaseBroker,
+    ResourcePriority, ResourceRequest, WorkerId, to_jcs,
+};
 use srx_policy::{CedarPolicyEngine, PolicyContext, PolicyRequest, PolicyVerdict};
 use srx_proto::rpc_kind::{
     CMD_BLOB_WORKER_FETCH, CMD_BLOB_WORKER_PROGRESS, CMD_BLOB_WORKER_SEED,
@@ -41,18 +44,18 @@ use srx_sandbox_sys::{
     ChildProcessHandle, JailPlan, apply_nocache_hint, flush_and_drop_page_cache,
     spawn_confined_process, terminate_process_group,
 };
-use srx_store::AuditStore;
+use srx_store::{AuditStore, KernelStore};
+use srx_sys::{OsClock, SystemClock};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::{ChildStdin, ChildStdout};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-const DEFAULT_SOFT_UNLOAD_DEADLINE_MS: u64 = 2_000;
 const MAX_ACTIVE_FETCHES: usize = 64;
 const MAX_ACTIVE_SEEDERS: usize = 64;
 const MAX_TRACKED_WORKERS: usize = 64;
@@ -1038,6 +1041,8 @@ fn extract_trace_ctx_hex(ext_bytes: &[u8]) -> Option<String> {
 
 struct ActiveSeeder {
     root_digest: String,
+    worker_id: [u8; 16],
+    lease_grant_id: Option<Uuid>,
     handle: ChildProcessHandle,
     stdin: Option<ChildStdin>,
     stdout: Option<ChildStdout>,
@@ -1112,11 +1117,32 @@ pub fn estimate_model_mib(file_size_bytes: u64, ctx_tokens: u32) -> u32 {
     u32::try_from(weights_mib.saturating_add(kv_mib)).unwrap_or(u32::MAX)
 }
 
+struct BackgroundIoLeaseGuard<'a> {
+    runtime: &'a BlobRuntime,
+    grant_id: Option<Uuid>,
+}
+
+impl BackgroundIoLeaseGuard<'_> {
+    fn disarm(&mut self) -> Option<Uuid> {
+        self.grant_id.take()
+    }
+}
+
+impl Drop for BackgroundIoLeaseGuard<'_> {
+    fn drop(&mut self) {
+        if let Some(gid) = self.grant_id.take() {
+            self.runtime
+                .release_background_io_lease(Some(gid), SystemClock.now_ns());
+        }
+    }
+}
+
 /// Daemon-resident coordinator for content-verified blob distribution (zero `rustls`/`iroh`).
 pub struct BlobRuntime {
     state_dir: PathBuf,
     config: BlobConfig,
     collab_db: CollabDb,
+    kernel_db: Option<Arc<Mutex<KernelStore>>>,
     active_fetches: Mutex<BTreeMap<String, BlobSwarmSummary>>,
     crash_windows: Mutex<BTreeMap<[u8; 16], Vec<i64>>>,
     active_workers: Mutex<Vec<ChildProcessHandle>>,
@@ -1127,6 +1153,24 @@ impl BlobRuntime {
     /// Opens `<state_dir>/srx-collab.db` and removes orphaned staging slots under
     /// `<state_dir>/blobs/.staging/`.
     pub fn open(state_dir: PathBuf, config: BlobConfig) -> Result<Self, String> {
+        Self::open_inner(state_dir, config, None)
+    }
+
+    /// Opens `<state_dir>/srx-collab.db` wired to `kernel_db`'s [`ResourceLeaseBroker`]
+    /// so blob workers hold preemptible `BackgroundIo` (`0`) leases.
+    pub fn open_with_broker(
+        state_dir: PathBuf,
+        config: BlobConfig,
+        kernel_db: Arc<Mutex<KernelStore>>,
+    ) -> Result<Self, String> {
+        Self::open_inner(state_dir, config, Some(kernel_db))
+    }
+
+    fn open_inner(
+        state_dir: PathBuf,
+        config: BlobConfig,
+        kernel_db: Option<Arc<Mutex<KernelStore>>>,
+    ) -> Result<Self, String> {
         validate_clean_path(&state_dir, "state_dir").map_err(|e| format!("{e:?}"))?;
         if let Ok(meta) = fs::symlink_metadata(&state_dir)
             && (meta.file_type().is_symlink() || !meta.file_type().is_dir())
@@ -1140,6 +1184,7 @@ impl BlobRuntime {
             state_dir,
             config,
             collab_db,
+            kernel_db,
             active_fetches: Mutex::new(BTreeMap::new()),
             crash_windows: Mutex::new(BTreeMap::new()),
             active_workers: Mutex::new(Vec::new()),
@@ -1147,6 +1192,65 @@ impl BlobRuntime {
         };
         let _ = runtime.gc_orphan_staging()?;
         Ok(runtime)
+    }
+
+    /// Returns the configured `CMD_BLOB_WORKER_SOFT_UNLOAD` grace period clamped to `100..=5000 ms`.
+    pub fn soft_unload_grace_ms(&self) -> u64 {
+        u64::from(self.config.soft_unload_grace_ms).clamp(100, 5_000)
+    }
+
+    /// Returns the number of active tracked seeder worker processes.
+    pub fn active_seeder_count(&self) -> usize {
+        self.active_seeders.lock().map(|map| map.len()).unwrap_or(0)
+    }
+
+    fn acquire_background_io_lease(
+        &self,
+        worker_id: [u8; 16],
+        ttl_secs: u64,
+        now_ns: i64,
+    ) -> Result<Option<Uuid>, BlobError> {
+        let Some(kernel_db) = &self.kernel_db else {
+            return Ok(None);
+        };
+        let req = ResourceRequest {
+            holder_id: WorkerId(Uuid::from_bytes(worker_id)),
+            task_id: None,
+            priority: ResourcePriority::BackgroundIo,
+            cpu_rss_bytes: self.config.ring_buffer_bytes,
+            gpu_vram_bytes: 0,
+            codec_slots: 0,
+            ttl_ns: i64::try_from(ttl_secs.clamp(60, 86_400))
+                .unwrap_or(300)
+                .saturating_mul(1_000_000_000),
+            parent_grant_id: None,
+            enqueued_ns: now_ns,
+            pid: None,
+            single_gpu_cap: false,
+        };
+        let grant = {
+            let kernel = kernel_db
+                .lock()
+                .map_err(|_| BlobError::Io("kernel_db mutex poisoned".to_owned()))?;
+            kernel
+                .request_slot(&req, now_ns)
+                .map_err(|e| BlobError::Io(format!("request BackgroundIo lease: {e}")))?
+        };
+        match grant {
+            Some(g) => Ok(Some(g.grant_id)),
+            None => Err(BlobError::PolicyDenied(
+                "BackgroundIo resource lease denied by broker under memory pressure".to_owned(),
+            )),
+        }
+    }
+
+    fn release_background_io_lease(&self, grant_id: Option<Uuid>, now_ns: i64) {
+        let (Some(kernel_db), Some(gid)) = (&self.kernel_db, grant_id) else {
+            return;
+        };
+        if let Ok(kernel) = kernel_db.lock() {
+            let _ = kernel.release_slot(gid, now_ns);
+        }
     }
 
     fn verify_confined_staging_slot(&self, slot_path: &Path) -> Result<PathBuf, BlobError> {
@@ -1356,12 +1460,17 @@ impl BlobRuntime {
                 killed += 1;
             }
         }
-        if let Ok(mut seeders) = self.active_seeders.lock() {
-            for (_key, mut seeder) in std::mem::take(&mut *seeders) {
-                let _ = terminate_process_group(&mut seeder.handle, Duration::from_millis(250));
-                let _ = fs::remove_dir_all(&seeder.staging_dir);
-                killed += 1;
-            }
+        let drained_seeders: Vec<ActiveSeeder> = self
+            .active_seeders
+            .lock()
+            .map(|mut seeders| std::mem::take(&mut *seeders).into_values().collect())
+            .unwrap_or_default();
+        let now_ns = SystemClock.now_ns();
+        for mut seeder in drained_seeders {
+            let _ = terminate_process_group(&mut seeder.handle, Duration::from_millis(250));
+            let _ = fs::remove_dir_all(&seeder.staging_dir);
+            self.release_background_io_lease(seeder.lease_grant_id, now_ns);
+            killed += 1;
         }
         if let Ok(mut fetches) = self.active_fetches.lock() {
             fetches.clear();
@@ -2520,7 +2629,7 @@ impl BlobRuntime {
 
     /// Stops a tracked active blob transfer or seeder by name or digest.
     pub fn stop(&self, req: &BlobStopRequest) {
-        let _ = self.soft_unload_seeder(&req.id, DEFAULT_SOFT_UNLOAD_DEADLINE_MS, &[]);
+        let _ = self.soft_unload_seeder(&req.id, self.soft_unload_grace_ms(), &[]);
         if let Ok(mut map) = self.active_fetches.lock() {
             map.retain(|k, v| k != &req.id && v.name != req.id);
         }
@@ -2541,7 +2650,64 @@ impl BlobRuntime {
         };
         let clean = seeder.shutdown(deadline_ms, ext_bytes);
         self.finish_fetch(&seeder.root_digest);
+        self.release_background_io_lease(seeder.lease_grant_id, SystemClock.now_ns());
         clean
+    }
+
+    /// Gracefully soft-unloads active seeders matching `revoked_worker_ids`, releasing their
+    /// `BackgroundIo` leases after exit.
+    pub fn soft_unload_seeders_for_workers(
+        &self,
+        revoked_worker_ids: &[[u8; 16]],
+        deadline_ms: Option<u64>,
+        ext_bytes: &[u8],
+        now_ns: i64,
+    ) -> usize {
+        if revoked_worker_ids.is_empty() {
+            return 0;
+        }
+        let drained: Vec<ActiveSeeder> = self
+            .active_seeders
+            .lock()
+            .map(|mut map| {
+                let keys: Vec<String> = map
+                    .iter()
+                    .filter(|(_, v)| revoked_worker_ids.contains(&v.worker_id))
+                    .map(|(k, _)| k.clone())
+                    .collect();
+                keys.into_iter().filter_map(|k| map.remove(&k)).collect()
+            })
+            .unwrap_or_default();
+        let grace_ms = deadline_ms.unwrap_or_else(|| self.soft_unload_grace_ms());
+        let count = drained.len();
+        for mut seeder in drained {
+            let _ = seeder.shutdown(grace_ms, ext_bytes);
+            self.finish_fetch(&seeder.root_digest);
+            self.release_background_io_lease(seeder.lease_grant_id, now_ns);
+        }
+        count
+    }
+
+    /// Gracefully soft-unloads all active seeders and releases their `BackgroundIo` leases.
+    pub fn soft_unload_all_seeders(
+        &self,
+        deadline_ms: Option<u64>,
+        ext_bytes: &[u8],
+        now_ns: i64,
+    ) -> usize {
+        let drained: Vec<ActiveSeeder> = self
+            .active_seeders
+            .lock()
+            .map(|mut map| std::mem::take(&mut *map).into_values().collect())
+            .unwrap_or_default();
+        let grace_ms = deadline_ms.unwrap_or_else(|| self.soft_unload_grace_ms());
+        let count = drained.len();
+        for mut seeder in drained {
+            let _ = seeder.shutdown(grace_ms, ext_bytes);
+            self.finish_fetch(&seeder.root_digest);
+            self.release_background_io_lease(seeder.lease_grant_id, now_ns);
+        }
+        count
     }
 
     /// Spawns a confined `srx-blob --mode iroh-private` seeder for a persisted manifest root
@@ -2659,6 +2825,15 @@ impl BlobRuntime {
             ));
             };
 
+        let mut lease_guard = BackgroundIoLeaseGuard {
+            runtime: self,
+            grant_id: self.acquire_background_io_lease(
+                worker_id,
+                u64::from(req.idle_timeout_s).max(60),
+                now_ns,
+            )?,
+        };
+
         let bin_path = resolve_blob_worker_bin().map_err(BlobError::Io)?;
         ensure_non_symlink_dir(&self.staging_root(), "staging root")?;
         let staging_dir = self.staging_root().join(format!("seed-{}", Uuid::now_v7()));
@@ -2752,11 +2927,13 @@ impl BlobRuntime {
             resp.trace_ctx_hex = extract_trace_ctx_hex(&resp_env.ext_bytes);
         }
 
-        if let Ok(mut seeders) = self.active_seeders.lock() {
+        let prev_seeder = self.active_seeders.lock().ok().and_then(|mut seeders| {
             seeders.insert(
                 root_digest.clone(),
                 ActiveSeeder {
                     root_digest: root_digest.clone(),
+                    worker_id,
+                    lease_grant_id: lease_guard.disarm(),
                     handle,
                     stdin: Some(stdin),
                     stdout: Some(stdout),
@@ -2764,7 +2941,11 @@ impl BlobRuntime {
                     rx_tracker,
                     staging_dir,
                 },
-            );
+            )
+        });
+        if let Some(mut old) = prev_seeder {
+            let _ = old.shutdown(self.soft_unload_grace_ms(), ext_bytes);
+            self.release_background_io_lease(old.lease_grant_id, now_ns);
         }
         Ok(resp)
     }
@@ -3073,6 +3254,11 @@ impl BlobRuntime {
         if !magnet_ut_metadata_mode {
             self.preflight_fetch(manifest.total_bytes, is_model, None, None)?;
         }
+
+        let _lease_guard = BackgroundIoLeaseGuard {
+            runtime: self,
+            grant_id: self.acquire_background_io_lease(worker_id, 300, now_ns)?,
+        };
 
         let root_digest = manifest.digests.btmh_sha256.clone();
         let summary = BlobSwarmSummary {

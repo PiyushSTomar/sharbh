@@ -364,6 +364,7 @@ pub struct SupInit {
     pub ui_pressure_seq: Arc<AtomicU64>,
     pub ui_pressure_tx: tokio::sync::broadcast::Sender<srx_proto::UiPressurePush>,
     pub ui_pressure_last: Arc<Mutex<Option<srx_proto::UiPressurePush>>>,
+    pub blob_runtime: Option<Arc<crate::blob::BlobRuntime>>,
 }
 
 /// Handle to the dedicated supervisor actor thread (`mpsc` bounded to `64`).
@@ -458,6 +459,7 @@ struct Supervisor {
     ui_pressure_last: Arc<Mutex<Option<srx_proto::UiPressurePush>>>,
     last_ui_pressure: Option<PressureLevel>,
     last_ui_llm_active: Option<bool>,
+    blob_runtime: Option<Arc<crate::blob::BlobRuntime>>,
 }
 
 /// Computes host usable memory budget in bytes given optional total physical memory.
@@ -500,6 +502,7 @@ async fn run_supervisor(init: SupInit, mut rx: mpsc::Receiver<SupCmd>) {
         ui_pressure_last: init.ui_pressure_last,
         last_ui_pressure: None,
         last_ui_llm_active: None,
+        blob_runtime: init.blob_runtime,
     };
 
     let mut next_tick = Instant::now() + Duration::from_millis(sup.poll_interval_ms);
@@ -628,11 +631,21 @@ impl Supervisor {
             Err(_) => Vec::new(),
         };
         let revoke_bytes: Vec<[u8; 16]> = revoke.iter().map(|w| *w.0.as_bytes()).collect();
-        // Immediately reap BackgroundIo blob workers revoked by memory pressure (`ADR-0016`).
+        // Reap any tracked BackgroundIo blob children and soft-unload active BlobRuntime seeders
+        // revoked by memory pressure (`ADR-0016`).
+        let mut blob_revoked: Vec<[u8; 16]> = Vec::new();
         for wid in &revoke {
             if *wid == WORKER_ID_BLOB_IROH || *wid == WORKER_ID_BLOB_BT {
                 self.reap_or_kill_existing(*wid);
+                blob_revoked.push(*wid.0.as_bytes());
             }
+        }
+        if !blob_revoked.is_empty()
+            && let Some(blob_rt) = self.blob_runtime.clone()
+        {
+            drop(tokio::task::spawn_blocking(move || {
+                let _ = blob_rt.soft_unload_seeders_for_workers(&blob_revoked, None, &[], now_ns);
+            }));
         }
 
         let prev = self.last_pressure;
