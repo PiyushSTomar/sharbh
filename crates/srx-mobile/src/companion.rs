@@ -114,9 +114,41 @@ impl PushBoxDecryptor {
             3 => PushEventKind::Turn,
             4 => PushEventKind::Plugin,
             5 => PushEventKind::Clear,
+            6 => PushEventKind::IdentitySync,
             _ => return Err(MobileError::Codec("unknown PushEventKind".to_owned())),
         };
         Ok((kind, payload.to_vec()))
+    }
+
+    /// Decodes and validates a `PushEventKind::IdentitySync` (`6`) wakeup pointer payload.
+    pub fn decode_identity_sync_wakeup(payload: &[u8]) -> Result<String, MobileError> {
+        const MAX_WAKEUP_BYTES: usize = 512;
+        if payload.is_empty() {
+            return Err(MobileError::Codec(
+                "identity sync wakeup payload is empty".to_owned(),
+            ));
+        }
+        if payload.len() > MAX_WAKEUP_BYTES {
+            return Err(MobileError::PushBoxTooLarge {
+                bytes: payload.len(),
+            });
+        }
+        let text = std::str::from_utf8(payload)
+            .map_err(|_| MobileError::Codec("identity sync wakeup must be UTF-8".to_owned()))?;
+        if text.contains("SRX-RK1-") {
+            return Err(MobileError::Codec(
+                "identity sync wakeup must not contain recovery kit secret".to_owned(),
+            ));
+        }
+        if text
+            .chars()
+            .any(|c| c.is_control() || crate::security::is_bidi_or_invisible_control(c))
+        {
+            return Err(MobileError::Codec(
+                "identity sync wakeup contains unsafe control characters".to_owned(),
+            ));
+        }
+        Ok(text.to_owned())
     }
 
     /// Decodes and validates a `PushEventKind::Plugin` (`4`) approval card payload (`FF-169`).

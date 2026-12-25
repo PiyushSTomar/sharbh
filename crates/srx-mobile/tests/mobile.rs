@@ -1397,3 +1397,105 @@ fn mobile_plugin_approval_requires_biometric_and_rejects_tv_voice_expired_and_re
     }
     Ok(())
 }
+
+#[test]
+fn push_box_decryptor_accepts_v2_identity_sync_wakeup_and_rejects_replay_and_secret_leak()
+-> Result<(), Box<dyn std::error::Error>> {
+    use ed25519_dalek::{Signer, SigningKey};
+    use ring::aead::{Aad, CHACHA20_POLY1305, LessSafeKey, Nonce, UnboundKey};
+    use ring::agreement::{EphemeralPrivateKey, UnparsedPublicKey, X25519, agree_ephemeral};
+    use ring::hkdf::{HKDF_SHA256, KeyType, Salt};
+    use ring::rand::SystemRandom;
+    use srx_mobile::DeviceX25519Key;
+    use srx_proto::{PUSH_V2_AEAD_INFO, PUSH_V2_SALT_DOMAIN, push_box_aad, push_box_signing_bytes};
+
+    struct Len32;
+    impl KeyType for Len32 {
+        fn len(&self) -> usize {
+            32
+        }
+    }
+
+    let device_key = srx_mobile::StaticX25519Key::generate()?;
+    let device_pub = device_key.public_key();
+    let sender = SigningKey::from_bytes(&[0x66u8; 32]);
+    let sender_pk = sender.verifying_key().to_bytes();
+    let device_id = [0x17u8; 16];
+    let box_id = [0x29u8; 16];
+    let nonce = [0x3Au8; 12];
+    let now_ns = 3_000_000_000i64;
+    let expires_ns = now_ns + 60_000_000_000;
+    let wakeup_ptr = b"mailbox:box-01a2-epoch-2";
+
+    let rng = SystemRandom::new();
+    let ephem = EphemeralPrivateKey::generate(&X25519, &rng).map_err(|_| "keygen")?;
+    let ephem_pub_bytes = ephem.compute_public_key().map_err(|_| "pub")?;
+    let ephem_pub: [u8; 32] = ephem_pub_bytes.as_ref().try_into()?;
+    let peer = UnparsedPublicKey::new(&X25519, &device_pub);
+    let aead_key = agree_ephemeral(ephem, &peer, |ss| -> Result<[u8; 32], &'static str> {
+        let mut salt_in = Vec::new();
+        salt_in.extend_from_slice(PUSH_V2_SALT_DOMAIN);
+        salt_in.extend_from_slice(&sender_pk);
+        salt_in.extend_from_slice(&device_id);
+        salt_in.extend_from_slice(&ephem_pub);
+        salt_in.extend_from_slice(&box_id);
+        salt_in.extend_from_slice(&nonce);
+        let prk = Salt::new(HKDF_SHA256, &salt_in).extract(ss);
+        let mut out = [0u8; 32];
+        prk.expand(&[PUSH_V2_AEAD_INFO], Len32)
+            .map_err(|_| "expand")?
+            .fill(&mut out)
+            .map_err(|_| "fill")?;
+        Ok(out)
+    })
+    .map_err(|_| "agree")??;
+
+    let mut pb = EncryptedPushBox {
+        version: 2,
+        box_id,
+        device_id,
+        sender_node_id: sender_pk,
+        sender_ephemeral_x25519: ephem_pub,
+        nonce,
+        expires_ns,
+        ciphertext: Vec::new(),
+        ed25519_sig: [0u8; 64],
+    };
+    let aad = push_box_aad(&pb);
+    let mut plain = vec![PushEventKind::IdentitySync as u8];
+    plain.extend_from_slice(wakeup_ptr);
+    let key =
+        LessSafeKey::new(UnboundKey::new(&CHACHA20_POLY1305, &aead_key).map_err(|_| "unbound")?);
+    key.seal_in_place_append_tag(
+        Nonce::assume_unique_for_key(nonce),
+        Aad::from(&aad),
+        &mut plain,
+    )
+    .map_err(|_| "seal")?;
+    pb.ciphertext = plain;
+    pb.ed25519_sig = sender.sign(&push_box_signing_bytes(&pb)).to_bytes();
+
+    assert!(postcard::to_allocvec(&pb)?.len() <= srx_mobile::MAX_PUSH_BOX_BYTES);
+
+    let mut dec = PushBoxDecryptor::new();
+    let (kind, payload) = dec.decrypt_x25519(&pb, &device_key, &sender_pk, device_id, now_ns)?;
+    assert_eq!(kind, PushEventKind::IdentitySync);
+    assert_eq!(
+        PushBoxDecryptor::decode_identity_sync_wakeup(&payload)?,
+        "mailbox:box-01a2-epoch-2"
+    );
+
+    // Replay of the same box_id is rejected.
+    assert_eq!(
+        dec.decrypt_x25519(&pb, &device_key, &sender_pk, device_id, now_ns + 1),
+        Err(MobileError::NonceReplayed)
+    );
+
+    // Secret leaks, empty payloads, control/BiDi chars, and oversized payloads are rejected.
+    assert!(PushBoxDecryptor::decode_identity_sync_wakeup(b"").is_err());
+    assert!(PushBoxDecryptor::decode_identity_sync_wakeup(b"SRX-RK1-LEAK").is_err());
+    assert!(PushBoxDecryptor::decode_identity_sync_wakeup(b"bad\nline").is_err());
+    assert!(PushBoxDecryptor::decode_identity_sync_wakeup("ok\u{202E}bidi".as_bytes()).is_err());
+    assert!(PushBoxDecryptor::decode_identity_sync_wakeup(&vec![b'x'; 513]).is_err());
+    Ok(())
+}
