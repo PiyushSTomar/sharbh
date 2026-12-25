@@ -481,7 +481,7 @@ Local `srxd` threats live in [Concept Brief](./sharbh.md). Gateway threats live 
 ## Non-Functional Requirements
 
 * **Zero Custody (Enterprise):** Zero customer source code, bearer keys, prompts, or telemetry leave customer VPC or air-gap infrastructure.
-* **Zero Entitlement Code in `Apache-2.0`:** CI audits check all `44` workspace crates and `14` excluded first-party crates for zero license, telemetry, or expiry code. (`SharbhDev/gateway` quota logic stays in its sibling repo.)
+* **Zero Entitlement Code in `Apache-2.0`:** CI audits check all `44` workspace crates and `16` excluded first-party crates for zero license, telemetry, or expiry code. (`SharbhDev/gateway` quota logic stays in its sibling repo.)
 * **Supply-Chain Integrity:** Separate offline HSM/KMS release keys from personal SSH commit keys. Verify offline archives with [ADR-0014](../adr/0014-platforms.md) `TUF` and `DSSE v1 PAE Ed25519` chains plus anti-rollback epoch counters.
 * **Phase-1 CI Runtime:** Stateless `cvc5` policy validation finishes in under `15` minutes inside existing customer CI.
 * **Local Runtime Impact:** Local `srxd` stays `<50 MB` idle RSS with zero entitlement overhead.

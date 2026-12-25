@@ -82,7 +82,7 @@ Static notarization, triaged Vulnerability Exploitability eXchange (`VEX`), and 
 ## Goals
 
 * **Separate two operating regimes:** Keep [business.md](./business.md) scoped to `Regime 1` (`H1–H2`, `$0–$20M` bootstrapped) and own `Regime 2` (`H3–H5`, `$20M–$200M`) economics here. Lock Year-1 conversion price for `H1` Design Partners to their pilot terms.
-* **Preserve zero-entitlement cores:** Keep `44` workspace crates, `12` excluded standalone crates (including `srx-xtask`), `Shulni`, `Prangri`, and `SharbhDev/hub` free of license checks, expiry timers, and default telemetry.
+* **Preserve zero-entitlement cores:** Keep `44` workspace crates, `16` excluded standalone crates (including `srx-xtask`), `Shulni`, `Prangri`, and `SharbhDev/hub` free of license checks, expiry timers, and default telemetry.
 * **Hit sustainable `$200M` unit economics:** Target `$185M–$190M` ARR from `Sharbh` and `$10M–$15M` (`<= 8%`) from Act-2 suites. Move `H4–H5` steady-state ACV to `$250k–$350k` (`60%` seats / `40%` enclaves, oracle lanes, modules) at `75%–85%` target gross margin.
 * **Use two primary order-form meters:** Charge by **Governed Active Developers** (soft-cap annual true-up inside `srx-control`; zero `srxd` lockout) and **Isolated Security Enclaves**. Keep `ADD-ORACLE` runner lanes as an explicit optional module.
 * **Enforce self-funding `H3–H5` launch gates:** Unlock `DEP-CLOUD` only at `>= 15–20` cells (`$250k+` ACV each) or a shared SRE pool. Unlock `24x7` P1 SLA (`+20%` uplift, `$50k` floor) only at `>= $30M` ARR or `>= $2M` committed uplift pool. Target `$400k–$500k` ARR/FTE (`350–500` staff) at `H5`.
@@ -218,7 +218,7 @@ flowchart LR
 
 ### 3. Pre-`v1.0.0` Seam Scope (Minimal)
 
-The public workspace keeps `44` crates plus `12` excluded standalone crates (including `srx-xtask`). Existing seams stay ungated: `check_zero_entitlement_boundary` (`crates/srx-xtask/src/validate.rs`, scanning workspace crates plus checked-out submodules `shulni`, `prangri`, `gateway`, `hub`, and `catalog`), `CMD_AUDIT_EXPORT` (`0x0076`), `CMD_DIAG_BUNDLE` (`0x0077`, strictly manual opt-in), `DaemonStatus` digests (`crates/srxd/src/lib.rs:212-235`), frozen `7`-table `srx-audit.db` (`crates/srx-store/src/ddl.rs:1155-1354`), `FsMdmPolicyLoader` (`crates/srx-kernel/src/mdm.rs:10-494`), and default `EgressTier::AirgapLocal = 0`. Note: `srxd` has no `srx-advisory.db` reader beyond `probe_advisory_db_sha256` today.
+The public workspace keeps `44` crates plus `16` excluded standalone crates (including `srx-xtask`). Existing seams stay ungated: `check_zero_entitlement_boundary` (`crates/srx-xtask/src/validate.rs`, scanning workspace crates plus checked-out submodules `shulni`, `prangri`, `gateway`, `hub`, and `catalog`), `CMD_AUDIT_EXPORT` (`0x0076`), `CMD_DIAG_BUNDLE` (`0x0077`, strictly manual opt-in), `DaemonStatus` digests (`crates/srxd/src/lib.rs:212-235`), frozen `7`-table `srx-audit.db` (`crates/srx-store/src/ddl.rs:1155-1354`), `FsMdmPolicyLoader` (`crates/srx-kernel/src/mdm.rs:10-494`), and default `EgressTier::AirgapLocal = 0`. Note: `srxd` has no `srx-advisory.db` reader beyond `probe_advisory_db_sha256` today.
 
 * **`SEAM-01` (Landed — Pre-`v1.0.0` Phase B):** Removed `16 MiB` heap `std::fs::read` cap in `crates/srxd/src/lib.rs` and `crates/srx/src/audit.rs` (`MAX_ADVISORY_DB_BYTES = 512 MiB`). Both use `O_NOFOLLOW` streaming `SHA-256` (`srx_policy::sha256_hex_lower_reader`) with atomic CAS import into read-only mode `0o400` blobs (`advisory-cas/<sha256>.db`). Verified with Unix E2E, CLI parity, and cross-platform RPC swap tests.
 * **`SEAM-02` (`OQ-B2` Deferred — Not a Pre-`v1.0.0` Edit):** `BLAKE3` is a **cryptographic, non-FIPS** hash used in active code (`ddl.rs:1144`, `daemon_rpc.rs:2273-2280`, `llm.rs:33`, `ADR-0015`, `adr/0022-mesh.md:27`, and `ADR-0010` 48-byte QR XOF). Under `ADD-FIPS` (funded anchor PO), align to an [ADR-0010](../adr/0010-pqc.md) FIPS 180-4/202 digest allowlist (`SHA-256`, `SHA-384`, `SHA-512`, `SHA3-256`, `SHAKE256`), choose `aws-lc-rs/fips` vs. OS-native FIPS (`OQ-B2`), and exempt separately attested `ADD-FIPS` builds from byte-identical diff against the default `ring`/`libcrux` tag (see [verify.md](../specs/verify.md) §3.4 Gate 4).
@@ -284,7 +284,7 @@ Track A (`Sharbh`) and Act-2 (`Shulni`/`Prangri`) gates sit in separate columns 
 | Quadrant | Assessment |
 | :--- | :--- |
 | **Strengths** | Zero-custody `DEP-VPC` default (`85%+` target GM); zero `BYOK` markup; `Apache-2.0` runtime; existing `hub`, `gateway`, `oracle`, `relay`, and `0x0076`/`0x0077` seams. |
-| **Weaknesses** | Pre-revenue `0.0.1`; solo maintainer; `M4` runner unwired (`crates/srx-xtask/src/sn.rs:198-206`); `G14-HW-PI-ZERO` planned; `OQ-S3` and `OQ-B2` open. |
+| **Weaknesses** | Pre-revenue `0.0.1`; solo maintainer; `M4` runner awaits physical `srx-m4` hardware (`crates/srx-xtask/src/sn.rs`, `.github/workflows/m4-track-b.yml`); `G14-HW-PI-ZERO` stays `harness_ready` (physical Pi Zero 2 W pending); `OQ-S3` and `OQ-B2` open. |
 | **Opportunities** | `1,000+`-seat demand for agent governance, `ISO 42001` / `EU AI Act` proofs, and AWS/Azure/GCP committed-spend Private Offers. |
 | **Threats** | Hyperscaler forks of `srxd`; open-source control-plane wrappers; Datadog/Grafana bundling agent dashboards; `12–18` month regulated procurement; `G2` stop-loss. |
 
@@ -352,7 +352,7 @@ Target Model figures compare against publicly disclosed tiers; unverified rival 
 | `24x7` P1 or `FDSE` erodes margins | High | High | `<$30M` ARR / `<$2M` pool | Automated `0x0077` triage + Certified SIs. |
 | Reboot resets offline lease clock | High | Medium | Dual-anchor soak test (`SEAM-03`) | `not_after_ns` + `policy_epoch` + `max_wall_ns`; segmented defaults. |
 | `SEAM-04` `ext_jcs` exceeds `64 KiB` | Medium | Low | `ext_jcs` bound test | Enforce `v1` FinOps JSON cap; reject overflow cleanly. |
-| `Shulni` fails `G2` at `M4` | High | Medium | `M4` runner (`sn.rs:198-206`) | Archive `Shulni` publicly (`OQ-E1` governs `Prangri`). |
+| `Shulni` fails `G2` at `M4` | High | Medium | `M4` runner (`sn.rs`, `m4-track-b.yml`) | Archive `Shulni` publicly (`OQ-E1` governs `Prangri`). |
 | `ADD-CATALOG` license / CVE churn | High | High | SPDX allowlist + `>= 2` FTEs (`H2`) | Data-only packs in `H1`; `<= 15` permissive weekly in `H2`; no 3P IP indemnity. |
 | `SRX-TEAM` margin / cannibalization | High | Medium | `>0.5 hrs/mo/org` or `>5%/mo` churn | Gate to `H2`; `$499/mo` (`$399/mo` annual) floor + `20`-principal CI soft-warn. |
 
@@ -417,7 +417,7 @@ These alternatives failed technical, custody, or unit-economics constraints for 
 
 ## Non-Functional Requirements
 
-* **Zero Entitlement Code:** All `44` workspace crates, `12` excluded standalone crates (including `srx-xtask`), and checked-out submodules (`shulni`, `prangri`, `gateway`, `hub`, `catalog`) pass `check_zero_entitlement_boundary` (`crates/srx-xtask/src/validate.rs`).
+* **Zero Entitlement Code:** All `44` workspace crates, `16` excluded standalone crates (including `srx-xtask`), and checked-out submodules (`shulni`, `prangri`, `gateway`, `hub`, `catalog`) pass `check_zero_entitlement_boundary` (`crates/srx-xtask/src/validate.rs`).
 * **Zero Custody and Key Isolation:** `DEP-VPC` and `DEP-AIRGAP` transmit zero source, keys, prompts, or telemetry. `DEP-CLOUD` stores sanitized metadata only on a disjoint registrable domain with `CMK`/`EKM` (`<= 60s` TTL) and a decoupled TLS freeze relay.
 * **Resource Bounds:** `srxd` stays under `50 MB` idle RSS via streaming `SHA-256` (`SEAM-01`). Connected transport services deliver `1-of-3` freezes in `<5s`. `srx-llm` enforces spend leases before dispatch.
 * **Cryptographic Agility:** `ADD-FIPS` targets [ADR-0010](../adr/0010-pqc.md) FIPS 180-4/202 digests (`OQ-B2`); `BLAKE3` stays cryptographic non-FIPS. Separately attested `ADD-FIPS` binaries are exempt from default-tag byte diff.
@@ -490,7 +490,7 @@ Base directory for relative paths below: `design/` (run all edits in dedicated G
     * **Action:** Keep `deny.toml:106-110` for source allowlists. Implemented pure-Rust cross-OS signature-strip diffing (`ELF`, `Mach-O` 64-bit LE, `PE32+`) matching [verify.md](../specs/verify.md) §3.4 Gate 4 with unit tests and symlink/trailing-byte rejection.
 15. **`../crates/srx-xtask/src/sn.rs`, `../crates/srx-xtask/src/enterprise.rs`, and `../prangri/.srx/gates.yaml` (Tooling Landed — External Gates Pending)**
     * **Scope:** `check_bench_model_prereq` (`sn.rs`), `cargo xtask enterprise <pilot|gates|fips-audit|readiness>` (`enterprise.rs`), and `G14-HW-PI-ZERO` (`harness_ready`).
-    * **Action:** `sn bench` now invokes `shulni/crates/sn-xtask` (`bench verify` and loopback-only `g2 --endpoint <url>`). `enterprise.rs` audits Pilot `#1` kit/seams, `M4`/`G14` gate ledgers (`--strict`), and `OQ-B2` `BLAKE3`/FIPS surfaces plus `deny.toml` bans. Keep external gates honest until Pilot `#1` LOI, `M4`/`G14` physical runs, and the `OQ-B2` anchor PO close.
+    * **Action:** `sn probe` dispatches `bench sram` and `bench g0` when hardware tools exist. `sn bench` invokes `sn-xtask g2` with a `7,200 s` default timeout and JSON export. `.github/workflows/m4-track-b.yml` captures `m4-*.json` receipts alongside `enterprise gates --json`. `enterprise.rs` audits Pilot `#1` kit/seams, `M4`/`G14` gate ledgers (`--strict`), and `OQ-B2` `BLAKE3`/FIPS surfaces plus `deny.toml` bans. Keep external gates honest until Pilot `#1` LOI, `M4`/`G14` physical runs, and the `OQ-B2` anchor PO close.
 
 *(Note: All `9/9` public `Apache-2.0` enterprise seams — `SEAM-01`, `SEAM-03`, `SEAM-04`, `SpendLeaseV1`, `PricingRateCardV1`, `PolicyImport`, `ServeFinOps`, `Gate4-Repro`, and `H1-Overlay-SMT` — are implemented in code and specs in [proto.md](../specs/proto.md) §3.3.2, [kernel.md](../specs/kernel.md) §3.2.5, [sandbox.md](../specs/sandbox.md) §3.3.1, and [verify.md](../specs/verify.md) §3.4 Gate 4.)*
 
