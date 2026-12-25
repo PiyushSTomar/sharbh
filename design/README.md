@@ -15,8 +15,8 @@ This directory contains Sharbh architecture and technical design documents. Exte
 | [sharbh.md](./sharbh.md) | Concept brief, SWOT, Porter's Five Forces, TCO, JTBD, STRIDE, FMEA, GTM, and TRIZ resolutions. |
 | [gtm.md](./gtm.md) | Master Go-to-Market (GTM) strategy, ICPs, PLG flywheel, launch sequence, and 16-track displacement matrix. |
 | [business.md](./business.md) | Business model, two-pillar revenue architecture, Apache-2.0 boundary, pricing, control plane, and commercial risk frameworks. |
-| [enterprise.md](./enterprise.md) | Staged 5-horizon (`$0` to `$200M` ARR) Trinity enterprise architecture, `DEP-VPC`/`DEP-CLOUD` custody matrix, 3-axis SKU taxonomy, 2-meter order form, and pre-`v1.0.0` runtime seams. |
-| [venture.md](./venture.md) | Organic angel-investor readiness, 90/10 Trinity (`Sharbh`, `Prangri`, `Shulni`) framing, signed `bench-hooks` receipts, and proof gates. |
+| [enterprise.md](./enterprise.md) | Staged 5-horizon (`$0` to `$200M` ARR) Trika enterprise architecture, `DEP-VPC`/`DEP-CLOUD` custody matrix, 3-axis SKU taxonomy, 2-meter order form, and pre-`v1.0.0` runtime seams. |
+| [venture.md](./venture.md) | Organic angel-investor readiness, 90/10 Trika (`Sharbh`, `Prangri`, `Shulni`) framing, signed `bench-hooks` receipts, and proof gates. |
 | [diligence.md](./diligence.md) | M0 CISO discovery interview guide, scoring rubric, and 90-second technical angel diligence checklist. |
 | [faq.md](./faq.md) | Enterprise security, zero-custody, licensing, and Design Partner pilot FAQ for M0 CISO calls. |
 | [pilot.md](./pilot.md) | 15-minute offline CISO Design Partner pilot evaluation guide, sample `OrgMdm`/`Cedar` pack, and `SOC 2` evidence crosswalk. |
@@ -24,9 +24,9 @@ This directory contains Sharbh architecture and technical design documents. Exte
 | [showcase.md](./showcase.md) | "Attack vs. Contain" Live Showcase: lean Phase 1 `0 B` JS `/contain/` routes + 4 static scenario permalinks, build-time `CedarPolicyEngine` parity, and link to `srx verify drill`. |
 | [replay.md](./replay.md) | Phase 2 RFC for offline `srx demo --card` proof cards and an isolated `connect-src 'none'` `/contain/replay/` Ed25519 DSSE receipt verifier. |
 | [demo.md](./demo.md) | Phases 3-6 Master RFC for hero containment teaser, 2026 threat permalinks, live `srx demo` theater, Replay Studio tamper demo, and offline HTML reports. |
-| [narrative.md](./narrative.md) | Canonical Trinity narrative architecture: 90/10 stop-loss arc, Eight Flight Rules, 3-Rung ladder, cultural airlock, and visual registers. |
+| [narrative.md](./narrative.md) | Canonical Trika narrative architecture: 90/10 stop-loss arc, Eight Flight Rules, 3-Rung ladder, cultural airlock, and visual registers. |
 | [voice.md](./voice.md) | Operational Verbal Identity Kit spec for `brand/VOICE.md` across `sharbh`, `shulni`, and `prangri` (locked taglines, phonetics, social caps, `Apache-2.0` guardrails). |
-| [pitch.md](./pitch.md) | Sharbh Trinity pitch deck (`.pptx`, `.pdf`, audio, video), signed release lane, and `/investors/` web presentation. |
+| [pitch.md](./pitch.md) | Sharbh Trika pitch deck (`.pptx`, `.pdf`, audio, video), signed release lane, and `/investors/` web presentation. |
 | [architecture.md](./architecture.md) | Master system architecture, CUJs, NFRs, and crate topology. |
 | [roadmap.md](./roadmap.md) | Release roadmap (`v0.1.0` through `v1.0.0`), crate partition, and exit gates. |
 | [landscape.md](./landscape.md) | 16-track verdict matrix, crate audit, STRIDE threat model, category SWOT, and GTM displacement matrix. |
@@ -42,15 +42,15 @@ This directory contains Sharbh architecture and technical design documents. Exte
 | [journeys.md](./journeys.md) | End-to-end developer workflow and journey analysis. |
 | [workflows.md](./workflows.md) | Parallel agentic workflow brief and Refinery rules. |
 | [fix.md](./fix.md) | Lean unified `/fix` workflow and pure-Rust `srx-flow` issue and read-only PR pipeline across `sharbh`, `prangri`, and `shulni` (native Issue Types, `symptom_kind`, static profiles, single-binary `flow` and `agents` dispatch). |
-| [testing.md](./testing.md) | Trinity TDD and real-surface UI testing plan (gpui-headless, real-PTY TUI, pure-Rust browser smoke, sn-diff, and stateless CI Red-First gate). |
+| [testing.md](./testing.md) | Trika TDD and real-surface UI testing plan (gpui-headless, real-PTY TUI, pure-Rust browser smoke, sn-diff, and stateless CI Red-First gate). |
 | [inference.md](./inference.md) | Local-first hybrid inference architecture design. |
 | [swarm.md](./swarm.md) | Multi-agent swarm execution and coordination design. |
 | [blobs.md](./blobs.md) | Content-verified blob and BitTorrent distribution design (`srx-blob`, `BlobSwarm`). |
 | [plugins.md](./plugins.md) | Unified plugin ecosystem design (`v0.1.0`–`v0.4.0`), five strategic frameworks, and `WASI 0.3` staging. |
 | [marketplace.md](./marketplace.md) | Layer 3 federated catalog and `0 B JS` static discovery (`hub.sharbh.dev/marketplace/`) over `Sharbh Hub` (`ADR-0014`) and `ADR-0015` plugins. |
-| [arcade.md](./arcade.md) | Procedural 3D WebGPU/WebGL2 developer arcade (`srx-arcade`) and Trinity game-ownership architecture. |
+| [arcade.md](./arcade.md) | Procedural 3D WebGPU/WebGL2 developer arcade (`srx-arcade`) and Trika game-ownership architecture. |
 | [workbench.md](./workbench.md) | Native GPUI desktop workbench redesign RFC (ORCA + Zed + Zed Delta + Antigravity 2.0 hybrid, `alacritty_terminal`, `ThreadFirst` / `IdeFull` morph, Wave 2 polish). |
-| [morph.md](./morph.md) | Core auto-detected adaptive fidelity (`FidelityProfile` `F0`–`F4`, uncapped VRR, Three-Zone Optical Graph, `BackdropMode`, `MorphSliderState`, dual `UiCore`/`UiEffects` leases, Two-Tier Trinity Web Morph, Sharbh-first -> Stage-2 `Prangri` migration, Phase 0/A/B staging, proposed `adr/0021-morph.md`, `FF-203`–`FF-207`). |
+| [morph.md](./morph.md) | Core auto-detected adaptive fidelity (`FidelityProfile` `F0`–`F4`, uncapped VRR, Three-Zone Optical Graph, `BackdropMode`, `MorphSliderState`, dual `UiCore`/`UiEffects` leases, Two-Tier Trika Web Morph, Sharbh-first -> Stage-2 `Prangri` migration, Phase 0/A/B staging, proposed `adr/0021-morph.md`, `FF-203`–`FF-207`). |
 | [platforms.md](./platforms.md) | Opt-in sibling-repo `Sharbh Hub`, `Sharbh Gateway` (`metered`/`pack`), and Hugging Face / OpenCode Zen & Go `Interop`. |
 | [sovereignty.md](./sovereignty.md) | Hostile-takeover and copyright-claim defense (`Apache-2.0`, `sn-base` `LLVM-exception`, DCO-only, Zone 1/2 clean-room, custody, and CI). |
 | [airgap.md](./airgap.md) | Zero-RF `AirgapLocal` verification (`srx doctor --airgap`), `.srx-depot/` offline transfer bundles, `StreamingSecretScrubber`, `G17.5` signing, three-lane quarantine, and `Shulni`/`Prangri` walls (`v0.2.0`, `ADR-0017`). |

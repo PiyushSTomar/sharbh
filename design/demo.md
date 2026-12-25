@@ -18,7 +18,7 @@ Phases 3 through 6 expand that foundation across four sequential slices:
 * **Phase 3 (Hero Teaser + 4 Modern Threat Scenarios):** Add a `0 B` JS **Attack vs. Contain** tab (`#wb-5`) to the homepage hero. Expand `/contain/` from 4 to 8 `CedarPolicyEngine`-verified scenarios with `1200x630` `Register A` OpenGraph cards.
 * **Phase 4 (`srx demo --live` + `--share-url`):** Stream live layer-by-layer terminal output with per-layer millisecond timers and a `0 / 32 B` canary meter. Print a closed-schema `#v1=` summary link for `/contain/replay/`.
 * **Phase 5 (`Replay Studio v2`):** Replace raw text output on `/contain/replay/` with visual pass/fail layer cards. Embed one `Ed25519`-signed sample bundle and add a **Tamper 1 Byte** button under `connect-src 'none'`.
-* **Phase 6 (`srx demo --report` + Unified Funnel Bridge):** Emit a self-contained zero-JS HTML audit report from `srx demo`. Connect `/contain/`, `/contain/replay/`, `/showcase/`, and `/learn/play/` under the `90/10` Trinity rule.
+* **Phase 6 (`srx demo --report` + Unified Funnel Bridge):** Emit a self-contained zero-JS HTML audit report from `srx demo`. Connect `/contain/`, `/contain/replay/`, `/showcase/`, and `/learn/play/` under the `90/10` Trika rule.
 
 All four phases add zero workspace crates (`38 + 3 + 0 + 3 = 44`), zero Cargo dependencies in `crates/srx` (`K-INV-15`), and `0 B` JS on core routes.
 
@@ -34,7 +34,7 @@ All four phases add zero workspace crates (`38 + 3 + 0 + 3 = 44`), zero Cargo de
 | **`K-INV-15`** | Minimal CLI dependency invariant: forbid extra crates inside `crates/srx/Cargo.toml`. |
 | **`connect-src 'none'`** | CSP directive on `/contain/replay/` that blocks all outbound browser network requests. |
 | **`Register A`** | Technical geometric visual style for engineering cards, distinct from mythic `Register B` art. |
-| **`90/10` Trinity rule** | Positioning ratio: 90% Sharbh ADE focus and 10% secondary Prangri and Shulni links. |
+| **`90/10` Trika rule** | Positioning ratio: 90% Sharbh ADE focus and 10% secondary Prangri and Shulni links. |
 
 ---
 
@@ -64,7 +64,7 @@ Phases 1 and 2 deliver the core static showcase, local proof cards, and offline 
 * Do not add new workspace crates or new dependencies in `crates/srx/Cargo.toml` (`K-INV-15`).
 * Do not add a server upload endpoint, telemetry beacon, or external CDN asset.
 * Do not label simulated traces or sample fixtures as proof from the visitor machine (`P-06`).
-* Do not break the `90/10` Trinity rule; keep `Register B` mythic art off `/contain/*` and proof cards.
+* Do not break the `90/10` Trika rule; keep `Register B` mythic art off `/contain/*` and proof cards.
 
 ---
 
@@ -143,7 +143,7 @@ flowchart LR
 
 1. **Offline HTML report (`--report <path.html>`):** Add `--report` to `VerifyDrillArgs` in `crates/srx/src/drill.rs` and implement the pure-Rust renderer in `crates/srx/src/drill_card.rs`. Reject traversal, symlinks, BiDi characters, and non-`.html` extensions. Write with `crate::diag::write_bundle_nofollow` (Unix mode `0600`).
 2. **Embedded report contents:** Include the `1200x630` SVG proof card, `dsse_bundle_sha256`, `policy_bundle_sha256`, `org_mdm_sha256`, `EgressEnforcement` tier, platform triple, and exact `srx audit verify-bundle` CLI command. Emit zero JavaScript and zero external URLs.
-3. **Unified WOW funnel bridge:** Link `/contain/`, `/contain/replay/`, `/showcase/` (`F0`–`F4`), and `/learn/play/` cleanly across footers and callouts. Preserve the `90/10` Trinity rule.
+3. **Unified WOW funnel bridge:** Link `/contain/`, `/contain/replay/`, `/showcase/` (`F0`–`F4`), and `/learn/play/` cleanly across footers and callouts. Preserve the `90/10` Trika rule.
 
 ---
 

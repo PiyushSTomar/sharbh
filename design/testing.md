@@ -1,4 +1,4 @@
-# Trinity TDD and Real-Surface UI Testing
+# Trika TDD and Real-Surface UI Testing
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`

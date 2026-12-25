@@ -1254,7 +1254,7 @@ flowchart TD
   * **WebSessionAuth:** Browser session authentication token handle.
   * **WorkspaceMode:** Morphing layout mode (`ThreadFirst <-> IdeFull`).
   * **cpu-boot:** Pure-CPU 2D fallback renderer (`vello_cpu`, conditional Phase B2 only).
-* **Sharbh Trinity Technical Names (`.srx/ste-glossary.toml`):**
+* **Sharbh Trika Technical Names (`.srx/ste-glossary.toml`):**
   * **Sharbh (`sr` / `srx`):** Center sovereign ADE pillar (marbled emerald-green and cosmic sapphire-blue winged lion-centaur with `8` upper arms, `8` lion legs, centered silver crescent moon, and `4` winged lion-minotaur guardians).
   * **Prangri (`pn`):** Left-wing (*Vamacara / Aghora*) Shulni-exclusive (`.sn`) GPU and low-memory GUI toolkit (`ADR-0003`, `https://github.com/SharbhDev/prangri`).
   * **Shulni (`sn` / `.sn`):** Right-wing (*Dakshinacara*) systems and AI-native programming language (`https://github.com/SharbhDev/shulni`).

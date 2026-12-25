@@ -1,4 +1,4 @@
-# Sharbh Trinity Verbal Identity Kit (`brand/VOICE.md`)
+# Sharbh Trika Verbal Identity Kit (`brand/VOICE.md`)
 
 * **Author:** Sarvex Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-23
@@ -13,7 +13,7 @@
 
 This document defines operational rules for `brand/VOICE.md` across **Sharbh**, **Shulni**, and **Prangri**. Each repository owns its own `brand/VOICE.md` file as the single source of truth for its copy.
 
-This specification supersedes outdated `MIT` claims, `SHAR-buh` phonetics, the `"Calm Power, Owned Locally."` sub-tagline, and Sharbh-only headline slots in [Narrative Playbook](./narrative.md). It delegates the `90/10` Trinity stop-loss arc, Eight Flight Rules, `/learn/` tracks, and Register A/B rules to `design/narrative.md`.
+This specification supersedes outdated `MIT` claims, `SHAR-buh` phonetics, the `"Calm Power, Owned Locally."` sub-tagline, and Sharbh-only headline slots in [Narrative Playbook](./narrative.md). It delegates the `90/10` Trika stop-loss arc, Eight Flight Rules, `/learn/` tracks, and Register A/B rules to `design/narrative.md`.
 
 ---
 

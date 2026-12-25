@@ -1872,7 +1872,7 @@ fn dual_targets_emit_extended_design_spec_guides() {
         (
             "venture",
             "Guide &middot; Venture Readiness",
-            "Sharbh Trinity Venture Readiness",
+            "Sharbh Trika Venture Readiness",
         ),
         (
             "sovereignty",
@@ -2327,12 +2327,12 @@ fn dual_targets_emit_latest_five_design_guides() {
         (
             "narrative",
             "Guide &middot; Narrative Playbook",
-            "Sharbh Trinity Narrative Architecture",
+            "Sharbh Trika Narrative Architecture",
         ),
         (
             "pitch",
             "Guide &middot; Pitch Deck",
-            "Sharbh Trinity Pitch Deck",
+            "Sharbh Trika Pitch Deck",
         ),
         (
             "sublime",
@@ -2637,7 +2637,7 @@ fn dual_targets_emit_morph_and_voice_guides_and_deduplicate_icons() {
         (
             "voice",
             "Guide &middot; Verbal Identity",
-            "Sharbh Trinity Verbal Identity Kit",
+            "Sharbh Trika Verbal Identity Kit",
         ),
     ];
 
@@ -2758,8 +2758,8 @@ fn dual_targets_emit_proof_showcase_testing_and_faq_guides() {
         ("showcase", "Guide &middot; Live Showcase", "Live Showcase"),
         (
             "testing",
-            "Guide &middot; Trinity TDD",
-            "Trinity TDD and Real-Surface UI Testing",
+            "Guide &middot; Trika TDD",
+            "Trika TDD and Real-Surface UI Testing",
         ),
     ];
 
@@ -4825,6 +4825,8 @@ fn phase6_unified_funnel_bridge_preserves_isolation_and_links() {
         );
     }
     assert!(def_home.contains("Sharbh Trika"));
+    assert!(def_brand.contains("Trika Lockup (Dark)"));
+    assert!(!def_brand.contains("Trinity Lockup"));
     assert!(def_llms.contains("## Sharbh Trika Websites"));
     assert!(def_contain.contains("/showcase/"));
     assert!(def_contain.contains("/learn/play/"));

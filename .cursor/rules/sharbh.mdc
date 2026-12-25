@@ -31,8 +31,8 @@ Assign exactly one verdict tier to each external tool, crate, protocol, or infra
 ## 3. Design and Dossier Conventions (`design/`)
 
 * **Single-word naming:** Prefer single-word names for files, folders, modules, and identifiers. Keep standard ecosystem names (`README.md`, `AGENTS.md`, `LICENSE`, `NOTICE`, `SECURITY.md`, `CONDUCT.md`, `CONTRIBUTING.md`, `SUPPORT.md`, `GOVERNANCE.md`, `MAINTAINERS.md`, `CHANGELOG.md`, `VERSION`, `Cargo.toml`, `SKILL.md`, `scripts/*`, `.github/*`). Also keep upstream tool slugs (`dossiers/<tool-slug>/README.md`) and sequential 4-digit ADR names (`adr/NNNN-<slug>.md`, matching `# ADR-NNNN: <Title>`).
-* **Three-letter binary prefix and Trinity roots:** Use two-letter Trinity roots `sr` (Sharbh), `pn` (Prangri), and `sn` (Shulni). Name Sharbh binaries and crates with `srx` (`srx` CLI, `srxd` daemon, `srx-*` workers and crates) and config `.srx/`. Track B `srx-sbc` and `srx-gui` follow the `srx` prefix (no `prx` prefix).
-* **Trinity artifact routing:**
+* **Three-letter binary prefix and Trika roots:** Use two-letter Trika roots `sr` (Sharbh), `pn` (Prangri), and `sn` (Shulni). Name Sharbh binaries and crates with `srx` (`srx` CLI, `srxd` daemon, `srx-*` workers and crates) and config `.srx/`. Track B `srx-sbc` and `srx-gui` follow the `srx` prefix (no `prx` prefix).
+* **Trika artifact routing:**
   * Store all new programming language (`Shulni` / `.sn`) artifacts in `./shulni/` (`SharbhDev/shulni`). This includes design docs, specs, ADRs, compiler crates, probes, benchmarks, and drafts.
   * Store all GUI toolkit (`Prangri` / `pn`) artifacts in `./prangri/` (`SharbhDev/prangri`). This includes toolkit design docs, renderer audits, specs, ADRs, SBC probes and waves, future toolkit crates, and drafts.
   * Keep Track A Sharbh ADE crates, cross-surface specs, and Sharbh ADRs in `sharbh`. Maintain `Active Pointer` stubs with HTTPS links to `SharbhDev/shulni` and `SharbhDev/prangri`.

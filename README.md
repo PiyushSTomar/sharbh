@@ -406,7 +406,7 @@ In classical Indian iconography, **Sharabha** is an eight-armed winged guardian 
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./brand/assets/trinity-lockup-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="./brand/assets/trinity-lockup-light.svg" />
-    <img src="./brand/assets/trinity-lockup-dark.svg" width="820" alt="Sharbh Trinity horizontal convergence lockup uniting Shulni, Sharbh, and Prangri" />
+    <img src="./brand/assets/trinity-lockup-dark.svg" width="820" alt="Sharbh Trika horizontal convergence lockup uniting Shulni, Sharbh, and Prangri" />
   </picture>
 </p>
 

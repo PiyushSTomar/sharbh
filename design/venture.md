@@ -1,4 +1,4 @@
-# Sharbh Trinity Venture Readiness and Proof Gates
+# Sharbh Trika Venture Readiness and Proof Gates
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
@@ -17,7 +17,7 @@
 > One local-first pure-Rust runtime to run, isolate, and verify code agents across six native surfaces with zero Docker and zero leaked secrets.
 <!-- srx:sync:end:narrative_positioning -->
 
-This document defines milestone proof gates and angel-readiness framing for the **Sharbh Trinity**: **Sharbh**, **Prangri**, and **Shulni**. It supports [business.md](./business.md) and keeps a default-alive posture (`Target Model — Pre-Revenue Hypothesis`, no venture-capital requirement).
+This document defines milestone proof gates and angel-readiness framing for the **Sharbh Trika**: **Sharbh**, **Prangri**, and **Shulni**. It supports [business.md](./business.md) and keeps a default-alive posture (`Target Model — Pre-Revenue Hypothesis`, no venture-capital requirement).
 
 Sharbh lands first as a local-first `Cedar` policy proxy and containment runtime around existing code agents (`Claude Code`, `Codex`, `OpenCode`, and `MCP`). Teams expand from that wedge into the unified multi-surface pure-Rust workspace.
 
@@ -37,8 +37,8 @@ This document owns angel-readiness sequencing, 90/10 repository priority, stop-l
 | [platforms.md](./platforms.md) | Wire contracts, `TUF` + `DSSE` trust, `ZdrAssurance`, and six-origin isolation ([ADR-0014](../adr/0014-platforms.md)). |
 | [business.md](./business.md) | `Regime 1` (`$0–$20M`) `Apache-2.0` vs. commercial boundary, `SRX-TEAM` gating, `srx audit roi`, legal setup, and risk frameworks. |
 | [enterprise.md](./enterprise.md) | Optional `Regime 2` (`$20M–$200M` ARR) `H3–H5` fleet control plane, 3-axis SKUs, `ADD-CATALOG`, and target revenue mix (`$185M–$190M` Act-1; `<= 8%` Act-2). |
-| `venture.md` (this doc) | Trinity 90/10 priority, `M0`–`M4` proof gates, angel economics, and bus-factor controls. |
-| [narrative.md](./narrative.md) | Trinity `90/10` stop-loss arc, Eight Flight Rules, 3-Rung ladder, cultural airlock, and visual registers. |
+| `venture.md` (this doc) | Trika 90/10 priority, `M0`–`M4` proof gates, angel economics, and bus-factor controls. |
+| [narrative.md](./narrative.md) | Trika `90/10` stop-loss arc, Eight Flight Rules, 3-Rung ladder, cultural airlock, and visual registers. |
 | [pitch.md](./pitch.md) | Canonical `pitch/deck.yaml`, zero-JS `sharbh.dev/investors/` deck, `16:9` PDF export, and Wave 2 trigger rules. |
 | [sovereignty.md](./sovereignty.md) | IP walls, trademark clearance (`OQ-S3(b)`), and `Apache-2.0` license defense. |
 | [proof.md](./proof.md) | Offline 4-layer containment proof (`srx verify drill --keep-evidence ./proof`, `sharbh.attack-proof/v1`) and signed `/benchmarks/` receipts. |
@@ -51,7 +51,7 @@ For exact crate counts across releases, see [roadmap.md](./roadmap.md). Root [Ca
 
 ## The Problem
 
-Three root gaps reduce angel-investor confidence across the Sharbh Trinity:
+Three root gaps reduce angel-investor confidence across the Sharbh Trika:
 
 1. **Scope-sprawl perception:** Three linked repositories (`Sharbh`, `Prangri`, `Shulni`) look unfocused without a 90/10 priority rule and a public stop-loss gate.
 2. **Cross-document count drift:** Strategic docs disagree on the `44`-crate partition across releases and on ADR counts. Contradictions fail a 90-second technical review.
@@ -61,7 +61,7 @@ Three root gaps reduce angel-investor confidence across the Sharbh Trinity:
 
 ## Goals
 
-* **90/10 Trinity priority:** Give `90%` of `README.md` and `sharbh.dev` primary space to Act-1 `Sharbh`. Place `Prangri` and `Shulni` in `10%` secondary `Sharbh Labs` sections with zero Cargo edges from Track A.
+* **90/10 Trika priority:** Give `90%` of `README.md` and `sharbh.dev` primary space to Act-1 `Sharbh`. Place `Prangri` and `Shulni` in `10%` secondary `Sharbh Labs` sections with zero Cargo edges from Track A.
 * **Permanent Track A pure Rust (`P-11`):** Keep Track A host security crates in Rust per [language.md](../principles/language.md) and [ADR-0009](../adr/0009-shulini.md). Limit `Prangri` and `Shulni` to edge, single-board computer, and microcontroller targets.
 * **Zero cross-document drift at `M0`:** Sync release crate counts to [roadmap.md](./roadmap.md) across every strategic doc and fix the `README.md` ADR count drawer.
 * **Early buyer discovery:** Complete `10–15` CISO interviews during `M0`–`M1`, before `v0.1.0` GA, using [diligence.md](./diligence.md). Test demand for a standalone security proxy versus a full IDE.
@@ -103,7 +103,7 @@ Do not send source code, API keys, or confidential data to that address.
 
 ---
 
-## Technical Plan (Milestone Sequencing and Trinity Governance)
+## Technical Plan (Milestone Sequencing and Trika Governance)
 
 ```mermaid
 flowchart TD

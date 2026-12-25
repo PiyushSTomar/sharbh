@@ -104,7 +104,7 @@ Both `Sharbh Mono Nerd Font` and `Sharbh Mono Nerd Font Mono` embed a `GSUB` v1.
 
 | Range | Count | Source / Role |
 | :--- | ---: | :--- |
-| `U+E900..=U+E936` | `55` | Dedicated Sharbh Trinity block (`srx-icons` 1:1 parity: `sharbh-mark` to `prangri-gui`). |
+| `U+E900..=U+E936` | `55` | Dedicated Sharbh Trika block (`srx-icons` 1:1 parity: `sharbh-mark` to `prangri-gui`). |
 | `U+E0A0..=U+E0D7` | `40` | Powerline and Powerline Extra full-height prompt separators. |
 | `U+E000..=U+E00A` | `11` | Pomicons developer focus and pair symbols. |
 | `U+23FB..=U+23FE`, `U+2B58` | `5` | IEC Power Symbols. |
@@ -129,7 +129,7 @@ All 14 binaries emit TrueType hinting tables (`gasp` v1, `cvt ` with 12 entries 
 * **Per-glyph Y-axis bytecode hinting (`crates/srx-font/src/sfnt.rs`):** Text and icon glyphs emit `SVTCA[0]`, `MIAP[1]`, and `IUP[0]` instructions snapping baseline, descender, x-height, cap-height, and Shirorekha anchors to `cvt `. Powerline (`U+E0A0..=U+E0D7`) and Box Drawing/Block (`U+2500..=U+259F`) glyphs keep zero instruction bytes to protect pixel seams.
 * **Multi-script `GSUB` shaping (`crates/srx-font/src/devanagari.rs`):** `Sharbh Nerd Font` exposes `8` `dev2`/`deva` lookups (`akhn`, `rphf`, `blwf`, `half`, `vatu`, `cjct`, helper `SingleSubst`, and `pres` `ChainContextSubst`). Mono families expose `9` lookups adding `latn` (`calt`/`liga`) coding ligatures.
 * **Independent `harfrust`/`skrifa` verification (`crates/srx-ui/tests/font_shaping.rs`):** Tests parse all 14 binaries with `skrifa` and shape Latin kerning, coding ligatures, PUA icons, Repha words (`शर्भ`, `धर्म`, `कर्म`), Rakar clusters (`त्र`..`भ्र`, `म्र`), `pres` wide `ि` (`स्वि`, `त्वि`, `श्वि`, `न्मि`, `अग्नि`), `mkmk` mark stacking (`में`, `हैं`, `केँ`, `कॅं`, `कर्मं`, `धर्मे`, `धर्में`), `प्रत्यङ्गिरा`, `आशीर्वाद`, `सूर्य`, and `शरभेश्वर` with `harfrust`.
-* **Expanded Nerd Font v3 PUA catalog (`crates/srx-font/src/nerd.rs`):** Total `516` unique clean-room icons (`55` Sharbh Trinity + `461` compatibility icons across Seti-UI, Devicons, Codicons, Font Awesome, Octicons, and Plane-15 Material Design Icons).
+* **Expanded Nerd Font v3 PUA catalog (`crates/srx-font/src/nerd.rs`):** Total `516` unique clean-room icons (`55` Sharbh Trika + `461` compatibility icons across Seti-UI, Devicons, Codicons, Font Awesome, Octicons, and Plane-15 Material Design Icons).
 * **Extended Latin and Sanskrit IAST (`crates/srx-font/src/scripts.rs`):** Latin-1 Supplement, Latin Extended-A core, Euro `€`, and `22` IAST diacritics (`Ḍ Ḥ Ḷ Ḹ Ṃ Ṅ Ṇ Ṛ Ṝ Ṣ Ṭ`).
 * **Full Greek and Math (`crates/srx-font/src/scripts.rs`):** All `49` Greek letters (`Α..Ω`, `α..ω`, final `ς`) and `43` Mathematical Operators (`∀ ∂ ∃ ∅ ∇ ∈ ∉ ∑ ∏ √ ∞ ≠ ≡ ≤ ≥ ⊂ ⊆ ⊕ ⊢ ⊥ ⊨`).
 * **Core Devanagari (`crates/srx-font/src/devanagari.rs`):** `93` glyphs in `U+0900..=U+097F` with a unified Shirorekha bar at `y = 1220`, vowels, `37` consonants, `8` nukta consonants, matras, virama, Om `ॐ`, dandas `।`/`॥`, and digits `०–९`.
@@ -151,7 +151,7 @@ Both `sharbh.dev` and `gh-pages` serve self-hosted webfonts without third-party 
 * **WOFF 1.0 encoder (`crates/srx-site/src/webfont.rs`):** `srx-site` compresses each slice into content-hashed WOFF 1.0 (`font/woff`) through existing `flate2`. This step adds zero Cargo dependencies. The Regular Mono `latin` slice weighs about `16.3 KiB`. All `13` slices total about `316 KiB` under the `1.5 MiB` budget enforced by `verify.rs`.
 * **CSP, caching, and zero-JS specimen (`crates/srx-site`):** Both sites set `font-src 'self'` and serve `/assets/fonts/*` with immutable cache headers. `verify.rs` validates CSS `url(...)` targets, WOFF magic bytes, and total byte budgets. Route `/fonts/` serves a zero-JS live specimen, and `/brand/` shows updated typography previews.
 * **Automatic CI rebuilds:** `.github/workflows/pages.yml` and `.github/workflows/website.yml` watch `crates/srx-font/**`, `crates/srx-icons/**`, and `brand/**`. Each workflow runs `web-subset` before `site build` and `site check --fonts-dir`. Git and `srx-web` keep `0 B` of font binaries.
-* **Trinity-wide mono promotion and auto-sync:** `--srx-font-mono`, `--sn-font-mono`, and `--pn-font-mono` select `Sharbh Mono Nerd Font` across `sharbh.dev`, `shulni.dev`, and `prangri.dev`. `.github/workflows/fonts-sync.yml` rebuilds the `13` subsets and deploys `shulni.dev` and `prangri.dev` whenever `crates/srx-font/**`, `crates/srx-icons/**`, or `brand/fonts/**` change.
+* **Trika-wide mono promotion and auto-sync:** `--srx-font-mono`, `--sn-font-mono`, and `--pn-font-mono` select `Sharbh Mono Nerd Font` across `sharbh.dev`, `shulni.dev`, and `prangri.dev`. `.github/workflows/fonts-sync.yml` rebuilds the `13` subsets and deploys `shulni.dev` and `prangri.dev` whenever `crates/srx-font/**`, `crates/srx-icons/**`, or `brand/fonts/**` change.
 
 ---
 

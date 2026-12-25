@@ -1,4 +1,4 @@
-# Sharbh Trinity Enterprise Architecture
+# Sharbh Trika Enterprise Architecture
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-24
@@ -14,7 +14,7 @@
 
 ## Overview
 
-The **Sharbh Trinity** groups three open-source projects: **Sharbh** (local-first Rust Agent Development Environment (`ADE`) that isolates code agents from secrets), **Shulni** (`.sn` systems language and compiler for memory-safe C11 leaf modules, with `crates/sn-base` under `Apache-2.0 WITH LLVM-exception`), and **Prangri** (Shulni-exclusive UI toolkit for Single-Board Computers (`SBCs`) and Human-Machine Interfaces (`HMIs`)).
+The **Sharbh Trika** groups three open-source projects: **Sharbh** (local-first Rust Agent Development Environment (`ADE`) that isolates code agents from secrets), **Shulni** (`.sn` systems language and compiler for memory-safe C11 leaf modules, with `crates/sn-base` under `Apache-2.0 WITH LLVM-exception`), and **Prangri** (Shulni-exclusive UI toolkit for Single-Board Computers (`SBCs`) and Human-Machine Interfaces (`HMIs`)).
 
 This document defines a staged 5-horizon enterprise architecture (`H1` to `H5`) from `$0` to `$200M` annual recurring revenue (`ARR`) across two operating regimes:
 
@@ -264,7 +264,7 @@ Track A (`Sharbh`) and Act-2 (`Shulni`/`Prangri`) gates sit in separate columns 
 | **H2: Fleet Control** *(Regime 1)* | `$1M -> $20M` (`6–20` staff; `$75k–$180k` ACV) | `M2` (`v0.1.0`), `M3`, `v0.2.0`, `SOC 2 Type II`, AWS -> Azure POs, `SEAM-03`/`04` `specs/`, `ADEMark` cost-delta receipt | None (`0` paid SKUs until `M4` `Measured`) | HA `srx-control serve` (`DEP-VPC`), `OIDC`/`SCIM`, `<5s` freeze, `SRX-TEAM` (`>= 3` conversions, `>= 3–6` staff), `ADD-CATALOG v1` (`>= $2M`, `>= 2` FTEs, `<= 15` permissive), spend leases + `srx audit roi` + wired/VPC `srx-mesh`, Vanta/Drata CI uploads, daily `ADD-SEC`, soft-cap `#26+`, `1` `6m` `LTS` pre-`v1.0.0` | `DEP-CLOUD`, `24x7` P1, `ADD-ORACLE`, `ADD-CATALOG v2`, `ADD-FIPS`, `SRX-SOV`, MSSP, cyber-insurance, Act-2 |
 | **H3: Autonomous Scale** *(Regime 2)* | `$20M -> $100M` (`30–180` staff; `$200k–$350k` ACV) | Capital review (`>$15M`, `>120%` NRR), `v0.4.0` (`srx-telemetry`) + `v1.0.0`, `ISO 27001`, GCP PO, Certified SIs/MSSPs (`>= $3M–$5M` ARR, `20%–30%` margin) | `M4` (`G0`/`G2`/`G14`) `Measured`; `G14-HW-PI-ZERO` | `srx-oracle-pool` + Verified Autonomous Capacity, `ADD-CATALOG v2` (`6–10` FTEs, `50–100+` daily `WASI 0.3`), OpenSSF/CNCF `V-INV-21` submission, Auditor Portal, `ADD-FIPS` (`OQ-B2`), `SRX-SOV`, `2` `12–18m` `LTS`, `24x7` P1 (`>= $30M` or `>= $2M` pool), TAMs; non-certified `SN-LTS` / `PN-SBC` / `PN-HMI` (`3–5+` yr `LTS`) | `DEP-CLOUD`, vendor oracle compute, TÜV cert, `Prangri` `A/B` OTA, cyber-insurance underwriting |
 | **H4: Dedicated Plane** *(Regime 2)* | `$100M -> $150M` (`180–350` staff) | `>= 15–20` `DEP-CLOUD` cells (`$250k+`) or shared SRE pool; `EKM` + exit drills | `Shulni v1.0`; `Prangri` `A/B` ABI/health-ACK harness | `DEP-CLOUD` (disjoint domain, `CMK`/`EKM`, decoupled freeze relay), multi-enclave forensics, `Prangri` Layer-1 `A/B` UI OTA (`RAUC`/`Mender`), `99.95%` SLA; cyber-insurance underwriting exploration (`>= 500–1,000` governed orgs) | Vendor code/sandbox compute, royalties, `BYOK` markups |
-| **H5: Critical Trinity** *(Regime 2)* | `$150M -> $200M+` (`350–500` staff; `$400k–$500k`/FTE) | Optional `FedRAMP` Mod/High (if ROI proven); regional sovereign partners | `G5`/`G8` + `$1M+` target co-funded assessor (`OQ-E2`); attested `100k+` `Prangri` devices | Accredited `SN-QUAL` kit (target `10k+` RTM tests, `5`-yr errata + escrow option); unified Trinity `DSSE` provenance; Sovereign `DEP-CLOUD` | Permanent ban: `BYOK` markups, device royalties, OSS entitlement code, `DO-178C` |
+| **H5: Critical Trika** *(Regime 2)* | `$150M -> $200M+` (`350–500` staff; `$400k–$500k`/FTE) | Optional `FedRAMP` Mod/High (if ROI proven); regional sovereign partners | `G5`/`G8` + `$1M+` target co-funded assessor (`OQ-E2`); attested `100k+` `Prangri` devices | Accredited `SN-QUAL` kit (target `10k+` RTM tests, `5`-yr errata + escrow option); unified Trika `DSSE` provenance; Sovereign `DEP-CLOUD` | Permanent ban: `BYOK` markups, device royalties, OSS entitlement code, `DO-178C` |
 
 **Quantitative Stop-Loss Triggers (Retained from [business.md](./business.md) §5 and [venture.md](./venture.md)):**
 1. Fewer than `2` paid pilots (`>= $15k`) within `6` months of `Checkpoint 0C` pauses commercial server work.

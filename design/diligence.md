@@ -14,7 +14,7 @@
 
 ## Overview
 
-This document gives two operational tools for `M0`–`M1` validation of the **Sharbh Trinity**:
+This document gives two operational tools for `M0`–`M1` validation of the **Sharbh Trika**:
 
 1. **A 90-second technical diligence checklist** for angel investors and technical advisors. Every row points to a reproducible command or a checked-in repository artifact.
 2. **A structured `M0` discovery guide** for `10–15` Chief Information Security Officers (`CISOs`) and platform engineering leaders.
@@ -38,7 +38,7 @@ Run these eight checks against `SharbhDev/sharbh` to verify governance, isolatio
 | Check | Command or Artifact | Pass Criterion | Primary Source |
 | :--- | :--- | :--- | :--- |
 | **Sole `Apache-2.0` and Zero CLA** | [LICENSE](../LICENSE), [DCO](../DCO), [ADR-0019](../adr/0019-licensing.md), `cargo xtask validate` | Core uses sole `Apache-2.0` (`sn-base` uses `Apache-2.0 WITH LLVM-exception`). DCO uses `Signed-off-by:`. Validator runs `check_zero_entitlement_boundary`. | [ADR-0019](../adr/0019-licensing.md), [ADR-0020](../adr/0020-commercial.md) |
-| **90/10 Trinity and `K-INV-15` Wall** | `cargo tree` loop in [.github/workflows/ci.yml](../.github/workflows/ci.yml) | Zero Cargo edges run from all `44` Track A crates to `srx-sn`, `sn-base`, `sn-sys`, `pn-sbc`, or `srx-pqc-sys`. Track A stays Rust permanently. | [ADR-0009](../adr/0009-shulini.md) |
+| **90/10 Trika and `K-INV-15` Wall** | `cargo tree` loop in [.github/workflows/ci.yml](../.github/workflows/ci.yml) | Zero Cargo edges run from all `44` Track A crates to `srx-sn`, `sn-base`, `sn-sys`, `pn-sbc`, or `srx-pqc-sys`. Track A stays Rust permanently. | [ADR-0009](../adr/0009-shulini.md) |
 | **Reproducible `M1` Proof Pipeline** | `cargo xtask bench hooks --skip-build --bin-dir <dist> --json --out <path>` and `ssh-keygen -Y verify` | `hello_tax_tokens < 1000`, `verify_self_test == "pass"`, and valid `SHA256SUMS.sig`. Output renders at `sharbh.dev/benchmarks/` and `sharbh.dev/labs/`. | [portal.md](./portal.md) |
 | **Offline 4-Layer Containment Proof** | `srx verify drill --keep-evidence ./proof` and `srx audit verify-bundle ./proof/audit.dsse.json --verifying-key-hex <pk>` | `passed == true`, `canary_leaked_bytes == 0`, honest OS `egress_enforcement` tier, and `pinned_key_verified == true`. Simulated traces run on [Attack vs. Contain](https://sharbh.dev/contain/). | [proof.md](./proof.md) |
 | **Offline FinOps ROI & `V-INV-21` PR Provenance** | `srx audit pr-receipt`, `srx verify pr-receipt --require-pass`, `srx audit roi --cost-center <id>`, `srx audit verify-bundle`, and `cargo test -p srx --test enterprise_cli` | `16/16` tests pass; strict metadata allowlist emits zero prompts or paths; `SEAM-04` `srx_finops_v1` ROI bundles verify offline with `telemetry_sent == false`. | [pilot.md](./pilot.md), [enterprise.md](./enterprise.md) |
@@ -121,7 +121,7 @@ Log aggregate counts only after each call. Never store personally identifiable i
 
 ## Hard Questions and Honest Pre-Revenue Answers
 
-Use these direct answers when angels or CISOs challenge the Sharbh Trinity.
+Use these direct answers when angels or CISOs challenge the Sharbh Trika.
 
 | Question | Plain Answer | Source |
 | :--- | :--- | :--- |

@@ -483,18 +483,18 @@ flowchart TD
 
 ---
 
-## Sharbh Trinity Expansion (`schema_version = 2`)
+## Sharbh Trika Expansion (`schema_version = 2`)
 
 This section records the shipped `schema_version = 2` upgrade that supersedes the initial 7-theme flat layout above:
 
-* **Three-pillar Trinity and private submodules:**
+* **Three-pillar Trika and private submodules:**
   * **`Sharbh` (`sr` / `srx`, Center):** Marbled emerald-green (viewer-left) and cosmic sapphire-blue (viewer-right) winged lion-centaur with `Ashtabhuja` (`8` upper hands), `Ashtapada` (`8` lion legs: `2` grounded hind + `6` raised weapon-bearing front), zero skirt, twin volcanoes, solar-eclipse halo, centered silver crescent moon, and `4` winged lion-minotaur guardians.
   * **`Prangri` (`pn`, Left Wing — *Vamacara / Aghora*):** Airborne cosmic sapphire-blue living-human goddess with hooked sapphire raptor wings, `8` radial arms, viewer-right silver crescent moon, bare-neck cobra, single-strand `Mundamala` skull garland, zero-side-cloth crimson V-flap, zero animals, burning coastal obsidian fortress and storm-ocean hellfire, and `4` winged companions. Hosted in private submodule `prangri/` (`git@github.com:SharbhDev/prangri.git`).
   * **`Shulni` (`sn` / `.sn`, Right Wing — *Dakshinacara*):** Airborne emerald-green living-human goddess with emerald feathered eagle wings, `8` radial arms, viewer-left silver crescent moon, hooded cobra, single-strand `Rudraksha` garland, zero-side-cloth crimson V-flap, zero animals, shattered sandstone temple canyon and `Jvala-Mala` hellfire, and `4` winged companions. Hosted in private submodule `shulni/` (`git@github.com:SharbhDev/shulni.git`).
 * **Martial vestments and feminine proportions:** All three pillars wear a large helmet-like crown (`Kirita-Mukuta`) with an upright silver crescent moon on the head, gold `Kamarbandh`, metal wrist bracelets (`Kankana`), bicep `Rudraksha` wraps, and a coiled hooded cobra (`Naga` / `Vasuki`) around the neck. Feminine pillars keep sculpted athletic abdominal muscles on a very small, sharply tapered hourglass (`simha-madhya`) waist.
 * **10 symmetric families + 2 HC baselines (`22` themes / `44` CVD states):** `sharbh`, `patra`, `sandhya`, `shunya`, `sutra`, `aranya`, `nalanda`, `yantra`, `shulni`, and `prangri` live under `brand/themes/*.toml`; `hc-dark` and `hc-light` live in `brand/themes/contrast.toml`. Four hoisted sealed `SafetyCapsuleSet` palettes live solely in `brand/tokens.toml`.
 * **Zero-relocation `.rodata` tables (`< 20 KiB`):** `brand/generated/tokens.rs` uses compact `u8` index handles (`CHROME[44]`, `SAFETY_CAPSULES[4]`, `DIFF[44]`, `ANSI[22]`, `SYNTAX[22]`, `SPECS[44]`, `THEMES[[u8; 2]; 22]`) with zero PIE relocations.
-* **Hardened validation and surfaces:** `crates/srx-docgen` enforces per-theme capsule rejection (`TOKEN_SAFETY_CAPSULE_DRIFT`), family symmetry (`TOKEN_FAMILY_ASYMMETRY`), pairwise canvas separation (`ΔE_OK >= 0.020`), anti-camouflage (`ΔE_OK >= 0.08`), `ansi256` collision checks, `true_black_canvas`, `ink_max_l`, and per-pillar SVG hex scopes. `crates/srx-site` publishes all 21 gallery assets, `og:image = social-banner.jpg`, and Trinity hero banners on both `gh-pages` and `sharbh.dev`. Historical and generated artwork drafts reside in `brand/drafts/`.
+* **Hardened validation and surfaces:** `crates/srx-docgen` enforces per-theme capsule rejection (`TOKEN_SAFETY_CAPSULE_DRIFT`), family symmetry (`TOKEN_FAMILY_ASYMMETRY`), pairwise canvas separation (`ΔE_OK >= 0.020`), anti-camouflage (`ΔE_OK >= 0.08`), `ansi256` collision checks, `true_black_canvas`, `ink_max_l`, and per-pillar SVG hex scopes. `crates/srx-site` publishes all 21 gallery assets, `og:image = social-banner.jpg`, and Trika hero banners on both `gh-pages` and `sharbh.dev`. Historical and generated artwork drafts reside in `brand/drafts/`.
 * **CLI, TUI, and `INV-SURF-02` parity:** `srx-kernel::parse_style_config_layers` unifies `OrgMdm` + `UserGlobal` + untrusted repo rejection across `srx` and `srx-tui`, rejects dotted `theme.*`/`fonts.*` repo keys, and suppresses legacy `[icons].theme` when `[theme]` has any key. `srx theme list|current|preview` renders a Shulni (`sn` / `.sn`) specimen; `srx-tui` `SPC u t` flips polarity within the active family via `ThemeId::counterpart()`.
 
 ---

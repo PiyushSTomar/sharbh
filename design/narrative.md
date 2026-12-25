@@ -1,4 +1,4 @@
-# Sharbh Trinity Narrative Architecture
+# Sharbh Trika Narrative Architecture
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-23
@@ -22,9 +22,9 @@
 
 ## Overview
 
-This document defines narrative architecture for the Sharbh Trinity: **Sharbh** (`sr` / `srx`), **Shulni** (`sn` / `.sn`), and **Prangri** (`pn`). It owns four areas that do not overlap with [design/voice.md](./voice.md): the `90/10` Trinity stop-loss arc, Eight Flight Rules, four-audience `/learn/` ladder, and visual register rules.
+This document defines narrative architecture for the Sharbh Trika: **Sharbh** (`sr` / `srx`), **Shulni** (`sn` / `.sn`), and **Prangri** (`pn`). It owns four areas that do not overlap with [design/voice.md](./voice.md): the `90/10` Trika stop-loss arc, Eight Flight Rules, four-audience `/learn/` ladder, and visual register rules.
 
-Locked taglines, phonetics (`SHAHRB`, `SHOOL-nee`, `PRAHN-gree`), `Apache-2.0` license text, social character limits, and copy atoms live in [design/voice.md](./voice.md) ([brand/VOICE.md](../brand/VOICE.md)). All three Trinity repositories use sole `Apache-2.0` per [ADR-0019](../adr/0019-licensing.md). Shulni's core runtime library (`sn-base`) adds `LLVM-exception`.
+Locked taglines, phonetics (`SHAHRB`, `SHOOL-nee`, `PRAHN-gree`), `Apache-2.0` license text, social character limits, and copy atoms live in [design/voice.md](./voice.md) ([brand/VOICE.md](../brand/VOICE.md)). All three Trika repositories use sole `Apache-2.0` per [ADR-0019](../adr/0019-licensing.md). Shulni's core runtime library (`sn-base`) adds `LLVM-exception`.
 
 ### Strategic Document Ownership
 
@@ -36,7 +36,7 @@ Locked taglines, phonetics (`SHAHRB`, `SHOOL-nee`, `PRAHN-gree`), `Apache-2.0` l
 | [gtm.md](./gtm.md) | Acquisition channels, product-led growth loop, and 16-area displacement matrix. |
 | [platforms.md](./platforms.md) | Wire contracts, `TUF` and `DSSE` manifest trust, and six-origin isolation. |
 | [business.md](./business.md) | `Apache-2.0` versus paid boundary, pricing hypothesis, pilot credit, and legal setup. |
-| [venture.md](./venture.md) | Trinity `90/10` priority, `M0`–`M4` proof gates, and bus-factor controls. |
+| [venture.md](./venture.md) | Trika `90/10` priority, `M0`–`M4` proof gates, and bus-factor controls. |
 | [pitch.md](./pitch.md) | Investor-deck schema, media pipeline, signed release lane, and `/investors/` view. |
 | [voice.md](./voice.md) | Locked taglines, phonetics, `Apache-2.0` copy atoms, and [brand/VOICE.md](../brand/VOICE.md) layout. |
 | [sovereignty.md](./sovereignty.md) | Clean-room rules, `SRX` trademark review, and custody controls. |
@@ -54,7 +54,7 @@ Snapshot `2955f994` exhibits five remaining narrative and front-screen defects:
 1. **Duplicate copy ownership:** Prior drafts duplicated taglines, phonetics, and stale `MIT` license text. Those items now delegate to [design/voice.md](./voice.md) and [ADR-0019](../adr/0019-licensing.md).
 2. **Visual register bleed:** Default social kits mix volcanic oil art with neutral geometric marks. Regulated enterprise links require neutral marks.
 3. **Zone-1 prohibited words in sibling READMEs:** `shulni/README.md` and `prangri/README.md` print Zone-1 denylist terms listed in [Iconography](../brand/ICONOGRAPHY.md) §1 and lack phonetic guides.
-4. **Equal web cards and live `app.sharbh.dev` buttons:** `sharbh.dev` (`crates/srx-site/src/routes.rs`, `build_website`) renders three equal `grid-3` Trinity cards instead of `90/10`. Both `README.md` and `routes.rs` expose clickable `app.sharbh.dev` links to a Cloudflare Zero Trust wall. This contradicts [Web Platform](./portal.md) CUJ 1.
+4. **Equal web cards and live `app.sharbh.dev` buttons:** `sharbh.dev` (`crates/srx-site/src/routes.rs`, `build_website`) renders three equal `grid-3` Trika cards instead of `90/10`. Both `README.md` and `routes.rs` expose clickable `app.sharbh.dev` links to a Cloudflare Zero Trust wall. This contradicts [Web Platform](./portal.md) CUJ 1.
 5. **Wrong `Quick Start` label and unlabelled source builds:** `README.md` links `cargo xtask docs check` under `Explore Today and Quick Start` instead of `Verify Locally`. It also leaves `srx-font` local build steps indistinct from packaged installers.
 
 ---
@@ -149,7 +149,7 @@ flowchart LR
 | `A3` General tech readers and press | `/learn/intern/` (origin anchor) | Non-buyer reader | Rung 0 | [design/voice.md](./voice.md) boilerplate and Register A marks |
 | `A4` CISOs, leads, and Rust contributors | `/learn/architect/`, `/learn/manager/` | Enterprise / Maintainer | Rung 2 | Tool audit catalog, verified papers, `cargo xtask validate` |
 
-### 3. The 90/10 Trinity Arc and Stop-Loss Copy Rules
+### 3. The 90/10 Trika Arc and Stop-Loss Copy Rules
 
 * **Act 1 (`90%` — permanent Rust core):** Sharbh leads every primary screen. **Desktop, Terminal UI, and CLI** lead. **Mobile and Tablet** (`srx-mobile`), **Web** (`srx-web`), and **TV** (status wallboard) sit under *"Beyond the Desk."*
 * **Act 2 (`10%` — optional edge labs):** Act 1 reads complete if Act 2 stops. Act 2 tests low-cost `512 MiB` boards (`SBC`, such as Raspberry Pi Zero 2 W) and `520 KiB` `RP2350` chips. Link [SharbhDev/shulni](https://github.com/SharbhDev/shulni) ([shulini.md](./shulini.md)) and [SharbhDev/prangri](https://github.com/SharbhDev/prangri) ([ADR-0003](https://github.com/SharbhDev/prangri/blob/main/adr/0003-shulni-exclusive.md), [gui.md](./gui.md)) via HTTPS.
@@ -261,7 +261,7 @@ flowchart TD
 
 ## Alternatives Considered
 
-### Alternative A: Equal Three-Pillar Trinity Narrative
+### Alternative A: Equal Three-Pillar Trika Narrative
 
 * **Pros:** Gives Sharbh, Shulni, and Prangri equal top-level weight.
 * **Cons:** Breaks `90/10` focus, amplifies scope-sprawl skepticism at `0.0.1`, and breaks if Track B gates fail.
@@ -303,7 +303,7 @@ flowchart TD
 * **Cons:** Sends zero-account visitors straight into a Zero Trust login wall. Violates [Web Platform](./portal.md) CUJ 1.
 * **Reason for Rejection:** Remove clickable public `app.sharbh.dev` launch buttons until `v0.3.0`; keep non-clickable status text on `/roadmap/` and `/surfaces/`.
 
-### Alternative H: Defer `sharbh.dev` `90/10` Trinity Layout Fixes
+### Alternative H: Defer `sharbh.dev` `90/10` Trika Layout Fixes
 
 * **Pros:** Shrinks immediate `srx-site` edits.
 * **Cons:** Leaves equal `33/33/33` cards on the live portal instead of `90/10` priority.

@@ -1,4 +1,4 @@
-# Sharbh Trinity Pitch Deck and `/investors/` Page
+# Sharbh Trika Pitch Deck and `/investors/` Page
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
@@ -17,9 +17,9 @@
 
 ## Overview
 
-This design specifies one text-first Sharbh Trinity investor deck on `sharbh.dev/investors/` and GitHub (`SharbhDev/sharbh`). It ships a zero-JS HTML/CSS deck with `16:9` PDF printing in **Wave 1** (`0` new crates, `0` binary assets in Git, `0` media uploads to Cloudflare Pages).
+This design specifies one text-first Sharbh Trika investor deck on `sharbh.dev/investors/` and GitHub (`SharbhDev/sharbh`). It ships a zero-JS HTML/CSS deck with `16:9` PDF printing in **Wave 1** (`0` new crates, `0` binary assets in Git, `0` media uploads to Cloudflare Pages).
 
-The deck presents the Sharbh Trinity as one project under a `90/10` priority split:
+The deck presents the Sharbh Trika as one project under a `90/10` priority split:
 
 * **`90%` Act-1 Sharbh:** Primary product line (`Track A`, pure Rust, `Apache-2.0` core). It delivers a local-first Agentic Development Environment (`ADE`) and a self-hosted enterprise control plane.
 * **`10%` Act-2 Sharbh Labs:** Secondary R&D (`Track B`). `Prangri` (`./prangri`) is an edge UI toolkit for `512 MiB` boards. `Shulni` (`./shulni`) is a systems language. Public stop-loss gates in [ADR-0009](../adr/0009-shulini.md) (legacy `shulini` filename) govern both submodules. Zero Cargo edges link Track B to Track A.
@@ -38,8 +38,8 @@ See [design/README.md](./README.md) for the full design index. Verbal identity r
 | [GTM Strategy](./gtm.md) | Acquisition channels, PLG flywheel, displacement matrix, and `0.0.1` pre-launch rules. |
 | [Dedicated Platforms](./platforms.md) | Wire contracts, `TUF` and `DSSE` trust, and six-origin isolation. |
 | [Business Model](./business.md) | Commercial model, `Apache-2.0` vs. paid boundary, pricing hypothesis, and `Pilot #1 LOI` setup. |
-| [Venture Readiness](./venture.md) | Trinity `90/10` priority, `M0`–`M4` proof gates, angel economics, and maintainer continuity. |
-| [Narrative Playbook](./narrative.md) | Trinity `90/10` stop-loss arc, Eight Flight Rules, 3-Rung ladder, cultural airlock, and visual registers (`Register A` vs. `Register B`). |
+| [Venture Readiness](./venture.md) | Trika `90/10` priority, `M0`–`M4` proof gates, angel economics, and maintainer continuity. |
+| [Narrative Playbook](./narrative.md) | Trika `90/10` stop-loss arc, Eight Flight Rules, 3-Rung ladder, cultural airlock, and visual registers (`Register A` vs. `Register B`). |
 | [Sovereignty Defense](./sovereignty.md) | IP walls, trademark clearance (`OQ-S3(b)`), and `Apache-2.0` license defense. |
 | `pitch.md` (this doc) | Canonical `pitch/deck.yaml`, zero-JS `sharbh.dev/investors/` deck, `16:9` PDF export, and Wave 2 trigger rules. |
 
@@ -68,7 +68,7 @@ Five gaps block a clear, accurate investor entry point today:
 * **Keep `srx-docgen` zero-dependency:** Add `"pitch"` to `HEADER_DIRS` (`pitch/README.md`) and `"pitch/README.md"` to `PUBLIC_DOCS` and `STYLE_STRICT_DOCS`. Extend `check_public_jargon_text` with case-sensitive `\bSAFE\b` and targeted Reg D phrases.
 * **Ship zero-JS `sharbh.dev/investors/`:** Reuse `srx-track::yaml` or `srx-research::yaml` in `srx-site`. Render a HTML/CSS deck under `150 KiB` gzip (`0 B` JS, `0 B` WASM) with `scroll-snap-type: y proximity`, a sibling-combinator Memo/Print toggle, `16:9` PDF printing, inline Provenance Rails, and `<!--email_off-->`.
 * **Guard repository and email output:** Add `pptx`, `mp4`, `webm`, `opus`, `mp3`, and `wav` to `BANNED_EXTS` in `validate.rs`. Enforce `<!--email_off-->` in `srx-site/src/verify.rs`. Run a bounded `GET` smoke check on `/investors/` in `website.yml`.
-* **Link spokes and embed canonical walkthrough without duplicate decks:** `shulni.dev/` and `prangri.dev/` embed the canonical Sharbh Trinity walkthrough `<video>`/`<audio>` and signed download links cross-origin from `https://sharbh.dev/assets/pitch/media/*` (`Access-Control-Allow-Origin: *`) with scoped CSP (`media-src https://sharbh.dev; img-src 'self' https://sharbh.dev;`). By explicit maintainer override, `shulni.dev/investors/` and `prangri.dev/investors/` also ship dedicated zero-JS informational briefs (omitted on `gh-pages`) that reuse the same signed `pitch-v0.0.1-r4` media without duplicate slide decks or `pitch/` directories.
+* **Link spokes and embed canonical walkthrough without duplicate decks:** `shulni.dev/` and `prangri.dev/` embed the canonical Sharbh Trika walkthrough `<video>`/`<audio>` and signed download links cross-origin from `https://sharbh.dev/assets/pitch/media/*` (`Access-Control-Allow-Origin: *`) with scoped CSP (`media-src https://sharbh.dev; img-src 'self' https://sharbh.dev;`). By explicit maintainer override, `shulni.dev/investors/` and `prangri.dev/investors/` also ship dedicated zero-JS informational briefs (omitted on `gh-pages`) that reuse the same signed `pitch-v0.0.1-r4` media without duplicate slide decks or `pitch/` directories.
 
 ### Wave 2 Goals (Active — Maintainer Override of `Checkpoint 0C` Trigger)
 
@@ -309,7 +309,7 @@ Only **Wave 1** is active below (`0` new crates, `0` Pages media, `0` new submod
 * **Type / Scope:** Canonical Wave 1 text and vector source (`SharbhDev/sharbh`).
 * **Proposed Changes:**
   * Create `pitch/README.md` with ASD-STE100 header, pre-incorporation notice, disclaimer, Legal Scope Note, `https://sharbh.dev/investors/` link, and `investors@sharbh.dev`.
-  * Create `pitch/deck.yaml` with `10` ordered slides across the `6` layouts in Technical Plan §2, `id: "labs"` on the Trinity slide, plain English on canvas, `hero_alt` text, and `diligence_refs` using `/docs/guides/<slug>/`.
+  * Create `pitch/deck.yaml` with `10` ordered slides across the `6` layouts in Technical Plan §2, `id: "labs"` on the Trika slide, plain English on canvas, `hero_alt` text, and `diligence_refs` using `/docs/guides/<slug>/`.
   * Create `10` sanitized `Register A` SVGs (`width`/`height` integers, `brand/tokens.toml` palette, zero `<script>`, zero external URLs) under `pitch/assets/`.
 
 #### 3. `crates/srx-docgen/src/check.rs` and `crates/srx-docgen/tests/docgen.rs` (Modify)

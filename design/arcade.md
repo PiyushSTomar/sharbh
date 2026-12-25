@@ -18,7 +18,7 @@ The arcade targets two outcomes:
 1. **Tactile systems pedagogy:** Teach real Cedar policy, containment, worktree DAG, and voice invariants under real-time pressure.
 2. **Organic developer growth:** Turn systems engineers and Rust builders from Show HN, Reddit, and X into visitors of Sharbh (`sr`), Shulni (`sn`), and Prangri (`pn`).
 
-WASM and JavaScript ship only on `sharbh.dev/learn/play/{cedar,undo,tokens,lattice,swarm,voice}/` via one `boot.js` (`data-game-id="1|2|3|4|5|6"`) and one `srx_arcade.wasm`. Every other route on `sharbh.dev` and all of `sharbhdev.github.io/sharbh` stay at `0 B` JS and `0 B` WASM with `script-src 'none'`. Together with `sn-arcade` and `pn-arcade`, the Sharbh Trinity ships 18 games total.
+WASM and JavaScript ship only on `sharbh.dev/learn/play/{cedar,undo,tokens,lattice,swarm,voice}/` via one `boot.js` (`data-game-id="1|2|3|4|5|6"`) and one `srx_arcade.wasm`. Every other route on `sharbh.dev` and all of `sharbhdev.github.io/sharbh` stay at `0 B` JS and `0 B` WASM with `script-src 'none'`. Together with `sn-arcade` and `pn-arcade`, the Sharbh Trika ships 18 games total.
 
 M3 to M14 add these visual and gameplay upgrades:
 
@@ -47,9 +47,9 @@ M3 to M14 add these visual and gameplay upgrades:
 * **`DarkFactory × Tier3`, `InsufficientAirgap`, `AirgapLocal`:** Trishula lattice conflict states that trigger hard blocks or DHT shutdown.
 * **Machado `ΔE_OK` and `hc-dark`:** Perceptual color-vision-deficiency separation metric (`>= 0.12`) and high-contrast dark theme (`>= 7.0:1`).
 
-### Trinity Artifact Ownership (`AGENTS.md` §3)
+### Trika Artifact Ownership (`AGENTS.md` §3)
 
-Game artifacts follow Trinity repository boundaries:
+Game artifacts follow Trika repository boundaries:
 
 * **`sharbh`:** Owns `crates/srx-arcade`, `crates/srx-arcade-sys`, and Sharbh ADE games (`cedar`, `undo`, `tokens`, `lattice`) under `sharbh.dev/learn/play/*`.
 * **Active Pointer — Shulni:** [SharbhDev/shulni](https://github.com/SharbhDev/shulni) owns `crates/sn-arcade`, `crates/sn-arcade-sys`, and four compiler games (`effects`, `arena`, `secrets`, `cas`) under `shulni.dev/learn/*` (`shulni/design/arcade.md`).
@@ -65,7 +65,7 @@ The current `/learn/play/*` quiz surface has four gaps:
 
 1. **Static radio buttons miss operational pressure:** Multiple-choice cards (`crates/srx-site/scenarios/*.json`) test definitions instead of live triage.
 2. **No shareable developer proof:** Visitors finish a drill and close the tab. No daily challenge or rank summary drives organic shares.
-3. **Low Trinity visibility at `0.0.1`:** Visitors rarely inspect `shulni` or `prangri` because both sit in separate repositories without a browser showcase.
+3. **Low Trika visibility at `0.0.1`:** Visitors rarely inspect `shulni` or `prangri` because both sit in separate repositories without a browser showcase.
 4. **Heavy game stacks break static-site gates:** `Bevy`, `wgpu`, and `wasm-bindgen` emit multi-megabyte bundles and tracked `.js` files that fail `verify.rs` and `docs.yml`.
 
 This Minimum Viable Architecture (MVA) solves all four gaps with one pure-Rust WebGL2 engine, zero external crates, zero tracked `.js` files, and route-scoped SRI pinning.
@@ -87,7 +87,7 @@ This Minimum Viable Architecture (MVA) solves all four gaps with one pure-Rust W
 | Code size guardrail (M1 and M2) | Engine plus Title 1 (`cedar`) | `<= 2_500` non-test SLOC across `srx-arcade` and `srx-arcade-sys` |
 | Shader size budget | Paired vertex and fragment | `GLSL ES 3.00` source `<= 5_120 B` |
 | Frame pacing and accessibility | Target 60 to 120 fps | `max_flash_hz <= 3`, text contrast `>= 4.5:1`, Machado `ΔE_OK >= 0.12` |
-| Trinity artifact routing | Split per `AGENTS.md` §3 | Zero Shulni or Prangri game crates inside `sharbh/crates/` |
+| Trika artifact routing | Split per `AGENTS.md` §3 | Zero Shulni or Prangri game crates inside `sharbh/crates/` |
 
 Note: SLOC counts non-blank, non-comment Rust lines outside `#[cfg(test)]` modules.
 
@@ -99,7 +99,7 @@ Note: SLOC counts non-blank, non-comment Rust lines outside `#[cfg(test)]` modul
 * Emit simple WebAudio synth cues (`OscillatorNode`, `GainNode`, `BiquadFilterNode`) in `boot.js` from 1-byte cue IDs. Initialize `AudioContext` only after a user gesture.
 * Support keyboard, mouse, and optional standard Gamepad API input. Bind X-Ray Blueprint to `X` or backtick `` ` `` (release with `Esc`).
 * Provide stateless organic growth: `SplitMix64` UTC daily seed and clipboard Foundry Rank Summary text with zero cookies or Web Storage.
-* Label Phase-1 Trinity inspection panels clearly as `"Shulni .sn Policy Mirror"` and `"Arcade Telemetry (pn-sbc ABI v1 Schema)"`.
+* Label Phase-1 Trika inspection panels clearly as `"Shulni .sn Policy Mirror"` and `"Arcade Telemetry (pn-sbc ABI v1 Schema)"`.
 * Keep the classic pure-HTML/CSS drill in normal DOM (no `<noscript>`) and hide it via class `arcade-active` only after WebGL2 starts.
 
 ---
@@ -122,7 +122,7 @@ This MVA design excludes:
 
 ## Open Questions
 
-None. Scope, security airlock, crate split, ABI, and Trinity boundaries are locked for M0, M1, and M2.
+None. Scope, security airlock, crate split, ABI, and Trika boundaries are locked for M0, M1, and M2.
 
 ---
 
@@ -315,10 +315,10 @@ The command buffer starts with a fixed `#[repr(C)]` `ArcadeHeader` (`magic: u32`
 * **Cons:** Breaks GitHub Pages `0 B` JS and `0 B` WASM docs posture and consumes the `32 MiB` archive cap.
 * **Decision Trade-Off:** Ship WASM strictly on `sharbh.dev/learn/play/cedar/` and keep `gh-pages` pure HTML/CSS with links.
 
-### Alternative F1: Storing All Trinity Games Inside `sharbh/crates/`
+### Alternative F1: Storing All Trika Games Inside `sharbh/crates/`
 
 * **Pros:** Avoids cross-repository build aggregation later.
-* **Cons:** Violates `AGENTS.md` §3 Trinity routing for Shulni and Prangri artifacts.
+* **Cons:** Violates `AGENTS.md` §3 Trika routing for Shulni and Prangri artifacts.
 * **Decision Trade-Off:** Keep Shulni and Prangri games in `./shulni` and `./prangri`.
 
 ### Alternative F2: Three Separate Web Portals
@@ -402,7 +402,7 @@ The command buffer starts with a fixed `#[repr(C)]` `ArcadeHeader` (`magic: u32`
 * [Concept Brief](./sharbh.md) — Sharbh product posture and goals.
 * [Unified Web Platform](./portal.md) — `srx-site` two-target architecture and CI deploy pipelines.
 * [Brand System](./brand.md) and [Iconography](../brand/ICONOGRAPHY.md) — Tokens, Safety Capsules, and CVD rules.
-* [Shulni Theme](../brand/themes/shulni.toml) and [Prangri Theme](../brand/themes/prangri.toml) — Trinity accent palettes.
+* [Shulni Theme](../brand/themes/shulni.toml) and [Prangri Theme](../brand/themes/prangri.toml) — Trika accent palettes.
 * [Sandbox Spec](../specs/sandbox.md), [Kernel Spec](../specs/kernel.md), [Collab Spec](../specs/collab.md), and [Surfaces Spec](../specs/surfaces.md) — Normative invariants.
 
 ---
@@ -429,7 +429,7 @@ Existing files use relative Markdown links. New files use repository-relative pa
 
 1. **`adr/0013-arcade.md` (Create)**
    * **Type / Scope:** Architecture Decision Record (`ADR-0013`).
-   * **Proposed Changes:** Record the standalone `srx-arcade` and `srx-arcade-sys` split, 6-export WebGL2 ABI, `/learn/play/cedar/*` CSP detach, Trinity ownership, and Stage 8 MVA cuts.
+   * **Proposed Changes:** Record the standalone `srx-arcade` and `srx-arcade-sys` split, 6-export WebGL2 ABI, `/learn/play/cedar/*` CSP detach, Trika ownership, and Stage 8 MVA cuts.
 2. **[adr/README.md](../adr/README.md), [design/portal.md](./portal.md), [README.md](../README.md), [CONTRIBUTING.md](../CONTRIBUTING.md), [SUPPORT.md](../SUPPORT.md), and [dossiers/README.md](../dossiers/README.md) (Modify)**
    * **Type / Scope:** Indexes and synchronized doc counts.
    * **Proposed Changes:** Update manual `ADR-0013` tables in `adr/README.md` (`13` ADRs). Amend 9 `0 B JS` lines in `design/portal.md` (`L16, 19, 63, 83, 207, 238, 260, 285, 326`) to note the `/learn/play/cedar/*` airlock. Confirm `design/README.md:31` already lists `arcade.md`. Run `cargo xtask docs sync` to update synchronized counts in `README.md`, `CONTRIBUTING.md`, `SUPPORT.md`, and `dossiers/README.md`.
