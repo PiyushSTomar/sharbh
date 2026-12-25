@@ -8,7 +8,7 @@
 use crate::crdt::{CrdtDeltaFrame, LocalCrdtStore};
 use crate::live::{AudioCallRoom, CollabChannelTree, FollowModeState, reject_zed_cloud_endpoint};
 use crate::{CollabError, CrdtStore, PeerIdentity, hex_encode};
-use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use srx_policy::ActorPrincipal;
 use srx_proto::EgressTier;
@@ -127,15 +127,20 @@ fn is_local_or_private_ip(ip: IpAddr) -> bool {
                 || v4.is_link_local()
                 || v4.is_unspecified()
                 || v4.is_broadcast()
+                || v4.is_multicast()
                 || (v4.octets()[0] == 100 && (64..=127).contains(&v4.octets()[1]))
         }
         IpAddr::V6(v6) => {
             if let Some(v4) = v6.to_ipv4_mapped() {
                 return is_local_or_private_ip(IpAddr::V4(v4));
             }
+            if let Some(v4) = v6.to_ipv4() {
+                return is_local_or_private_ip(IpAddr::V4(v4));
+            }
             let seg0 = v6.segments()[0];
             v6.is_loopback()
                 || v6.is_unspecified()
+                || v6.is_multicast()
                 || (seg0 & 0xfe00) == 0xfc00
                 || (seg0 & 0xffc0) == 0xfe80
         }
@@ -189,10 +194,11 @@ impl CollabLiveEngine {
         }
         if let Some(url) = relay_url {
             reject_zed_cloud_endpoint(url)?;
-            self.relay_url = Some(url.to_owned());
         }
+        let room = AudioCallRoom::new(room_id)?;
         self.egress = egress;
-        self.active_room = Some(AudioCallRoom::new(room_id)?);
+        self.relay_url = relay_url.map(str::to_owned);
+        self.active_room = Some(room);
         Ok(())
     }
 
@@ -230,6 +236,9 @@ impl CollabLiveEngine {
                 op_id_hex: op_id_hex.clone(),
             }
         })?;
+        if vk.is_weak() {
+            return Err(CollabError::SignatureInvalid { op_id_hex });
+        }
         let sig_bytes: [u8; 64] = envelope.signature.as_slice().try_into().map_err(|_| {
             CollabError::SignatureInvalid {
                 op_id_hex: op_id_hex.clone(),
@@ -241,7 +250,7 @@ impl CollabLiveEngine {
             &envelope.author_pubkey,
             &envelope.frame_bytes,
         );
-        vk.verify(&msg, &sig)
+        vk.verify_strict(&msg, &sig)
             .map_err(|_| CollabError::SignatureInvalid { op_id_hex })?;
         self.crdt
             .apply_delta(&envelope.doc_id, &envelope.frame_bytes)

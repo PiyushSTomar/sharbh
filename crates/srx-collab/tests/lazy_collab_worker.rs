@@ -221,3 +221,106 @@ fn binary_exits_after_idle_ttl_and_refuses_zed_cloud() {
     assert!(ok_out.status.success());
     assert!(start.elapsed() < Duration::from_secs(10));
 }
+
+#[test]
+fn worker_rejects_weak_ed25519_key_keeps_join_room_atomic_and_blocks_unicode_tags()
+-> Result<(), String> {
+    // 1. Weak small-order Ed25519 identity point must fail even when registered.
+    let weak_pk: [u8; 32] = [
+        1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0,
+    ];
+    let mut engine = CollabLiveEngine::new([9u8; 32], EgressTier::LanVpnMesh);
+    engine.register_peer(PeerIdentity {
+        node_id: weak_pk,
+        device_label: "weak-peer".to_owned(),
+        surface: CollabSurfaceKind::DesktopGui,
+        revoked: false,
+    });
+    let env = SignedDeltaEnvelope {
+        doc_id: "doc-weak".to_owned(),
+        author_pubkey: weak_pk,
+        frame_bytes: b"{}".to_vec(),
+        signature: vec![0u8; 64],
+    };
+    assert!(engine.verify_and_merge_delta(&env).is_err());
+
+    // 2. join_room is atomic on invalid room_id and clears relay_url when re-joined with None.
+    engine
+        .join_room(
+            "valid-room",
+            Some("https://relay.example.org/r1"),
+            EgressTier::InternetRelay,
+        )
+        .map_err(|e| format!("initial join failed: {e}"))?;
+    assert_eq!(engine.relay_url(), Some("https://relay.example.org/r1"));
+    assert!(
+        engine
+            .join_room(
+                "",
+                Some("https://relay.example.org/r2"),
+                EgressTier::InternetRelay,
+            )
+            .is_err()
+    );
+    assert_eq!(engine.relay_url(), Some("https://relay.example.org/r1"));
+    engine
+        .join_room("valid-room-2", None, EgressTier::LanVpnMesh)
+        .map_err(|e| format!("second join failed: {e}"))?;
+    assert_eq!(engine.relay_url(), None);
+
+    // 3. filter_ice_candidates drops IPv4 multicast, IPv6 multicast, and IPv4-compatible IPv6.
+    let kept = filter_ice_candidates(
+        EgressTier::InternetRelay,
+        &[
+            "candidate:1 1 UDP 2130706431 224.0.0.1 9000 typ host".to_owned(),
+            "candidate:2 1 UDP 2130706431 ff02::1 9000 typ host".to_owned(),
+            "candidate:3 1 UDP 2130706431 ::127.0.0.1 9000 typ host".to_owned(),
+            "candidate:4 1 UDP 2130706431 198.51.100.10 3478 typ srflx".to_owned(),
+        ],
+    );
+    assert_eq!(
+        kept,
+        vec!["candidate:4 1 UDP 2130706431 198.51.100.10 3478 typ srflx".to_owned()]
+    );
+
+    // 4. Binary rejects Unicode Tag characters in --room-id with exit code 2, handles --help
+    // normally, and does not short-circuit when --help is passed as a flag value.
+    let bin = env!("CARGO_BIN_EXE_srx-collab-worker");
+    let tag_out = Command::new(bin)
+        .args([
+            "--egress",
+            "internet-relay",
+            "--room-id",
+            "room\u{E0041}",
+            "--idle-timeout-s",
+            "1",
+        ])
+        .output()
+        .map_err(|e| format!("spawn srx-collab-worker: {e}"))?;
+    assert_eq!(tag_out.status.code(), Some(2));
+
+    let help_out = Command::new(bin)
+        .arg("--help")
+        .output()
+        .map_err(|e| format!("spawn srx-collab-worker --help: {e}"))?;
+    assert!(help_out.status.success());
+
+    let val_help_out = Command::new(bin)
+        .args([
+            "--egress",
+            "internet-relay",
+            "--room-id",
+            "--help",
+            "--idle-timeout-s",
+            "1",
+        ])
+        .output()
+        .map_err(|e| format!("spawn srx-collab-worker --room-id --help: {e}"))?;
+    let val_help_stdout = String::from_utf8_lossy(&val_help_out.stdout);
+    assert!(
+        !val_help_stdout.contains("Usage:"),
+        "expected --help as --room-id value not to trigger help output: {val_help_stdout}"
+    );
+    Ok(())
+}

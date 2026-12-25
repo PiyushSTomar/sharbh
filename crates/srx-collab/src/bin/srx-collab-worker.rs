@@ -38,6 +38,7 @@ fn is_invisible_or_control(c: char) -> bool {
                 | '\u{FEFF}'
                 | '\u{FFA0}'
                 | '\u{FFF9}'..='\u{FFFB}'
+                | '\u{E0000}'..='\u{E007F}'
         )
 }
 
@@ -61,14 +62,6 @@ fn print_help() {
 
 fn parse_args() -> Result<Option<WorkerCli>, String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|a| a == "--help" || a == "-h") {
-        print_help();
-        return Ok(None);
-    }
-    if args.iter().any(|a| a == "--version" || a == "-V") {
-        println!("srx-collab-worker {}", env!("CARGO_PKG_VERSION"));
-        return Ok(None);
-    }
     let mut egress = EgressTier::AirgapLocal;
     let mut relay_url: Option<String> = None;
     let mut room_id = "default".to_owned();
@@ -77,6 +70,14 @@ fn parse_args() -> Result<Option<WorkerCli>, String> {
     let mut i = 0usize;
     while i < args.len() {
         match args[i].as_str() {
+            "--help" | "-h" => {
+                print_help();
+                return Ok(None);
+            }
+            "--version" | "-V" => {
+                println!("srx-collab-worker {}", env!("CARGO_PKG_VERSION"));
+                return Ok(None);
+            }
             "--egress" => {
                 let val = args.get(i + 1).ok_or("missing value for --egress")?;
                 validate_clean_arg(val, "--egress")?;
