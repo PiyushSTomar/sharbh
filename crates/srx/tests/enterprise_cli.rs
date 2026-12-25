@@ -2877,6 +2877,110 @@ fn org_offline_sign_and_verify_round_trip_and_hardening() -> TestResult {
             .success()
     );
 
+    // 6. sign-pricing + verify --kind pricing round-trip, rollback, tamper, and markup rejection.
+    let overrides_path = base.join("overrides.json");
+    std::fs::write(
+        &overrides_path,
+        r#"{"gpt-5":{"input_micro_usd_per_mtok":1500000,"output_micro_usd_per_mtok":3000000},"claude-sonnet-4":{"input_micro_usd_per_mtok":2500000,"output_micro_usd_per_mtok":12000000}}"#,
+    )?;
+    let pricing_out = base.join("pricing.json");
+    let p_sign = srx_bin()
+        .args([
+            "org",
+            "sign-pricing",
+            "--org-scope",
+            "acme",
+            "--signer-set-epoch",
+            "1",
+            "--revision-epoch",
+            "4",
+            "--issued-ns",
+            &issued_str,
+            "--expires-ns",
+            &expires_str,
+            "--overrides-file",
+        ])
+        .arg(&overrides_path)
+        .args(["--key", &k1_arg, "--out"])
+        .arg(&pricing_out)
+        .args(["--json"])
+        .output()?;
+    assert!(
+        p_sign.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&p_sign.stderr)
+    );
+    let p_sign_json: Value = serde_json::from_slice(&p_sign.stdout)?;
+    assert_eq!(p_sign_json["kind"], "pricing");
+
+    let p_v = srx_bin()
+        .args(["org", "verify", "--kind", "pricing", "--file"])
+        .arg(&pricing_out)
+        .arg("--roots")
+        .arg(&roots_path)
+        .args(["--min-epoch", "4", "--now-ns", &eval_ok_str, "--json"])
+        .output()?;
+    assert!(
+        p_v.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&p_v.stderr)
+    );
+    let p_v_json: Value = serde_json::from_slice(&p_v.stdout)?;
+    assert_eq!(p_v_json["ok"], true);
+    assert_eq!(p_v_json["kind"], "pricing");
+    assert_eq!(p_v_json["override_count"], 2);
+    assert_eq!(
+        p_v_json["pricing_rev_sha256"].as_str().map(str::len),
+        Some(64)
+    );
+
+    // Revision rollback fails closed.
+    assert!(
+        !srx_bin()
+            .args(["org", "verify", "--kind", "pricing", "--file"])
+            .arg(&pricing_out)
+            .arg("--roots")
+            .arg(&roots_path)
+            .args(["--min-epoch", "5", "--now-ns", &eval_ok_str])
+            .output()?
+            .status
+            .success()
+    );
+
+    // Tampered price fails closed.
+    let mut bad_price: Value = serde_json::from_slice(&std::fs::read(&pricing_out)?)?;
+    bad_price["overrides"]["gpt-5"]["input_micro_usd_per_mtok"] = Value::from(1);
+    let bad_price_path = base.join("pricing-bad.json");
+    std::fs::write(&bad_price_path, serde_json::to_vec(&bad_price)?)?;
+    assert!(
+        !srx_bin()
+            .args(["org", "verify", "--kind", "pricing", "--file"])
+            .arg(&bad_price_path)
+            .arg("--roots")
+            .arg(&roots_path)
+            .args(["--min-epoch", "4", "--now-ns", &eval_ok_str])
+            .output()?
+            .status
+            .success()
+    );
+
+    // zero_byok_markup: false fails closed.
+    let mut markup_bad: Value = serde_json::from_slice(&std::fs::read(&pricing_out)?)?;
+    markup_bad["zero_byok_markup"] = Value::from(false);
+    let markup_bad_path = base.join("pricing-markup.json");
+    std::fs::write(&markup_bad_path, serde_json::to_vec(&markup_bad)?)?;
+    assert!(
+        !srx_bin()
+            .args(["org", "verify", "--kind", "pricing", "--file"])
+            .arg(&markup_bad_path)
+            .arg("--roots")
+            .arg(&roots_path)
+            .args(["--min-epoch", "4", "--now-ns", &eval_ok_str])
+            .output()?
+            .status
+            .success()
+    );
+
     let _ = std::fs::remove_dir_all(&base);
     Ok(())
 }

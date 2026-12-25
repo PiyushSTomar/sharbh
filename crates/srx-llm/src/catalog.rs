@@ -3,7 +3,12 @@
 use crate::{BillingClass, BlobDigest, ModelCatalog, ZdrAssurance};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use srx_proto::ContentDigest;
+use srx_proto::{ContentDigest, PRICING_RATE_CARD_V1_SCHEMA_VER, PricingRateCardV1};
+
+/// Domain-separation prefix matching `srx_policy::PRICING_RATE_CARD_V1_DOMAIN`.
+const PRICING_RATE_CARD_V1_DOMAIN: &[u8] = b"sharbh-pricing-rate-card-v1\n";
+/// Maximum per-model overrides allowed inside one [`PricingRateCardV1`].
+const MAX_PRICING_OVERRIDES: usize = 256;
 
 /// Static entry with context limit, output limit, capability flags, and token prices for one model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -756,5 +761,183 @@ impl ModelCatalog for StaticModelCatalog {
         let mut out = [0u8; 32];
         out.copy_from_slice(&digest);
         BlobDigest(ContentDigest(out))
+    }
+}
+
+/// Model catalog decorator applying signed customer [`PricingRateCardV1`] overrides (`0%` markup).
+#[derive(Clone, Debug)]
+pub struct OverrideModelCatalog<B: ModelCatalog> {
+    base: B,
+    rate_card: PricingRateCardV1,
+    pricing_rev_sha256: [u8; 32],
+}
+
+fn push_len_prefixed(out: &mut Vec<u8>, bytes: &[u8]) {
+    out.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
+    out.extend_from_slice(bytes);
+}
+
+fn compute_pricing_rev_sha256(card: &PricingRateCardV1) -> [u8; 32] {
+    let mut out = Vec::with_capacity(128 + card.overrides.len() * 48);
+    out.extend_from_slice(PRICING_RATE_CARD_V1_DOMAIN);
+    out.extend_from_slice(&card.schema_ver.to_le_bytes());
+    push_len_prefixed(&mut out, card.org_scope.as_bytes());
+    out.extend_from_slice(&card.signer_set_epoch.to_le_bytes());
+    out.extend_from_slice(&card.revision_epoch.to_le_bytes());
+    out.extend_from_slice(&card.issued_ns.to_le_bytes());
+    out.extend_from_slice(&card.expires_ns.to_le_bytes());
+    out.push(u8::from(card.zero_byok_markup));
+    out.extend_from_slice(&(card.overrides.len() as u64).to_le_bytes());
+    for (model_id, price) in &card.overrides {
+        push_len_prefixed(&mut out, model_id.as_bytes());
+        out.extend_from_slice(&price.input_micro_usd_per_mtok.to_le_bytes());
+        out.extend_from_slice(&price.output_micro_usd_per_mtok.to_le_bytes());
+    }
+    let digest = Sha256::digest(&out);
+    let mut sha = [0u8; 32];
+    sha.copy_from_slice(&digest);
+    sha
+}
+
+impl<B: ModelCatalog> OverrideModelCatalog<B> {
+    /// Wraps `base` with a caller-verified [`PricingRateCardV1`] override table.
+    pub fn new(base: B, rate_card: PricingRateCardV1) -> Result<Self, crate::LlmError> {
+        if rate_card.schema_ver != PRICING_RATE_CARD_V1_SCHEMA_VER {
+            return Err(crate::LlmError::SpendLeaseStoreFailed {
+                detail: format!(
+                    "PricingRateCardV1 schema_ver must equal {PRICING_RATE_CARD_V1_SCHEMA_VER}"
+                ),
+            });
+        }
+        if !rate_card.zero_byok_markup {
+            return Err(crate::LlmError::SpendLeaseStoreFailed {
+                detail: "PricingRateCardV1 zero_byok_markup must be true".to_owned(),
+            });
+        }
+        if rate_card.overrides.is_empty() || rate_card.overrides.len() > MAX_PRICING_OVERRIDES {
+            return Err(crate::LlmError::SpendLeaseStoreFailed {
+                detail: format!(
+                    "PricingRateCardV1 overrides count must be in 1..={MAX_PRICING_OVERRIDES}"
+                ),
+            });
+        }
+        if rate_card.issued_ns <= 0 || rate_card.expires_ns <= rate_card.issued_ns {
+            return Err(crate::LlmError::SpendLeaseStoreFailed {
+                detail: "PricingRateCardV1 expires_ns must exceed positive issued_ns".to_owned(),
+            });
+        }
+        let pricing_rev_sha256 = compute_pricing_rev_sha256(&rate_card);
+        Ok(Self {
+            base,
+            rate_card,
+            pricing_rev_sha256,
+        })
+    }
+
+    /// Returns the lowercase 64-hex `pricing_rev` digest matching `FinOpsExtV1.pricing_rev`.
+    pub fn pricing_rev_sha256_hex(&self) -> String {
+        crate::lease::hex_lower_bytes(&self.pricing_rev_sha256)
+    }
+
+    /// Returns the underlying [`PricingRateCardV1`].
+    pub fn rate_card(&self) -> &PricingRateCardV1 {
+        &self.rate_card
+    }
+
+    /// Returns the wrapped base catalog.
+    pub fn base(&self) -> &B {
+        &self.base
+    }
+}
+
+impl<B: ModelCatalog> ModelCatalog for OverrideModelCatalog<B> {
+    fn context_window(&self, model_id: &str) -> Option<u32> {
+        self.base.context_window(model_id)
+    }
+
+    fn price_micros_per_mtok(&self, model_id: &str) -> Option<(u64, u64)> {
+        if let Some(ov) = self.rate_card.overrides.get(model_id) {
+            return Some((ov.input_micro_usd_per_mtok, ov.output_micro_usd_per_mtok));
+        }
+        self.base.price_micros_per_mtok(model_id)
+    }
+
+    fn provider_count(&self) -> usize {
+        self.base.provider_count()
+    }
+
+    fn catalog_digest(&self) -> BlobDigest {
+        let mut hasher = Sha256::new();
+        hasher.update(self.base.catalog_digest().0.0);
+        hasher.update(self.pricing_rev_sha256);
+        let digest = hasher.finalize();
+        let mut out = [0u8; 32];
+        out.copy_from_slice(&digest);
+        BlobDigest(ContentDigest(out))
+    }
+}
+
+#[cfg(test)]
+mod override_catalog_tests {
+    use super::*;
+    use crate::lease::estimate_max_request_cost_micros;
+    use srx_proto::{ModelPriceOverride, OrgKeySig};
+    use std::collections::BTreeMap;
+
+    fn sample_card(zero_byok_markup: bool, input_price: u64) -> PricingRateCardV1 {
+        let mut overrides = BTreeMap::new();
+        overrides.insert(
+            "gpt-5".to_owned(),
+            ModelPriceOverride {
+                input_micro_usd_per_mtok: input_price,
+                output_micro_usd_per_mtok: 2_000_000,
+            },
+        );
+        overrides.insert(
+            "enterprise-private-v1".to_owned(),
+            ModelPriceOverride {
+                input_micro_usd_per_mtok: 4_000_000,
+                output_micro_usd_per_mtok: 8_000_000,
+            },
+        );
+        PricingRateCardV1 {
+            schema_ver: PRICING_RATE_CARD_V1_SCHEMA_VER,
+            org_scope: "acme".to_owned(),
+            signer_set_epoch: 1,
+            revision_epoch: 3,
+            issued_ns: 1_000,
+            expires_ns: 5_000,
+            zero_byok_markup,
+            overrides,
+            signature: OrgKeySig {
+                key_id: "k1".to_owned(),
+                signature_hex: "00".repeat(64),
+            },
+        }
+    }
+
+    #[test]
+    fn override_catalog_supersedes_prices_unlocks_custom_model_and_updates_digest()
+    -> Result<(), crate::LlmError> {
+        let c1 = OverrideModelCatalog::new(StaticModelCatalog::new(), sample_card(true, 1_000_000))?;
+        let c2 = OverrideModelCatalog::new(StaticModelCatalog::new(), sample_card(true, 2_000_000))?;
+
+        assert_eq!(c1.price_micros_per_mtok("gpt-5"), Some((1_000_000, 2_000_000)));
+        assert_eq!(
+            c1.price_micros_per_mtok("enterprise-private-v1"),
+            Some((4_000_000, 8_000_000))
+        );
+        assert_eq!(c1.pricing_rev_sha256_hex().len(), 64);
+        assert_ne!(c1.pricing_rev_sha256_hex(), c2.pricing_rev_sha256_hex());
+        assert_ne!(c1.catalog_digest(), c2.catalog_digest());
+
+        let est = estimate_max_request_cost_micros(&c1, "openai", "enterprise-private-v1", 40, 100)?;
+        assert_eq!(est, 40 + 800);
+
+        assert!(OverrideModelCatalog::new(StaticModelCatalog::new(), sample_card(false, 1)).is_err());
+        let mut empty = sample_card(true, 1);
+        empty.overrides.clear();
+        assert!(OverrideModelCatalog::new(StaticModelCatalog::new(), empty).is_err());
+        Ok(())
     }
 }

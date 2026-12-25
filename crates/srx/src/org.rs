@@ -8,13 +8,15 @@ use sha2::{Digest, Sha256};
 use srx_policy::{
     MAX_ORG_MDM_V2_CEDAR_BYTES, OrgLeaseState, OrgQuorumTrustRoot, evaluate_org_lease,
     inspect_cedar_policies, sign_org_freeze_clear_v1, sign_org_freeze_v1, sign_org_mdm_v2,
-    sign_org_quorum_rotate_v1, sign_spend_lease_v1, validate_org_quorum_trust_root,
-    verify_org_freeze_clear_v1, verify_org_freeze_v1, verify_org_mdm_v2,
-    verify_org_quorum_rotate_v1, verify_spend_lease_v1,
+    sign_org_quorum_rotate_v1, sign_pricing_rate_card_v1, sign_spend_lease_v1,
+    validate_org_quorum_trust_root, verify_org_freeze_clear_v1, verify_org_freeze_v1,
+    verify_org_mdm_v2, verify_org_quorum_rotate_v1, verify_pricing_rate_card_v1,
+    verify_spend_lease_v1,
 };
 use srx_proto::{
-    EmergencyFreezeFrameV1, OrgFreezeClearReq, OrgFreezeStatusResp, OrgMdmEnvelopeV2,
-    OrgQuorumRotateReq, SPEND_LEASE_V1_SCHEMA_VER, SpendLeaseV1,
+    EmergencyFreezeFrameV1, ModelPriceOverride, OrgFreezeClearReq, OrgFreezeStatusResp,
+    OrgMdmEnvelopeV2, OrgQuorumRotateReq, PRICING_RATE_CARD_V1_SCHEMA_VER, PricingRateCardV1,
+    SPEND_LEASE_V1_SCHEMA_VER, SpendLeaseV1,
 };
 use srx_store::{KernelStore, OrgPolicyStateRow};
 use srx_sys::{ConfinedDir, NativeFs};
@@ -46,6 +48,7 @@ pub enum OrgEnvelopeKind {
     Thaw,
     Rotate,
     Lease,
+    Pricing,
 }
 
 /// Subcommands under `srx org`.
@@ -285,6 +288,36 @@ pub enum OrgAction {
         #[arg(long)]
         json: bool,
     },
+    /// Create and sign a customer PricingRateCardV1 override JSON file offline.
+    SignPricing {
+        /// Organization scope identifier.
+        #[arg(long)]
+        org_scope: String,
+        /// Active signer-set epoch.
+        #[arg(long)]
+        signer_set_epoch: u64,
+        /// Monotonic rate-card revision epoch.
+        #[arg(long)]
+        revision_epoch: u64,
+        /// Optional issued timestamp in nanoseconds (defaults to current wall time).
+        #[arg(long)]
+        issued_ns: Option<i64>,
+        /// Expiry timestamp in nanoseconds (TTL <= 90 days).
+        #[arg(long)]
+        expires_ns: i64,
+        /// Path to a JSON map of model_id -> { input_micro_usd_per_mtok, output_micro_usd_per_mtok }.
+        #[arg(long)]
+        overrides_file: PathBuf,
+        /// Signer spec formatted as key_id=seed_path.
+        #[arg(long = "key")]
+        key: String,
+        /// Output JSON file path (mode 0600 on Unix).
+        #[arg(long)]
+        out: PathBuf,
+        /// Emit JSON status summary.
+        #[arg(long)]
+        json: bool,
+    },
     /// Verify a signed SEAM-03 org envelope offline against org-quorum-roots.json.
     Verify {
         /// Envelope kind to verify.
@@ -397,6 +430,10 @@ struct OrgVerifyReport {
     solver_used: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     formal_disposition: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pricing_rev_sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    override_count: Option<usize>,
 }
 
 fn is_bidi_or_control(c: char) -> bool {
@@ -1239,6 +1276,69 @@ pub fn cmd_org(action: OrgAction) -> Result<(), String> {
                 json,
             )
         }
+        OrgAction::SignPricing {
+            org_scope,
+            signer_set_epoch,
+            revision_epoch,
+            issued_ns,
+            expires_ns,
+            overrides_file,
+            key,
+            out,
+            json,
+        } => {
+            const MAX_OVERRIDES_BYTES: u64 = 256 * 1024;
+            let (file, _) =
+                open_regular_nofollow(&overrides_file, "overrides JSON", MAX_OVERRIDES_BYTES)?;
+            let mut raw = Vec::new();
+            file.take(MAX_OVERRIDES_BYTES + 1)
+                .read_to_end(&mut raw)
+                .map_err(|e| format!("read overrides JSON: {e}"))?;
+            if raw.len() as u64 > MAX_OVERRIDES_BYTES {
+                return Err(format!(
+                    "overrides JSON exceeds {MAX_OVERRIDES_BYTES} byte limit"
+                ));
+            }
+            let overrides: BTreeMap<String, ModelPriceOverride> = serde_json::from_slice(&raw)
+                .map_err(|e| format!("invalid overrides JSON: {e}"))?;
+            let signers = parse_key_specs(&[key], 1)?;
+            let issued = issued_ns.unwrap_or_else(now_wall_ns);
+            let mut card = PricingRateCardV1 {
+                schema_ver: PRICING_RATE_CARD_V1_SCHEMA_VER,
+                org_scope,
+                signer_set_epoch,
+                revision_epoch,
+                issued_ns: issued,
+                expires_ns,
+                zero_byok_markup: true,
+                overrides,
+                signature: srx_proto::OrgKeySig {
+                    key_id: String::new(),
+                    signature_hex: String::new(),
+                },
+            };
+            card.signature = sign_pricing_rate_card_v1(&card, &signers[0].0, &signers[0].1);
+            let mut self_keys = BTreeMap::new();
+            self_keys.insert(
+                signers[0].0.clone(),
+                signers[0].1.verifying_key().to_bytes(),
+            );
+            let self_root = OrgQuorumTrustRoot {
+                signer_set_epoch,
+                keys: self_keys,
+            };
+            verify_pricing_rate_card_v1(&card, &self_root, revision_epoch, issued)
+                .map_err(|e| format!("invalid PricingRateCardV1 parameters: {e}"))?;
+            write_json_atomic_0600(&out, &card)?;
+            print_sign_report(
+                &OrgSignReport {
+                    kind: "pricing",
+                    out: out.display().to_string(),
+                    signatures: 1,
+                },
+                json,
+            )
+        }
         OrgAction::Verify {
             kind,
             file,
@@ -1347,6 +1447,8 @@ pub fn cmd_org(action: OrgAction) -> Result<(), String> {
                                 obligations_unsat: Some(outcome.formal.obligations_unsat),
                                 solver_used: Some(outcome.formal.solver_used),
                                 formal_disposition: Some(format!("{disp:?}")),
+                                pricing_rev_sha256: None,
+                                override_count: None,
                             },
                             json,
                         )
@@ -1370,6 +1472,8 @@ pub fn cmd_org(action: OrgAction) -> Result<(), String> {
                                 obligations_unsat: None,
                                 solver_used: None,
                                 formal_disposition: None,
+                                pricing_rev_sha256: None,
+                                override_count: None,
                             },
                             json,
                         )
@@ -1400,6 +1504,8 @@ pub fn cmd_org(action: OrgAction) -> Result<(), String> {
                             obligations_unsat: None,
                             solver_used: None,
                             formal_disposition: None,
+                            pricing_rev_sha256: None,
+                            override_count: None,
                         },
                         json,
                     )
@@ -1428,6 +1534,8 @@ pub fn cmd_org(action: OrgAction) -> Result<(), String> {
                             obligations_unsat: None,
                             solver_used: None,
                             formal_disposition: None,
+                            pricing_rev_sha256: None,
+                            override_count: None,
                         },
                         json,
                     )
@@ -1456,6 +1564,8 @@ pub fn cmd_org(action: OrgAction) -> Result<(), String> {
                             obligations_unsat: None,
                             solver_used: None,
                             formal_disposition: None,
+                            pricing_rev_sha256: None,
+                            override_count: None,
                         },
                         json,
                     )
@@ -1484,6 +1594,38 @@ pub fn cmd_org(action: OrgAction) -> Result<(), String> {
                             obligations_unsat: None,
                             solver_used: None,
                             formal_disposition: None,
+                            pricing_rev_sha256: None,
+                            override_count: None,
+                        },
+                        json,
+                    )
+                }
+                OrgEnvelopeKind::Pricing => {
+                    let card: PricingRateCardV1 = read_envelope_json(&file, "PricingRateCardV1")?;
+                    let root = root_map
+                        .get(&card.org_scope)
+                        .ok_or_else(|| format!("no pinned root for '{}'", card.org_scope))?;
+                    let rev_sha = verify_pricing_rate_card_v1(&card, root, min_epoch, eval_ns)
+                        .map_err(|e| format!("verify pricing failed: {e}"))?;
+                    print_verify_report(
+                        &OrgVerifyReport {
+                            ok: true,
+                            kind: "pricing",
+                            org_scope: card.org_scope,
+                            signer_set_epoch: card.signer_set_epoch,
+                            policy_epoch: Some(card.revision_epoch),
+                            immediate: None,
+                            effective_after_ns: None,
+                            smt2_sha256: None,
+                            overlay_sha256: None,
+                            overlay_policy_count: None,
+                            witness_checks_passed: None,
+                            obligations_checked: None,
+                            obligations_unsat: None,
+                            solver_used: None,
+                            formal_disposition: None,
+                            pricing_rev_sha256: Some(rev_sha),
+                            override_count: Some(card.overrides.len()),
                         },
                         json,
                     )

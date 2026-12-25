@@ -2826,6 +2826,32 @@ pub struct SpendLeaseV1 {
     pub signature: OrgKeySig,
 }
 
+/// Schema version for [`PricingRateCardV1`].
+pub const PRICING_RATE_CARD_V1_SCHEMA_VER: u32 = 1;
+
+/// Per-model negotiated token price override in micro-USD per million tokens (`CUJ 2`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelPriceOverride {
+    pub input_micro_usd_per_mtok: u64,
+    pub output_micro_usd_per_mtok: u64,
+}
+
+/// Signed customer override rate card over `srx-pricing.yaml` (`0%` `BYOK` markup).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PricingRateCardV1 {
+    pub schema_ver: u32,
+    pub org_scope: String,
+    pub signer_set_epoch: u64,
+    pub revision_epoch: u64,
+    pub issued_ns: i64,
+    pub expires_ns: i64,
+    pub zero_byok_markup: bool,
+    pub overrides: BTreeMap<String, ModelPriceOverride>,
+    pub signature: OrgKeySig,
+}
+
 /// Current sticky freeze and dual-anchor lease status response (`SEAM-03`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

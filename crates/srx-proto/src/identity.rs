@@ -440,6 +440,7 @@ pub struct IdVaultSyncResp {
 mod tests {
     use super::*;
     use crate::codec::{decode_ext_tlv, encode_ext_tlv};
+    use alloc::format;
 
     #[test]
     fn identity_ctx_tlv_round_trips_40_bytes_le() -> Result<(), ProtoError> {

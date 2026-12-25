@@ -3,9 +3,10 @@
 
 use crate::{ParsedCedarPolicyMeta, inspect_cedar_policies};
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
+use sha2::{Digest, Sha256};
 use srx_proto::{
     EmergencyFreezeFrameV1, OrgFreezeClearReq, OrgKeySig, OrgMdmEnvelopeV2, OrgQuorumRotateReq,
-    SPEND_LEASE_V1_SCHEMA_VER, SpendLeaseV1,
+    PRICING_RATE_CARD_V1_SCHEMA_VER, PricingRateCardV1, SPEND_LEASE_V1_SCHEMA_VER, SpendLeaseV1,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -23,6 +24,12 @@ pub const SPEND_LEASE_V1_DOMAIN: &[u8] = b"sharbh-spend-lease-v1\n";
 pub const MAX_SPEND_LEASE_TTL_NS: i64 = 7 * 24 * 3600 * 1_000_000_000;
 /// Permitted clock-skew window for `SpendLeaseV1.issued_ns` (`60 s`).
 pub const SPEND_LEASE_CLOCK_SKEW_NS: i64 = 60_000_000_000;
+/// Domain-separation prefix for `PricingRateCardV1` (signed customer override rate cards).
+pub const PRICING_RATE_CARD_V1_DOMAIN: &[u8] = b"sharbh-pricing-rate-card-v1\n";
+/// Maximum per-model override entries permitted in one [`PricingRateCardV1`].
+pub const MAX_PRICING_OVERRIDES: usize = 256;
+/// Maximum permitted TTL for a single [`PricingRateCardV1`] (`90 days`).
+pub const MAX_PRICING_RATE_CARD_TTL_NS: i64 = 90 * 24 * 3600 * 1_000_000_000;
 
 /// Maximum accepted byte length for `OrgMdmEnvelopeV2.cedar_payload` (`256 KiB`).
 pub const MAX_ORG_MDM_V2_CEDAR_BYTES: usize = 256 * 1024;
@@ -282,6 +289,128 @@ pub fn spend_lease_v1_signing_bytes(lease: &SpendLeaseV1) -> Vec<u8> {
     out.extend_from_slice(&lease.expires_ns.to_le_bytes());
     out.push(u8::from(lease.allow_local_fallback));
     out
+}
+
+/// Canonical domain-separated signing bytes for [`PricingRateCardV1`].
+pub fn pricing_rate_card_v1_signing_bytes(card: &PricingRateCardV1) -> Vec<u8> {
+    let mut out = Vec::with_capacity(128 + card.overrides.len() * 48);
+    out.extend_from_slice(PRICING_RATE_CARD_V1_DOMAIN);
+    out.extend_from_slice(&card.schema_ver.to_le_bytes());
+    push_len_prefixed(&mut out, card.org_scope.as_bytes());
+    out.extend_from_slice(&card.signer_set_epoch.to_le_bytes());
+    out.extend_from_slice(&card.revision_epoch.to_le_bytes());
+    out.extend_from_slice(&card.issued_ns.to_le_bytes());
+    out.extend_from_slice(&card.expires_ns.to_le_bytes());
+    out.push(u8::from(card.zero_byok_markup));
+    out.extend_from_slice(&(card.overrides.len() as u64).to_le_bytes());
+    for (model_id, price) in &card.overrides {
+        push_len_prefixed(&mut out, model_id.as_bytes());
+        out.extend_from_slice(&price.input_micro_usd_per_mtok.to_le_bytes());
+        out.extend_from_slice(&price.output_micro_usd_per_mtok.to_le_bytes());
+    }
+    out
+}
+
+/// Computes the lowercase 64-hex `SHA-256` revision digest matching `FinOpsExtV1.pricing_rev`.
+pub fn pricing_rate_card_v1_sha256_hex(card: &PricingRateCardV1) -> String {
+    let digest = Sha256::digest(pricing_rate_card_v1_signing_bytes(card));
+    hex_lower(&digest)
+}
+
+/// Signs [`PricingRateCardV1`] canonical bytes with one Ed25519 key.
+pub fn sign_pricing_rate_card_v1(
+    card: &PricingRateCardV1,
+    key_id: &str,
+    key: &SigningKey,
+) -> OrgKeySig {
+    let msg = pricing_rate_card_v1_signing_bytes(card);
+    OrgKeySig {
+        key_id: key_id.to_owned(),
+        signature_hex: hex_lower(&key.sign(&msg).to_bytes()),
+    }
+}
+
+/// Verifies a signed [`PricingRateCardV1`] and returns its lowercase 64-hex `pricing_rev` digest.
+pub fn verify_pricing_rate_card_v1(
+    card: &PricingRateCardV1,
+    root: &OrgQuorumTrustRoot,
+    min_revision_epoch: u64,
+    now_ns: i64,
+) -> Result<String, OrgQuorumError> {
+    validate_org_quorum_trust_root(root)?;
+    if card.schema_ver != PRICING_RATE_CARD_V1_SCHEMA_VER {
+        return Err(OrgQuorumError::InvalidField(format!(
+            "PricingRateCardV1 schema_ver must equal {PRICING_RATE_CARD_V1_SCHEMA_VER}"
+        )));
+    }
+    validate_safe_ident("org_scope", &card.org_scope, false)?;
+    if card.signer_set_epoch < root.signer_set_epoch {
+        return Err(OrgQuorumError::Rollback(format!(
+            "signer_set_epoch {} < pinned {}",
+            card.signer_set_epoch, root.signer_set_epoch
+        )));
+    }
+    if card.signer_set_epoch > root.signer_set_epoch {
+        return Err(OrgQuorumError::InvalidField(format!(
+            "signer_set_epoch {} > pinned {}",
+            card.signer_set_epoch, root.signer_set_epoch
+        )));
+    }
+    if card.revision_epoch < min_revision_epoch {
+        return Err(OrgQuorumError::Rollback(format!(
+            "revision_epoch {} < active {min_revision_epoch}",
+            card.revision_epoch
+        )));
+    }
+    if !card.zero_byok_markup {
+        return Err(OrgQuorumError::InvalidField(
+            "zero_byok_markup must be true".to_owned(),
+        ));
+    }
+    if card.overrides.is_empty() || card.overrides.len() > MAX_PRICING_OVERRIDES {
+        return Err(OrgQuorumError::InvalidField(format!(
+            "overrides count {} must be in 1..={MAX_PRICING_OVERRIDES}",
+            card.overrides.len()
+        )));
+    }
+    for model_id in card.overrides.keys() {
+        validate_safe_ident("model_id", model_id, false)?;
+    }
+    if card.issued_ns <= 0 {
+        return Err(OrgQuorumError::InvalidField(
+            "issued_ns must be positive".to_owned(),
+        ));
+    }
+    if card.expires_ns <= card.issued_ns {
+        return Err(OrgQuorumError::InvalidField(
+            "expires_ns must exceed issued_ns".to_owned(),
+        ));
+    }
+    if card.expires_ns.saturating_sub(card.issued_ns) > MAX_PRICING_RATE_CARD_TTL_NS {
+        return Err(OrgQuorumError::InvalidField(format!(
+            "pricing rate card TTL exceeds {MAX_PRICING_RATE_CARD_TTL_NS} ns"
+        )));
+    }
+    if now_ns <= 0 {
+        return Err(OrgQuorumError::InvalidField(
+            "now_ns must be positive".to_owned(),
+        ));
+    }
+    if now_ns > card.expires_ns {
+        return Err(OrgQuorumError::InvalidField(format!(
+            "pricing rate card expired at {}",
+            card.expires_ns
+        )));
+    }
+    if now_ns < card.issued_ns.saturating_sub(SPEND_LEASE_CLOCK_SKEW_NS) {
+        return Err(OrgQuorumError::InvalidField(format!(
+            "pricing rate card is not valid yet (issued_ns={})",
+            card.issued_ns
+        )));
+    }
+    let msg = pricing_rate_card_v1_signing_bytes(card);
+    verify_one_sig(&msg, &card.signature, root)?;
+    Ok(hex_lower(&Sha256::digest(&msg)))
 }
 
 /// Signs [`OrgMdmEnvelopeV2`] canonical bytes with one Ed25519 key.
@@ -1246,6 +1375,142 @@ permit (
         cross_domain.signature = sign_org_freeze_v1(&freeze_frame, keys[0].0, &keys[0].1);
         assert!(matches!(
             verify_spend_lease_v1(&cross_domain, &root, issued_ns + 1),
+            Err(OrgQuorumError::InvalidSignature(_))
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn pricing_rate_card_v1_verifies_round_trip_and_rejects_bad_cards() -> Result<(), OrgQuorumError>
+    {
+        use srx_proto::ModelPriceOverride;
+
+        let (keys, root) = test_keys_and_root();
+        let issued_ns = 1_700_000_000_000_000_000i64;
+        let expires_ns = issued_ns + 30 * 24 * 3600 * 1_000_000_000;
+        let mut overrides = BTreeMap::new();
+        overrides.insert(
+            "gpt-5".to_owned(),
+            ModelPriceOverride {
+                input_micro_usd_per_mtok: 1_500_000,
+                output_micro_usd_per_mtok: 3_000_000,
+            },
+        );
+        overrides.insert(
+            "claude-sonnet-4".to_owned(),
+            ModelPriceOverride {
+                input_micro_usd_per_mtok: 2_500_000,
+                output_micro_usd_per_mtok: 12_000_000,
+            },
+        );
+        let mut card = PricingRateCardV1 {
+            schema_ver: PRICING_RATE_CARD_V1_SCHEMA_VER,
+            org_scope: "acme".to_owned(),
+            signer_set_epoch: 1,
+            revision_epoch: 5,
+            issued_ns,
+            expires_ns,
+            zero_byok_markup: true,
+            overrides,
+            signature: OrgKeySig {
+                key_id: String::new(),
+                signature_hex: String::new(),
+            },
+        };
+        card.signature = sign_pricing_rate_card_v1(&card, keys[0].0, &keys[0].1);
+
+        let rev = verify_pricing_rate_card_v1(&card, &root, 5, issued_ns + 1_000)?;
+        assert_eq!(rev.len(), 64);
+        assert_eq!(rev, pricing_rate_card_v1_sha256_hex(&card));
+
+        // Revision rollback rejected.
+        assert!(matches!(
+            verify_pricing_rate_card_v1(&card, &root, 6, issued_ns + 1_000),
+            Err(OrgQuorumError::Rollback(_))
+        ));
+
+        // zero_byok_markup = false rejected.
+        let mut markup = card.clone();
+        markup.zero_byok_markup = false;
+        markup.signature = sign_pricing_rate_card_v1(&markup, keys[0].0, &keys[0].1);
+        assert!(matches!(
+            verify_pricing_rate_card_v1(&markup, &root, 1, issued_ns + 1_000),
+            Err(OrgQuorumError::InvalidField(_))
+        ));
+
+        // Empty and >256 overrides rejected.
+        let mut empty = card.clone();
+        empty.overrides.clear();
+        empty.signature = sign_pricing_rate_card_v1(&empty, keys[0].0, &keys[0].1);
+        assert!(matches!(
+            verify_pricing_rate_card_v1(&empty, &root, 1, issued_ns + 1_000),
+            Err(OrgQuorumError::InvalidField(_))
+        ));
+
+        let mut too_many = card.clone();
+        too_many.overrides.clear();
+        for idx in 0..=MAX_PRICING_OVERRIDES {
+            too_many.overrides.insert(
+                format!("m-{idx}"),
+                ModelPriceOverride {
+                    input_micro_usd_per_mtok: 1,
+                    output_micro_usd_per_mtok: 2,
+                },
+            );
+        }
+        too_many.signature = sign_pricing_rate_card_v1(&too_many, keys[0].0, &keys[0].1);
+        assert!(matches!(
+            verify_pricing_rate_card_v1(&too_many, &root, 1, issued_ns + 1_000),
+            Err(OrgQuorumError::InvalidField(_))
+        ));
+
+        // Expired, future-dated, and >90d TTL rejected.
+        assert!(matches!(
+            verify_pricing_rate_card_v1(&card, &root, 1, expires_ns + 1),
+            Err(OrgQuorumError::InvalidField(_))
+        ));
+        assert!(matches!(
+            verify_pricing_rate_card_v1(&card, &root, 1, issued_ns - SPEND_LEASE_CLOCK_SKEW_NS - 1),
+            Err(OrgQuorumError::InvalidField(_))
+        ));
+        let mut long_ttl = card.clone();
+        long_ttl.expires_ns = issued_ns + MAX_PRICING_RATE_CARD_TTL_NS + 1;
+        long_ttl.signature = sign_pricing_rate_card_v1(&long_ttl, keys[0].0, &keys[0].1);
+        assert!(matches!(
+            verify_pricing_rate_card_v1(&long_ttl, &root, 1, issued_ns + 1),
+            Err(OrgQuorumError::InvalidField(_))
+        ));
+
+        // Tampered price fails signature verification.
+        let mut tampered = card.clone();
+        if let Some(entry) = tampered.overrides.get_mut("gpt-5") {
+            entry.input_micro_usd_per_mtok += 1;
+        }
+        assert!(matches!(
+            verify_pricing_rate_card_v1(&tampered, &root, 1, issued_ns + 1),
+            Err(OrgQuorumError::InvalidSignature(_))
+        ));
+
+        // Cross-domain signature reuse fails closed.
+        let freeze_frame = EmergencyFreezeFrameV1 {
+            schema_ver: 1,
+            org_scope: card.org_scope.clone(),
+            signer_set_epoch: card.signer_set_epoch,
+            policy_epoch: 1,
+            selector_scope: "global".to_owned(),
+            selector_value: String::new(),
+            reason_code: 1,
+            issued_ns,
+            expires_ns,
+            signature: OrgKeySig {
+                key_id: String::new(),
+                signature_hex: String::new(),
+            },
+        };
+        let mut cross = card;
+        cross.signature = sign_org_freeze_v1(&freeze_frame, keys[0].0, &keys[0].1);
+        assert!(matches!(
+            verify_pricing_rate_card_v1(&cross, &root, 1, issued_ns + 1),
             Err(OrgQuorumError::InvalidSignature(_))
         ));
         Ok(())

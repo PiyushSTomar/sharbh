@@ -34,8 +34,8 @@ pub use cas::{
     write_weight_provenance,
 };
 pub use catalog::{
-    CatalogEntry, ModelPreferences, ProviderProfile, STATIC_PROVIDERS, StaticModelCatalog,
-    has_dynamic_aggregator_suffix,
+    CatalogEntry, ModelPreferences, OverrideModelCatalog, ProviderProfile, STATIC_PROVIDERS,
+    StaticModelCatalog, has_dynamic_aggregator_suffix,
 };
 #[cfg(unix)]
 pub use client::{
