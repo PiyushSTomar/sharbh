@@ -1380,3 +1380,193 @@ fn wave4_devanagari_matra_i_grounding_mono_shirorekha_and_mkmk_clearance() {
         assert!(html.contains(needle), "specimen missing `{needle}`");
     }
 }
+
+#[test]
+fn wave8_macro_typography_greek_flat_cut_and_shirorekha_bleed() {
+    use srx_font::scripts::build_extended_scripts;
+
+    // 1. Curved comma uses smooth cubic Bezier ribbon (>= 12 points on tail contour).
+    let latin = build_latin_and_symbols(
+        FontWeight::Regular,
+        FontStyle::Upright,
+        GlyphMetricMode::Mono,
+    );
+    let comma = latin
+        .iter()
+        .find(|g| g.codepoints.contains(&(',' as u32)))
+        .unwrap_or_else(|| panic!("missing comma"));
+    let max_comma_pts = comma
+        .outline
+        .contours
+        .iter()
+        .map(|c| c.0.len())
+        .max()
+        .unwrap_or(0);
+    assert!(
+        max_comma_pts >= 12,
+        "expected curved comma contour >= 12 points, got {max_comma_pts}"
+    );
+
+    // 2. Wider cap-height Greek theta spans >= 720 UPEM width and >= 1350 UPEM height.
+    let ext = build_extended_scripts(
+        FontWeight::Regular,
+        FontStyle::Upright,
+        GlyphMetricMode::Mono,
+    );
+    let theta = ext
+        .iter()
+        .find(|g| g.codepoints.contains(&0x03B8))
+        .unwrap_or_else(|| panic!("missing Greek theta U+03B8"));
+    let tb = theta.outline.bbox();
+    assert!(
+        tb.x_max - tb.x_min >= 720 && tb.y_max - tb.y_min >= 1350,
+        "expected wider cap-height theta >= 720x1350, got {}x{}",
+        tb.x_max - tb.x_min,
+        tb.y_max - tb.y_min
+    );
+
+    // 3. Devanagari Mono 'क' Shirorekha bleeds past cell edges for seamless joins.
+    let deva = build_devanagari(
+        FontWeight::Regular,
+        FontStyle::Upright,
+        GlyphMetricMode::Mono,
+    );
+    let ka = deva
+        .iter()
+        .find(|g| g.codepoints.contains(&0x0915))
+        .unwrap_or_else(|| panic!("missing Devanagari ka U+0915"));
+    let kb = ka.outline.bbox();
+    assert!(
+        kb.x_min < 0 && kb.x_max > 1200,
+        "expected Devanagari Mono ka Shirorekha bleed (< 0 and > 1200), got [{}, {}]",
+        kb.x_min,
+        kb.x_max
+    );
+}
+
+#[test]
+fn wave8_all_glyphs_and_styles_unification() {
+    use srx_font::nerd::build_nerd_font_glyphs;
+    use srx_font::svg::IconWidthMode;
+
+    // 1. Straight-through box-drawing glyphs emit single continuous bars (no midpoint split).
+    let mono_lat = build_latin_and_symbols(
+        FontWeight::Regular,
+        FontStyle::Upright,
+        GlyphMetricMode::Mono,
+    );
+    for (cp, expected_contours) in [
+        (0x2500u32, 1usize),
+        (0x2501, 1),
+        (0x2502, 1),
+        (0x2503, 1),
+        (0x2550, 2),
+        (0x2551, 2),
+    ] {
+        let g = mono_lat
+            .iter()
+            .find(|g| g.codepoints.contains(&cp))
+            .unwrap_or_else(|| panic!("missing box char U+{cp:04X}"));
+        assert_eq!(
+            g.outline.contours.len(),
+            expected_contours,
+            "U+{cp:04X} contour count mismatch"
+        );
+    }
+
+    // 2. Powerline U+E0B0 bleeds horizontally past cell edges in Mono mode.
+    let nerd_mono = build_nerd_font_glyphs(FontWeight::Regular, IconWidthMode::Mono);
+    let pl_sep = nerd_mono
+        .iter()
+        .find(|g| g.codepoints.contains(&0xE0B0))
+        .unwrap_or_else(|| panic!("missing Powerline U+E0B0"));
+    let pb = pl_sep.outline.bbox();
+    assert!(
+        pb.x_min <= -40 && pb.x_max >= 1240,
+        "expected Powerline U+E0B0 bleed (<= -40, >= 1240), got [{}, {}]",
+        pb.x_min,
+        pb.x_max
+    );
+
+    // 3. Blackboard bold ℂ ℕ ℚ ℝ ℤ build cleanly across Regular/Bold and Prop/Mono.
+    for weight in [FontWeight::Regular, FontWeight::Bold] {
+        for mode in [GlyphMetricMode::Proportional, GlyphMetricMode::Mono] {
+            let ext = build_extended_scripts(weight, FontStyle::Upright, mode);
+            for cp in [0x2102u32, 0x2115, 0x211A, 0x211D, 0x2124] {
+                let g = ext
+                    .iter()
+                    .find(|g| g.codepoints.contains(&cp))
+                    .unwrap_or_else(|| panic!("missing blackboard U+{cp:04X}"));
+                assert!(!g.outline.contours.is_empty());
+            }
+        }
+    }
+
+    // 4. Accented 'í' (U+00ED) proportional advance matches ASCII 'i' (440),
+    //    and cursive italic 'i' differs from upright 'i'.
+    let prop_up = build_latin_and_symbols(
+        FontWeight::Regular,
+        FontStyle::Upright,
+        GlyphMetricMode::Proportional,
+    );
+    let prop_it = build_latin_and_symbols(
+        FontWeight::Regular,
+        FontStyle::Italic,
+        GlyphMetricMode::Proportional,
+    );
+    let ext_prop = build_extended_scripts(
+        FontWeight::Regular,
+        FontStyle::Upright,
+        GlyphMetricMode::Proportional,
+    );
+    let i_up = prop_up
+        .iter()
+        .find(|g| g.codepoints.contains(&(b'i' as u32)))
+        .unwrap_or_else(|| panic!("missing upright i"));
+    let i_it = prop_it
+        .iter()
+        .find(|g| g.codepoints.contains(&(b'i' as u32)))
+        .unwrap_or_else(|| panic!("missing italic i"));
+    let i_acute = ext_prop
+        .iter()
+        .find(|g| g.codepoints.contains(&0x00ED))
+        .unwrap_or_else(|| panic!("missing iacute U+00ED"));
+    assert_eq!(i_up.advance, 440);
+    assert_eq!(i_acute.advance, i_up.advance);
+    let pts_up: usize = i_up.outline.contours.iter().map(|c| c.0.len()).sum();
+    let pts_it: usize = i_it.outline.contours.iter().map(|c| c.0.len()).sum();
+    assert_ne!(
+        pts_up, pts_it,
+        "expected cursive italic 'i' to differ from upright 'i'"
+    );
+
+    // 5. Greek and Devanagari build cleanly across all 4 styles.
+    for weight in [FontWeight::Regular, FontWeight::Bold] {
+        for style in [FontStyle::Upright, FontStyle::Italic] {
+            let lat = build_latin_and_symbols(weight, style, GlyphMetricMode::Mono);
+            let ext = build_extended_scripts(weight, style, GlyphMetricMode::Mono);
+            let deva = build_devanagari(weight, style, GlyphMetricMode::Mono);
+            for cp in [0x0394u32, 0x03A6, 0x03A8, 0x03BB, 0x03C8] {
+                let g = lat
+                    .iter()
+                    .find(|g| g.codepoints.contains(&cp))
+                    .unwrap_or_else(|| panic!("missing BMP Greek U+{cp:04X}"));
+                assert!(!g.outline.contours.is_empty());
+            }
+            for cp in [0x0391u32, 0x0398, 0x03A9, 0x03B1, 0x03B8, 0x03C6] {
+                let g = ext
+                    .iter()
+                    .find(|g| g.codepoints.contains(&cp))
+                    .unwrap_or_else(|| panic!("missing Greek U+{cp:04X}"));
+                assert!(!g.outline.contours.is_empty());
+            }
+            for cp in [0x0936u32, 0x0915] {
+                let g = deva
+                    .iter()
+                    .find(|g| g.codepoints.contains(&cp))
+                    .unwrap_or_else(|| panic!("missing Devanagari U+{cp:04X}"));
+                assert!(!g.outline.contours.is_empty());
+            }
+        }
+    }
+}

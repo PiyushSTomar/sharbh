@@ -71,8 +71,8 @@ fn build_powerline_glyph(
     mode: IconWidthMode,
     stroke: f64,
 ) -> (u16, GlyphOutline) {
-    const BLEED_X: f64 = 16.0;
-    const BLEED_Y: f64 = 12.0;
+    const BLEED_X: f64 = 48.0;
+    const BLEED_Y: f64 = 24.0;
     let w = f64::from(pl_adv);
     let y0 = f64::from(DESCENDER) - BLEED_Y;
     let y1 = f64::from(ASCENDER) + BLEED_Y;
@@ -203,15 +203,11 @@ fn build_powerline_glyph(
         }
         // Solid right/left triangles
         0xE0B0 => o.add_polygon(&[(x0, y0), (x1, ym), (x0, y1)], true),
-        0xE0B1 => o.add_stroke_polyline(
-            &[(0.0, y0 + t * 0.5), (w, ym), (0.0, y1 - t * 0.5)],
-            t,
-            false,
-        ),
-        0xE0B2 => o.add_polygon(&[(x1, y0), (x0, ym), (x1, y1)], true),
-        0xE0B3 => {
-            o.add_stroke_polyline(&[(w, y0 + t * 0.5), (0.0, ym), (w, y1 - t * 0.5)], t, false)
+        0xE0B1 => {
+            o.add_stroke_polyline_flat(&[(0.0, y0 + t * 0.5), (w, ym), (0.0, y1 - t * 0.5)], t)
         }
+        0xE0B2 => o.add_polygon(&[(x1, y0), (x0, ym), (x1, y1)], true),
+        0xE0B3 => o.add_stroke_polyline_flat(&[(w, y0 + t * 0.5), (0.0, ym), (w, y1 - t * 0.5)], t),
         // Right/left semicircles
         0xE0B4 => {
             let mut pts = vec![(x0, y1), (x0, y0)];
@@ -224,7 +220,7 @@ fn build_powerline_glyph(
             }
             o.add_polygon(&pts, true);
         }
-        0xE0B5 => o.add_stroke_arc(
+        0xE0B5 => o.add_stroke_arc_flat(
             0.0,
             ym,
             w,
@@ -245,7 +241,7 @@ fn build_powerline_glyph(
             }
             o.add_polygon(&pts, true);
         }
-        0xE0B7 => o.add_stroke_arc(
+        0xE0B7 => o.add_stroke_arc_flat(
             w,
             ym,
             w,
@@ -264,62 +260,62 @@ fn build_powerline_glyph(
         0xE0C0 | 0xE0C8 => {
             o.add_polygon(
                 &[
-                    (0.0, y0),
+                    (x0, y0),
                     (w * 0.6, y0 + (y1 - y0) * 0.2),
                     (w * 0.35, ym),
-                    (w, ym + (y1 - y0) * 0.15),
+                    (x1, ym + (y1 - y0) * 0.15),
                     (w * 0.55, y1 * 0.85),
-                    (0.0, y1),
+                    (x0, y1),
                 ],
                 true,
             );
         }
         0xE0C1..=0xE0C3 => {
-            o.add_polygon(&[(w, y0), (w * 0.35, ym), (w, y1)], true);
+            o.add_polygon(&[(x1, y0), (w * 0.35, ym), (x1, y1)], true);
         }
         0xE0C4 | 0xE0C5 => {
             let step = (y1 - y0) / 6.0;
             for r in 0..6 {
                 let ry = y0 + (r as f64) * step;
-                let rw = if r % 2 == 0 { w } else { w * 0.55 };
-                o.add_rect(0.0, ry, rw, ry + step * 0.9, true);
+                let rw = if r % 2 == 0 { x1 } else { w * 0.55 };
+                o.add_rect(x0, ry, rw, ry + step * 0.9, true);
             }
         }
         0xE0C6 | 0xE0C7 => {
             let step = (y1 - y0) / 6.0;
             for r in 0..6 {
                 let ry = y0 + (r as f64) * step;
-                let lx = if r % 2 == 0 { 0.0 } else { w * 0.45 };
-                o.add_rect(lx, ry, w, ry + step * 0.9, true);
+                let lx = if r % 2 == 0 { x0 } else { w * 0.45 };
+                o.add_rect(lx, ry, x1, ry + step * 0.9, true);
             }
         }
         // Honeycomb / waveform / trapezoids / lego
         0xE0CC | 0xE0CD => {
             o.add_polygon(
                 &[
-                    (0.0, y0),
+                    (x0, y0),
                     (w * 0.65, y0),
-                    (w, y0 + (y1 - y0) * 0.25),
+                    (x1, y0 + (y1 - y0) * 0.25),
                     (w * 0.65, ym),
-                    (w, y0 + (y1 - y0) * 0.75),
+                    (x1, y0 + (y1 - y0) * 0.75),
                     (w * 0.65, y1),
-                    (0.0, y1),
+                    (x0, y1),
                 ],
                 true,
             );
         }
         0xE0CE | 0xE0CF => {
-            o.add_rect(0.0, y0, w, y1, true);
+            o.add_rect(x0, y0, x1, y1, true);
             o.add_rect(w * 0.25, y0 + 260.0, w * 0.75, y1 - 260.0, false);
         }
         0xE0D0 | 0xE0D1 => {
-            o.add_rect(0.0, y0, w * 0.7, y1, true);
-            o.add_rect(w * 0.7, y0 + 420.0, w, y1 - 420.0, true);
+            o.add_rect(x0, y0, w * 0.7, y1, true);
+            o.add_rect(w * 0.7, y0 + 420.0, x1, y1 - 420.0, true);
         }
-        0xE0D2 | 0xE0D4 => o.add_polygon(&[(0.0, y0), (w * 0.7, y0), (w, y1), (0.0, y1)], true),
-        0xE0D6 => o.add_polygon(&[(0.0, y0), (w, ym), (0.0, y1)], true),
-        0xE0D7 => o.add_polygon(&[(w, y0), (0.0, ym), (w, y1)], true),
-        _ => o.add_polygon(&[(0.0, y0), (w, ym), (0.0, y1)], true),
+        0xE0D2 | 0xE0D4 => o.add_polygon(&[(x0, y0), (w * 0.7, y0), (x1, y1), (x0, y1)], true),
+        0xE0D6 => o.add_polygon(&[(x0, y0), (x1, ym), (x0, y1)], true),
+        0xE0D7 => o.add_polygon(&[(x1, y0), (x0, ym), (x1, y1)], true),
+        _ => o.add_polygon(&[(x0, y0), (x1, ym), (x0, y1)], true),
     }
 
     (pl_adv, o)

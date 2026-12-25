@@ -19,7 +19,9 @@ const fn deva_stroke(weight: FontWeight) -> f64 {
 
 fn add_shirorekha(o: &mut GlyphOutline, x0: f64, x1: f64, s: f64) {
     let h = s * 0.82;
-    o.add_rect(x0, SHIRO_Y - h, x1, SHIRO_Y, true);
+    let lx = if x0 <= 1.0 { x0 - 18.0 } else { x0 };
+    let rx = if x1 >= 419.0 { x1 + 18.0 } else { x1 };
+    o.add_rect(lx, SHIRO_Y - h, rx, SHIRO_Y, true);
 }
 
 fn add_stem(o: &mut GlyphOutline, x: f64, y0: f64, y1: f64, s: f64) {
@@ -31,14 +33,13 @@ fn add_nukta(o: &mut GlyphOutline, cx: f64, cy: f64, s: f64) {
 }
 
 fn add_matra_top_stroke(o: &mut GlyphOutline, x: f64, lean_left: f64, s: f64) {
-    o.add_stroke_polyline(
-        &[
-            (x, SHIRO_Y - 10.0),
-            (x - lean_left, SHIRO_Y + 290.0),
-            (x - lean_left - 130.0, SHIRO_Y + 340.0),
-        ],
-        s * 0.80,
-        false,
+    o.add_cubic_ribbon_flat(
+        (x, SHIRO_Y - 12.0),
+        (x - lean_left * 0.45, SHIRO_Y + 190.0),
+        (x - lean_left * 0.95, SHIRO_Y + 320.0),
+        (x - lean_left - 135.0, SHIRO_Y + 335.0),
+        s * 0.78,
+        12,
     );
 }
 
@@ -62,7 +63,7 @@ fn draw_deva(
         // Signs U+0901..=U+0903
         0x0901 => {
             // ँ Chandrabindu (combining)
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 -580.0,
                 SHIRO_Y + 230.0,
                 210.0,
@@ -92,7 +93,7 @@ fn draw_deva(
             add_shirorekha(&mut o, 560.0, w, s);
             add_stem(&mut o, 920.0, BASE_Y, SHIRO_Y, s);
             o.add_stroke_segment(520.0, mid, 920.0, mid, s * 0.84);
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 360.0,
                 mid + 220.0,
                 200.0,
@@ -102,7 +103,7 @@ fn draw_deva(
                 s * 0.86,
                 14,
             );
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 380.0,
                 mid - 210.0,
                 240.0,
@@ -120,7 +121,7 @@ fn draw_deva(
             add_stem(&mut o, 760.0, BASE_Y, SHIRO_Y, s);
             add_stem(&mut o, 1020.0, BASE_Y, SHIRO_Y, s);
             o.add_stroke_segment(460.0, mid, 760.0, mid, s * 0.82);
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 320.0,
                 mid + 220.0,
                 175.0,
@@ -130,7 +131,7 @@ fn draw_deva(
                 s * 0.84,
                 14,
             );
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 340.0,
                 mid - 210.0,
                 210.0,
@@ -146,7 +147,7 @@ fn draw_deva(
             // इ ई
             add_shirorekha(&mut o, 0.0, w, s);
             add_stem(&mut o, 600.0, SHIRO_Y - 190.0, SHIRO_Y, s);
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 520.0,
                 mid + 180.0,
                 240.0,
@@ -156,7 +157,7 @@ fn draw_deva(
                 s * 0.86,
                 14,
             );
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 560.0,
                 mid - 160.0,
                 260.0,
@@ -166,17 +167,16 @@ fn draw_deva(
                 s * 0.86,
                 14,
             );
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[
                     (640.0, mid - 340.0),
                     (420.0, BASE_Y + 40.0),
                     (840.0, BASE_Y - 40.0),
                 ],
                 s * 0.82,
-                false,
             );
             if cp == 0x0908 {
-                o.add_stroke_arc(
+                o.add_stroke_arc_flat(
                     660.0,
                     SHIRO_Y + 120.0,
                     220.0,
@@ -192,7 +192,7 @@ fn draw_deva(
         0x0909 | 0x090A => {
             // उ ऊ
             add_shirorekha(&mut o, 0.0, w, s);
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 520.0,
                 mid + 240.0,
                 240.0,
@@ -202,7 +202,7 @@ fn draw_deva(
                 s * 0.86,
                 14,
             );
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 540.0,
                 mid - 210.0,
                 290.0,
@@ -213,14 +213,13 @@ fn draw_deva(
                 14,
             );
             if cp == 0x090A {
-                o.add_stroke_polyline(
+                o.add_stroke_polyline_flat(
                     &[
                         (790.0, mid - 20.0),
                         (990.0, mid - 160.0),
                         (1040.0, BASE_Y + 40.0),
                     ],
                     s * 0.82,
-                    false,
                 );
             }
             return (1200, false, o);
@@ -229,13 +228,12 @@ fn draw_deva(
             // ऋ ऌ
             add_shirorekha(&mut o, 0.0, w, s);
             add_stem(&mut o, 580.0, BASE_Y, SHIRO_Y, s);
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[(200.0, mid + 260.0), (580.0, mid), (200.0, mid - 240.0)],
                 s * 0.84,
-                false,
             );
             o.add_stroke_segment(580.0, mid, 880.0, mid + 240.0, s * 0.82);
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 860.0,
                 mid - 140.0,
                 190.0,
@@ -253,20 +251,18 @@ fn draw_deva(
         0x090D | 0x090F | 0x0910 => {
             // ऍ ए ऐ
             add_shirorekha(&mut o, 0.0, w, s);
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[(300.0, SHIRO_Y), (300.0, mid - 60.0), (620.0, BASE_Y)],
                 s * 0.88,
-                false,
             );
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[(880.0, SHIRO_Y), (880.0, mid + 80.0), (620.0, mid - 40.0)],
                 s * 0.86,
-                false,
             );
             if cp == 0x0910 {
                 add_matra_top_stroke(&mut o, 760.0, 180.0, s);
             } else if cp == 0x090D {
-                o.add_stroke_arc(
+                o.add_stroke_arc_flat(
                     600.0,
                     SHIRO_Y + 230.0,
                     210.0,
@@ -285,7 +281,7 @@ fn draw_deva(
             add_stem(&mut o, 760.0, BASE_Y, SHIRO_Y, s);
             add_stem(&mut o, 1020.0, BASE_Y, SHIRO_Y, s);
             o.add_stroke_segment(460.0, mid, 760.0, mid, s * 0.82);
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 320.0,
                 mid + 220.0,
                 175.0,
@@ -295,7 +291,7 @@ fn draw_deva(
                 s * 0.84,
                 14,
             );
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 340.0,
                 mid - 210.0,
                 210.0,
@@ -306,7 +302,7 @@ fn draw_deva(
                 14,
             );
             match cp {
-                0x0911 => o.add_stroke_arc(
+                0x0911 => o.add_stroke_arc_flat(
                     1020.0,
                     SHIRO_Y + 230.0,
                     200.0,
@@ -330,7 +326,7 @@ fn draw_deva(
             add_shirorekha(&mut o, 0.0, w, s);
             add_stem(&mut o, 600.0, BASE_Y, SHIRO_Y, s);
             add_loop(&mut o, 390.0, mid, 210.0, s);
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 790.0,
                 mid - 40.0,
                 220.0,
@@ -345,7 +341,7 @@ fn draw_deva(
             // ख
             add_shirorekha(&mut o, 0.0, w, s);
             add_stem(&mut o, stem_x, BASE_Y, SHIRO_Y, s);
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[
                     (220.0, SHIRO_Y),
                     (430.0, mid + 40.0),
@@ -354,7 +350,6 @@ fn draw_deva(
                     (stem_x, BASE_Y + 180.0),
                 ],
                 s * 0.84,
-                false,
             );
             add_loop(&mut o, 710.0, mid - 40.0, 175.0, s * 0.86);
         }
@@ -363,7 +358,7 @@ fn draw_deva(
             add_shirorekha(&mut o, 0.0, w, s);
             add_stem(&mut o, stem_x, BASE_Y, SHIRO_Y, s);
             add_stem(&mut o, 460.0, mid - 180.0, SHIRO_Y, s);
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 340.0,
                 mid - 180.0,
                 140.0,
@@ -378,7 +373,7 @@ fn draw_deva(
             // घ
             add_shirorekha(&mut o, 0.0, w, s);
             add_stem(&mut o, stem_x, BASE_Y, SHIRO_Y, s);
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 440.0,
                 mid + 180.0,
                 220.0,
@@ -388,7 +383,7 @@ fn draw_deva(
                 s * 0.86,
                 12,
             );
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 520.0,
                 mid - 170.0,
                 280.0,
@@ -404,7 +399,7 @@ fn draw_deva(
             // ङ
             add_shirorekha(&mut o, 0.0, w, s);
             add_stem(&mut o, 600.0, SHIRO_Y - 190.0, SHIRO_Y, s);
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 540.0,
                 mid + 190.0,
                 240.0,
@@ -414,7 +409,7 @@ fn draw_deva(
                 s * 0.86,
                 14,
             );
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 560.0,
                 mid - 170.0,
                 260.0,
@@ -431,7 +426,7 @@ fn draw_deva(
             add_shirorekha(&mut o, 0.0, w, s);
             add_stem(&mut o, stem_x, BASE_Y, SHIRO_Y, s);
             o.add_stroke_segment(190.0, mid + 120.0, 560.0, mid + 120.0, s * 0.86);
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 620.0,
                 mid - 100.0,
                 280.0,
@@ -446,7 +441,7 @@ fn draw_deva(
             // छ
             add_shirorekha(&mut o, 0.0, w, s);
             add_stem(&mut o, 690.0, mid + 240.0, SHIRO_Y, s);
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 440.0,
                 mid + 220.0,
                 220.0,
@@ -456,7 +451,7 @@ fn draw_deva(
                 s * 0.84,
                 14,
             );
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 480.0,
                 mid - 160.0,
                 270.0,
@@ -473,7 +468,7 @@ fn draw_deva(
             add_shirorekha(&mut o, 0.0, w, s);
             add_stem(&mut o, stem_x, BASE_Y, SHIRO_Y, s);
             o.add_stroke_segment(560.0, mid + 60.0, stem_x, mid + 60.0, s * 0.86);
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 380.0,
                 mid - 40.0,
                 230.0,
@@ -489,7 +484,7 @@ fn draw_deva(
             add_shirorekha(&mut o, 0.0, w, s);
             add_stem(&mut o, 960.0, BASE_Y, SHIRO_Y, s);
             add_stem(&mut o, 420.0, SHIRO_Y - 190.0, SHIRO_Y, s);
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 360.0,
                 mid + 180.0,
                 190.0,
@@ -499,7 +494,7 @@ fn draw_deva(
                 s * 0.82,
                 12,
             );
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 390.0,
                 mid - 140.0,
                 220.0,
@@ -516,7 +511,7 @@ fn draw_deva(
             add_shirorekha(&mut o, 0.0, w, s);
             add_stem(&mut o, stem_x, BASE_Y, SHIRO_Y, s);
             o.add_stroke_segment(620.0, mid + 40.0, stem_x, mid + 40.0, s * 0.84);
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 360.0,
                 mid,
                 260.0,
@@ -531,7 +526,7 @@ fn draw_deva(
             // ट
             add_shirorekha(&mut o, 0.0, w, s);
             add_stem(&mut o, 600.0, SHIRO_Y - 220.0, SHIRO_Y, s);
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 600.0,
                 mid - 80.0,
                 340.0,
@@ -552,7 +547,7 @@ fn draw_deva(
             // ड
             add_shirorekha(&mut o, 0.0, w, s);
             add_stem(&mut o, 600.0, SHIRO_Y - 190.0, SHIRO_Y, s);
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 540.0,
                 mid + 190.0,
                 240.0,
@@ -562,7 +557,7 @@ fn draw_deva(
                 s * 0.86,
                 14,
             );
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 560.0,
                 mid - 170.0,
                 260.0,
@@ -577,7 +572,7 @@ fn draw_deva(
             // ढ
             add_shirorekha(&mut o, 0.0, w, s);
             add_stem(&mut o, 600.0, SHIRO_Y - 220.0, SHIRO_Y, s);
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 600.0,
                 mid - 60.0,
                 340.0,
@@ -595,14 +590,14 @@ fn draw_deva(
             add_stem(&mut o, 940.0, BASE_Y, SHIRO_Y, s);
             add_stem(&mut o, 240.0, mid - 60.0, SHIRO_Y, s);
             add_stem(&mut o, 640.0, mid - 60.0, SHIRO_Y, s);
-            o.add_stroke_arc(440.0, mid - 60.0, 200.0, 260.0, PI, PI * 2.0, s * 0.88, 14);
+            o.add_stroke_arc_flat(440.0, mid - 60.0, 200.0, 260.0, PI, PI * 2.0, s * 0.88, 14);
         }
         0x0924 => {
             // त
             add_shirorekha(&mut o, 0.0, w, s);
             add_stem(&mut o, stem_x, BASE_Y, SHIRO_Y, s);
             o.add_stroke_segment(360.0, mid + 140.0, stem_x, mid + 140.0, s * 0.86);
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 420.0,
                 BASE_Y + 210.0,
                 220.0,
@@ -618,7 +613,7 @@ fn draw_deva(
             add_shirorekha(&mut o, 540.0, w, s);
             add_stem(&mut o, stem_x, BASE_Y, SHIRO_Y, s);
             add_loop(&mut o, 330.0, mid + 240.0, 175.0, s * 0.82);
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 480.0,
                 mid - 40.0,
                 240.0,
@@ -634,7 +629,7 @@ fn draw_deva(
             // द
             add_shirorekha(&mut o, 0.0, w, s);
             add_stem(&mut o, 620.0, SHIRO_Y - 210.0, SHIRO_Y, s);
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 560.0,
                 mid - 10.0,
                 300.0,
@@ -644,10 +639,9 @@ fn draw_deva(
                 s * 0.90,
                 18,
             );
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[(760.0, BASE_Y + 260.0), (880.0, BASE_Y - 10.0)],
                 s * 0.84,
-                false,
             );
         }
         0x0927 => {
@@ -655,7 +649,7 @@ fn draw_deva(
             add_shirorekha(&mut o, 560.0, w, s);
             add_stem(&mut o, stem_x, BASE_Y, SHIRO_Y, s);
             add_loop(&mut o, 330.0, mid + 240.0, 170.0, s * 0.82);
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 490.0,
                 mid + 60.0,
                 220.0,
@@ -665,7 +659,7 @@ fn draw_deva(
                 s * 0.82,
                 12,
             );
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 540.0,
                 mid - 180.0,
                 260.0,
@@ -690,26 +684,24 @@ fn draw_deva(
             // प
             add_shirorekha(&mut o, 0.0, w, s);
             add_stem(&mut o, stem_x, BASE_Y, SHIRO_Y, s);
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[
                     (260.0, SHIRO_Y),
                     (260.0, mid - 140.0),
                     (stem_x, mid - 140.0),
                 ],
                 s * 0.90,
-                false,
             );
         }
         0x092B => {
             // फ
             add_shirorekha(&mut o, 0.0, w, s);
             add_stem(&mut o, 600.0, BASE_Y, SHIRO_Y, s);
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[(220.0, SHIRO_Y), (220.0, mid - 80.0), (600.0, mid - 80.0)],
                 s * 0.88,
-                false,
             );
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 800.0,
                 mid - 40.0,
                 220.0,
@@ -732,7 +724,7 @@ fn draw_deva(
             add_shirorekha(&mut o, 520.0, w, s);
             add_stem(&mut o, stem_x, BASE_Y, SHIRO_Y, s);
             add_loop(&mut o, 330.0, mid + 280.0, 165.0, s * 0.82);
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[
                     (480.0, mid + 260.0),
                     (480.0, BASE_Y + 120.0),
@@ -740,21 +732,19 @@ fn draw_deva(
                     (stem_x, mid - 120.0),
                 ],
                 s * 0.86,
-                false,
             );
         }
         0x092E => {
             // म
             add_shirorekha(&mut o, 0.0, w, s);
             add_stem(&mut o, stem_x, BASE_Y, SHIRO_Y, s);
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[
                     (360.0, SHIRO_Y),
                     (360.0, mid - 140.0),
                     (stem_x, mid - 140.0),
                 ],
                 s * 0.88,
-                false,
             );
             o.add_stroke_segment(200.0, mid - 140.0, 360.0, mid - 140.0, s * 0.86);
             add_loop(&mut o, 290.0, mid - 140.0, 130.0, s * 0.78);
@@ -763,7 +753,7 @@ fn draw_deva(
             // य
             add_shirorekha(&mut o, 0.0, w, s);
             add_stem(&mut o, stem_x, BASE_Y, SHIRO_Y, s);
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 380.0,
                 mid + 180.0,
                 220.0,
@@ -773,7 +763,7 @@ fn draw_deva(
                 s * 0.86,
                 14,
             );
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 490.0,
                 mid - 180.0,
                 290.0,
@@ -787,7 +777,7 @@ fn draw_deva(
         0x0930 | 0x0931 => {
             // र ऱ
             add_shirorekha(&mut o, 0.0, w, s);
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 520.0,
                 mid + 180.0,
                 280.0,
@@ -806,7 +796,7 @@ fn draw_deva(
             // ल
             add_shirorekha(&mut o, 0.0, w, s);
             add_stem(&mut o, stem_x, BASE_Y, SHIRO_Y, s);
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 330.0,
                 mid - 120.0,
                 210.0,
@@ -816,7 +806,7 @@ fn draw_deva(
                 s * 0.86,
                 14,
             );
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 680.0,
                 mid - 60.0,
                 210.0,
@@ -830,7 +820,7 @@ fn draw_deva(
         0x0933 | 0x0934 => {
             // ळ ऴ
             add_shirorekha(&mut o, 0.0, w, s);
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 340.0,
                 mid - 100.0,
                 200.0,
@@ -840,7 +830,7 @@ fn draw_deva(
                 s * 0.86,
                 14,
             );
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 720.0,
                 mid + 40.0,
                 260.0,
@@ -882,14 +872,13 @@ fn draw_deva(
             // ष
             add_shirorekha(&mut o, 0.0, w, s);
             add_stem(&mut o, stem_x, BASE_Y, SHIRO_Y, s);
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[
                     (260.0, SHIRO_Y),
                     (260.0, mid - 140.0),
                     (stem_x, mid - 140.0),
                 ],
                 s * 0.88,
-                false,
             );
             o.add_stroke_segment(260.0, mid + 220.0, stem_x, mid - 220.0, s * 0.82);
         }
@@ -897,7 +886,7 @@ fn draw_deva(
             // स
             add_shirorekha(&mut o, 0.0, w, s);
             add_stem(&mut o, stem_x, BASE_Y, SHIRO_Y, s);
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 340.0,
                 mid + 200.0,
                 210.0,
@@ -914,7 +903,7 @@ fn draw_deva(
             // ह
             add_shirorekha(&mut o, 0.0, w, s);
             add_stem(&mut o, 620.0, SHIRO_Y - 210.0, SHIRO_Y, s);
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 540.0,
                 mid + 140.0,
                 240.0,
@@ -924,7 +913,7 @@ fn draw_deva(
                 s * 0.86,
                 14,
             );
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 590.0,
                 mid - 180.0,
                 280.0,
@@ -942,7 +931,7 @@ fn draw_deva(
         }
         0x093D => {
             // ऽ Avagraha
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 440.0,
                 mid + 180.0,
                 200.0,
@@ -952,7 +941,7 @@ fn draw_deva(
                 s * 0.84,
                 14,
             );
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 460.0,
                 mid - 190.0,
                 220.0,
@@ -976,16 +965,16 @@ fn draw_deva(
             return (matra_adv, false, o);
         }
         0x093F => {
-            // ि (spacing) — ground arch directly into Shirorekha and reach following consonant.
+            // ि (spacing) — ground arch directly into Shirorekha and reach following consonant stem.
             let (matra_adv, shiro_w, stem_x_m, rx, ry) = match metric_mode {
                 GlyphMetricMode::Mono => {
-                    (MONO_ADVANCE, f64::from(MONO_ADVANCE), 600.0, 600.0, 290.0)
+                    (MONO_ADVANCE, f64::from(MONO_ADVANCE), 600.0, 720.0, 305.0)
                 }
-                GlyphMetricMode::Proportional => (620, 620.0, 310.0, 455.0, 285.0),
+                GlyphMetricMode::Proportional => (620, 620.0, 310.0, 570.0, 295.0),
             };
             add_shirorekha(&mut o, 0.0, shiro_w, s);
             add_stem(&mut o, stem_x_m, BASE_Y, SHIRO_Y, s);
-            o.add_stroke_arc(stem_x_m + rx, SHIRO_Y - 12.0, rx, ry, 0.0, PI, s * 0.80, 16);
+            o.add_stroke_arc_flat(stem_x_m + rx, SHIRO_Y - 12.0, rx, ry, 0.0, PI, s * 0.80, 16);
             return (matra_adv, false, o);
         }
         0x0940 => {
@@ -998,12 +987,12 @@ fn draw_deva(
             };
             add_shirorekha(&mut o, 0.0, shiro_w, s);
             add_stem(&mut o, stem_x_m, BASE_Y, SHIRO_Y, s);
-            o.add_stroke_arc(stem_x_m - rx, SHIRO_Y - 12.0, rx, ry, 0.0, PI, s * 0.80, 16);
+            o.add_stroke_arc_flat(stem_x_m - rx, SHIRO_Y - 12.0, rx, ry, 0.0, PI, s * 0.80, 16);
             return (matra_adv, false, o);
         }
         0x0941 => {
             // ु (combining below)
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 -560.0,
                 BASE_Y - 120.0,
                 150.0,
@@ -1017,7 +1006,7 @@ fn draw_deva(
         }
         0x0942 => {
             // ू (combining below)
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 -560.0,
                 BASE_Y - 120.0,
                 150.0,
@@ -1032,7 +1021,7 @@ fn draw_deva(
         }
         0x0943 => {
             // ृ (combining below)
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 -520.0,
                 BASE_Y - 130.0,
                 160.0,
@@ -1046,7 +1035,7 @@ fn draw_deva(
         }
         0x0944 => {
             // ॄ (combining below)
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 -560.0,
                 BASE_Y - 100.0,
                 150.0,
@@ -1056,7 +1045,7 @@ fn draw_deva(
                 s * 0.66,
                 12,
             );
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 -560.0,
                 BASE_Y - 240.0,
                 150.0,
@@ -1070,7 +1059,7 @@ fn draw_deva(
         }
         0x0945 => {
             // ॅ (combining above)
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 -580.0,
                 SHIRO_Y + 230.0,
                 200.0,
@@ -1123,7 +1112,7 @@ fn draw_deva(
         }
         // Sacred Om ॐ
         0x0950 => {
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 360.0,
                 mid + 190.0,
                 210.0,
@@ -1133,7 +1122,7 @@ fn draw_deva(
                 s * 0.86,
                 14,
             );
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 380.0,
                 mid - 200.0,
                 240.0,
@@ -1143,7 +1132,7 @@ fn draw_deva(
                 s * 0.86,
                 14,
             );
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 860.0,
                 mid - 80.0,
                 230.0,
@@ -1154,7 +1143,7 @@ fn draw_deva(
                 16,
             );
             o.add_stroke_segment(590.0, mid, 760.0, mid + 90.0, s * 0.80);
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 620.0,
                 SHIRO_Y + 210.0,
                 240.0,
@@ -1199,18 +1188,17 @@ fn draw_deva(
         }
         0x0967 => {
             add_loop(&mut o, 540.0, mid + 180.0, 190.0, s * 0.84);
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[
                     (720.0, mid + 140.0),
                     (720.0, BASE_Y + 240.0),
                     (420.0, BASE_Y),
                 ],
                 s * 0.88,
-                false,
             );
         }
         0x0968 => {
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 560.0,
                 mid + 180.0,
                 240.0,
@@ -1220,18 +1208,17 @@ fn draw_deva(
                 s * 0.88,
                 14,
             );
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[
                     (620.0, mid - 30.0),
                     (380.0, BASE_Y + 120.0),
                     (840.0, BASE_Y),
                 ],
                 s * 0.86,
-                false,
             );
         }
         0x0969 => {
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 520.0,
                 mid + 200.0,
                 230.0,
@@ -1241,7 +1228,7 @@ fn draw_deva(
                 s * 0.86,
                 14,
             );
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 540.0,
                 mid - 170.0,
                 250.0,
@@ -1254,33 +1241,30 @@ fn draw_deva(
             o.add_stroke_segment(740.0, BASE_Y + 100.0, 880.0, BASE_Y - 20.0, s * 0.80);
         }
         0x096A => {
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[(300.0, SHIRO_Y - 40.0), (860.0, BASE_Y + 40.0)],
                 s * 0.88,
-                false,
             );
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[(860.0, SHIRO_Y - 40.0), (300.0, BASE_Y + 40.0)],
                 s * 0.88,
-                false,
             );
             add_loop(&mut o, 580.0, mid - 20.0, 140.0, s * 0.72);
         }
         0x096B => {
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[
                     (320.0, SHIRO_Y - 120.0),
                     (320.0, mid - 100.0),
                     (840.0, mid - 100.0),
                 ],
                 s * 0.88,
-                false,
             );
             add_stem(&mut o, 840.0, BASE_Y + 120.0, SHIRO_Y - 120.0, s);
             o.add_stroke_segment(760.0, mid - 140.0, 920.0, BASE_Y, s * 0.84);
         }
         0x096C => {
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 560.0,
                 mid + 200.0,
                 230.0,
@@ -1290,7 +1274,7 @@ fn draw_deva(
                 s * 0.86,
                 14,
             );
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 580.0,
                 mid - 170.0,
                 250.0,
@@ -1307,14 +1291,13 @@ fn draw_deva(
             o.add_stroke_segment(600.0, BASE_Y + 510.0, 600.0, SHIRO_Y - 60.0, s * 0.88);
         }
         0x096E => {
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[
                     (820.0, SHIRO_Y - 60.0),
                     (340.0, mid - 40.0),
                     (620.0, BASE_Y + 80.0),
                 ],
                 s * 0.90,
-                false,
             );
         }
         0x096F => {
@@ -1333,7 +1316,7 @@ fn draw_deva(
         0x0972 => {
             // ॲ Chandra A
             let (_, _, mut base_o) = draw_deva(0x0905, weight, metric_mode);
-            base_o.add_stroke_arc(
+            base_o.add_stroke_arc_flat(
                 720.0,
                 SHIRO_Y + 230.0,
                 200.0,
@@ -1527,14 +1510,13 @@ pub fn build_devanagari_conjuncts(
         add_shirorekha(&mut o, 0.0, w, s);
         add_stem(&mut o, 920.0, BASE_Y, SHIRO_Y, s);
         add_loop(&mut o, 340.0, mid + 180.0, 170.0, s * 0.80);
-        o.add_stroke_polyline(
+        o.add_stroke_polyline_flat(
             &[
                 (480.0, mid + 120.0),
                 (260.0, mid - 120.0),
                 (540.0, BASE_Y + 60.0),
             ],
             s * 0.82,
-            false,
         );
         o.add_stroke_segment(480.0, mid + 40.0, 920.0, mid + 40.0, s * 0.78);
         push(&[0x0915, 0x094D, 0x0937], "deva_kssa", 1200, o);
@@ -1544,16 +1526,8 @@ pub fn build_devanagari_conjuncts(
         let mut o = GlyphOutline::empty();
         add_shirorekha(&mut o, 0.0, w, s);
         add_stem(&mut o, 860.0, BASE_Y, SHIRO_Y, s);
-        o.add_stroke_polyline(
-            &[(260.0, mid + 240.0), (860.0, mid + 80.0)],
-            s * 0.86,
-            false,
-        );
-        o.add_stroke_polyline(
-            &[(860.0, mid + 60.0), (280.0, BASE_Y + 40.0)],
-            s * 0.86,
-            false,
-        );
+        o.add_stroke_polyline_flat(&[(260.0, mid + 240.0), (860.0, mid + 80.0)], s * 0.86);
+        o.add_stroke_polyline_flat(&[(860.0, mid + 60.0), (280.0, BASE_Y + 40.0)], s * 0.86);
         push(&[0x0924, 0x094D, 0x0930], "deva_tra", 1120, o);
     }
     // 3. ज्ञ (jna): ज + ् + ञ
@@ -1562,7 +1536,7 @@ pub fn build_devanagari_conjuncts(
         add_shirorekha(&mut o, 0.0, w, s);
         add_stem(&mut o, 900.0, BASE_Y, SHIRO_Y, s);
         o.add_stroke_segment(500.0, mid + 160.0, 900.0, mid + 160.0, s * 0.82);
-        o.add_stroke_arc(
+        o.add_stroke_arc_flat(
             420.0,
             mid - 40.0,
             210.0,
@@ -1572,14 +1546,13 @@ pub fn build_devanagari_conjuncts(
             s * 0.80,
             14,
         );
-        o.add_stroke_polyline(
+        o.add_stroke_polyline_flat(
             &[
                 (260.0, mid - 200.0),
                 (480.0, BASE_Y + 20.0),
                 (300.0, BASE_Y - 120.0),
             ],
             s * 0.78,
-            false,
         );
         push(&[0x091C, 0x094D, 0x091E], "deva_jna", 1180, o);
     }
@@ -1589,7 +1562,7 @@ pub fn build_devanagari_conjuncts(
         add_shirorekha(&mut o, 0.0, w, s);
         add_stem(&mut o, 920.0, BASE_Y, SHIRO_Y, s);
         add_loop(&mut o, 330.0, mid + 240.0, 150.0, s * 0.80);
-        o.add_stroke_arc(
+        o.add_stroke_arc_flat(
             460.0,
             mid + 40.0,
             210.0,
@@ -1608,7 +1581,7 @@ pub fn build_devanagari_conjuncts(
         let mut o = GlyphOutline::empty();
         add_shirorekha(&mut o, 0.0, w, s);
         add_stem(&mut o, 620.0, mid + 240.0, SHIRO_Y, s);
-        o.add_stroke_arc(
+        o.add_stroke_arc_flat(
             470.0,
             mid + 40.0,
             240.0,
@@ -1628,7 +1601,7 @@ pub fn build_devanagari_conjuncts(
         add_shirorekha(&mut o, 0.0, w, s);
         add_stem(&mut o, 580.0, BASE_Y, SHIRO_Y, s);
         add_loop(&mut o, 330.0, mid, 210.0, s * 0.82);
-        o.add_stroke_arc(
+        o.add_stroke_arc_flat(
             820.0,
             mid - 80.0,
             220.0,
@@ -1645,10 +1618,9 @@ pub fn build_devanagari_conjuncts(
         let mut o = GlyphOutline::empty();
         add_shirorekha(&mut o, 0.0, w, s);
         add_stem(&mut o, 880.0, BASE_Y, SHIRO_Y, s);
-        o.add_stroke_polyline(
+        o.add_stroke_polyline_flat(
             &[(280.0, SHIRO_Y), (280.0, mid - 80.0), (880.0, mid - 80.0)],
             s * 0.86,
-            false,
         );
         o.add_stroke_segment(880.0, mid - 120.0, 420.0, BASE_Y - 40.0, s * 0.82);
         push(&[0x092A, 0x094D, 0x0930], "deva_pra", 1140, o);
@@ -1659,7 +1631,7 @@ pub fn build_devanagari_conjuncts(
         add_shirorekha(&mut o, 0.0, w, s);
         add_stem(&mut o, 580.0, BASE_Y, SHIRO_Y, s);
         add_loop(&mut o, 340.0, mid + 20.0, 210.0, s * 0.82);
-        o.add_stroke_arc(
+        o.add_stroke_arc_flat(
             790.0,
             mid - 40.0,
             190.0,
@@ -1677,7 +1649,7 @@ pub fn build_devanagari_conjuncts(
         let mut o = GlyphOutline::empty();
         add_shirorekha(&mut o, 0.0, w, s);
         add_stem(&mut o, 920.0, BASE_Y, SHIRO_Y, s);
-        o.add_stroke_arc(
+        o.add_stroke_arc_flat(
             320.0,
             mid + 120.0,
             170.0,
@@ -1689,11 +1661,7 @@ pub fn build_devanagari_conjuncts(
         );
         o.add_stroke_segment(220.0, mid - 40.0, 440.0, BASE_Y + 40.0, s * 0.78);
         o.add_stroke_segment(420.0, mid + 40.0, 920.0, mid + 40.0, s * 0.80);
-        o.add_stroke_polyline(
-            &[(640.0, mid + 40.0), (600.0, BASE_Y + 40.0)],
-            s * 0.80,
-            false,
-        );
+        o.add_stroke_polyline_flat(&[(640.0, mid + 40.0), (600.0, BASE_Y + 40.0)], s * 0.80);
         push(&[0x0938, 0x094D, 0x0924], "deva_sta", 1200, o);
     }
     // 10. द्र (dra): द + ् + र
@@ -1701,7 +1669,7 @@ pub fn build_devanagari_conjuncts(
         let mut o = GlyphOutline::empty();
         add_shirorekha(&mut o, 0.0, w, s);
         add_stem(&mut o, 680.0, mid + 240.0, SHIRO_Y, s);
-        o.add_stroke_arc(
+        o.add_stroke_arc_flat(
             520.0,
             mid + 20.0,
             260.0,
@@ -1720,7 +1688,7 @@ pub fn build_devanagari_conjuncts(
         let mut o = GlyphOutline::empty();
         add_shirorekha(&mut o, 0.0, w, s);
         add_stem(&mut o, 880.0, BASE_Y, SHIRO_Y, s);
-        o.add_stroke_arc(
+        o.add_stroke_arc_flat(
             420.0,
             mid + 120.0,
             210.0,
@@ -1730,14 +1698,13 @@ pub fn build_devanagari_conjuncts(
             s * 0.82,
             14,
         );
-        o.add_stroke_polyline(
+        o.add_stroke_polyline_flat(
             &[
                 (420.0, mid - 70.0),
                 (540.0, BASE_Y + 60.0),
                 (880.0, BASE_Y + 120.0),
             ],
             s * 0.82,
-            false,
         );
         push(&[0x0926, 0x094D, 0x092F], "deva_dya", 1180, o);
     }
@@ -1748,11 +1715,7 @@ pub fn build_devanagari_conjuncts(
         add_stem(&mut o, 920.0, BASE_Y, SHIRO_Y, s);
         add_loop(&mut o, 290.0, mid + 20.0, 130.0, s * 0.78);
         o.add_stroke_segment(420.0, mid + 20.0, 920.0, mid + 20.0, s * 0.82);
-        o.add_stroke_polyline(
-            &[(620.0, mid + 20.0), (580.0, BASE_Y + 40.0)],
-            s * 0.80,
-            false,
-        );
+        o.add_stroke_polyline_flat(&[(620.0, mid + 20.0), (580.0, BASE_Y + 40.0)], s * 0.80);
         push(&[0x0928, 0x094D, 0x0924], "deva_nta", 1200, o);
     }
 
@@ -1792,7 +1755,7 @@ pub fn build_devanagari_repha_mark(weight: FontWeight, style: FontStyle) -> Gene
     let pivot_y = f64::from(X_HEIGHT) * 0.35;
     let mut o = GlyphOutline::empty();
     o.add_stroke_segment(-460.0, SHIRO_Y - 10.0, -460.0, SHIRO_Y + 210.0, s * 0.72);
-    o.add_stroke_arc(
+    o.add_stroke_arc_flat(
         -350.0,
         SHIRO_Y + 220.0,
         110.0,
@@ -1872,7 +1835,7 @@ pub fn build_devanagari_rakar_forms(
         add_shirorekha(&mut o, 0.0, w, s);
         add_stem(&mut o, stem_x, BASE_Y, SHIRO_Y, s);
         add_stem(&mut o, 460.0, mid - 180.0, SHIRO_Y, s);
-        o.add_stroke_arc(
+        o.add_stroke_arc_flat(
             340.0,
             mid - 180.0,
             140.0,
@@ -1901,7 +1864,7 @@ pub fn build_devanagari_rakar_forms(
         add_shirorekha(&mut o, 520.0, w, s);
         add_stem(&mut o, stem_x, BASE_Y, SHIRO_Y, s);
         add_loop(&mut o, 330.0, mid + 280.0, 165.0, s * 0.82);
-        o.add_stroke_polyline(
+        o.add_stroke_polyline_flat(
             &[
                 (480.0, mid + 260.0),
                 (480.0, BASE_Y + 120.0),
@@ -1909,7 +1872,6 @@ pub fn build_devanagari_rakar_forms(
                 (stem_x, mid - 120.0),
             ],
             s * 0.86,
-            false,
         );
         o.add_stroke_segment(stem_x, mid - 120.0, 420.0, BASE_Y - 40.0, s * 0.80);
         push(&[0x092D, 0x094D, 0x0930], "deva_bhra", 1180, o);
@@ -1934,15 +1896,15 @@ pub fn build_devanagari_matra_i_wide(
             MONO_ADVANCE,
             f64::from(MONO_ADVANCE),
             600.0,
-            2320.0,
-            340.0,
+            2640.0,
+            345.0,
             22,
         ),
-        GlyphMetricMode::Proportional => (620, 620.0, 310.0, 1700.0, 320.0, 20),
+        GlyphMetricMode::Proportional => (620, 620.0, 310.0, 1940.0, 330.0, 20),
     };
     add_shirorekha(&mut o, 0.0, shiro_w, s);
     add_stem(&mut o, sx, BASE_Y, SHIRO_Y, s);
-    o.add_stroke_arc(
+    o.add_stroke_arc_flat(
         sx + span * 0.5,
         SHIRO_Y - 12.0,
         span * 0.5,
@@ -2022,7 +1984,7 @@ pub fn build_devanagari_half_forms(
     // 2. ख् (kha half)
     {
         let mut o = GlyphOutline::empty();
-        o.add_stroke_arc(
+        o.add_stroke_arc_flat(
             360.0,
             mid + 200.0,
             190.0,
@@ -2032,10 +1994,9 @@ pub fn build_devanagari_half_forms(
             s * 0.82,
             12,
         );
-        o.add_stroke_polyline(
+        o.add_stroke_polyline_flat(
             &[(230.0, mid - 20.0), (490.0, BASE_Y + 60.0), (780.0, mid)],
             s * 0.82,
-            false,
         );
         push(&[0x0916, 0x094D], "deva_kha_half", 820, 0.0, o);
     }
@@ -2050,7 +2011,7 @@ pub fn build_devanagari_half_forms(
     {
         let mut o = GlyphOutline::empty();
         o.add_stroke_segment(180.0, mid + 120.0, 560.0, mid + 120.0, s * 0.82);
-        o.add_stroke_arc(
+        o.add_stroke_arc_flat(
             480.0,
             mid - 90.0,
             210.0,
@@ -2066,7 +2027,7 @@ pub fn build_devanagari_half_forms(
     {
         let mut o = GlyphOutline::empty();
         o.add_stroke_segment(460.0, mid + 120.0, 780.0, mid + 120.0, s * 0.82);
-        o.add_stroke_arc(
+        o.add_stroke_arc_flat(
             360.0,
             mid - 40.0,
             220.0,
@@ -2082,7 +2043,7 @@ pub fn build_devanagari_half_forms(
     {
         let mut o = GlyphOutline::empty();
         o.add_stroke_segment(360.0, mid + 140.0, 760.0, mid + 140.0, s * 0.84);
-        o.add_stroke_arc(
+        o.add_stroke_arc_flat(
             410.0,
             BASE_Y + 210.0,
             200.0,
@@ -2098,7 +2059,7 @@ pub fn build_devanagari_half_forms(
     {
         let mut o = GlyphOutline::empty();
         add_loop(&mut o, 310.0, mid + 210.0, 130.0, s * 0.80);
-        o.add_stroke_arc(
+        o.add_stroke_arc_flat(
             460.0,
             mid - 60.0,
             200.0,
@@ -2120,10 +2081,9 @@ pub fn build_devanagari_half_forms(
     // 9. प् (pa half)
     {
         let mut o = GlyphOutline::empty();
-        o.add_stroke_polyline(
+        o.add_stroke_polyline_flat(
             &[(260.0, SHIRO_Y), (260.0, mid - 120.0), (740.0, mid - 120.0)],
             s * 0.84,
-            false,
         );
         push(&[0x092A, 0x094D], "deva_pa_half", 760, 0.0, o);
     }
@@ -2153,7 +2113,7 @@ pub fn build_devanagari_half_forms(
     // 13. ल् (la half)
     {
         let mut o = GlyphOutline::empty();
-        o.add_stroke_arc(
+        o.add_stroke_arc_flat(
             310.0,
             mid - 80.0,
             190.0,
@@ -2163,7 +2123,7 @@ pub fn build_devanagari_half_forms(
             s * 0.82,
             12,
         );
-        o.add_stroke_arc(
+        o.add_stroke_arc_flat(
             590.0,
             mid - 30.0,
             180.0,
@@ -2185,7 +2145,7 @@ pub fn build_devanagari_half_forms(
     {
         let mut o = GlyphOutline::empty();
         add_loop(&mut o, 320.0, mid + 210.0, 140.0, s * 0.80);
-        o.add_stroke_arc(
+        o.add_stroke_arc_flat(
             440.0,
             mid + 20.0,
             210.0,
@@ -2201,7 +2161,7 @@ pub fn build_devanagari_half_forms(
     // 16. स् (sa half)
     {
         let mut o = GlyphOutline::empty();
-        o.add_stroke_arc(
+        o.add_stroke_arc_flat(
             320.0,
             mid + 120.0,
             180.0,

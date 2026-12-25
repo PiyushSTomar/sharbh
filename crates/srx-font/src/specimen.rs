@@ -68,10 +68,15 @@ th, td { border-bottom: 1px solid #30363D; padding: 6px 8px; text-align: left; }
 <div class="row mono">match state { Ok(v) =&gt; v |&gt; verify &lt;| gate, _ =&gt; 0..=10, /* docs */ // note }</div>
 <div class="row mono" style="font-style:italic;">Italic Mono: let path = srxd::kernel &lt;-&gt; policy;</div>
 <div class="row mono" style="font-style:italic;">Italic Lowercase: AVATAR WAVE  MWmw HNhn  0123456789  a e f g k l r y</div>
+<div class="row mono" style="font-weight:700;">Bold Mono: fn audit(ok: bool) -&gt; usize { if ok { 1 } else { 0 } }  &#x2190;&#x2191;&#x2192;&#x2193;&#x2194;&#x2195; &#x2713; &#x27F3; &#x00A7;</div>
+<div class="row mono" style="font-weight:700;font-style:italic;">Bold Italic Mono: let gate = a &amp;&amp; b || c === d;  0123456789  i j l ; , :</div>
 <div class="row strict">Strict 1-Cell Mono: &#xE900; &#xE935; &#xE936; &#xF1617; &#xE702; &#xE0A0; main  &#x250C;&#x2500;&#x2500;&#x2500;&#x2510; &#x2502;OK&#x2502; &#x2514;&#x2500;&#x2500;&#x2500;&#x2518;</div>
 <pre class="strict box">&#x250C;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2510;  &#x2554;&#x2550;&#x2550;&#x2550;&#x2550;&#x2550;&#x2550;&#x2557;  &#x256D;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x256E;
 &#x2502;  OK  &#x2502;  &#x2551; PASS &#x2551;  &#x2502; LIVE &#x2502;
 &#x2514;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2518;  &#x255A;&#x2550;&#x2550;&#x2550;&#x2550;&#x2550;&#x2550;&#x255D;  &#x2570;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x256F;</pre>
+<pre class="strict box" style="font-weight:700;font-style:italic;">&#x2554;&#x2550;&#x2550;&#x2550;&#x2550;&#x2550;&#x2550;&#x2557;  &#x256D;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x256E;
+&#x2551; PASS &#x2551;  &#x2502; BOLD &#x2502;
+&#x255A;&#x2550;&#x2550;&#x2550;&#x2550;&#x2550;&#x2550;&#x255D;  &#x2570;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x256F;</pre>
 <div class="pl"><span style="background:#EA580C;color:#0D1117;padding:0 8px;">&#xE900; sharbh</span><span style="color:#EA580C;background:#1E293B;margin-left:-1px;">&#xE0B0;</span><span style="background:#1E293B;color:#38BDF8;padding:0 8px;">&#xE0A0; main</span><span style="color:#1E293B;margin-left:-1px;">&#xE0B0;</span></div>
 </section>
 
@@ -95,7 +100,12 @@ th, td { border-bottom: 1px solid #30363D; padding: 6px 8px; text-align: left; }
 <div class="row">Latin-1 &amp; Ext-A: ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞß · ĀāĂăĄąĆćČčŁłŒœŚśŠšŽž · € © ® £ ¥</div>
 <div class="row">Sanskrit IAST: Śarabheśvara · Śūlinī · Pratyaṅgirā · Ṛgveda · Ḍḍ Ḥḥ Ḷḷ Ṃṃ Ṇṇ Ṣṣ Ṭṭ</div>
 <div class="row mono">Greek &amp; Math: ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ · αβγδεζηθικλμνξοπρςστυφχψω · ∀∂∃∅∇∈∉∑∏√∞∧∨∩∪∫≈≠≡≤≥⊂⊆⊕⊢⊥⊨ · ℂℕℚℝℤ</div>
+<div class="row mono" style="font-weight:700;">Greek &amp; Math Bold: ΑΓΔΘΛΞΠΣΦΨΩ · αβγδεζηθλμξπρςστυφχψω · ℂℕℚℝℤ · ¢£¤¥§©®µ¶«»¿ÆæŒœÐð€</div>
+<div class="row mono" style="font-style:italic;">Greek &amp; Math Italic: ΑΓΔΘΛΞΠΣΦΨΩ · αβγδεζηθλμξπρςστυφχψω · ℂℕℚℝℤ · æœíj́ı €</div>
+<div class="row mono" style="font-weight:700;font-style:italic;">Greek &amp; Math Bold Italic: ΑΓΔΘΛΞΠΣΦΨΩ · αβγδεζηθλμξπρςστυφχψω · ℂℕℚℝℤ · æœðþß €</div>
 <div class="row">Devanagari: शरभ · शूलिनी · प्रत्यङ्गिरा · ॐ · नमः शिवाय · अ आ इ ई उ ऊ ए ऐ ओ औ · ०१२३४५६७८९ । ॥</div>
+<div class="row" style="font-weight:700;">Devanagari Bold: शरभ · शूलिनी · प्रत्यङ्गिरा · अग्नि · स्वागत · धर्म · आशीर्वाद</div>
+<div class="row" style="font-style:italic;">Devanagari Italic: शरभ · शूलिनी · प्रत्यङ्गिरा · अग्नि · स्वागत · धर्म · आशीर्वाद</div>
 <div class="row">Devanagari Conjuncts (GSUB akhn/cjct): क्ष त्र ज्ञ श्र द्व क्त प्र क्र स्त द्र द्य न्त</div>
 <div class="row">Devanagari Repha, Rakar &amp; Marks (GDEF + rphf/blwf/vatu/half): शर्भ · धर्म · कर्म · ग्रह · ब्रह्म · भ्रम · म्र · स्वागत · सत्य · प्रत्यङ्गिरा · शूलिनी</div>
 <div class="row">Devanagari pres Matra-i &amp; mkmk Stacking: कि · शि · स्वि · अग्नि · त्वि · श्वि · में · हैं · केँ · कॅं · कर्मं · धर्में · आशीर्वाद · सूर्य · शरभेश्वर</div>

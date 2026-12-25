@@ -2,8 +2,7 @@
 //! full Greek alphabet, and Mathematical Operators for Sharbh Apache-2.0 Nerd Fonts.
 
 use crate::latin::{
-    FontStyle, FontWeight, GeneratedGlyph, GlyphMetricMode, TypefaceMaster, draw_ascii,
-    draw_ascii_with_master,
+    FontStyle, FontWeight, GeneratedGlyph, GlyphMetricMode, TypefaceMaster, draw_ascii_with_master,
 };
 use crate::outline::{CAP_HEIGHT, GlyphOutline, ITALIC_SLANT_TAN, MONO_ADVANCE, X_HEIGHT};
 use std::f64::consts::PI;
@@ -48,33 +47,29 @@ fn add_mark(o: &mut GlyphOutline, mark: Mark, cx: f64, base_top: f64, w: f64) {
             o.add_stroke_segment(cx + 75.0, y0, cx - 115.0, y0 + 215.0, mw);
         }
         Mark::Circumflex => {
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[
                     (cx - 160.0, y0 + 10.0),
                     (cx, y0 + 215.0),
                     (cx + 160.0, y0 + 10.0),
                 ],
                 mw * 0.90,
-                false,
             );
         }
         Mark::Caron => {
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[(cx - 160.0, y0 + 205.0), (cx, y0), (cx + 160.0, y0 + 205.0)],
                 mw * 0.90,
-                false,
             );
         }
         Mark::Tilde => {
-            o.add_stroke_polyline(
-                &[
-                    (cx - 185.0, y0 + 55.0),
-                    (cx - 80.0, y0 + 145.0),
-                    (cx + 80.0, y0 + 35.0),
-                    (cx + 185.0, y0 + 125.0),
-                ],
+            o.add_cubic_ribbon_flat(
+                (cx - 190.0, y0 + 55.0),
+                (cx - 75.0, y0 + 175.0),
+                (cx + 75.0, y0 + 10.0),
+                (cx + 190.0, y0 + 130.0),
                 mw * 0.86,
-                false,
+                14,
             );
         }
         Mark::Diaeresis => {
@@ -89,7 +84,7 @@ fn add_mark(o: &mut GlyphOutline, mark: Mark, cx: f64, base_top: f64, w: f64) {
             o.add_stroke_segment(cx - 190.0, y0 + 75.0, cx + 190.0, y0 + 75.0, mw * 0.85);
         }
         Mark::Breve => {
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 cx,
                 y0 + 195.0,
                 155.0,
@@ -107,7 +102,7 @@ fn add_mark(o: &mut GlyphOutline, mark: Mark, cx: f64, base_top: f64, w: f64) {
             o.add_circle(cx, -185.0, (w * 0.58).max(56.0), true);
         }
         Mark::Cedilla => {
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[
                     (cx, -10.0),
                     (cx - 45.0, -135.0),
@@ -116,11 +111,10 @@ fn add_mark(o: &mut GlyphOutline, mark: Mark, cx: f64, base_top: f64, w: f64) {
                     (cx - 75.0, -310.0),
                 ],
                 mw * 0.80,
-                false,
             );
         }
         Mark::Ogonek => {
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[
                     (cx + 95.0, 5.0),
                     (cx + 20.0, -165.0),
@@ -128,7 +122,6 @@ fn add_mark(o: &mut GlyphOutline, mark: Mark, cx: f64, base_top: f64, w: f64) {
                     (cx + 215.0, -230.0),
                 ],
                 mw * 0.78,
-                false,
             );
         }
         Mark::Slash => {
@@ -158,40 +151,43 @@ fn compose_accented(base: char, marks: &[Mark], master: TypefaceMaster) -> (u16,
     let desc = master.desc;
     // Use dotless 'i'/'j' base with cursive exit hook on italic 'i'.
     let (adv, mut o) = if base == 'i' {
-        let w = if master.mono { 1200u16 } else { 520u16 };
+        let w = if master.mono { 1200u16 } else { 440u16 };
         let sx = f64::from(w) * 0.5;
         let mut out = GlyphOutline::empty();
         if master.cursive {
-            out.add_vstem(sx, 120.0, xh, v * 0.94);
-            out.add_stroke_arc(sx + 115.0, 120.0, 115.0, 105.0, PI, PI * 1.72, v * 0.88, 10);
-        } else {
-            out.add_vstem(sx, 0.0, xh, v * 0.94);
+            out.add_vstem(sx, 120.0, xh, v * 0.92);
             if master.mono {
-                out.add_hbar(f64::from(w) * 0.28, sx + v * 0.4, xh - h * 0.45, h * 0.88);
-                out.add_hbar(f64::from(w) * 0.26, f64::from(w) * 0.74, h * 0.45, h * 0.88);
+                out.add_hbar(f64::from(w) * 0.28, sx + v * 0.4, xh - h * 0.45, h * 0.86);
+            }
+            out.add_stroke_arc_flat(sx + 115.0, 120.0, 115.0, 105.0, PI, PI * 1.72, v * 0.86, 10);
+        } else {
+            out.add_vstem(sx, 0.0, xh, v * 0.92);
+            if master.mono {
+                out.add_hbar(f64::from(w) * 0.28, sx + v * 0.4, xh - h * 0.45, h * 0.86);
+                out.add_hbar(f64::from(w) * 0.26, f64::from(w) * 0.74, h * 0.45, h * 0.86);
             }
         }
         (w, out)
     } else if base == 'j' {
-        let w = if master.mono { 1200u16 } else { 580u16 };
+        let w = if master.mono { 1200u16 } else { 480u16 };
         let sx = if master.mono {
             f64::from(w) * 0.58
         } else {
             f64::from(w) * 0.56
         };
         let mut out = GlyphOutline::empty();
-        out.add_vstem(sx, desc * 0.35, xh, v * 0.94);
+        out.add_vstem(sx, desc * 0.35, xh, v * 0.92);
         if master.mono {
-            out.add_hbar(f64::from(w) * 0.32, sx + v * 0.4, xh - h * 0.45, h * 0.88);
+            out.add_hbar(f64::from(w) * 0.32, sx + v * 0.4, xh - h * 0.45, h * 0.86);
         }
-        out.add_stroke_arc(
+        out.add_stroke_arc_flat(
             sx - 180.0,
             desc * 0.35,
             180.0,
             desc.abs() * 0.50,
             PI,
             2.0 * PI,
-            v * 0.88,
+            v * 0.86,
             12,
         );
         (w, out)
@@ -272,63 +268,68 @@ fn finalize_glyph_inner(
 }
 
 /// Draws Latin-1 punctuation/currency/ligature glyphs and Euro `€`.
-fn draw_latin_special(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
-    let s = weight.stroke();
+fn draw_latin_special(cp: u32, master: TypefaceMaster) -> (u16, GlyphOutline) {
+    let s = master.diag_stem;
+    let v = master.v_stem;
+    let h = master.h_bar;
     let cap = f64::from(CAP_HEIGHT);
     let xh = f64::from(X_HEIGHT);
     let desc = -380.0;
+    let prop_master = TypefaceMaster {
+        mono: false,
+        ..master
+    };
     let mut o = GlyphOutline::empty();
 
     let adv: f64 = match cp {
         0x00A1 => {
             // Inverted exclamation ¡
             o.add_circle(300.0, xh + 150.0, s * 0.56, true);
-            o.add_stroke_segment(300.0, xh - 60.0, 300.0, desc * 0.65, s * 0.92);
+            o.add_vstem(300.0, desc * 0.65, xh - 60.0, v * 0.90);
             600.0
         }
         0x00A2 => {
             // Cent ¢
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 510.0,
                 xh * 0.5,
                 320.0,
                 xh * 0.42,
                 0.68,
                 2.0 * PI - 0.68,
-                s * 0.92,
+                v * 0.88,
                 20,
             );
-            o.add_stroke_segment(510.0, -160.0, 510.0, xh + 160.0, s * 0.78);
+            o.add_vstem(510.0, -160.0, xh + 160.0, v * 0.74);
             1020.0
         }
         0x00A3 => {
             // Pound £
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 580.0,
                 cap * 0.74,
                 290.0,
                 cap * 0.25,
                 0.25,
                 PI * 1.12,
-                s * 0.95,
+                v * 0.90,
                 16,
             );
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[
                     (320.0, cap * 0.68),
                     (320.0, 80.0),
                     (220.0, 0.0),
                     (880.0, 0.0),
                 ],
-                s * 0.95,
-                false,
+                v * 0.90,
             );
-            o.add_stroke_segment(190.0, cap * 0.46, 740.0, cap * 0.46, s * 0.82);
+            o.add_hbar(190.0, 740.0, cap * 0.46, h * 0.84);
             1080.0
         }
         0x00A4 => {
             // Currency ¤
-            o.add_ring(540.0, cap * 0.46, 300.0, (300.0 - s * 0.88).max(90.0));
+            o.add_squircle_ring(540.0, cap * 0.46, 300.0, 300.0, v * 0.84, h * 0.80, 0.22);
             for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
                 o.add_stroke_segment(
                     540.0 + sx * 210.0,
@@ -342,20 +343,19 @@ fn draw_latin_special(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
         }
         0x00A5 => {
             // Yen ¥
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[(200.0, cap), (540.0, cap * 0.48), (880.0, cap)],
-                s * 0.95,
-                false,
+                s * 0.92,
             );
-            o.add_stroke_segment(540.0, cap * 0.48, 540.0, 0.0, s * 0.95);
-            o.add_stroke_segment(220.0, cap * 0.44, 860.0, cap * 0.44, s * 0.78);
-            o.add_stroke_segment(220.0, cap * 0.24, 860.0, cap * 0.24, s * 0.78);
+            o.add_vstem(540.0, 0.0, cap * 0.48, v * 0.92);
+            o.add_hbar(220.0, 860.0, cap * 0.44, h * 0.80);
+            o.add_hbar(220.0, 860.0, cap * 0.24, h * 0.80);
             1080.0
         }
         0x00A6 => {
             // Broken bar ¦
-            o.add_stroke_segment(360.0, desc * 0.5, 360.0, cap * 0.36, s * 0.85);
-            o.add_stroke_segment(360.0, cap * 0.58, 360.0, cap + 80.0, s * 0.85);
+            o.add_vstem(360.0, desc * 0.5, cap * 0.36, v * 0.84);
+            o.add_vstem(360.0, cap * 0.58, cap + 80.0, v * 0.84);
             720.0
         }
         0x00A8 => {
@@ -365,7 +365,7 @@ fn draw_latin_special(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
         0x00A9 => {
             // Copyright ©
             o.add_ring(600.0, cap * 0.5, 520.0, (520.0 - s * 0.72).max(180.0));
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 620.0,
                 cap * 0.5,
                 240.0,
@@ -379,39 +379,36 @@ fn draw_latin_special(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
         }
         0x00AA => {
             // Feminine ordinal ª
-            o.add_ring(420.0, cap * 0.78, 175.0, (175.0 - s * 0.62).max(55.0));
-            o.add_stroke_segment(595.0, cap * 0.58, 595.0, cap * 0.96, s * 0.62);
-            o.add_stroke_segment(230.0, cap * 0.45, 620.0, cap * 0.45, s * 0.62);
+            o.add_squircle_ring(420.0, cap * 0.78, 175.0, 175.0, v * 0.60, h * 0.56, 0.26);
+            o.add_vstem(595.0, cap * 0.58, cap * 0.96, v * 0.60);
+            o.add_hbar(230.0, 620.0, cap * 0.45, h * 0.62);
             850.0
         }
         0x00AB => {
             // «
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[(480.0, xh * 0.82), (220.0, xh * 0.48), (480.0, xh * 0.14)],
                 s * 0.82,
-                false,
             );
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[(790.0, xh * 0.82), (530.0, xh * 0.48), (790.0, xh * 0.14)],
                 s * 0.82,
-                false,
             );
             1020.0
         }
         0x00AC => {
             // Not sign ¬
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[(180.0, xh * 0.58), (860.0, xh * 0.58), (860.0, xh * 0.22)],
                 s * 0.88,
-                false,
             );
             1040.0
         }
         0x00AE => {
             // Registered ®
             o.add_ring(600.0, cap * 0.5, 520.0, (520.0 - s * 0.72).max(180.0));
-            o.add_stroke_segment(420.0, cap * 0.22, 420.0, cap * 0.78, s * 0.68);
-            o.add_stroke_polyline(
+            o.add_vstem(420.0, cap * 0.22, cap * 0.78, v * 0.66);
+            o.add_stroke_polyline_flat(
                 &[
                     (420.0, cap * 0.78),
                     (670.0, cap * 0.78),
@@ -420,7 +417,6 @@ fn draw_latin_special(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
                     (420.0, cap * 0.50),
                 ],
                 s * 0.64,
-                false,
             );
             o.add_stroke_segment(620.0, cap * 0.50, 790.0, cap * 0.22, s * 0.64);
             1200.0
@@ -430,13 +426,13 @@ fn draw_latin_special(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
             840.0
         }
         0x00B2 => {
-            let (_, mut g) = draw_ascii('2', weight);
+            let (_, mut g) = draw_ascii_with_master('2', prop_master);
             g.scale_and_translate(0.58, 0.58, 120.0, cap * 0.44);
             o = g;
             760.0
         }
         0x00B3 => {
-            let (_, mut g) = draw_ascii('3', weight);
+            let (_, mut g) = draw_ascii_with_master('3', prop_master);
             g.scale_and_translate(0.58, 0.58, 120.0, cap * 0.44);
             o = g;
             760.0
@@ -447,36 +443,36 @@ fn draw_latin_special(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
         }
         0x00B5 => {
             // Micro µ
-            o.add_stroke_segment(220.0, desc * 0.85, 220.0, xh, s * 0.92);
-            o.add_stroke_polyline(
-                &[
-                    (220.0, xh * 0.22),
-                    (380.0, 0.0),
-                    (620.0, 0.0),
-                    (760.0, xh * 0.25),
-                ],
-                s * 0.92,
-                false,
+            o.add_vstem(220.0, desc * 0.85, xh, v * 0.90);
+            o.add_stroke_arc_flat(
+                490.0,
+                xh * 0.34,
+                270.0,
+                xh * 0.34,
+                PI,
+                2.0 * PI,
+                v * 0.88,
+                14,
             );
-            o.add_stroke_segment(760.0, xh, 760.0, 0.0, s * 0.92);
+            o.add_vstem(760.0, 0.0, xh, v * 0.90);
             980.0
         }
         0x00B6 => {
             // Pilcrow ¶
-            o.add_stroke_segment(540.0, desc * 0.45, 540.0, cap, s * 0.82);
-            o.add_stroke_segment(760.0, desc * 0.45, 760.0, cap, s * 0.82);
-            o.add_stroke_segment(420.0, cap, 880.0, cap, s * 0.82);
-            o.add_stroke_arc(
+            o.add_vstem(540.0, desc * 0.45, cap, v * 0.80);
+            o.add_vstem(760.0, desc * 0.45, cap, v * 0.80);
+            o.add_hbar(420.0, 880.0, cap - h * 0.40, h * 0.80);
+            o.add_stroke_arc_flat(
                 420.0,
                 cap * 0.72,
                 260.0,
-                cap * 0.28,
+                cap * 0.28 - h * 0.40,
                 PI * 0.5,
                 PI * 1.5,
-                s * 0.82,
+                v * 0.80,
                 16,
             );
-            o.add_stroke_segment(420.0, cap * 0.44, 540.0, cap * 0.44, s * 0.82);
+            o.add_hbar(420.0, 540.0, cap * 0.44, h * 0.80);
             1060.0
         }
         0x00B8 => {
@@ -484,28 +480,26 @@ fn draw_latin_special(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
             800.0
         }
         0x00B9 => {
-            let (_, mut g) = draw_ascii('1', weight);
+            let (_, mut g) = draw_ascii_with_master('1', prop_master);
             g.scale_and_translate(0.58, 0.58, 120.0, cap * 0.44);
             o = g;
             720.0
         }
         0x00BA => {
             // Masculine ordinal º
-            o.add_ring(420.0, cap * 0.76, 185.0, (185.0 - s * 0.62).max(55.0));
-            o.add_stroke_segment(220.0, cap * 0.45, 620.0, cap * 0.45, s * 0.62);
+            o.add_squircle_ring(420.0, cap * 0.76, 185.0, 185.0, v * 0.60, h * 0.56, 0.26);
+            o.add_hbar(220.0, 620.0, cap * 0.45, h * 0.62);
             840.0
         }
         0x00BB => {
             // »
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[(230.0, xh * 0.82), (490.0, xh * 0.48), (230.0, xh * 0.14)],
                 s * 0.82,
-                false,
             );
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[(540.0, xh * 0.82), (800.0, xh * 0.48), (540.0, xh * 0.14)],
                 s * 0.82,
-                false,
             );
             1020.0
         }
@@ -515,11 +509,11 @@ fn draw_latin_special(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
                 0x00BD => ('1', '2'),
                 _ => ('3', '4'),
             };
-            let (_, mut gn) = draw_ascii(num, weight);
+            let (_, mut gn) = draw_ascii_with_master(num, prop_master);
             gn.scale_and_translate(0.50, 0.50, 40.0, cap * 0.48);
             o.merge(gn);
             o.add_stroke_segment(240.0, 0.0, 860.0, cap, s * 0.72);
-            let (_, mut gd) = draw_ascii(den, weight);
+            let (_, mut gd) = draw_ascii_with_master(den, prop_master);
             gd.scale_and_translate(0.50, 0.50, 560.0, 0.0);
             o.merge(gd);
             1160.0
@@ -527,24 +521,24 @@ fn draw_latin_special(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
         0x00BF => {
             // Inverted question ¿
             o.add_circle(520.0, xh + 150.0, s * 0.56, true);
-            o.add_stroke_segment(520.0, xh - 30.0, 520.0, xh * 0.52, s * 0.88);
-            o.add_stroke_arc(
+            o.add_vstem(520.0, xh * 0.52, xh - 30.0, v * 0.86);
+            o.add_stroke_arc_flat(
                 500.0,
                 xh * 0.22,
                 270.0,
                 320.0,
                 PI * 0.65,
                 PI * 2.1,
-                s * 0.88,
+                v * 0.86,
                 18,
             );
             1040.0
         }
         0x00C6 => {
             // Æ
-            let (_, mut a) = draw_ascii('A', weight);
+            let (_, mut a) = draw_ascii_with_master('A', prop_master);
             a.scale_and_translate(0.76, 1.0, 0.0, 0.0);
-            let (_, mut e) = draw_ascii('E', weight);
+            let (_, mut e) = draw_ascii_with_master('E', prop_master);
             e.scale_and_translate(0.76, 1.0, 740.0, 0.0);
             o.merge(a);
             o.merge(e);
@@ -552,9 +546,9 @@ fn draw_latin_special(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
         }
         0x00E6 => {
             // æ
-            let (_, mut a) = draw_ascii('a', weight);
+            let (_, mut a) = draw_ascii_with_master('a', prop_master);
             a.scale_and_translate(0.74, 1.0, 0.0, 0.0);
-            let (_, mut e) = draw_ascii('e', weight);
+            let (_, mut e) = draw_ascii_with_master('e', prop_master);
             e.scale_and_translate(0.74, 1.0, 660.0, 0.0);
             o.merge(a);
             o.merge(e);
@@ -562,9 +556,9 @@ fn draw_latin_special(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
         }
         0x0152 => {
             // Œ
-            let (_, mut o1) = draw_ascii('O', weight);
+            let (_, mut o1) = draw_ascii_with_master('O', prop_master);
             o1.scale_and_translate(0.76, 1.0, 0.0, 0.0);
-            let (_, mut e) = draw_ascii('E', weight);
+            let (_, mut e) = draw_ascii_with_master('E', prop_master);
             e.scale_and_translate(0.76, 1.0, 790.0, 0.0);
             o.merge(o1);
             o.merge(e);
@@ -572,9 +566,9 @@ fn draw_latin_special(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
         }
         0x0153 => {
             // œ
-            let (_, mut o1) = draw_ascii('o', weight);
+            let (_, mut o1) = draw_ascii_with_master('o', prop_master);
             o1.scale_and_translate(0.74, 1.0, 0.0, 0.0);
-            let (_, mut e) = draw_ascii('e', weight);
+            let (_, mut e) = draw_ascii_with_master('e', prop_master);
             e.scale_and_translate(0.74, 1.0, 700.0, 0.0);
             o.merge(o1);
             o.merge(e);
@@ -584,9 +578,9 @@ fn draw_latin_special(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
             // Þ: flat-capped stem and bowl for clean ÝÞß spacing
             let mid_lo = cap * 0.30;
             let mid_hi = cap * 0.80;
-            o.add_vstem(220.0, 0.0, cap, s * 0.96);
-            o.add_hbar(220.0 - s * 0.48, 620.0, mid_hi, s * 0.88);
-            o.add_hbar(220.0 - s * 0.48, 620.0, mid_lo, s * 0.88);
+            o.add_vstem(220.0, 0.0, cap, v * 0.92);
+            o.add_hbar(220.0 - v * 0.46, 620.0, mid_hi, h * 0.90);
+            o.add_hbar(220.0 - v * 0.46, 620.0, mid_lo, h * 0.90);
             o.add_stroke_arc_flat(
                 620.0,
                 (mid_hi + mid_lo) * 0.5,
@@ -594,32 +588,32 @@ fn draw_latin_special(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
                 (mid_hi - mid_lo) * 0.5,
                 -PI * 0.5,
                 PI * 0.5,
-                s * 0.88,
+                v * 0.86,
                 16,
             );
             1120.0
         }
         0x00FE => {
             // þ: flat-capped stem and bowl for clean ÝÞß spacing
-            o.add_vstem(220.0, desc, cap, s * 0.96);
-            o.add_hbar(220.0 - s * 0.48, 530.0, xh - s * 0.42, s * 0.86);
-            o.add_hbar(220.0 - s * 0.48, 530.0, s * 0.42, s * 0.86);
+            o.add_vstem(220.0, desc, cap, v * 0.92);
+            o.add_hbar(220.0 - v * 0.46, 530.0, xh - h * 0.42, h * 0.86);
+            o.add_hbar(220.0 - v * 0.46, 530.0, h * 0.42, h * 0.86);
             o.add_stroke_arc_flat(
                 530.0,
                 xh * 0.5,
                 300.0,
-                xh * 0.5 - s * 0.42,
+                xh * 0.5 - h * 0.42,
                 -PI * 0.5,
                 PI * 0.5,
-                s * 0.88,
+                v * 0.86,
                 16,
             );
             1080.0
         }
         0x00DF => {
             // ß: flat-capped stem and dual bowls for clean ÝÞß spacing
-            o.add_vstem(220.0, 0.0, cap * 0.78, s * 0.96);
-            o.add_stroke_arc_flat(460.0, cap * 0.76, 240.0, cap * 0.22, 0.0, PI, s * 0.88, 14);
+            o.add_vstem(220.0, 0.0, cap * 0.78, v * 0.92);
+            o.add_stroke_arc_flat(460.0, cap * 0.76, 240.0, cap * 0.22, 0.0, PI, v * 0.86, 14);
             o.add_stroke_arc_flat(
                 520.0,
                 cap * 0.28,
@@ -627,392 +621,439 @@ fn draw_latin_special(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
                 cap * 0.28,
                 -PI * 0.65,
                 PI * 0.55,
-                s * 0.90,
+                v * 0.88,
                 18,
             );
             1080.0
         }
         0x00D0 => {
             // Ð
-            let (adv, g) = draw_ascii('D', weight);
+            let (adv, g) = draw_ascii_with_master('D', master);
             o = g;
-            o.add_stroke_segment(90.0, cap * 0.52, 540.0, cap * 0.52, s * 0.80);
+            o.add_hbar(90.0, 540.0, cap * 0.52, h * 0.84);
             f64::from(adv)
         }
         0x00F0 => {
             // ð
-            o.add_ring(520.0, xh * 0.48, 340.0, (340.0 - s * 0.88).max(95.0));
-            o.add_stroke_polyline(
+            o.add_squircle_ring(520.0, xh * 0.48, 340.0, 340.0, v * 0.88, h * 0.82, 0.26);
+            o.add_stroke_polyline_flat(
                 &[(820.0, xh * 0.60), (690.0, cap * 0.78), (390.0, cap * 0.96)],
                 s * 0.86,
-                false,
             );
             o.add_stroke_segment(360.0, cap * 0.72, 740.0, cap * 0.98, s * 0.72);
             1040.0
         }
         0x0131 => {
-            // Dotless ı
-            o.add_stroke_segment(260.0, 0.0, 260.0, xh, s);
-            520.0
+            // Dotless ı matching compose_accented and Latin 'i'
+            let w = if master.mono { 1200.0 } else { 440.0 };
+            let sx = w * 0.5;
+            if master.cursive {
+                o.add_vstem(sx, 120.0, xh, v * 0.92);
+                if master.mono {
+                    o.add_hbar(w * 0.28, sx + v * 0.4, xh - h * 0.45, h * 0.86);
+                }
+                o.add_stroke_arc_flat(sx + 115.0, 120.0, 115.0, 105.0, PI, PI * 1.72, v * 0.86, 10);
+            } else {
+                o.add_vstem(sx, 0.0, xh, v * 0.92);
+                if master.mono {
+                    o.add_hbar(w * 0.28, sx + v * 0.4, xh - h * 0.45, h * 0.86);
+                    o.add_hbar(w * 0.26, w * 0.74, h * 0.45, h * 0.86);
+                }
+            }
+            w
         }
         0x20AC => {
             // Euro €
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 660.0,
                 cap * 0.5,
                 420.0,
                 cap * 0.49,
                 0.62,
                 2.0 * PI - 0.62,
-                s,
+                v * 0.92,
                 22,
             );
-            o.add_stroke_segment(120.0, cap * 0.62, 820.0, cap * 0.62, s * 0.78);
-            o.add_stroke_segment(120.0, cap * 0.38, 760.0, cap * 0.38, s * 0.78);
+            o.add_hbar(120.0, 820.0, cap * 0.62, h * 0.82);
+            o.add_hbar(120.0, 760.0, cap * 0.38, h * 0.82);
             1160.0
         }
-        _ => (draw_ascii('?', weight)).0 as f64,
+        _ => f64::from(draw_ascii_with_master('?', master).0),
     };
     (adv.round() as u16, o)
 }
 
 /// Draws full Greek alphabet (`U+0391..=U+03C9`, excluding the 5 already in `latin.rs`).
-fn draw_greek(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
-    let s = weight.stroke();
+fn draw_greek(cp: u32, master: TypefaceMaster) -> (u16, GlyphOutline) {
+    let s = master.diag_stem;
+    let v = master.v_stem;
+    let h = master.h_bar;
     let cap = f64::from(CAP_HEIGHT);
     let xh = f64::from(X_HEIGHT);
     let desc = -380.0;
     let mut o = GlyphOutline::empty();
 
     let (adv, outline) = match cp {
-        0x0391 => draw_ascii('A', weight),
-        0x0392 => draw_ascii('B', weight),
+        0x0391 => draw_ascii_with_master('A', master),
+        0x0392 => draw_ascii_with_master('B', master),
         0x0393 => {
             // Γ
-            o.add_stroke_polyline(&[(200.0, 0.0), (200.0, cap), (880.0, cap)], s, false);
+            o.add_vstem(200.0, 0.0, cap, v * 0.96);
+            o.add_hbar(200.0 - v * 0.48, 880.0, cap - h * 0.48, h * 0.96);
             (1020, o)
         }
-        0x0395 => draw_ascii('E', weight),
-        0x0396 => draw_ascii('Z', weight),
-        0x0397 => draw_ascii('H', weight),
+        0x0395 => draw_ascii_with_master('E', master),
+        0x0396 => draw_ascii_with_master('Z', master),
+        0x0397 => draw_ascii_with_master('H', master),
         0x0398 => {
             // Θ
-            o.add_ring(600.0, cap * 0.5, 490.0, (490.0 - s * 0.90).max(160.0));
-            o.add_stroke_segment(310.0, cap * 0.5, 890.0, cap * 0.5, s * 0.88);
+            o.add_squircle_ring(
+                600.0,
+                cap * 0.5,
+                490.0,
+                cap * 0.50 + 22.0,
+                v * 0.94,
+                h * 0.90,
+                0.28,
+            );
+            o.add_hbar(310.0, 890.0, cap * 0.5, h * 0.88);
             (1200, o)
         }
-        0x0399 => draw_ascii('I', weight),
-        0x039A => draw_ascii('K', weight),
+        0x0399 => draw_ascii_with_master('I', master),
+        0x039A => draw_ascii_with_master('K', master),
         0x039B => {
             // Λ
-            o.add_stroke_polyline(&[(140.0, 0.0), (600.0, cap), (1060.0, 0.0)], s, false);
+            o.add_stroke_polyline_flat(
+                &[(140.0, 0.0), (600.0, cap - h * 0.06), (1060.0, 0.0)],
+                s * 0.94,
+            );
             (1200, o)
         }
-        0x039C => draw_ascii('M', weight),
-        0x039D => draw_ascii('N', weight),
+        0x039C => draw_ascii_with_master('M', master),
+        0x039D => draw_ascii_with_master('N', master),
         0x039E => {
             // Ξ
-            o.add_stroke_segment(180.0, cap, 940.0, cap, s);
-            o.add_stroke_segment(260.0, cap * 0.5, 860.0, cap * 0.5, s * 0.92);
-            o.add_stroke_segment(180.0, 0.0, 940.0, 0.0, s);
+            o.add_hbar(180.0, 940.0, cap - h * 0.48, h * 0.96);
+            o.add_hbar(260.0, 860.0, cap * 0.5, h * 0.92);
+            o.add_hbar(180.0, 940.0, h * 0.48, h * 0.96);
             (1120, o)
         }
-        0x039F => draw_ascii('O', weight),
+        0x039F => draw_ascii_with_master('O', master),
         0x03A0 => {
             // Π
-            o.add_stroke_segment(200.0, 0.0, 200.0, cap, s);
-            o.add_stroke_segment(920.0, 0.0, 920.0, cap, s);
-            o.add_stroke_segment(160.0, cap, 960.0, cap, s);
+            o.add_vstem(200.0, 0.0, cap, v * 0.96);
+            o.add_vstem(920.0, 0.0, cap, v * 0.96);
+            o.add_hbar(160.0, 960.0, cap - h * 0.48, h * 0.96);
             (1120, o)
         }
-        0x03A1 => draw_ascii('P', weight),
+        0x03A1 => draw_ascii_with_master('P', master),
         0x03A3 => {
             // Σ
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[
-                    (960.0, cap),
-                    (180.0, cap),
+                    (960.0, cap - h * 0.48),
+                    (180.0, cap - h * 0.48),
                     (620.0, cap * 0.5),
-                    (180.0, 0.0),
-                    (960.0, 0.0),
+                    (180.0, h * 0.48),
+                    (960.0, h * 0.48),
                 ],
-                s,
-                false,
+                s * 0.94,
             );
             (1120, o)
         }
-        0x03A4 => draw_ascii('T', weight),
-        0x03A5 => draw_ascii('Y', weight),
-        0x03A7 => draw_ascii('X', weight),
+        0x03A4 => draw_ascii_with_master('T', master),
+        0x03A5 => draw_ascii_with_master('Y', master),
+        0x03A7 => draw_ascii_with_master('X', master),
         0x03A9 => {
             // Ω
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 600.0,
                 cap * 0.56,
                 420.0,
                 cap * 0.44,
                 -PI * 0.30,
                 PI * 1.30,
-                s,
+                v * 0.92,
                 22,
             );
-            o.add_stroke_segment(150.0, 0.0, 440.0, 0.0, s);
-            o.add_stroke_segment(760.0, 0.0, 1050.0, 0.0, s);
-            o.add_stroke_segment(440.0, 0.0, 355.0, cap * 0.21, s * 0.90);
-            o.add_stroke_segment(760.0, 0.0, 845.0, cap * 0.21, s * 0.90);
+            o.add_hbar(150.0, 440.0, h * 0.48, h * 0.94);
+            o.add_hbar(760.0, 1050.0, h * 0.48, h * 0.94);
+            o.add_stroke_segment(440.0, h * 0.48, 355.0, cap * 0.21, s * 0.90);
+            o.add_stroke_segment(760.0, h * 0.48, 845.0, cap * 0.21, s * 0.90);
             (1200, o)
         }
         // Lowercase Greek
         0x03B1 => {
             // α
-            o.add_ring(470.0, xh * 0.48, 300.0, (300.0 - s * 0.85).max(80.0));
-            o.add_stroke_polyline(
-                &[(890.0, xh * 0.90), (720.0, 20.0), (880.0, 0.0)],
-                s * 0.88,
-                false,
+            o.add_squircle_ring(470.0, xh * 0.48, 300.0, 300.0, s * 0.85, s * 0.80, 0.26);
+            o.add_cubic_ribbon_flat(
+                (890.0, xh * 0.90),
+                (790.0, xh * 0.42),
+                (690.0, 40.0),
+                (885.0, 0.0),
+                s * 0.86,
+                12,
             );
             (1080, o)
         }
         0x03B2 => {
             // β
-            o.add_stroke_segment(220.0, desc, 220.0, cap * 0.78, s * 0.94);
-            o.add_stroke_arc(
+            o.add_vstem(220.0, desc, cap * 0.78, s * 0.94);
+            o.add_stroke_arc_flat(
                 460.0,
                 cap * 0.72,
                 240.0,
                 cap * 0.24,
                 -PI * 0.5,
                 PI,
-                s * 0.88,
+                s * 0.86,
                 16,
             );
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 510.0,
                 cap * 0.24,
                 290.0,
                 cap * 0.24,
                 -PI * 0.65,
                 PI * 0.5,
-                s * 0.90,
+                s * 0.88,
                 16,
             );
             (1000, o)
         }
         0x03B3 => {
             // γ
-            o.add_stroke_polyline(&[(140.0, xh), (520.0, 20.0), (900.0, xh)], s * 0.92, false);
-            o.add_stroke_segment(520.0, 20.0, 520.0, desc * 0.90, s * 0.92);
+            o.add_stroke_polyline_flat(&[(140.0, xh), (520.0, 20.0), (900.0, xh)], s * 0.90);
+            o.add_vstem(520.0, desc * 0.90, 20.0, s * 0.90);
             (1040, o)
         }
         0x03B4 => {
             // δ
-            o.add_ring(500.0, xh * 0.46, 320.0, (320.0 - s * 0.86).max(85.0));
-            o.add_stroke_polyline(
-                &[(660.0, xh * 0.78), (330.0, cap * 0.92), (760.0, cap * 0.96)],
-                s * 0.84,
-                false,
+            o.add_squircle_ring(500.0, xh * 0.46, 320.0, 320.0, s * 0.86, s * 0.80, 0.26);
+            o.add_cubic_ribbon_flat(
+                (660.0, xh * 0.76),
+                (440.0, xh * 0.92),
+                (280.0, cap * 0.95),
+                (760.0, cap * 0.96),
+                s * 0.82,
+                12,
             );
             (1000, o)
         }
         0x03B5 => {
             // ε
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 520.0,
                 xh * 0.72,
                 280.0,
                 xh * 0.25,
                 0.35,
                 PI * 1.48,
-                s * 0.88,
+                s * 0.86,
                 16,
             );
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 520.0,
                 xh * 0.24,
                 300.0,
                 xh * 0.24,
                 PI * 0.52,
                 PI * 1.85,
-                s * 0.88,
+                s * 0.86,
                 16,
             );
             (980, o)
         }
         0x03B6 => {
             // ζ
-            o.add_stroke_segment(220.0, cap * 0.94, 780.0, cap * 0.94, s * 0.84);
-            o.add_stroke_polyline(
+            o.add_hbar(220.0, 780.0, cap * 0.92, s * 0.82);
+            o.add_cubic_chain_flat(
                 &[
-                    (720.0, cap * 0.94),
-                    (260.0, xh * 0.50),
-                    (300.0, 20.0),
-                    (700.0, -40.0),
-                    (700.0, desc * 0.88),
+                    (
+                        (720.0, cap * 0.92),
+                        (440.0, xh * 0.72),
+                        (240.0, xh * 0.48),
+                        (300.0, 40.0),
+                    ),
+                    (
+                        (300.0, 40.0),
+                        (340.0, -40.0),
+                        (700.0, -40.0),
+                        (700.0, desc * 0.88),
+                    ),
                 ],
-                s * 0.86,
-                false,
+                s * 0.84,
+                12,
             );
             (980, o)
         }
         0x03B7 => {
             // η
-            o.add_stroke_segment(220.0, 0.0, 220.0, xh, s * 0.92);
-            o.add_stroke_arc(510.0, xh * 0.65, 290.0, xh * 0.32, 0.0, PI, s * 0.90, 14);
-            o.add_stroke_segment(800.0, xh * 0.65, 800.0, desc, s * 0.92);
+            o.add_vstem(220.0, 0.0, xh, s * 0.92);
+            o.add_stroke_arc_flat(510.0, xh * 0.65, 290.0, xh * 0.32, 0.0, PI, s * 0.88, 14);
+            o.add_vstem(800.0, desc, xh * 0.65, s * 0.92);
             (1020, o)
         }
         0x03B8 => {
-            // θ: cap-height vertical squircle oval with crisp horizontal bar
+            // θ: wider cap-height vertical squircle oval matched to ο and σ
             o.add_squircle_ring(
-                520.0,
+                540.0,
                 cap * 0.50,
-                340.0,
+                375.0,
                 cap * 0.50 + 22.0,
                 s * 0.88,
                 s * 0.78,
                 0.28,
             );
-            o.add_hbar(240.0, 800.0, cap * 0.50, s * 0.76);
-            (1040, o)
+            o.add_hbar(205.0, 875.0, cap * 0.50, s * 0.76);
+            (1080, o)
         }
         0x03B9 => {
             // ι
-            o.add_stroke_polyline(&[(300.0, xh), (300.0, 80.0), (420.0, 0.0)], s * 0.92, false);
+            o.add_vstem(300.0, 120.0, xh, s * 0.90);
+            o.add_cubic_ribbon_flat(
+                (300.0, 125.0),
+                (300.0, 20.0),
+                (350.0, 0.0),
+                (435.0, 10.0),
+                s * 0.86,
+                10,
+            );
             (600, o)
         }
         0x03BA => {
             // κ
-            o.add_stroke_segment(220.0, 0.0, 220.0, xh, s * 0.92);
+            o.add_vstem(220.0, 0.0, xh, s * 0.92);
             o.add_stroke_segment(800.0, xh, 240.0, xh * 0.45, s * 0.88);
             o.add_stroke_segment(420.0, xh * 0.62, 820.0, 0.0, s * 0.88);
             (980, o)
         }
-        0x03BC => draw_latin_special(0x00B5, weight),
+        0x03BC => draw_latin_special(0x00B5, master),
         0x03BD => {
             // ν
-            o.add_stroke_polyline(&[(180.0, xh), (500.0, 0.0), (800.0, xh)], s * 0.92, false);
+            o.add_stroke_polyline_flat(&[(180.0, xh), (500.0, 20.0), (800.0, xh)], s * 0.90);
             (980, o)
         }
         0x03BE => {
             // ξ
-            o.add_stroke_segment(240.0, cap * 0.92, 740.0, cap * 0.92, s * 0.82);
-            o.add_stroke_arc(
+            o.add_hbar(240.0, 740.0, cap * 0.92, s * 0.80);
+            o.add_stroke_arc_flat(
                 460.0,
                 xh * 0.72,
                 220.0,
                 210.0,
                 PI * 0.4,
                 PI * 1.6,
-                s * 0.80,
+                s * 0.78,
                 14,
             );
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 480.0,
                 xh * 0.25,
                 250.0,
                 230.0,
                 PI * 0.45,
                 PI * 1.65,
-                s * 0.80,
+                s * 0.78,
                 14,
             );
-            o.add_stroke_segment(620.0, -40.0, 520.0, desc * 0.92, s * 0.80);
+            o.add_stroke_segment(620.0, -40.0, 520.0, desc * 0.92, s * 0.78);
             (960, o)
         }
-        0x03BF => draw_ascii('o', weight),
+        0x03BF => draw_ascii_with_master('o', master),
         0x03C0 => {
             // π
-            o.add_stroke_segment(120.0, xh * 0.92, 920.0, xh * 0.92, s * 0.92);
-            o.add_stroke_segment(320.0, xh * 0.92, 320.0, 0.0, s * 0.92);
-            o.add_stroke_segment(720.0, xh * 0.92, 720.0, 0.0, s * 0.92);
+            o.add_hbar(120.0, 920.0, xh * 0.92, s * 0.90);
+            o.add_vstem(320.0, 0.0, xh * 0.92, s * 0.90);
+            o.add_vstem(720.0, 0.0, xh * 0.92, s * 0.90);
             (1040, o)
         }
         0x03C1 => {
             // ρ
-            o.add_ring(530.0, xh * 0.50, 310.0, (310.0 - s * 0.86).max(85.0));
-            o.add_stroke_segment(220.0, xh * 0.50, 220.0, desc, s * 0.92);
+            o.add_squircle_ring(530.0, xh * 0.50, 310.0, 310.0, s * 0.86, s * 0.80, 0.26);
+            o.add_vstem(220.0, desc, xh * 0.50, s * 0.90);
             (1000, o)
         }
         0x03C2 => {
             // ς final sigma
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 520.0,
                 xh * 0.54,
                 300.0,
                 xh * 0.42,
                 0.50,
                 PI * 1.65,
-                s * 0.88,
+                s * 0.86,
                 18,
             );
-            o.add_stroke_segment(620.0, 40.0, 560.0, desc * 0.86, s * 0.84);
+            o.add_stroke_segment(620.0, 40.0, 560.0, desc * 0.86, s * 0.82);
             (980, o)
         }
         0x03C3 => {
             // σ
-            o.add_ring(490.0, xh * 0.48, 320.0, (320.0 - s * 0.86).max(85.0));
-            o.add_stroke_segment(490.0, xh * 0.90, 920.0, xh * 0.90, s * 0.86);
+            o.add_squircle_ring(490.0, xh * 0.48, 320.0, 320.0, s * 0.86, s * 0.80, 0.26);
+            o.add_hbar(490.0, 920.0, xh * 0.88, s * 0.84);
             (1020, o)
         }
         0x03C4 => {
             // τ
-            o.add_stroke_segment(160.0, xh * 0.92, 840.0, xh * 0.92, s * 0.92);
-            o.add_stroke_segment(500.0, xh * 0.92, 500.0, 0.0, s * 0.92);
+            o.add_hbar(160.0, 840.0, xh * 0.92, s * 0.90);
+            o.add_vstem(500.0, 0.0, xh * 0.92, s * 0.90);
             (960, o)
         }
         0x03C5 => {
             // υ
-            o.add_stroke_segment(220.0, xh, 220.0, xh * 0.36, s * 0.92);
-            o.add_stroke_arc(
+            o.add_vstem(220.0, xh * 0.36, xh, s * 0.90);
+            o.add_stroke_arc_flat(
                 500.0,
                 xh * 0.36,
                 280.0,
                 xh * 0.34,
                 PI,
                 PI * 2.0,
-                s * 0.92,
+                s * 0.90,
                 16,
             );
-            o.add_stroke_segment(780.0, xh * 0.36, 780.0, xh, s * 0.92);
+            o.add_vstem(780.0, xh * 0.36, xh, s * 0.90);
             (1000, o)
         }
         0x03C6 => {
             // φ
-            o.add_ring(540.0, xh * 0.50, 320.0, (320.0 - s * 0.86).max(85.0));
-            o.add_stroke_segment(540.0, desc, 540.0, xh + 120.0, s * 0.88);
+            o.add_squircle_ring(540.0, xh * 0.50, 320.0, 320.0, s * 0.86, s * 0.80, 0.26);
+            o.add_vstem(540.0, desc, xh + 120.0, s * 0.86);
             (1080, o)
         }
         0x03C7 => {
             // χ
-            o.add_stroke_segment(180.0, xh, 820.0, desc * 0.90, s * 0.90);
-            o.add_stroke_segment(820.0, xh, 180.0, desc * 0.90, s * 0.90);
+            o.add_stroke_segment(180.0, xh, 820.0, desc * 0.90, s * 0.88);
+            o.add_stroke_segment(820.0, xh, 180.0, desc * 0.90, s * 0.88);
             (1000, o)
         }
         0x03C9 => {
             // ω
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 360.0,
                 xh * 0.44,
                 210.0,
                 xh * 0.42,
                 PI * 0.65,
                 PI * 2.0,
-                s * 0.86,
+                s * 0.84,
                 14,
             );
-            o.add_stroke_arc(
+            o.add_stroke_arc_flat(
                 760.0,
                 xh * 0.44,
                 210.0,
                 xh * 0.42,
                 PI,
                 PI * 2.35,
-                s * 0.86,
+                s * 0.84,
                 14,
             );
             (1120, o)
         }
-        _ => draw_ascii('?', weight),
+        _ => draw_ascii_with_master('?', master),
     };
     (adv, outline)
 }
@@ -1027,22 +1068,21 @@ fn draw_math_op(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
     match cp {
         0x2200 => {
             // ∀
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[(180.0, cap * 0.95), (600.0, 20.0), (1020.0, cap * 0.95)],
                 s,
-                false,
             );
             o.add_stroke_segment(360.0, cap * 0.56, 840.0, cap * 0.56, s);
         }
         0x2202 => {
             // ∂
-            o.add_stroke_arc(560.0, cap * 0.62, 300.0, cap * 0.34, 0.0, PI * 1.15, s, 16);
-            o.add_ring(540.0, cap * 0.28, 280.0, (280.0 - s * 0.85).max(80.0));
+            o.add_stroke_arc_flat(560.0, cap * 0.62, 300.0, cap * 0.34, 0.0, PI * 1.15, s, 16);
+            o.add_squircle_ring(540.0, cap * 0.28, 280.0, 280.0, s * 0.85, s * 0.80, 0.22);
             o.add_stroke_segment(840.0, cap * 0.62, 820.0, cap * 0.28, s);
         }
         0x2203 => {
             // ∃
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[
                     (260.0, cap * 0.92),
                     (900.0, cap * 0.92),
@@ -1050,13 +1090,12 @@ fn draw_math_op(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
                     (260.0, 40.0),
                 ],
                 s,
-                false,
             );
             o.add_stroke_segment(320.0, mid, 900.0, mid, s);
         }
         0x2205 => {
             // ∅
-            o.add_ring(600.0, mid, 360.0, (360.0 - s * 0.88).max(110.0));
+            o.add_squircle_ring(600.0, mid, 360.0, 360.0, s * 0.88, s * 0.82, 0.22);
             o.add_stroke_segment(220.0, 80.0, 980.0, cap - 80.0, s * 0.90);
         }
         0x2206 => {
@@ -1077,7 +1116,7 @@ fn draw_math_op(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
         }
         0x2208 | 0x2209 => {
             // ∈ ∉
-            o.add_stroke_arc(620.0, mid, 340.0, 340.0, PI * 0.5, PI * 1.5, s, 16);
+            o.add_stroke_arc_flat(620.0, mid, 340.0, 340.0, PI * 0.5, PI * 1.5, s, 16);
             o.add_stroke_segment(620.0, mid + 340.0, 940.0, mid + 340.0, s);
             o.add_stroke_segment(620.0, mid - 340.0, 940.0, mid - 340.0, s);
             o.add_stroke_segment(280.0, mid, 940.0, mid, s);
@@ -1087,7 +1126,7 @@ fn draw_math_op(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
         }
         0x220B => {
             // ∋
-            o.add_stroke_arc(580.0, mid, 340.0, 340.0, -PI * 0.5, PI * 0.5, s, 16);
+            o.add_stroke_arc_flat(580.0, mid, 340.0, 340.0, -PI * 0.5, PI * 0.5, s, 16);
             o.add_stroke_segment(260.0, mid + 340.0, 580.0, mid + 340.0, s);
             o.add_stroke_segment(260.0, mid - 340.0, 580.0, mid - 340.0, s);
             o.add_stroke_segment(260.0, mid, 920.0, mid, s);
@@ -1100,7 +1139,7 @@ fn draw_math_op(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
         }
         0x2211 => {
             // ∑
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[
                     (980.0, cap * 0.94),
                     (200.0, cap * 0.94),
@@ -1109,7 +1148,6 @@ fn draw_math_op(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
                     (980.0, 40.0),
                 ],
                 s,
-                false,
             );
         }
         0x2212 => {
@@ -1132,7 +1170,7 @@ fn draw_math_op(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
         }
         0x221A => {
             // √
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[
                     (140.0, mid),
                     (310.0, mid - 160.0),
@@ -1141,12 +1179,11 @@ fn draw_math_op(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
                     (1080.0, cap * 0.98),
                 ],
                 s,
-                false,
             );
         }
         0x221D => {
             // ∝
-            o.add_stroke_arc(390.0, mid, 230.0, 210.0, PI * 0.25, PI * 1.75, s, 14);
+            o.add_stroke_arc_flat(390.0, mid, 230.0, 210.0, PI * 0.25, PI * 1.75, s, 14);
             o.add_stroke_segment(555.0, mid + 150.0, 990.0, mid - 190.0, s);
             o.add_stroke_segment(555.0, mid - 150.0, 990.0, mid + 190.0, s);
         }
@@ -1157,37 +1194,32 @@ fn draw_math_op(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
         }
         0x2227 => {
             // ∧
-            o.add_stroke_polyline(
-                &[(220.0, 120.0), (600.0, cap * 0.88), (980.0, 120.0)],
-                s,
-                false,
-            );
+            o.add_stroke_polyline_flat(&[(220.0, 120.0), (600.0, cap * 0.88), (980.0, 120.0)], s);
         }
         0x2228 => {
             // ∨
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[(220.0, cap * 0.88), (600.0, 120.0), (980.0, cap * 0.88)],
                 s,
-                false,
             );
         }
         0x2229 => {
             // ∩
-            o.add_stroke_arc(600.0, mid - 60.0, 320.0, 340.0, 0.0, PI, s, 16);
+            o.add_stroke_arc_flat(600.0, mid - 60.0, 320.0, 340.0, 0.0, PI, s, 16);
             o.add_stroke_segment(280.0, mid - 60.0, 280.0, 80.0, s);
             o.add_stroke_segment(920.0, mid - 60.0, 920.0, 80.0, s);
         }
         0x222A => {
             // ∪
-            o.add_stroke_arc(600.0, mid + 60.0, 320.0, 340.0, PI, PI * 2.0, s, 16);
+            o.add_stroke_arc_flat(600.0, mid + 60.0, 320.0, 340.0, PI, PI * 2.0, s, 16);
             o.add_stroke_segment(280.0, mid + 60.0, 280.0, cap - 80.0, s);
             o.add_stroke_segment(920.0, mid + 60.0, 920.0, cap - 80.0, s);
         }
         0x222B => {
             // ∫
-            o.add_stroke_arc(730.0, cap * 0.86, 150.0, 160.0, 0.25, PI, s, 12);
+            o.add_stroke_arc_flat(730.0, cap * 0.86, 150.0, 160.0, 0.25, PI, s, 12);
             o.add_stroke_segment(580.0, cap * 0.86, 580.0, 60.0, s);
-            o.add_stroke_arc(430.0, 60.0, 150.0, 160.0, PI, PI * 1.95, s, 12);
+            o.add_stroke_arc_flat(430.0, 60.0, 150.0, 160.0, PI, PI * 1.95, s, 12);
         }
         0x2234 => {
             // ∴
@@ -1203,7 +1235,7 @@ fn draw_math_op(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
         }
         0x223C => {
             // ∼
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[
                     (180.0, mid - 50.0),
                     (420.0, mid + 110.0),
@@ -1211,12 +1243,11 @@ fn draw_math_op(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
                     (1020.0, mid + 50.0),
                 ],
                 s,
-                false,
             );
         }
         0x2248 => {
             // ≈
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[
                     (180.0, mid + 90.0),
                     (420.0, mid + 220.0),
@@ -1224,9 +1255,8 @@ fn draw_math_op(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
                     (1020.0, mid + 170.0),
                 ],
                 s * 0.90,
-                false,
             );
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[
                     (180.0, mid - 170.0),
                     (420.0, mid - 40.0),
@@ -1234,7 +1264,6 @@ fn draw_math_op(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
                     (1020.0, mid - 90.0),
                 ],
                 s * 0.90,
-                false,
             );
         }
         0x2260 => {
@@ -1254,34 +1283,32 @@ fn draw_math_op(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
         }
         0x2264 => {
             // ≤
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[
                     (960.0, mid + 380.0),
                     (220.0, mid + 80.0),
                     (960.0, mid - 220.0),
                 ],
                 s,
-                false,
             );
             o.add_stroke_segment(220.0, mid - 390.0, 960.0, mid - 390.0, s);
         }
         0x2265 => {
             // ≥
-            o.add_stroke_polyline(
+            o.add_stroke_polyline_flat(
                 &[
                     (240.0, mid + 380.0),
                     (980.0, mid + 80.0),
                     (240.0, mid - 220.0),
                 ],
                 s,
-                false,
             );
             o.add_stroke_segment(240.0, mid - 390.0, 980.0, mid - 390.0, s);
         }
         0x2282 | 0x2286 => {
             // ⊂ ⊆
             let yo = if cp == 0x2286 { 70.0 } else { 0.0 };
-            o.add_stroke_arc(560.0, mid + yo, 300.0, 290.0, PI * 0.5, PI * 1.5, s, 16);
+            o.add_stroke_arc_flat(560.0, mid + yo, 300.0, 290.0, PI * 0.5, PI * 1.5, s, 16);
             o.add_stroke_segment(560.0, mid + yo + 290.0, 940.0, mid + yo + 290.0, s);
             o.add_stroke_segment(560.0, mid + yo - 290.0, 940.0, mid + yo - 290.0, s);
             if cp == 0x2286 {
@@ -1291,7 +1318,7 @@ fn draw_math_op(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
         0x2283 | 0x2287 => {
             // ⊃ ⊇
             let yo = if cp == 0x2287 { 70.0 } else { 0.0 };
-            o.add_stroke_arc(640.0, mid + yo, 300.0, 290.0, -PI * 0.5, PI * 0.5, s, 16);
+            o.add_stroke_arc_flat(640.0, mid + yo, 300.0, 290.0, -PI * 0.5, PI * 0.5, s, 16);
             o.add_stroke_segment(260.0, mid + yo + 290.0, 640.0, mid + yo + 290.0, s);
             o.add_stroke_segment(260.0, mid + yo - 290.0, 640.0, mid + yo - 290.0, s);
             if cp == 0x2287 {
@@ -1300,7 +1327,7 @@ fn draw_math_op(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
         }
         0x2295 => {
             // ⊕
-            o.add_ring(600.0, mid, 380.0, (380.0 - s * 0.80).max(120.0));
+            o.add_squircle_ring(600.0, mid, 380.0, 380.0, s * 0.82, s * 0.78, 0.22);
             o.add_stroke_segment(240.0, mid, 960.0, mid, s * 0.82);
             o.add_stroke_segment(600.0, mid - 360.0, 600.0, mid + 360.0, s * 0.82);
         }
@@ -1391,7 +1418,7 @@ pub fn build_extended_scripts(
         (0x20AC, "Euro"),
     ];
     for &(cp, name) in specials {
-        let (adv, o) = draw_latin_special(cp, weight);
+        let (adv, o) = draw_latin_special(cp, master);
         out.push(finalize_glyph(cp, name, adv, o, style, metric_mode));
     }
 
@@ -1615,7 +1642,7 @@ pub fn build_extended_scripts(
         (0x03C9, "omega"),
     ];
     for &(cp, name) in greek {
-        let (adv, o) = draw_greek(cp, weight);
+        let (adv, o) = draw_greek(cp, master);
         out.push(finalize_glyph(cp, name, adv, o, style, metric_mode));
     }
 
@@ -1679,18 +1706,19 @@ pub fn build_extended_scripts(
         (0x2124, "double_Z"),
     ];
     for &(cp, name) in blackboard {
-        let (adv, o) = draw_blackboard(cp, weight);
+        let (adv, o) = draw_blackboard(cp, weight, master);
         out.push(finalize_glyph(cp, name, adv, o, style, metric_mode));
     }
 
     out
 }
 
-/// Draws clean-room blackboard-bold number sets (`ℂ ℕ ℚ ℝ ℤ`) matched to `CAP_HEIGHT`.
-fn draw_blackboard(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
+/// Draws clean-room blackboard-bold number sets (`ℂ ℕ ℚ ℝ ℤ`) matched to `CAP_HEIGHT`
+/// with open double-stroke channels (>= 140 UPEM Regular, >= 105 UPEM Bold).
+fn draw_blackboard(cp: u32, weight: FontWeight, master: TypefaceMaster) -> (u16, GlyphOutline) {
     let s = match weight {
-        FontWeight::Regular => weight.stroke() * 0.68,
-        FontWeight::Bold => weight.stroke() * 0.74,
+        FontWeight::Regular => 92.0,
+        FontWeight::Bold => 130.0,
     };
     let cap = f64::from(CAP_HEIGHT);
     let mut o = GlyphOutline::empty();
@@ -1698,24 +1726,26 @@ fn draw_blackboard(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
         0x2102 => {
             // ℂ
             o.add_stroke_arc_flat(
-                620.0,
+                640.0,
                 cap * 0.5,
-                430.0,
+                460.0,
                 cap * 0.50 + 20.0,
                 0.72,
                 2.0 * PI - 0.72,
                 s,
                 24,
             );
-            o.add_vstem(360.0, cap * 0.16, cap * 0.84, s * 0.82);
-            1140
+            o.add_vstem(435.0, cap * 0.14, cap * 0.86, s * 0.90);
+            1180
         }
         0x2115 => {
             // ℕ
-            o.add_vstem(210.0, 0.0, cap, s);
-            o.add_vstem(990.0, 0.0, cap, s);
-            o.add_stroke_segment(210.0, cap - 20.0, 820.0, 20.0, s * 0.90);
-            o.add_stroke_segment(380.0, cap - 20.0, 990.0, 20.0, s * 0.90);
+            o.add_vstem(190.0, 0.0, cap, s);
+            o.add_vstem(1010.0, 0.0, cap, s);
+            o.add_stroke_segment(190.0, cap - s * 0.4, 740.0, s * 0.4, s * 0.95);
+            o.add_stroke_segment(460.0, cap - s * 0.4, 1010.0, s * 0.4, s * 0.95);
+            o.add_hbar(190.0 - s * 0.48, 460.0 + s * 0.25, cap - s * 0.46, s * 0.92);
+            o.add_hbar(740.0 - s * 0.25, 1010.0 + s * 0.48, s * 0.46, s * 0.92);
             1200
         }
         0x211A => {
@@ -1723,45 +1753,45 @@ fn draw_blackboard(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
             o.add_squircle_ring(
                 600.0,
                 cap * 0.5,
-                430.0,
+                465.0,
                 cap * 0.50 + 20.0,
                 s,
-                s * 0.92,
+                s * 0.94,
                 0.28,
             );
-            o.add_vstem(355.0, cap * 0.16, cap * 0.84, s * 0.78);
-            o.add_stroke_segment(680.0, cap * 0.24, 1020.0, -70.0, s * 0.92);
+            o.add_vstem(435.0, cap * 0.14, cap * 0.86, s * 0.88);
+            o.add_stroke_segment(670.0, cap * 0.24, 1050.0, -70.0, s * 0.96);
             1200
         }
         0x211D => {
             // ℝ
-            o.add_vstem(200.0, 0.0, cap, s);
-            o.add_vstem(385.0, 0.0, cap, s);
-            o.add_hbar(150.0, 690.0, cap - s * 0.48, s * 0.92);
-            o.add_hbar(150.0, 690.0, cap * 0.49, s * 0.90);
+            o.add_vstem(185.0, 0.0, cap, s);
+            o.add_vstem(435.0, 0.0, cap, s);
+            o.add_hbar(140.0, 720.0, cap - s * 0.46, s * 0.94);
+            o.add_hbar(140.0, 720.0, cap * 0.49, s * 0.92);
             o.add_stroke_arc_flat(
-                690.0,
+                720.0,
                 cap * 0.745,
-                310.0,
+                290.0,
                 cap * 0.255 - s * 0.46,
                 -PI * 0.5,
                 PI * 0.5,
-                s * 0.92,
+                s * 0.94,
                 16,
             );
-            o.add_stroke_segment(640.0, cap * 0.49, 1040.0, 0.0, s * 0.94);
-            1160
+            o.add_stroke_segment(660.0, cap * 0.49, 1040.0, 0.0, s * 0.96);
+            1180
         }
         0x2124 => {
             // ℤ
-            o.add_hbar(180.0, 1020.0, cap - s * 0.48, s);
-            o.add_hbar(180.0, 1020.0, s * 0.48, s);
-            o.add_stroke_segment(840.0, cap - s * 0.35, 190.0, s * 0.35, s * 0.88);
-            o.add_stroke_segment(1010.0, cap - s * 0.35, 360.0, s * 0.35, s * 0.88);
+            o.add_hbar(170.0, 1030.0, cap - s * 0.46, s);
+            o.add_hbar(170.0, 1030.0, s * 0.46, s);
+            o.add_stroke_segment(760.0, cap - s * 0.35, 175.0, s * 0.35, s * 0.92);
+            o.add_stroke_segment(1025.0, cap - s * 0.35, 440.0, s * 0.35, s * 0.92);
             1200
         }
         _ => {
-            let (a, g) = draw_ascii('?', weight);
+            let (a, g) = draw_ascii_with_master('?', master);
             o = g;
             a
         }
