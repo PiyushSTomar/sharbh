@@ -27,6 +27,8 @@ pub const HARD_MAX_RO_GLOB_RESULTS: usize = 2_000;
 pub const HARD_MAX_RO_GREP_MATCHES: usize = 1_000;
 /// Hard ceiling on regular files collected during a workspace walk.
 pub const MAX_RO_WALK_FILES: usize = 20_000;
+/// Hard ceiling on directory entries scanned before sorting in [`list_dir_ro`].
+pub const MAX_RO_LIST_SCAN_ENTRIES: usize = MAX_RO_WALK_FILES;
 /// Hard ceiling on directories visited during a workspace walk.
 pub const MAX_RO_WALK_DIRS: usize = 4_000;
 /// Hard ceiling on glob pattern length in UTF-8 bytes.
@@ -60,13 +62,17 @@ const DENIED_EXACT_NAMES: &[&str] = &[
     "id_rsa",
     "id_dsa",
     "id_ed25519",
+    "id_ed25519_sk",
     "id_ecdsa",
+    "id_ecdsa_sk",
     "id_xmss",
     "authorized_keys",
     "known_hosts",
+    ".git-credentials",
     ".netrc",
     ".npmrc",
     ".pypirc",
+    "chat.db",
     "credentials",
     "credentials.json",
     "service-account.json",
@@ -76,9 +82,12 @@ const DENIED_EXACT_NAMES: &[&str] = &[
 const DENIED_EXTENSIONS: &[&str] = &[
     ".pem",
     ".key",
+    ".p8",
     ".p12",
     ".pfx",
     ".jks",
+    ".jwk",
+    ".kdb",
     ".kdbx",
     ".keychain",
     ".keychain-db",
@@ -228,8 +237,13 @@ pub fn list_dir_ro(
     let rd = std::fs::read_dir(&dir)
         .map_err(|e| SysError::Io(format!("read_dir {}: {e}", dir.display())))?;
     let cap = max_entries.clamp(1, HARD_MAX_RO_LIST_ENTRIES);
+    let mut scanned = 0usize;
     let mut out = Vec::new();
     for entry in rd {
+        if scanned >= MAX_RO_LIST_SCAN_ENTRIES {
+            break;
+        }
+        scanned = scanned.saturating_add(1);
         let entry = entry.map_err(|e| SysError::Io(format!("dir entry: {e}")))?;
         let name = entry.file_name().to_string_lossy().into_owned();
         if is_denied_ro_path(&name) {
@@ -246,11 +260,9 @@ pub fn list_dir_ro(
             label.push('/');
         }
         out.push(label);
-        if out.len() >= cap {
-            break;
-        }
     }
     out.sort();
+    out.truncate(cap);
     Ok(out)
 }
 
@@ -659,10 +671,22 @@ mod tests {
     fn hardens_trailing_dots_extra_secrets_and_grep_glob_caps() {
         for bad in [
             ".env.",
+            ".env ",
+            ".git ",
+            "id_rsa ",
             "certs/server.pem.",
             "prod.env",
             ".srx/.identity-admin.seed",
             ".docker/config.json",
+            "id_ed25519_sk",
+            "id_ecdsa_sk",
+            ".git-credentials",
+            "chat.db",
+            "chat.db ",
+            "auth.p8",
+            "auth.p8.",
+            "keys.jwk",
+            "vault.kdb",
             "service-account.json",
             "...",
         ] {
@@ -687,6 +711,31 @@ mod tests {
         assert_eq!(hits.len(), 1);
         assert!(hits[0].line.len() <= MAX_GREP_LINE_BYTES);
 
+        let _ = fs::remove_dir_all(&root_dir);
+    }
+
+    #[test]
+    fn list_dir_ro_sorts_deterministically_before_truncating() {
+        let root_dir = temp_root();
+        let mut names = vec!["z_last.txt".to_owned(), "m_mid.txt".to_owned()];
+        for i in (0..=20).rev() {
+            names.push(format!("f{i:02}.txt"));
+        }
+        names.push("a_first.txt".to_owned());
+        for name in &names {
+            fs::write(root_dir.join(name), "ok").unwrap_or_else(|e| panic!("write {name}: {e}"));
+        }
+        let root = ConfinedDir::open(&root_dir).unwrap_or_else(|e| panic!("open root: {e}"));
+        let listed = list_dir_ro(&root, None, 4).unwrap_or_else(|e| panic!("list_dir_ro: {e}"));
+        assert_eq!(
+            listed,
+            vec![
+                "a_first.txt".to_owned(),
+                "f00.txt".to_owned(),
+                "f01.txt".to_owned(),
+                "f02.txt".to_owned(),
+            ]
+        );
         let _ = fs::remove_dir_all(&root_dir);
     }
 }
