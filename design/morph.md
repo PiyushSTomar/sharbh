@@ -126,7 +126,7 @@ Six verified codebase, hardware, and policy gaps block Sharbh from scaling acros
 | `StranglerSeam` | Trait boundary separating Sharbh ADE logic from swappable UI toolkits (`srx-kit`). |
 | `Three-Zone Optical Render Graph` | Zone 0 (opaque foreground authority), Zone 1 (readable content with linear-light `alpha_min`), Zone 2 (verified peripheral blur). |
 | `TierRange` / `TransferManifest` | Immutable `{ min, max }` `FidelityProfile` span per host / existing handover payload ([surfaces.rs](../crates/srx-proto/src/surfaces.rs)). |
-| `Track A` / `Track B` / `Trinity` | Pure-Rust Sharbh ADE / excluded `Shulni` (`.sn`) and `Prangri` (`pn`) repos (`Sharbh`, `Shulni`, `Prangri`). |
+| `Track A` / `Track B` / `Trika` | Pure-Rust Sharbh ADE / excluded `Shulni` (`.sn`) and `Prangri` (`pn`) repos (`Sharbh`, `Shulni`, `Prangri`). |
 | `UiCore` / `UiEffects` / `EffectsYield` | Non-preemptible core lease (`Interactive = 3`) / preemptible effects lease (`Batch = 1`) / Phase-B yield signal (`0x032B`). |
 | `W1` / `VER-SURF-28` / `Wave 2` | `0 Hz` dormant idle gate / `6` long-lived `PartRegion` entities in [workbench.md](./workbench.md). |
 | `Workspace Morph` | Existing orthogonal `WorkspaceMode` (`ThreadFirst <-> IdeFull`) layout toggle. |
@@ -140,6 +140,18 @@ Three Phase-0 empirical checks must close before Phase-B tuning or final princip
 * **Question 1 — Per-OS `delta_vram` and RSS delta (Phase 0):** What measured VRAM and RSS delta separates `F3` and `F4` across macOS Metal, Windows DX11, and Linux Vulkan at `1440p` and `4K`?
 * **Question 2 — Windows `DWM` `Mica` versus `ALLOW_TEARING` threshold (Phase 0):** At what refresh rate (`144 Hz` versus `240 Hz`) does Windows 11 `Mica` add measurable frame-pacing drag relative to opaque `DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING`?
 * **Question 3 — Phase-B `ShaderPass` placement:** Should `1/4`-res Dual Kawase modal blur land first inside Track B `prangri` while Track A retains native OS backdrops, or also inside a small Track A `gpui` patch?
+
+### Phase-0 Headless Reference Baseline (`macOS aarch64`)
+
+Measured with `cargo xtask morph bench --frames 60`:
+
+| Profile | `elapsed_ms` | `p50_us` | `p95_us` | `p99_us` | `rss_mib` | `transitions` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `flat` | `1` | `6` | `21` | `37` | `3.9` | `1` |
+| `balanced` | `1` | `7` | `27` | `42` | `4.0` | `0` |
+| `full` | `1` | `6` | `22` | `27` | `3.9` | `0` |
+
+Cross-OS `1440p`/`4K` GPU VRAM deltas and Windows 11 `Mica` `144 Hz`/`240 Hz` measurements remain open before `ADR-0021` promotion.
 
 ---
 
@@ -175,7 +187,7 @@ Three Phase-0 empirical checks must close before Phase-B tuning or final princip
 * **When:** `srx` parses config layers (and in Phase B `v0.2.0+`, a shader pass exceeds its timeout).
 * **Then:** `parse_style_config_layers` rejects repo `[surface]`/`[ui]` overrides into `rejected_repo_style_keys`, and direct `apply_layer` mutation returns `Err(ConfigWeakenDenied)` (`INV-SURF-02`). Zone 0 `SafetyCapsule` card foreground stays opaque (`alpha = 1.0`), unblurred, `Esc`-blocked, and pixel-invariant over `#FFFFFF` and `#FF00FF`. In Phase B (`v0.2.0+`), the 1-strike shader breaker demotes `F4 -> F3` before tripping the `3`-in-`60 s` `GpuCircuitBreaker`.
 
-### CUJ 6: Trinity Web Portals and Morph Level Slider
+### CUJ 6: Trika Web Portals and Morph Level Slider
 
 * **Given:** A visitor opens `https://sharbh.dev/` (Phase A; `shulni.dev` and `prangri.dev` follow in Phase B) on a constrained browser (no JS, `prefers-reduced-motion: reduce`, narrow viewport) or a Display-P3/HDR WebGL2 browser (`144–540+ Hz`).
 * **When:** The visitor browses standard pages, changes the Morph Slider (`Auto | F0 | F1 | F2 | F3 | F4`), and optionally opens `/showcase/`.
@@ -410,7 +422,7 @@ flowchart TD
 * **Observability:** Keep `UiTelemetryEvent` schema unification (`mcp_host.rs` 4 fields, `brand/DESIGN.md` 6 fields, `specs/surfaces.md` 8 fields) in a separate prerequisite PR. Inside `SrxCapRing` (`crates/srx-kit/src/mcp_host.rs`), pin the startup probe verdict plus the last 10 `MorphTransitionRecord` entries (bypassing the `1/s` `last_non_pinned_sec` limiter at lines `498–503` so burst transitions record). Expose full per-signal `ProbeHealth` in `srx doctor --json` and effective provenance in `srx config show --defaults`.
 * **Startup GPU Failover:** On startup GPU failure, retry software raster (`lavapipe`/`WARP`) first. Keep non-TTY launches in `F2-Flat` software mode. On an interactive TTY, flush the Write-Ahead Log (WAL) draft before launching `srx-tui` via `CMD_ADOPT_HANDOVER` (`0x000C`).
 
-### 8. Trinity Web Portal Morphing and Slider (`sharbh.dev`, `shulni.dev`, `prangri.dev`)
+### 8. Trika Web Portal Morphing and Slider (`sharbh.dev`, `shulni.dev`, `prangri.dev`)
 
 All three static portals keep zero cross-repo Cargo dependencies (`ADR-0009`), zero tracked `.js` files (`count_repo_js_files == 0`), and `0 B JS` / `script-src 'none'` on standard routes and GitHub Pages mirrors:
 
