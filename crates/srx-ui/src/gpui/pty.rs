@@ -39,6 +39,7 @@ pub struct TerminalCacheKey {
     pub session_id: String,
     pub font_profile_epoch: u64,
     pub theme_id: ThemeId,
+    pub theme_slug: &'static str,
     pub cvd_safe: bool,
     pub is_focused: bool,
     pub sel_norm: Option<((usize, usize), (usize, usize))>,
@@ -491,7 +492,9 @@ impl Element for TerminalGridElement {
                 });
                 cached_rows.push(CachedTermRow { shaped, bg_quads });
             }
-            self.cache.borrow_mut().set_rows(self.key.clone(), cached_rows);
+            self.cache
+                .borrow_mut()
+                .set_rows(self.key.clone(), cached_rows);
         }
 
         TerminalGridPrepaint { cell_w, line_h }
@@ -754,6 +757,7 @@ pub fn render_terminal_pane(
                 session_id: sid.clone(),
                 font_profile_epoch,
                 theme_id: view.shell.theme_id(),
+                theme_slug: view.shell.theme_ref().slug(),
                 cvd_safe,
                 is_focused,
                 sel_norm,
@@ -768,8 +772,12 @@ pub fn render_terminal_pane(
             };
             let (pad_x, pad_y, inset_w, inset_h) =
                 pty_padding_insets_px(view.effective_density_metrics());
-            div().flex_1().min_h_0().min_w_0().size_full().child(
-                TerminalGridElement {
+            div()
+                .flex_1()
+                .min_h_0()
+                .min_w_0()
+                .size_full()
+                .child(TerminalGridElement {
                     id: ElementId::Name(SharedString::from(format!("pty-grid-{sid}"))),
                     cache: view.term_render_cache_handle(),
                     bounds_cell: view.term_bounds_cell(),
@@ -784,8 +792,7 @@ pub fn render_terminal_pane(
                     pad_y,
                     inset_w,
                     inset_h,
-                },
-            )
+                })
         } else {
             div()
                 .p_2()
@@ -1342,6 +1349,7 @@ mod tests {
             session_id: "s1".to_owned(),
             font_profile_epoch: 0,
             theme_id: ThemeId::SharbhDark,
+            theme_slug: "sharbh-dark",
             cvd_safe: false,
             is_focused: true,
             sel_norm: None,
@@ -1364,5 +1372,36 @@ mod tests {
         assert_eq!(cache.row_count(), 0);
         assert!(!cache.has_key(&key0));
         assert_eq!(cache.cached_metrics(&fam, 0), None);
+    }
+
+    #[test]
+    fn terminal_render_cache_invalidates_on_community_theme_slug_change() {
+        let mut cache = TerminalRenderCache::new();
+        let key_catppuccin = TerminalCacheKey {
+            session_id: "s1".to_owned(),
+            font_profile_epoch: 0,
+            theme_id: ThemeId::SharbhDark,
+            theme_slug: "catppuccin-mocha",
+            cvd_safe: false,
+            is_focused: true,
+            sel_norm: None,
+            cols: 80,
+            rows: 24,
+            generation: 1,
+        };
+        let key_nord = TerminalCacheKey {
+            theme_slug: "nord",
+            ..key_catppuccin.clone()
+        };
+        cache.set_rows(
+            key_catppuccin.clone(),
+            vec![CachedTermRow {
+                shaped: None,
+                bg_quads: Vec::new(),
+            }],
+        );
+        assert!(cache.has_key(&key_catppuccin));
+        assert!(!cache.has_key(&key_nord));
+        assert_ne!(key_catppuccin, key_nord);
     }
 }

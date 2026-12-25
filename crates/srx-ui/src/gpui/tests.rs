@@ -699,6 +699,27 @@ fn desktop_view_antigravity_chat_inline_cmd_and_tab_shortcuts() {
     assert!(view.handle_key_input_with_modifiers("enter", None, false, false, false));
     assert_eq!(
         view.ag.inline_command.as_ref().map(|ic| ic.status),
+        Some(srx_editor::InlineCommandStatus::Failed)
+    );
+    assert!(view.status_message.contains("offline"));
+    assert!(
+        !view
+            .workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d
+                .buffer
+                .slice_utf8(srx_proto::ByteOffset(0)..d.buffer.len_bytes())
+                .ok())
+            .unwrap_or_default()
+            .contains("TODO(inline)")
+    );
+    assert!(
+        view.stage_deterministic_inline_quickfix("add docs", "/// Docs.\n".to_owned())
+            .is_ok()
+    );
+    assert_eq!(
+        view.ag.inline_command.as_ref().map(|ic| ic.status),
         Some(srx_editor::InlineCommandStatus::Previewing)
     );
     view.ide_accept_inline_command();
@@ -3646,4 +3667,62 @@ fn quota_popover_toggles_switches_window_blocks_tv_kiosk_and_preempts_for_approv
     let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
     kiosk.run_quota_pool_action("drain", "openai", "a1b2c3d4e5f6");
     assert!(kiosk.status_message.contains("Read-only TV kiosk"));
+}
+
+#[test]
+fn inline_quickfix_reanchors_across_edits_and_blocks_kiosk() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    let tmp = std::env::temp_dir().join(format!("srx-ui-inline-reanchor-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let _ = std::fs::create_dir_all(&tmp);
+    let file = tmp.join("demo.rs");
+    let _ = std::fs::write(&file, "fn alpha() {}\nfn target() {\n    let v = 1;\n}\n");
+    view.workspace.root = Some(tmp.clone());
+    let _ = view.workspace.open_file("demo.rs");
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursor_line = 1;
+    }
+    view.open_inline_command_prompt();
+    assert!(
+        view.stage_deterministic_inline_quickfix("add doc", "/// Target doc.\n".to_owned())
+            .is_ok()
+    );
+    // Advance BufferRev by prepending lines above the anchored line.
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        let rev = doc.buffer.rev();
+        let _ = doc.buffer.apply_batch(
+            rev,
+            &[srx_editor::TextEdit {
+                range: srx_proto::ByteOffset(0)..srx_proto::ByteOffset(0),
+                replacement: "// prepended\n".to_owned(),
+            }],
+        );
+    }
+    assert!(
+        view.stage_deterministic_inline_quickfix("add doc", "/// Target doc.\n".to_owned())
+            .is_ok()
+    );
+    assert_eq!(
+        view.ag.inline_command.as_ref().map(|s| s.source),
+        Some(srx_editor::InlineEditSource::DeterministicLsp)
+    );
+    view.ide_accept_inline_command();
+    assert!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d
+                .buffer
+                .slice_utf8(srx_proto::ByteOffset(0)..d.buffer.len_bytes())
+                .ok())
+            .is_some_and(|t| t.contains("/// Target doc."))
+    );
+
+    let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+    assert!(
+        kiosk
+            .stage_deterministic_inline_quickfix("doc", "/// x\n".to_owned())
+            .is_err()
+    );
+    let _ = std::fs::remove_dir_all(&tmp);
 }

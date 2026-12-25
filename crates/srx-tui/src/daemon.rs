@@ -365,6 +365,54 @@ impl DaemonBridge {
         serde_json::from_slice(&raw).map_err(|e| e.to_string())
     }
 
+    /// Starts a Cedar-gated inline edit session (`CMD_INLINE_EDIT_START`, `0x00D5`).
+    #[cfg(unix)]
+    pub fn start_inline_edit(
+        &self,
+        req: &srx_proto::InlineEditStartReq,
+    ) -> Result<srx_proto::InlineEditStartResp, String> {
+        let sock = self.state_dir.join("client.sock");
+        let mut client =
+            LocalRpcClient::connect(&sock, SocketPlane::Client).map_err(|e| e.to_string())?;
+        let body = serde_json::to_vec(req).map_err(|e| e.to_string())?;
+        let raw = client
+            .call_raw(srx_proto::CMD_INLINE_EDIT_START, body)
+            .map_err(|e| e.to_string())?;
+        serde_json::from_slice(&raw).map_err(|e| e.to_string())
+    }
+
+    #[cfg(not(unix))]
+    pub fn start_inline_edit(
+        &self,
+        _req: &srx_proto::InlineEditStartReq,
+    ) -> Result<srx_proto::InlineEditStartResp, String> {
+        Err("UDS daemon bridge is only available on Unix".to_owned())
+    }
+
+    /// Cancels an active inline edit session (`CMD_INLINE_EDIT_CANCEL`, `0x00D7`).
+    #[cfg(unix)]
+    pub fn cancel_inline_edit(
+        &self,
+        req: &srx_proto::InlineEditCancelReq,
+    ) -> Result<srx_proto::InlineEditCancelResp, String> {
+        let sock = self.state_dir.join("client.sock");
+        let mut client =
+            LocalRpcClient::connect(&sock, SocketPlane::Client).map_err(|e| e.to_string())?;
+        let body = serde_json::to_vec(req).map_err(|e| e.to_string())?;
+        let raw = client
+            .call_raw(srx_proto::CMD_INLINE_EDIT_CANCEL, body)
+            .map_err(|e| e.to_string())?;
+        serde_json::from_slice(&raw).map_err(|e| e.to_string())
+    }
+
+    #[cfg(not(unix))]
+    pub fn cancel_inline_edit(
+        &self,
+        _req: &srx_proto::InlineEditCancelReq,
+    ) -> Result<srx_proto::InlineEditCancelResp, String> {
+        Err("UDS daemon bridge is only available on Unix".to_owned())
+    }
+
     #[cfg(not(unix))]
     pub fn fetch_delta_snapshot(&self) -> Result<srx_proto::DeltaSnapshotResp, String> {
         Err("UDS daemon bridge is only available on Unix".to_owned())

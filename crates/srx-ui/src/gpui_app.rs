@@ -9204,9 +9204,9 @@ impl SharbhDesktopView {
             .line_byte_range(doc.cursor_line as u64)
             .map_or(srx_proto::ByteOffset(0), |r| r.start);
         let rev = doc.buffer.rev();
-        self.ag.inline_command = Some(srx_editor::InlineCommandSession::open_at_cursor(
-            offset, rev, "",
-        ));
+        let mut session = srx_editor::InlineCommandSession::open_at_cursor(offset, rev, "");
+        session.capture_span_anchor(&doc.buffer, &doc.rel_path);
+        self.ag.inline_command = Some(session);
         self.ag.inline_cmd_prompt.clear();
         self.active_input = InputTarget::InlineCommand;
         self.status_message = "Cmd+I active. Type edit prompt and press Enter.".to_owned();
@@ -9215,6 +9215,11 @@ impl SharbhDesktopView {
     pub(crate) fn submit_inline_command(&mut self) {
         let prompt = self.ag.inline_cmd_prompt.trim().to_owned();
         self.active_input = InputTarget::None;
+        if self.shell.is_kiosk_tv() {
+            self.ag.inline_command = None;
+            self.status_message = "Action failed: TV kiosk is read-only.".to_owned();
+            return;
+        }
         if prompt.is_empty() {
             self.ag.inline_command = None;
             self.status_message = "Cmd+I canceled (empty prompt).".to_owned();
@@ -9230,18 +9235,113 @@ impl SharbhDesktopView {
             return;
         };
         session.prompt = prompt.clone();
-        let comment = format!("// TODO(inline): {prompt}\n");
-        match session.stage_proposal(&doc.buffer, comment) {
-            Ok(hunks) => {
-                self.status_message = format!(
-                    "Cmd+I preview ready ({} hunk(s)). Click Accept or Reject.",
-                    hunks.len()
-                );
+        let file_path = doc.rel_path.clone();
+        let base_rev = doc.buffer.rev().0;
+        let line_start = u32::try_from(doc.cursor_line.saturating_add(1)).unwrap_or(u32::MAX);
+        let line_end = line_start;
+        let full_text = doc
+            .buffer
+            .slice_utf8(srx_proto::ByteOffset(0)..doc.buffer.len_bytes())
+            .unwrap_or_default();
+        let mut context_window = String::new();
+        for ch in full_text.chars() {
+            if context_window.len().saturating_add(ch.len_utf8())
+                > srx_proto::MAX_INLINE_EDIT_CONTEXT_BYTES
+            {
+                break;
+            }
+            context_window.push(ch);
+        }
+        let matcher = srx_policy::LinearSecretMatcher::default();
+        let (redacted_prompt, p_cnt) = srx_policy::SecretMatcher::redact(&matcher, &prompt);
+        let (redacted_ctx, c_cnt) = srx_policy::SecretMatcher::redact(&matcher, &context_window);
+        let redacted_total = p_cnt.saturating_add(c_cnt);
+        let context_blake3_hex = blake3::hash(redacted_ctx.as_bytes()).to_hex().to_string();
+
+        let Some(sd) = self.shell.daemon_state_dir() else {
+            session.fail("Inline edits require a running Sharbh daemon.");
+            self.status_message =
+                "Cmd+I unavailable offline: start the Sharbh daemon to run inline edits."
+                    .to_owned();
+            return;
+        };
+
+        let req = srx_proto::InlineEditStartReq {
+            file_path,
+            base_rev,
+            line_start,
+            line_end,
+            context_window: redacted_ctx,
+            context_blake3_hex,
+            prompt: redacted_prompt,
+            provenance: srx_proto::InlineEditProvenanceKind::HumanApproved,
+        };
+        match crate::daemon::DesktopDaemonClient::new(sd).start_inline_edit(&req) {
+            Ok(resp) if resp.accepted => {
+                let change_id = resp.change_id;
+                let total_redacted = redacted_total.saturating_add(resp.redacted_count);
+                session
+                    .begin_streaming(change_id.clone(), srx_editor::InlineEditSource::HumanInline);
+                if total_redacted > 0 {
+                    self.status_message = format!(
+                        "Cmd+I streaming ({change_id}, {total_redacted} secret(s) redacted)."
+                    );
+                } else {
+                    self.status_message = format!(
+                        "Cmd+I streaming ({change_id}, audit {}).",
+                        resp.audit_event_id
+                    );
+                }
+            }
+            Ok(resp) => {
+                let reason = resp
+                    .deny_reason
+                    .unwrap_or_else(|| "Inline edit requires approval.".to_owned());
+                session.mark_awaiting_approval(reason.clone());
+                self.status_message = format!("Cmd+I awaiting approval: {reason}");
             }
             Err(err) => {
-                self.status_message = format!("Cmd+I failed: {err}");
+                let msg = err.to_string();
+                session.fail(msg.clone());
+                self.status_message = format!("Cmd+I failed: {msg}");
             }
         }
+    }
+
+    /// Stages a deterministic LSP quick-fix proposal using BLAKE3 span re-anchoring.
+    pub fn stage_deterministic_inline_quickfix(
+        &mut self,
+        prompt: impl Into<String>,
+        replacement: String,
+    ) -> Result<usize, String> {
+        if self.shell.is_kiosk_tv() {
+            return Err("TV kiosk is read-only.".to_owned());
+        }
+        let Some(doc) = &self.workspace.active_doc else {
+            return Err("No active document.".to_owned());
+        };
+        let prompt_str = prompt.into();
+        let session = self.ag.inline_command.get_or_insert_with(|| {
+            let offset = doc
+                .buffer
+                .line_byte_range(doc.cursor_line as u64)
+                .map_or(srx_proto::ByteOffset(0), |r| r.start);
+            let mut s = srx_editor::InlineCommandSession::open_at_cursor(
+                offset,
+                doc.buffer.rev(),
+                prompt_str.clone(),
+            );
+            s.capture_span_anchor(&doc.buffer, &doc.rel_path);
+            s
+        });
+        session.prompt = prompt_str;
+        session.source = srx_editor::InlineEditSource::DeterministicLsp;
+        let hunks = session
+            .stage_proposal_reanchored(&doc.buffer, replacement)
+            .map_err(|e| e.to_string())?;
+        let count = hunks.len();
+        self.status_message = format!("Quick-fix preview ready ({count} hunk(s)).");
+        Ok(count)
     }
 
     pub(crate) fn ide_accept_tab_full(&mut self) {
@@ -9378,6 +9478,16 @@ impl SharbhDesktopView {
 
     pub(crate) fn ide_reject_inline_command(&mut self) {
         if let Some(mut session) = self.ag.inline_command.take() {
+            if let Some(change_id) = session.change_id.clone()
+                && let Some(sd) = self.shell.daemon_state_dir()
+            {
+                let _ = crate::daemon::DesktopDaemonClient::new(sd).cancel_inline_edit(
+                    &srx_proto::InlineEditCancelReq {
+                        change_id,
+                        reason: Some("user rejected".to_owned()),
+                    },
+                );
+            }
             session.reject();
         }
         self.ag.inline_cmd_prompt.clear();

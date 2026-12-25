@@ -1656,6 +1656,108 @@ pub fn dispatch_submitted_line(
             }
             return TuiLoopAction::Continue;
         }
+        "/edit" => {
+            let prompt = rest.trim();
+            if prompt.is_empty() {
+                app.push_chat_line("[edit] Usage: /edit <prompt>");
+                return TuiLoopAction::Continue;
+            }
+            if let Err(err) = app.editor.open_inline_edit(prompt) {
+                app.push_chat_line(&format!("[edit] {err}"));
+                return TuiLoopAction::Continue;
+            }
+            let Some(b) = bridge else {
+                if let Some(session) = app.editor.inline_edit.as_mut() {
+                    session.fail("Inline edits require a running Sharbh daemon.");
+                }
+                app.push_chat_line(
+                    "[edit] Unavailable offline: start the Sharbh daemon to run inline edits.",
+                );
+                return TuiLoopAction::Continue;
+            };
+            let full_text = app.editor.text();
+            let mut context_window = String::new();
+            for ch in full_text.chars() {
+                if context_window.len().saturating_add(ch.len_utf8())
+                    > srx_proto::MAX_INLINE_EDIT_CONTEXT_BYTES
+                {
+                    break;
+                }
+                context_window.push(ch);
+            }
+            let matcher = srx_policy::LinearSecretMatcher::default();
+            let (redacted_prompt, _) = srx_policy::SecretMatcher::redact(&matcher, prompt);
+            let (redacted_ctx, _) = srx_policy::SecretMatcher::redact(&matcher, &context_window);
+            let digest = srx_proto::ContentDigest::compute(redacted_ctx.as_bytes());
+            let mut context_blake3_hex = String::with_capacity(64);
+            for byte in digest.0 {
+                use std::fmt::Write as _;
+                let _ = write!(&mut context_blake3_hex, "{byte:02x}");
+            }
+            let line_start = app.editor.current_line().saturating_add(1);
+            let req = srx_proto::InlineEditStartReq {
+                file_path: app.editor.rel_path.clone(),
+                base_rev: srx_editor::TextBuffer::rev(&app.editor.session.buffer).0,
+                line_start,
+                line_end: line_start,
+                context_window: redacted_ctx,
+                context_blake3_hex,
+                prompt: redacted_prompt,
+                provenance: srx_proto::InlineEditProvenanceKind::HumanApproved,
+            };
+            match b.start_inline_edit(&req) {
+                Ok(resp) if resp.accepted => {
+                    if let Some(session) = app.editor.inline_edit.as_mut() {
+                        session.begin_streaming(
+                            resp.change_id.clone(),
+                            srx_editor::InlineEditSource::HumanInline,
+                        );
+                    }
+                    app.push_chat_line(&format!(
+                        "[edit] streaming ({}, audit={})",
+                        resp.change_id, resp.audit_event_id
+                    ));
+                }
+                Ok(resp) => {
+                    let reason = resp
+                        .deny_reason
+                        .unwrap_or_else(|| "Inline edit requires approval.".to_owned());
+                    if let Some(session) = app.editor.inline_edit.as_mut() {
+                        session.mark_awaiting_approval(reason.clone());
+                    }
+                    app.push_chat_line(&format!("[edit] awaiting approval: {reason}"));
+                }
+                Err(e) => {
+                    if let Some(session) = app.editor.inline_edit.as_mut() {
+                        session.fail(e.clone());
+                    }
+                    app.push_chat_line(&format!("[edit] {e}"));
+                }
+            }
+            return TuiLoopAction::Continue;
+        }
+        "/edit-accept" => {
+            match app.editor.accept_inline_edit() {
+                Ok(rev) => app.push_chat_line(&format!("[edit-accept] applied (rev={rev})")),
+                Err(e) => app.push_chat_line(&format!("[edit-accept] {e}")),
+            }
+            return TuiLoopAction::Continue;
+        }
+        "/edit-reject" => {
+            let reason = (!rest.trim().is_empty()).then(|| rest.trim().to_owned());
+            if let Some(change_id) = app.editor.reject_inline_edit(reason.clone()) {
+                if let Some(b) = bridge {
+                    let _ = b.cancel_inline_edit(&srx_proto::InlineEditCancelReq {
+                        change_id: change_id.clone(),
+                        reason,
+                    });
+                }
+                app.push_chat_line(&format!("[edit-reject] canceled ({change_id})"));
+            } else {
+                app.push_chat_line("[edit-reject] cleared");
+            }
+            return TuiLoopAction::Continue;
+        }
         "/compact" => {
             let Some(b) = bridge else {
                 app.push_chat_line("[compact] Offline: connect with `--state-dir <path>`.");
@@ -4067,5 +4169,33 @@ mod sublime_runtime_tests {
         assert_eq!(app.thread_provider_filter, "codex");
         let _ = dispatch_submitted_line(&mut app, "/thread filter all", &ctx, None, None);
         assert_eq!(app.thread_provider_filter, "all");
+    }
+
+    #[test]
+    fn inline_edit_slash_commands_fail_closed_offline_and_accept_staged() {
+        let mut app = TuiApp::new();
+        let ctx = PathRedactionContext::default();
+        let _ = dispatch_submitted_line(&mut app, "/edit add docs", &ctx, None, None);
+        assert_eq!(
+            app.editor.inline_edit.as_ref().map(|s| s.status),
+            Some(srx_editor::InlineCommandStatus::Failed)
+        );
+        assert!(
+            app.chat_lines
+                .iter()
+                .any(|l| l.contains("Unavailable offline"))
+        );
+
+        let _ = dispatch_submitted_line(&mut app, "/edit-reject", &ctx, None, None);
+        assert!(app.editor.inline_edit.is_none());
+
+        assert!(app.editor.open_inline_edit("doc").is_ok());
+        assert!(
+            app.editor
+                .stage_inline_edit_reanchored("/// Doc.\n".to_owned())
+                .is_ok()
+        );
+        let _ = dispatch_submitted_line(&mut app, "/edit-accept", &ctx, None, None);
+        assert!(app.editor.text().contains("/// Doc."));
     }
 }

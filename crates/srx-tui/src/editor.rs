@@ -42,6 +42,7 @@ pub struct TuiEditorState {
     pub keymap_preset: KeymapPreset,
     pub status_message: String,
     pub dirty: bool,
+    pub inline_edit: Option<srx_editor::InlineCommandSession>,
     edit_ts_seq: u64,
 }
 
@@ -84,6 +85,7 @@ impl TuiEditorState {
             keymap_preset: KeymapPreset::Cua,
             status_message,
             dirty: false,
+            inline_edit: None,
             edit_ts_seq: 1,
         }
     }
@@ -116,6 +118,80 @@ impl TuiEditorState {
     /// Inserts a literal Tab (`\t`) isolated from `FF-139` pane/composer cycling.
     pub fn insert_tab(&mut self) -> Result<(), TuiError> {
         self.insert_str("\t")
+    }
+
+    /// Opens an inline edit session anchored to the current editor line.
+    pub fn open_inline_edit(&mut self, prompt: impl Into<String>) -> Result<(), TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Inline edit unavailable in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let line = self.current_line() as u64;
+        let offset = self
+            .session
+            .buffer
+            .line_byte_range(line)
+            .map_or(ByteOffset(0), |r| r.start);
+        let rev = self.session.buffer.rev();
+        let mut session = srx_editor::InlineCommandSession::open_at_cursor(offset, rev, prompt);
+        session.capture_span_anchor(&self.session.buffer, &self.rel_path);
+        self.inline_edit = Some(session);
+        self.status_message = "Inline edit opened.".to_owned();
+        Ok(())
+    }
+
+    /// Stages a replacement proposal using BLAKE3 line-hash re-anchoring.
+    pub fn stage_inline_edit_reanchored(&mut self, replacement: String) -> Result<usize, TuiError> {
+        let Some(session) = self.inline_edit.as_mut() else {
+            return Err(TuiError::EditorError {
+                detail: "No active inline edit session.".to_owned(),
+            });
+        };
+        let hunks = session
+            .stage_proposal_reanchored(&self.session.buffer, replacement)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        let count = hunks.len();
+        self.status_message = format!("Inline edit preview ready ({count} hunk(s)).");
+        Ok(count)
+    }
+
+    /// Applies the staged inline edit proposal if editable.
+    pub fn accept_inline_edit(&mut self) -> Result<u64, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Inline edit accept blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let Some(mut session) = self.inline_edit.take() else {
+            return Err(TuiError::EditorError {
+                detail: "No active inline edit session.".to_owned(),
+            });
+        };
+        match session.accept(&mut self.session.buffer) {
+            Ok(rev) => {
+                self.dirty = true;
+                self.status_message = format!("Inline edit applied (rev {}).", rev.0);
+                Ok(rev.0)
+            }
+            Err(err) => {
+                self.inline_edit = Some(session);
+                Err(TuiError::EditorError {
+                    detail: format!("Inline edit accept failed: {err}"),
+                })
+            }
+        }
+    }
+
+    /// Rejects and clears any active inline edit session without mutating the buffer.
+    pub fn reject_inline_edit(&mut self, reason: Option<String>) -> Option<String> {
+        let mut session = self.inline_edit.take()?;
+        let change_id = session.change_id.clone();
+        session.cancel(reason);
+        self.status_message = "Inline edit canceled.".to_owned();
+        change_id
     }
 
     fn insert_str(&mut self, text: &str) -> Result<(), TuiError> {
@@ -659,5 +735,29 @@ mod tests {
         assert_eq!(ed.keymap_preset, KeymapPreset::Sublime);
         ed.distraction_free = true;
         assert!(ed.distraction_free);
+    }
+
+    #[test]
+    fn tui_editor_inline_edit_reanchors_accepts_and_rejects() {
+        let mut ed = TuiEditorState::open_text("demo.rs", "fn target() {\n    let x = 1;\n}\n");
+        assert!(ed.open_inline_edit("add doc comment").is_ok());
+        let hunks = ed
+            .stage_inline_edit_reanchored("/// Demo.\n".to_owned())
+            .unwrap_or(0);
+        assert!(hunks >= 1);
+        assert!(ed.accept_inline_edit().is_ok());
+        assert!(ed.dirty);
+        assert!(ed.text().contains("/// Demo."));
+        assert!(ed.inline_edit.is_none());
+
+        assert!(ed.open_inline_edit("cancel me").is_ok());
+        if let Some(s) = ed.inline_edit.as_mut() {
+            s.begin_streaming("chg-tui-1", srx_editor::InlineEditSource::HumanInline);
+        }
+        assert_eq!(
+            ed.reject_inline_edit(Some("user cancel".to_owned())),
+            Some("chg-tui-1".to_owned())
+        );
+        assert!(ed.inline_edit.is_none());
     }
 }
