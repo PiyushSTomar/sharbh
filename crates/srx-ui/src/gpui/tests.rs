@@ -3349,3 +3349,67 @@ fn gpui_wave3_shortcuts_progressive_tabs_focus_stack_and_layout_v2() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn non_reversible_approval_enforces_500ms_dwell_and_allows_immediate_deny() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    let rec = srx_proto::PendingApprovalRecord {
+        id: "ap-nr".to_owned(),
+        session_id: Some("s-1".to_owned()),
+        title: "Force push main".to_owned(),
+        scope: "git:force_push".to_owned(),
+        status: "pending".to_owned(),
+        created_ns: 1,
+        decided_ns: None,
+        thread_id: Some("thr-1".to_owned()),
+        action_digest: Some("0123456789abcdef".to_owned()),
+        action_risk: Some("Non-Reversible".to_owned()),
+    };
+    let mut live = view.shell.live_state().clone();
+    live.approvals = vec![rec.clone()];
+    live.pending_approval_count = 1;
+    view.shell.set_live_state_for_test(live);
+    view.open_approval_capsule();
+
+    let err = view
+        .decide_approval("ap-nr".to_owned(), true)
+        .err()
+        .unwrap_or_else(|| panic!("expected 500 ms safety dwell error"));
+    assert!(
+        err.to_string().contains("500 ms safety dwell"),
+        "unexpected error: {err}"
+    );
+    assert!(crate::daemon::check_approval_dwell(&rec, false, 0).is_ok());
+}
+
+#[test]
+fn desktop_view_records_boot_and_drawer_perf_telemetry_in_srxcap() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    view.toggle_inspector(Some(InspectorTab::Diff));
+    view.toggle_inspector(Some(InspectorTab::Plan));
+    view.toggle_inspector(None);
+    view.toggle_terminal_drawer();
+    view.toggle_terminal_drawer();
+
+    let lines = view
+        .shell
+        .telemetry
+        .export_lines()
+        .unwrap_or_else(|e| panic!("export: {e}"));
+    assert!(lines.iter().any(|l| l.starts_with("[shell_boot]")));
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("[shell_perf] drawer.open_us="))
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("[shell_perf] drawer.switch_us="))
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("[shell_perf] memory.pss_kib="))
+    );
+}

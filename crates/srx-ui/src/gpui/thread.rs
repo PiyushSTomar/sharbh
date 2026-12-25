@@ -490,6 +490,70 @@ pub fn render_thread_stage(
                 }),
         );
 
+    let blocked_banner = (pending > 0).then(|| {
+        let cap = crate::gpui::tokens::cedar_capsule_palette(spec);
+        let binding_line = live
+            .approvals
+            .iter()
+            .find(|a| a.status == "pending")
+            .map(crate::daemon::format_approval_binding);
+        div()
+            .id("thread-blocked-approval-banner")
+            .debug_selector(|| "thread-blocked-approval-banner".to_owned())
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .p(px(pad))
+            .rounded(px(card_r))
+            .bg(rgba8(cap.bg()))
+            .border_1()
+            .border_color(rgba8(cap.border()))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgba8(cap.fg()))
+                            .child(icon("shield", 13.0, cap.fg()))
+                            .child(format!(
+                                "Thread waiting on {pending} approval(s) — Review with Alt+A"
+                            )),
+                    )
+                    .when_some(binding_line, |el, line| {
+                        el.child(div().text_xs().text_color(rgba8(cap.fg())).child(line))
+                    }),
+            )
+            .when(!kiosk, |el| {
+                el.child(
+                    div()
+                        .id("thread-btn-review-approvals")
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(cap.fg()))
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgba8(cap.bg()))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.open_approval_capsule();
+                            cx.notify();
+                        }))
+                        .child("Review (Alt+A)"),
+                )
+            })
+    });
+
     div()
         .flex()
         .flex_col()
@@ -498,6 +562,7 @@ pub fn render_thread_stage(
         .min_h_0()
         .gap(px(gap))
         .child(header)
+        .when_some(blocked_banner, |el, banner| el.child(banner))
         .child(delta_bar)
         .when(!open_comments.is_empty(), |el| el.child(delta_comments_box))
         .child(artifacts_strip)

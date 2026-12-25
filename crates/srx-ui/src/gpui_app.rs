@@ -647,6 +647,7 @@ impl SharbhDesktopView {
         cvd_safe: bool,
         defer_initial_sync: bool,
     ) -> Self {
+        let boot_start = std::time::Instant::now();
         let backend = Box::new(GpuiSurfaceBackend::for_os(std::env::consts::OS, kiosk_tv));
         let mut shell = DesktopShell::new(backend, kiosk_tv, theme_id);
         shell.set_theme(theme_id, cvd_safe);
@@ -699,13 +700,25 @@ impl SharbhDesktopView {
         let repo_root_hash =
             compute_repo_root_hash(workspace.root.as_deref(), state_dir_owned.as_deref());
         let mut layout_v2 = WorkbenchLayoutV2::default_for_repo(repo_root_hash);
+        let mut layout_migration_outcome = "default";
         let mut quota_panel = QuotaPanelStateV1::default();
         if let Some(dir) = shell.daemon_state_dir() {
+            let v2_path = dir.join(WORKBENCH_LAYOUT_V2_FILENAME);
+            let v2_existed = v2_path.exists();
             if let Ok(outcome) = load_or_migrate_workbench_layout_v2(
-                &dir.join(WORKBENCH_LAYOUT_V2_FILENAME),
+                &v2_path,
                 Some(&dir.join(WORKBENCH_LAYOUT_FILENAME)),
                 repo_root_hash,
             ) {
+                layout_migration_outcome = if outcome.rotated_corrupt {
+                    "rotated_corrupt"
+                } else if outcome.migrated_from_v1 {
+                    "migrated_v1"
+                } else if v2_existed {
+                    "loaded_v2"
+                } else {
+                    "default"
+                };
                 layout_v2 = outcome.layout;
             }
             if let Ok(qp) = load_or_default_quota_panel_file(&dir.join(QUOTA_PANEL_FILENAME)) {
@@ -808,6 +821,9 @@ impl SharbhDesktopView {
                 is_removal: false,
             },
         ]);
+
+        let boot_ms = u64::try_from(boot_start.elapsed().as_millis()).unwrap_or(0);
+        shell.record_shell_boot_telemetry(boot_ms, boot_ms, layout_migration_outcome);
 
         Self {
             shell,
@@ -3429,7 +3445,9 @@ impl SharbhDesktopView {
 
     /// Toggles the collapsible right inspector and optionally switches its active tab.
     pub fn toggle_inspector(&mut self, tab: Option<InspectorTab>) {
+        let t0 = std::time::Instant::now();
         let was_open = self.inspector_open;
+        let prev_tab = self.inspector_tab;
         if let Some(t) = tab {
             if self.inspector_open && self.inspector_tab == t {
                 self.inspector_open = false;
@@ -3447,6 +3465,23 @@ impl SharbhDesktopView {
         }
         self.mark_region_dirty(PartRegion::DiffDrawer);
         self.persist_workbench_layout();
+        let elapsed_us = u64::try_from(t0.elapsed().as_micros()).unwrap_or(u64::MAX);
+        let ts_ms = u64::try_from(self.morph_clock_start.elapsed().as_millis()).unwrap_or(u64::MAX);
+        if !was_open && self.inspector_open {
+            self.shell
+                .record_shell_perf(srx_kit::ShellPerfMetric::DrawerOpenUs, elapsed_us, ts_ms);
+        } else if was_open && self.inspector_open && prev_tab != self.inspector_tab {
+            self.shell.record_shell_perf(
+                srx_kit::ShellPerfMetric::DrawerSwitchUs,
+                elapsed_us,
+                ts_ms,
+            );
+        }
+        if !self.inspector_open || prev_tab != self.inspector_tab {
+            let _ = self
+                .shell
+                .sample_and_enforce_pss_budget(self.inspector_open || self.terminal_drawer_open, ts_ms);
+        }
     }
 
     /// Opens the `Cmd+K` Command Palette overlay while remembering prior focus.
@@ -6513,6 +6548,8 @@ impl SharbhDesktopView {
             self.status_message = "Read-only TV kiosk blocks interactive terminal.".to_owned();
             return;
         }
+        let t0 = std::time::Instant::now();
+        let was_open = self.terminal_drawer_open;
         if !self.terminal_drawer_open {
             self.push_focus_frame(PartRegion::MainStage, self.current_drawer_tool());
             self.terminal_drawer_open = true;
@@ -6531,6 +6568,16 @@ impl SharbhDesktopView {
             self.status_message = "Terminal hidden.".to_owned();
         }
         self.mark_region_dirty(PartRegion::TerminalDock);
+        let elapsed_us = u64::try_from(t0.elapsed().as_micros()).unwrap_or(u64::MAX);
+        let ts_ms = u64::try_from(self.morph_clock_start.elapsed().as_millis()).unwrap_or(u64::MAX);
+        if !was_open && self.terminal_drawer_open {
+            self.shell
+                .record_shell_perf(srx_kit::ShellPerfMetric::DrawerOpenUs, elapsed_us, ts_ms);
+        } else if was_open && !self.terminal_drawer_open {
+            let _ = self
+                .shell
+                .sample_and_enforce_pss_budget(self.inspector_open || self.terminal_drawer_open, ts_ms);
+        }
     }
 
     /// Restarts the background stream loop if it halted under `Dormant0Hz` and is now active.
