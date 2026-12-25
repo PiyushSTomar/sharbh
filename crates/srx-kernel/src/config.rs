@@ -792,6 +792,7 @@ const MAX_BLOB_RING_BUFFER_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_BLOB_SOFT_UNLOAD_GRACE_MS: u32 = 5000;
 
 const MAX_ALLOWED_WEBSEED_HOSTS: usize = 64;
+const MAX_ANCHOR_PEERS: usize = 64;
 
 /// Resolved `[collab.blob]` configuration (`schema_version == 1`, `ADR-0016`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -809,6 +810,8 @@ pub struct BlobConfig {
     pub soft_unload_grace_ms: u32,
     #[serde(default)]
     pub allowed_webseed_hosts: Vec<String>,
+    #[serde(default)]
+    pub anchor_peers: Vec<String>,
 }
 
 impl Default for BlobConfig {
@@ -825,6 +828,7 @@ impl Default for BlobConfig {
             private_seed_idle_timeout_s: 300,
             soft_unload_grace_ms: 2000,
             allowed_webseed_hosts: Vec::new(),
+            anchor_peers: Vec::new(),
         }
     }
 }
@@ -852,6 +856,8 @@ struct PartialBlobConfig {
     soft_unload_grace_ms: Option<u32>,
     #[serde(rename = "collab.blob.allowed_webseed_hosts")]
     allowed_webseed_hosts: Option<Vec<String>>,
+    #[serde(rename = "collab.blob.anchor_peers")]
+    anchor_peers: Option<Vec<String>>,
 }
 
 fn normalize_webseed_host(raw: &str) -> Result<String, KernelError> {
@@ -919,6 +925,18 @@ fn normalize_webseed_host(raw: &str) -> Result<String, KernelError> {
         ));
     }
     Ok(lower)
+}
+
+fn normalize_anchor_peer_id(raw: &str) -> Result<String, KernelError> {
+    if raw.len() != 64
+        || !raw.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        || !raw.bytes().any(|b| b != b'0')
+    {
+        return Err(KernelError::ConfigWeakenDenied(
+            "collab.blob.anchor_peers".into(),
+        ));
+    }
+    Ok(raw.to_owned())
 }
 
 fn apply_blob_layer(
@@ -1074,6 +1092,27 @@ fn apply_blob_layer(
         cfg.allowed_webseed_hosts = normalized;
     }
 
+    if let Some(raw_peers) = parsed.anchor_peers {
+        if raw_peers.len() > MAX_ANCHOR_PEERS {
+            return Err(KernelError::ConfigWeakenDenied(
+                "collab.blob.anchor_peers".into(),
+            ));
+        }
+        let mut normalized = Vec::with_capacity(raw_peers.len());
+        for raw in &raw_peers {
+            let peer = normalize_anchor_peer_id(raw)?;
+            if !normalized.contains(&peer) {
+                normalized.push(peer);
+            }
+        }
+        if tighten_only && normalized.iter().any(|p| !cfg.anchor_peers.contains(p)) {
+            return Err(KernelError::ConfigWeakenDenied(
+                "collab.blob.anchor_peers".into(),
+            ));
+        }
+        cfg.anchor_peers = normalized;
+    }
+
     cfg.schema_version = sv;
     Ok(())
 }
@@ -1161,6 +1200,7 @@ pub fn toml_to_jcs(raw_toml: &str) -> Result<String, KernelError> {
                 "private_seed_idle_timeout_s",
                 "soft_unload_grace_ms",
                 "allowed_webseed_hosts",
+                "anchor_peers",
             ] {
                 if let Some(v) = blob_tbl.get(key) {
                     let json_v = serde_json::to_value(v).map_err(|e| {
@@ -3233,6 +3273,73 @@ index_url = "https://hub.sharbh.dev/index.cbor.zst"
                 "expected invalid webseed host to be rejected: {bad_host}"
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn resolve_blob_anchor_peers_enforces_hex_and_tighten_only() -> Result<(), KernelError> {
+        let resolver = DefaultConfigResolver;
+        let def = resolver.resolve_blob(None, None, None, None, false)?;
+        assert!(def.anchor_peers.is_empty());
+
+        let p1 = "ab".repeat(32);
+        let p2 = "cd".repeat(32);
+        let p3 = "ef".repeat(32);
+        let user_toml = format!("[collab.blob]\nanchor_peers = [\"{p1}\", \"{p2}\", \"{p1}\"]\n");
+        let user_jcs = toml_to_jcs(&user_toml)?;
+        let user_cfg = resolver.resolve_blob(None, None, None, Some(&user_jcs), false)?;
+        assert_eq!(user_cfg.anchor_peers, vec![p1.clone(), p2.clone()]);
+
+        let narrow_jcs = toml_to_jcs(&format!("[collab.blob]\nanchor_peers = [\"{p2}\"]\n"))?;
+        let narrowed =
+            resolver.resolve_blob(None, None, Some(&narrow_jcs), Some(&user_jcs), true)?;
+        assert_eq!(narrowed.anchor_peers, vec![p2]);
+
+        let widen_jcs = toml_to_jcs(&format!("[collab.blob]\nanchor_peers = [\"{p3}\"]\n"))?;
+        assert!(
+            resolver
+                .resolve_blob(None, None, Some(&widen_jcs), Some(&user_jcs), true)
+                .is_err()
+        );
+
+        let upper_hex = "AB".repeat(32);
+        let zero_hex = "00".repeat(32);
+        let bad_hex = format!("{}g", "a".repeat(63));
+        let ws_hex = format!(" {p1}");
+        let ctrl_hex = format!("{}\n", "a".repeat(63));
+        for bad_peer in [
+            "",
+            "abcd",
+            upper_hex.as_str(),
+            zero_hex.as_str(),
+            bad_hex.as_str(),
+            ws_hex.as_str(),
+            ctrl_hex.as_str(),
+        ] {
+            let jcs = serde_json::json!({
+                "collab.blob.anchor_peers": [bad_peer],
+            })
+            .to_string();
+            assert!(
+                resolver
+                    .resolve_blob(None, None, None, Some(&jcs), false)
+                    .is_err(),
+                "expected invalid anchor peer to be rejected: {bad_peer:?}"
+            );
+        }
+
+        let too_many: Vec<String> = (0..=MAX_ANCHOR_PEERS)
+            .map(|i| format!("{:064x}", i + 1))
+            .collect();
+        let over_cap_jcs = serde_json::json!({
+            "collab.blob.anchor_peers": too_many,
+        })
+        .to_string();
+        assert!(
+            resolver
+                .resolve_blob(None, None, None, Some(&over_cap_jcs), false)
+                .is_err()
+        );
         Ok(())
     }
 

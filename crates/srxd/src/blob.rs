@@ -1204,6 +1204,11 @@ impl BlobRuntime {
         self.active_seeders.lock().map(|map| map.len()).unwrap_or(0)
     }
 
+    /// Returns the configured tighten-only `[collab.blob] anchor_peers` Ed25519 peer IDs.
+    pub fn anchor_peers(&self) -> &[String] {
+        &self.config.anchor_peers
+    }
+
     fn acquire_background_io_lease(
         &self,
         worker_id: [u8; 16],

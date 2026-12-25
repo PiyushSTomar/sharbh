@@ -224,6 +224,64 @@ fn blob_cli_help_and_offline_torrent_magnet_verify_roundtrip() -> Result<(), Str
         .map_err(|e| format!("bad timeout: {e}"))?;
     assert!(!bad_timeout.status.success());
 
+    let anchor_peer = "ab".repeat(32);
+    let systemd_prof = Command::new(SRX_BIN)
+        .args([
+            "blob",
+            "anchor",
+            "--print-profile",
+            "systemd",
+            "--cas-dir",
+            "/var/lib/srx/cas",
+            "--staging-dir",
+            "/var/lib/srx/stage",
+            "--allow-peer",
+            &anchor_peer,
+            "--idle-timeout-s",
+            "300",
+        ])
+        .output()
+        .map_err(|e| format!("print-profile systemd: {e}"))?;
+    assert!(systemd_prof.status.success());
+    let systemd_out = String::from_utf8_lossy(&systemd_prof.stdout);
+    assert!(systemd_out.contains("ProtectSystem=strict"));
+    assert!(systemd_out.contains("ReadOnlyPaths=/var/lib/srx/cas"));
+    assert!(systemd_out.contains(&format!("--allow-peer {anchor_peer}")));
+
+    let compose_prof = Command::new(SRX_BIN)
+        .args([
+            "blob",
+            "anchor",
+            "--print-profile",
+            "compose",
+            "--cas-dir",
+            "/var/lib/srx/cas",
+            "--staging-dir",
+            "/var/lib/srx/stage",
+            "--allow-peer",
+            &anchor_peer,
+        ])
+        .output()
+        .map_err(|e| format!("print-profile compose: {e}"))?;
+    assert!(compose_prof.status.success());
+    let compose_out = String::from_utf8_lossy(&compose_prof.stdout);
+    assert!(compose_out.contains("read_only: true"));
+    assert!(compose_out.contains("cap_drop:"));
+    assert!(compose_out.contains("/var/lib/srx/cas:/var/lib/srx/blobs/blake3:ro"));
+
+    let bad_prof = Command::new(SRX_BIN)
+        .args([
+            "blob",
+            "anchor",
+            "--print-profile",
+            "compose",
+            "--cas-dir",
+            "/bad:colon/cas",
+        ])
+        .output()
+        .map_err(|e| format!("bad print-profile: {e}"))?;
+    assert!(!bad_prof.status.success());
+
     let _ = fs::remove_dir_all(&dir);
     Ok(())
 }
@@ -471,8 +529,11 @@ fn blob_cli_live_uds_roundtrip_all_rpc_subcommands() -> Result<(), String> {
     });
 
     let test_res = (|| -> Result<(), String> {
+        let xdg_dir = dir.join("xdg");
+        fs::create_dir_all(&xdg_dir).map_err(|e| e.to_string())?;
         let ptr_path = dir.join("eval.toml");
         let imp = Command::new(SRX_BIN)
+            .env("XDG_CONFIG_HOME", &xdg_dir)
             .args(["blob", "import"])
             .arg(&src_file)
             .args(["--name", "eval.bin", "--sign", "--write-pointer"])
@@ -488,9 +549,49 @@ fn blob_cli_live_uds_roundtrip_all_rpc_subcommands() -> Result<(), String> {
                 String::from_utf8_lossy(&imp.stderr)
             ));
         }
+        let imp_val: serde_json::Value =
+            serde_json::from_slice(&imp.stdout).map_err(|e| format!("import json: {e}"))?;
+        assert_eq!(imp_val["digests"]["btmh_sha256"], btmh_hex);
+        assert!(
+            String::from_utf8_lossy(&imp.stderr).contains("[collab.blob] anchor_peers"),
+            "expected no-anchor warning on stderr, got: {}",
+            String::from_utf8_lossy(&imp.stderr)
+        );
         let ptr_raw = fs::read_to_string(&ptr_path).map_err(|e| e.to_string())?;
         let parsed_ptr = parse_blob_pointer_toml(&ptr_raw).map_err(|e| e.to_string())?;
         assert_eq!(parsed_ptr.digests.btmh_sha256, btmh_hex);
+
+        let srx_cfg_dir = xdg_dir.join("srx");
+        fs::create_dir_all(&srx_cfg_dir).map_err(|e| e.to_string())?;
+        fs::write(
+            srx_cfg_dir.join("config.toml"),
+            format!("[collab.blob]\nanchor_peers = [\"{}\"]\n", "ab".repeat(32)),
+        )
+        .map_err(|e| e.to_string())?;
+        let imp2 = Command::new(SRX_BIN)
+            .env("XDG_CONFIG_HOME", &xdg_dir)
+            .args(["blob", "import"])
+            .arg(&src_file)
+            .args(["--name", "eval.bin", "--sign"])
+            .arg("--state-dir")
+            .arg(&dir)
+            .arg("--json")
+            .output()
+            .map_err(|e| format!("import2: {e}"))?;
+        if !imp2.status.success() {
+            return Err(format!(
+                "import2 failed: {}",
+                String::from_utf8_lossy(&imp2.stderr)
+            ));
+        }
+        let imp2_val: serde_json::Value =
+            serde_json::from_slice(&imp2.stdout).map_err(|e| format!("import2 json: {e}"))?;
+        assert_eq!(imp2_val["digests"]["btmh_sha256"], btmh_hex);
+        assert!(
+            !String::from_utf8_lossy(&imp2.stderr).contains("anchor_peers"),
+            "unexpected anchor warning when configured: {}",
+            String::from_utf8_lossy(&imp2.stderr)
+        );
 
         let exp = Command::new(SRX_BIN)
             .args(["blob", "export", &btmh_hex, "--out"])

@@ -61,6 +61,8 @@ const MAX_ANCHOR_PATH_BYTES: usize = 4_096;
 const MAX_ROOM_PEER_ID_BYTES: usize = 128;
 /// Maximum entries accepted in a `--room-peer` `EndpointAddr.addrs` array.
 const MAX_ROOM_PEER_ADDRS: usize = 32;
+/// Maximum byte length accepted when reading user `config.toml` for anchor hints (`256 KiB`).
+const MAX_USER_CONFIG_TOML_BYTES: u64 = 256 * 1024;
 
 static NEXT_BLOB_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -248,6 +250,13 @@ impl From<BlobKindArg> for BlobArtifactKind {
             BlobKindArg::Archive => Self::Archive,
         }
     }
+}
+
+/// Deployment profile format rendered by `srx blob anchor --print-profile`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum AnchorProfileKind {
+    Systemd,
+    Compose,
 }
 
 /// Subcommands under `srx blob`.
@@ -458,6 +467,9 @@ pub enum BlobCommand {
         /// Override srxd state directory.
         #[arg(long)]
         state_dir: Option<PathBuf>,
+        /// Print a hardened non-root deployment profile (`systemd` or `compose`) and exit.
+        #[arg(long, value_enum)]
+        print_profile: Option<AnchorProfileKind>,
     },
 }
 
@@ -703,6 +715,177 @@ fn resolve_anchor_bin(explicit: Option<&Path>) -> Result<PathBuf, String> {
     Ok(candidate)
 }
 
+fn validate_profile_path(path: &Path, label: &str) -> Result<String, String> {
+    let raw = validate_anchor_dir_path(path, label)?;
+    if raw.chars().any(|c| {
+        c.is_whitespace()
+            || matches!(
+                c,
+                '"' | '\'' | ':' | '%' | '\\' | '$' | '`' | ';' | '|' | '&'
+            )
+    }) {
+        return Err(format!(
+            "{label} path contains characters disallowed in deployment profiles"
+        ));
+    }
+    Ok(raw)
+}
+
+/// Renders a hardened, non-root deployment profile (`systemd` or `compose`) for `srx-blob --anchor`.
+pub fn render_anchor_deployment_profile(
+    kind: AnchorProfileKind,
+    cas_dir: &Path,
+    staging_dir: &Path,
+    allow_peers: &[String],
+    idle_timeout_s: Option<u64>,
+    bin: Option<&Path>,
+) -> Result<String, String> {
+    let cas_str = validate_profile_path(cas_dir, "--cas-dir")?;
+    let staging_str = validate_profile_path(staging_dir, "--staging-dir")?;
+    let bin_str = match bin {
+        Some(p) => validate_profile_path(p, "--bin")?,
+        None => "/usr/local/bin/srx-blob".to_owned(),
+    };
+    let worker_args = build_anchor_worker_args(cas_dir, staging_dir, allow_peers, idle_timeout_s)?;
+    let mut dedup_peers = Vec::new();
+    let mut iter = worker_args.iter();
+    while let Some(arg) = iter.next() {
+        if arg == "--allow-peer"
+            && let Some(peer) = iter.next()
+        {
+            dedup_peers.push(peer.clone());
+        }
+    }
+
+    match kind {
+        AnchorProfileKind::Systemd => {
+            let mut exec_parts = Vec::with_capacity(worker_args.len() + 1);
+            exec_parts.push(bin_str);
+            exec_parts.extend(worker_args);
+            let exec_start = exec_parts.join(" ");
+            Ok(format!(
+                "[Unit]\n\
+Description=Sharbh Headless Private Blob Anchor\n\
+After=network-online.target\n\
+Wants=network-online.target\n\
+\n\
+[Service]\n\
+Type=simple\n\
+DynamicUser=yes\n\
+StateDirectory=srx-blob-anchor\n\
+ExecStart={exec_start}\n\
+Restart=on-failure\n\
+RestartSec=5s\n\
+NoNewPrivileges=yes\n\
+PrivateTmp=yes\n\
+ProtectSystem=strict\n\
+ProtectHome=yes\n\
+ProtectKernelTunables=yes\n\
+ProtectKernelModules=yes\n\
+ProtectControlGroups=yes\n\
+LockPersonality=yes\n\
+MemoryDenyWriteExecute=yes\n\
+RestrictNamespaces=yes\n\
+RestrictRealtime=yes\n\
+RestrictSUIDSGID=yes\n\
+CapabilityBoundingSet=\n\
+AmbientCapabilities=\n\
+ReadOnlyPaths={cas_str}\n\
+ReadWritePaths={staging_str}\n\
+UMask=0077\n\
+\n\
+[Install]\n\
+WantedBy=multi-user.target\n"
+            ))
+        }
+        AnchorProfileKind::Compose => {
+            let mut out = format!(
+                "services:\n\
+  srx-blob-anchor:\n\
+    image: ghcr.io/sharbhdev/srx-blob:latest\n\
+    user: \"65532:65532\"\n\
+    read_only: true\n\
+    cap_drop:\n\
+      - ALL\n\
+    security_opt:\n\
+      - no-new-privileges:true\n\
+    restart: unless-stopped\n\
+    volumes:\n\
+      - \"{cas_str}:/var/lib/srx/blobs/blake3:ro\"\n\
+      - \"{staging_str}:/var/lib/srx/blobs/.staging/anchor:rw\"\n\
+    command:\n\
+      - \"--mode\"\n\
+      - \"iroh-private\"\n\
+      - \"--anchor\"\n\
+      - \"--staging-dir\"\n\
+      - \"/var/lib/srx/blobs/.staging/anchor\"\n\
+      - \"--cas-dir\"\n\
+      - \"/var/lib/srx/blobs/blake3\"\n"
+            );
+            if let Some(secs) = idle_timeout_s {
+                out.push_str(&format!(
+                    "      - \"--idle-timeout-s\"\n      - \"{secs}\"\n"
+                ));
+            }
+            for peer in dedup_peers {
+                out.push_str(&format!("      - \"--allow-peer\"\n      - \"{peer}\"\n"));
+            }
+            Ok(out)
+        }
+    }
+}
+
+#[cfg(unix)]
+fn default_user_config_path() -> Option<PathBuf> {
+    if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME")
+        && !xdg.is_empty()
+    {
+        return Some(PathBuf::from(xdg).join("srx/config.toml"));
+    }
+    if let Ok(home) = std::env::var("HOME")
+        && !home.is_empty()
+    {
+        return Some(PathBuf::from(home).join(".config/srx/config.toml"));
+    }
+    None
+}
+
+/// Checks whether a user `config.toml` defines at least one valid `[collab.blob] anchor_peers` entry.
+/// Returns `false` when the file is missing, a symlink, oversized, unreadable, or invalid.
+pub fn has_configured_anchor_peers_at(config_path: &Path) -> bool {
+    let Ok((file, _)) =
+        open_regular_nofollow_checked(config_path, Some(MAX_USER_CONFIG_TOML_BYTES), "config.toml")
+    else {
+        return false;
+    };
+    let mut buf = Vec::new();
+    if file
+        .take(MAX_USER_CONFIG_TOML_BYTES + 1)
+        .read_to_end(&mut buf)
+        .is_err()
+        || buf.len() as u64 > MAX_USER_CONFIG_TOML_BYTES
+    {
+        return false;
+    }
+    let Ok(raw) = String::from_utf8(buf) else {
+        return false;
+    };
+    let Ok(jcs) = srx_kernel::toml_to_jcs(&raw) else {
+        return false;
+    };
+    let Ok(cfg) = srx_kernel::ConfigResolver::resolve_blob(
+        &srx_kernel::DefaultConfigResolver,
+        None,
+        None,
+        None,
+        Some(&jcs),
+        false,
+    ) else {
+        return false;
+    };
+    !cfg.anchor_peers.is_empty()
+}
+
 fn run_blob_anchor(
     cas_dir: Option<PathBuf>,
     staging_dir: Option<PathBuf>,
@@ -710,10 +893,30 @@ fn run_blob_anchor(
     idle_timeout_s: Option<u64>,
     bin: Option<PathBuf>,
     state_dir: Option<PathBuf>,
+    print_profile: Option<AnchorProfileKind>,
 ) -> ExitCode {
     let sdir = resolve_state_dir(state_dir);
     let cas = cas_dir.unwrap_or_else(|| sdir.join("blobs").join("blake3"));
     let staging = staging_dir.unwrap_or_else(|| sdir.join("blobs").join(".staging").join("anchor"));
+    if let Some(profile_kind) = print_profile {
+        return match render_anchor_deployment_profile(
+            profile_kind,
+            &cas,
+            &staging,
+            allow_peers,
+            idle_timeout_s,
+            bin.as_deref(),
+        ) {
+            Ok(rendered) => {
+                print!("{rendered}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("error: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if let Err(e) = validate_anchor_dir_path(&cas, "--cas-dir") {
         eprintln!("error: {e}");
         return ExitCode::FAILURE;
@@ -1831,6 +2034,7 @@ pub fn cmd_blob(cmd: BlobCommand) -> ExitCode {
                 idle_timeout_s,
                 bin,
                 state_dir,
+                print_profile,
             } => {
                 return run_blob_anchor(
                     cas_dir,
@@ -1839,6 +2043,7 @@ pub fn cmd_blob(cmd: BlobCommand) -> ExitCode {
                     idle_timeout_s,
                     bin,
                     state_dir,
+                    print_profile,
                 );
             }
             _ => {}
@@ -1879,6 +2084,14 @@ pub fn cmd_blob(cmd: BlobCommand) -> ExitCode {
                     {
                         eprintln!("error: failed to write pointer manifest: {e}");
                         return ExitCode::FAILURE;
+                    }
+                    if !public
+                        && !default_user_config_path()
+                            .is_some_and(|p| has_configured_anchor_peers_at(&p))
+                    {
+                        eprintln!(
+                            "warning: [collab.blob] anchor_peers has no peer IDs. Run `srx blob anchor --print-profile systemd` to configure a private team anchor."
+                        );
                     }
                     print_json_or_text(&manifest, json, || {
                         format!(
@@ -2289,6 +2502,7 @@ pub fn cmd_blob(cmd: BlobCommand) -> ExitCode {
             idle_timeout_s,
             bin,
             state_dir,
+            print_profile,
         } => run_blob_anchor(
             cas_dir,
             staging_dir,
@@ -2296,6 +2510,7 @@ pub fn cmd_blob(cmd: BlobCommand) -> ExitCode {
             idle_timeout_s,
             bin,
             state_dir,
+            print_profile,
         ),
     }
 }
@@ -2351,6 +2566,12 @@ mod tests {
         );
         assert!(
             Cli::try_parse_from(["srx", "blob", "magnet", "dataset.torrent", "--json"]).is_ok()
+        );
+        assert!(
+            Cli::try_parse_from(["srx", "blob", "anchor", "--print-profile", "systemd"]).is_ok()
+        );
+        assert!(
+            Cli::try_parse_from(["srx", "blob", "anchor", "--print-profile", "compose"]).is_ok()
         );
 
         let fetch = Cli::try_parse_from([
@@ -3353,6 +3574,142 @@ mod tests {
         let oversized_addrs =
             serde_json::json!({ "id": "node-z", "addrs": many_addrs }).to_string();
         assert!(build_room_peers_hint_json(&[oversized_addrs]).is_err());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn render_anchor_deployment_profile_systemd_and_compose_and_rejects_injection() {
+        let p1 = "ab".repeat(32);
+        let p2 = "cd".repeat(32);
+        let cas = Path::new("/var/lib/srx/cas");
+        let stage = Path::new("/var/lib/srx/stage");
+        let bin = Path::new("/opt/srx/srx-blob");
+
+        let systemd = render_anchor_deployment_profile(
+            AnchorProfileKind::Systemd,
+            cas,
+            stage,
+            &[p1.clone(), p2.clone(), p1.clone()],
+            Some(600),
+            Some(bin),
+        )
+        .unwrap_or_else(|e| panic!("systemd profile: {e}"));
+        assert!(systemd.contains("DynamicUser=yes"));
+        assert!(systemd.contains("ProtectSystem=strict"));
+        assert!(systemd.contains("NoNewPrivileges=yes"));
+        assert!(systemd.contains("ReadOnlyPaths=/var/lib/srx/cas"));
+        assert!(systemd.contains("ReadWritePaths=/var/lib/srx/stage"));
+        assert!(systemd.contains("ExecStart=/opt/srx/srx-blob "));
+        assert!(systemd.contains("--idle-timeout-s 600"));
+        assert_eq!(systemd.matches(&format!("--allow-peer {p1}")).count(), 1);
+        assert!(systemd.contains(&format!("--allow-peer {p2}")));
+
+        let compose = render_anchor_deployment_profile(
+            AnchorProfileKind::Compose,
+            cas,
+            stage,
+            &[p1.clone(), p1.clone()],
+            Some(300),
+            None,
+        )
+        .unwrap_or_else(|e| panic!("compose profile: {e}"));
+        assert!(compose.contains("read_only: true"));
+        assert!(compose.contains("no-new-privileges:true"));
+        assert!(compose.contains("- ALL"));
+        assert!(compose.contains("/var/lib/srx/cas:/var/lib/srx/blobs/blake3:ro"));
+        assert!(compose.contains("/var/lib/srx/stage:/var/lib/srx/blobs/.staging/anchor:rw"));
+        assert_eq!(compose.matches(&p1).count(), 1);
+        assert!(compose.contains("\"--idle-timeout-s\"\n      - \"300\""));
+
+        for bad_path in [
+            "/var/lib/srx cas",
+            "/var/lib/srx:cas",
+            "/var/lib/%i/cas",
+            "/var/lib/\"cas\"",
+            "/var/lib/../cas",
+            "/var/lib/cas\nevil",
+        ] {
+            assert!(
+                render_anchor_deployment_profile(
+                    AnchorProfileKind::Systemd,
+                    Path::new(bad_path),
+                    stage,
+                    &[],
+                    None,
+                    None,
+                )
+                .is_err(),
+                "expected bad path rejected: {bad_path:?}"
+            );
+        }
+        assert!(
+            render_anchor_deployment_profile(
+                AnchorProfileKind::Compose,
+                cas,
+                stage,
+                &["00".repeat(32)],
+                None,
+                None,
+            )
+            .is_err()
+        );
+        assert!(
+            render_anchor_deployment_profile(
+                AnchorProfileKind::Compose,
+                cas,
+                stage,
+                &[],
+                Some(0),
+                None,
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn has_configured_anchor_peers_at_parses_valid_and_fails_safe() {
+        let root = std::env::temp_dir().join(format!(
+            "srx-blob-anchor-cfg-{}-{}",
+            std::process::id(),
+            now_ns()
+        ));
+        assert!(fs::create_dir_all(&root).is_ok());
+
+        let missing = root.join("missing.toml");
+        assert!(!has_configured_anchor_peers_at(&missing));
+
+        let empty_cfg = root.join("empty.toml");
+        assert!(fs::write(&empty_cfg, "[collab.blob]\nenabled = true\n").is_ok());
+        assert!(!has_configured_anchor_peers_at(&empty_cfg));
+
+        let peer = "ab".repeat(32);
+        let valid_cfg = root.join("valid.toml");
+        assert!(
+            fs::write(
+                &valid_cfg,
+                format!("[collab.blob]\nanchor_peers = [\"{peer}\"]\n"),
+            )
+            .is_ok()
+        );
+        assert!(has_configured_anchor_peers_at(&valid_cfg));
+
+        let bad_cfg = root.join("bad.toml");
+        assert!(
+            fs::write(
+                &bad_cfg,
+                format!("[collab.blob]\nanchor_peers = [\"{}\"]\n", "AB".repeat(32)),
+            )
+            .is_ok()
+        );
+        assert!(!has_configured_anchor_peers_at(&bad_cfg));
+
+        #[cfg(unix)]
+        {
+            let link = root.join("link.toml");
+            assert!(std::os::unix::fs::symlink(&valid_cfg, &link).is_ok());
+            assert!(!has_configured_anchor_peers_at(&link));
+        }
 
         let _ = fs::remove_dir_all(&root);
     }
