@@ -62,3 +62,7 @@ required-features = ["std"]
 [[test]]
 name = "proto"
 required-features = ["std"]
+
+[[test]]
+name = "secret_digest"
+required-features = ["std"]
