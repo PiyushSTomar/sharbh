@@ -8,12 +8,13 @@ use srx_proto::{
     AuthProviderReq, AuthProviderResp, CMD_AUTH_PROVIDER, CMD_CHAT_COMPACT, CMD_CHAT_INBOX_CANCEL,
     CMD_CHAT_INTERRUPT, CMD_CHAT_PROMPT, CMD_CHAT_REVERT, CMD_CHAT_SESSION_CREATE,
     CMD_CHAT_SESSION_DELETE, CMD_CHAT_SESSION_EXPORT, CMD_CHAT_SESSION_GET,
-    CMD_CHAT_SESSION_IMPORT, CMD_CHAT_SESSION_LIST, CMD_CHAT_SESSION_MOVE, CMD_DIFF_COMMENT_ADD,
-    CMD_DIFF_COMMENT_LIST, CMD_DIFF_COMMENT_RESOLVE, CMD_MACHINE_LIST, CMD_MACHINE_MANAGE,
-    CMD_PAIR_CREATE, CMD_PIN_SYNC, CMD_USAGE_SUMMARY, CMD_VOICE_SESSION, ChatCompactReq,
-    ChatCompactResp, ChatInboxCancelReq, ChatPromptReq, ChatPromptResp, ChatRevertReq,
-    ChatRevertResp, ChatSessionCreateReq, ChatSessionDetailResp, ChatSessionExportResp,
-    ChatSessionIdReq, ChatSessionMoveReq, ChatSessionRecord, DiffCommentAddReq, DiffCommentListReq,
+    CMD_CHAT_SESSION_IMPORT, CMD_CHAT_SESSION_LIST, CMD_CHAT_SESSION_MOVE, CMD_CHAT_SESSION_UPDATE,
+    CMD_DIFF_COMMENT_ADD, CMD_DIFF_COMMENT_LIST, CMD_DIFF_COMMENT_RESOLVE, CMD_MACHINE_LIST,
+    CMD_MACHINE_MANAGE, CMD_PAIR_CREATE, CMD_PIN_SYNC, CMD_USAGE_SUMMARY, CMD_VOICE_SESSION,
+    ChatCompactReq, ChatCompactResp, ChatInboxCancelReq, ChatPromptReq, ChatPromptResp,
+    ChatRevertReq, ChatRevertResp, ChatSessionCreateReq, ChatSessionDetailResp,
+    ChatSessionExportResp, ChatSessionIdReq, ChatSessionListReq, ChatSessionMoveReq,
+    ChatSessionRecord, ChatSessionUpdateReq, DiffCommentAddReq, DiffCommentListReq,
     DiffCommentRecord, DiffCommentResolveReq, DiffCommentResolveResp, InboxDeliveryMode,
     MachineManageReq, MachineRecord, PairCreateReq, PairedDeviceRecord, PinSyncAction, PinSyncReq,
     PinSyncResp, RevertPhaseDto, SocketPlane, UsageSummaryResp, VoiceSessionReq, VoiceSessionResp,
@@ -27,6 +28,8 @@ pub enum SessionsAction {
     List {
         #[arg(long)]
         query: Option<String>,
+        #[arg(long)]
+        archived: bool,
         #[arg(long)]
         state_dir: Option<PathBuf>,
         #[arg(long)]
@@ -111,6 +114,32 @@ pub enum SessionsAction {
     CancelInbox {
         id: String,
         inbox_id: i64,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Rename a chat session title.
+    Rename {
+        session_id: String,
+        title: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Restore an archived chat session.
+    Unarchive {
+        session_id: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Set the persistent agent mode for a chat session (`Build`, `Plan`, `General`, `Explore`).
+    Mode {
+        session_id: String,
+        agent_mode: String,
         #[arg(long)]
         state_dir: Option<PathBuf>,
         #[arg(long)]
@@ -219,7 +248,7 @@ pub fn run_chat_prompt(
         Some(id) => id,
         None if continue_last => {
             let list: Vec<ChatSessionRecord> =
-                client::rpc_call(&dir, SocketPlane::Client, CMD_CHAT_SESSION_LIST, &())?;
+                client::rpc_call_empty(&dir, SocketPlane::Client, CMD_CHAT_SESSION_LIST)?;
             if let Some(first) = list.first() {
                 first.session_id.clone()
             } else {
@@ -282,12 +311,23 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
     match action {
         SessionsAction::List {
             query,
+            archived,
             state_dir,
             json,
         } => {
             let dir = default_state_dir(state_dir);
-            let mut rows: Vec<ChatSessionRecord> =
-                client::rpc_call(&dir, SocketPlane::Client, CMD_CHAT_SESSION_LIST, &())?;
+            let mut rows: Vec<ChatSessionRecord> = if archived {
+                client::rpc_call(
+                    &dir,
+                    SocketPlane::Client,
+                    CMD_CHAT_SESSION_LIST,
+                    &ChatSessionListReq {
+                        include_archived: true,
+                    },
+                )?
+            } else {
+                client::rpc_call_empty(&dir, SocketPlane::Client, CMD_CHAT_SESSION_LIST)?
+            };
             if let Some(q) = query
                 .as_deref()
                 .map(str::trim)
@@ -296,6 +336,7 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
             {
                 rows.retain(|r| {
                     r.session_id.to_ascii_lowercase().contains(&q)
+                        || r.title.to_ascii_lowercase().contains(&q)
                         || r.agent_mode.to_ascii_lowercase().contains(&q)
                         || r.repo_id.to_ascii_lowercase().contains(&q)
                         || r.parent_session_id
@@ -316,9 +357,21 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
                         .filter(|p| !p.is_empty())
                         .map(|p| format!("  parent={}", &p[..p.len().min(8)]))
                         .unwrap_or_default();
+                    let arch_tag = if r.archived { "  [archived]" } else { "" };
+                    let title_tag = if r.title.is_empty() {
+                        String::new()
+                    } else {
+                        format!("  \"{}\"", r.title)
+                    };
                     println!(
-                        "{}  [{}]  {}  tainted={}{}",
-                        r.session_id, r.agent_mode, r.repo_id, r.tainted, parent_tag
+                        "{}  [{}]{}  {}  tainted={}{}{}",
+                        r.session_id,
+                        r.agent_mode,
+                        title_tag,
+                        r.repo_id,
+                        r.tainted,
+                        parent_tag,
+                        arch_tag
                     );
                 }
                 if rows.is_empty() {
@@ -509,6 +562,7 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
                 CMD_CHAT_SESSION_CREATE,
                 &ChatSessionCreateReq {
                     repo_id: None,
+                    title: None,
                     agent_mode,
                     parent_session_id: Some(id.clone()),
                 },
@@ -566,6 +620,92 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false);
                 println!("Cancelled inbox item {inbox_id} for {id} (cancelled={cancelled}).");
+            }
+        }
+        SessionsAction::Rename {
+            session_id,
+            title,
+            state_dir,
+            json,
+        } => {
+            if title.trim().is_empty() {
+                return Err("Session title cannot be empty.".to_owned());
+            }
+            let dir = default_state_dir(state_dir);
+            let updated: ChatSessionRecord = client::rpc_call(
+                &dir,
+                SocketPlane::Client,
+                CMD_CHAT_SESSION_UPDATE,
+                &ChatSessionUpdateReq {
+                    session_id,
+                    title: Some(title),
+                    archived: None,
+                    agent_mode: None,
+                },
+            )?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&updated).map_err(|e| e.to_string())?
+                );
+            } else {
+                println!("Renamed {} -> {}", updated.session_id, updated.title);
+            }
+        }
+        SessionsAction::Unarchive {
+            session_id,
+            state_dir,
+            json,
+        } => {
+            let dir = default_state_dir(state_dir);
+            let updated: ChatSessionRecord = client::rpc_call(
+                &dir,
+                SocketPlane::Client,
+                CMD_CHAT_SESSION_UPDATE,
+                &ChatSessionUpdateReq {
+                    session_id,
+                    title: None,
+                    archived: Some(false),
+                    agent_mode: None,
+                },
+            )?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&updated).map_err(|e| e.to_string())?
+                );
+            } else {
+                println!("Restored session {}.", updated.session_id);
+            }
+        }
+        SessionsAction::Mode {
+            session_id,
+            agent_mode,
+            state_dir,
+            json,
+        } => {
+            let dir = default_state_dir(state_dir);
+            let updated: ChatSessionRecord = client::rpc_call(
+                &dir,
+                SocketPlane::Client,
+                CMD_CHAT_SESSION_UPDATE,
+                &ChatSessionUpdateReq {
+                    session_id,
+                    title: None,
+                    archived: None,
+                    agent_mode: Some(agent_mode),
+                },
+            )?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&updated).map_err(|e| e.to_string())?
+                );
+            } else {
+                println!(
+                    "Updated {} mode -> {}.",
+                    updated.session_id, updated.agent_mode
+                );
             }
         }
     }

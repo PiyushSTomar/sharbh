@@ -469,6 +469,61 @@ mod unix_tui_opencode_tests {
             Some(&work_dir),
             Some(&bridge),
         );
+        // Wave 12: archived list, /unarchive restore, /rename, and /resume by title substring.
+        let _ = dispatch_submitted_line(
+            &mut app,
+            &format!("/sessions --archived {sid_prefix}"),
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        let _ = dispatch_submitted_line(
+            &mut app,
+            &format!("/unarchive {sid_prefix}"),
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        let _ = dispatch_submitted_line(
+            &mut app,
+            "/rename Wave12 TUI Title",
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        app.active_chat_session_id = None;
+        let _ = dispatch_submitted_line(
+            &mut app,
+            "/resume wave12 tui",
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        assert_eq!(app.active_chat_session_id.as_deref(), Some(sid.as_str()));
+        let w12_log = app.chat_lines.join("\n");
+        assert!(
+            w12_log.contains("[archived]"),
+            "expected [archived] tag in /sessions --archived: {w12_log}"
+        );
+        assert!(
+            w12_log.contains(&format!("[unarchive] restored {sid}")),
+            "expected /unarchive confirmation: {w12_log}"
+        );
+        assert!(
+            w12_log.contains(&format!("[rename] {sid} -> Wave12 TUI Title")),
+            "expected /rename confirmation: {w12_log}"
+        );
+        assert!(
+            w12_log.contains("\"Wave12 TUI Title\""),
+            "expected title in /resume confirmation: {w12_log}"
+        );
+        let _ = dispatch_submitted_line(
+            &mut app,
+            &format!("/delete {sid}"),
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
         let w6_log = app.chat_lines.join("\n");
         assert!(
             w6_log.contains(&format!("[fork] forked {sid} -> ")),

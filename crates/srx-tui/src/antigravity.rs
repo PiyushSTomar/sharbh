@@ -313,7 +313,15 @@ pub const SLASH_COMMAND_CATALOG: &[SlashCommandSpec] = &[
     },
     SlashCommandSpec {
         command: "/resume",
-        summary: "Select active durable chat session by ID or prefix",
+        summary: "Select active durable chat session by ID, prefix, or title",
+    },
+    SlashCommandSpec {
+        command: "/rename",
+        summary: "Rename active durable chat session",
+    },
+    SlashCommandSpec {
+        command: "/unarchive",
+        summary: "Restore an archived chat session",
     },
 ];
 
@@ -765,6 +773,8 @@ mod tests {
             "/checkpoints",
             "/queue",
             "/push",
+            "/rename",
+            "/unarchive",
         ] {
             let matches = slash_completions(cmd);
             assert!(

@@ -229,11 +229,28 @@ impl DaemonBridge {
     /// Lists durable OpenCode chat sessions (`CMD_CHAT_SESSION_LIST`).
     #[cfg(unix)]
     pub fn list_chat_sessions(&self) -> Result<Vec<srx_proto::ChatSessionRecord>, String> {
+        self.list_chat_sessions_with_archived(false)
+    }
+
+    /// Lists durable OpenCode chat sessions, optionally including archived rows (`CMD_CHAT_SESSION_LIST`).
+    #[cfg(unix)]
+    pub fn list_chat_sessions_with_archived(
+        &self,
+        include_archived: bool,
+    ) -> Result<Vec<srx_proto::ChatSessionRecord>, String> {
         let sock = self.state_dir.join("client.sock");
         let mut client =
             LocalRpcClient::connect(&sock, SocketPlane::Client).map_err(|e| e.to_string())?;
+        let payload = if include_archived {
+            serde_json::to_vec(&srx_proto::ChatSessionListReq {
+                include_archived: true,
+            })
+            .map_err(|e| e.to_string())?
+        } else {
+            Vec::new()
+        };
         let raw = client
-            .call_raw(srx_proto::CMD_CHAT_SESSION_LIST, Vec::new())
+            .call_raw(srx_proto::CMD_CHAT_SESSION_LIST, payload)
             .map_err(|e| e.to_string())?;
         serde_json::from_slice(&raw).map_err(|e| e.to_string())
     }
@@ -401,6 +418,38 @@ impl DaemonBridge {
 
     #[cfg(not(unix))]
     pub fn list_chat_sessions(&self) -> Result<Vec<srx_proto::ChatSessionRecord>, String> {
+        Err("UDS daemon bridge is only available on Unix".to_owned())
+    }
+
+    #[cfg(not(unix))]
+    pub fn list_chat_sessions_with_archived(
+        &self,
+        _include_archived: bool,
+    ) -> Result<Vec<srx_proto::ChatSessionRecord>, String> {
+        Err("UDS daemon bridge is only available on Unix".to_owned())
+    }
+
+    /// Updates chat session metadata (`title`, `archived`, `agent_mode`) (`CMD_CHAT_SESSION_UPDATE`).
+    #[cfg(unix)]
+    pub fn update_chat_session(
+        &self,
+        req: &srx_proto::ChatSessionUpdateReq,
+    ) -> Result<srx_proto::ChatSessionRecord, String> {
+        let sock = self.state_dir.join("client.sock");
+        let mut client =
+            LocalRpcClient::connect(&sock, SocketPlane::Client).map_err(|e| e.to_string())?;
+        let payload = serde_json::to_vec(req).map_err(|e| e.to_string())?;
+        let raw = client
+            .call_raw(srx_proto::CMD_CHAT_SESSION_UPDATE, payload)
+            .map_err(|e| e.to_string())?;
+        serde_json::from_slice(&raw).map_err(|e| e.to_string())
+    }
+
+    #[cfg(not(unix))]
+    pub fn update_chat_session(
+        &self,
+        _req: &srx_proto::ChatSessionUpdateReq,
+    ) -> Result<srx_proto::ChatSessionRecord, String> {
         Err("UDS daemon bridge is only available on Unix".to_owned())
     }
 

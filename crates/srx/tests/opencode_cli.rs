@@ -325,6 +325,82 @@ mod unix_opencode_cli_tests {
             .unwrap_or_else(|e| panic!("parse cancel-inbox: {e}"));
         assert!(cancel_json.get("cancelled").is_some());
 
+        // Wave 12: auto-title, rename, mode update, delete -> list --archived -> unarchive.
+        let rename_out = run_srx(&[
+            "sessions",
+            "rename",
+            &sid,
+            "Wave12 CLI Session",
+            "--state-dir",
+            &state_str,
+            "--json",
+        ]);
+        assert!(
+            rename_out.status.success(),
+            "sessions rename failed: {}",
+            String::from_utf8_lossy(&rename_out.stderr)
+        );
+        let rename_json: Value = serde_json::from_slice(&rename_out.stdout)
+            .unwrap_or_else(|e| panic!("parse rename json: {e}"));
+        assert_eq!(rename_json["title"].as_str(), Some("Wave12 CLI Session"));
+
+        let mode_out = run_srx(&[
+            "sessions",
+            "mode",
+            &sid,
+            "Explore",
+            "--state-dir",
+            &state_str,
+            "--json",
+        ]);
+        assert!(
+            mode_out.status.success(),
+            "sessions mode failed: {}",
+            String::from_utf8_lossy(&mode_out.stderr)
+        );
+        let mode_json: Value = serde_json::from_slice(&mode_out.stdout)
+            .unwrap_or_else(|e| panic!("parse mode json: {e}"));
+        assert_eq!(mode_json["agent_mode"].as_str(), Some("Explore"));
+
+        let del_fork = run_srx(&["sessions", "delete", &fork_id, "--state-dir", &state_str]);
+        assert!(del_fork.status.success());
+        let arch_list = run_srx(&[
+            "sessions",
+            "list",
+            "--archived",
+            "--query",
+            &fork_id,
+            "--state-dir",
+            &state_str,
+            "--json",
+        ]);
+        assert!(arch_list.status.success());
+        let arch_rows: Value = serde_json::from_slice(&arch_list.stdout)
+            .unwrap_or_else(|e| panic!("parse archived list: {e}"));
+        assert!(
+            arch_rows.as_array().is_some_and(|a| a
+                .iter()
+                .any(|r| r["session_id"].as_str() == Some(&fork_id)
+                    && r["archived"].as_bool() == Some(true))),
+            "expected archived fork in --archived list: {arch_rows}"
+        );
+        let unarch = run_srx(&[
+            "sessions",
+            "unarchive",
+            &fork_id,
+            "--state-dir",
+            &state_str,
+            "--json",
+        ]);
+        assert!(
+            unarch.status.success(),
+            "sessions unarchive failed: {}",
+            String::from_utf8_lossy(&unarch.stderr)
+        );
+        let unarch_json: Value = serde_json::from_slice(&unarch.stdout)
+            .unwrap_or_else(|e| panic!("parse unarchive json: {e}"));
+        assert_eq!(unarch_json["archived"].as_bool(), Some(false));
+
         // `srx stats --json`.
         let stats_out = run_srx(&["stats", "--state-dir", &state_str, "--json"]);
         assert!(stats_out.status.success());

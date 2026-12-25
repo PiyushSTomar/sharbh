@@ -830,27 +830,111 @@ pub fn dispatch_submitted_line(
             };
             let needle = rest.trim().to_ascii_lowercase();
             if needle.is_empty() {
-                app.push_chat_line("[resume] Usage: /resume <session-id-or-prefix>");
+                app.push_chat_line("[resume] Usage: /resume <session-id-prefix-or-title>");
                 return TuiLoopAction::Continue;
             }
             match b.list_chat_sessions() {
                 Ok(rows) => {
                     let matched = rows.iter().find(|r| {
                         let id_l = r.session_id.to_ascii_lowercase();
-                        id_l == needle || id_l.starts_with(&needle)
+                        id_l == needle
+                            || id_l.starts_with(&needle)
+                            || r.title.to_ascii_lowercase().contains(&needle)
                     });
                     if let Some(m) = matched {
                         app.active_chat_session_id = Some(m.session_id.clone());
+                        let title_tag = if m.title.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" \"{}\"", app.scrub_text(&m.title))
+                        };
                         app.push_chat_line(&format!(
-                            "[resume] active session set to {} ({})",
+                            "[resume] active session set to {} ({}){}",
                             app.scrub_text(&m.session_id),
-                            app.scrub_text(&m.agent_mode)
+                            app.scrub_text(&m.agent_mode),
+                            title_tag
                         ));
                     } else {
                         app.push_chat_line(&format!("[resume] No session matches '{rest}'."));
                     }
                 }
                 Err(e) => app.push_chat_line(&format!("[resume] {e}")),
+            }
+            return TuiLoopAction::Continue;
+        }
+        "/rename" => {
+            let Some(b) = bridge else {
+                app.push_chat_line("[rename] Offline: connect with `--state-dir <path>`.");
+                return TuiLoopAction::Continue;
+            };
+            let new_title = rest.trim();
+            if new_title.is_empty() {
+                app.push_chat_line("[rename] Usage: /rename <title>");
+                return TuiLoopAction::Continue;
+            }
+            match b.list_chat_sessions() {
+                Ok(rows) => {
+                    let Some(active) = resolve_active_chat_session(app, &rows) else {
+                        app.push_chat_line("[rename] No active durable session.");
+                        return TuiLoopAction::Continue;
+                    };
+                    match b.update_chat_session(&srx_proto::ChatSessionUpdateReq {
+                        session_id: active.session_id.clone(),
+                        title: Some(new_title.to_owned()),
+                        archived: None,
+                        agent_mode: None,
+                    }) {
+                        Ok(updated) => app.push_chat_line(&format!(
+                            "[rename] {} -> {}",
+                            app.scrub_text(&updated.session_id),
+                            app.scrub_text(&updated.title)
+                        )),
+                        Err(e) => app.push_chat_line(&format!("[rename] {e}")),
+                    }
+                }
+                Err(e) => app.push_chat_line(&format!("[rename] {e}")),
+            }
+            return TuiLoopAction::Continue;
+        }
+        "/unarchive" => {
+            let Some(b) = bridge else {
+                app.push_chat_line("[unarchive] Offline: connect with `--state-dir <path>`.");
+                return TuiLoopAction::Continue;
+            };
+            let needle = rest.trim().to_ascii_lowercase();
+            if needle.is_empty() {
+                app.push_chat_line("[unarchive] Usage: /unarchive <session-id-or-prefix>");
+                return TuiLoopAction::Continue;
+            }
+            match b.list_chat_sessions_with_archived(true) {
+                Ok(rows) => {
+                    let matched = rows.iter().find(|r| {
+                        let id_l = r.session_id.to_ascii_lowercase();
+                        r.archived && (id_l == needle || id_l.starts_with(&needle))
+                    });
+                    let Some(target) = matched else {
+                        app.push_chat_line(&format!(
+                            "[unarchive] No archived session matches '{rest}'."
+                        ));
+                        return TuiLoopAction::Continue;
+                    };
+                    match b.update_chat_session(&srx_proto::ChatSessionUpdateReq {
+                        session_id: target.session_id.clone(),
+                        title: None,
+                        archived: Some(false),
+                        agent_mode: None,
+                    }) {
+                        Ok(restored) => {
+                            app.active_chat_session_id = Some(restored.session_id.clone());
+                            app.push_chat_line(&format!(
+                                "[unarchive] restored {}",
+                                app.scrub_text(&restored.session_id)
+                            ));
+                        }
+                        Err(e) => app.push_chat_line(&format!("[unarchive] {e}")),
+                    }
+                }
+                Err(e) => app.push_chat_line(&format!("[unarchive] {e}")),
             }
             return TuiLoopAction::Continue;
         }
@@ -1152,18 +1236,29 @@ pub fn dispatch_submitted_line(
                 app.push_chat_line("[sessions] Offline: connect with `--state-dir <path>`.");
                 return TuiLoopAction::Continue;
             };
-            match b.list_chat_sessions() {
+            let mut include_archived = false;
+            let mut query_parts = Vec::new();
+            for tok in rest.split_whitespace() {
+                if tok == "--archived" {
+                    include_archived = true;
+                } else {
+                    query_parts.push(tok);
+                }
+            }
+            let query_str = query_parts.join(" ");
+            match b.list_chat_sessions_with_archived(include_archived) {
                 Ok(rows) if rows.is_empty() => {
                     app.push_chat_line("[sessions] No durable chat sessions yet.");
                 }
                 Ok(rows) => {
-                    let q = rest.trim().to_ascii_lowercase();
+                    let q = query_str.trim().to_ascii_lowercase();
                     let filtered: Vec<_> = if q.is_empty() {
                         rows.iter().collect()
                     } else {
                         rows.iter()
                             .filter(|r| {
                                 r.session_id.to_ascii_lowercase().contains(&q)
+                                    || r.title.to_ascii_lowercase().contains(&q)
                                     || r.agent_mode.to_ascii_lowercase().contains(&q)
                                     || r.repo_id.to_ascii_lowercase().contains(&q)
                                     || r.parent_session_id
@@ -1179,7 +1274,7 @@ pub fn dispatch_submitted_line(
                         ));
                     } else {
                         app.push_chat_line(&format!(
-                            "[sessions] {} matching session(s) for '{rest}':",
+                            "[sessions] {} matching session(s) for '{query_str}':",
                             filtered.len()
                         ));
                     }
@@ -1190,12 +1285,20 @@ pub fn dispatch_submitted_line(
                             .filter(|p| !p.is_empty())
                             .map(|p| format!(" forked_from={}", &p[..p.len().min(8)]))
                             .unwrap_or_default();
+                        let arch_tag = if row.archived { " [archived]" } else { "" };
+                        let title_tag = if row.title.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" \"{}\"", app.scrub_text(&row.title))
+                        };
                         app.push_chat_line(&format!(
-                            "  {} ({}) [{}]{}",
+                            "  {} ({}){} [{}]{}{}",
                             app.scrub_text(&row.session_id),
                             app.scrub_text(&row.agent_mode),
+                            title_tag,
                             app.scrub_text(&row.repo_id),
                             app.scrub_text(&parent_tag),
+                            arch_tag,
                         ));
                     }
                 }
