@@ -29,6 +29,8 @@ use std::time::{Duration, Instant};
 
 const MAX_BLOB_WORKER_FRAME_BYTES: usize = 1_048_576;
 const MAX_IDLE_TIMEOUT_SECS: u64 = 86_400;
+const MAX_CLI_DIR_BYTES: usize = 4_096;
+const MAX_ANCHOR_CAS_SCAN_ENTRIES: usize = srx_collab::iroh::MAX_HAVE_BLOB_INVENTORY * 4;
 
 const fn is_invisible_cli_char(ch: char) -> bool {
     matches!(
@@ -66,6 +68,8 @@ fn sanitize_cli_arg(raw: &str) -> String {
 fn validate_cli_dir(raw: &str, flag: &str) -> Result<PathBuf, String> {
     let path = Path::new(raw);
     if raw.is_empty()
+        || raw.len() > MAX_CLI_DIR_BYTES
+        || raw.starts_with('-')
         || path.components().any(|c| matches!(c, Component::ParentDir))
         || raw
             .chars()
@@ -74,6 +78,45 @@ fn validate_cli_dir(raw: &str, flag: &str) -> Result<PathBuf, String> {
         return Err(format!("invalid {flag} directory path"));
     }
     Ok(path.to_path_buf())
+}
+
+fn validate_distinct_non_symlink_dirs(cas_dir: &Path, staging_dir: &Path) -> Result<(), String> {
+    let cas_meta =
+        std::fs::symlink_metadata(cas_dir).map_err(|e| format!("stat --cas-dir: {e}"))?;
+    if cas_meta.file_type().is_symlink() || !cas_meta.file_type().is_dir() {
+        return Err("--cas-dir must be a regular non-symlink directory".to_owned());
+    }
+    match std::fs::symlink_metadata(staging_dir) {
+        Ok(m) => {
+            if m.file_type().is_symlink() || !m.file_type().is_dir() {
+                return Err("--staging-dir must be a regular non-symlink directory".to_owned());
+            }
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            std::fs::create_dir_all(staging_dir)
+                .map_err(|err| format!("create --staging-dir: {err}"))?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(staging_dir, std::fs::Permissions::from_mode(0o700))
+                    .map_err(|err| format!("chmod --staging-dir 0700: {err}"))?;
+            }
+            let post = std::fs::symlink_metadata(staging_dir)
+                .map_err(|err| format!("stat --staging-dir: {err}"))?;
+            if post.file_type().is_symlink() || !post.file_type().is_dir() {
+                return Err("--staging-dir must be a regular non-symlink directory".to_owned());
+            }
+        }
+        Err(e) => return Err(format!("stat --staging-dir: {e}")),
+    }
+    let canon_cas =
+        std::fs::canonicalize(cas_dir).map_err(|e| format!("canonicalize --cas-dir: {e}"))?;
+    let canon_staging = std::fs::canonicalize(staging_dir)
+        .map_err(|e| format!("canonicalize --staging-dir: {e}"))?;
+    if canon_staging == canon_cas || canon_staging.starts_with(&canon_cas) {
+        return Err("--staging-dir must not equal or reside inside --cas-dir".to_owned());
+    }
+    Ok(())
 }
 
 struct BlobCli {
@@ -1788,6 +1831,7 @@ fn emit_readiness_json(val: &serde_json::Value) -> Result<(), String> {
 }
 
 async fn run_seed_oneshot_mode(cli: &BlobCli, target_hex: &str) -> Result<(), String> {
+    validate_distinct_non_symlink_dirs(&cli.cas_dir, &cli.staging_dir)?;
     let expected = parse_lower_hex_32(target_hex, "--seed-oneshot")?;
     let blob_path = cli.cas_dir.join(target_hex);
     let meta = std::fs::symlink_metadata(&blob_path)
@@ -1852,14 +1896,10 @@ async fn run_seed_oneshot_mode(cli: &BlobCli, target_hex: &str) -> Result<(), St
 }
 
 async fn run_anchor_mode(cli: &BlobCli) -> Result<(), String> {
-    let cas_meta =
-        std::fs::symlink_metadata(&cli.cas_dir).map_err(|e| format!("stat --cas-dir: {e}"))?;
-    if cas_meta.file_type().is_symlink() || !cas_meta.file_type().is_dir() {
-        return Err("--cas-dir must be a regular non-symlink directory".to_owned());
-    }
+    validate_distinct_non_symlink_dirs(&cli.cas_dir, &cli.staging_dir)?;
     let mut candidates: Vec<(String, [u8; 32], PathBuf, u64)> = Vec::new();
     let entries = std::fs::read_dir(&cli.cas_dir).map_err(|e| format!("read --cas-dir: {e}"))?;
-    for entry_res in entries {
+    for entry_res in entries.take(MAX_ANCHOR_CAS_SCAN_ENTRIES) {
         let entry = entry_res.map_err(|e| format!("read --cas-dir entry: {e}"))?;
         let name = entry.file_name();
         let Some(name_str) = name.to_str() else {

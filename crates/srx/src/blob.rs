@@ -55,6 +55,12 @@ const MAX_CLI_TRACKER_URL_BYTES: usize = 2_048;
 const MAX_ROOM_PEER_FILE_BYTES: u64 = 16 * 1024;
 /// Maximum allowed idle shutdown timeout for `srx blob anchor` (`24 h`).
 const MAX_ANCHOR_IDLE_TIMEOUT_SECS: u64 = 86_400;
+/// Maximum UTF-8 byte length accepted for anchor directory and binary paths.
+const MAX_ANCHOR_PATH_BYTES: usize = 4_096;
+/// Maximum UTF-8 byte length accepted for a `--room-peer` `EndpointAddr.id`.
+const MAX_ROOM_PEER_ID_BYTES: usize = 128;
+/// Maximum entries accepted in a `--room-peer` `EndpointAddr.addrs` array.
+const MAX_ROOM_PEER_ADDRS: usize = 32;
 
 static NEXT_BLOB_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -467,11 +473,25 @@ fn validate_lower_hex_32_nonzero(raw: &str, label: &str) -> Result<String, Strin
     Ok(raw.to_owned())
 }
 
+fn is_unsafe_room_peer_file_char(c: char) -> bool {
+    (c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+        || matches!(
+            c,
+            '\u{061C}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{FEFF}'
+        )
+}
+
 fn validate_anchor_dir_path(path: &Path, label: &str) -> Result<String, String> {
     let raw = path
         .to_str()
         .ok_or_else(|| format!("{label} path must be valid UTF-8"))?;
     if raw.is_empty()
+        || raw.len() > MAX_ANCHOR_PATH_BYTES
+        || raw.starts_with('-')
         || path.components().any(|c| matches!(c, Component::ParentDir))
         || raw.chars().any(is_unsafe_blob_char)
     {
@@ -499,6 +519,7 @@ pub fn build_room_peers_hint_json(room_peers: &[String]) -> Result<Option<String
         ));
     }
     let mut addrs = Vec::with_capacity(room_peers.len());
+    let mut seen_ids = std::collections::BTreeSet::new();
     for entry in room_peers {
         let raw_json = if let Some(path_str) = entry.strip_prefix('@') {
             let (file, _) = open_regular_nofollow_checked(
@@ -513,7 +534,12 @@ pub fn build_room_peers_hint_json(room_peers: &[String]) -> Result<Option<String
             if buf.len() as u64 > MAX_ROOM_PEER_FILE_BYTES {
                 return Err("room-peer file exceeds size limit".to_owned());
             }
-            String::from_utf8(buf).map_err(|_| "room-peer file must be valid UTF-8".to_owned())?
+            let text = String::from_utf8(buf)
+                .map_err(|_| "room-peer file must be valid UTF-8".to_owned())?;
+            if text.chars().any(is_unsafe_room_peer_file_char) {
+                return Err("room-peer file contains unsafe control or BiDi characters".to_owned());
+            }
+            text
         } else {
             if entry.len() as u64 > MAX_ROOM_PEER_FILE_BYTES
                 || entry.chars().any(is_unsafe_blob_char)
@@ -535,14 +561,31 @@ pub fn build_room_peers_hint_json(room_peers: &[String]) -> Result<Option<String
         let addr_obj = addr_val
             .as_object()
             .ok_or_else(|| "--room-peer endpoint_addr must be a JSON object".to_owned())?;
-        let id_ok = addr_obj
-            .get("id")
-            .and_then(|v| v.as_str())
-            .is_some_and(|s| !s.is_empty());
-        if !id_ok {
-            return Err("--room-peer EndpointAddr must include non-empty string 'id'".to_owned());
+        let id = addr_obj.get("id").and_then(|v| v.as_str()).ok_or_else(|| {
+            "--room-peer EndpointAddr must include non-empty string 'id'".to_owned()
+        })?;
+        if id.is_empty()
+            || id.len() > MAX_ROOM_PEER_ID_BYTES
+            || id
+                .chars()
+                .any(|c| c.is_whitespace() || is_unsafe_blob_char(c))
+        {
+            return Err("invalid --room-peer EndpointAddr 'id'".to_owned());
         }
-        addrs.push(addr_val.clone());
+        if let Some(peer_addrs) = addr_obj.get("addrs") {
+            let arr = peer_addrs.as_array().ok_or_else(|| {
+                "--room-peer EndpointAddr 'addrs' must be a JSON array".to_owned()
+            })?;
+            if arr.len() > MAX_ROOM_PEER_ADDRS {
+                return Err(format!(
+                    "--room-peer EndpointAddr 'addrs' length {} exceeds {MAX_ROOM_PEER_ADDRS}",
+                    arr.len()
+                ));
+            }
+        }
+        if seen_ids.insert(id.to_owned()) {
+            addrs.push(addr_val.clone());
+        }
     }
     Ok(Some(serde_json::json!({ "room_peers": addrs }).to_string()))
 }
@@ -556,6 +599,9 @@ pub fn build_anchor_worker_args(
 ) -> Result<Vec<String>, String> {
     let cas_str = validate_anchor_dir_path(cas_dir, "--cas-dir")?;
     let staging_str = validate_anchor_dir_path(staging_dir, "--staging-dir")?;
+    if cas_dir == staging_dir || staging_dir.starts_with(cas_dir) {
+        return Err("--staging-dir must not equal or reside inside --cas-dir".to_owned());
+    }
     if allow_peers.len() > srx_collab::MAX_HAVE_BLOB_PEERS {
         return Err(format!(
             "--allow-peer count {} exceeds {}",
@@ -597,38 +643,63 @@ pub fn build_anchor_worker_args(
     Ok(argv)
 }
 
+fn build_anchor_child_env(
+    parent: &std::collections::BTreeMap<String, String>,
+) -> std::collections::BTreeMap<String, String> {
+    const ALLOWED_KEYS: &[&str] = &[
+        "PATH",
+        "HOME",
+        "TMPDIR",
+        "TEMP",
+        "TMP",
+        "XDG_STATE_HOME",
+        "XDG_RUNTIME_DIR",
+        "USER",
+        "LOGNAME",
+        "SYSTEMROOT",
+        "COMSPEC",
+        "LOCALAPPDATA",
+        "APPDATA",
+        "USERPROFILE",
+    ];
+    let mut filtered = std::collections::BTreeMap::new();
+    for key in ALLOWED_KEYS {
+        if let Some(val) = parent.get(*key) {
+            filtered.insert((*key).to_owned(), val.clone());
+        }
+    }
+    srx_sandbox_sys::scrub_child_env(&filtered)
+}
+
 fn resolve_anchor_bin(explicit: Option<&Path>) -> Result<PathBuf, String> {
-    let candidate = if let Some(p) = explicit {
-        p.to_path_buf()
-    } else if let Some(env_p) = std::env::var_os("SRX_BLOB_BIN") {
-        PathBuf::from(env_p)
+    let explicit_or_env = if let Some(p) = explicit {
+        Some(p.to_path_buf())
     } else {
-        let exe = std::env::current_exe().map_err(|e| format!("locate current exe: {e}"))?;
-        let parent = exe
-            .parent()
-            .ok_or_else(|| "current exe missing parent directory".to_owned())?;
-        #[cfg(windows)]
-        let name = "srx-blob.exe";
-        #[cfg(not(windows))]
-        let name = "srx-blob";
-        parent.join(name)
+        std::env::var_os("SRX_BLOB_BIN")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
     };
-    let raw = candidate
-        .to_str()
-        .ok_or_else(|| "srx-blob path must be valid UTF-8".to_owned())?;
-    if raw.is_empty()
-        || candidate
-            .components()
-            .any(|c| matches!(c, Component::ParentDir))
-        || raw.chars().any(is_unsafe_blob_char)
-    {
-        return Err("invalid srx-blob binary path".to_owned());
-    }
-    let meta = fs::symlink_metadata(&candidate)
-        .map_err(|e| format!("srx-blob binary not found at {}: {e}", candidate.display()))?;
-    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
-        return Err("srx-blob binary must be a regular non-symlink file".to_owned());
-    }
+    let candidate = if let Some(path) = explicit_or_env {
+        let raw = path
+            .to_str()
+            .ok_or_else(|| "srx-blob path must be valid UTF-8".to_owned())?;
+        if raw.is_empty()
+            || raw.len() > MAX_ANCHOR_PATH_BYTES
+            || raw.starts_with('-')
+            || path.components().any(|c| matches!(c, Component::ParentDir))
+            || raw.chars().any(is_unsafe_blob_char)
+        {
+            return Err("invalid srx-blob binary path".to_owned());
+        }
+        if !srx_sys::is_safe_helper_file(&path) {
+            return Err("srx-blob binary must be a regular non-symlink safe executable".to_owned());
+        }
+        path
+    } else {
+        srx_sys::resolve_helper_bin("srx-blob").ok_or_else(|| {
+            "srx-blob worker binary not found; build with cargo build -p srx-collab --features blob-iroh --bin srx-blob".to_owned()
+        })?
+    };
     Ok(candidate)
 }
 
@@ -651,9 +722,40 @@ fn run_blob_anchor(
         eprintln!("error: {e}");
         return ExitCode::FAILURE;
     }
-    if let Err(e) = fs::create_dir_all(&staging) {
-        eprintln!("error: create staging dir: {e}");
-        return ExitCode::FAILURE;
+    let staging_existed = match fs::symlink_metadata(&staging) {
+        Ok(m) => {
+            if m.file_type().is_symlink() || !m.file_type().is_dir() {
+                eprintln!("error: --staging-dir must be a regular non-symlink directory");
+                return ExitCode::FAILURE;
+            }
+            true
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(e) => {
+            eprintln!("error: stat staging dir: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if !staging_existed {
+        if let Err(e) = fs::create_dir_all(&staging) {
+            eprintln!("error: create staging dir: {e}");
+            return ExitCode::FAILURE;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if let Err(e) = fs::set_permissions(&staging, fs::Permissions::from_mode(0o700)) {
+                eprintln!("error: chmod staging dir 0700: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    match fs::symlink_metadata(&staging) {
+        Ok(m) if !m.file_type().is_symlink() && m.file_type().is_dir() => {}
+        _ => {
+            eprintln!("error: --staging-dir must be a regular non-symlink directory");
+            return ExitCode::FAILURE;
+        }
     }
     match fs::symlink_metadata(&cas) {
         Ok(m) if !m.file_type().is_symlink() && m.file_type().is_dir() => {}
@@ -664,6 +766,15 @@ fn run_blob_anchor(
             );
             return ExitCode::FAILURE;
         }
+    }
+    let (Ok(canon_cas), Ok(canon_staging)) = (fs::canonicalize(&cas), fs::canonicalize(&staging))
+    else {
+        eprintln!("error: failed to canonicalize --cas-dir or --staging-dir");
+        return ExitCode::FAILURE;
+    };
+    if canon_staging == canon_cas || canon_staging.starts_with(&canon_cas) {
+        eprintln!("error: --staging-dir must not equal or reside inside --cas-dir");
+        return ExitCode::FAILURE;
     }
     let bin_path = match resolve_anchor_bin(bin.as_deref()) {
         Ok(p) => p,
@@ -679,7 +790,14 @@ fn run_blob_anchor(
             return ExitCode::FAILURE;
         }
     };
-    match std::process::Command::new(&bin_path).args(&argv).status() {
+    let parent_env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
+    let clean_env = build_anchor_child_env(&parent_env);
+    match std::process::Command::new(&bin_path)
+        .env_clear()
+        .envs(&clean_env)
+        .args(&argv)
+        .status()
+    {
         Ok(status) if status.success() => ExitCode::SUCCESS,
         Ok(status) => match status.code().and_then(|c| u8::try_from(c).ok()) {
             Some(code) => ExitCode::from(code),
@@ -1387,7 +1505,6 @@ pub fn format_magnet_v2_from_torrent(path: &Path) -> Result<String, String> {
     Ok(uri)
 }
 
-#[cfg(unix)]
 fn resolve_state_dir(explicit: Option<PathBuf>) -> PathBuf {
     explicit.unwrap_or_else(crate::default_state_dir)
 }
@@ -1824,10 +1941,13 @@ pub fn cmd_blob(cmd: BlobCommand) -> ExitCode {
             json,
         } => {
             if !room_peers.is_empty()
-                && (peer_addr_json.is_some() || !peers.is_empty() || !trackers.is_empty())
+                && (peer_addr_json.is_some()
+                    || !peers.is_empty()
+                    || !trackers.is_empty()
+                    || !webseeds.is_empty())
             {
                 eprintln!(
-                    "error: --room-peer cannot be combined with --peer-addr-json, --peer, or --tracker"
+                    "error: --room-peer cannot be combined with --peer-addr-json, --peer, --tracker, or --webseed"
                 );
                 return ExitCode::FAILURE;
             }
@@ -3107,5 +3227,133 @@ mod tests {
             )
             .is_err()
         );
+        assert!(
+            build_anchor_worker_args(Path::new("-cas"), Path::new("staging"), &[], None).is_err()
+        );
+        assert!(
+            build_anchor_worker_args(Path::new("cas"), Path::new("--staging"), &[], None).is_err()
+        );
+        let long_path = "a".repeat(MAX_ANCHOR_PATH_BYTES + 1);
+        assert!(
+            build_anchor_worker_args(Path::new(&long_path), Path::new("staging"), &[], None)
+                .is_err()
+        );
+        assert!(build_anchor_worker_args(Path::new("cas"), Path::new("cas"), &[], None).is_err());
+        assert!(
+            build_anchor_worker_args(Path::new("cas"), Path::new("cas/staging"), &[], None)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn build_anchor_child_env_strips_secrets_and_loader_vars() {
+        let mut parent = std::collections::BTreeMap::new();
+        parent.insert("PATH".to_owned(), "/usr/bin:/bin".to_owned());
+        parent.insert("HOME".to_owned(), "/tmp/home".to_owned());
+        parent.insert("TMPDIR".to_owned(), "/tmp".to_owned());
+        parent.insert("LD_PRELOAD".to_owned(), "/evil.so".to_owned());
+        parent.insert("DYLD_INSERT_LIBRARIES".to_owned(), "/evil.dylib".to_owned());
+        parent.insert("OPENAI_API_KEY".to_owned(), "sk-secret".to_owned());
+        parent.insert("AWS_SECRET_ACCESS_KEY".to_owned(), "aws-secret".to_owned());
+        parent.insert("SRX_AUTH_TOKEN".to_owned(), "tok-secret".to_owned());
+
+        let clean = build_anchor_child_env(&parent);
+        assert_eq!(clean.get("PATH").map(String::as_str), Some("/usr/bin:/bin"));
+        assert_eq!(clean.get("HOME").map(String::as_str), Some("/tmp/home"));
+        assert_eq!(clean.get("TMPDIR").map(String::as_str), Some("/tmp"));
+        assert!(!clean.contains_key("LD_PRELOAD"));
+        assert!(!clean.contains_key("DYLD_INSERT_LIBRARIES"));
+        assert!(!clean.contains_key("OPENAI_API_KEY"));
+        assert!(!clean.contains_key("AWS_SECRET_ACCESS_KEY"));
+        assert!(!clean.contains_key("SRX_AUTH_TOKEN"));
+    }
+
+    #[test]
+    fn resolve_anchor_bin_rejects_unsafe_paths_and_accepts_safe_executable() {
+        assert!(resolve_anchor_bin(Some(Path::new("-evil"))).is_err());
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let root = std::env::temp_dir().join(format!(
+                "srx-anchor-bin-test-{}-{}",
+                std::process::id(),
+                now_ns()
+            ));
+            assert!(fs::create_dir_all(&root).is_ok());
+
+            let safe_bin = root.join("srx-blob");
+            assert!(fs::write(&safe_bin, b"#!/bin/sh\n").is_ok());
+            assert!(fs::set_permissions(&safe_bin, fs::Permissions::from_mode(0o700)).is_ok());
+            assert_eq!(resolve_anchor_bin(Some(&safe_bin)), Ok(safe_bin.clone()));
+
+            let non_exec = root.join("non-exec");
+            assert!(fs::write(&non_exec, b"data").is_ok());
+            assert!(fs::set_permissions(&non_exec, fs::Permissions::from_mode(0o600)).is_ok());
+            assert!(resolve_anchor_bin(Some(&non_exec)).is_err());
+
+            let world_write = root.join("world-write");
+            assert!(fs::write(&world_write, b"#!/bin/sh\n").is_ok());
+            assert!(fs::set_permissions(&world_write, fs::Permissions::from_mode(0o777)).is_ok());
+            assert!(resolve_anchor_bin(Some(&world_write)).is_err());
+
+            let sym = root.join("srx-blob-link");
+            assert!(std::os::unix::fs::symlink(&safe_bin, &sym).is_ok());
+            assert!(resolve_anchor_bin(Some(&sym)).is_err());
+
+            let _ = fs::remove_dir_all(&root);
+        }
+    }
+
+    #[test]
+    fn build_room_peers_hint_json_hardens_ids_addrs_files_and_dedups() {
+        let root = std::env::temp_dir().join(format!(
+            "srx-blob-room-peers-harden-{}-{}",
+            std::process::id(),
+            now_ns()
+        ));
+        assert!(fs::create_dir_all(&root).is_ok());
+
+        let pretty = root.join("pretty.json");
+        assert!(
+            fs::write(
+                &pretty,
+                "{\n\t\"endpoint_addr\": {\n\t\t\"id\": \"node-p\",\n\t\t\"addrs\": []\n\t}\n}\n",
+            )
+            .is_ok()
+        );
+        let dup = r#"{"id":"node-p","addrs":[]}"#.to_owned();
+        let encoded = build_room_peers_hint_json(&[format!("@{}", pretty.display()), dup])
+            .unwrap_or_else(|e| panic!("pretty+dup: {e}"))
+            .unwrap_or_else(|| panic!("expected Some hint"));
+        let parsed: serde_json::Value =
+            serde_json::from_str(&encoded).unwrap_or_else(|e| panic!("decode: {e}"));
+        let arr = parsed
+            .get("room_peers")
+            .and_then(|v| v.as_array())
+            .unwrap_or_else(|| panic!("missing room_peers"));
+        assert_eq!(arr.len(), 1);
+        assert_eq!(arr[0].get("id").and_then(|v| v.as_str()), Some("node-p"));
+
+        let bidi = root.join("bidi.json");
+        assert!(fs::write(&bidi, "{\"id\":\"node\u{202E}a\"}").is_ok());
+        assert!(build_room_peers_hint_json(&[format!("@{}", bidi.display())]).is_err());
+
+        let ctrl = root.join("ctrl.json");
+        assert!(fs::write(&ctrl, "{\"id\":\"node\u{0007}a\"}").is_ok());
+        assert!(build_room_peers_hint_json(&[format!("@{}", ctrl.display())]).is_err());
+
+        assert!(build_room_peers_hint_json(&[r#"{"id":"bad id"}"#.to_owned()]).is_err());
+        let long_id = "x".repeat(MAX_ROOM_PEER_ID_BYTES + 1);
+        assert!(build_room_peers_hint_json(&[format!(r#"{{"id":"{long_id}"}}"#)]).is_err());
+
+        let many_addrs: Vec<serde_json::Value> = (0..=MAX_ROOM_PEER_ADDRS)
+            .map(|i| serde_json::json!({ "Ip": format!("127.0.0.1:{}", 9000 + i) }))
+            .collect();
+        let oversized_addrs =
+            serde_json::json!({ "id": "node-z", "addrs": many_addrs }).to_string();
+        assert!(build_room_peers_hint_json(&[oversized_addrs]).is_err());
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

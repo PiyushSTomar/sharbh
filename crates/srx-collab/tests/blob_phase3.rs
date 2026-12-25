@@ -517,13 +517,21 @@ async fn iroh_have_blob_discovery_rate_limit_anti_spoof_and_allowlist() {
         })
         .unwrap_or_else(|e| panic!("insert adv: {e}"));
 
-    // 1. Unauthorized peer (Node C) is rejected by allowlist.
+    // 1. Unauthorized peer (Node C) is rejected by allowlist on both HAVE_BLOB_ALPN and iroh_blobs::ALPN.
     assert!(
         node_c
             .query_have_blob(node_a.endpoint_addr(), hash)
             .await
             .is_err(),
         "unallowlisted peer must be rejected by HaveBlobProtocolHandler"
+    );
+    let unauth_slot = base.join("staging").join("unauth.part");
+    assert!(
+        node_c
+            .fetch_to_staging_slot(hash, node_a.endpoint_addr(), &unauth_slot)
+            .await
+            .is_err(),
+        "unallowlisted peer must be rejected by AllowlistedBlobsHandler"
     );
 
     // 2. Spoofed sender_node_id is rejected with InvalidRequest (anti-spoofing).
@@ -545,9 +553,16 @@ async fn iroh_have_blob_discovery_rate_limit_anti_spoof_and_allowlist() {
         .unwrap_or_else(|e| panic!("missing query: {e}"));
     assert_eq!(missing_reply.status, HaveBlobReplyStatus::NotFound);
 
-    // 4. discover_blob_peer skips Node C and finds Node A (token 2 of 4), then downloads blob.
+    // 4. discover_blob_peer deduplicates candidates, skips Node C, and finds Node A (token 2 of 4), then downloads blob.
     let found = node_b
-        .discover_blob_peer(&[node_c.endpoint_addr(), node_a.endpoint_addr()], hash)
+        .discover_blob_peer(
+            &[
+                node_c.endpoint_addr(),
+                node_c.endpoint_addr(),
+                node_a.endpoint_addr(),
+            ],
+            hash,
+        )
         .await
         .unwrap_or_else(|e| panic!("discover_blob_peer: {e}"))
         .unwrap_or_else(|| panic!("expected Node A to advertise blob"));

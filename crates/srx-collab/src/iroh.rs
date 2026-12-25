@@ -229,11 +229,23 @@ impl HaveBlobProtocolHandler {
         inventory: Arc<HaveBlobInventory>,
         allowed_peers: Option<BTreeSet<[u8; 32]>>,
     ) -> Self {
+        Self::with_shared_allowlist(
+            local_node_id,
+            inventory,
+            Arc::new(Mutex::new(allowed_peers)),
+        )
+    }
+
+    fn with_shared_allowlist(
+        local_node_id: [u8; 32],
+        inventory: Arc<HaveBlobInventory>,
+        allowed_peers: Arc<Mutex<Option<BTreeSet<[u8; 32]>>>>,
+    ) -> Self {
         Self {
             local_node_id,
             inventory,
             limiter: Arc::new(HaveBlobRateLimiter::new()),
-            allowed_peers: Arc::new(Mutex::new(allowed_peers)),
+            allowed_peers,
             started_at: Instant::now(),
         }
     }
@@ -276,10 +288,11 @@ impl ProtocolHandler for HaveBlobProtocolHandler {
         }
         let mut handled = 0usize;
         while handled < MAX_HAVE_BLOB_STREAMS_PER_CONN {
-            let (mut send, mut recv) = match connection.accept_bi().await {
-                Ok(streams) => streams,
-                Err(_) => break,
-            };
+            let (mut send, mut recv) =
+                match tokio::time::timeout(HAVE_BLOB_IO_TIMEOUT, connection.accept_bi()).await {
+                    Ok(Ok(streams)) => streams,
+                    Ok(Err(_)) | Err(_) => break,
+                };
             handled += 1;
             let query: HaveBlobQuery = match read_have_blob_frame(&mut recv).await {
                 Ok(q) => q,
@@ -336,6 +349,36 @@ impl ProtocolHandler for HaveBlobProtocolHandler {
             }
         }
         Ok(())
+    }
+}
+
+#[derive(Debug, Clone)]
+struct AllowlistedBlobsHandler {
+    inner: BlobsProtocol,
+    allowed_peers: Arc<Mutex<Option<BTreeSet<[u8; 32]>>>>,
+}
+
+impl AllowlistedBlobsHandler {
+    fn is_peer_allowed(&self, peer_id: &[u8; 32]) -> bool {
+        match self.allowed_peers.lock() {
+            Ok(guard) => guard.as_ref().is_none_or(|set| set.contains(peer_id)),
+            Err(_) => false,
+        }
+    }
+}
+
+impl ProtocolHandler for AllowlistedBlobsHandler {
+    async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
+        let remote_id = *connection.remote_id().as_bytes();
+        if !self.is_peer_allowed(&remote_id) {
+            connection.close(1u32.into(), b"unauthorized_peer");
+            return Ok(());
+        }
+        self.inner.accept(connection).await
+    }
+
+    async fn shutdown(&self) {
+        self.inner.shutdown().await;
     }
 }
 
@@ -573,11 +616,19 @@ impl IrohBlobNode {
             .bind()
             .await
             .map_err(|e| CollabError::Transport(format!("bind iroh have_blob endpoint: {e}")))?;
-        let have_blob_handler =
-            HaveBlobProtocolHandler::new(*endpoint.id().as_bytes(), inventory, allowed_peers);
+        let shared_allow = Arc::new(Mutex::new(allowed_peers));
+        let have_blob_handler = HaveBlobProtocolHandler::with_shared_allowlist(
+            *endpoint.id().as_bytes(),
+            inventory,
+            shared_allow.clone(),
+        );
         let blobs = BlobsProtocol::new(&store, None);
+        let blobs_handler = AllowlistedBlobsHandler {
+            inner: blobs,
+            allowed_peers: shared_allow,
+        };
         let router = Router::builder(endpoint.clone())
-            .accept(ALPN, blobs)
+            .accept(ALPN, blobs_handler)
             .accept(HAVE_BLOB_ALPN, have_blob_handler)
             .spawn();
         Ok(Self {
@@ -603,9 +654,9 @@ impl IrohBlobNode {
         .await
         .map_err(|_| CollabError::Transport("connect have_blob peer timed out".to_owned()))?
         .map_err(|e| CollabError::Transport(format!("connect have_blob peer: {e}")))?;
-        let (mut send, mut recv) = conn
-            .open_bi()
+        let (mut send, mut recv) = tokio::time::timeout(HAVE_BLOB_IO_TIMEOUT, conn.open_bi())
             .await
+            .map_err(|_| CollabError::Transport("open have_blob stream timed out".to_owned()))?
             .map_err(|e| CollabError::Transport(format!("open have_blob stream: {e}")))?;
         let res = async {
             write_have_blob_frame(&mut send, query).await?;
@@ -673,8 +724,9 @@ impl IrohBlobNode {
             )));
         }
         let self_id = self.endpoint.id();
+        let mut seen = BTreeSet::new();
         for candidate in candidates {
-            if candidate.id == self_id {
+            if candidate.id == self_id || !seen.insert(candidate.id) {
                 continue;
             }
             if let Ok(reply) = self.query_have_blob(candidate.clone(), root_blake3).await
