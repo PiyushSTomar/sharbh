@@ -278,6 +278,31 @@ pub fn verify_site_all(
                 "Flagship WASM '{wasm_rel}' hash prefix does not match SHA-256 '{wasm_h}'."
             )));
         }
+        if !wasm_bytes.starts_with(b"\0asm") {
+            return Err(SiteError::SecurityViolation(format!(
+                "Flagship WASM '{wasm_rel}' does not start with valid WASM magic bytes."
+            )));
+        }
+        let boot_text = std::str::from_utf8(&boot_bytes).map_err(|e| {
+            SiteError::SecurityViolation(format!(
+                "Flagship boot script '{boot_rel}' is not valid UTF-8: {e}"
+            ))
+        })?;
+        for banned in [
+            ".style.",
+            "innerHTML",
+            "outerHTML",
+            "insertAdjacentHTML",
+            "document.write",
+            "eval(",
+            "new Function",
+        ] {
+            if boot_text.contains(banned) {
+                return Err(SiteError::SecurityViolation(format!(
+                    "Flagship boot script '{boot_rel}' contains banned pattern '{banned}'."
+                )));
+            }
+        }
         let boot_gz = deterministic_gzip_len(&boot_bytes)?;
         if boot_gz > FLAGSHIP_BOOT_JS_GZIP_HARD_CAP {
             return Err(SiteError::BudgetExceeded(format!(
@@ -900,6 +925,28 @@ fn verify_website_headers_all(
                     )));
                 }
             }
+            for forbidden in [
+                "'unsafe-inline'",
+                "blob:",
+                "data:",
+                "X-Frame-Options:",
+                "X-Content-Type-Options:",
+                "Referrer-Policy:",
+            ] {
+                if sec.contains(forbidden) {
+                    return Err(SiteError::SecurityViolation(format!(
+                        "_headers '{pat}' must not contain '{forbidden}'."
+                    )));
+                }
+            }
+        }
+    } else {
+        for pat in ["/learn/play/metro/*", "/learn/play/vault/*"] {
+            if sections.contains_key(pat) {
+                return Err(SiteError::SecurityViolation(format!(
+                    "_headers must not expose '{pat}' when flagship arcade is disabled."
+                )));
+            }
         }
     }
     if allow_replay {
@@ -1035,35 +1082,70 @@ fn verify_flagship_script_tag(
             "{rel_out}: flagship script tag missing '{want_gid}'."
         )));
     }
-    if let Some(expected) = boot_rel
-        && !tag.contains(&format!("/{expected}"))
-    {
-        return Err(SiteError::SecurityViolation(format!(
-            "{rel_out}: flagship script src missing '/{expected}'."
-        )));
+    if let Some(expected) = boot_rel {
+        let needle = format!("/{expected}");
+        if !extract_attr_value(tag, "src").is_some_and(|v| url_matches_asset_rel(v, &needle)) {
+            return Err(SiteError::SecurityViolation(format!(
+                "{rel_out}: flagship script src missing '{needle}'."
+            )));
+        }
     }
     if let Some(expected) = boot_sri
-        && !tag.contains(&format!("integrity=\"{expected}\""))
+        && extract_attr_value(tag, "integrity") != Some(expected)
     {
         return Err(SiteError::SecurityViolation(format!(
             "{rel_out}: flagship boot SRI mismatch."
         )));
     }
-    if let Some(expected) = wasm_rel
-        && !tag.contains(&format!("/{expected}"))
-    {
-        return Err(SiteError::SecurityViolation(format!(
-            "{rel_out}: flagship script missing '/{expected}'."
-        )));
+    if let Some(expected) = wasm_rel {
+        let needle = format!("/{expected}");
+        if !extract_attr_value(tag, "data-wasm").is_some_and(|v| url_matches_asset_rel(v, &needle))
+        {
+            return Err(SiteError::SecurityViolation(format!(
+                "{rel_out}: flagship script data-wasm missing '{needle}'."
+            )));
+        }
     }
     if let Some(expected) = wasm_sri
-        && !tag.contains(&format!("data-wasm-sri=\"{expected}\""))
+        && extract_attr_value(tag, "data-wasm-sri") != Some(expected)
     {
         return Err(SiteError::SecurityViolation(format!(
             "{rel_out}: flagship WASM SRI mismatch."
         )));
     }
     Ok(())
+}
+
+fn extract_attr_value<'a>(tag: &'a str, attr: &str) -> Option<&'a str> {
+    let needle = format!("{attr}=\"");
+    let mut from = 0usize;
+    while let Some(pos_rel) = tag[from..].find(&needle) {
+        let pos = from + pos_rel;
+        let preceded_by_ws = pos > 0 && tag.as_bytes()[pos - 1].is_ascii_whitespace();
+        if preceded_by_ws {
+            let val_start = pos + needle.len();
+            let val_end_rel = tag[val_start..].find('"')?;
+            return Some(&tag[val_start..val_start + val_end_rel]);
+        }
+        from = pos + needle.len();
+    }
+    None
+}
+
+fn url_matches_asset_rel(url: &str, needle: &str) -> bool {
+    let (path, rest) = match url.split_once('?') {
+        Some((p, q)) => (p, Some(q)),
+        None => (url, None),
+    };
+    if !path.ends_with(needle) {
+        return false;
+    }
+    match rest {
+        None => true,
+        Some(q) => q
+            .strip_prefix("v=")
+            .is_some_and(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_hexdigit())),
+    }
 }
 
 fn verify_island_script_tag(
@@ -1901,7 +1983,7 @@ mod tests {
     use super::{
         check_external_assets, check_inline_event_handlers, check_internal_links,
         check_media_elements, contains_standalone_consumer_srx, verify_emitted_svg,
-        verify_website_headers,
+        verify_flagship_script_tag, verify_website_headers, verify_website_headers_all,
     };
     use std::fs;
     use std::path::Path;
@@ -1976,6 +2058,119 @@ mod tests {
         );
         assert!(verify_website_headers(&valid_island, false, false, true).is_ok());
         assert!(verify_website_headers(&valid_island, false, false, false).is_err());
+    }
+
+    #[test]
+    fn website_headers_enforce_flagship_csp_isolation_and_forbid_leaks() {
+        let base = "/*\n  script-src 'none'\n  font-src 'self'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Permissions-Policy: camera=()\n\n/investors/*\n  ! Content-Security-Policy\n  Content-Security-Policy: script-src 'none'; font-src 'self'; media-src 'self'\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/pitch/media/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n  Access-Control-Allow-Origin: *\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n";
+        let csp = "  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n";
+        let metro_only = format!("{base}\n/learn/play/metro/*\n{csp}");
+        let valid_flagship = format!("{metro_only}\n/learn/play/vault/*\n{csp}");
+
+        assert!(verify_website_headers_all(&valid_flagship, false, false, false, true).is_ok());
+        assert!(verify_website_headers_all(&metro_only, false, false, false, true).is_err());
+        assert!(verify_website_headers_all(&valid_flagship, false, false, false, false).is_err());
+        assert!(verify_website_headers_all(&metro_only, false, false, false, false).is_err());
+
+        for bad_tok in [
+            "'unsafe-inline'",
+            "blob:",
+            "data:",
+            "X-Frame-Options:",
+            "X-Content-Type-Options:",
+            "Referrer-Policy:",
+        ] {
+            let poisoned = format!("{metro_only}  {bad_tok} bad\n\n/learn/play/vault/*\n{csp}");
+            assert!(
+                verify_website_headers_all(&poisoned, false, false, false, true).is_err(),
+                "expected headers verifier to reject '{bad_tok}'"
+            );
+        }
+    }
+
+    #[test]
+    fn flagship_script_tag_verifier_enforces_exact_src_wasm_and_sri_bindings() {
+        let boot_rel = "assets/flagship/aaaaaaaaaaaa-srx_flagship.js";
+        let wasm_rel = "assets/flagship/bbbbbbbbbbbb-srx_flagship.wasm";
+        let boot_sri = "sha256-bootok==";
+        let wasm_sri = "sha256-wasmok==";
+
+        let metro_ok = format!(
+            r#"<script type="module" src="/{boot_rel}" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="1" data-wasm="/{wasm_rel}" data-wasm-sri="{wasm_sri}"></script>"#
+        );
+        let vault_ok = format!(
+            r#"<script type="module" src="/{boot_rel}" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="2" data-wasm="/{wasm_rel}" data-wasm-sri="{wasm_sri}"></script>"#
+        );
+        assert!(
+            verify_flagship_script_tag(
+                "learn/play/metro/index.html",
+                &metro_ok,
+                Some(boot_rel),
+                Some(boot_sri),
+                Some(wasm_rel),
+                Some(wasm_sri),
+            )
+            .is_ok()
+        );
+        assert!(
+            verify_flagship_script_tag(
+                "learn/play/vault/index.html",
+                &vault_ok,
+                Some(boot_rel),
+                Some(boot_sri),
+                Some(wasm_rel),
+                Some(wasm_sri),
+            )
+            .is_ok()
+        );
+
+        let metro_ok_ver = format!(
+            r#"<script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="1" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script>"#
+        );
+        assert!(
+            verify_flagship_script_tag(
+                "learn/play/metro/index.html",
+                &metro_ok_ver,
+                Some(boot_rel),
+                Some(boot_sri),
+                Some(wasm_rel),
+                Some(wasm_sri),
+            )
+            .is_ok()
+        );
+
+        let swapped = format!(
+            r#"<script type="module" src="/{wasm_rel}" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="1" data-wasm="/{boot_rel}" data-wasm-sri="{wasm_sri}"></script>"#
+        );
+        let bad_query = metro_ok.replace(&format!("/{boot_rel}"), &format!("/{boot_rel}?x=1"));
+        let wrong_gid = vault_ok.clone();
+        let bad_boot_sri = metro_ok.replace(boot_sri, "sha256-bad==");
+        let bad_wasm_sri = metro_ok.replace(wasm_sri, "sha256-bad==");
+        let inline_body = metro_ok.replace("</script>", "alert(1)</script>");
+        let no_module = metro_ok.replace("type=\"module\" ", "");
+
+        for bad in [
+            swapped,
+            bad_query,
+            wrong_gid,
+            bad_boot_sri,
+            bad_wasm_sri,
+            inline_body,
+            no_module,
+        ] {
+            assert!(
+                verify_flagship_script_tag(
+                    "learn/play/metro/index.html",
+                    &bad,
+                    Some(boot_rel),
+                    Some(boot_sri),
+                    Some(wasm_rel),
+                    Some(wasm_sri),
+                )
+                .is_err(),
+                "expected flagship script tag verifier to reject: {bad}"
+            );
+        }
     }
 
     #[test]

@@ -132,6 +132,12 @@ mod tests {
             "boot.js must not mutate inline styles under style-src 'self'"
         );
         assert!(!boot.contains("innerHTML"));
+        assert!(!boot.contains("outerHTML"));
+        assert!(!boot.contains("insertAdjacentHTML"));
+        assert!(!boot.contains("document.write"));
+        assert!(!boot.contains("eval("));
+        assert!(!boot.contains("new Function"));
+        assert!(boot.contains("querySelector('script[data-game-id][data-wasm]')"));
         assert!(boot.contains("EXT_color_buffer_float"));
         assert!(boot.contains("webglcontextlost"));
         assert!(boot.contains("RGBM RGBA8"));
