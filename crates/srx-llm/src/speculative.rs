@@ -364,13 +364,55 @@ pub struct FleetSpecPlan {
     pub spec_run_argv: Vec<String>,
 }
 
-fn validate_clean_spec_path(raw: &str, label: &str) -> Result<(), String> {
+const MAX_SPEC_PATH_BYTES: usize = 4_096;
+const MAX_VERIFIER_SPEC_BYTES: usize = 128;
+
+fn is_unsafe_spec_char(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{061C}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{FEFF}'
+                | '\u{E0000}'..='\u{E007F}'
+        )
+}
+
+fn validate_verifier_fields(name: &str, device: &str) -> Result<(), String> {
+    if name.is_empty()
+        || name.len() > 32
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err(
+            "invalid verifier name: use 1..=32 ASCII letters, digits, '-' or '_'".to_owned(),
+        );
+    }
+    if device != "cpu" && device != "metal" {
+        return Err("invalid verifier device: expected 'cpu' or 'metal'".to_owned());
+    }
+    Ok(())
+}
+
+fn validate_clean_spec_path(
+    raw: &str,
+    label: &str,
+    forbid_equals_and_root: bool,
+) -> Result<(), String> {
     if raw.is_empty()
-        || raw.chars().any(char::is_control)
+        || raw.len() > MAX_SPEC_PATH_BYTES
+        || raw.chars().any(is_unsafe_spec_char)
+        || raw.contains('\\')
         || Path::new(raw)
             .components()
             .any(|c| matches!(c, Component::ParentDir))
     {
+        return Err(format!("invalid {label} path"));
+    }
+    if forbid_equals_and_root && (raw.contains('=') || raw.trim_end_matches('/').is_empty()) {
         return Err(format!("invalid {label} path"));
     }
     Ok(())
@@ -378,36 +420,21 @@ fn validate_clean_spec_path(raw: &str, label: &str) -> Result<(), String> {
 
 /// Parses `<name>` or `<name>:<device>` for `srx-llm spec-plan`.
 pub fn parse_fleet_verifier_spec(raw: &str) -> Result<FleetVerifierSpec, String> {
-    if raw.is_empty() || raw.chars().any(char::is_control) {
+    if raw.is_empty() || raw.len() > MAX_VERIFIER_SPEC_BYTES || raw.chars().any(is_unsafe_spec_char)
+    {
         return Err("invalid --verifier specification".to_owned());
     }
     let parts: Vec<&str> = raw.split(':').collect();
     if parts.len() != 1 && parts.len() != 2 {
-        return Err(format!(
-            "invalid --verifier '{raw}': expected <name>[:<device>]"
-        ));
+        return Err("invalid --verifier specification: expected <name>[:<device>]".to_owned());
     }
     let name = parts[0];
-    if name.is_empty()
-        || name.len() > 32
-        || !name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-    {
-        return Err(format!(
-            "invalid verifier name '{name}': use 1..=32 ASCII letters, digits, '-' or '_'"
-        ));
-    }
     let device = if parts.len() == 2 {
         parts[1].to_ascii_lowercase()
     } else {
         "cpu".to_owned()
     };
-    if device != "cpu" && device != "metal" {
-        return Err(format!(
-            "invalid device '{device}' for verifier '{name}': expected 'cpu' or 'metal'"
-        ));
-    }
+    validate_verifier_fields(name, &device)?;
     Ok(FleetVerifierSpec {
         name: name.to_owned(),
         device,
@@ -496,15 +523,16 @@ pub fn build_fleet_spec_plan(
             opts.draft_device
         ));
     }
-    validate_clean_spec_path(&opts.draft_path, "--draft-gguf")?;
-    validate_clean_spec_path(&opts.target_path, "--target-gguf")?;
-    validate_clean_spec_path(&opts.sock_dir, "--sock-dir")?;
-    validate_clean_spec_path(&opts.state_dir, "--state-dir")?;
+    validate_clean_spec_path(&opts.draft_path, "--draft-gguf", false)?;
+    validate_clean_spec_path(&opts.target_path, "--target-gguf", false)?;
+    validate_clean_spec_path(&opts.sock_dir, "--sock-dir", true)?;
+    validate_clean_spec_path(&opts.state_dir, "--state-dir", true)?;
 
     let mut seen_names = BTreeSet::new();
     for v in verifiers {
+        validate_verifier_fields(&v.name, &v.device)?;
         if !seen_names.insert(v.name.as_str()) {
-            return Err(format!("duplicate verifier name '{}'", v.name));
+            return Err("duplicate verifier name".to_owned());
         }
     }
 
@@ -634,4 +662,112 @@ pub fn build_fleet_spec_plan(
         coord_mesh_argv,
         spec_run_argv,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        FleetVerifierSpec, SpecPlanOptions, SpeculativeGateConfig, build_fleet_spec_plan,
+        parse_fleet_verifier_spec,
+    };
+    use crate::fit::{GgufHeaderSummary, KvQuantMode};
+    use srx_proto::EgressTier;
+
+    fn sample_header() -> GgufHeaderSummary {
+        GgufHeaderSummary {
+            version: 3,
+            tensor_count: 10,
+            file_size_bytes: 1024 * 1024,
+            architecture: "llama".to_owned(),
+            name: Some("sample".to_owned()),
+            file_type: None,
+            quant_label: "Q4_K_M".to_owned(),
+            block_count: Some(2),
+            embedding_length: Some(256),
+            head_count: Some(4),
+            head_count_kv: Some(4),
+            key_length: Some(64),
+            context_length: Some(4096),
+            expert_count: None,
+            expert_used_count: None,
+            sliding_window: None,
+        }
+    }
+
+    fn sample_opts() -> SpecPlanOptions {
+        SpecPlanOptions {
+            draft_path: "/models/draft.gguf".to_owned(),
+            target_path: "/models/target.gguf".to_owned(),
+            draft_device: "cpu".to_owned(),
+            context_tokens: 2048,
+            kv_quant: KvQuantMode::Q8_0,
+            egress: EgressTier::LanVpnMesh,
+            rtt_ms: 5,
+            gate: SpeculativeGateConfig::default(),
+            greedy: true,
+            sock_dir: "/tmp/srx-spec-sock".to_owned(),
+            state_dir: "/tmp/srx-spec-state".to_owned(),
+        }
+    }
+
+    #[test]
+    fn fleet_spec_plan_and_verifier_parser_fail_closed() {
+        let h = sample_header();
+        let tok = [0x11u8; 32];
+        let base_v = [FleetVerifierSpec {
+            name: "node-1".to_owned(),
+            device: "cpu".to_owned(),
+        }];
+        assert!(build_fleet_spec_plan(&h, &h, &tok, &tok, &base_v, &sample_opts()).is_ok());
+
+        for bad_v in [
+            FleetVerifierSpec {
+                name: "../evil".to_owned(),
+                device: "cpu".to_owned(),
+            },
+            FleetVerifierSpec {
+                name: "node=1".to_owned(),
+                device: "cpu".to_owned(),
+            },
+            FleetVerifierSpec {
+                name: "node-1".to_owned(),
+                device: "cuda".to_owned(),
+            },
+        ] {
+            assert!(build_fleet_spec_plan(&h, &h, &tok, &tok, &[bad_v], &sample_opts()).is_err());
+        }
+
+        let bad_sock = SpecPlanOptions {
+            sock_dir: "/tmp/a=b".to_owned(),
+            ..sample_opts()
+        };
+        assert!(build_fleet_spec_plan(&h, &h, &tok, &tok, &base_v, &bad_sock).is_err());
+
+        let bad_state = SpecPlanOptions {
+            state_dir: "/".to_owned(),
+            ..sample_opts()
+        };
+        assert!(build_fleet_spec_plan(&h, &h, &tok, &tok, &base_v, &bad_state).is_err());
+
+        let bad_bidi = SpecPlanOptions {
+            draft_path: "/models/a\u{202E}b.gguf".to_owned(),
+            ..sample_opts()
+        };
+        assert!(build_fleet_spec_plan(&h, &h, &tok, &tok, &base_v, &bad_bidi).is_err());
+
+        let bad_backslash = SpecPlanOptions {
+            target_path: "a\\..\\b.gguf".to_owned(),
+            ..sample_opts()
+        };
+        assert!(build_fleet_spec_plan(&h, &h, &tok, &tok, &base_v, &bad_backslash).is_err());
+
+        for raw in [
+            "secret\u{E0061}node:cpu".to_owned(),
+            "a".repeat(200),
+            "bad\u{202E}name".to_owned(),
+        ] {
+            let err = parse_fleet_verifier_spec(&raw).err().unwrap_or_default();
+            assert!(!err.contains(&raw));
+        }
+    }
 }

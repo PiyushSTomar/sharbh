@@ -2250,6 +2250,11 @@ pub fn gguf_header_tokenizer_sha256(path: &Path) -> Result<[u8; 32], LlmError> {
         let vtype = read_u32(&mut reader, "gguf metadata value type")?;
         match key.as_str() {
             "tokenizer.ggml.model" if vtype == 8 => {
+                if tok_model.is_some() {
+                    return Err(LlmError::TransportFailed {
+                        detail: "duplicate gguf key tokenizer.ggml.model".to_owned(),
+                    });
+                }
                 tok_model = Some(read_string(
                     &mut reader,
                     MAX_KEY_BYTES,
@@ -2257,12 +2262,27 @@ pub fn gguf_header_tokenizer_sha256(path: &Path) -> Result<[u8; 32], LlmError> {
                 )?);
             }
             "tokenizer.ggml.tokens" if vtype == 9 => {
+                if tok_tokens.is_some() {
+                    return Err(LlmError::TransportFailed {
+                        detail: "duplicate gguf key tokenizer.ggml.tokens".to_owned(),
+                    });
+                }
                 tok_tokens = Some(read_string_array(&mut reader, "tokenizer.ggml.tokens")?);
             }
             "tokenizer.ggml.merges" if vtype == 9 => {
+                if tok_merges.is_some() {
+                    return Err(LlmError::TransportFailed {
+                        detail: "duplicate gguf key tokenizer.ggml.merges".to_owned(),
+                    });
+                }
                 tok_merges = Some(read_string_array(&mut reader, "tokenizer.ggml.merges")?);
             }
             "tokenizer.ggml.bos_token_id" => {
+                if bos_id.is_some() {
+                    return Err(LlmError::TransportFailed {
+                        detail: "duplicate gguf key tokenizer.ggml.bos_token_id".to_owned(),
+                    });
+                }
                 if let Some(v) = read_int_as_u32(&mut reader, vtype)? {
                     bos_id = Some(v);
                 } else {
@@ -2270,6 +2290,11 @@ pub fn gguf_header_tokenizer_sha256(path: &Path) -> Result<[u8; 32], LlmError> {
                 }
             }
             "tokenizer.ggml.eos_token_id" => {
+                if eos_id.is_some() {
+                    return Err(LlmError::TransportFailed {
+                        detail: "duplicate gguf key tokenizer.ggml.eos_token_id".to_owned(),
+                    });
+                }
                 if let Some(v) = read_int_as_u32(&mut reader, vtype)? {
                     eos_id = Some(v);
                 } else {
@@ -2283,6 +2308,11 @@ pub fn gguf_header_tokenizer_sha256(path: &Path) -> Result<[u8; 32], LlmError> {
     let tokens = tok_tokens.ok_or_else(|| LlmError::TransportFailed {
         detail: "gguf metadata is missing tokenizer.ggml.tokens".to_owned(),
     })?;
+    if tokens.is_empty() {
+        return Err(LlmError::TransportFailed {
+            detail: "gguf tokenizer.ggml.tokens must not be empty".to_owned(),
+        });
+    }
 
     let mut hasher = Sha256::new();
     hasher.update(b"sharbh/spec-tok/v1\0");
@@ -3579,5 +3609,45 @@ mod tests {
         }
 
         let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn gguf_header_tokenizer_sha256_rejects_duplicate_and_empty_tokens() {
+        let push_tokens_kv = |buf: &mut Vec<u8>, toks: &[&str]| {
+            push_str(buf, "tokenizer.ggml.tokens");
+            buf.extend_from_slice(&9u32.to_le_bytes());
+            buf.extend_from_slice(&8u32.to_le_bytes());
+            buf.extend_from_slice(&(toks.len() as u64).to_le_bytes());
+            for t in toks {
+                push_str(buf, t);
+            }
+        };
+
+        // Empty tokens array must fail closed.
+        let mut empty_buf = Vec::new();
+        empty_buf.extend_from_slice(b"GGUF");
+        empty_buf.extend_from_slice(&3u32.to_le_bytes());
+        empty_buf.extend_from_slice(&0u64.to_le_bytes());
+        empty_buf.extend_from_slice(&1u64.to_le_bytes());
+        push_tokens_kv(&mut empty_buf, &[]);
+        let p_empty = tmp_path("tok-empty");
+        std::fs::write(&p_empty, &empty_buf).unwrap_or_else(|e| panic!("write empty gguf: {e}"));
+        let res_empty = super::gguf_header_tokenizer_sha256(&p_empty);
+        let _ = std::fs::remove_file(&p_empty);
+        assert!(res_empty.is_err(), "empty tokens must be rejected");
+
+        // Duplicate tokenizer.ggml.tokens key must fail closed.
+        let mut dup_buf = Vec::new();
+        dup_buf.extend_from_slice(b"GGUF");
+        dup_buf.extend_from_slice(&3u32.to_le_bytes());
+        dup_buf.extend_from_slice(&0u64.to_le_bytes());
+        dup_buf.extend_from_slice(&2u64.to_le_bytes());
+        push_tokens_kv(&mut dup_buf, &["a"]);
+        push_tokens_kv(&mut dup_buf, &["b"]);
+        let p_dup = tmp_path("tok-dup");
+        std::fs::write(&p_dup, &dup_buf).unwrap_or_else(|e| panic!("write dup gguf: {e}"));
+        let res_dup = super::gguf_header_tokenizer_sha256(&p_dup);
+        let _ = std::fs::remove_file(&p_dup);
+        assert!(res_dup.is_err(), "duplicate tokens key must be rejected");
     }
 }
