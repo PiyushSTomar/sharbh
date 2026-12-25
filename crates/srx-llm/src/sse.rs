@@ -476,10 +476,9 @@ pub fn build_provider_request_body_ext(
                         .and_then(serde_json::Value::as_str)
                         .is_some_and(|r| r == "system");
                     if is_system {
-                        if let Some(s) = item.get("content").and_then(serde_json::Value::as_str)
-                            && !s.is_empty()
-                        {
-                            instructions.push(s.to_owned());
+                        let text = extract_message_text(&item);
+                        if !text.is_empty() {
+                            instructions.push(text);
                         }
                     } else {
                         input.push(item);
@@ -650,10 +649,7 @@ pub fn build_provider_request_body_ext(
                         .get("role")
                         .and_then(serde_json::Value::as_str)
                         .unwrap_or("user");
-                    let text = item
-                        .get("content")
-                        .and_then(serde_json::Value::as_str)
-                        .unwrap_or_default();
+                    let text = extract_message_text(&item);
                     if raw_role == "system" {
                         system_parts.push(serde_json::json!({ "text": text }));
                         continue;
@@ -663,18 +659,25 @@ pub fn build_provider_request_body_ext(
                     } else {
                         "user"
                     };
-                    let mut parts = vec![serde_json::json!({ "text": text })];
-                    if role == "user" && !extras.attachments.is_empty() {
-                        for att in &extras.attachments {
-                            parts.push(serde_json::json!({
-                                "inlineData": {
-                                    "mimeType": att.media_type,
-                                    "data": att.base64_data,
-                                }
-                            }));
-                        }
-                    }
+                    let parts = vec![serde_json::json!({ "text": text })];
                     contents.push(serde_json::json!({ "role": role, "parts": parts }));
+                }
+            }
+            if !extras.attachments.is_empty()
+                && let Some(parts) = contents
+                    .iter_mut()
+                    .rev()
+                    .find(|c| c.get("role").and_then(serde_json::Value::as_str) == Some("user"))
+                    .and_then(|c| c.get_mut("parts"))
+                    .and_then(serde_json::Value::as_array_mut)
+            {
+                for att in &extras.attachments {
+                    parts.push(serde_json::json!({
+                        "inlineData": {
+                            "mimeType": att.media_type,
+                            "data": att.base64_data,
+                        }
+                    }));
                 }
             }
             let mut body = serde_json::Map::new();
@@ -711,10 +714,7 @@ pub fn build_provider_request_body_ext(
                         .get("role")
                         .and_then(serde_json::Value::as_str)
                         .unwrap_or("user");
-                    let text = item
-                        .get("content")
-                        .and_then(serde_json::Value::as_str)
-                        .unwrap_or_default();
+                    let text = extract_message_text(&item);
                     if raw_role == "system" {
                         system_blocks.push(serde_json::json!({ "text": text }));
                         continue;
@@ -771,6 +771,19 @@ pub fn build_provider_request_body_ext(
                 }
             })
         }
+    }
+}
+
+fn extract_message_text(item: &serde_json::Value) -> String {
+    match item.get("content") {
+        Some(serde_json::Value::String(s)) => s.clone(),
+        Some(serde_json::Value::Array(blocks)) => blocks
+            .iter()
+            .filter_map(|b| b.get("text").and_then(serde_json::Value::as_str))
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => String::new(),
     }
 }
 

@@ -3639,3 +3639,133 @@ async fn router_bulk_wave_skips_quota_pack_to_local_or_metered_and_denies_pack_o
     };
     assert!(matches!(err, LlmError::PermissionDenied { status: 403 }));
 }
+
+#[test]
+fn wave4v_gemini_last_turn_attachments_and_array_content_extraction() {
+    use srx_llm::sse::{WireProtocol, build_provider_request_body_ext};
+    use srx_llm::{LlmAttachment, LlmRequestExtras};
+
+    let mut req = make_req(
+        41,
+        1,
+        1,
+        ModelIntent::Standard,
+        CacheRetention::Default,
+        GrammarConstraint::None,
+    );
+    req.model_id = "gemini-2.5-pro".to_owned();
+    req.messages_json = serde_json::json!([
+        {
+            "role": "system",
+            "content": [
+                { "type": "text", "text": "Sys A" },
+                { "type": "text", "text": "Sys B" }
+            ]
+        },
+        {
+            "role": "user",
+            "content": [
+                { "type": "text", "text": "First turn" }
+            ]
+        },
+        {
+            "role": "assistant",
+            "content": "Ack"
+        },
+        {
+            "role": "user",
+            "content": "Inspect image"
+        }
+    ])
+    .to_string();
+
+    let extras = LlmRequestExtras {
+        attachments: vec![LlmAttachment {
+            media_type: "image/png".to_owned(),
+            base64_data: "iVBORw0KGgo=".to_owned(),
+        }],
+        ..LlmRequestExtras::default()
+    };
+
+    let gemini_body: serde_json::Value = serde_json::from_str(
+        &build_provider_request_body_ext(WireProtocol::GoogleGemini, &req, &extras, true)
+            .unwrap_or_else(|e| panic!("gemini body: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("gemini json: {e}"));
+    assert_eq!(
+        gemini_body
+            .pointer("/systemInstruction/parts/0/text")
+            .and_then(|v| v.as_str()),
+        Some("Sys A\nSys B")
+    );
+    let first_parts = gemini_body
+        .pointer("/contents/0/parts")
+        .and_then(serde_json::Value::as_array)
+        .unwrap_or_else(|| panic!("missing contents[0].parts"));
+    assert_eq!(first_parts.len(), 1);
+    assert_eq!(
+        first_parts[0].get("text").and_then(|v| v.as_str()),
+        Some("First turn")
+    );
+    assert!(first_parts[0].get("inlineData").is_none());
+
+    let last_parts = gemini_body
+        .pointer("/contents/2/parts")
+        .and_then(serde_json::Value::as_array)
+        .unwrap_or_else(|| panic!("missing contents[2].parts"));
+    assert_eq!(last_parts.len(), 2);
+    assert_eq!(
+        last_parts[0].get("text").and_then(|v| v.as_str()),
+        Some("Inspect image")
+    );
+    assert_eq!(
+        last_parts[1]
+            .pointer("/inlineData/mimeType")
+            .and_then(|v| v.as_str()),
+        Some("image/png")
+    );
+
+    let bedrock_body: serde_json::Value = serde_json::from_str(
+        &build_provider_request_body_ext(
+            WireProtocol::AwsBedrockConverse,
+            &req,
+            &LlmRequestExtras::default(),
+            false,
+        )
+        .unwrap_or_else(|e| panic!("bedrock body: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("bedrock json: {e}"));
+    assert_eq!(
+        bedrock_body
+            .pointer("/system/0/text")
+            .and_then(|v| v.as_str()),
+        Some("Sys A\nSys B")
+    );
+    assert_eq!(
+        bedrock_body
+            .pointer("/system/1/cachePoint/type")
+            .and_then(|v| v.as_str()),
+        Some("default")
+    );
+    assert_eq!(
+        bedrock_body
+            .pointer("/messages/0/content/0/text")
+            .and_then(|v| v.as_str()),
+        Some("First turn")
+    );
+
+    let responses_body: serde_json::Value = serde_json::from_str(
+        &build_provider_request_body_ext(
+            WireProtocol::OpenAiResponses,
+            &req,
+            &LlmRequestExtras::default(),
+            true,
+        )
+        .unwrap_or_else(|e| panic!("responses body: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("responses json: {e}"));
+    assert_eq!(
+        responses_body.get("instructions").and_then(|v| v.as_str()),
+        Some("Sys A\nSys B")
+    );
+}

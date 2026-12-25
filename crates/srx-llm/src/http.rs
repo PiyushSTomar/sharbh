@@ -409,14 +409,61 @@ impl HyperLocalClient {
         crate::sse::WireProtocol::OpenAiChat
     }
 
-    fn request_path_for<'a>(&'a self, req: &'a LlmRequest) -> Result<&'a str, LlmError> {
-        if self.kind == EngineKind::Proxy {
-            if let Some(ref custom) = req.upstream_path {
-                return validate_upstream_path(custom);
-            }
-            return Ok(self.effective_wire_protocol(req).default_path());
+    fn validate_path_model_segment(raw: &str, strip_models_prefix: bool) -> Result<&str, LlmError> {
+        let candidate = if strip_models_prefix {
+            raw.strip_prefix("models/").unwrap_or(raw)
+        } else {
+            raw
+        };
+        if candidate.is_empty()
+            || candidate.len() > 128
+            || candidate == "."
+            || candidate == ".."
+            || candidate.contains("..")
+            || !candidate
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b':'))
+        {
+            return Err(LlmError::TransportFailed {
+                detail: "invalid model_id for upstream path".to_owned(),
+            });
         }
-        Ok(self.endpoint_path())
+        Ok(candidate)
+    }
+
+    /// Resolves the HTTP request path for `req`, interpolating validated model IDs for Gemini and Bedrock proxy calls.
+    pub fn resolved_request_path(
+        &self,
+        req: &LlmRequest,
+        stream: bool,
+    ) -> Result<String, LlmError> {
+        if self.kind != EngineKind::Proxy {
+            return Ok(self.endpoint_path().to_owned());
+        }
+        if let Some(ref custom) = req.upstream_path {
+            return validate_upstream_path(custom).map(ToOwned::to_owned);
+        }
+        match self.effective_wire_protocol(req) {
+            crate::sse::WireProtocol::GoogleGemini => {
+                let model = Self::validate_path_model_segment(&req.model_id, true)?;
+                if stream {
+                    Ok(format!(
+                        "/v1beta/models/{model}:streamGenerateContent?alt=sse"
+                    ))
+                } else {
+                    Ok(format!("/v1beta/models/{model}:generateContent"))
+                }
+            }
+            crate::sse::WireProtocol::AwsBedrockConverse => {
+                let model = Self::validate_path_model_segment(&req.model_id, false)?;
+                if stream {
+                    Ok(format!("/model/{model}/converse-stream"))
+                } else {
+                    Ok(format!("/model/{model}/converse"))
+                }
+            }
+            other => Ok(other.default_path().to_owned()),
+        }
     }
 
     async fn send_request(
@@ -781,7 +828,7 @@ impl LlmTransport for HyperLocalClient {
     ) -> Result<(String, LlmUsage), LlmError> {
         reject_control_chars(&account.0, "account")?;
         let (host_ov, receipt_hdr) = self.proxy_headers(&req)?;
-        let req_path = self.request_path_for(&req)?.to_owned();
+        let req_path = self.resolved_request_path(&req, false)?;
         let req_proto = self.effective_wire_protocol(&req);
         let payload = self.build_chat_body(&req, false)?;
         let req_id_hex =
@@ -866,7 +913,7 @@ impl LlmTransport for HyperLocalClient {
             return Err(LlmError::StreamCancelled);
         }
         let (host_ov, receipt_hdr) = self.proxy_headers(&req)?;
-        let req_path = self.request_path_for(&req)?.to_owned();
+        let req_path = self.resolved_request_path(&req, true)?;
         let req_proto = self.effective_wire_protocol(&req);
         let payload = self.build_chat_body(&req, true)?;
         let req_id_hex =

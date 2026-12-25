@@ -732,6 +732,71 @@ async fn hyper_local_client_auto_detects_gemini_bedrock_proxy_and_pins_llama_slo
     assert_eq!(bu.output_tokens, 6);
 
     let (r1, r2) = server.await.unwrap_or_else(|e| panic!("server join: {e}"));
+    assert!(
+        r1.starts_with("POST /v1beta/models/gemini-2.5-pro:streamGenerateContent?alt=sse HTTP/1.1"),
+        "unexpected gemini request line: {r1}"
+    );
+    assert!(
+        r2.starts_with("POST /model/anthropic.claude-sonnet-4/converse-stream HTTP/1.1"),
+        "unexpected bedrock request line: {r2}"
+    );
     assert!(r1.contains("systemInstruction"));
     assert!(r2.contains("\"system\"") && r2.contains("cachePoint"));
+
+    let mut path_req = sample_req("gemini-2.5-pro");
+    path_req.wire_protocol = None;
+    path_req.upstream_path = None;
+    path_req.upstream_host = Some("generativelanguage.googleapis.com".to_owned());
+    assert_eq!(
+        proxy
+            .resolved_request_path(&path_req, false)
+            .unwrap_or_else(|e| panic!("gemini path: {e}")),
+        "/v1beta/models/gemini-2.5-pro:generateContent"
+    );
+    assert_eq!(
+        proxy
+            .resolved_request_path(&path_req, true)
+            .unwrap_or_else(|e| panic!("gemini stream path: {e}")),
+        "/v1beta/models/gemini-2.5-pro:streamGenerateContent?alt=sse"
+    );
+    path_req.model_id = "models/gemini-2.5-pro".to_owned();
+    assert_eq!(
+        proxy
+            .resolved_request_path(&path_req, false)
+            .unwrap_or_else(|e| panic!("gemini prefixed model path: {e}")),
+        "/v1beta/models/gemini-2.5-pro:generateContent"
+    );
+
+    path_req.upstream_host = Some("bedrock-runtime.us-east-1.amazonaws.com".to_owned());
+    path_req.model_id = "anthropic.claude-sonnet-4-20250514-v1:0".to_owned();
+    assert_eq!(
+        proxy
+            .resolved_request_path(&path_req, false)
+            .unwrap_or_else(|e| panic!("bedrock path: {e}")),
+        "/model/anthropic.claude-sonnet-4-20250514-v1:0/converse"
+    );
+    assert_eq!(
+        proxy
+            .resolved_request_path(&path_req, true)
+            .unwrap_or_else(|e| panic!("bedrock stream path: {e}")),
+        "/model/anthropic.claude-sonnet-4-20250514-v1:0/converse-stream"
+    );
+
+    path_req.upstream_path = Some("/custom/override".to_owned());
+    assert_eq!(
+        proxy
+            .resolved_request_path(&path_req, true)
+            .unwrap_or_else(|e| panic!("override path: {e}")),
+        "/custom/override"
+    );
+
+    path_req.upstream_path = None;
+    path_req.upstream_host = Some("generativelanguage.googleapis.com".to_owned());
+    for bad in ["../admin", "gemini?key=leak", "bad/model", "bad\nmodel"] {
+        path_req.model_id = bad.to_owned();
+        assert!(
+            proxy.resolved_request_path(&path_req, false).is_err(),
+            "expected rejection for invalid model_id {bad:?}"
+        );
+    }
 }
