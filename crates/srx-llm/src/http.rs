@@ -319,8 +319,33 @@ impl HyperLocalClient {
         }
     }
 
+    fn clear_gateway_meta(&self) {
+        if let Ok(mut guard) = self.last_gateway_meta.lock() {
+            *guard = None;
+        }
+    }
+
+    fn validate_attestation_header_hygiene(headers: &hyper::HeaderMap) -> Result<(), LlmError> {
+        let mut count = 0usize;
+        for val in headers.get_all(srx_proto::HDR_SRX_ROUTE_ATTESTATION) {
+            count = count.saturating_add(1);
+            if count > 1 {
+                return Err(LlmError::RouteAttestationInvalid {
+                    detail: "duplicate x-srx-route-attestation header".to_owned(),
+                });
+            }
+            if val.to_str().is_err() {
+                return Err(LlmError::RouteAttestationInvalid {
+                    detail: "non-UTF-8 x-srx-route-attestation header".to_owned(),
+                });
+            }
+        }
+        Ok(())
+    }
+
     fn verify_and_record_attestation(
         &self,
+        headers: &hyper::HeaderMap,
         gw_meta: &mut srx_proto::GatewayResponseMeta,
         expected_request_id: Option<&str>,
     ) -> Result<Option<srx_proto::SignedRouteAttestation>, LlmError> {
@@ -328,6 +353,7 @@ impl HyperLocalClient {
         let Some(ref verifier) = self.attestation_verifier else {
             return Ok(None);
         };
+        Self::validate_attestation_header_hygiene(headers)?;
         let verified = verifier.verify_header(
             gw_meta.route_attestation_raw.as_deref(),
             expected_request_id,
@@ -335,6 +361,9 @@ impl HyperLocalClient {
         if let Some(ref att) = verified {
             if gw_meta.cost_micros.is_none_or(|c| c == 0) && att.payload.cost_micros > 0 {
                 gw_meta.cost_micros = Some(att.payload.cost_micros);
+                if let Ok(mut guard) = self.last_gateway_meta.lock() {
+                    *guard = Some(gw_meta.clone());
+                }
             }
             if let Ok(mut guard) = self.last_verified_attestation.lock() {
                 *guard = Some(att.clone());
@@ -404,14 +433,12 @@ impl HyperLocalClient {
             || meta.quota_state.is_some()
             || meta.limit_kind.is_some()
             || meta.route_attestation_raw.is_some();
-        if has_any {
-            if let Ok(mut guard) = self.last_gateway_meta.lock() {
-                *guard = Some(meta.clone());
-            }
-            if let Some(ref bp) = self.backpressure {
-                let provider = self.backpressure_provider.as_deref().unwrap_or("gateway");
-                bp.record_from_meta(provider, &meta);
-            }
+        if let Ok(mut guard) = self.last_gateway_meta.lock() {
+            *guard = has_any.then_some(meta.clone());
+        }
+        if has_any && let Some(ref bp) = self.backpressure {
+            let provider = self.backpressure_provider.as_deref().unwrap_or("gateway");
+            bp.record_from_meta(provider, &meta);
         }
         meta
     }
@@ -917,6 +944,7 @@ impl LlmTransport for HyperLocalClient {
             && let Err(err) = verifier.ensure_preflight_ready()
         {
             self.clear_verified_attestation();
+            self.clear_gateway_meta();
             return Err(err);
         }
         let (host_ov, receipt_hdr) = self.proxy_headers(&req)?;
@@ -944,8 +972,11 @@ impl LlmTransport for HyperLocalClient {
             self.clear_verified_attestation();
             return Err(map_http_response_error(status, resp.headers()));
         }
-        let _verified_att =
-            self.verify_and_record_attestation(&mut gw_meta, req_id_hex.as_deref())?;
+        let _verified_att = self.verify_and_record_attestation(
+            resp.headers(),
+            &mut gw_meta,
+            req_id_hex.as_deref(),
+        )?;
         let body_bytes = tokio::time::timeout(
             Duration::from_millis(DEFAULT_HTTP_TIMEOUT_MS),
             read_bounded_body(resp.into_body()),
@@ -1012,6 +1043,7 @@ impl LlmTransport for HyperLocalClient {
             && let Err(err) = verifier.ensure_preflight_ready()
         {
             self.clear_verified_attestation();
+            self.clear_gateway_meta();
             return Err(err);
         }
         let (host_ov, receipt_hdr) = self.proxy_headers(&req)?;
@@ -1039,8 +1071,11 @@ impl LlmTransport for HyperLocalClient {
             self.clear_verified_attestation();
             return Err(map_http_response_error(status, resp.headers()));
         }
-        let _verified_att =
-            self.verify_and_record_attestation(&mut gw_meta, req_id_hex.as_deref())?;
+        let _verified_att = self.verify_and_record_attestation(
+            resp.headers(),
+            &mut gw_meta,
+            req_id_hex.as_deref(),
+        )?;
 
         let (tx, rx) = mpsc::channel::<Result<StreamChunk, LlmError>>(64);
         let dialect = if self.kind == EngineKind::Ollama {

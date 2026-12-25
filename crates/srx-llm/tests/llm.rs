@@ -4424,3 +4424,196 @@ async fn hyper_client_fails_closed_preflight_when_all_pinned_gateway_keys_are_re
         "zero network connections must occur on pre-flight revocation rejection"
     );
 }
+
+#[tokio::test]
+async fn hyper_client_clears_stale_gateway_meta_and_rejects_duplicate_or_non_utf8_attestation() {
+    use ed25519_dalek::SigningKey;
+    use srx_llm::GatewayAttestationVerifier;
+    use srx_policy::{encode_route_attestation_header, sign_route_attestation};
+    use srx_proto::RouteAttestationPayload;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    fn hex_lower_32(bytes: &[u8; 32]) -> String {
+        use std::fmt::Write as _;
+        let mut out = String::with_capacity(64);
+        for b in bytes {
+            let _ = write!(&mut out, "{b:02x}");
+        }
+        out
+    }
+
+    fn extract_req_id(raw: &str) -> String {
+        raw.lines()
+            .find_map(|line| {
+                let (k, v) = line.split_once(':')?;
+                k.trim()
+                    .eq_ignore_ascii_case("x-request-id")
+                    .then(|| v.trim().to_owned())
+            })
+            .unwrap_or_default()
+    }
+
+    let sk = SigningKey::from_bytes(&[41u8; 32]);
+    let pk_hex = hex_lower_32(&sk.verifying_key().to_bytes());
+    let body_json = r#"{"choices":[{"message":{"content":"ok"}}],"usage":{"prompt_tokens":10,"completion_tokens":5}}"#;
+
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind mock gateway: {e}"));
+    let addr = listener
+        .local_addr()
+        .unwrap_or_else(|e| panic!("local_addr: {e}"));
+
+    let server = tokio::spawn(async move {
+        let mut buf = [0u8; 4096];
+
+        // Request 1: valid signed attestation without X-Srx-Cost-Micros header.
+        let Ok((mut s1, _)) = listener.accept().await else {
+            return;
+        };
+        let n1 = s1.read(&mut buf).await.unwrap_or(0);
+        let req1 = String::from_utf8_lossy(&buf[..n1]);
+        let payload1 = RouteAttestationPayload {
+            request_id: extract_req_id(&req1),
+            upstream_provider: "anthropic".to_owned(),
+            model_id: "claude-sonnet-4".to_owned(),
+            zdr_contract_id: "zdr-dpa-1".to_owned(),
+            cache_hit_tokens: 16,
+            cost_micros: 777,
+        };
+        let att1 =
+            sign_route_attestation(&payload1, "k1", &sk).unwrap_or_else(|e| panic!("sign 1: {e}"));
+        let hdr1 = encode_route_attestation_header(&att1).unwrap_or_else(|e| panic!("enc 1: {e}"));
+        let r1 = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nX-Srx-Upstream-Provider: anthropic\r\nX-Srx-Route-Attestation: {hdr1}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body_json}",
+            body_json.len()
+        );
+        let _ = s1.write_all(r1.as_bytes()).await;
+
+        // Request 2: plain JSON with zero X-Srx-* headers.
+        let Ok((mut s2, _)) = listener.accept().await else {
+            return;
+        };
+        let _ = s2.read(&mut buf).await;
+        let r2 = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body_json}",
+            body_json.len()
+        );
+        let _ = s2.write_all(r2.as_bytes()).await;
+
+        // Request 3: duplicate X-Srx-Route-Attestation headers (dummy + valid).
+        let Ok((mut s3, _)) = listener.accept().await else {
+            return;
+        };
+        let n3 = s3.read(&mut buf).await.unwrap_or(0);
+        let req3 = String::from_utf8_lossy(&buf[..n3]);
+        let payload3 = RouteAttestationPayload {
+            request_id: extract_req_id(&req3),
+            upstream_provider: "anthropic".to_owned(),
+            model_id: "claude-sonnet-4".to_owned(),
+            zdr_contract_id: "zdr-dpa-1".to_owned(),
+            cache_hit_tokens: 16,
+            cost_micros: 777,
+        };
+        let att3 =
+            sign_route_attestation(&payload3, "k1", &sk).unwrap_or_else(|e| panic!("sign 3: {e}"));
+        let hdr3 = encode_route_attestation_header(&att3).unwrap_or_else(|e| panic!("enc 3: {e}"));
+        let r3 = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nX-Srx-Route-Attestation: dummy\r\nX-Srx-Route-Attestation: {hdr3}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body_json}",
+            body_json.len()
+        );
+        let _ = s3.write_all(r3.as_bytes()).await;
+
+        // Request 4: raw non-UTF-8 X-Srx-Route-Attestation header bytes.
+        let Ok((mut s4, _)) = listener.accept().await else {
+            return;
+        };
+        let _ = s4.read(&mut buf).await;
+        let mut r4 = Vec::new();
+        r4.extend_from_slice(
+            b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nX-Srx-Route-Attestation: ",
+        );
+        r4.extend_from_slice(&[0xff, 0xfe]);
+        r4.extend_from_slice(
+            format!(
+                "\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body_json}",
+                body_json.len()
+            )
+            .as_bytes(),
+        );
+        let _ = s4.write_all(&r4).await;
+    });
+
+    let verifier = GatewayAttestationVerifier::new()
+        .with_trusted_key("k1", pk_hex)
+        .with_required(false);
+    let client = HyperLocalClient::new(
+        format!("http://{addr}"),
+        EngineKind::Proxy,
+        None,
+        None,
+        Some("srx_gw_test_tok".to_owned()),
+        0,
+    )
+    .unwrap_or_else(|e| panic!("build client: {e}"))
+    .with_attestation_verifier(verifier);
+
+    let make_req = |idem: u8| LlmRequest {
+        session: SessionId([1u8; 16]),
+        idempotency_key: IdempotencyKey([idem; 16]),
+        prefix_hash: BlobDigest(ContentDigest([2u8; 32])),
+        model_id: "claude-sonnet-4".to_owned(),
+        intent: ModelIntent::Standard,
+        cache_retention: CacheRetention::Default,
+        grammar: GrammarConstraint::None,
+        max_output_tokens: 64,
+        messages_json: r#"[{"role":"user","content":"hi"}]"#.to_owned(),
+        declassification_receipt_b64: Some("rcpt-test".to_owned()),
+        upstream_host: Some("api.sharbh.dev".to_owned()),
+        upstream_scheme: Some("https".to_owned()),
+        upstream_path: Some("/v1/chat/completions".to_owned()),
+        wire_protocol: None,
+        trace_ctx: None,
+    };
+
+    let acct = AccountHandle("gw-acct".to_owned());
+
+    // 1. Valid attestation backfills cost_micros into usage and cached gateway meta.
+    let (_t1, u1) = client
+        .complete(&acct, make_req(1))
+        .await
+        .unwrap_or_else(|e| panic!("req 1: {e}"));
+    assert_eq!(u1.estimated_usd_micros, 777);
+    let m1 = client
+        .last_gateway_meta()
+        .unwrap_or_else(|| panic!("expected gateway meta after req 1"));
+    assert_eq!(m1.upstream_provider.as_deref(), Some("anthropic"));
+    assert_eq!(m1.cost_micros, Some(777));
+    assert!(client.last_verified_attestation().is_some());
+
+    // 2. Response without X-Srx-* headers clears stale metadata and verified attestation.
+    let (_t2, _u2) = client
+        .complete(&acct, make_req(2))
+        .await
+        .unwrap_or_else(|e| panic!("req 2: {e}"));
+    assert!(client.last_gateway_meta().is_none());
+    assert!(client.last_verified_attestation().is_none());
+
+    // 3. Duplicate attestation headers fail closed.
+    let e3 = client.complete(&acct, make_req(3)).await;
+    assert!(
+        matches!(e3, Err(LlmError::RouteAttestationInvalid { ref detail }) if detail.contains("duplicate")),
+        "expected duplicate attestation rejection, got {e3:?}"
+    );
+    assert!(client.last_verified_attestation().is_none());
+
+    // 4. Non-UTF-8 attestation header bytes fail closed.
+    let e4 = client.complete(&acct, make_req(4)).await;
+    assert!(
+        matches!(e4, Err(LlmError::RouteAttestationInvalid { ref detail }) if detail.contains("non-UTF-8")),
+        "expected non-UTF-8 attestation rejection, got {e4:?}"
+    );
+    assert!(client.last_verified_attestation().is_none());
+
+    let _ = server.await;
+}
