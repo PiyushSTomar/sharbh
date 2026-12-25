@@ -447,7 +447,15 @@ fn parse_header_lines(lines: &[String]) -> Result<GatewayResponseMeta, String> {
             HDR_SRX_QUOTA_RESET_AT => meta.quota_reset_at_secs = val.parse::<i64>().ok(),
             HDR_SRX_QUOTA_STATE => meta.quota_state = parse_quota_state(val),
             HDR_SRX_LIMIT_KIND => meta.limit_kind = parse_limit_kind(val),
-            HDR_SRX_ROUTE_ATTESTATION => meta.route_attestation_raw = Some(val.to_owned()),
+            HDR_SRX_ROUTE_ATTESTATION => {
+                if meta.route_attestation_raw.is_some() {
+                    return Err("duplicate x-srx-route-attestation header".to_owned());
+                }
+                if val.is_empty() || val.len() > MAX_ROUTE_ATTESTATION_HEADER_BYTES {
+                    return Err("invalid or oversized x-srx-route-attestation header".to_owned());
+                }
+                meta.route_attestation_raw = Some(val.to_owned());
+            }
             _ => {}
         }
     }
@@ -2307,5 +2315,28 @@ gw-1 = "{GOLDEN_PUBKEY}"
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn gateway_parse_headers_rejects_duplicate_and_empty_attestation() {
+        let dup = parse_header_lines(&[
+            "X-Srx-Route-Attestation: first".to_owned(),
+            "x-srx-route-attestation: second".to_owned(),
+        ]);
+        assert!(matches!(dup, Err(ref msg) if msg.contains("duplicate")));
+
+        let empty = parse_header_lines(&["X-Srx-Route-Attestation:   ".to_owned()]);
+        assert!(matches!(empty, Err(ref msg) if msg.contains("invalid or oversized")));
+
+        let big = format!(
+            "X-Srx-Route-Attestation: {}",
+            "a".repeat(MAX_ROUTE_ATTESTATION_HEADER_BYTES + 1)
+        );
+        let oversized = parse_header_lines(&[big]);
+        assert!(matches!(oversized, Err(ref msg) if msg.contains("invalid or oversized")));
+
+        let ok = parse_header_lines(&["X-Srx-Route-Attestation: abc123".to_owned()])
+            .unwrap_or_else(|e| panic!("valid attestation header should parse: {e}"));
+        assert_eq!(ok.route_attestation_raw.as_deref(), Some("abc123"));
     }
 }
