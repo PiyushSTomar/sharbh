@@ -51,3 +51,207 @@ fn move_from_staging_preserves_inode_and_sets_0400_sidecar() {
 
     let _ = fs::remove_dir_all(&root);
 }
+
+fn make_safetensors_bytes(tensor_name: &str, data: &[u8]) -> Vec<u8> {
+    let header = serde_json::json!({
+        tensor_name: {
+            "dtype": "F16",
+            "shape": [data.len() / 2],
+            "data_offsets": [0, data.len()],
+        }
+    })
+    .to_string();
+    let header_bytes = header.as_bytes();
+    let mut out = Vec::with_capacity(8 + header_bytes.len() + data.len());
+    out.extend_from_slice(&(header_bytes.len() as u64).to_le_bytes());
+    out.extend_from_slice(header_bytes);
+    out.extend_from_slice(data);
+    out
+}
+
+fn unique_test_dir(tag: &str) -> std::path::PathBuf {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    std::env::temp_dir().join(format!("srx-llm-{tag}-{}-{nanos}", std::process::id()))
+}
+
+#[test]
+fn safetensors_sharded_bundle_import_verify_idempotency_and_tamper_detection() {
+    let root = unique_test_dir("st-sharded");
+    let src_dir = root.join("src");
+    let weights_dir = root.join("weights");
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&src_dir).unwrap_or_else(|e| panic!("mkdir src: {e}"));
+
+    let shard1 = make_safetensors_bytes("layers.0.weight", &[1u8; 16]);
+    let shard2 = make_safetensors_bytes("layers.1.weight", &[2u8; 24]);
+    let index = serde_json::json!({
+        "metadata": { "total_size": 40 },
+        "weight_map": {
+            "layers.0.weight": "model-00001-of-00002.safetensors",
+            "layers.1.weight": "model-00002-of-00002.safetensors"
+        }
+    })
+    .to_string();
+    let config = r#"{"model_type":"llama"}"#;
+    let tokenizer = r#"{"version":"1.0"}"#;
+
+    fs::write(src_dir.join("model-00001-of-00002.safetensors"), &shard1)
+        .unwrap_or_else(|e| panic!("write shard1: {e}"));
+    fs::write(src_dir.join("model-00002-of-00002.safetensors"), &shard2)
+        .unwrap_or_else(|e| panic!("write shard2: {e}"));
+    fs::write(src_dir.join("model.safetensors.index.json"), &index)
+        .unwrap_or_else(|e| panic!("write index: {e}"));
+    fs::write(src_dir.join("config.json"), config).unwrap_or_else(|e| panic!("write config: {e}"));
+    fs::write(src_dir.join("tokenizer.json"), tokenizer)
+        .unwrap_or_else(|e| panic!("write tokenizer: {e}"));
+
+    let cas = WeightCasStore::new(weights_dir.clone(), 4);
+    let resp = cas
+        .import_safetensors_bundle(&src_dir)
+        .unwrap_or_else(|e| panic!("import_safetensors_bundle: {e}"));
+    let expected_total =
+        (shard1.len() + shard2.len() + index.len() + config.len() + tokenizer.len()) as u64;
+    assert_eq!(resp.bytes, expected_total);
+    assert_eq!(cas.safetensors_bundle_count(), 1);
+    assert_eq!(cas.list_safetensors_bundles().len(), 1);
+    assert_eq!(cas.list_safetensors_bundles()[0].0, resp.sha256);
+
+    let verified = cas
+        .verify_safetensors_bundle(&resp.sha256)
+        .unwrap_or_else(|e| panic!("verify_safetensors_bundle: {e}"));
+    assert_eq!(verified.shard_count, 2);
+    assert_eq!(verified.files.len(), 5);
+    assert_eq!(
+        verified.index_file.as_deref(),
+        Some("model.safetensors.index.json")
+    );
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let bundle_dir = cas.bundle_dir(&resp.sha256);
+        for name in [
+            "model-00001-of-00002.safetensors",
+            "model-00002-of-00002.safetensors",
+            "bundle_sidecar.json",
+        ] {
+            let mode = fs::metadata(bundle_dir.join(name))
+                .unwrap_or_else(|e| panic!("stat {name}: {e}"))
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o400, "expected 0o400 on {name}");
+        }
+    }
+
+    // Idempotent re-import bypasses quota only when existing bundle verifies cleanly.
+    let zero_quota_cas = WeightCasStore::new(weights_dir.clone(), 0);
+    let reimp = zero_quota_cas
+        .import_safetensors_bundle(&src_dir)
+        .unwrap_or_else(|e| panic!("idempotent re-import: {e}"));
+    assert_eq!(reimp.sha256, resp.sha256);
+
+    // Mutate one installed shard and ensure verification fails closed.
+    let shard1_dest = cas
+        .bundle_dir(&resp.sha256)
+        .join("model-00001-of-00002.safetensors");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&shard1_dest, fs::Permissions::from_mode(0o600))
+            .unwrap_or_else(|e| panic!("chmod shard1: {e}"));
+    }
+    let mut tampered = shard1;
+    tampered.push(0x99);
+    fs::write(&shard1_dest, &tampered).unwrap_or_else(|e| panic!("tamper shard1: {e}"));
+    assert!(matches!(
+        cas.verify_safetensors_bundle(&resp.sha256),
+        Err(srx_llm::LlmError::WeightDigestMismatch { .. })
+    ));
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn safetensors_single_file_bundle_and_fail_closed_security_checks() {
+    let root = unique_test_dir("st-sec");
+    let single_src = root.join("single");
+    let weights_dir = root.join("weights");
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&single_src).unwrap_or_else(|e| panic!("mkdir single: {e}"));
+
+    let single_shard = make_safetensors_bytes("w", &[7u8; 8]);
+    fs::write(single_src.join("model.safetensors"), &single_shard)
+        .unwrap_or_else(|e| panic!("write single shard: {e}"));
+
+    let cas = WeightCasStore::new(weights_dir.clone(), 4);
+    let resp = cas
+        .import_safetensors_bundle(&single_src)
+        .unwrap_or_else(|e| panic!("import single: {e}"));
+    let sc = cas
+        .verify_safetensors_bundle(&resp.sha256)
+        .unwrap_or_else(|e| panic!("verify single: {e}"));
+    assert_eq!(sc.index_file, None);
+    assert_eq!(sc.shard_count, 1);
+    assert_eq!(sc.files.len(), 1);
+
+    // Fresh import with zero quota fails closed with InsufficientMemory.
+    let zero_cas = WeightCasStore::new(root.join("zero-weights"), 0);
+    assert!(matches!(
+        zero_cas.import_safetensors_bundle(&single_src),
+        Err(srx_llm::LlmError::InsufficientMemory { .. })
+    ));
+
+    // Path traversal inside weight_map rejected.
+    let traversal_src = root.join("traversal");
+    fs::create_dir_all(&traversal_src).unwrap_or_else(|e| panic!("mkdir traversal: {e}"));
+    fs::write(
+        traversal_src.join("model.safetensors.index.json"),
+        r#"{"weight_map":{"a":"../escape.safetensors"}}"#,
+    )
+    .unwrap_or_else(|e| panic!("write traversal index: {e}"));
+    assert!(cas.import_safetensors_bundle(&traversal_src).is_err());
+
+    // Out-of-bounds data_offsets rejected.
+    let oob_src = root.join("oob");
+    fs::create_dir_all(&oob_src).unwrap_or_else(|e| panic!("mkdir oob: {e}"));
+    let oob_header = r#"{"a":{"dtype":"F16","shape":[8],"data_offsets":[0,16]}}"#;
+    let mut oob = Vec::new();
+    oob.extend_from_slice(&(oob_header.len() as u64).to_le_bytes());
+    oob.extend_from_slice(oob_header.as_bytes());
+    oob.extend_from_slice(&[0u8; 4]);
+    fs::write(oob_src.join("model.safetensors"), &oob).unwrap_or_else(|e| panic!("write oob: {e}"));
+    assert!(cas.import_safetensors_bundle(&oob_src).is_err());
+
+    // Truncated / bogus header length rejected without OOM.
+    let bad_hdr_src = root.join("bad-hdr");
+    fs::create_dir_all(&bad_hdr_src).unwrap_or_else(|e| panic!("mkdir bad-hdr: {e}"));
+    let mut bad_hdr = (u64::MAX).to_le_bytes().to_vec();
+    bad_hdr.extend_from_slice(&[0u8; 16]);
+    fs::write(bad_hdr_src.join("model.safetensors"), &bad_hdr)
+        .unwrap_or_else(|e| panic!("write bad-hdr: {e}"));
+    assert!(cas.import_safetensors_bundle(&bad_hdr_src).is_err());
+
+    // Symlinked shard and symlinked src_dir rejected on Unix.
+    #[cfg(unix)]
+    {
+        let sym_shard_src = root.join("sym-shard");
+        fs::create_dir_all(&sym_shard_src).unwrap_or_else(|e| panic!("mkdir sym-shard: {e}"));
+        std::os::unix::fs::symlink(
+            single_src.join("model.safetensors"),
+            sym_shard_src.join("model.safetensors"),
+        )
+        .unwrap_or_else(|e| panic!("symlink shard: {e}"));
+        assert!(cas.import_safetensors_bundle(&sym_shard_src).is_err());
+
+        let sym_dir = root.join("sym-dir");
+        std::os::unix::fs::symlink(&single_src, &sym_dir)
+            .unwrap_or_else(|e| panic!("symlink dir: {e}"));
+        assert!(cas.import_safetensors_bundle(&sym_dir).is_err());
+    }
+
+    let _ = fs::remove_dir_all(&root);
+}

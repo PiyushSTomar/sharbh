@@ -29,9 +29,10 @@ pub mod sse;
 pub mod types;
 
 pub use cas::{
-    WeightCasStore, WeightSidecar, default_weights_dir, estimate_model_mib, import_model,
-    import_model_with_provenance, read_weight_provenance, validate_weight_provenance, verify_model,
-    write_weight_provenance,
+    BundleFileEntry, SAFETENSORS_BUNDLE_SCHEMA_VERSION, SafetensorsBundleSidecar, WeightCasStore,
+    WeightSidecar, default_weights_dir, estimate_model_mib, import_model,
+    import_model_with_provenance, import_safetensors_bundle, read_weight_provenance,
+    validate_weight_provenance, verify_model, verify_safetensors_bundle, write_weight_provenance,
 };
 pub use catalog::{
     CatalogEntry, ModelPreferences, OverrideModelCatalog, ProviderProfile, STATIC_PROVIDERS,
@@ -46,12 +47,11 @@ pub use fit::{
     AcceleratorKind, FitEstimate, FitVerdict, GgufHeaderSummary, HardwareProfile, KvQuantMode,
     LOCAL_MODEL_CATALOG, LocalModelSpec, ModelRecommendation, QUANT_LADDER, QuantLevel,
     ScoreBreakdown, UseCase, compute_hardware_budgets, detect_hardware,
-    gguf_header_tokenizer_sha256, infer_amd_bandwidth_gb_s,
-    infer_apple_silicon_bandwidth_gb_s, infer_nvidia_bandwidth_gb_s,
-    open_verified_regular_readonly, parse_gguf_header, parse_nvidia_smi_csv,
-    parse_proc_meminfo_total_mib, predict_fit, predict_fit_calibrated_with_kv_quant,
-    predict_fit_from_summary, predict_fit_from_summary_with_kv_quant, recommend_models,
-    recommend_models_with_kv_quant,
+    gguf_header_tokenizer_sha256, infer_amd_bandwidth_gb_s, infer_apple_silicon_bandwidth_gb_s,
+    infer_nvidia_bandwidth_gb_s, open_verified_regular_readonly, parse_gguf_header,
+    parse_nvidia_smi_csv, parse_proc_meminfo_total_mib, predict_fit,
+    predict_fit_calibrated_with_kv_quant, predict_fit_from_summary,
+    predict_fit_from_summary_with_kv_quant, recommend_models, recommend_models_with_kv_quant,
 };
 pub use gateway::{
     AmberBackpressureController, CanaryProbeSpec, GatewayAttestationVerifier,

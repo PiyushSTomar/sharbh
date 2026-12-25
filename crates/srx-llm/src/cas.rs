@@ -6,6 +6,7 @@ use sha2::{Digest, Sha256};
 use srx_proto::{
     HUB_PROVENANCE_SCHEMA_VERSION, HubTrustTier, ModelImportResponse, WeightProvenance,
 };
+use std::collections::BTreeSet;
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -13,6 +14,21 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::UNIX_EPOCH;
 
 const GGUF_MAGIC: &[u8; 4] = b"GGUF";
+/// Schema version for `bundle_sidecar.json` persisted inside safetensors CAS bundle directories.
+pub const SAFETENSORS_BUNDLE_SCHEMA_VERSION: u32 = 1;
+const SAFETENSORS_BUNDLE_DOMAIN: &[u8] = b"sharbh-safetensors-bundle-v1\n";
+const MAX_SAFETENSORS_HEADER_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_SAFETENSORS_INDEX_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_SAFETENSORS_SHARDS: usize = 512;
+const MAX_SAFETENSORS_WEIGHT_MAP_ENTRIES: usize = 131_072;
+const MAX_BUNDLE_SIDECAR_BYTES: u64 = 1024 * 1024;
+const MAX_BUNDLE_FILENAME_BYTES: usize = 128;
+const SAFETENSORS_COMPANION_FILES: &[(&str, u64)] = &[
+    ("config.json", 4 * 1024 * 1024),
+    ("tokenizer.json", 32 * 1024 * 1024),
+    ("tokenizer_config.json", 1024 * 1024),
+    ("generation_config.json", 1024 * 1024),
+];
 const HASH_BUF_BYTES: usize = 64 * 1024;
 const MAX_SIDECAR_BYTES: u64 = 64 * 1024;
 #[cfg(unix)]
@@ -102,6 +118,30 @@ pub struct WeightSidecar {
     pub ino: u64,
     pub byte_size: u64,
     pub mtime_ns: i64,
+}
+
+/// Per-file integrity record inside a [`SafetensorsBundleSidecar`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BundleFileEntry {
+    pub name: String,
+    pub sha256: String,
+    pub dev: u64,
+    pub ino: u64,
+    pub byte_size: u64,
+    pub mtime_ns: i64,
+}
+
+/// Integrity sidecar persisted as `<weights>/<bundle_sha256>/bundle_sidecar.json`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SafetensorsBundleSidecar {
+    pub schema_version: u32,
+    pub bundle_sha256: String,
+    pub total_bytes: u64,
+    pub shard_count: u32,
+    pub index_file: Option<String>,
+    pub files: Vec<BundleFileEntry>,
 }
 
 /// Content-addressed local GGUF model weight store.
@@ -203,6 +243,77 @@ impl WeightCasStore {
         }
         found.sort_by_key(|a| std::cmp::Reverse(a.0));
         found.into_iter().next().map(|(_, sha, path)| (sha, path))
+    }
+
+    /// Imports a single-file or sharded safetensors bundle directory into the CAS store.
+    pub fn import_safetensors_bundle(
+        &self,
+        src_dir: &Path,
+    ) -> Result<ModelImportResponse, LlmError> {
+        import_safetensors_bundle(src_dir, &self.root, self.quota_gib)
+    }
+
+    /// Returns the bundle directory path for a 64-hex bundle SHA-256 digest.
+    pub fn bundle_dir(&self, bundle_sha256: &str) -> PathBuf {
+        self.root.join(bundle_sha256)
+    }
+
+    /// Verifies a stored safetensors bundle against its `bundle_sidecar.json`.
+    pub fn verify_safetensors_bundle(
+        &self,
+        bundle_sha256: &str,
+    ) -> Result<SafetensorsBundleSidecar, LlmError> {
+        if !is_valid_sha256_hex(bundle_sha256) {
+            return Err(LlmError::WeightDigestMismatch {
+                expected: "64 lowercase hex bundle_sha256".to_owned(),
+                actual: bundle_sha256.to_owned(),
+            });
+        }
+        verify_safetensors_bundle(&self.bundle_dir(bundle_sha256))
+    }
+
+    /// Returns the count of complete `<bundle_sha256>/bundle_sidecar.json` entries.
+    pub fn safetensors_bundle_count(&self) -> u32 {
+        let Ok(entries) = std::fs::read_dir(&self.root) else {
+            return 0;
+        };
+        let mut count = 0u32;
+        for entry in entries.flatten() {
+            if !entry.file_type().is_ok_and(|ft| ft.is_dir()) {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !is_valid_sha256_hex(&name) {
+                continue;
+            }
+            if is_regular_non_symlink(&entry.path().join("bundle_sidecar.json")) {
+                count = count.saturating_add(1);
+            }
+        }
+        count
+    }
+
+    /// Returns lexicographically sorted `(bundle_sha256, dir_path)` for all indexed bundles.
+    pub fn list_safetensors_bundles(&self) -> Vec<(String, PathBuf)> {
+        let Ok(entries) = std::fs::read_dir(&self.root) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for entry in entries.flatten() {
+            if !entry.file_type().is_ok_and(|ft| ft.is_dir()) {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !is_valid_sha256_hex(&name) {
+                continue;
+            }
+            let dir = entry.path();
+            if is_regular_non_symlink(&dir.join("bundle_sidecar.json")) {
+                out.push((name, dir));
+            }
+        }
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
     }
 }
 
@@ -1115,6 +1226,734 @@ fn extract_stat_tuple(meta: &std::fs::Metadata) -> (u64, u64, i64) {
     }
 }
 
+fn validate_bundle_filename(name: &str, require_safetensors_ext: bool) -> Result<(), LlmError> {
+    if name.is_empty()
+        || name.len() > MAX_BUNDLE_FILENAME_BYTES
+        || name.starts_with('.')
+        || name.contains("..")
+        || name.contains('/')
+        || name.contains('\\')
+        || !name
+            .bytes()
+            .all(|b| matches!(b, b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'.' | b'_' | b'-'))
+    {
+        return Err(LlmError::WeightDigestMismatch {
+            expected: "safe flat bundle filename".to_owned(),
+            actual: name.to_owned(),
+        });
+    }
+    if require_safetensors_ext
+        && (!name.ends_with(".safetensors") || name.len() <= ".safetensors".len())
+    {
+        return Err(LlmError::WeightDigestMismatch {
+            expected: "*.safetensors shard filename".to_owned(),
+            actual: name.to_owned(),
+        });
+    }
+    Ok(())
+}
+
+fn compute_safetensors_bundle_sha256(entries: &[(String, String, u64)]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(SAFETENSORS_BUNDLE_DOMAIN);
+    for (name, sha256, byte_size) in entries {
+        hasher.update(name.as_bytes());
+        hasher.update([0u8]);
+        hasher.update(sha256.as_bytes());
+        hasher.update([0u8]);
+        hasher.update(byte_size.to_string().as_bytes());
+        hasher.update(*b"\n");
+    }
+    hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn validate_and_hash_safetensors_shard(path: &Path) -> Result<(String, u64), LlmError> {
+    let mut reader = open_regular_nofollow(path)?;
+    let fmeta = reader.metadata().map_err(|e| LlmError::TransportFailed {
+        detail: format!("stat shard {}: {e}", path.display()),
+    })?;
+    let file_len = fmeta.len();
+    if file_len < 10 {
+        return Err(LlmError::WeightDigestMismatch {
+            expected: "safetensors shard >= 10 bytes".to_owned(),
+            actual: format!("{file_len} bytes"),
+        });
+    }
+    let mut len_buf = [0u8; 8];
+    reader
+        .read_exact(&mut len_buf)
+        .map_err(|e| LlmError::TransportFailed {
+            detail: format!("read safetensors header length {}: {e}", path.display()),
+        })?;
+    let header_len = u64::from_le_bytes(len_buf);
+    if !(2..=MAX_SAFETENSORS_HEADER_BYTES).contains(&header_len) {
+        return Err(LlmError::WeightDigestMismatch {
+            expected: format!("safetensors header length 2..={MAX_SAFETENSORS_HEADER_BYTES}"),
+            actual: header_len.to_string(),
+        });
+    }
+    let header_end = 8u64
+        .checked_add(header_len)
+        .filter(|&end| end <= file_len)
+        .ok_or_else(|| LlmError::WeightDigestMismatch {
+            expected: "safetensors header within file bounds".to_owned(),
+            actual: format!("header_len={header_len} file_len={file_len}"),
+        })?;
+    let header_size = usize::try_from(header_len).map_err(|_| LlmError::WeightDigestMismatch {
+        expected: "header length fits in usize".to_owned(),
+        actual: header_len.to_string(),
+    })?;
+    let mut header_buf = vec![0u8; header_size];
+    reader
+        .read_exact(&mut header_buf)
+        .map_err(|e| LlmError::TransportFailed {
+            detail: format!("read safetensors header {}: {e}", path.display()),
+        })?;
+    let header_val: serde_json::Value =
+        serde_json::from_slice(&header_buf).map_err(|e| LlmError::WeightDigestMismatch {
+            expected: "valid UTF-8 JSON safetensors header".to_owned(),
+            actual: e.to_string(),
+        })?;
+    let header_obj = header_val
+        .as_object()
+        .ok_or_else(|| LlmError::WeightDigestMismatch {
+            expected: "safetensors header JSON object".to_owned(),
+            actual: "non-object".to_owned(),
+        })?;
+    let data_len = file_len - header_end;
+    for (tensor_name, val) in header_obj {
+        let obj = val
+            .as_object()
+            .ok_or_else(|| LlmError::WeightDigestMismatch {
+                expected: format!("object entry for {tensor_name}"),
+                actual: "non-object".to_owned(),
+            })?;
+        if tensor_name == "__metadata__" {
+            continue;
+        }
+        if !obj
+            .get("dtype")
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| !s.is_empty())
+        {
+            return Err(LlmError::WeightDigestMismatch {
+                expected: format!("non-empty dtype for {tensor_name}"),
+                actual: "missing or invalid".to_owned(),
+            });
+        }
+        let shape = obj.get("shape").and_then(|v| v.as_array()).ok_or_else(|| {
+            LlmError::WeightDigestMismatch {
+                expected: format!("shape array for {tensor_name}"),
+                actual: "missing or invalid".to_owned(),
+            }
+        })?;
+        if shape.iter().any(|dim| dim.as_u64().is_none()) {
+            return Err(LlmError::WeightDigestMismatch {
+                expected: format!("unsigned integer shape dims for {tensor_name}"),
+                actual: "invalid dimension".to_owned(),
+            });
+        }
+        let offsets = obj
+            .get("data_offsets")
+            .and_then(|v| v.as_array())
+            .filter(|a| a.len() == 2)
+            .ok_or_else(|| LlmError::WeightDigestMismatch {
+                expected: format!("2-element data_offsets for {tensor_name}"),
+                actual: "missing or invalid".to_owned(),
+            })?;
+        let (Some(start), Some(end)) = (offsets[0].as_u64(), offsets[1].as_u64()) else {
+            return Err(LlmError::WeightDigestMismatch {
+                expected: format!("unsigned data_offsets for {tensor_name}"),
+                actual: "invalid offset".to_owned(),
+            });
+        };
+        if start > end || end > data_len {
+            return Err(LlmError::WeightDigestMismatch {
+                expected: format!("0 <= start <= end <= {data_len} for {tensor_name}"),
+                actual: format!("[{start}, {end}]"),
+            });
+        }
+    }
+
+    let mut hasher = Sha256::new();
+    hasher.update(len_buf);
+    hasher.update(&header_buf);
+    let mut total_read = header_end;
+    let mut buf = [0u8; HASH_BUF_BYTES];
+    loop {
+        let n = reader
+            .read(&mut buf)
+            .map_err(|e| LlmError::TransportFailed {
+                detail: format!("hash shard {}: {e}", path.display()),
+            })?;
+        if n == 0 {
+            break;
+        }
+        total_read =
+            total_read
+                .checked_add(n as u64)
+                .ok_or_else(|| LlmError::WeightDigestMismatch {
+                    expected: file_len.to_string(),
+                    actual: "overflow".to_owned(),
+                })?;
+        hasher.update(&buf[..n]);
+    }
+    if total_read != file_len {
+        return Err(LlmError::WeightDigestMismatch {
+            expected: file_len.to_string(),
+            actual: total_read.to_string(),
+        });
+    }
+    let sha256_hex: String = hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    Ok((sha256_hex, file_len))
+}
+
+fn validate_and_hash_json_file(
+    path: &Path,
+    max_bytes: u64,
+    label: &str,
+) -> Result<(String, u64, serde_json::Value), LlmError> {
+    let reader = open_regular_nofollow(path)?;
+    let meta = reader.metadata().map_err(|e| LlmError::TransportFailed {
+        detail: format!("stat {label}: {e}"),
+    })?;
+    if meta.len() > max_bytes {
+        return Err(LlmError::WeightDigestMismatch {
+            expected: format!("{label} <= {max_bytes} bytes"),
+            actual: format!("{} bytes", meta.len()),
+        });
+    }
+    let mut bytes = Vec::new();
+    reader
+        .take(max_bytes.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|e| LlmError::TransportFailed {
+            detail: format!("read {label}: {e}"),
+        })?;
+    if bytes.len() as u64 > max_bytes {
+        return Err(LlmError::WeightDigestMismatch {
+            expected: format!("{label} <= {max_bytes} bytes"),
+            actual: format!("{} bytes", bytes.len()),
+        });
+    }
+    let value: serde_json::Value =
+        serde_json::from_slice(&bytes).map_err(|e| LlmError::WeightDigestMismatch {
+            expected: format!("valid JSON in {label}"),
+            actual: e.to_string(),
+        })?;
+    let mut hasher = Sha256::new();
+    hasher.update(&bytes);
+    let sha256_hex: String = hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    Ok((sha256_hex, bytes.len() as u64, value))
+}
+
+/// Imports a single-file or sharded safetensors model directory into
+/// `<weights_dir>/<bundle_sha256>/` with `0400` immutable files and `bundle_sidecar.json`.
+pub fn import_safetensors_bundle(
+    src_dir: &Path,
+    weights_dir: &Path,
+    quota_gib: u32,
+) -> Result<ModelImportResponse, LlmError> {
+    validate_cas_path(src_dir, "source safetensors directory")?;
+    validate_cas_path(weights_dir, "weights_dir")?;
+
+    let src_meta = std::fs::symlink_metadata(src_dir).map_err(|e| LlmError::TransportFailed {
+        detail: format!("stat {}: {e}", src_dir.display()),
+    })?;
+    if src_meta.file_type().is_symlink() || !src_meta.file_type().is_dir() {
+        return Err(LlmError::WeightDigestMismatch {
+            expected: "regular source directory".to_owned(),
+            actual: "symlink or non-directory".to_owned(),
+        });
+    }
+    if let Ok(meta) = std::fs::symlink_metadata(weights_dir)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_dir())
+    {
+        return Err(LlmError::WeightDigestMismatch {
+            expected: "regular directory".to_owned(),
+            actual: "symlink or non-directory".to_owned(),
+        });
+    }
+
+    let mut planned: Vec<(String, String, u64)> = Vec::new();
+    let mut shard_names: BTreeSet<String> = BTreeSet::new();
+    let index_name = "model.safetensors.index.json";
+    let index_path = src_dir.join(index_name);
+    let index_file = match std::fs::symlink_metadata(&index_path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                return Err(LlmError::WeightDigestMismatch {
+                    expected: "regular model.safetensors.index.json".to_owned(),
+                    actual: "symlink or non-regular".to_owned(),
+                });
+            }
+            let (idx_sha, idx_bytes, idx_val) =
+                validate_and_hash_json_file(&index_path, MAX_SAFETENSORS_INDEX_BYTES, index_name)?;
+            let weight_map = idx_val
+                .get("weight_map")
+                .and_then(|v| v.as_object())
+                .ok_or_else(|| LlmError::WeightDigestMismatch {
+                    expected: "weight_map object in model.safetensors.index.json".to_owned(),
+                    actual: "missing or invalid".to_owned(),
+                })?;
+            if weight_map.is_empty() || weight_map.len() > MAX_SAFETENSORS_WEIGHT_MAP_ENTRIES {
+                return Err(LlmError::WeightDigestMismatch {
+                    expected: format!(
+                        "1..={MAX_SAFETENSORS_WEIGHT_MAP_ENTRIES} weight_map entries"
+                    ),
+                    actual: weight_map.len().to_string(),
+                });
+            }
+            for (tensor_name, shard_val) in weight_map {
+                let shard = shard_val
+                    .as_str()
+                    .ok_or_else(|| LlmError::WeightDigestMismatch {
+                        expected: format!("shard string for {tensor_name}"),
+                        actual: "non-string".to_owned(),
+                    })?;
+                validate_bundle_filename(shard, true)?;
+                shard_names.insert(shard.to_owned());
+            }
+            if shard_names.is_empty() || shard_names.len() > MAX_SAFETENSORS_SHARDS {
+                return Err(LlmError::WeightDigestMismatch {
+                    expected: format!("1..={MAX_SAFETENSORS_SHARDS} shards"),
+                    actual: shard_names.len().to_string(),
+                });
+            }
+            planned.push((index_name.to_owned(), idx_sha, idx_bytes));
+            Some(index_name.to_owned())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let single_name = "model.safetensors";
+            let single_path = src_dir.join(single_name);
+            let meta = std::fs::symlink_metadata(&single_path).map_err(|err| {
+                LlmError::TransportFailed {
+                    detail: format!("stat {}: {err}", single_path.display()),
+                }
+            })?;
+            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                return Err(LlmError::WeightDigestMismatch {
+                    expected: "regular model.safetensors".to_owned(),
+                    actual: "symlink or non-regular".to_owned(),
+                });
+            }
+            shard_names.insert(single_name.to_owned());
+            None
+        }
+        Err(e) => {
+            return Err(LlmError::TransportFailed {
+                detail: format!("stat {}: {e}", index_path.display()),
+            });
+        }
+    };
+
+    for shard in &shard_names {
+        let (sha, byte_len) = validate_and_hash_safetensors_shard(&src_dir.join(shard))?;
+        planned.push((shard.clone(), sha, byte_len));
+    }
+
+    for &(companion_name, max_bytes) in SAFETENSORS_COMPANION_FILES {
+        let companion_path = src_dir.join(companion_name);
+        match std::fs::symlink_metadata(&companion_path) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                    return Err(LlmError::WeightDigestMismatch {
+                        expected: format!("regular {companion_name}"),
+                        actual: "symlink or non-regular".to_owned(),
+                    });
+                }
+                let (sha, byte_len, _) =
+                    validate_and_hash_json_file(&companion_path, max_bytes, companion_name)?;
+                planned.push((companion_name.to_owned(), sha, byte_len));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(LlmError::TransportFailed {
+                    detail: format!("stat {}: {e}", companion_path.display()),
+                });
+            }
+        }
+    }
+
+    planned.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut total_bytes = 0u64;
+    for (_, _, len) in &planned {
+        total_bytes =
+            total_bytes
+                .checked_add(*len)
+                .ok_or_else(|| LlmError::WeightDigestMismatch {
+                    expected: "bundle total_bytes fits in u64".to_owned(),
+                    actual: "overflow".to_owned(),
+                })?;
+    }
+    let shard_count =
+        u32::try_from(shard_names.len()).map_err(|_| LlmError::WeightDigestMismatch {
+            expected: "shard_count fits in u32".to_owned(),
+            actual: shard_names.len().to_string(),
+        })?;
+    let bundle_sha256 = compute_safetensors_bundle_sha256(&planned);
+    let entry_dir = weights_dir.join(&bundle_sha256);
+
+    if let Ok(sc) = verify_safetensors_bundle(&entry_dir)
+        && sc.bundle_sha256 == bundle_sha256
+        && sc.total_bytes == total_bytes
+    {
+        return Ok(ModelImportResponse {
+            sha256: bundle_sha256,
+            bytes: total_bytes,
+            estimated_mib: estimate_model_mib(total_bytes, DEFAULT_CTX_TOKENS),
+        });
+    }
+
+    let quota_bytes = u64::from(quota_gib).saturating_mul(1_073_741_824);
+    let current_bytes = sum_cas_model_bytes(weights_dir);
+    if current_bytes.saturating_add(total_bytes) > quota_bytes {
+        let req_mb = u32::try_from(
+            current_bytes
+                .saturating_add(total_bytes)
+                .div_ceil(1_048_576),
+        )
+        .unwrap_or(u32::MAX);
+        let cap_mb = u32::try_from(quota_bytes / 1_048_576).unwrap_or(u32::MAX);
+        return Err(LlmError::InsufficientMemory {
+            required_mb: req_mb,
+            budget_mb: cap_mb,
+        });
+    }
+
+    ensure_private_dir(weights_dir)?;
+    check_free_disk_space(weights_dir, total_bytes)?;
+    ensure_private_dir(&entry_dir)?;
+
+    let pid = std::process::id();
+    let mut files = Vec::with_capacity(planned.len());
+    let mut buf = [0u8; HASH_BUF_BYTES];
+
+    for (name, expected_sha, expected_bytes) in &planned {
+        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let dest = entry_dir.join(name);
+        let tmp = entry_dir.join(format!(".{name}.tmp.{pid}.{seq}"));
+        let mut src_reader = open_regular_nofollow(&src_dir.join(name))?;
+        let mut dst_file = create_temp_file(&tmp)?;
+        let mut hasher = Sha256::new();
+        let mut copied = 0u64;
+        let copy_res: Result<(), LlmError> = (|| {
+            loop {
+                let n = src_reader
+                    .read(&mut buf)
+                    .map_err(|e| LlmError::TransportFailed {
+                        detail: format!("copy read {name}: {e}"),
+                    })?;
+                if n == 0 {
+                    break;
+                }
+                hasher.update(&buf[..n]);
+                copied = copied.saturating_add(n as u64);
+                dst_file
+                    .write_all(&buf[..n])
+                    .map_err(|e| LlmError::TransportFailed {
+                        detail: format!("copy write {name}: {e}"),
+                    })?;
+            }
+            let actual_sha: String = hasher
+                .finalize()
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
+            if copied != *expected_bytes || actual_sha != *expected_sha {
+                return Err(LlmError::WeightDigestMismatch {
+                    expected: format!("{expected_sha} ({expected_bytes} bytes)"),
+                    actual: format!("{actual_sha} ({copied} bytes)"),
+                });
+            }
+            dst_file.sync_all().map_err(|e| LlmError::TransportFailed {
+                detail: format!("fsync temp {name}: {e}"),
+            })?;
+            Ok(())
+        })();
+        drop(dst_file);
+        if let Err(err) = copy_res {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(err);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if let Err(e) = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o400)) {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(LlmError::TransportFailed {
+                    detail: format!("chmod temp {name}: {e}"),
+                });
+            }
+        }
+        std::fs::rename(&tmp, &dest).map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            LlmError::TransportFailed {
+                detail: format!("rename {name}: {e}"),
+            }
+        })?;
+        let meta = std::fs::symlink_metadata(&dest).map_err(|e| LlmError::TransportFailed {
+            detail: format!("stat installed {name}: {e}"),
+        })?;
+        let (dev, ino, mtime_ns) = extract_stat_tuple(&meta);
+        files.push(BundleFileEntry {
+            name: name.clone(),
+            sha256: expected_sha.clone(),
+            dev,
+            ino,
+            byte_size: meta.len(),
+            mtime_ns,
+        });
+    }
+
+    let sidecar = SafetensorsBundleSidecar {
+        schema_version: SAFETENSORS_BUNDLE_SCHEMA_VERSION,
+        bundle_sha256: bundle_sha256.clone(),
+        total_bytes,
+        shard_count,
+        index_file,
+        files,
+    };
+    let sidecar_bytes = serde_json::to_vec(&sidecar).map_err(|e| LlmError::TransportFailed {
+        detail: format!("serialize bundle_sidecar.json: {e}"),
+    })?;
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp_sidecar = entry_dir.join(format!(".bundle_sidecar.json.tmp.{pid}.{seq}"));
+    let sidecar_dest = entry_dir.join("bundle_sidecar.json");
+    let mut sc_file = create_temp_file(&tmp_sidecar)?;
+    let write_res = sc_file
+        .write_all(&sidecar_bytes)
+        .and_then(|()| sc_file.sync_all());
+    drop(sc_file);
+    if let Err(e) = write_res {
+        let _ = std::fs::remove_file(&tmp_sidecar);
+        return Err(LlmError::TransportFailed {
+            detail: format!("write temp bundle_sidecar.json: {e}"),
+        });
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Err(e) =
+            std::fs::set_permissions(&tmp_sidecar, std::fs::Permissions::from_mode(0o400))
+        {
+            let _ = std::fs::remove_file(&tmp_sidecar);
+            return Err(LlmError::TransportFailed {
+                detail: format!("chmod temp bundle_sidecar.json: {e}"),
+            });
+        }
+    }
+    std::fs::rename(&tmp_sidecar, &sidecar_dest).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp_sidecar);
+        LlmError::TransportFailed {
+            detail: format!("rename bundle_sidecar.json: {e}"),
+        }
+    })?;
+
+    Ok(ModelImportResponse {
+        sha256: bundle_sha256,
+        bytes: total_bytes,
+        estimated_mib: estimate_model_mib(total_bytes, DEFAULT_CTX_TOKENS),
+    })
+}
+
+/// Verifies a safetensors bundle directory against its `bundle_sidecar.json` without symlink traversal.
+pub fn verify_safetensors_bundle(bundle_dir: &Path) -> Result<SafetensorsBundleSidecar, LlmError> {
+    validate_cas_path(bundle_dir, "bundle_dir")?;
+    let dir_meta =
+        std::fs::symlink_metadata(bundle_dir).map_err(|e| LlmError::WeightDigestMismatch {
+            expected: "regular non-symlink bundle directory".to_owned(),
+            actual: e.to_string(),
+        })?;
+    if dir_meta.file_type().is_symlink() || !dir_meta.file_type().is_dir() {
+        return Err(LlmError::WeightDigestMismatch {
+            expected: "regular non-symlink bundle directory".to_owned(),
+            actual: "symlink or non-directory".to_owned(),
+        });
+    }
+
+    let sidecar_path = bundle_dir.join("bundle_sidecar.json");
+    let sc_file = open_regular_nofollow(&sidecar_path)?;
+    let sc_meta = sc_file
+        .metadata()
+        .map_err(|e| LlmError::WeightDigestMismatch {
+            expected: "bundle_sidecar.json metadata".to_owned(),
+            actual: e.to_string(),
+        })?;
+    if sc_meta.len() > MAX_BUNDLE_SIDECAR_BYTES {
+        return Err(LlmError::WeightDigestMismatch {
+            expected: format!("bundle_sidecar.json <= {MAX_BUNDLE_SIDECAR_BYTES} bytes"),
+            actual: format!("{} bytes", sc_meta.len()),
+        });
+    }
+    let mut sc_bytes = Vec::new();
+    sc_file
+        .take(MAX_BUNDLE_SIDECAR_BYTES + 1)
+        .read_to_end(&mut sc_bytes)
+        .map_err(|e| LlmError::WeightDigestMismatch {
+            expected: "readable bundle_sidecar.json".to_owned(),
+            actual: e.to_string(),
+        })?;
+    if sc_bytes.len() as u64 > MAX_BUNDLE_SIDECAR_BYTES {
+        return Err(LlmError::WeightDigestMismatch {
+            expected: format!("bundle_sidecar.json <= {MAX_BUNDLE_SIDECAR_BYTES} bytes"),
+            actual: format!("{} bytes", sc_bytes.len()),
+        });
+    }
+    let sidecar: SafetensorsBundleSidecar =
+        serde_json::from_slice(&sc_bytes).map_err(|e| LlmError::WeightDigestMismatch {
+            expected: "valid bundle_sidecar.json".to_owned(),
+            actual: e.to_string(),
+        })?;
+    if sidecar.schema_version != SAFETENSORS_BUNDLE_SCHEMA_VERSION {
+        return Err(LlmError::WeightDigestMismatch {
+            expected: format!("schema_version {SAFETENSORS_BUNDLE_SCHEMA_VERSION}"),
+            actual: sidecar.schema_version.to_string(),
+        });
+    }
+    if !is_valid_sha256_hex(&sidecar.bundle_sha256) {
+        return Err(LlmError::WeightDigestMismatch {
+            expected: "64 lowercase hex bundle_sha256".to_owned(),
+            actual: sidecar.bundle_sha256,
+        });
+    }
+    if sidecar.shard_count == 0 || sidecar.shard_count as usize > MAX_SAFETENSORS_SHARDS {
+        return Err(LlmError::WeightDigestMismatch {
+            expected: format!("1..={MAX_SAFETENSORS_SHARDS} shards"),
+            actual: sidecar.shard_count.to_string(),
+        });
+    }
+    if let Some(dir_name) = bundle_dir.file_name().and_then(|n| n.to_str())
+        && dir_name.len() == 64
+        && dir_name.bytes().all(|b| b.is_ascii_hexdigit())
+        && !dir_name.eq_ignore_ascii_case(&sidecar.bundle_sha256)
+    {
+        return Err(LlmError::WeightDigestMismatch {
+            expected: dir_name.to_owned(),
+            actual: sidecar.bundle_sha256,
+        });
+    }
+    if sidecar.files.is_empty() {
+        return Err(LlmError::WeightDigestMismatch {
+            expected: "non-empty bundle files".to_owned(),
+            actual: "empty".to_owned(),
+        });
+    }
+
+    let mut prev_name: Option<&str> = None;
+    let mut shard_files = 0u32;
+    let mut total_bytes = 0u64;
+    let mut has_index = false;
+    let mut digest_inputs = Vec::with_capacity(sidecar.files.len());
+    for entry in &sidecar.files {
+        validate_bundle_filename(&entry.name, false)?;
+        if let Some(prev) = prev_name
+            && prev >= entry.name.as_str()
+        {
+            return Err(LlmError::WeightDigestMismatch {
+                expected: "strictly sorted unique bundle file entries".to_owned(),
+                actual: entry.name.clone(),
+            });
+        }
+        prev_name = Some(entry.name.as_str());
+        if !is_valid_sha256_hex(&entry.sha256) {
+            return Err(LlmError::WeightDigestMismatch {
+                expected: format!("64 lowercase hex sha256 for {}", entry.name),
+                actual: entry.sha256.clone(),
+            });
+        }
+        if entry.name.ends_with(".safetensors") {
+            shard_files = shard_files.saturating_add(1);
+        }
+        if entry.name == "model.safetensors.index.json" {
+            has_index = true;
+        }
+        total_bytes = total_bytes.checked_add(entry.byte_size).ok_or_else(|| {
+            LlmError::WeightDigestMismatch {
+                expected: "bundle total_bytes fits in u64".to_owned(),
+                actual: "overflow".to_owned(),
+            }
+        })?;
+        digest_inputs.push((entry.name.clone(), entry.sha256.clone(), entry.byte_size));
+    }
+    if shard_files != sidecar.shard_count {
+        return Err(LlmError::WeightDigestMismatch {
+            expected: format!("{} shard entries", sidecar.shard_count),
+            actual: shard_files.to_string(),
+        });
+    }
+    if total_bytes != sidecar.total_bytes {
+        return Err(LlmError::WeightDigestMismatch {
+            expected: sidecar.total_bytes.to_string(),
+            actual: total_bytes.to_string(),
+        });
+    }
+    if let Some(idx) = &sidecar.index_file
+        && (idx != "model.safetensors.index.json" || !has_index)
+    {
+        return Err(LlmError::WeightDigestMismatch {
+            expected: "present model.safetensors.index.json matching index_file".to_owned(),
+            actual: idx.clone(),
+        });
+    }
+    if sidecar.index_file.is_none() && has_index {
+        return Err(LlmError::WeightDigestMismatch {
+            expected: "index_file set when model.safetensors.index.json is present".to_owned(),
+            actual: "none".to_owned(),
+        });
+    }
+    let expected_bundle_sha = compute_safetensors_bundle_sha256(&digest_inputs);
+    if expected_bundle_sha != sidecar.bundle_sha256 {
+        return Err(LlmError::WeightDigestMismatch {
+            expected: expected_bundle_sha,
+            actual: sidecar.bundle_sha256,
+        });
+    }
+
+    for entry in &sidecar.files {
+        let f = open_regular_nofollow(&bundle_dir.join(&entry.name))?;
+        let fmeta = f.metadata().map_err(|e| LlmError::WeightDigestMismatch {
+            expected: format!("metadata for {}", entry.name),
+            actual: e.to_string(),
+        })?;
+        let (dev, ino, mtime_ns) = extract_stat_tuple(&fmeta);
+        let size = fmeta.len();
+        #[cfg(unix)]
+        let ok = dev == entry.dev
+            && ino == entry.ino
+            && size == entry.byte_size
+            && mtime_ns == entry.mtime_ns;
+        #[cfg(not(unix))]
+        let ok = size == entry.byte_size && mtime_ns == entry.mtime_ns;
+        if !ok {
+            return Err(LlmError::WeightDigestMismatch {
+                expected: format!(
+                    "{}: dev={} ino={} size={} mtime_ns={}",
+                    entry.name, entry.dev, entry.ino, entry.byte_size, entry.mtime_ns
+                ),
+                actual: format!(
+                    "{}: dev={dev} ino={ino} size={size} mtime_ns={mtime_ns}",
+                    entry.name
+                ),
+            });
+        }
+    }
+
+    Ok(sidecar)
+}
+
 fn sum_cas_model_bytes(weights_dir: &Path) -> u64 {
     let Ok(entries) = std::fs::read_dir(weights_dir) else {
         return 0;
@@ -1124,10 +1963,24 @@ fn sum_cas_model_bytes(weights_dir: &Path) -> u64 {
         if !entry.file_type().is_ok_and(|ft| ft.is_dir()) {
             continue;
         }
-        if let Ok(meta) = std::fs::symlink_metadata(entry.path().join("model.gguf"))
+        let dir = entry.path();
+        if let Ok(meta) = std::fs::symlink_metadata(dir.join("model.gguf"))
             && meta.file_type().is_file()
         {
             sum = sum.saturating_add(meta.len());
+        } else if is_regular_non_symlink(&dir.join("bundle_sidecar.json"))
+            && let Ok(sub_entries) = std::fs::read_dir(&dir)
+        {
+            for sub in sub_entries.flatten() {
+                if sub.file_name().to_str().is_some_and(|n| n.starts_with('.')) {
+                    continue;
+                }
+                if let Ok(meta) = std::fs::symlink_metadata(sub.path())
+                    && meta.file_type().is_file()
+                {
+                    sum = sum.saturating_add(meta.len());
+                }
+            }
         }
     }
     sum
