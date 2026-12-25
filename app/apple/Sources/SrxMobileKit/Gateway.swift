@@ -1125,6 +1125,14 @@ public final class GatewayClient: @unchecked Sendable {
         return try decoder.decode(AntigravitySettings.self, from: data)
     }
 
+    public func browserOpen(profile: String = "default") async throws {
+        _ = try await postData("/api/v1/browser/open", body: [
+            "profile": profile,
+            "preview_proxy_only": true,
+            "allow_downloads": false,
+        ])
+    }
+
     public func browserNavigate(url: String, profile: String = "default") async throws {
         _ = try await postData("/api/v1/browser/navigate", body: [
             "profile": profile,
@@ -1139,6 +1147,33 @@ public final class GatewayClient: @unchecked Sendable {
             "max_tokens": 1500,
         ])
         return try decoder.decode(BrowserSnapshot.self, from: data)
+    }
+
+    public func browserAct(profile: String = "default", handle: String, frameEpoch: UInt64 = 0, actionJson: String = "{\"kind\":\"click\"}") async throws {
+        _ = try await postData("/api/v1/browser/act", body: [
+            "profile": profile,
+            "target": [
+                "handle": handle,
+                "frame_epoch": frameEpoch,
+                "role": "button",
+                "accessible_name": "",
+            ],
+            "action_json": actionJson,
+        ])
+    }
+
+    public func browserAddToChat(profile: String = "default", handle: String, frameEpoch: UInt64 = 0) async throws {
+        _ = try await postData("/api/v1/browser/add-to-chat", body: [
+            "profile": profile,
+            "handle": handle,
+            "frame_epoch": frameEpoch,
+        ])
+    }
+
+    public func browserLogs(profile: String = "default") async throws -> Data {
+        try await postData("/api/v1/browser/logs", body: [
+            "profile": profile,
+        ])
     }
 
     public func listPlugins() async throws -> PluginListResponse {

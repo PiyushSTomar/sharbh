@@ -684,6 +684,18 @@ class GatewayAndThemeTest {
             kiosk.applyLearn("rule", "team-note", "# note", "0".repeat(64))
         }
         assertThrows(IllegalStateException::class.java) {
+            kiosk.browserOpen()
+        }
+        assertThrows(IllegalStateException::class.java) {
+            kiosk.browserAct(handle = "@e1")
+        }
+        assertThrows(IllegalStateException::class.java) {
+            kiosk.browserAddToChat(handle = "@e1")
+        }
+        assertThrows(IllegalStateException::class.java) {
+            kiosk.browserLogs()
+        }
+        assertThrows(IllegalStateException::class.java) {
             kiosk.updateChatSession("s1", title = "Denied")
         }
 

@@ -1001,6 +1001,16 @@ class GatewayClient(
         )
     }
 
+    fun browserOpen(profile: String = "default") {
+        postRaw(
+            "/api/v1/browser/open",
+            JSONObject()
+                .put("profile", profile)
+                .put("preview_proxy_only", true)
+                .put("allow_downloads", false),
+        )
+    }
+
     fun browserNavigate(url: String, profile: String = "default") {
         postRaw(
             "/api/v1/browser/navigate",
@@ -1015,6 +1025,46 @@ class GatewayClient(
                     "/api/v1/browser/snapshot",
                     JSONObject().put("profile", profile).put("max_tokens", 1500),
                 ),
+            ),
+        )
+
+    fun browserAct(
+        profile: String = "default",
+        handle: String,
+        frameEpoch: Long = 0L,
+        actionJson: String = """{"kind":"click"}""",
+    ) {
+        postRaw(
+            "/api/v1/browser/act",
+            JSONObject()
+                .put("profile", profile)
+                .put(
+                    "target",
+                    JSONObject()
+                        .put("handle", handle)
+                        .put("frame_epoch", frameEpoch)
+                        .put("role", "button")
+                        .put("accessible_name", ""),
+                )
+                .put("action_json", actionJson),
+        )
+    }
+
+    fun browserAddToChat(profile: String = "default", handle: String, frameEpoch: Long = 0L) {
+        postRaw(
+            "/api/v1/browser/add-to-chat",
+            JSONObject()
+                .put("profile", profile)
+                .put("handle", handle)
+                .put("frame_epoch", frameEpoch),
+        )
+    }
+
+    fun browserLogs(profile: String = "default"): JSONObject =
+        JSONObject(
+            postRaw(
+                "/api/v1/browser/logs",
+                JSONObject().put("profile", profile),
             ),
         )
 

@@ -2553,6 +2553,25 @@ private fun SettingsScreen(
             var adeKeepAwake by remember { mutableStateOf(false) }
             var adeProjectScoped by remember { mutableStateOf(false) }
             var adeStatus by remember { mutableStateOf("Workflows: ${antigravityMobileWorkflows.joinToString(" ")}") }
+            LaunchedEffect(client.baseUrl, client.token) {
+                if (client.token.isNotEmpty()) {
+                    Thread {
+                        val loaded = runCatching { client.getAntigravitySettings() }.getOrNull()
+                        if (loaded != null) {
+                            mainHandler.post {
+                                adeModel = loaded.activeModel
+                                adePreset = loaded.preset
+                                adeThinking = loaded.thinkingLevel
+                                adeSandbox = loaded.sandboxEnabled
+                                adeFiles = loaded.nonWorkspaceFileAccess
+                                adeInternet = loaded.internetAccess
+                                adeNotif = loaded.notificationsEnabled
+                                adeKeepAwake = loaded.keepAwake
+                            }
+                        }
+                    }.start()
+                }
+            }
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Antigravity ADE Settings", style = MaterialTheme.typography.titleMedium)
@@ -2867,9 +2886,46 @@ private fun AdeScreen(
                                     }.start()
                                 }) { Text("Snapshot @eN") }
                             }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(onClick = {
+                                    Thread {
+                                        val res = runCatching { client.browserOpen() }
+                                        mainHandler.post {
+                                            res.onSuccess { status = "Opened isolated profile." }
+                                                .onFailure { status = it.message ?: "open failed" }
+                                        }
+                                    }.start()
+                                }) { Text("Open Profile") }
+                                OutlinedButton(onClick = {
+                                    Thread {
+                                        val res = runCatching { client.browserLogs() }
+                                        mainHandler.post {
+                                            res.onSuccess { status = "Loaded browser logs." }
+                                                .onFailure { status = it.message ?: "logs failed" }
+                                        }
+                                    }.start()
+                                }) { Text("Logs") }
+                            }
                         }
                         browserSnap?.elements?.forEach { el ->
-                            Text("${el.handle} [${el.role}] ${el.accessibleName}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("${el.handle} [${el.role}] ${el.accessibleName}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                                if (!client.tvKiosk) {
+                                    OutlinedButton(onClick = {
+                                        Thread {
+                                            val res = runCatching { client.browserAddToChat(handle = el.handle) }
+                                            mainHandler.post {
+                                                res.onSuccess { status = "Attached ${el.handle} to chat." }
+                                                    .onFailure { status = it.message ?: "attach failed" }
+                                            }
+                                        }.start()
+                                    }) { Text("Add to Chat") }
+                                }
+                            }
                         }
                     }
                 }

@@ -4092,6 +4092,15 @@ fn antigravity_parity_pages_and_schemas_build_zero_js() {
                     "{hub} missing /customizations/"
                 );
             }
+            let ag_html = fs::read_to_string(out.join("antigravity/index.html"))
+                .unwrap_or_else(|e| panic!("read antigravity/index.html: {e}"));
+            assert!(ag_html.contains("schedule/toggle"));
+            assert!(ag_html.contains("browser/logs"));
+            assert!(ag_html.contains("srx import-antigravity"));
+            let cust_html = fs::read_to_string(out.join("customizations/index.html"))
+                .unwrap_or_else(|e| panic!("read customizations/index.html: {e}"));
+            assert!(cust_html.contains("hooks.yaml"));
+            assert!(cust_html.contains("mcp_config.json"));
         }
         let _ = fs::remove_dir_all(&out);
     }

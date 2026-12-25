@@ -1566,6 +1566,16 @@ struct SettingsScreen: View {
                         Text("high").tag("high")
                         Text("xhigh").tag("xhigh")
                     }
+                    Picker("Non-Workspace Files", selection: $store.antigravitySettings.nonWorkspaceFileAccess) {
+                        Text("deny").tag("deny")
+                        Text("ask").tag("ask")
+                        Text("allow").tag("allow")
+                    }
+                    Picker("Internet Access", selection: $store.antigravitySettings.internetAccess) {
+                        Text("deny").tag("deny")
+                        Text("ask").tag("ask")
+                        Text("allow").tag("allow")
+                    }
                     TextField("Active Model", text: $store.antigravitySettings.activeModel)
                     Toggle("Terminal Sandbox", isOn: $store.antigravitySettings.sandboxEnabled)
                     Toggle("Project-Scoped (tighten-only)", isOn: $store.antigravityProjectScoped)
@@ -1803,17 +1813,33 @@ struct AdeScreen: View {
                     Section("Isolated Browser Worker") {
                         TextField("URL", text: $navUrl)
                         if !store.client.tvKiosk {
+                            Button("Open Profile") {
+                                Task { try? await store.client.browserOpen() }
+                            }
                             Button("Navigate (Vault-Blocked)") {
                                 Task { try? await store.client.browserNavigate(url: navUrl) }
                             }
                             Button("Snapshot @eN") {
                                 Task { store.browserSnapshot = try? await store.client.browserSnapshot() }
                             }
+                            Button("Logs") {
+                                Task { _ = try? await store.client.browserLogs() }
+                            }
                         }
                         if let snap = store.browserSnapshot {
                             ForEach(snap.elements) { el in
-                                Text("\(el.handle) [\(el.role)] \(el.accessibleName)")
-                                    .font(.caption.monospaced())
+                                HStack {
+                                    Text("\(el.handle) [\(el.role)] \(el.accessibleName)")
+                                        .font(.caption.monospaced())
+                                    Spacer()
+                                    if !store.client.tvKiosk {
+                                        Button("Add to Chat") {
+                                            Task { try? await store.client.browserAddToChat(handle: el.handle) }
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .font(.caption2)
+                                    }
+                                }
                             }
                         }
                     }

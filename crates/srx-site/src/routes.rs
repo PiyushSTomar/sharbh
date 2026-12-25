@@ -3485,6 +3485,26 @@ fn build_website(
 <tr><td><strong>Isolated Browser</strong></td><td><code>srx-webview</code> worker with <code>@eN</code> refs</td><td>Navigate &amp; Snapshot forms</td><td>Vault-blocked navigate &amp; snapshot</td><td><code>srx browser</code></td></tr>\
 <tr><td><strong>Settings &amp; Usage</strong></td><td>Global/Project scope, allowlists, usage card</td><td>Persisted ADE settings form</td><td>Tighten-only settings &amp; usage</td><td><code>srx settings show|set</code></td></tr>\
 </tbody></table></div>\n\
+<h2>ACP v2 JSON-RPC Reference (29 Methods)</h2>\n\
+<div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Group</th><th>Methods</th></tr></thead><tbody>\
+<tr><td>Session</td><td><code>initialize</code>, <code>session/new</code>, <code>session/prompt</code>, <code>session/set_mode</code>, <code>session/set_model</code>, <code>session/list</code>, <code>session/fork</code>, <code>session/cancel</code></td></tr>\
+<tr><td>Settings</td><td><code>settings/get</code>, <code>settings/update</code></td></tr>\
+<tr><td>Subagents</td><td><code>subagent/list</code>, <code>subagent/spawn</code>, <code>subagent/message</code>, <code>subagent/kill</code></td></tr>\
+<tr><td>Schedules</td><td><code>schedule/list</code>, <code>schedule/create</code>, <code>schedule/toggle</code>, <code>schedule/run_now</code>, <code>schedule/delete</code></td></tr>\
+<tr><td>Customizations &amp; /learn</td><td><code>customization/list</code>, <code>learn/draft</code>, <code>learn/apply</code></td></tr>\
+<tr><td>Browser</td><td><code>browser/open</code>, <code>browser/navigate</code>, <code>browser/snapshot</code>, <code>browser/act</code>, <code>browser/add_to_chat</code>, <code>browser/logs</code></td></tr>\
+<tr><td>Usage</td><td><code>usage/get</code></td></tr>\
+</tbody></table></div>\n\
+<h2>CLI Quick Reference</h2>\n\
+<pre><code>srx import-antigravity --workspace . --apply\n\
+srx workflows list\n\
+srx settings show --json\n\
+srx agents spawn --type-name research --role &quot;Auditor&quot; --prompt &quot;Inspect auth&quot;\n\
+srx learn draft --kind rule --slug team-note --title &quot;Team Note&quot; --body &quot;Keep checks green.&quot;\n\
+srx schedule create --cron &quot;0 * * * *&quot; --prompt &quot;Run checks&quot;\n\
+srx browser open --profile default\n\
+srx usage --json\n\
+srx acp --state-dir ~/.srx</code></pre>\n\
 <p><a class=\"btn\" href=\"{}\">Migrate from Antigravity {}</a> <a class=\"btn\" href=\"{}\">Customizations Guide {}</a> <a class=\"btn\" href=\"{}\">Workflows {}</a></p>\n",
         resolver.href("/migrate/antigravity/"),
         icon("arrow-right"),
@@ -3543,6 +3563,15 @@ fn build_website(
 </ol>\n\
 <h2>Trigger Modes &amp; Lifecycle Hooks</h2>\n\
 <p class=\"prose\">Rules support <code>always_on</code>, <code>model_decision</code>, <code>glob</code>, and <code>manual</code> triggers. Hooks in <code>hooks.yaml</code> or <code>hooks.json</code> register <code>PreToolUse</code>, <code>PostToolUse</code>, <code>SessionStart</code>, <code>SessionEnd</code>, <code>Stop</code>, <code>UserPromptSubmit</code>, and <code>PreCompact</code> events. All <code>/learn</code> writes require SHA-256 digest confirmation.</p>\n\
+<h2>Workspace File Examples</h2>\n\
+<h3><code>.agents/rules/example.md</code></h3>\n\
+<pre><code>---\ntrigger: always_on\n---\nKeep checks green and avoid unwrap in production code.</code></pre>\n\
+<h3><code>.agents/skills/example/SKILL.md</code></h3>\n\
+<pre><code>---\nname: verify\ndescription: Run workspace checks.\n---\nRun cargo test and cargo clippy before each commit.</code></pre>\n\
+<h3><code>.agents/hooks.yaml</code></h3>\n\
+<pre><code>hooks:\n  PreToolUse:\n    - command: srx audit verify</code></pre>\n\
+<h3><code>mcp_config.json</code></h3>\n\
+<pre><code>{{ \"mcpServers\": {{ \"docs\": {{ \"command\": \"srx-mcp\", \"args\": [\"--stdio\"] }} }} }}</code></pre>\n\
 <h2>JSON Schemas</h2>\n\
 <p class=\"prose\"><a href=\"{}\"><code>/schema/antigravity-settings.json</code></a> &middot; <a href=\"{}\"><code>/schema/customizations.json</code></a> &middot; <a href=\"{}\"><code>/schema/hooks.json</code></a></p>\n",
         resolver.href("/schema/antigravity-settings.json"),
