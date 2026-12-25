@@ -527,6 +527,9 @@ jobs:
       - name: Run Wave 3 srx-pty/srxd G12 runtime parity core
         run: cargo xtask sn parity-runtime
 
+      - name: Run Wave 3 FoundationBridge and sharbh-core ABI parity
+        run: cargo xtask sn parity-bridge
+
       - name: Run Wave 4 G8 Stage 2 bootstrap fixed-point check
         run: cargo xtask sn bootstrap-stage2
 

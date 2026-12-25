@@ -119,6 +119,24 @@ const SN_CORPUS: [(&str, &str); 12] = [
     ("shulni/crates/srx-sn/wave4/stage2/cas.sn", "shulni"),
 ];
 
+const BRIDGE_SEAM_HEADERS: [&str; 5] = [
+    "cedar_policy.h",
+    "ropey_buffer.h",
+    "storage_doc.h",
+    "transport_stream.h",
+    "treesitter_parse.h",
+];
+
+const REQUIRED_ADE_ROLLBACK_ENVS: [&str; 7] = [
+    "SRX_BACKEND_SRXD",
+    "SRX_BACKEND_SRX_PTY",
+    "SRX_BACKEND_SRX_EDITOR",
+    "SRX_BACKEND_SRX_KIT",
+    "SRX_BACKEND_SRX_AGENT",
+    "SRX_BACKEND_SRX_VCS",
+    "SRX_BACKEND_SRX_LINT",
+];
+
 #[derive(Debug, PartialEq, Eq)]
 struct ToolchainPin {
     target: String,
@@ -160,6 +178,14 @@ const PROBE_SPECS: [ProbeSpec<'static>; 3] = [
 
 fn sn_bin_path(repo_root: &Path) -> PathBuf {
     let bin_name = format!("srx-sn{}", std::env::consts::EXE_SUFFIX);
+    let target_root = std::env::var_os("CARGO_TARGET_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| repo_root.join("shulni/target"));
+    target_root.join("debug").join(bin_name)
+}
+
+fn sn_bridge_bin_path(repo_root: &Path) -> PathBuf {
+    let bin_name = format!("sn-bridge{}", std::env::consts::EXE_SUFFIX);
     let target_root = std::env::var_os("CARGO_TARGET_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| repo_root.join("shulni/target"));
@@ -304,7 +330,7 @@ fn check_bench_model_prereq(model_url: Option<&str>) -> Vec<String> {
 
 fn print_usage() {
     println!(
-        "Usage: cargo xtask sn <check|test|deny|probe|bench|parity-lint|parity-proto|parity-sbc|parity-runtime|bootstrap-stage2>"
+        "Usage: cargo xtask sn <check|test|deny|probe|bench|parity-lint|parity-proto|parity-sbc|parity-runtime|parity-bridge|bootstrap-stage2>"
     );
     println!("  check             Run cargo check on shulni workspace (sn-base, sn-sys, srx-sn)");
     println!(
@@ -333,6 +359,9 @@ fn print_usage() {
     );
     println!(
         "  parity-runtime    Build Wave 3 srx-pty/srxd G12 runtime .sn core and verify 10,000-cancel ASan/UBSan parity"
+    );
+    println!(
+        "  parity-bridge     Verify Wave 3 FoundationBridge seams, 7 ADE rollback switches, and sharbh-core C11 parity"
     );
     println!(
         "  bootstrap-stage2  Verify Wave 4 G8 Stage 2b == Stage 2c fixed-point bootstrap SHA-256"
@@ -379,6 +408,7 @@ pub fn run(repo_root: &Path, args: &[String]) -> Result<(), String> {
         "parity-proto" => run_parity_proto(repo_root),
         "parity-sbc" => run_parity_sbc(repo_root),
         "parity-runtime" => run_parity_runtime(repo_root),
+        "parity-bridge" => run_parity_bridge(repo_root),
         "bootstrap-stage2" => run_bootstrap_stage2(repo_root),
         "-h" | "--help" | "help" => {
             print_usage();
@@ -1106,6 +1136,221 @@ fn run_parity_sbc(repo_root: &Path) -> Result<(), String> {
 
     let _ = fs::remove_dir_all(&tmp_root);
     result
+}
+
+fn verify_bridge_abi_output(stdout: &str) -> Result<usize, String> {
+    let has_abi = stdout
+        .lines()
+        .any(|line| line.trim() == "SRX_ABI_VERSION=1");
+    if !has_abi {
+        return Err("sn-bridge verify-abi output missing 'SRX_ABI_VERSION=1'.".to_owned());
+    }
+    let struct_count = stdout
+        .lines()
+        .filter(|line| line.contains("size=") && line.contains("align="))
+        .count();
+    if struct_count < 5 {
+        return Err(format!(
+            "sn-bridge verify-abi reported only {struct_count} struct layout(s); expected at least 5."
+        ));
+    }
+    Ok(struct_count)
+}
+
+fn verify_ade_rollback_list(stdout: &str) -> Result<(), String> {
+    let found: BTreeSet<&str> = stdout
+        .lines()
+        .filter_map(|line| line.split('\t').nth(3))
+        .map(str::trim)
+        .collect();
+    for env_key in REQUIRED_ADE_ROLLBACK_ENVS {
+        if !found.contains(env_key) {
+            return Err(format!(
+                "sn-bridge list-ade missing required rollback switch '{env_key}'."
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn run_parity_bridge(repo_root: &Path) -> Result<(), String> {
+    if std::env::var("SRX_BACKEND_SHARBH_CORE").as_deref() == Ok("rust") {
+        run_cargo(repo_root, &["test", "-p", "srx-policy", "--lib", "--quiet"])?;
+        println!(
+            "ROLLBACK: SRX_BACKEND_SHARBH_CORE=rust active; routed strictly to Track A Rust ADE crates."
+        );
+        return Ok(());
+    }
+
+    let _ = require_submodule_file(repo_root, SHULNI_WORKSPACE_MANIFEST, "shulni")?;
+    let core_manifest =
+        require_submodule_file(repo_root, "shulni/stdlib/sharbh-core/sn.toml", "shulni")?;
+    let tracked_core_h = require_submodule_file(
+        repo_root,
+        "shulni/stdlib/sharbh-core/abi/sharbh_core.h",
+        "shulni",
+    )?;
+    for header in BRIDGE_SEAM_HEADERS {
+        let rel = format!("shulni/crates/sn-bridge/abi/{header}");
+        let _ = require_submodule_file(repo_root, &rel, "shulni")?;
+    }
+
+    run_cargo(
+        repo_root,
+        &[
+            "build",
+            "--manifest-path",
+            SHULNI_WORKSPACE_MANIFEST,
+            "-p",
+            "srx-sn",
+            "-p",
+            "sn-bridge",
+        ],
+    )?;
+    let sn_bin = sn_bin_path(repo_root);
+    let bridge_bin = sn_bridge_bin_path(repo_root);
+    if !sn_bin.is_file() {
+        return Err(format!(
+            "Built srx-sn binary not found at '{}'.",
+            sn_bin.display()
+        ));
+    }
+    if !bridge_bin.is_file() {
+        return Err(format!(
+            "Built sn-bridge binary not found at '{}'.",
+            bridge_bin.display()
+        ));
+    }
+
+    let tc = C11Toolchain::detect()?;
+    let tmp_root = repo_root.join("target/sn-parity-bridge-tmp");
+    let _ = fs::remove_dir_all(&tmp_root);
+    fs::create_dir_all(&tmp_root)
+        .map_err(|e| format!("Failed creating '{}': {e}", tmp_root.display()))?;
+
+    let result = (|| -> Result<usize, String> {
+        run_cmd(Command::new(&bridge_bin).arg("check"), "sn-bridge check")?;
+
+        let abi_out =
+            run_sn_command_bounded(Command::new(&bridge_bin).arg("verify-abi"), SN_RUN_TIMEOUT)?;
+        if !abi_out.status.success() {
+            return Err(format!(
+                "sn-bridge verify-abi failed ({}): {}",
+                abi_out.status,
+                String::from_utf8_lossy(&abi_out.stderr)
+            ));
+        }
+        let abi_stdout = String::from_utf8(abi_out.stdout)
+            .map_err(|e| format!("sn-bridge verify-abi output was not valid UTF-8: {e}"))?;
+        let struct_count = verify_bridge_abi_output(&abi_stdout)?;
+
+        let ade_out =
+            run_sn_command_bounded(Command::new(&bridge_bin).arg("list-ade"), SN_RUN_TIMEOUT)?;
+        if !ade_out.status.success() {
+            return Err(format!(
+                "sn-bridge list-ade failed ({}): {}",
+                ade_out.status,
+                String::from_utf8_lossy(&ade_out.stderr)
+            ));
+        }
+        let ade_stdout = String::from_utf8(ade_out.stdout)
+            .map_err(|e| format!("sn-bridge list-ade output was not valid UTF-8: {e}"))?;
+        verify_ade_rollback_list(&ade_stdout)?;
+
+        let bridge_out = tmp_root.join("bridge");
+        let bridge_abi = bridge_out.join("abi");
+        run_cmd(
+            Command::new(&bridge_bin)
+                .args(["emit", "--seam", "all", "--out-dir"])
+                .arg(&bridge_out),
+            "sn-bridge emit --seam all",
+        )?;
+        for header in BRIDGE_SEAM_HEADERS {
+            let gen_path = bridge_abi.join(header);
+            let tracked_path = repo_root.join(format!("shulni/crates/sn-bridge/abi/{header}"));
+            let generated_h = fs::read(&gen_path)
+                .map_err(|e| format!("Failed reading generated '{}': {e}", gen_path.display()))?;
+            let committed_h = fs::read(&tracked_path)
+                .map_err(|e| format!("Failed reading tracked '{}': {e}", tracked_path.display()))?;
+            if generated_h != committed_h {
+                return Err(format!(
+                    "ABI drift (G16): generated {header} differs from tracked shulni/crates/sn-bridge/abi/{header}."
+                ));
+            }
+        }
+
+        let core_out = tmp_root.join("core_out");
+        let core_abi = tmp_root.join("core_abi");
+        run_cmd(
+            Command::new(&sn_bin)
+                .args(["pkg-check", "--locked"])
+                .arg(&core_manifest),
+            "srx-sn pkg-check --locked stdlib/sharbh-core/sn.toml",
+        )?;
+        run_cmd(
+            Command::new(&sn_bin)
+                .args(["pkg-emit-c11", "--out-dir"])
+                .arg(&core_out)
+                .args(["--abi-dir"])
+                .arg(&core_abi)
+                .arg("--locked")
+                .arg(&core_manifest),
+            "srx-sn pkg-emit-c11 --locked stdlib/sharbh-core/sn.toml",
+        )?;
+
+        let gen_core_h = fs::read(core_abi.join("sharbh_core.h"))
+            .map_err(|e| format!("Failed reading generated sharbh_core.h: {e}"))?;
+        let committed_core_h = fs::read(&tracked_core_h)
+            .map_err(|e| format!("Failed reading tracked '{}': {e}", tracked_core_h.display()))?;
+        if gen_core_h != committed_core_h {
+            return Err(
+                "ABI drift (G16): generated sharbh_core.h differs from tracked shulni/stdlib/sharbh-core/abi/sharbh_core.h."
+                    .to_owned(),
+            );
+        }
+
+        for header in BRIDGE_SEAM_HEADERS {
+            fs::copy(bridge_abi.join(header), core_abi.join(header))
+                .map_err(|e| format!("Failed staging '{header}' into core_abi: {e}"))?;
+        }
+
+        let driver_c = tmp_root.join("driver.c");
+        let mut driver_src = String::from("#include \"sharbh_core.h\"\n");
+        for header in BRIDGE_SEAM_HEADERS {
+            driver_src.push_str(&format!("#include \"{header}\"\n"));
+        }
+        driver_src
+            .push_str("int main(void) { return sn_sharbh_core_parity_suite() == 0u ? 0 : 1; }\n");
+        fs::write(&driver_c, driver_src)
+            .map_err(|e| format!("Failed writing '{}': {e}", driver_c.display()))?;
+
+        let core_c = core_out.join("sharbh_core.c");
+        let bin_path = tmp_root.join(format!("bridge_parity{}", std::env::consts::EXE_SUFFIX));
+        tc.compile_and_link(
+            &tmp_root,
+            Some(&core_abi),
+            &[],
+            &[&core_c, &driver_c],
+            &bin_path,
+            false,
+            true,
+            SanMode::None,
+            "compile sharbh_core + FoundationBridge C11 parity driver",
+        )?;
+        run_cmd(
+            &mut Command::new(&bin_path),
+            "run sharbh_core + FoundationBridge C11 parity driver",
+        )?;
+
+        Ok(struct_count)
+    })();
+
+    let _ = fs::remove_dir_all(&tmp_root);
+    let struct_count = result?;
+    println!(
+        "OK: Wave 3 FoundationBridge (5 seams, {struct_count} structs, 7 ADE rollback switches) and sharbh-core C11 parity verified (SRX_ABI_VERSION=1, 0 ABI drift)."
+    );
+    Ok(())
 }
 
 fn run_parity_runtime(repo_root: &Path) -> Result<(), String> {
@@ -2822,5 +3067,39 @@ tasks:
         let (capped, trunc_over) = drain_bounded_stream(std::io::Cursor::new(b"sn-overflow"), 2);
         assert_eq!(capped, b"sn");
         assert!(trunc_over);
+    }
+
+    #[test]
+    fn bridge_abi_and_ade_rollback_parsers_validate_required_entries() -> Result<(), String> {
+        let valid_abi = "\
+SRX_ABI_VERSION=1
+ropey_buffer::BufferEditOp size=16 align=4
+ropey_buffer::ViewportSlice size=16 align=4
+treesitter_parse::SyntaxSpan size=16 align=4
+cedar_policy::PolicyRequest size=16 align=4
+storage_doc::TxBatchHeader size=16 align=8
+";
+        assert_eq!(verify_bridge_abi_output(valid_abi)?, 5);
+        assert!(verify_bridge_abi_output("ropey_buffer::BufferEditOp size=16 align=4\n").is_err());
+        assert!(
+            verify_bridge_abi_output(
+                "SRX_ABI_VERSION=1\nropey_buffer::BufferEditOp size=16 align=4\n"
+            )
+            .is_err()
+        );
+
+        let valid_ade = "\
+srxd\tsrxd\ttrack_a\tSRX_BACKEND_SRXD
+srx_pty\tsrx-pty\ttrack_a\tSRX_BACKEND_SRX_PTY
+srx_editor\tsrx-editor\ttrack_b\tSRX_BACKEND_SRX_EDITOR
+srx_kit\tsrx-kit\ttrack_b\tSRX_BACKEND_SRX_KIT
+srx_agent\tsrx-agent\ttrack_a\tSRX_BACKEND_SRX_AGENT
+srx_vcs\tsrx-vcs\ttrack_b\tSRX_BACKEND_SRX_VCS
+srx_lint\tsrx-lint\ttrack_b\tSRX_BACKEND_SRX_LINT
+";
+        verify_ade_rollback_list(valid_ade)?;
+        let missing_srxd = valid_ade.replacen("srxd\tsrxd\ttrack_a\tSRX_BACKEND_SRXD\n", "", 1);
+        assert!(verify_ade_rollback_list(&missing_srxd).is_err());
+        Ok(())
     }
 }
