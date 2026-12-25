@@ -95,6 +95,8 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * [design/arcade.md](./design/arcade.md) — Procedural 3D developer arcade (`srx-arcade`, `ADR-0013`).\n\
              * [design/icons.md](./design/icons.md) — Clean-room `Apache-2.0` vector icon system (`srx-icons` and `srx-font`).\n\
              * [design/workbench.md](./design/workbench.md) — Native GPUI desktop workbench redesign RFC.\n\
+             * [design/shell.md](./design/shell.md) — Minimal 2-zone resting shell, unconditional `srx-kit::tools` contract, and lazy out-of-process `srx-webview` supervision.\n\
+             * [design/unified.md](./design/unified.md) — Unified thread-first workbench across Desktop, Web, and Mobile with T3 Code parity (`FF-187`–`FF-194`).\n\
              * [design/diligence.md](./design/diligence.md) — M0 CISO discovery guide and 90-second technical angel diligence brief.\n\
              * [design/faq.md](./design/faq.md) — Enterprise security, zero-custody, licensing, and Design Partner pilot FAQ.\n\
              * [design/proof.md](./design/proof.md) — Offline 4-layer security containment proof (`srx verify drill`, `sharbh.attack-proof/v1`).\n\
@@ -108,6 +110,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * [design/voice.md](./design/voice.md) — Trika verbal identity kit (`brand/VOICE.md`), locked taglines, phonetics, and `Apache-2.0` copy rules.\n\
              * [design/t3code.md](./design/t3code.md) — `0.1.0` T3 Code full parity specification.\n\
              * [design/zed.md](./design/zed.md) — `0.1.0` Zed Editor and Zed Delta full parity specification.\n\
+             * [design/opencode.md](./design/opencode.md) — Minimal session-first OpenCode Desktop and Mobile surfaces (`0I`, `FF-179`–`FF-186`) and five isolated internal tools.\n\
              * [design/showcase.md](./design/showcase.md) — \"Attack vs. Contain\" live showcase (`sharbh.dev/contain/` and `srx demo`).\n\
              * [design/replay.md](./design/replay.md) — Phase 2 RFC for `srx demo --card` proof cards and isolated `/contain/replay/` DSSE receipt verification.\n\
              * [design/demo.md](./design/demo.md) — Phases 3-6 RFC for hero containment teaser, 2026 threat permalinks, live `srx demo`, Replay tamper demo, and offline HTML reports.\n\
@@ -177,6 +180,8 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * **Procedural 3D arcade (`srx-arcade`):** [design/arcade.md](./design/arcade.md)\n\
              * **Apache-2.0 icon system (`srx-icons`):** [design/icons.md](./design/icons.md)\n\
              * **GPUI desktop workbench RFC:** [design/workbench.md](./design/workbench.md)\n\
+             * **Minimal 2-zone shell and unified tools:** [design/shell.md](./design/shell.md)\n\
+             * **Unified thread-first workbench:** [design/unified.md](./design/unified.md)\n\
              * **M0 CISO and angel diligence brief:** [design/diligence.md](./design/diligence.md)\n\
              * **Enterprise security and pilot FAQ:** [design/faq.md](./design/faq.md)\n\
              * **Offline 4-layer containment proof:** [design/proof.md](./design/proof.md)\n\
@@ -190,6 +195,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * **Trika verbal identity kit (`brand/VOICE.md`):** [design/voice.md](./design/voice.md)\n\
              * **T3 Code full parity:** [design/t3code.md](./design/t3code.md)\n\
              * **Zed Editor and Zed Delta full parity:** [design/zed.md](./design/zed.md)\n\
+             * **Minimal OpenCode Desktop and Mobile surfaces:** [design/opencode.md](./design/opencode.md)\n\
              * **\"Attack vs. Contain\" live showcase:** [design/showcase.md](./design/showcase.md)\n\
              * **Containment receipt replay RFC (Phase 2):** [design/replay.md](./design/replay.md)\n\
              * **Containment demo and proof funnel RFC (Phases 3-6):** [design/demo.md](./design/demo.md)\n\

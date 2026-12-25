@@ -5093,6 +5093,107 @@ fn website_parity_hubs_cover_all_parity_and_migration_routes_with_escaped_html()
 }
 
 #[test]
+fn dual_targets_emit_shell_opencode_and_unified_design_guides() {
+    let root = repo_root();
+
+    let gh_out = temp_dir("shell-opencode-gh");
+    build_site(&BuildOptions {
+        target: SiteTarget::GhPages,
+        repo: root.clone(),
+        out: gh_out.clone(),
+        origin: "https://sharbhdev.github.io".to_owned(),
+        base_path: "/sharbh/".to_owned(),
+        mode: BuildMode::Slim,
+        release_manifest: None,
+        bench_receipt: None,
+        attack_proof: None,
+        arcade_dir: None,
+        island_dir: None,
+        pitch_media_dir: None,
+        fonts_dir: None,
+    })
+    .unwrap_or_else(|e| panic!("gh-pages build failed: {e}"));
+
+    for rel in [
+        "guides/shell/index.html",
+        "guides/opencode/index.html",
+        "guides/unified/index.html",
+    ] {
+        let html = fs::read_to_string(gh_out.join(rel))
+            .unwrap_or_else(|e| panic!("read gh-pages {rel} failed: {e}"));
+        assert!(
+            !html.to_ascii_lowercase().contains("<script"),
+            "gh-pages {rel} must contain zero <script>"
+        );
+        assert!(
+            !html.to_ascii_lowercase().contains("style=\""),
+            "gh-pages {rel} must contain zero inline styles"
+        );
+    }
+    let gh_docs = fs::read_to_string(gh_out.join("docs/index.html"))
+        .unwrap_or_else(|e| panic!("read gh-pages docs/index.html failed: {e}"));
+    for eyebrow in [
+        "Guide &middot; Minimal 2-Zone Shell",
+        "Guide &middot; OpenCode Surfaces",
+        "Guide &middot; Unified Workbench",
+    ] {
+        assert!(
+            gh_docs.contains(eyebrow),
+            "gh-pages docs/index.html missing eyebrow '{eyebrow}'"
+        );
+    }
+    let _ = fs::remove_dir_all(&gh_out);
+
+    let web_out = temp_dir("shell-opencode-web");
+    build_site(&BuildOptions {
+        target: SiteTarget::Website,
+        repo: root,
+        out: web_out.clone(),
+        origin: "https://sharbh.dev".to_owned(),
+        base_path: "/".to_owned(),
+        mode: BuildMode::Slim,
+        release_manifest: None,
+        bench_receipt: None,
+        attack_proof: None,
+        arcade_dir: None,
+        island_dir: None,
+        pitch_media_dir: None,
+        fonts_dir: None,
+    })
+    .unwrap_or_else(|e| panic!("website build failed: {e}"));
+
+    for rel in [
+        "docs/guides/shell/index.html",
+        "docs/guides/opencode/index.html",
+        "docs/guides/unified/index.html",
+    ] {
+        let html = fs::read_to_string(web_out.join(rel))
+            .unwrap_or_else(|e| panic!("read website {rel} failed: {e}"));
+        assert!(
+            !html.to_ascii_lowercase().contains("<script"),
+            "website {rel} must contain zero <script>"
+        );
+        assert!(
+            !html.to_ascii_lowercase().contains("style=\""),
+            "website {rel} must contain zero inline styles"
+        );
+    }
+    let web_docs = fs::read_to_string(web_out.join("docs/index.html"))
+        .unwrap_or_else(|e| panic!("read website docs/index.html failed: {e}"));
+    for eyebrow in [
+        "Guide &middot; Minimal 2-Zone Shell",
+        "Guide &middot; OpenCode Surfaces",
+        "Guide &middot; Unified Workbench",
+    ] {
+        assert!(
+            web_docs.contains(eyebrow),
+            "website docs/index.html missing eyebrow '{eyebrow}'"
+        );
+    }
+    let _ = fs::remove_dir_all(&web_out);
+}
+
+#[test]
 fn dual_targets_emit_ptc_and_shop_guides_and_escape_brand_subtitles() {
     let root = repo_root();
 
