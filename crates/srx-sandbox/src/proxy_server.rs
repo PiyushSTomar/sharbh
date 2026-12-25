@@ -49,6 +49,16 @@ const UPSTREAM_SSE_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 const UPSTREAM_SSE_MAX_DURATION: Duration = Duration::from_secs(300);
 const MAX_SSE_LINE_BYTES: usize = 1024 * 1024;
 const SSE_CHANNEL_CAPACITY: usize = 32;
+const MAX_CORRELATION_HEADER_BYTES: usize = 128;
+
+fn is_valid_correlation_header(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    !trimmed.is_empty()
+        && trimmed.len() <= MAX_CORRELATION_HEADER_BYTES
+        && trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
 
 fn strip_bearer_token(secret: &str) -> &str {
     let stripped = if secret.len() >= 7 && secret[..7].eq_ignore_ascii_case("bearer ") {
@@ -765,6 +775,8 @@ async fn handle_proxy_request(
                 | "proxy-authorization"
                 | "proxy-connection"
                 | "upgrade"
+                | "x-request-id"
+                | "idempotency-key"
                 | "srx.policy_applied"
                 | "srx.telemetry_role"
         ) || lower.starts_with("x-srx-");
@@ -782,6 +794,22 @@ async fn handle_proxy_request(
             StatusCode::FORBIDDEN,
             "duplicate X-Srx-Declassification-Receipt header",
         ));
+    }
+    for hdr in ["x-request-id", "idempotency-key"] {
+        if req.headers().get_all(hdr).iter().count() > 1 {
+            return Ok(full_status_response(
+                StatusCode::FORBIDDEN,
+                &format!("duplicate {hdr} header"),
+            ));
+        }
+        if let Some(v) = req.headers().get(hdr)
+            && !v.to_str().ok().is_some_and(is_valid_correlation_header)
+        {
+            return Ok(full_status_response(
+                StatusCode::FORBIDDEN,
+                &format!("invalid {hdr} header"),
+            ));
+        }
     }
     let saved_receipt: Option<String> = match req.headers().get(RECEIPT_HEADER) {
         Some(v) => match v.to_str() {
@@ -1962,5 +1990,29 @@ mod scrub_tests {
             &scrub_sse_line(&benign_binary, None)[..],
             &benign_binary[..]
         );
+    }
+
+    #[test]
+    fn correlation_header_validator_enforces_charset_and_length_bounds() {
+        use super::{MAX_CORRELATION_HEADER_BYTES, is_valid_correlation_header};
+
+        assert!(is_valid_correlation_header("req_sse_1"));
+        assert!(is_valid_correlation_header(
+            "0123456789abcdef0123456789abcdef"
+        ));
+        assert!(is_valid_correlation_header("trace.id-123_ok"));
+        assert!(is_valid_correlation_header(
+            &"a".repeat(MAX_CORRELATION_HEADER_BYTES)
+        ));
+
+        assert!(!is_valid_correlation_header(""));
+        assert!(!is_valid_correlation_header("   "));
+        assert!(!is_valid_correlation_header(
+            &"a".repeat(MAX_CORRELATION_HEADER_BYTES + 1)
+        ));
+        assert!(!is_valid_correlation_header("bad space"));
+        assert!(!is_valid_correlation_header("bad/slash"));
+        assert!(!is_valid_correlation_header("bad\u{202e}bidi"));
+        assert!(!is_valid_correlation_header("bad\r\nheader"));
     }
 }

@@ -1451,3 +1451,110 @@ async fn proxy_blocks_non_utf8_non_sse_response_containing_injected_secret() {
     assert!(resp.starts_with("HTTP/1.1 502 "), "resp: {resp}");
     assert!(!resp.contains("srx_gw_broker_secret_bin"), "leaked: {resp}");
 }
+
+#[tokio::test]
+async fn srx_proxy_rejects_duplicate_and_unsafe_correlation_headers_before_upstream_dial() {
+    use ed25519_dalek::SigningKey;
+    use srx_proto::{EgressTier, SessionId};
+    use srx_sandbox::proxy_server::{
+        AggregatorGuardPolicy, ProxyRunConfig, run_proxy_with_options,
+    };
+    use srx_sandbox::{PinnedAllowRule, ProxyConfig, ProxyMode};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::Duration;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream};
+    use tokio::sync::oneshot;
+
+    let up = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind upstream: {e}"));
+    let up_addr = up
+        .local_addr()
+        .unwrap_or_else(|e| panic!("upstream local_addr: {e}"));
+    let hits = Arc::new(AtomicU64::new(0));
+    let hits_bg = Arc::clone(&hits);
+    let (stop_tx, mut stop_rx) = oneshot::channel::<()>();
+    let up_task = tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                _ = &mut stop_rx => break,
+                res = up.accept() => {
+                    if res.is_ok() {
+                        hits_bg.fetch_add(1, Ordering::SeqCst);
+                    } else {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+
+    let sk = SigningKey::from_bytes(&[31u8; 32]);
+    let pubkey = sk.verifying_key().to_bytes();
+    let run_cfg = ProxyRunConfig {
+        proxy: ProxyConfig {
+            session_id: SessionId([7u8; 16]),
+            mode: ProxyMode::ScopedReverseProxy,
+            egress_tier: EgressTier::InternetRelay,
+            allowlist: vec![PinnedAllowRule {
+                scheme: "https".to_owned(),
+                host: "api.sharbh.dev".to_owned(),
+                path_prefix: "/v1/".to_owned(),
+                credential_slot: String::new(),
+                account_handle_header: None,
+                require_cedar_permit: false,
+                max_redirects: 0,
+            }],
+            deny_private_ranges: true,
+            max_body_bytes: 65_536,
+        },
+        upstream_base_url: format!("http://{up_addr}"),
+        aggregator_policy: AggregatorGuardPolicy::default(),
+        allow_lan_rfc1918: false,
+    };
+
+    let (addr_tx, addr_rx) = oneshot::channel();
+    let proxy_task = tokio::spawn(async move {
+        let _ = run_proxy_with_options(run_cfg, pubkey, None, None, None, move |addr| {
+            let _ = addr_tx.send(addr);
+        })
+        .await;
+    });
+    let proxy_addr = addr_rx
+        .await
+        .unwrap_or_else(|e| panic!("proxy bind addr: {e}"));
+
+    let oversize = "a".repeat(129);
+    for extra_hdrs in [
+        "X-Request-Id: req1\r\nX-Request-Id: req2\r\n".to_owned(),
+        "Idempotency-Key: bad value with spaces\r\n".to_owned(),
+        format!("X-Request-Id: {oversize}\r\n"),
+    ] {
+        let mut sock = TcpStream::connect(proxy_addr)
+            .await
+            .unwrap_or_else(|e| panic!("connect proxy: {e}"));
+        let req = format!(
+            "POST /v1/chat/completions HTTP/1.1\r\nHost: api.sharbh.dev\r\nContent-Length: 2\r\n{extra_hdrs}Connection: close\r\n\r\n{{}}"
+        );
+        let _ = sock.write_all(req.as_bytes()).await;
+        let mut resp = String::new();
+        let _ = tokio::time::timeout(Duration::from_secs(3), sock.read_to_string(&mut resp))
+            .await
+            .unwrap_or_else(|e| panic!("read resp: {e}"));
+        assert!(
+            resp.starts_with("HTTP/1.1 403 "),
+            "expected 403 for {extra_hdrs:?}, got: {resp}"
+        );
+    }
+
+    let _ = stop_tx.send(());
+    let _ = up_task.await;
+    proxy_task.abort();
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        0,
+        "upstream must not be dialed on invalid correlation headers"
+    );
+}
