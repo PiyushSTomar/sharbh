@@ -394,7 +394,7 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: |
           cargo test -p srx-collab --features compute-mesh --test mesh_iroh_mux
-          cargo test -p srx-llm --features local-infer --test mesh_pipeline --test mesh_speculative
+          cargo test -p srx-llm --features local-infer --test mesh_infer --test mesh_pipeline --test mesh_speculative
 
   supply-chain:
     runs-on: ubuntu-latest

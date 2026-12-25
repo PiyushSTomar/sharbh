@@ -624,6 +624,8 @@ fn run_mesh(repo_root: &std::path::Path, args: &[String]) -> Result<(), String> 
                         "-p",
                         "srx-llm",
                         "--test",
+                        "mesh_infer",
+                        "--test",
                         "mesh_speculative",
                         "--test",
                         "mesh_pipeline",

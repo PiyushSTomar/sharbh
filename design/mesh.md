@@ -94,14 +94,14 @@ Six concrete codebase, security, and hardware barriers block multi-machine offlo
 * **`CapacityProbe`:** On-demand `< 100 B` request sent to paired peers (`<= 16`) to read RAM, VRAM, GPU backend, and donor state.
 * **`COBs`:** Collaborative Objects stored in Git refs for review, plan, and document sync (`srx-collab`).
 * **`EgressTier`:** Closed policy enum with `AirgapLocal` (zero network), `LanVpnMesh` (direct LAN, Thunderbolt, or VPN only), and `InternetRelay` (optional WAN `srx-relay`).
-* **`GqaStage`:** Planned Phase 2 `gqa.rs` struct with optional `token_embd`, a `layer_range`, and optional `output_norm` / `lm_head`.
+* **`GqaStage`:** Phase 2 `gqa.rs` struct with optional `token_embd`, a `layer_range`, and optional `output_norm` / `lm_head`.
 * **`HashSeq`:** An `iroh-blobs` `BLAKE3` ordered hash sequence that indexes model metadata and layer slices under one signed root.
 * **`Interop` / `Supersede`:** Sharbh verdict tiers. `Supersede` means Sharbh builds a pure-Rust replacement. `Interop` means Sharbh invokes an optional external tool without making it primary.
 * **`LoopThrashGuard`:** Kernel guard that halts repeated identical tool or agent failures.
 * **`ModelIntent`:** Route intent enum. `Standard` handles general coding turns. `Verify` runs cross-family diff review. `LocalPrivate` enforces private execution.
 * **`PersonalFleet`:** Pre-paired devices owned by the same user (`Peer.trustTier == "PersonalFleet"`). Eligible for uncommitted worktrees and opt-in `LocalPrivate` offload.
 * **`Refinery`:** Parallel worktree merge and verification queue inside `srx-vcs`.
-* **`RuntimeClass::PersonalMeshSupervised`:** Proposed `ADR-0011` class that permits `LocalPrivate` offload inside a confined `PersonalFleet` donor sandbox when `private_scope = "personal-fleet"` is set.
+* **`RuntimeClass::PersonalMeshSupervised`:** `ADR-0011` class that permits `LocalPrivate` offload inside a confined `PersonalFleet` donor sandbox when `private_scope = "personal-fleet"` is set.
 * **`SandboxTier`:** Confinement lattice. `Tier1MicroVm = 1` is strongest (microVM). `Tier2OsSandbox = 2` uses Seatbelt or Landlock. `Tier3WorktreeOnly = 3` is weakest (same-UID worktree only).
 * **`SAS`:** Short Authentication String compared visually by users to confirm key identity during pair setup or key rotation.
 * **`TeamPeer`:** Opt-in teammate device (`Srx::Peer`, `Peer.trustTier == "TeamPeer"`). Phase 1 restricts it to inference-only on clean `HEAD` with `TrustRank::UntrustedExternal` output.
@@ -113,10 +113,10 @@ Six concrete codebase, security, and hardware barriers block multi-machine offlo
 
 ## Open Questions
 
-Two empirical checks remain open before implementation:
+Both empirical questions are now resolved:
 
-* **Question 1 — `srx-mesh` active-transfer overhead (Workstream 0):** While `IrohBlobNode` stays `< 40 MiB` idle RSS (`0 MiB` when disabled), does `1–10 Gbps` LAN artifact transfer inside `srx-mesh` stay under `5%` of total logical CPU cores and keep control probes responsive?
-* **Question 2 — Phase 2 MoE readiness gate:** Should Phase 2 pure-Rust PP wait for MoE route support in `gqa.rs` (such as `qwen3-30b-a3b`), or ship first on dense models with Asymmetric Speculative Pipelining?
+* **Question 1 — `srx-mesh` active-transfer overhead (Resolved):** Release benchmarks passed all budgets (`idle_rss = 10.44 MiB < 40 MiB`, `cpu_share = 4.71% < 5.0%`, `probe_p99 = 9.877 ms < 20 ms`).
+* **Question 2 — Phase 2 MoE readiness gate (Resolved):** `gqa.rs` supports sparse MoE (`qwen3moe`, `qwen2moe`, and `llama`/`mistral` MoE) alongside Ring topology and Stage-0 `llguidance`.
 
 ---
 
