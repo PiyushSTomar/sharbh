@@ -683,6 +683,20 @@ class GatewayAndThemeTest {
         assertThrows(IllegalStateException::class.java) {
             kiosk.applyLearn("rule", "team-note", "# note", "0".repeat(64))
         }
+        assertThrows(IllegalStateException::class.java) {
+            kiosk.updateChatSession("s1", title = "Denied")
+        }
+
+        val withTitle = dev.sharbh.app.net.ChatSessionRecord.fromJson(
+            JSONObject("""{"session_id":"s1","title":"Fix Auth","agent_mode":"Plan","egress_tier":"AirgapLocal","archived":true}"""),
+        )
+        assertEquals("Fix Auth", withTitle.title)
+        assertTrue(withTitle.archived)
+        val withoutTitle = dev.sharbh.app.net.ChatSessionRecord.fromJson(
+            JSONObject("""{"session_id":"s2","agent_mode":"Build","egress_tier":"AirgapLocal"}"""),
+        )
+        assertEquals("", withoutTitle.title)
+        assertFalse(withoutTitle.archived)
 
         val customs = dev.sharbh.app.net.CustomizationList.fromJson(
             JSONObject("""{"rules":[{"name":"r1","path":".agents/rules/r1.md","scope":"project","trigger":"always_on","enabled":true}],"skills":[],"plugins":[],"hooks":[],"sidecars":[],"mcp_servers":[]}"""),

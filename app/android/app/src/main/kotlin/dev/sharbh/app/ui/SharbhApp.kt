@@ -1558,7 +1558,7 @@ private fun ChatScreen(
 
     fun refreshChat() {
         Thread {
-            val s = runCatching { client.listChatSessions() }.getOrDefault(emptyList())
+            val s = runCatching { client.listChatSessions(includeArchived = showArchived) }.getOrDefault(emptyList())
             val p = runCatching { client.getPins().pinnedIds }.getOrDefault(emptyList())
             val t = runCatching { client.listThreads() }.getOrDefault(emptyList())
             val tid = activeThreadId ?: t.firstOrNull()?.id
@@ -1585,6 +1585,8 @@ private fun ChatScreen(
     }
 
     var sessionQuery by remember { mutableStateOf("") }
+    var showArchived by remember { mutableStateOf(false) }
+    var renameTitle by remember { mutableStateOf("") }
     var selectedAgentMode by remember { mutableStateOf(settings.defaultAgentMode) }
     var importSnapshotJson by remember { mutableStateOf("") }
     val agentModes = listOf("Build", "Plan", "General", "Explore")
@@ -1610,7 +1612,18 @@ private fun ChatScreen(
                         OutlinedButton(onClick = {
                             val idx = agentModes.indexOf(selectedAgentMode).coerceAtLeast(0)
                             selectedAgentMode = agentModes[(idx + 1) % agentModes.size]
+                            val sid = activeSessionId
+                            if (sid != null) {
+                                Thread {
+                                    runCatching { client.updateChatSession(sid, agentMode = selectedAgentMode) }
+                                    mainHandler.post { refreshChat() }
+                                }.start()
+                            }
                         }) { Text(selectedAgentMode) }
+                        OutlinedButton(onClick = {
+                            showArchived = !showArchived
+                            refreshChat()
+                        }) { Text(if (showArchived) "Hide Archived" else "Show Archived") }
                         Button(onClick = {
                             Thread {
                                 val res = runCatching { client.createChatSession(selectedAgentMode) }
@@ -1658,6 +1671,7 @@ private fun ChatScreen(
         val sq = sessionQuery.trim().lowercase()
         val filteredSessions = if (sq.isEmpty()) sessions else sessions.filter {
             it.sessionId.lowercase().contains(sq) ||
+                it.title.lowercase().contains(sq) ||
                 it.repoId.lowercase().contains(sq) ||
                 it.agentMode.lowercase().contains(sq) ||
                 it.egressTier.lowercase().contains(sq)
@@ -1673,23 +1687,71 @@ private fun ChatScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column {
-                        Text(chat.sessionId, fontFamily = FontFamily.Monospace)
+                        Text(chat.title.ifEmpty { chat.sessionId }, fontFamily = FontFamily.Monospace)
                         val parentPrefix = chat.parentSessionId?.takeIf { it.isNotEmpty() }?.take(8)
+                        val archTag = if (chat.archived) " · [archived]" else ""
                         val meta = if (parentPrefix != null) {
-                            "${chat.agentMode} · ${chat.egressTier} · forked from $parentPrefix"
+                            "${chat.agentMode} · ${chat.egressTier} · forked from $parentPrefix$archTag"
                         } else {
-                            "${chat.agentMode} · ${chat.egressTier}"
+                            "${chat.agentMode} · ${chat.egressTier}$archTag"
                         }
                         Text(meta, style = MaterialTheme.typography.bodySmall)
                     }
                     if (!client.tvKiosk) {
-                        OutlinedButton(onClick = {
-                            Thread {
-                                val res = runCatching { client.syncPins(2, listOf(chat.sessionId)) }
-                                mainHandler.post { res.onSuccess { pinnedIds = it.pinnedIds } }
-                            }.start()
-                        }) { Text(if (pinnedIds.contains(chat.sessionId)) "Unpin" else "Pin") }
+                        if (chat.archived) {
+                            OutlinedButton(onClick = {
+                                Thread {
+                                    val res = runCatching { client.updateChatSession(chat.sessionId, archived = false) }
+                                    mainHandler.post {
+                                        res.onSuccess {
+                                            activeSessionId = it.sessionId
+                                            status = "Restored ${it.sessionId}"
+                                            refreshChat()
+                                        }.onFailure { status = it.message ?: "Restore failed" }
+                                    }
+                                }.start()
+                            }) { Text("Restore") }
+                        } else {
+                            OutlinedButton(onClick = {
+                                Thread {
+                                    val res = runCatching { client.syncPins(2, listOf(chat.sessionId)) }
+                                    mainHandler.post { res.onSuccess { pinnedIds = it.pinnedIds } }
+                                }.start()
+                            }) { Text(if (pinnedIds.contains(chat.sessionId)) "Unpin" else "Pin") }
+                        }
                     }
+                }
+            }
+        }
+        if (!client.tvKiosk && activeSessionId != null) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = renameTitle,
+                        onValueChange = { renameTitle = it },
+                        label = { Text("Rename active session") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedButton(onClick = {
+                        val sid = activeSessionId ?: return@OutlinedButton
+                        val next = renameTitle.trim()
+                        if (next.isEmpty()) return@OutlinedButton
+                        renameTitle = ""
+                        Thread {
+                            val res = runCatching { client.updateChatSession(sid, title = next) }
+                            mainHandler.post {
+                                res.onSuccess {
+                                    status = "Renamed ${it.sessionId} -> ${it.title}"
+                                    refreshChat()
+                                }.onFailure { status = it.message ?: "Rename failed" }
+                            }
+                        }.start()
+                    }) { Text("Rename") }
                 }
             }
         }

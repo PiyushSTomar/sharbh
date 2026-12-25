@@ -27,6 +27,7 @@ public final class SharbhStore: ObservableObject {
     @Published public var planMermaid: String = ""
     @Published public var swarmEvents: [SwarmEventRecord] = []
     @Published public var chatSessions: [ChatSessionRecord] = []
+    @Published public var showArchivedSessions: Bool = false
     @Published public var activeChatDetail: ChatSessionDetailResp?
     @Published public var selectedChatSessionId: String?
     @Published public var btwAnswer: String?
@@ -172,7 +173,7 @@ public final class SharbhStore: ObservableObject {
             if let graphResp = try? await client.planGraph() {
                 planMermaid = graphResp.mermaid
             }
-            if let chats = try? await client.listChatSessions() {
+            if let chats = try? await client.listChatSessions(includeArchived: showArchivedSessions) {
                 chatSessions = chats
             }
             if let pinResp = try? await client.getPins() {
@@ -367,6 +368,43 @@ public final class SharbhStore: ObservableObject {
         } catch {
             lastErrorMessage = error.localizedDescription
         }
+    }
+
+    public func renameChat(sessionId: String, title: String) async {
+        do {
+            let updated = try await client.updateChatSession(sessionId: sessionId, title: title)
+            lastExportSummary = "Renamed \(updated.sessionId) -> \(updated.title)"
+            await refresh()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func unarchiveChat(sessionId: String) async {
+        do {
+            let restored = try await client.updateChatSession(sessionId: sessionId, archived: false)
+            selectedChatSessionId = restored.sessionId
+            await openChatSession(sessionId: restored.sessionId)
+            await refresh()
+            lastExportSummary = "Restored \(restored.sessionId)"
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func setChatAgentMode(sessionId: String, agentMode: String) async {
+        do {
+            let updated = try await client.updateChatSession(sessionId: sessionId, agentMode: agentMode)
+            lastExportSummary = "Mode \(updated.sessionId) -> \(updated.agentMode)"
+            await refresh()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func toggleShowArchivedSessions() async {
+        showArchivedSessions.toggle()
+        await refresh()
     }
 
     public func moveChat(sessionId: String, targetRepoId: String) async {

@@ -691,6 +691,7 @@ public struct ChatSessionRecord: Codable, Identifiable, Equatable, Sendable {
     public let sessionId: String
     public let parentSessionId: String?
     public let repoId: String
+    public let title: String
     public let agentMode: String
     public let autonomyMode: String
     public let sandboxTier: String
@@ -700,8 +701,52 @@ public struct ChatSessionRecord: Codable, Identifiable, Equatable, Sendable {
     public let createdNs: Int64
     public let updatedNs: Int64
 
+    public init(
+        sessionId: String,
+        parentSessionId: String? = nil,
+        repoId: String,
+        title: String = "",
+        agentMode: String,
+        autonomyMode: String,
+        sandboxTier: String,
+        egressTier: String,
+        tainted: Bool,
+        archived: Bool,
+        createdNs: Int64,
+        updatedNs: Int64
+    ) {
+        self.sessionId = sessionId
+        self.parentSessionId = parentSessionId
+        self.repoId = repoId
+        self.title = title
+        self.agentMode = agentMode
+        self.autonomyMode = autonomyMode
+        self.sandboxTier = sandboxTier
+        self.egressTier = egressTier
+        self.tainted = tainted
+        self.archived = archived
+        self.createdNs = createdNs
+        self.updatedNs = updatedNs
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        sessionId = try c.decode(String.self, forKey: .sessionId)
+        parentSessionId = try c.decodeIfPresent(String.self, forKey: .parentSessionId)
+        repoId = try c.decode(String.self, forKey: .repoId)
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        agentMode = try c.decode(String.self, forKey: .agentMode)
+        autonomyMode = try c.decode(String.self, forKey: .autonomyMode)
+        sandboxTier = try c.decode(String.self, forKey: .sandboxTier)
+        egressTier = try c.decode(String.self, forKey: .egressTier)
+        tainted = try c.decode(Bool.self, forKey: .tainted)
+        archived = try c.decode(Bool.self, forKey: .archived)
+        createdNs = try c.decode(Int64.self, forKey: .createdNs)
+        updatedNs = try c.decode(Int64.self, forKey: .updatedNs)
+    }
+
     enum CodingKeys: String, CodingKey {
-        case tainted, archived
+        case title, tainted, archived
         case sessionId = "session_id"
         case parentSessionId = "parent_session_id"
         case repoId = "repo_id"

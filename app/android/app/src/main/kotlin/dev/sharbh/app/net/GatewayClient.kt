@@ -432,8 +432,25 @@ class GatewayClient(
         return (0 until arr.length()).mapNotNull { idx -> arr.optJSONObject(idx)?.let(mapper) }
     }
 
-    fun listChatSessions(): List<ChatSessionRecord> =
-        parseArray(getRaw("/api/v1/chat/sessions"), ChatSessionRecord::fromJson)
+    fun listChatSessions(includeArchived: Boolean = false): List<ChatSessionRecord> =
+        parseArray(
+            getRaw("/api/v1/chat/sessions" + if (includeArchived) "?include_archived=1" else ""),
+            ChatSessionRecord::fromJson,
+        )
+
+    fun updateChatSession(
+        sessionId: String,
+        title: String? = null,
+        archived: Boolean? = null,
+        agentMode: String? = null,
+    ): ChatSessionRecord {
+        requireMutable()
+        val payload = JSONObject().put("session_id", sessionId)
+        if (title != null) payload.put("title", title)
+        if (archived != null) payload.put("archived", archived)
+        if (agentMode != null) payload.put("agent_mode", agentMode)
+        return ChatSessionRecord.fromJson(JSONObject(postRaw("/api/v1/chat/sessions/update", payload)))
+    }
 
     fun createChatSession(
         agentMode: String = "Build",

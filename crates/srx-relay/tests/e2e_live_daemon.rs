@@ -779,6 +779,7 @@ mod unix_e2e_tests {
             "/api/v1/mcp/grant",
             "/api/v1/mcp/revoke",
             "/api/v1/mcp/call",
+            "/api/v1/chat/sessions/update",
         ] {
             let (kiosk_head, _) = http_post(port, blocked_path, tv_token, "{}").await;
             assert!(
@@ -1307,6 +1308,57 @@ done\n",
         )
         .await;
         assert!(del_fk_head.starts_with("HTTP/1.1 200 OK"), "{del_fk_head}");
+
+        // Wave 12: auto-title, rename/mode update, archived list, and unarchive restore.
+        let (upd_head, upd_body) = http_post(
+            port,
+            "/api/v1/chat/sessions/update",
+            root_token,
+            &json!({ "session_id": sid, "title": "Wave12 Relay Title", "agent_mode": "Plan" })
+                .to_string(),
+        )
+        .await;
+        assert!(
+            upd_head.starts_with("HTTP/1.1 200 OK"),
+            "{upd_head} {upd_body}"
+        );
+        assert!(upd_body.contains("Wave12 Relay Title"), "{upd_body}");
+        assert!(upd_body.contains("\"agent_mode\":\"Plan\""), "{upd_body}");
+        let (arch_list_head, arch_list_body) = http_get(
+            port,
+            "/api/v1/chat/sessions?include_archived=1",
+            Some(root_token),
+        )
+        .await;
+        assert!(
+            arch_list_head.starts_with("HTTP/1.1 200 OK"),
+            "{arch_list_head} {arch_list_body}"
+        );
+        assert!(arch_list_body.contains(&fork_id), "{arch_list_body}");
+        assert!(
+            arch_list_body.contains("\"archived\":true"),
+            "{arch_list_body}"
+        );
+        let (unarch_head, unarch_body) = http_post(
+            port,
+            "/api/v1/chat/sessions/update",
+            root_token,
+            &json!({ "session_id": fork_id, "archived": false }).to_string(),
+        )
+        .await;
+        assert!(
+            unarch_head.starts_with("HTTP/1.1 200 OK"),
+            "{unarch_head} {unarch_body}"
+        );
+        assert!(unarch_body.contains("\"archived\":false"), "{unarch_body}");
+        let (re_del_head, _) = http_post(
+            port,
+            "/api/v1/chat/sessions/delete",
+            root_token,
+            &json!({ "session_id": fork_id }).to_string(),
+        )
+        .await;
+        assert!(re_del_head.starts_with("HTTP/1.1 200 OK"), "{re_del_head}");
 
         let (cp_head, cp_body) = http_post(
             port,

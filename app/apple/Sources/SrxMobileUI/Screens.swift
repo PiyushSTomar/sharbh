@@ -963,6 +963,7 @@ struct ChatScreen: View {
     @State private var newAgentMode = "Build"
     @State private var threadProviderFilter = "all"
     @State private var importSnapshotJson = ""
+    @State private var renameTitle = ""
 
     private let agentModes = ["Build", "Plan", "General", "Explore"]
 
@@ -997,11 +998,16 @@ struct ChatScreen: View {
                                 Task { await store.createChatSession(agentMode: newAgentMode) }
                             }
                             .buttonStyle(.borderedProminent)
+                            Button(store.showArchivedSessions ? "Hide Archived" : "Show Archived") {
+                                Task { await store.toggleShowArchivedSessions() }
+                            }
+                            .buttonStyle(.bordered)
                         }
                     }
                     let q = sessionSearch.trimmingCharacters(in: .whitespaces)
                     let visibleSessions = q.isEmpty ? store.chatSessions : store.chatSessions.filter {
                         $0.sessionId.localizedCaseInsensitiveContains(q)
+                            || $0.title.localizedCaseInsensitiveContains(q)
                             || $0.agentMode.localizedCaseInsensitiveContains(q)
                             || $0.repoId.localizedCaseInsensitiveContains(q)
                     }
@@ -1011,19 +1017,27 @@ struct ChatScreen: View {
                                 Task { await store.openChatSession(sessionId: chat.sessionId) }
                             } label: {
                                 VStack(alignment: .leading) {
-                                    Text(chat.sessionId).font(.caption.monospaced()).lineLimit(1)
+                                    Text(chat.title.isEmpty ? chat.sessionId : chat.title).font(.caption.monospaced()).lineLimit(1)
+                                    let archTag = chat.archived ? " · [archived]" : ""
                                     if let parent = chat.parentSessionId, !parent.isEmpty {
-                                        Text("\(chat.agentMode) · \(chat.egressTier) · forked from \(parent.prefix(8))").font(.caption2).foregroundStyle(.secondary)
+                                        Text("\(chat.agentMode) · \(chat.egressTier) · forked from \(parent.prefix(8))\(archTag)").font(.caption2).foregroundStyle(.secondary)
                                     } else {
-                                        Text("\(chat.agentMode) · \(chat.egressTier)").font(.caption2).foregroundStyle(.secondary)
+                                        Text("\(chat.agentMode) · \(chat.egressTier)\(archTag)").font(.caption2).foregroundStyle(.secondary)
                                     }
                                 }
                             }
                             Spacer()
-                            Button(store.pinnedIds.contains(chat.sessionId) ? "Unpin" : "Pin") {
-                                Task { await store.togglePin(sessionId: chat.sessionId) }
+                            if chat.archived && !store.client.tvKiosk {
+                                Button("Restore") {
+                                    Task { await store.unarchiveChat(sessionId: chat.sessionId) }
+                                }
+                                .buttonStyle(.bordered)
+                            } else {
+                                Button(store.pinnedIds.contains(chat.sessionId) ? "Unpin" : "Pin") {
+                                    Task { await store.togglePin(sessionId: chat.sessionId) }
+                                }
+                                .buttonStyle(.bordered)
                             }
-                            .buttonStyle(.bordered)
                         }
                     }
                 }
@@ -1255,6 +1269,17 @@ struct ChatScreen: View {
                                 Button("Archive", role: .destructive) { Task { await store.archiveChat(sessionId: activeId) } }
                             }
                             .buttonStyle(.bordered)
+                            HStack {
+                                TextField("Rename session...", text: $renameTitle)
+                                    .font(.caption)
+                                Button("Rename") {
+                                    let next = renameTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    guard !next.isEmpty else { return }
+                                    renameTitle = ""
+                                    Task { await store.renameChat(sessionId: activeId, title: next) }
+                                }
+                                .buttonStyle(.bordered)
+                            }
                             HStack {
                                 TextField("Import Snapshot JSON", text: $importSnapshotJson)
                                     .font(.caption.monospaced())

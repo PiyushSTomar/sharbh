@@ -468,8 +468,23 @@ public final class GatewayClient: @unchecked Sendable {
         _ = try await postData("/api/v1/pairs/revoke", body: ["device_id": deviceId])
     }
 
-    public func listChatSessions() async throws -> [ChatSessionRecord] {
-        try decoder.decode([ChatSessionRecord].self, from: await getData("/api/v1/chat/sessions"))
+    public func listChatSessions(includeArchived: Bool = false) async throws -> [ChatSessionRecord] {
+        let path = "/api/v1/chat/sessions" + (includeArchived ? "?include_archived=1" : "")
+        return try decoder.decode([ChatSessionRecord].self, from: await getData(path))
+    }
+
+    public func updateChatSession(
+        sessionId: String,
+        title: String? = nil,
+        archived: Bool? = nil,
+        agentMode: String? = nil
+    ) async throws -> ChatSessionRecord {
+        guard !tvKiosk else { throw GatewayError.readOnlyTvKiosk }
+        var body: [String: Any] = ["session_id": sessionId]
+        if let title { body["title"] = title }
+        if let archived { body["archived"] = archived }
+        if let agentMode { body["agent_mode"] = agentMode }
+        return try decoder.decode(ChatSessionRecord.self, from: await postData("/api/v1/chat/sessions/update", body: body))
     }
 
     public func createChatSession(
