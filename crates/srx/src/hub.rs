@@ -146,7 +146,7 @@ pub struct HubSyncArgs {
     /// Remote HTTPS URL of the signed StaticHubSnapshot JSON.
     #[arg(long)]
     pub url: Option<String>,
-    /// Optional Trinity brand preset for snapshot URL (sharbh, shulni, prangri).
+    /// Optional Trinity brand preset for snapshot URL (sharbh, shulni, prangri, or all).
     #[arg(long)]
     pub brand: Option<String>,
     /// Path to the pinned TufRootMetadata JSON file (defaults to compiled-in Trinity root-1).
@@ -221,6 +221,36 @@ impl TrinityHubBrand {
             Self::Prangri => "prangri",
         }
     }
+}
+
+fn resolve_sync_brands(
+    url: Option<&str>,
+    brand: Option<&str>,
+    dest: Option<&Path>,
+    state: Option<&Path>,
+) -> Result<Option<Vec<TrinityHubBrand>>, String> {
+    if brand.is_some_and(|b| b.trim().eq_ignore_ascii_case("all")) {
+        if url.is_some() {
+            return Err("pass either --url or --brand, not both".to_owned());
+        }
+        if dest.is_some() {
+            return Err(
+                "--dest cannot be combined with --brand all; use --state-dir instead".to_owned(),
+            );
+        }
+        if state.is_some() {
+            return Err(
+                "--state cannot be combined with --brand all; per-tap state files are managed under --state-dir"
+                    .to_owned(),
+            );
+        }
+        return Ok(Some(vec![
+            TrinityHubBrand::Sharbh,
+            TrinityHubBrand::Shulni,
+            TrinityHubBrand::Prangri,
+        ]));
+    }
+    Ok(None)
 }
 
 fn resolve_sync_url(url: Option<&str>, brand: Option<&str>) -> Result<String, String> {
@@ -2373,6 +2403,74 @@ pub fn cmd_hub(action: HubAction) -> ExitCode {
                 allow_wasi_plugins,
                 json,
             } = *args;
+            match resolve_sync_brands(
+                url.as_deref(),
+                brand.as_deref(),
+                dest.as_deref(),
+                state.as_deref(),
+            ) {
+                Ok(Some(brands)) => {
+                    let sd = state_dir.unwrap_or_else(crate::default_state_dir);
+                    let mut summaries = Vec::with_capacity(brands.len());
+                    for b in brands {
+                        let tap = b.default_tap_id();
+                        let tap_dir = match ensure_hub_cache_dir(&sd, tap) {
+                            Ok(dir) => dir,
+                            Err(err) => {
+                                eprintln!("error: {err}");
+                                return ExitCode::FAILURE;
+                            }
+                        };
+                        let tap_dest = tap_dir.join("snapshot.json");
+                        let tap_state = tap_dir.join("client-state.json");
+                        let tap_url = b.default_snapshot_url();
+                        let params = SyncParams {
+                            url: tap_url,
+                            root: root.as_deref(),
+                            dest: &tap_dest,
+                            state: Some(&tap_state),
+                            egress_tier: &egress_tier,
+                            allow_lan_rfc1918,
+                            redirect_hosts: &redirect_hosts,
+                            auth_bearer_env: auth_bearer_env.as_deref(),
+                            now_utc,
+                            allow_wasi_plugins,
+                        };
+                        match run_hub_sync_with(&params, |spec| {
+                            invoke_srx_proxy_hub_fetch(proxy_bin.as_deref(), &tap_dir, spec)
+                        }) {
+                            Ok(summary) => summaries.push((tap, summary)),
+                            Err(err) => {
+                                eprintln!("error: sync [{tap}] failed: {err}");
+                                return ExitCode::FAILURE;
+                            }
+                        }
+                    }
+                    if json {
+                        let json_rows: Vec<&SyncSummary> =
+                            summaries.iter().map(|(_, s)| s).collect();
+                        return print_json(&json_rows);
+                    }
+                    for (tap, summary) in summaries {
+                        println!(
+                            "hub snapshot synced [tap={tap}]: dest={} root=v{} timestamp=v{} snapshot=v{} revocation=e{} manifests={} bytes={}",
+                            crate::audit::sanitize_terminal_text(&summary.dest_path),
+                            summary.root_version,
+                            summary.timestamp_version,
+                            summary.snapshot_version,
+                            summary.revocation_epoch,
+                            summary.manifest_count,
+                            summary.bytes_written
+                        );
+                    }
+                    return ExitCode::SUCCESS;
+                }
+                Ok(None) => {}
+                Err(err) => {
+                    eprintln!("error: {err}");
+                    return ExitCode::FAILURE;
+                }
+            }
             let url = match resolve_sync_url(url.as_deref(), brand.as_deref()) {
                 Ok(u) => u,
                 Err(err) => {
@@ -4175,6 +4273,49 @@ mod tests {
         for key_id in ["root-1", "themes-1", "skills-1", "policies-1", "evals-1"] {
             assert!(root.keys.contains_key(key_id), "missing key {key_id}");
         }
+    }
+
+    #[test]
+    fn resolve_sync_brands_handles_all_and_conflicts() {
+        let all = resolve_sync_brands(None, Some("all"), None, None)
+            .unwrap_or_else(|e| panic!("all: {e}"));
+        assert_eq!(
+            all,
+            Some(vec![
+                TrinityHubBrand::Sharbh,
+                TrinityHubBrand::Shulni,
+                TrinityHubBrand::Prangri,
+            ])
+        );
+        let all_upper = resolve_sync_brands(None, Some(" ALL "), None, None)
+            .unwrap_or_else(|e| panic!("ALL: {e}"));
+        assert_eq!(all_upper.as_ref().map(Vec::len), Some(3));
+        assert!(
+            resolve_sync_brands(
+                Some("https://hub.sharbh.dev/snapshot.json"),
+                Some("all"),
+                None,
+                None
+            )
+            .is_err()
+        );
+        assert!(
+            resolve_sync_brands(None, Some("all"), Some(Path::new("/tmp/snap.json")), None)
+                .is_err()
+        );
+        assert!(
+            resolve_sync_brands(None, Some("all"), None, Some(Path::new("/tmp/state.json")))
+                .is_err()
+        );
+        assert_eq!(
+            resolve_sync_brands(None, Some("sharbh"), None, None)
+                .unwrap_or_else(|e| panic!("sharbh: {e}")),
+            None
+        );
+        assert_eq!(
+            resolve_sync_brands(None, None, None, None).unwrap_or_else(|e| panic!("none: {e}")),
+            None
+        );
     }
 
     #[test]
