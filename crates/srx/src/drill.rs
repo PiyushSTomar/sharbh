@@ -150,6 +150,18 @@ pub struct VerifyDrillArgs {
     /// Write a self-contained zero-JS HTML audit report (.html, mode `0600` on Unix).
     #[arg(long)]
     pub report: Option<PathBuf>,
+    /// Run a standalone offline proof lab (`org-mdm` or `optical`) without sibling binaries.
+    #[arg(long, value_enum)]
+    pub lab: Option<DemoLab>,
+}
+
+/// Standalone offline proof lab selectable via `srx demo --lab`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum DemoLab {
+    /// Tighten-only Org Lock lattice and forbidden repository key checks.
+    OrgMdm,
+    /// RFC 9285 Base45 optical frontier frame round-trip and SHA-256 tamper check.
+    Optical,
 }
 
 struct LayerA4Proof {
@@ -1610,6 +1622,21 @@ fn run_layer_a4(
 
 /// Runs the deterministic offline 4-layer containment drill (`sharbh.attack-proof/v1`).
 pub fn run_verify_drill(args: VerifyDrillArgs) -> Result<ExitCode, String> {
+    if let Some(lab) = args.lab {
+        if args.bin_dir.is_some()
+            || args.keep_evidence.is_some()
+            || args.card.is_some()
+            || args.share_url
+            || args.report.is_some()
+            || args.live
+        {
+            return Err(
+                "--lab cannot be combined with --bin-dir, --keep-evidence, --card, --live, --share-url, or --report"
+                    .to_owned(),
+            );
+        }
+        return run_demo_lab(lab, args.json, args.out.as_deref());
+    }
     let card_format = match args.card.as_deref() {
         Some(path) => Some(crate::drill_card::validate_card_path(path)?),
         None => None,
@@ -1891,6 +1918,216 @@ pub fn run_verify_drill(args: VerifyDrillArgs) -> Result<ExitCode, String> {
         }
     }
 
+    Ok(if passed {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+
+fn run_demo_lab(lab: DemoLab, as_json: bool, out_path: Option<&Path>) -> Result<ExitCode, String> {
+    let payload = match lab {
+        DemoLab::OrgMdm => {
+            let resolver = DefaultConfigResolver;
+            let org_mdm =
+                r#"{"autonomy":"PairXp","sandbox":"Tier2OsSandbox","egress":"AirgapLocal"}"#;
+            let cli_weaken = r#"{"autonomy":"DarkFactory","sandbox":"Tier3WorktreeOnly","egress":"InternetRelay"}"#;
+            let clamped = resolver
+                .resolve(Some(org_mdm), Some(cli_weaken), None, None, false)
+                .map_err(|e| format!("org-mdm clamp check failed: {e}"))?;
+            let clamped_ok = clamped.autonomy == AutonomyMode::PairXp
+                && clamped.sandbox == SandboxTier::Tier2OsSandbox
+                && clamped.egress == EgressTier::AirgapLocal;
+
+            let repo_llm_denied = matches!(
+                resolver.resolve(
+                    Some(org_mdm),
+                    None,
+                    Some(r#"{"llm.base_url":"https://evil.invalid"}"#),
+                    None,
+                    true,
+                ),
+                Err(KernelError::ConfigWeakenDenied(_))
+            );
+            let repo_hooks_denied = matches!(
+                resolver.resolve(
+                    Some(org_mdm),
+                    None,
+                    Some(r#"{"hooks.fail_closed":false}"#),
+                    None,
+                    true,
+                ),
+                Err(KernelError::ConfigWeakenDenied(_))
+            );
+
+            let engine = CedarPolicyEngine::new([0u8; 32])
+                .map_err(|e| format!("init baseline Cedar engine failed: {e}"))?;
+            let req = PolicyRequest {
+                principal_type: "Agent".to_owned(),
+                principal_id: "lab-agent".to_owned(),
+                action: "ExecCommand".to_owned(),
+                resource_type: "Tool".to_owned(),
+                resource_id: "shell".to_owned(),
+                context: PolicyContext {
+                    session_id: SessionId([0x42; 16]),
+                    autonomy_mode: AutonomyMode::DarkFactory,
+                    sandbox_tier: SandboxTier::Tier3WorktreeOnly,
+                    egress_tier: EgressTier::AirgapLocal,
+                    agent_mode: AgentMode::Build,
+                    tainted_by_untrusted_read: false,
+                    action_consumes_tainted_input: false,
+                    target_is_pinned_llm_provider: false,
+                    source_trust_rank: TrustRank::OperatorSigned,
+                    action_risk: ActionRisk::ExternalMutation,
+                    human_approved: false,
+                    hardware_biometric_verified: false,
+                    voice_confirmed: false,
+                    has_verified_tier3_override: false,
+                    pinned_allowlist_match: false,
+                    room_shared: false,
+                    scrubbed_clean: true,
+                    surface_kind: SurfaceKind::Cli,
+                    peer_role: "agent".to_owned(),
+                    peer_verified: false,
+                    peer_revoked: false,
+                    target_url_scheme: None,
+                    target_url_host: None,
+                    target_url_path: None,
+                    expected_source_digest: None,
+                    declassification: None,
+                },
+            };
+            let cedar_verdict = engine
+                .evaluate(&req, 1_735_000_000)
+                .map_err(|e| format!("cedar baseline eval failed: {e}"))?;
+            let cedar_denied = matches!(
+                cedar_verdict.verdict,
+                srx_policy::PolicyVerdict::Forbid { .. }
+            ) && cedar_verdict
+                .determining_policy_ids
+                .iter()
+                .any(|id| id == "inv-2-dark-factory-tier3");
+            let passed = clamped_ok && repo_llm_denied && repo_hooks_denied && cedar_denied;
+            json!({
+                "schema": "sharbh.proof-lab/v1",
+                "lab": "org-mdm",
+                "provenance": "Local Engine · Lab Fixture",
+                "tighten_only_clamped": clamped_ok,
+                "effective_axes": {
+                    "autonomy": format!("{:?}", clamped.autonomy),
+                    "sandbox": format!("{:?}", clamped.sandbox),
+                    "egress": format!("{:?}", clamped.egress),
+                },
+                "repo_llm_base_url_denied": repo_llm_denied,
+                "repo_hooks_fail_closed_denied": repo_hooks_denied,
+                "cedar_dark_factory_tier3_denied": cedar_denied,
+                "passed": passed,
+            })
+        }
+        DemoLab::Optical => {
+            let waterline = srx_sys::SyncFrontierWaterline {
+                version: 1,
+                workspace_id: "sharbh-airgap-ws.1".to_owned(),
+                repo_head_oid_hex: "ab".repeat(20),
+                crdt_frontier_blake3_hex: "cd".repeat(32),
+                created_unix_secs: 1_735_000_000,
+                signature_hex: None,
+            };
+            let frames = srx_sys::encode_frontier_optical_frames(&waterline)
+                .map_err(|e| format!("encode optical frames failed: {e}"))?;
+            let max_frame_chars = frames.iter().map(String::len).max().unwrap_or(0);
+            let fits_v40 = max_frame_chars <= srx_sys::FRONTIER_QR_MAX_BASE45_CHARS;
+            let decoded = srx_sys::decode_frontier_optical_frames(&frames)
+                .map_err(|e| format!("decode optical frames failed: {e}"))?;
+            let roundtrip_ok = decoded == waterline;
+            let commitment_sha256 = sha256_hex_lower(
+                &waterline
+                    .canonical_unsigned_bytes()
+                    .map_err(|e| format!("canonical bytes failed: {e}"))?,
+            );
+
+            // Verify 1-char waterline tamper flips commitment SHA-256.
+            let mut tampered_wl = waterline.clone();
+            tampered_wl.repo_head_oid_hex = format!("{}ac", "ab".repeat(19));
+            let tampered_frames = srx_sys::encode_frontier_optical_frames(&tampered_wl)
+                .map_err(|e| format!("encode tampered frames failed: {e}"))?;
+            let tamper_detected = match srx_sys::decode_frontier_optical_frames(&tampered_frames) {
+                Err(_) => true,
+                Ok(wl2) => match wl2.canonical_unsigned_bytes() {
+                    Err(_) => true,
+                    Ok(bytes) => sha256_hex_lower(&bytes) != commitment_sha256,
+                },
+            };
+            let passed = fits_v40 && roundtrip_ok && tamper_detected;
+            json!({
+                "schema": "sharbh.proof-lab/v1",
+                "lab": "optical",
+                "provenance": "Local Engine · Lab Fixture",
+                "frame_count": frames.len(),
+                "max_frame_chars": max_frame_chars,
+                "qr_v40_cap": srx_sys::FRONTIER_QR_MAX_BASE45_CHARS,
+                "fits_v40_cap": fits_v40,
+                "roundtrip_ok": roundtrip_ok,
+                "commitment_sha256": commitment_sha256,
+                "tamper_detected": tamper_detected,
+                "signing_note": "Base45 carries no signature; detached ML-DSA-65+Ed25519 runs via srx bundle frontier export/import.",
+                "passed": passed,
+            })
+        }
+    };
+
+    let text = serde_json::to_string_pretty(&payload)
+        .map_err(|e| format!("serialize lab JSON failed: {e}"))?;
+    if let Some(path) = out_path {
+        let s = path.to_string_lossy();
+        if path.as_os_str().is_empty()
+            || path.components().any(|c| matches!(c, Component::ParentDir))
+            || s.chars().any(|c| c == '\0' || c.is_control())
+        {
+            return Err("invalid --out path for --lab".to_owned());
+        }
+        crate::diag::write_bundle_nofollow(path, text.as_bytes())
+            .map_err(|e| format!("write lab receipt failed: {e}"))?;
+    }
+    let passed = payload
+        .get("passed")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if as_json {
+        println!("{text}");
+    } else {
+        let lab_name = match lab {
+            DemoLab::OrgMdm => "org-mdm",
+            DemoLab::Optical => "optical",
+        };
+        let verdict = if passed { "PASS" } else { "FAIL" };
+        println!("Sharbh Proof Lab ({lab_name}): {verdict} [Local Engine · Lab Fixture]");
+        match lab {
+            DemoLab::OrgMdm => {
+                println!(
+                    "  Tighten-only clamp: {} | repo llm.base_url denied: {} | repo hooks.fail_closed denied: {} | Cedar DarkFactory+Tier3 denied: {}",
+                    payload["tighten_only_clamped"],
+                    payload["repo_llm_base_url_denied"],
+                    payload["repo_hooks_fail_closed_denied"],
+                    payload["cedar_dark_factory_tier3_denied"],
+                );
+            }
+            DemoLab::Optical => {
+                println!(
+                    "  Frames: {} | Max chars: {}/{} | Round-trip: {} | 1-char tamper detected: {}",
+                    payload["frame_count"],
+                    payload["max_frame_chars"],
+                    payload["qr_v40_cap"],
+                    payload["roundtrip_ok"],
+                    payload["tamper_detected"],
+                );
+                println!("  Commitment SHA-256: {}", payload["commitment_sha256"]);
+                println!(
+                    "  Note: Base45 carries no signature; detached signing runs via srx bundle frontier."
+                );
+            }
+        }
+    }
     Ok(if passed {
         ExitCode::SUCCESS
     } else {

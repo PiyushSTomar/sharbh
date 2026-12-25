@@ -257,8 +257,8 @@ Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/
 
 ### Phase 8 — Air-Gap Optical QR Lab and CLI Parity (`org-mdm`, `optical`)
 
-15. [ ] Add pure-Rust Alphanumeric QR V1-V10 encoder, minimal TOML/Base45 codec, and `SHA-256` tamper check inside `srx_island.wasm` with pre-mounted `<svg><path id="qr-path"/></svg>`.
-16. [ ] Add `srx demo --lab <org-mdm|optical>` dispatched before `srx-proxy`/`srx-oracle` lookup.
+15. [x] Add pure-Rust Alphanumeric QR V1-V12 encoder, minimal TOML/Base45 codec, and `SHA-256` tamper check inside `srx_island.wasm` with pre-mounted `<svg><path id="qr-path"/></svg>`.
+16. [x] Add `srx demo --lab <org-mdm|optical>` dispatched before `srx-proxy`/`srx-oracle` lookup.
 
 ### Phase 9 — Grammar Traces, `srx-llm grammar-trace`, and Trika Links
 

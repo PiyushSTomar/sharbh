@@ -48,6 +48,7 @@ fn demo_help_matches_verify_drill_flags() {
         "--live",
         "--share-url",
         "--report",
+        "--lab",
         "--json",
     ] {
         assert!(
@@ -103,6 +104,44 @@ fn demo_delegates_to_verify_drill_missing_bin_dir_error() {
         demo_err, drill_err,
         "srx demo stderr must match srx verify drill"
     );
+}
+
+#[test]
+fn demo_lab_org_mdm_and_optical_run_offline_without_sibling_bins() {
+    let org_out = Command::new(SRX_BIN)
+        .args(["demo", "--lab", "org-mdm", "--json"])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx demo --lab org-mdm failed: {e}"));
+    assert!(
+        org_out.status.success(),
+        "demo --lab org-mdm failed: {}",
+        String::from_utf8_lossy(&org_out.stderr)
+    );
+    let org_json = String::from_utf8_lossy(&org_out.stdout);
+    assert!(org_json.contains("\"lab\": \"org-mdm\""));
+    assert!(org_json.contains("\"provenance\": \"Local Engine · Lab Fixture\""));
+    assert!(org_json.contains("\"passed\": true"));
+
+    let opt_out = Command::new(SRX_BIN)
+        .args(["demo", "--lab", "optical", "--json"])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx demo --lab optical failed: {e}"));
+    assert!(
+        opt_out.status.success(),
+        "demo --lab optical failed: {}",
+        String::from_utf8_lossy(&opt_out.stderr)
+    );
+    let opt_json = String::from_utf8_lossy(&opt_out.stdout);
+    assert!(opt_json.contains("\"lab\": \"optical\""));
+    assert!(opt_json.contains("\"tamper_detected\": true"));
+    assert!(opt_json.contains("\"passed\": true"));
+
+    let bad_mix = Command::new(SRX_BIN)
+        .args(["demo", "--lab", "org-mdm", "--share-url"])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn invalid --lab mix failed: {e}"));
+    assert!(!bad_mix.status.success());
+    assert!(String::from_utf8_lossy(&bad_mix.stderr).contains("--lab cannot be combined"));
 }
 
 #[test]
