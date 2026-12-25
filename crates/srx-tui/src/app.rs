@@ -166,12 +166,94 @@ pub enum TuiError {
     EditorError { detail: String },
 }
 
-/// Terminal layout mode (`FF-063`: full 5-pane workspace or compact `srx mini` mode).
+/// Terminal layout mode (`Minimal` centered chat default, opt-in 5-pane `Full`, or `--mini`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum LayoutMode {
     #[default]
+    Minimal,
     Full,
     Mini,
+}
+
+/// Resolves terminal density spacing for the active [`LayoutMode`].
+///
+/// Allows `Normal` in single-column [`LayoutMode::Minimal`] at `>= 80x24` without
+/// force-clamping to `Compact`. Delegates multi-pane [`LayoutMode::Full`] and
+/// [`LayoutMode::Mini`] to [`srx_kit::effective_tui_density`].
+///
+/// Swap the `Minimal` branch to `srx_kit::effective_tui_density_for_layout` once Worker 2 merges.
+#[must_use]
+pub fn effective_density_for_tui_layout(
+    requested: srx_kit::UiDensity,
+    cols: u16,
+    rows: u16,
+    layout_mode: LayoutMode,
+) -> srx_kit::TuiDensitySpacing {
+    if layout_mode == LayoutMode::Minimal && cols >= 80 && rows >= 24 {
+        if matches!(requested, srx_kit::UiDensity::Comfortable) && (cols < 110 || rows < 30) {
+            return srx_kit::TuiDensitySpacing {
+                effective: srx_kit::UiDensity::Normal,
+                clamp_reason: Some(srx_kit::DensityClampReason::TerminalTooNarrow),
+                pane_gap_cells: 1,
+                pad_x_cells: 1,
+                pad_y_cells: 0,
+                compact_chrome: false,
+            };
+        }
+        return match requested {
+            srx_kit::UiDensity::Compact => srx_kit::TuiDensitySpacing {
+                effective: srx_kit::UiDensity::Compact,
+                clamp_reason: None,
+                pane_gap_cells: 0,
+                pad_x_cells: 0,
+                pad_y_cells: 0,
+                compact_chrome: true,
+            },
+            srx_kit::UiDensity::Normal => srx_kit::TuiDensitySpacing {
+                effective: srx_kit::UiDensity::Normal,
+                clamp_reason: None,
+                pane_gap_cells: 1,
+                pad_x_cells: 1,
+                pad_y_cells: 0,
+                compact_chrome: false,
+            },
+            srx_kit::UiDensity::Comfortable => srx_kit::TuiDensitySpacing {
+                effective: srx_kit::UiDensity::Comfortable,
+                clamp_reason: None,
+                pane_gap_cells: 2,
+                pad_x_cells: 2,
+                pad_y_cells: 1,
+                compact_chrome: false,
+            },
+        };
+    }
+    srx_kit::effective_tui_density(requested, cols, rows, layout_mode == LayoutMode::Mini)
+}
+
+/// Formats an inline clamp notice when terminal dimensions clamp the requested density.
+#[must_use]
+pub fn density_clamp_notice(
+    requested: srx_kit::UiDensity,
+    spacing: srx_kit::TuiDensitySpacing,
+    cols: u16,
+    rows: u16,
+) -> Option<String> {
+    spacing.clamp_reason?;
+    Some(format!(
+        "Density: {} -> {} ({cols}x{rows})",
+        requested.label(),
+        spacing.effective.label()
+    ))
+}
+
+/// Returns the detected newline key hint for the composer footer.
+#[must_use]
+pub const fn composer_newline_hint(kkp_enabled: bool) -> &'static str {
+    if kkp_enabled {
+        "Shift+Enter/Ctrl+J: Newline"
+    } else {
+        "Ctrl+J: Newline"
+    }
 }
 
 /// Active rendering mode inside `TuiPane::DagPlan` (`FF-129`, toggled with `F6` / `SPC p`).
@@ -207,6 +289,7 @@ pub enum SlashCommandResult {
     OpenedReport(ReportKind),
     ToggledContext,
     ToggledMini(LayoutMode),
+    DensityChanged(srx_kit::UiDensity),
     ThemeChanged(String),
     MorphLevelChanged(String),
     SwarmDispatch(srx_kit::SlashDispatchEnvelope),
@@ -358,6 +441,10 @@ pub struct ComposerState {
     pub buffer: String,
     pub pending_esc: bool,
     pub last_action: Option<SubmitAction>,
+    /// True only after `/` is typed at column 0 of an empty composer (never on paste or Vim Normal).
+    pub slash_popup_open: bool,
+    /// When true, composer is in Vim Normal mode and suppresses `/` slash popup.
+    pub vim_normal_mode: bool,
 }
 
 impl ComposerState {
@@ -367,9 +454,47 @@ impl ComposerState {
         self.pending_esc = false;
     }
 
+    /// Inserts one typed character, opening `/` popup only at column 0 of an empty non-Vim composer.
+    pub fn insert_typed_char(&mut self, c: char) {
+        self.pending_esc = false;
+        if c == '/' && self.buffer.is_empty() && !self.vim_normal_mode {
+            self.slash_popup_open = true;
+        }
+        self.buffer.push(c);
+        if self.slash_popup_open
+            && (self.vim_normal_mode
+                || !self.buffer.starts_with('/')
+                || self.buffer.chars().any(char::is_whitespace))
+        {
+            self.slash_popup_open = false;
+        }
+    }
+
+    /// Inserts pasted text without ever opening the `/` slash popup.
+    pub fn insert_pasted_text(&mut self, text: &str, max_bytes: usize) {
+        self.pending_esc = false;
+        self.slash_popup_open = false;
+        for c in text.chars() {
+            if self.buffer.len().saturating_add(c.len_utf8()) > max_bytes {
+                break;
+            }
+            self.buffer.push(c);
+        }
+    }
+
+    /// Removes one trailing character and closes the slash popup if buffer empties or leaves `/`.
+    pub fn backspace(&mut self) {
+        self.pending_esc = false;
+        self.buffer.pop();
+        if self.buffer.is_empty() || !self.buffer.starts_with('/') {
+            self.slash_popup_open = false;
+        }
+    }
+
     /// Handles `Enter` (`Queue`).
     pub fn submit_queue(&mut self) -> Option<SubmitAction> {
         self.pending_esc = false;
+        self.slash_popup_open = false;
         let text = self.buffer.trim().to_owned();
         if text.is_empty() {
             return None;
@@ -383,6 +508,7 @@ impl ComposerState {
     /// Handles `Alt+Enter` (`Steer`).
     pub fn submit_steer(&mut self) -> Option<SubmitAction> {
         self.pending_esc = false;
+        self.slash_popup_open = false;
         let text = self.buffer.trim().to_owned();
         if text.is_empty() {
             return None;
@@ -395,6 +521,10 @@ impl ComposerState {
 
     /// Handles `Esc`; two consecutive taps emit [`SubmitAction::CancelTurn`].
     pub fn tap_escape(&mut self) -> Option<SubmitAction> {
+        if self.slash_popup_open {
+            self.slash_popup_open = false;
+            return None;
+        }
         if self.pending_esc {
             self.pending_esc = false;
             let action = SubmitAction::CancelTurn;
@@ -807,9 +937,12 @@ pub enum TuiOverlay {
 pub struct TuiApp {
     pub active_pane: TuiPane,
     pub layout_mode: LayoutMode,
+    pub requested_density: srx_kit::UiDensity,
+    pub density_source: srx_kit::DensitySource,
     pub plan_view_mode: PlanViewMode,
     pub leader_hud: LeaderHud,
     pub overlay: TuiOverlay,
+    pub picker: Option<crate::opencode::PickerModal>,
     pub active_mode: String,
     pub cli_sandbox_override: bool,
     pub extra_dirs: Vec<String>,
@@ -876,12 +1009,19 @@ impl TuiApp {
             explicit_cvd_safe: Some(false),
             ..ResolveInput::default()
         });
+        let (requested_density, density_source) = resolve_initial_density(
+            srx_kit::read_user_global_surface_config().density,
+            std::env::var("SRX_DENSITY").ok().as_deref(),
+        );
         Self {
             active_pane: TuiPane::ChatPty,
-            layout_mode: LayoutMode::Full,
+            layout_mode: LayoutMode::Minimal,
+            requested_density,
+            density_source,
             plan_view_mode: PlanViewMode::DagTree,
             leader_hud: LeaderHud::default(),
             overlay: TuiOverlay::None,
+            picker: None,
             active_mode: "Build".to_owned(),
             cli_sandbox_override: false,
             extra_dirs: Vec::new(),
@@ -976,6 +1116,38 @@ impl TuiApp {
         self.morph_slider.level_pct = level_pct;
         self.morph_slider.preferred_profile = preferred;
         self.morph_slider.active_profile = active;
+        if self.density_source != srx_kit::DensitySource::Env
+            && self.density_source != srx_kit::DensitySource::Interactive
+            && let Some(density) = cfg.density
+        {
+            self.requested_density = density;
+            self.density_source = srx_kit::DensitySource::UserGlobal;
+        }
+    }
+
+    /// Sets the requested orthogonal [`srx_kit::UiDensity`] preset.
+    pub fn set_density(&mut self, density: srx_kit::UiDensity) {
+        self.requested_density = density;
+        self.density_source = srx_kit::DensitySource::Interactive;
+    }
+
+    /// Cycles [`srx_kit::UiDensity`] (`Compact -> Normal -> Comfortable -> Compact`).
+    pub fn cycle_density(&mut self) -> srx_kit::UiDensity {
+        let next = self.requested_density.cycle();
+        self.set_density(next);
+        self.push_chat_line(&format!("[density] set to {}.", next.label()));
+        next
+    }
+
+    /// Applies `UserGlobal [surface].density` and optional `SRX_DENSITY` override.
+    pub fn apply_density_config(
+        &mut self,
+        user_density: Option<srx_kit::UiDensity>,
+        env_density: Option<&str>,
+    ) {
+        let (density, source) = resolve_initial_density(user_density, env_density);
+        self.requested_density = density;
+        self.density_source = source;
     }
 
     /// Sets the TUI Morph Slider stop (`auto`, `f0`..`f4`, or canonical profile name).
@@ -1220,17 +1392,26 @@ impl TuiApp {
         self.approval_modal.is_some()
     }
 
-    /// Selects the initial [`LayoutMode`] (`Full` or `Mini`).
+    /// Selects the initial [`LayoutMode`] (`Minimal`, `Full`, or `Mini`).
     pub fn with_layout_mode(mut self, mode: LayoutMode) -> Self {
         self.layout_mode = mode;
         self
     }
 
-    /// Toggles between [`LayoutMode::Full`] and [`LayoutMode::Mini`].
+    /// Toggles between [`LayoutMode::Minimal`] (or `Full`) and [`LayoutMode::Mini`].
     pub fn toggle_layout_mode(&mut self) -> LayoutMode {
         self.layout_mode = match self.layout_mode {
-            LayoutMode::Full => LayoutMode::Mini,
-            LayoutMode::Mini => LayoutMode::Full,
+            LayoutMode::Minimal | LayoutMode::Full => LayoutMode::Mini,
+            LayoutMode::Mini => LayoutMode::Minimal,
+        };
+        self.layout_mode
+    }
+
+    /// Toggles between minimal centered chat and full 5-pane IDE split.
+    pub fn toggle_ide_layout(&mut self) -> LayoutMode {
+        self.layout_mode = match self.layout_mode {
+            LayoutMode::Full => LayoutMode::Minimal,
+            LayoutMode::Minimal | LayoutMode::Mini => LayoutMode::Full,
         };
         self.layout_mode
     }
@@ -1305,11 +1486,22 @@ impl TuiApp {
                 let mode = self.toggle_layout_mode();
                 SlashCommandResult::ToggledMini(mode)
             }
+            (LeaderGroup::Window, 'f') => {
+                self.cancel_leader();
+                let mode = self.toggle_ide_layout();
+                self.push_chat_line(&format!("[layout] {mode:?}"));
+                SlashCommandResult::None
+            }
             (LeaderGroup::Ui, 't') => {
                 self.cancel_leader();
                 let next_slug = self.theme.selection.id.counterpart().slug();
                 self.set_theme(next_slug, None);
                 SlashCommandResult::ThemeChanged(next_slug.to_owned())
+            }
+            (LeaderGroup::Ui, 'd') => {
+                self.cancel_leader();
+                let next = self.cycle_density();
+                SlashCommandResult::DensityChanged(next)
             }
             (LeaderGroup::Agent, 'a') => {
                 self.cancel_leader();
@@ -1402,9 +1594,44 @@ impl TuiApp {
                 self.context_overlay.visible = !self.context_overlay.visible;
                 SlashCommandResult::ToggledContext
             }
+            "/density" => {
+                if rest.is_empty() {
+                    self.push_chat_line(&format!(
+                        "[density] requested={} source={} (usage: /density compact|normal|comfortable)",
+                        self.requested_density.label(),
+                        self.density_source.as_str()
+                    ));
+                    SlashCommandResult::None
+                } else if let Some(density) = srx_kit::UiDensity::parse_str(rest) {
+                    self.set_density(density);
+                    self.push_chat_line(&format!("[density] set to {}.", density.label()));
+                    SlashCommandResult::DensityChanged(density)
+                } else {
+                    self.push_chat_line(&format!(
+                        "[density] unknown density '{}' (expected compact, normal, comfortable)",
+                        self.scrub_single_line(rest)
+                    ));
+                    SlashCommandResult::None
+                }
+            }
             "/theme" if !rest.is_empty() => {
-                self.set_theme(rest, None);
-                SlashCommandResult::ThemeChanged(self.theme.selection.id.slug().to_owned())
+                let (parsed_id, _dep, parsed_cvd, _auto, _alias) =
+                    ThemeResolver::parse_slug_detailed(rest, self.os_prefers_dark);
+                if parsed_id.is_none()
+                    && !parsed_cvd
+                    && rest != "system"
+                    && crate::theme::builtin_json_theme(rest).is_ok()
+                {
+                    let active = self.theme.selection.id.slug();
+                    self.push_chat_line(&format!(
+                        "[theme] '{}' is a JSON preview; ThemeRef integration pending (active: {active}).",
+                        self.scrub_single_line(rest)
+                    ));
+                    SlashCommandResult::None
+                } else {
+                    self.set_theme(rest, None);
+                    SlashCommandResult::ThemeChanged(self.theme.selection.id.slug().to_owned())
+                }
             }
             "/morph" => {
                 if rest.is_empty() {
@@ -1515,8 +1742,24 @@ impl TuiApp {
                 SlashCommandResult::AuxTabCycled(label.to_owned())
             }
             "/ide" => {
-                self.overlay = TuiOverlay::IdeWorkbench(IdeOverlayTab::Tasks);
-                SlashCommandResult::OpenedIdeWorkbench(IdeOverlayTab::Tasks)
+                if rest.eq_ignore_ascii_case("toggle") || rest.eq_ignore_ascii_case("split") {
+                    let mode = self.toggle_ide_layout();
+                    self.push_chat_line(&format!("[layout] {mode:?}"));
+                    SlashCommandResult::None
+                } else if rest.eq_ignore_ascii_case("minimal") || rest.eq_ignore_ascii_case("chat")
+                {
+                    self.layout_mode = LayoutMode::Minimal;
+                    self.push_chat_line("[layout] Minimal chat mode.");
+                    SlashCommandResult::None
+                } else if rest.eq_ignore_ascii_case("full") {
+                    self.layout_mode = LayoutMode::Full;
+                    self.push_chat_line("[layout] Full 5-pane IDE split.");
+                    SlashCommandResult::None
+                } else {
+                    self.layout_mode = LayoutMode::Full;
+                    self.overlay = TuiOverlay::IdeWorkbench(IdeOverlayTab::Tasks);
+                    SlashCommandResult::OpenedIdeWorkbench(IdeOverlayTab::Tasks)
+                }
             }
             "/tasks" => {
                 self.overlay = TuiOverlay::IdeWorkbench(IdeOverlayTab::Tasks);
@@ -1649,6 +1892,21 @@ impl TuiApp {
             self.chat_lines.drain(0..overflow);
         }
     }
+}
+
+fn resolve_initial_density(
+    user_density: Option<srx_kit::UiDensity>,
+    env_density: Option<&str>,
+) -> (srx_kit::UiDensity, srx_kit::DensitySource) {
+    if let Some(raw) = env_density
+        && let Some(density) = srx_kit::UiDensity::parse_str(raw)
+    {
+        return (density, srx_kit::DensitySource::Env);
+    }
+    if let Some(density) = user_density {
+        return (density, srx_kit::DensitySource::UserGlobal);
+    }
+    (srx_kit::UiDensity::Normal, srx_kit::DensitySource::Default)
 }
 
 #[cfg(test)]

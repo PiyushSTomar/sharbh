@@ -260,7 +260,7 @@ mod unix_tui_worker_diag_tests {
         spawn_mock_srxd(dir.clone(), false);
 
         let mut bridge = DaemonBridge::new(dir.clone());
-        let mut app = TuiApp::new();
+        let mut app = TuiApp::new().with_layout_mode(srx_tui::LayoutMode::Full);
         assert!(bridge.sync_into(&mut app));
 
         let idx = app
@@ -404,7 +404,7 @@ mod unix_tui_worker_diag_tests {
         spawn_mock_srxd(dir.clone(), true);
 
         let mut bridge = DaemonBridge::new(dir.clone());
-        let mut app = TuiApp::new();
+        let mut app = TuiApp::new().with_layout_mode(srx_tui::LayoutMode::Full);
         assert!(bridge.sync_into(&mut app));
         assert!(app.worker_diag.index_status.is_none());
         assert!(app.worker_diag.verify_status.is_none());

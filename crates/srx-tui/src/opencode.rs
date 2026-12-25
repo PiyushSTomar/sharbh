@@ -1,7 +1,8 @@
 //! OpenCode TUI parity state: multiline composer, cursor/history, `@`/`/` autocomplete,
 //! `!` shell mode, interactive pickers (all 36 JSON themes), `/btw` overlay, and scrollable diff.
 
-use crate::theme::builtin_json_theme_slugs;
+use crate::theme::{builtin_json_theme, builtin_json_theme_slugs, parse_hex_rgb};
+use srx_icons::theme::ThemeId;
 
 /// Interactive picker modal kind (`Ctrl+P` command palette, models, agents, themes, sessions,
 /// settings, and machines).
@@ -36,6 +37,8 @@ pub struct PickerItem {
     pub id: String,
     pub label: String,
     pub detail: String,
+    /// Optional `[bg, accent, fg]` RGB swatch colors for `ThemePicker` rows.
+    pub swatch_rgb: Option<[(u8, u8, u8); 3]>,
 }
 
 /// Interactive filterable picker dialog.
@@ -149,7 +152,40 @@ impl PickerModal {
             ],
             PickerKind::ThemePicker => builtin_json_theme_slugs()
                 .iter()
-                .map(|slug| item(slug, slug, "WCAG JSON theme"))
+                .map(|slug| {
+                    let is_trinity = ThemeId::from_slug(slug).is_some();
+                    let (polarity, swatch) = match builtin_json_theme(slug) {
+                        Ok(doc) => {
+                            let pol = if doc.is_dark { "Dark" } else { "Light" };
+                            let rgb = match (
+                                parse_hex_rgb(&doc.colors.bg),
+                                parse_hex_rgb(&doc.colors.accent),
+                                parse_hex_rgb(&doc.colors.fg),
+                            ) {
+                                (Ok(bg), Ok(ac), Ok(fg)) => Some([
+                                    (bg.r, bg.g, bg.b),
+                                    (ac.r, ac.g, ac.b),
+                                    (fg.r, fg.g, fg.b),
+                                ]),
+                                _ => None,
+                            };
+                            (pol, rgb)
+                        }
+                        Err(_) => ("Dark", None),
+                    };
+                    let detail = if is_trinity {
+                        format!("{polarity} · Trinity theme")
+                    } else {
+                        // Ready for Worker 1 ThemeRef integration; never claim applied silently.
+                        format!("{polarity} · JSON preview (ThemeRef pending)")
+                    };
+                    PickerItem {
+                        id: (*slug).to_owned(),
+                        label: format!("[■■■] {slug}"),
+                        detail,
+                        swatch_rgb: swatch,
+                    }
+                })
                 .collect(),
             PickerKind::SessionPicker => sessions
                 .iter()
@@ -237,6 +273,7 @@ fn item(id: &str, label: &str, detail: &str) -> PickerItem {
         id: id.to_owned(),
         label: label.to_owned(),
         detail: detail.to_owned(),
+        swatch_rgb: None,
     }
 }
 
@@ -438,6 +475,22 @@ mod tests {
     fn picker_has_all_36_themes_and_filters() {
         let mut p = PickerModal::open(PickerKind::ThemePicker, &[]);
         assert_eq!(p.items.len(), 36);
+        assert!(p.items.iter().all(|it| it.label.starts_with("[■■■] ")));
+        assert!(
+            p.items
+                .iter()
+                .all(|it| it.detail.starts_with("Dark") || it.detail.starts_with("Light"))
+        );
+        assert!(
+            p.items
+                .iter()
+                .any(|it| it.id == "sharbh-dark" && it.detail.contains("Trinity"))
+        );
+        assert!(
+            p.items
+                .iter()
+                .any(|it| it.id == "oled-night" && it.detail.contains("ThemeRef pending"))
+        );
         p.query = "sharbh".to_owned();
         assert!(!p.filtered().is_empty());
         assert!(p.confirm().is_some());

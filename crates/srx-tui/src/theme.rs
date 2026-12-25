@@ -598,7 +598,7 @@ pub struct ThemeSchemaDocument {
     pub colors: ThemeSchemaColors,
 }
 
-fn parse_hex_rgb(raw: &str) -> Result<Rgba8, TuiError> {
+pub(crate) fn parse_hex_rgb(raw: &str) -> Result<Rgba8, TuiError> {
     let bytes = raw.as_bytes();
     if bytes.len() != 7 || bytes[0] != b'#' || !bytes[1..].iter().all(u8::is_ascii_hexdigit) {
         return Err(TuiError::InvalidThemeSchema {

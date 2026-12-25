@@ -445,7 +445,7 @@ fn handle_key_event_routes_modals_chat_steer_diff_and_standalone() {
 
 #[test]
 fn header_renders_ambient_usage_and_breaker_badge() {
-    let mut app = TuiApp::new();
+    let mut app = TuiApp::new().with_layout_mode(srx_tui::LayoutMode::Full);
     app.usage = Some(srx_proto::UsageSummaryResp {
         active_model: "local".to_owned(),
         prompt_tokens: 10_000,

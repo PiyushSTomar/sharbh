@@ -1,5 +1,6 @@
 //! Ratatui rendering for all 5 panes, approval modal, undo toast, and smoke render.
 
+use crate::app::{composer_newline_hint, density_clamp_notice, effective_density_for_tui_layout};
 use crate::report::ReportComposerModal;
 use crate::theme::{fg_style, idx256_for_role, safety_badge_style, safety_border_style};
 use crate::{ApprovalDecisionOption, LayoutMode, LeaderGroup, TuiApp, TuiError, TuiPane};
@@ -7,17 +8,22 @@ use ratatui::Frame;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
-use ratatui::style::Modifier;
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Sparkline, Wrap};
 use srx_icons::theme::OutputCapability;
 use srx_icons::{DefaultIconRegistry, IconRegistry};
 
-/// Maps the active adaptive fidelity profile onto a Ratatui border style.
+/// One-line bottom hint bar with four live actions (`/` cmd, palette, pane, `?` help).
+const BOTTOM_HINT_BAR: &str = "[/] cmd  [Ctrl+P] palette  [Tab] pane  [?] help";
+
+/// Maps the active adaptive fidelity profile onto `Plain` or `Rounded` Ratatui borders only.
+///
+/// Never emits `BorderType::Double` for `F3` (`Balanced`) or `F4` (`Full`).
 #[must_use]
 pub const fn tui_border_type_for_morph(
     profile: srx_proto::FidelityProfile,
-    focused: bool,
+    _focused: bool,
     ascii_only: bool,
 ) -> BorderType {
     if ascii_only {
@@ -27,38 +33,43 @@ pub const fn tui_border_type_for_morph(
         srx_proto::FidelityProfile::Terminal
         | srx_proto::FidelityProfile::Embedded
         | srx_proto::FidelityProfile::Flat => BorderType::Plain,
-        srx_proto::FidelityProfile::Balanced => BorderType::Rounded,
-        srx_proto::FidelityProfile::Full => {
-            if focused {
-                BorderType::Double
-            } else {
-                BorderType::Rounded
-            }
+        srx_proto::FidelityProfile::Balanced | srx_proto::FidelityProfile::Full => {
+            BorderType::Rounded
         }
     }
 }
 
-/// Renders the full pane layout or compact `srx mini` layout into `frame`.
+/// Renders the active layout (`Minimal` centered chat, opt-in 5-pane `Full`, or `--mini`).
 pub fn render_app(frame: &mut Frame<'_>, app: &TuiApp) {
     let area = frame.area();
-    let use_mini = app.layout_mode == LayoutMode::Mini
-        || area.width < crate::editor::TUI_SPLIT_MIN_COLS
-        || area.height < 28;
     if app.zen_mode {
         if app.active_pane == TuiPane::Editor {
             render_editor(frame, area, app);
         } else {
             render_chat(frame, area, app);
         }
-    } else if use_mini {
+    } else if app.layout_mode == LayoutMode::Mini
+        || (app.layout_mode == LayoutMode::Full
+            && (area.width < crate::editor::TUI_SPLIT_MIN_COLS || area.height < 28))
+    {
         render_mini_layout(frame, area, app);
+    } else if app.layout_mode == LayoutMode::Minimal {
+        render_minimal_layout(frame, area, app);
     } else {
+        let spacing =
+            srx_kit::effective_tui_density(app.requested_density, area.width, area.height, false);
+        let clamp_notice =
+            density_clamp_notice(app.requested_density, spacing, area.width, area.height);
+        let clamp_h = u16::from(clamp_notice.is_some());
+        let composer_h = composer_height_for_buffer(area.height, &app.composer.buffer, 3);
         let vertical = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
                 Constraint::Length(3),
                 Constraint::Min(8),
-                Constraint::Length(3),
+                Constraint::Length(clamp_h),
+                Constraint::Length(composer_h),
+                Constraint::Length(1),
             ])
             .split(area);
 
@@ -66,6 +77,7 @@ pub fn render_app(frame: &mut Frame<'_>, app: &TuiApp) {
 
         let middle = Layout::default()
             .direction(Direction::Horizontal)
+            .spacing(spacing.pane_gap_cells)
             .constraints([
                 Constraint::Percentage(22),
                 Constraint::Percentage(46),
@@ -82,6 +94,7 @@ pub fn render_app(frame: &mut Frame<'_>, app: &TuiApp) {
 
         let right = Layout::default()
             .direction(Direction::Vertical)
+            .spacing(spacing.pane_gap_cells)
             .constraints([
                 Constraint::Percentage(34),
                 Constraint::Percentage(33),
@@ -92,13 +105,19 @@ pub fn render_app(frame: &mut Frame<'_>, app: &TuiApp) {
         render_dag(frame, right[0], app);
         render_diff(frame, right[1], app);
         render_mcp_app(frame, right[2], app);
-        render_footer(frame, vertical[2], app);
+        if let Some(notice) = clamp_notice {
+            render_clamp_notice(frame, vertical[2], app, &notice);
+        }
+        render_footer(frame, vertical[3], app);
+        render_hint_bar(frame, vertical[4], app);
     }
 
     if let Some(modal) = app.approval_modal.as_ref().filter(|m| m.is_open()) {
         render_approval_modal(frame, area, app, modal);
     } else if let Some(report) = &app.report_modal {
         render_report_modal(frame, area, app, report);
+    } else if let Some(picker) = &app.picker {
+        render_picker_modal(frame, area, app, picker);
     } else if app.context_overlay.visible {
         render_context_overlay(frame, area, app);
     } else if app.leader_hud.active {
@@ -109,6 +128,51 @@ pub fn render_app(frame: &mut Frame<'_>, app: &TuiApp) {
     render_typeahead_popup(frame, area, app);
 }
 
+fn truncate_chars(text: &str, max_chars: usize) -> String {
+    text.chars().take(max_chars).collect()
+}
+
+fn push_header_segment<'a>(
+    spans: &mut Vec<Span<'a>>,
+    used: &mut usize,
+    inner_width: usize,
+    text: String,
+    style: Style,
+    force_truncate: bool,
+) -> bool {
+    if text.is_empty() {
+        return false;
+    }
+    let sep_len = if spans.is_empty() { 0 } else { 3 };
+    let text_len = text.chars().count();
+    let needed = sep_len + text_len;
+    if *used + needed <= inner_width {
+        if sep_len > 0 {
+            spans.push(Span::raw(" | "));
+            *used += sep_len;
+        }
+        spans.push(Span::styled(text, style));
+        *used += text_len;
+        return true;
+    }
+    if force_truncate && *used + sep_len < inner_width {
+        let avail = inner_width - *used - sep_len;
+        if avail > 0 {
+            if sep_len > 0 {
+                spans.push(Span::raw(" | "));
+                *used += sep_len;
+            }
+            let clipped = truncate_chars(&text, avail);
+            *used += clipped.chars().count();
+            spans.push(Span::styled(clipped, style));
+            return true;
+        }
+    }
+    false
+}
+
+/// Builds the header line with strict Zone-0 `SafetyCapsule` truncation priority:
+/// `Pending Approval > Egress/Unsandboxed Warning > Active Mode > Decorative Title`.
 fn build_header_line<'a>(
     app: &'a TuiApp,
     inner_width: usize,
@@ -116,7 +180,76 @@ fn build_header_line<'a>(
     prefix_candidates: Vec<String>,
     include_usage: bool,
 ) -> Line<'a> {
-    let mut badge_spans: Vec<Span<'a>> = Vec::new();
+    let spec = app.theme.spec;
+    let muted_role = spec.ansi().role_muted;
+    let muted_style = fg_style(
+        muted_role,
+        spec.chrome().fg_muted,
+        idx256_for_role(spec, muted_role),
+        app.output_cap,
+    );
+    let accent_role = spec.ansi().role_accent;
+    let mode_style = fg_style(
+        accent_role,
+        spec.chrome().accent_primary,
+        idx256_for_role(spec, accent_role),
+        app.output_cap,
+    )
+    .add_modifier(Modifier::BOLD);
+
+    let mut p1_approval: Vec<(String, Style)> = Vec::new();
+    if app.has_pending_approval() {
+        p1_approval.push((
+            "[APPROVAL PENDING (Alt+A)]".to_owned(),
+            safety_badge_style(spec, true, app.output_cap),
+        ));
+    }
+    if app.pending_device_approvals > 0 {
+        p1_approval.push((
+            format!("[Pending Devices: {}]", app.pending_device_approvals),
+            safety_badge_style(spec, false, app.output_cap),
+        ));
+    }
+
+    let mut p2_warnings: Vec<(String, Style)> = Vec::new();
+    if app.cli_sandbox_override {
+        p2_warnings.push((
+            "[UNSANDBOXED]".to_owned(),
+            safety_badge_style(spec, true, app.output_cap),
+        ));
+    }
+    if app.airgap_view.egress_tier == srx_proto::EgressTier::AirgapLocal {
+        p2_warnings.push((
+            "[AIRGAP:LOCAL]".to_owned(),
+            safety_badge_style(spec, false, app.output_cap),
+        ));
+    }
+    if app.proximity_view.radio_active && !app.proximity_view.badge_label.is_empty() {
+        p2_warnings.push((
+            format!("[{}]", app.proximity_view.badge_label),
+            safety_badge_style(spec, true, app.output_cap),
+        ));
+        if app.airgap_view.egress_tier != srx_proto::EgressTier::AirgapLocal
+            && app.proximity_view.transport_mode.is_some()
+            && let Some(summary) = app.proximity_view.dtn_spool_summary()
+        {
+            p2_warnings.push((summary, safety_badge_style(spec, true, app.output_cap)));
+        }
+    }
+    if let Some(label) = app.mesh_banner.badge_label() {
+        p2_warnings.push((
+            format!("[{label}]"),
+            safety_badge_style(spec, !app.mesh_banner.is_alert(), app.output_cap),
+        ));
+    }
+    if let Some(label) = app.identity_view.badge_label() {
+        p2_warnings.push((
+            format!("[{label}]"),
+            safety_badge_style(spec, !app.identity_view.is_airgap_paused(), app.output_cap),
+        ));
+    }
+
+    let mut p4_meta: Vec<(String, Style)> = Vec::new();
     if include_usage && let Some(u) = &app.usage {
         let (badge, alert) = srx_kit::format_ambient_usage_badge(
             u.prompt_tokens,
@@ -125,123 +258,282 @@ fn build_header_line<'a>(
             u.task_usd_cap_micros,
             &u.circuit_breaker_state,
         );
-        let spec = app.theme.spec;
         let style = if alert {
             safety_badge_style(spec, false, app.output_cap)
         } else {
-            let role = spec.ansi().role_muted;
-            fg_style(
-                role,
-                spec.chrome().fg_muted,
-                idx256_for_role(spec, role),
-                app.output_cap,
-            )
+            muted_style
         };
-        badge_spans.push(Span::styled(badge, style));
-    }
-    if app.airgap_view.egress_tier == srx_proto::EgressTier::AirgapLocal {
-        badge_spans.push(Span::styled(
-            "[AIRGAP:LOCAL]",
-            safety_badge_style(app.theme.spec, false, app.output_cap),
-        ));
-    }
-    if app.proximity_view.radio_active && !app.proximity_view.badge_label.is_empty() {
-        badge_spans.push(Span::styled(
-            format!("[{}]", app.proximity_view.badge_label),
-            safety_badge_style(app.theme.spec, true, app.output_cap),
-        ));
-        if app.airgap_view.egress_tier != srx_proto::EgressTier::AirgapLocal
-            && app.proximity_view.transport_mode.is_some()
-            && let Some(summary) = app.proximity_view.dtn_spool_summary()
-        {
-            badge_spans.push(Span::styled(
-                summary,
-                safety_badge_style(app.theme.spec, true, app.output_cap),
-            ));
-        }
-    }
-    if let Some(label) = app.mesh_banner.badge_label() {
-        badge_spans.push(Span::styled(
-            format!("[{label}]"),
-            safety_badge_style(app.theme.spec, !app.mesh_banner.is_alert(), app.output_cap),
-        ));
-    }
-    if let Some(label) = app.identity_view.badge_label() {
-        badge_spans.push(Span::styled(
-            format!("[{label}]"),
-            safety_badge_style(
-                app.theme.spec,
-                !app.identity_view.is_airgap_paused(),
-                app.output_cap,
-            ),
-        ));
-    }
-    if app.pending_device_approvals > 0 {
-        badge_spans.push(Span::styled(
-            format!("[Pending Devices: {}]", app.pending_device_approvals),
-            safety_badge_style(app.theme.spec, false, app.output_cap),
-        ));
+        p4_meta.push((badge, style));
     }
     if include_usage && !app.threads.is_empty() {
-        badge_spans.push(Span::raw(format!("Threads: {}", app.threads.len())));
+        p4_meta.push((format!("Threads: {}", app.threads.len()), Style::default()));
     }
     if include_usage
         && (!app.zed_delta.ops.is_empty() || !app.zed_delta.ignored_unsafe_keys.is_empty())
     {
-        badge_spans.push(Span::raw(app.zed_delta.header_badge()));
-    }
-    if app.has_pending_approval() {
-        badge_spans.push(Span::styled(
-            "[APPROVAL PENDING (Alt+A)]",
-            safety_badge_style(app.theme.spec, true, app.output_cap),
-        ));
+        p4_meta.push((app.zed_delta.header_badge(), Style::default()));
     }
 
-    let badges_only_width: usize = badge_spans
-        .iter()
-        .map(|s| s.content.chars().count())
-        .sum::<usize>()
-        + badge_spans.len().saturating_sub(1) * 3;
-    let trailing_with_prefix_sep: usize = if badge_spans.is_empty() {
-        0
-    } else {
-        badges_only_width + 3
-    };
-    let budget = inner_width.saturating_sub(trailing_with_prefix_sep);
+    let mut spans: Vec<Span<'a>> = Vec::new();
+    let mut used = 0usize;
 
+    // Priority 1: Pending Approval (always first; truncate only if viewport narrower than capsule).
+    for (text, style) in p1_approval {
+        let _ = push_header_segment(&mut spans, &mut used, inner_width, text, style, true);
+    }
+
+    // Priority 2: Egress / Unsandboxed Warnings.
+    for (text, style) in p2_warnings {
+        let _ = push_header_segment(&mut spans, &mut used, inner_width, text, style, false);
+    }
+
+    // Priority 3: Active Mode (falls back to compact `[Mode]` token when tight).
+    let mode_full = format!("Mode: {}", app.active_mode);
+    let mode_compact = format!("[{}]", app.active_mode);
+    if !push_header_segment(
+        &mut spans,
+        &mut used,
+        inner_width,
+        mode_full,
+        mode_style,
+        false,
+    ) {
+        let _ = push_header_segment(
+            &mut spans,
+            &mut used,
+            inner_width,
+            mode_compact,
+            mode_style,
+            false,
+        );
+    }
+
+    // Priority 4: Decorative title and ambient diagnostics fill remaining width only.
+    let meta_reserve: usize = p4_meta.iter().map(|(t, _)| t.chars().count() + 3).sum();
     let start_idx = usize::from(!allow_full);
-    let status = prefix_candidates
-        .into_iter()
+    let chosen_title = prefix_candidates
+        .iter()
         .skip(start_idx)
-        .find(|cand| cand.chars().count() <= budget)
-        .unwrap_or_default();
-
-    let mut spans = Vec::with_capacity(1 + badge_spans.len() * 2);
-    if !status.is_empty() {
-        spans.push(Span::raw(status));
+        .find(|cand| {
+            let sep = if spans.is_empty() { 0 } else { 3 };
+            used + sep + cand.chars().count() + meta_reserve <= inner_width
+        })
+        .or_else(|| {
+            prefix_candidates.iter().skip(start_idx).find(|cand| {
+                let sep = if spans.is_empty() { 0 } else { 3 };
+                used + sep + cand.chars().count() <= inner_width
+            })
+        })
+        .cloned();
+    if let Some(title) = chosen_title {
+        let _ = push_header_segment(
+            &mut spans,
+            &mut used,
+            inner_width,
+            title,
+            Style::default(),
+            false,
+        );
     }
-    for badge in badge_spans {
-        if !spans.is_empty() {
-            spans.push(Span::raw(" | "));
-        }
-        spans.push(badge);
+    for (text, style) in p4_meta {
+        let _ = push_header_segment(&mut spans, &mut used, inner_width, text, style, false);
     }
     Line::from(spans)
 }
 
+fn composer_height_for_buffer(area_height: u16, buffer: &str, min_height: u16) -> u16 {
+    let line_count = buffer.split('\n').count().clamp(1, 5) as u16;
+    let desired = line_count.saturating_add(2).max(min_height);
+    let max_allowed = area_height.saturating_sub(8).max(min_height);
+    desired.min(max_allowed)
+}
+
+fn render_clamp_notice(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, notice: &str) {
+    let spec = app.theme.spec;
+    let role = spec.ansi().role_warn;
+    let style = fg_style(
+        role,
+        spec.chrome().status_warn,
+        idx256_for_role(spec, role),
+        app.output_cap,
+    );
+    frame.render_widget(Paragraph::new(Span::styled(notice.to_owned(), style)), area);
+}
+
+fn render_hint_bar(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
+    let spec = app.theme.spec;
+    let role = spec.ansi().role_muted;
+    let style = fg_style(
+        role,
+        spec.chrome().fg_muted,
+        idx256_for_role(spec, role),
+        app.output_cap,
+    );
+    frame.render_widget(Paragraph::new(Span::styled(BOTTOM_HINT_BAR, style)), area);
+}
+
+fn centered_column(area: Rect, max_width: u16) -> Rect {
+    if area.width <= max_width {
+        return area;
+    }
+    let pad = (area.width - max_width) / 2;
+    Rect {
+        x: area.x + pad,
+        y: area.y,
+        width: max_width,
+        height: area.height,
+    }
+}
+
+fn render_composer_box(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
+    let spec = app.theme.spec;
+    let accent_role = spec.ansi().role_accent;
+    let border_style = fg_style(
+        accent_role,
+        spec.chrome().focus_ring,
+        idx256_for_role(spec, accent_role),
+        app.output_cap,
+    );
+    let muted_role = spec.ansi().role_muted;
+    let hint_style = fg_style(
+        muted_role,
+        spec.chrome().fg_muted,
+        idx256_for_role(spec, muted_role),
+        app.output_cap,
+    );
+    let title = format!(
+        " {} · {} · {} ",
+        app.active_mode,
+        app.composer.mode.label(),
+        app.active_pane.title()
+    );
+    let bottom_hint = format!(
+        " Enter: Queue | Alt+Enter: Steer | {} ",
+        composer_newline_hint(app.kkp_enabled)
+    );
+    let scrubbed = app.scrub_text(&app.composer.buffer);
+    let lines: Vec<Line<'_>> = scrubbed
+        .split('\n')
+        .enumerate()
+        .map(|(idx, seg)| {
+            if idx == 0 {
+                Line::from(format!("> {seg}"))
+            } else {
+                Line::from(format!("  {seg}"))
+            }
+        })
+        .collect();
+    let block = Block::default()
+        .title(title)
+        .title_bottom(Line::from(Span::styled(bottom_hint, hint_style)))
+        .borders(Borders::ALL)
+        .border_type(tui_border_type_for_morph(
+            app.morph_slider.active_profile,
+            true,
+            app.output_cap == OutputCapability::NoColor,
+        ))
+        .border_style(border_style);
+    frame.render_widget(Paragraph::new(lines).block(block), area);
+}
+
+fn render_minimal_layout(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
+    let spacing = effective_density_for_tui_layout(
+        app.requested_density,
+        area.width,
+        area.height,
+        LayoutMode::Minimal,
+    );
+    let clamp_notice =
+        density_clamp_notice(app.requested_density, spacing, area.width, area.height);
+    let clamp_h = u16::from(clamp_notice.is_some());
+    let composer_h = composer_height_for_buffer(area.height, &app.composer.buffer, 3);
+    let outer = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1),
+            Constraint::Length(clamp_h),
+            Constraint::Min(4),
+            Constraint::Length(composer_h),
+            Constraint::Length(1),
+        ])
+        .split(area);
+
+    let full = format!(
+        "Sharbh | {} | Theme: {} | /ide for 5-pane",
+        app.active_pane.title(),
+        theme_header_label(app),
+    );
+    let compact = format!(
+        "Sharbh | {} | {}",
+        app.active_pane.title(),
+        theme_header_label(app),
+    );
+    let header_line = build_header_line(
+        app,
+        usize::from(outer[0].width),
+        true,
+        vec![full, compact, "Sharbh".to_owned()],
+        false,
+    );
+    frame.render_widget(Paragraph::new(header_line), outer[0]);
+
+    if let Some(notice) = clamp_notice {
+        render_clamp_notice(frame, outer[1], app, &notice);
+    }
+
+    let max_col = match spacing.effective {
+        srx_kit::UiDensity::Compact => 104,
+        srx_kit::UiDensity::Normal => 96,
+        srx_kit::UiDensity::Comfortable => 92,
+    };
+    let col = centered_column(outer[2], max_col);
+    let pad_y = if col.height >= 12 {
+        spacing.pad_y_cells
+    } else {
+        0
+    };
+    let chat_area = Rect {
+        x: col.x.saturating_add(spacing.pad_x_cells),
+        y: col.y.saturating_add(pad_y),
+        width: col.width.saturating_sub(spacing.pad_x_cells * 2),
+        height: col.height.saturating_sub(pad_y * 2),
+    };
+    match app.active_pane {
+        TuiPane::Sessions => render_sessions(frame, chat_area, app),
+        TuiPane::ChatPty => render_chat(frame, chat_area, app),
+        TuiPane::DagPlan => render_dag(frame, chat_area, app),
+        TuiPane::DiffReview => render_diff(frame, chat_area, app),
+        TuiPane::McpApp => render_mcp_app(frame, chat_area, app),
+        TuiPane::Editor => render_editor(frame, chat_area, app),
+    }
+
+    let composer_col = centered_column(outer[3], max_col);
+    render_composer_box(frame, composer_col, app);
+    render_hint_bar(frame, outer[4], app);
+}
+
 fn render_mini_layout(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
+    let spacing = srx_kit::effective_tui_density(
+        app.requested_density,
+        area.width,
+        area.height,
+        app.layout_mode == LayoutMode::Mini,
+    );
+    let clamp_notice =
+        density_clamp_notice(app.requested_density, spacing, area.width, area.height);
+    let clamp_h = u16::from(clamp_notice.is_some());
     let vertical = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(1),
+            Constraint::Length(clamp_h),
             Constraint::Min(4),
             Constraint::Length(1),
         ])
         .split(area);
 
     let full = format!(
-        "Sharbh Mini | Mode: {} | Pane: {} | Theme: {}",
-        app.composer.mode.label(),
+        "Sharbh Mini | Pane: {} | Theme: {}",
         app.active_pane.title(),
         theme_header_label(app),
     );
@@ -259,20 +551,25 @@ fn render_mini_layout(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
     );
     frame.render_widget(Paragraph::new(header_line), vertical[0]);
 
+    if let Some(notice) = clamp_notice {
+        render_clamp_notice(frame, vertical[1], app, &notice);
+    }
+
     match app.active_pane {
-        TuiPane::Sessions => render_sessions(frame, vertical[1], app),
-        TuiPane::ChatPty => render_chat(frame, vertical[1], app),
-        TuiPane::DagPlan => render_dag(frame, vertical[1], app),
-        TuiPane::DiffReview => render_diff(frame, vertical[1], app),
-        TuiPane::McpApp => render_mcp_app(frame, vertical[1], app),
-        TuiPane::Editor => render_editor(frame, vertical[1], app),
+        TuiPane::Sessions => render_sessions(frame, vertical[2], app),
+        TuiPane::ChatPty => render_chat(frame, vertical[2], app),
+        TuiPane::DagPlan => render_dag(frame, vertical[2], app),
+        TuiPane::DiffReview => render_diff(frame, vertical[2], app),
+        TuiPane::McpApp => render_mcp_app(frame, vertical[2], app),
+        TuiPane::Editor => render_editor(frame, vertical[2], app),
     }
 
     let footer_text = format!(
-        "> {}  [Tab=Pane Ctrl+K=Leader /report /mini]",
-        app.scrub_text(&app.composer.buffer)
+        "> {}  [{} | Tab=Pane Ctrl+K=Leader /mini]",
+        app.scrub_text(&app.composer.buffer).replace('\n', " ↵ "),
+        composer_newline_hint(app.kkp_enabled)
     );
-    frame.render_widget(Paragraph::new(footer_text), vertical[2]);
+    frame.render_widget(Paragraph::new(footer_text), vertical[3]);
 }
 
 fn pane_block(pane: TuiPane, app: &TuiApp) -> Block<'static> {
@@ -324,8 +621,7 @@ fn render_header(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
 
     let diag = app.worker_diag.summary_badge().map(|b| app.scrub_text(&b));
     let base = format!(
-        "Sharbh TUI | Mode: {} | Active: {} | Theme: {}",
-        app.composer.mode.label(),
+        "Sharbh TUI | Active: {} | Theme: {}",
         app.active_pane.title(),
         theme_header_label(app),
     );
@@ -339,6 +635,7 @@ fn render_header(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
         candidates.push(format!("{base} | {d}"));
         candidates.push(format!("{compact} | {d}"));
         candidates.push(format!("Sharbh | {d}"));
+        candidates.push(d.clone());
     } else {
         candidates.push(base);
     }
@@ -725,24 +1022,16 @@ fn render_editor(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
 }
 
 fn render_footer(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
-    let text = format!(
-        "[{}] Prompt> {}  [Enter=Queue Alt+Enter=Steer Ctrl+K=Leader /settings /keybinds /models]",
-        app.active_mode,
-        app.scrub_text(&app.composer.buffer)
-    );
-    let widget = Paragraph::new(text).block(Block::default().borders(Borders::ALL).border_type(
-        tui_border_type_for_morph(
-            app.morph_slider.active_profile,
-            false,
-            app.output_cap == OutputCapability::NoColor,
-        ),
-    ));
-    frame.render_widget(widget, area);
+    render_composer_box(frame, area, app);
 }
 
 fn render_typeahead_popup(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
     let buf = app.composer.buffer.as_str();
-    let label = if buf.starts_with('/') && !buf.contains(' ') {
+    let label = if app.composer.slash_popup_open
+        && !app.composer.vim_normal_mode
+        && buf.starts_with('/')
+        && !buf.chars().any(char::is_whitespace)
+    {
         let hits = crate::antigravity::slash_completions(buf);
         if hits.is_empty() {
             return;
@@ -778,7 +1067,7 @@ fn render_typeahead_popup(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
     }
     let popup_area = Rect {
         x: area.x,
-        y: area.y.saturating_add(area.height.saturating_sub(5)),
+        y: area.y.saturating_add(area.height.saturating_sub(6)),
         width: area.width,
         height: 2,
     };
@@ -786,9 +1075,94 @@ fn render_typeahead_popup(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
     let widget = Paragraph::new(app.scrub_text(&label)).block(
         Block::default()
             .title("Tab to complete")
-            .borders(Borders::TOP),
+            .borders(Borders::TOP)
+            .border_type(tui_border_type_for_morph(
+                app.morph_slider.active_profile,
+                false,
+                app.output_cap == OutputCapability::NoColor,
+            )),
     );
     frame.render_widget(widget, popup_area);
+}
+
+fn render_picker_modal(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    app: &TuiApp,
+    picker: &crate::opencode::PickerModal,
+) {
+    let popup = centered_rect(72, 62, area);
+    frame.render_widget(Clear, popup);
+    let filtered = picker.filtered();
+    let max_rows = usize::from(popup.height.saturating_sub(4)).max(1);
+    let start = picker.selected.saturating_sub(max_rows.saturating_sub(1));
+    let spec = app.theme.spec;
+    let accent_style = fg_style(
+        spec.ansi().role_accent,
+        spec.chrome().accent_primary,
+        idx256_for_role(spec, spec.ansi().role_accent),
+        app.output_cap,
+    )
+    .add_modifier(Modifier::BOLD);
+    let muted_style = fg_style(
+        spec.ansi().role_muted,
+        spec.chrome().fg_muted,
+        idx256_for_role(spec, spec.ansi().role_muted),
+        app.output_cap,
+    );
+
+    let mut lines: Vec<Line<'_>> = vec![Line::from(format!(
+        "Filter: {}  ({} items)",
+        app.scrub_text(&picker.query),
+        filtered.len()
+    ))];
+    for (idx, it) in filtered.iter().enumerate().skip(start).take(max_rows) {
+        let is_sel = idx == picker.selected;
+        let marker = if is_sel { "> " } else { "  " };
+        let marker_style = if is_sel {
+            accent_style
+        } else {
+            Style::default()
+        };
+        if let Some(swatches) = it.swatch_rgb
+            && let Some(slug) = it.label.strip_prefix("[■■■] ")
+        {
+            let swatch_style = |rgb: (u8, u8, u8)| -> Style {
+                if app.output_cap == OutputCapability::NoColor {
+                    Style::default()
+                } else {
+                    Style::default().fg(Color::Rgb(rgb.0, rgb.1, rgb.2))
+                }
+            };
+            lines.push(Line::from(vec![
+                Span::styled(marker, marker_style),
+                Span::raw("["),
+                Span::styled("■", swatch_style(swatches[0])),
+                Span::styled("■", swatch_style(swatches[1])),
+                Span::styled("■", swatch_style(swatches[2])),
+                Span::raw("] "),
+                Span::styled(app.scrub_text(slug), marker_style),
+                Span::raw(" — "),
+                Span::styled(app.scrub_text(&it.detail), muted_style),
+            ]));
+        } else {
+            lines.push(Line::from(vec![
+                Span::styled(marker, marker_style),
+                Span::styled(app.scrub_text(&it.label), marker_style),
+                Span::raw(" — "),
+                Span::styled(app.scrub_text(&it.detail), muted_style),
+            ]));
+        }
+    }
+    let block = Block::default()
+        .title(format!(" {} (Esc to close) ", picker.kind.title()))
+        .borders(Borders::ALL)
+        .border_type(tui_border_type_for_morph(
+            app.morph_slider.active_profile,
+            true,
+            app.output_cap == OutputCapability::NoColor,
+        ));
+    frame.render_widget(Paragraph::new(lines).block(block), popup);
 }
 
 fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
@@ -1109,10 +1483,17 @@ fn render_leader_hud(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
             ],
         ),
         LeaderGroup::Help => ("Leader > Help", &["r  Open /report", "Esc  Cancel"]),
-        LeaderGroup::Ui => ("Leader > UI", &["t  Cycle theme", "Esc  Cancel"]),
+        LeaderGroup::Ui => (
+            "Leader > UI",
+            &["t  Cycle theme", "d  Cycle density", "Esc  Cancel"],
+        ),
         LeaderGroup::Window => (
             "Leader > Window",
-            &["m  Toggle srx mini mode", "Esc  Cancel"],
+            &[
+                "m  Toggle srx mini mode",
+                "f  Toggle 5-pane IDE split",
+                "Esc  Cancel",
+            ],
         ),
         LeaderGroup::Agent => ("Leader > Agent", &["a  Focus Sessions", "Esc  Cancel"]),
     };
@@ -1187,7 +1568,7 @@ pub fn smoke_render_summary() -> Result<String, TuiError> {
         Ok(t) => t,
         Err(e) => match e {},
     };
-    let app = TuiApp::new();
+    let app = TuiApp::new().with_layout_mode(LayoutMode::Full);
     match terminal.draw(|f| render_app(f, &app)) {
         Ok(_) => {}
         Err(e) => match e {},
@@ -1404,7 +1785,7 @@ mod plugin_render_tests {
     }
 
     #[test]
-    fn tui_morph_border_types_scale_from_plain_to_rounded_and_double_and_render() {
+    fn tui_morph_border_types_stay_plain_or_rounded_only() {
         use srx_proto::FidelityProfile;
 
         for profile in [
@@ -1421,29 +1802,23 @@ mod plugin_render_tests {
                 BorderType::Plain
             );
         }
-        assert_eq!(
-            tui_border_type_for_morph(FidelityProfile::Balanced, true, false),
-            BorderType::Rounded
-        );
-        assert_eq!(
-            tui_border_type_for_morph(FidelityProfile::Balanced, false, false),
-            BorderType::Rounded
-        );
-        assert_eq!(
-            tui_border_type_for_morph(FidelityProfile::Full, true, false),
-            BorderType::Double
-        );
-        assert_eq!(
-            tui_border_type_for_morph(FidelityProfile::Full, false, false),
-            BorderType::Rounded
-        );
+        for profile in [FidelityProfile::Balanced, FidelityProfile::Full] {
+            assert_eq!(
+                tui_border_type_for_morph(profile, true, false),
+                BorderType::Rounded
+            );
+            assert_eq!(
+                tui_border_type_for_morph(profile, false, false),
+                BorderType::Rounded
+            );
+        }
         assert_eq!(
             tui_border_type_for_morph(FidelityProfile::Full, true, true),
             BorderType::Plain
         );
 
         let render_text = |profile: FidelityProfile| -> String {
-            let mut app = TuiApp::new();
+            let mut app = TuiApp::new().with_layout_mode(LayoutMode::Full);
             app.output_cap = OutputCapability::TrueColor;
             app.morph_slider.active_profile = profile;
             let backend = TestBackend::new(140, 32);
@@ -1472,8 +1847,8 @@ mod plugin_render_tests {
         assert!(!f3.contains('╔'));
 
         let f4 = render_text(FidelityProfile::Full);
-        assert!(f4.contains('╔'));
         assert!(f4.contains('╭'));
+        assert!(!f4.contains('╔'));
 
         let render_overlay_text = |profile: FidelityProfile, cap: OutputCapability| -> String {
             let mut app = TuiApp::new();
@@ -1498,7 +1873,8 @@ mod plugin_render_tests {
 
         let overlay_f4 = render_overlay_text(FidelityProfile::Full, OutputCapability::TrueColor);
         assert!(overlay_f4.contains("Leader"));
-        assert!(overlay_f4.contains('╔'));
+        assert!(overlay_f4.contains('╭'));
+        assert!(!overlay_f4.contains('╔'));
 
         let overlay_nocolor = render_overlay_text(FidelityProfile::Full, OutputCapability::NoColor);
         assert!(overlay_nocolor.contains("Leader"));

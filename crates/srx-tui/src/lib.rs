@@ -30,6 +30,7 @@ pub use app::{
     DiffScopeMode, IdeOverlayTab, LayoutMode, LeaderGroup, LeaderHud, NerdFontGlyphAudit,
     PlanViewMode, ResourceMetricKind, ResourceSparkline, SlashCommandResult, SubmitAction, TuiApp,
     TuiDiffReview, TuiDiffSection, TuiError, TuiOverlay, TuiPane, UndoToast, WorkerDiagState,
+    composer_newline_hint, density_clamp_notice, effective_density_for_tui_layout,
     sanitize_terminal_text, verify_nerd_font_glyph_palette,
 };
 pub use daemon::DaemonBridge;
@@ -43,8 +44,8 @@ pub use render::{
 pub use report::{ReportComposerModal, ReportField};
 pub use runtime::{
     MAX_COMPOSER_BUF_BYTES, TuiLoopAction, TuiRunOptions, apply_kkp_attach,
-    dispatch_submitted_line, handle_key_event, resolve_esc_timeout, run_interactive,
-    write_user_surface_profile,
+    dispatch_submitted_line, handle_key_event, handle_paste_event, resolve_esc_timeout,
+    run_interactive, write_user_surface_density, write_user_surface_profile,
 };
 pub use theme::{
     BUILTIN_JSON_THEME_COUNT, MAX_THEME_JSON_BYTES, MIN_THEME_CONTRAST_RATIO, ThemeSchemaColors,

@@ -102,7 +102,7 @@ fn sample_approval_card() -> srx_proto::ApprovalCard {
 fn j01_onboard_tui_full_and_mini() {
     let contracts = load_contracts();
     assert_eq!(contracts["schema_version"], 1);
-    let app = TuiApp::new();
+    let app = TuiApp::new().with_layout_mode(srx_tui::LayoutMode::Full);
     let full = draw_text(&app, 120, 40);
     for pane in TuiPane::ALL {
         if pane == TuiPane::Editor {
@@ -159,7 +159,7 @@ fn j04_swarm_tui_panes_and_leader_hud() {
 
 #[test]
 fn j05_review_tui_diff_pane() {
-    let mut app = TuiApp::new();
+    let mut app = TuiApp::new().with_layout_mode(srx_tui::LayoutMode::Full);
     app.diff_review.hunks.push("@@ -1 +1 @@".to_owned());
     app.diff_review.hunks.push("+reviewed".to_owned());
     let screen = draw_text(&app, 120, 40);
@@ -170,7 +170,7 @@ fn j05_review_tui_diff_pane() {
 
 #[test]
 fn j09_remote_tui_mini_and_status() {
-    let app = TuiApp::new();
+    let app = TuiApp::new().with_layout_mode(srx_tui::LayoutMode::Full);
     let mini = draw_text(&app, 80, 24);
     assert!(
         mini.contains("Sharbh Mini"),
@@ -203,7 +203,7 @@ fn j02_edit_tui_editor_pane() {
 
 #[test]
 fn j06_debug_tui_dag_and_chat_panes() {
-    let app = TuiApp::new();
+    let app = TuiApp::new().with_layout_mode(srx_tui::LayoutMode::Full);
     let screen = draw_text(&app, 120, 40);
     assert!(screen.contains(TuiPane::DagPlan.title()));
     assert!(screen.contains(TuiPane::ChatPty.title()));
@@ -212,7 +212,7 @@ fn j06_debug_tui_dag_and_chat_panes() {
 
 #[test]
 fn j07_rewind_tui_undo_toast_and_restore() {
-    let mut app = TuiApp::new();
+    let mut app = TuiApp::new().with_layout_mode(srx_tui::LayoutMode::Full);
     app.diff_review
         .set_scope(srx_tui::DiffScopeMode::CumulativeUnreviewed);
     app.diff_review.hunks.push("@@ -1 +1 @@".to_owned());
@@ -231,7 +231,7 @@ fn j07_rewind_tui_undo_toast_and_restore() {
 
 #[test]
 fn j08_land_tui_diff_review_scope() {
-    let mut app = TuiApp::new();
+    let mut app = TuiApp::new().with_layout_mode(srx_tui::LayoutMode::Full);
     app.diff_review
         .set_scope(srx_tui::DiffScopeMode::CumulativeUnreviewed);
     app.diff_review.hunks.push("+ready for batch".to_owned());

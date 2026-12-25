@@ -328,11 +328,19 @@ pub fn handle_key_event(
         match key.code {
             KeyCode::Esc => app.cancel_leader(),
             KeyCode::Char(c) => {
-                let _ = app.handle_leader_key(c, ctx.clone());
+                if let SlashCommandResult::DensityChanged(density) =
+                    app.handle_leader_key(c, ctx.clone())
+                    && let Some(cfg_path) = resolve_user_surface_config_path()
+                {
+                    let _ = write_user_surface_density(&cfg_path, density);
+                }
             }
             _ => app.cancel_leader(),
         }
         return TuiLoopAction::Continue;
+    }
+    if app.picker.is_some() {
+        return handle_picker_modal_key(app, key, ctx, workspace_root, bridge);
     }
     if app.overlay == crate::app::TuiOverlay::AskQuestion {
         match key.code {
@@ -494,12 +502,39 @@ pub fn handle_key_event(
         (KeyCode::Char('k'), mods) if mods.contains(KeyModifiers::CONTROL) => {
             app.open_leader();
         }
+        (KeyCode::Char('p'), mods) if mods.contains(KeyModifiers::CONTROL) => {
+            app.picker = Some(crate::opencode::PickerModal::open(
+                crate::opencode::PickerKind::CommandPalette,
+                &app.sessions,
+            ));
+        }
+        (KeyCode::Char('j'), mods)
+            if mods.contains(KeyModifiers::CONTROL) && !mods.contains(KeyModifiers::ALT) =>
+        {
+            if app.composer.buffer.len() < MAX_COMPOSER_BUF_BYTES {
+                app.composer.insert_typed_char('\n');
+            }
+        }
+        (KeyCode::Enter, mods)
+            if app.kkp_enabled
+                && mods.contains(KeyModifiers::SHIFT)
+                && !mods.contains(KeyModifiers::ALT) =>
+        {
+            if app.composer.buffer.len() < MAX_COMPOSER_BUF_BYTES {
+                app.composer.insert_typed_char('\n');
+            }
+        }
         (KeyCode::Tab, KeyModifiers::NONE) => {
             let buf = app.composer.buffer.clone();
-            if buf.starts_with('/') && !buf.contains(' ') {
+            if app.composer.slash_popup_open
+                && !app.composer.vim_normal_mode
+                && buf.starts_with('/')
+                && !buf.chars().any(char::is_whitespace)
+            {
                 let hits = crate::antigravity::slash_completions(&buf);
                 if let Some(first) = hits.first() {
                     app.composer.buffer = format!("{} ", first.command);
+                    app.composer.slash_popup_open = false;
                     return TuiLoopAction::Continue;
                 }
             } else if let Some(at_pos) = buf.rfind('@')
@@ -540,7 +575,14 @@ pub fn handle_key_event(
             }
         }
         (KeyCode::Backspace, _) => {
-            app.composer.buffer.pop();
+            app.composer.backspace();
+        }
+        (KeyCode::Char('?'), mods)
+            if app.composer.buffer.is_empty()
+                && !mods.contains(KeyModifiers::CONTROL)
+                && !mods.contains(KeyModifiers::ALT) =>
+        {
+            let _ = app.handle_slash_command("/help", ctx.clone());
         }
         (KeyCode::Char(c), mods)
             if !mods.contains(KeyModifiers::CONTROL)
@@ -549,7 +591,84 @@ pub fn handle_key_event(
                 && app.composer.buffer.len().saturating_add(c.len_utf8())
                     <= MAX_COMPOSER_BUF_BYTES =>
         {
-            app.composer.buffer.push(c);
+            app.composer.insert_typed_char(c);
+        }
+        _ => {}
+    }
+    TuiLoopAction::Continue
+}
+
+/// Inserts pasted text into the composer without opening the `/` slash popup.
+pub fn handle_paste_event(app: &mut TuiApp, raw: &str) {
+    if app.has_open_approval() || app.report_modal.is_some() || app.picker.is_some() {
+        return;
+    }
+    let clean = app.scrub_text(raw);
+    app.composer
+        .insert_pasted_text(&clean, MAX_COMPOSER_BUF_BYTES);
+}
+
+fn handle_picker_modal_key(
+    app: &mut TuiApp,
+    key: KeyEvent,
+    ctx: &PathRedactionContext,
+    workspace_root: Option<&Path>,
+    bridge: Option<&DaemonBridge>,
+) -> TuiLoopAction {
+    match key.code {
+        KeyCode::Esc => {
+            app.picker = None;
+        }
+        KeyCode::Down | KeyCode::Tab => {
+            if let Some(p) = app.picker.as_mut() {
+                p.select_next();
+            }
+        }
+        KeyCode::Up | KeyCode::BackTab => {
+            if let Some(p) = app.picker.as_mut() {
+                p.select_prev();
+            }
+        }
+        KeyCode::Backspace => {
+            if let Some(p) = app.picker.as_mut() {
+                p.query.pop();
+                p.selected = 0;
+            }
+        }
+        KeyCode::Enter => {
+            let selection = app
+                .picker
+                .take()
+                .and_then(|p| p.confirm().map(|id| (p.kind, id)));
+            if let Some((kind, id)) = selection {
+                match kind {
+                    crate::opencode::PickerKind::CommandPalette => {
+                        return dispatch_submitted_line(app, &id, ctx, workspace_root, bridge);
+                    }
+                    crate::opencode::PickerKind::ThemePicker => {
+                        let cmd = format!("/theme {id}");
+                        return dispatch_submitted_line(app, &cmd, ctx, workspace_root, bridge);
+                    }
+                    crate::opencode::PickerKind::ModelPicker => {
+                        let cmd = format!("/model {id}");
+                        return dispatch_submitted_line(app, &cmd, ctx, workspace_root, bridge);
+                    }
+                    crate::opencode::PickerKind::AgentPicker => {
+                        app.active_mode = id;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        KeyCode::Char(c)
+            if !key.modifiers.contains(KeyModifiers::CONTROL)
+                && !c.is_control()
+                && !crate::app::is_bidi_control(c) =>
+        {
+            if let Some(p) = app.picker.as_mut() {
+                p.query.push(c);
+                p.selected = 0;
+            }
         }
         _ => {}
     }
@@ -1210,6 +1329,10 @@ pub fn dispatch_submitted_line(
             return TuiLoopAction::Continue;
         }
         "/themes" => {
+            app.picker = Some(crate::opencode::PickerModal::open(
+                crate::opencode::PickerKind::ThemePicker,
+                &app.sessions,
+            ));
             app.push_chat_line(&format!(
                 "[themes] {} WCAG JSON themes available (`/theme <slug>`).",
                 crate::theme::BUILTIN_JSON_THEME_COUNT
@@ -2314,6 +2437,13 @@ pub fn dispatch_submitted_line(
                     && let Err(e) = write_user_surface_profile(&cfg_path, &profile)
                 {
                     app.push_chat_line(&format!("[morph] failed to save config: {e}"));
+                }
+            }
+            SlashCommandResult::DensityChanged(density) => {
+                if let Some(cfg_path) = resolve_user_surface_config_path()
+                    && let Err(e) = write_user_surface_density(&cfg_path, density)
+                {
+                    app.push_chat_line(&format!("[density] failed to save config: {e}"));
                 }
             }
             SlashCommandResult::SettingsSetCmd(arg) => {
@@ -3549,7 +3679,7 @@ pub fn run_interactive(opts: &TuiRunOptions) -> io::Result<()> {
     let layout_mode = if opts.mini {
         LayoutMode::Mini
     } else {
-        LayoutMode::Full
+        LayoutMode::Minimal
     };
     let mut app = TuiApp::new()
         .with_theme(resolved, output_cap, icon_mode)
@@ -3559,6 +3689,8 @@ pub fn run_interactive(opts: &TuiRunOptions) -> io::Result<()> {
     app.kkp_enabled = kkp_enabled;
     let user_surface_cfg = srx_kit::read_user_global_surface_config();
     let env_render_profile = env::var("SRX_RENDER_PROFILE").ok();
+    let env_density = env::var("SRX_DENSITY").ok();
+    app.apply_density_config(user_surface_cfg.density, env_density.as_deref());
     app.apply_surface_config(user_surface_cfg, env_render_profile.as_deref());
 
     let workspace_root = env::current_dir().ok();
@@ -3621,7 +3753,11 @@ pub fn run_interactive(opts: &TuiRunOptions) -> io::Result<()> {
                         break;
                     }
                 }
-                Event::Resize(_, _) | Event::Paste(_) | Event::Mouse(_) => {
+                Event::Paste(text) => {
+                    dirty = true;
+                    handle_paste_event(&mut app, &text);
+                }
+                Event::Resize(_, _) | Event::Mouse(_) => {
                     dirty = true;
                 }
                 _ => {}
@@ -3633,6 +3769,22 @@ pub fn run_interactive(opts: &TuiRunOptions) -> io::Result<()> {
 
 fn resolve_user_surface_config_path() -> Option<std::path::PathBuf> {
     srx_kit::user_global_surface_config_path()
+}
+
+/// Atomically updates `[surface].density` in `path` while preserving sibling keys and comments.
+pub fn write_user_surface_density(
+    path: &std::path::Path,
+    density: srx_kit::UiDensity,
+) -> Result<(), String> {
+    srx_kit::write_user_surface_config(
+        path,
+        srx_kit::UserSurfaceConfig {
+            profile: None,
+            level_pct: None,
+            backdrop_mode: None,
+            density: Some(density),
+        },
+    )
 }
 
 /// Atomically updates `[surface].profile` in `path` while preserving comments and other sections.

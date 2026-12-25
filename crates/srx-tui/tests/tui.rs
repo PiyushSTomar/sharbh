@@ -29,7 +29,7 @@ fn renders_all_five_panes_and_scrubs_secrets() {
         Ok(t) => t,
         Err(e) => match e {},
     };
-    let mut app = TuiApp::new();
+    let mut app = TuiApp::new().with_layout_mode(srx_tui::LayoutMode::Full);
     app.chat_lines
         .push("leak sk-proj-secret1234567890".to_owned());
     app.mcp_app = Some(McpAppManifest {
@@ -97,7 +97,7 @@ fn composer_cycles_safely_and_supports_queue_steer_cancel() {
 
 #[test]
 fn approval_modal_and_undo_toast_work_cleanly() {
-    let mut app = TuiApp::new();
+    let mut app = TuiApp::new().with_layout_mode(srx_tui::LayoutMode::Full);
     let card = srx_proto::ApprovalCard {
         request_id: [1u8; 16],
         session_id: SessionId([2u8; 16]),
@@ -243,7 +243,7 @@ fn ver_surf_65_66_tui_themes_safety_capsule_and_no_color_snapshots() {
     };
 
     // NoColor + AsciiOnly preserves diff gutters with zero colors when modal is closed.
-    let mut no_color_app = TuiApp::new();
+    let mut no_color_app = TuiApp::new().with_layout_mode(srx_tui::LayoutMode::Full);
     no_color_app.output_cap = OutputCapability::NoColor;
     no_color_app.icon_mode = IconMode::AsciiOnly;
     no_color_app.diff_review.hunks = vec![
@@ -288,7 +288,7 @@ fn ver_surf_65_66_tui_themes_safety_capsule_and_no_color_snapshots() {
     }
 
     // TrueColor projects exact diff.add_fg and diff.del_fg values onto +added and -removed.
-    let mut tc_app = TuiApp::new();
+    let mut tc_app = TuiApp::new().with_layout_mode(srx_tui::LayoutMode::Full);
     tc_app.set_theme("dark", Some(true));
     tc_app.output_cap = OutputCapability::TrueColor;
     tc_app.diff_review.hunks = vec![
@@ -395,8 +395,8 @@ fn mini_mode_renders_cleanly_at_80x24_and_cycles_panes() {
     let screen2 = buffer_text(&terminal);
     assert!(screen2.contains("DAG Plan"));
 
-    // Narrow terminals auto-select compact mini layout even when LayoutMode::Full is set.
-    let auto_mini = TuiApp::new();
+    // Narrow terminals auto-select compact mini layout when LayoutMode::Full is set.
+    let auto_mini = TuiApp::new().with_layout_mode(srx_tui::LayoutMode::Full);
     let narrow_backend = TestBackend::new(80, 24);
     let mut narrow_term = match Terminal::new(narrow_backend) {
         Ok(t) => t,
@@ -1705,7 +1705,7 @@ fn tui_nerd_font_glyph_palette_audit_and_font_profile_builder() {
 fn t3code_slash_commands_and_settings_overlay_render_cleanly() {
     use srx_tui::app::{SlashCommandResult, TuiOverlay};
 
-    let mut app = TuiApp::new();
+    let mut app = TuiApp::new().with_layout_mode(srx_tui::LayoutMode::Full);
     let ctx = srx_kernel::PathRedactionContext::default();
     assert_eq!(
         app.handle_slash_command("/thread list", ctx.clone()),

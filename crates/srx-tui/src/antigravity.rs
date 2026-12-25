@@ -176,6 +176,10 @@ pub const SLASH_COMMAND_CATALOG: &[SlashCommandSpec] = &[
         summary: "Toggle context window breakdown",
     },
     SlashCommandSpec {
+        command: "/density",
+        summary: "Set UI density (compact|normal|comfortable)",
+    },
+    SlashCommandSpec {
         command: "/mini",
         summary: "Toggle compact 80x24 mode",
     },
@@ -587,6 +591,7 @@ mod tests {
         );
 
         app.composer.buffer = "/sc".to_owned();
+        app.composer.slash_popup_open = true;
         let action = handle_key_event(
             &mut app,
             KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE),
