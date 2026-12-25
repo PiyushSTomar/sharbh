@@ -108,7 +108,7 @@ slides:
     lead: "Sharbh ships runnable security proofs before claiming commercial traction."
     epistemic_tier: "shipped_001"
     hero_visual: "assets/pitch/slide-06.svg"
-    hero_alt: "Four-card matrix of verifiable artifacts including audits, papers, specs, and portal."
+    hero_alt: "Four-card matrix of live offline proofs: srx scan, srx wrap, srx demo, and clean-room Apache-2.0 audits and portal."
     telemetry_refs:
       - "facts.version"
       - "facts.dossier_count"
@@ -154,7 +154,7 @@ slides:
     lead: "Wrap existing agents in minutes; expand into enterprise governance."
     epistemic_tier: "target_model_pre_revenue"
     hero_visual: "assets/pitch/slide-08.svg"
-    hero_alt: "Three-stage funnel from CLI proxy adoption to CI policy validation and annual enterprise bundles."
+    hero_alt: "Three-stage funnel from srx scan and srx wrap to srx demo CI policy validation and annual enterprise bundles."
     telemetry_refs:
       - "facts.dossier_count"
     bullets:

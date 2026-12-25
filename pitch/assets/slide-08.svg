@@ -1,23 +1,23 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-labelledby="t8">
-  <title id="t8">CLI-first adoption into regulated enterprise pilots</title>
+  <title id="t8">Wedge funnel from srx scan and srx wrap through srx demo CI pilot to annual enterprise bundle</title>
   <rect width="1280" height="720" rx="20" fill="#0D1117"/>
   <rect x="64" y="88" width="1152" height="544" rx="18" fill="#070A0F" stroke="#334155" stroke-width="2"/>
   <text x="640" y="142" text-anchor="middle" fill="#94A3B8" font-family="ui-monospace, monospace" font-size="16" font-weight="700">BOTTOM-UP ADOPTION FUNNEL · TARGET MODEL</text>
   <rect x="104" y="196" width="312" height="332" rx="16" fill="#161D29" stroke="#38BDF8" stroke-width="3"/>
   <rect x="180" y="228" width="160" height="32" rx="8" fill="#08202E" stroke="#38BDF8" stroke-width="1"/>
   <text x="260" y="250" text-anchor="middle" fill="#38BDF8" font-family="ui-monospace, monospace" font-size="15" font-weight="700">STEP 1 · DEV</text>
-  <text x="260" y="330" text-anchor="middle" fill="#F8FAFC" font-family="system-ui, sans-serif" font-size="27" font-weight="700">CLI Wrapper</text>
-  <text x="260" y="388" text-anchor="middle" fill="#CBD5E1" font-family="system-ui, sans-serif" font-size="19">Wrap existing agents</text>
-  <text x="260" y="422" text-anchor="middle" fill="#94A3B8" font-family="system-ui, sans-serif" font-size="18">Isolated worktrees</text>
+  <text x="260" y="330" text-anchor="middle" fill="#F8FAFC" font-family="system-ui, sans-serif" font-size="27" font-weight="700">srx scan + wrap</text>
+  <text x="260" y="388" text-anchor="middle" fill="#CBD5E1" font-family="system-ui, sans-serif" font-size="19">Audit local exposure</text>
+  <text x="260" y="422" text-anchor="middle" fill="#94A3B8" font-family="system-ui, sans-serif" font-size="18">Wrap Claude · Codex</text>
   <text x="260" y="482" text-anchor="middle" fill="#38BDF8" font-family="ui-monospace, monospace" font-size="15">Zero editor lock-in</text>
   <line x1="416" y1="362" x2="462" y2="362" stroke="#38BDF8" stroke-width="4"/>
   <polygon points="462,352 482,362 462,372" fill="#38BDF8"/>
   <rect x="484" y="196" width="312" height="332" rx="16" fill="#161D29" stroke="#F59E0B" stroke-width="3"/>
   <rect x="556" y="228" width="168" height="32" rx="8" fill="#261A06" stroke="#F59E0B" stroke-width="1"/>
   <text x="640" y="250" text-anchor="middle" fill="#F59E0B" font-family="ui-monospace, monospace" font-size="15" font-weight="700">STEP 2 · SEC</text>
-  <text x="640" y="330" text-anchor="middle" fill="#F8FAFC" font-family="system-ui, sans-serif" font-size="27" font-weight="700">CI Policy Pilot</text>
-  <text x="640" y="388" text-anchor="middle" fill="#CBD5E1" font-family="system-ui, sans-serif" font-size="19">Offline Cedar checks</text>
-  <text x="640" y="422" text-anchor="middle" fill="#94A3B8" font-family="system-ui, sans-serif" font-size="18">Existing pipeline</text>
+  <text x="640" y="330" text-anchor="middle" fill="#F8FAFC" font-family="system-ui, sans-serif" font-size="27" font-weight="700">srx demo + CI</text>
+  <text x="640" y="388" text-anchor="middle" fill="#CBD5E1" font-family="system-ui, sans-serif" font-size="19">4-layer offline proof</text>
+  <text x="640" y="422" text-anchor="middle" fill="#94A3B8" font-family="system-ui, sans-serif" font-size="18">Tighten-only Cedar</text>
   <text x="640" y="482" text-anchor="middle" fill="#F59E0B" font-family="ui-monospace, monospace" font-size="15">Under 15 minutes</text>
   <line x1="796" y1="362" x2="842" y2="362" stroke="#4ADE80" stroke-width="4"/>
   <polygon points="842,352 862,362 842,372" fill="#4ADE80"/>
@@ -25,8 +25,8 @@
   <rect x="936" y="228" width="168" height="32" rx="8" fill="#0A2416" stroke="#4ADE80" stroke-width="1"/>
   <text x="1020" y="250" text-anchor="middle" fill="#4ADE80" font-family="ui-monospace, monospace" font-size="15" font-weight="700">STEP 3 · ORG</text>
   <text x="1020" y="330" text-anchor="middle" fill="#F8FAFC" font-family="system-ui, sans-serif" font-size="27" font-weight="700">Annual Bundle</text>
-  <text x="1020" y="388" text-anchor="middle" fill="#CBD5E1" font-family="system-ui, sans-serif" font-size="19">Platform + seat bands</text>
-  <text x="1020" y="422" text-anchor="middle" fill="#94A3B8" font-family="system-ui, sans-serif" font-size="18">Signed air-gap VPC</text>
+  <text x="1020" y="388" text-anchor="middle" fill="#CBD5E1" font-family="system-ui, sans-serif" font-size="19">90-day pilot to VPC</text>
+  <text x="1020" y="422" text-anchor="middle" fill="#94A3B8" font-family="system-ui, sans-serif" font-size="18">Platform + seat bands</text>
   <text x="1020" y="482" text-anchor="middle" fill="#4ADE80" font-family="ui-monospace, monospace" font-size="15">Entity at Pilot #1 LOI</text>
   <text x="640" y="588" text-anchor="middle" fill="#94A3B8" font-family="system-ui, sans-serif" font-size="17">Pre-revenue hypothesis — zero paid enterprise pilots active at version 0.0.1.</text>
 </svg>
